@@ -1797,10 +1797,10 @@ pub struct VfoBStatus {
     pub mode: Option<String>,
     /// Nexus cannot read VFO B on this radio over this connection.
     pub unreadable: bool,
-    /// The radio reports its own split on, or did not confirm split off: it may be transmitting on
-    /// VFO B, so nothing may say that it transmits on VFO A.
+    /// The radio itself has just said that split is off and that it is on VFO A, so it transmits
+    /// on VFO A. Absent, which is nearly always, nothing may say where it transmits.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub maybe_split: bool,
+    pub split_off: bool,
 }
 
 /// An ATU press Nexus accepted that did not end in a tune-up the radio took
@@ -2356,8 +2356,8 @@ pub struct RadioStatus {
     /// spots), `None` = simplex. Drives the SPLIT badge.
     #[serde(default)]
     pub split_tx_mhz: Option<f64>,
-    /// The radio's VFO B while split is OFF, as the radio reports it (display only: with split
-    /// off the radio transmits on VFO A, and [`Self::split_tx_mhz`] alone names a split TX dial).
+    /// The radio's VFO B while split is OFF, as the radio reports it (display only:
+    /// [`Self::split_tx_mhz`] alone names a split TX dial).
     /// ABSENT until there is something to say, so every snapshot without it is byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vfo_b: Option<VfoBStatus>,

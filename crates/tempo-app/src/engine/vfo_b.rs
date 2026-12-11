@@ -9,10 +9,11 @@
 //! [`VfoBAnswer::Unreadable`], and the panel says so.
 //!
 //! ## ⛔ Display only
-//! Nothing here is a transmit frequency. `split_tx_mhz` and the licence gate never see it: with
-//! split off the radio transmits on VFO A, whatever VFO B is on.
+//! Nothing here is a transmit frequency: `split_tx_mhz` and the licence gate never see it. And
+//! nothing says where the radio transmits unless the radio itself has just said so
+//! ([`Engine::vfo_b_split_off`]): a split set at the radio is one Nexus may not know of.
 
-use super::Engine;
+use super::{now_unix_secs, Engine, OBSERVED_SPLIT_TTL_SECS, OBSERVED_VFO_TTL_SECS};
 use crate::settings::OperatingMode;
 
 /// Whose VFO B a read is for: the loop reads with the engine lock released, so its answer
@@ -38,6 +39,9 @@ pub struct VfoBReadback {
     hz: Option<u64>,
     mode: Option<String>,
     unreadable: bool,
+    /// When (unix secs) this started: a split or VFO the radio reported by then may be another
+    /// radio's, or from before a split of Nexus's own or a lost link.
+    since: u64,
 }
 
 impl Engine {
@@ -59,6 +63,7 @@ impl Engine {
         if !wanted || self.vfo_b.owner != Some(owner) {
             self.vfo_b = VfoBReadback {
                 owner: Some(owner),
+                since: now_unix_secs(),
                 ..Default::default()
             };
         }
@@ -80,6 +85,7 @@ impl Engine {
                 self.vfo_b = VfoBReadback {
                     owner: Some(ask.owner),
                     unreadable: true,
+                    since: self.vfo_b.since,
                     ..Default::default()
                 }
             }
@@ -100,18 +106,32 @@ impl Engine {
         {
             return None;
         }
-        // The radio says it is split, or Nexus's split off went unconfirmed: the panel must not
-        // say the transmit dial is A.
-        let maybe_split = self.split_unknown || self.observed_split.is_some_and(|(on, _, _)| on);
-        if b.hz.is_none() && !b.unreadable && !maybe_split {
+        let split_off = self.vfo_b_split_off();
+        if b.hz.is_none() && !b.unreadable && !split_off {
             return None;
         }
         Some(crate::dto::VfoBStatus {
             mhz: b.hz.map(|hz| hz as f64 / 1e6),
             mode: b.hz.and(b.mode.clone()),
             unreadable: b.unreadable,
-            maybe_split,
+            split_off,
         })
+    }
+
+    /// Has the radio itself just said that split is off AND that it is on VFO A? Only then does
+    /// it transmit on VFO A for certain. Both are Hamlib reads the radio answers itself, the
+    /// split's only with split detection on; everything else (no such reading, an old one, or one
+    /// a long over has let go old) is not knowing.
+    fn vfo_b_split_off(&self) -> bool {
+        let now = now_unix_secs();
+        let fresh = |at: u64, ttl: u64| at > self.vfo_b.since && now.saturating_sub(at) <= ttl;
+        self.settings.split_detect_enabled
+            && !self.split_unknown
+            && !self.vfo_dirty
+            && matches!(self.observed_split,
+                Some((false, _, at)) if fresh(at, OBSERVED_SPLIT_TTL_SECS))
+            && matches!(self.observed_vfo,
+                Some((false, at)) if fresh(at, OBSERVED_VFO_TTL_SECS))
     }
 }
 
@@ -167,20 +187,68 @@ mod tests {
         assert!(e.vfo_b_ask().is_none(), "on B: the dial is VFO B");
     }
 
-    /// Split set at the radio's own front panel: nothing here may say it transmits on VFO A.
+    /// ⛔ WHERE THE RADIO TRANSMITS IS TOLD ONLY WHEN THE RADIO HAS JUST SAID IT: split off, and
+    /// on VFO A. A split set at the radio is one Nexus does not see unless split detection is on.
     #[test]
-    fn a_split_the_radio_reports_or_one_not_confirmed_off_is_told() {
-        let mut e = on_phone();
-        let ask = e.vfo_b_ask().unwrap();
-        e.observe_vfo_b(ask, VfoBAnswer::Hz(7_025_100));
-        assert!(!e.snapshot().radio.vfo_b.unwrap().maybe_split);
-        e.observe_rig_split(true, None);
-        assert!(e.snapshot().radio.vfo_b.unwrap().maybe_split);
-        e.observe_rig_split(false, None);
-        assert!(!e.snapshot().radio.vfo_b.unwrap().maybe_split);
-        e.split_unknown = true;
-        e.vfo_b_ask();
-        assert!(e.snapshot().radio.vfo_b.unwrap().maybe_split);
+    fn split_off_is_told_only_while_the_radio_itself_says_so() {
+        fn told(e: &Engine) -> bool {
+            e.snapshot().radio.vfo_b.is_some_and(|b| b.split_off)
+        }
+        /// On Phone with a VFO B read, the radio having just said: split off, on VFO A.
+        fn said() -> Engine {
+            let mut e = on_phone();
+            e.settings.split_detect_enabled = true;
+            let ask = e.vfo_b_ask().unwrap();
+            e.observe_vfo_b(ask, VfoBAnswer::Unreadable);
+            e.vfo_b.since -= 60; // on this screen for a minute
+            e.observe_rig_split(false, None);
+            e.observe_rig_vfo(false);
+            e
+        }
+        assert!(told(&said()), "control");
+
+        let not: [(&str, fn(&mut Engine)); 12] = [
+            ("split detection off", |e| {
+                e.settings.split_detect_enabled = false
+            }),
+            ("split never read", |e| e.observed_split = None),
+            ("VFO never read", |e| e.observed_vfo = None),
+            ("the radio is in split", |e| e.observe_rig_split(true, None)),
+            ("the radio is on VFO B", |e| e.observe_rig_vfo(true)),
+            ("a split reading gone old", |e| {
+                e.observed_split.as_mut().unwrap().2 -= OBSERVED_SPLIT_TTL_SECS + 1
+            }),
+            ("a VFO reading gone old", |e| {
+                e.observed_vfo.as_mut().unwrap().1 -= OBSERVED_VFO_TTL_SECS + 1
+            }),
+            (
+                "an old split reading, held for the licence gate by a key",
+                |e| {
+                    e.hold_observed_split_age(true);
+                    e.observed_split.as_mut().unwrap().2 -= OBSERVED_SPLIT_TTL_SECS + 1;
+                    *e.observed_split_held_since.as_mut().unwrap() -= OBSERVED_SPLIT_TTL_SECS + 1;
+                },
+            ),
+            ("Nexus's split off, not confirmed", |e| {
+                e.split_unknown = true
+            }),
+            ("an A/B press not written yet", |e| e.vfo_dirty = true),
+            ("Nexus's split on, then off, and not read since", |e| {
+                e.split_tx_mhz = Some(7.21);
+                e.vfo_b_ask();
+                e.split_tx_mhz = None;
+                e.vfo_b_ask();
+            }),
+            ("the link lost and back, and not read since", |e| {
+                e.forget_vfo_b();
+                e.vfo_b_ask();
+            }),
+        ];
+        for (what, change) in not {
+            let mut e = said();
+            change(&mut e);
+            assert!(!told(&e), "{what}");
+        }
     }
 
     #[test]

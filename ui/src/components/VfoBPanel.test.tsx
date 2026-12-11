@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
 // THE VFO B PANEL (#649): with split on it is the transmit dial; with split off it is the radio's
-// own VFO B, and it says the radio transmits on VFO A. No reading is a dash with the reason in words.
+// own VFO B. It says that the radio transmits on VFO A only when the radio itself has just said that split
+// is off; otherwise nothing about where it transmits. No reading is a dash with the reason in words.
 import { describe, it, expect, afterEach } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { VfoBPanel } from './VfoBPanel'
@@ -24,10 +25,13 @@ function panel(radio: Partial<Radio>) {
     tags: [...container.querySelectorAll('.radio-vfo-tag')].map((e) => e.textContent),
     note: q('.radio-vfo-note')?.textContent ?? null,
     why: q('.radio-vfo-why')?.textContent ?? null,
+    noteTitle: q('.radio-vfo-note')?.getAttribute('title') ?? null,
+    text: container.textContent,
     strip: q('[data-testid="strip"]'),
   }
 }
 const SPLIT_OFF = 'Split off: TX on VFO A'
+const NO_SPLIT = 'No split: the rig transmits on VFO A’s frequency.'
 
 describe('the VFO B panel', () => {
   it('split on: the transmit dial, as it always was, whatever VFO B last read', () => {
@@ -40,12 +44,14 @@ describe('the VFO B panel', () => {
     expect(p.strip).not.toBeNull()
   })
 
-  it('split off: the radio’s VFO B and its own mode, and that the radio transmits on VFO A', () => {
-    const p = panel({ vfoB: { mhz: 7.0251, mode: 'CW', unreadable: false } })
+  it('split off, and the radio has just said so: its VFO B and mode, and that it transmits on VFO A', () => {
+    const p = panel({ vfoB: { mhz: 7.0251, mode: 'CW', unreadable: false, splitOff: true } })
     expect(p.digits).toBe('7.0251')
     expect(p.off).toBe(false)
     expect(p.tags).toEqual(['CW'])
     expect(p.note).toBe(SPLIT_OFF)
+    expect(p.title).toBe(NO_SPLIT)
+    expect(p.noteTitle).toBe(NO_SPLIT)
   })
 
   it('a VFO B whose mode the radio does not give shows none, never VFO A’s', () => {
@@ -54,11 +60,20 @@ describe('the VFO B panel', () => {
     expect(p.tags).toEqual([])
   })
 
-  it('a split set at the radio itself is never called VFO A transmit', () => {
-    const p = panel({ vfoB: { mhz: 7.0251, unreadable: false, maybeSplit: true } })
-    expect(p.digits).toBe('7.0251')
+  // Split set at the radio itself is one Nexus may not see: nothing may say where the radio transmits.
+  it.each([
+    ['a VFO B read, split not known', { vfoB: { mhz: 7.0251, mode: 'CW', unreadable: false } }],
+    ['VFO B unreadable', { vfoB: { unreadable: true } }],
+    ['nothing read yet', {}],
+    ['CAT not answering', { catOk: false, vfoB: { unreadable: true, splitOff: true } }],
+    ['no CAT at all', { catOk: null, vfoB: { unreadable: true, splitOff: true } }],
+    ['on VFO B', { activeVfo: 'B', vfoB: { unreadable: false, splitOff: true } }],
+  ])('where the radio transmits is not stated: %s', (_, radio) => {
+    const p = panel(radio as Partial<Radio>)
     expect(p.note).toBe('TX when split')
-    expect(p.title).toBeNull()
+    expect(p.noteTitle).toBeNull()
+    expect(p.text).not.toContain(SPLIT_OFF)
+    expect(p.title ?? '').not.toContain('VFO A')
   })
 
   it.each([
@@ -73,12 +88,5 @@ describe('the VFO B panel', () => {
     expect(p.why).toBe(why)
     expect(p.title).toBe(why)
     expect(p.tags).toEqual([])
-  })
-
-  it('on VFO B, nothing says the radio transmits on A', () => {
-    const p = panel({ activeVfo: 'B', vfoB: { mhz: 7.0251, unreadable: false } })
-    expect(p.digits).toBe('—')
-    expect(p.note).toBeNull()
-    expect(p.title).not.toContain('VFO A')
   })
 })

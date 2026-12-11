@@ -138,13 +138,15 @@
 .radio-vfo-read[data-off] {
   color: var(--text-faint);
 }
-/* Why there is no frequency: what the row has left, cut short before it runs over (the tooltip has it whole). */
+/* Why there is no frequency: whole in what the row has left, on two lines where one is too short. */
 .radio-vfo-why {
+  align-self: center;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-family: var(--font-sans);
   font-size: var(--fs-label);
   font-weight: 400;
+  line-height: 1.2;
+  white-space: normal;
 }
 .radio-vfo-unit {
   font-size: var(--fs-label);

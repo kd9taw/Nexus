@@ -12327,7 +12327,7 @@ impl RadioLoop {
                 // confirms CAT at once skips the confirmation reset, and the last radio's answer
                 // would dress this one's cached VFO up as a reading.
                 self.vfo_read_native = None;
-                self.vfo_b.reconnected();
+                self.vfo_b = Default::default();
                 self.cat_dead_probes = 0;
                 if !only_silence {
                     self.cat_rebuild_backoff_ms = CAT_REBUILD_BACKOFF_MS;
@@ -13726,7 +13726,7 @@ impl RadioLoop {
                     self.func_state = [None; N_FUNCS];
                     self.tuner_probed = false;
                     self.vfo_read_native = None;
-                    self.vfo_b.reconnected();
+                    self.vfo_b = Default::default();
                     self.split_detect = None;
                     self.level_supported = [None; N_LEVELS];
                     self.level_misses = [0; N_LEVELS];
@@ -13914,7 +13914,7 @@ impl RadioLoop {
                             self.func_state = [None; N_FUNCS];
                             self.tuner_probed = false;
                             self.vfo_read_native = None;
-                            self.vfo_b.reconnected();
+                            self.vfo_b = Default::default();
                             self.split_detect = None;
                             self.level_supported = [None; N_LEVELS];
                             self.level_misses = [0; N_LEVELS];
@@ -14971,19 +14971,15 @@ impl RadioLoop {
                             match self.vfo_read_native {
                                 None => {
                                     // Could not ask → "cannot". Silence is not permission.
-                                    let (native, vfo_b) =
-                                        rig.read_vfo_capability().unwrap_or_default();
-                                    self.vfo_read_native = Some(native);
-                                    self.vfo_b.caps = Some(vfo_b);
+                                    self.vfo_read_native =
+                                        Some(rig.read_vfo_capability().unwrap_or(false));
                                 }
                                 Some(true) => {
                                     // `None` = a reply that is not plainly VFO A or B (a
                                     // Main/Sub rig, `MEM`, a rejection, a link hiccup). It
                                     // leaves the indicator alone rather than inventing a
                                     // selection — absent is not "A".
-                                    self.vfo_b.vfo_asked = true;
                                     if let Some(vfo_b) = rig.read_vfo() {
-                                        self.vfo_b.on_vfo_b = Some(vfo_b);
                                         engine_lock(engine).observe_rig_vfo(vfo_b);
                                     }
                                 }
@@ -15533,19 +15529,13 @@ impl RadioLoop {
                     && !self.sub_hand.selected()
                     && native.is_none_or(|d| !d.key_held());
                 if let Some(ask) = ask.filter(|_| due && quiet) {
-                    self.vfo_b.of_radio(ask);
                     use tempo_app::engine::vfo_b::VfoBAnswer;
                     let tci = self.rigctld_proc.as_ref().and_then(CatDaemon::tci);
-                    let hamlib_link = self.rigctld_proc.as_ref().is_none_or(CatDaemon::is_hamlib);
                     // What was read, as many answers as came; `None` = this radio cannot be read.
                     let answers: Option<Vec<VfoBAnswer>> = if let Some(d) = native {
                         // By name on the wire (`25 01`, `26 01`), one a read.
-                        (!self.vfo_b.gave_up()).then(|| {
-                            let mode = self.vfo_b.take_mode_turn();
-                            let answer = d.read_vfo_b(mode);
-                            self.vfo_b.count(answer.is_some());
-                            answer.into_iter().collect()
-                        })
+                        let read = self.vfo_b.read(|mode| d.read_vfo_b(mode));
+                        read.map(|answer| answer.into_iter().collect())
                     } else if let Some(d) = tci {
                         // What the SDR program has already said of it: nothing is sent.
                         Some(d.vfo_b_hz().map(VfoBAnswer::Hz).into_iter().collect())
@@ -15557,16 +15547,10 @@ impl RadioLoop {
                             let hz = r.dial_hz.map(VfoBAnswer::Hz);
                             hz.into_iter().chain(r.mode.map(VfoBAnswer::Mode)).collect()
                         })
-                    } else if !hamlib_link {
-                        None
                     } else {
-                        match (self.vfo_b.may_ask(self.vfo_read_native), rig.control_addr()) {
-                            (Some(true), Some(addr)) => {
-                                Some(self.vfo_b.read_hamlib(addr).into_iter().collect())
-                            }
-                            (Some(false), _) => None,
-                            _ => Some(Vec::new()), // not known yet
-                        }
+                        // Any other radio. Hamlib is not asked by VFO name: on some radios it
+                        // would select VFO B to read it.
+                        None
                     };
                     self.vfo_b.last_read = Some(now);
                     let mut eng = engine_lock(engine);
@@ -51665,7 +51649,7 @@ mod tests {
         rig: Rig,
         daemon: Option<CatDaemon>,
         n: usize,
-        before: fn(&mut RadioLoop),
+        mut before: impl FnMut(&mut RadioLoop) + Send + 'static,
     ) {
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let eng = Arc::clone(engine);

@@ -90,6 +90,7 @@ use super::scope::ScopeSweep;
 use crate::dualrx::ReceiverId;
 use crate::rigctld_server::{serve_connection, RigBackend, SetFault};
 use tempo_app::engine::sub_readback::{SubItem, SubReadRoute, SubReading};
+use tempo_app::engine::vfo_b::VfoBAnswer;
 
 /// ⛔ A KEY AND A SUB WINDOW NEVER OVERLAP, WHICHEVER COMES FIRST. One word holds both sides, and
 /// each side claims it in ONE read-modify-write that looks at the other side's bits: a key is
@@ -1251,29 +1252,29 @@ impl CivBackend {
     /// VFO B's frequency, or its mode: the VFO that is not selected (`25 01`, `26 01`; the Sub on
     /// the radios whose `25`/`26` name a receiver), which is where [`RigBackend::set_split_freq`]
     /// writes the split TX dial. Named on the wire: nothing on the radio moves.
-    pub(crate) fn read_vfo_b(&self, mode: bool) -> Option<tempo_app::engine::vfo_b::VfoBAnswer> {
-        use tempo_app::engine::vfo_b::VfoBAnswer;
+    ///
+    /// The error says why there is none: [`CivError::Nak`] = the radio refused, or answered with
+    /// no frequency or mode in it; anything else = it did not answer.
+    pub(crate) fn read_vfo_b(&self, mode: bool) -> Result<VfoBAnswer, CivError> {
         const OTHER: u8 = 0x01;
         if mode {
-            let f = self
-                .read(
-                    commands::read_band_mode(self.addr, OTHER),
-                    0x26,
-                    Some(OTHER),
-                )
-                .ok()?;
-            let (m, _) = commands::parse_band_mode(&f, OTHER)?;
-            let data = commands::parse_band_data_mode(&f, OTHER);
-            return Some(VfoBAnswer::Mode(sub_mode_name(m, data)));
-        }
-        let f = self
-            .read(
-                commands::read_band_freq(self.addr, OTHER),
-                0x25,
+            let f = self.read(
+                commands::read_band_mode(self.addr, OTHER),
+                0x26,
                 Some(OTHER),
-            )
-            .ok()?;
-        commands::parse_unselected_freq(&f, self.model).map(VfoBAnswer::Hz)
+            )?;
+            let (m, _) = commands::parse_band_mode(&f, OTHER).ok_or(CivError::Nak)?;
+            let data = commands::parse_band_data_mode(&f, OTHER);
+            return Ok(VfoBAnswer::Mode(sub_mode_name(m, data)));
+        }
+        let f = self.read(
+            commands::read_band_freq(self.addr, OTHER),
+            0x25,
+            Some(OTHER),
+        )?;
+        commands::parse_unselected_freq(&f, self.model)
+            .map(VfoBAnswer::Hz)
+            .ok_or(CivError::Nak)
     }
 
     /// ⭐ READ THE SUB BACK: the `items` asked for — its dial, mode, S-meter and the receive
@@ -2687,7 +2688,7 @@ impl CivDaemon {
 
     /// Read VFO B's frequency or mode — see `CivBackend::read_vfo_b`. The radio loop calls it at
     /// receive time only.
-    pub fn read_vfo_b(&self, mode: bool) -> Option<tempo_app::engine::vfo_b::VfoBAnswer> {
+    pub fn read_vfo_b(&self, mode: bool) -> Result<VfoBAnswer, CivError> {
         self.civ.read_vfo_b(mode)
     }
 

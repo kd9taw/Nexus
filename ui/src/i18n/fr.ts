@@ -11384,7 +11384,7 @@ export const FR: PartialCatalog = {
   "radio.contact.empty": "Saisissez un indicatif dans la ligne du log pour voir la station ici.",
   "radio.vfo.txWhenSplit": "TX en split",
   "radio.vfo.noSplit": "Pas de split : le poste émet sur la fréquence du VFO A.",
-  "radio.vfo.splitOff": "Split désactivé : TX sur VFO A",
+  "radio.vfo.splitOff": "Sans split : TX VFO A",
   "radio.vfo.b.unreadable": "Nexus ne peut pas lire le VFO B sur ce poste ou cette connexion",
   "radio.vfo.b.notYet": "Pas encore lu",
   "radio.vfo.b.noCat": "Pas de connexion CAT",

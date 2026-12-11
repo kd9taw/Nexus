@@ -138,7 +138,7 @@ const CAT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// `TcpStream::connect` does) but each within [`CAT_CONNECT_TIMEOUT`]. A connect nobody answers
 /// is `TimedOut` with words saying so; every other failure (a refused port, an unresolvable name)
 /// is returned as the OS gave it, so a local rigctld that is not running reads as it always has.
-pub(crate) fn connect_cat(addr: &str) -> std::io::Result<TcpStream> {
+fn connect_cat(addr: &str) -> std::io::Result<TcpStream> {
     use std::net::ToSocketAddrs;
     let mut last = None;
     for at in addr.to_socket_addrs()? {
@@ -528,7 +528,7 @@ fn rprt_error(what: &str, reply: &str) -> std::io::Error {
 /// (`14074000`); wfview's prints Hamlib's `%lf` form (`14074000.000000`), which Hamlib's NET
 /// client reads as a double, so it is read as one here too and rounded to the Hz. The bounds are
 /// the broker's for an `F` it is sent (finite, 0 to 1 THz).
-pub(crate) fn hz_in_line(line: &str) -> Option<u64> {
+fn hz_in_line(line: &str) -> Option<u64> {
     let hz = line.trim().parse::<f64>().ok()?;
     (hz.is_finite() && (0.0..=1e12).contains(&hz)).then(|| hz.round() as u64)
 }
@@ -3265,16 +3265,10 @@ impl Rig {
         let reply = self.command_multiline("\\dump_caps\n").ok()?;
         crate::baud_ladder::parse_caps(&reply).rfpower_floor_milli
     }
-    ///
-    /// With it, off the same reply, whether Hamlib can name a VFO to the radio
-    /// ([`crate::vfo_b::VfoBCaps`]).
-    pub fn read_vfo_capability(&mut self) -> Option<(bool, crate::vfo_b::VfoBCaps)> {
+    pub fn read_vfo_capability(&mut self) -> Option<bool> {
         self.control.as_ref()?;
         let reply = self.command_multiline("\\dump_caps\n").ok()?;
-        Some((
-            crate::baud_ladder::parse_caps(&reply).vfo_read_native,
-            crate::vfo_b::VfoBCaps::parse(&reply),
-        ))
+        Some(crate::baud_ladder::parse_caps(&reply).vfo_read_native)
     }
     /// Set RIT (receive incremental tuning) offset in Hz; enabling RIT first (0 = off).
     pub fn set_rit(&mut self, hz: i32) -> std::io::Result<()> {

@@ -925,6 +925,11 @@ pub(crate) mod tests_support {
         pub drop_split_writes: u32,
         /// Fault injection — the next N split writes, the same frames, are answered NG (`FA`).
         pub nak_split_writes: u32,
+        /// Fault injection — the next N READS of the unselected VFO (`25 01`, `26 01` with no
+        /// value) get no answer.
+        pub drop_vfo_b_reads: u32,
+        /// Fault injection — the next N of the same reads are answered NG (`FA`).
+        pub nak_vfo_b_reads: u32,
         /// Fault injection — the next N PTT writes (`1C 00 <on>`) get no answer at all: a radio
         /// that may have keyed and whose ack was lost. Otherwise this fixture answers PTT NG, as
         /// it answers every command it does not script.
@@ -1071,6 +1076,17 @@ pub(crate) mod tests_support {
         if cmd == 0x17 && data != [0xFF] && r.nak_cw_writes > 0 {
             r.nak_cw_writes -= 1;
             return Some((0xFA, Vec::new()));
+        }
+        // See `Regs::drop_vfo_b_reads` and `Regs::nak_vfo_b_reads`.
+        if (cmd == 0x25 || cmd == 0x26) && data == [0x01] {
+            if r.drop_vfo_b_reads > 0 {
+                r.drop_vfo_b_reads -= 1;
+                return Some((SILENT, Vec::new()));
+            }
+            if r.nak_vfo_b_reads > 0 {
+                r.nak_vfo_b_reads -= 1;
+                return Some((0xFA, Vec::new()));
+            }
         }
         // See `Regs::drop_split_writes` and `Regs::nak_split_writes`.
         let split_write = match cmd {
@@ -1625,6 +1641,8 @@ pub(crate) mod tests_support {
                         nak_data_writes: 0,
                         drop_split_writes: 0,
                         nak_split_writes: 0,
+                        drop_vfo_b_reads: 0,
+                        nak_vfo_b_reads: 0,
                         drop_ptt_writes: 0,
                         ack_ptt: false,
                         nak_cw_writes: 0,

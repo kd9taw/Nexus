@@ -11367,7 +11367,7 @@ export const JA: PartialCatalog = {
   "radio.contact.empty": "ログ行にコールサインを入力すると、ここに局の情報が表示されます。",
   "radio.vfo.txWhenSplit": "スプリット時の TX",
   "radio.vfo.noSplit": "スプリットなし：無線機は VFO A の周波数で送信します。",
-  "radio.vfo.splitOff": "スプリットオフ：VFO A で TX",
+  "radio.vfo.splitOff": "スプリット切:TX VFO A",
   "radio.vfo.b.unreadable": "この無線機または接続では、Nexus は VFO B を読み取れません",
   "radio.vfo.b.notYet": "まだ読み取っていません",
   "radio.vfo.b.noCat": "CAT 接続なし",

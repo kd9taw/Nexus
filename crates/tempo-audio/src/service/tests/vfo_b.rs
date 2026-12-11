@@ -1,32 +1,18 @@
 //! THE RADIO'S VFO B ON THE PHONE AND CW SCREENS (#649): the loop reads it at receive time, with
-//! split off, and by name, so the radio is never moved to read it.
+//! split off, from a radio that names its VFO B on the wire, so the radio is never moved to read it.
 
 use super::*;
-use crate::vfo_b::tests::server;
+use crate::civ::commands::IcomModel;
 use tempo_app::dto::VfoBStatus;
 
-/// A radio behind Hamlib's `rigctld` whose frequency can be read by VFO name; `caps` = its
-/// "Targetable features", `vfo` = its answer to `v`, `b` = its answer to `f VFOB`.
-fn radio(
-    caps: &'static str,
-    vfo: &'static str,
-    b: &'static str,
-) -> (String, Arc<Mutex<Vec<String>>>) {
-    server(move |l| {
-        Some(match l {
-            "\\dump_caps" => {
-                format!("Can get VFO:\tY\nTargetable features: {caps}\nCan get Split VFO:\tE\n")
-            }
-            "v" => format!("{vfo}\n"),
-            "\\chk_vfo" => "1\n".to_string(),
-            "f" => "7200000\n".to_string(),
-            "m" => "CW\n500\n".to_string(),
-            "t" => "0\n".to_string(),
-            "f VFOB" => format!("{b}\n"),
-            "m VFOB" => "CW\n500\n".to_string(),
-            _ => "RPRT 0\n".to_string(),
-        })
-    })
+/// An IC-7300 on Nexus's own CI-V that keys when told to, its VFO B on 7.0251 MHz.
+fn icom() -> (CivDaemon, Rig, Arc<Mutex<Regs>>) {
+    let (d, rig, regs) = civ_daemon_rig_at(0x94, IcomModel::Ic7300);
+    let mut r = regs.lock().unwrap();
+    r.unselected_hz = 7_025_100;
+    r.ack_ptt = true;
+    drop(r);
+    (d, rig, regs)
 }
 
 fn station(model: u32, section: &str) -> Arc<Mutex<Engine>> {
@@ -43,23 +29,13 @@ fn shown(engine: &Arc<Mutex<Engine>>) -> Option<VfoBStatus> {
     engine.lock().unwrap().snapshot().radio.vfo_b
 }
 
-/// Every line that could have moved the radio off VFO A or split it, or read its mode through it.
-fn moving(log: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
-    let log = log.lock().unwrap();
-    log.iter()
-        .filter(|l| {
-            let verb = l.split_whitespace().next().unwrap_or("");
-            matches!(verb, "V" | "S" | "I" | "X" | "G" | "W") || verb.starts_with("\\get_vfo_info")
-        })
-        .cloned()
-        .collect()
+/// A frame that asks for VFO B.
+fn asks((cmd, data): &(u8, Vec<u8>)) -> bool {
+    (*cmd == 0x25 || *cmd == 0x26) && data.as_slice() == [0x01]
 }
 
-fn named(log: &Arc<Mutex<Vec<String>>>) -> usize {
-    let log = log.lock().unwrap();
-    log.iter()
-        .filter(|l| matches!(l.as_str(), "f VFOB" | "m VFOB"))
-        .count()
+fn reads(regs: &Arc<Mutex<Regs>>) -> usize {
+    regs.lock().unwrap().log.iter().filter(|f| asks(f)).count()
 }
 
 fn connected(s: &mut RadioLoop) {
@@ -67,143 +43,367 @@ fn connected(s: &mut RadioLoop) {
     s.rig_keyed = false;
 }
 
+/// …with a read due on every tick, so only the scene itself can stop one.
+fn always_due(s: &mut RadioLoop) {
+    connected(s);
+    s.vfo_b.last_read = None;
+}
+
+/// Over Hamlib a radio's VFO B is not read by name at all: on some radios Hamlib would select it
+/// to read it. The panel says why it has none.
 #[test]
-fn a_hamlib_radio_shows_its_vfo_b_with_split_off_and_is_never_moved_to_read_it() {
+fn a_hamlib_radio_is_never_asked_for_its_vfo_b_and_the_panel_says_so() {
+    use std::io::{BufRead, BufReader, Write};
     for section in ["phone", "cw"] {
-        let (addr, log) = radio("FREQ", "VFOA", "7025100");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let log = Arc::new(Mutex::new(Vec::<String>::new()));
+        let connections = Arc::new(Mutex::new(0));
+        let (seen, made) = (Arc::clone(&log), Arc::clone(&connections));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                *made.lock().unwrap() += 1;
+                let seen = Arc::clone(&seen);
+                std::thread::spawn(move || {
+                    for line in BufReader::new(stream.try_clone().unwrap()).lines() {
+                        let Ok(line) = line else { return };
+                        let reply = match line.as_str() {
+                            "\\dump_caps" => {
+                                "Can get VFO:\tY\nTargetable features: FREQ MODE\nCan get Split VFO:\tE\n"
+                            }
+                            "v" => "VFOA\n",
+                            "\\chk_vfo" => "1\n",
+                            "f" => "7200000\n",
+                            "f VFOB" => "7025100\n",
+                            "m" | "m VFOB" => "CW\n500\n",
+                            "t" => "0\n",
+                            _ => "RPRT 0\n",
+                        };
+                        seen.lock().unwrap().push(line);
+                        if stream.write_all(reply.as_bytes()).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
         let engine = station(1035, section);
         ticks_20ms(&engine, Rig::rigctld(&addr), None, 1_000, connected); // 20 s
-        let b = shown(&engine).unwrap_or_else(|| panic!("{section}: {:?}", log.lock().unwrap()));
-        assert_eq!(b.mhz, Some(7.0251), "{section}: {:?}", log.lock().unwrap());
-        assert_eq!(b.mode, None, "a mode Hamlib would move the radio for");
-        assert_eq!(moving(&log), Vec::<String>::new(), "{section}");
+        let b = shown(&engine).unwrap_or_else(|| panic!("{section}: says why"));
+        assert!(b.unreadable && b.mhz.is_none(), "{section}: {b:?}");
+        let log = log.lock().unwrap();
         assert!(
-            (2..=10).contains(&named(&log)),
-            "{section}: {} reads in 20 s",
-            named(&log)
+            log.iter().any(|l| l == "v"),
+            "control: the loop ran: {log:?}"
         );
-        let e = engine.lock().unwrap();
-        assert_eq!(e.split_tx_mhz(), None, "no transmit dial came of it");
-    }
-}
-
-#[test]
-fn a_radio_that_names_the_mode_shows_it_too() {
-    let (addr, log) = radio("FREQ MODE", "VFOA", "7025100");
-    let engine = station(1035, "phone");
-    ticks_20ms(&engine, Rig::rigctld(&addr), None, 1_000, connected);
-    let b = shown(&engine).expect("read");
-    assert_eq!((b.mhz, b.mode.as_deref()), (Some(7.0251), Some("CW")));
-    assert_eq!(moving(&log), Vec::<String>::new());
-}
-
-#[test]
-fn a_radio_that_cannot_be_read_unmoved_is_not_asked_and_one_that_refuses_is_left_alone() {
-    // Hamlib cannot name a VFO to it; it does not say A or B; it refuses.
-    for (caps, vfo, b, reads) in [
-        ("NONE", "VFOA", "7025100", 0),
-        ("FREQ", "Main", "7025100", 0),
-        ("FREQ", "VFOA", "RPRT -11", 3),
-    ] {
-        let (addr, log) = radio(caps, vfo, b);
-        let engine = station(1035, "phone");
-        ticks_20ms(&engine, Rig::rigctld(&addr), None, 1_500, connected); // 30 s
-        let shown = shown(&engine).unwrap_or_else(|| panic!("{caps}/{vfo}/{b}: says why"));
-        assert!(shown.unreadable && shown.mhz.is_none(), "{caps}/{vfo}/{b}");
-        assert_eq!(named(&log), reads, "{caps}/{vfo}/{b}");
-        assert_eq!(moving(&log), Vec::<String>::new());
-    }
-}
-
-#[test]
-fn vfo_b_is_never_read_on_the_air_under_split_or_on_another_screen() {
-    // All of it already learned of the radio, so only the scene itself can stop the read.
-    fn learned(s: &mut RadioLoop) {
-        connected(s);
-        s.vfo_read_native = Some(true);
-        s.vfo_b.caps = Some(crate::vfo_b::VfoBCaps {
-            freq: true,
-            mode: true,
-        });
-        s.vfo_b.vfo_asked = true;
-        s.vfo_b.on_vfo_b = Some(false);
-    }
-    let idle: fn(&mut RadioLoop) = learned;
-    let keyed: fn(&mut RadioLoop) = |s| {
-        learned(s);
-        s.rig_keyed = true;
-    };
-    let tuning: fn(&mut RadioLoop) = |s| {
-        learned(s);
-        s.tuning_keyed = true;
-    };
-    fn press_ptt(e: &mut Engine) {
-        e.set_tx_enabled(true);
-        e.set_ptt(true);
-        assert!(e.manual_ptt(), "premise");
-    }
-    type Scene = (
-        &'static str,
-        &'static str,
-        fn(&mut Engine),
-        fn(&mut RadioLoop),
-    );
-    let scenes: [Scene; 6] = [
-        ("nothing", "phone", |_| {}, idle),
-        ("the mic key", "phone", |_| {}, keyed),
-        ("tuning", "phone", |_| {}, tuning),
-        ("Nexus's own PTT", "phone", press_ptt, idle),
-        ("split", "phone", |e| e.request_split(Some(7.21)), idle),
-        ("FT8", "digital", |_| {}, idle),
-    ];
-    for (what, section, set, before) in scenes {
-        let (addr, log) = radio("FREQ MODE", "VFOA", "7025100");
-        let engine = station(1035, section);
-        set(&mut engine.lock().unwrap());
-        ticks_20ms(&engine, Rig::rigctld(&addr), None, 500, before);
-        if what == "nothing" {
-            assert!(named(&log) > 0, "control: the radio is read");
-            continue;
-        }
-        assert_eq!(named(&log), 0, "{what}");
-        if what == "split" {
-            assert_eq!(engine.lock().unwrap().split_tx_mhz(), Some(7.21), "premise");
-        }
-        assert_eq!(shown(&engine).and_then(|b| b.mhz), None, "{what}");
-        assert!(!log.lock().unwrap().is_empty(), "{what}: the loop ran");
+        let moving: Vec<_> = log
+            .iter()
+            .filter(|l| {
+                l.contains("VFOB")
+                    || l.contains("vfo_opt")
+                    || l.starts_with("\\get_vfo_info")
+                    || matches!(l.split(' ').next(), Some("V" | "S" | "I" | "X" | "G" | "W"))
+            })
+            .collect();
+        assert!(moving.is_empty(), "{section}: {moving:?}");
+        assert_eq!(
+            *connections.lock().unwrap(),
+            1,
+            "the one link, the one that keys"
+        );
     }
 }
 
 /// An Icom on Nexus's own CI-V: `25 01` and `26 01` name the VFO that is not selected.
 #[test]
 fn a_native_icom_shows_its_vfo_b_frequency_and_mode_and_never_selects_it() {
-    use crate::civ::commands::IcomModel;
-    let (d, rig, regs) = civ_daemon_rig_at(0x94, IcomModel::Ic7300);
-    regs.lock().unwrap().unselected_hz = 7_025_100;
-    let engine = station(3073, "phone");
-    ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 1_000, connected);
-    let b = shown(&engine).expect("read");
-    assert_eq!((b.mhz, b.mode.as_deref()), (Some(7.0251), Some("LSB")));
-    let log = regs.lock().unwrap().log.clone();
-    let selects: Vec<_> = log
-        .iter()
-        .filter(|(c, d)| *c == 0x07 && !d.is_empty() && d[0] != 0xD0)
-        .collect();
-    assert!(selects.is_empty(), "{selects:02x?}");
-    let reads = count_frames(&regs, (0x25, &[0x01])) + count_frames(&regs, (0x26, &[0x01]));
-    assert!((2..=10).contains(&reads), "{reads} reads in 20 s");
+    for section in ["phone", "cw"] {
+        let (d, rig, regs) = icom();
+        let engine = station(3073, section);
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 1_000, connected); // 20 s
+        let b = shown(&engine).expect("read");
+        assert_eq!((b.mhz, b.mode.as_deref()), (Some(7.0251), Some("LSB")));
+        let log = regs.lock().unwrap().log.clone();
+        let selects: Vec<_> = log
+            .iter()
+            .filter(|(c, d)| *c == 0x07 && !d.is_empty() && d[0] != 0xD0)
+            .collect();
+        assert!(selects.is_empty(), "{selects:02x?}");
+        let n = reads(&regs);
+        assert!((2..=10).contains(&n), "{section}: {n} reads in 20 s");
+        let e = engine.lock().unwrap();
+        assert_eq!(e.split_tx_mhz(), None, "no transmit dial came of it");
+    }
 }
 
-/// …and one on its own CI-V is read no more than that: not while the rig is keyed.
+/// ⛔ One read that gets no answer is the last of that connection: each costs the loop, and so a
+/// key pressed under it, the whole reply deadline.
 #[test]
-fn a_native_icom_is_not_asked_for_vfo_b_while_keyed() {
-    use crate::civ::commands::IcomModel;
-    let (d, rig, regs) = civ_daemon_rig_at(0x94, IcomModel::Ic7300);
-    let engine = station(3073, "cw");
-    ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 500, |s| {
-        connected(s);
-        s.rig_keyed = true;
+fn a_native_icom_that_does_not_answer_is_asked_once_and_one_that_refuses_three_times() {
+    for (silent, n) in [(true, 1), (false, 3)] {
+        let (d, rig, regs) = icom();
+        {
+            let mut r = regs.lock().unwrap();
+            if silent {
+                r.drop_vfo_b_reads = u32::MAX;
+            } else {
+                r.nak_vfo_b_reads = u32::MAX;
+            }
+        }
+        let engine = station(3073, "phone");
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 500, always_due);
+        assert_eq!(reads(&regs), n, "silent: {silent}");
+        let b = shown(&engine).expect("says why");
+        assert!(b.unreadable && b.mhz.is_none(), "silent: {silent}");
+    }
+}
+
+/// A radio that answered for a while and then does not once: the last too.
+#[test]
+fn a_native_icom_that_stops_answering_is_not_asked_again() {
+    let (d, rig, regs) = icom();
+    let engine = station(3073, "phone");
+    let (r, mut tick) = (Arc::clone(&regs), 0);
+    ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 1_000, move |s| {
+        always_due(s);
+        tick += 1;
+        if tick == 500 {
+            let mut r = r.lock().unwrap();
+            r.drop_vfo_b_reads = 1;
+            r.log.clear();
+        }
     });
-    assert_eq!(count_frames(&regs, (0x25, &[0x01])), 0);
-    assert_eq!(count_frames(&regs, (0x26, &[0x01])), 0);
+    assert_eq!(reads(&regs), 1);
+    assert!(shown(&engine).expect("says why").unreadable);
+}
+
+/// ⛔ RECEIVE TIME ONLY: a read due on every tick, and from the moment the radio is keyed, or
+/// about to be, not one more goes out. The scene starts mid-run, on a tick that would have read.
+#[test]
+fn a_native_icom_is_never_asked_for_vfo_b_once_a_key_is_down_or_coming() {
+    type Scene = (
+        &'static str,
+        &'static str,
+        bool,
+        fn(&mut Engine),
+        fn(&mut RadioLoop),
+    );
+    let no: fn(&mut RadioLoop) = |_| {};
+    let scenes: [Scene; 7] = [
+        ("nothing", "phone", false, |_| {}, no),
+        (
+            "the mic key",
+            "phone",
+            false,
+            |_| {},
+            |s| s.rig_keyed = true,
+        ),
+        ("tuning", "phone", false, |_| {}, |s| s.tuning_keyed = true),
+        (
+            "a PTT press",
+            "phone",
+            true,
+            |e| {
+                e.set_ptt(true);
+                assert!(e.manual_ptt(), "premise");
+            },
+            no,
+        ),
+        (
+            "a Tune press",
+            "phone",
+            true,
+            |e| {
+                e.set_tune(true);
+                assert!(e.tuning(), "premise");
+            },
+            no,
+        ),
+        ("split", "phone", false, |e| e.request_split(Some(7.21)), no),
+        (
+            "an FT8 slot",
+            "phone",
+            false,
+            |e| e.set_operating_mode("digital", false),
+            no,
+        ),
+    ];
+    for (what, section, keys, press, hold) in scenes {
+        let (d, rig, regs) = icom();
+        let engine = station(3073, section);
+        engine.lock().unwrap().set_tx_enabled(true);
+        let (r, eng) = (Arc::clone(&regs), Arc::clone(&engine));
+        let mut pressed = false;
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 400, move |s| {
+            let held = s.rig_keyed;
+            always_due(s);
+            s.rig_keyed = held && pressed;
+            // Once reads are running: the last tick's read went out.
+            if !pressed && r.lock().unwrap().log.iter().filter(|f| asks(f)).count() >= 20 {
+                pressed = true;
+                r.lock().unwrap().log.clear();
+                press(&mut eng.lock().unwrap());
+            }
+            if pressed {
+                hold(s);
+            }
+        });
+        let log = regs.lock().unwrap().log.clone();
+        let n = log.iter().filter(|f| asks(f)).count();
+        if what == "nothing" {
+            assert!(n > 20, "control: still read: {n}");
+            continue;
+        }
+        assert_eq!(n, 0, "{what}: {log:02x?}");
+        assert!(!log.is_empty(), "{what}: the loop ran on");
+        if keys {
+            assert!(log.contains(&(0x1C, vec![0x00, 0x01])), "{what}: keyed");
+        }
+    }
+}
+
+/// …nor while a CW message Nexus is sending through the radio is on the air, its word gaps too.
+#[test]
+fn a_native_icom_is_not_asked_for_vfo_b_while_cw_is_sending() {
+    let (d, rig, regs) = icom();
+    let engine = station(3073, "cw");
+    engine.lock().unwrap().set_tx_enabled(true);
+    let (r, eng) = (Arc::clone(&regs), Arc::clone(&engine));
+    let sent = Arc::new(Mutex::new(0)); // the frames that went out while it was sending
+    let (end, mut pressed) = (Arc::clone(&sent), false);
+    ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 600, move |s| {
+        always_due(s);
+        let mut e = eng.lock().unwrap();
+        if !pressed && r.lock().unwrap().log.iter().filter(|f| asks(f)).count() >= 20 {
+            pressed = true;
+            r.lock().unwrap().log.clear();
+            e.send_cw("CQ CQ TEST");
+            assert!(e.cw_sending(), "premise");
+        } else if pressed && e.cw_sending() {
+            *end.lock().unwrap() = r.lock().unwrap().log.len();
+        }
+    });
+    let log = regs.lock().unwrap().log.clone();
+    let sending = &log[..*sent.lock().unwrap()];
+    let words = sending.iter().filter(|f| f.0 == 0x17).count();
+    assert!(words >= 2, "premise: word by word: {sending:02x?}");
+    assert!(!sending.iter().any(asks), "{sending:02x?}");
+    assert!(log.iter().any(asks), "control: read again after it");
+}
+
+/// …nor while another program holds the radio keyed through Nexus's CAT port.
+#[test]
+fn a_native_icom_is_not_asked_for_vfo_b_while_another_program_holds_the_key() {
+    let (d, rig, regs) = icom();
+    let mut program = Rig::rigctld(&format!("127.0.0.1:{}", d.local_addr().port()));
+    let engine = station(3073, "phone");
+    let (r, mut pressed) = (Arc::clone(&regs), false);
+    ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 400, move |s| {
+        always_due(s);
+        if !pressed && r.lock().unwrap().log.iter().filter(|f| asks(f)).count() >= 20 {
+            pressed = true;
+            program.ptt(true).unwrap();
+            r.lock().unwrap().log.clear();
+        }
+    });
+    assert_eq!(reads(&regs), 0);
+    assert!(!regs.lock().unwrap().log.is_empty(), "the loop ran on");
+}
+
+/// A radio that takes `reply` to answer a VFO B read, and tells `out` as each goes out.
+struct SlowB {
+    inner: FakeRadio,
+    reply: Duration,
+    asked: Option<std::time::Instant>,
+    out: std::sync::mpsc::Sender<()>,
+    keyed: std::sync::mpsc::Sender<std::time::Instant>,
+}
+impl std::io::Write for SlowB {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        // FE FE <to> <from> <cmd> <data…> FD
+        self.asked = None;
+        match buf.get(4..) {
+            Some([0x25 | 0x26, 0x01, 0xFD]) => {
+                self.asked = Some(std::time::Instant::now());
+                let _ = self.out.send(());
+            }
+            Some([0x1C, 0x00, 0x01, 0xFD]) => {
+                let _ = self.keyed.send(std::time::Instant::now());
+            }
+            _ => {}
+        }
+        self.inner.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+impl std::io::Read for SlowB {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.asked.is_some_and(|t| t.elapsed() < self.reply) {
+            std::thread::sleep(Duration::from_millis(1));
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.inner.read(buf)
+    }
+}
+
+/// ⛔ A key pressed while a read is out goes out when that one exchange ends, before any other
+/// read of VFO B: after a normal reply (20 ms), or after the reply deadline (300 ms on a serial
+/// bus) from a radio that says nothing, which then is not asked again.
+#[test]
+fn a_key_pressed_while_a_vfo_b_read_is_out_waits_for_that_exchange_and_no_more() {
+    for reply in [Duration::from_millis(20), Duration::from_secs(3_600)] {
+        let (radio, _push) = FakeRadio::new(0x94);
+        let regs = radio.regs();
+        regs.lock().unwrap().ack_ptt = true;
+        let (out, is_out) = std::sync::mpsc::channel();
+        let (keyed, is_keyed) = std::sync::mpsc::channel();
+        let slow = SlowB {
+            inner: radio,
+            reply,
+            asked: None,
+            out,
+            keyed,
+        };
+        let d =
+            CivDaemon::start_with_io(Box::new(slow), 0x94, 0, 1, Some(IcomModel::Ic7300)).unwrap();
+        let rig = Rig::rigctld(&format!("127.0.0.1:{}", d.local_addr().port()));
+        let engine = station(3073, "phone");
+        engine.lock().unwrap().set_tx_enabled(true);
+        let eng = Arc::clone(&engine);
+        let press = std::thread::spawn(move || {
+            is_out
+                .recv_timeout(Duration::from_secs(30))
+                .expect("a read went out");
+            // The loop is inside the read, with the engine free.
+            eng.lock().unwrap().set_ptt(true);
+            std::time::Instant::now()
+        });
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 300, always_due);
+        let pressed = press.join().unwrap();
+        let waited = is_keyed
+            .recv_timeout(Duration::from_secs(1))
+            .expect("the key went out")
+            - pressed;
+        let log = regs.lock().unwrap().log.clone();
+        let read = log.iter().position(asks).expect("the read");
+        let key = log
+            .iter()
+            .position(|f| *f == (0x1C, vec![0x00, 0x01]))
+            .expect("the key");
+        assert!(read < key, "premise: the key came under the read");
+        assert_eq!(
+            log[..key].iter().filter(|f| asks(f)).count(),
+            1,
+            "{log:02x?}"
+        );
+        println!("a radio answering in {reply:?}: PTT went out {waited:?} after the press");
+        let bound = reply.min(crate::civ::engine::REQUEST_DEADLINE);
+        assert!(
+            waited < bound + Duration::from_millis(250),
+            "{waited:?} for a reply in {reply:?}"
+        );
+    }
 }

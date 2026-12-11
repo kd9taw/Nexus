@@ -1,6 +1,7 @@
 // THE VFO B PANEL of the Phone and CW frames: a readout, never a control (Split itself is the strip's).
 // Split on, it is where the rig transmits (`splitTxMhz`). Split off, it is the radio's own VFO B as the radio
-// reports it (`vfoB`), and it says the rig transmits on VFO A. Where VFO B was not read it shows a dash and why.
+// reports it (`vfoB`), or a dash and why. ⛔ It says that the rig transmits on VFO A only when the radio itself has
+// just said so (`splitOff`): a split set at the radio is one Nexus may not see.
 import type { ReactNode } from 'react'
 import { t } from '../i18n'
 import type { AppSnapshot } from '../types'
@@ -23,7 +24,7 @@ export function VfoBPanel({ radio, splitMode, splitTitle, children }: {
   const b = split == null && !onB ? radio.vfoB : null
   const mhz = split ?? b?.mhz ?? null
   const mode = split != null ? splitMode : mhz != null ? b?.mode : null
-  const onA = split == null && !onB && !b?.maybeSplit
+  const onA = radio.catOk === true && b?.splitOff === true
   const why =
     mhz != null ? null
     : onB ? t('radio.vfo.b.inUse')
@@ -37,7 +38,7 @@ export function VfoBPanel({ radio, splitMode, splitTitle, children }: {
       tags={
         <>
           {mode && <span className="radio-vfo-tag">{mode}</span>}
-          {!onB && <span className="radio-vfo-note" title={onA ? t('radio.vfo.noSplit') : undefined}>{onA ? t('radio.vfo.splitOff') : t('radio.vfo.txWhenSplit')}</span>}
+          <span className="radio-vfo-note" title={onA ? t('radio.vfo.noSplit') : undefined}>{onA ? t('radio.vfo.splitOff') : t('radio.vfo.txWhenSplit')}</span>
         </>
       }
     >

@@ -11347,7 +11347,7 @@ export const RU: PartialCatalog = {
   "radio.contact.empty": "Введите позывной в строке журнала, чтобы увидеть станцию здесь.",
   "radio.vfo.txWhenSplit": "TX при разносе",
   "radio.vfo.noSplit": "Без разноса: трансивер передаёт на частоте VFO A.",
-  "radio.vfo.splitOff": "Разнос выключен: TX на VFO A",
+  "radio.vfo.splitOff": "Симплекс: TX VFO A",
   "radio.vfo.b.unreadable": "Nexus не может читать VFO B на этом трансивере или соединении",
   "radio.vfo.b.notYet": "Ещё не прочитано",
   "radio.vfo.b.noCat": "Нет соединения CAT",
