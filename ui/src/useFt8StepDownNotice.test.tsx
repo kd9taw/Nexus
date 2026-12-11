@@ -43,11 +43,11 @@ describe('the FT8 decoder step-down notice', () => {
     expect(toasts).toHaveLength(1)
   })
 
-  it('says a step from Custom is for the session', () => {
+  it('says a step from Custom as any other', () => {
     const next = mount()
     next(step(1, 'custom', 'easy', 'custom'))
     expect(toasts[0].message).toBe(
-      'FT8 decoding took 2900 ms, more than the 2100 ms a reply can wait. The JTDX-style decoder now runs Easy instead of Custom for this session.',
+      'FT8 decoding took too long: 2900 ms, past the 2100 ms limit. The JTDX-style decoder now runs Easy instead of Custom until decoding keeps up again.',
     )
   })
 

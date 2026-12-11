@@ -238,6 +238,8 @@ mod experience_level_tests;
 mod ft4_jtdx_tests;
 #[cfg(test)]
 mod jtdx_calls_tests;
+#[cfg(test)]
+mod jtdx_custom_tests;
 /// Each radio's own keying lines, keyers, devices, ports and power caps.
 #[cfg(test)]
 mod per_radio_station_tests;

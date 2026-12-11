@@ -1,10 +1,9 @@
 //! The JTDX-style FT8 decoder's step down: full passes that take too long step the preset down
 //! one — Ludicrous to Keen, Keen and Custom to Easy — and say so; Easy is the floor, said once;
 //! the standard decoder is never chosen for the operator; picking a preset in Settings starts
-//! over. Under Easy, Keen and Ludicrous the step is the controller's, two late passes of four past
-//! `JTDX_STEP_DOWN_LIMIT`, and the chosen preset is tried again later
-//! (`tests/ft8_keeps_the_chosen_preset.rs`); under Custom it is the CPU guard's, one pass longer
-//! than a reply can wait (`JTDX_FULL_PASS_BUDGET`), for the session. The slow decode is injected
+//! over. The step takes two late passes of four past `JTDX_STEP_DOWN_LIMIT`, and the chosen preset
+//! is tried again later (`tests/ft8_keeps_the_chosen_preset.rs`, and
+//! `tests/ft8_custom_keeps_its_settings.rs` for Custom). The slow decode is injected
 //! (`DecodeResult::with_jtdx_took`): a real one on this machine is never that slow.
 
 use std::time::Duration;
@@ -94,22 +93,6 @@ fn late_passes_step_down_one_preset_at_a_time_to_easy_and_stop_there() {
 }
 
 #[test]
-fn custom_steps_down_to_easy_for_the_session() {
-    let mut e = station(JtdxPreset::Custom);
-    full_pass(&mut e, 0, ON_TIME);
-    full_pass(&mut e, 1, LATE);
-    assert_eq!(e.jtdx_preset_running(), JtdxPreset::Easy);
-    for slot in 2..242 {
-        full_pass(&mut e, slot, ON_TIME);
-    }
-    assert_eq!(
-        e.jtdx_preset_running(),
-        JtdxPreset::Easy,
-        "Custom keeps the CPU guard: the controller takes only Easy, Keen and Ludicrous"
-    );
-}
-
-#[test]
 fn a_late_result_of_a_preset_no_longer_running_steps_nothing() {
     let mut e = station(JtdxPreset::Ludicrous);
     full_pass(&mut e, 0, ON_TIME);
@@ -157,15 +140,17 @@ fn the_standard_decoder_has_no_guard() {
     assert!(e.snapshot().ft8_step_down.is_none());
 }
 
-/// Custom's guard gives the first counted pass after a start, a band or mode change or a preset
-/// picked again the same grace as the controller (#583): late, it is not counted; the late pass
-/// after it steps down for the session as before.
+/// Custom gives the first pass after a start, a band or mode change or a preset picked again the
+/// same grace as the other presets (#583): late, it is not counted; two late passes after it step
+/// down.
 #[test]
 fn custom_does_not_count_a_late_first_pass() {
     let mut e = station(JtdxPreset::Custom);
     full_pass(&mut e, 1, LATE);
     assert_eq!(e.jtdx_preset_running(), JtdxPreset::Custom, "after a start");
     assert!(e.snapshot().ft8_step_down.is_none());
+    full_pass(&mut e, 2, LATE);
+    assert_eq!(e.jtdx_preset_running(), JtdxPreset::Custom, "one counted");
     full_pass(&mut e, 2, LATE);
     assert_eq!(e.jtdx_preset_running(), JtdxPreset::Easy);
 
@@ -192,6 +177,7 @@ fn custom_does_not_count_a_late_first_pass() {
             JtdxPreset::Custom,
             "change {change}"
         );
+        full_pass(&mut e, 3, LATE);
         full_pass(&mut e, 3, LATE);
         assert_eq!(e.jtdx_preset_running(), JtdxPreset::Easy, "change {change}");
     }
