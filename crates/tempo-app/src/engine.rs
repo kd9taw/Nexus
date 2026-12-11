@@ -3623,12 +3623,14 @@ pub enum PageStop {
     Cw,
     /// The voice keyer's Stop ([`Engine::stop_voice`]).
     Voice,
+    /// Tune released ([`Engine::set_tune`]).
+    TuneOff,
     /// TX Off ([`Engine::set_tx_enabled_by_operator`]).
     TxOff,
 }
 
 impl PageStop {
-    const COUNT: usize = 4;
+    const COUNT: usize = 5;
 }
 
 /// How many callbook names a session remembers for the log (#293) — a busy FT8 hour

@@ -4501,7 +4501,7 @@ export async function updateRadioProfile(
 
 /** Key / unkey a tune carrier. Returns the fresh snapshot. */
 export async function setTune(on: boolean): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_tune', { on })
+  return invoke<AppSnapshot>('set_tune', { on, ...numbered() })
 }
 
 /** Run the radio's OWN built-in antenna tuner. Rejects with the reason when the rig has no ATU or
