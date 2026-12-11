@@ -2899,22 +2899,25 @@ mod tests {
     #[test]
     fn a_ship_is_a_new_grid_and_nothing_else() {
         let n = LogNeeds::new();
-        let ship = |grid| {
-            score(
-                "KD9TAW/MM",
-                "6m",
-                "FT8",
-                grid,
-                Some("IL"),
-                &n,
-                n.worked_zones(),
-                n.worked_grids(),
-                &HashSet::new(),
-            )
-        };
-        let a = ship(Some("EL58")).expect("a new grid");
-        assert_eq!(a.tags, [NeedTag::NewGrid], "{a:?}");
-        assert!(ship(None).is_none());
+        // The second is one the country file lists by its very call, under the United States.
+        for call in ["KD9TAW/MM", "N2NL/MM"] {
+            let ship = |grid| {
+                score(
+                    call,
+                    "6m",
+                    "FT8",
+                    grid,
+                    Some("IL"),
+                    &n,
+                    n.worked_zones(),
+                    n.worked_grids(),
+                    &HashSet::new(),
+                )
+            };
+            let a = ship(Some("EL58")).expect("a new grid");
+            assert_eq!(a.tags, [NeedTag::NewGrid], "{call}: {a:?}");
+            assert!(ship(None).is_none(), "{call}");
+        }
     }
 
     #[test]

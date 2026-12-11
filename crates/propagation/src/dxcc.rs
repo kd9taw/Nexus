@@ -539,24 +539,34 @@ fn kg4_is_guantanamo(base: &str) -> bool {
 }
 
 /// Is this the call of a maritime or aeronautical mobile (`/MM`, `/AM`)? Its station is in no
-/// DXCC entity (the ARRL's DXCC rule 8), so [`resolve`] places it only where the country file
-/// lists the very call.
+/// DXCC entity (the ARRL's DXCC rule 8), so [`resolve`] places it nowhere, even where the country
+/// file lists the very call.
 pub fn at_sea_or_in_air(call: &str) -> bool {
     mobile_at_sea_or_in_air(&spelled(call)).is_some()
 }
 
-/// [`resolve`], with a station at sea or in the air placed where its home call is: for a caller
-/// that needs a place to start from and is not asking which entity the contact is with.
+/// [`resolve`], with a station at sea or in the air placed where the country file lists its very
+/// call, or else where its home call is: for a caller that needs a place to start from and is not
+/// asking which entity the contact is with.
 pub fn resolve_home(call: &str) -> Option<DxccInfo> {
-    resolve(call).or_else(|| resolve(mobile_at_sea_or_in_air(&spelled(call))?))
+    resolve(call).or_else(|| {
+        let full = spelled(call);
+        let home = mobile_at_sea_or_in_air(&full)?;
+        let r = resolver();
+        match r.exact.get(&full) {
+            Some(&(i, zone)) => Some(info(r, i, zone)),
+            None => resolve(home),
+        }
+    })
 }
 
 /// Resolve a callsign to a DXCC entity + representative location. `None` for a station at sea or
-/// in the air ([`at_sea_or_in_air`]) that the country file does not list.
+/// in the air ([`at_sea_or_in_air`]), even one the country file lists by its call, as in WSJT-X
+/// 3.0.2; [`resolve_home`] keeps such an entry for the callers that need a place.
 pub fn resolve(call: &str) -> Option<DxccInfo> {
     let r = resolver();
     let full = spelled(call);
-    if full.is_empty() {
+    if full.is_empty() || mobile_at_sea_or_in_air(&full).is_some() {
         return None;
     }
     // Exact-call exceptions win (full call, before affix stripping).
@@ -1924,7 +1934,6 @@ mod portable_calls {
             ("W9XYZ/LU", "Argentina"),
             // The country file's own exact entries win over any suffix: /R is Rotuma here.
             ("3D2HY/R", "Rotuma Island"),
-            ("R1ANF/MM", "South Shetland Islands"),
         ] {
             assert_eq!(entity(call), Some(want), "{call}");
         }
@@ -1990,6 +1999,55 @@ mod portable_calls {
         for call in ["W1AW", "W1AW/P", "MM/DJ4ABC", "MM", "AM1ABC"] {
             assert!(!at_sea_or_in_air(call), "{call}");
             assert_eq!(resolve_home(call), resolve(call), "{call}");
+        }
+    }
+
+    /// A ship or aircraft the country file lists by its very call is at sea or in the air all the
+    /// same: no country and no zone, as WSJT-X 3.0.2 has it (its `AD1CCty::lookup` answers nothing
+    /// for any call ending in `/MM` or `/AM` before it reads the exact entries). Contest scoring,
+    /// which needs a place, still gets the file's entry. Every other exact entry is untouched,
+    /// including the three that only look like ships.
+    #[test]
+    fn a_listed_ship_or_aircraft_is_no_country_either() {
+        let r = resolver();
+        let mut ships = 0;
+        for (call, &(i, zone)) in &r.exact {
+            let listed = info(r, i, zone);
+            if call.ends_with("/MM") || call.ends_with("/AM") {
+                ships += 1;
+                assert_eq!(resolve(call), None, "{call}");
+                assert!(at_sea_or_in_air(call), "{call}");
+                assert_eq!(
+                    resolve_home(call),
+                    Some(listed),
+                    "{call}: contests keep the entry"
+                );
+            } else {
+                assert_eq!(resolve(call), Some(listed), "{call}");
+            }
+        }
+        assert_eq!(ships, 21, "the embedded file's ships and aircraft");
+        for call in [
+            "N2NL/MM",
+            "NQ4I/AM",
+            "R1ANF/MM",
+            "R3RRC/0/MM",
+            "n5zo/mm",
+            "<RD1A/MM>",
+        ] {
+            assert_eq!(entity(call), None, "{call}");
+        }
+        assert_eq!(
+            resolve_home("R1ANF/MM").map(|d| d.entity),
+            Some("South Shetland Islands")
+        );
+        for (call, want) in [
+            ("FO0MIC/MM3", "French Polynesia"),
+            ("KC9HYY/MMD", "United States"),
+            ("VP8/MM0TJR/P", "Antarctica"),
+        ] {
+            assert!(!at_sea_or_in_air(call), "{call}");
+            assert_eq!(entity(call), Some(want), "{call}");
         }
     }
 

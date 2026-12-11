@@ -61757,7 +61757,8 @@ mod tests {
             Some(("HI".to_string(), License))
         );
         // At sea or in the air is in no state, whatever the licence or a coastal grid says.
-        for call in ["W9XYZ/MM", "KH6ABC/AM", "DL1ABC/MM"] {
+        // N2NL/MM and NQ4I/AM are listed by the country file, under the United States.
+        for call in ["W9XYZ/MM", "KH6ABC/AM", "DL1ABC/MM", "N2NL/MM", "NQ4I/AM"] {
             assert_eq!(super::us_state_hint(call, Some("EN52")), None, "{call}");
             assert!(!super::subdivision_applies(call), "{call}");
         }
@@ -61773,6 +61774,8 @@ mod tests {
         }
         assert_eq!(entity("G3ABC/EA8/P"), Some("Canary Islands"));
         assert_eq!(entity("W9XYZ/VE3"), Some("Canada"));
+        // A ship the country file lists by its call keeps the file's entry.
+        assert_eq!(entity("R1ANF/MM"), Some("South Shetland Islands"));
     }
 
     /// #180: a QSL-sent mark could not be undone. Sending is once-only, so a mis-click made
