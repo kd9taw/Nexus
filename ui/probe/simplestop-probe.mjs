@@ -44,11 +44,21 @@
 //     one. The head's box and Stop TX's are printed per size, the before/after reading of a change to the head. Its
 //     CONTROL: the head squeezed to 300 px must be caught.
 //
-// SCOPE. SIMPLESTOP_VIEWS ("FT,CW"), SIMPLESTOP_SIZES ("1280x720") and SIMPLESTOP_STATES ("plain,keyed") narrow a run; SIMPLESTOP_HEAD=only runs (h) alone.
+// (i) THE LOG FORM LEFT OPEN (Phone and CW, in the Full AND the Simple layout, at 780×438, the floor and 1920×1080; the cost is per size):
+//     the screen starts with the whole log form open and nothing pressed. Against the same screen started with it
+//     folded, plain and in the worst state: Stop TX is whole in the window and topmost, in the same box; every control
+//     the folded screen has whole and topmost (Stop TX, Tune, the latch, PTT, Lock, CW's keys and Send) still is; and
+//     where the form stands over the canvas, it is drawn (60 px or more, 24 under the comfort floor), no part of it lies
+//     on the strip or the dock, and the Form button that folds it is on screen.
+//     The same holds after the window goes from 1920×1080 to the floor. A real press of Form and a reload keep the
+//     form open, and a second press and a reload keep it folded. Its CONTROL: the form with its cap taken away
+//     must be caught.
+//
+// SCOPE. SIMPLESTOP_FORM=only runs (i) alone. SIMPLESTOP_VIEWS ("FT,CW"), SIMPLESTOP_SIZES ("1280x720") and SIMPLESTOP_STATES ("plain,keyed") narrow a run; SIMPLESTOP_HEAD=only runs (h) alone.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { startApp, sleep } from './realapp.mjs'
-import { at } from './sizes.mjs'
+import { at, BELOW_FLOOR, FHD, FLOOR } from './sizes.mjs'
 
 const VIEWS = [['FT', 'operate'], ['Tempo', 'chat'], ['Phone', 'phone'], ['CW', 'cw'], ['RTTY', 'rtty'], ['PSK', 'psk'], ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['APRS', 'aprs'], ['JS8', 'js8']]
 /** The screens with a Simple board and Simple forms of their own. */
@@ -505,13 +515,109 @@ async function headSweep(label, route, [w, h, pct, loc]) {
   }
 }
 
+/** (i) THE LOG FORM LEFT OPEN: what the header says. */
+const FORM_READ = `(() => {
+  const f = ${FRAME}; if (!f) return null
+  const log = f.querySelector('.radio-dock-log'); if (!log) return { noLog: true }
+  const form = log.querySelector(':scope > .radio-dock-form'), a = form.getBoundingClientRect()
+  const over = getComputedStyle(form).position === 'absolute'
+  const dock = f.querySelector(':scope > .cockpit-txdock').getBoundingClientRect(), strip = f.querySelector(':scope > .cockpit-txstrip').getBoundingClientRect()
+  const meet = (p, q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 0.5 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 0.5
+  return { form: log.getAttribute('data-form'), over, h: Math.round(a.height), top: Math.round(a.top), stripFoot: Math.round(strip.bottom), onDock: over && meet(a, dock), onStrip: over && meet(a, strip) }
+})()`
+async function formSweep(label, route, layout, sizes) {
+  // The promised controls, less Log: with the form open Log is in it, and the form scrolls its own overflow.
+  const always = ALWAYS[label].filter(([n]) => n !== 'Log')
+  const start = async (size, form) => {
+    const p = await app.openPage(route, size, { 'nexus-layout': layout, 'probe.radio': JSON.stringify(RADIO[route]), [`nexus.${route}.dock.logForm`]: form })
+    let ok = false
+    for (let i = 0; i < 80 && !ok; i++) { await sleep(400); ok = await p.evaluate(`!!(${FRAME})`).catch(() => false) }
+    await sleep(1500)
+    if (!ok) { await p.close(); return null }
+    return p
+  }
+  const readAll = async (p) => {
+    const out = {}
+    for (const st of ['plain', 'worst']) {
+      await apply(p, STATES[st], route)
+      out[st] = { m: await read(p, always), f: await p.evaluate(FORM_READ).catch(() => null), btn: await opener(p, 'form').catch(() => null) }
+    }
+    return out
+  }
+  const bad = (a, b, leastForm = 60) => {
+    const why = []
+    if (!a.m || a.m.noStop || !a.f || a.f.noLog) return ['nothing to read']
+    if (a.f.form !== 'open') why.push(`the form is ${a.f.form}`)
+    if (!a.m.stop.inside || a.m.stop.covered) why.push(`Stop TX: inside ${a.m.stop.inside}, covered at ${a.m.stop.covered} of 45 points by ${a.m.stop.by}`)
+    if (!same(a.m.stop.box, b.m.stop.box)) why.push(`Stop TX moved: ${b.m.stop.box} -> ${a.m.stop.box}`)
+    if (b.m.ptt && !same(a.m.ptt, b.m.ptt)) why.push(`PTT moved: ${b.m.ptt} -> ${a.m.ptt}`)
+    for (const c of b.m.always) { const now = a.m.always.find((x) => x.n === c.n); if (c.ok && !now.ok) why.push(`${c.n}: ${now.why}`) }
+    if (a.f.over && a.f.h < leastForm) why.push(`the form is ${a.f.h} px tall`)
+    if (a.f.over && !a.btn) why.push('the Form button, which folds it, is not on screen')
+    if (a.f.onDock || a.f.onStrip) why.push(`the form lies on the ${a.f.onStrip ? 'strip' : 'dock'}`)
+    return why
+  }
+  for (const size of sizes) {
+    const where = `(i) ${label} ${layout} ${size.w}×${size.h} at ${size.scale * 100} %`
+    const folded = await start(size, 'line')
+    const opened = await start(size, 'open')
+    if (!folded || !opened) { never++; console.log(`  NEVER DREW ${where}`); await folded?.close(); await opened?.close(); continue }
+    try {
+      const b = await readAll(folded)
+      const a = await readAll(opened)
+      for (const st of ['plain', 'worst']) {
+        checks++
+        // Under the comfort floor the room between the strip and the dock is what it is: the form scrolls in it.
+        for (const why of bad(a[st], b[st], size.h >= FLOOR.h ? 60 : 24)) red(`${where} ${st}`, why)
+      }
+      console.log(`  ${where}: form ${JSON.stringify(a.plain.f)}, Stop TX ${a.plain.m?.stop?.box}, PTT ${a.plain.m?.ptt}, controls whole ${a.plain.m?.always?.filter((c) => c.ok).length} (folded ${b.plain.m?.always?.filter((c) => c.ok).length}) of ${always.length}`)
+      if (size === FLOOR) {
+        // The window going from 1920×1080 to the floor, with the form open.
+        const p = await start(FHD, 'open')
+        await p.call('Emulation.setDeviceMetricsOverride', { width: FLOOR.w, height: FLOOR.h, deviceScaleFactor: FLOOR.scale, mobile: false })
+        await sleep(1500)
+        const r = await readAll(p)
+        checks++
+        for (const why of bad(r.plain, b.plain)) red(`${where} after 1920×1080`, why)
+        await p.close()
+        // A real press of Form on the folded screen, then a reload: open again. And pressed closed, folded again.
+        for (const want of ['open', 'line']) {
+          const o = await opener(folded, 'form')
+          if (!o) { red(where, 'the Form button is not on screen'); break }
+          await clickAt(folded, o.x, o.y)
+          await frames(folded)
+          await folded.call('Page.reload', {})
+          let f = null
+          for (let i = 0; i < 80 && !f?.form; i++) { await sleep(400); f = await folded.evaluate(FORM_READ).catch(() => null) }
+          checks++
+          if (f?.form !== want) red(`${where} after a press and a reload`, `the form is ${f?.form}, not ${want}`)
+        }
+        // The control: the form's cap taken away.
+        await opened.evaluate(`(() => { const st = document.createElement('style'); st.id = 'probe-plant'; st.textContent = '.radio-dock-form { max-height: none !important; height: 2000px !important; width: 100vw !important }'; document.head.appendChild(st); return 1 })()`)
+        const c = { m: await read(opened, always), f: await opened.evaluate(FORM_READ) }
+        const caught = c.m.stop.covered > 0 && c.f.onStrip && bad(a.plain, b.plain).length === 0
+        controls.push({ name: `(i) ${label} ${layout}: the open form with no cap`, caught, detail: `Stop TX covered at ${c.m.stop.covered} of 45, on the strip ${c.f.onStrip}` })
+        console.log(`  control ${caught ? 'caught' : 'NOT CAUGHT'}: (i) ${label} ${layout}: the open form with no cap (Stop TX covered at ${c.m.stop.covered} of 45)`)
+      }
+    } finally {
+      await folded.close().catch(() => {})
+      await opened.close().catch(() => {})
+    }
+  }
+}
+
 const t0 = Date.now()
+const formOnly = process.env.SIMPLESTOP_FORM === 'only'
 try {
-  if (process.env.SIMPLESTOP_HEAD !== 'only') for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
+  if (process.env.SIMPLESTOP_HEAD !== 'only' && !formOnly) for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
     const sizes = [...DESIGNED, ...(MAIN.has(label) ? EXTRA : [])].filter(([w, h, pct]) => !wantSizes || wantSizes.includes(`${at(w, h, pct).w}x${at(w, h, pct).h}`) || wantSizes.includes(`${w}x${h}`))
     for (const size of sizes) await sweep(label, route, size)
   }
-  for (const [label, route] of [['Phone', 'phone'], ['CW', 'cw']].filter(([l]) => wantViews.includes(l))) {
+  if (process.env.SIMPLESTOP_HEAD !== 'only') for (const [label, route] of [['Phone', 'phone'], ['CW', 'cw']].filter(([l]) => wantViews.includes(l))) {
+    const sizes = [BELOW_FLOOR, FLOOR, FHD].filter(({ w, h }) => !wantSizes || wantSizes.includes(`${w}x${h}`))
+    for (const layout of ['full', 'simple']) await formSweep(label, route, layout, sizes)
+  }
+  if (!formOnly) for (const [label, route] of [['Phone', 'phone'], ['CW', 'cw']].filter(([l]) => wantViews.includes(l))) {
     for (const s of HEAD_AT) await headSweep(label, route, s)
   }
 } finally {
@@ -532,11 +638,11 @@ for (const r of readings.filter((x) => MAIN.has(x.label) && x.size[2] === 100 &&
 }
 console.log(`\nsimplestop: ${checks} reads in ${Math.round((Date.now() - t0) / 1000)} s; ${reds.length} red; ${controls.filter((c) => c.caught).length} of ${controls.length} controls caught; ${never} never drew`)
 for (const r of reds.slice(0, 60)) console.log(`  RED ${r}`)
-const plantedRan = process.env.SIMPLESTOP_HEAD !== 'only' && wantViews.includes('FT') && (!wantSizes || wantSizes.includes('1280x720'))
+const plantedRan = process.env.SIMPLESTOP_HEAD !== 'only' && !formOnly && wantViews.includes('FT') && (!wantSizes || wantSizes.includes('1280x720'))
 const uncaught = controls.filter((c) => !c.caught)
-if (plantedRan && controls.filter((c) => !c.name.startsWith('(h)')).length < 4) console.log(`  CONTROLS: only ${controls.filter((c) => !c.name.startsWith('(h)')).length} of 4 ran: the checks they stand for may not be able to fail`)
+if (plantedRan && controls.filter((c) => !/^\([hi]\)/.test(c.name)).length < 4) console.log(`  CONTROLS: only ${controls.filter((c) => !/^\([hi]\)/.test(c.name)).length} of 4 ran: the checks they stand for may not be able to fail`)
 for (const c of uncaught) console.log(`  CONTROL NOT CAUGHT: ${c.name}: its check cannot fail (${c.detail})`)
 if (checks === 0) { console.log('simplestop: nothing was read (the filters named no screen at any size): that is not a pass'); process.exit(2) }
 if (never > 0) process.exit(2)
-if (reds.length > 0 || uncaught.length > 0 || (plantedRan && controls.filter((c) => !c.name.startsWith('(h)')).length < 4)) process.exit(1)
+if (reds.length > 0 || uncaught.length > 0 || (plantedRan && controls.filter((c) => !/^\([hi]\)/.test(c.name)).length < 4)) process.exit(1)
 console.log('simplestop: PASS')

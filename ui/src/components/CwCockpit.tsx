@@ -3630,7 +3630,7 @@ export function CwCockpit({
               {/* The log: the dock's cell in its row; on a narrow frame a box of one height that scrolls
                   (cockpit-panes.css `.radio-dock-body`). */}
               <div className="radio-dock-body">
-                <RadioDockLog pinned={!!fieldDay}>{logPane}</RadioDockLog>
+                <RadioDockLog screen="cw" pinned={!!fieldDay}>{logPane}</RadioDockLog>
               </div>
               {sendRow}
             </RadioDock>

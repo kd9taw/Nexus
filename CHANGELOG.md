@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Phone and CW remember that you left the log form open (#650).** The **Form ▴** button at the right of the log line opens the whole log form, but it folded back to one line after a restart or a change of screen. Nexus now opens it again if you left it open, separately on Phone and on CW. It starts folded, as before.
+
 ### Fixed
 - **APRS: the Internet chip's settings can be seen again.** Clicking **Internet** on the APRS screen opened its panel (the internet feed switch, the radius and the watched calls) behind the radio line, so nothing appeared. The panel now opens as a dialog over the screen, like the other chips with settings. Esc in it still stops a transmission and closes it. The same settings are also in Settings ▸ APRS.
 - **An FTX-1 on 2 m or 70 cm now gets the repeater offset you set, instead of five times or half of it.** The Hamlib release Nexus bundles writes the FTX-1's 2 m and 70 cm offset in the wrong unit, so a 600 kHz offset reached the radio as 3.000 MHz and a 5 MHz one as 2.5 MHz, and you transmitted off the repeater's input. On those two bands Nexus now sets the radio's offset menu itself, in the radio's own 50 kHz steps, so 600 kHz, 1 MHz, 1.6 MHz, 5 MHz, 7.6 MHz and other odd splits arrive as set (an offset between steps goes to the nearest one). The same goes for a repeater tuned from the Remote page, which now also reads the radio's offset back from that menu before it reports it set, so it no longer overwrites a right offset with the wrong one. The FTX-1 on 10 m and 6 m, and every other radio, are unchanged (#642).

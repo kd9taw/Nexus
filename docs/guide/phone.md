@@ -244,7 +244,8 @@ before you press it, and Nexus tells you what it ended.
 what the contact will be logged as (mode, band and frequency). **Form ▴** opens the whole
 log form above the dock: Lookup, Start, Card, State, Country, a park or summit reference,
 a comment, **📢 Spot**, **Clear**, and a way to log a contact made on another radio. A
-half-typed contact survives opening and closing it. **Ctrl+W** or **Alt+W** wipes the
+half-typed contact survives opening and closing it, and a form you leave open is open
+again when you come back to the screen or restart Nexus. **Ctrl+W** or **Alt+W** wipes the
 line; a second Alt+W right after puts it back.
 
 ### The Simple layout

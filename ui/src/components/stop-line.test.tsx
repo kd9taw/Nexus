@@ -112,6 +112,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as api from '../api'
 import { sectionFeatures } from '../features/registry'
+import { CwCockpit } from './CwCockpit'
+import { PhoneCockpit } from './PhoneCockpit'
 import { RttyCockpit } from './RttyCockpit'
 import { ALL_PANEL_VOCABULARIES, BOX_IDS } from '../features/panelState'
 import {
@@ -434,6 +436,38 @@ describe('THE ARRANGEMENT SWEEP: no placement of the panes gates a control that 
       expect(source, `stop-line.${vocab.view}.test.tsx does not sweep the ${vocab.view} cockpit's left side`).toContain("describe('THE LEFT SIDE SWEEP")
     }
   })
+})
+
+describe('Phone and CW with the log form left open: it opens by itself at launch, and no stop control goes with it', () => {
+  // The framed cases above pass a contest, which pins the form open whatever is stored. Here no contest runs and the
+  // stored choice alone opens it, as a restart does. Whether the form COVERS a control is geometry, which jsdom does
+  // not lay out: scripts/browser-probe --desktop simplestop reads that.
+  afterEach(() => localStorage.clear())
+  it.each([
+    ['phone', phone, (panels: unknown) => render(<PhoneCockpit snap={snap} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels as never} framed />)],
+    ['cw', cw, (panels: unknown) => render(<CwCockpit snap={snap} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels as never} framed />)],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ] as Array<[string, Case<any>, (panels: unknown) => void]>)('%s: each stop as it is with the form folded, with every pane id hidden singly and all at once', async (view, c, mount) => {
+    const look = async (removed: readonly string[], form: 'line' | 'open') => {
+      mount(panelsWith(removed))
+      await settle()
+      expect(document.querySelector('.radio-dock-log')!.getAttribute('data-form'), `${c.cockpit}: the form`).toBe(form)
+      const on = stopsOnScreen(c.stopControls)
+      const seen = c.stopControls.map(([label]) => [label, on.get(label)!.length, on.get(label)!.some((e) => !e.disabled), on.get(label)!.some((e) => e.closest('.radio-dock-log') != null)])
+      cleanup()
+      return seen
+    }
+    localStorage.clear()
+    const folded = await look([], 'line')
+    for (const [label, n, , inForm] of folded) {
+      expect(n, `${c.cockpit}: "${label}" is not on screen`).toBeGreaterThan(0)
+      expect(inForm, `${c.cockpit}: "${label}" is in the log form`).toBe(false)
+    }
+    localStorage.setItem(`nexus.${view}.dock.logForm`, 'open')
+    for (const removed of [[], ...c.ids.map((id: string) => [id]), [...c.ids]]) {
+      expect(await look(removed, 'open'), `${c.cockpit}, form open, hiding {${removed.join(', ')}}`).toEqual(folded)
+    }
+  }, 60_000)
 })
 
 describe('RTTY: the macro editor never stands between the operator and a stop', () => {
