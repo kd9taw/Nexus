@@ -46858,7 +46858,7 @@ mod upload_record_tests {
             HELD.with(|held| held.borrow_mut().push(s));
         }
 
-        /// What has come in, one entry a connection: the directive, empty for a connection check.
+        /// What has come in, one entry a connection: the directive, empty if it brought none.
         /// It waits a moment, as a connect can return before the listener has it queued.
         fn arrived(l: &TcpListener) -> Vec<String> {
             let until = std::time::Instant::now() + std::time::Duration::from_millis(100);
@@ -46890,10 +46890,9 @@ mod upload_record_tests {
             }
         }
 
-        /// The calls in what `arrived` read, connection checks left out.
+        /// The calls in what `arrived` read. A connection that brought no contact panics.
         fn calls(got: &[String]) -> Vec<String> {
             got.iter()
-                .filter(|d| !d.is_empty())
                 .map(|d| {
                     let start = d.to_ascii_uppercase().find("<CALL:").expect("a contact") + 6;
                     let tail = &d[start..];
@@ -47027,18 +47026,13 @@ mod upload_record_tests {
 
             let dxkeeper = listen(port);
             let mut now = NOW + crate::DXKEEPER_CHECK_SECS;
-            tick(&engine, port, &mut wait, now);
-            assert!(wait.connected, "the check found it");
-            let check = arrived(&dxkeeper);
-            assert_eq!(check, [String::new()], "a check sends no contact");
-            assert_eq!(waiting(&engine), 25);
-
             let mut got = Vec::new();
             for sent in 1..=25 {
                 now += 2;
                 tick(&engine, port, &mut wait, now);
                 let one = arrived(&dxkeeper);
                 assert_eq!(one.len(), 1, "one per tick");
+                assert!(wait.connected, "and the line says they are going");
                 got.extend(one);
                 assert_eq!(waiting(&engine), 25 - sent);
             }
@@ -47060,8 +47054,7 @@ mod upload_record_tests {
 
             let dxkeeper = listen(port);
             let mut now = NOW + 60;
-            tick(&engine, port, &mut wait, now);
-            let mut got = arrived(&dxkeeper);
+            let mut got = Vec::new();
             for _ in 0..5 {
                 now += 2;
                 tick(&engine, port, &mut wait, now);
@@ -47087,8 +47080,98 @@ mod upload_record_tests {
             assert_eq!(waiting(&engine), 0);
         }
 
+        /// A DXKeeper that takes one connection at a time, as DXLab describes its port: it closes
+        /// it on a directive and opens it again once that is carried out. A connection that ends
+        /// with no directive leaves it closed for good, which is inferred from #612's report.
+        struct OneDirectivePort {
+            port: u16,
+            /// `None`: closed for good.
+            listener: Option<TcpListener>,
+            got: Vec<String>,
+        }
+
+        impl OneDirectivePort {
+            fn open(port: u16) -> Self {
+                Self {
+                    port,
+                    listener: Some(listen(port)),
+                    got: Vec::new(),
+                }
+            }
+
+            /// Take the connection that has come in, if any, close, and open again if it brought a
+            /// directive. A second connection made meanwhile is lost with the port.
+            fn serve(&mut self) {
+                let Some(listener) = self.listener.take() else {
+                    return;
+                };
+                let Some(first) = arrived(&listener).into_iter().next() else {
+                    self.listener = Some(listener);
+                    return;
+                };
+                close(listener);
+                if !first.is_empty() {
+                    self.got.push(first);
+                    self.listener = Some(listen(self.port));
+                }
+            }
+        }
+
+        /// ⛔ NO EMPTY CONNECTION (#612). A connection that brings DXKeeper no directive jams its
+        /// port until it is restarted, so the look for a closed DXKeeper is the oldest waiting
+        /// contact's own send: every one arrives, once, and the port never closes for good.
+        #[test]
+        fn looking_for_dxkeeper_never_jams_its_port() {
+            let _one = one_at_a_time();
+            let engine = engine(free_port());
+            let port = free_port();
+            let mut wait = DxkeeperWait::default();
+            logged_closed(&engine, port, 5, &mut wait);
+
+            let mut dxkeeper = OneDirectivePort::open(port);
+            let mut now = wait.next_check_unix;
+            for _ in 0..7 {
+                tick(&engine, port, &mut wait, now);
+                dxkeeper.serve();
+                now += 2;
+            }
+            assert!(dxkeeper.listener.is_some(), "jammed by an empty connection");
+            assert_eq!(calls(&dxkeeper.got), names(0, 5));
+            assert_eq!(waiting(&engine), 0);
+        }
+
+        /// A contact logged while DXKeeper has its port closed over the one before: refused, it
+        /// waits, and goes once when the port is open again.
+        #[test]
+        fn a_contact_logged_while_dxkeeper_is_busy_with_another_follows_it() {
+            let _one = one_at_a_time();
+            let engine = engine(free_port());
+            let port = free_port();
+            let mut wait = DxkeeperWait::default();
+            let mut dxkeeper = OneDirectivePort::open(port);
+
+            let p = log(&engine, "K0WT");
+            pass(&engine, p, port, false, &mut wait);
+            dxkeeper.got = arrived(dxkeeper.listener.as_ref().unwrap());
+            close(dxkeeper.listener.take().unwrap());
+            let p = log(&engine, "K1WT");
+            pass(&engine, p, port, false, &mut wait);
+            assert_eq!(waiting(&engine), 1, "premise: refused");
+            dxkeeper.listener = Some(listen(port));
+
+            let mut now = NOW;
+            for _ in 0..6 {
+                tick(&engine, port, &mut wait, now);
+                dxkeeper.serve();
+                now += 2;
+            }
+            assert!(dxkeeper.listener.is_some(), "jammed by an empty connection");
+            assert_eq!(calls(&dxkeeper.got), names(0, 2));
+            assert_eq!(waiting(&engine), 0);
+        }
+
         /// A closed DXKeeper is looked for on the ladder and then each minute, and between those
-        /// times nothing connects at all. Its failed checks add no line of their own.
+        /// times nothing connects at all. Its failed tries write no line.
         #[test]
         fn a_closed_dxkeeper_is_checked_at_the_slow_interval() {
             let _one = one_at_a_time();
@@ -47106,13 +47189,14 @@ mod upload_record_tests {
                 now = wait.next_check_unix;
                 tick(&engine, port, &mut wait, now);
                 assert_eq!(wait.next_check_unix, now + step);
+                assert_eq!(waiting(&engine), 1, "and nothing is lost");
             }
             let dxkeeper = listen(port);
             tick(&engine, port, &mut wait, now + 59);
             assert_eq!(arrived(&dxkeeper).len(), 0, "not due");
             tick(&engine, port, &mut wait, now + 60);
-            assert_eq!(arrived(&dxkeeper).len(), 1, "due");
-            assert_eq!(waiting(&engine), 1, "and a check sends nothing");
+            assert_eq!(calls(&arrived(&dxkeeper)), names(0, 1), "due");
+            assert_eq!(waiting(&engine), 0, "and the try is the send");
         }
 
         /// However many contacts and failed checks, the Connections log holds one line for them.
@@ -47131,9 +47215,24 @@ mod upload_record_tests {
             let port = free_port();
             let mut wait = DxkeeperWait::default();
             logged_closed(&engine, port, 3, &mut wait);
-            for now in [NOW + 10, NOW + 100, NOW + 200] {
+            tick(&engine, port, &mut wait, NOW + 10);
+            assert_eq!(standing(), 1);
+            crate::conn_log("DXKeeper wait test", "info", "written after it");
+            for now in [NOW + 100, NOW + 200] {
                 tick(&engine, port, &mut wait, now);
                 assert_eq!(standing(), 1);
+            }
+            {
+                let log = crate::CONN_LOG.lock().unwrap();
+                let at = |connector: &str, standing: bool| {
+                    log.iter()
+                        .position(|ev| ev.connector == connector && ev.standing == standing)
+                        .expect("in the log")
+                };
+                assert!(
+                    at("DXKeeper", true) < at("DXKeeper wait test", false),
+                    "a failed try does not write it again"
+                );
             }
             let p = log(&engine, "K9WT");
             pass(&engine, p, port, false, &mut wait);
@@ -47813,8 +47912,8 @@ mod upload_record_tests {
             let dxkeeper = listen(port);
             let mut now = NOW + 60;
             let mut got = Vec::new();
-            // One connection a tick, the check and then a contact each, read as it comes.
-            for _ in 0..4 {
+            // One contact a tick, read as it comes.
+            for _ in 0..3 {
                 tick(&engine, port, &mut wait, now);
                 got.extend(arrived_next(&dxkeeper));
                 now += 2;
@@ -49228,17 +49327,17 @@ fn dxkeeper_target_for(
         .cloned()
 }
 
-/// Seconds between checks for a DXKeeper that stays closed. The first checks of an outage come
+/// Seconds between tries of a DXKeeper that stays closed. The first tries of an outage come
 /// sooner, on the shared ladder ([`tempo_app::engine::upload_backoff_secs`]: 4, 8, 16 and 32 s),
 /// for the DXKeeper that was only just being started.
 const DXKEEPER_CHECK_SECS: i64 = 60;
 
 /// Where the upload worker has got to with the contacts waiting for DXKeeper
 /// ([`tempo_app::engine::Engine::dxkeeper_hold`]). The contacts themselves are the engine's; this is
-/// only the worker's own schedule, so it starts over at a launch, with a check at once.
+/// only the worker's own schedule, so it starts over at a launch, with a try at once.
 #[derive(Default)]
 struct DxkeeperWait {
-    /// A check found DXKeeper, so one waiting contact goes per worker tick (2 s).
+    /// The last send got through, so one waiting contact goes per worker tick (2 s).
     connected: bool,
     /// Connections that have failed since the last send that got through.
     failures: u8,
@@ -49348,6 +49447,7 @@ fn dxkeeper_settle_waiting(
     use tempo_net::dxkeeper::PushError;
     let spent = match result {
         Ok(()) => {
+            wait.connected = true;
             wait.delivered += 1;
             wait.failures = 0;
             true
@@ -49371,10 +49471,13 @@ fn dxkeeper_settle_waiting(
 
 /// The upload worker's tick for the contacts waiting for DXKeeper.
 ///
-/// While it does not answer, a connection and nothing more, at [`DXKEEPER_CHECK_SECS`]: no contact
-/// leaves, the attempts write no line, and one standing Connections line says how many wait. Once a
-/// check finds it, one contact per tick, oldest first, because DXKeeper closes and reopens its port
-/// after each directive. If a connection fails part-way, what is unsent waits for the next check.
+/// While it does not answer, the oldest is tried at [`DXKEEPER_CHECK_SECS`]: a connection that
+/// fails delivers nothing and writes no line, and one standing Connections line says how many wait.
+/// Once one goes, one contact per tick, oldest first, because DXKeeper closes and reopens its port
+/// after each directive. If a connection fails part-way, what is unsent waits for the next try.
+///
+/// ⛔ THE TRY IS A CONTACT'S OWN SEND, never a connection with nothing on it, which appears to leave
+/// DXKeeper's port closed for good ([`tempo_net::dxkeeper`], #612).
 fn dxkeeper_wait_tick(
     engine: &SharedEngine,
     dxk: Option<&(String, u16, bool)>,
@@ -49427,15 +49530,11 @@ fn dxkeeper_wait_tick(
             conn_log_standing("DXKeeper", "error", line);
             wait.said = count;
         }
-        if now_unix >= wait.next_check_unix {
-            match tempo_net::dxkeeper::test_connection(&target.0, target.1) {
-                // The next tick sends: the port has just been opened and closed.
-                Ok(_) => wait.connected = true,
-                Err(_) => wait.connection_failed(now_unix),
-            }
+        if now_unix < wait.next_check_unix {
+            return;
         }
-        return;
     }
+    let was_connected = wait.connected;
     let result = dxkeeper_send(target, &rec);
     dxkeeper_settle_waiting(engine, wait, &rec, result, now_unix);
     let left = engine_lock_result(engine)
@@ -49448,8 +49547,8 @@ fn dxkeeper_wait_tick(
             format!("sending the waiting contacts, one at a time: {left} still waiting"),
         );
         wait.said = left;
-    } else if !wait.connected && left > 0 {
-        // Said at once, as the count may not change while it waits.
+    } else if !wait.connected && left > 0 && (was_connected || wait.said != left) {
+        // Said at once when the connection is lost, as the count may not change while it waits.
         conn_log_standing(
             "DXKeeper",
             "error",
