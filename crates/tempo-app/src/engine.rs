@@ -2533,11 +2533,14 @@ const APRS_REFUSED_PRIVILEGES: &str = "APRS not sent: this frequency is outside 
 const APRS_REFUSED_RADIO_HAS_MIC: &str = "APRS not sent: the radio has the mic (Flex native DAX \
      audio, in a voice mode such as FM), so what was queued was dropped, not held for later. \
      Nothing was keyed.";
-/// …and when the radio is where a satellite pass put it, off the APRS channel
+/// …and when a satellite pass, held or just left, has the radio off the APRS channel
 /// ([`Engine::aprs_off_channel_on_a_pass`]).
-const APRS_REFUSED_PASS: &str = "APRS not sent: the radio is where a satellite pass put it, not \
-     on your APRS channel. Nothing was keyed. If you are done with the pass, release it on the \
+const APRS_REFUSED_PASS: &str = "APRS not sent: you hold a satellite pass, or have just left one, \
+     and the radio is not on your APRS channel. Nothing was keyed. If you are done with the pass, release it on the \
      Satellites screen, then press Re-tune on the APRS screen.";
+/// How far the radio's own knob may move from where a satellite pass left it and still be working
+/// that pass: past a hand-followed Doppler shift on 70 cm, short of any move to another channel.
+const SAT_LEFT_BY_KNOB_HZ: u64 = 25_000;
 /// How far the dial may sit from an APRS channel and still be on it: what the APRS screen's
 /// wrong-frequency warning allows, which is wider on the ISS's 70 cm channel, where an operator
 /// following a pass by hand is up to about 11 kHz off it.
@@ -6180,9 +6183,11 @@ pub struct Engine {
     /// two flags above, and read behind the same 29 MHz gate — so it can never
     /// leave a VHF/UHF mode forced after the operator has gone down to HF.
     sat_mode: Option<tempo_core::doppler::DownlinkClass>,
-    /// A satellite pass wrote the dial last (the pick, or a Doppler step): the radio is where the
-    /// pass put it, which stays true after the pass is released. Any QSY or radio switch ends it.
-    sat_wrote_dial: bool,
+    /// The radio a satellite pass last tuned (its dial, or under "uplink only" its transmit split:
+    /// the pick, or a Doppler step), and the dial it had then, in Hz: the radio is where the pass
+    /// left it, which stays true after the pass is released. A QSY on that radio ends it, its own
+    /// knob included once it is more than [`SAT_LEFT_BY_KNOB_HZ`] away.
+    sat_left_at: Option<(u32, u64)>,
     /// SSTV RX decoder armed (session-only runtime state, never persisted).
     sstv_armed: bool,
     /// #202 — a manual receive start the operator asked for, waiting for the
@@ -8700,7 +8705,7 @@ impl Engine {
             remote_fm_hold: None,
             remote_aprs_hold: None,
             sat_mode: None,
-            sat_wrote_dial: false,
+            sat_left_at: None,
             sstv_armed: false,
             sstv_manual_rx: None,
             sstv_auto_arm_declined: false,
@@ -10374,7 +10379,6 @@ impl Engine {
         self.fm_channel = false;
         self.fm_channel_kept = false;
         self.sat_mode = None;
-        self.sat_wrote_dial = false;
         // Frequency coverage belongs to the RADIO, so it must not survive the switch. Dropping it to
         // "unknown" makes the window before the loop re-probes fail OPEN; keeping the old radio's
         // list would let an HF-only rig's ranges block a QSY on the VHF radio that just became
@@ -10964,7 +10968,10 @@ impl Engine {
         self.aprs_fm = false;
         self.fm_channel = false;
         self.sat_mode = None;
-        self.sat_wrote_dial = false;
+        // Tuned away from where a pass left this radio; one it left elsewhere is as it was.
+        if self.sat_left_this_radio_at().is_some() {
+            self.sat_left_at = None;
+        }
         // Band change invalidates the decode context: answering a HISTORY row from
         // the old band would target a station that isn't here and derive parity
         // from the old band's slots. The heard-stations roster goes with it —
@@ -11200,6 +11207,10 @@ impl Engine {
         match self.sat_observe_operator_tune(hz) {
             SatObservation::Tuned => {
                 self.settings.dial_mhz = mhz;
+                // Where the pass has the radio moved with the knob.
+                if self.sat_left_this_radio_at().is_some() {
+                    self.mark_sat_left_at();
+                }
                 let (band, sb) = (self.settings.band.clone(), self.settings.sideband.clone());
                 // MACHINERY provenance: the hand on the knob is the operator's, but the dial is
                 // a position inside a transponder passband that Doppler owns and keeps moving.
@@ -11266,6 +11277,13 @@ impl Engine {
             self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
             if self.split_tx_mhz.take().is_some() || self.split_unknown {
                 self.split_dirty = true;
+            }
+            // …and one well away from where a satellite pass left the radio has left the pass.
+            if self
+                .sat_left_this_radio_at()
+                .is_some_and(|left| left.abs_diff(hz) > SAT_LEFT_BY_KNOB_HZ)
+            {
+                self.sat_left_at = None;
             }
         }
         // A cross-band knob QSY is a leave-event for the per-(band, mode) dial memory
@@ -26195,7 +26213,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             // no handoff, and putting a rig we were never handed into a mode
             // would be moving a radio nobody gave us.
             self.sat_mode = Some(class);
-            self.sat_wrote_dial = true;
+            self.mark_sat_left_at();
             // …and DROP a transient Phone mode pick, for the same reason
             // `tune_dial` drops it across a band change: it describes the
             // frequency being LEFT. It survives a same-band QSY on purpose, but
@@ -26258,6 +26276,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             }
             if allowed {
                 self.request_split(Some(up_mhz));
+                self.mark_sat_left_at();
                 binding.pending_uplink_mhz = Some(up_mhz);
             } else {
                 uplink_refused = true;
@@ -27453,6 +27472,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
                 // the existing one-shot rather than a second parallel path.
                 self.split_tx_mhz = Some(mhz);
                 self.split_dirty = true;
+                self.mark_sat_left_at();
             } else if let Some(b) = self.sat_binding.as_mut() {
                 b.note = Some(SPLIT_REFUSED_PRIVILEGES.to_string());
             }
@@ -27478,7 +27498,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             return;
         }
         self.settings.dial_mhz = dial_mhz;
-        self.sat_wrote_dial = true;
+        self.mark_sat_left_at();
         let band = self.settings.band.clone();
         let sb = self.settings.sideband.clone();
         // MACHINERY provenance, declared here rather than left for a later leave-event to
@@ -28795,7 +28815,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     }
 
     /// The APRS screen OPENED with `dial_mhz` as its channel: [`Self::aprs_tune`], unless a held
-    /// satellite pass has the dial where it put it. That frequency was chosen on purpose, so the
+    /// satellite pass has the radio where it put it. That tuning was chosen on purpose, so the
     /// radio is left wholly alone; the cockpit says it is off the APRS channel, and nothing is
     /// sent from there ([`Self::aprs_off_channel_on_a_pass`]).
     ///
@@ -28804,7 +28824,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     ///
     /// A hold that moved nothing, or one the operator has since tuned away from, does not count.
     pub fn aprs_open(&mut self, dial_mhz: f64) -> Result<(), String> {
-        if self.sat_dial_owner.is_none() || !self.sat_wrote_dial {
+        if self.sat_dial_owner.is_none() || self.sat_left_this_radio_at().is_none() {
             return self.aprs_tune(dial_mhz);
         }
         let channel_hz = (dial_mhz * 1e6).round() as u64;
@@ -28816,15 +28836,28 @@ Pick the one you operate from on the Contesting tab in Settings.",
         let tuned = self.aprs_tune(dial_mhz);
         // A refused tune takes neither: the next QSY routes as usual, and the pass still has the dial.
         self.route_target = None;
-        self.sat_wrote_dial = true;
+        self.mark_sat_left_at();
         tuned
     }
 
-    /// The radio is where a satellite pass put it (held now, or released and not tuned since), and
-    /// that is not the channel chosen for APRS. ⛔ No APRS frame goes out from there, an automatic
+    /// The active radio is where a satellite pass has it now ([`Engine::sat_left_at`]).
+    fn mark_sat_left_at(&mut self) {
+        self.sat_left_at = Some((self.settings.active_radio, self.settings.dial_hz()));
+    }
+
+    /// The dial a satellite pass left the active radio on, until it is tuned away
+    /// ([`Engine::sat_left_at`]).
+    fn sat_left_this_radio_at(&self) -> Option<u64> {
+        self.sat_left_at
+            .filter(|(radio, _)| *radio == self.settings.active_radio)
+            .map(|(_, hz)| hz)
+    }
+
+    /// A satellite pass is held, or left the radio where it is (released and not tuned since), and
+    /// the radio is not on the channel chosen for APRS. ⛔ No APRS frame goes out from there, an automatic
     /// ack included: on another bird it would land on that bird's downlink or its repeater input.
     fn aprs_off_channel_on_a_pass(&self) -> bool {
-        if self.sat_dial_owner.is_none() && !self.sat_wrote_dial {
+        if self.sat_dial_owner.is_none() && self.sat_left_this_radio_at().is_none() {
             return false;
         }
         let dial = self.settings.dial_hz();
@@ -28991,8 +29024,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// Auto-ack an incoming message addressed to us — called by the RX decode thread. An ACK is a
     /// message whose text is `ack<their-id>` sent back to `from`. Silent no-op unless the message
     /// truly targets our base callsign AND TX is enabled/allowed (we never key an ack on our own);
-    /// while the radio has the mic ([`Self::observe_flex_radio_has_mic`]) it is skipped, and the
-    /// log says so.
+    /// while the radio has the mic ([`Self::observe_flex_radio_has_mic`]), or a satellite pass has
+    /// it off the APRS channel ([`Self::aprs_off_channel_on_a_pass`]), it is skipped, and the log
+    /// says so.
     pub fn aprs_auto_ack(&mut self, from: &str, addressee: &str, msg_id: &str) {
         use tempo_core::aprs;
         // ⚠️ THE AUTO-ARM GATE. An ack is an UNATTENDED transmission — nobody asked for it at the
@@ -29021,11 +29055,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if base(from) == mine {
             return; // never ack ourselves (a digipeated loopback)
         }
-        if self.aprs_tx_gate().is_err() {
-            // The radio has the mic: the gate's first answer, and the one skip that is logged
-            // (operator ruling, 2026-10-04: "An auto-ack that can't go out is skipped and
-            // logged"). Nobody is at the cockpit for an unattended ack, so the log is where the
-            // reason is found. Nothing is queued, so nothing is retried into the mic.
+        if let Err(refused) = self.aprs_tx_gate() {
+            // The radio has the mic (the gate's first answer), or a satellite pass has it off the
+            // APRS channel: the skips that are logged (operator ruling, 2026-10-04: "An auto-ack
+            // that can't go out is skipped and logged"). Nobody is at the cockpit for an
+            // unattended ack, so the log is where the reason is found. Nothing is queued, so
+            // nothing is retried into the mic.
             if self.flex_radio_has_mic {
                 tempo_core::applog::info(
                     "tx",
@@ -29033,8 +29068,16 @@ Pick the one you operate from on the Contesting tab in Settings.",
                         "APRS auto-ack to {from} skipped: the radio has the mic (Flex native audio)"
                     ),
                 );
+            } else if refused == APRS_REFUSED_PASS {
+                tempo_core::applog::info(
+                    "tx",
+                    &format!(
+                        "APRS auto-ack to {from} skipped: a satellite pass has the radio off the \
+                         APRS channel"
+                    ),
+                );
             }
-            return; // TX off / outside privileges / busy / the radio has the mic → don't auto-ack
+            return; // TX off / outside privileges / busy / one of the two above → don't auto-ack
         }
         let Some(src) = self.aprs_source() else {
             return;

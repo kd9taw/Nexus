@@ -39,11 +39,14 @@ The screen is a board, top to bottom: the **radio line**, the **transmit strip**
   configure — and a pick you make here is pinned for good, in the same setting
   [Settings ▸ APRS](settings-reference.md#aprs) shows.
   Opening the screen tunes to that channel, except while you hold a pass on
-  [Satellites](satellites.md): the radio then stays where the pass put it. If that
+  [Satellites](satellites.md): the radio then stays where the pass put it, unless
+  you have since tuned it away yourself, on screen or with its own knob. If that
   is not your APRS channel, the chip reads "wrong frequency" and nothing can be
   sent until you press **Re-tune** or pick the pass's channel here. Re-tune does
   not release the pass, and a pass that Nexus is steering takes the radio back at
   its next correction; to leave such a pass, release it on Satellites first.
+  Releasing a pass leaves the radio where it is; if that is off your APRS channel,
+  nothing is sent until you tune it.
 - **Re-tune** puts the rig back on the selected channel after you have been
   elsewhere. It is disabled, with the reason in its tooltip, when the radio
   provably cannot receive that frequency — *"This radio doesn't cover 144.390
