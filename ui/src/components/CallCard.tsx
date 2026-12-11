@@ -50,6 +50,7 @@ import { callbookAnswer, subscribeCallbookAnswers } from '../features/callbookAn
 import { emptyAnswer } from '../features/logAnswers'
 import { useCallBearings, type CallAim } from '../features/callBearing'
 import { callCardHoverOn } from '../features/callCardHover'
+import { FlagMark } from './FlagMark'
 import { NEED_CHIP } from '../features/needVisuals'
 import { planReturn, giveBack } from '../focusReturn'
 import { withErrorToast } from '../toast'
@@ -394,6 +395,7 @@ export function CallCardView({ data, onClose }: { data: CallCardData; onClose: (
         <div className="callcard-id">
           <div className="callcard-title">
             <span className="callcard-call mono">{call}</span>
+            <FlagMark entity={stats?.dxcc?.label} />
             {name && <span className="callcard-name">{name}</span>}
           </div>
           {where && <div className="callcard-where">{where}</div>}

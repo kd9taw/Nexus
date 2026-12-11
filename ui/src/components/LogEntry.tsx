@@ -4302,6 +4302,7 @@ export function LogEntry({
           state={stateSource === 'park' ? callbookState : logState}
           grid={logGrid}
           country={logCountry}
+          entity={entityForBadge}
           image={logImage}
           myGrid={snap.mygrid}
           hist={hist}

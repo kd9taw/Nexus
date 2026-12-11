@@ -198,6 +198,7 @@ export function OperateRecall({
       state={station?.state}
       grid={book?.grid || station?.grid}
       country={book?.country}
+      entity={entityForBadge}
       image={book?.image}
       myGrid={snap.mygrid}
       hist={hist}
