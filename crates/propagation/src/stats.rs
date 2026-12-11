@@ -86,8 +86,11 @@ impl LogStatsAccumulator {
     /// IT9 operator is home in Italy).
     pub fn new(my_call: &str) -> Self {
         Self {
-            my_entity: counted_entity(dxcc::resolve(my_call).as_ref(), &RecordFields::default())
-                .map(|c| c.name),
+            my_entity: counted_entity(
+                dxcc::resolve_home(my_call).as_ref(),
+                &RecordFields::default(),
+            )
+            .map(|c| c.name),
             ..Self::default()
         }
     }
