@@ -34010,10 +34010,24 @@ fn stop_cw(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
 
 /// Manual PTT for live phone — key (true) / unkey (false) the rig. Operator push-to-
 /// talk; respects Monitor (a key request is ignored while TX is disabled).
+///
+/// `page` and `nth` number the page's calls: two sent close together run as tasks of their own and
+/// take the engine's lock in either order ([`Engine::set_ptt_from_page`]). A call without them is
+/// taken as it comes.
+///
+/// [`Engine::set_ptt_from_page`]: tempo_app::engine::Engine::set_ptt_from_page
 #[tauri::command(async)]
-fn set_ptt(state: State<'_, SharedEngine>, on: bool) -> Result<AppSnapshot, String> {
+fn set_ptt(
+    state: State<'_, SharedEngine>,
+    on: bool,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.set_ptt(on);
+    match (page, nth) {
+        (Some(page), Some(nth)) => eng.set_ptt_from_page(on, page, nth),
+        _ => eng.set_ptt(on),
+    }
     Ok(eng.snapshot())
 }
 
@@ -70757,6 +70771,70 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("the handler answered");
         assert_eq!(said, Err(NO_PRESENCE.to_string()));
+    }
+
+    /// A Phone station that may key, its `set_ptt` behind Tauri's own dispatch, and the way to send
+    /// it one call as the page does: the receiver hears the answer.
+    #[allow(clippy::type_complexity)]
+    fn a_phone_station() -> (
+        SharedEngine,
+        tauri::App<tauri::test::MockRuntime>,
+        impl Fn(serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>>,
+    ) {
+        use crate::set_ptt;
+        let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN52", 0);
+        e.set_license_class("extra");
+        e.set_operating_mode("phone", false);
+        e.set_frequency(14.250, "20m", "USB");
+        let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+        let app = tauri::test::mock_builder()
+            .manage(engine.clone())
+            .invoke_handler(tauri::generate_handler![set_ptt])
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("a mock app");
+        tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("a main window");
+        let runner = crate::command_dispatch::tauri_runner(app.handle().clone());
+        let send = move |args| {
+            let (answer, answered) = std::sync::mpsc::channel();
+            runner(
+                "set_ptt".to_string(),
+                args,
+                Box::new(move |result| {
+                    let _ = answer.send(result);
+                }),
+            );
+            answered
+        };
+        (engine, app, send)
+    }
+
+    /// ⛔ A RELEASE WINS OVER THE PRESS BEFORE IT, whichever of the two the engine hears first.
+    /// Each call is a task of its own on Tauri's runtime and the two wait on the engine's lock in
+    /// no order, so a quick tap can reach the engine release first. The page numbers its calls; a
+    /// press numbered before that page's last release keys nothing. CONTROL: the next press keys.
+    #[test]
+    fn a_ptt_press_the_engine_hears_after_its_release_keys_nothing() {
+        let (engine, _app, send) = a_phone_station();
+        let ask = |on: bool, page: &str, nth: u64| {
+            send(serde_json::json!({"on": on, "page": page, "nth": nth}))
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+                .expect("set_ptt is never an error");
+            engine_lock(&engine).manual_ptt()
+        };
+        assert!(ask(true, "a", 1), "premise: the station keys");
+        assert!(!ask(false, "a", 4), "premise: the release unkeys");
+        assert!(
+            !ask(true, "a", 3),
+            "the press from before the release keyed the radio"
+        );
+        assert!(ask(true, "a", 5), "CONTROL: the press after it keys");
+        assert!(!ask(false, "a", 6));
+        // A page that was reloaded, or another window's, starts its own count.
+        assert!(ask(true, "b", 1), "a new page's first press was ignored");
+        assert!(!ask(false, "b", 2));
     }
 
     /// ⭐ THE 2026-10-13 REPORT'S STATION THROUGH THE SHIPPED LOOP: one radio, an FT-710 (HF +

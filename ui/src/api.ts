@@ -3908,9 +3908,16 @@ export async function setCwKeyer(
   return invoke<AppSnapshot>('set_cw_keyer', { backend, pitch })
 }
 
-/** Manual PTT for live phone — key (true) / unkey (false) the rig. */
+/** This page, from its load to its next, and how many PTT calls it has made. */
+const pttPage = `${Date.now()}-${Math.random()}`
+let pttCalls = 0
+
+/** Manual PTT for live phone — key (true) / unkey (false) the rig. The calls are numbered: two sent
+ *  close together can reach the engine in either order, and it ignores a press numbered before this
+ *  page's last release (`Engine::set_ptt_from_page`). A computer driving a station sends them on
+ *  without the numbers (`client_mode`). */
 export async function setPtt(on: boolean): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_ptt', { on })
+  return invoke<AppSnapshot>('set_ptt', { on, page: pttPage, nth: ++pttCalls })
 }
 
 /** Phone's Lock, re-asserted from a computer driving a station: one hold of its held press on the
