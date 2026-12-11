@@ -120,6 +120,10 @@ for (const pane of ['needed', 'roster', 'decodes'] as const) {
     })
 
     it('a station whose score is hidden renders exactly as one with no score, and as with no scores at all', () => {
+      // The clock is pinned: the decode pane stamps each row with when it reached the list, so a
+      // second ticking over between the two renders would change the markup, not the chip.
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-10T12:00:00.500Z'))
       // The station's answer for JA1XYZ (hidden) and DL1AAA (none) is the same: absent.
       const none = rows(pane)
       publishOsnScores({ scores: [K1ABC], attribution: CREDIT })
