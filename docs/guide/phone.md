@@ -263,7 +263,8 @@ dock are the same as in Full, and every other panel is one ⊞ Panels tick away.
 2. If PTT reads **■ TX OFF — CLICK TO ENABLE**, click it once. It now reads **PUSH TO TALK**.
 3. Push to talk one of three ways:
    - hold the on-screen **PTT** button,
-   - hold the **Space bar** (with Lock off; it works unless you are typing in a field),
+   - hold the **Space bar** (with Lock off; it works unless you are typing in a field). Space never works
+     a row in a list on this screen; **Enter** does,
    - or let the rig's own method key it (CAT, serial RTS/DTR or VOX), set in [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat).
 4. Talk on the rig's microphone. The button reads **ON AIR — release to stop**, the strip reads **TRANSMITTING** and the meters move.
 5. Let go to listen. For hands-free operating, tick **Lock** first.

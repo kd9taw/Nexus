@@ -21,10 +21,25 @@
 // otherwise fall to <body>, where no arrow reaches the list), and the place is
 // kept: ArrowDown takes the row now standing there, ArrowUp the one before it.
 //
+// A HELD KEY ACTS ONCE: the repeats a keyboard sends while Enter or Space is down work nothing. And ON
+// PHONE, SPACE IS PTT (`useSpaceIsPtt`): there only Enter works a row, with PTT's Lock ticked too.
+//
 // Mouse and keyboard stay in sync: clicking a row can set `active` from outside
 // via `setActive`.
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+
+let spaceIsPtt = 0
+
+/** While the calling screen is mounted, Space is its talk key and works no list row in this window. */
+export function useSpaceIsPtt(): void {
+  useLayoutEffect(() => {
+    spaceIsPtt++
+    return () => {
+      spaceIsPtt--
+    }
+  }, [])
+}
 
 export interface RovingList {
   /** Index that currently holds the tab stop (-1 = none focused yet). */
@@ -45,7 +60,7 @@ export interface RovingList {
 
 /**
  * @param count   number of rows currently rendered
- * @param onActivate called on Enter/Space with the row index + whether Shift/Alt were held
+ * @param onActivate called on Enter/Space (Enter alone on Phone) with the row index + whether Shift/Alt were held
  */
 export function useRovingList(
   count: number,
@@ -136,6 +151,7 @@ export function useRovingList(
         case ' ':
           if (at >= 0) {
             e.preventDefault()
+            if (e.repeat || (e.key === ' ' && spaceIsPtt > 0)) break
             onActivate(at, { shift: e.shiftKey, alt: e.altKey })
           }
           break
