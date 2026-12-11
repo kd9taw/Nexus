@@ -77,7 +77,7 @@ describe('the VFO B panel', () => {
   })
 
   it.each([
-    ['cannot be read', { vfoB: { unreadable: true } }, 'Nexus can’t read VFO B on this radio or connection'],
+    ['cannot be read', { vfoB: { unreadable: true } }, 'Nexus can’t read VFO B here, or a reply was missed: reconnect CAT'],
     ['not read yet', {}, 'Not read yet'],
     ['no CAT', { catOk: null }, 'No CAT connection'],
     ['on VFO B', { activeVfo: 'B' }, 'The radio is on VFO B'],

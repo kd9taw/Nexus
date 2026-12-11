@@ -11339,7 +11339,7 @@ export const ZH: PartialCatalog = {
   "radio.vfo.txWhenSplit": "异频时的 TX",
   "radio.vfo.noSplit": "无异频：电台在 VFO A 的频率上发射。",
   "radio.vfo.splitOff": "异频关：在 VFO A 上 TX",
-  "radio.vfo.b.unreadable": "Nexus 无法在此电台或连接上读取 VFO B",
+  "radio.vfo.b.unreadable": "此处无法读取 VFO B，或有一次未收到应答：请重新连接 CAT",
   "radio.vfo.b.notYet": "尚未读取",
   "radio.vfo.b.noCat": "无 CAT 连接",
   "radio.vfo.b.inUse": "电台正在使用 VFO B",

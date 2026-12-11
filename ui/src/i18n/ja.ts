@@ -11368,7 +11368,7 @@ export const JA: PartialCatalog = {
   "radio.vfo.txWhenSplit": "スプリット時の TX",
   "radio.vfo.noSplit": "スプリットなし：無線機は VFO A の周波数で送信します。",
   "radio.vfo.splitOff": "スプリット切:TX VFO A",
-  "radio.vfo.b.unreadable": "この無線機または接続では、Nexus は VFO B を読み取れません",
+  "radio.vfo.b.unreadable": "VFO B は読み取り不可、または応答なし：CAT を再接続",
   "radio.vfo.b.notYet": "まだ読み取っていません",
   "radio.vfo.b.noCat": "CAT 接続なし",
   "radio.vfo.b.inUse": "無線機は VFO B を使用中です",

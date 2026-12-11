@@ -11341,7 +11341,7 @@ export const ZH_HANT: PartialCatalog = {
   "radio.vfo.txWhenSplit": "異頻時的 TX",
   "radio.vfo.noSplit": "無異頻：電台在 VFO A 的頻率上發射。",
   "radio.vfo.splitOff": "異頻關：在 VFO A 上 TX",
-  "radio.vfo.b.unreadable": "Nexus 無法在此電台或連線上讀取 VFO B",
+  "radio.vfo.b.unreadable": "此處無法讀取 VFO B，或有一次未收到回應：請重新連線 CAT",
   "radio.vfo.b.notYet": "尚未讀取",
   "radio.vfo.b.noCat": "無 CAT 連線",
   "radio.vfo.b.inUse": "電台正在使用 VFO B",

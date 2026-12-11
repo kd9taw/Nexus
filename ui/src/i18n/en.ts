@@ -17289,7 +17289,7 @@ export const EN = {
   'radio.vfo.txWhenSplit': 'TX when split',
   'radio.vfo.noSplit': 'No split: the rig transmits on VFO A’s frequency.',
   'radio.vfo.splitOff': 'Split off: TX on VFO A',
-  'radio.vfo.b.unreadable': 'Nexus can’t read VFO B on this radio or connection',
+  'radio.vfo.b.unreadable': 'Nexus can’t read VFO B here, or a reply was missed: reconnect CAT',
   'radio.vfo.b.notYet': 'Not read yet',
   'radio.vfo.b.noCat': 'No CAT connection',
   'radio.vfo.b.inUse': 'The radio is on VFO B',
