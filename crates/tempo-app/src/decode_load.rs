@@ -11,7 +11,7 @@
 //! # The contract: nothing here changes what is decoded or when
 //!
 //! The measurement is two clock reads around the decode the worker already runs. Nothing reads it
-//! back into a decision: the CPU guard keeps its own measurement (`DecodeResult::jtdx_took`) and
+//! back into a decision: the controller keeps its own measurement (`DecodeResult::jtdx_took`) and
 //! is untouched, no thread count, depth, priority or pass moment depends on anything in this
 //! module. The screen probes that run beside a pass ([`crate::screen_probe`]) only watch and log.
 //!

@@ -1,7 +1,7 @@
 //! FT4's JTDX-style decoder (JTDX 2.2.159's own FT4 decoder) as the engine asks for it: only on
 //! FT4 with Settings ▸ FT4 decoder on JTDX-style; at depth 3, JTDX's default, under every preset
 //! and at the operator's Decode depth under Custom; with the preset's SWL; and never feeding FT8's
-//! CPU guard, which measures FT8's full pass against FT8's budget.
+//! controller, which measures FT8's full pass against FT8's budget.
 
 use super::*;
 use crate::settings::{DecoderStyle, JtdxCustom, JtdxPreset};
@@ -70,6 +70,6 @@ fn ft4_takes_swl_from_the_preset() {
 }
 
 #[test]
-fn ft4_never_feeds_ft8_s_cpu_guard() {
+fn ft4_never_feeds_ft8_s_controller() {
     assert!(job(&station(|_| {})).jtdx_preset.is_none());
 }

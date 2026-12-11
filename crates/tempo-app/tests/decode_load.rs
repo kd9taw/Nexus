@@ -1,7 +1,7 @@
 //! The decoder readout (Settings ▸ FT8 / FT4 ▸ Decoder): every FT8 and FT4 full pass, and FT2's
 //! complete-signal pass, is timed and shown with what it ran, and the periods the radio loop
 //! dropped are counted. Measured and shown only: the decodes are the same with the measurement as
-//! without it, and the CPU guard still reads its own measurement.
+//! without it, and the controller still reads its own measurement.
 
 use std::sync::Mutex;
 use std::time::Duration;

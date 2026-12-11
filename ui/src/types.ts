@@ -5504,7 +5504,7 @@ export interface DecodeLoad {
   tier: Tier
   /** The JTDX-style preset the last pass ran; absent for the standard decoder. */
   preset?: JtdxPreset
-  /** The CPU guard had stepped that preset down from the one chosen. */
+  /** The decoder had stepped that preset down from the one chosen. */
   steppedDown?: boolean
   /** Decoder threads the last pass ran on, and the computer's logical cores. */
   threads: number

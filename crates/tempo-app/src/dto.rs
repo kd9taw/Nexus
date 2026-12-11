@@ -5392,9 +5392,8 @@ pub struct AutoRadioSwitch {
 }
 
 /// What the JTDX-style FT8 decoder did about a full pass that took too long
-/// ([`AppSnapshot::ft8_step_down`]). Under Easy, Keen and Ludicrous one longer than a reply can
-/// wait is only said; passes far longer step the preset down one, until the chosen preset is tried
-/// again. Under Custom the CPU guard steps down for the rest of the session. A preset picked in
+/// ([`AppSnapshot::ft8_step_down`]). One longer than a reply can wait is only said; passes far
+/// longer step the preset down one, until the chosen preset is tried again. A preset picked in
 /// Settings starts over.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5433,7 +5432,7 @@ pub struct DecodeLoad {
     /// The JTDX-style preset the last pass ran, `None` for the standard decoder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<crate::settings::JtdxPreset>,
-    /// The CPU guard had stepped that preset down from the one chosen in Settings.
+    /// The decoder had stepped that preset down from the one chosen in Settings.
     #[serde(default)]
     pub stepped_down: bool,
     /// The decoder threads the last pass ran on, and the computer's logical cores.
