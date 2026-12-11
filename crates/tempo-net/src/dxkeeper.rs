@@ -12,7 +12,7 @@
 //! routinely report "52000" because that is the number DXKeeper's own config panel shows
 //! them, so [`port_for_base`] does the +1 and the UI asks for the Base Port by name.
 //!
-//! ## Four things that silently break this integration
+//! ## Five things that silently break this integration
 //!
 //! 1. **One directive per connection.** "After accepting and executing a directive via
 //!    TCP/IP, DXKeeper closes and then re-opens the TCP/IP port." A kept-alive socket logs
@@ -29,6 +29,12 @@
 //! 4. **`externallog`, not `log`.** Only `externallog` carries the per-QSO upload flags.
 //!    Nexus already owns the LoTW / eQSL / ClubLog / QRZ connectors, so those flags go out as
 //!    `N` — otherwise every QSO uploads twice to four services.
+//!
+//! 5. **Never a connection with no directive on it.** DXKeeper is documented to re-open its
+//!    port after executing a directive, and a connection that closes without one appears to
+//!    leave the port closed until DXKeeper is restarted (#612: its panel read "Peer is
+//!    closing" while Nexus looked for it with empty connections). So there is no connection
+//!    check here: [`push_qso`] is the only thing that connects.
 //!
 //! Caveat we cannot fix from this side, per the spec: if DXKeeper's own QSL Configuration has
 //! *Auto upload* ticked for Club Log or QRZ, it uploads regardless of our `N`. The operator
@@ -153,26 +159,6 @@ pub fn push_qso(
         .flush()
         .map_err(|e| PushError::Unsure(format!("DXKeeper flush: {e}")))?;
     Ok(())
-}
-
-/// Can we reach DXKeeper's Network Service? Opens and closes a connection without logging
-/// anything — the Settings "Test" button.
-///
-/// A successful connect is the strongest signal available: since DXKeeper never replies,
-/// there is nothing further to wait for, and inventing a probe QSO to check the path would
-/// put a junk record in the operator's log.
-pub fn test_connection(host: &str, base_port: u16) -> Result<String, String> {
-    let port = port_for_base(base_port);
-    connect(host, port).map_err(|e| {
-        format!(
-            "No DXKeeper on {host}:{port} — {e}. Enable Configuration ▸ Defaults ▸ \
-             Network Service in DXKeeper, and check its Base Port (Nexus adds 1)."
-        )
-    })?;
-    Ok(format!(
-        "Connected to DXKeeper on {host}:{port} (Base Port {base_port} + 1). \
-         DXKeeper sends no reply, so this confirms the port is open, not that a QSO logs."
-    ))
 }
 
 #[cfg(test)]
