@@ -1570,7 +1570,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       if (e.code === 'Space' && !isField(e.target) && !inPanelsMenu(e.target) && !lock) {
         // A held key's repeats as well: one left to the browser presses the focused button on release.
         e.preventDefault()
-        if (!e.repeat) key(true)
+        if (e.repeat) return
+        key(true)
+        // Held over the Remote stream, its release comes over the stream, whatever this window's focus.
+        if (!isStreamInput()) spaceHeld = true
       }
     }
     // ⚠️ THE RELEASE ASKS ONLY WHETHER WE ARE KEYED. It used to carry the same
@@ -1582,16 +1585,27 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     // can swallow is a stuck transmitter. The PRESS keeps its guard — a space typed into a
     // field must never start a transmission — and the asymmetry is the whole point.
     const up = (e: KeyboardEvent) => {
+      if (e.code === 'Space') spaceHeld = false
       if (e.code === 'Space' && keyedRef.current && !lock) {
         e.preventDefault()
         key(false)
       }
     }
+    // ⚠️ THE WINDOW LOSING FOCUS IS A RELEASE: the key-up goes to whatever took it (Alt-Tab, or another
+    // Nexus window). Only of what Space holds: in Lock it holds nothing, and PTT
+    // held with the mouse has its own release.
+    let spaceHeld = false
+    const blurred = () => {
+      if (spaceHeld && keyedRef.current) key(false)
+      spaceHeld = false
+    }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
+    window.addEventListener('blur', blurred)
     return () => {
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', blurred)
       stopHolding()
       void setPtt(false) // safety: never leave the rig keyed on unmount
       releaseMic()
@@ -3917,10 +3931,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           // preventDefault suppresses the synthetic click so it can't double-fire
           // against the pointer handlers on a real mouse click. In hold mode the
           // window-level Space handler owns push-to-talk (a keypress can't hold).
+          // A held key's repeats are the same press, so they toggle nothing.
           onKeyDown={(e) => {
             if (lock && (e.key === 'Enter' || e.key === ' ')) {
               e.preventDefault()
-              key(!keyed)
+              if (!e.repeat) key(!keyed)
             }
           }}
           disabled={!snap.radio.txAllowed}

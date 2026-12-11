@@ -270,7 +270,8 @@ dock are the same as in Full, and every other panel is one ⊞ Panels tick away.
 5. Let go to listen. For hands-free operating, tick **Lock** first.
 
 **Stop TX** in the transmit strip and **Esc** stop a transmission at any time. Leaving the
-Phone screen always drops PTT, so there is no stuck-transmitter path.
+Phone screen always drops PTT. So does switching to another window while you hold the **Space
+bar**, with Lock off; press Space again to talk.
 
 ### Work a spotted station
 
