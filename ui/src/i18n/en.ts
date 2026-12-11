@@ -6237,7 +6237,7 @@ export const EN = {
   'fieldDay.objective.hint.bands': 'log: {{count}} of {{need}} bands with 3+ contacts',
   'fieldDay.objective.hint.modes': 'log: {{count}} modes',
   'fieldDay.objective.plan.aria': 'Plan {{label}} — planned objectives do not count',
-  'fieldDay.objectives.qrp.undeclared': '“{{objective}}” is ticked, but your Power category (Settings ▸ Contesting ▸ Contest) is not QRP, so the Cabrillo file does not claim QRP.',
+  'fieldDay.objectives.qrp.undeclared': '“{{objective}}” is ticked, but your Power category (Settings ▸ Contesting ▸ Your entry) is not QRP, so the Cabrillo file does not claim QRP.',
   'fieldDay.objectives.qrp.unticked': 'Your Power category is QRP, but “{{objective}}” (×{{om}}) is not ticked.',
 
   // The log. Column headings name a CONCEPT; every value under them is a token. ARRL calls
@@ -6473,8 +6473,8 @@ export const EN = {
   'fieldDay.club.heard.mins': '{{mins}} min ago',
   'fieldDay.club.heard.hours': '{{hours}} h ago',
   'fieldDay.club.link.opening': 'Opening port {{port}} for the club event…',
-  'fieldDay.club.link.notHosting.portInUse': 'Not hosting: another program on this laptop is using port {{port}}. Close it, or set another Host port under Field Day Club Sync in Settings ▸ Contesting, and positions join at that port.',
-  'fieldDay.club.link.notHosting.port': 'Not hosting: port {{port}} could not be opened ({{detail}}). Set another Host port under Field Day Club Sync in Settings ▸ Contesting.',
+  'fieldDay.club.link.notHosting.portInUse': 'Not hosting: another program on this laptop is using port {{port}}. Close it, or set another Host port under Club Sync in Settings ▸ Contesting, and positions join at that port.',
+  'fieldDay.club.link.notHosting.port': 'Not hosting: port {{port}} could not be opened ({{detail}}). Set another Host port under Club Sync in Settings ▸ Contesting.',
   'fieldDay.club.link.notHosting.start': 'Not hosting: {{detail}}',
   'fieldDay.club.code.title': "This laptop's club code. Before the host gives a laptop a club position, it checks the code on its own screen against the one on that laptop's.",
   'fieldDay.club.give.confirm.aria': 'Give this laptop its position?',
@@ -6640,7 +6640,9 @@ export const EN = {
   // ⚠️ Invariant and staying in the panel: the class/category placeholders (1D, 2O), the
   // section placeholder (WI) and the section list itself, which is data.
   'settings.contestCategory.legend': 'Your entry',
-  'settings.contestPick.legend': 'Contest',
+  // The first card on the tab. It was headed "Contest", a word the tab, the picker's own label and
+  // the Contest screen all use too; "Event" is the card that says what you are operating.
+  'settings.contestPick.legend': 'Event',
   'settings.contestPick.rstSent.label': 'Show the RST sent box',
   'settings.contestPick.rstSent.hint': 'Adds an RST sent box to the contest entry, beside the received report. It shows the report each contact logs as sent (59 on phone, 599 on CW and digital), and a report typed there is logged for that contact only. Space and Tab skip it. It shows only in contests whose exchange sends a report.',
   'settings.contestPick.contest.label': 'Contest',
@@ -6714,6 +6716,10 @@ export const EN = {
   'settings.contestStation.ituZone.hint': 'Your ITU zone, 1 to 90. IARU asks for it. Leave it at 0 if you do not know it yet.',
   'settings.contestStation.power.label': 'Power sent',
   'settings.contestStation.power.hint': 'The power you send as part of this contest’s exchange, in the sponsor’s own words (KW, 500, 5). It goes on the air exactly as you type it; the power your log declares is Power category, under Your entry.',
+  // The ARRL section's box under Your station data, for a contest that is not a Field Day and
+  // reads it (Sweepstakes sends it; the ARRL RTTY Roundup heads its log with it). {{contest}} is
+  // the contest's own name, never translated.
+  'settings.contestStation.section.hint': 'Your ARRL or RAC section, as {{contest}} uses it. Field Day uses the same box.',
   'settings.contestScore.incomplete': 'This score leaves out the bonus points this contest works out from your log — this build does not compute them, so what the sponsor credits you will be higher. Everything the log needs to be accepted is here; the number is not your claimed score.',
   'settings.contestScore.contactsOnly': 'Nexus does not compute QTCs or the multipliers for this contest, so the number here is your contact count, not your score. Everything the log needs to be accepted is here.',
   'settings.contestCategory.unassisted.label': 'Unassisted entry',
@@ -6897,11 +6903,17 @@ export const EN = {
   'settings.fdRules.update.current': 'Rules data is already current (data {{date}}).',
   'settings.fdRules.update.failed': 'Rules update failed: {{detail}}',
   'settings.fdRules.status': '{{year}} rules · data {{date}}',
-  'settings.fdRules.pending': 'Update downloaded (data {{date}}) — applies at next launch.',
-  'settings.fdRules.stale': 'Rules data is from {{year}} — check for updates before the event.',
-  'settings.fdRules.empty': 'Built-in rules data active.',
+  'settings.fdRules.pending': 'Update downloaded (data {{date}}). It applies the next time Nexus starts.',
+  'settings.fdRules.stale': 'Rules data is from {{year}}. Check for updates before your next contest.',
+  'settings.fdRules.empty': 'Using the contest list that came with this version of Nexus.',
   'settings.fdRules.hint':
-    'Scoring, dates, exchanges and multipliers for every contest in the Contest list above. Checked on demand; a downloaded update applies at the next launch.',
+    'One file holds every contest in the list: dates, exchanges, scoring and multipliers. Nexus checks only when you press the button. A downloaded update applies the next time Nexus starts, and never changes a contest that is running.',
+  // The rules data's own section, last on the tab. {{when}} is a local date and time in the
+  // operator's date format; {{detail}} is the error as the station reported it.
+  'settings.contestRules.legend': 'Contest list and rules updates',
+  'settings.fdRules.checked': 'Last checked {{when}}',
+  'settings.fdRules.neverChecked': 'Not checked yet on this computer.',
+  'settings.fdRules.lastFailed': 'The last check failed: {{detail}}. Nothing changed.',
   // ── Settings ▸ Contesting ▸ Who's who at this event ─────────────────────────────────
   // Three names, three different jobs, and until now nothing said so: the club call lived on
   // Station, the position name under a networking heading on Contesting, the operator on
@@ -6927,7 +6939,8 @@ export const EN = {
   'settings.fdWho.operator.hint':
     'Whoever is running this position right now — change it every time someone takes the seat, and their contacts are stamped with it (ADIF OPERATOR) so the club can split the log by operator afterwards.',
 
-  'settings.fdClub.legend': 'Field Day Club Sync',
+  // "Field Day Club Sync" until it ran other contests too.
+  'settings.fdClub.legend': 'Club Sync',
   'settings.fdClub.host.label': 'Host a club event',
   'settings.fdClub.host.hint': 'Merges every position\'s contacts into one club log on this PC. While it is on, anyone who can reach this computer can connect to it, on any network it is on, public Wi-Fi included. Turn it off when you are not at a club site.',
   'settings.fdClub.firewall.hint': 'A club event uses TCP {{host}} (the Host port), UDP {{search}} (Find club events) and TCP {{board}} (the club TV scoreboard). A firewall that is on must let Nexus in on them.',
@@ -15609,7 +15622,7 @@ export const EN = {
     "The club board shows here while the contest is the section you are working in. Step back into the contest and it comes straight back — nothing has stopped, and the host is still collecting contacts.",
   'detached.fdClub.off.head': 'Club sync is off',
   'detached.fdClub.off.body': 'This station is not hosting a club event and has not joined one, so there are no other positions to show.',
-  'detached.fdClub.off.route': 'Turn it on in Settings ▸ Contesting ▸ Field Day Club Sync ▸ Host a club event — or paste the host station’s address into Join event at to join one someone else is running.',
+  'detached.fdClub.off.route': 'Turn it on in Settings ▸ Contesting ▸ Club Sync ▸ Host a club event — or paste the host station’s address into Join event at to join one someone else is running.',
   'detached.fdClub.off.wait': 'Leave this window open. The board fills in by itself the moment sync starts.',
   'detached.unavailable': 'Panel “{{panel}}” isn’t available as a standalone window yet.',
 

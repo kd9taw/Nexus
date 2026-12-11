@@ -269,7 +269,7 @@ on one log.
 **Before you start:** the class, section and exchange for your entry, set in
 [Settings ▸ Contesting ▸ Field Day](settings-reference.md#field-day);
 and, for more than one position, a host on the LAN in
-[Settings ▸ Contesting ▸ Field Day Club Sync](settings-reference.md#field-day-club-sync).
+[Settings ▸ Contesting ▸ Club Sync](settings-reference.md#club-sync).
 
 Both are written up in [Field Day & POTA/SOTA](contesting-pota.md). The
 cross-cutting pieces:

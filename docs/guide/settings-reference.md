@@ -2628,12 +2628,13 @@ HTTP.
 
 Always visible — capability, not configuration, gates the tabs.
 
-### Contest
+### Event
 
 The first thing on this tab, because the contest decides everything under it: the
 exchange you pass, what counts as a duplicate, how the log is scored, and what goes in
-the Cabrillo headers. The switch that starts it and the rules data every contest
-reads are here with it.
+the Cabrillo headers. The switch that starts it is here with it. This section was
+headed **Contest**; the rules data every contest reads has its own section,
+[Contest list and rules updates](#contest-list-and-rules-updates), at the foot of the tab.
 
 - **Contest** — ARRL Field Day, Winter Field Day, ARRL November Sweepstakes (CW or
   Phone), the ARRL January, June and September VHF contests, CQ World-Wide DX (CW or
@@ -2676,10 +2677,6 @@ reads are here with it.
   read when the contest starts). It is not among the [Features](#features). With a contest
   running, a Save that picks a contest the station cannot enter yet is refused, with the
   reason, and so is one when the station cannot be asked.
-- **Check for rules updates** — the rules data behind every contest on the list:
-  scoring, dates, exchanges and multipliers. The line beside the button says which
-  rules year and data date are in use; a downloaded update applies at the next
-  launch.
 
 ### Your station data
 
@@ -2710,6 +2707,11 @@ goes on the air has to be one you typed.
   asks for it, and you send the same two digits all contest.
 - **CQ zone** — 1 to 40, for CQ WW. Leave it at 0 if you do not know it yet.
 - **ITU zone** — 1 to 90, for IARU. Leave it at 0 if you do not know it yet.
+- **ARRL Section** — shown here only for a contest that is not a Field Day and uses
+  your section: Sweepstakes sends it, and the ARRL RTTY Roundup and the ARRL VHF
+  contests head their log with it. It is the same box, with the same check against
+  the section list, as the one under [Field Day](#field-day); a section typed in
+  either place is the one both use.
 - **Power sent** — the power you send *as part of the exchange*, in the sponsor's
   own words (`KW`, `500`, `5`), on the air exactly as you type it. Shown only for a
   contest whose exchange carries your power, and none of the contests on the list
@@ -2891,7 +2893,7 @@ this section only says that ESM is set at the station.
 Shown only while ARRL Field Day or Winter Field Day is picked: their own exchange,
 and ARRL Field Day's power multiplier.
 
-- **Event** — the contest picker at the top of this tab ([Contest](#contest)); the
+- **Event** — the contest picker at the top of this tab ([Event](#event)); the
   same setting the Event chips here used to carry.
 - **FD Class** / **WFD Category** (the label follows the contest) — "Number of
   transmitters + class letter: A=club/group portable, B=1–2 person portable,
@@ -2947,9 +2949,9 @@ everywhere.
 
 *Who's who in Nexus 1.26.0-beta.7 — three fields answering three different questions.*
 
-### Field Day Club Sync
+### Club Sync
 
-Run the whole club on Nexus: one PC **hosts a club event** (this opens a TCP
+This section was headed **Field Day Club Sync**. Run the whole club on Nexus: one PC **hosts a club event** (this opens a TCP
 port, and only while the toggle is on); every other position joins it with **Find club events**,
 where clicking a found event joins it at once (that saves the
 join address alone; the rest of the page still waits for Save), or by typing the
@@ -2994,6 +2996,21 @@ are not at a club site.
 *Field Day Club Sync in Nexus 1.26.0-beta.7, with hosting off. One position at the site turns Host on; every other position joins it.*
 
 Full walkthrough: [Contesting & POTA/SOTA](contesting-pota.md).
+
+### Contest list and rules updates
+
+The rules data behind every contest on the list, in one file: dates, exchanges,
+scoring and multipliers. It is the last section on the tab, whichever contest is
+picked.
+
+- The first line says which rules year and data date are in use. Under it, when
+  they apply: that a downloaded update is waiting for the next start, that the
+  rules are from an earlier year, or why the last check from this page failed.
+- **Last checked** — when this computer last asked for the file, or that it never
+  has.
+- **Check for rules updates** — asks now. Nexus checks only when you press the
+  button. A downloaded update applies the next time Nexus starts, and never
+  changes a contest that is running.
 
 ---
 
@@ -3326,7 +3343,7 @@ Turn sections on and off, and pick a goal profile.
   chat: off takes Tempo off the left-hand menu. Enabling a feature pulls in anything it depends
   on, and the hint names what else it will turn on.
 - **Contest mode** is not here: it is at the top of the **Contest** screen and in
-  [Contesting ▸ Contest](#contest).
+  [Contesting ▸ Event](#event).
 
 ### App updates
 

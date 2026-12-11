@@ -118,8 +118,8 @@ describe('the contest picker', () => {
     const legends = [...document.querySelectorAll('fieldset.settings-section legend')].map(
       (n) => n.textContent,
     )
-    expect(legends[0]).toBe('Contest')
-    expect(sectionOf(await screen.findByRole('button', { name: 'Start contest…' }))).toBe('Contest')
+    expect(legends[0]).toBe('Event')
+    expect(sectionOf(await screen.findByRole('button', { name: 'Start contest…' }))).toBe('Event')
     expect(legends).not.toContain('Field Day Setup')
     expect(legends).not.toContain('Contest mode')
   })
@@ -219,7 +219,7 @@ describe('the contest picker', () => {
       (b) => b.textContent === 'ARRL Field Day',
     )
     expect(chips).toHaveLength(1)
-    expect(sectionOf(chips[0] as HTMLElement)).toBe('Contest')
+    expect(sectionOf(chips[0] as HTMLElement)).toBe('Event')
   })
 })
 
@@ -329,7 +329,7 @@ describe('the role / category block', () => {
     renderPanel()
     await openContesting()
     const w = await screen.findByText(/^Your call is in the US or Canada/)
-    expect(sectionOf(w)).toBe('Contest')
+    expect(sectionOf(w)).toBe('Event')
     // …and the LIVE session's warning once the contest is running.
     cleanup()
     api.get('getFdRuleset').mockImplementation(() => Promise.resolve(null))

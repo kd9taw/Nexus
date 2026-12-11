@@ -720,22 +720,25 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
 
   // ---- Contesting --------------------------------------------------------------
   // In the order an entry is set up: the contest and the switch that starts it, what the station
-  // sends, what the log declares, the aids, Field Day's own fields, then the club.
+  // sends, what the log declares, the aids, Field Day's own fields, the club, then the rules data
+  // behind all of it.
   //
   // The contest itself comes FIRST on this tab: it decides the exchange, the dupe rule, the
   // multiplier universe and the Cabrillo headers, so every section under it belongs to whichever
-  // contest is picked. It also holds the Contest mode switch that starts that contest and the
-  // rules data every contest reads; both moved here from Field Day's section, which is now Field
-  // Day's alone. The families in later batches land in this picker rather than beside it.
+  // contest is picked. It also holds the Contest mode switch that starts that contest, which
+  // moved here from Field Day's section, which is now Field Day's alone. The families in later
+  // batches land in this picker rather than beside it. The card is headed "Event" (it was
+  // "Contest", a word the tab, the picker's own label and the screen all use too); the id is a
+  // public name and stays, and the old heading's slug is in SECTION_ALIASES.
   {
     id: 'contest-pick',
-    label: 'Contest',
+    label: 'Event',
     tab: 'contesting',
     neededInHourOne: true,
     keywords: ['contest', 'field day', 'winter field day', 'arrl', 'wfd', 'event',
       'which contest', 'role', 'in state', 'out of state', 'contest mode', 'field day mode',
       'start the contest', 'start contest', 'stop contest', 'set up a contest', 'contest setup',
-      'wizard', 'switch', 'rules', 'rules year', 'rules update', 'rules data',
+      'wizard', 'switch', 'picker', 'search contests', 'choose a contest',
       'rst sent', 'snt', 'sent report'],
   },
   // The station data a SENT exchange needs (spec §3.4). It sits under the contest
@@ -817,9 +820,11 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'operator', 'operator at the key', 'multi-op', 'multiop', 'swap seats', 'who is operating',
       'station name', 'my call'],
   },
+  // Headed "Club Sync": it runs any contest club sync can run, not Field Day alone. It was "Field
+  // Day Club Sync"; the id stays and the old heading's slug is in SECTION_ALIASES.
   {
     id: 'field-day-club',
-    label: 'Field Day Club Sync',
+    label: 'Club Sync',
     tab: 'contesting',
     // 'position' and 'tent' moved to `field-day-identity` with the control they name. Search
     // scores an exact keyword above everything but a label, and ties break alphabetically, so
@@ -828,6 +833,18 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     keywords: ['club', 'sync', 'host', 'join', 'multi-op', 'multiop', 'lan',
       'network', 'band board', 'scoreboard', 'dupe sharing', 'discover', 'find club events',
       'club log', 'spectator', 'tv', 'projector', 'big screen', 'firewall', 'windows firewall'],
+  },
+  // The rules data every contest on the list reads (dates, exchanges, scoring, multipliers): which
+  // data is in use, when it was last checked, and the button that checks. Last on the tab: it is
+  // upkeep, not part of setting up an entry. Its row was the last one of the first card, and its
+  // words ('rules', 'rules update'…) came here with it, because search scores an exact keyword
+  // above everything but a label and they would otherwise keep landing on the card it left.
+  {
+    id: 'contest-rules-updates',
+    label: 'Contest list and rules updates',
+    tab: 'contesting',
+    keywords: ['rules', 'rules year', 'rules update', 'rules data', 'new contests',
+      'check now', 'check for rules updates', 'last checked'],
   },
 
   // ---- Appearance --------------------------------------------------------------
@@ -1104,6 +1121,15 @@ export const SECTION_ALIASES: Record<string, string> = {
   // manual's generator read both names as dead.
   'field-day-setup': 'field-day',
   'contest-mode': 'contest-pick',
+  // The first card on Contesting by the label it had, "Contest" (it is "Event" now), and the
+  // club's by "Field Day Club Sync" (now "Club Sync"). The ids never changed, and the new labels
+  // land by themselves.
+  contest: 'contest-pick',
+  'field-day-club-sync': 'field-day-club',
+  // "Check for rules updates" was a row of the first card, never a section; it has its own now.
+  'rules-updates': 'contest-rules-updates',
+  'rules-data': 'contest-rules-updates',
+  'check-for-rules-updates': 'contest-rules-updates',
   // "Digital (FT8/FT4)", the FT8 and FT4 section's label (and the manual's heading anchor) until
   // the Digital tab split; the id never changed.
   'digital-ft8ft4': 'digital-ft8-ft4',

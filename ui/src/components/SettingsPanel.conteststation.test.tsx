@@ -138,7 +138,7 @@ describe('the station-data block', () => {
       (n) => n.textContent,
     )
     expect(legends).toContain('Your station data')
-    expect(legends.indexOf('Your station data')).toBeGreaterThan(legends.indexOf('Contest'))
+    expect(legends.indexOf('Your station data')).toBeGreaterThan(legends.indexOf('Event'))
     expect(legends.indexOf('Your station data')).toBeLessThan(
       legends.indexOf('Your entry'),
     )
@@ -426,5 +426,119 @@ describe('the band category', () => {
     await waitFor(() => expect(api.get('getFdRuleset')).toHaveBeenCalled())
     await new Promise((r) => setTimeout(r, 0))
     expect(screen.queryByRole('group', { name: BAND })).toBeNull()
+  })
+})
+
+// ⭐ THE ARRL SECTION, OUTSIDE FIELD DAY. Sweepstakes sends it, and the ARRL RTTY Roundup and the
+// ARRL VHF contests head their log with it (LOCATION), yet its only box in Settings was in Field
+// Day's own group, which is drawn for the two Field Days alone: an operator who skipped the contest
+// setup had nowhere here to type it. It is the same setting (`fdSection`) with the same check, shown
+// under Your station data for a contest the engine says reads it, and for no other.
+describe('the ARRL section, for a contest that is not a Field Day and reads it', () => {
+  /** What the engine says each contest's exchange and log read (`sent_settings`, by Rust name). */
+  const READS: Record<string, string[]> = {
+    arrlfd: ['fd_class', 'fd_section'],
+    arrlss_cw: ['mycall', 'contest_check', 'fd_section'],
+    arrlrtty: ['contest_qth_state', 'fd_section'],
+    ilqp: ['contest_qth_county', 'contest_qth_state'],
+  }
+  const facts = (event: string) => ({ event, sentSettings: READS[event] ?? [] })
+  const engine = () => {
+    // The saved contest's facts, and the same for a pick not saved yet.
+    api.get('getFdRuleset').mockImplementation(() =>
+      Promise.resolve(facts(String(stored.fdEvent || 'arrlfd')) as never),
+    )
+    api.get('previewFdRuleset').mockImplementation((patch: { fdEvent?: string }) =>
+      Promise.resolve(facts(String(patch.fdEvent || 'arrlfd')) as never),
+    )
+  }
+  const station = () => document.querySelector('#settings-contest-station') as HTMLElement
+  const sectionBox = () =>
+    [...station().querySelectorAll('.settings-label')]
+      .find((l) => l.textContent === 'ARRL Section')
+      ?.closest('.settings-field')
+      ?.querySelector('input') as HTMLInputElement | undefined
+
+  it('Sweepstakes: the box is under Your station data, holds the saved section and saves what is typed', async () => {
+    stored = { ...stored, fdEvent: 'arrlss_cw', fdSection: 'WI' }
+    engine()
+    renderPanel()
+    await openContesting()
+    await waitFor(() => expect(sectionBox()).toBeTruthy())
+    expect(sectionBox()!.value).toBe('WI')
+    expect(sectionBox()!.closest('.settings-field')!.textContent).toContain(
+      'Your ARRL or RAC section, as ARRL November Sweepstakes (CW) uses it. Field Day uses the same box.',
+    )
+    fireEvent.change(sectionBox()!, { target: { value: 'il' } })
+    await save()
+    await waitFor(() => expect(lastSaved()?.fdSection).toBe('IL'))
+    // One setting, not a second one beside it.
+    expect(Object.keys(lastSaved()!).filter((k) => /section/i.test(k))).toEqual(['fdSection'])
+  })
+
+  it('the ARRL RTTY Roundup, whose log is headed with it, has the box too', async () => {
+    stored = { ...stored, fdEvent: 'arrlrtty' }
+    engine()
+    renderPanel()
+    await openContesting()
+    await waitFor(() => expect(sectionBox()).toBeTruthy())
+  })
+
+  it('CONTROL: a QSO party reads no section, so it has no box', async () => {
+    stored = { ...stored, fdEvent: 'ilqp', fdSection: 'IL' }
+    engine()
+    renderPanel()
+    await openContesting()
+    await inputFor('County')
+    await waitFor(() => expect(api.get('getFdRuleset')).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 0))
+    expect(sectionBox()).toBeUndefined()
+    // …and a Save leaves the stored section as it was.
+    fireEvent.change(await inputFor('County'), { target: { value: 'COOK' } })
+    await save()
+    await waitFor(() => expect(lastSaved()?.contestQthCounty).toBe('COOK'))
+    expect(lastSaved()?.fdSection).toBe('IL')
+  })
+
+  it('CONTROL: on Field Day the box is in Field Day\'s own group, once', async () => {
+    stored = { ...stored, fdEvent: 'arrlfd' }
+    engine()
+    renderPanel()
+    await openContesting()
+    await inputFor('County')
+    await waitFor(() => expect(api.get('getFdRuleset')).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 0))
+    expect(sectionBox()).toBeUndefined()
+    const all = [...document.querySelectorAll('.settings-label')].filter((l) => l.textContent === 'ARRL Section')
+    expect(all).toHaveLength(1)
+    expect(all[0].closest('fieldset')!.id).toBe('settings-field-day')
+  })
+
+  it('follows a pick that is not saved yet, both ways', async () => {
+    stored = { ...stored, fdEvent: 'ilqp' }
+    engine()
+    renderPanel()
+    await openContesting()
+    await inputFor('County')
+    expect(sectionBox()).toBeUndefined()
+    fireEvent.click(await screen.findByRole('button', { name: 'ARRL November Sweepstakes (CW)' }))
+    await waitFor(() => expect(sectionBox()).toBeTruthy())
+    fireEvent.click(await screen.findByRole('button', { name: 'Illinois QSO Party' }))
+    await waitFor(() => expect(sectionBox()).toBeUndefined())
+  })
+
+  it('a section that is not one says so here, with the same words as Field Day\'s box', async () => {
+    stored = { ...stored, fdEvent: 'arrlss_cw', fdSection: 'ZZ' }
+    engine()
+    renderPanel()
+    await openContesting()
+    await waitFor(() => expect(sectionBox()).toBeTruthy())
+    expect(sectionBox()!.getAttribute('aria-invalid')).toBe('true')
+    expect(station().querySelector('[role="alert"]')!.textContent).toBe(
+      '“ZZ” isn\'t a known ARRL/RAC section — pick one from the list.',
+    )
+    fireEvent.change(sectionBox()!, { target: { value: 'WI' } })
+    expect(sectionBox()!.getAttribute('aria-invalid')).toBe('false')
+    expect(station().querySelector('[role="alert"]')).toBeNull()
   })
 })

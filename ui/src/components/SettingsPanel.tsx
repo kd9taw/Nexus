@@ -147,8 +147,8 @@ import {
 // Accessibility), the Logging & Connectors sections above Confirmations (Connections,
 // Worked-before (B4) & dupes, Integrations & Feeds, DXKeeper, N3FJP, N1MM+, the LoTW users
 // list and the callsign→state database), the Spots & Alerts sections (Pounce + Alerts), the
-// Contesting sections migrated with them (Your entry, Field Day, and the Contest mode switch
-// and rules data now under Contest), and the Digital tab — the
+// Contesting sections migrated with them (Your entry, Field Day, the Contest mode switch now
+// under Event, and the rules data in its own section), and the Digital tab — the
 // FT8/FT4 section's Logging Behavior, Decoder and Station Housekeeping sub-groups plus JT65,
 // MSK144, Beacons, FST4, Q65 and the quick-reply macros. Every remaining tab's fieldsets are
 // still hardcoded English and are deliberately outside the i18n guard's scope; see its header.
@@ -1833,6 +1833,9 @@ export function SettingsPanel({
   // file: a downloaded update applies at the NEXT launch and the row says so.
   const [fdRules, setFdRules] = useState<FdRulesStatus | null>(null)
   const [fdRulesFetching, setFdRulesFetching] = useState(false)
+  // Why the last check from this page failed. The toast is gone in seconds; this stays under the
+  // status line until a check works or the page is closed. Never stored.
+  const [fdRulesFailed, setFdRulesFailed] = useState<string | null>(null)
   // Club-sync discovery ("Find club events"): null = never scanned, [] = a
   // scan that heard nothing (shown honestly — AP-isolated Wi-Fi eats broadcast,
   // which is why the manual host:port field always remains).
@@ -1960,6 +1963,21 @@ export function SettingsPanel({
       live = false
     }
   }, [savedTick])
+  // The same facts for a contest picked in this form and not saved yet, asked only when the pick is
+  // not the saved contest: what its exchange and log read decides which boxes Your station data
+  // shows, and a pick must show its own before Save. Read-only: nothing is applied or written.
+  const pickedEvent = (form?.fdEvent ?? '').trim() || 'arrlfd'
+  const [pickFacts, setPickFacts] = useState<FdRulesetDto | null>(null)
+  useEffect(() => {
+    if (!rulesetPreview || rulesetPreview.event === pickedEvent) return
+    let live = true
+    previewFdRuleset({ fdEvent: pickedEvent })
+      .then((r) => live && setPickFacts(r ?? null))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [rulesetPreview, pickedEvent])
   // LoTW/eQSL passwords are write-only (kept in the OS keychain, never read back),
   // so they live in local state — not in `form`/Settings.
   const [lotwPw, setLotwPw] = useState('')
@@ -4848,6 +4866,46 @@ export function SettingsPanel({
   // The contest Contest mode starts, by its sponsor's name: the switch names it wherever it is
   // offered. A blank pick is ARRL Field Day, the contest a blank pick runs.
   const pickedContest = contestName(form.fdEvent?.trim() || 'arrlfd')
+  // A contest that is not a Field Day and reads the ARRL section (Sweepstakes sends it; the ARRL
+  // RTTY Roundup and the ARRL VHF contests head their log with it) gets the section's box under
+  // Your station data. Asked of the engine (`sent_settings`), never of a list kept here.
+  const pickReadsSection =
+    !isFieldDay(form.fdEvent) &&
+    ([rulesetPreview, pickFacts].find((f) => f?.event === pickedEvent)?.sentSettings ?? []).includes('fd_section')
+  /** The ARRL section's box: one setting (`fdSection`) and one check, in Field Day's group for the
+   *  two Field Days and under Your station data for another contest that reads it. Never both. */
+  const fdSectionField = (hint: string) => (
+    <label className="settings-field">
+      <span className="settings-label">{t('settings.fieldDay.section.label')}</span>
+      <input
+        className={`settings-input mono${fdSectionInvalid ? ' invalid' : ''}`}
+        type="text"
+        value={form.fdSection}
+        list="fd-section-list"
+        aria-invalid={fdSectionInvalid}
+        onChange={(e) => update('fdSection', upperTyped(e.target))}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      <datalist id="fd-section-list">
+        {FD_SECTION_OPTIONS.map((s) => (
+          <option key={s.code} value={s.code}>{`${s.name} · ${s.division}`}</option>
+        ))}
+      </datalist>
+      {fdSectionInvalid && (
+        <span className="fd-section-warn" role="alert">
+          {fdSectionRetired
+            ? t('settings.fieldDay.section.retired', {
+                section: form.fdSection.trim().toUpperCase(),
+                name: fdSectionRetired.name,
+                successors: fdSectionRetired.successors.join(', '),
+              })
+            : t('settings.fieldDay.section.invalid', { section: form.fdSection })}
+        </span>
+      )}
+      <span className="settings-hint">{hint}</span>
+    </label>
+  )
 
   return (
     <SettingsOpenTarget.Provider value={openTarget}>
@@ -15742,75 +15800,6 @@ export function SettingsPanel({
                 </label>
                 <span className="settings-hint">{t('settings.contestPick.rstSent.hint')}</span>
               </div>
-              {/* Rules data currency (fd-rules.json): the parameters behind scoring, windows,
-                  bonuses and sections. No cron — rules change ~yearly, so this pre-event
-                  button is the refresh path; a download applies at the NEXT launch. */}
-              <div className="settings-field">
-                <div className="lotw-users-row">
-                  <button
-                    type="button"
-                    className="settings-test-btn"
-                    disabled={fdRulesFetching}
-                    onClick={() => {
-                      setFdRulesFetching(true)
-                      fetchFdRules()
-                        .then((st) => {
-                          setFdRules(st)
-                          const pending =
-                            st.installedGenerated !== '' &&
-                            st.installedGenerated > st.activeGenerated
-                          pushToast(
-                            pending
-                              ? t('settings.fdRules.update.done', {
-                                  date: st.installedGenerated.slice(0, 10),
-                                })
-                              : t('settings.fdRules.update.current', {
-                                  date: st.activeGenerated.slice(0, 10),
-                                }),
-                            'success',
-                            5000,
-                          )
-                        })
-                        .catch((e) =>
-                          pushToast(
-                            t('settings.fdRules.update.failed', {
-                              detail: e instanceof Error ? e.message : String(e),
-                            }),
-                            'error',
-                          ),
-                        )
-                        .finally(() => setFdRulesFetching(false))
-                    }}
-                  >
-                    {fdRulesFetching
-                      ? t('settings.fdRules.update.busy')
-                      : t('settings.fdRules.update.action')}
-                  </button>
-                  <span className="settings-hint">
-                    {fdRules === null
-                      ? t('settings.fdRules.empty')
-                      : t('settings.fdRules.status', {
-                          year: fdRules.rulesYear,
-                          date: fdRules.activeGenerated.slice(0, 10),
-                        })}
-                  </span>
-                </div>
-                {fdRules !== null &&
-                  fdRules.installedGenerated !== '' &&
-                  fdRules.installedGenerated > fdRules.activeGenerated && (
-                    <span className="settings-hint">
-                      {t('settings.fdRules.pending', {
-                        date: fdRules.installedGenerated.slice(0, 10),
-                      })}
-                    </span>
-                  )}
-                {fdRules !== null && fdRules.rulesYear < new Date().getUTCFullYear() && (
-                  <span className="settings-hint">
-                    {t('settings.fdRules.stale', { year: fdRules.rulesYear })}
-                  </span>
-                )}
-                <span className="settings-hint">{t('settings.fdRules.hint')}</span>
-              </div>
             </fieldset>
           )}
 
@@ -15908,6 +15897,9 @@ export function SettingsPanel({
                   />
                   <span className="settings-hint">{t('settings.contestStation.ituZone.hint')}</span>
                 </label>
+
+                {pickReadsSection &&
+                  fdSectionField(t('settings.contestStation.section.hint', { contest: pickedContest }))}
 
                 {/* Only for a contest whose exchange sends the station's power: nothing else reads
                     it, and none of the shipped contests does (`CONTESTS_SENDING_POWER`). A value
@@ -16640,7 +16632,8 @@ export function SettingsPanel({
               and section are their exchange, and the power multiplier (below) is ARRL Field Day's
               alone. A QSO party sends a county or a state, from Your station data above;
               prompting for a Field Day class there would be asking for a value nothing
-              transmits. The switch and the rules data serve every contest and sit in Contest. */}
+              transmits. The switch serves every contest and sits in Event; the rules data has its
+              own section, last on the tab. */}
           {tab === 'contesting' && isFieldDay(form.fdEvent) && (
           <fieldset className="settings-section" id="settings-field-day" {...fold('field-day')}>
             <legend>{t('settings.fieldDay.legend')}</legend>
@@ -16672,38 +16665,7 @@ export function SettingsPanel({
                 </span>
               </label>
 
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.fieldDay.section.label')}</span>
-                <input
-                  className={`settings-input mono${fdSectionInvalid ? ' invalid' : ''}`}
-                  type="text"
-                  value={form.fdSection}
-                  list="fd-section-list"
-                  aria-invalid={fdSectionInvalid}
-                  onChange={(e) => update('fdSection', upperTyped(e.target))}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-                <datalist id="fd-section-list">
-                  {FD_SECTION_OPTIONS.map((s) => (
-                    <option key={s.code} value={s.code}>{`${s.name} · ${s.division}`}</option>
-                  ))}
-                </datalist>
-                {fdSectionInvalid && (
-                  <span className="fd-section-warn" role="alert">
-                    {fdSectionRetired
-                      ? t('settings.fieldDay.section.retired', {
-                          section: form.fdSection.trim().toUpperCase(),
-                          name: fdSectionRetired.name,
-                          successors: fdSectionRetired.successors.join(', '),
-                        })
-                      : t('settings.fieldDay.section.invalid', { section: form.fdSection })}
-                  </span>
-                )}
-                <span className="settings-hint">
-                  {t('settings.fieldDay.section.hint', { count: FD_SECTION_OPTIONS.length })}
-                </span>
-              </label>
+              {fdSectionField(t('settings.fieldDay.section.hint', { count: FD_SECTION_OPTIONS.length }))}
 
               {/* ARRL Field Day's power multiplier, shown for it alone: no other contest's score
                   reads it (Winter Field Day scores by its objectives), as the Contest screen's
@@ -17090,6 +17052,96 @@ export function SettingsPanel({
                 </div>
               </div>
             )}
+          </fieldset>
+          )}
+          {/* ---- Contest list and rules updates ----
+              Rules data currency (fd-rules.json): the parameters behind every contest's scoring,
+              windows, bonuses and sections. No cron: rules change about yearly, so this button is
+              the refresh path, and a download applies at the NEXT launch. It was the last row of
+              the first card, where a check of a data file read as part of picking a contest; it
+              is its own section, last on the tab, in every contest. The status lines are one
+              live region, and when the data was last checked sits beside the button. */}
+          {tab === 'contesting' && (
+          <fieldset className="settings-section" id="settings-contest-rules-updates" {...fold('contest-rules-updates')}>
+            <legend>{t('settings.contestRules.legend')}</legend>
+            <div className="settings-field" role="status">
+              <span className="settings-hint">
+                {fdRules === null
+                  ? t('settings.fdRules.empty')
+                  : t('settings.fdRules.status', {
+                      year: fdRules.rulesYear,
+                      date: fdRules.activeGenerated.slice(0, 10),
+                    })}
+              </span>
+              {fdRules !== null &&
+                fdRules.installedGenerated !== '' &&
+                fdRules.installedGenerated > fdRules.activeGenerated && (
+                  <span className="settings-hint">
+                    {t('settings.fdRules.pending', {
+                      date: fdRules.installedGenerated.slice(0, 10),
+                    })}
+                  </span>
+                )}
+              {fdRules !== null && fdRules.rulesYear < new Date().getUTCFullYear() && (
+                <span className="settings-hint">
+                  {t('settings.fdRules.stale', { year: fdRules.rulesYear })}
+                </span>
+              )}
+              {fdRulesFailed !== null && (
+                <span className="settings-warn">{t('settings.fdRules.lastFailed', { detail: fdRulesFailed })}</span>
+              )}
+            </div>
+            <div className="settings-field">
+              <div className="lotw-users-row">
+                {fdRules !== null && (
+                  <span className="settings-hint" data-rules-checked>
+                    {fdRules.fetchedAt > 0
+                      ? t('settings.fdRules.checked', {
+                          when: displayLocalDateTime(new Date(fdRules.fetchedAt * 1000)),
+                        })
+                      : t('settings.fdRules.neverChecked')}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="settings-test-btn"
+                  disabled={fdRulesFetching}
+                  onClick={() => {
+                    setFdRulesFetching(true)
+                    fetchFdRules()
+                      .then((st) => {
+                        setFdRules(st)
+                        setFdRulesFailed(null)
+                        const pending =
+                          st.installedGenerated !== '' &&
+                          st.installedGenerated > st.activeGenerated
+                        pushToast(
+                          pending
+                            ? t('settings.fdRules.update.done', {
+                                date: st.installedGenerated.slice(0, 10),
+                              })
+                            : t('settings.fdRules.update.current', {
+                                date: st.activeGenerated.slice(0, 10),
+                              }),
+                          'success',
+                          5000,
+                        )
+                      })
+                      .catch((e) => {
+                        const detail = e instanceof Error ? e.message : String(e)
+                        setFdRulesFailed(detail)
+                        pushToast(t('settings.fdRules.update.failed', { detail }), 'error')
+                      })
+                      .finally(() => setFdRulesFetching(false))
+                  }}
+                >
+                  {fdRulesFetching
+                    ? t('settings.fdRules.update.busy')
+                    : t('settings.fdRules.update.action')}
+                </button>
+              </div>
+              <span className="settings-hint">{t('settings.fdRules.hint')}</span>
+            </div>
           </fieldset>
           )}
           </div>

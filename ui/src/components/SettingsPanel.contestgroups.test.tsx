@@ -161,18 +161,19 @@ const OVERLAY = 'Which overlay category you are also entering'
 const BAND = 'Which band category you are entering'
 
 const LEGENDS = [
-  'Contest',
+  'Event',
   'Your station data',
   'Your entry',
   'Super Check Partial and call history',
   'Enter Sends Message',
   'Field Day',
   "Who's who at this event",
-  'Field Day Club Sync',
+  'Club Sync',
+  'Contest list and rules updates',
 ]
 
 describe('the groups, in the order an entry is set up', () => {
-  it('Contest, station data, entry, the aids, Field Day, the club', async () => {
+  it('Event, station data, entry, the aids, Field Day, the club, the rules data', async () => {
     renderPanel()
     await openTab('Contesting')
     await screen.findByRole('group', { name: 'Which contest you are entering' })
@@ -228,10 +229,10 @@ describe('the groups, in the order an entry is set up', () => {
     }
     const placed = Object.fromEntries(Object.entries(where).map(([name, el]) => [name, groupOf(el)]))
     expect(placed).toEqual({
-      'the contest picker': 'Contest',
-      'Your role': 'Contest',
-      'the Contest mode switch': 'Contest',
-      'Check for rules updates': 'Contest',
+      'the contest picker': 'Event',
+      'Your role': 'Event',
+      'the Contest mode switch': 'Event',
+      'Check for rules updates': 'Contest list and rules updates',
       County: 'Your station data',
       'State or province': 'Your station data',
       Check: 'Your station data',
@@ -255,9 +256,9 @@ describe('the groups, in the order an entry is set up', () => {
       'Callsign on the air': "Who's who at this event",
       'Position name': "Who's who at this event",
       'Operator at the key': "Who's who at this event",
-      'Host a club event': 'Field Day Club Sync',
-      'Join event at': 'Field Day Club Sync',
-      'Spectator scoreboard': 'Field Day Club Sync',
+      'Host a club event': 'Club Sync',
+      'Join event at': 'Club Sync',
+      'Spectator scoreboard': 'Club Sync',
     })
   })
 
