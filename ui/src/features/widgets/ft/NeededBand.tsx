@@ -11,6 +11,9 @@
 //     the offset it was heard on). Outside an FT frame `onCall` is inert (ftFrame), so it can start a
 //     transmission only where the FT frame put it. By keyboard: the arrows move, Enter selects,
 //     Shift+Enter works, as in the roster.
+//   · A DOUBLE-CLICK WORKS THE CARD ITS FIRST CLICK LANDED ON (useFirstClick): that click opens the
+//     callsign card above, which moves this list down, so the second lands one card up, or from the
+//     first card on the title bar (where it must not open the board editor either).
 //   · NEVER A BLANK BOX: with nothing needed it says so on one line, naming the band.
 //   · NO TRANSMIT CONTROL: no Stop TX, no TX enable, no Tx row, no send. Working a station is the one
 //     sender, and it is App's handler unchanged.
@@ -21,6 +24,7 @@ import { useSignalHighlights } from '../../signalHighlights'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../../hideCalls'
 import { isIgnored } from '../../../txMessages'
 import { useWatchMatch, watchColorStyle, type WatchFilter, type WatchSubject } from '../../../watchlist'
+import { firstClickRow, useFirstClick } from '../../../useFirstClick'
 import { useRovingList } from '../../../useRovingList'
 import { PaneCloseButton } from '../../../components/panes/PaneCloseButton'
 import { useFtNeeds, useFtRoster } from '../../selfFed/ft'
@@ -75,6 +79,7 @@ export function NeededBandWidget(_: CockpitWidgetProps) {
     frame.onSelectStation?.(call)
   }
   const work = (c: NeededCard) => frame.onCall(c.call, c.grid ?? undefined, undefined, undefined, c.freqHz)
+  const firstClick = useFirstClick((call) => cards.find((c) => c.call === call))
   const roving = useRovingList(cards.length, (i, mods) => {
     const c = cards[i]
     if (!c) return
@@ -84,7 +89,17 @@ export function NeededBandWidget(_: CockpitWidgetProps) {
   if (!got) return null
   const title = t('neededBand.title')
   return (
-    <div className="needed-band">
+    <div
+      className="needed-band"
+      {...firstClick.containerProps}
+      onDoubleClick={(e) => {
+        const key = (e.target as Element).closest('.nb-card')?.getAttribute('data-first-click')
+        const c = firstClick.double(key ?? '')
+        if (!c) return
+        e.stopPropagation()
+        work(c)
+      }}
+    >
       <div className="panel-header">
         <h2>{title}</h2>
         <span className="count-badge">{t('neededBand.count', { count: cards.length })}</span>
@@ -107,6 +122,7 @@ export function NeededBandWidget(_: CockpitWidgetProps) {
             return (
               <div
                 key={c.call}
+                {...firstClickRow(c.call)}
                 role="option"
                 data-signal={signal ?? undefined}
                 aria-selected={c.call === station}
@@ -115,11 +131,11 @@ export function NeededBandWidget(_: CockpitWidgetProps) {
                 tabIndex={rp.tabIndex}
                 ref={rp.ref as (el: HTMLDivElement | null) => void}
                 onFocus={rp.onFocus}
-                onClick={() => {
+                onClick={(e) => {
+                  if (!firstClick.click(c.call, e.detail)) return
                   roving.setActive(i)
                   select(c.call)
                 }}
-                onDoubleClick={() => work(c)}
                 title={t('neededBand.card.title', { call: c.call })}
                 // #634 — a watched card wears its watch entry's colour (the WATCH chip and the signal bar
                 // read `--need-watch`), as the roster does.
