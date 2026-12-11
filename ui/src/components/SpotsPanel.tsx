@@ -25,7 +25,9 @@ import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hide
 import { t } from '../i18n'
 import { useLocale } from '../i18n/useLocale'
 import { quietlyEqual } from '../keepAliveProps'
+import { hiddenBandRows, onHiddenBand, useMyBands } from '../features/myBands'
 import { BandFilterChips } from './BandFilterChips'
+import { HiddenBandsNote } from './HiddenBandsNote'
 import { spotMarkWords, spotMultTag, useContestSpotMarker } from '../features/contestSpotMarks'
 import { useWatchMatch } from '../watchlist'
 import { WatchTile } from './WatchTile'
@@ -289,6 +291,9 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   const [hiddenModes, setHiddenModes] = useRememberedList('nexus.spots.hiddenModes', allowModes ? null : host, isModeName)
   const [shownModes, setShownModes] = useSessionState<string[]>('nexus.spots.shownModes', [...(pane?.modes ?? [])], allowModes ? host : null)
   const [bands, setBands] = useRememberedList('nexus.spots.bands', host, isBandName) // empty = all
+  // My bands: a hidden band's rows leave the board (features/myBands `hiddenBandRows`) until its note is pressed.
+  const my = useMyBands()
+  const [showHiddenBands, setShowHiddenBands] = useSessionState('nexus.spots.hiddenBandRows', false, host)
   // A pane FOLLOWS the radio's band until that band's chip is unticked (SpotsPane). `bands` is
   // then the operator's OTHER picks, and the filter is both. The view, and a pane with no band to
   // follow, keep no such switch.
@@ -427,7 +432,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   // The Needed board's alerts by call, for the rescue in `neededHere`.
   const needsByCall = useMemo(() => alertsByCall(needAlerts ?? []), [needAlerts])
 
-  const { rows, workedHidden, bandCounts } = useMemo(() => {
+  const { rows, onHidden, workedHidden, bandCounts } = useMemo(() => {
     // Terms still narrow (AND), which is right here: a spot row is call + entity + spotter
     // + mode + band + frequency flattened together, so "20m ft8" means both. What changed is
     // that a term may now carry `*`/`?` and be matched as a whole-word pattern — `PA*` finds
@@ -440,7 +445,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
     // The band chips' counts (BandFilterChips), FACETED: every filter here but the band one, so a
     // click on a chip shows exactly as many rows as it says.
     const facet = new Map<string, number>()
-    const filtered = spots.filter((s) => {
+    const passed = spots.filter((s) => {
       // The privilege, band, state and search rules are the Needed board's too (spotFilters.ts).
       if (!privilegeOk(licensedOnly, s.licensed)) return false
       if (localOnly && s.spotterLocal === false) return false
@@ -465,12 +470,14 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
         !neededHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode) &&
         !watchOf({ call: s.call, entity: s.entity, grid: s.grid })
       ) {
-        if (bandIn) worked++
+        // Not one My bands would still hold back: the count is what one click brings back.
+        if (bandIn && (showHiddenBands || !onHiddenBand(s.band, keptBands, my))) worked++
         return false
       }
       if (s.band) facet.set(s.band, (facet.get(s.band) ?? 0) + 1)
       return bandIn
     })
+    const { rows: filtered, onHidden } = hiddenBandRows(passed, (s) => s.band, keptBands, my, showHiddenBands)
     const dir = sort.dir === 'asc' ? 1 : -1
     filtered.sort((a, b) => {
       let c = 0
@@ -501,8 +508,8 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       if (c === 0) c = a.ageSecs - b.ageSecs // tiebreak: newest first
       return c * dir
     })
-    return { rows: filtered, workedHidden: worked, bandCounts: facet }
-  }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, hideWorked, workedWindow, needsByCall, watchOf, hides.entries, hides.scoped])
+    return { rows: filtered, onHidden, workedHidden: worked, bandCounts: facet }
+  }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, hideWorked, workedWindow, needsByCall, watchOf, hides.entries, hides.scoped, keptBands, my, showHiddenBands])
 
   // THE ROWS ARE DRAWN AS THEY ARE SCROLLED TO (#611). The feed keeps twenty minutes of spots, thousands on a
   // busy band, and every row drawn is a few dozen elements the page carries on every frame. So the board draws
@@ -563,6 +570,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       {!pane && <h2>{t('spots.title')}</h2>}
       <span className="np-count">{rows.length}</span>
       {spots.length !== rows.length && <span className="np-count np-count-filtered">{t('spots.countFiltered', { count: spots.length })}</span>}
+      <HiddenBandsNote count={onHidden} shown={showHiddenBands} onToggle={() => setShowHiddenBands((v) => !v)} chipClass="np-chip" />
       {/* Not in a pane: "every spot on the air" is untrue of a filtered pane. */}
       {!pane && <span className="np-hint">{t('spots.hint')}</span>}
       {!compact && searchBox}
@@ -769,9 +777,11 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
                 generate. */}
             {workedHidden > 0
               ? t('spots.empty.worked', { count: workedHidden })
-              : hasActiveFilters
-                ? t('spots.empty.filtered')
-                : t('spots.empty')}
+              : onHidden > 0
+                ? t('myBands.rows.empty')
+                : hasActiveFilters
+                  ? t('spots.empty.filtered')
+                  : t('spots.empty')}
           </div>
         ) : (
           drawnRows.map((s) => {

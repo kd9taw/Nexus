@@ -1,7 +1,7 @@
 // MY BANDS (#588) — the bands this station does not use, taken out of every place bands are offered:
 // the Phone/CW band buttons, the band menus, and the band filter rows of the POTA/SOTA, Spots and
-// Needed boards. An operator with a 40/20 m antenna should not have to look past ten bands they
-// cannot use.
+// Needed boards; and the stations on those bands, out of those three boards' rows. An operator with a
+// 40/20 m antenna should not have to look past ten bands they cannot use.
 //
 // The list is `settings.hiddenBands`, stored with the station and empty as it ships (every band
 // shows). It is mirrored to localStorage on settings load/save, as `scaleDigits.ts` mirrors its
@@ -26,6 +26,11 @@
 //     band order, each with how many rows the board's OTHER filters let through on it (faceted: the
 //     host counts with every filter but the band one, so a click on a chip shows exactly that many
 //     rows); a band with none is still there (the chip dims it) and still pickable.
+//   · ONE RULE for the three boards' rows (`hiddenBandRows`): a hidden band's rows leave the board, and
+//     NOTHING LEAVES SILENTLY: the board's note (components/HiddenBandsNote) counts them and a press
+//     brings them back there, for the session. A row on the radio's band, on a band picked on that
+//     board (or followed by that pane), or on an unknown band always shows. Only those boards' rows:
+//     alerts, the log, the maps and the spots sent to a panadapter read none of this.
 import { useSyncExternalStore } from 'react'
 import { BAND_LABELS, bandRangeForLabel } from '../band'
 import { patchPanelSettings } from '../settings/panelSettings'
@@ -206,6 +211,26 @@ export function bandChipRow(
     .filter((band) => kept.has(band) || my.shows(band))
     .sort((a, b) => low(a) - low(b))
     .map((band) => ({ band, count: counts.get(band) ?? 0 }))
+}
+
+/** Is a row on `band` kept off a board because My bands hides the band? Never on an unknown band, the
+ *  radio's, or one of `keep` (as `bandChipRow`'s). */
+export function onHiddenBand(band: string | null | undefined, keep: readonly string[], my: Pick<MyBands, 'shows'>): boolean {
+  return !!band && !keep.includes(band) && !my.shows(band)
+}
+
+/** A board's rows with My bands applied. `items` have passed every other filter of the board; `onHidden`
+ *  is how many of them stand on a hidden band, and `rows` leaves those out unless the board is
+ *  showing them (`shown`, its note's press). */
+export function hiddenBandRows<T>(
+  items: readonly T[],
+  bandOf: (item: T) => string | null | undefined,
+  keep: readonly string[],
+  my: Pick<MyBands, 'shows'>,
+  shown: boolean,
+): { rows: T[]; onHidden: number } {
+  const rest = items.filter((item) => !onHiddenBand(bandOf(item), keep, my))
+  return { rows: shown ? [...items] : rest, onHidden: items.length - rest.length }
 }
 
 /** How many of `items` are on each band. */

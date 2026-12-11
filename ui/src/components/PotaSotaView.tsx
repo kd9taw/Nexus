@@ -42,8 +42,9 @@ import {
   type ActivationSpotReport,
 } from '../selfSpot'
 import { bandFromKhz, spotModeClass, type ObservedOta } from '../otaHunt'
-import { countByBand } from '../features/myBands'
+import { countByBand, hiddenBandRows, useMyBands } from '../features/myBands'
 import { BandFilterChips } from './BandFilterChips'
+import { HiddenBandsNote } from './HiddenBandsNote'
 import { HideCallsPicker } from './HideCallsPicker'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
 import { bandLabelForMhz } from '../band'
@@ -53,6 +54,7 @@ import { activationParks, isLegacyUsRef, mixedCallsNote, parkProgress } from '..
 import { ActivationOverDialog } from './ActivationOverDialog'
 import { stationProfileName } from './stationProfileName'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
+import { useSessionState } from '../useSessionState'
 import { CONTINENT_CODES } from '../features/dxccGeo'
 import { continentName } from './CountryExclude'
 import { POTA_SPOTS, SOTA_SPOTS, WWFF_SPOTS, refreshFeed, useFeed, useFeedAsking } from '../features/connectFeeds'
@@ -299,6 +301,10 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
       return []
     }
   })
+  // My bands: a hidden band's activators leave the board (features/myBands `hiddenBandRows`) until its note is
+  // pressed. For the session, the box and the view each their own.
+  const my = useMyBands()
+  const [showHiddenBands, setShowHiddenBands] = useSessionState('nexus.ota.hiddenBandRows', false, pane ? 'connect' : undefined)
   // Mode filter — a display-mode string or 'All'. Defaults to 'All' so phone/SSB
   // hunters (the POTA majority) see every spot out of the box, and REMEMBERS the
   // operator's last choice across reloads — so a CW hunter sets 'CW' once and it
@@ -453,8 +459,13 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     if (isCallHidden(s.activator, hides.entries) || isCallHiddenScoped(s.activator, band === '?' ? null : band, hides.scoped, Date.now())) return false
     return true
   })
-  const inScope =
+  const onBand =
     bandFilter.length > 0 ? unbanded.filter((s) => bandFilter.includes(bandFromKhz(s.freqKhz))) : unbanded
+  // My bands goes by the full band plan (a 70 cm spot has no chip here, and can still be hidden). The note counts
+  // what Hide worked and Only new would let through too, so it says what a press brings back.
+  const bandPlanned = (s: OtaSpot) => bandLabelForMhz(s.freqKhz / 1000)
+  const myBandsOf = (list: OtaSpot[]) => hiddenBandRows(list, bandPlanned, bandFilter, my, showHiddenBands)
+  const inScope = myBandsOf(onBand).rows
   // The chip renders only when the rows can ANSWER: an observed station's feed carries no flag,
   // and a board that cannot tell hides nothing rather than guessing.
   const canHideWorked = spots.some((s) => typeof s.huntedToday === 'boolean')
@@ -468,6 +479,8 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
   // "already logged" — a row without the flag (a mixed feed) cannot tell, so it stays.
   const canOnlyNew = spots.some((s) => typeof s.newPark === 'boolean')
   const applyOnlyNew = onlyNew && canOnlyNew
+  const passesLog = (s: OtaSpot) => !(hideWorked && s.huntedToday === true) && !(applyOnlyNew && s.newPark === false)
+  const { onHidden } = myBandsOf(onBand.filter(passesLog))
   const notNewHidden = applyOnlyNew ? unworked.filter((s) => s.newPark === false).length : 0
   const filtered = sortSpots(
     applyOnlyNew ? unworked.filter((s) => s.newPark !== false) : unworked,
@@ -479,7 +492,7 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
   // (programme, mode, place, Hide worked, Only new), so a click on a chip shows exactly as many
   // rows as it says.
   const bandCounts = countByBand(
-    unbanded.filter((s) => !(hideWorked && s.huntedToday === true) && !(applyOnlyNew && s.newPark === false)),
+    unbanded.filter(passesLog),
     (s) => {
       const b = bandFromKhz(s.freqKhz)
       return b === '?' ? null : b
@@ -1110,6 +1123,9 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
             </button>
           )}
 
+          {/* What My bands keeps off the board, and the press that brings it back. */}
+          <HiddenBandsNote count={onHidden} shown={showHiddenBands} onToggle={() => setShowHiddenBands((v) => !v)} chipClass="filter-chip" />
+
           {/* Hide calls — while the row menu (or an FT list) has hidden anyone: the way back (#599). */}
           {hides.entries.length + hides.scoped.length > 0 && <HideCallsPicker chipClass="filter-chip" />}
 
@@ -1275,6 +1291,8 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
               ? t('ota.empty.notNew', { count: notNewHidden })
             : workedHidden > 0
               ? t('ota.empty.worked', { count: workedHidden })
+            : onHidden > 0
+              ? t('myBands.rows.empty')
             : placeEmpty
               ? <>
                   {t('ota.empty.place', { place: placeShown })}{' '}

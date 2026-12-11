@@ -6632,8 +6632,8 @@ export interface Settings {
    *  size UI scale gives them (`features/scaleDigits.ts`, #586): 80-160, 100 as it ships. */
   scaleDigitsPct?: number
   /** "My bands" (`features/myBands.ts`, #588): the bands this station does not use, left out of the
-   *  band buttons, the band menus and the band filter rows. Empty or absent shows every band; the
-   *  band the radio is on always shows. */
+   *  band buttons, the band menus, the band filter rows and the rows of the Needed, Spots and POTA/SOTA
+   *  boards. Empty or absent shows every band; the band the radio is on always shows. */
   hiddenBands?: string[]
   // --- Auto-CQ caller selection (W1.4) ---
   /** When several stations answer your CQ, which to work first:
