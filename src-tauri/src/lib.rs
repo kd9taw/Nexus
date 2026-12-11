@@ -32049,8 +32049,8 @@ fn b64_encode(data: &[u8]) -> String {
 ///
 /// `afar`: from a computer driving this station, the stand-down its arm was admitted under (the
 /// command lane's, never that computer's); a Stop since then voids it. Never asked of the off half.
-/// `page` and `nth` number the page's transmit calls (`Engine::stopped_since`); TX Off is noted
-/// under them.
+/// `page` and `nth` number the page's transmit calls: TX Off is noted under them, and a TX On made
+/// before a TX Off or Stop TX the engine has already heard arms nothing (`Engine::stopped_since`).
 #[tauri::command(async)]
 fn set_tx_enabled(
     state: State<'_, SharedEngine>,
@@ -32062,6 +32062,10 @@ fn set_tx_enabled(
     let mut eng = engine_lock(&state);
     if enabled {
         command_dispatch::still_bound(&eng, afar.as_ref())?;
+        if eng.stopped_since(page.as_deref(), nth, &[PageStop::Halt, PageStop::TxOff]) {
+            tempo_core::applog::info("tx", "transmit not armed: stopped after TX On was pressed");
+            return Ok(eng.snapshot());
+        }
     }
     eng.set_tx_enabled_by_operator(enabled);
     if !enabled {
@@ -71021,6 +71025,44 @@ mod tests {
             answered
         };
         (engine, app, send)
+    }
+
+    /// ⛔ TX OFF AND STOP TX WIN OVER THE TX ON BEFORE THEM, whichever the engine hears first. A TX
+    /// On heard after the TX Off (or Stop TX) pressed after it left transmit armed with the
+    /// operator believing it off. CONTROLS: the TX On after each arms, and calls without numbers
+    /// run as they always did.
+    #[test]
+    fn a_tx_on_the_engine_hears_after_its_stop_arms_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("phone", 14.250, "USB");
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        let armed = || engine_lock(&engine).tx_enabled();
+        let tx = |on: bool, nth: u64| json!({"enabled": on, "page": "a", "nth": nth});
+        assert!(ask("set_tx_enabled", tx(true, 1)).is_ok());
+        assert!(armed(), "premise: TX On arms");
+        for (stop, args) in [
+            ("set_tx_enabled", tx(false, 3)),
+            ("halt_tx", json!({"page": "a", "nth": 5})),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(!armed(), "premise: {stop} disarms");
+            assert!(ask("set_tx_enabled", tx(true, nth - 1)).is_ok());
+            assert!(!armed(), "a TX On made before {stop} armed after it");
+        }
+        assert!(ask("set_tx_enabled", tx(true, 6)).is_ok());
+        assert!(armed(), "CONTROL: the TX On after the stops arms");
+        // Without numbers, as before.
+        assert!(ask("set_tx_enabled", json!({"enabled": false})).is_ok());
+        assert!(ask("set_tx_enabled", json!({"enabled": true})).is_ok());
+        assert!(
+            armed(),
+            "CONTROL: a TX On without numbers runs as it always did"
+        );
     }
 
     /// ⛔ TUNE OFF AND STOP TX WIN OVER THE TUNE BEFORE THEM, whichever the engine hears first. A

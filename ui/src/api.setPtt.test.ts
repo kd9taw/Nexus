@@ -80,3 +80,14 @@ it('numbers Tune on and off in the same count', async () => {
     { on: false, page, nth: 2 },
   ])
 })
+
+it('numbers TX On in the same count as TX Off', async () => {
+  const { api } = await load()
+  void api.setTxEnabled(true)
+  await api.setTxEnabled(false)
+  const page = calls[0]!.page
+  expect(calls).toEqual([
+    { enabled: true, page, nth: 1 },
+    { enabled: false, page, nth: 2 },
+  ])
+})
