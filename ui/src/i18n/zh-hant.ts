@@ -9485,7 +9485,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.digital.jtdx.swl.label": "SWL 模式",
   "settings.digital.jtdx.swl.hint": "JTDX 的收聽模式：更寬的時間搜尋（±3.5 秒）和更低的門檻。更多弱訊號解碼，耗時更長。",
   "ft8StepDown.steppedUntil": "FT8 解碼耗時過長：{{ms}} 毫秒，超過 {{budget}} 毫秒的上限。JTDX 風格解碼器已從 {{from}} 改為 {{to}}，直到解碼再次跟上。",
-  "ft8StepDown.late": "FT8 在「{{from}}」下解碼耗時 {{ms}} 毫秒，超過回覆可等待的 {{budget}} 毫秒，部分回覆可能會晚一輪發出。「{{from}}」繼續執行；更輕的預設（設定 ▸ FT8 / FT4）解碼更快。",
+  "ft8StepDown.late": "FT8 在「{{from}}」下解碼耗時 {{ms}} 毫秒，超過及時回覆的 {{budget}} 毫秒上限。較晚的解碼可能會在你發射中途更改你的訊息，或使回覆晚一輪發出。「{{from}}」繼續執行；更輕的預設（設定 ▸ FT8 / FT4）解碼更快。",
   "ft8StepDown.floor": "FT8 在「輕鬆」下解碼耗時 {{ms}} 毫秒，超過回覆可等待的 {{budget}} 毫秒。「輕鬆」是最輕的 JTDX 風格預設；標準解碼器（設定 ▸ FT8 / FT4）更輕。",
   "settings.digital.decodeDepth.hint": "「深」能找到最多訊號（WSJT-X 預設）；「快」在老舊硬體上節省 CPU。所有解碼器設定只作用於原生解碼器 — 使用 WSJT-X UDP 源（伴隨模式）時，解碼結果已由對方生成，這些設定都不生效。",
   "settings.digital.passband.label": "解碼器通帶（Hz）",

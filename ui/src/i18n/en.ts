@@ -10126,7 +10126,7 @@ export const EN = {
   'settings.digital.jtdx.swl.label': 'SWL mode',
   'settings.digital.jtdx.swl.hint': 'JTDX\'s listening mode: a wider time search (±3.5 s) and lower thresholds. More weak decodes, more time.',
   'ft8StepDown.steppedUntil': 'FT8 decoding took too long: {{ms}} ms, past the {{budget}} ms limit. The JTDX-style decoder now runs {{to}} instead of {{from}} until decoding keeps up again.',
-  'ft8StepDown.late': 'FT8 decoding took {{ms}} ms on {{from}}, more than the {{budget}} ms a reply can wait, so some replies may go out one turn later. {{from}} keeps running; a lighter preset (Settings ▸ FT8 / FT4) decodes faster.',
+  'ft8StepDown.late': 'FT8 decoding took {{ms}} ms on {{from}}, past the {{budget}} ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. {{from}} keeps running; a lighter preset (Settings ▸ FT8 / FT4) decodes faster.',
   'ft8StepDown.floor': 'FT8 decoding took {{ms}} ms on Easy, more than the {{budget}} ms a reply can wait. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 / FT4) is lighter still.',
   'settings.digital.decodeDepth.hint':
     'Deep finds the most signals (WSJT-X default); Fast saves CPU on old hardware. All Decoder settings drive the native decoder — on a WSJT-X UDP source (companion mode) decodes arrive already made and none of them apply.',

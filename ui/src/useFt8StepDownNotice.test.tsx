@@ -61,7 +61,7 @@ describe('the FT8 decoder step-down notice', () => {
     const next = mount()
     next(step(4, 'ludicrous', null))
     expect(toasts.map((t) => t.message)).toEqual([
-      'FT8 decoding took 2900 ms on Ludicrous, more than the 2100 ms a reply can wait, so some replies may go out one turn later. Ludicrous keeps running; a lighter preset (Settings ▸ FT8 / FT4) decodes faster.',
+      'FT8 decoding took 2900 ms on Ludicrous, past the 2100 ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Ludicrous keeps running; a lighter preset (Settings ▸ FT8 / FT4) decodes faster.',
     ])
   })
 
