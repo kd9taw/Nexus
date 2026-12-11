@@ -37,7 +37,7 @@ describe('the FT8 decoder step-down notice', () => {
     const next = mount()
     next(step(1, 'ludicrous', 'keen'))
     expect(toasts.map((t) => t.message)).toEqual([
-      'FT8 decoding took 2900 ms, more than the 2100 ms a reply can wait. The JTDX-style decoder now runs Keen instead of Ludicrous until decoding keeps up again.',
+      'FT8 decoding took too long: 2900 ms, past the 2100 ms limit. The JTDX-style decoder now runs Keen instead of Ludicrous until decoding keeps up again.',
     ])
     next(step(1, 'ludicrous', 'keen'))
     expect(toasts).toHaveLength(1)
@@ -55,6 +55,14 @@ describe('the FT8 decoder step-down notice', () => {
     const next = mount()
     next(step(3, 'easy', null))
     expect(toasts[0].message).toContain('Easy is the lightest JTDX-style preset')
+  })
+
+  it('says a late pass that keeps the preset, and what a lighter one is for', () => {
+    const next = mount()
+    next(step(4, 'ludicrous', null))
+    expect(toasts.map((t) => t.message)).toEqual([
+      'FT8 decoding took 2900 ms on Ludicrous, more than the 2100 ms a reply can wait, so some replies may go out one turn later. Ludicrous keeps running; a lighter preset (Settings ▸ FT8 / FT4) decodes faster.',
+    ])
   })
 
   it('treats a step made before the window opened as history', () => {

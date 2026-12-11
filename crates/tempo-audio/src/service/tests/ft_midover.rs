@@ -671,17 +671,12 @@ impl HeldWorker {
 const RR73_TO_US: &str = "KD9TAW W1AW RR73";
 const BYE73: &str = "W1AW KD9TAW 73";
 
-/// THE REPORTED CASE, END TO END, up to the switch. We sent W1AW our report two periods before
-/// `t0`, and W1AW rogered it with RR73 at once, too weakly for the early pass (it ran and found
-/// nothing), so only the full pass finds it. The loop runs that pass at WSJT-X's `m_hsymStop`
-/// (FT8 14.40 s, FT4 6.048 s), and it is still running at `t0`: the boundary keys the report again,
-/// on time (WSJT-X keys at t = 0 whatever its decoder is doing), and the pass lands `land_ms` into
-/// that over, the card having played that much of it. A logger listens on the WSJT-X feed. Returns
-/// the scene after that tick and the over as keyed.
-fn rr73_found_only_by_the_late_full_pass(tier: Tier, land_ms: f64) -> (Qso<MockBackend>, Vec<f32>) {
-    let mut s = Qso::heard_before(tier, MockBackend::new(), 2);
-    s.logger = Some(Logger::new());
-    let period = s.period_ms;
+/// The loop from the period before `t0` to its last tick: W1AW's RR73 in the air, found by neither
+/// the early pass (it ran and found nothing) nor anything before the full pass, which the loop has
+/// dispatched at WSJT-X's moment and which is still running. The worker that holds it, and its
+/// result.
+fn full_pass_running_at_the_boundary(s: &mut Qso<MockBackend>) -> (HeldWorker, DecodeResult) {
+    let (tier, period) = (s.tier, s.period_ms);
     let worker = HeldWorker::install(&mut s.state);
     let rx_slot = s.slot() - 1;
     s.t = s.t0 - period;
@@ -715,6 +710,21 @@ fn rr73_found_only_by_the_late_full_pass(tier: Tier, land_ms: f64) -> (Qso<MockB
         "premise: the full pass finds W1AW's RR73, got {:?}",
         full.decodes()
     );
+    s.run_to(-20.0);
+    (worker, full)
+}
+
+/// THE REPORTED CASE, END TO END, up to the switch. We sent W1AW our report two periods before
+/// `t0`, and W1AW rogered it with RR73 at once, too weakly for the early pass (it ran and found
+/// nothing), so only the full pass finds it. The loop runs that pass at WSJT-X's `m_hsymStop`
+/// (FT8 14.40 s, FT4 6.048 s), and it is still running at `t0`: the boundary keys the report again,
+/// on time (WSJT-X keys at t = 0 whatever its decoder is doing), and the pass lands `land_ms` into
+/// that over, the card having played that much of it. A logger listens on the WSJT-X feed. Returns
+/// the scene after that tick and the over as keyed.
+fn rr73_found_only_by_the_late_full_pass(tier: Tier, land_ms: f64) -> (Qso<MockBackend>, Vec<f32>) {
+    let mut s = Qso::heard_before(tier, MockBackend::new(), 2);
+    s.logger = Some(Logger::new());
+    let (worker, full) = full_pass_running_at_the_boundary(&mut s);
 
     s.run_to(0.0);
     let keyed = s.backend.played.clone();
@@ -831,6 +841,135 @@ fn ft4_an_rr73_only_the_late_full_pass_finds_turns_the_report_on_the_air_into_73
     let until = s.state.tx_until_ms;
     assert_eq!(until, Some(s.t0 + 6_240.0), "PTT's end untouched");
     the_over_on_the_air_is_the_73(s, keyed, 4_800);
+}
+
+// ── A slow decoder on the preset the operator chose (#583) ───────────────────────────────────
+
+/// [`Qso::heard_before`] two periods, on the JTDX-style decoder at Ludicrous, its full passes
+/// taking 5 s here: late for a reply, so they warn, and the preset stays.
+fn on_a_slow_decoder() -> Qso<MockBackend> {
+    use tempo_app::settings::{DecoderStyle, JtdxPreset};
+    let s = Qso::station(Tier::Ft8, MockBackend::new(), 2, |set| {
+        set.ft8_decoder = DecoderStyle::Jtdx;
+        set.jtdx_preset = JtdxPreset::Ludicrous;
+    });
+    let slot = s.slot() - 2;
+    let mut e = s.engine.lock().unwrap();
+    for _ in 0..6 {
+        let frame = vec![0.0f32; e.active_capture_samples()];
+        let job = e.build_decode_job(frame, slot, DecodePass::Boundary);
+        let took = std::time::Duration::from_secs(5);
+        let _ = e.apply_decode_result(
+            run_decode_job_streaming(job, &mut Found::default()).with_jtdx_took(took),
+        );
+    }
+    let _ = e.take_all_txt_pending();
+    drop(e);
+    s
+}
+
+fn ran(result: &DecodeResult) -> Option<tempo_app::settings::JtdxPreset> {
+    result.measured().and_then(|m| m.spec.preset)
+}
+
+/// A pass still running at the boundary never delays the key, however slow the preset kept: the
+/// over keys at t = 0, as before. What the pass finds 5.4 s into that over (the last moment of a
+/// 6 s pass) switches the rest of it, as WSJT-X's `m_restart` does, and the over keeps the key,
+/// the end and the PTT it had.
+#[test]
+fn ft8_a_slow_pass_on_the_chosen_preset_keys_on_time_and_only_switches_the_over() {
+    let mut s = on_a_slow_decoder();
+    let (worker, full) = full_pass_running_at_the_boundary(&mut s);
+    assert_eq!(
+        ran(&full),
+        Some(tempo_app::settings::JtdxPreset::Ludicrous),
+        "the preset chosen is the one that ran"
+    );
+    assert_eq!(
+        s.ptt_lines(),
+        Vec::<String>::new(),
+        "premise: not keyed yet"
+    );
+    s.run_to(0.0);
+    let keyed = s.backend.played.clone();
+    assert_eq!(s.ptt_lines(), ["T 1"], "keyed on the boundary's tick");
+    assert_eq!(same_audio(&keyed, &over_of(Tier::Ft8, TX2)), Ok(()));
+    let until = s.state.tx_until_ms;
+    assert_eq!(until, Some(s.t0 + 13_840.0));
+
+    let land_ms = 5_400.0;
+    s.run_to(land_ms - 20.0);
+    s.played_for(land_ms);
+    worker.land(full);
+    s.run_to(land_ms);
+    assert_eq!(s.backend.retunes, 1, "the rest of the over is switched");
+    let at = (land_ms / 1000.0 * tempo_fast::SAMPLE_RATE as f64) as usize;
+    let bye = over_of(Tier::Ft8, BYE73);
+    assert_eq!(same_audio(&s.backend.played[..at], &keyed[..at]), Ok(()));
+    assert_eq!(same_audio(&s.backend.played[at..], &bye[at..]), Ok(()));
+    assert_eq!(s.state.tx_until_ms, until, "its end untouched");
+    s.run_to(3.0 * s.period_ms + 1_000.0);
+    assert_eq!(s.ptt_lines(), ["T 1", "T 0"], "one key, one unkey");
+}
+
+/// A late decode starts no over: in this station's own slot, nothing on the air and the message it
+/// should send changed by what the pass found 5.4 s in, the transmitter stays unkeyed to the end of
+/// the slot, as before. (TX is off at the boundary, so nothing keys there, and on again 1 s later.)
+#[test]
+fn ft8_a_decode_that_lands_late_in_the_slot_keys_nothing() {
+    let mut s = on_a_slow_decoder();
+    let (worker, full) = full_pass_running_at_the_boundary(&mut s);
+    s.engine.lock().unwrap().set_tx_enabled(false);
+    s.run_to(1_000.0);
+    s.engine.lock().unwrap().set_tx_enabled(true);
+    s.run_to(5_380.0);
+    let slot = s.slot();
+    let next = |s: &Qso<MockBackend>| s.engine.lock().unwrap().ft_next_over(slot);
+    assert_eq!(next(&s).as_deref(), Some(TX2), "premise");
+    worker.land(full);
+    s.run_to(s.period_ms - 100.0);
+    assert_eq!(
+        next(&s).as_deref(),
+        Some(BYE73),
+        "control: the decode moved the QSO"
+    );
+    assert_eq!(s.ptt_lines(), Vec::<String>::new(), "nothing keyed");
+    assert!(s.backend.played.is_empty(), "nothing played");
+    // Control: this station's next slot sends it.
+    s.run_to(2.0 * s.period_ms + 100.0);
+    assert_eq!(s.ptt_lines(), ["T 1"]);
+}
+
+/// The one pass the key waits behind (a decoder busy through both of the period's passes, free at
+/// the boundary) runs at the depth a 5 s pass was stepped down to before the preset was kept, so
+/// the key waits no longer than it did.
+#[test]
+fn ft8_a_pass_the_key_waits_behind_is_light_on_a_slow_decoder() {
+    let mut s = on_a_slow_decoder();
+    let worker = HeldWorker::install(&mut s.state);
+    s.t = s.t0 - s.period_ms;
+    s.run_to(20.0 - s.period_ms);
+    s.state.decode_in_flight = true;
+    s.run_to(-60.0);
+    s.backend.queue_capture(capture_of(Tier::Ft8, RR73_TO_US));
+    s.run_to(-20.0);
+    s.state.decode_in_flight = false;
+    s.run_to(0.0);
+    let result = worker.decode();
+    assert!(
+        result.measured().is_some_and(|m| m.spec.deferred),
+        "premise: the key waits behind this pass"
+    );
+    assert_eq!(ran(&result), Some(tempo_app::settings::JtdxPreset::Easy));
+    s.run_to(800.0);
+    assert_eq!(
+        s.ptt_lines(),
+        Vec::<String>::new(),
+        "premise: the key waits"
+    );
+    worker.land(result);
+    s.run_to(840.0);
+    assert_eq!(s.ptt_lines(), ["T 1"], "keyed as the pass lands");
 }
 
 // ── The TCI route ────────────────────────────────────────────────────────────────────────────
