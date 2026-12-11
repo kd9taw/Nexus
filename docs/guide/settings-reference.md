@@ -1665,7 +1665,7 @@ nothing until you enable TX in the cockpit, every session.
   seconds, sends nothing. Off, each goes by itself in the next period.
 - **Only auto-reply to these callsigns** / **Never auto-reply to these callsigns** —
   JS8Call's allow and deny lists, comma-separated, empty by default. A station is matched by
-  its call as heard or its base call (`W1AW` covers `W1AW/P`). Empty, the allow list lets
+  its call as heard or its base call (`K1ABC` covers `K1ABC/P`). Empty, the allow list lets
   everyone in; set, anyone not on it, like anyone on the deny list, is not acted on at all: no
   reply, no relay, its message not filed, nothing held for it.
 - **Relay for other stations** — on by default, as in JS8Call: a message routed through

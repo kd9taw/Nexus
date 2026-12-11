@@ -3955,7 +3955,7 @@ export const IT: PartialCatalog = {
   "awards.ffma.note.toGo": "{{remaining}} quadrati mancanti · {{worked}} collegati in 6 m · i 48 stati contigui, solo 6 m",
   "awards.satVucc.note.achieved": "VUCC satellite ✓ · {{worked}} locatori collegati · Sat DXCC {{satDxcc}} confermati",
   "awards.satVucc.note.toGo": "{{remaining}} ancora da confermare · {{worked}} locatori collegati · Sat DXCC {{satDxcc}} confermati",
-  "awards.satVucc.note.tagging": "I collegamenti di un passaggio vengono contrassegnati automaticamente quando registrati sul downlink del satellite (ISS esclusa: nessun designatore LoTW da ricavare)",
+  "awards.satVucc.note.tagging": "I collegamenti di un passaggio vengono contrassegnati automaticamente quando registrati sul downlink del satellite (la ISS come ARISS, il suo nome su LoTW)",
   "awards.iota.note.achieved": "IOTA ✓ (LoTW o cartolina) · {{cards}} su cartolina: lo IOTA accredita LoTW e cartoline, non eQSL",
   "awards.iota.note.worked": "{{worked}} collegate · {{cards}} su cartolina: lo IOTA accredita LoTW e cartoline, non eQSL",
   "awards.bands.head": "DXCC per banda",

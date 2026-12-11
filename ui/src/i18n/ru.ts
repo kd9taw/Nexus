@@ -4121,7 +4121,7 @@ export const RU: PartialCatalog = {
   "awards.ffma.note.toGo": "осталось квадратов: {{remaining}} · сработано на 6 м: {{worked}} · 48 смежных штатов, только 6 м",
   "awards.satVucc.note.achieved": "Спутниковый VUCC ✓ · сработано локаторов: {{worked}} · спутниковый DXCC: подтверждено {{satDxcc}}",
   "awards.satVucc.note.toGo": "осталось подтвердить: {{remaining}} · сработано локаторов: {{worked}} · спутниковый DXCC: подтверждено {{satDxcc}}",
-  "awards.satVucc.note.tagging": "Связи во время прохода помечаются автоматически, если записаны на частоте нисходящего канала спутника (кроме ISS — для неё нет обозначения LoTW)",
+  "awards.satVucc.note.tagging": "Связи во время прохода помечаются автоматически, если записаны на частоте нисходящего канала спутника (ISS — как ARISS, под её именем в LoTW)",
   "awards.iota.note.achieved": "IOTA ✓ (по LoTW или карточкам) · по карточкам: {{cards}} — IOTA засчитывает LoTW и карточки, а не eQSL",
   "awards.iota.note.worked": "сработано: {{worked}} · по карточкам: {{cards}} — IOTA засчитывает LoTW и карточки, а не eQSL",
   "awards.bands.head": "DXCC по диапазонам",

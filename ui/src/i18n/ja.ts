@@ -2066,7 +2066,7 @@ export const JA: PartialCatalog = {
   "awards.vucc.note.none": "6 m以上のグリッドはまだありません・全バンドで{{confirmed}}グリッドコンファーム済み（トラッカー—VUCC自体は50 MHz以上が対象）",
   "awards.satVucc.note.achieved": "Satellite VUCC ✓・{{worked}}グリッド交信済み・Sat DXCC {{satDxcc}}コンファーム済み",
   "awards.satVucc.note.toGo": "コンファームあと{{remaining}}・{{worked}}グリッド交信済み・Sat DXCC {{satDxcc}}コンファーム済み",
-  "awards.satVucc.note.tagging": "衛星のダウンリンクで記録した交信には自動でパスのタグが付きます（ISSは除く—LoTW用の識別子を導出できないため）",
+  "awards.satVucc.note.tagging": "衛星のダウンリンクで記録した交信には自動でパスのタグが付きます（ISSはLoTWでの名称ARISSとして）",
   "awards.iota.note.achieved": "IOTA ✓（LoTWまたはカードでコンファーム）・カード{{cards}}枚—IOTAはLoTWとカードが有効で、eQSLは対象外です",
   "awards.iota.note.worked": "交信済み{{worked}}・カード{{cards}}枚—IOTAはLoTWとカードが有効で、eQSLは対象外です",
   "awards.bands.head": "バンド別DXCC",

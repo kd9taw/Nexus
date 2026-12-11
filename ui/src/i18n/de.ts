@@ -5186,7 +5186,7 @@ export const DE: PartialCatalog = {
   "awards.vucc.note.none": "Noch keine Locatoren ab 6 m · {{confirmed}} Locatoren über alle Bänder bestätigt (Tracker — VUCC selbst gilt ab 50 MHz)",
   "awards.satVucc.note.achieved": "Satelliten-VUCC ✓ · {{worked}} Locatoren gearbeitet · Sat-DXCC {{satDxcc}} bestätigt",
   "awards.satVucc.note.toGo": "noch {{remaining}} zu bestätigen · {{worked}} Locatoren gearbeitet · Sat-DXCC {{satDxcc}} bestätigt",
-  "awards.satVucc.note.tagging": "QSOs während eines Überflugs werden automatisch markiert, wenn sie auf dem Downlink des Satelliten geloggt werden (Ausnahme ISS — kein LoTW-Kürzel ableitbar)",
+  "awards.satVucc.note.tagging": "QSOs während eines Überflugs werden automatisch markiert, wenn sie auf dem Downlink des Satelliten geloggt werden (die ISS als ARISS, ihr Name bei LoTW)",
   "awards.iota.note.achieved": "IOTA ✓ (per LoTW oder Karte) · {{cards}} per Karte — IOTA wertet LoTW und Karten, nicht eQSL",
   "awards.iota.note.worked": "{{worked}} gearbeitet · {{cards}} per Karte — IOTA wertet LoTW und Karten, nicht eQSL",
   "awards.bands.head": "DXCC nach Band",

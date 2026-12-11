@@ -96,8 +96,8 @@ head carries, in order:
 
 **Double-click a callsign** in the transcript and it lands in the dock's **Their call…**
 field and in the log strip's callsign at once. A compound call such as
-`VE3/K1ABC` comes across whole, and a call garbled by a lost figures shift (`W1AW` printed as
-`WQAW`) is filled as printed, for you to correct. Double-clicking anything that is
+`VE3/K1ABC` comes across whole, and a call garbled by a lost figures shift (`K1ABC` printed as
+`KQABC`) is filled as printed, for you to correct. Double-clicking anything that is
 not a call — `599`, `5NN`, `CQ`, `TEST`, `TU`, `73`, a grid square — does nothing.
 The caret stays where it was: if you were typing into a latched transmission, you
 still are.

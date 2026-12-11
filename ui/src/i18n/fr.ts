@@ -1308,7 +1308,7 @@ export const FR: PartialCatalog = {
   "awards.push.qrz.ok": "✓ {{call}} envoyé vers votre logbook QRZ.",
   "awards.push.qrz.rejected": "✗ QRZ a rejeté {{call}} : {{reason}}",
   "awards.satVucc.note.achieved": "VUCC satellite ✓ · {{worked}} locators contactés · DXCC sat {{satDxcc}} confirmés",
-  "awards.satVucc.note.tagging": "Les contacts de passage sont marqués automatiquement quand ils sont enregistrés sur la descente du satellite (sauf l'ISS — aucun désignateur LoTW à en déduire)",
+  "awards.satVucc.note.tagging": "Les contacts de passage sont marqués automatiquement quand ils sont enregistrés sur la descente du satellite (l'ISS sous ARISS, son nom chez LoTW)",
   "awards.satVucc.note.toGo": "encore {{remaining}} à confirmer · {{worked}} locators contactés · DXCC sat {{satDxcc}} confirmés",
   "awards.subtitle": "DXCC · calculé d'après votre journal",
   "awards.tab.journey": "Journey",
