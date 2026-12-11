@@ -11348,7 +11348,7 @@ export const RU: PartialCatalog = {
   "radio.vfo.txWhenSplit": "TX при разносе",
   "radio.vfo.noSplit": "Без разноса: трансивер передаёт на частоте VFO A.",
   "radio.vfo.splitOff": "Симплекс: TX VFO A",
-  "radio.vfo.b.unreadable": "VFO B не читается или нет ответа: переподключите CAT",
+  "radio.vfo.b.unreadable": "VFO B здесь не читается. Если читался, переподключите CAT",
   "radio.vfo.b.notYet": "Ещё не прочитано",
   "radio.vfo.b.noCat": "Нет соединения CAT",
   "radio.vfo.b.inUse": "Трансивер на VFO B",

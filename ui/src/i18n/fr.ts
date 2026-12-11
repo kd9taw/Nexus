@@ -11385,7 +11385,7 @@ export const FR: PartialCatalog = {
   "radio.vfo.txWhenSplit": "TX en split",
   "radio.vfo.noSplit": "Pas de split : le poste émet sur la fréquence du VFO A.",
   "radio.vfo.splitOff": "Sans split : TX VFO A",
-  "radio.vfo.b.unreadable": "VFO B illisible ici, ou une réponse a manqué : reconnectez le CAT",
+  "radio.vfo.b.unreadable": "VFO B illisible ici. Si cela marchait avant, reconnectez le CAT",
   "radio.vfo.b.notYet": "Pas encore lu",
   "radio.vfo.b.noCat": "Pas de connexion CAT",
   "radio.vfo.b.inUse": "Le poste est sur le VFO B",

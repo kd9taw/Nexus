@@ -91,7 +91,7 @@ an Icom with **Native Icom CI-V (early access)** turned on (Settings â–¸ Radio â
 by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
 an FTDX101; on any other radio it shows a dash and a short reason. On an Icom it is the VFO you are
 not listening on, so pressing A/B at the radio swaps the names VFO A and VFO B on the two panels;
-the frequencies stay right (the IC-7610 is not affected). If the radio misses a reply, the dash
+the frequencies stay right (the IC-7610 is not affected). If an Icom misses a reply, the dash
 comes back until CAT reconnects.
 
 **Band activity is on the dials.** Under each VFO's digits is a bar of the band, marked
