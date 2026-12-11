@@ -125,6 +125,7 @@ logbook | crates/tempo-core/src/pota.rs | park references, activations, the UTC-
 logbook | crates/tempo-core/src/fieldday.rs | Field Day exchange and section — a section the rules do not list must refuse, not transmit
 logbook | crates/tempo-core/src/contest/** | contest exchanges and serial numbers; the exchange IS the contact
 logbook | crates/tempo-core/src/doppler.rs | satellite doppler — a satellite QSO has two frequencies and the log has to say which
+logbook | crates/tempo-app/src/settings/station_profiles.rs | decides what the station's own side of a contact says: MY_CNTY, and the state, grid and call the active profile puts on the log
 logbook | crates/tempo-app/src/engine/remote_logging.rs | contacts logged from Nexus Remote, where the clock is the SERVER's, not the operator's
 logbook | ui/src/components/LogEntry.tsx | the entry strip — what the operator sees committed, and the last place a wrong field is visible
 logbook | ui/src/components/Logbook.tsx | the log view, including the corrections an operator makes after an upload
