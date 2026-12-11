@@ -50,9 +50,13 @@ pub struct PortFollow {
     /// when the launch's connect fails.
     pub cat_missing: Option<String>,
     /// One sentence per saved port that is here but is now another device (another serial
-    /// number), for the log: it is opened as chosen, never followed, but worth a line when the
-    /// radio stops answering.
+    /// number), or another port of the same device (another interface of a dual-port chip whose
+    /// two halves swapped numbers), for the log: it is opened as chosen, never followed, but worth
+    /// a line when the radio stops answering.
     pub replaced: Vec<String>,
+    /// The active radio's CAT port, when it is one of `replaced`: its sentence, for the launch's
+    /// CAT status, so the operator sees it on screen and not only in the log.
+    pub cat_replaced: Option<String>,
 }
 
 /// `Settings::port_identities`' reader, which never fails the file. The map is a cache Nexus
@@ -152,11 +156,14 @@ pub fn not_here_words(port: &str, present: &[PresentPort], could_be: &[String]) 
     words
 }
 
-/// The launch's CAT status with the port findings in front: the ports followed, always (the
-/// operator must learn the name changed), and the CAT port's "isn't on this computer" words only
-/// when the connect failed (`ok == Some(false)`), since a port that is gone is why.
+/// The launch's CAT status with the port findings in front: the ports followed and the CAT port
+/// now being another device, always (the operator must learn the name changed, and a port that
+/// answers as another device is a surprise either way), and the CAT port's "isn't on this
+/// computer" words only when the connect failed (`ok == Some(false)`), since a port that is gone
+/// is why.
 pub fn launch_cat_detail(notes: &PortFollow, ok: Option<bool>, detail: &str) -> String {
     let mut parts: Vec<&str> = notes.followed.iter().map(String::as_str).collect();
+    parts.extend(notes.cat_replaced.as_deref());
     if ok == Some(false) {
         parts.extend(notes.cat_missing.as_deref());
     }
@@ -197,6 +204,22 @@ pub fn cat_port_not_here(
 }
 
 impl Settings {
+    /// Save every port setting by its permanent name where it has one (`permanent`, on Linux
+    /// [`crate::serial_port::permanent_name`]: the `/dev/serial/by-id/` link of a picked
+    /// `ttyUSBn`), so a renumbering at the next boot cannot hand the setting to another device.
+    /// A port with none stays as typed. Rewrites names only; opens nothing. Returns whether a
+    /// name changed.
+    pub fn name_ports_permanently(&mut self, permanent: impl Fn(&str) -> Option<String>) -> bool {
+        let mut changed = false;
+        for (_, field) in self.port_fields() {
+            if let Some(name) = permanent(field.trim()).filter(|n| n != field) {
+                *field = name;
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// Every port setting, flat and per radio, with the role it plays.
     fn port_fields(&mut self) -> Vec<(PortRole, &mut String)> {
         let mut out: Vec<(PortRole, &mut String)> = vec![
@@ -329,13 +352,35 @@ impl Settings {
             if let Some(here) = present.iter().find(|p| same_port(&p.name, name)) {
                 let was = self.identity_of(name);
                 let now = here.identity.as_ref();
-                if let (Some(was), Some(now)) = (was.and_then(|w| w.serial_key()), now) {
-                    if now.serial_key() != Some(was) {
-                        out.replaced.push(format!(
-                            "{name} is a different USB device now than when Nexus last saw it; \
-                             Nexus opens {name} as you chose."
-                        ));
+                let words = match (was, now) {
+                    (Some(was), Some(now)) if was.serial_key().is_some() => {
+                        if now.serial_key() != was.serial_key() {
+                            Some(format!(
+                                "{name} is a different USB device now than when Nexus last saw \
+                                 it; Nexus opens {name} as you chose."
+                            ))
+                        } else if let (Some(w), Some(n)) = (was.interface, now.interface) {
+                            // The same chip, another of its ports: a dual-port bridge (the
+                            // FTDX101's and FT-891's CP2105) whose two halves swapped numbers.
+                            (w != n).then(|| {
+                                format!(
+                                    "{name} is now port {} of the same USB device, not port {} as \
+                                     when Nexus last saw it; Nexus opens {name} as you chose.",
+                                    u16::from(n) + 1,
+                                    u16::from(w) + 1
+                                )
+                            })
+                        } else {
+                            None
+                        }
                     }
+                    _ => None,
+                };
+                if let Some(words) = words {
+                    if same_port(name, &cat) {
+                        out.cat_replaced = Some(words.clone());
+                    }
+                    out.replaced.push(words);
                 }
                 continue;
             }
@@ -630,6 +675,7 @@ mod tests {
                     .to_string()
             ]
         );
+        assert_eq!(got.cat_replaced.as_ref(), got.replaced.first());
         let mut same = Settings {
             serial_port: "COM5".into(),
             ..Settings::default()
@@ -639,7 +685,88 @@ mod tests {
             &[usb("COM5", 0x10C4, 0xEA60, "IC7300-0001234", None)],
             nothing,
         );
-        assert!(got.replaced.is_empty());
+        assert!(got.replaced.is_empty() && got.cat_replaced.is_none());
+    }
+
+    /// ⭐ Linux: the FTDX101's CP2105 came back with its two halves on each other's ttyUSB
+    /// numbers (a power cycle while the port was held open). Same chip, same serial number, so
+    /// only the interface number tells them apart: the saved ports are still opened as chosen
+    /// (1.19.0), and the swap is said, in the launch's CAT status too, whether or not it connects.
+    #[test]
+    fn a_cp2105_whose_two_halves_swapped_is_reported() {
+        let mut s = Settings {
+            serial_port: "/dev/ttyUSB0".into(),
+            ptt_serial_port: "/dev/ttyUSB1".into(),
+            ..Settings::default()
+        };
+        s.ensure_radio_profiles();
+        s.sync_active_from_flat();
+        s.remember_present_ports(&cp2105("/dev/ttyUSB0", "/dev/ttyUSB1"));
+        let got = s.follow_moved_ports(&cp2105("/dev/ttyUSB1", "/dev/ttyUSB0"), nothing);
+        assert_eq!(
+            (s.serial_port.as_str(), s.ptt_serial_port.as_str()),
+            ("/dev/ttyUSB0", "/dev/ttyUSB1")
+        );
+        assert!(got.followed.is_empty() && got.missing.is_empty());
+        let cat = "/dev/ttyUSB0 is now port 2 of the same USB device, not port 1 as when Nexus \
+                   last saw it; Nexus opens /dev/ttyUSB0 as you chose.";
+        assert_eq!(
+            got.replaced,
+            vec![
+                cat.to_string(),
+                "/dev/ttyUSB1 is now port 1 of the same USB device, not port 2 as when Nexus \
+                 last saw it; Nexus opens /dev/ttyUSB1 as you chose."
+                    .to_string(),
+            ]
+        );
+        assert_eq!(got.cat_replaced.as_deref(), Some(cat));
+        assert_eq!(
+            launch_cat_detail(&got, Some(true), "Connected."),
+            format!("{cat} Connected.")
+        );
+        assert_eq!(
+            launch_cat_detail(&got, Some(false), "No answer."),
+            format!("{cat} No answer.")
+        );
+    }
+
+    /// ⭐ Linux: a picked ttyUSB that has a permanent name (its `/dev/serial/by-id/` link) is
+    /// saved by that name, in every port setting and every radio's copy, so the next boot's
+    /// renumbering cannot hand the setting to another device. A port with none stays as typed.
+    #[test]
+    fn a_picked_tty_with_a_permanent_name_is_saved_by_it() {
+        const IF00: &str = "/dev/serial/by-id/usb-Silicon_Labs_CP2105_00A5B1C2-if00-port0";
+        const IF01: &str = "/dev/serial/by-id/usb-Silicon_Labs_CP2105_00A5B1C2-if01-port0";
+        let mut s = Settings {
+            serial_port: "/dev/ttyUSB0".into(),
+            ptt_serial_port: " /dev/ttyUSB1 ".into(),
+            rotator_port: "/dev/ttyS0".into(),
+            ..Settings::default()
+        };
+        s.ensure_radio_profiles();
+        s.sync_active_from_flat();
+        let permanent = |p: &str| match p {
+            "/dev/ttyUSB0" => Some(IF00.to_string()),
+            "/dev/ttyUSB1" => Some(IF01.to_string()),
+            _ => None,
+        };
+        assert!(s.name_ports_permanently(permanent));
+        assert_eq!(
+            (s.serial_port.as_str(), s.ptt_serial_port.as_str()),
+            (IF00, IF01)
+        );
+        assert_eq!(
+            (
+                s.radios[0].serial_port.as_str(),
+                s.radios[0].ptt_serial_port.as_str()
+            ),
+            (IF00, IF01)
+        );
+        assert_eq!(s.rotator_port, "/dev/ttyS0");
+        assert!(
+            !s.name_ports_permanently(permanent),
+            "nothing left to rename"
+        );
     }
 
     /// Gone with nothing like it here: the words name the port and the ports that are here.

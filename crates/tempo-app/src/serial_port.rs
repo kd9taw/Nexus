@@ -15,19 +15,50 @@
 /// name matches nothing. Over-matching is the safe direction here: a guard can only refuse a
 /// keying, never key one. On macOS and Linux a leading `~/` is the home directory
 /// ([`expand_home_with`]), as the port opener reads it (`tempo_audio::ports::heal_stored_port`).
+/// On Linux a path is also read through its links ([`resolved_link`]), so a port's permanent
+/// `/dev/serial/by-id/` name ([`permanent_name`]) and the `ttyUSBn` it points at now are one port.
 pub fn same_port(a: &str, b: &str) -> bool {
     #[cfg(unix)]
     let home = std::env::var_os("HOME");
     #[cfg(not(unix))]
     let home = None::<std::ffi::OsString>;
-    same_port_at_home(a, b, home.as_deref())
+    same_port_with(a, b, home.as_deref(), resolved_link)
 }
 
-/// [`same_port`] with the home directory a parameter, so the rule is testable without touching
-/// the process environment.
+/// Linux: the node a port path points at now, through every link (`None` for a name that is
+/// not an absolute path, or whose link points at nothing, a device that is gone). Every other
+/// platform: `None`, so the rule there is exactly as it was.
+fn resolved_link(port: &str) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        port.starts_with('/')
+            .then(|| std::fs::canonicalize(port).ok())
+            .flatten()
+            .map(|p| p.to_string_lossy().into_owned())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = port;
+        None
+    }
+}
+
+/// [`same_port`] with the home directory a parameter and no link reading, so the rule is
+/// testable without touching the process environment or the filesystem.
+#[cfg(test)]
 fn same_port_at_home(a: &str, b: &str, home: Option<&std::ffi::OsStr>) -> bool {
+    same_port_with(a, b, home, |_| None)
+}
+
+fn same_port_with(
+    a: &str,
+    b: &str,
+    home: Option<&std::ffi::OsStr>,
+    resolve: impl Fn(&str) -> Option<String>,
+) -> bool {
     let norm = |p: &str| {
         let p = expand_home_with(p.trim().to_string(), home);
+        let p = resolve(&p).unwrap_or(p);
         let p = match p.get(..4) {
             Some(head) if head.eq_ignore_ascii_case("\\\\.\\") => &p[4..],
             _ => &p[..],
@@ -144,6 +175,47 @@ fn looks_like_com(s: &str) -> bool {
         && s.as_bytes()[3..].iter().all(u8::is_ascii_digit)
 }
 
+/// The permanent name of a serial port on Linux: the `/dev/serial/by-id/` link udev makes for a
+/// USB serial device, which names it by vendor, product, serial number and interface
+/// (`usb-Silicon_Labs_CP2105_…_00A5B1C2-if00-port0`). A `ttyUSBn` number is handed out in the
+/// order devices appear, so it changes across boots and power cycles and can name another device
+/// tomorrow; the by-id link always names this one. A picked `ttyUSBn` is saved by it
+/// ([`crate::settings::Settings::name_ports_permanently`]) and the picker offers it. `None` for a
+/// port with no link (a built-in `ttyS0`, a virtual port) and on every other platform, where
+/// nothing changes.
+pub fn permanent_name(port: &str) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        by_id_name_in(std::path::Path::new("/dev/serial/by-id"), port)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = port;
+        None
+    }
+}
+
+/// [`permanent_name`] with the link folder a parameter, for the test: the link in `dir` that
+/// points at the same node as `port`, the first by name if several do. Reads links only; opens
+/// nothing.
+pub fn by_id_name_in(dir: &std::path::Path, port: &str) -> Option<String> {
+    let port = port.trim();
+    if !port.starts_with('/') {
+        return None;
+    }
+    let node = std::fs::canonicalize(port).ok()?;
+    let mut links: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    links.sort();
+    links
+        .into_iter()
+        .find(|l| std::fs::canonicalize(l).is_ok_and(|n| n == node))
+        .map(|l| l.to_string_lossy().into_owned())
+}
+
 /// A serial port present on this computer now, with its USB identity when it is a USB port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresentPort {
@@ -211,6 +283,75 @@ mod tests {
         assert!(same("/dev/tty.usbserial-1", "/dev/cu.usbserial-1"));
         assert!(same("\\\\.\\COM7", "com7"));
         assert!(!same("", ""));
+    }
+
+    const IF00: &str = "serial/by-id/usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_00A5B1C2-if00-port0";
+    const IF01: &str = "serial/by-id/usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_00A5B1C2-if01-port0";
+
+    /// A scratch `/dev` for the link tests: two port nodes and a `serial/by-id` folder of links to
+    /// them, made the way udev makes them (relative links). Plain files stand for the nodes: only
+    /// the links matter here. Returns the folder and a joiner for names inside it.
+    #[cfg(unix)]
+    fn scratch_dev(tag: &str) -> (std::path::PathBuf, impl Fn(&str) -> String) {
+        let dev = std::env::temp_dir().join(format!("nexus-byid-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dev);
+        std::fs::create_dir_all(dev.join("serial/by-id")).unwrap();
+        for n in ["ttyUSB0", "ttyUSB1", "ttyS0"] {
+            std::fs::write(dev.join(n), b"").unwrap();
+        }
+        std::os::unix::fs::symlink("../../ttyUSB0", dev.join(IF00)).unwrap();
+        std::os::unix::fs::symlink("../../ttyUSB1", dev.join(IF01)).unwrap();
+        std::os::unix::fs::symlink(
+            "../../ttyUSB9",
+            dev.join("serial/by-id/usb-gone-if00-port0"),
+        )
+        .unwrap();
+        let root = dev.clone();
+        (dev, move |p: &str| {
+            root.join(p).to_string_lossy().into_owned()
+        })
+    }
+
+    /// ⭐ Linux: a `/dev/serial/by-id/` link and the ttyUSB node it points at are ONE port for
+    /// every guard that reads ports by [`same_port`] (the keyline guards, the shared control-line
+    /// handle, the in-session follow's "another setting's port"), whichever spelling each setting
+    /// holds. The chip's other interface is another port, and a link whose device is gone is only
+    /// its own name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_by_id_link_is_the_same_port_as_its_tty() {
+        let (dev, at) = scratch_dev("same");
+        assert!(same_port(&at(IF00), &at("ttyUSB0")));
+        assert!(same_port(&at("ttyUSB0"), &at(IF00)));
+        assert!(same_port(&at(IF00), &at(IF00)));
+        assert!(!same_port(&at(IF00), &at("ttyUSB1")));
+        assert!(!same_port(&at(IF00), &at(IF01)));
+        assert!(!same_port(
+            &at("serial/by-id/usb-gone-if00-port0"),
+            &at("ttyUSB0")
+        ));
+        let _ = std::fs::remove_dir_all(dev);
+    }
+
+    /// ⭐ The permanent name of a port is the by-id link that points at its node, so a picked
+    /// ttyUSB is saved by it. A node with no link, a name that is not a path, and a folder that is
+    /// not there have none.
+    #[cfg(unix)]
+    #[test]
+    fn a_tty_with_a_by_id_link_is_named_by_it() {
+        let (dev, at) = scratch_dev("name");
+        let by_id = dev.join("serial/by-id");
+        assert_eq!(by_id_name_in(&by_id, &at("ttyUSB0")), Some(at(IF00)));
+        assert_eq!(
+            by_id_name_in(&by_id, &format!(" {} ", at("ttyUSB1"))),
+            Some(at(IF01))
+        );
+        assert_eq!(by_id_name_in(&by_id, &at(IF01)), Some(at(IF01)));
+        assert_eq!(by_id_name_in(&by_id, &at("ttyS0")), None);
+        assert_eq!(by_id_name_in(&by_id, "COM5"), None);
+        assert_eq!(by_id_name_in(&by_id, ""), None);
+        assert_eq!(by_id_name_in(&dev.join("nowhere"), &at("ttyUSB0")), None);
+        let _ = std::fs::remove_dir_all(dev);
     }
 
     /// A product name's last parenthetical is dropped only when it is a COM port name; any other

@@ -20238,6 +20238,11 @@ fn set_settings(
     // names are now, read from this computer's enumeration (nothing is opened), so a port picked
     // today is followed after tomorrow's renumbering (`Settings::remember_present_ports`).
     settings.port_identities = shack.port_identities.clone();
+    // On Linux a picked `ttyUSBn` is saved by its permanent `/dev/serial/by-id/` name, which the
+    // next boot's renumbering cannot hand to another device (`serial_port::permanent_name`; no
+    // other platform has one, so nothing changes there). Before the identities, which are kept
+    // by the saved name.
+    settings.name_ports_permanently(tempo_app::serial_port::permanent_name);
     #[cfg(feature = "radio")]
     settings.remember_present_ports(&tempo_audio::ports::present_ports());
     let engine = state.inner().clone();
@@ -26594,6 +26599,7 @@ struct SerialPortInfo {
 async fn get_serial_ports_detailed() -> Vec<SerialPortInfo> {
     #[cfg(feature = "radio")]
     {
+        #[cfg(not(target_os = "linux"))]
         let usb = tempo_audio::ports::available_usb_ports();
         // The product string alone is NOT an identity: two radios with the same bridge chip give
         // every one of their ports the byte-identical label ("CP2105 Dual USB to UART Bridge
@@ -26606,9 +26612,16 @@ async fn get_serial_ports_detailed() -> Vec<SerialPortInfo> {
         // where IOKit answers nothing. The label and the name are unchanged, so a picker that
         // ignores these fields behaves exactly as before.
         let (ifaces, locs, audio) = tempo_audio::usbtopo::serial_topology();
+        // Linux lists a USB port by its permanent by-id name, so its label is read through that
+        // link, and says which port of a dual-port radio it is (`ports::port_label`).
+        #[cfg(target_os = "linux")]
+        let present = tempo_audio::ports::present_ports();
         tempo_audio::ports::picker_ports()
             .into_iter()
             .map(|name| {
+                #[cfg(target_os = "linux")]
+                let label = tempo_audio::ports::port_label(&name, &present);
+                #[cfg(not(target_os = "linux"))]
                 let label = usb
                     .iter()
                     .find(|u| u.port_name == name)

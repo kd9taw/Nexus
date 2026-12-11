@@ -59842,6 +59842,47 @@ mod tests {
         );
     }
 
+    /// ⭐ Linux: a port another setting names by its permanent `/dev/serial/by-id/` link is
+    /// taken under its `ttyUSBn` name too. The in-session follow sees the radio's device at the
+    /// node the PTT setting's link points at, and refuses it exactly as it refuses that node by
+    /// name; a link to another node takes nothing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_port_taken_by_its_by_id_link_is_taken() {
+        let dev = std::env::temp_dir().join(format!("nexus-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dev);
+        std::fs::create_dir_all(dev.join("by-id")).unwrap();
+        for n in ["ttyUSB1", "ttyUSB2"] {
+            std::fs::write(dev.join(n), b"").unwrap();
+        }
+        let at = |p: &str| dev.join(p).to_string_lossy().into_owned();
+        std::os::unix::fs::symlink(at("ttyUSB1"), dev.join("by-id/usb-cable-if00-port0")).unwrap();
+        std::os::unix::fs::symlink(at("ttyUSB2"), dev.join("by-id/usb-other-if00-port0")).unwrap();
+        let radio = identity_at(&[ic7300("/dev/ttyUSB0")], "/dev/ttyUSB0");
+        let here = [ic7300(&at("ttyUSB1"))];
+        assert_eq!(
+            alias_for(
+                "/dev/ttyUSB0",
+                &radio,
+                &here,
+                &[at("by-id/usb-cable-if00-port0")],
+                &[]
+            ),
+            None
+        );
+        assert_eq!(
+            alias_for(
+                "/dev/ttyUSB0",
+                &radio,
+                &here,
+                &[at("by-id/usb-other-if00-port0")],
+                &[]
+            ),
+            Some(at("ttyUSB1"))
+        );
+        let _ = std::fs::remove_dir_all(dev);
+    }
+
     /// ⭐ THE CABLE THAT IS NOT THE RADIO. CAT's port vanishes mid-session; what is left is a
     /// generic bridge of the same chip: a PTT or CW-key cable. The old rule (VID, PID, product)
     /// took it, and opened CAT on a keying line. It is a different device (its own serial
