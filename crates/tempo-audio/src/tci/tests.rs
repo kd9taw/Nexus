@@ -1858,6 +1858,22 @@ fn the_second_transceiver_is_the_sub_read_from_the_model_with_nothing_sent() {
     assert!(d1.second_receiver().is_none(), "one transceiver: no Sub");
 }
 
+/// VFO B is this transceiver's second channel, off the session's model: nothing is sent for it.
+#[test]
+fn vfo_b_is_the_transceivers_second_channel_with_nothing_sent() {
+    let sim = esdr3([]);
+    let d = daemon(&sim);
+    until("ready", || d.snapshot().model.ready);
+    let sent_before = sim.commands().len();
+    sim.operator("vfo:0,0,7030000;vfo:0,1,7025100;");
+    until("VFO B's dial", || d.vfo_b_hz() == Some(7_025_100));
+    let sent: Vec<String> = sim.commands()[sent_before..].to_vec();
+    assert!(
+        !sent.iter().any(|c| c.starts_with("vfo:")),
+        "nothing asked of either VFO: {sent:?}"
+    );
+}
+
 fn sim_one_trx() -> Simulator {
     sim(SimDialect::pihpsdr(), [])
 }

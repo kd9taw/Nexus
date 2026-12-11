@@ -71,7 +71,7 @@ import { refuseLocked } from './boardActions'
 import { showBoard } from '../features/widgets/boardHost'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
 import { VfoBandActivity } from './VfoBandActivity'
-import { formatDialMhz } from './FrequencyReadout'
+import { VfoBPanel } from './VfoBPanel'
 import { isOnAir } from '../types'
 import { useHeadFill, withHeadFill } from './ftScreen'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
@@ -188,8 +188,6 @@ const CW = 'CW'
 const TX = 'TX'
 const RX = 'RX'
 const VFO_A = 'VFO A'
-const VFO_B = 'VFO B'
-const MHZ = 'MHz'
 const WPM = 'WPM'
 const DB = 'dB'
 const DBM = 'dBm'
@@ -3324,7 +3322,6 @@ export function CwCockpit({
   // the header's own element or the Rig controls pane's own body, on the same handlers. None keys or stops anything:
   // the keys, the send line, the keyer back-end and the macro profile are the dock's, Tune, Stop TX and Split the strip's.
   const onAir = isOnAir(snap.radio)
-  const splitTxMhz = snap.radio.splitTxMhz ?? null
   // Built only for the frame: the cockpit draws none of them.
   const bandGridPane = framed && (
     <CockpitPaneFrame title={t('radioWidgets.bands.title')} paneId="bandGrid" fit="content">
@@ -3369,22 +3366,9 @@ export function CwCockpit({
     </RadioVfo>
   )
   const vfoBPane = framed && (
-    <RadioVfo
-      name={VFO_B}
-      sub
-      tags={
-        <>
-          <span className="radio-vfo-tag">{CW}</span>
-          <span className="radio-vfo-note">{t('radio.vfo.txWhenSplit')}</span>
-        </>
-      }
-    >
-      <div className="radio-vfo-read mono" data-off={splitTxMhz == null ? '' : undefined} title={splitTxMhz == null ? t('radio.vfo.noSplit') : undefined}>
-        {splitTxMhz == null ? '—' : formatDialMhz(splitTxMhz)}
-        <span className="radio-vfo-unit">{MHZ}</span>
-      </div>
+    <VfoBPanel radio={snap.radio} splitMode={CW}>
       <VfoBandActivity radio={snap.radio} spotMode="CW" sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
-    </RadioVfo>
+    </VfoBPanel>
   )
   const tuningPane = framed && (
     <div className="radio-tune panel">

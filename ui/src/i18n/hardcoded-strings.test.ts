@@ -1006,6 +1006,7 @@ const MIGRATED = [
   'features/widgets/radio/radioFrame.tsx',
   'features/widgets/radio/radioBoards.tsx',
   'components/radioScreen.tsx',
+  'components/VfoBPanel.tsx',
 ]
 
 /**

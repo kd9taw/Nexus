@@ -1258,7 +1258,16 @@ pub(crate) mod tests_support {
                 r.fil = data.get(3).copied().unwrap_or(DEFAULT_FIL);
                 None // ack
             }
-            // The unselected VFO of the CURRENT band — write-only here.
+            // The unselected VFO of the CURRENT band, read: `25 01` and `26 01` with no value.
+            (0x25, Some(0x01)) if data.len() == 1 => {
+                let mut d = vec![0x01];
+                d.extend_from_slice(&freq_to_bcd(r.unselected_hz));
+                Some((0x25, d))
+            }
+            (0x26, Some(0x01)) if data.len() == 1 => {
+                Some((0x26, vec![0x01, r.unselected_mode, 0x00, DEFAULT_FIL]))
+            }
+            // The unselected VFO of the CURRENT band, written.
             (0x25, Some(0x01)) if data.len() >= 6 => {
                 r.unselected_hz = bcd_to_freq(&data[1..]);
                 None

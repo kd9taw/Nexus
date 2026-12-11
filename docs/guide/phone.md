@@ -86,7 +86,8 @@ panel of its own in ⊞ Panels.
 frequency follows. To tune from the screen, scroll over a digit, click its top
 half to step it up or its bottom half to step it down, or click **MHz** (or press Enter)
 and type a frequency. The band button beside it opens the band menu. **VFO B** shows where
-the rig transmits when you work split.
+the rig transmits when you work split. With split off it shows the frequency VFO B is set to,
+on a radio Nexus can read it from without switching to it, and the rig transmits on VFO A.
 
 **Band activity is on the dials.** Under each VFO's digits is a bar of the band, marked
 CW, DATA and PHONE from the band plan, with a caret where you are. The SSB stations the

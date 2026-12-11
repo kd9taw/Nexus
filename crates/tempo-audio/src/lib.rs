@@ -151,6 +151,7 @@ pub mod txextras;
 pub mod usbrig;
 /// Which rig a sound card or serial port belongs to, from USB topology (macOS).
 pub mod usbtopo;
+pub mod vfo_b;
 pub mod winkeyer;
 /// FT-710 waterfall over the radio's internal FT4222 USB→SPI bridge.
 pub mod yaesu_wf;
