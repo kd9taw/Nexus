@@ -282,6 +282,11 @@ export function LogConfirm({ record, onConfirm, onDiscard, waiting = 0, autoLogg
   // The island within that group: only the operator's pick from its list, never filled.
   const [island, setIsland] = useIotaIslandPick(iota)
 
+  // The park or summit the station's live spot named: Nexus added it, so it is shown, and the operator can
+  // take it out before anything is logged or sent. It is that call's park: a corrected call has none.
+  const [parkOut, setParkOut] = useState(false)
+  const park = !parkOut && call.trim().toUpperCase() === record.call.trim().toUpperCase() ? record.ota?.theirRef : null
+
   // RST is a free string now (CW "599" / phone "59" / digital "-12"); just trim.
   const parseRst = (v: string): string | null => {
     const t = v.trim()
@@ -303,7 +308,11 @@ export function LogConfirm({ record, onConfirm, onDiscard, waiting = 0, autoLogg
       operator: operator.trim().toUpperCase() || null,
       myGrid: myGrid.trim().toUpperCase() || null,
       propMode: propMode || null,
-      ota: { ...record.ota, iota: iotaToLog(iota) },
+      ota: {
+        ...record.ota,
+        ...(park ? {} : { theirProgram: null, theirRef: null }),
+        iota: iotaToLog(iota),
+      },
       extra: withIotaIsland(record.extra, iotaToLog(iota) ? island : null),
     }, iotaPrefill.taken)
   }
@@ -497,6 +506,25 @@ export function LogConfirm({ record, onConfirm, onDiscard, waiting = 0, autoLogg
           </div>
 
           <IotaPrefillField state={iotaPrefill} value={iota} island={{ value: island, onChange: setIsland }} />
+
+          {park && (
+            <div className="iota-offer" role="group" aria-label={t('logPrompt.park.aria')}>
+              <span className={`need-chip ${record.ota?.theirProgram === 'SOTA' ? 'need-sota' : 'need-pota'}`}>
+                {record.ota?.theirProgram}
+              </span>
+              <span className="mono">{park}</span>
+              <span className="iota-offer-from">{t('iota.offer.fromSpot')}</span>
+              <button
+                type="button"
+                className="settings-test-btn"
+                aria-label={t('logPrompt.park.remove')}
+                title={t('logPrompt.park.remove')}
+                onClick={() => setParkOut(true)}
+              >
+                ×
+              </button>
+            </div>
+          )}
 
           <div className="logconfirm-actions" ref={actionsRef}>
             {onStop && <FtStopControl onHaltTx={onStop} />}

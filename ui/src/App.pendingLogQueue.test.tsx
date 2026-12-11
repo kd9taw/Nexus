@@ -145,6 +145,21 @@ async function openApp() {
   await waitFor(() => expect(document.querySelector('.logconfirm')).not.toBeNull())
 }
 
+describe('a contact logged with the park its spot named', () => {
+  it('is said once, with the call and the park', async () => {
+    const said = () => vi.mocked(pushToast).mock.calls.map((c) => String(c[0])).filter((m) => m.includes('US-0001'))
+    const logged = (tick: number) => ({ tick, call: 'W8OH', program: 'POTA', reference: 'US-0001' })
+    // One logged before this window opened is not news.
+    state.snap = { ...held('VE3ABC', 'hold-1', 1), spottedParkLogged: logged(3) }
+    state.confirm = { ...held('K1ABC', 'hold-2', 0), spottedParkLogged: logged(4) }
+    await openApp()
+    expect(said()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Log QSO' }))
+    await waitFor(() => expect(callBox().value).toBe('K1ABC'))
+    expect(said()).toEqual([expect.stringContaining('W8OH logged with POTA US-0001')])
+  })
+})
+
 describe('the prompt-to-log popup and the queue behind it', () => {
   it('shows the contact that was promoted, not the one just answered', async () => {
     await openApp()

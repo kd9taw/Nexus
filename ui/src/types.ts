@@ -7176,6 +7176,9 @@ export interface AppSnapshot {
    *  the operator logs, or one held for the popup, leaves it alone. The log prompt's sound plays
    *  on change (`useLogPromptSound`). */
   autoLoggedTick?: number
+  /** The last contact logged with the park or summit its station's live spot named; `tick` moves
+   *  with each. Absent until there is one. */
+  spottedParkLogged?: { tick: number; call: string; program: string; reference: string } | null
   /** Bumped on every band change, by any route (a move within one band never bumps it). The
    * cockpits clear their call boxes on change: the FT8/FT4 DX call and grid, the JS8 To box,
    * the JTTY Call box and the log strip's un-logged call. */

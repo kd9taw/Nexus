@@ -37575,6 +37575,54 @@ fn sole_live_activation(
     }
 }
 
+/// The park or summit a finished FT contact is logged with when no hunt is pending for its station
+/// (operator decision, 2026-12-11): the ONE activation that station is live at, by the same
+/// reading the Needed board's PARK chip and a roster call take ([`live_ota_spots`],
+/// [`live_activations`]), so the park logged is the park shown.
+///
+/// Nobody looks at this first, as they do at a call they start, so a spot of it must ALSO match the
+/// contact: on its band, in its kind of mode (read as the Needed board reads a spot's), and made
+/// before the contact ended and within [`OTA_ACTIVE_SECS`] of it. That is what keeps off a station
+/// spotted on phone an hour ago that has gone home and is on FT8, and a contact logged late from
+/// taking the park the activator moved to since. A spot with no time cannot say, so it names none.
+///
+/// Called under the Engine lock: the lock it takes is held only for a read, and no holder of it
+/// waits for the Engine. The places are the spot's own, so nothing else is read here. No spots in
+/// an unassisted contest entry.
+fn spotted_park_at_log(
+    ota_cache: &SharedOtaSpots,
+    contact: tempo_app::station::ContactForPark<'_>,
+    now: i64,
+) -> Option<tempo_app::station::SpottedPark> {
+    if unassisted() {
+        return None;
+    }
+    let cache = ota_cache.lock().ok()?;
+    let spots: Vec<&propagation::OtaSpot> = live_ota_spots(&cache, now)
+        .filter(|sp| tempo_core::message::same_call(&sp.activator, contact.call))
+        .collect();
+    let live = live_activations(spots.iter().copied(), contact.call);
+    let [(program, reference)] = live.as_slice() else {
+        return None;
+    };
+    let ended = contact.ended_unix as i64;
+    let mode = propagation::ModeClass::from_adif(contact.mode);
+    let spot = spots.iter().find(|sp| {
+        let mhz = sp.freq_khz / 1000.0;
+        propagation::Band::from_mhz(mhz)
+            .is_some_and(|b| b.label().eq_ignore_ascii_case(contact.band))
+            && propagation::needalert::ota_mode_class(&sp.mode, mhz, &sp.activator) == mode
+            && sp
+                .spot_time_unix
+                .is_some_and(|t| (0..=OTA_ACTIVE_SECS).contains(&ended.saturating_sub(t)))
+    })?;
+    Some(tempo_app::station::SpottedPark {
+        program: program.clone(),
+        reference: reference.clone(),
+        places: spot.states.clone(),
+    })
+}
+
 /// One contact the Logbook's "Check park states" lists: a hunted park or summit in ONE state
 /// whose contact holds another state, or none. `state` is what it holds, `park_state` the park's.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -56930,6 +56978,9 @@ fn start_on_the_logbook(
         // an export and for TQSL, and no province code can collide with a WAS state.
         eng.set_state_resolver(subdivision_hint);
         eng.set_iota_at_log(spot_iota_at_log, iota_list::known, iota_list::name);
+        // An FT contact's park, from the hunter feed, when its station is live at just one.
+        let ota_spots = d.ota_spots.clone();
+        eng.set_park_at_log(move |contact| spotted_park_at_log(&ota_spots, contact, now_unix()));
         // Grid-rarity gems: geography table + the measured-activity census
         // (demote-only refinement). Restore the persisted census BEFORE any
         // stamping so the first snapshot already shows refined tiers.
@@ -75764,8 +75815,9 @@ mod tests {
 
     // ── #351: a QSO started from the Call Roster or Band Activity carries the park ──────────
     //
-    // The pending hunt is the ONLY way a park reaches a logged contact (`Engine::log_qso` stamps
-    // `their_ref` from it), and only HUNT, the map and the Needed board's Work set one. A
+    // The pending hunt is the only way a park the OPERATOR chose reaches a logged contact
+    // (`Engine::log_qso` stamps `their_ref` from it; `spotted_park_at_log` is an FT contact's own,
+    // where there is none), and only HUNT, the map and the Needed board's Work set one. A
     // double-click on the Call Roster, Band Activity or the station list runs `call_station`,
     // which never did — so the contact logged with no park, the hunter lost the credit, and the
     // station's NEW PARK need never cleared.
@@ -75833,6 +75885,169 @@ mod tests {
         // CONTROL: the park comes from the feed — the same call with the activator not on it
         // logs none, or the fix is tagging something it never looked up.
         assert_eq!(work_then_log(fresh_engine(), &[], "K1ABC"), None);
+    }
+
+    // ── An FT contact nobody started from a spot: the one park its station is spotted at ─────
+
+    /// A spot of `K1ABC` on 20 m FT8, `age_secs` old.
+    fn ft8_spot(program: &str, reference: &str, age_secs: i64) -> propagation::OtaSpot {
+        let mut sp = live_spot(program, "K1ABC", reference, age_secs);
+        sp.freq_khz = 14_074.0;
+        sp.mode = "FT8".into();
+        sp
+    }
+
+    /// The park a 20 m FT8 contact with `K1ABC`, ended now, is logged with over `feed`.
+    fn park_of(feed: &[(&str, &[propagation::OtaSpot])]) -> Option<(String, String)> {
+        park_of_contact(feed, "K1ABC", "20m", "FT8", 0)
+    }
+
+    fn park_of_contact(
+        feed: &[(&str, &[propagation::OtaSpot])],
+        call: &str,
+        band: &str,
+        mode: &str,
+        ended_secs_ago: i64,
+    ) -> Option<(String, String)> {
+        let now = crate::now_unix();
+        crate::spotted_park_at_log(
+            &hunter_cache(feed),
+            tempo_app::station::ContactForPark {
+                call,
+                band,
+                mode,
+                ended_unix: (now - ended_secs_ago) as u64,
+            },
+            now,
+        )
+        .map(|p| (p.program, p.reference))
+    }
+
+    fn named(program: &str, reference: &str) -> Option<(String, String)> {
+        Some((program.into(), reference.into()))
+    }
+
+    #[test]
+    fn a_contact_takes_the_one_park_its_station_is_live_at() {
+        let pota = [ft8_spot("POTA", "US-0001", 60)];
+        assert_eq!(park_of(&[("POTA", &pota)]), named("POTA", "US-0001"));
+        // Re-spotted at the same park is one park, and the portable form is the same station,
+        // whichever side signs it.
+        let twice = [
+            ft8_spot("POTA", "US-0001", 600),
+            ft8_spot("POTA", "US-0001", 60),
+        ];
+        assert_eq!(park_of(&[("POTA", &twice)]), named("POTA", "US-0001"));
+        let mut portable = ft8_spot("POTA", "US-0001", 60);
+        portable.activator = "K1ABC/P".into();
+        assert_eq!(park_of(&[("POTA", &[portable])]), named("POTA", "US-0001"));
+        assert_eq!(
+            park_of_contact(&[("POTA", &pota)], "K1ABC/7", "20m", "FT8", 0),
+            named("POTA", "US-0001")
+        );
+        // FT4 beside an FT8 spot: the same kind of mode, on the same band.
+        assert_eq!(
+            park_of_contact(&[("POTA", &pota)], "K1ABC", "20m", "FT4", 0),
+            named("POTA", "US-0001")
+        );
+        // Each programme as itself.
+        let summit = [ft8_spot("SOTA", "W7A/MN-001", 60)];
+        assert_eq!(park_of(&[("SOTA", &summit)]), named("SOTA", "W7A/MN-001"));
+        // CONTROLS: nobody spotted, and somebody else spotted.
+        assert_eq!(park_of(&[]), None);
+        assert_eq!(
+            park_of_contact(&[("POTA", &pota)], "K2DEF", "20m", "FT8", 0),
+            None
+        );
+    }
+
+    #[test]
+    fn two_live_references_are_never_guessed_between() {
+        let park = [ft8_spot("POTA", "US-0001", 60)];
+        let parks = [
+            ft8_spot("POTA", "US-0001", 60),
+            ft8_spot("POTA", "US-0002", 60),
+        ];
+        let summit = [ft8_spot("SOTA", "W7A/MN-001", 60)];
+        assert_eq!(park_of(&[("POTA", &parks)]), None, "two parks");
+        assert_eq!(
+            park_of(&[("POTA", &park), ("SOTA", &summit)]),
+            None,
+            "a park and a summit"
+        );
+        // Nor when only one of them is on the contact's band: the other still says they moved.
+        let mut on_40 = ft8_spot("POTA", "US-0002", 60);
+        on_40.freq_khz = 7_074.0;
+        assert_eq!(
+            park_of(&[("POTA", &[ft8_spot("POTA", "US-0001", 60), on_40])]),
+            None,
+            "one on another band"
+        );
+    }
+
+    /// The wrong-park cases: a spot that is live for the board, and is not of this contact.
+    #[test]
+    fn a_spot_that_does_not_match_the_contact_names_no_park() {
+        let pota = [ft8_spot("POTA", "US-0001", 60)];
+        let contact =
+            |band, mode, ago| park_of_contact(&[("POTA", &pota)], "K1ABC", band, mode, ago);
+        assert_eq!(
+            contact("20m", "FT8", 0),
+            named("POTA", "US-0001"),
+            "control"
+        );
+        assert_eq!(contact("40m", "FT8", 0), None, "another band");
+        let on_phone = [live_spot("POTA", "K1ABC", "US-0001", 60)]; // 14.285 SSB
+        assert_eq!(park_of(&[("POTA", &on_phone)]), None, "spotted on phone");
+        // Too old, by the hour the board keeps an activation for.
+        let old = [ft8_spot("POTA", "US-0001", crate::OTA_ACTIVE_SECS + 60)];
+        assert_eq!(park_of(&[("POTA", &old)]), None, "over an hour old");
+        let recent = [ft8_spot("POTA", "US-0001", crate::OTA_ACTIVE_SECS - 60)];
+        assert_eq!(park_of(&[("POTA", &recent)]), named("POTA", "US-0001"));
+        // Logged late: the spot came after the contact, so it may be the activator's next park.
+        assert_eq!(contact("20m", "FT8", 1_800), None, "spotted since");
+        // No time on the spot: it cannot say.
+        let mut untimed = ft8_spot("POTA", "US-0001", 60);
+        untimed.spot_time_unix = None;
+        assert_eq!(park_of(&[("POTA", &[untimed])]), None, "no spot time");
+        // A feed that stopped answering over ten minutes ago, as for the board's chip.
+        let cache = hunter_cache(&[("POTA", &pota)]);
+        let now = crate::now_unix();
+        cache.lock().unwrap().get_mut("POTA").unwrap().0 = now - 601;
+        let asked = tempo_app::station::ContactForPark {
+            call: "K1ABC",
+            band: "20m",
+            mode: "FT8",
+            ended_unix: now as u64,
+        };
+        assert_eq!(crate::spotted_park_at_log(&cache, asked, now), None);
+    }
+
+    /// The contact's state comes from the park the spot names, as a hunt's does.
+    #[test]
+    fn the_spots_park_brings_its_state() {
+        let mut sp = ft8_spot("POTA", "US-0001", 60);
+        sp.states = vec!["US-ND".into()];
+        let now = crate::now_unix();
+        let asked = tempo_app::station::ContactForPark {
+            call: "K1ABC",
+            band: "20m",
+            mode: "FT8",
+            ended_unix: now as u64,
+        };
+        let found = crate::spotted_park_at_log(&hunter_cache(&[("POTA", &[sp])]), asked, now);
+        assert_eq!(found.expect("the park").places, ["US-ND"]);
+    }
+
+    /// The launch hands the engine this reading (source-scanned: the launch runs in no test).
+    #[test]
+    fn the_launch_gives_the_engine_the_spotted_park() {
+        let src = include_str!("lib.rs");
+        let start = src
+            .find("eng.set_iota_at_log(spot_iota_at_log")
+            .expect("the launch");
+        let wired = "eng.set_park_at_log(move |contact| spotted_park_at_log(";
+        assert!(src[start..start + 600].contains(wired));
     }
 
     /// THE LIVE CRASH, through the board's own body (2026-09-23, on 1.13.0 and 1.14.0): POTA's
@@ -76102,7 +76317,8 @@ mod tests {
     fn a_contact_logged_without_the_park_hides_nothing() {
         // THE GAP, pinned so it is a decision rather than a surprise: only a contact carrying
         // the park counts, because only that one is a hunt POTA will credit. HUNT, the map
-        // and the Needed board's Work tag it; a contact logged any other way does not.
+        // and the Needed board's Work tag it, and an FT contact takes the one park its station is
+        // spotted at (`spotted_park_at_log`); a contact logged any other way does not.
         let e = logged_with("K1ABC", None, HIDE_NOON - 60);
         assert!(!hunted_today(&e, &ota_spot("K1ABC", "US-0001"), HIDE_NOON));
     }

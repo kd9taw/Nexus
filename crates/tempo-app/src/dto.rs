@@ -132,6 +132,17 @@ pub struct HuntDto {
     pub states: Vec<String>,
 }
 
+/// A contact logged with the park or summit its station's live spot named.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpottedParkLogged {
+    /// `logged_tick` at that contact.
+    pub tick: u32,
+    pub call: String,
+    pub program: String,
+    pub reference: String,
+}
+
 /// The operator's activation as the POTA/SOTA panel, the log form and the snapshot show it —
 /// every field null/empty when not activating.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -5586,6 +5597,10 @@ pub struct AppSnapshot {
     /// log prompt's sound on change (Settings `soundLogPrompt`).
     #[serde(default)]
     pub auto_logged_tick: u32,
+    /// The last contact logged with a park or summit its live spot named, for the UI to say so
+    /// once (its `tick` moves with each). Absent until there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spotted_park_logged: Option<SpottedParkLogged>,
     /// Bumped on every band change, by any route — the cockpits clear their call boxes on
     /// change (the FT DX call, the JS8 To box, the JTTY Call box, the log strip's call).
     #[serde(default)]
