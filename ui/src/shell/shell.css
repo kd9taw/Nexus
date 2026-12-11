@@ -887,7 +887,14 @@
 /* The row's tightest level: the button's face is the chip's dot alone (its words are clipped, and are
    still the button's name), and the tools' spacing gives back at least the room the button takes, so
    the row is no wider than it is with no slot timing in it. The transmit buttons, their spacing and
-   the row's right edge are not touched. */
+   the row's right edge are not touched.
+   ⛔ NOTHING A LEVEL CHANGES MAY EASE ITS SIZE: the row is measured the moment a level is drawn (useBarFit), and a
+   padding still on its way there is measured half way, which changes the level, which changes the padding, with no
+   end. So the row's buttons, which ease everywhere, ease here in colour alone (shell-probe, promise 7). */
+.shell-row .theme-chip,
+.shell-row .tier-btn {
+  transition-property: color, background-color, border-color, box-shadow;
+}
 .shell-row[data-fit='3'],
 .shell-row[data-fit='4'] {
   column-gap: 4px;
