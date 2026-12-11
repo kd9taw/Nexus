@@ -4975,11 +4975,12 @@ export async function aprsSendMessage(addressee: string, text: string): Promise<
   return invoke<void>('aprs_send_message', { addressee, text })
 }
 
-/** Tune the rig for APRS: QSY to `dialMhz` on 2 m FM simplex, auto-routing to the 2 m-capable radio
- * (dual-radio hand-off). Unlike a plain frequency dropdown this establishes the FM context APRS
- * needs — a 2 m packet demodulated as USB/DATA never decodes. Returns the updated snapshot. */
-export async function aprsTune(dialMhz: number): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('aprs_tune', { dialMhz })
+/** Tune the rig for APRS: QSY to `dialMhz` in FM simplex, auto-routing to the radio for that band
+ * (dual-radio hand-off). `onOpen`: the APRS screen opened and nobody picked the frequency, so a
+ * satellite pass held on Satellites keeps the dial. Unlike a plain frequency dropdown this
+ * establishes the FM context APRS needs — a 2 m packet demodulated as USB/DATA never decodes. Returns the updated snapshot. */
+export async function aprsTune(dialMhz: number, onOpen = false): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('aprs_tune', { dialMhz, onOpen })
 }
 
 /** Tune to an FM repeater in ONE atomic step: its output frequency on FM carrying the machine's

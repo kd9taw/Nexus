@@ -2288,12 +2288,12 @@ function App() {
     })
   }, [])
 
-  // APRS Tune: QSY to the APRS frequency on 2 m FM simplex, auto-routing to the 2 m-capable radio.
+  // APRS Tune: QSY to the APRS frequency in FM simplex, auto-routing to the radio for that band.
   // A dedicated verb (not handleSetFrequency) because APRS isn't an operating section, so the rig
   // must be put in FM explicitly — otherwise it keeps the prior section's DATA/USB mode and the
   // 2 m packet never demodulates. Clearing the mode override is handled backend-side on the next QSY.
-  const handleAprsTune = useCallback((dialMhz: number) => {
-    void withErrorToast(() => aprsTune(dialMhz), t('shell.aprs.tune.failed')).then((s) => {
+  const handleAprsTune = useCallback((dialMhz: number, onOpen?: boolean) => {
+    void withErrorToast(() => aprsTune(dialMhz, onOpen), t('shell.aprs.tune.failed')).then((s) => {
       if (s) setSnap(s)
     })
   }, [])

@@ -56,12 +56,13 @@ const settle = async () => {
 /** Mount with a given stored settings shape, and report every frequency it tuned to. */
 async function mount(over: Record<string, unknown> = {}, myGrid = 'EM28') {
   const tuned: number[] = []
+  const opened: (boolean | undefined)[] = []
   vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, ...over } as never)
   const view = render(
-    <AprsCockpit active theme="dark" myGrid={myGrid} onTune={(f) => tuned.push(f)} />,
+    <AprsCockpit active theme="dark" myGrid={myGrid} onTune={(f, onOpen) => (tuned.push(f), opened.push(onOpen))} />,
   )
   await settle()
-  return { tuned, view }
+  return { tuned, opened, view }
 }
 
 const channelSelect = () =>
@@ -94,6 +95,36 @@ describe('the APRS channel on view entry', () => {
   it('a pin outranks the grid', async () => {
     const { tuned } = await mount({ aprsChannelMhz: 145.57, mygrid: 'IO91' }, 'IO91')
     expect(tuned).toEqual([145.57])
+  })
+})
+
+describe('a satellite pass held on the Satellites screen', () => {
+  it('opening the screen says it is an opening; a pick does not', async () => {
+    const { tuned, opened } = await mount({ aprsChannelMhz: 144.39 })
+    fireEvent.change(channelSelect(), { target: { value: '145.175' } })
+    await settle()
+    expect(tuned).toEqual([144.39, 145.175])
+    expect(opened).toEqual([true, undefined])
+  })
+
+  // The pass keeps the radio, on the ISS's channel or another bird's: the screen keeps its own
+  // channel and says the radio is off it.
+  it.each([[145.825, '2m'], [437.825, '70cm'], [436.795, '70cm']])('with the radio on %s the channel stays and the warning shows', async (dialMhz, band) => {
+    vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, aprsChannelMhz: 144.39 } as never)
+    const tuned: number[] = []
+    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={(f) => tuned.push(f)} radio={{ dialMhz, band, sideband: 'FM', txEnabled: false }} />)
+    await settle()
+    expect(channelSelect().value).toBe('144.39')
+    tuned.length = 0
+    fireEvent.click(screen.getAllByRole('button', { name: /^tune to 144\.390/i })[0])
+    expect(tuned).toEqual([144.39])
+  })
+
+  it('with the radio on the channel there is no warning', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, aprsChannelMhz: 437.825 } as never)
+    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} radio={{ dialMhz: 437.825, band: '70cm', sideband: 'FM', txEnabled: false }} />)
+    await settle()
+    expect(screen.queryByRole('button', { name: /^tune to/i })).toBeNull()
   })
 })
 

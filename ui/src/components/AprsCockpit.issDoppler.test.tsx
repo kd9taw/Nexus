@@ -73,6 +73,12 @@ describe('the health chip on a Doppler-shifted ISS dial', () => {
     expect(chip(145.8, 145.825)).toBe('wrongfreq')
   })
 
+  it('on 437.825 accepts the 11 kHz an operator following a pass by hand makes there, and no more', () => {
+    for (const d of [437.814, 437.825, 437.836]) expect(chip(d, 437.825), `dial ${d}`).not.toBe('wrongfreq')
+    expect(chip(437.85, 437.825)).toBe('wrongfreq')
+    expect(chip(437.8, 437.825)).toBe('wrongfreq')
+  })
+
   it('terrestrial channels are judged exactly as before', () => {
     expect(chip(144.39, 144.39)).not.toBe('wrongfreq')
     expect(chip(144.394, 144.39)).not.toBe('wrongfreq')
@@ -133,6 +139,11 @@ describe('the ISS Doppler switch', () => {
     const calls = vi.mocked(setSettings).mock.calls
     const written = calls[calls.length - 1][0] as unknown as Record<string, unknown>
     expect(written.aprsIssDoppler).toBe(false)
+  })
+
+  it('is not offered on the 70 cm channel, which nothing corrects', async () => {
+    await mount({ aprsChannelMhz: 437.825, mygrid: 'EN52' })
+    expect(theSwitch()).toBeFalsy()
   })
 
   it('keeps a stored off', async () => {

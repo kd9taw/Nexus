@@ -861,14 +861,14 @@ impl Request {
         }
         if matches!(self.intent, Intent::Aprs) {
             // Re-judged at the write and at commit: the channel, the rig's coverage and the radio a
-            // 2 m FM hand-off would pick.
+            // FM hand-off on the channel's band would pick.
             let dial = self.target_hz as f64 / 1e6;
             if !aprs::APRS_CHANNELS_HZ.contains(&self.target_hz)
                 || engine.rig_covers_mhz(dial) == Some(false)
                 || (!engine.settings.radio_pegged
                     && engine
                         .settings
-                        .route_radio("2m", crate::settings::RouteMode::Fm)
+                        .route_radio(&self.band, crate::settings::RouteMode::Fm)
                         .is_some_and(|id| id != engine.settings.active_radio))
             {
                 return Err(Reason::ContextChanged);

@@ -135,7 +135,7 @@ fn only_aprs_channels_on_a_radio_that_can_receive_them_are_admitted() {
         );
     }
     for dial in [
-        144.39, 144.8, 145.175, 144.575, 144.66, 144.93, 145.57, 145.825,
+        144.39, 144.8, 145.175, 144.575, 144.66, 144.93, 145.57, 145.825, 437.825,
     ] {
         assert!(queue(&mut s, dial).is_ok(), "{dial}");
         s.engine.take_remote_radio().unwrap();
@@ -271,6 +271,28 @@ fn the_iss_channel_is_admitted_and_commits_only_on_its_readback() {
     assert!(s.engine.aprs_fm);
     assert!(!s.engine.tx_enabled(), "an APRS tune never arms");
     assert!(s.engine.aprs_tx_queue.is_empty());
+}
+
+/// The ISS's 70 cm channel commits as the desktop's own tune does, on 70 cm; its neighbours are refused.
+#[test]
+fn the_iss_uhf_channel_commits_on_70_cm() {
+    let mut s = station(OperatingMode::Phone, 145.5, "2m");
+    for dial in [437.82, 437.83, 437.8] {
+        assert!(
+            matches!(queue(&mut s, dial), Err(Reason::InvalidAction)),
+            "{dial}"
+        );
+    }
+    let _receipt = queue(&mut s, 437.825).unwrap();
+    let request = s.engine.take_remote_radio().unwrap();
+    request.permission().begin_write(Instant::now()).unwrap();
+    s.sample(437_825_000, "FM");
+    let power = request.power_limit();
+    assert!(request.commit_tuning_readback(&mut s.engine, power, Some(("simplex", 0, 0.0))));
+    assert!(s.engine.aprs_fm);
+    assert_eq!(s.engine.settings.band, "70cm");
+    assert_eq!(s.engine.settings.dial_hz(), 437_825_000);
+    assert!(!s.engine.tx_enabled(), "an APRS tune never arms");
 }
 
 /// The licence gate judges the ISS channel as it judges any 2 m APRS channel: the same answer as

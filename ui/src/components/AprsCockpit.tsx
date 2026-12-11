@@ -41,7 +41,7 @@ import { bearingDeg, gridToLatLon, haversineKm, type LatLon } from '../grid'
 import { fmtDistanceKm, useUnits } from '../units'
 // The channel list, the grid→channel derivation and the beaconable symbols — shared with the
 // Settings panel so the two surfaces cannot offer different channels or derive different ones.
-import { APRS_FREQS, BEACON_SYMBOLS, ISS, ISS_PATH, resolveAprsChannel } from '../aprsBeacon'
+import { APRS_FREQS, BEACON_SYMBOLS, ISS, ISS_PATH, ISS_UHF, isIssChannel, resolveAprsChannel } from '../aprsBeacon'
 import { parseOperatorNumber } from '../numInput'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
@@ -233,6 +233,9 @@ function burstLevelAdvice(health: AprsHealth): string {
 /** How far the dial may sit from the APRS channel before it counts as a different frequency.
  * 5 kHz — wider than any rounding or CAT read-back jitter, far narrower than a channel step. */
 const DIAL_TOLERANCE_MHZ = 0.005
+/** …and on the ISS's 70 cm channel, where an operator following a pass's Doppler by hand is up to
+ * about 11 kHz off it. The engine's `aprs_on_channel` allows the same two. */
+const ISS_UHF_TOLERANCE_MHZ = 0.012
 
 /** The rig state the chip judges against. Only the facts that decide whether APRS can possibly
  * hear anything: where the dial is, whether the rig is in FM, and — above both — whether the
@@ -513,10 +516,13 @@ export function aprsDecodeStatus(
   // Coverage unknown (no CAT, not yet probed, unparseable caps) deliberately falls through — the
   // rest of the ladder still applies and nothing is claimed that we cannot back up.
   if (radio && wantDialMhz != null && radioCoversMhz(radio.rxRangesMhz, wantDialMhz) === false) {
+    const uhf = wantDialMhz === ISS_UHF
     return {
       state: 'norf',
-      label: t('aprs.health.norf.label'),
-      detail: t('aprs.health.norf.detail', { freq: wantDialMhz.toFixed(3) }),
+      label: uhf ? t('aprs.health.norf.label.uhf') : t('aprs.health.norf.label'),
+      detail: uhf
+        ? t('aprs.health.norf.detail.uhf', { freq: wantDialMhz.toFixed(3) })
+        : t('aprs.health.norf.detail', { freq: wantDialMhz.toFixed(3) }),
     }
   }
   if (!health || health.arm === 'off') {
@@ -540,7 +546,8 @@ export function aprsDecodeStatus(
   if (radio && wantDialMhz != null) {
     const modeKnown = radio.sideband.trim() !== ''
     const notFm = modeKnown && !/fm/i.test(radio.sideband)
-    const offChannel = Math.abs(radio.dialMhz - wantDialMhz) > DIAL_TOLERANCE_MHZ
+    const tolerance = wantDialMhz === ISS_UHF ? ISS_UHF_TOLERANCE_MHZ : DIAL_TOLERANCE_MHZ
+    const offChannel = Math.abs(radio.dialMhz - wantDialMhz) > tolerance
     if (offChannel || notFm) {
       const want = wantDialMhz.toFixed(3)
       const mode = radio.sideband.toUpperCase()
@@ -717,8 +724,9 @@ export function AprsCockpit({
   theme: Theme
   /** Operator's grid — centers the map on the station. */
   myGrid?: string
-  /** QSY to an APRS dial (MHz): 2 m FM simplex, auto-routing to the 2 m-capable radio. */
-  onTune?: (dialMhz: number) => void
+  /** QSY to an APRS dial (MHz): FM simplex, auto-routing to the radio for that band. `onOpen`: the
+   * screen opened and the operator picked nothing, so a satellite pass they hold keeps the dial. */
+  onTune?: (dialMhz: number, onOpen?: boolean) => void
   /** Live rig readout (dial/band/mode + TX-enable) — the TopBar's is hidden on this view. */
   radio?: {
     dialMhz: number
@@ -863,6 +871,7 @@ export function AprsCockpit({
   // Default to the APRS radio on ENTERING the view: hand off to the 2 m-capable rig, land on the
   // selected APRS frequency in FM. This is the operator's "hitting APRS should default to the 9700"
   // — done once per entry (rising edge of `active`), never on every render, and never keys TX.
+  // It says it is an opening and not a pick: a held satellite pass keeps the dial.
   //
   // ⚠️ GATED ON COVERAGE. On an HF-only radio this auto-tune was the whole bug: entering the view
   // commanded 144.390 at a radio that cannot go there, and the fallout (a refused command reported
@@ -879,7 +888,7 @@ export function AprsCockpit({
     if (freq == null) return
     if (!autoTuned.current && onTune && canReachAprs) {
       autoTuned.current = true
-      onTune(freq)
+      onTune(freq, true)
     }
   }, [active, onTune, freq, canReachAprs])
 
@@ -1087,7 +1096,7 @@ export function AprsCockpit({
   }
   const hops = pathHops(path)
   const pathPick = hops.length === 0 ? 'direct' : PATH_PICKS.includes(hops.join(',')) ? hops.join(',') : ''
-  const issWantsAriss = freq === ISS && !hops.includes(ISS_PATH)
+  const issWantsAriss = isIssChannel(freq) && !hops.includes(ISS_PATH)
 
   const sendBeacon = () => {
     // THE RADIO HAS THE MIC (operator ruling, 2026-10-04, "Refuse like the voice keyer"). With
@@ -1271,11 +1280,11 @@ export function AprsCockpit({
                 // it, so the pick still moves the radio even on the round trip that cannot save.
                 writeSettings({ aprsChannelMhz: f })
               }}
-              title={freq === ISS ? t('aprs.channel.title.iss') : t('aprs.channel.title')}
+              title={freq === ISS ? t('aprs.channel.title.iss') : freq === ISS_UHF ? t('aprs.channel.title.issUhf') : t('aprs.channel.title')}
             >
               {APRS_FREQS.map(([f, region]) => (
                 <option key={f} value={f}>
-                  {f.toFixed(3)} · {f === ISS ? t('aprs.channel.iss') : region}
+                  {f.toFixed(3)} · {isIssChannel(f) ? t('aprs.channel.iss') : region}
                 </option>
               ))}
             </select>
@@ -1293,7 +1302,7 @@ export function AprsCockpit({
                   ? t('aprs.retune.title.loading')
                   : canReachAprs
                     ? t('aprs.retune.title')
-                    : t('aprs.retune.title.noCoverage', { freq: freq.toFixed(3) })
+                    : freq === ISS_UHF ? t('aprs.retune.title.noCoverage.uhf', { freq: freq.toFixed(3) }) : t('aprs.retune.title.noCoverage', { freq: freq.toFixed(3) })
               }
             >
               {t('aprs.retune.label')}
