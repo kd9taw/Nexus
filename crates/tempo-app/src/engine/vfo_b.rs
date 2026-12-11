@@ -207,7 +207,8 @@ mod tests {
         }
         assert!(told(&said()), "control");
 
-        let not: [(&str, fn(&mut Engine)); 12] = [
+        type Change = fn(&mut Engine);
+        let not: [(&str, Change); 12] = [
             ("split detection off", |e| {
                 e.settings.split_detect_enabled = false
             }),
