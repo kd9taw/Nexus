@@ -20,12 +20,22 @@ use super::*;
 /// `l RFPOWER_METER_WATTS`, `meter` its answer to `l RFPOWER_METER`. Every other line gets
 /// `RPRT 0`, no reading, so the other meters drop out after their three strikes.
 fn po_rigctld(watts: &'static str, meter: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
+    po_rigctld_script(watts, &[meter])
+}
+
+/// [`po_rigctld`], its `l RFPOWER_METER` answers in order, the last one repeated.
+fn po_rigctld_script(
+    watts: &'static str,
+    meters: &[&'static str],
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let meters = meters.to_vec();
     use std::io::{BufRead, BufReader, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = Arc::clone(&log);
     std::thread::spawn(move || {
+        let mut asked = 0;
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { break };
             let mut reader = BufReader::new(match stream.try_clone() {
@@ -45,7 +55,10 @@ fn po_rigctld(watts: &'static str, meter: &'static str) -> (String, Arc<Mutex<Ve
                     "f" => "14074000\n",
                     "t" => "1\n", // the operator is holding the mic key
                     "l RFPOWER_METER_WATTS" => watts,
-                    "l RFPOWER_METER" => meter,
+                    "l RFPOWER_METER" => {
+                        asked += 1;
+                        meters[(asked - 1).min(meters.len() - 1)]
+                    }
                     _ => "RPRT 0\n",
                 };
                 if stream.write_all(reply.as_bytes()).is_err() {
@@ -256,5 +269,44 @@ fn a_derived_figure_is_never_logged_and_never_judged() {
         !radio.cat_detail.contains("ZERO forward power"),
         "a share of 0 raises no no-RF note — {:?}",
         radio.cat_detail
+    );
+}
+
+/// #646: a rigctld that refuses `RFPOWER_METER_WATTS` and then answers `RFPOWER_METER` in WATTS, as
+/// wfview's does (its level table has no `RFPOWER_METER_WATTS`, and `RFPOWER_METER` is its own
+/// calibrated meter, 15.0 for 15 W on an IC-7300). Read as a share, 9.1 W on a 100 W radio showed
+/// as 910 W. Still an estimate on the meter: these are the other program's watts.
+#[test]
+fn a_meter_that_answers_in_watts_is_not_multiplied_by_the_rated_watts() {
+    for (meter, rated, want) in [
+        ("9.100000\n", 100u32, 9.1f32),
+        ("15.000000\n", 100, 15.0),
+        ("15.000000\n", 10, 15.0),
+        // Controls: a share, up to the 1.2 an Icom's meter can reach, is still a share.
+        ("1.000000\n", 100, 100.0),
+        ("1.200000\n", 100, 120.0),
+    ] {
+        let (addr, log) = po_rigctld("RPRT -1\n", meter);
+        let radio = an_over(&engine_for(1046, rated), &addr);
+        let sent = log.lock().unwrap().clone();
+        assert!(
+            radio.tx_po_w.is_some_and(|w| (w - want).abs() < 1e-3),
+            "{meter:?}, rated {rated} W: {want} W, got {:?} — {sent:?}",
+            radio.tx_po_w
+        );
+        assert!(radio.tx_po_derived, "{meter:?}: still marked an estimate");
+    }
+}
+
+/// …and once the link's meter has read in watts it stays in watts: the 0.8 W of a fade or a ramp
+/// on the same link is 0.8 W, not 80.
+#[test]
+fn a_link_whose_meter_reads_in_watts_keeps_them_at_low_power() {
+    let (addr, _log) = po_rigctld_script("RPRT -1\n", &["15.000000\n", "0.800000\n"]);
+    let radio = an_over(&engine_for(1046, 100), &addr);
+    assert!(
+        radio.tx_po_w.is_some_and(|w| (w - 0.8).abs() < 1e-3),
+        "0.8 W, got {:?}",
+        radio.tx_po_w
     );
 }

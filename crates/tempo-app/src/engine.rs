@@ -15571,7 +15571,14 @@ impl Engine {
     /// power ([`Self::note_measured_power`] is not told: the log keeps Station power) and never
     /// evidence about the microphone's power ([`Self::observe_mic_power`] is not told either).
     pub fn observe_rig_tx_po_share(&mut self, share: f32) {
-        self.rig_tx_po_w = Some(share * self.active_rated_watts() as f32);
+        self.observe_rig_tx_po_estimate(share * self.active_rated_watts() as f32);
+    }
+
+    /// Forward power in watts that are another program's estimate, not the radio's own figure
+    /// (#646: a rigctld whose `RFPOWER_METER` answers watts). Display only, exactly as
+    /// [`Self::observe_rig_tx_po_share`].
+    pub fn observe_rig_tx_po_estimate(&mut self, watts: f32) {
+        self.rig_tx_po_w = Some(watts);
         self.rig_tx_po_derived = true;
     }
 

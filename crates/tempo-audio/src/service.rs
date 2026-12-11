@@ -1600,6 +1600,10 @@ const TX_METER_POLL_MS: f64 = 150.0;
 /// poll, the capability ladder and its reset cannot disagree about the order.
 const TX_METERS: [&str; 4] = ["SWR", "ALC", "RFPOWER_METER_WATTS", "COMP_METER"];
 const N_TX_METERS: usize = TX_METERS.len();
+/// The most a power meter's SHARE (Hamlib's `RFPOWER_METER`) can read. Full output is 1.0, and
+/// Hamlib's calibration tables run on past it, to 1.2 on an Icom and 1.4 on the FT-450; anything
+/// over this is another unit ([`RadioLoop::tx_po_share_is_watts`]).
+const PO_SHARE_MAX: f32 = 1.5;
 
 /// The FAST transmit-meter cycle (#616 — an IC-7300's Po and ALC bars lagged SSB speech): indices
 /// into [`TX_METERS`], one read per [`TX_METER_FAST_POLL_MS`]. SWR, Po, ALC, COMP, Po, ALC, Po,
@@ -6636,6 +6640,12 @@ struct RadioLoop {
     /// and on the Kenwoods `SM0;`/`SM` (`ts480.c`, `ts2000.c`). A miss is never a refusal, so a
     /// radio that reports watts and drops one answer keeps them. Reset with the ladder.
     tx_po_share: bool,
+    /// This link's `l RFPOWER_METER` has read over [`PO_SHARE_MAX`], so it is not a share at all
+    /// but WATTS, and is shown as they stand (#646). wfview's rigctld is such a one: it lists no
+    /// `RFPOWER_METER_WATTS`, and its `RFPOWER_METER` is its own calibrated meter, so 9.1 W on an
+    /// IC-7300 showed as 9.1 times the 100 W rating. Kept for the link, because the same link's
+    /// 0.8 W is indistinguishable from a share. Reset with `tx_po_share`.
+    tx_po_share_is_watts: bool,
     /// Whether we last surfaced the "monitor refused — would transmit into the TX
     /// device" note on the audio-error line, so we clear only our OWN message.
     /// The monitor block currently OWNS the audio-error line (it wrote either
@@ -7052,6 +7062,7 @@ impl RadioLoop {
             tx_meter_retry_backoff: [FUNC_RETRY_BACKOFF_BASE; N_TX_METERS],
             tx_alc_raw: None,
             tx_po_share: false,
+            tx_po_share_is_watts: false,
 
             clock_offset_ms: 0,
             clock_jump: tempo_app::clocksync::ClockJumpDetector::new(),
@@ -11248,6 +11259,7 @@ impl RadioLoop {
         self.tx_meter_retry_backoff = [FUNC_RETRY_BACKOFF_BASE; N_TX_METERS];
         self.tx_alc_raw = None;
         self.tx_po_share = false;
+        self.tx_po_share_is_watts = false;
         self.tx_meter_fast_off = false;
         self.tx_meter_slow_reads = 0;
         self.tx_meter_fast_checked = false;
@@ -13729,6 +13741,7 @@ impl RadioLoop {
                     self.tx_meter_retry_backoff = [FUNC_RETRY_BACKOFF_BASE; N_TX_METERS];
                     self.tx_alc_raw = None;
                     self.tx_po_share = false;
+                    self.tx_po_share_is_watts = false;
                     self.tx_meter_fast_off = false;
                     self.tx_meter_slow_reads = 0;
                     self.tx_meter_fast_checked = false;
@@ -13916,6 +13929,7 @@ impl RadioLoop {
                             self.tx_meter_retry_backoff = [FUNC_RETRY_BACKOFF_BASE; N_TX_METERS];
                             self.tx_alc_raw = None;
                             self.tx_po_share = false;
+                            self.tx_po_share_is_watts = false;
                             self.tx_meter_fast_off = false;
                             self.tx_meter_slow_reads = 0;
                             self.tx_meter_fast_checked = false;
@@ -19067,8 +19081,8 @@ impl RadioLoop {
                     plan.filter(|_| lead_ok && now - self.last_tx_meter_poll >= interval)
                 {
                     // RFPOWER_METER_WATTS (not RFPOWER_METER): Hamlib's plain RFPOWER_METER is a
-                    // normalized 0..1, only the _WATTS variant is true watts — and the native
-                    // daemon answers both with calibrated watts. So `tx_po_w` is watts on both.
+                    // normalized 0..1, only the _WATTS variant is true watts, on Hamlib and on
+                    // the native daemon alike.
                     // A rig that REFUSES the watts is read with RFPOWER_METER instead, and that
                     // share goes to the engine as a share (`tx_po_share`, #489).
                     // Tune-time reads are deadline-bounded (see `meters_now`), an over's by the
@@ -19246,7 +19260,14 @@ impl RadioLoop {
                         let mut eng = engine_lock(engine);
                         eng.observe_rig_tx_meters(swr, alc, po, comp);
                         if let Some(share) = po_share {
-                            eng.observe_rig_tx_po_share(share);
+                            if share > PO_SHARE_MAX {
+                                self.tx_po_share_is_watts = true;
+                            }
+                            if self.tx_po_share_is_watts {
+                                eng.observe_rig_tx_po_estimate(share);
+                            } else {
+                                eng.observe_rig_tx_po_share(share);
+                            }
                         }
                         // The ALC reading carries where this radio's own ALC zone ends on its
                         // bar, for the bar's colours (display only).

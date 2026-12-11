@@ -158,8 +158,8 @@ pub trait RigBackend: Send + Sync {
     /// `None` is `RPRT -11` (not available), so a backend that cannot tell sends exactly the bytes
     /// it always sent. `Some(Err(SetFault::NoAnswer))` is `RPRT -5`, the radio not answering: the
     /// radio loop counts it as a miss and asks again, where `-11` on the forward-power meter is
-    /// taken as a radio with no watts meter for the rest of the session. The TCI client overrides
-    /// it.
+    /// taken as a radio with no watts meter for the rest of the session. The TCI client and the
+    /// CI-V daemon override it.
     fn try_level(&self, name: &str) -> Option<Result<String, SetFault>> {
         self.level(name).map(Ok)
     }
