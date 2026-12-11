@@ -3632,6 +3632,25 @@ pub const PENDING_LOG_QUEUE_CAP: usize = 64;
 /// How many pages' last PTT release is kept ([`Engine::set_ptt_from_page`]).
 const PTT_PAGES: usize = 64;
 
+/// How many pages' last stops are kept ([`Engine::note_stop_from_page`]).
+const STOP_PAGES: usize = 64;
+
+/// A stop the page numbers, as it reaches [`Engine::note_stop_from_page`]; each start names the
+/// ones that would have stopped it ([`Engine::stopped_since`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageStop {
+    /// Stop TX ([`Engine::halt_tx`]).
+    Halt,
+    /// CW's Esc ([`Engine::stop_cw`]).
+    Cw,
+    /// TX Off ([`Engine::set_tx_enabled_by_operator`]).
+    TxOff,
+}
+
+impl PageStop {
+    const COUNT: usize = 3;
+}
+
 /// How many callbook names a session remembers for the log (#293) — a busy FT8 hour
 /// looks up a few dozen stations; the oldest answer is dropped first.
 const CALLBOOK_NAMES_CAP: usize = 64;
@@ -5411,6 +5430,9 @@ pub struct Engine {
     /// Each page's last PTT release, by the number that page gave it
     /// ([`Self::set_ptt_from_page`]).
     ptt_released: std::collections::HashMap<String, u64>,
+    /// Each page's last stop of each kind, by the number that page gave it
+    /// ([`Self::note_stop_from_page`]).
+    page_stops: std::collections::HashMap<String, [u64; PageStop::COUNT]>,
     /// Desired RF output power as a 0.0–1.0 fraction; `None` = leave the rig's power
     /// alone. The radio loop applies it via `rig.set_power` when it changes.
     rf_power: Option<f32>,
@@ -8515,6 +8537,7 @@ impl Engine {
             cw_abort: false,
             manual_ptt: false,
             ptt_released: std::collections::HashMap::new(),
+            page_stops: std::collections::HashMap::new(),
             rf_power: None,
             rig_rf_power: None,
             rig_rf_power_floor_milli: None,
@@ -14948,6 +14971,39 @@ impl Engine {
         }
         let last = self.ptt_released.entry(page).or_default();
         *last = nth.max(*last);
+    }
+
+    /// Note `stop`, done just now, as the page `page` sent it, its `nth` call since it loaded
+    /// ([`Self::stopped_since`]). A call without numbers notes nothing.
+    pub fn note_stop_from_page(&mut self, stop: PageStop, page: Option<String>, nth: Option<u64>) {
+        let (Some(page), Some(nth)) = (page, nth) else {
+            return;
+        };
+        // Pages long gone: a caller that names a new one each time must not grow this for ever.
+        if self.page_stops.len() >= STOP_PAGES && !self.page_stops.contains_key(&page) {
+            self.page_stops.clear();
+        }
+        let last = &mut self.page_stops.entry(page).or_default()[stop as usize];
+        *last = nth.max(*last);
+    }
+
+    /// Whether a start the page `page` numbered `nth` was made before one of `stops` that page has
+    /// sent since, already done here ([`Self::note_stop_from_page`]). Such a start is not done.
+    ///
+    /// ⛔ A STOP WINS OVER EVERY START ITS PAGE MADE BEFORE IT. Each call runs as a task of its own
+    /// and the two take the engine's lock in either order, so a start heard after the stop the
+    /// operator pressed later would go out with nobody wanting it. The stop itself is never held
+    /// back or refused for its number; only the start asks. A start without numbers (a computer
+    /// driving the station, the Remote's own lane, a program) is never refused here, and a start
+    /// numbered after the stop runs as it always did. A page that reloads counts afresh under a
+    /// new name, and one page's stop says nothing of another's starts.
+    pub fn stopped_since(&self, page: Option<&str>, nth: Option<u64>, stops: &[PageStop]) -> bool {
+        let (Some(page), Some(nth)) = (page, nth) else {
+            return false;
+        };
+        self.page_stops
+            .get(page)
+            .is_some_and(|last| stops.iter().any(|&stop| nth < last[stop as usize]))
     }
 
     /// What came of the operator's PTT press, as the radio loop keyed it, for the status lane:
@@ -45079,6 +45135,64 @@ mod tests {
             assert!(!say(true, &n.to_string(), 1), "page {n}");
         }
         assert!(e.ptt_released.len() <= PTT_PAGES);
+    }
+
+    /// ⛔ A stop a page numbered wins over every start that page made before it, of the kinds the
+    /// start names, in whatever order the stops themselves are heard. CONTROLS: a start after the
+    /// stop, one without numbers, another page's, and one a kind it does not name.
+    #[test]
+    fn a_page_stop_wins_over_every_earlier_start_of_its_page() {
+        let mut e = Engine::new("W9XYZ", "EN52", 0);
+        let stopped = |e: &Engine, page: &str, nth: u64, stops: &[PageStop]| {
+            e.stopped_since(Some(page), Some(nth), stops)
+        };
+        assert!(
+            !stopped(&e, "a", 1, &[PageStop::Cw]),
+            "premise: nothing stopped yet"
+        );
+        e.note_stop_from_page(PageStop::Cw, Some("a".into()), Some(5));
+        assert!(
+            stopped(&e, "a", 4, &[PageStop::Cw]),
+            "a start before the stop"
+        );
+        assert!(
+            !stopped(&e, "a", 6, &[PageStop::Cw]),
+            "CONTROL: the start after it"
+        );
+        assert!(
+            !stopped(&e, "a", 4, &[PageStop::Halt]),
+            "CONTROL: a kind not named"
+        );
+        assert!(
+            stopped(&e, "a", 4, &[PageStop::Halt, PageStop::Cw]),
+            "any kind named"
+        );
+        assert!(
+            !stopped(&e, "b", 4, &[PageStop::Cw]),
+            "CONTROL: another page's start"
+        );
+        assert!(
+            !e.stopped_since(None, None, &[PageStop::Cw]),
+            "CONTROL: no numbers"
+        );
+        // An older stop heard last keeps the newer one's number.
+        e.note_stop_from_page(PageStop::Cw, Some("a".into()), Some(2));
+        assert!(
+            stopped(&e, "a", 4, &[PageStop::Cw]),
+            "the older stop undid the newer"
+        );
+        // A stop without numbers notes nothing.
+        e.note_stop_from_page(PageStop::Halt, None, None);
+        assert!(!stopped(&e, "a", 4, &[PageStop::Halt]));
+        // However many pages there have been, the newest is still kept and the list stays short.
+        for n in 0..200 {
+            e.note_stop_from_page(PageStop::Halt, Some(n.to_string()), Some(2));
+            assert!(
+                stopped(&e, &n.to_string(), 1, &[PageStop::Halt]),
+                "page {n}"
+            );
+        }
+        assert!(e.page_stops.len() <= STOP_PAGES);
     }
 
     /// The computer's microphone goes the same way: a press heard after its release arms no over.

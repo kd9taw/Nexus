@@ -196,7 +196,7 @@ use tempo_app::dto::{
 };
 use tempo_app::engine::contest_entry::EntryClaim;
 use tempo_app::engine::remote_stream::OnItsOwn;
-use tempo_app::engine::{engine_lock, engine_lock_result, engine_try_lock, Engine};
+use tempo_app::engine::{engine_lock, engine_lock_result, engine_try_lock, Engine, PageStop};
 use tempo_app::settings::writer::SettingsWriter;
 use tempo_app::settings::{Settings, VoiceMessage};
 
@@ -32051,17 +32051,24 @@ fn b64_encode(data: &[u8]) -> String {
 ///
 /// `afar`: from a computer driving this station, the stand-down its arm was admitted under (the
 /// command lane's, never that computer's); a Stop since then voids it. Never asked of the off half.
+/// `page` and `nth` number the page's transmit calls (`Engine::stopped_since`); TX Off is noted
+/// under them.
 #[tauri::command(async)]
 fn set_tx_enabled(
     state: State<'_, SharedEngine>,
     enabled: bool,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     if enabled {
         command_dispatch::still_bound(&eng, afar.as_ref())?;
     }
     eng.set_tx_enabled_by_operator(enabled);
+    if !enabled {
+        eng.note_stop_from_page(PageStop::TxOff, page, nth);
+    }
     // TX On refused because a clock repair holds transmit: say so, rather than leave a button
     // that did nothing (`Engine::hold_tx_for_clock_repair`).
     if enabled && !eng.tx_enabled() && eng.clock_repair_holds_tx() {
@@ -32962,11 +32969,19 @@ fn atu_bypass(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
 /// key-time CAT (Split Operation's writes, seconds on a slow radio), and reads the count between
 /// those writes and just before the key, so the stop keys nothing instead of landing after the
 /// key (`tempo_app::engine::StopTx`). The halt itself follows under the lock.
+///
+/// `page` and `nth` number the page's transmit calls: a start it made before this one is not done
+/// when the engine hears it after (`Engine::stopped_since`).
 #[tauri::command(async)]
-fn halt_tx(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+fn halt_tx(
+    state: State<'_, SharedEngine>,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     tempo_app::engine::press_station_stop_tx();
     let mut eng = engine_lock(&state);
     eng.halt_tx();
+    eng.note_stop_from_page(PageStop::Halt, page, nth);
     Ok(eng.snapshot())
 }
 
@@ -33898,16 +33913,24 @@ fn work_spot_split_offset(
 /// type-ahead; the engine expands it (mycall/name/grid + the worked call + a 599 report)
 /// and the radio loop keys it via the rig. Operator-initiated; respects Monitor. `afar`: as
 /// [`set_tx_enabled`]'s. `reply`: the message answers a station, so CW speed match may key it
-/// at that station's speed (`Engine::send_cw_as`); absent is not an answer.
+/// at that station's speed (`Engine::send_cw_as`); absent is not an answer. `page` and `nth`
+/// number the page's transmit calls: a send made before an Esc, Stop TX or TX Off the engine has
+/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`).
 #[tauri::command(async)]
 fn send_cw(
     state: State<'_, SharedEngine>,
     text: String,
     reply: Option<bool>,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     command_dispatch::still_bound(&eng, afar.as_ref())?;
+    if eng.stopped_since(page.as_deref(), nth, &CW_STOPS) {
+        tempo_core::applog::info("tx", "CW not keyed: stopped after it was sent (dropped)");
+        return Ok(eng.snapshot());
+    }
     eng.send_cw_as(&text, reply == Some(true));
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
     Ok(eng.snapshot())
@@ -33916,16 +33939,22 @@ fn send_cw(
 /// Queue CW for Enter Sends Message: `Engine::send_cw_armed`, which never turns TX on and asks
 /// every gate before it takes anything. `Err` is why nothing was taken, and the contest strip
 /// then logs nothing. No operation of the Remote page reaches it; a computer driving the station
-/// does, with `afar` as [`set_tx_enabled`]'s.
+/// does, with `afar` as [`set_tx_enabled`]'s. `page` and `nth` as [`send_cw`]'s; a send stopped
+/// that way is refused in words, so nothing is logged for it.
 #[tauri::command(async)]
 fn send_cw_armed(
     state: State<'_, SharedEngine>,
     text: String,
     reply: Option<bool>,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     command_dispatch::still_bound(&eng, afar.as_ref())?;
+    if eng.stopped_since(page.as_deref(), nth, &CW_STOPS) {
+        return Err(command_dispatch::STOPPED_SINCE.to_string());
+    }
     eng.send_cw_armed_as(&text, reply == Some(true))?;
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
     Ok(eng.snapshot())
@@ -34000,13 +34029,22 @@ fn set_decode_depth(state: State<'_, SharedEngine>, depth: u8) -> Result<AppSnap
     Ok(eng.snapshot())
 }
 
-/// Abort CW in progress (Esc) — stops the rig keyer and clears the queue.
+/// Abort CW in progress (Esc) — stops the rig keyer and clears the queue. `page` and `nth` as
+/// [`halt_tx`]'s.
 #[tauri::command(async)]
-fn stop_cw(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+fn stop_cw(
+    state: State<'_, SharedEngine>,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.stop_cw();
+    eng.note_stop_from_page(PageStop::Cw, page, nth);
     Ok(eng.snapshot())
 }
+
+/// What stops CW keying, and so wins over a send made before it: Esc, Stop TX and TX Off.
+const CW_STOPS: [PageStop; 3] = [PageStop::Halt, PageStop::Cw, PageStop::TxOff];
 
 /// Manual PTT for live phone — key (true) / unkey (false) the rig. Operator push-to-
 /// talk; respects Monitor (a key request is ignored while TX is disabled).
@@ -70781,25 +70819,49 @@ mod tests {
         tauri::App<tauri::test::MockRuntime>,
         impl Fn(serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>>,
     ) {
-        use crate::set_ptt;
+        let (engine, app, send) = a_station_on("phone", 14.250, "USB");
+        (engine, app, move |args| send("set_ptt", args))
+    }
+
+    /// A station in the section `mode` that may key on 20 m, the transmit commands behind Tauri's
+    /// own dispatch, and the way to send it one call as the page does: the receiver hears the
+    /// answer.
+    #[allow(clippy::type_complexity)]
+    fn a_station_on(
+        mode: &str,
+        mhz: f64,
+        rig_mode: &str,
+    ) -> (
+        SharedEngine,
+        tauri::App<tauri::test::MockRuntime>,
+        impl Fn(&str, serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>>,
+    ) {
+        use crate::{halt_tx, send_cw, send_cw_armed, set_ptt, set_tx_enabled, stop_cw};
         let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN52", 0);
         e.set_license_class("extra");
-        e.set_operating_mode("phone", false);
-        e.set_frequency(14.250, "20m", "USB");
+        e.set_operating_mode(mode, false);
+        e.set_frequency(mhz, "20m", rig_mode);
         let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
         let app = tauri::test::mock_builder()
             .manage(engine.clone())
-            .invoke_handler(tauri::generate_handler![set_ptt])
+            .invoke_handler(tauri::generate_handler![
+                halt_tx,
+                send_cw,
+                send_cw_armed,
+                set_ptt,
+                set_tx_enabled,
+                stop_cw
+            ])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("a mock app");
         tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .expect("a main window");
         let runner = crate::command_dispatch::tauri_runner(app.handle().clone());
-        let send = move |args| {
+        let send = move |cmd: &str, args| {
             let (answer, answered) = std::sync::mpsc::channel();
             runner(
-                "set_ptt".to_string(),
+                cmd.to_string(),
                 args,
                 Box::new(move |result| {
                     let _ = answer.send(result);
@@ -70808,6 +70870,71 @@ mod tests {
             answered
         };
         (engine, app, send)
+    }
+
+    /// ⛔ A STOP WINS OVER THE CW SEND BEFORE IT, whichever of the two the engine hears first:
+    /// CW's Esc, Stop TX and TX Off each. `send_cw` turns TX on and supersedes a pending CW stop,
+    /// so a send heard after the stop pressed later went out whole. A start Enter Sends Message
+    /// queued the same way is refused in words, so the contest strip logs nothing. CONTROLS: the
+    /// send after each keys, and calls without numbers run as they always did.
+    #[test]
+    fn a_cw_send_the_engine_hears_after_its_stop_keys_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("cw", 14.030, "CW");
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        // Whether CW would key now. Takes what was queued.
+        let keys = || {
+            let mut eng = engine_lock(&engine);
+            let keyed = eng.poll_cw_one().is_some();
+            while eng.poll_cw_one().is_some() {}
+            keyed
+        };
+        let numbered = |nth: u64| json!({"page": "a", "nth": nth});
+        let cw = |nth: u64| json!({"text": "CQ", "page": "a", "nth": nth});
+        assert!(ask("send_cw", cw(1)).is_ok());
+        assert!(keys(), "premise: a send keys");
+        for (stop, args) in [
+            ("stop_cw", numbered(3)),
+            ("halt_tx", numbered(5)),
+            (
+                "set_tx_enabled",
+                json!({"enabled": false, "page": "a", "nth": 7}),
+            ),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(ask("send_cw", cw(nth - 1)).is_ok());
+            assert!(!keys(), "a send made before {stop} keyed after it");
+        }
+        assert!(ask("send_cw", cw(8)).is_ok());
+        assert!(keys(), "CONTROL: the send after the stops keys");
+        // Enter Sends Message: refused in words, so nothing is logged.
+        assert!(ask("stop_cw", numbered(10)).is_ok());
+        assert_eq!(
+            ask("send_cw_armed", cw(9)),
+            Err(crate::command_dispatch::STOPPED_SINCE.to_string())
+        );
+        assert!(!keys(), "an Enter made before Esc keyed after it");
+        assert!(
+            ask("send_cw_armed", cw(11)).is_ok(),
+            "CONTROL: the next Enter"
+        );
+        assert!(keys());
+        // Without numbers, as before.
+        assert!(ask("stop_cw", json!({})).is_ok());
+        assert!(ask("send_cw", json!({"text": "CQ"})).is_ok());
+        assert!(
+            keys(),
+            "CONTROL: a send without numbers runs as it always did"
+        );
+        // Another page's stop says nothing of this page's sends.
+        assert!(ask("stop_cw", json!({"page": "b", "nth": 50})).is_ok());
+        assert!(ask("send_cw", cw(12)).is_ok());
+        assert!(keys(), "another page's stop held back this page's send");
     }
 
     /// ⛔ A RELEASE WINS OVER THE PRESS BEFORE IT, whichever of the two the engine hears first.

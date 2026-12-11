@@ -38,3 +38,23 @@ it('starts a count of its own after a reload', async () => {
   expect(calls[0]!.page).not.toBe(calls[1]!.page)
 })
 
+
+it('numbers CW, its stops, Stop TX and TX On/Off in the same count as the PTT', async () => {
+  const { api } = await load()
+  void api.sendCw('CQ')
+  void api.stopCw()
+  void api.sendCwArmed('TU')
+  void api.haltTx()
+  void api.setTxEnabled(false)
+  await api.setPtt(true)
+  const page = calls[0]!.page
+  expect(page).toMatch(/./)
+  expect(calls).toEqual([
+    { text: 'CQ', reply: false, page, nth: 1 },
+    { page, nth: 2 },
+    { text: 'TU', reply: false, page, nth: 3 },
+    { page, nth: 4 },
+    { enabled: false, page, nth: 5 },
+    { on: true, page, nth: 6 },
+  ])
+})
