@@ -129,6 +129,10 @@ mod tests {
         // Plain operating suffixes keep the home province.
         assert_eq!(province_for_call("VE3ABC/P"), Some("ON"));
         assert_eq!(province_for_call("VE3ABC/M"), Some("ON"));
+        assert_eq!(province_for_call("VE3ABC/R"), Some("ON"));
+        assert_eq!(province_for_call("W1ABC/VE3/P"), Some("ON"));
+        // At sea or in the air is in no province.
+        assert_eq!(province_for_call("VE3ABC/MM"), None);
     }
 
     #[test]

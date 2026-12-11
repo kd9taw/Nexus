@@ -459,20 +459,48 @@ pub fn active_stats() -> CtyStats {
     }
 }
 
+/// Does a call's last part say how the station operates rather than where? Portable, mobile,
+/// alternative, low power, a call area's digit; and the ones that are also a country's letters in
+/// front of a call: a rover (`R`), Field Day (`FD`), a flora-and-fauna reference (`FF`), a
+/// lighthouse or lightship (`LH`, `LT`, `LGT`). WSJT-X 3.0.2's own list (`non_prefix_suffix` in
+/// Radio.cpp), less its `Q`, plus `QRPP`.
+fn is_operating_suffix(part: &str) -> bool {
+    matches!(
+        part,
+        "P" | "M" | "A" | "R" | "QRP" | "QRPP" | "FD" | "FF" | "LH" | "LT" | "LGT"
+    ) || (part.len() == 1 && part.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// `up` without the operating suffixes it ends in: `G3ABC/EA8/P` → `G3ABC/EA8`. Only off the end:
+/// in front of a call the same letters are a country (`R/W1AW`).
+fn without_operating_suffixes(mut up: &str) -> &str {
+    while let Some((head, last)) = up.rsplit_once('/') {
+        if !is_operating_suffix(last) {
+            break;
+        }
+        up = head;
+    }
+    up
+}
+
+/// The call under a maritime or aeronautical mobile's `/MM` or `/AM`; `None` for any other call.
+fn mobile_at_sea_or_in_air(up: &str) -> Option<&str> {
+    let up = without_operating_suffixes(up);
+    up.strip_suffix("/MM").or_else(|| up.strip_suffix("/AM"))
+}
+
 /// Strip a portable affix and pick the side that indicates the DXCC. A plain
 /// operating suffix (`/P`, `/M`, `/QRP`, a digit, …) → the base call; otherwise
 /// the location side is usually the shorter one (e.g. `KH8/W1AW` → `KH8`).
+/// Empty for a station at sea or in the air, which is in no entity.
 pub(crate) fn base_call(up: &str) -> &str {
+    if mobile_at_sea_or_in_air(up).is_some() {
+        return "";
+    }
+    let up = without_operating_suffixes(up);
     match up.split_once('/') {
-        Some((a, b)) => {
-            let suffix = matches!(b, "P" | "M" | "MM" | "AM" | "A" | "QRP" | "QRPP")
-                || (b.len() == 1 && b.chars().all(|c| c.is_ascii_digit()));
-            if suffix || a.len() <= b.len() {
-                a
-            } else {
-                b
-            }
-        }
+        Some((a, b)) if a.len() > b.len() => b,
+        Some((a, _)) => a,
         None => up,
     }
 }
@@ -510,7 +538,21 @@ fn kg4_is_guantanamo(base: &str) -> bool {
     }
 }
 
-/// Resolve a callsign to a DXCC entity + representative location.
+/// Is this the call of a maritime or aeronautical mobile (`/MM`, `/AM`)? Its station is in no
+/// DXCC entity (the ARRL's DXCC rule 8), so [`resolve`] places it only where the country file
+/// lists the very call.
+pub fn at_sea_or_in_air(call: &str) -> bool {
+    mobile_at_sea_or_in_air(&spelled(call)).is_some()
+}
+
+/// [`resolve`], with a station at sea or in the air placed where its home call is: for a caller
+/// that needs a place to start from and is not asking which entity the contact is with.
+pub fn resolve_home(call: &str) -> Option<DxccInfo> {
+    resolve(call).or_else(|| resolve(mobile_at_sea_or_in_air(&spelled(call))?))
+}
+
+/// Resolve a callsign to a DXCC entity + representative location. `None` for a station at sea or
+/// in the air ([`at_sea_or_in_air`]) that the country file does not list.
 pub fn resolve(call: &str) -> Option<DxccInfo> {
     let r = resolver();
     let full = spelled(call);
@@ -1833,5 +1875,147 @@ mod dxcc_numbers {
                 ("Vienna Intl Ctr", Some("Austria")),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod portable_calls {
+    use super::*;
+
+    fn entity(call: &str) -> Option<&'static str> {
+        resolve(call).map(|d| d.entity)
+    }
+
+    /// Every form here resolved correctly before the suffix rule was widened, and must not move:
+    /// the prefix form, the country as a suffix, the operating suffixes that were known, and the
+    /// letters of the new ones where they really are a country.
+    #[test]
+    fn real_portable_forms_keep_their_country() {
+        for (call, want) in [
+            ("W1AW", "United States"),
+            ("KH6/K1ABC", "Hawaii"),
+            ("KH8/W1AW", "American Samoa"),
+            ("K1ABC/KH6", "Hawaii"),
+            ("K1ABC/VE3", "Canada"),
+            ("VE3XYZ/W1", "United States"),
+            ("EA8/G3ABC", "Canary Islands"),
+            ("EA8/G3ABC/P", "Canary Islands"),
+            ("G3ABC/EA8", "Canary Islands"),
+            ("F/G3ABC/M", "France"),
+            ("W1ABC/F", "France"),
+            ("DL1ABC/I", "Italy"),
+            ("W1AW/4", "United States"),
+            ("XE1ABC/2", "Mexico"),
+            ("W1AW/P", "United States"),
+            ("W1AW/M", "United States"),
+            ("W1AW/A", "United States"),
+            ("W1AW/QRP", "United States"),
+            ("W1AW/QRPP", "United States"),
+            // A letter or pair that is an operating suffix at the end is a country in front.
+            ("R/W9XYZ", "European Russia"),
+            ("M/W9XYZ", "England"),
+            ("MM/DJ4ABC", "Scotland"),
+            ("MM/DJ4ABC/P", "Scotland"),
+            ("LH/DL1ABC", "Norway"),
+            ("LT/PY2ABC", "Argentina"),
+            // The same country by its other prefixes, as a suffix.
+            ("W9XYZ/UA3", "European Russia"),
+            ("W9XYZ/LA", "Norway"),
+            ("W9XYZ/LU", "Argentina"),
+            // The country file's own exact entries win over any suffix: /R is Rotuma here.
+            ("3D2HY/R", "Rotuma Island"),
+            ("R1ANF/MM", "South Shetland Islands"),
+        ] {
+            assert_eq!(entity(call), Some(want), "{call}");
+        }
+    }
+
+    /// A suffix that says how or where in the country a station operates never names a country:
+    /// a rover, a lighthouse or lightship, Field Day, a flora-and-fauna reference.
+    #[test]
+    fn an_operating_suffix_is_not_a_country() {
+        for (call, want) in [
+            ("W9XYZ/R", "United States"),
+            ("KD9TAW/R", "United States"),
+            ("G3ABC/LH", "England"),
+            ("DL1ABC/LGT", "Fed. Rep. of Germany"),
+            ("PA3ABC/LT", "Netherlands"),
+            ("W9XYZ/FD", "United States"),
+            ("SP1ABC/FF", "Poland"),
+            ("w9xyz/r", "United States"),
+            ("<W9XYZ/R>", "United States"),
+        ] {
+            assert_eq!(entity(call), Some(want), "{call}");
+        }
+    }
+
+    /// Operating suffixes come off the end of a call with several slashes, and what is left is
+    /// read by the two-part rule.
+    #[test]
+    fn suffixes_come_off_the_end_of_a_several_slash_call() {
+        for (call, want) in [
+            ("G3ABC/EA8/P", "Canary Islands"),
+            ("G3ABC/EA8/QRP", "Canary Islands"),
+            ("W1AW/VE3/R", "Canada"),
+            ("W1AW/4/P", "United States"),
+            ("W1AW/P/QRP", "United States"),
+            ("W1AW/P/LH", "United States"),
+            ("EA8/G3ABC/LH", "Canary Islands"),
+        ] {
+            assert_eq!(entity(call), Some(want), "{call}");
+        }
+    }
+
+    /// A station at sea or in the air is in no DXCC entity (ARRL DXCC rule 8), whatever its home.
+    #[test]
+    fn at_sea_or_in_the_air_is_no_country() {
+        for call in [
+            "W1AW/MM",
+            "W1AW/AM",
+            "w1aw/mm",
+            "<W1AW/MM>",
+            "W1AW/P/MM",
+            "W1AW/MM/P",
+            "VP8/W1AW/MM",
+        ] {
+            assert_eq!(entity(call), None, "{call}");
+            assert!(!prefix_decides(call, 110), "{call}");
+            assert!(at_sea_or_in_air(call), "{call}");
+            assert!(resolve_home(call).is_some(), "{call}");
+        }
+        assert_eq!(
+            resolve_home("VP8/W1AW/MM").map(|d| d.entity),
+            entity("VP8/W1AW")
+        );
+        for call in ["W1AW", "W1AW/P", "MM/DJ4ABC", "MM", "AM1ABC"] {
+            assert!(!at_sea_or_in_air(call), "{call}");
+            assert_eq!(resolve_home(call), resolve(call), "{call}");
+        }
+    }
+
+    /// Every call with a slash that the country file places by hand is a measured answer, so the
+    /// rule is checked against all of them: with its own entry taken away, a call ending in one of
+    /// the new suffixes must come out at home. The rest are the file's real exceptions, counted so
+    /// that a rule that stops working shows.
+    #[test]
+    fn the_country_files_own_portable_calls_agree() {
+        let r = resolver();
+        let (mut agree, mut differ) = (0, 0);
+        for (call, &(i, _)) in &r.exact {
+            if !["/R", "/LH", "/LGT", "/LT", "/FD", "/FF"]
+                .iter()
+                .any(|s| call.ends_with(s))
+            {
+                continue;
+            }
+            let placed = matched_prefix(r, base_call(call)).and_then(|p| r.prefixes.get(p));
+            if placed.is_some_and(|&(p, _)| p == i) {
+                agree += 1;
+            } else {
+                differ += 1;
+            }
+        }
+        assert!(agree > 1000, "only {agree} agree");
+        assert!(differ * 20 < agree, "{differ} differ, {agree} agree");
     }
 }
