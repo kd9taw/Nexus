@@ -185,6 +185,14 @@ describe('useRovingList: every key acts on the focused row, wherever the list ha
     expect(document.activeElement).toBe(screen.getByLabelText('box'))
   })
 
+  it('a held key acts once: its repeats do nothing, and the next press acts again', () => {
+    const { act } = mount(['A', 'B', 'C'], 'C')
+    for (const key of ['Enter', ' ']) {
+      for (const repeat of [false, true, true, false]) press(key, { repeat, shiftKey: true })
+    }
+    expect(act.mock.calls).toEqual(Array(4).fill(['C', true]))
+  })
+
   it('Enter with no row focused (a header control, the list itself) works none', () => {
     const { act } = mount(['A', 'B', 'C'], 'C')
     const sort = screen.getByRole('button', { name: 'sort' })

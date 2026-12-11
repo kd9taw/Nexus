@@ -165,6 +165,7 @@ import {
 import { scopeIsSlow } from '../spectrum/sweepRate'
 import { ScopeViewChips } from './ScopeViewChips'
 import { useRegionCols } from '../useRegionCols'
+import { useSpaceIsPtt } from '../useRovingList'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
 import { icomScopeCure } from '../rigFormChecks'
@@ -1553,6 +1554,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     return () => window.removeEventListener('keydown', down)
   }, [stillAsk])
 
+  // …and nothing else: no list in the window works its focused row with it.
+  useSpaceIsPtt()
   // Spacebar = push-to-talk (hold), unless typing in a field or pressing a control in the ⊞ menu.
   useEffect(() => {
     const isField = (t: EventTarget | null) =>
@@ -1564,9 +1567,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     // outside still unkeys when Space comes up with focus in the menu.
     const inPanelsMenu = (t: EventTarget | null) => t instanceof Element && t.closest('.panels-menu-pop') != null
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !e.repeat && !isField(e.target) && !inPanelsMenu(e.target) && !lock) {
+      if (e.code === 'Space' && !isField(e.target) && !inPanelsMenu(e.target) && !lock) {
+        // A held key's repeats as well: one left to the browser presses the focused button on release.
         e.preventDefault()
-        key(true)
+        if (!e.repeat) key(true)
       }
     }
     // ⚠️ THE RELEASE ASKS ONLY WHETHER WE ARE KEYED. It used to carry the same

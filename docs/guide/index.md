@@ -318,7 +318,7 @@ the cursor.
 | `Esc` | The contest's own windows (the logger, the Contest screen's second window, the scoreboard, the club board), a torn-off Phone or CW band map, and a board's own window — **fires while typing too** | Stop TX. In the logger window the same press clears the log line as well. |
 | `Ctrl+K` (`⌘K` on macOS) | Settings — **fires while typing too** | Put the cursor in **Find a setting**. |
 | `↑` `↓` `Home` `End` | List | Move between rows. The list is one Tab stop. |
-| `Enter` / `Space` | List | Work the focused row. |
+| `Enter` / `Space` | List | Work the focused row, once however long the key is held. On Phone only `Enter` does: `Space` is push-to-talk there, and with **Lock** on it does nothing to a row. |
 | `Esc` | Any open dialog, menu or station card | Close it. On a screen where `Esc` stops TX, the same press stops it too. |
 
 **`Esc` is not a stop everywhere.** On Needed, Spots, DXpeditions, Logbook, Awards, Stats,
