@@ -27,6 +27,7 @@
 //     where the strip folds the dock (`data-fold`), the whole form in the flow. It is never remounted between them,
 //     so a half-typed contact survives every one. The open form is no taller than the room between the transmit strip and the dock,
 //     measured live, and with no measurement it has no height: it cannot reach Stop TX. Logging keys nothing.
+//     Left open it opens again by itself, per screen and per window (`useLogFormOpen`), under the same cap.
 //   · IN THE SIMPLE LAYOUT CW'S DOCK IS THE SAME CHILDREN IN ANOTHER GRID (`RadioDock`, cockpit-panes.css
 //     `.radio-dock-cw-simple`): the macro keys with the keyer and profile pickers across the whole first row, the
 //     send line (still the keep row, still the dock's own child) and the log line sharing the second. Chosen in code
@@ -81,6 +82,19 @@ export function useRadioArrangement(screen: 'phone' | 'cw'): [RadioArrangement, 
     setValue(next)
   }
   return [value, set]
+}
+
+/** Whether the operator left a screen's whole log form open in the dock (per window, per screen), and its setter. The
+ *  one line unless the store says `open`: no key, an unreadable store or junk is the line. A contest's pin is not
+ *  the operator's choice and is never written here. */
+function useLogFormOpen(screen: 'phone' | 'cw'): [open: boolean, setOpen: (open: boolean) => void] {
+  const key = `nexus.${screen}.dock.logForm`
+  const [open, setState] = useState(() => surfaceGet(key) === 'open')
+  const setOpen = (next: boolean) => {
+    surfaceSet(key, next ? 'open' : 'line')
+    setState(next)
+  }
+  return [open, setOpen]
 }
 
 /** THE READOUTS THE ⊞ PANELS LIST CAN HIDE, by widget id: display only, each with every control it holds also
@@ -437,12 +451,12 @@ function useFormRoom(ref: RefObject<HTMLDivElement>, open: boolean) {
   }, [ref, open])
 }
 
-/** The log form's place in a Phone or CW dock (see the header). `pinned`: the form stays open (a contest's entry
+/** The log form's place in a Phone or CW dock (see the header). `screen`: whose open form is remembered. `pinned`: the form stays open (a contest's entry
  *  strip is the whole form). `aside`: what the log line's Enter does, first in the cell (Phone's Enter Sends Message
  *  plate: Enter in the contest strip plays a message, which keys the rig). Shown in the one-row dock only: stacked or
  *  folded, radioScreen.css hides it here and the plate stands in the keys row, which the strip parks in view. */
-export function RadioDockLog({ pinned = false, aside, children }: { pinned?: boolean; aside?: ReactNode; children: ReactNode }) {
-  const [open, setOpen] = useState(false)
+export function RadioDockLog({ screen, pinned = false, aside, children }: { screen: 'phone' | 'cw'; pinned?: boolean; aside?: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useLogFormOpen(screen)
   const ref = useRef<HTMLDivElement>(null)
   const form = open || pinned ? 'open' : 'line'
   useFormRoom(ref, form === 'open')
@@ -456,7 +470,7 @@ export function RadioDockLog({ pinned = false, aside, children }: { pinned?: boo
         className="radio-dock-formbtn"
         aria-expanded={form === 'open'}
         disabled={pinned}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
         title={pinned ? t('radio.dock.form.pinned') : form === 'open' ? t('radio.dock.form.close') : t('operate.dock.form.title')}
       >
         {t('operate.dock.form.label')}

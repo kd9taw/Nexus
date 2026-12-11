@@ -4191,7 +4191,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 {/* ESM's plate in the log's cell, where the dock is one row: there the keys cell (PTT and Lock)
                     left it no room at all, so a contest operator could neither see that Enter plays a message
                     nor switch it off. Stacked or folded it stays in the keys row, which is parked in view. */}
-                <RadioDockLog pinned={!!fieldDay} aside={esmPlate || undefined}>
+                <RadioDockLog screen="phone" pinned={!!fieldDay} aside={esmPlate || undefined}>
                   {logPane}
                 </RadioDockLog>
               </div>

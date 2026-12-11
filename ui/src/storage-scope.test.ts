@@ -90,6 +90,10 @@ export const PER_SURFACE = [
   // Whether Phone's voice keyer is folded in THIS window's dock (features/keyerFold): the dock's own key, where the
   // keyer's open state was once its pane's entry in this window's panel record.
   'nexus.phone.dock.keyerFold',
+  // Whether Phone's and CW's whole log form stands open over THIS window's dock (components/radioScreen
+  // `useLogFormOpen`): the same kind as the keyer's fold.
+  'nexus.phone.dock.logForm',
+  'nexus.cw.dock.logForm',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',
@@ -693,9 +697,10 @@ const INDIRECT: Record<string, string[]> = {
   'useScale.ts:layoutKey': ['nexus-ui-scale-mode', 'nexus-ui-scale-mode-simple'],
   // A board head's divider (components/ftScreen useHeadFill): each framed screen's own record.
   'components/ftScreen.tsx:key': ['nexus.ft.headFill', 'nexus.phone.headFill', 'nexus.cw.headFill', 'nexus.rtty.headFill', 'nexus.psk.headFill', 'nexus.jtty.headFill', 'nexus.sstv.headFill', 'nexus.tempo.headFill', 'nexus.js8.headFill'],
-  // Phone's and CW's board arrangement and hidden readouts (radioScreen `useRadioArrangement`, `useRadioReadouts`),
+  // Phone's and CW's board arrangement, hidden readouts and open log form (radioScreen `useRadioArrangement`,
+  // `useRadioReadouts`, `useLogFormOpen`),
   // one key of each per screen.
-  'components/radioScreen.tsx:key': ['nexus.phone.arrangement', 'nexus.cw.arrangement', 'nexus.phone.readouts', 'nexus.cw.readouts'],
+  'components/radioScreen.tsx:key': ['nexus.phone.arrangement', 'nexus.cw.arrangement', 'nexus.phone.readouts', 'nexus.cw.readouts', 'nexus.phone.dock.logForm', 'nexus.cw.dock.logForm'],
   'components/PaneSeam.tsx:storageKey': [
     'nexus.split.operate.waterfall',
     'nexus.split.cw.scope',

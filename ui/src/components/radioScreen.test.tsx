@@ -212,6 +212,56 @@ describe('the log form is one element in the dock, one line or the whole form be
     expect(log.querySelector('[data-testid="log-stub"]')).toBe(form)
   })
 
+  // A form left open is open again after a restart or a screen change, on the screen it was left open on.
+  const mountScreen = (view: 'phone' | 'cw') => {
+    const props = { snap, theme: 'dark' as const, onWorkSpot: () => {}, spots: [], panels: panelsWith<string>([]) as never, framed: true }
+    render(view === 'phone' ? <PhoneCockpit {...props} /> : <CwCockpit {...props} />)
+  }
+  const dockLog = (view: string) => frame(view)!.querySelector<HTMLElement>(':scope > .cockpit-txdock .radio-dock-log')!
+  for (const [view, other] of [['phone', 'cw'], ['cw', 'phone']] as const) {
+    it(`${view}: opened, it is open on the next mount; folded, it is folded again; the other screen is not told`, async () => {
+      localStorage.clear()
+      mountScreen(view)
+      await settle()
+      expect(dockLog(view).getAttribute('data-form'), 'folded until the operator opens it').toBe('line')
+      fireEvent.click(dockLog(view).querySelector('.radio-dock-formbtn')!)
+      cleanup()
+      mountScreen(other)
+      await settle()
+      expect(dockLog(other).getAttribute('data-form'), `${other} opened for ${view}'s press`).toBe('line')
+      cleanup()
+      mountScreen(view)
+      await settle()
+      expect(dockLog(view).getAttribute('data-form'), 'the open form was forgotten').toBe('open')
+      fireEvent.click(dockLog(view).querySelector('.radio-dock-formbtn')!)
+      cleanup()
+      mountScreen(view)
+      await settle()
+      expect(dockLog(view).getAttribute('data-form'), 'the fold was forgotten').toBe('line')
+      localStorage.clear()
+    })
+  }
+
+  it('junk where the form’s state is kept is the one line', async () => {
+    localStorage.clear()
+    localStorage.setItem('nexus.phone.dock.logForm', 'sideways')
+    mountScreen('phone')
+    await settle()
+    expect(dockLog('phone').getAttribute('data-form')).toBe('line')
+    localStorage.clear()
+  })
+
+  it('a contest holding the form open leaves nothing behind: it folds again when the contest ends', async () => {
+    localStorage.clear()
+    phoneFramed.render(panelsWith<string>([]) as never)
+    await settle()
+    expect(dockLog('phone').getAttribute('data-form')).toBe('open')
+    cleanup()
+    mountScreen('phone')
+    await settle()
+    expect(dockLog('phone').getAttribute('data-form')).toBe('line')
+  })
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   for (const [view, c] of [['phone', phoneFramed], ['cw', cwFramed]] as Array<[string, Case<any>]>) {
     it(`${view}: while a contest runs the form stays open, and Form says so instead of closing it`, async () => {
