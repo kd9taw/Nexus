@@ -5,11 +5,12 @@
 // restart, so the load-bearing assertion is the FIRST render of a fresh component: both the
 // checkbox and the rows it governs must reflect what was stored.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
 import { OperateRoster } from './OperateRoster'
 import { ROSTER_FILTER_KEY, loadRosterFilters } from '../operateFilters'
 import type { NeedAlert, NeedTag, Station } from '../types'
 import { boardNeeds, isActivityTag, NEED_TIER } from '../features/needs'
+import { NEED_CHIP } from '../features/needVisuals'
 import { DEFAULT_FILTERS, filterAlerts } from '../neededFilters'
 
 vi.mock('../api', () => ({
@@ -202,6 +203,13 @@ describe('Hide worked and the Needed board agree about a park activator', () => 
   it('keeps a worked call that is on a summit it has not worked in this activation', () => {
     mountActivity()
     expect(screen.queryByText('NEWSUMMIT1')).not.toBeNull()
+  })
+
+  // A worked station can keep its PARK chip: only a contact logged with the park clears it (#648).
+  it('says on the PARK chip that only a contact logged with the park clears it', () => {
+    mountActivity()
+    const row = screen.getByText('NEWPARK1').closest('.or-row') as HTMLElement
+    expect(within(row).getByText('PARK').getAttribute('title')).toBe(NEED_CHIP.NewPark.title)
   })
 
   it('hides a call already worked at that park in this activation', () => {
