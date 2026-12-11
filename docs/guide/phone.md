@@ -86,7 +86,13 @@ panel of its own in ⊞ Panels.
 frequency follows. To tune from the screen, scroll over a digit, click its top
 half to step it up or its bottom half to step it down, or click **MHz** (or press Enter)
 and type a frequency. The band button beside it opens the band menu. **VFO B** shows where
-the rig transmits when you work split.
+the rig transmits when you work split. With split off it shows the frequency VFO B is set to on
+an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ Rig & CAT; it is off
+by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
+an FTDX101; on any other radio it shows a dash and a short reason. On an Icom it is the VFO you are
+not listening on, so pressing A/B at the radio swaps the names VFO A and VFO B on the two panels;
+the frequencies stay right (the IC-7610 is not affected). If an Icom misses a reply, the dash
+comes back until CAT reconnects.
 
 **Band activity is on the dials.** Under each VFO's digits is a bar of the band, marked
 CW, DATA and PHONE from the band plan, with a caret where you are. The SSB stations the

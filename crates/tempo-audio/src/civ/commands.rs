@@ -1406,6 +1406,14 @@ pub fn parse_band_freq(f: &Frame, band: u8) -> Option<u64> {
     (f.cmd == 0x25 && f.data.first() == Some(&band) && f.data.len() >= 6)
         .then(|| bcd_to_freq(&f.data[1..6]))
 }
+/// The frequency (Hz) of the VFO that is not selected, from a `25 01` reply: [`read_band_freq`]'s
+/// answer in the length `model` sends ([`dial_from`]).
+pub fn parse_unselected_freq(f: &Frame, model: Option<IcomModel>) -> Option<u64> {
+    (f.cmd == 0x25 && f.data.first() == Some(&0x01))
+        .then(|| dial_from(&f.data[1..], model))
+        .flatten()
+        .filter(|hz| *hz > 0)
+}
 /// `(mode, filter)` from a [`read_band_mode`] reply: `26 <band> <mode> <data> <filter>`
 /// (A7380-7EX-4 p. 13). `None` for a reply naming the other band.
 ///

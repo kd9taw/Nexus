@@ -6264,6 +6264,9 @@ struct RadioLoop {
     /// answer" inherited by a TS-570D would leave the new rig's A/B press invisible for the
     /// rest of the session.
     vfo_read_native: Option<bool>,
+    /// The radio's VFO B, read for the Phone and CW screens while split is off (`crate::vfo_b`).
+    /// Reset with [`Self::vfo_read_native`].
+    vfo_b: crate::vfo_b::VfoBReader,
     /// [`Rig::split_writes`] as of the last A/B select or split-reselect check
     /// ([`Self::note_split_reselected_vfo_a`]).
     split_writes_seen: u64,
@@ -6967,6 +6970,7 @@ impl RadioLoop {
             split_detect: None,
             rfpower_floor: None,
             vfo_read_native: None,
+            vfo_b: Default::default(),
             split_writes_seen: 0,
             vfo_select_unread: None,
             last_rig_poll: now_unix_ms(),
@@ -11250,6 +11254,7 @@ impl RadioLoop {
         // A watch for a late key is the old radio's: the new one's own PTT is not its business.
         self.key_watch_until = None;
         self.vfo_read_native = None; // the new rig answers `v` or not on its own account
+        self.vfo_b = Default::default();
         self.split_detect = None; // …and its split read is native or not on its own account
         self.level_supported = [None; N_LEVELS];
         self.level_misses = [0; N_LEVELS];
@@ -12334,6 +12339,7 @@ impl RadioLoop {
                 // confirms CAT at once skips the confirmation reset, and the last radio's answer
                 // would dress this one's cached VFO up as a reading.
                 self.vfo_read_native = None;
+                self.vfo_b = Default::default();
                 self.cat_dead_probes = 0;
                 if !only_silence {
                     self.cat_rebuild_backoff_ms = CAT_REBUILD_BACKOFF_MS;
@@ -13732,6 +13738,7 @@ impl RadioLoop {
                     self.func_state = [None; N_FUNCS];
                     self.tuner_probed = false;
                     self.vfo_read_native = None;
+                    self.vfo_b = Default::default();
                     self.split_detect = None;
                     self.level_supported = [None; N_LEVELS];
                     self.level_misses = [0; N_LEVELS];
@@ -13920,6 +13927,7 @@ impl RadioLoop {
                             self.func_state = [None; N_FUNCS];
                             self.tuner_probed = false;
                             self.vfo_read_native = None;
+                            self.vfo_b = Default::default();
                             self.split_detect = None;
                             self.level_supported = [None; N_LEVELS];
                             self.level_misses = [0; N_LEVELS];
@@ -15506,6 +15514,69 @@ impl RadioLoop {
             } else {
                 self.sub_next_item = 0;
                 self.sub_smeter_at = None;
+            }
+
+            // THE RADIO'S VFO B, for the Phone and CW screens' VFO B panel while split is off
+            // (`crate::vfo_b`, `tempo_app::engine::vfo_b`). Display only: no transmit path reads it.
+            //
+            // ⛔ RECEIVE TIME ONLY, under the Sub read-back's gates above, and never on a tick that
+            // already made a blocking read. Nothing here selects a VFO.
+            if self.cat_ok != Some(true) {
+                engine_lock(engine).forget_vfo_b();
+            } else {
+                // Bound first, so the engine lock is not held over the read.
+                let ask = engine_lock(engine).vfo_b_ask();
+                let every = if self.applied.is_slow_serial_link() {
+                    crate::vfo_b::SLOW_READ_MS
+                } else {
+                    crate::vfo_b::READ_MS
+                };
+                let due = self.vfo_b.last_read.is_none_or(|t| now - t >= every);
+                let quiet = !retuned
+                    && !keyed
+                    && !slot_keys
+                    && self.freq_misses == 0
+                    && self.last_freq_poll != now
+                    && self.last_smeter_poll != now
+                    && self.sub_last_read != Some(now)
+                    && self.sub_next_item == 0
+                    && !self.sub_hand.selected()
+                    && native.is_none_or(|d| !d.key_held());
+                if let Some(ask) = ask.filter(|_| due && quiet) {
+                    use tempo_app::engine::vfo_b::VfoBAnswer;
+                    let tci = self.rigctld_proc.as_ref().and_then(CatDaemon::tci);
+                    // What was read, as many answers as came; `None` = this radio cannot be read.
+                    let answers: Option<Vec<VfoBAnswer>> = if let Some(d) = native {
+                        // By name on the wire (`25 01`, `26 01`), one a read.
+                        let read = self.vfo_b.read(|mode| d.read_vfo_b(mode));
+                        read.map(|answer| answer.into_iter().collect())
+                    } else if let Some(d) = tci {
+                        // What the SDR program has already said of it: nothing is sent.
+                        Some(d.vfo_b_hz().map(VfoBAnswer::Hz).into_iter().collect())
+                    } else if let Some(sub) =
+                        hamlib.map(|_| engine_lock(engine).sub_reading().cloned())
+                    {
+                        // A radio whose Sub is its VFO B, and is read already.
+                        sub.map(|r| {
+                            let hz = r.dial_hz.map(VfoBAnswer::Hz);
+                            hz.into_iter().chain(r.mode.map(VfoBAnswer::Mode)).collect()
+                        })
+                    } else {
+                        // Any other radio. Hamlib is not asked by VFO name: on some radios it
+                        // would select VFO B to read it.
+                        None
+                    };
+                    self.vfo_b.last_read = Some(now);
+                    let mut eng = engine_lock(engine);
+                    match answers {
+                        Some(answers) => {
+                            for answer in answers {
+                                eng.observe_vfo_b(ask, answer);
+                            }
+                        }
+                        None => eng.observe_vfo_b(ask, VfoBAnswer::Unreadable),
+                    }
+                }
             }
 
             // Voice-memory relay (the broker's `\send_voice_mem` / `\stop_voice_mem`,
@@ -25118,6 +25189,7 @@ mod tests {
     mod udp_decode_time;
     mod udp_low_confidence;
     mod udp_requests;
+    mod vfo_b;
     mod wfview;
     mod yaesu_alc;
     use super::should_command_rf_power;
@@ -51598,7 +51670,7 @@ mod tests {
         rig: Rig,
         daemon: Option<CatDaemon>,
         n: usize,
-        before: fn(&mut RadioLoop),
+        mut before: impl FnMut(&mut RadioLoop) + Send + 'static,
     ) {
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let eng = Arc::clone(engine);

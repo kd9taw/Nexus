@@ -109,6 +109,10 @@
 //       head's fill row was what the frame had left over CW's canvas, not Phone's: the frame scrolled 42 px at
 //       1920×1080 and 22 px at 1366×768, and the parked dock covered the foot of Contact, Spots and Recent contacts.
 //
+//   (o) VFO B'S PANEL CUTS NONE OF ITS WORDS (part `matrix`): at the floor screen, Phone and CW, in the nine languages,
+//       the note in its tag row and the reason it has no frequency stand whole in their rows and the panel, in every
+//       state it has, and the panel keeps one height. The note's end is "VFO A", and five languages lost it.
+//
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
 //   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
@@ -311,6 +315,31 @@ async function openPage(route, keySel, [size, scale], css = null, voiceMessages 
   if (ok) await sleep(1200)
   return { ok, evaluate, call, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
+
+// Check (o): the languages, what VFO B's panel is told, and how its words stand.
+const VFOB_LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
+const VFOB_STATES = [
+  ['split off, unreadable', { catOk: true, splitTxMhz: null, activeVfo: 'A', vfoB: { unreadable: true, splitOff: true } }],
+  ...['USB', 'PKTUSB'].map((mode) => [`split off, ${mode}`, { catOk: true, vfoB: { mhz: 144.2, mode, unreadable: false, splitOff: true } }]),
+  ['split not known, PKTUSB', { catOk: true, vfoB: { mhz: 144.2, mode: 'PKTUSB', unreadable: false } }],
+  ['unreadable', { catOk: true, vfoB: { unreadable: true } }],
+  ['not read yet', { catOk: true, vfoB: null }],
+  ['on VFO B', { catOk: true, activeVfo: 'B', vfoB: null }],
+  ['no CAT', { catOk: null, activeVfo: 'A', vfoB: null }],
+]
+const VFOB_WORDS = `(() => {
+  const panel = [...document.querySelectorAll('.radio-vfo-sub')].find((e) => e.offsetParent !== null)
+  if (!panel) return null
+  const P = panel.getBoundingClientRect()
+  const words = [...panel.querySelectorAll('.radio-vfo-note, .radio-vfo-why')].map((e) => {
+    const g = document.createRange(); g.selectNodeContents(e)
+    const t = g.getBoundingClientRect(), b = e.getBoundingClientRect(), row = e.parentElement.getBoundingClientRect()
+    const over = [['its box', b], ['the row', row], ['the panel', P]].filter(([, r]) => t.left < r.left - 0.5 || t.right > r.right + 0.5 || t.top < r.top - 1.5 || t.bottom > r.bottom + 1.5)
+    return { text: e.textContent, note: e.classList.contains('radio-vfo-note'), cut: over.length ? over.map(([n, r]) => n + ' ' + t.width.toFixed(0) + '×' + t.height.toFixed(0) + ' in ' + r.width.toFixed(0) + '×' + r.height.toFixed(0)).join(', ') : null }
+  })
+  return { words, why: !!panel.querySelector('.radio-vfo-why'), h: P.height }
+})()`
+let wordControl = false
 
 /** Checks (a) and (b) on an open page: the problems found. */
 async function scrollChecks(p, at, keyName) {
@@ -518,6 +547,39 @@ try {
     console.log(`radioframe: ${at} (matrix)${await foldCheck(p, at)}`)
     await p.close()
   }
+  // (o) VFO B'S PANEL CUTS NONE OF ITS WORDS, in the nine languages at the floor screen, on both screens: split off as
+  // the radio says it beside the widest mode tags, with a frequency and without, and every reason for having none.
+  for (const [name, route, keySel] of process.env.RADIOFRAME_SIZES || !runs('matrix') ? [] : VIEWS) {
+    for (const locale of VFOB_LOCALES) {
+      const at = `${name} ${FLOOR.name} 100 ${locale}`
+      const p = await openPage(route, keySel, [FLOOR, '100'], null, null, { 'nexus.locale': locale })
+      if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+      const said = new Set()
+      let h = null
+      for (const [what, radio] of VFOB_STATES) {
+        await p.evaluate(`(window.__push(${JSON.stringify(radio)}), 1)`)
+        await sleep(250)
+        const m = await p.evaluate(VFOB_WORDS)
+        if (!m) { reds.push(`${at}: no VFO B panel`); break }
+        for (const w of m.words) said.add(w.text)
+        for (const w of m.words) if (w.cut) reds.push(`${at}: VFO B's "${w.text}" is cut (${what}): ${w.cut}`)
+        h ??= m.h
+        if (Math.abs(m.h - h) > 0.5) reds.push(`${at}: VFO B's panel is ${m.h.toFixed(1)} px tall and was ${h.toFixed(1)} (${what})`)
+        if (/unreadable/.test(what) && !m.why) reds.push(`${at}: no reason shown (${what}): check (o) proves nothing here`)
+      }
+      console.log(`radioframe: ${at}: VFO B says ${[...said].join(' | ')}`)
+      if (name === 'Phone' && locale === 'en') {
+        await p.evaluate(`(window.__push(${JSON.stringify(VFOB_STATES[0][1])}), 1)`)
+        await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.radio-vfo-sub .radio-vfo-note { max-width: 6em } .radio-vfo-why { white-space: nowrap !important; overflow: hidden; max-width: 6em }'; document.head.appendChild(s); return 1 })()`)
+        await sleep(250)
+        const m = await p.evaluate(VFOB_WORDS)
+        wordControl = m.words.some((w) => w.cut && w.note) && m.words.some((w) => w.cut && !w.note)
+        console.log(`radioframe: CONTROL — VFO B's words given too little room: ${wordControl ? 'cut (caught)' : 'NOT caught'}`)
+      }
+      await p.close()
+    }
+  }
+  if (runs('matrix') && !process.env.RADIOFRAME_SIZES && VIEWS.some(([n]) => n === 'Phone') && !wordControl) reds.push("VFO B's words given too little room were found whole: check (o) cannot fail")
   // (e) NEITHER THE DASHBOARD NOR THE LARGE TX METERS PANE MOVES STOP TX: at every entry of the screen matrix, the
   // ultra-wides and three windows between, both screens, through five states (as opened; the side column open; the
   // large TX meters pane ticked on too; the side column closed; the pane off again) Stop TX and the keep row's key

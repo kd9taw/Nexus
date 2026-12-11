@@ -90,6 +90,7 @@ use super::scope::ScopeSweep;
 use crate::dualrx::ReceiverId;
 use crate::rigctld_server::{serve_connection, RigBackend, SetFault};
 use tempo_app::engine::sub_readback::{SubItem, SubReadRoute, SubReading};
+use tempo_app::engine::vfo_b::VfoBAnswer;
 
 /// ⛔ A KEY AND A SUB WINDOW NEVER OVERLAP, WHICHEVER COMES FIRST. One word holds both sides, and
 /// each side claims it in ONE read-modify-write that looks at the other side's bits: a key is
@@ -1246,6 +1247,34 @@ impl CivBackend {
             // Every read selects the Sub band and hands it back.
             RxAddressing::HeldSelection => Some(SubReadRoute::OnRequest),
         }
+    }
+
+    /// VFO B's frequency, or its mode: the VFO that is not selected (`25 01`, `26 01`; the Sub on
+    /// the radios whose `25`/`26` name a receiver), which is where [`RigBackend::set_split_freq`]
+    /// writes the split TX dial. Named on the wire: nothing on the radio moves.
+    ///
+    /// The error says why there is none: [`CivError::Nak`] = the radio refused, or answered with
+    /// no frequency or mode in it; anything else = it did not answer.
+    pub(crate) fn read_vfo_b(&self, mode: bool) -> Result<VfoBAnswer, CivError> {
+        const OTHER: u8 = 0x01;
+        if mode {
+            let f = self.read(
+                commands::read_band_mode(self.addr, OTHER),
+                0x26,
+                Some(OTHER),
+            )?;
+            let (m, _) = commands::parse_band_mode(&f, OTHER).ok_or(CivError::Nak)?;
+            let data = commands::parse_band_data_mode(&f, OTHER);
+            return Ok(VfoBAnswer::Mode(sub_mode_name(m, data)));
+        }
+        let f = self.read(
+            commands::read_band_freq(self.addr, OTHER),
+            0x25,
+            Some(OTHER),
+        )?;
+        commands::parse_unselected_freq(&f, self.model)
+            .map(VfoBAnswer::Hz)
+            .ok_or(CivError::Nak)
     }
 
     /// ⭐ READ THE SUB BACK: the `items` asked for — its dial, mode, S-meter and the receive
@@ -2679,6 +2708,12 @@ impl CivDaemon {
     /// receive time only, when `sub_readback::sub_read_due` says so.
     pub fn read_sub(&self, items: &[SubItem]) -> Option<SubReading> {
         self.civ.read_sub(items)
+    }
+
+    /// Read VFO B's frequency or mode — see `CivBackend::read_vfo_b`. The radio loop calls it at
+    /// receive time only.
+    pub fn read_vfo_b(&self, mode: bool) -> Result<VfoBAnswer, CivError> {
+        self.civ.read_vfo_b(mode)
     }
 
     /// May the radio's selection stand on Sub, with Main not back yet? While it does, this

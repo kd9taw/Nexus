@@ -1785,6 +1785,24 @@ pub enum VoiceDropCause {
     Keyed,
 }
 
+/// What Nexus knows of the radio's VFO B with split off ([`RadioStatus::vfo_b`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VfoBStatus {
+    /// VFO B's frequency; `None` where it was not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mhz: Option<f64>,
+    /// VFO B's mode, on a radio that reports one for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// Nexus cannot read VFO B on this radio over this connection.
+    pub unreadable: bool,
+    /// The radio itself has just said that split is off and that it is on VFO A, so it transmits
+    /// on VFO A. Absent, which is nearly always, nothing may say where it transmits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split_off: bool,
+}
+
 /// An ATU press Nexus accepted that did not end in a tune-up the radio took
 /// ([`RadioStatus::atu_failed`]). The button's own refusals are toasts; these happen after it
 /// answered, in the radio loop, so nothing else would tell the operator.
@@ -2338,6 +2356,11 @@ pub struct RadioStatus {
     /// spots), `None` = simplex. Drives the SPLIT badge.
     #[serde(default)]
     pub split_tx_mhz: Option<f64>,
+    /// The radio's VFO B while split is OFF, as the radio reports it (display only:
+    /// [`Self::split_tx_mhz`] alone names a split TX dial).
+    /// ABSENT until there is something to say, so every snapshot without it is byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vfo_b: Option<VfoBStatus>,
     /// The station's audio-error line, one sentence: a sound card that failed to open (why the
     /// waterfall is blank), a PTT key the rig did not accept, a headphone monitor held off …
     /// [`Self::audio_error_kind`] says which.

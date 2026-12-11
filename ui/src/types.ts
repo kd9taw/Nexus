@@ -2360,6 +2360,10 @@ export interface RadioStatus {
   /** Rig split TX dial (MHz) when a pile-up spot configured split; null/absent =
    * simplex. Drives the SPLIT badge. */
   splitTxMhz?: number | null
+  /** The radio's VFO B with split OFF, as the radio reports it: display only, never a TX frequency
+   *  (that is `splitTxMhz`). Absent until there is something to say. `unreadable`: Nexus cannot read
+   *  it on this radio; `splitOff`: the radio itself has just said it transmits on VFO A. */
+  vfoB?: { mhz?: number | null; mode?: string | null; unreadable: boolean; splitOff?: boolean } | null
   /** The station's audio-error line: a sound card that failed, a PTT the rig did not accept, a
    *  headphone monitor held off … The sentence is shown whole, as data. */
   audioError?: string | null

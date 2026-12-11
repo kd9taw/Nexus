@@ -925,6 +925,11 @@ pub(crate) mod tests_support {
         pub drop_split_writes: u32,
         /// Fault injection — the next N split writes, the same frames, are answered NG (`FA`).
         pub nak_split_writes: u32,
+        /// Fault injection — the next N READS of the unselected VFO (`25 01`, `26 01` with no
+        /// value) get no answer.
+        pub drop_vfo_b_reads: u32,
+        /// Fault injection — the next N of the same reads are answered NG (`FA`).
+        pub nak_vfo_b_reads: u32,
         /// Fault injection — the next N PTT writes (`1C 00 <on>`) get no answer at all: a radio
         /// that may have keyed and whose ack was lost. Otherwise this fixture answers PTT NG, as
         /// it answers every command it does not script.
@@ -1071,6 +1076,17 @@ pub(crate) mod tests_support {
         if cmd == 0x17 && data != [0xFF] && r.nak_cw_writes > 0 {
             r.nak_cw_writes -= 1;
             return Some((0xFA, Vec::new()));
+        }
+        // See `Regs::drop_vfo_b_reads` and `Regs::nak_vfo_b_reads`.
+        if (cmd == 0x25 || cmd == 0x26) && data == [0x01] {
+            if r.drop_vfo_b_reads > 0 {
+                r.drop_vfo_b_reads -= 1;
+                return Some((SILENT, Vec::new()));
+            }
+            if r.nak_vfo_b_reads > 0 {
+                r.nak_vfo_b_reads -= 1;
+                return Some((0xFA, Vec::new()));
+            }
         }
         // See `Regs::drop_split_writes` and `Regs::nak_split_writes`.
         let split_write = match cmd {
@@ -1258,7 +1274,16 @@ pub(crate) mod tests_support {
                 r.fil = data.get(3).copied().unwrap_or(DEFAULT_FIL);
                 None // ack
             }
-            // The unselected VFO of the CURRENT band — write-only here.
+            // The unselected VFO of the CURRENT band, read: `25 01` and `26 01` with no value.
+            (0x25, Some(0x01)) if data.len() == 1 => {
+                let mut d = vec![0x01];
+                d.extend_from_slice(&freq_to_bcd(r.unselected_hz));
+                Some((0x25, d))
+            }
+            (0x26, Some(0x01)) if data.len() == 1 => {
+                Some((0x26, vec![0x01, r.unselected_mode, 0x00, DEFAULT_FIL]))
+            }
+            // The unselected VFO of the CURRENT band, written.
             (0x25, Some(0x01)) if data.len() >= 6 => {
                 r.unselected_hz = bcd_to_freq(&data[1..]);
                 None
@@ -1616,6 +1641,8 @@ pub(crate) mod tests_support {
                         nak_data_writes: 0,
                         drop_split_writes: 0,
                         nak_split_writes: 0,
+                        drop_vfo_b_reads: 0,
+                        nak_vfo_b_reads: 0,
                         drop_ptt_writes: 0,
                         ack_ptt: false,
                         nak_cw_writes: 0,

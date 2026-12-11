@@ -644,6 +644,17 @@ impl TciDaemon {
         })
     }
 
+    /// This transceiver's second channel (`vfo:<trx>,1`), where a split is written: its VFO B, as
+    /// the server last reported it. Read from the session's model only; nothing is sent.
+    pub fn vfo_b_hz(&self) -> Option<u64> {
+        self.conn().read(|s| {
+            let hz = s.model.trx(self.trx).vfo[tempo_net::tci::Channel::B.index()]
+                .known()?
+                .get();
+            u64::try_from(hz).ok().filter(|hz| *hz > 0)
+        })
+    }
+
     /// The radio the server named (`device:`), once it has: what a contact made on this radio
     /// logs as its rig (`MY_RIG`), where the radio's model only says "TCI".
     pub fn device(&self) -> Option<String> {

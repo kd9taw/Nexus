@@ -293,6 +293,7 @@ mod udp_free_text_tests;
 mod udp_replay_tests;
 #[cfg(test)]
 mod unchecked_decode_tests;
+pub mod vfo_b;
 /// A spot worked from afar arms nothing at the shack, and its hint says where it came from.
 #[cfg(test)]
 mod work_from_afar_tests;
@@ -5484,6 +5485,8 @@ pub struct Engine {
     /// What the radio reports about its SUB receiver, keyed to the radio in play. See
     /// [`sub_readback`].
     sub_readback: sub_readback::SubReadback,
+    /// The radio's VFO B while split is off, for display only. See [`vfo_b`].
+    vfo_b: vfo_b::VfoBReadback,
     /// A FlexRadio's slices as Nexus's own Flex client reports them, and the intents waiting for
     /// them, keyed to the radio in play. See [`slices`].
     flex_slices: slices::FlexSlices,
@@ -8530,6 +8533,7 @@ impl Engine {
             rig_squelch: None,
             sub_controls: Default::default(),
             sub_readback: Default::default(),
+            vfo_b: Default::default(),
             flex_slices: Default::default(),
             nr_level: None,
             rig_nr_level: None,
@@ -34984,6 +34988,7 @@ contact yourself."
         s.radio.keyboard_mode = self.keyboard_mode_name().to_string();
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
+        s.radio.vfo_b = self.vfo_b_status();
         s.radio.cw_keyer = match self.settings.cw_keyer {
             crate::settings::CwKeyerBackend::Cat => "cat",
             crate::settings::CwKeyerBackend::Soundcard => "soundcard",

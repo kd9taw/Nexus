@@ -64,6 +64,7 @@ import { esmInertText } from '../features/esmWords'
 import { useEscStop } from '../useEscStop'
 import { LiveLevelMeter } from './LiveMeters'
 import { formatDialMhz } from './FrequencyReadout'
+import { VfoBPanel } from './VfoBPanel'
 // ⊘ — the shared unavailable mark. Its own module so `CockpitHeader` can print the same
 // one without an import cycle through this file; see the note there.
 import { Unavailable } from './UnavailableMark'
@@ -203,8 +204,6 @@ const TX = 'TX'
 /** The receive state's plate and the two dials' names: the rig's own vocabulary, the same in every language. */
 const RX = 'RX'
 const VFO_A = 'VFO A'
-const VFO_B = 'VFO B'
-const MHZ = 'MHz'
 const SPLIT = 'SPLIT'
 const XIT = 'XIT'
 const SIMPLEX = 'simplex'
@@ -3569,25 +3568,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       />
     </RadioVfo>
   )
-  // VFO B: where the rig transmits in split, the one thing Nexus knows of the other dial. A readout: Split itself
-  // is the strip's. With no split there is no second frequency to show, and it says so instead of a made-up one.
+  // VFO B: where the rig transmits in split, or the radio's own VFO B with split off (VfoBPanel).
   const vfoBPane = framed && (
-    <RadioVfo
-      name={VFO_B}
-      sub
-      tags={
-        <>
-          <span className="radio-vfo-tag">{observedMode}</span>
-          <span className="radio-vfo-note">{t('radio.vfo.txWhenSplit')}</span>
-        </>
-      }
-    >
-      <div className="radio-vfo-read mono" data-off={splitTxMhz == null ? '' : undefined} title={splitTxMhz == null ? t('radio.vfo.noSplit') : t('phone.txContract.split.title')}>
-        {splitTxMhz == null ? '—' : formatDialMhz(splitTxMhz)}
-        <span className="radio-vfo-unit">{MHZ}</span>
-      </div>
+    <VfoBPanel radio={snap.radio} splitMode={observedMode} splitTitle={t('phone.txContract.split.title')}>
       <VfoBandActivity radio={snap.radio} sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
-    </RadioVfo>
+    </VfoBPanel>
   )
   // THE TUNING ROW: the header's tuning strip (the nudges, the step, A/B, RIT, XIT), then its occasional controls
   // (the amplifier, the memories, Spot, Rec), one group that follows the strip. RF power stands with the levels;
