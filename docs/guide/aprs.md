@@ -22,18 +22,22 @@ The screen is a board, top to bottom: the **radio line**, the **transmit strip**
 
 **The radio line.** Left to right:
 
-- **Frequency** — the seven regional APRS channels, all 2 m FM, all AFSK-1200,
+- **Frequency** — the seven regional APRS channels, 2 m FM, AFSK-1200,
   which is what this decoder handles: 144.390 N. America, 144.800 Europe /
   Africa, 145.175 Australia, 144.575 New Zealand, 144.660 Japan, 144.930
-  Argentina, 145.570 Brazil. Picking one **retunes immediately** — it is a
-  band-picker, not a preference — and hands off to your 2 m-capable radio in FM
-  simplex, because a 2 m packet signal demodulated as USB/DATA never decodes.
+  Argentina, 145.570 Brazil; then the ISS digipeater's two, 145.825 (2 m) and
+  437.825 (70 cm). ARISS moves the digipeater between them, so check its status
+  page. Picking one **retunes immediately** — it is a
+  band-picker, not a preference — and hands off to your radio for that band in FM
+  simplex, because a packet signal demodulated as USB/DATA never decodes.
   The *selection* always sticks even on a radio that cannot get there, since it
   is also what the decode chip judges "wrong frequency" against; only the retune
   is gated. The channel is **derived from your grid square the first time and then remembered**
   — a European station opens APRS on 144.800 with nothing to
   configure — and a pick you make here is pinned for good, in the same setting
   [Settings ▸ APRS](settings-reference.md#aprs) shows.
+  Opening the screen tunes to that channel, except during a satellite pass you
+  armed on Satellites: the pass keeps its frequency.
 - **Re-tune** puts the rig back on the selected channel after you have been
   elsewhere. It is disabled, with the reason in its tooltip, when the radio
   provably cannot receive that frequency — *"This radio doesn't cover 144.390

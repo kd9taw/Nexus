@@ -30496,16 +30496,27 @@ fn aprs_send_message(
     Ok(())
 }
 
-/// Tune the rig for APRS: QSY to `dial_mhz` on 2 m FM simplex, auto-routing to the 2 m-capable radio
+/// Tune the rig for APRS: QSY to `dial_mhz` in FM simplex, auto-routing to the radio for that band
 /// (dual-radio hand-off). Unlike the plain frequency dropdowns, this establishes the FM context APRS
 /// needs — a 2 m packet signal demodulated as USB/DATA never decodes. Persists + returns the snapshot.
 ///
 /// Errors (leaving the radio untouched) when the radio provably cannot receive `dial_mhz` — an
 /// HF-only rig asked for the 2 m APRS channel. The message is operator-facing.
+///
+/// `on_open`: the APRS screen opened, nobody picked the frequency. A satellite pass that has the
+/// dial then keeps it ([`Engine::aprs_open`]).
 #[tauri::command(async)]
-fn aprs_tune(state: State<'_, SharedEngine>, dial_mhz: f64) -> Result<AppSnapshot, String> {
+fn aprs_tune(
+    state: State<'_, SharedEngine>,
+    dial_mhz: f64,
+    on_open: Option<bool>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.aprs_tune(dial_mhz)?;
+    if on_open == Some(true) {
+        eng.aprs_open(dial_mhz)?;
+    } else {
+        eng.aprs_tune(dial_mhz)?;
+    }
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });

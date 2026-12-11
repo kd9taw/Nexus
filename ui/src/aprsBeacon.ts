@@ -27,15 +27,17 @@ export const NEW_ZEALAND = 144.575
 export const JAPAN = 144.66
 export const ARGENTINA = 144.93
 export const BRAZIL = 145.57
-/** The ISS's APRS digipeater, worldwide, heard only during a pass. Never derived from a grid:
- *  only an operator's pick reaches it. Its path is ARISS, and the pass's Doppler shift (a few
- *  kHz either side) is not corrected here. */
+/** The ISS's APRS digipeater, worldwide, heard only during a pass, on 2 m or on 70 cm: ARISS moves
+ *  it between the two (70 cm on its status page of 2026-11-24). Never derived from a grid: only an
+ *  operator's pick reaches it. Its path is ARISS, and the pass's Doppler shift is the engine's. */
 export const ISS = 145.825
+export const ISS_UHF = 437.825
+export const isIssChannel = (mhz: number | null): boolean => mhz === ISS || mhz === ISS_UHF
 /** The path the ISS digipeater answers to. */
 export const ISS_PATH = 'ARISS'
 
 /** The channels the picker offers, in the order it offers them: the seven regional terrestrial
- *  channels, then the ISS. */
+ *  channels, then the ISS's two. */
 export const APRS_FREQS: [number, string][] = [
   [NORTH_AMERICA, 'N. America'],
   [EUROPE_AFRICA, 'Europe / Africa'],
@@ -45,6 +47,7 @@ export const APRS_FREQS: [number, string][] = [
   [ARGENTINA, 'Argentina'],
   [BRAZIL, 'Brazil'],
   [ISS, 'ISS (space station)'],
+  [ISS_UHF, 'ISS (space station)'],
 ]
 
 /**

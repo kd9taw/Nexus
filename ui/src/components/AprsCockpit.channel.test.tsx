@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
 import { AprsCockpit } from './AprsCockpit'
-import { getSettings, setSettings } from '../api'
+import { getAprsHealth, getSettings, setSettings, type AprsHealth } from '../api'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 
 vi.mock('./MapView', () => ({ MapView: () => <div data-testid="map" /> }))
@@ -56,18 +56,23 @@ const settle = async () => {
 /** Mount with a given stored settings shape, and report every frequency it tuned to. */
 async function mount(over: Record<string, unknown> = {}, myGrid = 'EM28') {
   const tuned: number[] = []
+  const opened: (boolean | undefined)[] = []
   vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, ...over } as never)
   const view = render(
-    <AprsCockpit active theme="dark" myGrid={myGrid} onTune={(f) => tuned.push(f)} />,
+    <AprsCockpit active theme="dark" myGrid={myGrid} onTune={(f, onOpen) => (tuned.push(f), opened.push(onOpen))} />,
   )
   await settle()
-  return { tuned, view }
+  return { tuned, opened, view }
 }
 
 const channelSelect = () =>
   screen.getByTitle(/APRS frequency by region/i) as HTMLSelectElement
 
-beforeEach(() => vi.clearAllMocks())
+const healthy = vi.mocked(getAprsHealth).getMockImplementation()!
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(getAprsHealth).mockReset().mockImplementation(healthy)
+})
 afterEach(cleanup)
 
 describe('the APRS channel on view entry', () => {
@@ -94,6 +99,42 @@ describe('the APRS channel on view entry', () => {
   it('a pin outranks the grid', async () => {
     const { tuned } = await mount({ aprsChannelMhz: 145.57, mygrid: 'IO91' }, 'IO91')
     expect(tuned).toEqual([145.57])
+  })
+})
+
+describe('a satellite pass the operator armed', () => {
+  const onAPass = (passMhz: number) =>
+    vi.mocked(getAprsHealth).mockResolvedValue({ arm: 'auto', audioPeak: 0.3, drains: 1, framesDecoded: 0, framesSeen: 0, passMhz } as AprsHealth)
+
+  it('opening the screen says it is an opening; a pick does not', async () => {
+    const { tuned, opened } = await mount({ aprsChannelMhz: 144.39 })
+    fireEvent.change(channelSelect(), { target: { value: '145.175' } })
+    await settle()
+    expect(tuned).toEqual([144.39, 145.175])
+    expect(opened).toEqual([true, undefined])
+  })
+
+  it('shows the channel the pass is on, offers ARISS and the Doppler switch, and no Tune-away', async () => {
+    onAPass(437.825)
+    vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, aprsChannelMhz: 144.39, aprsPath: ['WIDE1-1'] } as never)
+    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} radio={{ dialMhz: 437.8335, band: '70cm', sideband: 'FM', txEnabled: false }} />)
+    await settle()
+    const select = document.querySelector('select.aprs-freq') as HTMLSelectElement
+    expect(select.value).toBe('437.825')
+    expect(screen.getByRole('checkbox', { name: /correct the iss doppler shift/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /use ariss/i })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^tune to/i })).toBeNull()
+    // The stored channel is not rewritten by any of it, and a pick takes over at once.
+    expect(vi.mocked(setSettings)).not.toHaveBeenCalled()
+    fireEvent.change(select, { target: { value: '144.8' } })
+    expect(select.value).toBe('144.8')
+  })
+
+  it('a pass on a channel that is not in the list still shows its number', async () => {
+    onAPass(145.99)
+    await mount({ aprsChannelMhz: 144.39 })
+    expect(channelSelect().value).toBe('145.99')
+    expect(channelSelect().selectedOptions[0].textContent).toBe('145.990')
   })
 })
 

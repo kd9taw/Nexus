@@ -2530,6 +2530,9 @@ const APRS_REFUSED_PRIVILEGES: &str = "APRS not sent: this frequency is outside 
 const APRS_REFUSED_RADIO_HAS_MIC: &str = "APRS not sent: the radio has the mic (Flex native DAX \
      audio, in a voice mode such as FM), so what was queued was dropped, not held for later. \
      Nothing was keyed.";
+/// The widest Doppler shift of a low-orbit pass on 70 cm, with room: a dial this close to a held
+/// pass's channel is still on it ([`Engine::aprs_pass_mhz`]).
+const APRS_PASS_SPAN_HZ: u64 = 15_000;
 const APRS_REFUSED_KEY: &str = "APRS not sent: the radio did not accept the key, so the packet \
      did not go out. Send it again when you are ready.";
 /// …and on the ISS channel, when the radio never confirmed the Doppler-corrected transmit
@@ -2545,14 +2548,14 @@ const APRS_ISS_NO_CAT: &str = "APRS not sent: the radio's CAT link is down, so N
 const APRS_ISS_RADIO_ROUNDS: &str = "APRS not sent: the radio did not hold the Doppler-corrected \
      ISS frequency it was sent (it rounds to its own tuning step), so what was queued was dropped \
      rather than sent off frequency. Nothing was keyed. The correction is off for this pass; send \
-     it again and it goes out on 145.825 MHz.";
+     it again and it goes out on the ISS channel itself.";
 /// …when the radio was tuned off the ISS channel while something was queued for it.
 const APRS_ISS_TUNED_AWAY: &str = "APRS not sent: the radio was tuned away from the ISS channel, \
      so what was queued for the ISS was dropped, not sent on the new frequency. Nothing was keyed.";
 /// …when the ISS Doppler correction itself stopped while a frame waited on it.
 const APRS_ISS_STOPPED: &str = "APRS not sent: the ISS Doppler correction stopped while the \
      packet waited for the transmit frequency, so it was dropped, not held for later. Nothing was \
-     keyed. Send it again and it goes out on 145.825 MHz.";
+     keyed. Send it again and it goes out on the ISS channel itself.";
 
 /// Which decode pass a [`DecodeJob`] is — selects the a7 cross-cycle flag and how
 /// the result folds back in. Mirrors the three synchronous entry points exactly:
@@ -6082,6 +6085,9 @@ pub struct Engine {
     /// `set_frequency` (a normal QSY) or `set_operating_mode` — i.e. the moment the operator leaves
     /// APRS — so FM never follows them onto another band/mode.
     aprs_fm: bool,
+    /// The band APRS was put on (`"2m"`, or `"70cm"` for the ISS's UHF channel): `aprs_fm`
+    /// counts on this band alone.
+    aprs_band: &'static str,
     /// The ISS channel's Doppler state ([`aprs_iss`]); live only while `aprs_fm` holds.
     aprs_iss: aprs_iss::AprsIss,
     /// The rig is parked on an FM CHANNEL — a repeater or FM simplex frequency (session-only, never
@@ -6494,6 +6500,8 @@ pub struct AprsHealth {
     /// The ISS channel's Doppler correction, present only while that channel is selected
     /// ([`Engine::aprs_iss_doppler`]).
     pub iss_doppler: Option<aprs_iss::AprsIssDoppler>,
+    /// The channel of the satellite pass APRS is on ([`Engine::aprs_pass_mhz`]), read live.
+    pub pass_mhz: Option<f64>,
 }
 
 /// Below this peak a recovered "frame" cannot be told from the deframer's flag-hunt locking onto
@@ -8663,6 +8671,7 @@ impl Engine {
             aprs_tx_notice: None,
             aprs_msg_seq: 0,
             aprs_fm: false,
+            aprs_band: "2m",
             aprs_iss: aprs_iss::AprsIss::default(),
             fm_channel: false,
             fm_channel_kept: false,
@@ -13573,11 +13582,11 @@ impl Engine {
     pub fn rig_mode_effective(&self) -> String {
         // APRS parks the rig in FM regardless of the operating section it was navigated from — a
         // 2 m packet signal demodulated as USB is garbage, so this is a correctness gate, not a
-        // preference. Gated on STILL being on 2 m: a knob-QSY (`observe_rig_freq`) or a manual
-        // radio switch (`set_active_radio`) that moves off 2 m without clearing the flag can then
+        // preference. Gated on STILL being on APRS's band: a knob-QSY (`observe_rig_freq`) or a manual
+        // radio switch (`set_active_radio`) that moves off it without clearing the flag can then
         // never leave FM forced on another band (the `fm_does_not_follow_the_operator_down_to_hf`
         // invariant). The flag is also cleared by every QSY / section change / radio switch.
-        if self.aprs_fm && self.settings.band.eq_ignore_ascii_case("2m") {
+        if self.aprs_fm && self.settings.band.eq_ignore_ascii_case(self.aprs_band) {
             return self.aprs_mode_word();
         }
         // A repeater/FM-simplex channel parks the rig in FM the same way, from whatever section the
@@ -13691,7 +13700,7 @@ impl Engine {
     /// Reads the SAME state [`Engine::rig_mode_effective`] commands the rig from — `aprs_fm`,
     /// `operating_mode`, `phone_mode`, the dial — so the radio a band+mode routes to can never
     /// disagree with the mode that radio is then put in. In particular both FM gates are mirrored:
-    /// APRS-FM only counts on 2 m, and Phone-FM only at/above 29 MHz (below it FM isn't used, and
+    /// APRS-FM only counts on the band APRS was put on, and Phone-FM only at/above 29 MHz (below it FM isn't used, and
     /// `phone_mode` is one station-wide field that nothing resets on a band change).
     ///
     /// The LINEAR satellite hold (`sat_linear_mode`) has no mirror here, and needs none: this is
@@ -13717,7 +13726,7 @@ impl Engine {
         operating_mode: crate::settings::OperatingMode,
     ) -> crate::settings::RouteMode {
         use crate::settings::{OperatingMode, RouteMode};
-        if self.aprs_fm && band.eq_ignore_ascii_case("2m") {
+        if self.aprs_fm && band.eq_ignore_ascii_case(self.aprs_band) {
             return RouteMode::Fm;
         }
         // Mirrors the `sat_fm` arm of `rig_mode_effective` (see the invariant in this doc
@@ -13765,7 +13774,7 @@ impl Engine {
     /// (`fm_does_not_follow_the_operator_down_to_hf`): the rig is still IN FM, so
     /// [`Engine::rig_mode_effective`] still treats it as a channel context, and the same gates are
     /// used here so the two answer alike. Their gates are coarser than a band — APRS counts on
-    /// 2 m, the FM-channel and FM-bird holds at/above 29 MHz — so while one is set a knob move
+    /// its own band, the FM-channel and FM-bird holds at/above 29 MHz — so while one is set a knob move
     /// anywhere on VHF/UHF is the machinery's. That is the disclosed cost of not clearing them:
     /// the alternative, clearing a hold on a knob QSY, breaks the FM rule above.
     ///
@@ -13775,7 +13784,7 @@ impl Engine {
         self.machinery_park
             .as_deref()
             .is_some_and(|p| p.eq_ignore_ascii_case(band))
-            || (self.aprs_fm && band.eq_ignore_ascii_case("2m"))
+            || (self.aprs_fm && band.eq_ignore_ascii_case(self.aprs_band))
             || (self.fm_channel && dial_mhz >= 29.0)
             || (self.sat_fm() && dial_mhz >= 29.0)
     }
@@ -27306,6 +27315,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
     ///   uplink leg at all: not a beacon (`uplink_centre_hz == 0`) and not a
     ///   SIMPLEX channel — one dial carries both legs there, and a split would
     ///   engage the rig's cross-band satellite mode on a same-band channel.
+    ///
+    /// Neither while APRS is on this very ISS channel: its own correction moves the one dial for
+    /// each leg in turn ([`aprs_iss`]), and two writers must not share it.
     pub fn sat_doppler_legs(&self) -> tempo_core::doppler::Legs {
         let neither = tempo_core::doppler::Legs {
             downlink: false,
@@ -27315,7 +27327,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             return neither;
         };
         let downlink_mhz = st.transponder.downlink_centre_hz as f64 / 1_000_000.0;
-        if self.rig_covers_mhz(downlink_mhz) == Some(false) {
+        if self.rig_covers_mhz(downlink_mhz) == Some(false) || self.aprs_iss_steers_the_pass() {
             return neither;
         }
         tempo_core::doppler::Legs {
@@ -28339,6 +28351,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
                 .unwrap_or_default(),
             band_radio_count: self.settings.radios_covering(&self.settings.band),
             iss_doppler: self.aprs_iss_doppler(),
+            pass_mhz: self.aprs_pass_mhz(),
             ..self.aprs_health.clone()
         }
     }
@@ -28698,8 +28711,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
         Ok(())
     }
 
-    /// Tune the rig for APRS: QSY to `dial_mhz` on 2 m in **FM simplex**, auto-routing to the radio
-    /// mapped for **2 m FM** (the same routing every QSY uses — so a station with a VHF digital rig
+    /// Tune the rig for APRS: QSY to `dial_mhz` (2 m, or 70 cm for the ISS's UHF channel) in **FM
+    /// simplex**, auto-routing to the radio mapped for **that band's FM** (the same routing every QSY uses — so a station with a VHF digital rig
     /// AND an FM rig lands on the FM one, not on whichever covers 2 m first). Distinct from the raw
     /// `set_frequency` the mode dropdowns use because APRS is not a Phone/Digital operating section:
     /// without this the rig kept the previous section's mode (DATA/USB) and a 2 m packet signal never
@@ -28711,8 +28724,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// failure. Unknown coverage (no CAT, caps unreadable) still tunes — the loop's refusal
     /// handling is the backstop.
     pub fn aprs_tune(&mut self, dial_mhz: f64) -> Result<(), String> {
+        let band = match crate::bandplan::band_for_dial(dial_mhz) {
+            Some("70cm") => "70cm",
+            Some("2m") => "2m",
+            _ => {
+                return Err(format!(
+                    "{dial_mhz:.3} MHz is not an APRS frequency: APRS here runs on 2 m and 70 cm."
+                ))
+            }
+        };
         // Judge the radio that would actually be USED. Under band+mode routing that is the
-        // (2 m, FM) decision — `route_radio` returning Some means a DIFFERENT radio takes this
+        // (band, FM) decision — `route_radio` returning Some means a DIFFERENT radio takes this
         // QSY, so the ACTIVE radio's coverage is the wrong question there; blocking on it would
         // break the exact HF+VHF setups the routing exists for. (Pure query: the one-shot
         // `route_intent` is set only after the gate passes, so a refusal cannot leave a stale
@@ -28720,12 +28742,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
         let hands_off_to_a_vhf_radio = !self.settings.radio_pegged
             && self
                 .settings
-                .route_radio("2m", crate::settings::RouteMode::Fm)
+                .route_radio(band, crate::settings::RouteMode::Fm)
                 .is_some();
         if !hands_off_to_a_vhf_radio && self.rig_covers_mhz(dial_mhz) == Some(false) {
             return Err(format!(
                 "This radio doesn't cover {dial_mhz:.3} MHz, so it can't receive RF APRS. \
-                 RF APRS needs a VHF radio; the internet feed works without one."
+                 RF APRS needs a {} radio; the internet feed works without one.",
+                if band == "70cm" { "UHF" } else { "VHF" }
             ));
         }
         // Name the mode class EXPLICITLY for the routing step. `aprs_fm` is still false here (we're
@@ -28741,12 +28764,68 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // MACHINERY provenance: 144.390 is the APRS network's frequency, never "the operator's
         // 2 m dial", and declaring it here banks the dial this tune displaces even when the
         // move is IN-band (146.520 → 144.390 fires no band-change event).
-        self.machinery_tune(dial_mhz, "2m", "FM");
+        self.machinery_tune(dial_mhz, band, "FM");
         self.aprs_fm = true;
-        // The ISS channel (and only it) gets Doppler correction; any other pick ends it.
+        self.aprs_band = band;
+        // An ISS channel (and only one) gets Doppler correction; any other pick ends it.
         self.aprs_iss_select(self.settings.dial_hz());
         self.immediate_retune = true;
         Ok(())
+    }
+
+    /// The APRS screen OPENED with `dial_mhz` as its channel: [`Self::aprs_tune`], unless a
+    /// satellite pass the operator armed has the dial where it put it. That frequency was chosen
+    /// on purpose, so the dial and the hold stay.
+    ///
+    /// "Where it put it" is `sat_mode`: set only when the pick wrote the dial, cleared by any QSY
+    /// since. A hold that moved nothing, or one the operator has tuned away from, does not count.
+    ///
+    /// A packet bird held on one FM channel IS an APRS channel, so APRS takes it up there: FM
+    /// simplex with no tone, and on an ISS channel the two-way Doppler correction. Nothing is
+    /// transmitted and no dial is written, so nothing a QSY disarms needs disarming. Any other
+    /// held bird (a linear one, a cross-band repeater) is left wholly alone; the cockpit says the
+    /// radio is off the APRS channel, and its Tune button takes it there.
+    pub fn aprs_open(&mut self, dial_mhz: f64) -> Result<(), String> {
+        let held = self
+            .sat_tune
+            .as_ref()
+            .filter(|_| self.sat_dial_owner.is_some() && self.sat_mode.is_some())
+            .map(|st| st.transponder);
+        let Some(bird) = held else {
+            return self.aprs_tune(dial_mhz);
+        };
+        if self.aprs_iss_steers_the_pass() {
+            return Ok(()); // already on it: its correction, and a packet waiting on it, go on
+        }
+        let down_hz = bird.downlink_centre_hz;
+        let packet = bird.is_simplex() || aprs_iss::is_iss_channel(down_hz);
+        let band = crate::bandplan::band_for_dial(down_hz as f64 / 1e6)
+            .filter(|b| matches!(*b, "2m" | "70cm") && b.eq_ignore_ascii_case(&self.settings.band));
+        let (true, true, Some(band)) = (packet, self.sat_fm(), band) else {
+            return Ok(());
+        };
+        self.remote_aprs_hold = None;
+        self.aprs_fm = true;
+        self.aprs_band = band;
+        self.aprs_iss_select(down_hz);
+        // One dial, both ways: a split left standing would send the packet elsewhere.
+        if self.split_tx_mhz.is_some() || self.split_unknown {
+            self.request_split(None);
+        }
+        self.immediate_retune = true;
+        Ok(())
+    }
+
+    /// The channel (MHz) of the satellite pass APRS is on, while one is held and the dial is still
+    /// within a pass's Doppler of it: the APRS cockpit shows it as its channel. `None` otherwise.
+    pub fn aprs_pass_mhz(&self) -> Option<f64> {
+        let st = self
+            .sat_tune
+            .as_ref()
+            .filter(|_| self.aprs_fm && self.sat_dial_owner.is_some())?;
+        let down_hz = st.transponder.downlink_centre_hz;
+        (self.settings.dial_hz().abs_diff(down_hz) <= APRS_PASS_SPAN_HZ)
+            .then_some(down_hz as f64 / 1e6)
     }
 
     /// Tune the rig to an FM repeater: QSY to its OUTPUT on FM, with the machine's exact shift,

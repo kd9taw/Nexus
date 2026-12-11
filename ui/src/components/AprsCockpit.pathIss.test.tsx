@@ -124,6 +124,20 @@ describe('the ISS on the channel picker', () => {
     expect(pathBox().value).toBe('WIDE2-1')
   })
 
+  it('is offered on 70 cm too, and picking it tunes and pins 437.825', async () => {
+    const { tuned } = await mount({ aprsChannelMhz: 144.39, mygrid: 'EN52', aprsPath: ['WIDE2-1'] })
+    const uhf = Array.from(channelSelect().options).find((o) => o.value === '437.825')
+    expect(uhf?.textContent).toMatch(/ISS \(space station\)/)
+    fireEvent.change(channelSelect(), { target: { value: '437.825' } })
+    await settle()
+    expect(tuned).toEqual([144.39, 437.825])
+    const calls = vi.mocked(setSettings).mock.calls
+    const written = calls[calls.length - 1][0] as unknown as Record<string, unknown>
+    expect(written.aprsChannelMhz).toBe(437.825)
+    expect(written.aprsPath, 'the path stays the operator’s').toEqual(['WIDE2-1'])
+    expect(issHint()).not.toBeNull()
+  })
+
   it('the picker tooltip says the pass shifts the frequency when the ISS is selected', async () => {
     await mount({ aprsChannelMhz: 145.825, mygrid: 'EN52', aprsPath: ['ARISS'] })
     expect(channelSelect().title).toMatch(/Doppler/)
