@@ -13871,7 +13871,12 @@ fn us_state_hint_from(
     // grouping is `propagation::dxcc::is_us_state_entity`, the same three names
     // `tempo_core::diagnostics` groups a logged QSO by. An UNRESOLVABLE call falls through to
     // the old behaviour: the entity has said nothing, so it overrules nothing.
-    if let Some(entity) = propagation::dxcc::resolve(call).map(|d| d.entity) {
+    // A station at sea or in the air is in no state: not its licence's, and not a border grid's.
+    let entity = propagation::dxcc::resolve(call).map(|d| d.entity);
+    if entity.is_none() && propagation::dxcc::at_sea_or_in_air(call) {
+        return None;
+    }
+    if let Some(entity) = entity {
         if let Some(st) = propagation::dxcc::state_for_entity(entity) {
             return Some((st.to_string(), License));
         }
@@ -13926,8 +13931,10 @@ fn subdivision_hint(call: &str, grid: Option<&str>) -> Option<String> {
 /// `the_fill_job_asks_for_a_state_wherever_the_hint_can_give_one`.
 fn subdivision_applies(call: &str) -> bool {
     propagation::province_for_call(call).is_some()
-        || propagation::dxcc::resolve(call)
-            .is_none_or(|d| propagation::dxcc::is_us_state_entity(d.entity) || d.entity == "Canada")
+        || propagation::dxcc::resolve(call).map_or_else(
+            || !propagation::dxcc::at_sea_or_in_air(call),
+            |d| propagation::dxcc::is_us_state_entity(d.entity) || d.entity == "Canada",
+        )
 }
 
 /// The country a contact's call places it in: cty.dat's entity name. THE country resolver — the
@@ -14392,7 +14399,9 @@ async fn fetch_cty() -> Result<CtyStatus, String> {
 /// ⚠️ **Both halves come from ONE resolve.** Reading the entity from one call and the
 /// continent from another would let a portable call be placed twice, two ways.
 fn contest_place_call(call: &str) -> Option<tempo_core::contest::CallLocation> {
-    let info = propagation::dxcc::resolve(call)?;
+    // A /MM or /AM station is scored from its home call's country, as it always was: unplaced, it
+    // would score no points at all in a contest that prices a contact by country.
+    let info = propagation::dxcc::resolve_home(call)?;
     // A continent-less row cannot answer the question a relation asks, and `""` would
     // compare equal to another `""` and read as "same continent". Unplaced is the honest
     // answer.
@@ -14455,7 +14464,7 @@ fn contest_stats_places(calls: Vec<String>, event: String) -> Vec<Option<Contest
     calls
         .iter()
         .map(|call| {
-            let info = propagation::dxcc::resolve(call)?;
+            let info = propagation::dxcc::resolve_home(call)?;
             Some(ContestStatsPlace {
                 entity: tempo_core::contest::counted_country(info.entity, wae),
                 lat: info.lat,
@@ -61842,6 +61851,23 @@ mod tests {
             super::us_state_hint("KH6ABC", None),
             Some(("HI".to_string(), License))
         );
+        // At sea or in the air is in no state, whatever the licence or a coastal grid says.
+        for call in ["W9XYZ/MM", "KH6ABC/AM", "DL1ABC/MM"] {
+            assert_eq!(super::us_state_hint(call, Some("EN52")), None, "{call}");
+            assert!(!super::subdivision_applies(call), "{call}");
+        }
+    }
+
+    /// The contest scorer places a rover, a lighthouse or a Field Day call at home, and a station
+    /// at sea where it always did.
+    #[test]
+    fn a_contest_places_a_call_by_its_country_not_by_its_operating_suffix() {
+        let entity = |call| super::contest_place_call(call).map(|l| l.entity);
+        for call in ["W9XYZ/R", "W9XYZ/LH", "W9XYZ/FD", "W9XYZ/MM"] {
+            assert_eq!(entity(call), Some("United States"), "{call}");
+        }
+        assert_eq!(entity("G3ABC/EA8/P"), Some("Canary Islands"));
+        assert_eq!(entity("W9XYZ/VE3"), Some("Canada"));
     }
 
     /// #180: a QSL-sent mark could not be undone. Sending is once-only, so a mis-click made

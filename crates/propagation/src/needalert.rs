@@ -471,7 +471,19 @@ pub fn score_heard(
     // ([`crate::dxped::LogNeeds::add_qso`]) — and by its call through cty.dat where the record
     // carries neither, a WAE area as the entity it belongs to (heard, a WAE area earns no DXCC
     // tag below).
-    let info = dxcc::resolve(call)?;
+    // A station at sea or in the air is in no entity and no known zone, but the grid square it
+    // is in can still be a new one.
+    let info = dxcc::resolve(call).or_else(|| {
+        dxcc::at_sea_or_in_air(call).then_some(dxcc::DxccInfo {
+            entity: "At sea or in the air",
+            lat: 0.0,
+            lon: 0.0,
+            cq_zone: 0,
+            cont: "",
+            is_dxcc: false,
+            dxcc: None,
+        })
+    })?;
     let mut tags: Vec<NeedTag> = Vec::new();
     // Set when a zone/grid/state axis is worked-but-unconfirmed; folded into a SINGLE Confirm
     // tag after the axes are scored (the DXCC path emits its own Confirm — don't double it).
@@ -2882,13 +2894,36 @@ mod tests {
         assert_eq!(a.tags[0], NeedTag::NewEntity); // entity outranks zone
     }
 
+    /// A ship is in no country and no known zone, so it is neither a new one nor a new zone; the
+    /// grid it is in is still a new grid.
+    #[test]
+    fn a_ship_is_a_new_grid_and_nothing_else() {
+        let n = LogNeeds::new();
+        let ship = |grid| {
+            score(
+                "KD9TAW/MM",
+                "6m",
+                "FT8",
+                grid,
+                Some("IL"),
+                &n,
+                n.worked_zones(),
+                n.worked_grids(),
+                &HashSet::new(),
+            )
+        };
+        let a = ship(Some("EL58")).expect("a new grid");
+        assert_eq!(a.tags, [NeedTag::NewGrid], "{a:?}");
+        assert!(ship(None).is_none());
+    }
+
     #[test]
     fn rare_needed_grid_boosts_priority_and_stamps_rarity() {
         let n = LogNeeds::new(); // empty log — everything is needed
                                  // RR73 (yes, really): an all-water Arctic grid → UltraRare. A needed
                                  // ultra-rare grid must outrank a plain grid need but not a new entity.
         let a = score(
-            "R7AB/MM",
+            "R7AB",
             "20m",
             "FT8",
             Some("RR73"),
