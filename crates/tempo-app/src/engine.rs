@@ -4050,6 +4050,10 @@ struct StalledQso {
     station_callsign: Option<String>,
 }
 
+/// How long after a contact last moved on a spot of its station is still the contact's, in seconds:
+/// the overs that close it and the fold that logs it, and no time to reach another park.
+const PARK_SPOT_GRACE_SECS: u64 = 120;
+
 /// Where and in what mode a finished contact was made, kept when a tier change comes before Log
 /// QSO with Auto-log and the popup both off ([`Engine::qso_made_on`]). It names its contact, by
 /// call and by the contact's identity (`Engine::qso_log_epoch`), so it can never stamp another.
@@ -4633,6 +4637,10 @@ pub struct Engine {
     pending_log_identity: std::sync::Arc<()>,
     pending_log_epoch: u64,
     qso_log_epoch: u64,
+    /// When the current contact last moved on, unix seconds: its start, then each step of its
+    /// sequence. Log QSO can be pressed long after, and its spotted park is the one of this
+    /// moment ([`Self::built_qso`]). Nothing else reads it.
+    qso_moved_unix: u64,
     /// Whether the active QSO has already been auto-logged (so it logs exactly
     /// once when the sequencer reaches `Done`). Reset when a new QSO starts.
     qso_logged: bool,
@@ -8300,6 +8308,7 @@ impl Engine {
             pending_log_identity: std::sync::Arc::new(()),
             pending_log_epoch: 0,
             qso_log_epoch: remote_logging::next_identity(),
+            qso_moved_unix: now_unix_secs(),
             qso_logged: false,
             station_profile_return_kept: None,
             qso_start_unix: None,
@@ -19874,9 +19883,10 @@ impl Engine {
     }
 
     /// A contact the FT8/FT4 engine built ([`HeldQso::built`]), with the one park its station is
-    /// live-spotted at (operator decision, 2026-12-11). Asked as the contact is built, when the
-    /// spots are the ones it was made under: a confirm, or a press of Log QSO, can come after the
-    /// activator has moved on. Logging only: the contact is already finished, and neither the
+    /// live-spotted at (operator decision, 2026-12-11). Asked as the contact is built, before any
+    /// confirm. A press of Log QSO can still build it long after the contact, when the activator
+    /// may have moved on, so a spot made [`PARK_SPOT_GRACE_SECS`] or more after the contact last
+    /// moved on names nothing. Logging only: the contact is already finished, and neither the
     /// sequencer nor the transmitter reads this.
     fn built_qso(&self, rec: QsoRecord, grid_source: GridSource) -> HeldQso {
         HeldQso {
@@ -19896,7 +19906,10 @@ impl Engine {
             call: &rec.call,
             band: &rec.band,
             mode: &rec.mode,
-            ended_unix: rec.time_off_unix.unwrap_or(rec.when_unix),
+            ended_unix: rec
+                .time_off_unix
+                .unwrap_or(rec.when_unix)
+                .min(self.qso_moved_unix.saturating_add(PARK_SPOT_GRACE_SECS)),
         })?;
         let (program, reference) =
             crate::station::hunted_reference(&park.program, &park.reference).ok()?;
@@ -22968,11 +22981,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
         tempo_core::logbook::offer::take_island_pick(&mut held, island_pick);
         self.replace_pending_log(None); // pops it, promoting whatever was waiting
         self.persist_pending_qso(); // journals what is left — this one is in the log now
-                                    // The popup's park: what the spot named, unless the operator took it out there, or the
-                                    // call was corrected and the spot was another station's.
+
+        // The popup's park: what the spot named, unless the operator took it out there, or the
+        // call was corrected and the spot was another station's.
         let spotted_park = was.spotted_park.filter(|_| {
             rec.ota.their_ref.is_some()
-                && tempo_core::message::same_call(&held.call, &was.record.call)
+                && crate::station::same_station_place(&held.call, &was.record.call)
         });
         self.log_held_qso(held, was.gridless || dropped, spotted_park);
         true
@@ -38285,6 +38299,9 @@ contact yourself."
                 station.observe_dual_frames(dual_frames);
                 sequence_advanced = station.state != state_before;
                 self.ft_seq_moved = sequence_advanced || station.outgoing() != next_before;
+                if sequence_advanced {
+                    self.qso_moved_unix = now_unix_secs();
+                }
                 // Quiet-finish (hound) completion sends NOTHING after the Fox's
                 // RR73 — so the stock "disable TX after 73" one-shot in the TX
                 // path never fires. Arm it here instead: the service loop drops

@@ -353,6 +353,11 @@ fn a_call_corrected_in_the_popup_drops_the_park() {
     let mut e = waiting();
     confirm(&mut e, |r| r.call = "W8OHX".into());
     assert_eq!(logged_park(&e, "W8OHX"), None);
+
+    // So is the same operator in another country.
+    let mut e = waiting();
+    confirm(&mut e, |r| r.call = "VE3/W8OH".into());
+    assert_eq!(logged_park(&e, "VE3/W8OH"), None);
 }
 
 /// A hunt pending for the station when it is confirmed wins there too, and the popup does not
@@ -423,4 +428,88 @@ fn remotes_confirm_logs_the_park() {
     };
     let _ = e.confirm_pending_log_for_sync(pending, edits);
     assert_eq!(logged_park(&e, A), pota("US-0001"));
+}
+
+// ── Logged late: the spots are asked about the moment the contact last moved on ─────────────
+
+/// Ten minutes go by after the contact's last step, and the activator is spotted at US-0777 in the
+/// last of them. The feed holds that spot alone, and names it only for a contact that ended after
+/// it, as the command layer's reading does.
+fn moves_on(mut e: Engine) -> Engine {
+    e.qso_moved_unix -= 600;
+    let spotted = now_unix_secs() - 60;
+    e.set_park_at_log(move |c| (c.ended_unix >= spotted).then(|| park("POTA", "US-0777", &[])));
+    e
+}
+
+/// With Auto-log and the popup both off, a finished contact stays the current one until Log QSO
+/// is pressed. TIME_OFF is the press, as before; the park is never the one they went to since.
+#[test]
+fn log_qso_pressed_late_never_takes_the_park_they_moved_to() {
+    let finished = || {
+        let mut e = unspotted();
+        e.settings.auto_log = false;
+        work(&mut e, A, 1);
+        e
+    };
+    let mut e = moves_on(finished());
+    assert!(e.log_current_qso());
+    assert_eq!(logged_park(&e, A), None, "Log QSO");
+
+    let mut e = moves_on(finished());
+    let _ = e.log_current_qso_for_sync();
+    assert_eq!(logged_park(&e, A), None, "Remote's Log QSO");
+
+    let mut e = moves_on(finished());
+    e.call_station("N0OTH");
+    assert!(e.log_current_qso());
+    assert_eq!(logged_park(&e, A), None, "set aside by a late click");
+
+    let mut e = unspotted();
+    e.call_station(A);
+    e.ingest_decodes_for_test(&[dec_snr("K2DEF W8OH -10", -7)], 1);
+    let mut e = moves_on(e);
+    assert!(e.log_current_qso());
+    assert_eq!(logged_park(&e, A), None, "one whose roger never came");
+
+    // CONTROL: pressed a minute and a half after the last step, half a minute after which the
+    // spot came, it is the contact's.
+    let mut e = moves_on(finished());
+    e.qso_moved_unix += 510;
+    assert!(e.log_current_qso());
+    assert_eq!(logged_park(&e, A), pota("US-0777"));
+}
+
+/// Each step of the contact moves the time on: one that took ten minutes is not a late press.
+#[test]
+fn a_slow_contact_still_takes_its_park() {
+    let mut e = unspotted();
+    e.call_station(A);
+    let mut e = moves_on(e);
+    finish(&mut e, A, 1);
+    assert_eq!(logged_park(&e, A), pota("US-0777"));
+
+    // Nor is the next station called, from the call on.
+    let mut e = moves_on(unspotted());
+    e.call_station(B);
+    let rec = e.qso_record(B.into(), None, None);
+    let named = e.built_qso(rec, GridSource::LookedUp).spotted_park;
+    assert_eq!(named, Some(park("POTA", "US-0777", &[])));
+}
+
+/// A call corrected from Remote to the same operator in another country is not at that park.
+#[test]
+fn remotes_corrected_call_drops_a_park_in_another_country() {
+    for (corrected, want) in [("VE3/W8OH", None), ("W8OH/P", pota("US-0001"))] {
+        let mut e = waiting();
+        let pending = e.pending_log_identity().unwrap();
+        let edits = remote_logging::PendingLogEdits {
+            call: corrected.into(),
+            grid: None,
+            rst_sent: Some("-07".into()),
+            rst_rcvd: Some("-10".into()),
+        };
+        let _ = e.confirm_pending_log_for_sync(pending, edits);
+        assert_eq!(logged_park(&e, corrected), want, "{corrected}");
+    }
 }

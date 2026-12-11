@@ -37575,14 +37575,25 @@ fn sole_live_activation(
     }
 }
 
+/// Whether a spot's comment is the activator signing off: QRT, as a word.
+fn says_qrt(spot: &propagation::OtaSpot) -> bool {
+    spot.comment.as_deref().is_some_and(|c| {
+        c.split(|ch: char| !ch.is_alphanumeric())
+            .any(|word| word.eq_ignore_ascii_case("QRT"))
+    })
+}
+
 /// The park or summit a finished FT contact is logged with when no hunt is pending for its station
-/// (operator decision, 2026-12-11): the ONE activation that station is live at, by the same
-/// reading the Needed board's PARK chip and a roster call take ([`live_ota_spots`],
-/// [`live_activations`]), so the park logged is the park shown.
+/// (operator decision, 2026-12-11): the ONE activation that station is live at, named by a spot the
+/// Needed board's PARK chip and a roster call read too ([`live_ota_spots`], [`live_activations`]).
 ///
-/// Nobody looks at this first, as they do at a call they start, so a spot of it must ALSO match the
-/// contact: on its band, in its kind of mode (read as the Needed board reads a spot's), and made
-/// before the contact ended and within [`OTA_ACTIVE_SECS`] of it. That is what keeps off a station
+/// Nobody looks at this first, as they do at a call they start, so it reads the spots more strictly
+/// than those two. A feed that has stopped answering names nothing, and its spots of the last hour
+/// still count against there being only one. A sign-off ([`says_qrt`]) ends every spot of the
+/// station made up to then, whichever feed it is in: SOTA's keeps the earlier ones beside it. And a
+/// spot must ALSO match the contact: of the station where it was worked
+/// ([`tempo_app::station::same_station_place`]), on its band, in its kind of mode (read as the
+/// Needed board reads a spot's), and made before the contact ended and within [`OTA_ACTIVE_SECS`] of it. That is what keeps off a station
 /// spotted on phone an hour ago that has gone home and is on FT8, and a contact logged late from
 /// taking the park the activator moved to since. A spot with no time cannot say, so it names none.
 ///
@@ -37598,8 +37609,27 @@ fn spotted_park_at_log(
         return None;
     }
     let cache = ota_cache.lock().ok()?;
+    let recent = |sp: &propagation::OtaSpot| {
+        sp.spot_time_unix
+            .is_some_and(|t| now.saturating_sub(t) <= OTA_ACTIVE_SECS)
+    };
+    let of_station = || {
+        cache
+            .values()
+            .flat_map(|(_, v)| v.iter())
+            .filter(|sp| tempo_core::message::same_call(&sp.activator, contact.call))
+    };
+    // A sign-off with no time of its own may be the latest word.
+    let signed_off = of_station()
+        .filter(|sp| says_qrt(sp))
+        .map(|sp| sp.spot_time_unix.unwrap_or(i64::MAX))
+        .max();
+    let on_air = |sp: &propagation::OtaSpot| {
+        signed_off.is_none_or(|off| sp.spot_time_unix.is_none_or(|t| t > off))
+    };
     let spots: Vec<&propagation::OtaSpot> = live_ota_spots(&cache, now)
-        .filter(|sp| tempo_core::message::same_call(&sp.activator, contact.call))
+        .chain(of_station().filter(|sp| recent(sp)))
+        .filter(|sp| on_air(sp))
         .collect();
     let live = live_activations(spots.iter().copied(), contact.call);
     let [(program, reference)] = live.as_slice() else {
@@ -37607,7 +37637,10 @@ fn spotted_park_at_log(
     };
     let ended = contact.ended_unix as i64;
     let mode = propagation::ModeClass::from_adif(contact.mode);
-    let spot = spots.iter().find(|sp| {
+    let spot = live_ota_spots(&cache, now).find(|sp| {
+        if !on_air(sp) || !tempo_app::station::same_station_place(&sp.activator, contact.call) {
+            return false;
+        }
         let mhz = sp.freq_khz / 1000.0;
         propagation::Band::from_mhz(mhz)
             .is_some_and(|b| b.label().eq_ignore_ascii_case(contact.band))
@@ -76021,6 +76054,117 @@ mod tests {
             ended_unix: now as u64,
         };
         assert_eq!(crate::spotted_park_at_log(&cache, asked, now), None);
+    }
+
+    /// A spot that says QRT is the activator signing off, and it is the freshest spot of them.
+    /// Whoever closes and then calls CQ from home is not at the park.
+    #[test]
+    fn a_station_that_signed_off_names_no_park() {
+        let said = |program: &str, reference: &str, age: i64, comment: &str| {
+            let mut sp = ft8_spot(program, reference, age);
+            sp.comment = Some(comment.into());
+            sp
+        };
+        for comment in [
+            "QRT",
+            "qrt tnx all",
+            "FT8, QRT.",
+            "[SOTA Spotter] Now QRT/73",
+        ] {
+            for (program, reference) in [
+                ("POTA", "US-0001"),
+                ("SOTA", "W7A/MN-001"),
+                ("WWFF", "KFF-0001"),
+            ] {
+                let row = [said(program, reference, 60, comment)];
+                assert_eq!(park_of(&[(program, &row)]), None, "{program} {comment}");
+            }
+        }
+        // SOTA's feed keeps the summit's earlier spots beside the sign-off.
+        let summit = [
+            said("SOTA", "W7A/MN-001", 60, "QRT"),
+            said("SOTA", "W7A/MN-001", 600, "calling CQ"),
+        ];
+        assert_eq!(park_of(&[("SOTA", &summit)]), None, "spotted earlier");
+        // Closed in one programme's list, they have closed in the other's older spot too.
+        let park = [said("POTA", "US-0001", 600, "")];
+        let closed = [said("SOTA", "W7A/MN-001", 60, "QRT")];
+        assert_eq!(park_of(&[("POTA", &park), ("SOTA", &closed)]), None);
+        // A sign-off with no time of its own could be the latest word.
+        let mut untimed = said("SOTA", "W7A/MN-001", 60, "QRT");
+        untimed.spot_time_unix = None;
+        assert_eq!(park_of(&[("POTA", &park), ("SOTA", &[untimed])]), None);
+        // CONTROLS: spotted again since is on the air again, at that place and no other; and the
+        // letters inside another word are no sign-off.
+        let back = [
+            said("POTA", "US-0001", 600, "QRT"),
+            said("POTA", "US-0002", 60, "back on"),
+        ];
+        assert_eq!(park_of(&[("POTA", &back)]), named("POTA", "US-0002"));
+        // Back on another band: the spot they ended is not the contact's, with the new park's name.
+        let mut elsewhere = said("POTA", "US-0002", 60, "");
+        elsewhere.freq_khz = 7_074.0;
+        let moved = [said("POTA", "US-0001", 600, "QRT"), elsewhere];
+        assert_eq!(park_of(&[("POTA", &moved)]), None);
+        for comment in ["", "QRTX 5", "QRV FT8"] {
+            let row = [said("POTA", "US-0001", 60, comment)];
+            assert_eq!(
+                park_of(&[("POTA", &row)]),
+                named("POTA", "US-0001"),
+                "{comment}"
+            );
+        }
+    }
+
+    /// The same operator signing from another country or at sea is somewhere else.
+    #[test]
+    fn the_same_operator_elsewhere_takes_no_park() {
+        let at = |spotted: &str, worked: &str| {
+            let mut sp = ft8_spot("POTA", "US-0001", 60);
+            sp.activator = spotted.into();
+            park_of_contact(&[("POTA", &[sp])], worked, "20m", "FT8", 0)
+        };
+        for elsewhere in [
+            "KH6/K1ABC",
+            "VE3/K1ABC",
+            "K1ABC/VE3",
+            "K1ABC/MM",
+            "K1ABC/AM",
+        ] {
+            assert_eq!(at("K1ABC", elsewhere), None, "worked as {elsewhere}");
+            assert_eq!(at(elsewhere, "K1ABC"), None, "spotted as {elsewhere}");
+            assert_eq!(at(elsewhere, elsewhere), named("POTA", "US-0001"), "both");
+        }
+        assert_eq!(at("KH6/K1ABC", "VE3/K1ABC"), None);
+        for same in ["K1ABC/P", "K1ABC/7", "K1ABC/M", "K1ABC/QRP", "<K1ABC>"] {
+            assert_eq!(at("K1ABC", same), named("POTA", "US-0001"), "{same}");
+            assert_eq!(at(same, "K1ABC/P"), named("POTA", "US-0001"), "{same}");
+        }
+    }
+
+    /// A feed that stopped answering cannot name a park, and the one it last had still says the
+    /// station is at two.
+    #[test]
+    fn a_stopped_feed_still_makes_two_references() {
+        let park = [ft8_spot("POTA", "US-0001", 900)];
+        let summit = [ft8_spot("SOTA", "W7A/MN-001", 900)];
+        let cache = hunter_cache(&[("POTA", &park), ("SOTA", &summit)]);
+        let now = crate::now_unix();
+        cache.lock().unwrap().get_mut("SOTA").unwrap().0 = now - 601;
+        let ask = || {
+            let asked = tempo_app::station::ContactForPark {
+                call: "K1ABC",
+                band: "20m",
+                mode: "FT8",
+                ended_unix: now as u64,
+            };
+            crate::spotted_park_at_log(&cache, asked, now).map(|p| (p.program, p.reference))
+        };
+        assert_eq!(ask(), None);
+        // CONTROL: once that spot is over an hour old it says nothing.
+        cache.lock().unwrap().get_mut("SOTA").unwrap().1[0].spot_time_unix =
+            Some(now - crate::OTA_ACTIVE_SECS - 1);
+        assert_eq!(ask(), named("POTA", "US-0001"));
     }
 
     /// The contact's state comes from the park the spot names, as a hunt's does.

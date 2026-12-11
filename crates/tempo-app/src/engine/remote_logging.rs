@@ -443,6 +443,7 @@ impl Engine {
     pub(super) fn reset_qso_log_identity(&mut self) {
         self.qso_logged = false;
         self.qso_log_epoch = next_identity();
+        self.qso_moved_unix = super::now_unix_secs();
         self.roger_click = None;
         self.queued_73_click = None;
     }
@@ -634,7 +635,7 @@ impl Engine {
         let spotted_park = pending
             .spotted_park
             .clone()
-            .filter(|_| tempo_core::message::same_call(&record.call, &pending.record.call));
+            .filter(|_| crate::station::same_station_place(&record.call, &pending.record.call));
         let outcome = self.log_qso_inner(
             record,
             true,

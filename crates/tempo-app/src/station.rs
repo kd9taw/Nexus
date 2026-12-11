@@ -2602,6 +2602,25 @@ pub(crate) fn hunted_reference(
     Ok((prog.code(), r))
 }
 
+/// Whether `a` and `b` are one station at one place, for the park a spot of one gives a contact with
+/// the other: the same base call, and every other part of the call the same but what any station
+/// signs where it is licensed (/P, /M, /QRP, a call-area digit). KH6/K1ABC, K1ABC/VE3 and K1ABC/MM
+/// are somewhere K1ABC is not.
+pub fn same_station_place(a: &str, b: &str) -> bool {
+    let elsewhere = |call: &str| -> Vec<String> {
+        let base = tempo_core::message::base_call(call);
+        tempo_core::message::unhash_call(call)
+            .trim()
+            .to_ascii_uppercase()
+            .split('/')
+            .filter(|part| *part != base && !matches!(*part, "P" | "M" | "QRP"))
+            .filter(|part| !(part.len() == 1 && part.as_bytes()[0].is_ascii_digit()))
+            .map(str::to_string)
+            .collect()
+    };
+    tempo_core::message::same_call(a, b) && elsewhere(a) == elsewhere(b)
+}
+
 /// The park or summit a finished FT contact takes from the station's live spot, when the log has
 /// no better answer: the same four facts a pending hunt carries ([`StationCore::pending_hunt`])
 /// less the time, which the spot was already judged by. Serialized only into the confirm popup's
