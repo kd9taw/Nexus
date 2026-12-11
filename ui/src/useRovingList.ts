@@ -5,13 +5,26 @@
 // The list is ONE Tab stop; ArrowUp/Down (and Home/End) move focus between
 // rows without leaving the list; Enter/Space activate the focused row. A row is
 // the tab stop when its index === active (all others tabIndex=-1). Focus is
-// moved imperatively to the active row's DOM node when the user arrows, so the
+// moved imperatively to the row's DOM node when the user arrows, so the
 // screen reader announces each row as it lands.
 //
-// Mouse and keyboard stay in sync: clicking a row (or the list re-sorting under
-// a stable selection) can set `active` from outside via `setActive`.
+// THE ROW IS THE ELEMENT, NEVER THE INDEX. These lists change under the
+// operator (a decode lands, a need clears, a sort moves) while DOM focus stays
+// on the row ELEMENT, so a remembered index soon names a different station —
+// and in the FT lists Shift+Enter TRANSMITS to it. So every key asks which row
+// the keyboard is really on (`rowOf`), and after every render the tab stop
+// follows its element to wherever the list has moved it. Hosts must key their
+// rows by what the row IS, so a row keeps its element as it moves.
+//
+// WHEN THE FOCUSED ROW LEAVES, no row has the keyboard: Enter/Space do nothing
+// rather than act on a neighbour. Focus goes to the list itself (it would
+// otherwise fall to <body>, where no arrow reaches the list), and the place is
+// kept: ArrowDown takes the row now standing there, ArrowUp the one before it.
+//
+// Mouse and keyboard stay in sync: clicking a row can set `active` from outside
+// via `setActive`.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 export interface RovingList {
   /** Index that currently holds the tab stop (-1 = none focused yet). */
@@ -38,20 +51,46 @@ export function useRovingList(
   count: number,
   onActivate: (index: number, mods: { shift: boolean; alt: boolean }) => void,
 ): RovingList {
-  const [active, setActive] = useState(-1)
+  const [index, setIndex] = useState(-1)
   const rows = useRef<(HTMLElement | null)[]>([])
-  // Set when a keyboard move should also pull DOM focus (a pointer-driven
-  // active change must NOT steal focus back to the list).
-  const focusWanted = useRef(false)
+  // The row holding the tab stop. Null with `index` >= 0: that row has left, and
+  // `index` is the place it left.
+  const activeEl = useRef<HTMLElement | null>(null)
+  // The list whose focused row is being taken out of it, for the render that does so.
+  const orphaned = useRef<HTMLElement | null>(null)
 
-  // Keep the tab stop valid as the list shrinks/grows.
-  useEffect(() => {
-    if (active >= count) setActive(count - 1)
-  }, [count, active])
+  const setActive = useCallback((i: number) => {
+    activeEl.current = rows.current[i] ?? null
+    setIndex(i)
+  }, [])
 
-  useEffect(() => {
-    if (focusWanted.current && active >= 0) {
-      const el = rows.current[active]
+  // After every render: the tab stop follows its row (see the header).
+  useLayoutEffect(() => {
+    const list = orphaned.current
+    orphaned.current = null
+    if (count === 0) {
+      activeEl.current = null
+      if (index !== -1) setIndex(-1)
+    } else if (activeEl.current) {
+      const at = rows.current.indexOf(activeEl.current)
+      if (at >= 0) {
+        if (at !== index) setIndex(at)
+        return
+      }
+      activeEl.current = null
+    }
+    if (!list?.isConnected) return
+    const had = document.activeElement
+    if (had && had !== document.body) return
+    if (!list.hasAttribute('tabindex')) list.tabIndex = -1
+    list.focus({ preventScroll: true })
+  })
+
+  const move = useCallback(
+    (to: number) => {
+      const n = Math.max(0, Math.min(count - 1, to))
+      setActive(n)
+      const el = rows.current[n]
       // preventScroll: a bare focus() makes the browser reveal the row by
       // walking the WHOLE ancestor chain — panning overflow:hidden cockpit
       // boxes that have no scrollbar and no wheel path back, so the cockpit
@@ -65,27 +104,21 @@ export function useRovingList(
       // no scrollIntoView, hence the optional call.)
       el?.focus({ preventScroll: true })
       el?.scrollIntoView?.({ block: 'nearest' })
-      focusWanted.current = false
-    }
-  }, [active])
-
-  const move = useCallback(
-    (to: number) => {
-      const n = Math.max(0, Math.min(count - 1, to))
-      focusWanted.current = true
-      setActive(n)
     },
-    [count],
+    [count, setActive],
   )
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (count === 0) return
-      const cur = active < 0 ? 0 : active
+      // The row the keyboard is on; -1 on the list itself or a header control.
+      const at = rows.current.findIndex((el) => el?.contains(e.target as Node))
+      const left = at < 0 && index >= 0 && !activeEl.current
+      const cur = at >= 0 ? at : Math.max(0, index)
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault()
-          move(cur + 1)
+          move(left ? cur : cur + 1)
           break
         case 'ArrowUp':
           e.preventDefault()
@@ -101,15 +134,18 @@ export function useRovingList(
           break
         case 'Enter':
         case ' ':
-          if (active >= 0) {
+          if (at >= 0) {
             e.preventDefault()
-            onActivate(active, { shift: e.shiftKey, alt: e.altKey })
+            onActivate(at, { shift: e.shiftKey, alt: e.altKey })
           }
           break
       }
     },
-    [active, count, move, onActivate],
+    [index, count, move, onActivate],
   )
+
+  // A row that left from the end leaves a place past it: the last row stands in.
+  const active = Math.min(index, count - 1)
 
   const rowProps = useCallback(
     (i: number) => ({
@@ -117,14 +153,17 @@ export function useRovingList(
       // yet chosen) so Tab reaches the list in a single stop.
       tabIndex: i === (active < 0 ? 0 : active) ? 0 : -1,
       ref: (el: HTMLElement | null) => {
+        // React lets go of a row's ref before it takes the row out of the page, so
+        // the keyboard is still on it here (and it gets it back if it only moved).
+        const was = rows.current[i]
+        if (!el && was && was === activeEl.current && was.contains(document.activeElement))
+          orphaned.current = was.parentElement
         rows.current[i] = el
       },
-      onFocus: () => {
-        if (active !== i) setActive(i)
-      },
+      onFocus: () => setActive(i),
       onClick: () => setActive(i),
     }),
-    [active],
+    [active, setActive],
   )
 
   return { active, containerProps: { onKeyDown }, rowProps, setActive }

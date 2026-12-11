@@ -137,3 +137,19 @@ describe('#510 a pointerdown holds the roster order for about a second', () => {
     expect(order()).toEqual(['K2BBB'])
   })
 })
+
+describe('the keyboard works the focused row, wherever a batch has moved it', () => {
+  it('Shift+Enter after a re-sort, and nothing once the station has left', () => {
+    const onCall = vi.fn()
+    const { rerender } = render(roster([station('K1AAA', -5), station('K2BBB', -15)], onCall))
+    act(() => dataRows()[1].focus())
+    rerender(roster([station('K1AAA', -15), station('K2BBB', -5), station('K3CCC', 0)], onCall))
+    expect(order()).toEqual(['K3CCC', 'K2BBB', 'K1AAA'])
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', shiftKey: true })
+    expect(onCall.mock.calls.map((c) => c[0])).toEqual(['K2BBB'])
+    rerender(roster([station('K1AAA', -15), station('K3CCC', 0)], onCall))
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', shiftKey: true })
+    fireEvent.keyDown(grid(), { key: 'Enter', shiftKey: true })
+    expect(onCall).toHaveBeenCalledTimes(1)
+  })
+})

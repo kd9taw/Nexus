@@ -173,11 +173,30 @@ describe('the widget', () => {
     const r = await draw({ onCall })
     const list = r.container.querySelector<HTMLElement>('.nb-list')!
     await act(async () => void fireEvent.keyDown(list, { key: 'ArrowDown' }))
-    await act(async () => void fireEvent.keyDown(list, { key: 'Enter' }))
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: 'Enter' }))
     expect(widgetSelection().station).toBe('K1CW')
     expect(onCall).not.toHaveBeenCalled()
-    await act(async () => void fireEvent.keyDown(list, { key: 'Enter', shiftKey: true }))
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: 'Enter', shiftKey: true }))
     expect(onCall).toHaveBeenCalledTimes(1)
+  })
+
+  it('by keyboard: a card put away above the focused one leaves Shift+Enter working the focused one', async () => {
+    const heard = FULL_FT.roster!.stations[0]
+    const stations = ['A1AA', 'B2BB', 'C3CC'].map((call) => ({ ...heard, call, freqHz: 1000 }))
+    const needByCall = new Map(stations.map((s) => [s.call, 'NewBand' as NeedTag]))
+    resetWidgetStores(FULL_LENT, FULL_FEEDS, { ...FULL_FT, roster: { ...FULL_FT.roster!, stations }, needs: { ...FULL_FT.needs!, needByCall, needAlertsByCall: new Map() } })
+    const onCall = vi.fn()
+    const r = await draw({ onCall })
+    const shown = () => [...r.container.querySelectorAll<HTMLElement>('.nb-card')]
+    const callOf = (c: HTMLElement) => c.querySelector('.nb-call')!.textContent!
+    expect(shown()).toHaveLength(3)
+    const [first, second] = shown()
+    await act(async () => second.focus())
+    const gone = callOf(first)
+    await act(async () => r.rerender(<FtFrameProvider actions={{ onCall, ignoredCalls: new Set([gone]) }}><WidgetView id="neededBand" instance="frame.neededBand" /></FtFrameProvider>))
+    expect(shown()).toHaveLength(2)
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: 'Enter', shiftKey: true }))
+    expect(onCall.mock.calls.map((c) => c[0])).toEqual([callOf(second)])
   })
 
   it('outside an FT frame a double-click works nothing', async () => {
