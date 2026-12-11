@@ -1552,6 +1552,16 @@ impl Client {
                 if stop && cmd == "set_ptt" {
                     self.let_go_the_press();
                 }
+                // The page numbers its PTT calls for the engine they reach
+                // (`Engine::set_ptt_from_page`); only the release goes on the link, and the
+                // releases go as they always did, alike, so the shack runs them as one.
+                let mut args = args;
+                if cmd == "set_ptt" {
+                    if let Some(fields) = args.as_object_mut() {
+                        fields.remove("page");
+                        fields.remove("nth");
+                    }
+                }
                 let me = Arc::clone(self);
                 invoke.resolver.respond_async(async move {
                     me.at_the_shack(&cmd, args, &window, stop, None, stops)

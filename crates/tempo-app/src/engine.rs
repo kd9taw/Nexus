@@ -3607,6 +3607,9 @@ pub const MAX_UPLOAD_RETRIES: u8 = 20;
 /// ruling is that no contact is lost.
 pub const PENDING_LOG_QUEUE_CAP: usize = 64;
 
+/// How many pages' last PTT release is kept ([`Engine::set_ptt_from_page`]).
+const PTT_PAGES: usize = 64;
+
 /// How many callbook names a session remembers for the log (#293) — a busy FT8 hour
 /// looks up a few dozen stations; the oldest answer is dropped first.
 const CALLBOOK_NAMES_CAP: usize = 64;
@@ -5383,6 +5386,9 @@ pub struct Engine {
     /// Manual PTT for live phone (operator push-to-talk): the radio loop keys the rig
     /// while true. Gated by `tx_enabled` (Monitor). Operator-initiated only.
     manual_ptt: bool,
+    /// Each page's last PTT release, by the number that page gave it
+    /// ([`Self::set_ptt_from_page`]).
+    ptt_released: std::collections::HashMap<String, u64>,
     /// Desired RF output power as a 0.0–1.0 fraction; `None` = leave the rig's power
     /// alone. The radio loop applies it via `rig.set_power` when it changes.
     rf_power: Option<f32>,
@@ -8475,6 +8481,7 @@ impl Engine {
             log_form_grid: None,
             cw_abort: false,
             manual_ptt: false,
+            ptt_released: std::collections::HashMap::new(),
             rf_power: None,
             rig_rf_power: None,
             rig_rf_power_floor_milli: None,
@@ -14866,6 +14873,30 @@ impl Engine {
             return;
         }
         self.manual_ptt = on && self.tx_enabled && self.tx_allowed();
+    }
+
+    /// [`Self::set_ptt`] as the page `page` sent it, its `nth` PTT call since it loaded.
+    ///
+    /// ⛔ A RELEASE WINS OVER EVERY PRESS BEFORE IT. The calls reach here in no set order, and a
+    /// release heard first would leave the press after it keying the radio with nobody holding it,
+    /// and nothing ends a held PTT by itself. So a release is always taken, whatever its number,
+    /// and a press numbered before its own page's last release is not. A page that reloads counts
+    /// afresh under a new name.
+    pub fn set_ptt_from_page(&mut self, on: bool, page: String, nth: u64) {
+        if on {
+            if self.ptt_released.get(&page).is_some_and(|&last| nth < last) {
+                return;
+            }
+            self.set_ptt(true);
+            return;
+        }
+        self.set_ptt(false);
+        // Pages long gone: a caller that names a new one each time must not grow this for ever.
+        if self.ptt_released.len() >= PTT_PAGES && !self.ptt_released.contains_key(&page) {
+            self.ptt_released.clear();
+        }
+        let last = self.ptt_released.entry(page).or_default();
+        *last = nth.max(*last);
     }
 
     /// What came of the operator's PTT press, as the radio loop keyed it, for the status lane:
@@ -44878,6 +44909,60 @@ mod tests {
         e.send_voice(vec![0.5; 100]).unwrap();
         assert_eq!(e.poll_voice(), Some(vec![0.5; 100]));
         assert!(!e.snapshot().radio.flex_radio_has_mic);
+    }
+
+    /// ⛔ A PTT release wins over every press its page made before it, in whatever order the two are
+    /// heard, and is itself never refused. CONTROLS: the next press keys, and so does a first press
+    /// from a page that has just loaded.
+    #[test]
+    fn a_ptt_release_wins_over_every_earlier_press_of_its_page() {
+        let mut e = Engine::new("W9XYZ", "EN52", 0);
+        e.set_license_class("extra");
+        e.set_operating_mode("phone", false);
+        e.set_frequency(14.250, "20m", "USB");
+        let mut say = |on: bool, page: &str, nth: u64| {
+            e.set_ptt_from_page(on, page.to_string(), nth);
+            e.manual_ptt()
+        };
+        assert!(say(true, "a", 1), "premise: it keys");
+        assert!(!say(false, "a", 4), "premise: the release unkeys");
+        assert!(!say(true, "a", 3), "a press from before the release keyed");
+        assert!(!say(false, "a", 2), "an older release, heard last");
+        assert!(!say(true, "a", 3), "the older release brought it back");
+        assert!(say(true, "a", 5), "CONTROL: the next press keys");
+        assert!(!say(false, "a", 2), "a release was refused for its number");
+        // A page that reloaded counts afresh.
+        assert!(say(true, "b", 1), "CONTROL: a new page's first press");
+        assert!(!say(false, "b", 2));
+        assert!(
+            !say(true, "a", 3),
+            "another page's release let an old press key"
+        );
+        // However many pages there have been, the newest is still kept and the list stays short.
+        for n in 0..200 {
+            assert!(!say(false, &n.to_string(), 2));
+            assert!(!say(true, &n.to_string(), 1), "page {n}");
+        }
+        assert!(e.ptt_released.len() <= PTT_PAGES);
+    }
+
+    /// The computer's microphone goes the same way: a press heard after its release arms no over.
+    #[test]
+    fn a_press_heard_after_its_release_arms_no_computer_microphone() {
+        let mut e = Engine::new("W9XYZ", "EN52", 0);
+        e.set_license_class("extra");
+        e.set_operating_mode("phone", false);
+        e.set_frequency(14.250, "20m", "USB");
+        e.settings.pc_mic = true;
+        e.settings.pc_mic_device = "Headset".into();
+        e.set_ptt_from_page(true, "a".into(), 1);
+        assert!(e.pc_mic_armed(), "premise: the press arms it");
+        e.set_ptt_from_page(false, "a".into(), 4);
+        e.set_ptt_from_page(true, "a".into(), 3);
+        assert!(
+            !e.pc_mic_armed(),
+            "the late press armed an over nobody holds"
+        );
     }
 
     /// ⭐ THE TWO REFUSALS OF THE SWITCH, BY VALUE: anything else holding the transmitter, in its own
