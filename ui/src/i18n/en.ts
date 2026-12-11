@@ -10089,7 +10089,7 @@ export const EN = {
   'settings.digital.jtdxPreset.keen': 'Keen',
   'settings.digital.jtdxPreset.ludicrous': 'Ludicrous',
   'settings.digital.jtdxPreset.custom': 'Custom',
-  'settings.digital.jtdxPreset.hint': 'Easy is a light decode on several cores, for a slow computer. Keen is WSJT-X\'s own defaults for this decoder, on several cores. Ludicrous adds JTDX\'s SWL mode and decodes on up to 12 cores. Turning any setting under Advanced makes it Custom. If decoding cannot keep up, Nexus steps down one preset and says so, and steps back up once decoding keeps up again (from Custom it stays on Easy).',
+  'settings.digital.jtdxPreset.hint': 'Easy is a light decode on several cores, for a slow computer. Keen is WSJT-X\'s own defaults for this decoder, on several cores. Ludicrous adds JTDX\'s SWL mode and decodes on up to 12 cores. Turning any setting under Advanced makes it Custom. If decoding cannot keep up, Nexus steps down one preset (from Custom, to Easy) and says so, and steps back up once decoding keeps up again.',
   'settings.digital.jtdxPreset.ludicrousWarning': 'Ludicrous decodes on up to {{cores}} cores; this computer has {{have}}. On a Raspberry Pi or a small laptop, decodes may arrive too late to answer.',
   'settings.digital.jtdxPreset.keenWarning': 'Keen decodes on {{cores}} cores (WSJT-X picks the count from this computer); this computer has {{have}}. On a Raspberry Pi or a small laptop, decodes may arrive too late to answer.',
   'settings.digital.decodeLoad.label': 'Decoding',
@@ -10125,10 +10125,9 @@ export const EN = {
   'settings.digital.jtdx.wideDx.hint': 'Look for the DX call you have entered across the whole band, not only near your RX frequency.',
   'settings.digital.jtdx.swl.label': 'SWL mode',
   'settings.digital.jtdx.swl.hint': 'JTDX\'s listening mode: a wider time search (±3.5 s) and lower thresholds. More weak decodes, more time.',
-  'ft8StepDown.stepped': 'FT8 decoding took {{ms}} ms, more than the {{budget}} ms a reply can wait. The JTDX-style decoder now runs {{to}} instead of {{from}} for this session.',
   'ft8StepDown.steppedUntil': 'FT8 decoding took too long: {{ms}} ms, past the {{budget}} ms limit. The JTDX-style decoder now runs {{to}} instead of {{from}} until decoding keeps up again.',
   'ft8StepDown.late': 'FT8 decoding took {{ms}} ms on {{from}}, past the {{budget}} ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. {{from}} keeps running; a lighter preset (Settings ▸ FT8 / FT4) decodes faster.',
-  'ft8StepDown.floor': 'FT8 decoding took {{ms}} ms on Easy, more than the {{budget}} ms a reply can wait. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 / FT4) is lighter still.',
+  'ft8StepDown.floor': 'FT8 decoding took {{ms}} ms on Easy, past the {{budget}} ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 / FT4) is lighter still.',
   'settings.digital.decodeDepth.hint':
     'Deep finds the most signals (WSJT-X default); Fast saves CPU on old hardware. All Decoder settings drive the native decoder — on a WSJT-X UDP source (companion mode) decodes arrive already made and none of them apply.',
   // F low / F high name the two edges of the search range. `F` is the frequency symbol and the

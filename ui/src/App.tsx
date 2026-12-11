@@ -3082,7 +3082,7 @@ function App() {
     [],
   )
 
-  // When the JTDX-style FT8 decoder's CPU guard steps its preset down: one line saying why.
+  // When the JTDX-style FT8 decoder steps its preset down: one line saying why.
   useFt8StepDownNotice(snap)
   // The decoder readout's webview probe: logs this window's script timing around each FT pass.
   useWebviewProbe(snap?.decodeLoad?.tier)
