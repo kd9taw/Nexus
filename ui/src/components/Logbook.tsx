@@ -3726,7 +3726,7 @@ export function Logbook({
                             {ref ? (
                               <LogCountryPicker q={q} onPick={(dxcc) => void onSetDxcc(q, ref, dxcc)} />
                             ) : (
-                              <FlagLine entity={q.entity ?? q.country}>{q.entity ?? q.country ?? '—'}</FlagLine>
+                              <FlagLine call={q.call} entity={q.entity} dxcc={q.dxcc}>{q.entity ?? q.country ?? '—'}</FlagLine>
                             )}
                           </span>
                         </>

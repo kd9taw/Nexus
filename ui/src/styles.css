@@ -36531,17 +36531,20 @@ tr.sel .aprs-sym {
    cuts a word, wraps one or makes a row taller. Its box has no width of its own and grows into the
    line's free space; `::before` holds the box's one visible line, so a box too narrow for the whole
    picture drops it to a second line, out of sight, and never shows part of a flag. The negative
-   margin gives back the line's gap, which the picture then carries, so a flag not drawn leaves none.
+   margin gives back the line's gap, which the picture then carries. In a list it comes AFTER its words
+   (FlagLine): the part of the room it has and cannot use is then blank at the line's end, and the words
+   of every row start at one edge.
    Twemoji draws a flag across the middle 26/36 of a square: `cover` crops the empty bands. */
 .flag-mark {
+  --flag-gap: var(--space-2);
   flex: 1 1 0;
   align-self: center;
   display: flex;
   flex-wrap: wrap;
   min-width: 0;
-  max-width: calc(1.25em + var(--space-2) + 1px);
+  max-width: calc(1.25em + var(--flag-gap) + 1px);
   height: 0.9em;
-  margin-left: calc(-1 * var(--space-2));
+  margin-left: calc(-1 * var(--flag-gap));
   overflow: hidden;
 }
 .flag-mark::before {
@@ -36554,12 +36557,12 @@ tr.sel .aprs-sym {
   flex: none;
   width: 1.25em;
   height: 0.9em;
-  margin-left: var(--space-2);
+  margin-left: var(--flag-gap);
   object-fit: cover;
 }
 .flag-line {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
 }
 .flag-line-text {
@@ -36568,11 +36571,8 @@ tr.sel .aprs-sym {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.flag-line > .flag-mark:first-child {
-  margin-inline: 0 calc(-1 * var(--space-2));
-}
-.flag-line > .flag-mark:first-child > img {
-  margin-inline: 0 var(--space-2);
+.flag-line > .flag-mark {
+  --flag-gap: var(--space-1);
 }
 
 /* THE ACTIVATION PANE (ActivationPane): the activation's head line, each park's count on the

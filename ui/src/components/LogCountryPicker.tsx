@@ -80,7 +80,7 @@ export function LogCountryPicker({ q, onPick }: Props) {
           title={[q.country, t('logbook.country.pick.title')].filter(Boolean).join('\n')}
           aria-label={t('logbook.country.pick.aria', { call: q.call, entity: shown })}
         >
-          <FlagLine entity={shown}>{shown}</FlagLine>
+          <FlagLine call={q.call} entity={q.entity} dxcc={q.dxcc}>{shown}</FlagLine>
         </button>
       </RM.Trigger>
       <RM.Portal>

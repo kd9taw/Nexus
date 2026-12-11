@@ -396,7 +396,7 @@ export function CallCardView({ data, onClose }: { data: CallCardData; onClose: (
         <div className="callcard-id">
           <div className="callcard-title">
             <span className="callcard-call mono">{call}</span>
-            <FlagMark entity={stats?.dxcc?.label} named={!country} />
+            <FlagMark call={call} entity={stats?.dxcc?.label} named={country !== stats?.dxcc?.label} />
             {name && <span className="callcard-name">{name}</span>}
           </div>
           {where && <div className="callcard-where">{where}</div>}

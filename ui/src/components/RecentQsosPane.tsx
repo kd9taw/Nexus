@@ -102,7 +102,7 @@ export function RecentQsos({ logTick, active = true, onOpen }: RecentQsosProps) 
           <>
             <span className="recent-qso-when mono">{fmtUtc(q.whenUnix)}</span>
             <span className="recent-qso-call mono">
-              <FlagLine entity={q.entity ?? q.country} named after>
+              <FlagLine call={q.call} entity={q.entity} dxcc={q.dxcc} named>
                 {q.call}
               </FlagLine>
             </span>

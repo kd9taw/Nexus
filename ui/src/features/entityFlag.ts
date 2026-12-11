@@ -9,7 +9,8 @@
 // SH-AC and SH-TA (Ascension, Tristan da Cunha), XK (Kosovo), UN. An island that only a parent
 // country's flag flies over has the parent's code (Crete: GR). Northern Ireland has the United
 // Kingdom's, its one official flag. Saba & St. Eustatius has the Netherlands', because the sets'
-// BQ is Bonaire's.
+// BQ is Bonaire's. Martinique has France's, because the sets' MQ is the old ensign with four snakes, not
+// the island's flag.
 
 /** Entities that deliberately show no flag, and why. */
 export const NO_FLAG: Readonly<Record<string, string>> = {
@@ -217,7 +218,7 @@ export const ENTITY_FLAG: Readonly<Record<string, string>> = {
   'Market Reef': 'AX',
   'Marquesas Islands': 'PF',
   'Marshall Islands': 'MH',
-  'Martinique': 'MQ',
+  'Martinique': 'FR',
   'Mauritania': 'MR',
   'Mauritius': 'MU',
   'Mayotte': 'YT',
@@ -370,4 +371,35 @@ const BY_NAME = new Map(Object.entries(ENTITY_FLAG))
 /** The flag code of an entity, or null where it shows none. */
 export function flagCode(entity: string | null | undefined): string | null {
   return (entity && BY_NAME.get(entity)) || null
+}
+
+/** A contact, or a call just typed, as its flag is asked for. */
+export interface FlagStation {
+  call: string
+  /** The entity the station is under (a contact's `entity`, a call's `resolveEntity`). Never a callbook's country or
+   *  a contact's `country`: that is text anyone wrote. */
+  entity: string | null | undefined
+  /** The DXCC number the contact was logged with, where it has one. */
+  dxcc?: number | null
+}
+
+/** Does the call itself say which entity it is in? A plain call does, and one with a place before it (DL/W1AW), a
+ *  place with a digit after it (W1AW/KH6), or a portable suffix. Any other suffix may be no place at all: R and LH
+ *  read as Russia and Norway, and a digit alone may be another entity's (KP4ABC/4 is on the mainland). */
+function saysWhere(call: string): boolean {
+  const [a, b, ...more] = call.split('/')
+  if (b === undefined) return true
+  if (!a || !b || more.length) return false
+  if (/^(P|M|QRP|QRPP)$/.test(b)) return true
+  if (a.length < b.length) return /\d[A-Z]+$/.test(b)
+  return a.length > b.length && /\d/.test(b) && /[A-Z]/.test(b)
+}
+
+/** The entity whose flag a station flies, or null where that is not certain: a wrong flag is worse than none. */
+export function flagEntity({ call, entity, dxcc }: FlagStation): string | null {
+  const c = call.trim().toUpperCase()
+  if (!entity || dxcc === 0) return null
+  // At sea or in the air: in no entity, whatever the record says.
+  if (/\/(MM|AM)(\/|$)/.test(c)) return null
+  return dxcc != null || saysWhere(c) ? entity : null
 }

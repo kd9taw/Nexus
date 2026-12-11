@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Country flags beside your contacts (#654).** A small flag of the contact's DXCC entity stands by the call in Recent contacts, the callsign card and the station card, and by the name in the Logbook's Country column. The flags are part of Nexus and need no internet. A flag is left out where the line has no room for it, so it never cuts off a call or a country, and an entity that is disputed or has no flag of its own shows none. The flags are Twemoji's, credited in **Settings ▸ Licenses**.
+- **Country flags beside your contacts (#654).** A small flag of the contact's DXCC entity stands by the call in Recent contacts, the callsign card and the station card, and by the name in the Logbook's Country column. The flags are part of Nexus and need no internet. A flag is left out where the line has no room for it, so it never cuts off a call or a country, and an entity that is disputed or has no flag of its own shows none. Nor does a station whose country is not certain, such as a `/MM`, or a `/R` logged without a DXCC number: no flag rather than a wrong one. The flags are Twemoji's, credited in **Settings ▸ Licenses**.
 
 ### Fixed
 - **APRS: the Internet chip's settings can be seen again.** Clicking **Internet** on the APRS screen opened its panel (the internet feed switch, the radius and the watched calls) behind the radio line, so nothing appeared. The panel now opens as a dialog over the screen, like the other chips with settings. Esc in it still stops a transmission and closes it. The same settings are also in Settings ▸ APRS.

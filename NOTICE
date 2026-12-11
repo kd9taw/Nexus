@@ -926,7 +926,7 @@ SHA-256). None of these textures is a map-tile service; all are bundled offline.
 the license text ships beside it (`cqzones.LICENSE.txt`).
 
 ### Country flags (Twemoji)
-The country flag pictures, `ui/src/assets/flags/flag-*.svg` (249 files), are from **Twemoji**
+The country flag pictures, `ui/src/assets/flags/flag-*.svg` (248 files), are from **Twemoji**
 (<https://github.com/jdecked/twemoji>), release **v17.0.3**, commit
 `b6b55fef1e8636b540a6d016a4729ca8cdf2e60b`, folder `assets/svg/`. Copyright (c) 2014–2021 Twitter;
 copyright (c) 2022–present Jason Sofonia & Justine De Caires; and the other Twemoji contributors.

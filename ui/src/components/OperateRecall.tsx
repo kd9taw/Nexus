@@ -88,6 +88,8 @@ export function OperateRecall({
   const cu = lookupCall(call)
   const [book, setBook] = useState<QrzLookup | null>(null)
   const [entity, setEntity] = useState<string | null>(null)
+  /** The call `entity` is the answer for: it stands on the one before until the next is answered. */
+  const [entityCall, setEntityCall] = useState('')
 
   // The award identity comes from cty.dat via the CALL — never the callbook's country
   // string, which spells entities differently enough ("Germany" vs "Fed. Rep. of Germany")
@@ -96,7 +98,9 @@ export function OperateRecall({
     let stale = false
     void resolveEntity(cu)
       .then((e) => {
-        if (!stale) setEntity(e)
+        if (stale) return
+        setEntity(e)
+        setEntityCall(cu)
       })
       .catch(() => {})
     return () => {
@@ -198,7 +202,7 @@ export function OperateRecall({
       state={station?.state}
       grid={book?.grid || station?.grid}
       country={book?.country}
-      entity={entityForBadge}
+      entity={entityCall === cu ? entity : null}
       image={book?.image}
       myGrid={snap.mygrid}
       hist={hist}
