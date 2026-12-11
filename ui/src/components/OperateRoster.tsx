@@ -816,7 +816,8 @@ export function OperateRoster({
                     const c = NEED_CHIP[t]
                     return (
                       c && (
-                        <span key={t} className={`need-chip need-${c.cls}`} title={c.label}>
+                        /* The park's chip can outlive the contact, so its hover says what clears it. */
+                        <span key={t} className={`need-chip need-${c.cls}`} title={t === 'NewPark' ? c.title : c.label}>
                           {c.short}
                         </span>
                       )

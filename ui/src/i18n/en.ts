@@ -3620,7 +3620,7 @@ export const EN = {
     'New US state on this band (5BWAS) — a hint from the grid; confirm from the log',
   'need.badge.park.label': 'PARK',
   'need.badge.park.title':
-    'A park or summit you have not worked in the activation running right now — POTA credits a reference once per activator per UTC day, so the same park tomorrow counts again',
+    'A park or summit you have not worked in the activation running right now — POTA credits a reference once per activator per UTC day, so the same park tomorrow counts again. Only a contact logged with the park clears it: if yours has none, add it in the Logbook (Park (worked)).',
   'need.badge.dxped.label': 'DXPED',
   'need.badge.dxped.title': 'Active DXpedition — limited-time window',
   'need.badge.confirm.label': 'LoTW',
@@ -3665,7 +3665,7 @@ export const EN = {
   'need.chip.newPark.label': 'NEW PARK',
   'need.chip.newPark.short': 'PARK',
   'need.chip.newPark.title':
-    'A park or summit you have not worked in this activation. An activator comes back to the same reference again and again and each visit is a fresh contact, so this clears when you log them today and returns next time they are out.',
+    'A park or summit you have not worked in this activation. An activator comes back to the same reference again and again and each visit is a fresh contact, so this clears when you log them today and returns next time they are out. Only a contact logged with the park clears it: if yours has none, add it in the Logbook (Park (worked)).',
   'need.chip.confirm.label': 'LoTW',
   'need.chip.confirm.short': 'LoTW',
   'need.chip.confirm.title':
