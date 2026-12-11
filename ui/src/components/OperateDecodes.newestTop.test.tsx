@@ -93,3 +93,28 @@ describe('#276 Band Activity newest on top', () => {
     expect(calls()).toEqual(['OLD1', 'NEW1'])
   })
 })
+
+describe('the keyboard works the focused decode, however many land above it', () => {
+  it('Shift+Enter works the row it is on, and nothing once that row has left the pane', () => {
+    localStorage.setItem(DECODE_NEWEST_TOP_KEY, '1')
+    const onCall = vi.fn()
+    const pane = (decodes: DecodeRow[], slot: number) => (
+      <OperateDecodes decodes={decodes} slot={slot} rxOffsetHz={1200} band="20m" tier="FT8" harqRescues={0} onCall={onCall} />
+    )
+    const view = render(pane([decode('K1AAA'), decode('K2BBB', { freqHz: 1300 })], 100))
+    const of = (call: string) => [...document.querySelectorAll<HTMLElement>('.decode-row')].find((r) => r.textContent!.includes(call))!
+    fireEvent.focus(of('K1AAA'))
+    of('K1AAA').focus()
+    view.rerender(pane([decode('K3CCC', { freqHz: 1500 }), decode('K4DDD', { freqHz: 1700 })], 101))
+    expect(calls()[0]).not.toBe('K1AAA')
+    expect(document.activeElement).toBe(of('K1AAA'))
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', shiftKey: true })
+    expect(onCall.mock.calls.map((c) => c[0])).toEqual(['K1AAA'])
+    // A search hides it: no row has the keyboard.
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'k2bbb' } })
+    expect(calls()).toEqual(['K2BBB'])
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', shiftKey: true })
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Enter', shiftKey: true })
+    expect(onCall).toHaveBeenCalledTimes(1)
+  })
+})

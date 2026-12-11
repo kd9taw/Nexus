@@ -295,7 +295,7 @@ describe('RecallPanel — the full card', () => {
     // Arrow down to the second row, then activate it with the keyboard alone.
     const list = container.querySelector('.recall-log-list') as HTMLElement
     fireEvent.keyDown(list, { key: 'ArrowDown' })
-    fireEvent.keyDown(list, { key: 'Enter' })
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
     expect(onOpenLog).toHaveBeenCalledWith('W1ABC')
   })
 
