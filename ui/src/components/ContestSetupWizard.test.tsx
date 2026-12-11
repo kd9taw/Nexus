@@ -849,3 +849,41 @@ describe('Start fails closed', () => {
     expect(writes()[0]).toMatchObject({ fdEvent: 'ilqp', contestQthCounty: 'COOK', fdActive: true })
   })
 })
+
+describe('the pick step searches', () => {
+  const box = () => screen.getByRole('textbox', { name: 'Search contests' })
+  const names = () => screen.queryAllByRole('radio').map((r) => r.querySelector('.contest-setup-pick-name')!.textContent)
+
+  it('says so, and typing narrows the list inside its groups', async () => {
+    await open()
+    expect(screen.getByText('Contests running now or this week come first. Type to search. Times are UTC.')).toBeTruthy()
+    const all = names().length
+    fireEvent.change(box(), { target: { value: 'cq ww' } })
+    expect(names().length).toBeGreaterThan(0)
+    expect(names().length).toBeLessThan(all)
+    expect(names().every((n) => /CQ World-Wide/.test(n!))).toBe(true)
+    // The contest this week does not match, so its group is gone; Later holds the matches.
+    expect(screen.queryByRole('radiogroup', { name: 'Running now or this week' })).toBeNull()
+    expect(within(screen.getByRole('radiogroup', { name: 'Later' })).getAllByRole('radio')).toHaveLength(names().length)
+    // A row found by search is picked as any other: the exchange step is that contest's.
+    fireEvent.click(screen.getByRole('radio', { name: /^CQ World-Wide DX Contest \(CW\)/ }))
+    expect(screen.getByRole('radio', { name: /^CQ World-Wide DX Contest \(CW\)/ }).getAttribute('aria-checked')).toBe('true')
+    next()
+    await screen.findByRole('heading', { name: /CQ World-Wide DX Contest \(CW\)/ })
+  })
+
+  it('a search nothing matches says so, with Build your own… and Import… still there; one letter shorter matches', async () => {
+    await open()
+    fireEvent.change(box(), { target: { value: 'illinoisx' } })
+    expect(names()).toEqual([])
+    expect(screen.getByText('No contest matches "illinoisx".')).toBeTruthy()
+    expect(screen.getByText('A contest that is not in the list can be built as your own.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Build your own…' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Import…' })).toBeTruthy()
+    // The pick the search hid is still the pick: Next goes on with it.
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false)
+    fireEvent.change(box(), { target: { value: 'illinois' } })
+    expect(screen.queryByText(/^No contest matches/)).toBeNull()
+    expect(names()).toEqual(['Illinois QSO Party'])
+  })
+})

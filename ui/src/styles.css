@@ -35355,6 +35355,27 @@ tr.sel .aprs-sym {
   font-family: var(--font-mono);
   font-size: calc(12px * var(--text-scale));
 }
+/* The contest pick list (ContestPickList.tsx): the search box over the groups, dressed as a
+   `.wizard-field input`, and the line a search with no match shows. The list has no size of its own:
+   it is as tall as its rows and its host scrolls. */
+.contest-pick-search {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: var(--space-3);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: calc(14px * var(--text-scale));
+  padding: 6px 10px;
+}
+.contest-pick-none {
+  margin-bottom: var(--space-3);
+  font-size: var(--fs-body);
+}
+.contest-pick-none p {
+  margin: 0 0 var(--space-1);
+}
 .contest-setup-tick {
   display: flex;
   align-items: center;

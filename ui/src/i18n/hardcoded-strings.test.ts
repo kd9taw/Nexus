@@ -504,6 +504,9 @@ const MIGRATED = [
   // The contest setup (2026-10-26): born migrated — every string is a catalog key; contest names,
   // Cabrillo tokens and UTC times are invariant tokens.
   'components/ContestSetupWizard.tsx',
+  // The contest pick list, the setup's pick step as its own component (2026-12-11): born migrated.
+  'components/ContestPickList.tsx',
+  'features/contestPick.ts',
   // The contest setup's quiet line, split from it so a panel draws the line without the setup.
   'components/ContestSoon.tsx',
   // The board control (which board a screen shows, Boards ▾): born migrated. A board's name is the operator's own.

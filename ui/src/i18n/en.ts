@@ -5932,7 +5932,12 @@ export const EN = {
   'contestSetup.steps.ready': 'Radio',
   'contestSetup.steps.start': 'Start',
   'contestSetup.pick.title': 'Which contest?',
-  'contestSetup.pick.sub': 'Contests running now or this week come first. Times are UTC.',
+  'contestSetup.pick.sub': 'Contests running now or this week come first. Type to search. Times are UTC.',
+  // The contest pick list (ContestPickList): the setup's pick step, and any other list of the same choice.
+  'contestPick.search.label': 'Search contests',
+  'contestPick.search.placeholder': 'Search contests…',
+  'contestPick.noMatch': 'No contest matches "{{query}}".',
+  'contestPick.noMatch.hint': 'A contest that is not in the list can be built as your own.',
   'contestSetup.pick.soon': 'Running now or this week',
   'contestSetup.pick.later': 'Later',
   'contestSetup.pick.running': 'Running now, until {{end}}',
