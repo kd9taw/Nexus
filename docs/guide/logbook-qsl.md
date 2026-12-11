@@ -57,7 +57,11 @@ order round; Shift-click a header to add it as the next sort key. **Date (UTC)**
 
 - **Call, band, frequency, mode, date, time, reports** — the contact itself.
 - **Country** — the DXCC entity, from the contact's own DXCC number where it has one, else
-  from its callsign. Click it to [set it by hand](#set-a-contacts-country-by-hand).
+  from its callsign, with its flag where the column has room for one. Click it to
+  [set it by hand](#set-a-contacts-country-by-hand). A few entities show no flag: the disputed
+  ones (Western Sahara, Spratly Islands, Scarborough Reef, Pratas Island and the Chagos Islands),
+  the Antarctic ones, and those that are no country (the ITU, the Vienna centre and the Order of
+  Malta).
 - **Park** — the park, summit or WWFF reference worked, or your own activation's.
 - **QSL** — five letters, one for each service; see [The QSL column](#the-qsl-column) below.
 - **Notes** — the contact's comment, which is shared on the QSL, and your private note.

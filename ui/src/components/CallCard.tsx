@@ -371,7 +371,8 @@ export function CallCardView({ data, onClose }: { data: CallCardData; onClose: (
   // Until the callbook is asked, who and where are what the newest contact recorded.
   const name = (book ? book.nickname || book.name || '' : (last?.name ?? '')).trim()
   const town = (book ? [book.qth, book.state] : [last?.qth, last?.state]).map((s) => s?.trim()).filter(Boolean).join(', ')
-  const where = [town, book?.county?.trim(), (book ? book.country : last?.country)?.trim()].filter(Boolean).join(' · ')
+  const country = (book ? book.country : last?.country)?.trim()
+  const where = [town, book?.county?.trim(), country].filter(Boolean).join(' · ')
   const tokens = [
     (book ? book.grid : last?.grid)?.trim(),
     book?.cqZone != null ? `CQ ${book.cqZone}` : '',
@@ -395,7 +396,7 @@ export function CallCardView({ data, onClose }: { data: CallCardData; onClose: (
         <div className="callcard-id">
           <div className="callcard-title">
             <span className="callcard-call mono">{call}</span>
-            <FlagMark entity={stats?.dxcc?.label} />
+            <FlagMark entity={stats?.dxcc?.label} named={!country} />
             {name && <span className="callcard-name">{name}</span>}
           </div>
           {where && <div className="callcard-where">{where}</div>}

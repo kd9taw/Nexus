@@ -112,7 +112,7 @@ The factory board opens with these under the transmit strip:
 - **Copilot** shows the decoded callsigns as chips. The first is the station you are working, with the report and name the decoder copied; click another to make that station the one you are working.
 - **Spots** is the [Spots](spots.md) board as a panel. It opens on the CW spots on the band your radio is on (a spot in the CW part of the band and a skimmer's CW decode, never a skimmer's RTTY or FT8 decode there) and moves with the radio when you change band; its Filter chips widen it to other modes and bands.
 - **Contact** shows the station whose call is in the log line.
-- **Recent contacts** lists what you have just logged.
+- **Recent contacts** lists what you have just logged, each call with its country's flag.
 
 ![The Decode, Sent and Copilot panels during a contact.](../img/manual/cw-decode-copilot.webp)
 

@@ -11668,6 +11668,7 @@ export const RU: PartialCatalog = {
   "connect.heardNear.age": "{{mins}} мин",
   "connect.heardNear.note": "Измерено: каждую станцию принимает скиммер или монитор в пределах {{hf}} от вашего квадрата ({{vhf}} на 6 м и выше). Ваши собственные декодирования не показаны.",
   "credit.pskReporter": "Данные PSK Reporter (Philip Gladstone). Споты в реальном времени с mqtt.pskreporter.info (Tom Fanning M0LTE).",
+  "credit.twemoji": "Флаги стран: Twemoji, © Twitter и участники проекта Twemoji, лицензия CC BY 4.0.",
   // Can I hear them: the activator's place against the band's first-hop ring (modelled)
   "ota.badge.reach": "В ЗОНЕ",
   "ota.badge.reach.title": "По модели: этот активатор находится там, куда сейчас приходит ваш первый скачок на этом диапазоне.",

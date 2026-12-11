@@ -11688,6 +11688,7 @@ export const JA: PartialCatalog = {
   "connect.heardNear.age": "{{mins}} 分",
   "connect.heardNear.note": "実測: 各局は自局グリッドから {{hf}} 以内（6 m 以上は {{vhf}}）のスキマーまたはモニター局で受信されています。自局のデコードは含みません。",
   "credit.pskReporter": "データ: Philip Gladstone による PSK Reporter。ライブのスポット: Tom Fanning M0LTE による mqtt.pskreporter.info。",
+  "credit.twemoji": "国旗: Twemoji、© Twitter および Twemoji のコントリビューター、CC BY 4.0 ライセンス。",
   // Can I hear them: the activator's place against the band's first-hop ring (modelled)
   "ota.badge.reach": "到達圏内",
   "ota.badge.reach.title": "モデル: このアクティベーターは、今このバンドの 1 ホップ目が届く範囲にいます。",

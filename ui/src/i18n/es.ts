@@ -11705,6 +11705,7 @@ export const ES: PartialCatalog = {
   "connect.heardNear.age": "{{mins}} min",
   "connect.heardNear.note": "Medido: cada estación está en el receptor de un skimmer o monitor a menos de {{hf}} de tu cuadrícula ({{vhf}} en 6 m y superiores). Tus propias decodificaciones no se listan.",
   "credit.pskReporter": "Datos de PSK Reporter, de Philip Gladstone. Spots en directo de mqtt.pskreporter.info, de Tom Fanning M0LTE.",
+  "credit.twemoji": "Banderas de países: Twemoji, © Twitter y los colaboradores de Twemoji, con licencia CC BY 4.0.",
   // Can I hear them: the activator's place against the band's first-hop ring (modelled)
   "ota.badge.reach": "A TU ALCANCE",
   "ota.badge.reach.title": "Modelado: este activador está donde aterriza ahora tu primer salto en esta banda.",

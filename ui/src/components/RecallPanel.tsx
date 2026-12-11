@@ -458,7 +458,7 @@ export function RecallPanel(props: Props) {
                 {nm || cu}
               </span>
               {nm && <span className="recall-call mono">{cu}</span>}
-              <FlagMark entity={entity} />
+              <FlagMark entity={entity} named={!ctry} />
               {ctry && (
                 <span className="recall-line-country" title={ctry}>
                   {ctry}
@@ -510,7 +510,7 @@ export function RecallPanel(props: Props) {
               {nm || cu}
             </span>
             {nm && <span className="recall-call mono">{cu}</span>}
-            <FlagMark entity={entity} />
+            <FlagMark entity={entity} named={!ctry} />
             {/* In the rail the badges join the name's row, after the call: beside the whole head they took up
                 to 42% of a ~260 px card and squeezed the name to a word a line. The row wraps, so on a wide
                 card they sit beside the call and add no height; on a narrow one they wrap under the name. */}

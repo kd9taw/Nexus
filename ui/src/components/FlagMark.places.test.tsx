@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Where the flag stands: Recent contacts, the Logbook's Country cell, the lookup card and the station
-// card. The art is a stand-in; the app ships none yet, so on screen each draws nothing.
+// card. The art is a stand-in.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import type { CallHistory } from '../features/callHistory'
@@ -43,10 +43,10 @@ describe.each(places)('%s', (_name, view, at) => {
   it("shows the contact's flag", () => {
     art.FLAG_ART = { ES: 'es.svg' }
     const { container } = render(view())
-    expect(container.querySelector(`${at} img.flag-mark`)?.getAttribute('src')).toBe('es.svg')
+    expect(container.querySelector(`${at} .flag-mark > img`)?.getAttribute('src')).toBe('es.svg')
   })
 
-  it('shows none while the app ships no art', () => {
+  it('shows none where the app has no picture of it', () => {
     const { container } = render(view())
     expect(container.querySelector(at)).not.toBeNull()
     expect(container.querySelector('.flag-mark')).toBeNull()
