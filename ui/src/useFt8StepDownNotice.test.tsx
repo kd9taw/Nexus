@@ -54,7 +54,9 @@ describe('the FT8 decoder step-down notice', () => {
   it('says the floor', () => {
     const next = mount()
     next(step(3, 'easy', null))
-    expect(toasts[0].message).toContain('Easy is the lightest JTDX-style preset')
+    expect(toasts[0].message).toBe(
+      'FT8 decoding took 2900 ms on Easy, past the 2100 ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 / FT4) is lighter still.',
+    )
   })
 
   it('says a late pass that keeps the preset, and what a lighter one is for', () => {
