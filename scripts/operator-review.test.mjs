@@ -149,20 +149,21 @@ test('the calibration corpus routes every case it can route', () => {
   assert.match(r.out, /green {2}phone-sideband-missing/);
 });
 
-test('CONTROL: removing one glob makes the calibration go RED', () => {
+test('CONTROL: removing the rows behind a case makes the calibration go RED', () => {
   // Drop every row naming the audio service — the file the stuck-transmit and
-  // the stale-decode defects were both introduced in. A calibration that stays
+  // the stale-decode defects were both introduced in — and the sound card's, the
+  // only other file the stale-decode commit touched. A calibration that stays
   // green through this is not measuring anything.
   const planted = scratch(
     'no-service.map',
     fs
       .readFileSync(MAP, 'utf8')
       .split('\n')
-      .filter((l) => !l.includes('crates/tempo-audio/src/service.rs'))
+      .filter((l) => !l.includes('crates/tempo-audio/src/service.rs') && !l.includes('crates/tempo-audio/src/device.rs'))
       .join('\n')
   );
   const r = run(['--calibrate', '--path-map', planted]);
-  assert.equal(r.code, 1, `the calibration did NOT go red with the glob removed:\n${r.out}`);
+  assert.equal(r.code, 1, `the calibration did NOT go red with the rows removed:\n${r.out}`);
   assert.match(r.out, /RED {4}stuck-tx-cat-teardown/);
   assert.match(r.out, /RED {4}stale-decode-wrong-parity-tx/);
   assert.match(r.out, /MISSING {6}: transmit/);
