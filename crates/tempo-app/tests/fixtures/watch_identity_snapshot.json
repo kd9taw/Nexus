@@ -107,6 +107,7 @@
     "preampDb": null,
     "preampStepsDb": null,
     "pttRefusal": "noFeed",
+    "pttVox": true,
     "qsoRecording": false,
     "radioConfigWarning": null,
     "ratedWatts": 100,
