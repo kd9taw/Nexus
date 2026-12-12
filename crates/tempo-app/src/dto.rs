@@ -2560,6 +2560,11 @@ pub struct RadioStatus {
     /// Absent when false, so every other snapshot is byte for byte what it was.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tune_tone_refused: bool,
+    /// The radio in use is keyed by its own VOX (PTT Method VOX): Nexus sends it no key, so a PTT
+    /// or Tune press tells the operator so rather than doing nothing silently. False on a TCI
+    /// connection, which keys through the SDR program whatever PTT Method says. Absent when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ptt_vox: bool,
     /// A Tune press was refused because a slot over (FT8, FT4, JS8…) was on the air with Split
     /// Operation Rig or Fake It, which may have moved the TX dial for it: shown beside Tune for the
     /// rest of that over's period (`Engine::set_tune_for`). Absent when false.

@@ -34898,6 +34898,10 @@ contact yourself."
         s.radio.flex_tune_refused =
             self.flex_tune.is_some() && self.tx_allowed() && !self.tune_allowed();
         s.radio.tune_tone_refused = self.tx_allowed() && !self.tune_tone_allowed();
+        // PTT Method VOX sends no key (`Rig::key` under `PttMode::Vox`); TCI keys through the SDR
+        // program whatever it says (the radio loop's `keys_through_the_tci_client`).
+        s.radio.ptt_vox = self.settings.ptt_method == "vox"
+            && !crate::settings::rig_conn_is_tci(&self.settings.rig_conn);
         s.radio.tune_over_refused = self.app.radio.transmitting
             && self
                 .tune_over_refused_at
@@ -47085,6 +47089,35 @@ mod tests {
             press_tune(&mut e),
             (false, false, true),
             "CONTROL: Nexus's tone is refused there"
+        );
+    }
+
+    /// PTT Method VOX: Nexus sends the radio no key at all (`Rig::key` answers Ok and sends
+    /// nothing), so a PTT or Tune press says so (`pttVox`) instead of doing nothing silently. Not
+    /// on a TCI connection, which keys through the SDR program whatever PTT Method says, and not
+    /// for any method that sends a key. Absent from the wire when false.
+    #[test]
+    fn a_vox_ptt_method_is_reported_so_a_press_can_say_it_keys_nothing() {
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        e.settings.ptt_method = "vox".to_string();
+        let json = serde_json::to_string(&e.snapshot().radio).unwrap();
+        assert!(
+            json.contains("\"pttVox\":true"),
+            "VOX: missing pttVox in {json}"
+        );
+        for method in ["cat", "rts", "dtr"] {
+            e.settings.ptt_method = method.to_string();
+            let json = serde_json::to_string(&e.snapshot().radio).unwrap();
+            assert!(
+                !json.contains("pttVox"),
+                "{method}: pttVox on the wire in {json}"
+            );
+        }
+        e.settings.ptt_method = "vox".to_string();
+        e.settings.rig_conn = "tci".to_string();
+        assert!(
+            !e.snapshot().radio.ptt_vox,
+            "TCI keys through the SDR program"
         );
     }
 

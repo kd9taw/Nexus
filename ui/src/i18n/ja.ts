@@ -5586,6 +5586,7 @@ export const JA: PartialCatalog = {
   "settings.rigControl.ptt.rts": "シリアルRTS",
   "settings.rigControl.ptt.dtr": "シリアルDTR",
   "settings.rigControl.ptt.vox": "VOX（キーイングなし）",
+  "radio.ptt.voxKeysNothing": "PTT方式がVOXです：Nexusは無線機をキーイングしません（設定 ▸ 無線機）",
   "settings.rigControl.ptt.noCatPtt": "Hamlibにはこの無線機をCATでキーイングする方法がありません。インターフェースのキーイング方法を選んでください。音声でキーイングする場合はVOX（SignaLinkなど）、シリアル線でキーイングする場合はシリアルRTSまたはシリアルDTRです。",
   "settings.rigControl.txAudio.label": "送信音声ソース（CAT PTT）",
   "settings.rigControl.txAudio.front": "前面/マイク",

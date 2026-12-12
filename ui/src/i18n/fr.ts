@@ -9007,6 +9007,7 @@ export const FR: PartialCatalog = {
   "settings.rigControl.ptt.noCatPtt": "Hamlib n'a aucun moyen de manipuler cette radio par CAT. Choisissez comment votre interface la manipule : VOX si elle la manipule par l'audio, comme un SignaLink, ou RTS série ou DTR série si elle la manipule par une ligne série.",
   "settings.rigControl.ptt.rts": "RTS série",
   "settings.rigControl.ptt.vox": "VOX (sans manipulation)",
+  "radio.ptt.voxKeysNothing": "La méthode PTT est VOX : Nexus ne manipulera pas la radio (Réglages ▸ Radio)",
   "settings.rigControl.pttPort.hint": "Le port COM où se trouve votre ligne de manipulation RTS/DTR — par exemple un contrôleur SO2R (u2R/MK2R) qui achemine le PTT sur son propre port, séparé du CAT. Laissez vide si la manipulation partage le port CAT, comme sur une interface à câble unique type Digirig Mobile ; le CAT fonctionne dans les deux cas. <b>Par radio</b> : chaque poste sur un boîtier SO2R a son propre port de manipulation, et celui-ci suit la radio vers laquelle vous basculez.",
   "settings.rigControl.pttPort.label": "Port série PTT",
   "settings.rigControl.pttPort.placeholder": "vide = utiliser le port CAT",

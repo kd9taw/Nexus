@@ -9424,6 +9424,7 @@ export const IT: PartialCatalog = {
   "settings.rigControl.ptt.rts": "RTS seriale",
   "settings.rigControl.ptt.dtr": "DTR seriale",
   "settings.rigControl.ptt.vox": "VOX (nessuna commutazione)",
+  "radio.ptt.voxKeysNothing": "Il metodo PTT è VOX: Nexus non commuterà la radio (Impostazioni ▸ Radio)",
   "settings.rigControl.ptt.noCatPtt": "Hamlib non ha modo di mandare in trasmissione questa radio via CAT. Scegli come la commuta la tua interfaccia: VOX se commuta con l'audio, come un SignaLink, oppure RTS seriale o DTR seriale se commuta su una linea seriale.",
   "settings.rigControl.txAudio.label": "Sorgente audio di trasmissione (PTT CAT)",
   "settings.rigControl.txAudio.front": "Frontale/Mic",
