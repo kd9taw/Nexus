@@ -326,7 +326,7 @@ import { Js8HeartbeatSettings } from './Js8HeartbeatSettings'
 import { Js8ListsSettings } from './Js8ListsSettings'
 import { Js8PaneStyleSettings } from './Js8PaneStyleSettings'
 import { pickJs8SoundFile } from '../api'
-import { SETTINGS_SECTIONS, resolveTarget, sectionById, sectionsForTab, tabById, type SettingsTabGroup, type SettingsTabId } from '../settings/registry'
+import { SECTION_BOX_KEYWORDS, SETTINGS_SECTIONS, resolveTarget, sectionById, sectionsForTab, tabById, type SettingsTabGroup, type SettingsTabId } from '../settings/registry'
 import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, startsFolded, targetOpens } from '../settings/experience'
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
 import { RadioSetupWizard } from './RadioSetupWizard'
@@ -4955,7 +4955,15 @@ export function SettingsPanel({
             to answer. Picking a result reuses the same deep-link machinery a pointer elsewhere
             in the app uses: it opens the tab, scrolls the section in and expands it if it is a
             collapsed disclosure. */}
-        <SettingsSearch onPick={(where) => {
+        <SettingsSearch
+          // The ARRL section's one box is in Your station data for a contest that reads it, so a
+          // search for it lands there, never on Field Day's card drawn without it.
+          place={(hit) =>
+            pickReadsSection && hit.section.id === 'field-day' && SECTION_BOX_KEYWORDS.includes(hit.matched)
+              ? { ...hit, section: sectionById('contest-station')! }
+              : hit
+          }
+          onPick={(where) => {
           // `target`, not `t` — `t` is the catalog lookup, and shadowing it here would make
           // the next translated string added inside this callback silently uncallable.
           const target = resolveTarget(where)
@@ -16078,6 +16086,9 @@ export function SettingsPanel({
                 const sent = boxes.filter(([name]) => pickSent?.includes(name))
                 const notSent = boxes.filter(([name]) => !pickSent?.includes(name))
                 // What only a contest that uses it shows: the section, the power, an own contest's typed values.
+                const sendsPower = CONTESTS_SENDING_POWER.includes((form.fdEvent ?? '').trim() || 'arrlfd')
+                const enteredSlots = customContest((form.fdEvent ?? '').trim())?.enteredSlots ?? []
+                const ownShows = pickReadsSection || sendsPower || enteredSlots.length > 0
                 const own = (
                   <>
                 {pickReadsSection &&
@@ -16086,7 +16097,7 @@ export function SettingsPanel({
                 {/* Only for a contest whose exchange sends the station's power: nothing else reads
                     it, and none of the shipped contests does (`CONTESTS_SENDING_POWER`). A value
                     already stored stays in the form, so a Save keeps it. */}
-                {CONTESTS_SENDING_POWER.includes((form.fdEvent ?? '').trim() || 'arrlfd') && (
+                {sendsPower && (
                 <label className="settings-field">
                   <span className="settings-label">{t('settings.contestStation.power.label')}</span>
                   <input
@@ -16107,8 +16118,7 @@ export function SettingsPanel({
                     contest file never carries it. */}
                 {(() => {
                   const event = (form.fdEvent ?? '').trim()
-                  const slots = customContest(event)?.enteredSlots ?? []
-                  return slots.map((slot) => (
+                  return enteredSlots.map((slot) => (
                     <label className="settings-field" key={slot}>
                       <span className="settings-label">{enteredSlotLabel(event, slot)}</span>
                       <input
@@ -16146,13 +16156,18 @@ export function SettingsPanel({
                     </div>
                   )
                 }
+                // "Used in" heads something or is not drawn: CQ WPX and WAE send RST + serial, none of these.
                 return (
                   <>
-                    <p className="settings-label settings-sent-tag" data-sent="yes">{t('settings.contestStation.used', { contest: pickedContest })}</p>
-                    <div className="settings-grid" data-sent-boxes="yes">
-                      {row(sent)}
-                      {own}
-                    </div>
+                    {(sent.length > 0 || ownShows) && (
+                      <>
+                        <p className="settings-label settings-sent-tag" data-sent="yes">{t('settings.contestStation.used', { contest: pickedContest })}</p>
+                        <div className="settings-grid" data-sent-boxes="yes">
+                          {row(sent)}
+                          {own}
+                        </div>
+                      </>
+                    )}
                     {notSent.length > 0 && (
                       <>
                         <p className="settings-label settings-sent-tag" data-sent="no">{t('settings.contestStation.notUsed', { contest: pickedContest })}</p>

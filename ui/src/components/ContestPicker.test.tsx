@@ -157,25 +157,70 @@ describe('opening and closing', () => {
     expect(list()).toBeNull()
   })
 
-  it('Tab from the foot, and Shift+Tab from the search box, close it onto the field; Tab between them does not', () => {
+  // ⭐ THE TAB ORDER, as a dropdown's: search box → one row (the list is one stop; arrows walk it) →
+  // "Build or import your own…" → out. Tab off the end goes on to what follows the field; Shift+Tab off
+  // the top goes back to the field. Real Chrome's walk (where a scroller can take focus) is the probe's.
+  const foot = () => screen.getByRole('button', { name: 'Build or import your own…' })
+  const tab = (el: HTMLElement, shiftKey = false) => {
+    const e = createEvent.keyDown(el, { key: 'Tab', shiftKey })
+    fireEvent(el, e)
+    return e
+  }
+
+  it('the rows are ONE Tab stop: the picked contest, or the first row when none is picked; it follows the arrows', () => {
     mount()
     fireEvent.click(field())
-    fireEvent.keyDown(search(), { key: 'Tab' })
-    expect(list()).not.toBeNull()
-    const foot = screen.getByRole('button', { name: 'Build or import your own…' })
-    foot.focus()
-    fireEvent.keyDown(foot, { key: 'Tab' })
-    expect(list()).toBeNull()
-    expect(document.activeElement).toBe(field())
+    const stops = () => screen.getAllByRole('radio').filter((r) => r.tabIndex === 0)
+    expect(stops()).toEqual([row('Illinois QSO Party')])
+    fireEvent.keyDown(search(), { key: 'ArrowDown' })
+    const first = document.activeElement as HTMLElement
+    expect(first.getAttribute('role')).toBe('radio')
+    expect(stops()).toEqual([first])
+    cleanup()
+    mount({ value: '' })
     fireEvent.click(field())
-    fireEvent.keyDown(search(), { key: 'Tab', shiftKey: true })
-    expect(list()).toBeNull()
+    expect(stops()).toEqual([screen.getAllByRole('radio')[0]])
   })
 
-  it('rows are out of the Tab order (arrows reach them): Tab leaves the list instead of walking twenty rows', () => {
+  it('the rows\' scroller is never a Tab stop of its own (Chrome makes a scroller with no tabbable child one)', () => {
     mount()
     fireEvent.click(field())
-    expect(screen.getAllByRole('radio').every((r) => r.tabIndex === -1)).toBe(true)
+    // The attribute, not `.tabIndex`: jsdom answers -1 for any div, which is exactly what Chrome does not do.
+    expect(list()!.querySelector<HTMLElement>('.contest-pick-rows')!.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('Tab inside the list never closes it: from the search box, and from a row the arrows reached', () => {
+    mount()
+    fireEvent.click(field())
+    expect(tab(search()).defaultPrevented).toBe(false)
+    expect(list()).not.toBeNull()
+    fireEvent.keyDown(search(), { key: 'ArrowDown' })
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    const at = document.activeElement as HTMLElement
+    expect(at.getAttribute('role')).toBe('radio')
+    expect(tab(at).defaultPrevented).toBe(false)
+    expect(tab(at, true).defaultPrevented).toBe(false)
+    expect(list()).not.toBeNull()
+  })
+
+  it('Tab from "Build or import your own…" closes it and carries on from the field (not prevented)', () => {
+    mount()
+    fireEvent.click(field())
+    foot().focus()
+    const e = tab(foot())
+    expect(list()).toBeNull()
+    expect(document.activeElement).toBe(field())
+    // The browser's own Tab then moves on from the field to whatever follows it.
+    expect(e.defaultPrevented).toBe(false)
+  })
+
+  it('Shift+Tab from the search box closes it onto the field', () => {
+    mount()
+    fireEvent.click(field())
+    const e = tab(search(), true)
+    expect(list()).toBeNull()
+    expect(document.activeElement).toBe(field())
+    expect(e.defaultPrevented).toBe(true)
   })
 })
 

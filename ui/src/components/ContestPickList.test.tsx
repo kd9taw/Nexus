@@ -193,7 +193,9 @@ describe('the keyboard', () => {
     expect(rows().every((r) => r.tabIndex === 0)).toBe(true)
     cleanup()
     mount({ roving: true })
-    expect(rows().every((r) => r.tabIndex === -1)).toBe(true)
+    // Roving: the list is one stop, the picked row.
+    expect(rows().filter((r) => r.tabIndex === 0).map((r) => r.getAttribute('aria-checked'))).toEqual(['true'])
+    expect(rows().filter((r) => r.tabIndex !== 0).every((r) => r.tabIndex === -1)).toBe(true)
     // Arrows still reach them.
     key(box(), 'ArrowDown')
     expect(document.activeElement).toBe(rows()[0])

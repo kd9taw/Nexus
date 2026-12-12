@@ -447,6 +447,8 @@ describe('the ARRL section, for a contest that is not a Field Day and reads it',
     arrlfd: ['fd_class', 'fd_section'],
     arrlss_cw: ['mycall', 'contest_check', 'fd_section'],
     arrlrtty: ['contest_qth_state', 'fd_section'],
+    arrlvhf_jun: ['mygrid', 'fd_section'],
+    cqwpx_cw: [],
     ilqp: ['contest_qth_county', 'contest_qth_state'],
   }
   const facts = (event: string) => ({ event, sentSettings: READS[event] ?? [] })
@@ -572,6 +574,83 @@ describe('the ARRL section, for a contest that is not a Field Day and reads it',
     expect(groups()).toEqual([
       ['Used in Illinois QSO Party', ['County', 'State or province']],
       ['Not used in Illinois QSO Party', ['Check', 'CQ zone', 'ITU zone']],
+    ])
+  })
+
+  // ⭐ A SEARCH FOR THE SECTION LANDS ON ITS BOX, in whichever card holds it for the event in the form.
+  const hits = () => [...document.querySelectorAll<HTMLButtonElement>('.settings-search-hit')]
+  const searchFor = async (words: string) => {
+    fireEvent.change(screen.getByRole('combobox', { name: /find a setting/i }), { target: { value: words } })
+    await waitFor(() => expect(hits().length).toBeGreaterThan(0))
+    return hits().map((b) => b.querySelector('.settings-search-hit-label')!.textContent)
+  }
+  /** Pick the search's row for `card`; resolves once the panel has scrolled to the section it landed on. */
+  const landOn = async (words: string, card: 'Field Day' | 'Your station data', id: string) => {
+    const scrolled: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id)
+    }
+    fireEvent.change(screen.getByRole('combobox', { name: /find a setting/i }), { target: { value: words } })
+    await waitFor(() => expect(hits().length).toBeGreaterThan(0))
+    fireEvent.pointerDown(hits().find((b) => b.querySelector('.settings-search-hit-label')!.textContent === card)!)
+    await waitFor(() => expect(scrolled).toContain(`settings-${id}`))
+  }
+  it.each([
+    ['arrlrtty', 'ARRL RTTY Roundup'],
+    ['arrlss_cw', 'Sweepstakes'],
+    ['arrlvhf_jun', 'June VHF'],
+  ])('%s: "arrl section" offers Your station data, not Field Day, and lands on the one box', async (event) => {
+    stored = { ...stored, fdEvent: event }
+    engine()
+    renderPanel()
+    await openContesting()
+    await waitFor(() => expect(sectionBox()).toBeTruthy())
+    for (const words of ['arrl section', 'section']) {
+      const offered = await searchFor(words)
+      expect(offered, words).toContain('Your station data')
+      expect(offered, words).not.toContain('Field Day')
+    }
+    await landOn('arrl section', 'Your station data', 'contest-station')
+    expect(document.getElementById('settings-field-day')).toBeNull()
+    expect(sectionBox()).toBeTruthy()
+  })
+
+  it.each([
+    ['arrlfd', 'Field Day'],
+    ['ilqp', 'Illinois QSO Party, which reads no section: Field Day\'s card, drawn with its box'],
+  ])('CONTROL %s: "arrl section" lands on Field Day\'s card, which holds the box', async (event) => {
+    stored = { ...stored, fdEvent: event }
+    engine()
+    renderPanel()
+    await openContesting()
+    await waitFor(() => expect(api.get('getFdRuleset')).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 0))
+    await landOn('arrl section', 'Field Day', 'field-day')
+    expect(document.querySelector('#settings-field-day #fd-section-list')).not.toBeNull()
+    expect(document.querySelectorAll('#fd-section-list')).toHaveLength(1)
+  })
+
+  // A "Used in" line is drawn only over something: CQ WPX and WAE send RST + serial, none of the five.
+  const FIVE = ['County', 'State or province', 'Check', 'CQ zone', 'ITU zone']
+  it('a contest that uses none of the boxes (CQ WPX): no "Used in" line over nothing; the five stand under "Not used"', async () => {
+    stored = { ...stored, fdEvent: 'cqwpx_cw' }
+    engine()
+    renderPanel()
+    await openContesting()
+    await waitFor(() => expect(groups()).not.toEqual([]))
+    expect(groups()).toEqual([['Not used in CQ World-Wide WPX Contest (CW)', FIVE]])
+    expect(station().querySelector('[data-sent-boxes="yes"]')).toBeNull()
+  })
+
+  it('CONTROL: a contest whose one used box is the section (June VHF) still names it as used', async () => {
+    stored = { ...stored, fdEvent: 'arrlvhf_jun' }
+    engine()
+    renderPanel()
+    await openContesting()
+    await waitFor(() => expect(sectionBox()).toBeTruthy())
+    expect(groups()).toEqual([
+      ['Used in ARRL June VHF Contest', ['ARRL Section']],
+      ['Not used in ARRL June VHF Contest', FIVE],
     ])
   })
 

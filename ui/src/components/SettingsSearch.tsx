@@ -62,7 +62,14 @@ function panelHint(query: string): string | null {
  * could not find a toggle that had already shipped, folded inside a collapsed group — and it
  * was closed with a hint rewrite, leaving the finding problem exactly where it was.
  */
-export function SettingsSearch({ onPick }: { onPick: (target: string) => void }) {
+export function SettingsSearch({
+  onPick,
+  place,
+}: {
+  onPick: (target: string) => void
+  /** The host's say over where a hit lands, for a control that moves between cards with the form's state. */
+  place?: (hit: SettingsHit) => SettingsHit
+}) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -85,7 +92,7 @@ export function SettingsSearch({ onPick }: { onPick: (target: string) => void })
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const hits = useMemo(() => searchSettings(q), [q])
+  const hits = useMemo(() => (place ? searchSettings(q).map(place) : searchSettings(q)), [q, place])
   const hint = useMemo(() => panelHint(q), [q])
 
   // Clamp the highlight whenever the result set shrinks, so Enter can never fire a stale index.

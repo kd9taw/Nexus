@@ -18,11 +18,15 @@
 //   4. SCROLLING THE TAB CLOSES THE LIST (it never floats over a field that moved away).
 //   5. THE EVENT CARD SPANS EVERY COLUMN of the cards (from the floor up, where there are two or more).
 //   6. THE EVENT SWITCH'S THREE CHIPS STAND INSIDE THEIR PILL in all nine languages, at 1366×768.
+//   7. TAB WALKS IT AS A DROPDOWN, by real key presses at 1366×768 (Chrome, unlike jsdom, makes a
+//      scroller with no tabbable child a Tab stop): search box → a row → "Build or import your own…" →
+//      closed, the keyboard on what follows the field; Shift+Tab off the search box → closed, on the field.
 // Below the floor nothing is promised about density; 1 to 4 hold there too (a control stays reachable).
 //
 // THE CONTROLS, run at 1366×768: the box un-fixed and unbounded inside the card (`position: absolute`,
 // no max-height) must be caught leaving the scroller; a 2400 px row planted in the list must be caught
-// as a sideways scroll; and a box moved over Stop TX must be caught covering it. A control that is not
+// as a sideways scroll; a box moved over Stop TX must be caught covering it; and the rows taken out of
+// the Tab order with their scroller left focusable (the defect 7 exists for) must be caught in the walk. A control that is not
 // caught means the check cannot fail, and the probe says so.
 //
 // exit: 0 the promise holds · 1 a red, or a control that could not fail · 2 a page never drew
@@ -120,6 +124,54 @@ const CHIPS = `(() => { ${HELPERS}
   return { n: chips.length, out: chips.filter((c) => !holds(p, rect(c))).map((c) => c.textContent), sideways: pill.scrollWidth - pill.clientWidth, names: chips.map((c) => c.textContent) }
 })()`
 
+/** Where the keyboard is, in the list's terms. */
+const WHERE = `(() => { ${HELPERS}
+  const a = document.activeElement, b = box(), f = field()
+  const at = !a || a === document.body ? 'nowhere'
+    : a === f ? 'the field'
+    : a.classList.contains('contest-pick-search') ? 'the search box'
+    : a.getAttribute('role') === 'radio' ? 'a row'
+    : a.classList.contains('contest-picker-foot') ? 'the foot'
+    : a.classList.contains('contest-pick-rows') ? "the rows' scroller"
+    : b && b.contains(a) ? 'something else in the list'
+    : f && (f.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) ? 'after the field'
+    : 'before the field'
+  return { at, open: !!b }
+})()`
+/** Press Tab (Shift+Tab with `back`) as a keyboard does, and say where the keyboard went. */
+async function press(p, back = false) {
+  const k = { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: back ? 8 : 0 }
+  await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...k })
+  await p.call('Input.dispatchKeyEvent', { type: 'keyUp', ...k })
+  await sleep(150)
+  return p.evaluate(WHERE)
+}
+/** 7: the walk, from a freshly opened list. Returns its faults; `plant` runs in the page first. */
+async function tabWalk(p, plant) {
+  const f = []
+  await p.evaluate(OPEN)
+  await app.settle(p, MEASURE, 20, 150)
+  if (plant) await p.evaluate(plant)
+  const start = await p.evaluate(WHERE)
+  const steps = [start]
+  for (const want of ['a row', 'the foot']) {
+    const got = await press(p)
+    steps.push(got)
+    if (got.at !== want || !got.open) f.push(`Tab went to ${got.at}${got.open ? '' : ' (list closed)'}, not ${want}`)
+  }
+  const out = await press(p)
+  steps.push(out)
+  if (out.open || out.at !== 'after the field') f.push(`Tab off the foot: ${out.open ? 'the list stayed open' : 'closed'}, the keyboard on ${out.at}, not on what follows the field`)
+  await p.evaluate(OPEN)
+  await app.settle(p, MEASURE, 20, 150)
+  const back = await press(p, true)
+  steps.push(back)
+  if (back.open || back.at !== 'the field') f.push(`Shift+Tab off the search box: ${back.open ? 'the list stayed open' : 'closed'}, the keyboard on ${back.at}, not the field`)
+  if (start.at !== 'the search box') f.push(`the walk started on ${start.at}, not the search box`)
+  console.log(`contestpick-probe: Tab walk${plant ? ' (CONTROL)' : ''}: ${steps.map((x) => x.at + (x.open ? '' : ' [closed]')).join(' → ')}`)
+  return f
+}
+
 let code = 0
 const red = (msg) => { console.error(`contestpick-probe: RED ${msg}`); code = code || 1 }
 const never = (msg) => { console.error(`contestpick-probe: ${msg}`); code = 2 }
@@ -196,6 +248,9 @@ try {
     console.log(`contestpick-probe: ${tag}: scroll ${scrolled}; cards ${JSON.stringify(card)}`)
 
     if (run.size === FLOOR && run.zoom === '100') {
+      // ── 7. the Tab walk ──
+      if (await p.evaluate(CLOSE)) await sleep(200)
+      for (const f of await tabWalk(p)) red(`${tag}: ${f}`)
       // ── THE CONTROLS ──
       // (a) un-fixed and unbounded inside the card: it must be caught leaving the scroller.
       await p.evaluate(OPEN)
@@ -227,6 +282,14 @@ try {
         if (!moved || !over.covered.length) red('CONTROL FAILED: a list moved over a guarded control was not seen covering it; the check cannot fail')
         await q.close()
       }
+      // (d) every row out of the Tab order and the scroller left focusable: the walk must catch it.
+      const k = await openContesting(run.size)
+      if (k) {
+        const trapped = await tabWalk(k, `(() => { const b = document.querySelector('.contest-picker-box'); b.querySelector('.contest-pick-rows').removeAttribute('tabindex'); b.querySelectorAll('button[role=radio]').forEach((r) => r.setAttribute('tabindex', '-1')); return 1 })()`)
+        console.log(`contestpick-probe: CONTROL rows out of the Tab order: ${JSON.stringify(trapped)}`)
+        if (!trapped.length) red('CONTROL FAILED: rows out of the Tab order with a focusable scroller were not caught in the Tab walk; the check cannot fail')
+        await k.close()
+      }
       continue
     }
     await p.close()
@@ -246,5 +309,5 @@ try {
   await app.stop()
 }
 
-console.log(code ? `contestpick-probe: exit ${code}` : `contestpick-probe: PASS — the list whole and inside the Settings scroller, clear of Stop TX, the shell bars and Save, nothing sideways, closed by a scroll, the Event card across the columns, at ${RUNS.map((r) => `${r.size.name} (${r.zoom} %)`).join(', ')}; the chips in their pill in nine languages; each control caught`)
+console.log(code ? `contestpick-probe: exit ${code}` : `contestpick-probe: PASS — the list whole and inside the Settings scroller, clear of Stop TX, the shell bars and Save, nothing sideways, closed by a scroll, the Event card across the columns, Tab walked as a dropdown, at ${RUNS.map((r) => `${r.size.name} (${r.zoom} %)`).join(', ')}; the chips in their pill in nine languages; each control caught`)
 process.exit(code)

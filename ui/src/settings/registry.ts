@@ -138,6 +138,11 @@ const groups = (section: string, ...labels: string[]): SettingsGroupDef[] =>
  * restructure deliberately, so the guard tests could prove it matches today's panel first.
  * The restructure then edits the `tab` fields here and the JSX wrappers together.
  */
+/** The words that name the ARRL section's box. It is one box, drawn in Field Day's card for the two
+ *  Field Days (and for a contest that reads no section), and in Your station data for a contest that
+ *  reads it; the panel sends a search hit on these words to whichever card holds the box. */
+export const SECTION_BOX_KEYWORDS = ['section', 'arrl section']
+
 export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   // ---- Station -----------------------------------------------------------------
   {
@@ -749,7 +754,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     label: 'Field Day',
     tab: 'contesting',
     keywords: ['arrl', 'winter field day', 'wfd', 'class', 'fd class', 'wfd category',
-      'section', 'arrl section', 'exchange', 'power multiplier', 'battery', 'natural power'],
+      ...SECTION_BOX_KEYWORDS, 'exchange', 'power multiplier', 'battery', 'natural power'],
   },
   // The station data a SENT exchange needs (spec §3.4). It sits under the contest
   // picker because WHICH of these fields goes on the air is the contest's business —
