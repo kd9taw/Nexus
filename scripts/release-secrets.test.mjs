@@ -2054,3 +2054,139 @@ test('only ci.yml land/topic runs leave the shipped link profile; release, main,
   assert.deepEqual(linkProfileFindings(scripts('build-linux.sh', `${linux}\nsh -c 'cargo tauri build --features radio'\necho "$sha  cargo.tgz" | sha256sum -c -\n`)), []);
   assert.deepEqual(linkProfileFindings({ ...LINK, cargoConfigs: [['.cargo/config.toml', '[build]\nrustflags = [\n  "-C",\n  "target-cpu=native",\n]\n']] }), []);
 });
+
+// ---- The contest rules-signing key, read out of the source ---------------------------------------
+// Two jobs read `PUBLIC_KEY` from src-tauri/src/fd_rules_feed.rs: release.yml's `rules-key` gate, and
+// fd-rules.yml's publish job, where an EMPTY key means "this app reads the file unsigned, publish it
+// unsigned". A read that cannot find or parse the line must therefore FAIL, never come out empty: a
+// reformatted line read as "" would publish an unsigned file beside the old signature, and every keyed
+// install would refuse every update from then on. Both reads run here on copies of the real source
+// with the declaration line replaced, and fd-rules.yml's read takes the file through `gh api` at the
+// run's commit (a stand-in `gh` serves it), never from the job that ran this repository's code.
+const FD_RULES_WORKFLOW = process.env.FD_RULES_WORKFLOW || path.join(ROOT, '.github', 'workflows', 'fd-rules.yml');
+const FD_RULES_TEXT = fs.readFileSync(FD_RULES_WORKFLOW, 'utf8');
+const FD_RULES_WF = readWorkflow(FD_RULES_TEXT, path.basename(FD_RULES_WORKFLOW));
+const FEED_SOURCE = fs.readFileSync(path.join(ROOT, 'src-tauri', 'src', 'fd_rules_feed.rs'), 'utf8');
+const KEY_DECL = 'pub(crate) const PUBLIC_KEY: &str = "";';
+const GOOD_KEY = `RW${'Ab+/9'.repeat(10)}Zz09`;
+const RULES_KEY_STEP = 'Refuse an empty or malformed PUBLIC_KEY';
+const FEED_KEY_STEP = 'Read the rules-signing public key at this commit';
+// The declaration replaced by `decl`, in a copy of the real file.
+const feedWith = (decl) => plant(FEED_SOURCE, KEY_DECL, decl);
+const KEY_CASES = {
+  empty: KEY_DECL,
+  keyed: `pub(crate) const PUBLIC_KEY: &str = "${GOOD_KEY}";`,
+  // rustfmt or a hand edit wrapping the line after `=`.
+  wrapped: `pub(crate) const PUBLIC_KEY: &str =\n    "${GOOD_KEY}";`,
+  // A visibility or type change: the value is still "", but the line is not the one this reads.
+  reformatted: 'pub const PUBLIC_KEY: &str = "";',
+  retyped: `pub(crate) const PUBLIC_KEY: &'static str = "${GOOD_KEY}";`,
+  // Renamed away: no declaration at all.
+  missing: 'pub(crate) const RULES_PUBLIC_KEY: &str = "";',
+  // Two declarations (one per cfg, say): which one the app is built with is not readable here.
+  twice: `${KEY_DECL}\n#[cfg(feature = "x")]\npub(crate) const PUBLIC_KEY: &str = "${GOOD_KEY}";`,
+  blank: 'pub(crate) const PUBLIC_KEY: &str = " ";',
+  short: `pub(crate) const PUBLIC_KEY: &str = "${GOOD_KEY.slice(0, -1)}";`,
+  comment: `pub(crate) const PUBLIC_KEY: &str = "untrusted comment: minisign public key ${GOOD_KEY}";`,
+};
+
+function runKeyStep(step, source, { ghFails = false } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-rules-key-'));
+  try {
+    const at = (...p) => path.join(dir, ...p);
+    for (const d of ['src-tauri/src', 'bin', 'tmp']) fs.mkdirSync(at(d), { recursive: true });
+    fs.writeFileSync(at('src-tauri', 'src', 'fd_rules_feed.rs'), source);
+    fs.writeFileSync(at('served.rs'), source);
+    // `gh api -H … repos/<repo>/contents/<path>?ref=<sha>`: serves the file only at the run's commit.
+    fs.writeFileSync(at('bin', 'gh'), [
+      '#!/bin/bash',
+      ghFails ? 'echo "HTTP 502" >&2; exit 1' : ':',
+      'url="${@: -1}"',
+      'case "$url" in',
+      `  "repos/owner/nexus/contents/src-tauri/src/fd_rules_feed.rs?ref=c0ffee") cat "${at('served.rs')}" ;;`,
+      '  *) echo "unexpected gh call: $*" >&2; exit 1 ;;',
+      'esac',
+      '',
+    ].join('\n'));
+    fs.chmodSync(at('bin', 'gh'), 0o755);
+    fs.writeFileSync(at('out.txt'), '');
+    const r = spawnSync('bash', ['-e', '-c', step.run], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${at('bin')}:${process.env.PATH}`, RUNNER_TEMP: at('tmp'), GITHUB_OUTPUT: at('out.txt'), GITHUB_SHA: 'c0ffee', GH_REPO: 'owner/nexus', GH_TOKEN: 'x' },
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}`, outputs: fs.readFileSync(at('out.txt'), 'utf8') };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const REFUSED_READS = {
+  wrapped: 'is not `pub(crate) const PUBLIC_KEY: &str = "<key>";` on one line',
+  reformatted: 'is not `pub(crate) const PUBLIC_KEY: &str = "<key>";` on one line',
+  retyped: 'is not `pub(crate) const PUBLIC_KEY: &str = "<key>";` on one line',
+  missing: 'declares PUBLIC_KEY 0 times, not once',
+  twice: 'declares PUBLIC_KEY 2 times, not once',
+  blank: 'is not `pub(crate) const PUBLIC_KEY: &str = "<key>";` on one line',
+  short: 'is not `pub(crate) const PUBLIC_KEY: &str = "<key>";` on one line',
+  comment: 'is not `pub(crate) const PUBLIC_KEY: &str = "<key>";` on one line',
+};
+
+test("release.yml's rules-key gate passes a well-formed key and refuses an empty, missing or unreadable one", () => {
+  const step = findStep(WF, 'rules-key', RULES_KEY_STEP);
+  const ok = runKeyStep(step, feedWith(KEY_CASES.keyed));
+  assert.equal(ok.status, 0, ok.out);
+  assert.ok(ok.out.includes(`Rules-signing key: ${GOOD_KEY}`), ok.out);
+  const refused = (name, needle) => {
+    const r = runKeyStep(step, feedWith(KEY_CASES[name]));
+    assert.notEqual(r.status, 0, `the ${name} declaration was accepted:\n${r.out}`);
+    assert.ok(r.out.includes(needle), `the ${name} declaration was refused for the wrong reason. Expected "${needle}", got:\n${r.out}`);
+  };
+  refused('empty', 'PUBLIC_KEY is empty');
+  for (const [name, needle] of Object.entries(REFUSED_READS)) refused(name, needle);
+  // The source as it is today reads, and is refused as empty: the read itself works on the real line.
+  const today = runKeyStep(step, FEED_SOURCE);
+  assert.notEqual(today.status, 0, today.out);
+  assert.ok(today.out.includes('PUBLIC_KEY is empty'), today.out);
+});
+
+test("fd-rules.yml publishes unsigned only on an empty key it read, and fails on a key it cannot read", () => {
+  const publish = FD_RULES_WF.jobs.get('publish');
+  assert.ok(publish, 'fd-rules.yml has no publish job');
+  const step = findStep(FD_RULES_WF, 'publish', FEED_KEY_STEP);
+  const empty = runKeyStep(step, feedWith(KEY_CASES.empty));
+  assert.equal(empty.status, 0, empty.out);
+  assert.equal(empty.outputs, 'pubkey=\n');
+  const keyed = runKeyStep(step, feedWith(KEY_CASES.keyed));
+  assert.equal(keyed.status, 0, keyed.out);
+  assert.equal(keyed.outputs, `pubkey=${GOOD_KEY}\n`);
+  for (const [name, needle] of Object.entries(REFUSED_READS)) {
+    const r = runKeyStep(step, feedWith(KEY_CASES[name]));
+    assert.notEqual(r.status, 0, `the ${name} declaration was read as ${JSON.stringify(r.outputs)}:\n${r.out}`);
+    assert.ok(r.out.includes(needle), `the ${name} declaration was refused for the wrong reason. Expected "${needle}", got:\n${r.out}`);
+    assert.equal(r.outputs, '', `the ${name} declaration still set an output`);
+  }
+  // The file comes from the API at this commit, not from the checkout a repo-code job staged: a
+  // failed fetch fails the step, it does not read as "no key".
+  const down = runKeyStep(step, feedWith(KEY_CASES.keyed), { ghFails: true });
+  assert.notEqual(down.status, 0, down.out);
+  assert.equal(down.outputs, '');
+  // The steps that sign take the key from this step, in this job, and never from the validate job.
+  const id = stepId(step);
+  assert.ok(id, `"${FEED_KEY_STEP}" has no id`);
+  const keyIndex = publish.steps.indexOf(step);
+  let gated = 0;
+  for (const s of publish.steps.filter(Boolean)) {
+    const text = s.entries.map((e) => e.value).join('\n');
+    assert.ok(!/needs\.validate\.outputs/.test(text), `step "${s.label}" in publish reads an output of the validate job`);
+    // The steps that install or run minisign (not one that only mentions it in a comment).
+    if (/^\s*minisign -|apt-get install[^\n]*\bminisign\b/m.test(s.run ?? '')) {
+      assert.ok(s.index > keyIndex, `step "${s.label}" runs before the key is read`);
+      const cond = s.entries.find((e) => e.path.length === 5 && e.path[4] === 'if')?.value;
+      assert.equal(cond, `steps.${id}.outputs.pubkey != ''`, `step "${s.label}" is not conditioned on the key this job read`);
+      gated++;
+    }
+  }
+  assert.equal(gated, 2, 'expected two minisign steps (install, sign) in publish');
+  assert.ok(!/outputs\.pubkey|pubkey:/.test(FD_RULES_TEXT.split(/^  publish:/m)[0]), 'the validate job still hands out a key');
+});

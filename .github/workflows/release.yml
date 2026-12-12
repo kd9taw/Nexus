@@ -177,8 +177,11 @@ jobs:
   # installer of that version reading the rules unsigned for as long as it is in use. The key is
   # the operator's to create, so the source can sit on main without one; this is where that
   # stops. It runs on the dry run too, so a dispatch before the tag says so in seconds. A
-  # minisign public key is "RW" and 54 more base64 characters; the read is the same sed as
-  # fd-rules.yml's, over one line of source, so no repository code runs.
+  # minisign public key is "RW" and 54 more base64 characters. The read is the same as
+  # fd-rules.yml's and runs no repository code: exactly one declaration of PUBLIC_KEY, on one line
+  # in exactly the form below, or the job fails and says which it found. A wrapped, retyped or
+  # duplicated declaration is never read as some other key, or as none
+  # (scripts/release-secrets.test.mjs runs this step on each of them).
   # ---------------------------------------------------------------------------------------
   rules-key:
     name: Gate — the contest rules signing key is set
@@ -189,9 +192,21 @@ jobs:
           persist-credentials: false
       - name: Refuse an empty or malformed PUBLIC_KEY
         run: |
-          key=$(sed -n 's/^pub(crate) const PUBLIC_KEY: &str = "\(.*\)";$/\1/p' src-tauri/src/fd_rules_feed.rs)
-          if ! printf '%s' "$key" | grep -Eqx 'RW[A-Za-z0-9+/]{54}'; then
-            echo "::error::src-tauri/src/fd_rules_feed.rs has no well-formed rules-signing PUBLIC_KEY ('$key'). Set it (the second line of fd-rules.pub) before releasing."
+          src=src-tauri/src/fd_rules_feed.rs
+          n=$(grep -cE '\b(const|static) +PUBLIC_KEY\b' "$src" || true)
+          if [ "$n" != 1 ]; then
+            echo "::error::$src declares PUBLIC_KEY ${n:-?} times, not once; the rules-signing key cannot be read."
+            exit 1
+          fi
+          line=$(grep -E '\b(const|static) +PUBLIC_KEY\b' "$src")
+          key=$(printf '%s\n' "$line" | sed -nE 's|^pub\(crate\) const PUBLIC_KEY: &str = "(RW[A-Za-z0-9+/]{54})?";$|=\1|p')
+          if [ -z "$key" ]; then
+            echo "::error::$src: the PUBLIC_KEY declaration is not \`pub(crate) const PUBLIC_KEY: &str = \"<key>\";\` on one line, with the key \"RW\" and 54 base64 characters: $line"
+            exit 1
+          fi
+          key=${key#=}
+          if [ -z "$key" ]; then
+            echo "::error::$src: PUBLIC_KEY is empty. Set it (the second line of fd-rules.pub) before releasing."
             exit 1
           fi
           echo "Rules-signing key: $key"

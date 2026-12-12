@@ -20,7 +20,7 @@
 # app reads the file unsigned, and this publishes it unsigned exactly as before. Once the source
 # has a key, the publish job signs the file with minisign (a detached `fd-rules.json.minisig`,
 # uploaded beside it) using the FD_RULES_SIGNING_KEY secret, then verifies the signature with that
-# key (read from the source by the validate job), so a secret that does not match the app's key
+# key (read from the source at this commit by the publish job), so a secret that does not match the app's key
 # cannot publish a file every install would refuse. With a key in the source and no secret, the
 # job FAILS BEFORE UPLOADING ANYTHING: the copy already published stays exactly as it was. The
 # secret is the contents of an unencrypted minisign secret key (`minisign -G -W`); nothing else
@@ -58,8 +58,6 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    outputs:
-      pubkey: ${{ steps.pubkey.outputs.pubkey }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -161,14 +159,6 @@ jobs:
             exit 1
           fi
 
-      # The key the app checks signatures with, as the source has it, for the publish job to
-      # check its own signature against. Read, not run: a sed over one line.
-      - name: Read the rules-signing public key the app is built with
-        id: pubkey
-        run: |
-          key=$(sed -n 's/^pub(crate) const PUBLIC_KEY: &str = "\(.*\)";$/\1/p' src-tauri/src/fd_rules_feed.rs)
-          echo "pubkey=$key" >> "$GITHUB_OUTPUT"
-
       - name: Stage the artifact
         run: |
           mkdir -p out
@@ -216,9 +206,45 @@ jobs:
             exit 1
           fi
 
+      # The key the app checks signatures with, as this commit's source has it, read through the API
+      # like the seed above and never from the job that ran repository code. EMPTY is the one answer
+      # that publishes unsigned, so it must be a key this read found: exactly one declaration, on one
+      # line in exactly this form, or the job fails here and nothing is published. A wrapped,
+      # retyped or duplicated declaration read as "" would publish an unsigned file beside the old
+      # signature, and every keyed install would refuse every update after it.
+      # (scripts/release-secrets.test.mjs runs this step on each of them; release.yml's rules-key
+      # gate reads the line the same way.)
+      - name: Read the rules-signing public key at this commit
+        id: pubkey
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          src="$RUNNER_TEMP/fd_rules_feed.rs"
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/$GH_REPO/contents/src-tauri/src/fd_rules_feed.rs?ref=$GITHUB_SHA" > "$src"
+          n=$(grep -cE '\b(const|static) +PUBLIC_KEY\b' "$src" || true)
+          if [ "$n" != 1 ]; then
+            echo "::error::src-tauri/src/fd_rules_feed.rs declares PUBLIC_KEY ${n:-?} times, not once; the rules-signing key cannot be read. Nothing was published."
+            exit 1
+          fi
+          line=$(grep -E '\b(const|static) +PUBLIC_KEY\b' "$src")
+          key=$(printf '%s\n' "$line" | sed -nE 's|^pub\(crate\) const PUBLIC_KEY: &str = "(RW[A-Za-z0-9+/]{54})?";$|=\1|p')
+          if [ -z "$key" ]; then
+            echo "::error::src-tauri/src/fd_rules_feed.rs: the PUBLIC_KEY declaration is not \`pub(crate) const PUBLIC_KEY: &str = \"<key>\";\` on one line, with the key empty or \"RW\" and 54 base64 characters: $line. Nothing was published."
+            exit 1
+          fi
+          key=${key#=}
+          if [ -z "$key" ]; then
+            echo "The app has no rules-signing key yet: publishing the file unsigned, as before signing."
+          else
+            echo "Rules-signing key: $key"
+          fi
+          echo "pubkey=$key" >> "$GITHUB_OUTPUT"
+
       # Installed before, and apart from, the step that holds the secret.
       - name: Install minisign
-        if: needs.validate.outputs.pubkey != ''
+        if: steps.pubkey.outputs.pubkey != ''
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends minisign
@@ -226,10 +252,10 @@ jobs:
       # With a key in the source, nothing is uploaded unless this passes: no secret, or a secret
       # that is not the source's key, and the published copy stays as it was.
       - name: Sign the file, and check the signature with the app's key
-        if: needs.validate.outputs.pubkey != ''
+        if: steps.pubkey.outputs.pubkey != ''
         env:
           FD_RULES_SIGNING_KEY: ${{ secrets.FD_RULES_SIGNING_KEY }}
-          PUBKEY: ${{ needs.validate.outputs.pubkey }}
+          PUBKEY: ${{ steps.pubkey.outputs.pubkey }}
         run: |
           if [ -z "$FD_RULES_SIGNING_KEY" ]; then
             echo "::error::No FD_RULES_SIGNING_KEY secret, so the rules file cannot be signed. Nothing was published; the copy already published is unchanged."
