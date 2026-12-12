@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react'
 import { ContestPickList } from './ContestPickList'
-import { CONTESTS } from '../fdEvent'
+import { contestEntries } from '../features/contestTable'
 import { setCustomContests } from '../features/customContests'
 import type { ContestWindow, CustomContest } from '../api'
 
@@ -60,7 +60,7 @@ describe('the groups', () => {
       'Illinois QSO PartyOct 24 12:00 UTC · 12:00 local to Oct 25 12:00 UTC · 12:00 local',
     ])
     const later = screen.getByRole('radiogroup', { name: 'Later' })
-    expect(within(later).getAllByRole('radio')).toHaveLength(CONTESTS.length - 2)
+    expect(within(later).getAllByRole('radio')).toHaveLength(contestEntries().length - 2)
     const yours = screen.getByRole('radiogroup', { name: 'Your contests' })
     expect(within(yours).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Club Sprint', 'Tuesday Night Net'])
     // One search box, before every group.
@@ -72,14 +72,14 @@ describe('the groups', () => {
     mount({ windows: [] })
     expect(screen.queryByRole('radiogroup', { name: 'Running now or this week' })).toBeNull()
     expect(screen.queryByRole('radiogroup', { name: 'Your contests' })).toBeNull()
-    expect(within(screen.getByRole('radiogroup', { name: 'Later' })).getAllByRole('radio')).toHaveLength(CONTESTS.length)
+    expect(within(screen.getByRole('radiogroup', { name: 'Later' })).getAllByRole('radio')).toHaveLength(contestEntries().length)
   })
 
   it('leaves out the contests a host excludes', () => {
     mount({ exclude: ['arrlfd', 'wfd'] })
     expect(names()).not.toContain('ARRL Field Day')
     expect(names()).not.toContain('Winter Field Day')
-    expect(rows()).toHaveLength(CONTESTS.length - 2 + MINE.length)
+    expect(rows()).toHaveLength(contestEntries().length - 2 + MINE.length)
   })
 
   it('marks the picked contest, and only it', () => {
@@ -111,7 +111,7 @@ describe('search', () => {
     ])
     // Cleared: everything is back.
     type('')
-    expect(rows()).toHaveLength(CONTESTS.length + MINE.length)
+    expect(rows()).toHaveLength(contestEntries().length + MINE.length)
   })
 
   it('a search nothing matches says so and offers what the host gives; one letter shorter matches', () => {
@@ -129,7 +129,7 @@ describe('search', () => {
 
   it('nothing typed never shows the no-match line, even with nothing to list', () => {
     setCustomContests([])
-    mount({ exclude: CONTESTS.map((c) => c.id) })
+    mount({ exclude: contestEntries().map((c) => c.id) })
     expect(screen.queryAllByRole('radio')).toHaveLength(0)
     expect(screen.queryByRole('status')).toBeNull()
   })
@@ -165,7 +165,7 @@ describe('the keyboard', () => {
     const first = rows()[0].querySelector('.contest-setup-pick-name')!.textContent
     key(box(), 'Enter')
     expect(onPick).toHaveBeenCalledTimes(1)
-    expect(CONTESTS.find((c) => c.id === onPick.mock.calls[0][0])!.name).toBe(first)
+    expect(contestEntries().find((c) => c.id === onPick.mock.calls[0][0])!.name).toBe(first)
     // A search nothing matches takes nothing.
     type('illinoisx')
     key(box(), 'Enter')

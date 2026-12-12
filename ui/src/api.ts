@@ -807,6 +807,46 @@ export async function listUnusableCustomContests(): Promise<UnusableCustomContes
   return invoke<UnusableCustomContest[]>('list_unusable_custom_contests')
 }
 
+/** ⭐ One contest the station's rules file offers, as the picker lists it
+ *  (`tempo_app::contest_table::ContestEntry`). Names are the sponsor's own, never translated. */
+export interface ContestEntry {
+  /** The rules-file id (`settings.fdEvent`). */
+  id: string
+  name: string
+  short: string
+  /** The rail badge's form (the short form unless the file gives one). */
+  badge: string
+  sponsor: string
+  group: string
+  modes: string[]
+  rulesUrl: string
+  /** Where the sponsor takes the Cabrillo log, a page or an address; `''` when it names none. */
+  submit: string
+  /** The shortest break the sponsor's rules count as off time, in minutes; `null` = none named. */
+  minOffMinutes: number | null
+  /** The Nexus this contest needs when this one is older (`'1.27.0'`): greyed, and it will not start. */
+  needsBuild: string | null
+  /** Why club sync cannot run it, or `null` when it can. */
+  clubRefusal: 'serial' | 'transmitter' | null
+  /** Its exchange sends the station's power: Settings shows Power sent. */
+  sendsPower: boolean
+}
+/** One value list a contest's exchange draws on, grouped into the multiplier board's blocks. */
+export interface ContestDomainList {
+  id: string
+  groups: { label: string; values: { code: string; name: string }[] }[]
+  /** Codes that count as another code of the list (`NL` → `NF`). */
+  same: Record<string, string>
+}
+/** Every contest the station's rules offer, in the rules file's order. */
+export async function listContests(): Promise<ContestEntry[]> {
+  return invoke<ContestEntry[]>('list_contests')
+}
+/** Every value list the offered contests' exchanges draw on. */
+export async function contestDomainLists(): Promise<ContestDomainList[]> {
+  return invoke<ContestDomainList[]>('contest_domains')
+}
+
 /** Every operator-built contest installed on the station. */
 export async function listCustomContests(): Promise<CustomContest[]> {
   return invoke<CustomContest[]>('list_custom_contests')

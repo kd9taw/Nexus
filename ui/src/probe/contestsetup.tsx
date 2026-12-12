@@ -7,6 +7,8 @@
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
+import { reloadContestTable } from '../features/contestTable'
+import { contestTableAnswers } from './contestTableAnswers'
 import { ContestSetupWizard } from '../components/ContestSetupWizard'
 import settings from '../components/__fixtures__/defaultSettings.json'
 
@@ -37,6 +39,7 @@ const mine = [
 
 type Def = { exchange: { field: string }[]; modes: string[] }
 const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
+  ...contestTableAnswers,
   get_settings: () => ({ ...settings, mycall: 'KD9TAW', fdEvent: 'arrlfd', fdClass: '1D', fdSection: 'WI' }),
   get_snapshot: () => ({ fieldDay: null, mode: 'Normal', radio: { catOk: true, operatingMode: 'CW' }, link: { tier: 'Ft8' } }),
   contest_windows: () => [],
@@ -86,4 +89,5 @@ window.__TAURI_INTERNALS__ = {
 }
 
 document.documentElement.setAttribute('data-theme', 'dark')
-createRoot(document.getElementById('root')!).render(<ContestSetupWizard onClose={() => {}} />)
+// The contest names and value lists are the station's: read them first, as the app does at launch.
+void reloadContestTable().then(() => createRoot(document.getElementById('root')!).render(<ContestSetupWizard onClose={() => {}} />))

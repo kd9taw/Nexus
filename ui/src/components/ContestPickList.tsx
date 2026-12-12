@@ -24,7 +24,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { t } from '../i18n'
 import type { ContestWindow, CustomContest } from '../api'
-import { CONTESTS } from '../fdEvent'
+import { useContestEntries } from '../features/contestTable'
 import { groupContests, type ContestPickRow } from '../features/contestPick'
 import { useCustomContests } from '../features/customContests'
 import { contestStamp } from './ContestSoon'
@@ -66,9 +66,11 @@ export function ContestPickList({
   const root = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const mine = useCustomContests()
+  const offered = useContestEntries()
   const now = Date.now() / 1000
-  const groups = groupContests(CONTESTS, mine, windows, now, query, exclude)
-  const first = groups.flatMap((g) => g.rows)[0]
+  const groups = groupContests(offered, mine, windows, now, query, exclude)
+  // A row this build is too old for is never the one Enter takes.
+  const first = groups.flatMap((g) => g.rows).find((r) => !r.needsBuild)
   const typed = query.trim()
 
   const rowEls = () => [...(root.current?.querySelectorAll<HTMLButtonElement>('button[role="radio"]') ?? [])]
@@ -114,18 +116,29 @@ export function ContestPickList({
 
   const row = (r: ContestPickRow) => {
     const on = r.id === value
+    // ⭐ A contest the rules file says needs a newer Nexus is shown, greyed, with the version — and
+    // cannot be picked: the station would refuse to start it. Still a row the arrows reach, so a
+    // screen reader hears why.
+    const tooNew = !!r.needsBuild
     return (
       <button
         key={r.id}
         type="button"
         role="radio"
         aria-checked={on}
+        aria-disabled={tooNew || undefined}
         tabIndex={roving ? -1 : undefined}
-        className={`contest-setup-pick${on ? ' sel' : ''}`}
-        onClick={() => onPick(r.id)}
+        className={`contest-setup-pick${on ? ' sel' : ''}${tooNew ? ' needs-build' : ''}`}
+        onClick={() => {
+          if (!tooNew) onPick(r.id)
+        }}
       >
         <span className="contest-setup-pick-name">{r.name}</span>
-        {r.window && <span className="contest-setup-pick-when">{contestWhen(r.window, now)}</span>}
+        {tooNew ? (
+          <span className="contest-setup-pick-when">{t('contestPick.needsBuild', { version: r.needsBuild ?? '' })}</span>
+        ) : (
+          r.window && <span className="contest-setup-pick-when">{contestWhen(r.window, now)}</span>
+        )}
       </button>
     )
   }

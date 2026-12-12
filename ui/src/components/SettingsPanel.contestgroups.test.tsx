@@ -12,7 +12,7 @@
 //  1. the groups, in order, and the group each control sits in;
 //  2. Field Day's group only for the two Field Days, and its power multiplier only for ARRL's;
 //  3. Power sent only for a contest whose exchange sends the station's power — none of the
-//     shipped ones does (`CONTESTS_SENDING_POWER`, checked against the rules seed in Rust);
+//     shipped ones does (`sendsPower`, the station's reading of each ruleset's sent exchange);
 //  4. a whole stored settings file, every Contesting value set: each control shows its value,
 //     and a Save that changed nothing writes the same file back.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -20,7 +20,8 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { FieldDayStatus } from '../types'
-import { CONTESTS, CONTESTS_SENDING_POWER, isFieldDay } from '../fdEvent'
+import { isFieldDay } from '../fdEvent'
+import { contestEntries } from '../features/contestTable'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import { contestField, eventChip, pickContest } from './__fixtures__/pickContest'
 // ⭐ A whole settings file as this release's Rust `Settings` serialises it (every key, 335 of
@@ -329,7 +330,7 @@ describe('per contest, as it is picked', () => {
     await openTab('Contesting')
     await screen.findByRole('group', { name: 'What you are operating' })
     const out: string[] = []
-    for (const c of CONTESTS) {
+    for (const c of contestEntries()) {
       pickContest(c.name)
       expect(pickedEvent(), c.id).toBe(c.name)
       if (!isFieldDay(c.id)) expect(eventChip('Contest').getAttribute('aria-pressed'), c.id).toBe('true')
@@ -340,7 +341,7 @@ describe('per contest, as it is picked', () => {
 
   it('Field Day\'s group for the two Field Days only, and its power multiplier for ARRL Field Day only', async () => {
     const fdGroup = await perContest(() => legends().includes('Field Day'))
-    expect(fdGroup).toEqual(CONTESTS.map((c) => c.id).filter((id) => isFieldDay(id)))
+    expect(fdGroup).toEqual(contestEntries().map((c) => c.id).filter((id) => isFieldDay(id)))
     expect(fdGroup).toEqual(['arrlfd', 'wfd'])
     cleanup()
     const multiplier = await perContest(
@@ -351,7 +352,7 @@ describe('per contest, as it is picked', () => {
 
   it('Power sent only where the exchange sends the station\'s power: none of the shipped contests', async () => {
     const powerSent = await perContest(() => fieldLabelled('Power sent') !== null)
-    expect(powerSent).toEqual(CONTESTS.map((c) => c.id).filter((id) => CONTESTS_SENDING_POWER.includes(id)))
+    expect(powerSent).toEqual(contestEntries().map((c) => c.id).filter((id) => contestEntries().find((c) => c.id === id)?.sendsPower))
     expect(powerSent).toEqual([])
   })
 
@@ -448,7 +449,7 @@ describe('a stored settings file, every Contesting value set', () => {
     const declares = DECLARES[pick] ?? {}
     const address = declares.addressHeaders !== undefined
     return {
-      contest: CONTESTS.find((c) => c.id === pick)!.name,
+      contest: contestEntries().find((c) => c.id === pick)!.name,
       'Contest mode': 'true',
       // Your station data is a contest's group: kept in the file for a Field Day, and not shown.
       County: fd ? null : 'COOK',
@@ -457,7 +458,7 @@ describe('a stored settings file, every Contesting value set', () => {
       'CQ zone': fd ? null : '4',
       'ITU zone': fd ? null : '8',
       // Kept in the file, shown only where an exchange sends it — nowhere in this release.
-      'Power sent': CONTESTS_SENDING_POWER.includes(pick) ? 'KW' : null,
+      'Power sent': contestEntries().find((c) => c.id === pick)?.sendsPower ? 'KW' : null,
       'Show the RST sent box': fd ? null : String((storedFile as Record<string, unknown>).contestRstSentBox === true),
       'Entry category': 'MULTI-OP',
       'Power category': 'LOW',

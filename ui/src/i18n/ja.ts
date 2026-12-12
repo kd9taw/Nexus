@@ -10839,6 +10839,7 @@ export const JA: PartialCatalog = {
   "contestSetup.pick.sub": "開催中または今週のコンテストが先頭です。入力して検索できます。時刻は UTC です。",
   "contestPick.search.label": "コンテストを検索",
   "contestPick.search.placeholder": "コンテストを検索…",
+  "contestPick.needsBuild": "Nexus {{version}} 以降が必要",
   "contestPick.noMatch": "「{{query}}」に一致するコンテストはありません。",
   "contestPick.noMatch.hint": "一覧にないコンテストは、自作のコンテストとして作成できます。",
   "contestSetup.pick.soon": "開催中または今週",

@@ -10,9 +10,12 @@
 //   • the MULTIPLIER BOARD's cell universe — which values exist to be coloured in,
 //     and how they group into blocks.
 //
-// A domain with no entry here is not an error: the strip falls back to "required means
-// non-empty" (never an approximated verdict) and a board renders what has been worked.
-// That is the honest behaviour for a county list this build does not carry yet.
+// THE LISTS ARE THE STATION'S. Every list a contest declares in the rules file (a county list,
+// a W/VE list, its board's blocks, the spellings that count as one multiplier) is read ONCE at
+// launch (`features/contestTable`, `contest_domains`), so the verdict still costs no call. Only
+// the section universe is this build's own, below. A domain the station has not answered for is
+// not an error: the strip falls back to "required means non-empty" (never an approximated
+// verdict) and a board renders what has been worked.
 //
 // ⚠️ EVERY VALUE HERE IS AN INVARIANT TECHNICAL TOKEN — a section code, a county
 // abbreviation. Codes are never translated and never locale-formatted. The `name` beside
@@ -21,13 +24,12 @@
 //
 // The section universe itself is `arrlSections.ts`, unchanged — this module names it
 // under the id Rust knows it by, so the two surfaces agree about which domain is which.
+// (Rust derives `fd_sections` and `arrl_sections` from the rules file's section list; no rules
+// file may declare either.)
 // ---------------------------------------------------------------------------
 
 import { ARRL_SECTIONS_BY_DIVISION, ARRL_SECTION_TOTAL } from './arrlSections'
-import { ARRL_RTTY_US_QTH, ARRL_RTTY_VE_QTH } from './arrlRttyQth'
-import { CQWW_RTTY_US_QTH, CQWW_RTTY_VE_QTH } from './cqwwRttyQth'
-import { ILQP_COUNTIES, ILQP_MULTS } from './ilqpQth'
-import { NYQP_COUNTIES, NYQP_MULTS } from './nyqpQth'
+import { contestDomainList, type ContestDomainList } from './contestTable'
 
 /** One cell of a board / one legal value of a slot. */
 export interface DomainValue {
@@ -74,100 +76,35 @@ const FD_SECTIONS: ContestDomain = {
   total: ARRL_SECTION_TOTAL,
 }
 
-/** CQ WW RTTY's W/VE QTHs — its QTH multiplier's universe, grouped by call prefix (a token,
- *  never translated). The list is a guarded mirror of the seed (see `cqwwRttyQth.ts`). */
-const CQWW_RTTY_QTH: ContestDomain = {
-  codes: new Set([...CQWW_RTTY_US_QTH, ...CQWW_RTTY_VE_QTH].map((q) => q.code)),
-  groups: [
-    { label: 'W', values: CQWW_RTTY_US_QTH },
-    { label: 'VE', values: CQWW_RTTY_VE_QTH },
-  ],
-  total: CQWW_RTTY_US_QTH.length + CQWW_RTTY_VE_QTH.length,
-}
-
-/** The ARRL RTTY Roundup's W/VE multipliers — its state/province board's universe, grouped the
- *  same way. A guarded mirror of the seed (see `arrlRttyQth.ts`). */
-const ARRL_RTTY_QTH: ContestDomain = {
-  codes: new Set([...ARRL_RTTY_US_QTH, ...ARRL_RTTY_VE_QTH].map((q) => q.code)),
-  groups: [
-    { label: 'W', values: ARRL_RTTY_US_QTH },
-    { label: 'VE', values: ARRL_RTTY_VE_QTH },
-  ],
-  total: ARRL_RTTY_US_QTH.length + ARRL_RTTY_VE_QTH.length,
-}
-
-/** ⭐ The Illinois QSO Party's 102 counties — the sponsor's own chart, mirrored in
- *  `ilqpQth.ts`. One block: the chart is alphabetical and has no grouping of its own, and
- *  inventing one (by region, by call area) would be this build's grouping shown as the
- *  sponsor's. */
-const IL_COUNTIES: ContestDomain = {
-  codes: new Set(ILQP_COUNTIES.map((c) => c.code)),
-  groups: [{ label: 'IL', values: ILQP_COUNTIES }],
-  total: ILQP_COUNTIES.length,
-}
-
-/** The Canadian half of `il_mults`, by code — the sponsor's own NF/LAB/PEI spellings
- *  beside the modern NL/PE, since it publishes no exchange code list. Listed rather than
- *  derived: every rule that could separate these from a US state (two letters, a set of
- *  prefixes) is a rule that would silently move one the day a code changes. */
-const VE_CODES = new Set([
-  'NL', 'NF', 'LAB', 'PE', 'PEI', 'NS', 'NB', 'QC', 'ON', 'MB', 'SK', 'AB', 'BC', 'NT', 'NU', 'YT',
-])
-
-/** ⭐ ONE PROVINCE, TWO SPELLINGS: Canada Post's NL and PE count as the sponsor's NF and PEI. Its
- *  records table spells them so, and a VE station may send either, but *"VE provinces"* count
- *  once each. A MIRROR of `SAME_PROVINCE` in tempo-core's `contest/scoring.rs`, which scores by
- *  it; a test there reads this table. */
-const IL_MULTS_SAME: Record<string, string> = { NL: 'NF', PE: 'PEI' }
-
-/** What a station outside Illinois sends — the states and DC, then the Canadian codes.
- *  The two block labels are call-area TOKENS, never translated, the same convention the
- *  CQ WW RTTY board uses. */
-const IL_MULTS: ContestDomain = {
-  codes: new Set(ILQP_MULTS.map((c) => c.code)),
-  groups: [
-    { label: 'W', values: ILQP_MULTS.filter((c) => !VE_CODES.has(c.code)) },
-    { label: 'VE', values: ILQP_MULTS.filter((c) => VE_CODES.has(c.code)) },
-  ],
-  total: ILQP_MULTS.length,
-  same: IL_MULTS_SAME,
-}
-
-/** ⭐ The New York QSO Party's 62 counties — the sponsor's own list, mirrored in
- *  `nyqpQth.ts`. One block, for the ILQP chart's reason: the list is alphabetical and has
- *  no grouping of its own. */
-const NY_COUNTIES: ContestDomain = {
-  codes: new Set(NYQP_COUNTIES.map((c) => c.code)),
-  groups: [{ label: 'NY', values: NYQP_COUNTIES }],
-  total: NYQP_COUNTIES.length,
-}
-
-/** What a station outside New York sends — the 49 other states, then the 13 provinces, in
- *  the same call-area blocks as the Illinois list. */
-const NY_MULTS: ContestDomain = {
-  codes: new Set(NYQP_MULTS.map((c) => c.code)),
-  groups: [
-    { label: 'W', values: NYQP_MULTS.filter((c) => !VE_CODES.has(c.code)) },
-    { label: 'VE', values: NYQP_MULTS.filter((c) => VE_CODES.has(c.code)) },
-  ],
-  total: NYQP_MULTS.length,
-}
-
-const DOMAINS: Record<string, ContestDomain> = {
+/** The two section universes, under the ids Rust knows them by. */
+const SECTIONS: Record<string, ContestDomain> = {
   fd_sections: FD_SECTIONS,
   // The plain 85-section universe under its own Rust id, same table.
   arrl_sections: FD_SECTIONS,
-  cqww_rtty_qth: CQWW_RTTY_QTH,
-  arrl_rtty_qth: ARRL_RTTY_QTH,
-  il_counties: IL_COUNTIES,
-  il_mults: IL_MULTS,
-  ny_counties: NY_COUNTIES,
-  ny_mults: NY_MULTS,
 }
 
-/** The domain behind an id, or `undefined` when this build carries no value set for it. */
+/** Each served list, built once per answer the station gives (the keystroke reads the built one). */
+const built = new WeakMap<ContestDomainList, ContestDomain>()
+
+function build(list: ContestDomainList): ContestDomain {
+  const groups = list.groups.map((g) => ({ label: g.label, values: g.values.map((v) => ({ code: v.code, name: v.name })) }))
+  const codes = new Set(groups.flatMap((g) => g.values.map((v) => v.code)))
+  const same = Object.keys(list.same).length > 0 ? { ...list.same } : undefined
+  return { codes, groups, total: codes.size, ...(same ? { same } : {}) }
+}
+
+/** The domain behind an id, or `undefined` when the station has served no value set for it. */
 export function contestDomain(id: string | undefined): ContestDomain | undefined {
-  return id ? DOMAINS[id] : undefined
+  if (!id) return undefined
+  if (Object.prototype.hasOwnProperty.call(SECTIONS, id)) return SECTIONS[id]
+  const list = contestDomainList(id)
+  if (!list) return undefined
+  let d = built.get(list)
+  if (!d) {
+    d = build(list)
+    built.set(list, d)
+  }
+  return d
 }
 
 /** The multiplier a value of `domain` counts as, upper-cased: itself, or the other spelling of the

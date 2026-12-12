@@ -21,6 +21,7 @@ pub mod clocksync;
 pub mod club_firewall;
 pub mod clubclock;
 pub mod connect_web;
+pub mod contest_table;
 pub mod custom_contests;
 pub mod decode_load;
 pub mod dto;

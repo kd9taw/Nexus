@@ -21477,6 +21477,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
                     self.settings.fd_event.trim(),
                     tempo_core::fd_rules::CURRENT_RULES_YEAR,
                 ) {
+                    // ⚠️ **A contest this build is too old for REFUSES** (its rules-file `meta`
+                    // names a newer `since_build`): it may lean on a building block this build
+                    // lacks, and half-running it is worse than the picker's greyed row.
+                    Some(rs) if rs.too_new().is_some() => {
+                        return Err(crate::contest_table::needs_newer(rs).unwrap_or_default());
+                    }
                     Some(rs) => ContestSession::for_ruleset(rs, &self.contest_station_data())?,
                     None if crate::custom_contests::is_custom_id(&self.settings.fd_event) => {
                         return Err(crate::custom_contests::not_installed(

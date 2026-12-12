@@ -7473,6 +7473,24 @@ mod logbook_startup_tests {
         );
     }
 
+    /// ⭐ **The rules table knows which Nexus this is before anything reads it**: a contest whose
+    /// rules-file row needs a newer build is greyed and refused only when the launch says which
+    /// build is running, and says it from the version the app shows (tauri.conf.json's).
+    #[test]
+    fn the_launch_tells_the_rules_table_its_version_before_loading_it() {
+        let src = include_str!("lib.rs");
+        let run = body_of(src, "pub fn run(");
+        let stamp = "tempo_core::fd_rules::set_running_build(&context().package_info().version.to_string());";
+        let at_stamp = run.find(stamp).expect("the launch names its build");
+        let at_load = run
+            .find("fd_rules_load_from_disk();")
+            .expect("the launch loads the rules");
+        assert!(
+            at_stamp < at_load,
+            "the build is named before the rules load"
+        );
+    }
+
     /// The body of the top-level function `sig` in this file.
     fn body_of<'a>(src: &'a str, sig: &str) -> &'a str {
         let start = src
@@ -14884,6 +14902,23 @@ fn with_custom_contests<R>(
 /// [`with_custom_contests`] on the app's own store and file.
 fn custom_contests<R>(f: impl FnOnce(&mut tempo_app::custom_contests::Store) -> R) -> R {
     with_custom_contests(&CUSTOM_CONTESTS, custom_contests_path(), f)
+}
+
+/// ⭐ **Every contest the loaded rules offer**, as the picker lists it: the sponsor's names and
+/// badge, the log's upload page, the off-time rule, the club-sync and power-sent answers and the
+/// build each needs (`tempo_app::contest_table`). The screen reads it once at launch; the rules
+/// table does not change while the app runs.
+#[tauri::command]
+fn list_contests() -> Vec<tempo_app::contest_table::ContestEntry> {
+    tempo_app::contest_table::list()
+}
+
+/// ⭐ **Every value list the offered contests' exchanges draw on**, each once — what the entry
+/// strip's while-typing verdict and the multiplier boards read. Read once at launch, so a
+/// keystroke costs no call.
+#[tauri::command]
+fn contest_domains() -> Vec<tempo_app::contest_table::ContestDomain> {
+    tempo_app::contest_table::domains()
 }
 
 /// ⭐ **The operator's own contests**, with what the setup needs for each (the slots to type,
@@ -56313,6 +56348,9 @@ pub fn run() {
     // downloaded fd-rules.json (if any, and only if it beats the bundled seed) BEFORE the
     // engine builds, because fd_score reads the ruleset in the engine's very first
     // snapshot and whoever touches the table first locks the data in for the session.
+    // The table learns which Nexus this is first: a contest whose rules-file row needs a newer one
+    // is listed greyed and refuses to start.
+    tempo_core::fd_rules::set_running_build(&context().package_info().version.to_string());
     fd_rules_load_from_disk();
 
     // The operator's own contests, which compile against the rules table just activated.
@@ -59332,6 +59370,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_fd_ruleset,
         preview_fd_ruleset,
         contest_windows,
+        list_contests,
+        contest_domains,
         list_custom_contests,
         list_unusable_custom_contests,
         preview_custom_contest,
@@ -62979,13 +63019,14 @@ mod tests {
                 .find(|c| c.id == "ilqp")
                 .map(|c| (c.start_unix, c.end_unix))
         };
-        // The rules data's own (19 plus the three WAE rows); an operator contest another test
+        // The rules data's own, every one the picker lists; an operator contest another test
         // installed is not one of them.
         let shipped = super::contest_windows_at(w.start_unix)
             .into_iter()
             .filter(|c| !c.id.starts_with("custom_"))
             .count();
-        assert_eq!(shipped, 22);
+        assert_eq!(shipped, tempo_app::contest_table::list().len());
+        assert!(shipped >= 22, "{shipped}");
         assert_eq!(at(w.start_unix + 60), Some((w.start_unix, w.end_unix)));
         let next = rs.event_window(2027);
         assert_eq!(at(w.end_unix), Some((next.start_unix, next.end_unix)));

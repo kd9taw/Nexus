@@ -9090,6 +9090,7 @@ export const IT: PartialCatalog = {
   "contestSetup.pick.sub": "I contest in corso ora o questa settimana vengono prima. Scrivi per cercare. Orari in UTC.",
   "contestPick.search.label": "Cerca contest",
   "contestPick.search.placeholder": "Cerca contest…",
+  "contestPick.needsBuild": "richiede Nexus {{version}} o successivo",
   "contestPick.noMatch": "Nessun contest corrisponde a «{{query}}».",
   "contestPick.noMatch.hint": "Un contest che non è nell'elenco si può creare come tuo.",
   "contestSetup.pick.soon": "In corso ora o questa settimana",

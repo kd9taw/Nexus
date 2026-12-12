@@ -10,7 +10,7 @@ import { render, screen, cleanup } from '@testing-library/react'
 import { ChromeNav as ModeNav } from './chrome.testkit'
 import type { FeatureId } from '../features/registry'
 import type { OpMode } from '../types'
-import { CONTESTS } from '../fdEvent'
+import { contestEntries } from '../features/contestTable'
 
 const ALL_ON = new Proxy({}, { get: () => true }) as Record<FeatureId, boolean>
 
@@ -140,7 +140,7 @@ describe('the mode badge', () => {
       txqp: 'TXQP',
     }
     // The table is the whole picker: a contest added there is a row here.
-    expect(Object.keys(want).sort()).toEqual(CONTESTS.map((c) => c.id).sort())
+    expect(Object.keys(want).sort()).toEqual(contestEntries().map((c) => c.id).sort())
     const got = Object.fromEntries([...Object.keys(want), 'mnqp'].map((id) => [id, badge('fieldDay', id)]))
     expect(got).toEqual({ ...want, mnqp: 'MNQP' })
   })

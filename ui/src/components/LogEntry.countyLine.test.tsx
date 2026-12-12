@@ -15,7 +15,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { LogEntry } from './LogEntry'
-import { ILQP_COUNTIES } from '../features/ilqpQth'
+import { contestDomain } from '../features/contestDomains'
 import type { AppSnapshot, FieldDayStatus } from '../types'
 
 vi.mock('../api', () => ({
@@ -121,7 +121,7 @@ const hits = () => [...document.querySelectorAll('.le-fd-suggest .le-fd-hit-code
 const verdict = () => [...document.querySelectorAll('.le-fd-verdicts [role="alert"]')].map((n) => n.textContent)
 const toasts = (kind: string) =>
   pushToast.mock.calls.filter(([, k]) => (k ?? 'error') === kind).map(([text]) => text)
-const COUNTY_CODES = new Set(ILQP_COUNTIES.map((c) => c.code))
+const COUNTY_CODES = contestDomain('il_counties')!.codes
 
 /** Type a contact into the strip and press Enter from the QTH box. */
 function enter(call: string, qth: string) {

@@ -10846,6 +10846,7 @@ export const DE: PartialCatalog = {
   "contestSetup.pick.sub": "Contests, die gerade laufen oder diese Woche beginnen, stehen oben. Zum Suchen tippen. Zeiten in UTC.",
   "contestPick.search.label": "Contests suchen",
   "contestPick.search.placeholder": "Contests suchen…",
+  "contestPick.needsBuild": "braucht Nexus {{version}} oder neuer",
   "contestPick.noMatch": "Kein Contest passt zu „{{query}}“.",
   "contestPick.noMatch.hint": "Ein Contest, der nicht in der Liste steht, lässt sich als eigener anlegen.",
   "contestSetup.pick.soon": "Läuft gerade oder diese Woche",

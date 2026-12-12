@@ -9,7 +9,9 @@ import {
   resolveCountyLine,
   withLastCountyPart,
 } from './countyLine'
-import { ILQP_COUNTIES } from './ilqpQth'
+import { contestDomain } from './contestDomains'
+
+const ILQP_COUNTIES = contestDomain('il_counties')!.groups.flatMap((g) => g.values)
 
 describe('which box takes a county line', () => {
   it('is the Illinois county list, and no other list this build carries', () => {

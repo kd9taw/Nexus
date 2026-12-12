@@ -3,7 +3,8 @@
 // WFD's final six hours). What remains here is pure labeling over a window the
 // backend supplies, so these tests feed explicit windows.
 import { describe, it, expect } from 'vitest'
-import { CONTESTS, clubSyncRefusal, clubSyncRefusalText, contestClubRefusal, contestFileStem, contestRoleWords, fdEventFromWindow, fdCountdownLabel, fdHeaderSubtitle } from './fdEvent'
+import { clubSyncRefusal, clubSyncRefusalText, contestClubRefusal, contestFileStem, contestRoleWords, fdEventFromWindow, fdCountdownLabel, fdHeaderSubtitle } from './fdEvent'
+import { contestEntries } from './features/contestTable'
 
 // The real 2026 windows, as the Rust side computes them (pinned there in
 // crates/tempo-core/src/fd_rules.rs::event_windows_are_algorithmic_and_dodge_the_feb_spill).
@@ -105,7 +106,7 @@ describe('clubSyncRefusal', () => {
     expect(clubSyncRefusal(null)).toBeNull()
   })
   it('answers for every contest on the picker, refused or not, and an inherited key is not a contest', () => {
-    const refused = CONTESTS.filter((c) => contestClubRefusal(c.id) !== null).map((c) => c.id)
+    const refused = contestEntries().filter((c) => contestClubRefusal(c.id) !== null).map((c) => c.id)
     expect(refused.sort()).toEqual(
       ['arrlrtty', 'arrlss_cw', 'arrlss_ssb', 'cqp', 'cqwpx_cw', 'cqwpx_ssb', 'cqww_cw', 'cqww_rtty', 'cqww_ssb', 'waedc_cw', 'waedc_rtty', 'waedc_ssb'],
     )
@@ -143,7 +144,7 @@ describe('clubSyncRefusal', () => {
 
 describe('contestFileStem', () => {
   it('is the rules-file id, unchanged, for every contest the picker offers', () => {
-    for (const c of CONTESTS) expect(contestFileStem(c.id)).toBe(c.id)
+    for (const c of contestEntries()) expect(contestFileStem(c.id)).toBe(c.id)
   })
 
   it('is ARRL Field Day for a blank id, as a blank pick is everywhere else', () => {

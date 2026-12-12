@@ -5936,6 +5936,8 @@ export const EN = {
   // The contest pick list (ContestPickList): the setup's pick step, and any other list of the same choice.
   'contestPick.search.label': 'Search contests',
   'contestPick.search.placeholder': 'Search contests…',
+  // A contest whose rules-file row needs a newer build, on the pick list beside its greyed name.
+  'contestPick.needsBuild': 'needs Nexus {{version}} or later',
   'contestPick.noMatch': 'No contest matches "{{query}}".',
   'contestPick.noMatch.hint': 'A contest that is not in the list can be built as your own.',
   'contestPick.own.action': 'Build or import your own…',
@@ -15749,7 +15751,7 @@ export const EN = {
   'nav.stats.title':
     'Statistics — your logbook sliced: QSOs by band/mode/year/hour, top DXCC entities, states, confirmations',
   // The rail's contest item: a word, so it translates. {{contest}} is the picked contest's own
-  // name (fdEvent.ts CONTESTS), which a translator leaves exactly as it is.
+  // name (the rules file's, through fdEvent.ts contestName), which a translator leaves exactly as it is.
   'nav.fieldDay.label': 'Contest',
   'nav.fieldDay.title': 'Contest — {{contest}}',
   'nav.fdClub.label': 'Club Board',
