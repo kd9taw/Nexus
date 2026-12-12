@@ -205,6 +205,7 @@ const PICKER_NAMES: &[(&str, &str)] = &[
     ("arrlvhf_jun", "ARRL June VHF Contest"),
     ("arrlvhf_sep", "ARRL September VHF Contest"),
     ("arrlrtty", "ARRL RTTY Roundup"),
+    ("arrl10", "ARRL 10-Meter Contest"),
     ("cqww_cw", "CQ World-Wide DX Contest (CW)"),
     ("cqww_ssb", "CQ World-Wide DX Contest (SSB)"),
     ("cqww_rtty", "CQ World-Wide RTTY DX Contest"),
@@ -6551,6 +6552,8 @@ mod tests {
             ("waedc_rtty", Some(Serial)),
             // The RTTY Roundup's DX role sends a serial (Special Rules 4.2.2).
             ("arrlrtty", Some(Serial)),
+            // …and so does the 10-Meter Contest's (Special Rules 4.3).
+            ("arrl10", Some(Serial)),
             ("cqww_cw", Some(TransmitterColumn)),
             ("cqww_ssb", Some(TransmitterColumn)),
             ("cqww_rtty", Some(TransmitterColumn)),

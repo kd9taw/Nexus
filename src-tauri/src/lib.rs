@@ -63403,13 +63403,13 @@ mod tests {
                 .find(|c| c.id == "ilqp")
                 .map(|c| (c.start_unix, c.end_unix))
         };
-        // The rules data's own (19 plus the three WAE rows); an operator contest another test
-        // installed is not one of them.
+        // The rules data's own (19 plus the three WAE rows and the ARRL 10-Meter Contest); an
+        // operator contest another test installed is not one of them.
         let shipped = super::contest_windows_at(w.start_unix)
             .into_iter()
             .filter(|c| !c.id.starts_with("custom_"))
             .count();
-        assert_eq!(shipped, 22);
+        assert_eq!(shipped, 23);
         assert_eq!(at(w.start_unix + 60), Some((w.start_unix, w.end_unix)));
         let next = rs.event_window(2027);
         assert_eq!(at(w.end_unix), Some((next.start_unix, next.end_unix)));

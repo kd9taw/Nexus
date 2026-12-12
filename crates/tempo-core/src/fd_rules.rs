@@ -486,6 +486,21 @@ pub struct FdRuleset {
     /// entry picked and never a reading of its rows. `""` writes what `CATEGORY-MODE` in
     /// [`cabrillo_headers`](Self::cabrillo_headers) says (the log's mode), or none.
     pub cabrillo_mode_category: &'static str,
+    /// ⭐ **The `CATEGORY-MODE` values an entry in this contest may take**, when the sponsor's
+    /// entry modes are fewer than Cabrillo's: the ARRL 10-Meter Contest's Mixed-Mode, CW-Only and
+    /// Phone-Only (Special Rules 3.2) are `CW SSB MIXED`. With a list, the log's mode is read off
+    /// the contacts that count — a contact in a mode the contest bans is no part of the entry —
+    /// and a phone contact is `SSB` unless the list takes `FM`, so an FM contact on 29 MHz does
+    /// not turn a phone entry into a mixed one. A mode the list does not take claims nothing.
+    /// Empty means the log's every mode, as before (`cabrillo_category_mode` in fieldday.rs).
+    ///
+    /// ⚠️ A key of its own, as is the one below: every build ignores a key it does not know, so an
+    /// older build writes the log's mode as it always did.
+    pub cabrillo_mode_categories: &'static [&'static str],
+    /// ⭐ **The `CATEGORY-MODE` of every multi-operator entry**, where the sponsor allows one mode
+    /// only (the ARRL 10-Meter Contest, Special Rules 3.3: *"Multioperator stations may only enter
+    /// as Mixed-Mode"*). Written for a `MULTI-OP` entry whatever its log holds; `""` = the log's.
+    pub cabrillo_multi_op_mode_category: &'static str,
     /// ⭐ **The header lines the sponsor requires**: the file's `cabrillo.required`, from
     /// [`CABRILLO_REQUIRABLE`], then its `cabrillo.entry_required`, from
     /// [`CABRILLO_ENTRY_REQUIRABLE`] (the Illinois QSO Party's entry class and email). What the
@@ -1466,6 +1481,15 @@ struct CabrilloSpec {
     /// The contest's own `CATEGORY-MODE`, from [`CABRILLO_MODE_CATEGORIES`]; `""` = none.
     #[serde(default)]
     mode_category: String,
+    /// The `CATEGORY-MODE` values an entry may take, from [`CABRILLO_MODE_CATEGORIES`]; `[]` = the
+    /// log's every mode. This and the key under it are keys of their own, so a build that
+    /// predates them still loads this file.
+    #[serde(default)]
+    mode_categories: Vec<String>,
+    /// A multi-operator entry's `CATEGORY-MODE`, from [`CABRILLO_MODE_CATEGORIES`]; `""` = the
+    /// log's.
+    #[serde(default)]
+    multi_op_mode_category: String,
     /// The header lines the sponsor requires, from [`CABRILLO_REQUIRABLE`]; each one this ruleset
     /// writes.
     #[serde(default)]
@@ -3025,6 +3049,37 @@ mode class ({})",
                 "{tag}: cabrillo mode category {mode:?} is not CW, DIGI, FM, RTTY, SSB or MIXED"
             ));
         }
+        // The entry modes and the multi-operator mode narrow the mode READ OFF THE LOG, so they
+        // mean nothing beside the contest's own mode or without the CATEGORY-MODE line.
+        let multi_op_mode = r.cabrillo.multi_op_mode_category.as_str();
+        let mut modes: Vec<&str> = Vec::new();
+        for m in &r.cabrillo.mode_categories {
+            if !CABRILLO_MODE_CATEGORIES.contains(&m.as_str()) {
+                return Err(format!(
+                    "{tag}: cabrillo mode category {m:?} is not CW, DIGI, FM, RTTY, SSB or MIXED"
+                ));
+            }
+            if modes.contains(&m.as_str()) {
+                return Err(format!(
+                    "{tag}: cabrillo mode category {m:?} is listed twice"
+                ));
+            }
+            modes.push(m);
+        }
+        if !multi_op_mode.is_empty() && !CABRILLO_MODE_CATEGORIES.contains(&multi_op_mode) {
+            return Err(format!(
+                "{tag}: cabrillo mode category {multi_op_mode:?} is not CW, DIGI, FM, RTTY, SSB \
+                 or MIXED"
+            ));
+        }
+        if (!modes.is_empty() || !multi_op_mode.is_empty())
+            && (!mode.is_empty() || !r.cabrillo.headers.iter().any(|h| h == "CATEGORY-MODE"))
+        {
+            return Err(format!(
+                "{tag}: cabrillo mode_categories and multi_op_mode_category narrow the log's mode, \
+                 so they need CATEGORY-MODE in headers and no mode_category"
+            ));
+        }
         let listed = |list: &[String], h: &str| list.iter().any(|x| x == h);
         let mut required: Vec<&str> = Vec::new();
         for h in &r.cabrillo.required {
@@ -3775,6 +3830,8 @@ fn build_ruleset(r: RulesetSpec, reserved: &Reserved) -> FdRuleset {
         cabrillo_soapbox: r.cabrillo.soapbox,
         cabrillo_band_categories: leak_keys(r.cabrillo.band_categories),
         cabrillo_mode_category: leak_str(r.cabrillo.mode_category),
+        cabrillo_mode_categories: leak_keys(r.cabrillo.mode_categories),
+        cabrillo_multi_op_mode_category: leak_str(r.cabrillo.multi_op_mode_category),
         // The lines the Contest screen names: `required`'s, then the entrant's own.
         cabrillo_required: leak_keys(
             r.cabrillo
@@ -4597,6 +4654,45 @@ mod tests {
         assert_ne!(short, domain.values.to_vec());
     }
 
+    /// ⭐ **The ARRL 10-Meter Contest's state, province and Mexican state list is the same list on
+    /// both sides of the IPC** — the RTTY Roundup guard above, for `ui/src/features/arrl10Qth.ts`.
+    #[test]
+    fn the_typescript_arrl10_qth_mirror_matches_the_seed_domain() {
+        let ts_src = include_str!("../../../ui/src/features/arrl10Qth.ts");
+        let ts: Vec<(&str, &str)> = ts_src
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.starts_with("//") && !l.starts_with('*') && !l.starts_with("/*"))
+            .filter_map(|l| Some((ts_str_field(l, "code")?, ts_str_field(l, "name")?)))
+            .collect();
+        assert!(
+            ts.len() > 50,
+            "parsed only {} rows out of arrl10Qth.ts — the parser is broken, not the mirror",
+            ts.len()
+        );
+        let rs = ruleset_by_id("arrl10", CURRENT_RULES_YEAR).expect("arrl10 is seeded");
+        let domain = rs
+            .domains
+            .iter()
+            .find(|d| d.id == "arrl10_qth")
+            .expect("the QTH domain is declared");
+        assert_eq!(
+            domain.values.len(),
+            97,
+            "50 states + DC + 14 Canadian provinces and territories (Labrador included) + 32 \
+             Mexican states"
+        );
+        assert_eq!(
+            ts,
+            domain.values.to_vec(),
+            "ui/src/features/arrl10Qth.ts drifted from the seed's arrl10_qth (code, name and order)"
+        );
+        // POSITIVE CONTROL: a mirror missing one code is not equal.
+        let mut short = ts.clone();
+        short.retain(|(c, _)| *c != "ZAC");
+        assert_ne!(short, domain.values.to_vec());
+    }
+
     /// ⭐ **Every contest the bundled rules table carries is on the picker's menu.**
     ///
     /// The picker (`CONTESTS` in ui/src/fdEvent.ts) is a hand-written list, because a ruleset
@@ -5139,6 +5235,7 @@ mod tests {
             "arrlvhf_sep",
             "arrlss_ssb",
             "arrlrtty",
+            "arrl10",
         ] {
             assert_eq!(
                 ids.iter().filter(|i| **i == id).count(),
@@ -5146,7 +5243,7 @@ mod tests {
                 "{id} in {ids:?}"
             );
         }
-        assert_eq!(ids.len(), 22, "{ids:?}");
+        assert_eq!(ids.len(), 23, "{ids:?}");
     }
 
     #[test]
@@ -5613,7 +5710,7 @@ mod tests {
         const CQ: &[&str] = &["ONE", "TWO", "UNLIMITED"];
         const VHF: &[&str] = &["ONE", "LIMITED", "UNLIMITED"];
         const NONE: &[&str] = &[];
-        let table: [Row; 22] = [
+        let table: [Row; 23] = [
             ("arrlfd", NONE, NONE, NONE, false),
             ("wfd", NONE, NONE, NONE, false),
             ("tnqp", NONE, NONE, &["ADDRESS"], false),
@@ -5668,6 +5765,10 @@ mod tests {
             ("waedc_cw", NONE, NONE, NONE, false),
             ("waedc_ssb", NONE, NONE, NONE, false),
             ("waedc_rtty", NONE, NONE, NONE, false),
+            // The 10-Meter Contest's one multi-operator class, Multioperator Single Transmitter
+            // (HCAT.3), no Cabrillo overlay (its Limited Antennas Overlay has no Cabrillo token),
+            // no address.
+            ("arrl10", &["ONE"], NONE, NONE, false),
         ];
         let shipped = build(parse_spec(SEED).expect("the seed parses"));
         assert_eq!(
@@ -5781,6 +5882,31 @@ mod tests {
                     assert_eq!(rs.cabrillo_entry_headers, ["CLUB"]);
                     continue;
                 }
+                // The ARRL 10-Meter Contest: no band is declared (one band), and no mode of its
+                // own: an entry is Mixed-Mode, CW-Only or Phone-Only (Special Rules 3.2), so the
+                // log's modes write CATEGORY-MODE. The RTTY Roundup's required lines otherwise.
+                "arrl10" => {
+                    let none: &[&str] = &[];
+                    let required: &[&str] = &[
+                        "CATEGORY-ASSISTED",
+                        "CATEGORY-MODE",
+                        "CATEGORY-POWER",
+                        "CATEGORY-TRANSMITTER",
+                        "OPERATORS",
+                    ];
+                    assert_eq!(got, (none, "", required), "arrl10");
+                    assert_eq!(
+                        rs.cabrillo_headers,
+                        [
+                            "CATEGORY-ASSISTED",
+                            "CATEGORY-MODE",
+                            "CATEGORY-POWER",
+                            "CLAIMED-SCORE"
+                        ]
+                    );
+                    assert_eq!(rs.cabrillo_entry_headers, ["CLUB", "OPERATORS"]);
+                    continue;
+                }
                 // The Illinois QSO Party declares no category line, and requires the entrant's
                 // own two (`entry_required`): the sponsor's software reads both.
                 "ilqp" => {
@@ -5822,6 +5948,46 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// ⭐ **The entry-mode keys refuse what would ship wrong**: a mode Cabrillo has no value for,
+    /// one listed twice, and either key beside the contest's own mode or without the CATEGORY-MODE
+    /// line, where it would narrow a mode that is never read off the log. CONTROL: the ARRL
+    /// 10-Meter Contest's own values load.
+    #[test]
+    fn the_entry_mode_keys_refuse_what_would_ship_wrong() {
+        let with = |cabrillo: serde_json::Value| {
+            let mut v: serde_json::Value = serde_json::from_str(SEED).unwrap();
+            v["rulesets"][0]["cabrillo"] = cabrillo;
+            parse_spec(&v.to_string())
+        };
+        let refused = |cabrillo: serde_json::Value| with(cabrillo).expect_err("refused");
+        assert!(with(serde_json::json!({
+            "headers": ["CATEGORY-MODE"],
+            "mode_categories": ["CW", "SSB", "MIXED"],
+            "multi_op_mode_category": "MIXED",
+        }))
+        .is_ok());
+        assert!(refused(serde_json::json!({
+            "headers": ["CATEGORY-MODE"], "mode_categories": ["PH"]
+        }))
+        .contains("cabrillo mode category \"PH\" is not CW, DIGI, FM, RTTY, SSB or MIXED"));
+        assert!(refused(serde_json::json!({
+            "headers": ["CATEGORY-MODE"], "mode_categories": ["CW", "CW"]
+        }))
+        .contains("cabrillo mode category \"CW\" is listed twice"));
+        assert!(refused(serde_json::json!({
+            "headers": ["CATEGORY-MODE"], "multi_op_mode_category": "MULTI"
+        }))
+        .contains("cabrillo mode category \"MULTI\" is not CW, DIGI, FM, RTTY, SSB or MIXED"));
+        let narrows = "cabrillo mode_categories and multi_op_mode_category narrow the log's mode, \
+                       so they need CATEGORY-MODE in headers and no mode_category";
+        assert!(refused(serde_json::json!({"mode_categories": ["CW"]})).contains(narrows));
+        assert!(refused(serde_json::json!({"multi_op_mode_category": "MIXED"})).contains(narrows));
+        assert!(refused(serde_json::json!({
+            "headers": ["CATEGORY-MODE"], "mode_category": "CW", "mode_categories": ["CW"]
+        }))
+        .contains(narrows));
     }
 
     /// ⭐ The three keys refuse what would ship wrong — a band or a mode Cabrillo has no value for, a
@@ -7150,10 +7316,11 @@ mod tests {
         let b = build(parse_spec(&twice).expect("and parses again after a round trip"));
         assert_eq!(
             a.rulesets.len(),
-            22,
+            23,
             "two Field Day events + six QSO parties + both Sweepstakes weekends + \
              CQ WW's two and CQ WPX's two + ARRL VHF's three runnings + CQ WW RTTY + \
-             the ARRL RTTY Roundup + the WAE DX Contest's three runnings"
+             the ARRL RTTY Roundup + the WAE DX Contest's three runnings + the ARRL 10-Meter \
+             Contest"
         );
         assert_eq!(a.rulesets.len(), b.rulesets.len());
         for (x, y) in a.rulesets.iter().zip(b.rulesets) {
@@ -7219,11 +7386,15 @@ mod tests {
                 (
                     x.cabrillo_band_categories,
                     x.cabrillo_mode_category,
+                    x.cabrillo_mode_categories,
+                    x.cabrillo_multi_op_mode_category,
                     x.cabrillo_required
                 ),
                 (
                     y.cabrillo_band_categories,
                     y.cabrillo_mode_category,
+                    y.cabrillo_mode_categories,
+                    y.cabrillo_multi_op_mode_category,
                     y.cabrillo_required
                 ),
                 "{}: category lines",

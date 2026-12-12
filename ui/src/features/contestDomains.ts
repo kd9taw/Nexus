@@ -25,6 +25,7 @@
 
 import { ARRL_SECTIONS_BY_DIVISION, ARRL_SECTION_TOTAL } from './arrlSections'
 import { ARRL_RTTY_US_QTH, ARRL_RTTY_VE_QTH } from './arrlRttyQth'
+import { ARRL10_US_QTH, ARRL10_VE_QTH, ARRL10_XE_QTH } from './arrl10Qth'
 import { CQWW_RTTY_US_QTH, CQWW_RTTY_VE_QTH } from './cqwwRttyQth'
 import { ILQP_COUNTIES, ILQP_MULTS } from './ilqpQth'
 import { NYQP_COUNTIES, NYQP_MULTS } from './nyqpQth'
@@ -96,6 +97,18 @@ const ARRL_RTTY_QTH: ContestDomain = {
   total: ARRL_RTTY_US_QTH.length + ARRL_RTTY_VE_QTH.length,
 }
 
+/** The ARRL 10-Meter Contest's state, province and Mexican state multipliers, grouped by country.
+ *  A guarded mirror of the seed (see `arrl10Qth.ts`). */
+const ARRL10_QTH: ContestDomain = {
+  codes: new Set([...ARRL10_US_QTH, ...ARRL10_VE_QTH, ...ARRL10_XE_QTH].map((q) => q.code)),
+  groups: [
+    { label: 'W', values: ARRL10_US_QTH },
+    { label: 'VE', values: ARRL10_VE_QTH },
+    { label: 'XE', values: ARRL10_XE_QTH },
+  ],
+  total: ARRL10_US_QTH.length + ARRL10_VE_QTH.length + ARRL10_XE_QTH.length,
+}
+
 /** ⭐ The Illinois QSO Party's 102 counties — the sponsor's own chart, mirrored in
  *  `ilqpQth.ts`. One block: the chart is alphabetical and has no grouping of its own, and
  *  inventing one (by region, by call area) would be this build's grouping shown as the
@@ -159,6 +172,7 @@ const DOMAINS: Record<string, ContestDomain> = {
   arrl_sections: FD_SECTIONS,
   cqww_rtty_qth: CQWW_RTTY_QTH,
   arrl_rtty_qth: ARRL_RTTY_QTH,
+  arrl10_qth: ARRL10_QTH,
   il_counties: IL_COUNTIES,
   il_mults: IL_MULTS,
   ny_counties: NY_COUNTIES,

@@ -66,6 +66,7 @@ import { bandColor } from '../bandColors'
 const SCORE_NOTES: { noteKey: MessageKey }[] = [
   { noteKey: 'settings.contestScore.incomplete' },
   { noteKey: 'settings.contestScore.contactsOnly' },
+  { noteKey: 'settings.contestScore.maritimeRegion' },
 ]
 const SCORE_NOTE_KEYS: ReadonlySet<string> = new Set(SCORE_NOTES.map((n) => n.noteKey))
 import { modeClassOf } from '../features/needs'

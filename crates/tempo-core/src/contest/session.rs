@@ -38,8 +38,9 @@ pub struct MyLocation {
     pub dxcc: bool,
 }
 
-/// ⭐ **Why a station that is probably in the USA or Canada is about to send the DX
-/// exchange** — see [`ContestSession::location_warning`].
+/// ⭐ **Why a station that is probably in the USA or Canada (or in Alaska, Hawaii or Mexico,
+/// where the contest has them send a state) is about to send the DX exchange** — see
+/// [`ContestSession::location_warning`].
 ///
 /// Data, not a sentence: the surfaces that show it (the contest strip, Settings, the
 /// contest-start notice) word it in the operator's language.
@@ -52,12 +53,23 @@ pub struct LocationWarning {
     /// empty when there is nothing to suggest. Several means the value is ambiguous
     /// (`NL` is both `NF` and `LB`) and the operator picks; nothing here guesses.
     pub hints: Vec<&'static str>,
+    /// The DXCC entity the station's own call places it in (cty.dat's spelling:
+    /// `"United States"`, `"Canada"`, `"Alaska"`, `"Hawaii"`, `"Mexico"`), so the surfaces
+    /// can name the country the operator is probably in.
+    pub entity: &'static str,
 }
 
 /// The DXCC entities whose stations send a W/VE QTH: cty.dat's own spellings, which
 /// src-tauri pins against the real country file. Alaska and Hawaii are entities of
 /// their own there, and CQ WW RTTY counts them as countries only.
 const W_VE_ENTITIES: [&str; 2] = ["United States", "Canada"];
+
+/// ⭐ **The entities whose stations send a QTH only where the contest lists them**, each with
+/// the code that says it does: the ARRL 10-Meter Contest's W/VE side takes Alaska, Hawaii and
+/// Mexico's states (its list holds `AK`, `HI` and Mexico City's `CMX`), while CQ WW RTTY counts
+/// Alaska and Hawaii as countries only and lists neither. So a station there is warned exactly
+/// where the contest would have it send a state.
+const W_VE_IF_LISTED: [(&str, &str); 3] = [("Alaska", "AK"), ("Hawaii", "HI"), ("Mexico", "CMX")];
 
 /// The contact being worked right now, and the exchange ISSUED to it.
 ///
@@ -1208,8 +1220,8 @@ Fill it in on the Contesting tab in Settings."
 /// [`ContestSession::location_warning`] for a freshly built session.
 ///
 /// The trigger is exactly three facts: the exchange has a `w_ve` role, the station's
-/// own call places it in [`W_VE_ENTITIES`], and the role came out `dx` without the
-/// operator declaring DX. The call alone is not enough to warn on (a Hawaii call is
+/// own call places it in [`W_VE_ENTITIES`] (or in [`W_VE_IF_LISTED`] where that role
+/// lists its code), and the role came out `dx` without the operator declaring DX. The call alone is not enough to warn on (a Hawaii call is
 /// DX in CQ WW RTTY), and the role alone is not either (a DX entrant is DX).
 fn location_warning(s: &ContestSession) -> Option<LocationWarning> {
     let w_ve = s.exchange.roles.iter().find(|r| r.id == "w_ve")?;
@@ -1220,7 +1232,10 @@ fn location_warning(s: &ContestSession) -> Option<LocationWarning> {
         return None;
     }
     let mine = s.my_call_location?;
-    if !W_VE_ENTITIES.contains(&mine.entity) {
+    let on_the_list = W_VE_IF_LISTED
+        .iter()
+        .any(|(entity, code)| *entity == mine.entity && listed.contains(code));
+    if !W_VE_ENTITIES.contains(&mine.entity) && !on_the_list {
         return None;
     }
     let typed = s.my_location.state.clone();
@@ -1229,7 +1244,11 @@ fn location_warning(s: &ContestSession) -> Option<LocationWarning> {
     } else {
         location_hints(s.exchange, listed, &typed)
     };
-    Some(LocationWarning { typed, hints })
+    Some(LocationWarning {
+        typed,
+        hints,
+        entity: mine.entity,
+    })
 }
 
 /// The listed W/VE codes an unlisted value most likely means — read off the ARRL/RAC
