@@ -16,13 +16,15 @@
 # optional Cloudflare R2 step below hosts it directly under the domain when the secret
 # exists.
 #
-# SIGNED. The publish job signs the file with minisign (a detached `fd-rules.json.minisig`,
-# uploaded beside it) using the FD_RULES_SIGNING_KEY secret, then verifies the signature with the
-# public key compiled into the app (src-tauri/src/fd_rules_feed.rs, read by the validate job), so
-# a secret that does not match the app's key cannot publish a file every install would refuse.
-# With no secret, or no key in the source, the job FAILS BEFORE UPLOADING ANYTHING: the copy
-# already published stays exactly as it was, and older builds keep reading it. The secret is the
-# contents of an unencrypted minisign secret key (`minisign -G -W`); nothing else ever holds it.
+# SIGNED ONCE THE APP HAS A KEY. While PUBLIC_KEY in src-tauri/src/fd_rules_feed.rs is empty, the
+# app reads the file unsigned, and this publishes it unsigned exactly as before. Once the source
+# has a key, the publish job signs the file with minisign (a detached `fd-rules.json.minisig`,
+# uploaded beside it) using the FD_RULES_SIGNING_KEY secret, then verifies the signature with that
+# key (read from the source by the validate job), so a secret that does not match the app's key
+# cannot publish a file every install would refuse. With a key in the source and no secret, the
+# job FAILS BEFORE UPLOADING ANYTHING: the copy already published stays exactly as it was. The
+# secret is the contents of an unencrypted minisign secret key (`minisign -G -W`); nothing else
+# ever holds it. Only a run on main publishes: a manual run from another branch validates only.
 name: Field Day rules data (fd-rules.json)
 
 on:
@@ -182,6 +184,9 @@ jobs:
   # already approved and uploads them. This is the only job in the file that can write.
   publish:
     needs: validate
+    # Only main's rules reach the rolling release: a manual run from any other branch stops at
+    # validation, so a branch's seed is never signed or published.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write # publish the rolling Release asset
@@ -195,9 +200,33 @@ jobs:
         with:
           node-version: '20'
 
-      # Nothing is uploaded unless this passes: no secret, no key in the source, or a secret that
-      # is not the source's key, and the published copy stays as it was.
+      # What gets signed is the seed as this commit has it, byte for byte: the artifact was staged
+      # by a job that ran the merged code, so it is checked against the repository itself, read
+      # through the API, before anything signs or uploads it.
+      - name: Check the staged file is this commit's seed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/$GH_REPO/contents/crates/tempo-core/src/fd_rules.seed.json?ref=$GITHUB_SHA" \
+            > "$RUNNER_TEMP/seed.json"
+          if ! cmp "$RUNNER_TEMP/seed.json" out/fd-rules.json; then
+            echo "::error::The staged fd-rules.json is not the seed at $GITHUB_SHA. Nothing was published."
+            exit 1
+          fi
+
+      # Installed before, and apart from, the step that holds the secret.
+      - name: Install minisign
+        if: needs.validate.outputs.pubkey != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+
+      # With a key in the source, nothing is uploaded unless this passes: no secret, or a secret
+      # that is not the source's key, and the published copy stays as it was.
       - name: Sign the file, and check the signature with the app's key
+        if: needs.validate.outputs.pubkey != ''
         env:
           FD_RULES_SIGNING_KEY: ${{ secrets.FD_RULES_SIGNING_KEY }}
           PUBKEY: ${{ needs.validate.outputs.pubkey }}
@@ -206,12 +235,6 @@ jobs:
             echo "::error::No FD_RULES_SIGNING_KEY secret, so the rules file cannot be signed. Nothing was published; the copy already published is unchanged."
             exit 1
           fi
-          if [ -z "$PUBKEY" ]; then
-            echo "::error::src-tauri/src/fd_rules_feed.rs has no rules-signing public key (PUBLIC_KEY is empty). Nothing was published."
-            exit 1
-          fi
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends minisign
           umask 077
           key="$RUNNER_TEMP/fd-rules.key"
           trap 'rm -f "$key"' EXIT
@@ -220,6 +243,14 @@ jobs:
           minisign -S -s "$key" -m out/fd-rules.json -x out/fd-rules.json.minisig \
             -t "fd-rules.json generated $generated" < /dev/null
           minisign -V -P "$PUBKEY" -m out/fd-rules.json -x out/fd-rules.json.minisig
+          # The app refuses minisign's legacy signatures (algorithm `Ed`), which `minisign -V`
+          # accepts: the signature must be the prehashed kind (`ED`).
+          sed -n 2p out/fd-rules.json.minisig | base64 -d > "$RUNNER_TEMP/sig.bin"
+          alg=$(head -c 2 "$RUNNER_TEMP/sig.bin")
+          if [ "$alg" != "ED" ]; then
+            echo "::error::The signature is not prehashed (algorithm '$alg'); the app would refuse it. Nothing was published."
+            exit 1
+          fi
 
       - name: Publish to the rolling `fd-rules` Release (automatic source, no secrets)
         env:
@@ -234,9 +265,10 @@ jobs:
           gh release view fd-rules >/dev/null 2>&1 \
             || gh release create fd-rules \
                  --title "Field Day rules data (fd-rules.json)" \
-                 --notes "Auto-published when the in-repo rules seed changes, with its minisign signature. Nexus downloads both for contest scoring parameters." \
+                 --notes "Auto-published when the in-repo rules seed changes, with its minisign signature once the app has a rules-signing key. Nexus downloads it for contest scoring parameters." \
                  --latest=false
-          gh release upload fd-rules out/fd-rules.json out/fd-rules.json.minisig --clobber
+          # Every file the steps above produced: the rules, and their signature when signed.
+          gh release upload fd-rules out/* --clobber
 
       - name: (optional) Publish under hamradiotools.io via Cloudflare R2
         env:
@@ -248,4 +280,3 @@ jobs:
             exit 0
           fi
           npx --yes wrangler@4.129.1 r2 object put nexus-data/fd-rules.json --file out/fd-rules.json --content-type application/json
-          npx --yes wrangler@4.129.1 r2 object put nexus-data/fd-rules.json.minisig --file out/fd-rules.json.minisig --content-type text/plain
