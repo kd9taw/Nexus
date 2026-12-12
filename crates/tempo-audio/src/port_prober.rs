@@ -164,7 +164,11 @@ pub fn candidates_from(
     // marking keeps the enumeration order.
     let mut ports: Vec<&UsbPort> = ports
         .iter()
-        .filter(|p| !exclude.iter().any(|e| e.eq_ignore_ascii_case(&p.port_name)))
+        .filter(|p| {
+            !exclude
+                .iter()
+                .any(|e| crate::ports::same_port(e, &p.port_name))
+        })
         .collect();
     ports.sort_by_key(|p| match crate::usbrig::civ_port_side(&p.product) {
         Some(true) => 0,
@@ -239,7 +243,8 @@ pub fn candidates_from(
 /// above was only true of the CAT traffic. It does NOT read the operator's per-line override:
 /// the sweep runs before a radio is configured (the setup wizard) and probes ports that may
 /// belong to no rig at all, so the safe state is the only defensible one here.
-/// `exclude` — serial ports to SKIP, by name (case-insensitive): the ports other radios
+/// `exclude` — serial ports to SKIP, by name (`ports::same_port`: case-insensitive, and on
+/// Linux through a by-id link): the ports other radios
 /// already own. The wizard's second-radio probe passes radio 1's port so the sweep never
 /// wastes a baud ladder on a port a live daemon is holding.
 #[cfg(feature = "serial")]
@@ -627,6 +632,32 @@ mod tests {
         // Case-insensitive: Windows port names arrive in either case.
         let cands = candidates_from(&ports, 0, &["com5".to_string()]);
         assert!(cands.iter().all(|c| c.port_name == "COM7"));
+    }
+
+    /// ⭐ Linux: radio 1 saved by its permanent `/dev/serial/by-id/` link still owns the
+    /// `ttyUSBn` node the enumeration lists, so the second-radio probe skips it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_port_owned_under_its_by_id_link_is_not_probed() {
+        let dev = std::env::temp_dir().join(format!("nexus-probe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dev);
+        std::fs::create_dir_all(dev.join("by-id")).unwrap();
+        let at = |p: &str| dev.join(p).to_string_lossy().into_owned();
+        for n in ["ttyUSB0", "ttyUSB1"] {
+            std::fs::write(dev.join(n), b"").unwrap();
+        }
+        std::os::unix::fs::symlink("../ttyUSB0", dev.join("by-id/usb-radio1-if00-port0")).unwrap();
+        let ports = [
+            usb(&at("ttyUSB0"), "FT-991A", "Yaesu"),
+            usb(&at("ttyUSB1"), "FT-991A", "Yaesu"),
+        ];
+        let cands = candidates_from(&ports, 0, &[at("by-id/usb-radio1-if00-port0")]);
+        let _ = std::fs::remove_dir_all(&dev);
+        assert!(!cands.is_empty(), "the free port still probes");
+        assert!(
+            cands.iter().all(|c| c.port_name == at("ttyUSB1")),
+            "no candidate may target the owned port: {cands:?}"
+        );
     }
 
     #[test]

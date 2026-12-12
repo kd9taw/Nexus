@@ -78,13 +78,22 @@ pub fn picker_ports() -> Vec<String> {
     )]
     let mut names = available_ports();
     // On Linux a USB port is offered by its permanent `/dev/serial/by-id/` name, the one that
-    // still names this device after the next boot renumbers the `ttyUSBn`s
-    // (`tempo_app::serial_port::permanent_name`); a port with no such link keeps its own name.
+    // still names this device after the next boot renumbers the `ttyUSBn`s, when the device has
+    // a serial number of its own (`tempo_app::serial_port::permanent_name_for`: twin cables
+    // without one share one link). Any other port keeps its own name.
     #[cfg(all(feature = "serial", target_os = "linux"))]
     {
+        let present = present_ports();
         names = names
             .into_iter()
-            .map(|n| tempo_app::serial_port::permanent_name(&n).unwrap_or(n))
+            .map(|n| {
+                tempo_app::serial_port::permanent_name_for(
+                    &n,
+                    &present,
+                    tempo_app::serial_port::permanent_name,
+                )
+                .unwrap_or(n)
+            })
             .collect();
     }
     // Judged against the OS's own list: a node it enumerates as hardware is never added.
