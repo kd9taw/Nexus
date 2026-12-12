@@ -14381,8 +14381,9 @@ async fn fetch_cty() -> Result<CtyStatus, String> {
 }
 
 // --- Contest rules data (downloaded to the SHARED data dir; the parameters behind every
-// contest's scoring, windows, bonuses, sections — tempo_core::fd_rules). Signed, checked at
-// startup and daily, and put in use with no restart: `fd_rules_feed` says how.
+// contest's scoring, windows, bonuses, sections — tempo_core::fd_rules). In a build with the
+// rules-signing key: signed, checked at startup and daily, and put in use with no restart; with
+// none, fetched by the button only and applied at the next launch. `fd_rules_feed` says how.
 //
 // The STARTUP table is still a set-once OnceLock: `fd_rules_load_from_disk` runs in `run()`
 // right after `cty_load_from_disk`, BEFORE the engine builds (fd_score runs in its very first
@@ -14582,7 +14583,8 @@ const FD_RULES_CHANGED_EVENT: &str = "fd-rules-changed";
 /// BLOCKING: one check of the published rules file ([`fd_rules_feed::check`]): fetched with its
 /// ETag, its signature verified, validated by the tempo-core loader, and put in use at once under
 /// the engine lock with the contests the station is running
-/// ([`tempo_app::engine::Engine::running_contest_ids`]), which a newer file never changes.
+/// ([`tempo_app::engine::Engine::running_contest_ids`]), which a newer file never changes. In a
+/// build with no rules-signing key: fetched unsigned and kept for the next launch, as before.
 fn fd_rules_check_now(
     engine: &SharedEngine,
     app: Option<&tauri::AppHandle>,
@@ -14591,7 +14593,7 @@ fn fd_rules_check_now(
         &shared_data_dir(),
         fd_rules_feed::PUBLIC_KEY,
         now_unix(),
-        fd_rules_feed::http_fetch,
+        |etag| fd_rules_feed::http_fetch(fd_rules_feed::file_url(fd_rules_feed::PUBLIC_KEY), etag),
         fd_rules_feed::http_fetch_sig,
         tempo_core::fd_rules::validate,
         |text| {
@@ -14631,7 +14633,10 @@ fn fd_rules_check_now(
 /// The automatic check: once a minute or two after startup (jittered, so installs never meet on
 /// the server), then daily, never while switched off, always on a thread of its own.
 fn fd_rules_spawn_checker(engine: SharedEngine, app: tauri::AppHandle) {
-    fd_rules_feed::spawn_checker(
+    // A build with no rules-signing key makes no automatic request: there, as before signing,
+    // the button is the only way rules are fetched.
+    let _ = fd_rules_feed::spawn_checker(
+        fd_rules_feed::PUBLIC_KEY,
         std::time::Duration::from_secs(30 + subsec_jitter(90)),
         std::time::Duration::from_secs(3600),
         || fd_rules_feed::read_meta(&shared_data_dir()),
@@ -14649,9 +14654,10 @@ fn get_fd_rules_status() -> FdRulesStatus {
     fd_rules_status()
 }
 
-/// The Settings "Check for rules updates" button. A newer file is in use when this returns,
-/// unless it changes the section list (next launch: the status says so) or a running contest
-/// (it waits, and this returns why as an error).
+/// The Settings "Check for rules updates" button. In a build with the rules-signing key, a newer
+/// file is in use when this returns, unless it changes the section list (next launch: the status
+/// says so) or a running contest (it waits, and this returns why as an error). With no key, a
+/// newer file is kept and applies at the next launch, as before signing.
 #[tauri::command]
 async fn fetch_fd_rules(
     app: tauri::AppHandle,

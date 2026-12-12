@@ -2685,10 +2685,10 @@ reads are here with it.
   changed after it was signed, is refused and the rules you have stay in use. The line
   beside the button says which rules year and data date are in use.
 
-  The check is a plain download of a public file and its signature, from
-  hamradiotools.io and GitHub. It sends nothing about you or your station: no callsign,
-  grid, account or setting. Like any download, it shows those servers your internet
-  address, the time and that the program asking is Nexus.
+  The check is a plain download of a public file and its signature, from Nexus's
+  releases on GitHub. It sends nothing about you or your station: no callsign, grid,
+  account or setting. Like any download, it shows GitHub your internet address, the
+  time and that the program asking is Nexus.
 
 ### Your station data
 

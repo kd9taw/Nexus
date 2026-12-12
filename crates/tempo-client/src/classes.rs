@@ -184,7 +184,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("fd_set_upload",                  RunsAtShack, "The contest session's upload destinations at the shack."),
     ("fetch_cty",                      RunsAtShack, "Updates the shack's country file."),
     ("fetch_fcc_states",               RunsAtShack, "Updates the shack's callsign database."),
-    ("fetch_fd_rules",                 RunsAtShack, "Updates the shack's Field Day rules."),
+    ("fetch_fd_rules",                 RunsAtShack, "Checks for newer contest rules at the shack; a newer file can be put in use there at once, never changing a contest the shack is running."),
     ("fetch_lotw_users",               RunsAtShack, "Updates the shack's LoTW user list."),
     ("fetch_tles_now",                 RunsAtShack, "Updates the shack's satellite elements."),
     ("find_log_duplicates",            RunsAtShack, "Finds contacts logged more than once in the shack's logbook; changes nothing."),

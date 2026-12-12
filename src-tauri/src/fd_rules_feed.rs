@@ -2,16 +2,25 @@
 //! and put in use without a restart.
 //!
 //! **What it is.** Every contest Nexus runs is a ruleset in one JSON file
-//! (`tempo_core::fd_rules`). A copy ships inside the app; a newer one is published beside the
-//! source on every reviewed change and fetched from `hamradiotools.io/nexus/fd-rules.json`.
+//! (`tempo_core::fd_rules`). A copy ships inside the app; a newer one is published to the
+//! rolling `fd-rules` release on every reviewed change.
+//!
+//! **Two modes, chosen by [`PUBLIC_KEY`].** With no key compiled in, this is the button as it
+//! was before signing: pressed, it downloads the file unsigned from
+//! `hamradiotools.io/nexus/fd-rules.json`, keeps it, and it applies at the next start; nothing
+//! is checked by itself. With a key, everything below holds. No release is published without a
+//! key (release.yml's `rules-key` job).
 //!
 //! **Signed.** The file is published with a detached minisign signature
-//! (`fd-rules.json.minisig`, Ed25519, prehashed: minisign's default). [`PUBLIC_KEY`] is compiled
-//! in and is NOT the updater's key: a leak of one cannot sign for the other. A file that is
-//! unsigned, signed by another key, signed in minisign's legacy mode, or altered after signing is
-//! refused exactly as an invalid one is: the rules in use stay, nothing is written, the status
-//! says why. The signature is checked BEFORE the file is parsed, and again when the app starts
-//! and reads the copy kept on disk, so a copy an earlier build fetched unsigned is not used.
+//! (`fd-rules.json.minisig`, Ed25519, prehashed: minisign's default), and both are fetched from
+//! the release itself, so a publish never leaves one host's new file beside another's old
+//! signature. [`PUBLIC_KEY`] is NOT the updater's key: a leak of one cannot sign for the other. A
+//! file that is unsigned, signed by another key, signed in minisign's legacy mode, or altered
+//! after signing is refused exactly as an invalid one is: the rules in use stay, nothing is
+//! written, the status says why. The signature is checked BEFORE the file is parsed, and again
+//! when the app starts and reads the copy kept on disk, so a copy an earlier build fetched
+//! unsigned is not used. (Between the two uploads of one publish, a check can meet a new file
+//! and the old signature: it is refused, and the next check takes it.)
 //!
 //! **Quiet.** One plain GET of a public file (and of its signature), with `If-None-Match` so an
 //! unchanged file costs a 304. It carries no callsign, grid, account or setting; it shows the
@@ -25,6 +34,15 @@
 //! contest waits whole (it is not written either, so a restart cannot apply it) until that
 //! contest stops. The running contest keeps the ruleset it started with.
 //!
+//! **Where "never mid-contest" stops: the kept file at the next start.** All of these fail safe
+//! (a genuine, signed file, never an unchecked one), and are left as they are: a file that changes
+//! the section list is kept for the next start, and a contest started after it was kept is
+//! changed by it if Nexus restarts mid-contest; two instances share the data folder, so one not
+//! running contest X can keep a file that changes X, which the other applies at its next start;
+//! while a next-start file is kept, a later check can replace it with a signed file older than it
+//! (but newer than the rules in use); and a crash between writing the signature and the file
+//! leaves a pair that fails its check, so the bundled rules are used until the next check.
+//!
 //! **What the file cannot do.** Choose what FT8/FT4 send: that is code, by contest id
 //! (`tempo_core::fieldday::FtMessages::of_contest`), and a file's rulesets are never an operator's
 //! own contest and never carry an FT activity (`tempo_core::fd_rules::install_live`).
@@ -34,19 +52,41 @@ use std::time::Duration;
 
 use tempo_core::fd_rules::{LiveInstall, LiveRefusal};
 
-/// ⚠️ **PLACEHOLDER — the rules-signing PUBLIC key goes here**: the second line of the
-/// `fd-rules.pub` file `minisign -G` writes (base64, starts `RW`). Empty, every downloaded rules
-/// file is refused ("no rules-signing key in this build") and the bundled rules stay in use; that
-/// is the safe failure, not a working state. Never the updater's key (`tauri.conf.json`), and
-/// never the secret key: that lives only in the publish workflow's secret.
+/// ⚠️ **The rules-signing PUBLIC key goes here**: the second line of the `fd-rules.pub` file
+/// `minisign -G` writes (base64, `RW` and 54 more characters). Never the updater's key
+/// (`tauri.conf.json`; a test refuses it), and never the secret key: that lives only in the
+/// publish workflow's secret.
+///
+/// **Empty, this build behaves as Nexus did before signing** ([`signed`]): no automatic check,
+/// and the button downloads the file unsigned from the site, keeps it and applies it at the next
+/// start. Signing, the automatic check and putting a file in use at once all switch on with the
+/// key. No release is published with it empty: release.yml's `rules-key` job refuses it.
 pub(crate) const PUBLIC_KEY: &str = "";
 
-/// Where the file is fetched from (the site redirects it to the published copy).
-const FILE_URL: &str = "https://hamradiotools.io/nexus/fd-rules.json";
-/// Where its signature is fetched from: the rolling release the publish job uploads both to. Any
-/// copy will do: a signature proves the file whoever serves it.
+/// Where a build with no key fetches the file, as every build before signing did (the site
+/// redirects it to the published copy).
+const UNSIGNED_URL: &str = "https://hamradiotools.io/nexus/fd-rules.json";
+/// Where a build with a key fetches the file: the rolling release the publish job uploads it to,
+/// beside its signature, so the two always come from one place.
+const SIGNED_URL: &str = "https://github.com/kd9taw/Nexus/releases/download/fd-rules/fd-rules.json";
+/// Where its signature is fetched from: beside the file.
 const SIG_URL: &str =
     "https://github.com/kd9taw/Nexus/releases/download/fd-rules/fd-rules.json.minisig";
+
+/// Does a build with `key` sign-check the rules? Only then does it check by itself and put a
+/// newer file in use at once.
+pub(crate) fn signed(key: &str) -> bool {
+    !key.trim().is_empty()
+}
+
+/// Where a build with `key` fetches the file.
+pub(crate) fn file_url(key: &str) -> &'static str {
+    if signed(key) {
+        SIGNED_URL
+    } else {
+        UNSIGNED_URL
+    }
+}
 /// The most the file is read to (it was about 340 KB on 2026-12-11).
 const FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// The most a signature is read to (a minisign signature is about 330 bytes).
@@ -277,6 +317,9 @@ fn check_inner(
     validate: impl FnOnce(&str) -> Result<tempo_core::fd_rules::RulesStats, String>,
     install: impl FnOnce(&str) -> Result<LiveInstall, LiveRefusal>,
 ) -> Result<(Outcome, Option<Meta>), Refused> {
+    if !signed(key) {
+        return check_unsigned(dir, meta, fetch, validate);
+    }
     // Only an ETag this build verified is sent, and only while that file is still here: a copy an
     // earlier build fetched unsigned must be fetched again, or a 304 would keep it forever.
     let etag = if file_path(dir).is_file() && sig_path(dir).is_file() {
@@ -313,13 +356,47 @@ fn check_inner(
     ))
 }
 
+/// A build with no key: the button as it was before signing. The file is fetched without an
+/// ETag, validated, and kept when its `generated` differs from the kept one's; it applies at the
+/// next start, and nothing is put in use now.
+#[allow(clippy::type_complexity)]
+fn check_unsigned(
+    dir: &Path,
+    meta: &Meta,
+    fetch: impl FnOnce(&str) -> Result<Fetched, String>,
+    validate: impl FnOnce(&str) -> Result<tempo_core::fd_rules::RulesStats, String>,
+) -> Result<(Outcome, Option<Meta>), Refused> {
+    let text = match fetch("").map_err(Refused::Network)? {
+        Fetched::NotModified => return Ok((Outcome::Current, None)),
+        Fetched::Body { text, .. } => text,
+    };
+    let stats = validate(&text).map_err(Refused::Invalid)?;
+    if stats.generated == meta.generated && file_path(dir).is_file() {
+        return Ok((Outcome::Current, None));
+    }
+    write_atomic(&file_path(dir), text.as_bytes()).map_err(Refused::Network)?;
+    Ok((
+        Outcome::NextLaunch,
+        Some(Meta {
+            generated: stats.generated,
+            rules_year: stats.rules_year,
+            etag: String::new(),
+            ..meta.clone()
+        }),
+    ))
+}
+
 /// The kept file's text, if its kept signature verifies under `key`: what the app installs at
-/// startup. A file with no signature beside it, or one that does not match, is not used (the
+/// startup. A build with no key uses the kept file as it is, as builds before signing did.
+/// A file with no signature beside it, or one that does not match, is not used (the
 /// bundled rules are), and its ETag is forgotten so the next check fetches it again.
 pub(crate) fn startup_text(dir: &Path, key: &str) -> Result<Option<String>, String> {
     let Ok(text) = std::fs::read_to_string(file_path(dir)) else {
         return Ok(None);
     };
+    if !signed(key) {
+        return Ok(Some(text));
+    }
     let checked = std::fs::read_to_string(sig_path(dir))
         .map_err(|_| "it has no signature".to_string())
         .and_then(|sig| verify(text.as_bytes(), &sig, key));
@@ -344,15 +421,20 @@ pub(crate) fn due(meta: &Meta, now: i64, first: bool) -> bool {
 
 /// ⭐ **The automatic check's thread.** Returns at once: the first check runs after `first_delay`,
 /// then the switch is read every `tick` and a check runs whenever [`due`]. Nothing here runs on
-/// the caller's thread, so startup never waits on the network.
+/// the caller's thread, so startup never waits on the network. A build with no `key` has no
+/// automatic check: no thread, no request (`None`).
 pub(crate) fn spawn_checker(
+    key: &str,
     first_delay: Duration,
     tick: Duration,
     meta: impl Fn() -> Meta + Send + 'static,
     now: impl Fn() -> i64 + Send + 'static,
     run: impl Fn() + Send + 'static,
-) -> std::thread::JoinHandle<()> {
-    std::thread::Builder::new()
+) -> Option<std::thread::JoinHandle<()>> {
+    if !signed(key) {
+        return None;
+    }
+    let h = std::thread::Builder::new()
         .name("fd-rules-check".into())
         .spawn(move || {
             std::thread::sleep(first_delay);
@@ -365,16 +447,17 @@ pub(crate) fn spawn_checker(
                 std::thread::sleep(tick);
             }
         })
-        .expect("spawn the rules check thread")
+        .expect("spawn the rules check thread");
+    Some(h)
 }
 
 /// The real fetch of the file, with `If-None-Match` when `etag` is not empty.
-pub(crate) fn http_fetch(etag: &str) -> Result<Fetched, String> {
+pub(crate) fn http_fetch(url: &str, etag: &str) -> Result<Fetched, String> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(60))
         .build()
         .map_err(|e| e.to_string())?;
-    let mut req = c.get(FILE_URL);
+    let mut req = c.get(url);
     if !etag.is_empty() {
         req = req.header(reqwest::header::IF_NONE_MATCH, etag);
     }
@@ -704,15 +787,142 @@ mod tests {
         }
     }
 
+    /// A build with no key does what the button did before signing: it downloads the file from
+    /// the site, unsigned, validates it, keeps it for the next start and puts nothing in use. It
+    /// fetches no signature, and a second press with the same file changes nothing.
     #[test]
-    fn with_no_key_compiled_in_every_file_is_refused() {
+    fn with_no_key_the_button_keeps_an_unsigned_file_for_the_next_start_as_before() {
         let d = dir();
-        let k = TestKey::new(1);
-        let n = AtomicUsize::new(0);
-        let got = run(&d, "", FILE, Some(k.sign(FILE.as_bytes())), &n);
-        assert!(matches!(got, Err(Refused::Signature(_))), "{got:?}");
-        assert_eq!(n.load(Ordering::SeqCst), 0);
-        assert!(!file_path(&d).exists());
+        let sent = std::sync::Mutex::new(Vec::<String>::new());
+        let press = |now: i64| {
+            check(
+                &d,
+                "",
+                now,
+                |etag| {
+                    sent.lock().unwrap().push(etag.to_string());
+                    Ok(Fetched::Body {
+                        text: FILE.into(),
+                        etag: "\"e1\"".into(),
+                    })
+                },
+                || panic!("no signature is fetched by a build with no key"),
+                stats,
+                |_| panic!("nothing is put in use by a build with no key"),
+            )
+        };
+        assert_eq!(press(7), Ok(Outcome::NextLaunch));
+        assert_eq!(std::fs::read_to_string(file_path(&d)).unwrap(), FILE);
+        let m = read_meta(&d);
+        assert_eq!(
+            (m.generated.as_str(), m.rules_year, m.fetched_at),
+            ("2099-01-01T00:00:00Z", 2099, 7)
+        );
+        assert_eq!(
+            m.etag, "",
+            "no ETag is kept: every press fetches, as before"
+        );
+        assert_eq!(press(8), Ok(Outcome::Current), "the same file again");
+        assert_eq!(read_meta(&d).fetched_at, 8);
+        assert_eq!(*sent.lock().unwrap(), vec![String::new(), String::new()]);
+        // ...and that unsigned copy is the one the next start uses.
+        assert_eq!(startup_text(&d, ""), Ok(Some(FILE.to_string())));
+        assert_eq!(file_url(""), "https://hamradiotools.io/nexus/fd-rules.json");
+    }
+
+    /// A build with no key makes no automatic request at all; the same build with a key does
+    /// (the control).
+    #[test]
+    fn with_no_key_no_automatic_check_runs() {
+        let ran = Arc::new(AtomicUsize::new(0));
+        let r = ran.clone();
+        let h = spawn_checker(
+            "",
+            Duration::ZERO,
+            Duration::from_millis(1),
+            Meta::default,
+            || i64::MAX,
+            move || {
+                r.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+        assert!(h.is_none(), "no thread at all");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
+
+        let keyed = Arc::new(AtomicUsize::new(0));
+        let k = keyed.clone();
+        let _h = spawn_checker(
+            &TestKey::new(1).public(),
+            Duration::ZERO,
+            Duration::from_millis(1),
+            Meta::default,
+            || 0,
+            move || {
+                k.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+        let t0 = std::time::Instant::now();
+        while keyed.load(Ordering::SeqCst) == 0 && t0.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(keyed.load(Ordering::SeqCst), 1, "with a key it checks");
+    }
+
+    /// A signed file and its signature come from the same place, so a publish never leaves
+    /// one host serving a new file beside another host's old signature.
+    #[test]
+    fn a_keyed_build_fetches_the_file_and_its_signature_from_one_host() {
+        let key = TestKey::new(1).public();
+        let host = |u: &str| u.split('/').take(3).collect::<Vec<_>>().join("/");
+        assert_eq!(host(file_url(&key)), host(SIG_URL));
+        assert_eq!(format!("{}.minisig", file_url(&key)), SIG_URL);
+    }
+
+    /// Standard base64, for reading the updater's key out of `tauri.conf.json`.
+    fn b64_decode(s: &str) -> Vec<u8> {
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = Vec::new();
+        let (mut acc, mut bits) = (0u32, 0u32);
+        for c in s.bytes().filter(|c| *c != b'=' && !c.is_ascii_whitespace()) {
+            let v = A.iter().position(|a| *a == c).expect("base64") as u32;
+            acc = (acc << 6) | v;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push((acc >> bits) as u8);
+            }
+        }
+        out
+    }
+
+    /// Why `key` cannot be this build's rules-signing key, given the updater's public key line.
+    fn not_a_rules_key(key: &str, updater: &str) -> Result<(), String> {
+        if key.is_empty() {
+            return Ok(());
+        }
+        minisign_verify::PublicKey::from_base64(key).map_err(|e| format!("unreadable: {e}"))?;
+        // Bytes 2..10 are the key id: a different key has a different id as well.
+        if key == updater || b64_decode(key).get(2..10) == b64_decode(updater).get(2..10) {
+            return Err("it is the updater's key".into());
+        }
+        Ok(())
+    }
+
+    /// The rules key is never the updater's: one key leaking must not sign for both. Empty (no
+    /// key yet) passes; a pasted updater key, or an unreadable one, fails (the controls).
+    #[test]
+    fn the_rules_key_is_not_the_updaters_key() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let file = b64_decode(conf["plugins"]["updater"]["pubkey"].as_str().unwrap());
+        let file = String::from_utf8(file).unwrap();
+        let updater = file.lines().nth(1).unwrap().trim().to_string();
+        assert!(updater.starts_with("RW"), "{updater}");
+        assert_eq!(not_a_rules_key(PUBLIC_KEY, &updater), Ok(()));
+        assert!(not_a_rules_key(&updater, &updater).is_err());
+        assert!(not_a_rules_key("RWnotakey", &updater).is_err());
+        assert_eq!(not_a_rules_key(&TestKey::new(1).public(), &updater), Ok(()));
     }
 
     #[test]
@@ -875,6 +1085,7 @@ mod tests {
         let (back_tx, back_rx) = std::sync::mpsc::channel::<()>();
         std::thread::spawn(move || {
             let h = spawn_checker(
+                "RWkey",
                 Duration::ZERO,
                 Duration::from_millis(5),
                 Meta::default,
@@ -904,6 +1115,7 @@ mod tests {
         let off = Arc::new(AtomicUsize::new(0));
         let o = off.clone();
         let _h = spawn_checker(
+            "RWkey",
             Duration::ZERO,
             Duration::from_millis(1),
             || Meta {
