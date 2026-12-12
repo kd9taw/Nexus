@@ -157,7 +157,8 @@ const EMPTY = {
 const SCENARIOS = [
   { ...EMPTY, rigConn: 'serial', cwKeyer: 'winkeyer', winkeyerPort: '', ampModel: 'spe', ampPort: '' },
   { ...EMPTY, rigConn: 'network', rigAddr: '', cwKeyer: 'serial', cwKeyPort: '', ampModel: 'kpa', ampPort: ':1500' },
-  { ...EMPTY, rigConn: 'icomlan', icomLanHost: '' },
+  // A contest as the event: Contesting draws Your station data (the first two draw Field Day's card).
+  { ...EMPTY, rigConn: 'icomlan', icomLanHost: '', fdEvent: 'ilqp' },
 ]
 
 let seen: Map<string, string[]>

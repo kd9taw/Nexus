@@ -185,7 +185,7 @@ describe('the Class + Section prompt: Field Day’s own line, naming the switch 
   })
 })
 
-describe('the switch sits in Contest, under the picker, and says nothing of Field Day for another contest', () => {
+describe('the switch sits in Event, under the picker, and says nothing of Field Day for another contest', () => {
   /** Every word a block shows, and every name and tooltip it gives a control. */
   const saidIn = (el: Element) => [
     el.textContent ?? '',
@@ -193,32 +193,43 @@ describe('the switch sits in Contest, under the picker, and says nothing of Fiel
       [c.getAttribute('aria-label'), c.getAttribute('title')].filter((v): v is string => !!v),
     ),
   ]
-  /** The switch's own row and the rules data's, which moved with it. */
+  /** The switch's own row, and the rules data's section, which every contest reads. */
   const rows = (sw: HTMLElement) => [
     sw.closest('.settings-field')!,
-    screen.getByRole('button', { name: 'Check for rules updates' }).closest('.settings-field')!,
+    document.querySelector('#settings-contest-rules-updates')!,
   ]
+  /** Rules data from last year, so the section shows every line it can. */
+  const oldRules = () =>
+    api.get('getFdRulesStatus').mockImplementation(() =>
+      Promise.resolve({ rulesYear: 2020, activeGenerated: '2020-11-21T00:00:00Z', installedGenerated: '2020-12-01T00:00:00Z', fetchedAt: 0 } as never),
+    )
 
-  it('a QSO party: in Contest, with its rules data, and no Field Day in either row', async () => {
+  it('a QSO party: in Event, and no Field Day or "the event" in its row or in the rules data\'s section', async () => {
     holding({ fdEvent: 'ilqp' })
+    oldRules()
     renderPanel()
     await openTab('Contesting')
     const sw = await modeButton('Start contest…')
-    expect(sw.closest('fieldset')!.querySelector('legend')!.textContent).toBe('Contest')
-    expect(rows(sw).flatMap(saidIn).filter((s) => /Field Day/.test(s))).toEqual([])
+    expect(sw.closest('fieldset')!.querySelector('legend')!.textContent).toBe('Event')
+    await screen.findByText('Rules data is from 2020. Check for updates before your next contest.')
+    expect(rows(sw).flatMap(saidIn).filter((s) => /Field Day|the event/i.test(s))).toEqual([])
     expect(rows(sw)[1].textContent).toContain(
-      'Scoring, dates, exchanges and multipliers for every contest in the Contest list above. Checked on demand; a downloaded update applies at the next launch.',
+      'One file holds every contest in the list: dates, exchanges, scoring and multipliers. Nexus checks only when you press the button. A downloaded update applies the next time Nexus starts, and never changes a contest that is running.',
     )
+    expect(rows(sw)[1].contains(screen.getByRole('button', { name: 'Check for rules updates' }))).toBe(true)
     // …and Field Day's own group is not on the tab at all.
     expect(document.querySelector('#settings-field-day')).toBeNull()
   })
 
   it('CONTROL: on ARRL Field Day the same scan finds Field Day in the switch’s hint, and its power multiplier in its own group', async () => {
     holding({ fdEvent: 'arrlfd' })
+    oldRules()
     renderPanel()
     await openTab('Contesting')
     const sw = await modeButton('Start contest…')
     expect(rows(sw).flatMap(saidIn).filter((s) => s.includes(ON_CONTESTING('ARRL Field Day')))).toHaveLength(1)
+    // The rules data's section names no contest, on Field Day either.
+    expect(saidIn(rows(sw)[1]).filter((s) => /Field Day|the event/i.test(s))).toEqual([])
     const fd = document.querySelector('#settings-field-day')!
     expect(fd.querySelector('legend')!.textContent).toBe('Field Day')
     expect(saidIn(fd)).toContain('Field Day power multiplier')

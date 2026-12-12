@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
+import { contestField, eventChips, pickContest } from './__fixtures__/pickContest'
 import type { FeaturesApi } from '../useFeatures'
 import type { FieldDayStatus, Settings } from '../types'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -254,31 +255,55 @@ describe('Start contest…', () => {
   })
 })
 
-describe('a Save that would switch the running contest', () => {
-  it('to one the station cannot enter is refused, naming what is missing, and saves nothing', async () => {
-    openOn({ fdClass: '', fdSection: '' })
-    api.get('previewFdRuleset').mockImplementation(() => Promise.resolve({ event: 'arrlfd', problem: '' }))
+// ⛔ A SAVE NEVER SWITCHES A RUNNING CONTEST. The station ends the running contest and starts the
+// picked one when a save carries a different pick; from this form that was one stray click and a
+// Save. While a contest runs the Event card is locked (SettingsPanel.contestpick.test.tsx), so the
+// only pick the form can hold against it is one made BEFORE it started. That Save is refused whole.
+describe('a Save never switches a running contest', () => {
+  const REFUSED = 'Not saved: Illinois QSO Party is running, and this form holds ARRL Field Day as the event. Save does not switch contests. Choose Keep Illinois QSO Party, or use Switch contest… to end it and start another.'
+  const AGAINST =
+    'You picked ARRL Field Day, and Illinois QSO Party is running. Save does not switch contests: keep Illinois QSO Party, or use Switch contest… to end it and start ARRL Field Day.'
+
+  /** Settings open with the mode off; ARRL Field Day picked, not saved; then the Illinois QSO Party
+   *  is started on the Contest screen. */
+  async function pickedThenStarted() {
+    const { snapshot } = openOn({ fdActive: false, fdClass: '1D', fdSection: 'WI', contestBefore: undefined }, null)
     await screen.findAllByDisplayValue('W9CLB')
     fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
-    fireEvent.click(screen.getByRole('button', { name: 'ARRL Field Day' }))
+    pickContest('ARRL Field Day')
+    station = { ...station, fdActive: true }
+    snapshot(running('ilqp'))
+  }
+
+  it('a pick made before the contest started is refused at Save, saying so, and saves nothing', async () => {
+    await pickedThenStarted()
+    // Said where the pick is, before any Save.
+    expect((await screen.findByText(AGAINST, { exact: false })).closest('fieldset')!.id).toBe('settings-contest-pick')
+    expect(eventChips().every((b) => b.disabled)).toBe(true)
     pressSave()
-    expect(
-      await screen.findByText(
-        'Saving would switch the running contest to ARRL Field Day, which cannot start yet: The station cannot enter ARRL Field Day until your FD Class and ARRL Section are set.',
-      ),
-    ).toBeTruthy()
+    expect(await screen.findByText(REFUSED)).toBeTruthy()
     expect(writes()).toEqual([])
   })
 
-  it('CONTROL: to one the station can enter saves at once', async () => {
-    openOn({ fdClass: '1D', fdSection: 'WI' })
-    api.get('previewFdRuleset').mockImplementation(() => Promise.resolve({ event: 'arrlfd', problem: '' }))
-    await screen.findAllByDisplayValue('W9CLB')
-    fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
-    fireEvent.click(screen.getByRole('button', { name: 'ARRL Field Day' }))
+  it('Keep puts the running contest back as the pick, and the next Save goes through without one', async () => {
+    await pickedThenStarted()
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep Illinois QSO Party' }))
+    expect(screen.queryByRole('button', { name: 'Keep Illinois QSO Party' })).toBeNull()
+    expect(contestField()!.textContent).toContain('Illinois QSO Party')
+    fireEvent.change(screen.getByDisplayValue('COOK'), { target: { value: 'WILL' } })
     pressSave()
     await waitFor(() => expect(writes()).toHaveLength(1))
-    expect(writes()[0]).toMatchObject({ fdActive: true, fdEvent: 'arrlfd' })
+    expect(writes()[0]).toMatchObject({ fdActive: true, fdEvent: 'ilqp', contestQthCounty: 'WILL' })
+  })
+
+  it('CONTROL: with no contest running, the same pick saves', async () => {
+    openOn({ fdActive: false, fdClass: '1D', fdSection: 'WI', contestBefore: undefined }, null)
+    await screen.findAllByDisplayValue('W9CLB')
+    fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
+    pickContest('ARRL Field Day')
+    pressSave()
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0]).toMatchObject({ fdActive: false, fdEvent: 'arrlfd' })
   })
 })
 
@@ -313,35 +338,19 @@ describe('Settings reads the contest state off the live station, not its own cop
     expect(group.querySelector('[data-contest-mode] [role="status"]')!.textContent).toBe('Off')
   })
 
-  it('the switch guard holds for a contest started elsewhere: a pick that cannot start is refused, nothing saved', async () => {
-    // Settings opened with the mode off; the Illinois QSO Party was started on the Contest screen since.
-    openOn({ fdActive: false, fdClass: '', fdSection: '', contestBefore: undefined }, running('ilqp'))
-    api.get('previewFdRuleset').mockImplementation(() => Promise.resolve({ event: 'arrlfd', problem: '' }))
+  it('a contest started elsewhere is the card\'s pick, locked, and a Save of anything else sends no pick of its own', async () => {
+    // Settings opened with the mode off on the Illinois QSO Party; New York QSO Party was started since.
+    openOn({ fdActive: false, contestBefore: undefined }, running('nyqp'))
     await screen.findAllByDisplayValue('W9CLB')
+    station = { ...station, fdActive: true, fdEvent: 'nyqp' }
     fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
-    fireEvent.click(screen.getByRole('button', { name: 'ARRL Field Day' }))
+    await waitFor(() => expect(contestField()!.textContent).toContain('New York QSO Party'))
+    expect(contestField()!.disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: /^Keep / })).toBeNull()
+    fireEvent.change(screen.getByDisplayValue('COOK'), { target: { value: 'WILL' } })
     pressSave()
-    expect(
-      await screen.findByText(
-        'Saving would switch the running contest to ARRL Field Day, which cannot start yet: The station cannot enter ARRL Field Day until your FD Class and ARRL Section are set.',
-      ),
-    ).toBeTruthy()
-    expect(writes()).toEqual([])
-  })
-
-  it('the guard fails closed: when the preview cannot be asked, the switching Save is refused, nothing saved', async () => {
-    openOn({ fdClass: '1D', fdSection: 'WI' })
-    api.get('previewFdRuleset').mockImplementation(() => Promise.reject('unknown command preview_fd_ruleset'))
-    await screen.findAllByDisplayValue('W9CLB')
-    fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
-    fireEvent.click(screen.getByRole('button', { name: 'ARRL Field Day' }))
-    pressSave()
-    expect(
-      await screen.findByText(
-        'Not saved: picking ARRL Field Day would end the running contest, and the station could not check that ARRL Field Day can start.',
-      ),
-    ).toBeTruthy()
-    expect(writes()).toEqual([])
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0]).toMatchObject({ fdActive: true, fdEvent: 'nyqp', contestQthCounty: 'WILL' })
   })
 
   it("the checklist's Summary scores from the live settings: a bonus ticked since Settings opened counts", async () => {
@@ -407,31 +416,30 @@ describe('a Save after the active radio changed elsewhere', () => {
     expect(contestFields(writes()[0])).toEqual({ fdActive: false, fdEvent: 'ilqp', contestQthCounty: 'WILL', activeRadio: 0 })
   })
 
-  it('runs the switch guard on a pick this form changed: one that cannot start is refused, nothing saved', async () => {
-    openOn({ fdClass: '', fdSection: '' })
-    api.get('previewFdRuleset').mockImplementation(() => Promise.resolve({ event: 'arrlfd', problem: '' }))
+  it('refuses a pick this form made before the contest started, on this path too, and saves nothing', async () => {
+    const { snapshot } = openOn({ fdActive: false, fdClass: '1D', fdSection: 'WI', contestBefore: undefined }, null)
     await screen.findAllByDisplayValue('W9CLB')
-    station = { ...station, activeRadio: 1 }
     fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
-    fireEvent.click(screen.getByRole('button', { name: 'ARRL Field Day' }))
+    pickContest('ARRL Field Day')
+    station = { ...station, fdActive: true, activeRadio: 1 }
+    snapshot(running('ilqp'))
     pressSave()
     expect(
       await screen.findByText(
-        'Saving would switch the running contest to ARRL Field Day, which cannot start yet: The station cannot enter ARRL Field Day until your FD Class and ARRL Section are set.',
+        'Not saved: Illinois QSO Party is running, and this form holds ARRL Field Day as the event. Save does not switch contests. Choose Keep Illinois QSO Party, or use Switch contest… to end it and start another.',
       ),
     ).toBeTruthy()
     expect(writes()).toEqual([])
   })
 
-  it('CONTROL: a pick this form changed, that can start, is saved', async () => {
-    openOn({ fdClass: '1D', fdSection: 'WI' })
-    api.get('previewFdRuleset').mockImplementation(() => Promise.resolve({ event: 'arrlfd', problem: '' }))
+  it('CONTROL: with no contest running, a pick this form changed is saved', async () => {
+    openOn({ fdActive: false, fdClass: '1D', fdSection: 'WI', contestBefore: undefined }, null)
     await screen.findAllByDisplayValue('W9CLB')
     station = { ...station, activeRadio: 1 }
     fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
-    fireEvent.click(screen.getByRole('button', { name: 'ARRL Field Day' }))
+    pickContest('ARRL Field Day')
     pressSave()
     await waitFor(() => expect(writes()).toHaveLength(1))
-    expect(contestFields(writes()[0])).toEqual({ fdActive: true, fdEvent: 'arrlfd', contestQthCounty: 'COOK', activeRadio: 0 })
+    expect(contestFields(writes()[0])).toEqual({ fdActive: false, fdEvent: 'arrlfd', contestQthCounty: 'COOK', activeRadio: 0 })
   })
 })

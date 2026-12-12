@@ -7,11 +7,12 @@
 // direction, the one the shipped list cannot show: with a contest on the list, the box is there for
 // that contest and for no other, and what is typed in it is saved and comes back.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { CONTESTS } from '../fdEvent'
 import defaultSettings from './__fixtures__/defaultSettings.json'
+import { pickContest } from './__fixtures__/pickContest'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -96,7 +97,6 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openContesting = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
-const picker = () => screen.getByRole('group', { name: 'Which contest you are entering' })
 /** The Power sent box, or null when the tab does not show it. */
 const powerSent = () =>
   ([...document.querySelectorAll('.settings-label')]
@@ -108,15 +108,15 @@ describe('a contest whose exchange sends the station\'s power', () => {
   it('shows Power sent for that contest and for no other', async () => {
     renderPanel()
     await openContesting()
-    await screen.findByRole('group', { name: 'Which contest you are entering' })
+    await screen.findByRole('group', { name: 'What you are operating' })
     const shown: string[] = []
     for (const c of CONTESTS) {
-      fireEvent.click(within(picker()).getByRole('button', { name: c.name }))
+      pickContest(c.name)
       if (powerSent()) shown.push(c.id)
     }
     expect(shown).toEqual(['cqp'])
     // It sits with the rest of what the station sends.
-    fireEvent.click(within(picker()).getByRole('button', { name: 'California QSO Party' }))
+    pickContest('California QSO Party')
     expect(powerSent()!.closest('fieldset')!.querySelector('legend')!.textContent).toBe('Your station data')
   })
 

@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -588,6 +588,16 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         screen WITHOUT scrolling (the step buttons are pinned); a planted
                         overflow, and at the floor the buttons un-pinned, are controls that
                         must be caught (ui/probe/contestsetup-probe.mjs; it builds nothing)
+  --desktop contestpick
+                        the contest list in Settings ▸ Contesting, in the real app, under the floor
+                        (1366×768 at 175 %), at the floor and at 2560×1440, and at the app's own
+                        65 % and 175 %: the open list whole, inside the window and the Settings
+                        scroller, its rows topmost; Stop TX, the shell's bars and Save clear of
+                        it; nothing sideways; a scroll of the tab closes it; the Event card
+                        across every column; the Event switch's chips in their pill in nine
+                        languages. The list un-fixed inside the card, a planted wide row and the
+                        list moved over Stop TX are controls that must be caught
+                        (ui/probe/contestpick-probe.mjs; it builds nothing)
   --desktop space       the space budget: every section of the real app at the redesign spec's screens
                         (probe/sizes.mjs SPEC), content / chrome / unallocated share of the window,
                         the chrome above and below the content, each chrome strip's height and every
@@ -629,7 +639,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
   header txmeters alarmcell satstop waterfalls radioframestagecw ftdock topbar ftline boardedit logbook rosterdbl
   journeys areamenu opchip stopabove rttyfit stripfit settings sstvlayout txmeterspane perf besttimes radiosetup
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
-  freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
+  freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
   mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout)
 
@@ -676,6 +686,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 #            profiles 86, reportdialog 59, aprsmap 57, clublog 44, contactcard 31
 # The table above is the 2026-12-03 cut, kept as the record of where each probe came from.
 # wfpopout (2026-12-09) joined list 12, then the lightest at 1297 s, at one local run's time (about two minutes).
+# contestpick (2026-12-11) joined list 13, then the lightest at 1316 s, at one local run's time (about a minute).
 DESKTOP_SHARDS=(
   "shell"
   "boardeditwide txmeterspane seamdrag laptopfit callcard spots"
@@ -690,7 +701,7 @@ DESKTOP_SHARDS=(
   "digishell satstop logbook freestage perf"
   "menustop txmeters cardcell"
   "toastcorner waterfalls boardeditlangs recallcard activation wheeltune wfpopout"
-  "radioframe simplestop areamenu freeboard satblur"
+  "radioframe simplestop areamenu freeboard satblur contestpick"
   "stripfit scopehead boardedit4k space headheight needchip radioswitch profiles reportdialog aprsmap clublog contactcard"
 )
 
@@ -813,6 +824,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = radioswitch ] && exec node "$ROOT/ui/probe/radioswitch-probe.mjs"
   [ "$DESKTOP" = radiosetup ] && exec node "$ROOT/ui/probe/radiosetup-probe.mjs"
   [ "$DESKTOP" = contestsetup ] && exec node "$ROOT/ui/probe/contestsetup-probe.mjs"
+  [ "$DESKTOP" = contestpick ] && exec node "$ROOT/ui/probe/contestpick-probe.mjs"
   [ "$DESKTOP" = toastcorner ] && exec node "$ROOT/ui/probe/toastcorner-probe.mjs"
   [ "$DESKTOP" = firstrun ] && exec node "$ROOT/ui/probe/firstrun-probe.mjs"
   [ "$DESKTOP" = journeys ] && exec node "$ROOT/ui/probe/journeys-probe.mjs"

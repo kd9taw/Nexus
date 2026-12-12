@@ -11,6 +11,7 @@ import type { FeaturesApi } from '../useFeatures'
 import type { CustomContest } from '../api'
 import { setCustomContests } from '../features/customContests'
 import defaultSettings from './__fixtures__/defaultSettings.json'
+import { contestField, contestRows, eventChip, openContestList, pickContest } from './__fixtures__/pickContest'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -117,12 +118,20 @@ describe("the operator's own contests in Settings", () => {
   it('are on the contest picker by their own names, the picked one with Edit…, Export… and Delete', async () => {
     renderPanel()
     await openContesting()
-    const chip = await screen.findByRole('button', { name: 'Club Sprint' })
-    expect(chip.getAttribute('aria-pressed')).toBe('true')
-    const field = chip.closest('.settings-field')!
+    await screen.findByRole('button', { name: 'Edit…' })
+    // The Contest field shows it by the name the operator gave it, with its three actions under it.
+    expect(eventChip('Contest').getAttribute('aria-pressed')).toBe('true')
+    expect(contestField()!.textContent).toContain('Club Sprint')
+    const field = contestField()!.closest('.settings-field')!
     for (const name of ['Edit…', 'Export…', 'Delete']) {
       expect([...field.querySelectorAll('button')].some((b) => b.textContent === name), name).toBe(true)
     }
+    // In the list it is under "Your contests", ticked, a plain row: its actions are under the field.
+    openContestList()
+    const yours = screen.getByRole('radiogroup', { name: 'Your contests' })
+    expect([...yours.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-checked')])).toEqual([
+      ['Club Sprint', 'true'],
+    ])
   })
 
   it('⭐ a typed age is saved per contest in contestEntered, beside the other contests\' values, and read back', async () => {
@@ -154,20 +163,26 @@ describe("the operator's own contests in Settings", () => {
     stored = { ...stored, fdEvent: 'ilqp' }
     renderPanel()
     await openContesting()
-    fireEvent.click(await screen.findByRole('button', { name: 'Club Sprint' }))
+    await screen.findByRole('group', { name: 'What you are operating' })
+    await waitFor(() => {
+      openContestList()
+      expect(contestRows().map((r) => r.textContent)).toContain('Club Sprint')
+    })
+    pickContest('Club Sprint')
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete it' }))
     await screen.findByText('Deleted Club Sprint.')
     expect(api.get('deleteCustomContest')).toHaveBeenCalledWith('custom_club_sprint')
-    expect(screen.getByRole('button', { name: 'Illinois QSO Party' }).getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByRole('button', { name: 'Club Sprint' }).getAttribute('aria-pressed')).toBe('false')
+    expect(contestField()!.textContent).toContain('Illinois QSO Party')
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
   })
 
   it('a shipped contest asks no typed value', async () => {
     stored = { ...stored, fdEvent: 'ilqp' }
     renderPanel()
     await openContesting()
-    await screen.findByRole('button', { name: 'Club Sprint' })
+    await waitFor(() => expect(contestField()!.textContent).toContain('Illinois QSO Party'))
+    await screen.findByText('County', { selector: '.settings-label' })
     expect(screen.queryByText('Your age', { selector: '.settings-label' })).toBeNull()
   })
 })

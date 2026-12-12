@@ -2628,25 +2628,41 @@ HTTP.
 
 Always visible — capability, not configuration, gates the tabs.
 
-### Contest
+### Event
 
 The first thing on this tab, because the contest decides everything under it: the
 exchange you pass, what counts as a duplicate, how the log is scored, and what goes in
-the Cabrillo headers. The switch that starts it and the rules data every contest
-reads are here with it.
+the Cabrillo headers. The switch that starts it is here with it. This section was
+headed **Contest**; the rules data every contest reads has its own section,
+[Contest list and rules updates](#contest-list-and-rules-updates), at the foot of the tab.
 
-- **Contest** — ARRL Field Day, Winter Field Day, ARRL November Sweepstakes (CW or
+- **Event** — a switch with three choices: **Contest**, **ARRL Field Day** and
+  **Winter Field Day**. The two Field Days have their own setup, so each is one press here
+  and its dates stand under the switch. **Contest** is every other contest, chosen from
+  the list under it. Pressing **Contest** while a Field Day is the event opens that list
+  and changes nothing until you pick a contest from it: until then the Field Day stays the
+  event, and the card says so.
+- **Contest** — shown while the Event is **Contest**. The box shows the picked contest
+  and its dates; press it for the list, with a search box on top (it searches names:
+  "rtty", "qso party", "cq ww"). Contests running now or this week come first, then the
+  rest, then the ones you built yourself, and **Build or import your own…** is at the
+  foot. A pick closes the list; so does Esc, a click outside it, or scrolling the tab.
+  On the list are ARRL November Sweepstakes (CW or
   Phone), the ARRL January, June and September VHF contests, CQ World-Wide DX (CW or
   SSB), the CQ World-Wide RTTY DX Contest, CQ WPX (CW or SSB), and the California,
-  Illinois, New York, Ohio, Tennessee and Texas QSO Parties. **Contest mode**, under
-  it, starts and stops the contest picked here. While it is running a
-  contest, a line under the picker says which one, and saving a different pick switches at once, exactly as
-  turning Contest mode off and on does: the running contest ends, the new one starts in
-  Search-and-Pounce without calling CQ, each keeps its own contacts, and the Contest screen
-  says "Now running …". Saving anything else keeps the running contest and its log. (This is the
-  same setting the Event chips used to carry inside
-  what was then Field Day Setup; it moved up one level so there is one contest picker rather than a
-  setting buried inside one contest's own section.)
+  Illinois, New York, Ohio, Tennessee and Texas QSO Parties, among others. **Contest mode**,
+  beside it, starts and stops the event picked here.
+- **While a contest is running, the Event and the Contest box are locked**, and a line says
+  which contest runs. Save never switches a running contest. To change it, **Stop
+  contest…** first, or use **Switch contest…**, which opens the contest setup; there you
+  pick the new contest and tick that the running one ends when the new one starts. The
+  running contest ends, the new one starts in Search-and-Pounce without calling CQ, each
+  keeps its own contacts, and the Contest screen says "Now running …". (Before this, saving
+  a different pick switched contests at once.)
+- The cards under this one follow the Event: [Field Day](#field-day) for the two Field
+  Days, [Your station data](#your-station-data) for a contest. The one not shown keeps
+  its values, and a search or a link to it still draws it, with a line saying which event
+  uses it.
 - **Your role** — read-only, and derived rather than chosen. A role is decided by where
   you are: in a QSO party the in-state and out-of-state stations send different things,
   and crossing the line changes which one you are. It reads in words: in-state,
@@ -2673,13 +2689,41 @@ reads are here with it.
   the **Contest** screen (the tent in the left bar), beside **Set up a contest…** (or
   **Change setup…** while one runs; there a new county, state, class or section goes out
   through I moved where the contest allows it, and the other fields you send are shown as
-  read when the contest starts). It is not among the [Features](#features). With a contest
-  running, a Save that picks a contest the station cannot enter yet is refused, with the
-  reason, and so is one when the station cannot be asked.
-- **Check for rules updates** — the rules data behind every contest on the list:
-  scoring, dates, exchanges and multipliers. The line beside the button says which
-  rules year and data date are in use; a downloaded update applies at the next
-  launch.
+  read when the contest starts). It is not among the [Features](#features).
+
+### Field Day
+
+Shown while the [Event](#event) is ARRL Field Day or Winter Field Day, right under
+it: their own exchange, and ARRL Field Day's power multiplier. With a contest as
+the Event it is not shown; a search or a link to it still draws it, with a line
+saying it is used for the two Field Days.
+
+- **FD Class** / **WFD Category** (the label follows the contest) — "Number of
+  transmitters + class letter: A=club/group portable, B=1–2 person portable,
+  C=mobile, D=home (mains power), E=home (emergency power), F=EOC. E.g. 3A."
+  For WFD the box is **WFD Class and Category**: "The number of transmitters (your
+  class), then your category letter: H=Home, I=Indoor, O=Outdoor, M=Mobile."
+- **ARRL Section** — "Your ARRL / RAC section (e.g. WI, ENY, ONN). Start typing
+  the code or a state name and pick from the list." Every entry is validated
+  against the full ARRL/RAC list and an unknown one is flagged inline, so it
+  never silently reaches the Cabrillo log.
+  *If ARRL has retired the section you had saved, the flag says so and names what
+  replaced it. Two of them are renames and Nexus applies them for you on upgrade:
+  `GTA` becomes `GH` (Golden Horseshoe) and `NT` becomes `TER` (Territories).
+  The third cannot be: the Maritime section (`MAR`) was split into New Brunswick
+  (`NB`), Nova Scotia (`NS`) and Prince Edward Island (`PE`), and only you know
+  which one you operate from — so Nexus keeps your old value, asks, and won't
+  start Field Day until you've picked, rather than sending a section you never
+  chose for a whole contest.*
+- **Power multiplier**, shown for ARRL Field Day only — ×5 (QRP/battery, ≤5 W on
+  natural power), ×2 (≤100 W), ×1 (>100 W). "Multiplies your QSO points. Choose
+  before the event." No other contest's score has one; Winter Field Day scores by
+  its objectives. It is a score, not a declaration: the power your log declares is
+  **Power category**, under [Your entry](#your-entry).
+
+Class and Section **start empty on purpose** and the station won't enter Field
+Day until both are set — a banner says so while the mode is on and they're blank.
+See [Contesting & POTA/SOTA](contesting-pota.md).
 
 ### Your station data
 
@@ -2687,13 +2731,19 @@ What your station sends when a contest asks for it. Fill in the ones your contes
 uses and leave the rest alone — nothing here is guessed, because an exchange that
 goes on the air has to be one you typed.
 
+Shown while the [Event](#event) is **Contest**, right under it. The boxes the picked
+contest uses come first, under **Used in** and its name, and the rest follow under
+**Not used in**; nothing is hidden, and every box keeps its value. On a Field Day the
+card is not shown (Field Day sends your class and section); a search or a link to it
+still draws it, with a line saying it is for contests.
+
 - **County** — your county, abbreviated the way the QSO party abbreviates it
   (Franklin is `FRAN`, Bee is `BEE`). Only in-state entries send this. Use the
   sponsor's own list: the abbreviations are irregular, and a code you worked out
   from the county name will often be the wrong one.
 - **State or province** — your state, province or territory, two letters. This is
   **not** your ARRL section. Western New York is `WNY` as a section and `NY` as a
-  state, and a QSO party wants the state; [Field Day](#field-day) below is where the
+  state, and a QSO party wants the state; [Field Day](#field-day) is where the
   section lives, for the two Field Day events. Nor is it the Station tab's
   [State](#operator--radio), the QTH your everyday CW and RTTY macros send: put here
   where your station is for this contest, which for a portable or mobile entry is
@@ -2710,11 +2760,18 @@ goes on the air has to be one you typed.
   asks for it, and you send the same two digits all contest.
 - **CQ zone** — 1 to 40, for CQ WW. Leave it at 0 if you do not know it yet.
 - **ITU zone** — 1 to 90, for IARU. Leave it at 0 if you do not know it yet.
+- **ARRL Section** — shown here only for a contest that is not a Field Day and uses
+  your section: Sweepstakes sends it, and the ARRL RTTY Roundup and the ARRL VHF
+  contests head their log with it. It is the same box, with the same check against
+  the section list, as the one under [Field Day](#field-day); a section typed in
+  either place is the one both use.
 - **Power sent** — the power you send *as part of the exchange*, in the sponsor's
   own words (`KW`, `500`, `5`), on the air exactly as you type it. Shown only for a
   contest whose exchange carries your power, and none of the contests on the list
   does, so you will not see it today; a value saved before is kept. The power your
   log declares is **Power category**, under [Your entry](#your-entry).
+- **Show the RST sent box** — the last row of this card (it was in the first card).
+  The setting and what it does are unchanged.
 
 If a contest needs something your station has not filled in, Nexus refuses the
 contest's rules rather than sending a blank — you find out while setting up, not at
@@ -2886,40 +2943,6 @@ no key mapped, or a key with nothing on it. A set with no step mapped makes ESM
 step aside, and Enter logs as it does with ESM off. On the hosted Remote page
 this section only says that ESM is set at the station.
 
-### Field Day
-
-Shown only while ARRL Field Day or Winter Field Day is picked: their own exchange,
-and ARRL Field Day's power multiplier.
-
-- **Event** — the contest picker at the top of this tab ([Contest](#contest)); the
-  same setting the Event chips here used to carry.
-- **FD Class** / **WFD Category** (the label follows the contest) — "Number of
-  transmitters + class letter: A=club/group portable, B=1–2 person portable,
-  C=mobile, D=home (mains power), E=home (emergency power), F=EOC. E.g. 3A."
-  For WFD the box is **WFD Class and Category**: "The number of transmitters (your
-  class), then your category letter: H=Home, I=Indoor, O=Outdoor, M=Mobile."
-- **ARRL Section** — "Your ARRL / RAC section (e.g. WI, ENY, ONN). Start typing
-  the code or a state name and pick from the list." Every entry is validated
-  against the full ARRL/RAC list and an unknown one is flagged inline, so it
-  never silently reaches the Cabrillo log.
-  *If ARRL has retired the section you had saved, the flag says so and names what
-  replaced it. Two of them are renames and Nexus applies them for you on upgrade:
-  `GTA` becomes `GH` (Golden Horseshoe) and `NT` becomes `TER` (Territories).
-  The third cannot be: the Maritime section (`MAR`) was split into New Brunswick
-  (`NB`), Nova Scotia (`NS`) and Prince Edward Island (`PE`), and only you know
-  which one you operate from — so Nexus keeps your old value, asks, and won't
-  start Field Day until you've picked, rather than sending a section you never
-  chose for a whole contest.*
-- **Power multiplier**, shown for ARRL Field Day only — ×5 (QRP/battery, ≤5 W on
-  natural power), ×2 (≤100 W), ×1 (>100 W). "Multiplies your QSO points. Choose
-  before the event." No other contest's score has one; Winter Field Day scores by
-  its objectives. It is a score, not a declaration: the power your log declares is
-  **Power category**, under [Your entry](#your-entry).
-
-Class and Section **start empty on purpose** and the station won't enter Field
-Day until both are set — a banner says so while the mode is on and they're blank.
-See [Contesting & POTA/SOTA](contesting-pota.md).
-
 ### Who's who at this event
 
 A club site answers "who are you?" three different ways, and they are not the
@@ -2947,9 +2970,9 @@ everywhere.
 
 *Who's who in Nexus 1.26.0-beta.7 — three fields answering three different questions.*
 
-### Field Day Club Sync
+### Club Sync
 
-Run the whole club on Nexus: one PC **hosts a club event** (this opens a TCP
+This section was headed **Field Day Club Sync**. Run the whole club on Nexus: one PC **hosts a club event** (this opens a TCP
 port, and only while the toggle is on); every other position joins it with **Find club events**,
 where clicking a found event joins it at once (that saves the
 join address alone; the rest of the page still waits for Save), or by typing the
@@ -2994,6 +3017,21 @@ are not at a club site.
 *Field Day Club Sync in Nexus 1.26.0-beta.7, with hosting off. One position at the site turns Host on; every other position joins it.*
 
 Full walkthrough: [Contesting & POTA/SOTA](contesting-pota.md).
+
+### Contest list and rules updates
+
+The rules data behind every contest on the list, in one file: dates, exchanges,
+scoring and multipliers. It is the last section on the tab, whichever contest is
+picked.
+
+- The first line says which rules year and data date are in use. Under it, when
+  they apply: that a downloaded update is waiting for the next start, that the
+  rules are from an earlier year, or why the last check from this page failed.
+- **Last checked** — when this computer last asked for the file, or that it never
+  has.
+- **Check for rules updates** — asks now. Nexus checks only when you press the
+  button. A downloaded update applies the next time Nexus starts, and never
+  changes a contest that is running.
 
 ---
 
@@ -3326,7 +3364,7 @@ Turn sections on and off, and pick a goal profile.
   chat: off takes Tempo off the left-hand menu. Enabling a feature pulls in anything it depends
   on, and the hint names what else it will turn on.
 - **Contest mode** is not here: it is at the top of the **Contest** screen and in
-  [Contesting ▸ Contest](#contest).
+  [Contesting ▸ Event](#event).
 
 ### App updates
 

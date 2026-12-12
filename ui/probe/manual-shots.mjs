@@ -877,7 +877,7 @@ const PAGES = {
     },
   },
   'settings-contesting': {
-    about: 'Settings, the Contesting tab: Field Day\'s own fields, and Field Day Club Sync down to Find club events',
+    about: 'Settings, the Contesting tab: Field Day\'s own fields, and Club Sync down to Find club events',
     files: ['settings-field-day', 'settings-club-sync'],
     async run({ open, crop }) {
       const p = await open('settings', { 'manual-shots.station': '1', 'manual-shots.fdset': '1' })

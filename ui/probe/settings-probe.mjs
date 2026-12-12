@@ -37,8 +37,6 @@ const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 /** Sections drawn only in a state the stub is not in, with why. Listed by the probe, never passed silently. */
 const CONDITIONAL = {
   'this-computer': 'drawn only while this computer drives a station over the network',
-  'field-day': 'drawn only while one of the two Field Days is the picked contest',
-  'field-day-identity': 'drawn only while one of the two Field Days is the picked contest',
   windows: 'drawn only in the desktop app, which has windows of its own to reopen',
 }
 

@@ -386,6 +386,56 @@ describe('resolveTarget — a stale pointer must land, never dead-end', () => {
     })
   })
 
+  it('lands the Event card, Club Sync and the rules updates by every name they have had', () => {
+    // The first card was "Contest" and the club's "Field Day Club Sync"; "Check for rules updates"
+    // was a row of the first card and has its own section now. Ids did not change. An old label,
+    // its slug (the manual's old anchor) and the new label all land on the same section.
+    const at = (section: string) => ({ tab: 'contesting', section })
+    for (const name of ['contest-pick', 'contest', 'Contest', 'event', 'Event', 'Settings ▸ Contesting ▸ Contest',
+      'Settings ▸ Contesting ▸ Event']) {
+      expect(resolveTarget(name), name).toEqual(at('contest-pick'))
+    }
+    for (const name of ['field-day-club', 'field-day-club-sync', 'Field Day Club Sync', 'club-sync', 'Club Sync',
+      'Settings ▸ Contesting ▸ Field Day Club Sync', 'Settings ▸ Contesting ▸ Club Sync']) {
+      expect(resolveTarget(name), name).toEqual(at('field-day-club'))
+    }
+    for (const name of ['contest-rules-updates', 'rules-updates', 'rules-data', 'check-for-rules-updates',
+      'Check for rules updates', 'Contest list and rules updates']) {
+      expect(resolveTarget(name), name).toEqual(at('contest-rules-updates'))
+    }
+    // The six sections this change did not touch, by id and by label: nothing else moved.
+    for (const [id, label] of [
+      ['contest-station', 'Your station data'], ['contest-category', 'Your entry'],
+      ['scp-call-history', 'Super Check Partial and call history'], ['contest-keys', 'Enter Sends Message'],
+      ['field-day', 'Field Day'], ['field-day-identity', "Who's who at this event"],
+    ]) {
+      expect(resolveTarget(id), id).toEqual(at(id))
+      expect(resolveTarget(label), label).toEqual(at(id))
+    }
+    // The tab itself is still the tab, not the card that used to share its first word.
+    expect(resolveTarget('Contesting')).toEqual({ tab: 'contesting' })
+    expect(resolveTarget('contesting')).toEqual({ tab: 'contesting' })
+  })
+
+  it('a search for the rules data finds its own section first, and the first card by its new name', () => {
+    for (const q of ['rules update', 'rules data', 'check for rules updates', 'contest list']) {
+      expect(searchSettings(q)[0]?.section.id, q).toBe('contest-rules-updates')
+    }
+    expect(searchSettings('event')[0]?.section.id).toBe('contest-pick')
+    expect(searchSettings('club sync')[0]?.section.id).toBe('field-day-club')
+    // The switch is still found where it is.
+    expect(searchSettings('start contest')[0]?.section.id).toBe('contest-pick')
+  })
+
+  it('the RST sent box is found in Your station data, where it now is, and Switch contest… in Event', () => {
+    for (const q of ['rst sent', 'snt', 'sent report']) {
+      expect(searchSettings(q)[0]?.section.id, q).toBe('contest-station')
+    }
+    expect(searchSettings('switch contest')[0]?.section.id).toBe('contest-pick')
+    // Field Day's own section box is still found in Field Day's card.
+    expect(searchSettings('arrl section')[0]?.section.id).toBe('field-day')
+  })
+
   it('every alias resolves to a live tab', () => {
     const tabIds = new Set(SETTINGS_TABS.map((t) => t.id))
     const dead = Object.entries(TAB_ALIASES)
@@ -496,8 +546,8 @@ describe('the Settings regroup — every section keeps its id and lands on one t
       logbook: ['logbook-display', 'log-line', 'logbook-history', 'callbook', 'connections-b4', 'lotw-users', 'callsign-state',
         'country-file', 'iota-list'],
       services: ['connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm', 'confirmations'],
-      contesting: ['contest-pick', 'contest-station', 'contest-category', 'scp-call-history', 'contest-keys',
-        'field-day', 'field-day-identity', 'field-day-club'],
+      contesting: ['contest-pick', 'field-day', 'contest-station', 'contest-category', 'scp-call-history', 'contest-keys',
+        'field-day-identity', 'field-day-club', 'contest-rules-updates'],
       appearance: ['workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'windows',
         'connect-web', 'accessibility'],
       app: ['features', 'app-updates', 'open-spotting-network', 'start-at-sign-in', 'this-computer', 'performance',
