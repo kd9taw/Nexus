@@ -169,6 +169,34 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" --sha "$tag_sha"
 
   # ---------------------------------------------------------------------------------------
+  # THE RULES-SIGNING KEY GATE — no release is published from source whose contest rules key
+  # (PUBLIC_KEY in src-tauri/src/fd_rules_feed.rs) is empty or malformed.
+  #
+  # A build with no key works (it fetches the rules file unsigned, as before signing existed),
+  # but it is not the build the release notes and the manual describe, and it would leave every
+  # installer of that version reading the rules unsigned for as long as it is in use. The key is
+  # the operator's to create, so the source can sit on main without one; this is where that
+  # stops. It runs on the dry run too, so a dispatch before the tag says so in seconds. A
+  # minisign public key is "RW" and 54 more base64 characters; the read is the same sed as
+  # fd-rules.yml's, over one line of source, so no repository code runs.
+  # ---------------------------------------------------------------------------------------
+  rules-key:
+    name: Gate — the contest rules signing key is set
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Refuse an empty or malformed PUBLIC_KEY
+        run: |
+          key=$(sed -n 's/^pub(crate) const PUBLIC_KEY: &str = "\(.*\)";$/\1/p' src-tauri/src/fd_rules_feed.rs)
+          if ! printf '%s' "$key" | grep -Eqx 'RW[A-Za-z0-9+/]{54}'; then
+            echo "::error::src-tauri/src/fd_rules_feed.rs has no well-formed rules-signing PUBLIC_KEY ('$key'). Set it (the second line of fd-rules.pub) before releasing."
+            exit 1
+          fi
+          echo "Rules-signing key: $key"
+
+  # ---------------------------------------------------------------------------------------
   # THE IOTA LISTS — downloaded once, checked, and handed to the installer jobs as a workflow
   # artifact. No cache: a release run reads nothing a less trusted workflow could have written.
   #
@@ -1918,7 +1946,7 @@ jobs:
     # sign-updaters is here because the Windows and Linux updater signatures come from it, and
     # a pattern download from a job this one does not wait for can find nothing and still
     # succeed: latest.json would then drop both platforms without a word.
-    needs: [ci-evidence, linux-x86, deb-install-pc, windows, smoke-windows, sign-updaters, macos, smoke-macos, macos-outputs, manual]
+    needs: [ci-evidence, rules-key, linux-x86, deb-install-pc, windows, smoke-windows, sign-updaters, macos, smoke-macos, macos-outputs, manual]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     # `actions: write` is for the downstream hand-off at the end of this job. Job-level
