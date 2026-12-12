@@ -3849,13 +3849,13 @@ export async function setRigFunc(
  * type-ahead — the engine expands the tokens and the rig keys it. `reply`: the message answers a
  * station, so CW speed match may key it at that station's speed (`cwSendsAnswer`). */
 export async function sendCw(text: string, reply = false): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('send_cw', { text, reply })
+  return invoke<AppSnapshot>('send_cw', { text, reply, ...numbered() })
 }
 
 /** Queue CW for Enter Sends Message. Unlike `sendCw` it NEVER turns TX on: it rejects, with the
  *  reason, while TX is off or any transmit gate refuses, and then nothing was taken. */
 export async function sendCwArmed(text: string, reply = false): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('send_cw_armed', { text, reply })
+  return invoke<AppSnapshot>('send_cw_armed', { text, reply, ...numbered() })
 }
 
 /** CW speed match on or off: the contest strip's switch, saved alone (never a settings-form save).
@@ -3896,7 +3896,7 @@ export async function setDecodeDepth(depth: number): Promise<AppSnapshot> {
 
 /** Abort CW in progress (Esc) — stops the rig keyer + clears the queue. */
 export async function stopCw(): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('stop_cw')
+  return invoke<AppSnapshot>('stop_cw', numbered())
 }
 
 /** Choose the CW keyer back-end ("cat" = rig send_morse / "soundcard" = keyed tone)
@@ -3908,16 +3908,23 @@ export async function setCwKeyer(
   return invoke<AppSnapshot>('set_cw_keyer', { backend, pitch })
 }
 
-/** This page, from its load to its next, and how many PTT calls it has made. */
-const pttPage = `${Date.now()}-${Math.random()}`
-let pttCalls = 0
+/** This page, from its load to its next, and how many numbered transmit calls it has made. */
+const txPage = `${Date.now()}-${Math.random()}`
+let txCalls = 0
 
-/** Manual PTT for live phone — key (true) / unkey (false) the rig. The calls are numbered: two sent
- *  close together can reach the engine in either order, and it ignores a press numbered before this
- *  page's last release (`Engine::set_ptt_from_page`). A computer driving a station sends them on
- *  without the numbers (`client_mode`). */
+/** The next transmit call's number on this page. Two calls sent close together can reach the
+ *  engine in either order; the numbers let a stop win over every start this page made before it
+ *  (`Engine::stopped_since`) and a PTT release over the press before it. A computer driving a
+ *  station sends its calls on without them (`client_mode`). */
+function numbered(): { page: string; nth: number } {
+  return { page: txPage, nth: ++txCalls }
+}
+
+/** Manual PTT for live phone — key (true) / unkey (false) the rig. The calls are numbered
+ *  (`numbered`): the engine ignores a press numbered before this page's last release
+ *  (`Engine::set_ptt_from_page`). */
 export async function setPtt(on: boolean): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_ptt', { on, page: pttPage, nth: ++pttCalls })
+  return invoke<AppSnapshot>('set_ptt', { on, ...numbered() })
 }
 
 /** Phone's Lock, re-asserted from a computer driving a station: one hold of its held press on the
@@ -4050,11 +4057,11 @@ export async function setAgc(speed: 'auto' | 'fast' | 'mid' | 'slow' | 'off'): P
 // --- phone voice keyer ---
 /** Play the recorded WAV bound to a voice-keyer slot (PTT + audio via the radio loop). */
 export async function playVoiceMessage(slot: number): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('play_voice_message', { slot })
+  return invoke<AppSnapshot>('play_voice_message', { slot, ...numbered() })
 }
 /** Abort voice playback in progress (Esc). */
 export async function stopVoice(): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('stop_voice')
+  return invoke<AppSnapshot>('stop_voice', numbered())
 }
 /** Begin recording a voice message from the input device. */
 export async function startVoiceRecording(): Promise<AppSnapshot> {
@@ -4182,7 +4189,7 @@ export async function getDisplayMetrics(): Promise<DisplayMetrics> {
  * TX watchdog. Returns the fresh snapshot.
  */
 export async function setTxEnabled(enabled: boolean): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_tx_enabled', { enabled })
+  return invoke<AppSnapshot>('set_tx_enabled', { enabled, ...numbered() })
 }
 
 /** Set the TX audio drive level (0.0–1.0) — the "Drive" slider. Returns the snapshot. */
@@ -4494,7 +4501,7 @@ export async function updateRadioProfile(
 
 /** Key / unkey a tune carrier. Returns the fresh snapshot. */
 export async function setTune(on: boolean): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_tune', { on })
+  return invoke<AppSnapshot>('set_tune', { on, ...numbered() })
 }
 
 /** Run the radio's OWN built-in antenna tuner. Rejects with the reason when the rig has no ATU or
@@ -4511,7 +4518,7 @@ export async function atuBypass(): Promise<AppSnapshot> {
 
 /** Emergency stop: halt any transmit immediately. Returns the fresh snapshot. */
 export async function haltTx(): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('halt_tx')
+  return invoke<AppSnapshot>('halt_tx', numbered())
 }
 
 /** Repair clock: run the repair the clock check found, once, through Windows' administrator

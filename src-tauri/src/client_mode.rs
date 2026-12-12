@@ -568,6 +568,33 @@ pub(crate) fn way(cmd: &str, args: &Value) -> Way {
     }
 }
 
+/// The commands the page numbers for the engine of its own station (`Engine::set_ptt_from_page`,
+/// `Engine::stopped_since`).
+const NUMBERED: [&str; 9] = [
+    "halt_tx",
+    "play_voice_message",
+    "send_cw",
+    "send_cw_armed",
+    "set_ptt",
+    "set_tune",
+    "set_tx_enabled",
+    "stop_cw",
+    "stop_voice",
+];
+
+/// `args` without the page's numbers, when `cmd` is one the page numbers. This road orders a start
+/// against a Stop by its own count and the shack by its stand-down, so the calls go on the link as
+/// they always did, and a Stop's alike, so the shack runs them as one.
+fn without_numbers(cmd: &str, mut args: Value) -> Value {
+    if NUMBERED.contains(&cmd) {
+        if let Some(fields) = args.as_object_mut() {
+            fields.remove("page");
+            fields.remove("nth");
+        }
+    }
+    args
+}
+
 /// A refusal, or another reason a call failed here, as the screen reads it.
 pub(crate) fn word(code: &str) -> String {
     format!("nexusClient:{code}")
@@ -1511,6 +1538,7 @@ impl Client {
                     return true;
                 }
                 let pressed = self.stops.load(Ordering::SeqCst);
+                let args = without_numbers(&cmd, args);
                 let me = Arc::clone(self);
                 invoke.resolver.respond_async(async move {
                     me.at_the_shack(&cmd, args, &window, false, Some(pressed), pressed)
@@ -1552,16 +1580,7 @@ impl Client {
                 if stop && cmd == "set_ptt" {
                     self.let_go_the_press();
                 }
-                // The page numbers its PTT calls for the engine they reach
-                // (`Engine::set_ptt_from_page`); only the release goes on the link, and the
-                // releases go as they always did, alike, so the shack runs them as one.
-                let mut args = args;
-                if cmd == "set_ptt" {
-                    if let Some(fields) = args.as_object_mut() {
-                        fields.remove("page");
-                        fields.remove("nth");
-                    }
-                }
+                let args = without_numbers(&cmd, args);
                 let me = Arc::clone(self);
                 invoke.resolver.respond_async(async move {
                     me.at_the_shack(&cmd, args, &window, stop, None, stops)
