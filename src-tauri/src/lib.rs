@@ -4329,6 +4329,12 @@ mod roster_mirror_tests {
         assert!(ask.contains("one_copy::Asked::Freed => profile_lock = ProfileLock::Held,"));
         assert!(ask.contains("return;"), "every other answer stands down");
         assert!(
+            ask.contains(
+                "one_copy::Asked::NoAnswer => {\n                stand_down_for_a_copy_that_does_not_answer();"
+            ),
+            "a copy that does not answer is said, not left as a click that shows nothing"
+        );
+        assert!(
             run.find("let mut profile_lock = hold_profile_lock();")
                 .unwrap()
                 < gate
@@ -9126,6 +9132,48 @@ fn stand_down_for_a_conversion_elsewhere() {
                 text.as_ptr(),
                 caption.as_ptr(),
                 MB_ICONINFORMATION | MB_SETFOREGROUND,
+            );
+        }
+    }
+}
+
+/// A second launch of the default profile found it open in a copy that neither answered nor
+/// ended within [`one_copy::PATIENCE`] (hung, or held up by something it is waiting on). This
+/// launch still opens nothing — a second copy over the same settings is what `one_copy` exists to
+/// prevent — but says why, rather than leaving the click with nothing on screen. Said in the
+/// diagnostic log and on stderr and, on Windows, in a message box, as the launch's other
+/// stand-downs are.
+fn stand_down_for_a_copy_that_does_not_answer() {
+    const WHY: &str = "Nexus is already running, but its window did not respond, so this start \
+                       opened nothing. If you cannot see or use Nexus, close it (on Windows from \
+                       the Task Manager) and start it again.";
+    tempo_core::applog::warn(
+        "startup",
+        "Nexus is already open but did not answer; this launch opens nothing (NoAnswer)",
+    );
+    tempo_core::applog::flush();
+    eprintln!("nexus: {WHY}");
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn MessageBoxW(
+                hwnd: *mut std::ffi::c_void,
+                text: *const u16,
+                caption: *const u16,
+                utype: u32,
+            ) -> i32;
+        }
+        const MB_ICONWARNING: u32 = 0x0000_0030;
+        const MB_SETFOREGROUND: u32 = 0x0001_0000;
+        let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+        let text = wide(WHY);
+        let caption = wide("Nexus");
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                caption.as_ptr(),
+                MB_ICONWARNING | MB_SETFOREGROUND,
             );
         }
     }
@@ -56467,6 +56515,10 @@ pub fn run() {
             hold_profile_lock() == ProfileLock::Held
         }) {
             one_copy::Asked::Freed => profile_lock = ProfileLock::Held,
+            one_copy::Asked::NoAnswer => {
+                stand_down_for_a_copy_that_does_not_answer();
+                return;
+            }
             asked => {
                 tempo_core::applog::info(
                     "startup",

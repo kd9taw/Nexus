@@ -16,9 +16,12 @@
 //! **A window on its way out does not answer.** A restart (an update, Operate from this computer)
 //! starts the new copy while the old one is still ending, and a quit that is saving the logbook
 //! holds the old window up for as long as the save takes. If that window answered, the new copy
-//! would stand down and the old one would then close: nothing on screen. So once a quit has begun
-//! the answering thread stops, and the launch waits for the lock instead; when the old copy ends,
-//! the operating system lets the lock go and the launch carries on as an ordinary one.
+//! would stand down and the old one would then close: nothing on screen. So while a quit is under
+//! way the answering thread leaves requests unanswered, and the launch waits for the lock instead;
+//! when the old copy ends, the operating system lets the lock go and the launch carries on as an
+//! ordinary one. The thread only skips, it never stops: a quit can begin and then not happen (a
+//! Windows update saves the logbook before its installer runs, and a failed download or install
+//! leaves the station running), and that window must go on answering.
 //!
 //! **A crash never blocks the next launch.** The lock is the operating system's (`flock` on Linux
 //! and macOS, `LockFileEx` on Windows), held by the process, so it goes with the process however it
@@ -89,23 +92,22 @@ pub(crate) fn ask_forward(
     }
 }
 
-/// One look for a request, by the window holding `dir`'s lock. `false` once a quit has begun: the
-/// window stops answering for good (see the module header). A request found is removed — the
-/// answer — and `forward` brings the window forward.
-pub(crate) fn answer_once(dir: &Path, quitting: impl Fn() -> bool, forward: impl Fn()) -> bool {
+/// One look for a request, by the window holding `dir`'s lock. While `quitting`, nothing is
+/// answered and the request stays where it is (see the module header). A request found otherwise
+/// is removed — the answer — and `forward` brings the window forward.
+pub(crate) fn answer_once(dir: &Path, quitting: impl Fn() -> bool, forward: impl Fn()) {
     if quitting() {
-        return false;
+        return;
     }
     let request = request_path(dir);
     if request.exists() && std::fs::remove_file(&request).is_ok() {
         forward();
     }
-    true
 }
 
-/// The open window's answering thread, for its whole life or until a quit begins. A request left
-/// by an earlier launch that gave up is cleared first, so it does not raise a window nobody asked
-/// for.
+/// The open window's answering thread, for its whole life (never stopped by a quit: see the module
+/// header). A request left by an earlier launch that gave up is cleared first, so it does not raise
+/// a window nobody asked for.
 pub(crate) fn answer_requests(
     dir: PathBuf,
     quitting: fn() -> bool,
@@ -114,10 +116,9 @@ pub(crate) fn answer_requests(
     let _ = std::fs::remove_file(request_path(&dir));
     std::thread::Builder::new()
         .name("one-copy".into())
-        .spawn(move || {
-            while answer_once(&dir, quitting, forward) {
-                std::thread::sleep(ANSWER_EVERY);
-            }
+        .spawn(move || loop {
+            answer_once(&dir, quitting, forward);
+            std::thread::sleep(ANSWER_EVERY);
         })
         .map(|_| ())
 }
@@ -164,16 +165,14 @@ mod tests {
         let holder = {
             let (d, forwarded, stop) = (d.clone(), forwarded.clone(), stop.clone());
             std::thread::spawn(move || {
-                // Stopped by the flag itself too, so a broken `quitting` fails the test, not hangs it.
-                while !stop.load(Ordering::SeqCst)
-                    && answer_once(
+                while !stop.load(Ordering::SeqCst) {
+                    answer_once(
                         &d,
                         || stop.load(Ordering::SeqCst),
                         || {
                             forwarded.fetch_add(1, Ordering::SeqCst);
                         },
-                    )
-                {
+                    );
                     std::thread::sleep(Duration::from_millis(20));
                 }
             })
@@ -192,17 +191,20 @@ mod tests {
     fn a_window_on_its_way_out_does_not_answer_and_the_launch_opens() {
         let d = dir("quitting");
         let forwarded = AtomicUsize::new(0);
-        // Control: a quitting window stops answering, and leaves the request where it is.
+        // Control: a quitting window does not answer, and leaves the request where it is.
         std::fs::write(d.join(REQUEST), b"1").unwrap();
-        assert!(!answer_once(
+        answer_once(
             &d,
             || true,
             || {
                 forwarded.fetch_add(1, Ordering::SeqCst);
-            }
-        ));
-        assert!(d.join(REQUEST).exists());
-        assert_eq!(forwarded.load(Ordering::SeqCst), 0);
+            },
+        );
+        assert!(
+            d.join(REQUEST).exists(),
+            "the request is left for the lock to settle"
+        );
+        assert_eq!(forwarded.load(Ordering::SeqCst), 0, "nothing came forward");
         // The launch: the lock comes free on the fifth try, as the old copy ends.
         let mut tries = 0;
         let asked = ask_forward(&d, Duration::from_secs(20), || {
@@ -232,18 +234,53 @@ mod tests {
         assert_eq!(asked, Asked::NoAnswer);
     }
 
-    /// A request a gave-up launch left behind does not raise the next window to open.
+    /// A request a gave-up launch left behind does not raise the next window to open. (The
+    /// answering thread runs for the life of the test process, as it does for a window's.)
     #[test]
     fn a_stale_request_is_cleared_when_a_window_starts_answering() {
+        static RAISED: AtomicUsize = AtomicUsize::new(0);
         let d = dir("stale");
         std::fs::write(d.join(REQUEST), b"1").unwrap();
-        fn never() -> bool {
-            true // stop at once: only the clearing is under test
+        fn not_quitting() -> bool {
+            false
         }
-        fn no_forward() {
-            panic!("a stale request raised the window");
+        fn forward() {
+            RAISED.fetch_add(1, Ordering::SeqCst);
         }
-        answer_requests(d.clone(), never, no_forward).unwrap();
+        answer_requests(d.clone(), not_quitting, forward).unwrap();
         assert!(!d.join(REQUEST).exists());
+        std::thread::sleep(ANSWER_EVERY * 3);
+        assert_eq!(
+            RAISED.load(Ordering::SeqCst),
+            0,
+            "a stale request raised the window"
+        );
+    }
+
+    /// A quit that began and then did not happen — a Windows update whose download or install
+    /// failed saves the logbook first and then leaves the station running — must not leave the
+    /// window deaf: every later launch would wait out its patience and open nothing.
+    #[test]
+    fn a_window_whose_quit_did_not_happen_still_answers() {
+        static QUITTING: AtomicBool = AtomicBool::new(true);
+        static RAISED: AtomicUsize = AtomicUsize::new(0);
+        fn quitting() -> bool {
+            QUITTING.load(Ordering::SeqCst)
+        }
+        fn forward() {
+            RAISED.fetch_add(1, Ordering::SeqCst);
+        }
+        let d = dir("quit-undone");
+        answer_requests(d.clone(), quitting, forward).unwrap();
+        // The save before the installer, seen by the answering thread.
+        std::thread::sleep(ANSWER_EVERY * 2 + Duration::from_millis(100));
+        QUITTING.store(false, Ordering::SeqCst); // the update failed: the station keeps running
+        let asked = ask_forward(&d, Duration::from_secs(5), || false);
+        assert_eq!(
+            asked,
+            Asked::CameForward,
+            "the running window never answered again"
+        );
+        assert_eq!(RAISED.load(Ordering::SeqCst), 1);
     }
 }
