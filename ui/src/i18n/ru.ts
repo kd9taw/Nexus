@@ -9635,6 +9635,7 @@ export const RU: PartialCatalog = {
   "settings.rigControl.ptt.rts": "Последовательный RTS",
   "settings.rigControl.ptt.dtr": "Последовательный DTR",
   "settings.rigControl.ptt.vox": "VOX (без управления PTT)",
+  "radio.ptt.voxKeysNothing": "Способ PTT — VOX: Nexus не будет управлять передачей трансивера (Настройки ▸ Трансивер)",
   "settings.rigControl.ptt.noCatPtt": "Hamlib не умеет включать передачу этого трансивера через CAT. Выберите, как это делает ваш интерфейс: VOX, если он включает передачу по звуку, как SignaLink, или Serial RTS / Serial DTR, если по линии последовательного порта.",
   "settings.rigControl.txAudio.label": "Источник звука передачи (CAT PTT)",
   "settings.rigControl.txAudio.front": "Перед./Мик.",

@@ -1692,6 +1692,7 @@ export const DE: PartialCatalog = {
   "settings.rigControl.ptt.rts": "Seriell RTS",
   "settings.rigControl.ptt.dtr": "Seriell DTR",
   "settings.rigControl.ptt.vox": "VOX (keine Tastung)",
+  "radio.ptt.voxKeysNothing": "PTT-Methode ist VOX: Nexus tastet das Funkgerät nicht (Einstellungen ▸ Funkgerät)",
   "settings.rigControl.ptt.noCatPtt": "Hamlib kann dieses Funkgerät auf keine Weise über CAT tasten. Wählen Sie, wie Ihr Interface es tastet: VOX, wenn es über das Audio tastet, wie ein SignaLink, oder Seriell RTS bzw. Seriell DTR, wenn es über eine serielle Leitung tastet.",
   "settings.rigControl.txAudio.label": "Sende-Audioquelle (CAT-PTT)",
   "settings.rigControl.txAudio.front": "Vorne/Mikrofon",

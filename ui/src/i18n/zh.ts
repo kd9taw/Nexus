@@ -9082,6 +9082,7 @@ export const ZH: PartialCatalog = {
   "settings.rigControl.ptt.rts": "串口 RTS",
   "settings.rigControl.ptt.dtr": "串口 DTR",
   "settings.rigControl.ptt.vox": "VOX（不键控）",
+  "radio.ptt.voxKeysNothing": "PTT 方式为 VOX：Nexus 不会键控电台（设置 ▸ 电台）",
   "settings.rigControl.ptt.noCatPtt": "Hamlib 无法通过 CAT 键控这部电台。请选择你的接口如何键控：若靠音频键控（如 SignaLink），选 VOX；若靠串口线键控，选串口 RTS 或串口 DTR。",
   "settings.rigControl.txAudio.label": "发射音频来源（CAT PTT）",
   "settings.rigControl.txAudio.front": "前面板/麦克风",
