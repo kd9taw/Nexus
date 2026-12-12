@@ -111,6 +111,8 @@ mod log_history;
 mod log_queries;
 /// The Logbook's clean-up tools: duplicates and their merge, bulk edit, and the check's fixes.
 mod log_tools;
+/// A second launch of an open profile brings its window forward instead of a second copy.
+mod one_copy;
 /// The Open Spotting Network trial's worker: score requests and outcome uploads, off by default.
 mod osn;
 /// Parsec presence mode's watcher thread: stop latched transmissions when the operator's Parsec
@@ -3527,7 +3529,7 @@ fn profile_open(profile: &str) -> Option<bool> {
 /// What came of this window's profile lock ([`hold_profile_lock`]), kept for the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ProfileLock {
-    /// This window holds it, or needs none (the default profile).
+    /// This window holds it.
     Held,
     /// Another window holds it: the SAME profile is already open.
     HeldElsewhere,
@@ -3543,16 +3545,22 @@ static PROFILE_LOCK: OnceLock<ProfileLock> = OnceLock::new();
 /// Take THIS instance's advisory lock on its active profile's config dir and hold it for the
 /// whole process lifetime (the `File` is leaked so it never drops/unlocks early). `HeldElsewhere`
 /// if the SAME profile is already open in another window — the footgun guard: two instances of
-/// one profile would clobber each other's per-instance journals. The default profile is never
-/// locked (a lone single-radio instance needs no guard and must stay zero-overhead).
+/// one profile would clobber each other's per-instance journals and settings. The default profile
+/// is locked too: its second launch brings the open window forward instead (`one_copy`).
 fn hold_profile_lock() -> ProfileLock {
-    use std::fs::File;
-    let Some(_p) = active_profile() else {
-        return ProfileLock::Held; // default profile: no guard needed
-    };
-    let dir = config_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    let Ok(f) = File::create(dir.join(".lock")) else {
+    lock_profile_dir(&config_dir())
+}
+
+/// [`hold_profile_lock`] on `dir`. Opened without truncating, as the cluster lease is: the file is
+/// only something to lock, and another window may hold it.
+fn lock_profile_dir(dir: &Path) -> ProfileLock {
+    let _ = std::fs::create_dir_all(dir);
+    let Ok(f) = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(".lock"))
+    else {
         return ProfileLock::Unknown; // can't make a lock → fail-open rather than refuse to launch
     };
     match f.try_lock() {
@@ -4212,6 +4220,140 @@ mod roster_mirror_tests {
             .find("\nfn radio_config_for(")
             .expect("radio_config_for")..];
         assert!(body.contains("wsjtx_udp_refused: wsjtx_udp_refusal("));
+    }
+
+    /// Another copy's hold on a profile's lock, from a second open of the file — as another
+    /// process holds it (the lock belongs to the open file, so it conflicts within one process too).
+    fn held_by_another(dir: &Path) -> std::fs::File {
+        std::fs::create_dir_all(dir).unwrap();
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(".lock"))
+            .unwrap();
+        f.try_lock().expect("control: this filesystem locks");
+        f
+    }
+
+    /// One copy per profile: the default profile takes its lock like a named one, so a second
+    /// launch of it sees the first instead of starting a second Engine over the same settings.
+    #[test]
+    fn a_second_default_profile_launch_sees_the_first() {
+        assert_eq!(
+            active_profile(),
+            None,
+            "the test binary runs the default profile"
+        );
+        let _first = held_by_another(&config_dir_for(None));
+        assert_eq!(hold_profile_lock(), ProfileLock::HeldElsewhere);
+    }
+
+    /// Separate profiles still run side by side: the default profile open holds no radio window's
+    /// lock, and a radio window open holds not the default's.
+    #[test]
+    fn two_profiles_still_open_together() {
+        let _default = held_by_another(&config_dir_for(None));
+        assert_eq!(
+            lock_profile_dir(&config_dir_for(Some("r1"))),
+            ProfileLock::Held
+        );
+        assert_eq!(
+            lock_profile_dir(&config_dir_for(Some("hf"))),
+            ProfileLock::Held
+        );
+        assert_eq!(
+            lock_profile_dir(&config_dir_for(Some("r1"))),
+            ProfileLock::HeldElsewhere,
+            "control: the lock taken above is held"
+        );
+    }
+
+    const ONE_COPY_CHILD: &str = "NEXUS_TEST_ONE_COPY_HOLDER";
+
+    /// A copy that crashed never blocks the next launch: the lock is the process's, and goes with
+    /// it however it ends. The holder is this test binary re-run as a child, killed outright.
+    #[test]
+    fn a_crashed_copy_does_not_block_the_next_launch() {
+        if let Some(dir) = std::env::var_os(ONE_COPY_CHILD) {
+            let dir = PathBuf::from(dir);
+            assert_eq!(lock_profile_dir(&dir), ProfileLock::Held);
+            std::fs::write(dir.join("child-holds"), b"").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(120));
+            panic!("the child was not killed");
+        }
+        let dir = test_dirs::root().join("one-copy-crash");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "roster_mirror_tests::a_crashed_copy_does_not_block_the_next_launch",
+                "--nocapture",
+            ])
+            .env(ONE_COPY_CHILD, &dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("re-run this test binary");
+        let start = std::time::Instant::now();
+        while !dir.join("child-holds").exists() {
+            if start.elapsed() > std::time::Duration::from_secs(60) {
+                let _ = child.kill();
+                panic!("the child never took the lock");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // Control: while the child lives, the profile is open elsewhere.
+        assert_eq!(lock_profile_dir(&dir), ProfileLock::HeldElsewhere);
+        child.kill().expect("kill the holder, as a crash");
+        let _ = child.wait();
+        assert!(dir.join(".lock").exists(), "the crash left its lock file");
+        assert_eq!(lock_profile_dir(&dir), ProfileLock::Held);
+    }
+
+    /// ⛔ A second launch of the default profile opens nothing of the station: it asks the open
+    /// window forward before its settings are read or written, an Engine is built or a feed
+    /// starts, and returns unless that window turned out to be on its way out. A named profile's
+    /// second window goes on as before (it opens, and sends no WSJT-X UDP).
+    #[test]
+    fn a_second_default_launch_stands_down_before_the_station_opens() {
+        let src = include_str!("lib.rs");
+        let run = &src[src.find("\npub fn run() {").expect("run")..];
+        let run = &run[..run.find("\n}\n").expect("the end of run")];
+        let gate = run
+            .find("if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {")
+            .expect("the default profile's second launch is handled");
+        let ask = &run[gate..];
+        let ask = &ask[..ask.find("\n    }\n").expect("the end of the ask")];
+        assert!(ask.contains("one_copy::ask_forward("));
+        assert!(ask.contains("one_copy::Asked::Freed => profile_lock = ProfileLock::Held,"));
+        assert!(ask.contains("return;"), "every other answer stands down");
+        assert!(
+            ask.contains(
+                "one_copy::Asked::NoAnswer => {\n                stand_down_for_a_copy_that_does_not_answer();"
+            ),
+            "a copy that does not answer is said, not left as a click that shows nothing"
+        );
+        assert!(
+            run.find("let mut profile_lock = hold_profile_lock();")
+                .unwrap()
+                < gate
+        );
+        for opens in [
+            "Settings::load(",
+            "settings.save(",
+            "SettingsWriter::of(",
+            "launch_engine(",
+            "start_cluster_feeds(",
+            "start_pskr_feed(",
+            "build_app(",
+            "let _ = PROFILE_LOCK.set(profile_lock);",
+        ] {
+            let at = run
+                .find(opens)
+                .unwrap_or_else(|| panic!("run has `{opens}`"));
+            assert!(gate < at, "the stand-down comes before `{opens}`");
+        }
     }
 
     /// ⛔ TX: two windows never send under one WSJT-X id, though each one's roster holds an old
@@ -8990,6 +9132,48 @@ fn stand_down_for_a_conversion_elsewhere() {
                 text.as_ptr(),
                 caption.as_ptr(),
                 MB_ICONINFORMATION | MB_SETFOREGROUND,
+            );
+        }
+    }
+}
+
+/// A second launch of the default profile found it open in a copy that neither answered nor
+/// ended within [`one_copy::PATIENCE`] (hung, or held up by something it is waiting on). This
+/// launch still opens nothing — a second copy over the same settings is what `one_copy` exists to
+/// prevent — but says why, rather than leaving the click with nothing on screen. Said in the
+/// diagnostic log and on stderr and, on Windows, in a message box, as the launch's other
+/// stand-downs are.
+fn stand_down_for_a_copy_that_does_not_answer() {
+    const WHY: &str = "Nexus is already running, but its window did not respond, so this start \
+                       opened nothing. If you cannot see or use Nexus, close it (on Windows from \
+                       the Task Manager) and start it again.";
+    tempo_core::applog::warn(
+        "startup",
+        "Nexus is already open but did not answer; this launch opens nothing (NoAnswer)",
+    );
+    tempo_core::applog::flush();
+    eprintln!("nexus: {WHY}");
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn MessageBoxW(
+                hwnd: *mut std::ffi::c_void,
+                text: *const u16,
+                caption: *const u16,
+                utype: u32,
+            ) -> i32;
+        }
+        const MB_ICONWARNING: u32 = 0x0000_0030;
+        const MB_SETFOREGROUND: u32 = 0x0001_0000;
+        let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+        let text = wide(WHY);
+        let caption = wide("Nexus");
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                caption.as_ptr(),
+                MB_ICONWARNING | MB_SETFOREGROUND,
             );
         }
     }
@@ -56403,10 +56587,53 @@ pub fn run() {
         return;
     }
 
-    // Take this profile's advisory lock (named profiles only — the default single-instance is a
-    // no-op). Lets the launch picker grey out a radio already open in another window, and marks
-    // the same-profile double-launch. Non-fatal: a failure just means the picker can't grey it.
-    let profile_lock = hold_profile_lock();
+    // Take this profile's advisory lock. Lets the launch picker grey out a radio already open in
+    // another window, and marks the same-profile double-launch. Non-fatal: a failure just means
+    // the picker can't grey it.
+    let mut profile_lock = hold_profile_lock();
+    // ⛔ The default profile already open: bring that window forward and open nothing here — no
+    // settings written, no Engine, no radio (`one_copy`). Unless that copy is on its way out (a
+    // restart): then the lock comes free and this launch is the one that opens.
+    if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {
+        match one_copy::ask_forward(&config_dir(), one_copy::PATIENCE, || {
+            hold_profile_lock() == ProfileLock::Held
+        }) {
+            one_copy::Asked::Freed => profile_lock = ProfileLock::Held,
+            one_copy::Asked::NoAnswer => {
+                stand_down_for_a_copy_that_does_not_answer();
+                return;
+            }
+            asked => {
+                tempo_core::applog::info(
+                    "startup",
+                    &format!("Nexus is already open; this launch opens nothing ({asked:?})"),
+                );
+                tempo_core::applog::flush();
+                return;
+            }
+        }
+    }
+    if profile_lock == ProfileLock::Held && active_profile().is_none() {
+        if let Err(e) = one_copy::answer_requests(
+            config_dir(),
+            || {
+                QUIT_CLEANUP_RAN.load(std::sync::atomic::Ordering::SeqCst)
+                    || quit::a_quit_has_begun()
+            },
+            || {
+                tempo_core::applog::info(
+                    "startup",
+                    "Nexus was started again: bringing this window forward",
+                );
+                if let Some(app) = TV_APP.get() {
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || one_copy::bring_forward(&handle));
+                }
+            },
+        ) {
+            eprintln!("tempo: a second launch cannot bring this window forward: {e}");
+        }
+    }
     let _ = PROFILE_LOCK.set(profile_lock);
     if profile_lock == ProfileLock::HeldElsewhere {
         eprintln!(
