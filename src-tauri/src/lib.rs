@@ -33064,6 +33064,7 @@ fn update_radio_profile_in(
     // Settings save saves it; a port the settings already named is kept as it is.
     #[cfg(feature = "radio")]
     eng.settings().name_patch_ports_permanently(
+        id,
         &mut patch,
         &present,
         tempo_app::serial_port::permanent_name,
