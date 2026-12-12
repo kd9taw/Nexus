@@ -4266,6 +4266,9 @@ export interface CredStatus {
   /** A secret exists in the OS keychain. Still the right answer for "you never entered
    *  this" — but on its own it is what made a revoked password read as healthy. */
   stored: boolean
+  /** The OS keyring is locked or not running, so whether a secret is stored cannot be told
+   *  (`stored` is then false). Never "no credential". Absent from an older backend. */
+  keyringUnavailable?: boolean
   identity: string
   /** Does this connector push QSOs outward at all? False for lookup-only (QRZ callbook,
    *  RepeaterBook), where "never uploaded" is not a fault. */

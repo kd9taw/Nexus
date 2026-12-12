@@ -13,7 +13,9 @@
 import type { CredStatus } from '../types'
 import { displayDate } from '../features/dateFormat'
 
-/** The seven states a connector row can be in.
+/** The eight states a connector row can be in.
+ *  - `locked`  — the OS keyring is locked or not running, so whether a credential is stored
+ *                cannot be told (red); never `none`, which sends the operator to re-enter it
  *  - `none`    — no credential stored; nothing has been configured (grey)
  *  - `paused`  — a session kill-switch is holding every upload back (red)
  *  - `failing` — the last thing that happened was a failure (red)
@@ -21,10 +23,12 @@ import { displayDate } from '../features/dateFormat'
  *  - `working` — an upload got through, and nothing has failed since (green)
  *  - `lookup`  — lookup-only; it never uploads, so it cannot be behind (grey)
  *  - `idle`    — stored, enabled, and never once verified (amber) */
-export type ConnState = 'none' | 'paused' | 'failing' | 'off' | 'working' | 'lookup' | 'idle'
+export type ConnState = 'locked' | 'none' | 'paused' | 'failing' | 'off' | 'working' | 'lookup' | 'idle'
 
 /** Which state a row is in. The ORDER is the design:
  *
+ *  0. A keyring that cannot be read beats everything: nothing below can be told, and its
+ *     `stored` is false only because the key could not be seen.
  *  1. No credential beats everything — there is nothing to be healthy about.
  *  2. A kill-switch beats a stale success: while it is set, nothing is being sent at all.
  *  3. A failure not OLDER than the last success beats that success. ⚠️ Not older, not newer:
@@ -43,6 +47,7 @@ export type ConnState = 'none' | 'paused' | 'failing' | 'off' | 'working' | 'loo
  *     degradation. "No news" is not good news; it is no news.
  */
 export function connState(c: CredStatus): ConnState {
+  if (c.keyringUnavailable) return 'locked'
   if (!c.stored) return 'none'
   if (c.paused) return 'paused'
   if (
@@ -62,6 +67,7 @@ export function dotClass(s: ConnState): 'on' | 'bad' | 'warn' | 'off' {
   switch (s) {
     case 'working':
       return 'on'
+    case 'locked':
     case 'failing':
     case 'paused':
       return 'bad'
@@ -75,6 +81,8 @@ export function dotClass(s: ConnState): 'on' | 'bad' | 'warn' | 'off' {
 /** The words beside the dot. Plain, and each says what to DO where there is something. */
 export function stateLabel(s: ConnState): string {
   switch (s) {
+    case 'locked':
+      return 'keyring locked or not running'
     case 'none':
       return 'no credential'
     case 'paused':

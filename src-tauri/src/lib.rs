@@ -25932,9 +25932,17 @@ fn cloudlog_key_to_send(
     }
 }
 
-/// The Cloudlog key in the system keychain; empty when none is saved.
+/// What [`cloudlog_key_from_keychain`] reads as the keychain's "no entry".
+const CLOUDLOG_NO_KEY: &str = "no Cloudlog API key stored";
+
+/// The Cloudlog key in the system keychain; empty when none is saved. A keyring that is locked or
+/// not running is an error ([`keyring_unavailable`]), never an empty key: an empty key is a
+/// refusal the upload is not retried after, and the key is only out of reach for now.
 fn cloudlog_key_from_keychain() -> Result<String, String> {
-    Ok(cloudlog_keychain()?.get_password().unwrap_or_default())
+    match stored_secret(&cloudlog_keychain()?, CLOUDLOG_NO_KEY) {
+        Err(why) if why == CLOUDLOG_NO_KEY => Ok(String::new()),
+        read => read,
+    }
 }
 
 /// Radio `radio_id`'s Icom network password for its sign-in, from `vault`, unless it waits for the
@@ -37863,9 +37871,10 @@ fn lotw_access(engine: &SharedEngine) -> Result<LotwAccess, String> {
     if username.is_empty() {
         return Err("Set your LoTW username in Settings first.".to_string());
     }
-    let password = lotw_keychain()?
-        .get_password()
-        .map_err(|_| "No LoTW password stored — set it in Settings.".to_string())?;
+    let password = stored_secret(
+        &lotw_keychain()?,
+        "No LoTW password stored — set it in Settings.",
+    )?;
     Ok(LotwAccess {
         username,
         password,
@@ -37900,9 +37909,10 @@ fn eqsl_access(engine: &SharedEngine) -> Result<EqslAccess, String> {
     if username.is_empty() {
         return Err("Set your eQSL username in Settings first.".to_string());
     }
-    let password = eqsl_keychain()?
-        .get_password()
-        .map_err(|_| "No eQSL password stored — set it in Settings.".to_string())?;
+    let password = stored_secret(
+        &eqsl_keychain()?,
+        "No eQSL password stored — set it in Settings.",
+    )?;
     Ok(EqslAccess {
         username,
         password,
@@ -39953,16 +39963,40 @@ static LOTW_AUTO_SUSPENDED: std::sync::atomic::AtomicBool =
 static LOTW_AUTO_ANNOUNCED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// A callbook's stored password from `entry`, or `None` when there is none to ask with. A keyring
+/// that is locked or not running is noted in `locked` (the first such answer), so a lookup that
+/// asked no callbook says so instead of "needs your password".
+fn callbook_password(entry: &keyring::Entry, locked: &mut Option<String>) -> Option<String> {
+    match stored_secret(entry, "") {
+        Ok(password) => Some(password),
+        Err(why) => {
+            if is_keyring_unavailable(&why) {
+                locked.get_or_insert(why);
+            }
+            None
+        }
+    }
+}
+
 /// Are ALL the ClubLog credentials present (email + API key + app-password)? A missing one
 /// is an operator-fixable Settings gap, not a transient network failure — the worker skips
 /// the leg session-wide rather than retrying it per QSO. `email`/`key` come from the
-/// settings snapshot the caller already holds; only the keychain read is done here.
-fn clublog_credentials_ready(email: &str, effective_key: &str) -> bool {
+/// settings snapshot the caller already holds; only the keychain read is done here, in `entry`.
+///
+/// ⛔ A keyring that is locked or not running is NOT a missing app-password: the leg goes ahead,
+/// its push says why it could not read the key, and it is retried like any transient failure, so
+/// the key is used once the keyring answers. Read as missing, the leg was skipped — and a skipped
+/// leg is never sent again unless the password is saved again.
+fn clublog_credentials_ready(
+    email: &str,
+    effective_key: &str,
+    entry: &Result<keyring::Entry, String>,
+) -> bool {
     !email.trim().is_empty()
         && !effective_key.is_empty()
-        && clublog_keychain()
-            .map(|e| e.get_password().is_ok())
-            .unwrap_or(false)
+        && entry
+            .as_ref()
+            .is_ok_and(|e| keychain_holds(e) != Some(false))
 }
 
 /// One connectivity event for the Settings ▸ Connections log — the answer to
@@ -40924,6 +40958,10 @@ struct CredStatus {
     connector: String,
     /// A secret exists in the OS keychain (or key field) for this connector.
     stored: bool,
+    /// The OS keyring is locked or not running, so whether a secret is stored cannot be told
+    /// (`stored` is then false). Never "no credential": the key may well be there, and an operator
+    /// told it is missing enters it again.
+    keyring_unavailable: bool,
     /// The associated non-secret identity (username/email), for display.
     identity: String,
     /// Does this connector push QSOs outward at all? False for the lookup-only ones (QRZ
@@ -40963,14 +41001,26 @@ async fn get_credentials_status(
     log_folds::off_the_runtime(move || credentials_status(&engine, &tallies, &keychain_has)).await
 }
 
-/// [`get_credentials_status`]' rows, each credential's `stored` read by `has`, which answers yes or
-/// no for the keychain user a credential is kept under ([`keychain_has`]). It says nothing else: a
-/// remote client shows these rows, so no secret is ever in reach of them.
+/// [`get_credentials_status`]' rows, each credential's `stored` read by `read`, which answers yes,
+/// no, or `None` for a keyring locked or not running, for the keychain user a credential is kept
+/// under ([`keychain_has`]). It says nothing else: a remote client shows these rows, so no secret
+/// is ever in reach of them.
 fn credentials_status(
     engine: &Mutex<Engine>,
     tallies: &LogTallies,
-    has: &dyn Fn(&str) -> bool,
+    read: &dyn Fn(&str) -> Option<bool>,
 ) -> Result<Vec<CredStatus>, String> {
+    // Each keychain user is asked once: `Some(stored)`, or `None` when the keyring is locked or
+    // not running ([`keychain_has`]).
+    let answers = std::cell::RefCell::new(std::collections::HashMap::new());
+    let answer = |user: &str| -> Option<bool> {
+        *answers
+            .borrow_mut()
+            .entry(user.to_string())
+            .or_insert_with(|| read(user))
+    };
+    let has = |user: &str| answer(user) == Some(true);
+    let locked = |user: &str| answer(user).is_none();
     // ONE lock, taken once and released before the eight keychain reads below (keychain
     // I/O is the slow part, and the radio thread contends for this lock). The upload health is
     // read from the logbook store's stamps after it is released, and kept against the log's
@@ -41043,11 +41093,20 @@ fn credentials_status(
     let stored_lotw = has(LOTW_KEYCHAIN_USER);
     let stored_qrz = has(QRZ_KEYCHAIN_USER);
     let stored_rb = has(REPEATERBOOK_KEYCHAIN_USER);
+    // The key uploads use now: the profile's own, else the station-wide one (#503).
+    let qrz_book_users: Vec<String> = profile
+        .as_deref()
+        .map(qrz_logbook_profile_user)
+        .into_iter()
+        .chain([QRZ_LOGBOOK_KEYCHAIN_USER.to_string()])
+        .collect();
+    let stored_qrz_book = qrz_book_users.iter().any(|u| has(u));
     Ok(vec![
         CredStatus {
             id: "lotw".into(),
             connector: "LoTW".into(),
             stored: stored_lotw,
+            keyring_unavailable: locked(LOTW_KEYCHAIN_USER),
             identity: lotw_user,
             uploads: true,
             // LoTW's upload has no per-QSO auto toggle of its own beyond the batch timer,
@@ -41065,6 +41124,7 @@ fn credentials_status(
             id: "qrz-xml".into(),
             connector: "QRZ callbook (name/QTH)".into(),
             stored: stored_qrz,
+            keyring_unavailable: locked(QRZ_KEYCHAIN_USER),
             identity: qrz_user.clone(),
             // Lookup only — it never uploads, and the panel's second line says "last lookup"
             // rather than "last upload" because of this flag. The signal itself IS wired now
@@ -41080,11 +41140,8 @@ fn credentials_status(
         CredStatus {
             id: "qrz-logbook".into(),
             connector: "QRZ Logbook".into(),
-            // The key uploads use now: the profile's own, or the station-wide one (#503).
-            stored: profile
-                .as_deref()
-                .is_some_and(|id| has(&qrz_logbook_profile_user(id)))
-                || has(QRZ_LOGBOOK_KEYCHAIN_USER),
+            stored: stored_qrz_book,
+            keyring_unavailable: !stored_qrz_book && qrz_book_users.iter().any(|u| locked(u)),
             identity: qrz_user,
             uploads: true,
             enabled: qrz_book_on,
@@ -41097,6 +41154,7 @@ fn credentials_status(
             id: "eqsl".into(),
             connector: "eQSL".into(),
             stored: has(EQSL_KEYCHAIN_USER),
+            keyring_unavailable: locked(EQSL_KEYCHAIN_USER),
             identity: eqsl_user,
             uploads: true,
             enabled: eqsl_on,
@@ -41109,6 +41167,7 @@ fn credentials_status(
             id: "clublog".into(),
             connector: "ClubLog".into(),
             stored: has(CLUBLOG_KEYCHAIN_USER) && clublog_key,
+            keyring_unavailable: locked(CLUBLOG_KEYCHAIN_USER),
             identity: clublog_email,
             uploads: true,
             enabled: clublog_on,
@@ -41129,6 +41188,7 @@ fn credentials_status(
             id: "hrdlog".into(),
             connector: "HRDLog.net".into(),
             stored: has(HRDLOG_KEYCHAIN_USER),
+            keyring_unavailable: locked(HRDLOG_KEYCHAIN_USER),
             identity: mycall.clone(),
             uploads: true,
             enabled: hrdlog_on,
@@ -41143,6 +41203,7 @@ fn credentials_status(
             id: "wrl".into(),
             connector: "World Radio League".into(),
             stored: has(WRL_KEYCHAIN_USER),
+            keyring_unavailable: locked(WRL_KEYCHAIN_USER),
             // The key covers the whole WRL account; nothing account-identifying is
             // stored client-side, so no identity string to show.
             identity: String::new(),
@@ -41159,6 +41220,7 @@ fn credentials_status(
             id: "cloudlog".into(),
             connector: "Cloudlog".into(),
             stored: has(CLOUDLOG_KEYCHAIN_USER),
+            keyring_unavailable: locked(CLOUDLOG_KEYCHAIN_USER),
             identity: cloudlog_url,
             uploads: true,
             enabled: cloudlog_on,
@@ -41174,6 +41236,7 @@ fn credentials_status(
             id: "repeaterbook".into(),
             connector: "RepeaterBook".into(),
             stored: stored_rb,
+            keyring_unavailable: locked(REPEATERBOOK_KEYCHAIN_USER),
             identity: String::new(),
             uploads: false,
             enabled: stored_rb,
@@ -41188,6 +41251,7 @@ fn credentials_status(
             id: "winlink".into(),
             connector: "Winlink".into(),
             stored: has(WINLINK_KEYCHAIN_USER),
+            keyring_unavailable: locked(WINLINK_KEYCHAIN_USER),
             identity: mycall.clone(),
             // Winlink carries MAIL, not QSO uploads, so "never uploaded anything" is not a fault
             // and must not be rendered as one — the same reason the two lookup-only rows above
@@ -41220,12 +41284,66 @@ fn effective_clublog_key(settings_key: &str) -> String {
         .to_string()
 }
 
-/// Whether the OS keychain holds a connector's secret under `user` (service `"tempo"`). Says only
-/// yes or no: the secret is read and dropped here, and a keychain that cannot be read is a no.
-fn keychain_has(user: &str) -> bool {
+/// Whether the OS keychain holds a connector's secret under `user` (service `"tempo"`):
+/// `Some(true)` or `Some(false)`, or `None` when the keyring is locked or not running and cannot
+/// say ([`keychain_holds`]). The secret is read and dropped here.
+fn keychain_has(user: &str) -> Option<bool> {
     keyring::Entry::new(LOTW_KEYCHAIN_SERVICE, user)
-        .and_then(|entry| entry.get_password())
-        .is_ok()
+        .ok()
+        .and_then(|entry| keychain_holds(&entry))
+}
+
+/// Whether the keychain `entry` holds a secret, without keeping it. Only the keychain's genuine
+/// "no entry" is `Some(false)`; a stored value that is not readable text is still stored.
+///
+/// ⛔ A keyring that is locked or not running (no Secret Service yet at login, a wallet still
+/// waiting for its password) is `None`, never "no key": an operator told "no key stored" enters it
+/// again, and a caller that took the failed read for empty could clear or write over the key it
+/// could not see. Nothing here writes.
+fn keychain_holds(entry: &keyring::Entry) -> Option<bool> {
+    match entry.get_password() {
+        Ok(_) | Err(keyring::Error::BadEncoding(_)) => Some(true),
+        Err(keyring::Error::NoEntry) => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// The start of what a refused keychain read says when the keyring is locked or not running
+/// ([`keyring_unavailable`]); [`is_keyring_unavailable`] knows such a refusal by it.
+const KEYRING_UNAVAILABLE: &str = "The system keyring is locked or not running";
+
+/// What the operator is told when keychain read `e` failed for any reason but "no entry" and
+/// "not readable text": the keyring is locked or not running, the key in it is untouched, and it
+/// is used again once the keyring answers. The keyring's own error is named for the diagnosis; it
+/// never carries the secret (only "not readable text" would, and that is answered apart).
+fn keyring_unavailable(e: &keyring::Error) -> String {
+    format!(
+        "{KEYRING_UNAVAILABLE}, so the key stored there could not be read ({e}). Unlock the \
+         keyring, or start it: the key is used again once it answers, with no need to enter it \
+         again. Nothing stored was changed."
+    )
+}
+
+/// Whether a refused keychain read said the keyring is locked or not running.
+fn is_keyring_unavailable(why: &str) -> bool {
+    why.starts_with(KEYRING_UNAVAILABLE)
+}
+
+/// A connector's secret from the keychain `entry`, for a request that spends it. `missing` is
+/// what the operator is told for the keychain's genuine "no entry"; a locked or absent keyring
+/// says so instead ([`keyring_unavailable`]), and a stored value that is not text says that
+/// (its bytes never shown). Nothing here writes, and a failed read is never an empty key.
+fn stored_secret(entry: &keyring::Entry, missing: &str) -> Result<String, String> {
+    match entry.get_password() {
+        Ok(secret) => Ok(secret),
+        Err(keyring::Error::NoEntry) => Err(missing.to_string()),
+        Err(keyring::Error::BadEncoding(_)) => Err(
+            "The key stored in the system keyring is not readable text — enter it again in \
+             Settings."
+                .to_string(),
+        ),
+        Err(e) => Err(keyring_unavailable(&e)),
+    }
 }
 
 fn lotw_keychain() -> Result<keyring::Entry, String> {
@@ -41302,7 +41420,10 @@ fn read_keychain_secret(user: &str) -> Result<Option<String>, String> {
     match entry.get_password() {
         Ok(key) => Ok(Some(key)),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(format!("couldn't read the system keychain: {e}")),
+        Err(keyring::Error::BadEncoding(_)) => {
+            Err("the key stored in the system keyring is not readable text".to_string())
+        }
+        Err(e) => Err(keyring_unavailable(&e)),
     }
 }
 
@@ -42651,9 +42772,10 @@ fn download_lotw_report_impl(state: &SharedEngine) -> Result<LotwSyncResult, Str
     if username.is_empty() {
         return Err("Set your LoTW username in Settings first.".to_string());
     }
-    let password = lotw_keychain()?
-        .get_password()
-        .map_err(|_| "No LoTW password stored — set it in Settings.".to_string())?;
+    let password = stored_secret(
+        &lotw_keychain()?,
+        "No LoTW password stored — set it in Settings.",
+    )?;
     download_lotw_report_on(
         state,
         &username,
@@ -43747,9 +43869,10 @@ fn download_eqsl_report_impl(state: &SharedEngine) -> Result<LotwSyncResult, Str
     if username.is_empty() {
         return Err("Set your eQSL username in Settings first.".to_string());
     }
-    let password = eqsl_keychain()?
-        .get_password()
-        .map_err(|_| "No eQSL password stored — set it in Settings.".to_string())?;
+    let password = stored_secret(
+        &eqsl_keychain()?,
+        "No eQSL password stored — set it in Settings.",
+    )?;
     download_eqsl_report_on(
         state,
         username,
@@ -45863,6 +45986,9 @@ async fn callbook_lookup_live(
     // because the QRZ *password* wasn't set — people commonly set only the separate
     // Logbook API key, which the callbook lookup never uses).
     let mut queried_any = false;
+    // Why a stored password could not be read, when the keyring is locked or not running: a lookup
+    // that then asked no callbook says that, never that a password is missing.
+    let mut keyring_locked: Option<String> = None;
 
     // The call as typed, then its base if it carries a stroke (#46). BOTH callbooks are asked
     // for the typed call before either is asked for the base — a stroked call may be registered
@@ -45872,7 +45998,7 @@ async fn callbook_lookup_live(
         // 1) QRZ first, when configured (username + stored password). A missing username,
         //    a missing password, or a QRZ "not found" all fall through to HamQTH below.
         if ask_qrz && qrz_refused.is_none() && !qrz_username.is_empty() {
-            if let Ok(password) = qrz_keychain()?.get_password() {
+            if let Some(password) = callbook_password(&qrz_keychain()?, &mut keyring_locked) {
                 queried_any = true;
                 // Blocking HTTP: on the blocking pool (see `get_aurora`).
                 let attempt = {
@@ -45932,7 +46058,7 @@ async fn callbook_lookup_live(
         // 2) HamQTH fallback, when configured. A free HamQTH account returns
         //    name/grid/us_state, so callsign lookup works without a QRZ subscription.
         if !hamqth_username.is_empty() {
-            if let Ok(password) = hamqth_keychain()?.get_password() {
+            if let Some(password) = callbook_password(&hamqth_keychain()?, &mut keyring_locked) {
                 queried_any = true;
                 // Blocking HTTP: on the blocking pool (see `get_aurora`).
                 let attempt = {
@@ -45986,6 +46112,8 @@ async fn callbook_lookup_live(
         Err(qrz_refused_until_words(until, now))
     } else if !queried_any && qrz_username.is_empty() && hamqth_username.is_empty() {
         Err("Set your QRZ or HamQTH username in Settings first.".to_string())
+    } else if let Some(why) = keyring_locked.filter(|_| !queried_any) {
+        Err(why)
     } else if !queried_any {
         // A username IS set but no password is stored, so no lookup actually ran.
         // Name the exact fix instead of pretending the call wasn't found.
@@ -48785,9 +48913,10 @@ fn wrl_push_qso_impl(
     if callsign.is_empty() {
         return Err("Set your station callsign in Settings first.".to_string());
     }
-    let key = wrl_keychain()?
-        .get_password()
-        .map_err(|_| "No World Radio League API key stored — set it in Settings.".to_string())?;
+    let key = stored_secret(
+        &wrl_keychain()?,
+        "No World Radio League API key stored — set it in Settings.",
+    )?;
     let rec: tempo_core::logbook::QsoRecord = record.into();
     let body = tempo_core::wrl::build_contact_json(
         &rec,
@@ -48841,9 +48970,10 @@ fn hrdlog_push_qso_impl(
     if callsign.is_empty() {
         return Err("Set your station callsign in Settings first.".to_string());
     }
-    let code = hrdlog_keychain()?
-        .get_password()
-        .map_err(|_| "No HRDLog.net upload code stored — set it in Settings.".to_string())?;
+    let code = stored_secret(
+        &hrdlog_keychain()?,
+        "No HRDLog.net upload code stored — set it in Settings.",
+    )?;
     let rec = upload_record(record);
     let adif = tempo_core::logbook::adif_record(&rec);
 
@@ -48980,9 +49110,10 @@ fn clublog_push_qso_impl(
     } else {
         callsign_setting
     };
-    let password = clublog_keychain()?
-        .get_password()
-        .map_err(|_| "No ClubLog app-password stored — set it in Settings.".to_string())?;
+    let password = stored_secret(
+        &clublog_keychain()?,
+        "No ClubLog app-password stored — set it in Settings.",
+    )?;
     // The row this push is for, kept for the stamp (see `stamp_subject`).
     let named = record.id.clone();
     let rec = upload_record(record);
@@ -49111,9 +49242,10 @@ fn eqsl_push_qso_impl(
     if user.is_empty() {
         return Err("Set your eQSL username in Settings first.".to_string());
     }
-    let password = eqsl_keychain()?
-        .get_password()
-        .map_err(|_| "No eQSL password stored — set it in Settings.".to_string())?;
+    let password = stored_secret(
+        &eqsl_keychain()?,
+        "No eQSL password stored — set it in Settings.",
+    )?;
     // #291: eQSL had no portable-callsign warning at all. The account is the username; the
     // call the contact goes up under is its STATION_CALLSIGN, else today's. Said once a session.
     {
@@ -49690,9 +49822,10 @@ async fn cloudlog_station_info(
         return Err("Set your Cloudlog/Wavelog URL in Settings first.".to_string());
     }
     let (url, _, key) = cloudlog_key_to_send(&state, || {
-        cloudlog_keychain()?
-            .get_password()
-            .map_err(|_| "No Cloudlog/Wavelog API key stored — set it in Settings.".to_string())
+        stored_secret(
+            &cloudlog_keychain()?,
+            "No Cloudlog/Wavelog API key stored — set it in Settings.",
+        )
     })?;
     // Blocking HTTP off the async executor (the push impls' rule), and the destination check
     // with it: for a plain-http name it is a lookup. The key moves in and dies with the closure.
@@ -49735,9 +49868,15 @@ fn cloudlog_push_qso_impl(
     read_key: impl FnOnce() -> Result<String, String>,
 ) -> Result<String, propagation::live::cloudlog::CloudlogError> {
     use propagation::live::cloudlog::{CloudlogError, CloudlogFailure};
+    // A keyring that is locked or not running heals on its own, so the upload is retried, as for
+    // an instance that did not answer; every other refusal here needs the operator.
     let (url, station_id, key) =
         cloudlog_key_to_send(engine, read_key).map_err(|message| CloudlogError {
-            class: CloudlogFailure::NotConfigured,
+            class: if is_keyring_unavailable(&message) {
+                CloudlogFailure::Unreachable
+            } else {
+                CloudlogFailure::NotConfigured
+            },
             message,
             status: None,
         })?;
@@ -53002,9 +53141,11 @@ struct LiveDirectories;
 
 impl RepeaterDirectories for LiveDirectories {
     fn token(&self) -> String {
+        // No token to send — none stored, or a keyring locked or not running — searches through
+        // the Nexus proxy, exactly as with none: the search still answers, and nothing is written.
         repeaterbook_keychain()
             .ok()
-            .and_then(|e| e.get_password().ok())
+            .and_then(|e| stored_secret(&e, "").ok())
             .unwrap_or_default()
     }
     fn cached(&self, name: &str) -> Option<RepeaterCacheFile> {
@@ -57693,7 +57834,11 @@ fn start_on_the_logbook(
             let creds_ready: Option<bool> = if !anything_due {
                 None
             } else {
-                Some(clublog_credentials_ready(&cl_email, &cl_key))
+                Some(clublog_credentials_ready(
+                    &cl_email,
+                    &cl_key,
+                    &clublog_keychain(),
+                ))
             };
             if clublog_on
                 && creds_ready == Some(false)
@@ -60327,10 +60472,10 @@ fn winlink_start(
     // Empty means "the stored one". The keychain error is reported without ever rendering what it
     // was looking for.
     let password = if password.is_empty() {
-        winlink_keychain()?.get_password().map_err(|_| {
-            "no Winlink password is saved — enter one in Settings, or type it to connect once"
-                .to_string()
-        })?
+        stored_secret(
+            &winlink_keychain()?,
+            "no Winlink password is saved — enter one in Settings, or type it to connect once",
+        )?
     } else {
         password
     };
@@ -80834,7 +80979,7 @@ mod remote_credential_reply_tests {
     fn badges(saved: &[&str]) -> (Vec<CredStatus>, String) {
         let engine = Mutex::new(Engine::with_settings(station()));
         let rows = credentials_status(&engine, &LogTallies::default(), &|user| {
-            saved.contains(&user) && stored_secrets().contains_key(user)
+            Some(saved.contains(&user) && stored_secrets().contains_key(user))
         })
         .expect("the badges read");
         let reply = serde_json::to_string(&rows).expect("the rows serialize");
@@ -83184,5 +83329,286 @@ mod qrz_profile_key_tests {
                 .any(|a| a.starts_with(QRZ_LOGBOOK_KEYCHAIN_USER)),
             "CONTROL: the profiles as they were keep their keys: {forgot:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod keyring_locked_tests {
+    //! A keyring that is locked or not running is told apart from "no key stored", for every
+    //! service secret: in the reads that spend a key, in the Connections rows, and in the upload
+    //! worker. A read that met one never writes. Mock credentials only, never the OS keychain.
+    use super::*;
+    use keyring::mock::MockCredential;
+
+    const FAKE_KEY: &str = "FAKE-SERVICE-KEY-0123456789";
+    const NO_WRL_KEY: &str = "No World Radio League API key stored — set it in Settings.";
+
+    fn entry_holding(secret: Option<&str>) -> keyring::Entry {
+        let entry = keyring::Entry::new_with_credential(Box::new(MockCredential::default()));
+        if let Some(secret) = secret {
+            entry.set_password(secret).expect("the mock stores it");
+        }
+        entry
+    }
+
+    /// The next read of `entry` meets `e`, as a locked or absent keyring answers.
+    fn lock(entry: &keyring::Entry, e: keyring::Error) {
+        entry
+            .get_credential()
+            .downcast_ref::<MockCredential>()
+            .expect("a mock")
+            .set_error(e);
+    }
+
+    /// What the Secret Service answers while its collection is locked, and while it is not
+    /// running at all (no D-Bus name yet at login).
+    fn keyring_down() -> [keyring::Error; 2] {
+        [
+            keyring::Error::NoStorageAccess("the collection is locked".into()),
+            keyring::Error::PlatformFailure(
+                "org.freedesktop.DBus.Error.ServiceUnknown: no Secret Service".into(),
+            ),
+        ]
+    }
+
+    /// ⭐ Promise 1. A locked or absent keyring is said as such, never as "no key stored": in the
+    /// read a push spends, in whether a key is held, and in every Connections row.
+    #[test]
+    fn a_locked_keyring_is_not_reported_as_no_key() {
+        for down in keyring_down() {
+            let entry = entry_holding(Some(FAKE_KEY));
+            lock(&entry, down);
+            let why = stored_secret(&entry, NO_WRL_KEY).expect_err("nothing could be read");
+            assert!(is_keyring_unavailable(&why), "{why}");
+            assert!(!why.contains("No World Radio League"), "{why}");
+        }
+        for down in keyring_down() {
+            let entry = entry_holding(Some(FAKE_KEY));
+            lock(&entry, down);
+            assert_eq!(keychain_holds(&entry), None);
+        }
+        let engine = Mutex::new(Engine::with_settings(Default::default()));
+        let rows = credentials_status(&engine, &LogTallies::default(), &|_| None).unwrap();
+        assert_eq!(rows.len(), 10, "premise: every row");
+        for row in &rows {
+            assert!(
+                row.keyring_unavailable && !row.stored,
+                "{} reads as {}",
+                row.id,
+                if row.stored { "stored" } else { "no key" }
+            );
+        }
+        let reply = serde_json::to_string(&rows[0]).unwrap();
+        assert!(reply.contains("\"keyringUnavailable\":true"), "{reply}");
+        // The callbook lookup that could ask no callbook says why.
+        let mut locked = None;
+        let entry = entry_holding(Some(FAKE_KEY));
+        lock(&entry, keyring::Error::NoStorageAccess("locked".into()));
+        assert_eq!(callbook_password(&entry, &mut locked), None);
+        assert!(locked.as_deref().is_some_and(is_keyring_unavailable));
+    }
+
+    /// ⭐ Promise 4. A key that is genuinely not there still says "no key stored", and a row
+    /// with no key is no keyring trouble.
+    #[test]
+    fn a_missing_key_still_says_no_key_stored() {
+        let entry = entry_holding(None);
+        assert_eq!(
+            stored_secret(&entry, NO_WRL_KEY),
+            Err(NO_WRL_KEY.to_string())
+        );
+        assert_eq!(keychain_holds(&entry), Some(false));
+        let mut locked = None;
+        assert_eq!(callbook_password(&entry, &mut locked), None);
+        assert_eq!(locked, None, "a missing password is not a locked keyring");
+        let engine = Mutex::new(Engine::with_settings(Default::default()));
+        for answer in [Some(false), Some(true)] {
+            let rows = credentials_status(&engine, &LogTallies::default(), &|_| answer).unwrap();
+            for row in &rows {
+                assert!(!row.keyring_unavailable, "{} with {answer:?}", row.id);
+            }
+        }
+        // And a key that is there is read.
+        assert_eq!(
+            stored_secret(&entry_holding(Some(FAKE_KEY)), NO_WRL_KEY),
+            Ok(FAKE_KEY.to_string())
+        );
+    }
+
+    /// ⭐ Promise 2. A read that met a locked keyring writes nothing: the key it could not see is
+    /// still there, unchanged, once the keyring answers.
+    #[test]
+    fn a_locked_read_never_writes_clears_or_overwrites_the_stored_key() {
+        type Read = fn(&keyring::Entry);
+        let reads: [(&str, Read); 4] = [
+            ("stored_secret", |e| {
+                let _ = stored_secret(e, NO_WRL_KEY);
+            }),
+            ("keychain_holds", |e| {
+                let _ = keychain_holds(e);
+            }),
+            ("callbook_password", |e| {
+                let _ = callbook_password(e, &mut None);
+            }),
+            ("login_stored", |e| {
+                let _ = login_stored(e);
+            }),
+        ];
+        for (name, read) in reads {
+            for down in keyring_down() {
+                let entry = entry_holding(Some(FAKE_KEY));
+                lock(&entry, down);
+                read(&entry);
+                assert_eq!(
+                    entry.get_password().ok().as_deref(),
+                    Some(FAKE_KEY),
+                    "{name} changed the key it could not read"
+                );
+            }
+        }
+        // The upload worker's ClubLog check, on the entry it is handed.
+        for down in keyring_down() {
+            let entry: Result<keyring::Entry, String> = Ok(entry_holding(Some(FAKE_KEY)));
+            lock(entry.as_ref().unwrap(), down);
+            let _ = clublog_credentials_ready("w9tst@example.invalid", "APP", &entry);
+            assert_eq!(
+                entry.as_ref().unwrap().get_password().ok().as_deref(),
+                Some(FAKE_KEY),
+                "clublog_credentials_ready changed the key it could not read"
+            );
+        }
+    }
+
+    /// ⭐ Promise 3. Once the keyring answers, the key is used with no need to enter it again:
+    /// nothing remembered "no key" from the locked read, ClubLog's worker does not skip the
+    /// contact (a skipped leg is never sent again), and Cloudlog retries it instead of refusing
+    /// it for good.
+    #[test]
+    fn once_the_keyring_answers_the_stored_key_is_used_without_entering_it_again() {
+        let entry = entry_holding(Some(FAKE_KEY));
+        lock(&entry, keyring::Error::NoStorageAccess("locked".into()));
+        assert!(
+            stored_secret(&entry, NO_WRL_KEY).is_err(),
+            "premise: locked"
+        );
+        assert_eq!(stored_secret(&entry, NO_WRL_KEY), Ok(FAKE_KEY.to_string()));
+
+        let locked = entry_holding(Some(FAKE_KEY));
+        lock(&locked, keyring::Error::NoStorageAccess("locked".into()));
+        assert!(
+            clublog_credentials_ready("w9tst@example.invalid", "APP", &Ok(locked)),
+            "a locked keyring is no missing app-password"
+        );
+        assert!(
+            !clublog_credentials_ready("w9tst@example.invalid", "APP", &Ok(entry_holding(None))),
+            "CONTROL: a missing app-password is"
+        );
+
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::with_settings(
+            tempo_app::settings::Settings {
+                mycall: "W9TST".into(),
+                cloudlog_url: "https://log.example.invalid".into(),
+                cloudlog_station_id: "1".into(),
+                ..Default::default()
+            },
+        )));
+        let mut log = tempo_core::logbook::Logbook::new();
+        log.import_adif(
+            "<CALL:5>K9NEW<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20260925<TIME_ON:6>120000<EOR>",
+        );
+        let dto = LoggedQso::from(tempo_core::logbook::QsoRecord::clone(&log.records()[0]));
+        let locked = entry_holding(Some(FAKE_KEY));
+        lock(&locked, keyring::Error::NoStorageAccess("locked".into()));
+        let e = cloudlog_push_qso_impl(&dto, &engine, || stored_secret(&locked, CLOUDLOG_NO_KEY))
+            .expect_err("nothing sent");
+        assert!(is_keyring_unavailable(&e.message), "{}", e.message);
+        assert_eq!(cloudlog_refusal_line(e.class, "K9NEW"), None, "retried");
+        let e = cloudlog_push_qso_impl(&dto, &engine, || Ok(String::new())).expect_err("no key");
+        assert!(
+            cloudlog_refusal_line(e.class, "K9NEW").is_some(),
+            "CONTROL: a missing key is refused for good"
+        );
+    }
+
+    /// ⭐ Promise 5. What the operator is told carries no byte of the secret: not for a locked
+    /// keyring, not for a stored value that is not text (whose error holds the stored bytes).
+    #[test]
+    fn no_secret_reaches_what_the_operator_is_told() {
+        let mut said = Vec::new();
+        for down in keyring_down() {
+            let entry = entry_holding(Some(FAKE_KEY));
+            lock(&entry, down);
+            said.push(stored_secret(&entry, NO_WRL_KEY).unwrap_err());
+        }
+        let entry = entry_holding(Some(FAKE_KEY));
+        lock(
+            &entry,
+            keyring::Error::BadEncoding(FAKE_KEY.as_bytes().to_vec()),
+        );
+        said.push(stored_secret(&entry, NO_WRL_KEY).unwrap_err());
+        let entry = entry_holding(Some(FAKE_KEY));
+        lock(
+            &entry,
+            keyring::Error::BadEncoding(FAKE_KEY.as_bytes().to_vec()),
+        );
+        let mut locked = None;
+        let _ = callbook_password(&entry, &mut locked);
+        said.extend(locked);
+        assert_eq!(said.len(), 3, "premise: each read said something");
+        let shows_the_key = |words: &str| words.contains("0123456789");
+        assert!(
+            shows_the_key(&format!("x {FAKE_KEY} y")),
+            "CONTROL: the check sees the key"
+        );
+        for words in &said {
+            assert!(!shows_the_key(words), "{words}");
+        }
+    }
+
+    /// Every read of a service secret that spends it goes through [`stored_secret`] (or tells a
+    /// locked keyring apart on its own): none turns any keyring error into "no key stored",
+    /// into an empty key, or into a skip.
+    #[test]
+    fn no_service_secret_read_takes_a_keyring_error_for_no_key() {
+        let blind = |src: &str| -> Vec<String> {
+            let lines: Vec<&str> = src.lines().collect();
+            let mut found = Vec::new();
+            for (i, line) in lines.iter().enumerate() {
+                if !line.contains("get_password()") {
+                    continue;
+                }
+                let stmt = lines[i..lines.len().min(i + 3)].join(" ");
+                if stmt.contains("map_err(|_|")
+                    || stmt.contains("unwrap_or_default()")
+                    || stmt.contains("get_password().is_ok()")
+                    || line.contains("if let Ok(")
+                {
+                    found.push(format!("{}: {}", i + 1, line.trim()));
+                }
+            }
+            found
+        };
+        // CONTROL: each blind shape is caught.
+        for planted in [
+            "let k = x()?\n    .get_password()\n    .map_err(|_| \"No key\".to_string())?;",
+            "Ok(x()?.get_password().unwrap_or_default())",
+            "e.get_password().is_ok()",
+            "if let Ok(password) = x()?.get_password() {",
+        ] {
+            assert_eq!(blind(planted).len(), 1, "missed {planted:?}");
+        }
+        for (file, src) in [
+            // Up to this module: its own planted shapes are the control above.
+            (
+                "lib.rs",
+                include_str!("lib.rs")
+                    .split("mod keyring_locked_tests")
+                    .next()
+                    .unwrap(),
+            ),
+            ("connector_checks.rs", include_str!("connector_checks.rs")),
+        ] {
+            assert_eq!(blind(src), Vec::<String>::new(), "{file}");
+        }
     }
 }

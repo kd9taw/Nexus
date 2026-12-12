@@ -18,8 +18,8 @@ use tempo_core::login_check::{capped, LoginCheck};
 
 use crate::{
     alnum_folded, clublog_keychain, conn_logged, effective_clublog_key, engine_lock, eqsl_keychain,
-    folded_secret_forms, lotw_keychain, service_words_without_secrets, Echoed, SharedEngine,
-    CLUBLOG_SUSPENDED,
+    folded_secret_forms, lotw_keychain, service_words_without_secrets, stored_secret, Echoed,
+    SharedEngine, CLUBLOG_SUSPENDED,
 };
 
 /// A Test's fetch: the read-only URL, and the service's answer or a redacted transport error.
@@ -85,9 +85,10 @@ pub(crate) async fn lotw_test_connection(state: State<'_, SharedEngine>) -> Resu
         if username.is_empty() {
             return Err("Set your LoTW username in Settings first.".to_string());
         }
-        let password = lotw_keychain()?
-            .get_password()
-            .map_err(|_| "No LoTW password stored — set it in Settings.".to_string())?;
+        let password = stored_secret(
+            &lotw_keychain()?,
+            "No LoTW password stored — set it in Settings.",
+        )?;
         lotw_test(&username, &password, &|url| {
             propagation::live::lotw::fetch_report(url)
         })
@@ -128,9 +129,10 @@ pub(crate) async fn eqsl_test_connection(state: State<'_, SharedEngine>) -> Resu
         if username.is_empty() {
             return Err("Set your eQSL username in Settings first.".to_string());
         }
-        let password = eqsl_keychain()?
-            .get_password()
-            .map_err(|_| "No eQSL password stored — set it in Settings.".to_string())?;
+        let password = stored_secret(
+            &eqsl_keychain()?,
+            "No eQSL password stored — set it in Settings.",
+        )?;
         eqsl_test(&username, &password, &qth_nickname, &|url| {
             propagation::live::eqsl::fetch_login_page(url)
         })
@@ -210,9 +212,10 @@ pub(crate) async fn clublog_test_connection(
         } else {
             callsign_setting
         };
-        let password = clublog_keychain()?
-            .get_password()
-            .map_err(|_| "No ClubLog app-password stored — set it in Settings.".to_string())?;
+        let password = stored_secret(
+            &clublog_keychain()?,
+            "No ClubLog app-password stored — set it in Settings.",
+        )?;
         let test = ClubLogTest {
             email: &email,
             password: &password,
