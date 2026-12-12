@@ -6904,9 +6904,12 @@ export const EN = {
     'Multiplies your QSO points. QRP/battery = ×5 (ARRL bonus for going off-grid). Choose before the event.',
 
   // Rules-data currency (fd-rules.json — the scoring parameters, event windows, bonus menu
-  // and section list behind both events). {{date}} is the rules file's `generated` stamp
-  // shown as YYYY-MM-DD; every "applies at next launch" is literal (the table is set once
-  // at launch), like the country file's. No cron: this pre-event button is the refresh path.
+  // and section list behind every contest). {{date}} is the rules file's `generated` stamp
+  // shown as YYYY-MM-DD. Two kinds of build read these, and each string is drawn only where it
+  // is true: one with the rules-signing key checks by itself (the auto.* switch) and puts a
+  // newer file in use at once (update.installed, hintKeyed); one without checks only on the
+  // button, and a download applies at the next start (hint, update.done, pending — which a
+  // keyed build also shows for the one file it keeps for the next start).
   'settings.fdRules.update.action': 'Check for rules updates',
   'settings.fdRules.update.busy': 'Checking…',
   'settings.fdRules.update.done':
@@ -6925,6 +6928,24 @@ export const EN = {
   'settings.fdRules.checked': 'Last checked {{when}}',
   'settings.fdRules.neverChecked': 'Not checked yet on this computer.',
   'settings.fdRules.lastFailed': 'The last check failed: {{detail}}. Nothing changed.',
+  // The automatic check's switch, in a build with the rules-signing key only. The hint is the
+  // privacy sentence: what is fetched, from where, how often, and how to stop it.
+  'settings.fdRules.auto.label': 'Check for updates by itself',
+  'settings.fdRules.auto.hint':
+    'A minute or two after Nexus starts, then once a day, Nexus downloads the public rules file and its signature from its releases on GitHub. It sends nothing about you or your station. Turn this off and Nexus checks only when you press the button.',
+  'settings.fdRules.hintKeyed':
+    'One file holds every contest in the list: dates, exchanges, scoring and multipliers. Every file is signed, and one that is not is refused. A newer file is put in use at once, with no restart; one that would change a contest you are running waits until you stop that contest.',
+  'settings.fdRules.update.installed': 'Rules data updated: the newer file is in use (data {{date}}).',
+  // What the last check found, by the automatic check or the button. {{detail}} is the station's
+  // own words: the contest ids a waiting file changes, or why a file was refused.
+  'settings.fdRules.result.current': 'The last check found the rules current.',
+  'settings.fdRules.result.installed': 'The last check put a newer rules file in use.',
+  'settings.fdRules.result.waiting':
+    'The last check found a newer rules file. It is put in use when you stop the contest it changes ({{detail}}).',
+  'settings.fdRules.result.refusedSignature':
+    'The last check refused a rules file whose signature did not check out ({{detail}}). The rules in use stay.',
+  'settings.fdRules.result.refusedInvalid':
+    'The last check refused a rules file this version of Nexus cannot use ({{detail}}). The rules in use stay.',
   // ── Settings ▸ Contesting ▸ Who's who at this event ─────────────────────────────────
   // Three names, three different jobs, and until now nothing said so: the club call lived on
   // Station, the position name under a networking heading on Contesting, the operator on

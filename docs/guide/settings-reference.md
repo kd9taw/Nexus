@@ -3025,13 +3025,31 @@ scoring and multipliers. It is the last section on the tab, whichever contest is
 picked.
 
 - The first line says which rules year and data date are in use. Under it, when
-  they apply: that a downloaded update is waiting for the next start, that the
-  rules are from an earlier year, or why the last check from this page failed.
-- **Last checked** — when this computer last asked for the file, or that it never
-  has.
-- **Check for rules updates** — asks now. Nexus checks only when you press the
-  button. A downloaded update applies the next time Nexus starts, and never
-  changes a contest that is running.
+  they apply: what the last check found (the rules were current, a newer file was
+  put in use, a newer file waits for the contest you are running, or a file was
+  refused and why), that a downloaded update is waiting for the next start, that
+  the rules are from an earlier year, or why the last check failed.
+- **Check for updates by itself** — on by default. A newer rules file is put in
+  use at once, with no restart, so a contest it adds is on the list straight
+  away. A contest you are running keeps the rules it started with: a file that
+  would change it waits until you stop that contest. Every file is signed, and one
+  that is not signed with Nexus's key, or was changed after it was signed, is
+  refused and the rules you have stay in use. On a computer driving the station
+  the switch is the station's, shown read-only.
+
+  **What it fetches:** a minute or two after Nexus starts and then once a day,
+  Nexus downloads the public rules file and its signature from Nexus's releases
+  on GitHub, sending nothing about you or your station (no callsign, grid,
+  account or setting); turn this switch off and it checks only when you press
+  **Check for rules updates**. Like any download, it shows GitHub your internet
+  address, the time and that the program asking is Nexus.
+- **Last checked** — when this computer last asked for the file, by itself or
+  from the button, or that it never has.
+- **Check for rules updates** — asks now, whether the switch is on or off.
+
+A build of Nexus made without the rules-signing key (a developer's own build)
+has no switch: it checks only when you press the button, and a downloaded
+update applies the next time Nexus starts. Every published release has the key.
 
 ---
 

@@ -402,6 +402,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setEqslPassword: 'outward',
   setExperienceLevel: 'outward',
   setFdOperator: 'outward',
+  setFdRulesAutoCheck: 'outward',
   setHamqthPassword: 'outward',
   setHoldTxFreq: 'outward',
   setHrdlogCode: 'outward',

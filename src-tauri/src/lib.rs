@@ -14506,6 +14506,10 @@ struct FdRulesStatus {
     fetched_at: i64,
     /// The automatic startup + daily check's switch ([`fd_rules_feed::Meta::auto`]).
     auto_check: bool,
+    /// Does this build carry the rules-signing key ([`fd_rules_feed::signed`])? Only then is there
+    /// an automatic check for the switch to turn, and is a newer file put in use at once; without
+    /// it the button is the only check and a download applies at the next start.
+    keyed: bool,
     /// Unix seconds of the last check, whatever came of it (0: none).
     attempted_at: i64,
     /// What came of it: `current`, `installed`, `nextLaunch`, `waiting` (a newer file changes a
@@ -14523,6 +14527,7 @@ fn fd_rules_status() -> FdRulesStatus {
         rules_year: tempo_core::fd_rules::active_rules_year(),
         active_generated: tempo_core::fd_rules::active_generated().to_string(),
         auto_check: m.auto_on(),
+        keyed: fd_rules_feed::signed(fd_rules_feed::PUBLIC_KEY),
         attempted_at: m.attempted_at,
         last_result: m.last_result,
         last_detail: m.last_detail,

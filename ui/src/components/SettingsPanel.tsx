@@ -271,7 +271,7 @@ import { CONTINENT_CODES } from '../features/dxccGeo'
 import { continentName } from './CountryExclude'
 import { fetchFccStates, getFccStatesStatus, type FccStatesStatus } from '../api'
 import { fetchCty, getCtyStatus, type CtyStatus } from '../api'
-import { fetchFdRules, getFdRulesStatus, type FdRulesStatus } from '../api'
+import { fetchFdRules, getFdRulesStatus, setFdRulesAutoCheck, type FdRulesStatus } from '../api'
 import { contestWindows, getFdRuleset, previewFdRuleset, type ContestWindow, type FdRulesetDto } from '../api'
 import { locationWarningText } from '../features/contestLocation'
 import { fetchTlesNow, getTleStatus, importTles, type TleStatus } from '../api'
@@ -1053,6 +1053,23 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[]
   { id: 'app', label: 'App', labelKey: 'settings.tabs.app' },
 ]
 
+/** The last rules check's result as a line of Contest list and rules updates, or null for none:
+ *  before any check, and for a file kept for the next start, which the "Update downloaded" line
+ *  says while it is true (a result line would outlive the restart that applies it). A failure
+ *  reads as the failed press's own line does. */
+function fdRulesResult(st: FdRulesStatus): string | null {
+  const detail = st.lastDetail ?? ''
+  switch (st.lastResult) {
+    case 'current': return t('settings.fdRules.result.current')
+    case 'installed': return t('settings.fdRules.result.installed')
+    case 'waiting': return t('settings.fdRules.result.waiting', { detail })
+    case 'refusedSignature': return t('settings.fdRules.result.refusedSignature', { detail })
+    case 'refusedInvalid': return t('settings.fdRules.result.refusedInvalid', { detail })
+    case 'failed': return t('settings.fdRules.lastFailed', { detail })
+    default: return null
+  }
+}
+
 /** Marks each card in `scroller` taller than ~0.6 of the scroller's height `data-tall` (and clears
  *  the mark from the rest). Nothing is measured where nothing is laid out (a height of 0). */
 function markTallCards(scroller: HTMLElement | null): void {
@@ -1830,8 +1847,9 @@ export function SettingsPanel({
   // AD1C's `=VER` dates are `yyyymmdd`; show them as ISO dates.
   const ctyVerDate = (v: string) =>
     v.length === 8 ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6)}` : v
-  // Field Day rules data — same set-once-at-launch discipline as the country
-  // file: a downloaded update applies at the NEXT launch and the row says so.
+  // Contest rules data. A build with the rules-signing key checks by itself and puts a newer file
+  // in use at once; one without checks only on the button, and a download applies at the next
+  // start. `fdRules.keyed` says which, and every line of the section follows it.
   const [fdRules, setFdRules] = useState<FdRulesStatus | null>(null)
   const [fdRulesFetching, setFdRulesFetching] = useState(false)
   // Why the last check from this page failed. The toast is gone in seconds; this stays under the
@@ -17224,11 +17242,17 @@ export function SettingsPanel({
           )}
           {/* ---- Contest list and rules updates ----
               Rules data currency (fd-rules.json): the parameters behind every contest's scoring,
-              windows, bonuses and sections. No cron: rules change about yearly, so this button is
-              the refresh path, and a download applies at the NEXT launch. It was the last row of
-              the first card, where a check of a data file read as part of picking a contest; it
-              is its own section, last on the tab, in every contest. The status lines are one
-              live region, and when the data was last checked sits beside the button. */}
+              windows, bonuses and sections. It was the last row of the first card, where a check of
+              a data file read as part of picking a contest; it is its own section, last on the tab,
+              in every contest. The status lines are one live region, and when the data was last
+              checked sits beside the button.
+              TWO BUILDS, AND EVERY WORD TRUE IN EACH (`fdRules.keyed`). With the rules-signing key
+              the station checks a minute or two after it starts and daily, unless the switch here is
+              off, and a newer signed file is put in use at once; the last check's result, from either
+              path, is a line of the status region. Without the key there is no automatic check, so
+              no switch: the button is the only check, and a download applies at the next start. The
+              switch is the station's own (set_fd_rules_auto_check is refused from a computer driving
+              it), so there it is drawn read-only and says so. */}
           {tab === 'contesting' && (
           <fieldset className="settings-section" id="settings-contest-rules-updates" {...fold('contest-rules-updates')}>
             <legend>{t('settings.contestRules.legend')}</legend>
@@ -17255,17 +17279,51 @@ export function SettingsPanel({
                   {t('settings.fdRules.stale', { year: fdRules.rulesYear })}
                 </span>
               )}
+              {/* The last check's result, from the automatic check or the button. Not while a press
+                  from this page has just failed (its own line says that, and this would be the
+                  earlier result), and not a file kept for the next start, which the line above
+                  already says while it is true. */}
+              {fdRulesFailed === null && fdRules !== null && fdRulesResult(fdRules) !== null && (
+                <span className={/^(refused|failed)/.test(fdRules.lastResult ?? '') ? 'settings-warn' : 'settings-hint'}
+                  data-rules-result={fdRules.lastResult}>
+                  {fdRulesResult(fdRules)}
+                </span>
+              )}
               {fdRulesFailed !== null && (
                 <span className="settings-warn">{t('settings.fdRules.lastFailed', { detail: fdRulesFailed })}</span>
               )}
             </div>
+            {fdRules?.keyed === true && (
+              <div className="settings-field">
+                <label className="settings-toggle">
+                  <span className="settings-label">{t('settings.fdRules.auto.label')}</span>
+                  <button disabled={driving} data-setting="fdRulesAutoCheck"
+                    type="button"
+                    role="switch"
+                    aria-checked={fdRules.autoCheck !== false}
+                    className={`toggle${fdRules.autoCheck !== false ? ' on' : ''}`}
+                    onClick={() => {
+                      setFdRulesAutoCheck(fdRules.autoCheck === false)
+                        .then(setFdRules)
+                        .catch((e) => pushToast(e instanceof Error ? e.message : String(e), 'error'))
+                    }}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                {driving && (
+                  <span className="settings-hint" data-set-at-station="fdRulesAutoCheck">{t('settings.stationOnly.hint')}</span>
+                )}
+                <span className="settings-hint">{t('settings.fdRules.auto.hint')}</span>
+              </div>
+            )}
             <div className="settings-field">
               <div className="lotw-users-row">
                 {fdRules !== null && (
                   <span className="settings-hint" data-rules-checked>
-                    {fdRules.fetchedAt > 0
+                    {(fdRules.attemptedAt || fdRules.fetchedAt) > 0
                       ? t('settings.fdRules.checked', {
-                          when: displayLocalDateTime(new Date(fdRules.fetchedAt * 1000)),
+                          when: displayLocalDateTime(new Date((fdRules.attemptedAt || fdRules.fetchedAt) * 1000)),
                         })
                       : t('settings.fdRules.neverChecked')}
                   </span>
@@ -17288,9 +17346,13 @@ export function SettingsPanel({
                             ? t('settings.fdRules.update.done', {
                                 date: st.installedGenerated.slice(0, 10),
                               })
-                            : t('settings.fdRules.update.current', {
-                                date: st.activeGenerated.slice(0, 10),
-                              }),
+                            : st.lastResult === 'installed'
+                              ? t('settings.fdRules.update.installed', {
+                                  date: st.activeGenerated.slice(0, 10),
+                                })
+                              : t('settings.fdRules.update.current', {
+                                  date: st.activeGenerated.slice(0, 10),
+                                }),
                           'success',
                           5000,
                         )
@@ -17308,7 +17370,9 @@ export function SettingsPanel({
                     : t('settings.fdRules.update.action')}
                 </button>
               </div>
-              <span className="settings-hint">{t('settings.fdRules.hint')}</span>
+              <span className="settings-hint">
+                {fdRules?.keyed === true ? t('settings.fdRules.hintKeyed') : t('settings.fdRules.hint')}
+              </span>
             </div>
           </fieldset>
           )}

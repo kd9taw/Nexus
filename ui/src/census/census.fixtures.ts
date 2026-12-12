@@ -433,6 +433,9 @@ function capable(snapshot: AppSnapshot = CAPABLE_SNAPSHOT, settings = CAPABLE_SE
       const fd = event === 'arrlfd' || event === 'wfd'
       return { ...structuredClone(fieldDay.ruleset), event, sentSettings: fd ? ['fd_class', 'fd_section'] : [], enteredSlots: [], problem: '' }
     },
+    // The rules data as a build with the rules-signing key reports it, so Contest list and rules
+    // updates draws its automatic-check switch (a build without the key draws none).
+    getFdRulesStatus: answer({ rulesYear: 2026, activeGenerated: '2026-11-21T08:00:00Z', installedGenerated: '', fetchedAt: NOW_S - 7_200, keyed: true, autoCheck: true, attemptedAt: NOW_S - 7_200, lastResult: 'current', lastDetail: '' }),
     resolveEntity: answer('United States'),
     qrzLookup: async (call: unknown) => ({ call, name: 'Pat Doe', qth: 'Springfield', grid: 'EM69vu', state: 'IN', nickname: null, country: 'United States', dxcc: 291, cqZone: 4, ituZone: 8, image: null }),
     getAwards: answer(insights.awards),
