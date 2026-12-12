@@ -8,7 +8,7 @@ macros and a type-and-send bar, a continuous-TX latch that lets you type straigh
 transmission the way a teleprinter operator does, and a log strip for the contact when it is
 done. **PSK31 transmits here** — this is not a monitor. It is a ragchew station, not a full
 contest station, though in any contest you pick on
-[Settings ▸ Contesting](settings-reference.md#contest) the log strip takes that contest's
+[Settings ▸ Contesting](settings-reference.md#event) the log strip takes that contest's
 exchange and flags dupes.
 
 PSK ships enabled — the wizard turns everything on; there is no mode picker to miss it

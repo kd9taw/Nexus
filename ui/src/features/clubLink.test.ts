@@ -155,13 +155,13 @@ describe("the host's line", () => {
     const down = (h: Partial<ClubHosting>) => said({ ...HOST, state: 'looking', hosting: { ...HOSTING, up: false, ...h } })
     expect(down({ failed: 'portInUse' })).toEqual([
       [
-        'Not hosting: another program on this laptop is using port 42073. Close it, or set another Host port under Field Day Club Sync in Settings ▸ Contesting, and positions join at that port.',
+        'Not hosting: another program on this laptop is using port 42073. Close it, or set another Host port under Club Sync in Settings ▸ Contesting, and positions join at that port.',
         true,
       ],
     ])
     expect(down({ failed: 'port', detail: 'access denied' })).toEqual([
       [
-        'Not hosting: port 42073 could not be opened (access denied). Set another Host port under Field Day Club Sync in Settings ▸ Contesting.',
+        'Not hosting: port 42073 could not be opened (access denied). Set another Host port under Club Sync in Settings ▸ Contesting.',
         true,
       ],
     ])

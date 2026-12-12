@@ -26,6 +26,9 @@
 // ⚠️ A CONTEST ALREADY RUNNING ends when a different one starts (`save_switches_contest`); its
 // contacts stay in its own journal. The pick step says so and asks for a tick before it goes on.
 //
+// ⭐ THE PICK STEP IS THE SHARED LIST (ContestPickList.tsx): its search box, groups, order and rows
+// are that component's, so every surface offering the same choice lists the same contests.
+//
 // ⭐ THE OPERATOR'S OWN CONTESTS. The pick step lists them ("Your contests"), each with Edit,
 // Export… and Delete, plus Build your own… and Import…. Building one runs the builder's steps
 // (CustomContestBuilder.tsx) in this same dialog; Save installs it on the station and comes back
@@ -51,11 +54,12 @@ import {
   type FdRulesetDto,
   type UnusableCustomContest,
 } from '../api'
+import { ContestPickList } from './ContestPickList'
 import { CustomContestActions, CustomContestBuilder, UnusableContestRow } from './CustomContestBuilder'
-import { enteredSlotLabel, enteredTyped, reloadCustomContests, useCustomContests } from '../features/customContests'
+import { enteredSlotLabel, enteredTyped, reloadCustomContests } from '../features/customContests'
 import { patchSettings } from '../settings/patch'
 import { ContestSoonLine, SOON_SECS, contestSoon, useContestSetupAsk, contestStamp } from './ContestSoon'
-import { CONTESTS, contestName, contestRoleWords, isFieldDay } from '../fdEvent'
+import { contestName, contestRoleWords, isFieldDay } from '../fdEvent'
 import { blockerText, startBlocker } from '../features/contestStart'
 import { locationWarningText } from '../features/contestLocation'
 import { stationMode, useKeyboardMode } from '../features/contestMode'
@@ -275,7 +279,6 @@ export function ContestSetupWizard({
   // An import whose contest is already here: the file, and the installed contest's name.
   const [collision, setCollision] = useState<{ text: string; name: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const mine = useCustomContests()
   // The contest file's entries this version cannot use: shown, with why, until deleted.
   const [unusable, setUnusable] = useState<UnusableCustomContest[]>([])
   // A station that cannot answer (an older one, a host with no bridge) lists none.
@@ -554,18 +557,6 @@ export function ContestSetupWizard({
   }
 
   const title = startAt === 'sends' ? t('contestSetup.titleChange') : t('contestSetup.title')
-  const now = Date.now() / 1000
-  const windowOf = (id: string) => windows?.find((w) => w.id === id)
-  const soonFirst = [...CONTESTS].sort((a, b) => (windowOf(a.id)?.startUnix ?? Infinity) - (windowOf(b.id)?.startUnix ?? Infinity))
-  const isSoon = (id: string) => {
-    const w = windowOf(id)
-    return !!w && w.startUnix - now <= SOON_SECS
-  }
-  const groups = [
-    { key: 'soon', label: t('contestSetup.pick.soon'), list: soonFirst.filter((c) => isSoon(c.id)) },
-    { key: 'later', label: t('contestSetup.pick.later'), list: soonFirst.filter((c) => !isSoon(c.id)) },
-  ]
-
   // ⭐ IMPORT a definition file: the station reads and checks it. A contest already here by the same
   // id is the operator's call — Replace it, or Keep both (a fresh id and Cabrillo name).
   const runImport = async (text: string, onCollision: 'ask' | 'replace' | 'keep_both') => {
@@ -676,133 +667,83 @@ export function ContestSetupWizard({
         <>
           <h2 className="wizard-title">{t('contestSetup.pick.title')}</h2>
           <p className="wizard-sub">{t('contestSetup.pick.sub')}</p>
-          {groups.map(
-            (g) =>
-              g.list.length > 0 && (
-                <div key={g.key} className="contest-setup-group" role="radiogroup" aria-label={g.label}>
-                  <h3 className="wizard-modes-title">{g.label}</h3>
-                  {g.list.map((c) => {
-                    const w = windowOf(c.id)
-                    const on = c.id === event
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        className={`contest-setup-pick${on ? ' sel' : ''}`}
-                        onClick={() => {
-                          set('fdEvent', c.id)
-                          setSwitchOk(false)
-                        }}
-                      >
-                        <span className="contest-setup-pick-name">{c.name}</span>
-                        {w && (
-                          <span className="contest-setup-pick-when">
-                            {w.startUnix <= now
-                              ? t('contestSetup.pick.running', { end: contestStamp(w.endUnix) })
-                              : t('contestSetup.pick.window', { start: contestStamp(w.startUnix), end: contestStamp(w.endUnix) })}
-                          </span>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-              ),
-          )}
-          <div className="contest-setup-group" role="radiogroup" aria-label={t('customContest.pick.yours')} data-custom-contests>
-            <h3 className="wizard-modes-title">{t('customContest.pick.yours')}</h3>
-            {mine.map((c) => {
-              const w = windowOf(c.def.id)
-              const on = c.def.id === event
-              return (
-                <div key={c.def.id} className="cc-pick-row">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    className={`contest-setup-pick${on ? ' sel' : ''}`}
-                    onClick={() => {
-                      set('fdEvent', c.def.id)
-                      setSwitchOk(false)
-                    }}
-                  >
-                    <span className="contest-setup-pick-name">{c.def.name}</span>
-                    {w && (
-                      <span className="contest-setup-pick-when">
-                        {w.startUnix <= now
-                          ? t('contestSetup.pick.running', { end: contestStamp(w.endUnix) })
-                          : t('contestSetup.pick.window', { start: contestStamp(w.startUnix), end: contestStamp(w.endUnix) })}
-                      </span>
-                    )}
-                  </button>
-                  <CustomContestActions
-                    contest={c}
-                    onEdit={() => {
-                      setNote(null)
-                      setBuilder({ editing: c })
-                    }}
-                    onNote={setNote}
-                    onDeleted={(id) => {
-                      // A draft pick of the contest just deleted goes back to the saved pick.
-                      if (draft.fdEvent === id) setDraft(({ fdEvent: _gone, ...rest }) => rest)
-                    }}
-                  />
-                </div>
-              )
-            })}
-            {unusable.map((u) => (
-              <UnusableContestRow key={u.id} entry={u} onNote={setNote} onDeleted={() => void readUnusable()} />
-            ))}
-            <span className="cc-own-tools">
-              <button
-                type="button"
-                className="wizard-skip"
-                onClick={() => {
+          <ContestPickList
+            value={event}
+            windows={windows}
+            onPick={(id) => {
+              set('fdEvent', id)
+              setSwitchOk(false)
+            }}
+            rowActions={(c) => (
+              <CustomContestActions
+                contest={c}
+                onEdit={() => {
                   setNote(null)
-                  setBuilder({})
+                  setBuilder({ editing: c })
                 }}
-              >
-                {t('customContest.pick.build')}
-              </button>
-              <button type="button" className="wizard-skip" onClick={() => fileRef.current?.click()}>
-                {t('customContest.pick.import')}
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".json"
-                hidden
-                data-import-file
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  e.target.value = ''
-                  void pickFile(file)
+                onNote={setNote}
+                onDeleted={(id) => {
+                  // A draft pick of the contest just deleted goes back to the saved pick.
+                  if (draft.fdEvent === id) setDraft(({ fdEvent: _gone, ...rest }) => rest)
                 }}
               />
-            </span>
-            {collision && (
-              <div className="contest-setup-warn" role="alert" data-collision>
-                <p>{t('customContest.collision', { contest: collision.name })}</p>
+            )}
+            yoursExtra={
+              <>
+                {unusable.map((u) => (
+                  <UnusableContestRow key={u.id} entry={u} onNote={setNote} onDeleted={() => void readUnusable()} />
+                ))}
                 <span className="cc-own-tools">
-                  <button type="button" className="settings-linkbtn" onClick={() => void runImport(collision.text, 'replace')}>
-                    {t('customContest.collision.replace')}
+                  <button
+                    type="button"
+                    className="wizard-skip"
+                    onClick={() => {
+                      setNote(null)
+                      setBuilder({})
+                    }}
+                  >
+                    {t('customContest.pick.build')}
                   </button>
-                  <button type="button" className="settings-linkbtn" onClick={() => void runImport(collision.text, 'keep_both')}>
-                    {t('customContest.collision.keepBoth')}
+                  <button type="button" className="wizard-skip" onClick={() => fileRef.current?.click()}>
+                    {t('customContest.pick.import')}
                   </button>
-                  <button type="button" className="settings-linkbtn" onClick={() => setCollision(null)}>
-                    {t('contestSetup.nav.cancel')}
-                  </button>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept=".json"
+                    hidden
+                    data-import-file
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ''
+                      void pickFile(file)
+                    }}
+                  />
                 </span>
-              </div>
-            )}
-            {note && (
-              <p className={note.bad ? 'contest-setup-bad' : 'wizard-field-hint'} role={note.bad ? 'alert' : 'status'}>
-                {note.text}
-              </p>
-            )}
-          </div>
+                {collision && (
+                  <div className="contest-setup-warn" role="alert" data-collision>
+                    <p>{t('customContest.collision', { contest: collision.name })}</p>
+                    <span className="cc-own-tools">
+                      <button type="button" className="settings-linkbtn" onClick={() => void runImport(collision.text, 'replace')}>
+                        {t('customContest.collision.replace')}
+                      </button>
+                      <button type="button" className="settings-linkbtn" onClick={() => void runImport(collision.text, 'keep_both')}>
+                        {t('customContest.collision.keepBoth')}
+                      </button>
+                      <button type="button" className="settings-linkbtn" onClick={() => setCollision(null)}>
+                        {t('contestSetup.nav.cancel')}
+                      </button>
+                    </span>
+                  </div>
+                )}
+                {note && (
+                  <p className={note.bad ? 'contest-setup-bad' : 'wizard-field-hint'} role={note.bad ? 'alert' : 'status'}>
+                    {note.text}
+                  </p>
+                )}
+              </>
+            }
+          />
           {switching && runningEvent && (
             <div className="contest-setup-warn" role="status">
               <p>{t('contestSetup.pick.switch', { running: contestName(runningEvent), contest: name })}</p>

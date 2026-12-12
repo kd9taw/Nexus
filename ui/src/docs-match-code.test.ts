@@ -659,7 +659,11 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
     ]
     // The renamed tabs and section, and where their content went: Digital split into six tabs
     // (its old name lands on FT8 / FT4), and its FT8 and FT4 section lost the tab's name.
+    // And the two Contesting sections whose headings changed: the first card, "Contest", is
+    // "Event", and "Field Day Club Sync" is "Club Sync". Their ids did not change.
     const GONE: Record<string, string> = {
+      contest: 'event',
+      'field-day-club-sync': 'club-sync',
       'logging--connectors': 'services',
       config: 'app',
       digital: 'ft8--ft4',

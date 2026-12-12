@@ -158,7 +158,7 @@ describe('the club band board pops out', () => {
     // which happens to contain the slug and would pass a loose match.
     expect(screen.getByText(/club sync is off/i)).toBeTruthy()
     // The route, in the words the operator will read off the Settings tabs.
-    expect(screen.getByText(/Settings ▸ Contesting ▸ Field Day Club Sync/i)).toBeTruthy()
+    expect(screen.getByText(/Settings ▸ Contesting ▸ Club Sync/i)).toBeTruthy()
     expect(screen.getByText(/Host a club event/i)).toBeTruthy()
   })
 

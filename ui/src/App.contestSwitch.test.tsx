@@ -459,23 +459,39 @@ describe('Settings and the screen agree, both ways, and across a restart', () =>
   })
 })
 
-describe('a pick saved in Settings while the mode is on switches, and the screen says so', () => {
+// While a contest runs, Settings' Event card is locked: a pick plus a Save no longer ends it. The way
+// to another contest is Switch contest…, the contest setup, which asks for a tick first; its save is
+// the one that switches, and the Contest screen says so.
+describe('Switch contest… in Settings while the mode is on switches, and the screen says so', () => {
   const SWITCHED =
     "Now running Illinois QSO Party. Saving the new pick ended ARRL Field Day, and its contacts stay apart from this contest's."
   const modeLines = () =>
     [...document.querySelectorAll('main.layout.single .fd-mode-status .fd-mode-line')].map((l) => l.textContent)
 
-  it('Settings ▸ Contesting, Illinois QSO Party, Save: the Contest screen names both contests; off and on says nothing', async () => {
+  it('Settings ▸ Contesting, Switch contest…, Illinois QSO Party, the tick, Start: the Contest screen names both contests; off and on says nothing', async () => {
     station.current = { ...station.current, fdActive: true }
+    // The station's preview of the setup's answers: the picked contest, with nothing in its way.
+    const api = await import('./api')
+    vi.mocked(api.previewFdRuleset).mockImplementation(
+      async (answers) => ({ event: String(answers?.fdEvent || 'arrlfd'), problem: '' }) as never,
+    )
     render(<App />)
     await openSettingsContesting()
-    fireEvent.click(
-      within(screen.getByRole('group', { name: 'Which contest you are entering' })).getByRole('button', {
-        name: 'Illinois QSO Party',
-      }),
-    )
+    // Locked: the Event switch cannot be pressed, and Save alone changes no pick.
+    const card = document.querySelector('#settings-contest-pick') as HTMLElement
+    expect([...card.querySelectorAll<HTMLButtonElement>('.theme-switcher button')].every((b) => b.disabled)).toBe(true)
+    fireEvent.click(within(card).getByRole('button', { name: 'Switch contest…' }))
+    const setup = await screen.findByRole('dialog', { name: 'Set up a contest' }, WAIT)
+    fireEvent.click(await within(setup).findByRole('radio', { name: /^Illinois QSO Party/ }, WAIT))
+    // The setup asks before it ends the running contest.
+    fireEvent.click(await within(setup).findByRole('checkbox', { name: /ARRL Field Day/ }, WAIT))
+    for (let i = 0; i < 4; i++) {
+      const next = screen.getByRole('button', { name: 'Next' })
+      await waitFor(() => expect(next).toHaveProperty('disabled', false), WAIT)
+      fireEvent.click(next)
+    }
     await act(async () => {
-      fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
+      fireEvent.click(screen.getByRole('button', { name: /Illinois QSO Party$/ }))
     })
     await waitFor(() => expect(station.current.fdEvent).toBe('ilqp'), WAIT)
     pressNav('Contest')

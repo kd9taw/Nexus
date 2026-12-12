@@ -6,9 +6,9 @@ real time, and the **POTA/SOTA hunter**, which finds activators and tags your
 contact for upload. The hunter ships enabled — the wizard turns everything on.
 **Contest mode is the exception**: it stays off until you switch it on at the
 top of the **Contest** screen (the tent in the left bar) or in
-[Contesting ▸ Contest](settings-reference.md#contest), under the picker, because it
+[Contesting ▸ Event](settings-reference.md#event), beside the event, because it
 reshapes the app for a weekend most operators are not having. It is one switch for
-whichever contest is picked in [Settings ▸ Contesting ▸ Contest](settings-reference.md#contest),
+whichever contest is picked in [Settings ▸ Contesting ▸ Event](settings-reference.md#event),
 Field Day or any other, and it names that contest wherever it is shown: with the
 mode on, the badge with the blue dot at the foot of the left rail reads its short
 name (**ILQP**, **NYQP**, **WFD**, **CQ WW CW**, **JAN VHF**, and **FIELD DAY** for
@@ -36,7 +36,7 @@ In [Settings ▸ Contesting ▸ Field Day](settings-reference.md#field-day), sho
 the two Field Days is picked:
 
 1. **Contest** — ARRL Field Day or Winter Field Day, picked in
-   [Settings ▸ Contesting ▸ Contest](settings-reference.md#contest) at the top of the tab.
+   [Settings ▸ Contesting ▸ Event](settings-reference.md#event) at the top of the tab.
    This changes scoring labels and export headers.
 2. **Class / Category** and **ARRL Section** — these start **empty on purpose**,
    and Field Day refuses to start until you set yours. (An old default of "WI"
@@ -470,12 +470,12 @@ The voice keyer's slots follow the same layout: **F1** CQ · **F2** your exchang
 
 ![Field Day Club Sync in Settings: Host a club event switched off, Event name "W0XYZ Field Day", Host port 42073, an empty Join event at box and a Find club events button.](../img/manual/settings-club-sync.webp)
 
-*The hosting and joining half of Field Day Club Sync in Settings ▸ Contesting,
+*The hosting and joining half of Club Sync (then headed Field Day Club Sync) in Settings ▸ Contesting,
 Nexus 1.26.1. Hosting is off here — nothing is listening on the network until
 you turn it on.*
 
 If every position runs Nexus, you don't need a third-party master log at all.
-One PC at the site turns on **Settings ▸ Contesting ▸ Field Day Club Sync ▸ Host a club event**;
+One PC at the site turns on **Settings ▸ Contesting ▸ Club Sync ▸ Host a club event**;
 every other position presses **Find club events** and
 clicks the event it finds, which joins it at once and saves only the join
 address (or types the host's address into **Join event at** and saves).
@@ -629,7 +629,7 @@ Before any club event:
 
 ### The spectator scoreboard
 
-Turn on **Spectator scoreboard** (Settings ▸ Contesting ▸ Field Day Club Sync)
+Turn on **Spectator scoreboard** (Settings ▸ Contesting ▸ Club Sync)
 and any browser on the site network can show the club's board: a TV or a
 projector with nothing installed. While it is on, anyone who can reach this
 computer can open the board, on any network it is on, so turn it off when you
@@ -853,7 +853,7 @@ tells you where the file is.
   or its own contest logs on each position.
 - **A contest that is not on the list:** build your own (above), or log it as one with the same exchange. The
   Scandinavian Activity Contest (RS plus a serial number, each station once per
-  band) logs as CQ WPX: pick it in Settings ▸ Contesting ▸ Contest, then switch on
+  band) logs as CQ WPX: pick it in Settings ▸ Contesting ▸ Event, then switch on
   Contest mode. Before you send the log, change the Cabrillo file's `CONTEST:`
   line to `SAC-SSB` (or `SAC-CW`) and delete its `CLAIMED-SCORE:` line: the score
   Nexus shows is WPX's, and the sponsor works out its own.
@@ -867,4 +867,4 @@ tells you where the file is.
 - [Operate — FT8/FT4 digital](operate-digital.md)
 - [Needed — DX that's on the air now](needed-dx.md)
 - [Logbook & QSL](logbook-qsl.md)
-- [Settings reference — Contest](settings-reference.md#contest) and [Field Day](settings-reference.md#field-day)
+- [Settings reference — Event](settings-reference.md#event) and [Field Day](settings-reference.md#field-day)

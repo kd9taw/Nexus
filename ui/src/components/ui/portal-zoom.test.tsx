@@ -11,6 +11,7 @@ import { describe, it, expect, beforeAll, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { Dialog } from './Dialog'
 import { Tooltip, TooltipProvider } from './Tooltip'
+import { ContestPicker } from '../ContestPicker'
 
 // Radix Popper (Tooltip) observes its elements with a ResizeObserver jsdom lacks.
 beforeAll(() => {
@@ -72,5 +73,22 @@ describe('Tooltip portal zoom', () => {
     const arrow = box!.querySelector('.ui-tooltip-arrow')
     if (arrow) expect(wrapper!.contains(arrow)).toBe(false)
     expect(box!.style.zoom).not.toBe(ZOOM)
+  })
+})
+
+describe('the contest picker\'s floating list', () => {
+  it('renders the search box, the rows and the foot inside a zoom-carrying wrapper; the box itself does not zoom', () => {
+    render(<ContestPicker value="ilqp" onPick={() => {}} windows={[]} open onOpenChange={() => {}} onBuild={() => {}} />)
+    const box = document.querySelector<HTMLElement>('.contest-picker-box')
+    expect(box, 'the list mounts on document.body').toBeTruthy()
+    expect(box!.parentElement).toBe(document.body)
+    const wrapper = zoomWrapper(box!)
+    expect(wrapper, 'the list must re-apply --ui-zoom on an inner wrapper').toBeTruthy()
+    expect(wrapper!.contains(screen.getByRole('textbox', { name: 'Search contests' }))).toBe(true)
+    expect(wrapper!.querySelectorAll('button[role="radio"]').length).toBeGreaterThan(10)
+    expect(wrapper!.contains(screen.getByRole('button', { name: 'Build or import your own…' }))).toBe(true)
+    // Placed in real window pixels: the box's own left/top/width/max-height are not zoomed.
+    expect(box!.style.zoom).not.toBe(ZOOM)
+    expect(box!.style.width).toMatch(/px$/)
   })
 })

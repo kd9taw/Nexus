@@ -97,7 +97,7 @@ outside WSJT-X. A settings file with `superhound` saved from an older build load
 Contest mode runs ARRL Field Day and Winter Field Day with a dupe-checked all-mode log, the
 event's scoring, its bonus checklist, N3FJP and N1MM+ interop, and Cabrillo and ADIF export. The
 same mode runs every other contest on the picker in
-[Settings ▸ Contesting ▸ Contest](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#contest), each with its own exchange,
+[Settings ▸ Contesting ▸ Event](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#event), each with its own exchange,
 dupe rules, scoring and Cabrillo file. Fully unattended operation is intentionally not
 implemented. See [Contesting & POTA/SOTA](https://github.com/kd9taw/Nexus/blob/main/docs/guide/contesting-pota.md).
 
