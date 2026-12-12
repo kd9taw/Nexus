@@ -52,7 +52,6 @@ import { AtuSwitchOutMenu, useAtuSwitchOutMenu } from './AtuSwitchOutMenu'
 import { upperTyped } from '../typedInput'
 import { alarmWords, useCriticalLane } from './TxAlarmBanner'
 import { withErrorToast } from '../toast'
-import { sayVoxOnTune } from '../voxNotice'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import { classifyViewport, useViewportClass, useViewportSize } from '../useViewport'
@@ -986,10 +985,7 @@ export function OperateQsoStrip({
             type="button"
             className={`op-btn tune${radio.tuning ? ' keyed' : ''}`}
             aria-pressed={radio.tuning}
-            onClick={() => {
-              sayVoxOnTune(radio)
-              onSetTune?.(!radio.tuning)
-            }}
+            onClick={() => onSetTune?.(!radio.tuning)}
             disabled={noTx}
             title={noTx ? noTxWhy : 'Key a tune carrier'}
           >

@@ -2595,7 +2595,7 @@ pub struct RadioStatus {
     #[serde(default, skip_serializing_if = "is_false")]
     pub tune_tone_refused: bool,
     /// The radio in use is keyed by its own VOX (PTT Method VOX): Nexus sends it no key, so a PTT
-    /// or Tune press tells the operator so rather than doing nothing silently. False on a TCI
+    /// press on Phone tells the operator so rather than doing nothing silently. False on a TCI
     /// connection, which keys through the SDR program whatever PTT Method says. Absent when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ptt_vox: bool,
