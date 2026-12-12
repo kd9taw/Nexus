@@ -2,16 +2,15 @@
 //! threads, decided again after every full pass from how that pass went. Pure: no clock, no I/O,
 //! no globals.
 //!
-//! **Wired so far** (the engine's `adaptive` field): only under the preset the operator chose,
-//! Easy, Keen or Ludicrous, in place of the CPU guard's step down for the rest of the session;
-//! Custom keeps the guard. The passes run on [`KeptPreset`], not on the ladder below: the chosen
-//! preset is kept, and left only for passes that run far past a reply's moment (#583). The ladder
-//! decides one thing there: how deep a pass the key waits behind may run. It starts on the chosen
-//! preset as its ceiling ([`Limits::chosen_ceiling`]), comes down one preset for a pass past the
-//! budget, and goes back up once passes are on time again. Its only inputs are each pass's time
-//! and threads: the screen, the free cores, the window drag and [`plan`]'s own deferred-path rule
-//! are not wired. The operator switch that lets it climb past the chosen preset, off by default,
-//! is a later step.
+//! **Wired so far** (the engine's `adaptive` field): only under the preset the operator chose. The
+//! passes run on [`KeptPreset`], not on the ladder below: the chosen preset, Custom included, is
+//! kept, and left only for passes that run far past a reply's moment (#583). Under Easy, Keen or
+//! Ludicrous the ladder decides one thing there: how deep a pass the key waits behind may run. It
+//! starts on the chosen preset as its ceiling ([`Limits::chosen_ceiling`]), comes down one preset
+//! for a pass past the budget, and goes back up once passes are on time again. Its only inputs are
+//! each pass's time and threads: the screen, the free cores, the window drag and [`plan`]'s own
+//! deferred-path rule are not wired. The operator switch that lets it climb past the chosen
+//! preset, off by default, is a later step.
 //!
 //! # What it decides
 //!
@@ -736,8 +735,8 @@ pub enum KeptChange {
     TriedAgain,
 }
 
-/// The preset the operator chose (Easy, Keen or Ludicrous), kept (#583). It is left, one preset
-/// down at a time to Easy, only when 2 of the last 4 passes on the preset running were late, or
+/// The preset the operator chose, kept (#583). It is left, one preset down at a time to Easy
+/// ([`JtdxPreset::step_down`]: Custom goes straight there), only when 2 of the last 4 passes on the preset running were late, or
 /// when one ran so long that the next period was dropped. After 40 passes on time in a row the
 /// chosen preset itself runs again; each time it is left again within 40 passes of that, twice as
 /// many are asked for, up to 160. What is late is the caller's to say
@@ -747,8 +746,8 @@ pub enum KeptChange {
 /// Such a change also starts the counts over, and keeps the preset running.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptPreset {
-    chosen: Rung,
-    rung: Rung,
+    chosen: JtdxPreset,
+    preset: JtdxPreset,
     grace: bool,
     /// Whether each of the last passes on this preset was late.
     recent: VecDeque<bool>,
@@ -760,10 +759,10 @@ pub struct KeptPreset {
 }
 
 impl KeptPreset {
-    pub fn new(chosen: Rung) -> Self {
+    pub fn new(chosen: JtdxPreset) -> Self {
         Self {
             chosen,
-            rung: chosen,
+            preset: chosen,
             grace: true,
             recent: VecDeque::new(),
             on_time: 0,
@@ -773,8 +772,8 @@ impl KeptPreset {
     }
 
     /// The preset the next pass runs.
-    pub fn rung(&self) -> Rung {
-        self.rung
+    pub fn preset(&self) -> JtdxPreset {
+        self.preset
     }
 
     /// Whether the next pass is the first since a start or a change.
@@ -785,19 +784,14 @@ impl KeptPreset {
     /// A band, mode or radio change.
     pub fn context_changed(&mut self) {
         *self = Self {
-            rung: self.rung,
+            preset: self.preset,
             ..Self::new(self.chosen)
         };
     }
 
-    /// The threads a pass on the preset running may use.
-    pub fn threads(&self, limits: &Limits) -> u32 {
-        cap(self.rung, limits, &AdaptiveState::default())
-    }
-
     /// Fold one pass of the preset running: whether it was `late`, and whether a period was
     /// `dropped` behind it.
-    pub fn pass(&mut self, late: bool, dropped: bool, limits: &Limits) -> Option<KeptChange> {
+    pub fn pass(&mut self, late: bool, dropped: bool) -> Option<KeptChange> {
         let late = late || dropped;
         if std::mem::take(&mut self.grace) && late {
             return None;
@@ -808,16 +802,16 @@ impl KeptPreset {
         self.recent.push_back(late);
         let lates = self.recent.iter().filter(|l| **l).count();
         if dropped || lates >= KEPT_LATE {
-            // Easy is the floor: there is nothing under it on a chosen preset's ladder.
-            if let Some(to) = limits.down_from(self.rung) {
-                if self.rung == self.chosen && self.since_retry.take().is_some() {
+            // Easy is the floor: there is nothing under it.
+            if let Some(to) = self.preset.step_down() {
+                if self.preset == self.chosen && self.since_retry.take().is_some() {
                     self.retry_after = (self.retry_after * 2).min(KEPT_RETRY_MAX);
                 }
                 self.enter(to);
                 return Some(KeptChange::SteppedDown);
             }
         }
-        if self.rung == self.chosen {
+        if self.preset == self.chosen {
             self.since_retry = self.since_retry.map(|n| n + 1);
             if self.since_retry.is_some_and(|n| n >= KEPT_RETRY) {
                 self.since_retry = None;
@@ -834,8 +828,8 @@ impl KeptPreset {
         None
     }
 
-    fn enter(&mut self, to: Rung) {
-        self.rung = to;
+    fn enter(&mut self, to: JtdxPreset) {
+        self.preset = to;
         self.recent.clear();
         self.on_time = 0;
     }
@@ -846,6 +840,11 @@ impl KeptPreset {
 struct StrainHold {
     threads: u32,
     until: u64,
+}
+
+/// The threads a pass on a chosen preset's rung may use.
+pub fn preset_threads(rung: Rung, limits: &Limits) -> u32 {
+    cap(rung, limits, &AdaptiveState::default())
 }
 
 /// The threads the budget in force allows this window at `rung`.

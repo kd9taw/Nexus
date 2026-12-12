@@ -1979,6 +1979,8 @@ export function LogEntry({
   // because "Germany" can never match the "Fed. Rep. of Germany" already in the
   // log. `logCountry` remains the display text and the legacy fallback.
   const [logEntity, setLogEntity] = useState<string | null>(null)
+  /** The call `logEntity` is the answer for: it stands on the one before until the next is answered. */
+  const [logEntityCall, setLogEntityCall] = useState('')
   useEffect(() => {
     const call = logCall.trim()
     if (remoteMode || !call) {
@@ -1988,7 +1990,9 @@ export function LogEntry({
     let stale = false
     void resolveEntity(call)
       .then((e) => {
-        if (!stale) setLogEntity(e)
+        if (stale) return
+        setLogEntity(e)
+        setLogEntityCall(call)
       })
       .catch(() => {})
     return () => {
@@ -4302,6 +4306,7 @@ export function LogEntry({
           state={stateSource === 'park' ? callbookState : logState}
           grid={logGrid}
           country={logCountry}
+          entity={logEntityCall === logCall.trim() ? logEntity : null}
           image={logImage}
           myGrid={snap.mygrid}
           hist={hist}

@@ -42,6 +42,7 @@ import { importTooLarge } from '../features/logImport'
 import { ParkStateReview } from './ParkStateReview'
 import { ConfirmationReview } from './ConfirmationReview'
 import { EqslSentMarkReview } from './EqslSentMarkReview'
+import { FlagLine } from './FlagMark'
 import { LogCountryPicker } from './LogCountryPicker'
 import { LogColumnsMenu } from './LogColumnsMenu'
 import { Tooltip, TooltipProvider } from './ui/Tooltip'
@@ -3725,7 +3726,7 @@ export function Logbook({
                             {ref ? (
                               <LogCountryPicker q={q} onPick={(dxcc) => void onSetDxcc(q, ref, dxcc)} />
                             ) : (
-                              (q.entity ?? q.country ?? '—')
+                              <FlagLine call={q.call} entity={q.entity} dxcc={q.dxcc}>{q.entity ?? q.country ?? '—'}</FlagLine>
                             )}
                           </span>
                         </>

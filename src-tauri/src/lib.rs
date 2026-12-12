@@ -111,6 +111,8 @@ mod log_history;
 mod log_queries;
 /// The Logbook's clean-up tools: duplicates and their merge, bulk edit, and the check's fixes.
 mod log_tools;
+/// A second launch of an open profile brings its window forward instead of a second copy.
+mod one_copy;
 /// The Open Spotting Network trial's worker: score requests and outcome uploads, off by default.
 mod osn;
 /// Parsec presence mode's watcher thread: stop latched transmissions when the operator's Parsec
@@ -196,7 +198,7 @@ use tempo_app::dto::{
 };
 use tempo_app::engine::contest_entry::EntryClaim;
 use tempo_app::engine::remote_stream::OnItsOwn;
-use tempo_app::engine::{engine_lock, engine_lock_result, engine_try_lock, Engine};
+use tempo_app::engine::{engine_lock, engine_lock_result, engine_try_lock, Engine, PageStop};
 use tempo_app::settings::writer::SettingsWriter;
 use tempo_app::settings::{Settings, VoiceMessage};
 
@@ -3527,7 +3529,7 @@ fn profile_open(profile: &str) -> Option<bool> {
 /// What came of this window's profile lock ([`hold_profile_lock`]), kept for the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ProfileLock {
-    /// This window holds it, or needs none (the default profile).
+    /// This window holds it.
     Held,
     /// Another window holds it: the SAME profile is already open.
     HeldElsewhere,
@@ -3543,16 +3545,22 @@ static PROFILE_LOCK: OnceLock<ProfileLock> = OnceLock::new();
 /// Take THIS instance's advisory lock on its active profile's config dir and hold it for the
 /// whole process lifetime (the `File` is leaked so it never drops/unlocks early). `HeldElsewhere`
 /// if the SAME profile is already open in another window — the footgun guard: two instances of
-/// one profile would clobber each other's per-instance journals. The default profile is never
-/// locked (a lone single-radio instance needs no guard and must stay zero-overhead).
+/// one profile would clobber each other's per-instance journals and settings. The default profile
+/// is locked too: its second launch brings the open window forward instead (`one_copy`).
 fn hold_profile_lock() -> ProfileLock {
-    use std::fs::File;
-    let Some(_p) = active_profile() else {
-        return ProfileLock::Held; // default profile: no guard needed
-    };
-    let dir = config_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    let Ok(f) = File::create(dir.join(".lock")) else {
+    lock_profile_dir(&config_dir())
+}
+
+/// [`hold_profile_lock`] on `dir`. Opened without truncating, as the cluster lease is: the file is
+/// only something to lock, and another window may hold it.
+fn lock_profile_dir(dir: &Path) -> ProfileLock {
+    let _ = std::fs::create_dir_all(dir);
+    let Ok(f) = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(".lock"))
+    else {
         return ProfileLock::Unknown; // can't make a lock → fail-open rather than refuse to launch
     };
     match f.try_lock() {
@@ -4212,6 +4220,140 @@ mod roster_mirror_tests {
             .find("\nfn radio_config_for(")
             .expect("radio_config_for")..];
         assert!(body.contains("wsjtx_udp_refused: wsjtx_udp_refusal("));
+    }
+
+    /// Another copy's hold on a profile's lock, from a second open of the file — as another
+    /// process holds it (the lock belongs to the open file, so it conflicts within one process too).
+    fn held_by_another(dir: &Path) -> std::fs::File {
+        std::fs::create_dir_all(dir).unwrap();
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(".lock"))
+            .unwrap();
+        f.try_lock().expect("control: this filesystem locks");
+        f
+    }
+
+    /// One copy per profile: the default profile takes its lock like a named one, so a second
+    /// launch of it sees the first instead of starting a second Engine over the same settings.
+    #[test]
+    fn a_second_default_profile_launch_sees_the_first() {
+        assert_eq!(
+            active_profile(),
+            None,
+            "the test binary runs the default profile"
+        );
+        let _first = held_by_another(&config_dir_for(None));
+        assert_eq!(hold_profile_lock(), ProfileLock::HeldElsewhere);
+    }
+
+    /// Separate profiles still run side by side: the default profile open holds no radio window's
+    /// lock, and a radio window open holds not the default's.
+    #[test]
+    fn two_profiles_still_open_together() {
+        let _default = held_by_another(&config_dir_for(None));
+        assert_eq!(
+            lock_profile_dir(&config_dir_for(Some("r1"))),
+            ProfileLock::Held
+        );
+        assert_eq!(
+            lock_profile_dir(&config_dir_for(Some("hf"))),
+            ProfileLock::Held
+        );
+        assert_eq!(
+            lock_profile_dir(&config_dir_for(Some("r1"))),
+            ProfileLock::HeldElsewhere,
+            "control: the lock taken above is held"
+        );
+    }
+
+    const ONE_COPY_CHILD: &str = "NEXUS_TEST_ONE_COPY_HOLDER";
+
+    /// A copy that crashed never blocks the next launch: the lock is the process's, and goes with
+    /// it however it ends. The holder is this test binary re-run as a child, killed outright.
+    #[test]
+    fn a_crashed_copy_does_not_block_the_next_launch() {
+        if let Some(dir) = std::env::var_os(ONE_COPY_CHILD) {
+            let dir = PathBuf::from(dir);
+            assert_eq!(lock_profile_dir(&dir), ProfileLock::Held);
+            std::fs::write(dir.join("child-holds"), b"").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(120));
+            panic!("the child was not killed");
+        }
+        let dir = test_dirs::root().join("one-copy-crash");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "roster_mirror_tests::a_crashed_copy_does_not_block_the_next_launch",
+                "--nocapture",
+            ])
+            .env(ONE_COPY_CHILD, &dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("re-run this test binary");
+        let start = std::time::Instant::now();
+        while !dir.join("child-holds").exists() {
+            if start.elapsed() > std::time::Duration::from_secs(60) {
+                let _ = child.kill();
+                panic!("the child never took the lock");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // Control: while the child lives, the profile is open elsewhere.
+        assert_eq!(lock_profile_dir(&dir), ProfileLock::HeldElsewhere);
+        child.kill().expect("kill the holder, as a crash");
+        let _ = child.wait();
+        assert!(dir.join(".lock").exists(), "the crash left its lock file");
+        assert_eq!(lock_profile_dir(&dir), ProfileLock::Held);
+    }
+
+    /// ⛔ A second launch of the default profile opens nothing of the station: it asks the open
+    /// window forward before its settings are read or written, an Engine is built or a feed
+    /// starts, and returns unless that window turned out to be on its way out. A named profile's
+    /// second window goes on as before (it opens, and sends no WSJT-X UDP).
+    #[test]
+    fn a_second_default_launch_stands_down_before_the_station_opens() {
+        let src = include_str!("lib.rs");
+        let run = &src[src.find("\npub fn run() {").expect("run")..];
+        let run = &run[..run.find("\n}\n").expect("the end of run")];
+        let gate = run
+            .find("if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {")
+            .expect("the default profile's second launch is handled");
+        let ask = &run[gate..];
+        let ask = &ask[..ask.find("\n    }\n").expect("the end of the ask")];
+        assert!(ask.contains("one_copy::ask_forward("));
+        assert!(ask.contains("one_copy::Asked::Freed => profile_lock = ProfileLock::Held,"));
+        assert!(ask.contains("return;"), "every other answer stands down");
+        assert!(
+            ask.contains(
+                "one_copy::Asked::NoAnswer => {\n                stand_down_for_a_copy_that_does_not_answer();"
+            ),
+            "a copy that does not answer is said, not left as a click that shows nothing"
+        );
+        assert!(
+            run.find("let mut profile_lock = hold_profile_lock();")
+                .unwrap()
+                < gate
+        );
+        for opens in [
+            "Settings::load(",
+            "settings.save(",
+            "SettingsWriter::of(",
+            "launch_engine(",
+            "start_cluster_feeds(",
+            "start_pskr_feed(",
+            "build_app(",
+            "let _ = PROFILE_LOCK.set(profile_lock);",
+        ] {
+            let at = run
+                .find(opens)
+                .unwrap_or_else(|| panic!("run has `{opens}`"));
+            assert!(gate < at, "the stand-down comes before `{opens}`");
+        }
     }
 
     /// ⛔ TX: two windows never send under one WSJT-X id, though each one's roster holds an old
@@ -9008,6 +9150,48 @@ fn stand_down_for_a_conversion_elsewhere() {
                 text.as_ptr(),
                 caption.as_ptr(),
                 MB_ICONINFORMATION | MB_SETFOREGROUND,
+            );
+        }
+    }
+}
+
+/// A second launch of the default profile found it open in a copy that neither answered nor
+/// ended within [`one_copy::PATIENCE`] (hung, or held up by something it is waiting on). This
+/// launch still opens nothing — a second copy over the same settings is what `one_copy` exists to
+/// prevent — but says why, rather than leaving the click with nothing on screen. Said in the
+/// diagnostic log and on stderr and, on Windows, in a message box, as the launch's other
+/// stand-downs are.
+fn stand_down_for_a_copy_that_does_not_answer() {
+    const WHY: &str = "Nexus is already running, but its window did not respond, so this start \
+                       opened nothing. If you cannot see or use Nexus, close it (on Windows from \
+                       the Task Manager) and start it again.";
+    tempo_core::applog::warn(
+        "startup",
+        "Nexus is already open but did not answer; this launch opens nothing (NoAnswer)",
+    );
+    tempo_core::applog::flush();
+    eprintln!("nexus: {WHY}");
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn MessageBoxW(
+                hwnd: *mut std::ffi::c_void,
+                text: *const u16,
+                caption: *const u16,
+                utype: u32,
+            ) -> i32;
+        }
+        const MB_ICONWARNING: u32 = 0x0000_0030;
+        const MB_SETFOREGROUND: u32 = 0x0001_0000;
+        let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+        let text = wide(WHY);
+        let caption = wide("Nexus");
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                caption.as_ptr(),
+                MB_ICONWARNING | MB_SETFOREGROUND,
             );
         }
     }
@@ -13889,7 +14073,12 @@ fn us_state_hint_from(
     // grouping is `propagation::dxcc::is_us_state_entity`, the same three names
     // `tempo_core::diagnostics` groups a logged QSO by. An UNRESOLVABLE call falls through to
     // the old behaviour: the entity has said nothing, so it overrules nothing.
-    if let Some(entity) = propagation::dxcc::resolve(call).map(|d| d.entity) {
+    // A station at sea or in the air is in no state: not its licence's, and not a border grid's.
+    let entity = propagation::dxcc::resolve(call).map(|d| d.entity);
+    if entity.is_none() && propagation::dxcc::at_sea_or_in_air(call) {
+        return None;
+    }
+    if let Some(entity) = entity {
         if let Some(st) = propagation::dxcc::state_for_entity(entity) {
             return Some((st.to_string(), License));
         }
@@ -13944,8 +14133,10 @@ fn subdivision_hint(call: &str, grid: Option<&str>) -> Option<String> {
 /// `the_fill_job_asks_for_a_state_wherever_the_hint_can_give_one`.
 fn subdivision_applies(call: &str) -> bool {
     propagation::province_for_call(call).is_some()
-        || propagation::dxcc::resolve(call)
-            .is_none_or(|d| propagation::dxcc::is_us_state_entity(d.entity) || d.entity == "Canada")
+        || propagation::dxcc::resolve(call).map_or_else(
+            || !propagation::dxcc::at_sea_or_in_air(call),
+            |d| propagation::dxcc::is_us_state_entity(d.entity) || d.entity == "Canada",
+        )
 }
 
 /// The country a contact's call places it in: cty.dat's entity name. THE country resolver — the
@@ -14410,7 +14601,9 @@ async fn fetch_cty() -> Result<CtyStatus, String> {
 /// ⚠️ **Both halves come from ONE resolve.** Reading the entity from one call and the
 /// continent from another would let a portable call be placed twice, two ways.
 fn contest_place_call(call: &str) -> Option<tempo_core::contest::CallLocation> {
-    let info = propagation::dxcc::resolve(call)?;
+    // A /MM or /AM station is scored from its home call's country, as it always was: unplaced, it
+    // would score no points at all in a contest that prices a contact by country.
+    let info = propagation::dxcc::resolve_home(call)?;
     // A continent-less row cannot answer the question a relation asks, and `""` would
     // compare equal to another `""` and read as "same continent". Unplaced is the honest
     // answer.
@@ -14473,7 +14666,7 @@ fn contest_stats_places(calls: Vec<String>, event: String) -> Vec<Option<Contest
     calls
         .iter()
         .map(|call| {
-            let info = propagation::dxcc::resolve(call)?;
+            let info = propagation::dxcc::resolve_home(call)?;
             Some(ContestStatsPlace {
                 entity: tempo_core::contest::counted_country(info.entity, wae),
                 lat: info.lat,
@@ -32086,17 +32279,28 @@ fn b64_encode(data: &[u8]) -> String {
 ///
 /// `afar`: from a computer driving this station, the stand-down its arm was admitted under (the
 /// command lane's, never that computer's); a Stop since then voids it. Never asked of the off half.
+/// `page` and `nth` number the page's transmit calls: TX Off is noted under them, and a TX On made
+/// before a TX Off or Stop TX the engine has already heard arms nothing (`Engine::stopped_since`).
 #[tauri::command(async)]
 fn set_tx_enabled(
     state: State<'_, SharedEngine>,
     enabled: bool,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     if enabled {
         command_dispatch::still_bound(&eng, afar.as_ref())?;
+        if eng.stopped_since(page.as_deref(), nth, &[PageStop::Halt, PageStop::TxOff]) {
+            tempo_core::applog::info("tx", "transmit not armed: stopped after TX On was pressed");
+            return Ok(eng.snapshot());
+        }
     }
     eng.set_tx_enabled_by_operator(enabled);
+    if !enabled {
+        eng.note_stop_from_page(PageStop::TxOff, page, nth);
+    }
     // TX On refused because a clock repair holds transmit: say so, rather than leave a button
     // that did nothing (`Engine::hold_tx_for_clock_repair`).
     if enabled && !eng.tx_enabled() && eng.clock_repair_holds_tx() {
@@ -32943,20 +33147,29 @@ mod tx_card_record_tests {
 /// Hold (`true`) or release (`false`) a steady tune carrier for ATU/amp tuning.
 /// While tuning, normal slot TX is suppressed and the radio loop plays a steady
 /// f0 sine. Returns the refreshed snapshot. `afar`: as [`set_tx_enabled`]'s, never asked of the
-/// off half.
+/// off half. `page` and `nth` number the page's transmit calls: a Tune made before a Tune off or
+/// Stop TX the engine has already heard keys nothing (`Engine::stopped_since`).
 #[tauri::command(async)]
 fn set_tune(
     state: State<'_, SharedEngine>,
     on: bool,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     if on {
         command_dispatch::still_bound(&eng, afar.as_ref())?;
+        if eng.stopped_since(page.as_deref(), nth, &[PageStop::Halt, PageStop::TuneOff]) {
+            tempo_core::applog::info("tx", "tune not keyed: stopped after it was pressed");
+            return Ok(eng.snapshot());
+        }
     }
     eng.set_tune(on);
     if on {
         command_dispatch::started_from_afar(&mut eng, afar.as_ref());
+    } else {
+        eng.note_stop_from_page(PageStop::TuneOff, page, nth);
     }
     Ok(eng.snapshot())
 }
@@ -32997,11 +33210,19 @@ fn atu_bypass(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
 /// key-time CAT (Split Operation's writes, seconds on a slow radio), and reads the count between
 /// those writes and just before the key, so the stop keys nothing instead of landing after the
 /// key (`tempo_app::engine::StopTx`). The halt itself follows under the lock.
+///
+/// `page` and `nth` number the page's transmit calls: a start it made before this one is not done
+/// when the engine hears it after (`Engine::stopped_since`).
 #[tauri::command(async)]
-fn halt_tx(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+fn halt_tx(
+    state: State<'_, SharedEngine>,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     tempo_app::engine::press_station_stop_tx();
     let mut eng = engine_lock(&state);
     eng.halt_tx();
+    eng.note_stop_from_page(PageStop::Halt, page, nth);
     Ok(eng.snapshot())
 }
 
@@ -33933,16 +34154,24 @@ fn work_spot_split_offset(
 /// type-ahead; the engine expands it (mycall/name/grid + the worked call + a 599 report)
 /// and the radio loop keys it via the rig. Operator-initiated; respects Monitor. `afar`: as
 /// [`set_tx_enabled`]'s. `reply`: the message answers a station, so CW speed match may key it
-/// at that station's speed (`Engine::send_cw_as`); absent is not an answer.
+/// at that station's speed (`Engine::send_cw_as`); absent is not an answer. `page` and `nth`
+/// number the page's transmit calls: a send made before an Esc, Stop TX or TX Off the engine has
+/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`).
 #[tauri::command(async)]
 fn send_cw(
     state: State<'_, SharedEngine>,
     text: String,
     reply: Option<bool>,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     command_dispatch::still_bound(&eng, afar.as_ref())?;
+    if eng.stopped_since(page.as_deref(), nth, &CW_STOPS) {
+        tempo_core::applog::info("tx", "CW not keyed: stopped after it was sent (dropped)");
+        return Ok(eng.snapshot());
+    }
     eng.send_cw_as(&text, reply == Some(true));
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
     Ok(eng.snapshot())
@@ -33951,16 +34180,22 @@ fn send_cw(
 /// Queue CW for Enter Sends Message: `Engine::send_cw_armed`, which never turns TX on and asks
 /// every gate before it takes anything. `Err` is why nothing was taken, and the contest strip
 /// then logs nothing. No operation of the Remote page reaches it; a computer driving the station
-/// does, with `afar` as [`set_tx_enabled`]'s.
+/// does, with `afar` as [`set_tx_enabled`]'s. `page` and `nth` as [`send_cw`]'s; a send stopped
+/// that way is refused in words, so nothing is logged for it.
 #[tauri::command(async)]
 fn send_cw_armed(
     state: State<'_, SharedEngine>,
     text: String,
     reply: Option<bool>,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     command_dispatch::still_bound(&eng, afar.as_ref())?;
+    if eng.stopped_since(page.as_deref(), nth, &CW_STOPS) {
+        return Err(command_dispatch::STOPPED_SINCE.to_string());
+    }
     eng.send_cw_armed_as(&text, reply == Some(true))?;
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
     Ok(eng.snapshot())
@@ -34035,20 +34270,43 @@ fn set_decode_depth(state: State<'_, SharedEngine>, depth: u8) -> Result<AppSnap
     Ok(eng.snapshot())
 }
 
-/// Abort CW in progress (Esc) — stops the rig keyer and clears the queue.
+/// Abort CW in progress (Esc) — stops the rig keyer and clears the queue. `page` and `nth` as
+/// [`halt_tx`]'s.
 #[tauri::command(async)]
-fn stop_cw(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+fn stop_cw(
+    state: State<'_, SharedEngine>,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.stop_cw();
+    eng.note_stop_from_page(PageStop::Cw, page, nth);
     Ok(eng.snapshot())
 }
 
+/// What stops CW keying, and so wins over a send made before it: Esc, Stop TX and TX Off.
+const CW_STOPS: [PageStop; 3] = [PageStop::Halt, PageStop::Cw, PageStop::TxOff];
+
 /// Manual PTT for live phone — key (true) / unkey (false) the rig. Operator push-to-
 /// talk; respects Monitor (a key request is ignored while TX is disabled).
+///
+/// `page` and `nth` number the page's calls: two sent close together run as tasks of their own and
+/// take the engine's lock in either order ([`Engine::set_ptt_from_page`]). A call without them is
+/// taken as it comes.
+///
+/// [`Engine::set_ptt_from_page`]: tempo_app::engine::Engine::set_ptt_from_page
 #[tauri::command(async)]
-fn set_ptt(state: State<'_, SharedEngine>, on: bool) -> Result<AppSnapshot, String> {
+fn set_ptt(
+    state: State<'_, SharedEngine>,
+    on: bool,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.set_ptt(on);
+    match (page, nth) {
+        (Some(page), Some(nth)) => eng.set_ptt_from_page(on, page, nth),
+        _ => eng.set_ptt(on),
+    }
     Ok(eng.snapshot())
 }
 
@@ -34437,12 +34695,17 @@ fn set_cw_keyer(
 /// Play a voice-keyer message: read the slot's WAV and queue it for the radio loop to
 /// transmit (PTT + audio). Errors if the slot has no recording, or with the engine's reason
 /// when it refuses the send (TX off, outside the privileges), which the keyer's toast shows.
-/// `afar`: as [`set_tx_enabled`]'s, asked as the message is queued.
+/// `afar`: as [`set_tx_enabled`]'s, asked as the message is queued. `page` and `nth` number the
+/// page's transmit calls: a play made before a Stop, Stop TX or TX Off the engine has already heard
+/// is refused, `STOPPED_SINCE` (`Engine::stopped_since`). The recording is read before the lock is
+/// taken, so that Stop is often heard first.
 #[tauri::command(async)]
 fn play_voice_message(
     state: State<'_, SharedEngine>,
     slot: u8,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let file = {
         let eng = engine_lock(&state);
@@ -34463,22 +34726,36 @@ fn play_voice_message(
             .map_err(|e| format!("Could not read voice message: {e}"))?;
         let mut eng = engine_lock(&state);
         command_dispatch::still_bound(&eng, afar.as_ref())?;
+        if eng.stopped_since(page.as_deref(), nth, &VOICE_STOPS) {
+            return Err(command_dispatch::STOPPED_SINCE.to_string());
+        }
         eng.send_voice(samples)?;
         command_dispatch::started_from_afar(&mut eng, afar.as_ref());
         Ok(eng.snapshot())
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = (file, afar);
+        let _ = (file, afar, page, nth);
         Err("Voice keyer needs the radio build".to_string())
     }
 }
 
-/// Stop voice playback in progress (Esc) — flush queued audio + unkey.
+/// What stops a voice message, and so wins over a play made before it: the keyer's Stop, Stop TX
+/// and TX Off.
+#[cfg(feature = "radio")]
+const VOICE_STOPS: [PageStop; 3] = [PageStop::Halt, PageStop::Voice, PageStop::TxOff];
+
+/// Stop voice playback in progress (Esc) — flush queued audio + unkey. `page` and `nth` as
+/// [`halt_tx`]'s.
 #[tauri::command(async)]
-fn stop_voice(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+fn stop_voice(
+    state: State<'_, SharedEngine>,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.stop_voice();
+    eng.note_stop_from_page(PageStop::Voice, page, nth);
     Ok(eng.snapshot())
 }
 
@@ -37619,6 +37896,87 @@ fn sole_live_activation(
         [one] => Some(one.clone()),
         _ => None,
     }
+}
+
+/// Whether a spot's comment is the activator signing off: QRT, as a word.
+fn says_qrt(spot: &propagation::OtaSpot) -> bool {
+    spot.comment.as_deref().is_some_and(|c| {
+        c.split(|ch: char| !ch.is_alphanumeric())
+            .any(|word| word.eq_ignore_ascii_case("QRT"))
+    })
+}
+
+/// The park or summit a finished FT contact is logged with when no hunt is pending for its station
+/// (operator decision, 2026-12-11): the ONE activation that station is live at, named by a spot the
+/// Needed board's PARK chip and a roster call read too ([`live_ota_spots`], [`live_activations`]).
+///
+/// Nobody looks at this first, as they do at a call they start, so it reads the spots more strictly
+/// than those two. A feed that has stopped answering names nothing, and its spots of the last hour
+/// still count against there being only one. A sign-off ([`says_qrt`]) ends every spot of the
+/// station made up to then, whichever feed it is in: SOTA's keeps the earlier ones beside it. And a
+/// spot must ALSO match the contact: of the station where it was worked
+/// ([`tempo_app::station::same_station_place`]), on its band, in its kind of mode (read as the
+/// Needed board reads a spot's), and made before the contact ended and within [`OTA_ACTIVE_SECS`] of it. That is what keeps off a station
+/// spotted on phone an hour ago that has gone home and is on FT8, and a contact logged late from
+/// taking the park the activator moved to since. A spot with no time cannot say, so it names none.
+///
+/// Called under the Engine lock: the lock it takes is held only for a read, and no holder of it
+/// waits for the Engine. The places are the spot's own, so nothing else is read here. No spots in
+/// an unassisted contest entry.
+fn spotted_park_at_log(
+    ota_cache: &SharedOtaSpots,
+    contact: tempo_app::station::ContactForPark<'_>,
+    now: i64,
+) -> Option<tempo_app::station::SpottedPark> {
+    if unassisted() {
+        return None;
+    }
+    let cache = ota_cache.lock().ok()?;
+    let recent = |sp: &propagation::OtaSpot| {
+        sp.spot_time_unix
+            .is_some_and(|t| now.saturating_sub(t) <= OTA_ACTIVE_SECS)
+    };
+    let of_station = || {
+        cache
+            .values()
+            .flat_map(|(_, v)| v.iter())
+            .filter(|sp| tempo_core::message::same_call(&sp.activator, contact.call))
+    };
+    // A sign-off with no time of its own may be the latest word.
+    let signed_off = of_station()
+        .filter(|sp| says_qrt(sp))
+        .map(|sp| sp.spot_time_unix.unwrap_or(i64::MAX))
+        .max();
+    let on_air = |sp: &propagation::OtaSpot| {
+        signed_off.is_none_or(|off| sp.spot_time_unix.is_none_or(|t| t > off))
+    };
+    let spots: Vec<&propagation::OtaSpot> = live_ota_spots(&cache, now)
+        .chain(of_station().filter(|sp| recent(sp)))
+        .filter(|sp| on_air(sp))
+        .collect();
+    let live = live_activations(spots.iter().copied(), contact.call);
+    let [(program, reference)] = live.as_slice() else {
+        return None;
+    };
+    let ended = contact.ended_unix as i64;
+    let mode = propagation::ModeClass::from_adif(contact.mode);
+    let spot = live_ota_spots(&cache, now).find(|sp| {
+        if !on_air(sp) || !tempo_app::station::same_station_place(&sp.activator, contact.call) {
+            return false;
+        }
+        let mhz = sp.freq_khz / 1000.0;
+        propagation::Band::from_mhz(mhz)
+            .is_some_and(|b| b.label().eq_ignore_ascii_case(contact.band))
+            && propagation::needalert::ota_mode_class(&sp.mode, mhz, &sp.activator) == mode
+            && sp
+                .spot_time_unix
+                .is_some_and(|t| (0..=OTA_ACTIVE_SECS).contains(&ended.saturating_sub(t)))
+    })?;
+    Some(tempo_app::station::SpottedPark {
+        program: program.clone(),
+        reference: reference.clone(),
+        places: spot.states.clone(),
+    })
 }
 
 /// One contact the Logbook's "Check park states" lists: a hunted park or summit in ONE state
@@ -56264,10 +56622,53 @@ pub fn run() {
         return;
     }
 
-    // Take this profile's advisory lock (named profiles only — the default single-instance is a
-    // no-op). Lets the launch picker grey out a radio already open in another window, and marks
-    // the same-profile double-launch. Non-fatal: a failure just means the picker can't grey it.
-    let profile_lock = hold_profile_lock();
+    // Take this profile's advisory lock. Lets the launch picker grey out a radio already open in
+    // another window, and marks the same-profile double-launch. Non-fatal: a failure just means
+    // the picker can't grey it.
+    let mut profile_lock = hold_profile_lock();
+    // ⛔ The default profile already open: bring that window forward and open nothing here — no
+    // settings written, no Engine, no radio (`one_copy`). Unless that copy is on its way out (a
+    // restart): then the lock comes free and this launch is the one that opens.
+    if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {
+        match one_copy::ask_forward(&config_dir(), one_copy::PATIENCE, || {
+            hold_profile_lock() == ProfileLock::Held
+        }) {
+            one_copy::Asked::Freed => profile_lock = ProfileLock::Held,
+            one_copy::Asked::NoAnswer => {
+                stand_down_for_a_copy_that_does_not_answer();
+                return;
+            }
+            asked => {
+                tempo_core::applog::info(
+                    "startup",
+                    &format!("Nexus is already open; this launch opens nothing ({asked:?})"),
+                );
+                tempo_core::applog::flush();
+                return;
+            }
+        }
+    }
+    if profile_lock == ProfileLock::Held && active_profile().is_none() {
+        if let Err(e) = one_copy::answer_requests(
+            config_dir(),
+            || {
+                QUIT_CLEANUP_RAN.load(std::sync::atomic::Ordering::SeqCst)
+                    || quit::a_quit_has_begun()
+            },
+            || {
+                tempo_core::applog::info(
+                    "startup",
+                    "Nexus was started again: bringing this window forward",
+                );
+                if let Some(app) = TV_APP.get() {
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || one_copy::bring_forward(&handle));
+                }
+            },
+        ) {
+            eprintln!("tempo: a second launch cannot bring this window forward: {e}");
+        }
+    }
     let _ = PROFILE_LOCK.set(profile_lock);
     if profile_lock == ProfileLock::HeldElsewhere {
         eprintln!(
@@ -57078,6 +57479,9 @@ fn start_on_the_logbook(
         // an export and for TQSL, and no province code can collide with a WAS state.
         eng.set_state_resolver(subdivision_hint);
         eng.set_iota_at_log(spot_iota_at_log, iota_list::known, iota_list::name);
+        // An FT contact's park, from the hunter feed, when its station is live at just one.
+        let ota_spots = d.ota_spots.clone();
+        eng.set_park_at_log(move |contact| spotted_park_at_log(&ota_spots, contact, now_unix()));
         // Grid-rarity gems: geography table + the measured-activity census
         // (demote-only refinement). Restore the persisted census BEFORE any
         // stamping so the first snapshot already shows refined tiers.
@@ -61798,6 +62202,26 @@ mod tests {
             super::us_state_hint("KH6ABC", None),
             Some(("HI".to_string(), License))
         );
+        // At sea or in the air is in no state, whatever the licence or a coastal grid says.
+        // N2NL/MM and NQ4I/AM are listed by the country file, under the United States.
+        for call in ["W9XYZ/MM", "KH6ABC/AM", "DL1ABC/MM", "N2NL/MM", "NQ4I/AM"] {
+            assert_eq!(super::us_state_hint(call, Some("EN52")), None, "{call}");
+            assert!(!super::subdivision_applies(call), "{call}");
+        }
+    }
+
+    /// The contest scorer places a rover, a lighthouse or a Field Day call at home, and a station
+    /// at sea where it always did.
+    #[test]
+    fn a_contest_places_a_call_by_its_country_not_by_its_operating_suffix() {
+        let entity = |call| super::contest_place_call(call).map(|l| l.entity);
+        for call in ["W9XYZ/R", "W9XYZ/LH", "W9XYZ/FD", "W9XYZ/MM"] {
+            assert_eq!(entity(call), Some("United States"), "{call}");
+        }
+        assert_eq!(entity("G3ABC/EA8/P"), Some("Canary Islands"));
+        assert_eq!(entity("W9XYZ/VE3"), Some("Canada"));
+        // A ship the country file lists by its call keeps the file's entry.
+        assert_eq!(entity("R1ANF/MM"), Some("South Shetland Islands"));
     }
 
     /// #180: a QSL-sent mark could not be undone. Sending is once-only, so a mis-click made
@@ -70899,6 +71323,307 @@ mod tests {
         assert_eq!(said, Err(NO_PRESENCE.to_string()));
     }
 
+    /// A Phone station that may key, its `set_ptt` behind Tauri's own dispatch, and the way to send
+    /// it one call as the page does: the receiver hears the answer.
+    #[allow(clippy::type_complexity)]
+    fn a_phone_station() -> (
+        SharedEngine,
+        tauri::App<tauri::test::MockRuntime>,
+        impl Fn(serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>>,
+    ) {
+        let (engine, app, send) = a_station_on("phone", 14.250, "USB");
+        (engine, app, move |args| send("set_ptt", args))
+    }
+
+    /// A station in the section `mode` that may key on 20 m, the transmit commands behind Tauri's
+    /// own dispatch, and the way to send it one call as the page does: the receiver hears the
+    /// answer.
+    #[allow(clippy::type_complexity)]
+    fn a_station_on(
+        mode: &str,
+        mhz: f64,
+        rig_mode: &str,
+    ) -> (
+        SharedEngine,
+        tauri::App<tauri::test::MockRuntime>,
+        impl Fn(&str, serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>>,
+    ) {
+        use crate::{
+            halt_tx, play_voice_message, send_cw, send_cw_armed, set_ptt, set_tune, set_tx_enabled,
+            stop_cw, stop_voice,
+        };
+        let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN52", 0);
+        e.set_license_class("extra");
+        e.set_operating_mode(mode, false);
+        e.set_frequency(mhz, "20m", rig_mode);
+        let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+        let app = tauri::test::mock_builder()
+            .manage(engine.clone())
+            .invoke_handler(tauri::generate_handler![
+                halt_tx,
+                play_voice_message,
+                send_cw,
+                send_cw_armed,
+                set_ptt,
+                set_tune,
+                set_tx_enabled,
+                stop_cw,
+                stop_voice
+            ])
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("a mock app");
+        tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("a main window");
+        let runner = crate::command_dispatch::tauri_runner(app.handle().clone());
+        let send = move |cmd: &str, args| {
+            let (answer, answered) = std::sync::mpsc::channel();
+            runner(
+                cmd.to_string(),
+                args,
+                Box::new(move |result| {
+                    let _ = answer.send(result);
+                }),
+            );
+            answered
+        };
+        (engine, app, send)
+    }
+
+    /// ⛔ TX OFF AND STOP TX WIN OVER THE TX ON BEFORE THEM, whichever the engine hears first. A TX
+    /// On heard after the TX Off (or Stop TX) pressed after it left transmit armed with the
+    /// operator believing it off. CONTROLS: the TX On after each arms, and calls without numbers
+    /// run as they always did.
+    #[test]
+    fn a_tx_on_the_engine_hears_after_its_stop_arms_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("phone", 14.250, "USB");
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        let armed = || engine_lock(&engine).tx_enabled();
+        let tx = |on: bool, nth: u64| json!({"enabled": on, "page": "a", "nth": nth});
+        assert!(ask("set_tx_enabled", tx(true, 1)).is_ok());
+        assert!(armed(), "premise: TX On arms");
+        for (stop, args) in [
+            ("set_tx_enabled", tx(false, 3)),
+            ("halt_tx", json!({"page": "a", "nth": 5})),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(!armed(), "premise: {stop} disarms");
+            assert!(ask("set_tx_enabled", tx(true, nth - 1)).is_ok());
+            assert!(!armed(), "a TX On made before {stop} armed after it");
+        }
+        assert!(ask("set_tx_enabled", tx(true, 6)).is_ok());
+        assert!(armed(), "CONTROL: the TX On after the stops arms");
+        // Without numbers, as before.
+        assert!(ask("set_tx_enabled", json!({"enabled": false})).is_ok());
+        assert!(ask("set_tx_enabled", json!({"enabled": true})).is_ok());
+        assert!(
+            armed(),
+            "CONTROL: a TX On without numbers runs as it always did"
+        );
+    }
+
+    /// ⛔ TUNE OFF AND STOP TX WIN OVER THE TUNE BEFORE THEM, whichever the engine hears first. A
+    /// Tune on heard after the Tune off (or Stop TX) pressed after it held the carrier up with the
+    /// button reading off, until the tune limit ended it. CONTROLS: the Tune after each keys, and
+    /// calls without numbers run as they always did.
+    #[test]
+    fn a_tune_the_engine_hears_after_its_stop_keys_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("phone", 14.250, "USB");
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        let tuning = || engine_lock(&engine).tuning();
+        let tune = |on: bool, nth: u64| json!({"on": on, "page": "a", "nth": nth});
+        assert!(ask("set_tune", tune(true, 1)).is_ok());
+        assert!(tuning(), "premise: Tune keys");
+        for (stop, args) in [
+            ("set_tune", tune(false, 3)),
+            ("halt_tx", json!({"page": "a", "nth": 5})),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(!tuning(), "premise: {stop} ends the carrier");
+            assert!(ask("set_tune", tune(true, nth - 1)).is_ok());
+            assert!(!tuning(), "a Tune made before {stop} keyed after it");
+        }
+        assert!(ask("set_tune", tune(true, 6)).is_ok());
+        assert!(tuning(), "CONTROL: the Tune after the stops keys");
+        assert!(ask("set_tune", tune(false, 7)).is_ok());
+        assert!(!tuning());
+        // Without numbers, as before.
+        assert!(ask("set_tune", json!({"on": false})).is_ok());
+        assert!(ask("set_tune", json!({"on": true})).is_ok());
+        assert!(
+            tuning(),
+            "CONTROL: a Tune without numbers runs as it always did"
+        );
+    }
+
+    /// ⛔ A STOP WINS OVER THE VOICE MESSAGE PLAYED BEFORE IT, whichever of the two the engine
+    /// hears first: the keyer's ■ Stop, Stop TX and TX Off each. `play_voice_message` reads its
+    /// recording before it takes the engine's lock, so a Stop pressed after Play could be heard
+    /// first and the message then played whole. A play stopped that way says so. CONTROLS: the
+    /// play after each plays, and calls without numbers run as they always did.
+    #[test]
+    fn a_voice_message_the_engine_hears_after_its_stop_plays_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("phone", 14.250, "USB");
+        let dir = std::env::temp_dir().join(format!("nexus-voice-order-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("f1.wav");
+        let voice = crate::lan_client::audio_road::voice_message(&[0.1; 1_200]).unwrap();
+        std::fs::write(&wav, voice).unwrap();
+        {
+            let mut e = engine_lock(&engine);
+            let mut settings = e.settings().clone();
+            settings.voice_messages = vec![tempo_app::settings::VoiceMessage {
+                slot: 1,
+                label: "CQ".into(),
+                file: wav.display().to_string(),
+            }];
+            e.apply_settings(settings);
+        }
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        // Whether a message would play now. Takes what was queued.
+        let plays = || engine_lock(&engine).poll_voice().is_some();
+        let on = |nth: u64| json!({"enabled": true, "page": "a", "nth": nth});
+        let play = |nth: u64| json!({"slot": 1, "page": "a", "nth": nth});
+        let stopped = Err(crate::command_dispatch::STOPPED_SINCE.to_string());
+        assert!(ask("set_tx_enabled", on(1)).is_ok());
+        assert!(ask("play_voice_message", play(2)).is_ok());
+        assert!(plays(), "premise: a play plays");
+        for (stop, args) in [
+            ("stop_voice", json!({"page": "a", "nth": 5})),
+            ("halt_tx", json!({"page": "a", "nth": 9})),
+            (
+                "set_tx_enabled",
+                json!({"enabled": false, "page": "a", "nth": 13}),
+            ),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask("set_tx_enabled", on(nth - 2)).is_ok());
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(ask("set_tx_enabled", on(nth + 1)).is_ok(), "TX on again");
+            assert_eq!(ask("play_voice_message", play(nth - 1)), stopped, "{stop}");
+            assert!(!plays(), "a play made before {stop} played after it");
+        }
+        assert!(ask("play_voice_message", play(15)).is_ok());
+        assert!(plays(), "CONTROL: the play after the stops plays");
+        // Without numbers, as before.
+        assert!(ask("stop_voice", json!({})).is_ok());
+        assert!(ask("play_voice_message", json!({"slot": 1})).is_ok());
+        assert!(
+            plays(),
+            "CONTROL: a play without numbers runs as it always did"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// ⛔ A STOP WINS OVER THE CW SEND BEFORE IT, whichever of the two the engine hears first:
+    /// CW's Esc, Stop TX and TX Off each. `send_cw` turns TX on and supersedes a pending CW stop,
+    /// so a send heard after the stop pressed later went out whole. A start Enter Sends Message
+    /// queued the same way is refused in words, so the contest strip logs nothing. CONTROLS: the
+    /// send after each keys, and calls without numbers run as they always did.
+    #[test]
+    fn a_cw_send_the_engine_hears_after_its_stop_keys_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("cw", 14.030, "CW");
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        // Whether CW would key now. Takes what was queued.
+        let keys = || {
+            let mut eng = engine_lock(&engine);
+            let keyed = eng.poll_cw_one().is_some();
+            while eng.poll_cw_one().is_some() {}
+            keyed
+        };
+        let numbered = |nth: u64| json!({"page": "a", "nth": nth});
+        let cw = |nth: u64| json!({"text": "CQ", "page": "a", "nth": nth});
+        assert!(ask("send_cw", cw(1)).is_ok());
+        assert!(keys(), "premise: a send keys");
+        for (stop, args) in [
+            ("stop_cw", numbered(3)),
+            ("halt_tx", numbered(5)),
+            (
+                "set_tx_enabled",
+                json!({"enabled": false, "page": "a", "nth": 7}),
+            ),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(ask("send_cw", cw(nth - 1)).is_ok());
+            assert!(!keys(), "a send made before {stop} keyed after it");
+        }
+        assert!(ask("send_cw", cw(8)).is_ok());
+        assert!(keys(), "CONTROL: the send after the stops keys");
+        // Enter Sends Message: refused in words, so nothing is logged.
+        assert!(ask("stop_cw", numbered(10)).is_ok());
+        assert_eq!(
+            ask("send_cw_armed", cw(9)),
+            Err(crate::command_dispatch::STOPPED_SINCE.to_string())
+        );
+        assert!(!keys(), "an Enter made before Esc keyed after it");
+        assert!(
+            ask("send_cw_armed", cw(11)).is_ok(),
+            "CONTROL: the next Enter"
+        );
+        assert!(keys());
+        // Without numbers, as before.
+        assert!(ask("stop_cw", json!({})).is_ok());
+        assert!(ask("send_cw", json!({"text": "CQ"})).is_ok());
+        assert!(
+            keys(),
+            "CONTROL: a send without numbers runs as it always did"
+        );
+        // Another page's stop says nothing of this page's sends.
+        assert!(ask("stop_cw", json!({"page": "b", "nth": 50})).is_ok());
+        assert!(ask("send_cw", cw(12)).is_ok());
+        assert!(keys(), "another page's stop held back this page's send");
+    }
+
+    /// ⛔ A RELEASE WINS OVER THE PRESS BEFORE IT, whichever of the two the engine hears first.
+    /// Each call is a task of its own on Tauri's runtime and the two wait on the engine's lock in
+    /// no order, so a quick tap can reach the engine release first. The page numbers its calls; a
+    /// press numbered before that page's last release keys nothing. CONTROL: the next press keys.
+    #[test]
+    fn a_ptt_press_the_engine_hears_after_its_release_keys_nothing() {
+        let (engine, _app, send) = a_phone_station();
+        let ask = |on: bool, page: &str, nth: u64| {
+            send(serde_json::json!({"on": on, "page": page, "nth": nth}))
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+                .expect("set_ptt is never an error");
+            engine_lock(&engine).manual_ptt()
+        };
+        assert!(ask(true, "a", 1), "premise: the station keys");
+        assert!(!ask(false, "a", 4), "premise: the release unkeys");
+        assert!(
+            !ask(true, "a", 3),
+            "the press from before the release keyed the radio"
+        );
+        assert!(ask(true, "a", 5), "CONTROL: the press after it keys");
+        assert!(!ask(false, "a", 6));
+        // A page that was reloaded, or another window's, starts its own count.
+        assert!(ask(true, "b", 1), "a new page's first press was ignored");
+        assert!(!ask(false, "b", 2));
+    }
+
     /// ⭐ THE 2026-10-13 REPORT'S STATION THROUGH THE SHIPPED LOOP: one radio, an FT-710 (HF +
     /// 6 m, its coverage probed), working FT8 on 20 m and holding SO-50, a bird it cannot hear,
     /// when a real pass comes up. The loop flies the whole pass and never steers that radio: the FT8
@@ -75915,8 +76640,9 @@ mod tests {
 
     // ── #351: a QSO started from the Call Roster or Band Activity carries the park ──────────
     //
-    // The pending hunt is the ONLY way a park reaches a logged contact (`Engine::log_qso` stamps
-    // `their_ref` from it), and only HUNT, the map and the Needed board's Work set one. A
+    // The pending hunt is the only way a park the OPERATOR chose reaches a logged contact
+    // (`Engine::log_qso` stamps `their_ref` from it; `spotted_park_at_log` is an FT contact's own,
+    // where there is none), and only HUNT, the map and the Needed board's Work set one. A
     // double-click on the Call Roster, Band Activity or the station list runs `call_station`,
     // which never did — so the contact logged with no park, the hunter lost the credit, and the
     // station's NEW PARK need never cleared.
@@ -75984,6 +76710,280 @@ mod tests {
         // CONTROL: the park comes from the feed — the same call with the activator not on it
         // logs none, or the fix is tagging something it never looked up.
         assert_eq!(work_then_log(fresh_engine(), &[], "K1ABC"), None);
+    }
+
+    // ── An FT contact nobody started from a spot: the one park its station is spotted at ─────
+
+    /// A spot of `K1ABC` on 20 m FT8, `age_secs` old.
+    fn ft8_spot(program: &str, reference: &str, age_secs: i64) -> propagation::OtaSpot {
+        let mut sp = live_spot(program, "K1ABC", reference, age_secs);
+        sp.freq_khz = 14_074.0;
+        sp.mode = "FT8".into();
+        sp
+    }
+
+    /// The park a 20 m FT8 contact with `K1ABC`, ended now, is logged with over `feed`.
+    fn park_of(feed: &[(&str, &[propagation::OtaSpot])]) -> Option<(String, String)> {
+        park_of_contact(feed, "K1ABC", "20m", "FT8", 0)
+    }
+
+    fn park_of_contact(
+        feed: &[(&str, &[propagation::OtaSpot])],
+        call: &str,
+        band: &str,
+        mode: &str,
+        ended_secs_ago: i64,
+    ) -> Option<(String, String)> {
+        let now = crate::now_unix();
+        crate::spotted_park_at_log(
+            &hunter_cache(feed),
+            tempo_app::station::ContactForPark {
+                call,
+                band,
+                mode,
+                ended_unix: (now - ended_secs_ago) as u64,
+            },
+            now,
+        )
+        .map(|p| (p.program, p.reference))
+    }
+
+    fn named(program: &str, reference: &str) -> Option<(String, String)> {
+        Some((program.into(), reference.into()))
+    }
+
+    #[test]
+    fn a_contact_takes_the_one_park_its_station_is_live_at() {
+        let pota = [ft8_spot("POTA", "US-0001", 60)];
+        assert_eq!(park_of(&[("POTA", &pota)]), named("POTA", "US-0001"));
+        // Re-spotted at the same park is one park, and the portable form is the same station,
+        // whichever side signs it.
+        let twice = [
+            ft8_spot("POTA", "US-0001", 600),
+            ft8_spot("POTA", "US-0001", 60),
+        ];
+        assert_eq!(park_of(&[("POTA", &twice)]), named("POTA", "US-0001"));
+        let mut portable = ft8_spot("POTA", "US-0001", 60);
+        portable.activator = "K1ABC/P".into();
+        assert_eq!(park_of(&[("POTA", &[portable])]), named("POTA", "US-0001"));
+        assert_eq!(
+            park_of_contact(&[("POTA", &pota)], "K1ABC/7", "20m", "FT8", 0),
+            named("POTA", "US-0001")
+        );
+        // FT4 beside an FT8 spot: the same kind of mode, on the same band.
+        assert_eq!(
+            park_of_contact(&[("POTA", &pota)], "K1ABC", "20m", "FT4", 0),
+            named("POTA", "US-0001")
+        );
+        // Each programme as itself.
+        let summit = [ft8_spot("SOTA", "W7A/MN-001", 60)];
+        assert_eq!(park_of(&[("SOTA", &summit)]), named("SOTA", "W7A/MN-001"));
+        // CONTROLS: nobody spotted, and somebody else spotted.
+        assert_eq!(park_of(&[]), None);
+        assert_eq!(
+            park_of_contact(&[("POTA", &pota)], "K2DEF", "20m", "FT8", 0),
+            None
+        );
+    }
+
+    #[test]
+    fn two_live_references_are_never_guessed_between() {
+        let park = [ft8_spot("POTA", "US-0001", 60)];
+        let parks = [
+            ft8_spot("POTA", "US-0001", 60),
+            ft8_spot("POTA", "US-0002", 60),
+        ];
+        let summit = [ft8_spot("SOTA", "W7A/MN-001", 60)];
+        assert_eq!(park_of(&[("POTA", &parks)]), None, "two parks");
+        assert_eq!(
+            park_of(&[("POTA", &park), ("SOTA", &summit)]),
+            None,
+            "a park and a summit"
+        );
+        // Nor when only one of them is on the contact's band: the other still says they moved.
+        let mut on_40 = ft8_spot("POTA", "US-0002", 60);
+        on_40.freq_khz = 7_074.0;
+        assert_eq!(
+            park_of(&[("POTA", &[ft8_spot("POTA", "US-0001", 60), on_40])]),
+            None,
+            "one on another band"
+        );
+    }
+
+    /// The wrong-park cases: a spot that is live for the board, and is not of this contact.
+    #[test]
+    fn a_spot_that_does_not_match_the_contact_names_no_park() {
+        let pota = [ft8_spot("POTA", "US-0001", 60)];
+        let contact =
+            |band, mode, ago| park_of_contact(&[("POTA", &pota)], "K1ABC", band, mode, ago);
+        assert_eq!(
+            contact("20m", "FT8", 0),
+            named("POTA", "US-0001"),
+            "control"
+        );
+        assert_eq!(contact("40m", "FT8", 0), None, "another band");
+        let on_phone = [live_spot("POTA", "K1ABC", "US-0001", 60)]; // 14.285 SSB
+        assert_eq!(park_of(&[("POTA", &on_phone)]), None, "spotted on phone");
+        // Too old, by the hour the board keeps an activation for.
+        let old = [ft8_spot("POTA", "US-0001", crate::OTA_ACTIVE_SECS + 60)];
+        assert_eq!(park_of(&[("POTA", &old)]), None, "over an hour old");
+        let recent = [ft8_spot("POTA", "US-0001", crate::OTA_ACTIVE_SECS - 60)];
+        assert_eq!(park_of(&[("POTA", &recent)]), named("POTA", "US-0001"));
+        // Logged late: the spot came after the contact, so it may be the activator's next park.
+        assert_eq!(contact("20m", "FT8", 1_800), None, "spotted since");
+        // No time on the spot: it cannot say.
+        let mut untimed = ft8_spot("POTA", "US-0001", 60);
+        untimed.spot_time_unix = None;
+        assert_eq!(park_of(&[("POTA", &[untimed])]), None, "no spot time");
+        // A feed that stopped answering over ten minutes ago, as for the board's chip.
+        let cache = hunter_cache(&[("POTA", &pota)]);
+        let now = crate::now_unix();
+        cache.lock().unwrap().get_mut("POTA").unwrap().0 = now - 601;
+        let asked = tempo_app::station::ContactForPark {
+            call: "K1ABC",
+            band: "20m",
+            mode: "FT8",
+            ended_unix: now as u64,
+        };
+        assert_eq!(crate::spotted_park_at_log(&cache, asked, now), None);
+    }
+
+    /// A spot that says QRT is the activator signing off, and it is the freshest spot of them.
+    /// Whoever closes and then calls CQ from home is not at the park.
+    #[test]
+    fn a_station_that_signed_off_names_no_park() {
+        let said = |program: &str, reference: &str, age: i64, comment: &str| {
+            let mut sp = ft8_spot(program, reference, age);
+            sp.comment = Some(comment.into());
+            sp
+        };
+        for comment in [
+            "QRT",
+            "qrt tnx all",
+            "FT8, QRT.",
+            "[SOTA Spotter] Now QRT/73",
+        ] {
+            for (program, reference) in [
+                ("POTA", "US-0001"),
+                ("SOTA", "W7A/MN-001"),
+                ("WWFF", "KFF-0001"),
+            ] {
+                let row = [said(program, reference, 60, comment)];
+                assert_eq!(park_of(&[(program, &row)]), None, "{program} {comment}");
+            }
+        }
+        // SOTA's feed keeps the summit's earlier spots beside the sign-off.
+        let summit = [
+            said("SOTA", "W7A/MN-001", 60, "QRT"),
+            said("SOTA", "W7A/MN-001", 600, "calling CQ"),
+        ];
+        assert_eq!(park_of(&[("SOTA", &summit)]), None, "spotted earlier");
+        // Closed in one programme's list, they have closed in the other's older spot too.
+        let park = [said("POTA", "US-0001", 600, "")];
+        let closed = [said("SOTA", "W7A/MN-001", 60, "QRT")];
+        assert_eq!(park_of(&[("POTA", &park), ("SOTA", &closed)]), None);
+        // A sign-off with no time of its own could be the latest word.
+        let mut untimed = said("SOTA", "W7A/MN-001", 60, "QRT");
+        untimed.spot_time_unix = None;
+        assert_eq!(park_of(&[("POTA", &park), ("SOTA", &[untimed])]), None);
+        // CONTROLS: spotted again since is on the air again, at that place and no other; and the
+        // letters inside another word are no sign-off.
+        let back = [
+            said("POTA", "US-0001", 600, "QRT"),
+            said("POTA", "US-0002", 60, "back on"),
+        ];
+        assert_eq!(park_of(&[("POTA", &back)]), named("POTA", "US-0002"));
+        // Back on another band: the spot they ended is not the contact's, with the new park's name.
+        let mut elsewhere = said("POTA", "US-0002", 60, "");
+        elsewhere.freq_khz = 7_074.0;
+        let moved = [said("POTA", "US-0001", 600, "QRT"), elsewhere];
+        assert_eq!(park_of(&[("POTA", &moved)]), None);
+        for comment in ["", "QRTX 5", "QRV FT8"] {
+            let row = [said("POTA", "US-0001", 60, comment)];
+            assert_eq!(
+                park_of(&[("POTA", &row)]),
+                named("POTA", "US-0001"),
+                "{comment}"
+            );
+        }
+    }
+
+    /// The same operator signing from another country or at sea is somewhere else.
+    #[test]
+    fn the_same_operator_elsewhere_takes_no_park() {
+        let at = |spotted: &str, worked: &str| {
+            let mut sp = ft8_spot("POTA", "US-0001", 60);
+            sp.activator = spotted.into();
+            park_of_contact(&[("POTA", &[sp])], worked, "20m", "FT8", 0)
+        };
+        for elsewhere in [
+            "KH6/K1ABC",
+            "VE3/K1ABC",
+            "K1ABC/VE3",
+            "K1ABC/MM",
+            "K1ABC/AM",
+        ] {
+            assert_eq!(at("K1ABC", elsewhere), None, "worked as {elsewhere}");
+            assert_eq!(at(elsewhere, "K1ABC"), None, "spotted as {elsewhere}");
+            assert_eq!(at(elsewhere, elsewhere), named("POTA", "US-0001"), "both");
+        }
+        assert_eq!(at("KH6/K1ABC", "VE3/K1ABC"), None);
+        for same in ["K1ABC/P", "K1ABC/7", "K1ABC/M", "K1ABC/QRP", "<K1ABC>"] {
+            assert_eq!(at("K1ABC", same), named("POTA", "US-0001"), "{same}");
+            assert_eq!(at(same, "K1ABC/P"), named("POTA", "US-0001"), "{same}");
+        }
+    }
+
+    /// A feed that stopped answering cannot name a park, and the one it last had still says the
+    /// station is at two.
+    #[test]
+    fn a_stopped_feed_still_makes_two_references() {
+        let park = [ft8_spot("POTA", "US-0001", 900)];
+        let summit = [ft8_spot("SOTA", "W7A/MN-001", 900)];
+        let cache = hunter_cache(&[("POTA", &park), ("SOTA", &summit)]);
+        let now = crate::now_unix();
+        cache.lock().unwrap().get_mut("SOTA").unwrap().0 = now - 601;
+        let ask = || {
+            let asked = tempo_app::station::ContactForPark {
+                call: "K1ABC",
+                band: "20m",
+                mode: "FT8",
+                ended_unix: now as u64,
+            };
+            crate::spotted_park_at_log(&cache, asked, now).map(|p| (p.program, p.reference))
+        };
+        assert_eq!(ask(), None);
+        // CONTROL: once that spot is over an hour old it says nothing.
+        cache.lock().unwrap().get_mut("SOTA").unwrap().1[0].spot_time_unix =
+            Some(now - crate::OTA_ACTIVE_SECS - 1);
+        assert_eq!(ask(), named("POTA", "US-0001"));
+    }
+
+    /// The contact's state comes from the park the spot names, as a hunt's does.
+    #[test]
+    fn the_spots_park_brings_its_state() {
+        let mut sp = ft8_spot("POTA", "US-0001", 60);
+        sp.states = vec!["US-ND".into()];
+        let now = crate::now_unix();
+        let asked = tempo_app::station::ContactForPark {
+            call: "K1ABC",
+            band: "20m",
+            mode: "FT8",
+            ended_unix: now as u64,
+        };
+        let found = crate::spotted_park_at_log(&hunter_cache(&[("POTA", &[sp])]), asked, now);
+        assert_eq!(found.expect("the park").places, ["US-ND"]);
+    }
+
+    /// The launch hands the engine this reading (source-scanned: the launch runs in no test).
+    #[test]
+    fn the_launch_gives_the_engine_the_spotted_park() {
+        let src = include_str!("lib.rs");
+        let start = src
+            .find("eng.set_iota_at_log(spot_iota_at_log")
+            .expect("the launch");
+        let wired = "eng.set_park_at_log(move |contact| spotted_park_at_log(";
+        assert!(src[start..start + 600].contains(wired));
     }
 
     /// THE LIVE CRASH, through the board's own body (2026-09-23, on 1.13.0 and 1.14.0): POTA's
@@ -76253,7 +77253,8 @@ mod tests {
     fn a_contact_logged_without_the_park_hides_nothing() {
         // THE GAP, pinned so it is a decision rather than a surprise: only a contact carrying
         // the park counts, because only that one is a hunt POTA will credit. HUNT, the map
-        // and the Needed board's Work tag it; a contact logged any other way does not.
+        // and the Needed board's Work tag it, and an FT contact takes the one park its station is
+        // spotted at (`spotted_park_at_log`); a contact logged any other way does not.
         let e = logged_with("K1ABC", None, HIDE_NOON - 60);
         assert!(!hunted_today(&e, &ota_spot("K1ABC", "US-0001"), HIDE_NOON));
     }

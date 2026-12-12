@@ -16,6 +16,7 @@ import { pointedTo } from './rotorPointAt'
 import { t } from '../i18n'
 import { fmtDistanceKm, useUnits } from '../units'
 import { useRovingList } from '../useRovingList'
+import { FlagMark } from './FlagMark'
 import { PaneCloseButton } from './panes/PaneCloseButton'
 import { RecallCardPopover } from './RecallCardPopover'
 import { useCallback, useState } from 'react'
@@ -35,6 +36,9 @@ interface Props {
   state?: string | null
   grid?: string | null
   country?: string | null
+  /** The call's DXCC entity, by its cty.dat name: the one its flag is found by. `country` is the
+   *  callbook's own spelling. */
+  entity?: string | null
   /** Callbook profile photo URL (QRZ/HamQTH). When present, replaces the initials avatar. */
   image?: string | null
   /** Operator's own Maidenhead grid: the distance/bearing line says when it is only a square. */
@@ -196,7 +200,7 @@ export function recallCardClass(bounded?: boolean, kept?: boolean, board?: boole
 }
 
 export function RecallPanel(props: Props) {
-  const { call, band, name, qth, state, grid, country, image, myGrid, hist, newEntity, newBandSlot, newModeSlot, contestDupe = 'none', contestLogsDupes = false, contestDupeByBand = true, activating = false, potaDupe = null, hasLookup = true, bounded = false, kept = false, board = false, line = false, onOpenLog, latestNote, historyNotice, calling, onShowCall, onRemove, hideNote, paneTitle, grip, full = false } = props
+  const { call, band, name, qth, state, grid, country, entity, image, myGrid, hist, newEntity, newBandSlot, newModeSlot, contestDupe = 'none', contestLogsDupes = false, contestDupeByBand = true, activating = false, potaDupe = null, hasLookup = true, bounded = false, kept = false, board = false, line = false, onOpenLog, latestNote, historyNotice, calling, onShowCall, onRemove, hideNote, paneTitle, grip, full = false } = props
   const units = useUnits()
   const c = call.trim()
   const cu = c.toUpperCase()
@@ -454,6 +458,7 @@ export function RecallPanel(props: Props) {
                 {nm || cu}
               </span>
               {nm && <span className="recall-call mono">{cu}</span>}
+              <FlagMark call={cu} entity={entity} named={ctry !== entity} />
               {ctry && (
                 <span className="recall-line-country" title={ctry}>
                   {ctry}
@@ -505,6 +510,7 @@ export function RecallPanel(props: Props) {
               {nm || cu}
             </span>
             {nm && <span className="recall-call mono">{cu}</span>}
+            <FlagMark call={cu} entity={entity} named={ctry !== entity} />
             {/* In the rail the badges join the name's row, after the call: beside the whole head they took up
                 to 42% of a ~260 px card and squeezed the name to a word a line. The row wraps, so on a wide
                 card they sit beside the call and add no height; on a narrow one they wrap under the name. */}

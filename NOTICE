@@ -925,6 +925,28 @@ SHA-256). None of these textures is a map-tile service; all are bundled offline.
 (<https://github.com/HB9HIL/hamradio-zones-geojson>), **MIT** (© 2024 HB9HIL);
 the license text ships beside it (`cqzones.LICENSE.txt`).
 
+### Country flags (Twemoji)
+The country flag pictures, `ui/src/assets/flags/flag-*.svg` (248 files), are from **Twemoji**
+(<https://github.com/jdecked/twemoji>), release **v17.0.3**, commit
+`b6b55fef1e8636b540a6d016a4729ca8cdf2e60b`, folder `assets/svg/`. Copyright (c) 2014–2021 Twitter;
+copyright (c) 2022–present Jason Sofonia & Justine De Caires; and the other Twemoji contributors.
+
+License: **Creative Commons Attribution 4.0 International** (SPDX: `CC-BY-4.0`,
+<https://creativecommons.org/licenses/by/4.0/>). Upstream's README applies it to the graphics
+("Graphics licensed under CC-BY 4.0"); its MIT licence is for its code, none of which is here. The
+SVG files themselves carry no licence header. Upstream's copy of the licence, with its disclaimer of
+warranties, is `licenses/ui/TWEMOJI-GRAPHICS-LICENSE.txt`; every installer carries it
+(`resources/ui/`), and Settings ▸ Licenses shows it with the credit.
+
+Changes: the files are renamed, by flag code instead of Unicode code points, and only the flags
+Nexus maps to a DXCC entity are included. Their contents are upstream's, byte for byte.
+
+The flags are artwork beside the program, not part of its code: they stay under CC BY 4.0, and
+Nexus's GPL-3.0-only terms put no restriction on them. The Free Software Foundation lists CC BY 4.0
+as compatible with every version of the GNU GPL
+(<https://www.gnu.org/licenses/license-list.html#ccby>). No endorsement of Nexus by Twitter or by the
+Twemoji project is implied.
+
 ### World Magnetic Model coefficients (WMM2025)
 `crates/propagation/data/WMM_2025.COF` is the official WMM2025 coefficient
 file produced by NOAA/NCEI and the British Geological Survey. As a work of
@@ -1312,7 +1334,7 @@ Scheduler and Lucide notices. They travel in the desktop resources and the
 hosted browser's `remote-licenses.txt`, alongside COPYING and this NOTICE.
 The hosted Nexus workspace also carries the existing UI dependencies listed below.
 Its build derives their license texts from the modules present in the browser
-chunks and includes the CQ-zone data's MIT notice. Radix's published leaf packages
+chunks and includes the CQ-zone data's MIT notice and the country flags' CC BY 4.0 licence. Radix's published leaf packages
 omit the monorepo LICENSE; that MIT text (© 2022 WorkOS) is retained in
 `licenses/remote/RADIX-LICENSE.txt`, from <https://github.com/radix-ui/primitives>.
 The locked Radix packages declare MIT and that repository; not all published npm
@@ -1584,7 +1606,8 @@ The web UI (`ui/`, Vite + React + TypeScript) depends on:
 
 The license texts of every package in the desktop app's bundle, those above and the packages
 they depend on, travel in every installer as `resources/ui/THIRD-PARTY.txt`
-(`licenses/ui/THIRD-PARTY.txt` in this repository), after the CQ-zone data's MIT notice, and
+(`licenses/ui/THIRD-PARTY.txt` in this repository), after the CQ-zone data's MIT notice and
+the country flags' CC BY 4.0 licence, and
 Settings ▸ Licenses shows them. The desktop build derives them from the modules present in its
 bundle, as the hosted browser's build does, and stops when a package has none; CI fails when the
 installed copy falls behind the bundle. One of them, **h3-js** (a dependency of three-globe), is

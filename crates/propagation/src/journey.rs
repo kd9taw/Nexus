@@ -413,7 +413,7 @@ pub fn model(
     power_w: Option<f64>,
     streak_enabled: bool,
 ) -> JourneyModel {
-    let my_entity = dxcc::resolve(my_call).map(|i| i.entity);
+    let my_entity = dxcc::resolve_home(my_call).map(|i| i.entity);
     let my_ll = my_grid.and_then(maidenhead_to_latlon);
     let d = derive(qsos, my_entity, my_ll);
 
@@ -1454,6 +1454,15 @@ mod tests {
         assert_eq!(dxcc.next_rung.as_ref().unwrap().target, 1);
         // Next milestone is the most attainable (a 1-target rung).
         assert_eq!(j.next_milestone.as_ref().unwrap().remaining, 1);
+    }
+
+    /// An operator signing /MM is in no entity, and a home station is still no DX to them.
+    #[test]
+    fn a_home_contact_is_no_first_dx_for_an_operator_at_sea() {
+        let qsos = vec![us("W1AW", "CT", 1_700_000_000)];
+        let j = compute(&qsos, "W9XYZ/MM", Some("EN61"), None, false, 1_700_001_000);
+        let dx = j.firsts.iter().find(|f| f.id == "first-dx").unwrap();
+        assert!(!dx.unlocked);
     }
 
     #[test]

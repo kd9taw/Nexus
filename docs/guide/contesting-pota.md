@@ -785,6 +785,10 @@ when you log it, and **Clear** on the log line clears both. An FT8, FT4 or RTTY
 activator clicked there still sets a hunt, because the hunt is how its park
 reaches the contact.
 
+An FT8 or FT4 contact with no hunt pending for its station is tagged too, when that station is
+spotted at just one park or summit on the contact's band: see
+[the Needed board](needed-dx.md#every-need-tag-and-its-priority).
+
 ### The Activation pane
 
 While you activate (**I'm activating** on POTA / SOTA), the **Activation** box shows:

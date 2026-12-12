@@ -4950,6 +4950,9 @@ export interface DupeRule {
 export interface ContestLocationWarning {
   typed: string
   hints: string[]
+  /** The DXCC entity the station's own call is in (cty.dat's spelling, `Mexico` for a Mexican
+   *  call), so the words name the right country. Absent from an older engine. */
+  entity?: string
 }
 
 export interface FieldDayStatus {
@@ -5508,7 +5511,7 @@ export interface DecodeLoad {
   tier: Tier
   /** The JTDX-style preset the last pass ran; absent for the standard decoder. */
   preset?: JtdxPreset
-  /** The CPU guard had stepped that preset down from the one chosen. */
+  /** The decoder had stepped that preset down from the one chosen. */
   steppedDown?: boolean
   /** Decoder threads the last pass ran on, and the computer's logical cores. */
   threads: number
@@ -7181,6 +7184,9 @@ export interface AppSnapshot {
    *  the operator logs, or one held for the popup, leaves it alone. The log prompt's sound plays
    *  on change (`useLogPromptSound`). */
   autoLoggedTick?: number
+  /** The last contact logged with the park or summit its station's live spot named; `tick` moves
+   *  with each. Absent until there is one. */
+  spottedParkLogged?: { tick: number; call: string; program: string; reference: string } | null
   /** Bumped on every band change, by any route (a move within one band never bumps it). The
    * cockpits clear their call boxes on change: the FT8/FT4 DX call and grid, the JS8 To box,
    * the JTTY Call box and the log strip's un-logged call. */

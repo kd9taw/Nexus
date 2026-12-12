@@ -69,9 +69,13 @@ export function ContestPickList({
   const offered = useContestEntries()
   const now = Date.now() / 1000
   const groups = groupContests(offered, mine, windows, now, query, exclude)
+  const listed = groups.flatMap((g) => g.rows)
   // A row this build is too old for is never the one Enter takes.
-  const first = groups.flatMap((g) => g.rows).find((r) => !r.needsBuild)
+  const first = listed.find((r) => !r.needsBuild)
   const typed = query.trim()
+  // Roving: the rows are ONE Tab stop, the row last focused, else the picked one, else the first.
+  const [focused, setFocused] = useState<string | null>(null)
+  const stop = [focused, value].find((id) => id && listed.some((r) => r.id === id)) ?? first?.id
 
   const rowEls = () => [...(root.current?.querySelectorAll<HTMLButtonElement>('button[role="radio"]') ?? [])]
   const go = (el: HTMLElement | null | undefined) => {
@@ -127,7 +131,8 @@ export function ContestPickList({
         role="radio"
         aria-checked={on}
         aria-disabled={tooNew || undefined}
-        tabIndex={roving ? -1 : undefined}
+        tabIndex={roving ? (r.id === stop ? 0 : -1) : undefined}
+        onFocus={roving ? () => setFocused(r.id) : undefined}
         className={`contest-setup-pick${on ? ' sel' : ''}${tooNew ? ' needs-build' : ''}`}
         onClick={() => {
           if (!tooNew) onPick(r.id)
@@ -156,8 +161,9 @@ export function ContestPickList({
         autoComplete="off"
         spellCheck={false}
       />
-      {/* The rows' own box: a host that floats the list scrolls this and keeps the search box in place. */}
-      <div className="contest-pick-rows">
+      {/* The rows' own box: a host that floats the list scrolls this and keeps the search box in place.
+          Never a Tab stop of its own (Chrome makes a scroller one when no child of it is). */}
+      <div className="contest-pick-rows" tabIndex={-1}>
       {typed && !first && (
         <div className="contest-pick-none" role="status">
           <p>{t('contestPick.noMatch', { query: typed })}</p>

@@ -128,7 +128,11 @@ function firedSince(mark: number): string[] {
   return bridgeCalls
     .slice(mark)
     .filter((c) => TX_VERBS.has(c.cmd))
-    .map((c) => (c.args && Object.keys(c.args).length > 0 ? `${c.cmd} ${JSON.stringify(c.args)}` : c.cmd))
+    .map(({ cmd, args = {} }) => {
+      // A transmit call's number (`api.numbered`) says which call it was, not what it asked for.
+      const said = JSON.stringify({ ...args, page: undefined, nth: undefined })
+      return said === '{}' ? cmd : `${cmd} ${said}`
+    })
 }
 const mark = (): number => bridgeCalls.length
 

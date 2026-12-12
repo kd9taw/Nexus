@@ -295,4 +295,11 @@ fn the_geographys_home_is_the_entity_a_contact_from_it_counts_toward() {
     g.add("DL1ABC", RecordFields::default());
     let s = g.summary();
     assert_eq!((s.domestic, s.dx), (1, 1));
+
+    // An operator at sea, whose contacts are in no entity, keeps their home.
+    let mut g = LogStatsAccumulator::new("W1AW/MM");
+    g.add("K1ABC", RecordFields::default());
+    g.add("DL1ABC", RecordFields::default());
+    let s = g.summary();
+    assert_eq!((s.domestic, s.dx), (1, 1));
 }

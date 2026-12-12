@@ -171,6 +171,46 @@ const ROW = `(() => {
     tableSideways: table.querySelector('.log-scroll').scrollWidth > table.querySelector('.log-scroll').clientWidth + 1,
   }
 })()`
+/** The Country cells on screen, scrolled through the whole log: how many flags are drawn, each name that is cut
+ *  though it would fit its cell with no flag beside it, each flag drawn in part, each name that starts right of the
+ *  cells' left edge ("lead", their inner offset, is the least of them), the rows' heights (the day
+ *  bands' own rows left out), and what the page asked the network for meanwhile. */
+const FLAGS = `(async () => {
+  performance.setResourceTimingBufferSize(5000)
+  const before = performance.getEntriesByType('resource').length
+  const s = document.querySelector('.log-scroll')
+  const cutBy = [], partial = [], starts = [], undrawn = [], heights = new Set(), seen = new Set(), drawn = new Set()
+  for (let i = 0; i < 200; i++) {
+    for (const row of document.querySelectorAll('.logbook-row:not(.head):not(.placeholder)')) {
+      if (!row.dataset.day) heights.add(Math.round(row.getBoundingClientRect().height * 10) / 10)
+      const cell = row.querySelector('.log-country'), name = cell?.textContent
+      if (!cell || seen.has(name)) continue
+      seen.add(name)
+      const all = document.createRange(); all.selectNodeContents(cell.querySelector('.flag-line-text') ?? cell.querySelector('button') ?? cell)
+      starts.push([name, Math.round((all.getBoundingClientRect().left - cell.getBoundingClientRect().left) * 10) / 10])
+      const mark = cell.querySelector('.flag-mark'), text = cell.querySelector('.flag-line-text')
+      if (!mark) continue
+      const r = document.createRange(); r.selectNodeContents(text)
+      if (text.scrollWidth > text.clientWidth && r.getBoundingClientRect().width <= cell.getBoundingClientRect().width - 1) cutBy.push(name)
+      const b = mark.getBoundingClientRect(), p = mark.querySelector('img').getBoundingClientRect()
+      const whole = p.left >= b.left - 0.5 && p.right <= b.right + 0.5 && p.top >= b.top - 0.5 && p.bottom <= b.bottom + 0.5
+      const gone = p.top >= b.bottom - 0.5
+      if (whole && p.width > 4) drawn.add(name)
+      else if (!gone) partial.push(name)
+      else undrawn.push(name + ' ' + Math.round(cell.getBoundingClientRect().right - r.getBoundingClientRect().right))
+    }
+    const at = s.scrollTop
+    s.scrollTop += s.clientHeight * 0.8
+    await new Promise((ok) => setTimeout(ok, 30))
+    if (s.scrollTop === at) break
+  }
+  // And back up: a row drawn again must ask for nothing.
+  for (; s.scrollTop > 0; await new Promise((ok) => setTimeout(ok, 30))) s.scrollTop -= s.clientHeight * 0.8
+  const asked = [...new Set(performance.getEntriesByType('resource').slice(before).map((e) => e.name).filter((n) => !n.startsWith('data:')))]
+  const lead = Math.min(...starts.map(([, x]) => x))
+  const indented = starts.filter(([, x]) => x - lead > 0.5).map(([n, x]) => n + ' by ' + (x - lead).toFixed(1) + ' px')
+  return { names: seen.size, drawn: drawn.size, undrawn, cutBy, indented, partial, heights: [...heights], asked }
+})()`
 /** The row sweep: the window's own zoom at 1366×768 at 175 % and at the top, the app's 100 % at both ends of the
  *  floor screen, and 1366×768 at the OS's 125 % (1092 px, the row nearest the 1024 px edge of the call/date/time
  *  contract, scanFaults). The 150 % rows are the effective windows of the OS's (or, before the comfort-floor ceiling,
@@ -671,6 +711,36 @@ try {
   console.log(`logbook-probe: 20,000 contacts while scrolling: ${JSON.stringify(perf)}`)
   if (!perf || perf.maxRows > 80) red(`a 20,000-contact log rendered ${perf?.maxRows} rows at once — it is not virtualised`)
   await big.close()
+  // THE COUNTRY FLAGS: a flag is drawn whole or not at all, cuts no country's name, moves none out of line, makes no row taller, and asks the
+  // network for nothing.
+  for (const size of [LAPTOP, FHD]) {
+    const page = await open(size, '?n=400&flags=1&zoom=1')
+    const f = await page.evaluate(FLAGS)
+    console.log(`logbook-probe: country flags, window ${size.name}: ${JSON.stringify(f)}`)
+    if (!f || f.drawn < 50) red(`${size.name}: only ${f?.drawn} country flags are drawn`)
+    if (f?.cutBy.length) red(`${size.name}: a flag cuts the name of ${f.cutBy.join(', ')}`)
+    if (f?.partial.length) red(`${size.name}: a flag is drawn in part for ${f.partial.join(', ')}`)
+    if (f?.indented.length) red(`${size.name}: the Country names do not line up: ${f.indented.join(', ')}`)
+    if (f && f.heights.length !== 1) red(`${size.name}: rows with and without a flag are ${f.heights.join(' / ')} px tall`)
+    if (f?.asked.length) red(`${size.name}: scrolling the log asks the network for ${f.asked.slice(0, 3).join(', ')}`)
+    await page.close()
+  }
+  const greedy = await open(LAPTOP, '?n=400&flags=1&zoom=1&control=greedyflag')
+  const gf = await greedy.evaluate(FLAGS)
+  console.log(`logbook-probe: CONTROL flags that always take their room, window ${LAPTOP.name}: ${gf?.cutBy.length} names cut`)
+  if (!gf?.cutBy.length) {
+    console.error('logbook-probe: CONTROL FAILED — flags that always take their room cut no name; the check cannot fail')
+    code = code || 1
+  }
+  await greedy.close()
+  const leading = await open(LAPTOP, '?n=400&flags=1&zoom=1&control=leadingflag')
+  const lf = await leading.evaluate(FLAGS)
+  console.log(`logbook-probe: CONTROL flags before their names, window ${LAPTOP.name}: ${lf?.indented.length} names out of line`)
+  if (!lf?.indented.length) {
+    console.error('logbook-probe: CONTROL FAILED — flags before their names move no name out of line; the check cannot fail')
+    code = code || 1
+  }
+  await leading.close()
   const thin = await open(FHD, '?sat=1&zoom=1&control=thin')
   const tm = await thin.evaluate(ROW)
   console.log(`logbook-probe: CONTROL the old 22 px row buttons, window 1920×1080: ${JSON.stringify(tm?.controls?.map((c) => `${c.text} ${c.w}×${c.h}`))}`)

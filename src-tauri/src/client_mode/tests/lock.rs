@@ -60,10 +60,20 @@ fn a_lock_here_is_the_same_held_press_on_stop_road() {
         "one hold a re-assertion, none of its own"
     );
     assert!(shack.sent().is_empty(), "{:?}", shack.sent());
-    assert!(ask(&s.main, "set_ptt", json!({"on": false})).is_ok());
+    assert!(ask(
+        &s.main,
+        "set_ptt",
+        json!({"on": false, "page": "a", "nth": 7})
+    )
+    .is_ok());
     eventually("the release", || end.presses().len() >= 4);
     assert_eq!(end.presses()[3], Up::Release { press: 1 });
     assert_eq!(shack.sent(), ["set_ptt"], "the off half on the link");
+    assert_eq!(
+        lock(&shack.sent)[0].1,
+        json!({"on": false}),
+        "the page's number went on the link"
+    );
     assert!(hold(&s, false).is_ok());
     eventually("the next Lock", || end.presses().len() >= 5);
     assert_eq!(end.presses()[4], Up::Hold { press: 2, stops: 1 });

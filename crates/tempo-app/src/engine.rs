@@ -241,6 +241,8 @@ mod experience_level_tests;
 mod ft4_jtdx_tests;
 #[cfg(test)]
 mod jtdx_calls_tests;
+#[cfg(test)]
+mod jtdx_custom_tests;
 /// Each radio's own keying lines, keyers, devices, ports and power caps.
 #[cfg(test)]
 mod per_radio_station_tests;
@@ -257,6 +259,8 @@ mod session_tests;
 #[cfg(test)]
 mod skip_tx1_tests;
 pub mod slices;
+#[cfg(test)]
+mod spotted_park_tests;
 #[cfg(test)]
 mod stop_hold_tests;
 /// Decodes streamed from a running FT8/FT4 pass: each folds once, at once, and the screen keeps
@@ -345,6 +349,7 @@ pub fn place_state(place: &str) -> &str {
 }
 
 use self::remote_logging::{GridSource, HeldQso};
+use crate::station::SpottedPark;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -1732,23 +1737,39 @@ static HARQ_RESET_OWED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// pass starts at 14.40 s (50 half-symbols); 2.1 s later is 1.5 s into the next period. A late FT8
 /// over stays on the slot clock and skips what has gone by, so one keyed then, or switched in
 /// mid-over, has lost only sync tones: the first of its message starts 1.62 s in. Past it the
-/// pass is said to be late and, under Easy, Keen and Ludicrous, nothing else changes but the depth
-/// of a pass the key waits behind ([`Engine::adaptive_step`]); Custom's CPU guard steps down at it.
+/// pass is said to be late and nothing else changes but the depth of a pass the key waits behind
+/// ([`Engine::adaptive_step`]).
 /// WSJT-X's own multithreaded decoder, started at 14.11 s, is done in about a second on a desktop.
 pub const JTDX_FULL_PASS_BUDGET: std::time::Duration = std::time::Duration::from_millis(2_100);
 
-/// How long a full pass under Easy, Keen or Ludicrous may take before it counts toward stepping the
-/// preset down ([`crate::adaptive::KeptPreset`]): 5.4 s into the next period, 6.4 s before that
+/// How long a JTDX-style full pass may take before it counts toward stepping the preset down ([`crate::adaptive::KeptPreset`]): 5.4 s into the next period, 6.4 s before that
 /// period's early pass needs the decoder.
 pub const JTDX_STEP_DOWN_LIMIT: std::time::Duration = std::time::Duration::from_secs(6);
 
-/// What a JTDX-style FT8 full pass ran: the preset, for the CPU guard, and under Easy, Keen or
-/// Ludicrous the controller's plan for it with the preset chosen when it was planned
-/// ([`Engine::adaptive_plan`]).
+/// What a JTDX-style full pass runs: the preset, and the knobs it sets there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct JtdxPlan {
+    preset: crate::settings::JtdxPreset,
+    knobs: crate::settings::JtdxCustom,
+}
+
+/// What a JTDX-style FT8 full pass ran, and the preset chosen in Settings when it was planned.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct JtdxRan {
-    preset: crate::settings::JtdxPreset,
-    adaptive: Option<(crate::settings::JtdxPreset, crate::adaptive::PassPlan)>,
+    chosen: crate::settings::JtdxPreset,
+    plan: JtdxPlan,
+}
+
+/// The controller rung a preset is; `None` for Custom, whose knobs are the operator's own.
+fn preset_rung(p: crate::settings::JtdxPreset) -> Option<crate::adaptive::Rung> {
+    use crate::adaptive::Rung;
+    use crate::settings::JtdxPreset;
+    match p {
+        JtdxPreset::Easy => Some(Rung::Easy),
+        JtdxPreset::Keen => Some(Rung::Keen),
+        JtdxPreset::Ludicrous => Some(Rung::Ludicrous),
+        JtdxPreset::Custom => None,
+    }
 }
 
 /// The preset a controller rung is: under a chosen preset it settles only on Easy, Keen and
@@ -1770,8 +1791,12 @@ struct AdaptiveCtl {
     chosen: crate::settings::JtdxPreset,
     /// The preset the passes run.
     kept: crate::adaptive::KeptPreset,
-    /// The deepest a pass the key waits behind may run ([`Engine::key_wait_plan`]).
-    key_wait: crate::adaptive::AdaptiveState,
+    /// The deepest a pass the key waits behind may run ([`Engine::key_wait_plan`]); `None` under
+    /// Custom, whose knobs are no rung of the ladder.
+    key_wait: Option<crate::adaptive::AdaptiveState>,
+    /// Under Custom: a counted pass ran past [`JTDX_FULL_PASS_BUDGET`], so a pass the key waits
+    /// behind runs Easy until the operator picks a preset.
+    custom_waits_on_easy: bool,
 }
 
 /// The same for the FT8 a7 table.
@@ -2679,10 +2704,10 @@ pub struct DecodeJob {
     /// The JTDX-style decoder's request for FT8's full pass ([`Engine::jtdx_request`]), or
     /// `None` for the standard decoder. Native branch only.
     jtdx: Option<modes::JtdxRequest>,
-    /// What `jtdx` was resolved from, for the CPU guard or the controller.
+    /// What `jtdx` was resolved from, for the controller.
     jtdx_preset: Option<JtdxRan>,
     /// What `jtdx` runs instead when the key waits behind this pass ([`DecodeJob::deferred`]).
-    key_wait: Option<crate::adaptive::PassPlan>,
+    key_wait: Option<JtdxPlan>,
     /// This is a full pass whose cost is measured and shown ([`crate::decode_load`]), and what it
     /// runs; `None` for every other pass. Read by nothing that decides anything.
     measure: Option<crate::decode_load::PassSpec>,
@@ -2774,21 +2799,16 @@ impl DecodeJob {
         let Some(plan) = self.key_wait else {
             return self;
         };
-        let preset = rung_preset(plan.rung);
-        let knobs = plan.rung.knobs(plan.threads);
         if let Some(j) = self.jtdx.as_mut() {
-            j.knobs = knobs.into();
+            j.knobs = plan.knobs.into();
         }
         if let Some(ran) = self.jtdx_preset.as_mut() {
-            ran.preset = preset;
-            if let Some((_, ran)) = ran.adaptive.as_mut() {
-                *ran = plan;
-            }
+            ran.plan = plan;
         }
         if let Some(m) = self.measure.as_mut().filter(|m| m.preset.is_some()) {
-            m.preset = Some(preset);
+            m.preset = Some(plan.preset);
             if m.tier == Tier::Ft8 {
-                m.threads = modes::jtdx::threads_for(knobs.threads).max(1) as u32;
+                m.threads = modes::jtdx::threads_for(plan.knobs.threads).max(1) as u32;
             }
         }
         self
@@ -2858,8 +2878,8 @@ pub struct DecodeResult {
     /// the result, and hands them to the import. A contained panic carries none: what the source
     /// holds stays there for the next decode.
     logged_adif: Vec<String>,
-    /// How long the JTDX-style decoder's full pass took, and what it ran, for the CPU guard or
-    /// the controller ([`Engine::apply_decode_result`]); `None` for every other pass.
+    /// How long the JTDX-style decoder's full pass took, and what it ran, for the controller
+    /// ([`Engine::apply_decode_result`]); `None` for every other pass.
     jtdx_took: Option<(std::time::Duration, JtdxRan)>,
     /// A measured full pass's cost ([`DecodeJob::measure`]), for the readout; `None` for every
     /// other pass and for a contained panic.
@@ -2966,7 +2986,7 @@ impl modes::DecodeSink for JobSink<'_> {
 }
 
 impl DecodeResult {
-    /// This result as if its JTDX-style full pass had taken `took` (the CPU guard's input): how a
+    /// This result as if its JTDX-style full pass had taken `took` (the controller's input): how a
     /// test injects a slow decode.
     #[cfg(any(test, feature = "test-util"))]
     pub fn with_jtdx_took(mut self, took: std::time::Duration) -> Self {
@@ -3334,7 +3354,7 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
             src.decode_streaming(&req, pass.a7_final(), &mut sink)
         }
     };
-    // The CPU guard's measurement: the JTDX-style full pass, start to finish.
+    // The controller's measurement: the JTDX-style full pass, start to finish.
     let jtdx_preset = jtdx_preset.filter(|_| jtdx.is_some() && pass == DecodePass::Boundary);
     // The readout's measurement, and the screen probes beside it ([`crate::screen_probe`]): they
     // only watch. Native passes only: a companion's decodes arrive over UDP. A full pass opens the
@@ -3663,6 +3683,32 @@ pub const MAX_UPLOAD_RETRIES: u8 = 20;
 /// of held records. Past it the oldest WAITING contact is logged rather than dropped: the
 /// ruling is that no contact is lost.
 pub const PENDING_LOG_QUEUE_CAP: usize = 64;
+
+/// How many pages' last PTT release is kept ([`Engine::set_ptt_from_page`]).
+const PTT_PAGES: usize = 64;
+
+/// How many pages' last stops are kept ([`Engine::note_stop_from_page`]).
+const STOP_PAGES: usize = 64;
+
+/// A stop the page numbers, as it reaches [`Engine::note_stop_from_page`]; each start names the
+/// ones that would have stopped it ([`Engine::stopped_since`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageStop {
+    /// Stop TX ([`Engine::halt_tx`]).
+    Halt,
+    /// CW's Esc ([`Engine::stop_cw`]).
+    Cw,
+    /// The voice keyer's Stop ([`Engine::stop_voice`]).
+    Voice,
+    /// Tune released ([`Engine::set_tune`]).
+    TuneOff,
+    /// TX Off ([`Engine::set_tx_enabled_by_operator`]).
+    TxOff,
+}
+
+impl PageStop {
+    const COUNT: usize = 5;
+}
 
 /// How many callbook names a session remembers for the log (#293) — a busy FT8 hour
 /// looks up a few dozen stations; the oldest answer is dropped first.
@@ -4103,6 +4149,10 @@ struct StalledQso {
     /// aside): with no profiles, a call saved before Log QSO does not relabel it.
     station_callsign: Option<String>,
 }
+
+/// How long after a contact last moved on a spot of its station is still the contact's, in seconds:
+/// the overs that close it and the fold that logs it, and no time to reach another park.
+const PARK_SPOT_GRACE_SECS: u64 = 120;
 
 /// Where and in what mode a finished contact was made, kept when a tier change comes before Log
 /// QSO with Auto-log and the popup both off ([`Engine::qso_made_on`]). It names its contact, by
@@ -4687,6 +4737,10 @@ pub struct Engine {
     pending_log_identity: std::sync::Arc<()>,
     pending_log_epoch: u64,
     qso_log_epoch: u64,
+    /// When the current contact last moved on, unix seconds: its start, then each step of its
+    /// sequence. Log QSO can be pressed long after, and its spotted park is the one of this
+    /// moment ([`Self::built_qso`]). Nothing else reads it.
+    qso_moved_unix: u64,
     /// Whether the active QSO has already been auto-logged (so it logs exactly
     /// once when the sequencer reaches `Done`). Reset when a new QSO starts.
     qso_logged: bool,
@@ -4794,14 +4848,10 @@ pub struct Engine {
     /// (`set_active_radio`) never writes it.
     auto_radio_switch: Option<crate::dto::AutoRadioSwitch>,
     /// The JTDX-style FT8 decoder's last step down this session ([`Engine::apply_decode_result`]),
-    /// for the screen; under Custom it also says which preset runs
-    /// ([`Engine::jtdx_preset_running`]).
+    /// for the screen.
     ft8_step_down: Option<crate::dto::Ft8StepDown>,
-    /// The CPU guard's next pass under Custom is the first since a start, a band, mode or radio
-    /// change or a preset picked: late, it is not counted ([`Engine::ft8_cpu_guard`], #583).
-    ft8_guard_grace: bool,
-    /// The controller under Easy, Keen or Ludicrous ([`Engine::adaptive_step`]); `None` until a
-    /// pass of the chosen preset is folded, and again when the operator picks a preset.
+    /// The controller of the JTDX-style decoder's preset ([`Engine::adaptive_step`]); `None` until
+    /// a pass of the chosen preset is folded, and again when the operator picks a preset.
     adaptive: Option<AdaptiveCtl>,
     /// A period was dropped on FT8 and no JTDX-style full pass has landed since: the one that
     /// lands next is the one it was dropped behind ([`Engine::adaptive_step`]).
@@ -4934,6 +4984,9 @@ pub struct Engine {
     /// popup, leaves it alone. The UI plays the log prompt's sound on it (Settings
     /// `sound_log_prompt`), the popup appearing being the cue for a held one.
     auto_logged_tick: u32,
+    /// The last contact logged with a park its spot named, for the UI to say so
+    /// ([`crate::dto::AppSnapshot::spotted_park_logged`]).
+    spotted_park_logged: Option<crate::dto::SpottedParkLogged>,
     /// Bumped on every BAND change, by any route ([`Engine::on_band_change`]): the cockpits
     /// clear their call boxes on change (the FT DX call and grid, the JS8 To box, the JTTY Call
     /// box, the log strip's un-logged call). A move within one band never bumps it.
@@ -5443,6 +5496,12 @@ pub struct Engine {
     /// Manual PTT for live phone (operator push-to-talk): the radio loop keys the rig
     /// while true. Gated by `tx_enabled` (Monitor). Operator-initiated only.
     manual_ptt: bool,
+    /// Each page's last PTT release, by the number that page gave it
+    /// ([`Self::set_ptt_from_page`]).
+    ptt_released: std::collections::HashMap<String, u64>,
+    /// Each page's last stop of each kind, by the number that page gave it
+    /// ([`Self::note_stop_from_page`]).
+    page_stops: std::collections::HashMap<String, [u64; PageStop::COUNT]>,
     /// Desired RF output power as a 0.0–1.0 fraction; `None` = leave the rig's power
     /// alone. The radio loop applies it via `rig.set_power` when it changes.
     rf_power: Option<f32>,
@@ -8367,6 +8426,7 @@ impl Engine {
             pending_log_identity: std::sync::Arc::new(()),
             pending_log_epoch: 0,
             qso_log_epoch: remote_logging::next_identity(),
+            qso_moved_unix: now_unix_secs(),
             qso_logged: false,
             station_profile_return_kept: None,
             qso_start_unix: None,
@@ -8394,7 +8454,6 @@ impl Engine {
             route_target: None,
             auto_radio_switch: None,
             ft8_step_down: None,
-            ft8_guard_grace: true,
             adaptive: None,
             ft8_period_dropped: false,
             decode_load: crate::decode_load::LoadTracker::default(),
@@ -8433,6 +8492,7 @@ impl Engine {
             rx_freq_clear_tick: 0,
             logged_tick: 0,
             auto_logged_tick: 0,
+            spotted_park_logged: None,
             band_change_tick: 0,
             pending_udp_clear: None,
             pending_udp_qsos: std::collections::VecDeque::new(),
@@ -8549,6 +8609,8 @@ impl Engine {
             log_form_grid: None,
             cw_abort: false,
             manual_ptt: false,
+            ptt_released: std::collections::HashMap::new(),
+            page_stops: std::collections::HashMap::new(),
             rf_power: None,
             rig_rf_power: None,
             rig_rf_power_floor_milli: None,
@@ -8988,11 +9050,10 @@ impl Engine {
 
     fn apply_settings_inner(&mut self, s: Settings, keep_live_roster: bool) {
         self.remote_readings.invalidate();
-        // A preset picked in Settings is a fresh start for the CPU guard (`ft8_cpu_guard`) and
-        // the controller (`adaptive_step`).
+        // A preset picked in Settings is a fresh start for the decoder's controller
+        // (`adaptive_step`).
         if s.jtdx_preset != self.settings.jtdx_preset {
             self.ft8_step_down = None;
-            self.ft8_guard_grace = true;
             self.adaptive = None;
         }
         // The station's call before the save ([`Self::note_call_saved`], at the end).
@@ -14961,6 +15022,63 @@ impl Engine {
         self.manual_ptt = on && self.tx_enabled && self.tx_allowed();
     }
 
+    /// [`Self::set_ptt`] as the page `page` sent it, its `nth` PTT call since it loaded.
+    ///
+    /// ⛔ A RELEASE WINS OVER EVERY PRESS BEFORE IT. The calls reach here in no set order, and a
+    /// release heard first would leave the press after it keying the radio with nobody holding it,
+    /// and nothing ends a held PTT by itself. So a release is always taken, whatever its number,
+    /// and a press numbered before its own page's last release is not. A page that reloads counts
+    /// afresh under a new name.
+    pub fn set_ptt_from_page(&mut self, on: bool, page: String, nth: u64) {
+        if on {
+            if self.ptt_released.get(&page).is_some_and(|&last| nth < last) {
+                return;
+            }
+            self.set_ptt(true);
+            return;
+        }
+        self.set_ptt(false);
+        // Pages long gone: a caller that names a new one each time must not grow this for ever.
+        if self.ptt_released.len() >= PTT_PAGES && !self.ptt_released.contains_key(&page) {
+            self.ptt_released.clear();
+        }
+        let last = self.ptt_released.entry(page).or_default();
+        *last = nth.max(*last);
+    }
+
+    /// Note `stop`, done just now, as the page `page` sent it, its `nth` call since it loaded
+    /// ([`Self::stopped_since`]). A call without numbers notes nothing.
+    pub fn note_stop_from_page(&mut self, stop: PageStop, page: Option<String>, nth: Option<u64>) {
+        let (Some(page), Some(nth)) = (page, nth) else {
+            return;
+        };
+        // Pages long gone: a caller that names a new one each time must not grow this for ever.
+        if self.page_stops.len() >= STOP_PAGES && !self.page_stops.contains_key(&page) {
+            self.page_stops.clear();
+        }
+        let last = &mut self.page_stops.entry(page).or_default()[stop as usize];
+        *last = nth.max(*last);
+    }
+
+    /// Whether a start the page `page` numbered `nth` was made before one of `stops` that page has
+    /// sent since, already done here ([`Self::note_stop_from_page`]). Such a start is not done.
+    ///
+    /// ⛔ A STOP WINS OVER EVERY START ITS PAGE MADE BEFORE IT. Each call runs as a task of its own
+    /// and the two take the engine's lock in either order, so a start heard after the stop the
+    /// operator pressed later would go out with nobody wanting it. The stop itself is never held
+    /// back or refused for its number; only the start asks. A start without numbers (a computer
+    /// driving the station, the Remote's own lane, a program) is never refused here, and a start
+    /// numbered after the stop runs as it always did. A page that reloads counts afresh under a
+    /// new name, and one page's stop says nothing of another's starts.
+    pub fn stopped_since(&self, page: Option<&str>, nth: Option<u64>, stops: &[PageStop]) -> bool {
+        let (Some(page), Some(nth)) = (page, nth) else {
+            return false;
+        };
+        self.page_stops
+            .get(page)
+            .is_some_and(|last| stops.iter().any(|&stop| nth < last[stop as usize]))
+    }
+
     /// What came of the operator's PTT press, as the radio loop keyed it, for the status lane:
     /// `Some(mode)` when Nexus's own Flex client kept it off the air because the radio still took
     /// its transmit audio from the DAX Nexus set, not its mic (operator ruling, 2026-10-08, "Same
@@ -17113,7 +17231,7 @@ impl Engine {
                     self.unconfirmed_auto_logs.push(overflow.record.clone());
                 }
                 self.pending_logs_auto_logged = self.pending_logs_auto_logged.saturating_add(1);
-                self.log_held_qso(overflow.record, overflow.gridless);
+                self.log_held_qso(overflow.record, overflow.gridless, overflow.spotted_park);
             }
         }
         self.pending_logs.push_back(held);
@@ -19905,7 +20023,8 @@ impl Engine {
     /// is filled from the spots or the callbook ([`Self::fill_iota_at_log`]).
     pub fn log_qso(&mut self, mut rec: QsoRecord) {
         self.fill_iota_at_log(&mut rec);
-        let _ = self.log_qso_inner(rec, false, StateSource::Operator, Vec::new(), false, false);
+        let source = StateSource::Operator;
+        let _ = self.log_qso_inner(rec, false, source, Vec::new(), false, false, None);
     }
 
     /// Fill an empty IOTA field of a contact no form showed the operator first: what a fresh spot
@@ -19965,6 +20084,61 @@ impl Engine {
         }
     }
 
+    /// A contact the FT8/FT4 engine built ([`HeldQso::built`]), with the one park its station is
+    /// live-spotted at (operator decision, 2026-12-11). Asked as the contact is built, before any
+    /// confirm. A press of Log QSO can still build it long after the contact, when the activator
+    /// may have moved on, so a spot made [`PARK_SPOT_GRACE_SECS`] or more after the contact last
+    /// moved on names nothing. Logging only: the contact is already finished, and neither the
+    /// sequencer nor the transmitter reads this.
+    fn built_qso(&self, rec: QsoRecord, grid_source: GridSource) -> HeldQso {
+        HeldQso {
+            spotted_park: self.spotted_park(&rec),
+            ..HeldQso::built(rec, grid_source)
+        }
+    }
+
+    /// The one park or summit the hunter feed has `rec`'s station at
+    /// ([`StationCore::park_at_log`]), in the spelling the log holds it. Never with contest mode
+    /// on: a contest entry is scored on what was exchanged, and may have promised to use no spots.
+    fn spotted_park(&self, rec: &QsoRecord) -> Option<SpottedPark> {
+        if self.settings.fd_active {
+            return None;
+        }
+        let park = (self.station.park_at_log.as_ref()?)(crate::station::ContactForPark {
+            call: &rec.call,
+            band: &rec.band,
+            mode: &rec.mode,
+            ended_unix: rec
+                .time_off_unix
+                .unwrap_or(rec.when_unix)
+                .min(self.qso_moved_unix.saturating_add(PARK_SPOT_GRACE_SECS)),
+        })?;
+        let (program, reference) =
+            crate::station::hunted_reference(&park.program, &park.reference).ok()?;
+        Some(SpottedPark {
+            program: program.to_string(),
+            reference,
+            places: park.places,
+        })
+    }
+
+    /// The contact the confirm popup shows, as the snapshot carries it: the held record, with the
+    /// park its spot named in its park field, so the operator sees what will be logged and can
+    /// take it out ([`Self::confirm_pending_log_with_offer`]). Not while a hunt is pending for
+    /// that station: the hunt's park is the one that will be logged.
+    fn pending_log_shown(&self) -> Option<QsoRecord> {
+        let held = self.pending_logs.front()?;
+        let mut rec = held.record.clone();
+        let hunted = self
+            .hunt_target()
+            .is_some_and(|(_, _, call)| same_call(&call, &rec.call));
+        if let Some(park) = held.spotted_park.as_ref().filter(|_| !hunted) {
+            rec.ota.their_program = Some(park.program.clone());
+            rec.ota.their_ref = Some(park.reference.clone());
+        }
+        Some(rec)
+    }
+
     /// [`Self::log_qso`] for a contact the FT8/FT4 engine built ([`HeldQso::built`]), as it was
     /// built: one with no grid of its own takes a callbook's for the map only.
     ///
@@ -19981,13 +20155,14 @@ impl Engine {
             Vec::new(),
             held.stamped,
             held.gridless,
+            held.spotted_park,
         );
     }
 
     /// [`Self::log_qso`] for a contact the confirm-before-log hold kept: its park was decided when
     /// it was held ([`Self::stamp_hold`]), so the activation running at the confirm adds none.
-    /// `gridless` as [`HeldQso::gridless`].
-    fn log_held_qso(&mut self, rec: QsoRecord, gridless: bool) {
+    /// `gridless` as [`HeldQso::gridless`], `spotted_park` as [`HeldQso::spotted_park`].
+    fn log_held_qso(&mut self, rec: QsoRecord, gridless: bool, spotted_park: Option<SpottedPark>) {
         let _ = self.log_qso_inner(
             rec,
             false,
@@ -19995,6 +20170,7 @@ impl Engine {
             Vec::new(),
             true,
             gridless,
+            spotted_park,
         );
     }
 
@@ -20003,7 +20179,7 @@ impl Engine {
     /// (`park_places`, "US-ND"; resolved by the command layer outside the Engine lock). A park
     /// the record does not carry is ignored, and a hunted park brings its own places.
     pub fn log_form_qso(&mut self, rec: QsoRecord, source: StateSource, park_places: Vec<String>) {
-        let _ = self.log_qso_inner(rec, false, source, park_places, false, false);
+        let _ = self.log_qso_inner(rec, false, source, park_places, false, false, None);
     }
 
     /// Changes with native operating/profile changes, including value-identical
@@ -20192,7 +20368,8 @@ impl Engine {
     /// Remote's log form shows no IOTA reference, so one is filled here ([`Self::fill_iota_at_log`]).
     pub fn log_qso_for_sync(&mut self, mut rec: QsoRecord) -> LogWriteOutcome {
         self.fill_iota_at_log(&mut rec);
-        self.log_qso_inner(rec, true, StateSource::Operator, Vec::new(), false, false)
+        let source = StateSource::Operator;
+        self.log_qso_inner(rec, true, source, Vec::new(), false, false, None)
     }
 
     /// Tag `rec` with the live POTA/SOTA activation (your side) if one is running and the
@@ -20416,7 +20593,8 @@ impl Engine {
 
     /// `from_hold`: the contact was kept by the confirm-before-log hold, which stamped its
     /// activation then ([`Self::stamp_hold`]). `gridless`: an FT8/FT4 contact the station gave no
-    /// grid in ([`HeldQso::gridless`]).
+    /// grid in ([`HeldQso::gridless`]). `spotted_park`: [`HeldQso::spotted_park`].
+    #[allow(clippy::too_many_arguments)] // one funnel for every log path; each names what it knows
     pub(crate) fn log_qso_inner(
         &mut self,
         mut rec: QsoRecord,
@@ -20425,6 +20603,7 @@ impl Engine {
         park_places: Vec<String>,
         from_hold: bool,
         gridless: bool,
+        spotted_park: Option<SpottedPark>,
     ) -> LogWriteOutcome {
         // The contact in the log's one form before anything here reads it — the band in the
         // ADIF enumeration's lower case, a phone sideband as SSB's SUBMODE
@@ -20601,6 +20780,24 @@ impl Engine {
                 rec.ota.their_ref = Some(reference.clone());
                 park_places = places.clone();
                 self.station.pending_hunt = None;
+            }
+        }
+        // …and an FT contact with no hunt pending for its station, and no park of its own, takes
+        // the ONE park that station was live-spotted at when the contact was finished
+        // ([`Self::built_qso`]), with that park's places, exactly as a hunt would have. After the
+        // hunt, so the operator's own pick always wins. Only `their_*` is written: the
+        // operator's own activation (`my_*`) is never read or changed here.
+        if rec.ota.their_ref.is_none() {
+            if let Some(park) = spotted_park {
+                self.spotted_park_logged = Some(crate::dto::SpottedParkLogged {
+                    tick: self.logged_tick,
+                    call: rec.call.clone(),
+                    program: park.program.clone(),
+                    reference: park.reference.clone(),
+                });
+                rec.ota.their_program = Some(park.program);
+                rec.ota.their_ref = Some(park.reference);
+                park_places = park.places;
             }
         }
         // THE STATE, after the hunt, because a park places the contact. It is inferred, never
@@ -22731,10 +22928,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // afresh on the new band or mode.
         if let Some(a) = self.adaptive.as_mut() {
             a.kept.context_changed();
-            a.key_wait.context_changed();
+            if let Some(k) = a.key_wait.as_mut() {
+                k.context_changed();
+            }
         }
         self.ft8_period_dropped = false;
-        self.ft8_guard_grace = true;
         // The over owed to a partner the run has already left (#170, #153) is owed on THIS
         // band, in THIS mode. Slot indices from the old context are meaningless for its
         // deadline, and answering a station worked before the switch on the tier or band we
@@ -22994,7 +23192,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
         tempo_core::logbook::offer::take_island_pick(&mut held, island_pick);
         self.replace_pending_log(None); // pops it, promoting whatever was waiting
         self.persist_pending_qso(); // journals what is left — this one is in the log now
-        self.log_held_qso(held, was.gridless || dropped);
+
+        // The popup's park: what the spot named, unless the operator took it out there, or the
+        // call was corrected and the spot was another station's.
+        let spotted_park = was.spotted_park.filter(|_| {
+            rec.ota.their_ref.is_some()
+                && crate::station::same_station_place(&held.call, &was.record.call)
+        });
+        self.log_held_qso(held, was.gridless || dropped, spotted_park);
         true
     }
 
@@ -23228,7 +23433,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         let rec = self.qso_record(dxcall, dxgrid, rx_report);
         self.qso_logged = true;
         self.qso_start_unix = None;
-        let mut held = HeldQso::built(rec, grid_source);
+        let mut held = self.built_qso(rec, grid_source);
         held.confirm_only = !reported;
         Some(held)
     }
@@ -23255,10 +23460,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
         let grid_source = GridSource::of(st.dxgrid.as_deref());
         let confirm_only = st.confirm_only;
         let stamped = st.station.is_some();
+        let rec = self.set_aside_record(st);
         Some(HeldQso {
             confirm_only,
             stamped,
-            ..HeldQso::built(self.set_aside_record(st), grid_source)
+            ..self.built_qso(rec, grid_source)
         })
     }
 
@@ -24670,7 +24876,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             rec.band = band;
             (rec.freq_mhz, rec.freq_rx_mhz) = freqs;
         }
-        let mut held = HeldQso::built(rec, grid_source);
+        let mut held = self.built_qso(rec, grid_source);
         held.confirm_only = confirm_only;
         self.stamp_hold(&mut held.record);
         self.set_aside_qsos.push(held);
@@ -24701,9 +24907,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
             // silently — behind whatever it is already showing, never over it. The
             // hold carries where its grid came from: the popup can correct the call,
             // and a LOOKED-UP grid was keyed on the call that turned out to be wrong.
-            self.hold_pending_log(HeldQso::built(rec, grid_source));
+            self.hold_pending_log(self.built_qso(rec, grid_source));
         } else {
-            self.log_built_qso(HeldQso::built(rec, grid_source));
+            self.log_built_qso(self.built_qso(rec, grid_source));
             self.auto_logged_tick = self.auto_logged_tick.wrapping_add(1);
         }
     }
@@ -24726,7 +24932,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         self.hold_pending_log(HeldQso {
             confirm_only: true,
-            ..HeldQso::built(rec, grid_source)
+            ..self.built_qso(rec, grid_source)
         });
     }
 
@@ -35497,7 +35703,8 @@ contact yourself."
         s.cq_type = self.cq_dir.clone();
         s.contest_tx_now = self.contest_tx_now();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
-        s.pending_log = self.pending_log().cloned().map(Into::into);
+        s.pending_log = self.pending_log_shown().map(Into::into);
+        s.spotted_park_logged = self.spotted_park_logged.clone();
         s.pending_qso_log_key = self.pending_qso_log_key();
         s.pending_logs_waiting = self.pending_logs_waiting() as u32;
         s.log_qso_waiting = self.set_aside_qsos.len() as u32;
@@ -36842,7 +37049,7 @@ contact yourself."
             }
         };
         Some(modes::JtdxRequest {
-            knobs: self.jtdx_knobs_running().into(),
+            knobs: self.jtdx_plan().knobs.into(),
             napwid: modes::jtdx::napwid_for_dial((self.settings.dial_mhz * 1e6).max(0.0) as u64),
             hisgrid: hisgrid.to_string(),
             mycall: mycall.to_string(),
@@ -36874,17 +37081,10 @@ contact yourself."
     }
 
     /// The preset the JTDX-style decoder runs: the one chosen in Settings, or the one it was
-    /// stepped down to from it: by the controller under Easy, Keen or Ludicrous, until it tries the
-    /// chosen one again ([`Self::adaptive_step`]); by the CPU guard under Custom, for the session.
-    /// Choosing a preset in Settings is a fresh start.
+    /// stepped down to from it, until it is tried again ([`Self::adaptive_step`]). Choosing a preset
+    /// in Settings is a fresh start.
     pub fn jtdx_preset_running(&self) -> crate::settings::JtdxPreset {
-        if let Some(plan) = self.adaptive_plan() {
-            return rung_preset(plan.rung);
-        }
-        match &self.ft8_step_down {
-            Some(sd) if sd.chosen == self.settings.jtdx_preset => sd.to.unwrap_or(sd.from),
-            _ => self.settings.jtdx_preset,
-        }
+        self.adaptive_ctl().kept.preset()
     }
 
     /// The radio loop dropped this period's decode: the worker was still busy at its boundary. For
@@ -36897,18 +37097,12 @@ contact yourself."
         crate::screen_probe::note_dropped();
     }
 
-    /// The controller's limits under the operator's chosen preset: `None` under Custom, which
-    /// keeps the CPU guard ([`Self::ft8_cpu_guard`]). The chosen preset is the deepest the
+    /// The controller's limits under the operator's chosen preset: `None` under Custom, whose knobs
+    /// are the operator's and no rung of the ladder. The chosen preset is the deepest the
     /// decoder runs, Easy the lightest ([`crate::adaptive::Limits::chosen_ceiling`]).
     fn adaptive_limits(&self) -> Option<crate::adaptive::Limits> {
-        use crate::adaptive::{CoresFree, Limits, Rung};
-        use crate::settings::JtdxPreset;
-        let max_rung = match self.settings.jtdx_preset {
-            JtdxPreset::Easy => Rung::Easy,
-            JtdxPreset::Keen => Rung::Keen,
-            JtdxPreset::Ludicrous => Rung::Ludicrous,
-            JtdxPreset::Custom => return None,
-        };
+        use crate::adaptive::{CoresFree, Limits};
+        let max_rung = preset_rung(self.settings.jtdx_preset)?;
         Some(Limits {
             cores: crate::decode_load::logical_cores(),
             cores_free: CoresFree::Automatic,
@@ -36920,117 +37114,123 @@ contact yourself."
 
     /// The controller for the chosen preset: the one its passes are folded into, or a fresh one
     /// before the first.
-    fn adaptive_ctl(&self, limits: &crate::adaptive::Limits) -> AdaptiveCtl {
+    fn adaptive_ctl(&self) -> AdaptiveCtl {
+        let chosen = self.settings.jtdx_preset;
         match &self.adaptive {
-            Some(a) if a.chosen == self.settings.jtdx_preset => a.clone(),
+            Some(a) if a.chosen == chosen => a.clone(),
             _ => AdaptiveCtl {
-                chosen: self.settings.jtdx_preset,
-                kept: crate::adaptive::KeptPreset::new(limits.max_rung),
-                key_wait: crate::adaptive::AdaptiveState::starting_on(limits),
+                chosen,
+                kept: crate::adaptive::KeptPreset::new(chosen),
+                key_wait: self
+                    .adaptive_limits()
+                    .map(|l| crate::adaptive::AdaptiveState::starting_on(&l)),
+                custom_waits_on_easy: false,
             },
         }
     }
 
-    /// The preset and threads the next JTDX-style full pass runs on under Easy, Keen or Ludicrous,
-    /// unless the key waits behind it ([`Self::key_wait_plan`]).
-    fn adaptive_plan(&self) -> Option<crate::adaptive::PassPlan> {
-        let limits = self.adaptive_limits()?;
-        let kept = self.adaptive_ctl(&limits).kept;
-        Some(crate::adaptive::PassPlan {
-            rung: kept.rung(),
-            threads: kept.threads(&limits),
-        })
-    }
-
-    /// What the next pass runs on if the key waits behind it: the same, or the lighter preset a
-    /// pass past [`JTDX_FULL_PASS_BUDGET`] takes the ladder down to, so that keeping the chosen
-    /// preset for longer passes never holds the key longer. Planned with nothing known before the
-    /// pass (no free cores, no window drag).
-    fn key_wait_plan(&self) -> Option<crate::adaptive::PassPlan> {
-        let limits = self.adaptive_limits()?;
-        let ctl = self.adaptive_ctl(&limits);
-        let pre = crate::adaptive::PrePass::default();
-        let plan = crate::adaptive::plan(&ctl.key_wait, &limits, &pre);
-        if plan.rung < ctl.kept.rung() {
-            Some(plan)
-        } else {
-            self.adaptive_plan()
-        }
-    }
-
-    /// The JTDX-style decoder's knobs for the next pass: the controller's rung on its threads
-    /// under Easy, Keen or Ludicrous (each rung is a preset's knobs, the thread count in place of
-    /// its own), Custom's or a stepped-down preset's under Custom.
-    fn jtdx_knobs_running(&self) -> crate::settings::JtdxCustom {
-        match self.adaptive_plan() {
-            Some(plan) => plan.rung.knobs(plan.threads),
-            None => self.jtdx_preset_running().knobs(&self.settings.jtdx_custom),
-        }
-    }
-
-    /// The controller under the operator's chosen preset, in place of the CPU guard's step down
-    /// for the session (#583). A JTDX-style FT8 full pass past [`JTDX_FULL_PASS_BUDGET`] is said
-    /// once on the preset that ran it and changes nothing; passes past [`JTDX_STEP_DOWN_LIMIT`],
-    /// or one that had a period dropped behind it, step the decoder down one preset (Easy is the
-    /// floor), and the chosen preset is tried again later ([`crate::adaptive::KeptPreset`] has the
-    /// rules). A step down is said as the guard says it (`ft8_step_down`); every change is a line
-    /// in the diagnostic log. Only a pass of the preset now running counts, so two late results
-    /// in flight step down once; a pass the key waited behind is not counted. Decode depth and
-    /// threads only: nothing here reaches TX.
-    fn adaptive_step(
-        &mut self,
-        took: std::time::Duration,
-        chosen: crate::settings::JtdxPreset,
-        ran: crate::adaptive::PassPlan,
-        deferred: bool,
-    ) {
-        use crate::adaptive::Observation;
-        let Some(limits) = self.adaptive_limits() else {
-            return;
+    /// What `preset` runs under the chosen one: under Easy, Keen or Ludicrous a rung's knobs on
+    /// the threads this computer gives it; under Custom the operator's own knobs, or Easy's.
+    fn jtdx_plan_on(&self, preset: crate::settings::JtdxPreset) -> JtdxPlan {
+        let knobs = match (preset_rung(preset), self.adaptive_limits()) {
+            (Some(rung), Some(l)) => rung.knobs(crate::adaptive::preset_threads(rung, &l)),
+            _ => preset.knobs(&self.settings.jtdx_custom),
         };
+        JtdxPlan { preset, knobs }
+    }
+
+    /// What the next JTDX-style full pass runs, unless the key waits behind it
+    /// ([`Self::key_wait_plan`]).
+    fn jtdx_plan(&self) -> JtdxPlan {
+        self.jtdx_plan_on(self.jtdx_preset_running())
+    }
+
+    /// What the next pass runs if the key waits behind it: the same, or something lighter, so
+    /// that keeping the chosen preset for longer passes never holds the key longer. Under Easy,
+    /// Keen or Ludicrous, the preset a pass past [`JTDX_FULL_PASS_BUDGET`] takes the ladder down
+    /// to, planned with nothing known before the pass (no free cores, no window drag). Under
+    /// Custom, Easy from the first such pass counted until the operator picks a preset.
+    fn key_wait_plan(&self) -> JtdxPlan {
+        let ctl = self.adaptive_ctl();
+        let kept = self.jtdx_plan_on(ctl.kept.preset());
+        let (Some(limits), Some(state)) = (self.adaptive_limits(), &ctl.key_wait) else {
+            return if ctl.custom_waits_on_easy {
+                self.jtdx_plan_on(crate::settings::JtdxPreset::Easy)
+            } else {
+                kept
+            };
+        };
+        let plan = crate::adaptive::plan(state, &limits, &crate::adaptive::PrePass::default());
+        if preset_rung(kept.preset).is_some_and(|r| plan.rung < r) {
+            JtdxPlan {
+                preset: rung_preset(plan.rung),
+                knobs: plan.rung.knobs(plan.threads),
+            }
+        } else {
+            kept
+        }
+    }
+
+    /// The controller under the operator's chosen preset (#583). A JTDX-style FT8 full pass past
+    /// [`JTDX_FULL_PASS_BUDGET`] is said once on the preset that ran it and changes nothing; passes
+    /// past [`JTDX_STEP_DOWN_LIMIT`], or one that had a period dropped behind it, step the decoder
+    /// down one preset (Easy is the floor; the standard decoder is never chosen by itself), and the
+    /// chosen preset is tried again later ([`crate::adaptive::KeptPreset`] has the rules). Both are
+    /// said on the screen (`ft8_step_down`); every change is a line in the diagnostic log. Only a
+    /// pass of the preset now running counts, so two late results in flight step down once; a pass
+    /// the key waited behind is not counted. Decode depth and threads only: nothing here reaches TX.
+    fn adaptive_step(&mut self, took: std::time::Duration, ran: JtdxRan, deferred: bool) {
+        use crate::adaptive::{KeptChange, Observation};
+        let chosen = ran.chosen;
+        let ran = ran.plan;
         if chosen != self.settings.jtdx_preset {
             return;
         }
         let dropped = std::mem::take(&mut self.ft8_period_dropped);
-        let mut ctl = self.adaptive_ctl(&limits);
+        let mut ctl = self.adaptive_ctl();
         let late = took > JTDX_STEP_DOWN_LIMIT;
         let warn = took > JTDX_FULL_PASS_BUDGET;
-        // The depth of a pass the key waits behind: every pass at least as deep is counted as that
-        // depth's own, which took no longer.
-        if !deferred && ran.rung >= ctl.key_wait.rung {
-            let obs = Observation {
-                rung: Some(ctl.key_wait.rung),
-                threads: ctl.key_wait.threads,
-                took_ms: took.as_secs_f64() * 1_000.0,
-                budget_ms: JTDX_FULL_PASS_BUDGET.as_secs_f64() * 1_000.0,
-                ..Observation::default()
-            };
-            crate::adaptive::step(&mut ctl.key_wait, &obs, &limits);
+        // The depth of a pass the key waits behind.
+        if let (Some(limits), Some(state)) = (self.adaptive_limits(), ctl.key_wait.as_mut()) {
+            // Every pass at least as deep is counted as that depth's own, which took no longer.
+            if !deferred && preset_rung(ran.preset).is_some_and(|r| r >= state.rung) {
+                let obs = Observation {
+                    rung: Some(state.rung),
+                    threads: state.threads,
+                    took_ms: took.as_secs_f64() * 1_000.0,
+                    budget_ms: JTDX_FULL_PASS_BUDGET.as_secs_f64() * 1_000.0,
+                    ..Observation::default()
+                };
+                crate::adaptive::step(state, &obs, &limits);
+            }
+        } else if warn && ran.preset == chosen && !ctl.kept.first() {
+            // Custom: a late pass the key waited behind counts too, unless it is still the first.
+            ctl.custom_waits_on_easy = true;
         }
-        let before = ctl.kept.rung();
+        let before = ctl.kept.preset();
         let mut change = None;
         // The first pass after a start or a change, late, is not told about, on Easy as on the
         // presets above it (#583). A deferred pass is not counted either, but a late one is said.
         let forgiven = !deferred && ctl.kept.first();
-        if ran.rung == before && !deferred {
-            change = ctl.kept.pass(late, dropped && late, &limits);
+        if ran.preset == before && !deferred {
+            change = ctl.kept.pass(late, dropped && late);
         }
-        let after = ctl.kept.rung();
-        let threads = ctl.kept.threads(&limits);
+        let after = ctl.kept.preset();
         self.adaptive = Some(ctl);
-        if ran.rung != before {
+        if ran.preset != before {
             return;
         }
         let ms = |d: std::time::Duration| d.as_millis().min(u128::from(u32::MAX)) as u32;
         if let Some(change) = change {
+            let threads = |k: crate::settings::JtdxCustom| modes::jtdx::threads_for(k.threads);
             tempo_core::applog::info(
                 "decode",
                 &format!(
                     "FT8 decoder: {:?} on {} threads -> {:?} on {} ({:?}), the last pass {} ms of {} ms{}",
                     before,
-                    ran.threads,
+                    threads(ran.knobs),
                     after,
-                    threads,
+                    threads(self.jtdx_plan_on(after).knobs),
                     change,
                     ms(took),
                     ms(JTDX_STEP_DOWN_LIMIT),
@@ -37038,8 +37238,8 @@ contact yourself."
                 ),
             );
         }
-        let to = if after < before {
-            Some(rung_preset(after))
+        let to = if change == Some(KeptChange::SteppedDown) {
+            Some(after)
         } else if !forgiven && warn {
             None
         } else {
@@ -37048,7 +37248,7 @@ contact yourself."
         // A late pass that steps nothing is said once on the preset that ran it.
         let already_said = to.is_none()
             && matches!(&self.ft8_step_down,
-                Some(sd) if sd.chosen == chosen && sd.to.is_none() && sd.from == rung_preset(before));
+                Some(sd) if sd.chosen == chosen && sd.to.is_none() && sd.from == before);
         if already_said {
             return;
         }
@@ -37056,7 +37256,7 @@ contact yourself."
         self.ft8_step_down = Some(crate::dto::Ft8StepDown {
             seq,
             chosen,
-            from: rung_preset(before),
+            from: before,
             to,
             decode_ms: ms(took),
             budget_ms: ms(if to.is_some() {
@@ -37064,48 +37264,6 @@ contact yourself."
             } else {
                 JTDX_FULL_PASS_BUDGET
             }),
-        });
-    }
-
-    /// The CPU guard, under Custom. A JTDX-style full pass that took longer than [`JTDX_FULL_PASS_BUDGET`]
-    /// steps the preset down one (Ludicrous to Keen, Keen and Custom to Easy), for the rest of
-    /// the session or until the operator picks a preset, and says so (`ft8_step_down`). Easy is
-    /// the floor: a late Easy pass is said once, and the decoder stays on Easy; it never switches
-    /// to the standard decoder by itself. Only a pass of the preset now running counts, so two
-    /// late results in flight step down once. The first such pass since a start, a band, mode or
-    /// radio change or a preset picked is not counted when late, as under the controller
-    /// ([`crate::adaptive`]); a pass the key waited behind does not use that grace up (#583).
-    fn ft8_cpu_guard(
-        &mut self,
-        took: std::time::Duration,
-        ran: crate::settings::JtdxPreset,
-        deferred: bool,
-    ) {
-        if ran != self.jtdx_preset_running() {
-            return;
-        }
-        let grace = self.ft8_guard_grace;
-        if !deferred {
-            self.ft8_guard_grace = false;
-        }
-        if took <= JTDX_FULL_PASS_BUDGET || grace {
-            return;
-        }
-        let chosen = self.settings.jtdx_preset;
-        let to = ran.step_down();
-        let floor_already_said = matches!(&self.ft8_step_down,
-            Some(sd) if sd.chosen == chosen && sd.to.is_none() && to.is_none());
-        if floor_already_said {
-            return;
-        }
-        let seq = self.ft8_step_down.as_ref().map_or(0, |sd| sd.seq) + 1;
-        self.ft8_step_down = Some(crate::dto::Ft8StepDown {
-            seq,
-            chosen,
-            from: ran,
-            to,
-            decode_ms: took.as_millis().min(u128::from(u32::MAX)) as u32,
-            budget_ms: JTDX_FULL_PASS_BUDGET.as_millis() as u32,
         });
     }
 
@@ -37134,7 +37292,7 @@ contact yourself."
         // (WSJT-X's table for automatic, an explicit count capped at the logical cores).
         let threads = match preset {
             Some(_) if tier == Tier::Ft8 => {
-                modes::jtdx::threads_for(self.jtdx_knobs_running().threads).max(1) as u32
+                modes::jtdx::threads_for(self.jtdx_plan().knobs.threads).max(1) as u32
             }
             _ => 1,
         };
@@ -37252,7 +37410,7 @@ contact yourself."
         // nothing cross-frame-combines (each frame decoded RV0-only).
         let harq_reset = !self.settings.harq_enabled;
         let jtdx = self.jtdx_request();
-        let key_wait = jtdx.as_ref().and_then(|_| self.key_wait_plan());
+        let key_wait = jtdx.as_ref().map(|_| self.key_wait_plan());
         let measure = self.pass_spec(pass, jtdx.is_some());
         // Monotonic ms timestamp for cross-frame IR-HARQ keying (FT1); only
         // differences (≤ 30 s) and the low 32 bits matter, so a slot-derived
@@ -37364,14 +37522,12 @@ contact yourself."
             ap_cq_only: self.settings.ap_cq_only,
             activity: self.special_activity(),
             jtdx,
-            // The CPU guard measures FT8's full pass against FT8's budget. FT4's JTDX-style pass
+            // The controller measures FT8's full pass against FT8's budget. FT4's JTDX-style pass
             // (about 0.3 s against a 7.5 s period) follows the same preset, so a step-down FT8
             // made applies to it too, but never makes one itself.
             jtdx_preset: (self.app.tier() == Tier::Ft8).then(|| JtdxRan {
-                preset: self.jtdx_preset_running(),
-                adaptive: self
-                    .adaptive_plan()
-                    .map(|plan| (self.settings.jtdx_preset, plan)),
+                chosen: self.settings.jtdx_preset,
+                plan: self.jtdx_plan(),
             }),
             key_wait,
             measure,
@@ -37406,14 +37562,11 @@ contact yourself."
     /// flight (epoch moved), preserving exactly the semantics of the synchronous
     /// [`Engine::ingest`] / [`Engine::ingest_early`] for the case that survives.
     pub fn apply_decode_result(&mut self, result: DecodeResult) -> DecodeApplied {
-        // The CPU guard, or the controller under Easy, Keen or Ludicrous, reads every JTDX-style
-        // full pass, a stale one too: it was as slow.
+        // The decoder's controller reads every JTDX-style full pass, a stale one too: it was as
+        // slow.
         if let Some((took, ran)) = result.jtdx_took {
             let deferred = result.measured.is_some_and(|m| m.spec.deferred);
-            match ran.adaptive {
-                Some((chosen, plan)) => self.adaptive_step(took, chosen, plan, deferred),
-                None => self.ft8_cpu_guard(took, ran.preset, deferred),
-            }
+            self.adaptive_step(took, ran, deferred);
         }
         // The readout records every measured pass, a stale one too, for the same reason.
         if let Some(m) = result.measured {
@@ -38422,6 +38575,9 @@ contact yourself."
                 station.observe_dual_frames(dual_frames);
                 sequence_advanced = station.state != state_before;
                 self.ft_seq_moved = sequence_advanced || station.outgoing() != next_before;
+                if sequence_advanced {
+                    self.qso_moved_unix = now_unix_secs();
+                }
                 // Quiet-finish (hound) completion sends NOTHING after the Fox's
                 // RR73 — so the stock "disable TX after 73" one-shot in the TX
                 // path never fires. Arm it here instead: the service loop drops
@@ -39853,6 +40009,14 @@ contact yourself."
         name: impl Fn(&str, Option<u32>) -> Option<String> + Send + Sync + 'static,
     ) {
         self.station.set_iota_at_log(spots, known, name)
+    }
+
+    /// See [`StationCore::set_park_at_log`].
+    pub fn set_park_at_log(
+        &mut self,
+        park: impl Fn(crate::station::ContactForPark<'_>) -> Option<SpottedPark> + Send + Sync + 'static,
+    ) {
+        self.station.set_park_at_log(park)
     }
 
     /// See [`StationCore::set_path_grader`].
@@ -45098,6 +45262,118 @@ mod tests {
         e.send_voice(vec![0.5; 100]).unwrap();
         assert_eq!(e.poll_voice(), Some(vec![0.5; 100]));
         assert!(!e.snapshot().radio.flex_radio_has_mic);
+    }
+
+    /// ⛔ A PTT release wins over every press its page made before it, in whatever order the two are
+    /// heard, and is itself never refused. CONTROLS: the next press keys, and so does a first press
+    /// from a page that has just loaded.
+    #[test]
+    fn a_ptt_release_wins_over_every_earlier_press_of_its_page() {
+        let mut e = Engine::new("W9XYZ", "EN52", 0);
+        e.set_license_class("extra");
+        e.set_operating_mode("phone", false);
+        e.set_frequency(14.250, "20m", "USB");
+        let mut say = |on: bool, page: &str, nth: u64| {
+            e.set_ptt_from_page(on, page.to_string(), nth);
+            e.manual_ptt()
+        };
+        assert!(say(true, "a", 1), "premise: it keys");
+        assert!(!say(false, "a", 4), "premise: the release unkeys");
+        assert!(!say(true, "a", 3), "a press from before the release keyed");
+        assert!(!say(false, "a", 2), "an older release, heard last");
+        assert!(!say(true, "a", 3), "the older release brought it back");
+        assert!(say(true, "a", 5), "CONTROL: the next press keys");
+        assert!(!say(false, "a", 2), "a release was refused for its number");
+        // A page that reloaded counts afresh.
+        assert!(say(true, "b", 1), "CONTROL: a new page's first press");
+        assert!(!say(false, "b", 2));
+        assert!(
+            !say(true, "a", 3),
+            "another page's release let an old press key"
+        );
+        // However many pages there have been, the newest is still kept and the list stays short.
+        for n in 0..200 {
+            assert!(!say(false, &n.to_string(), 2));
+            assert!(!say(true, &n.to_string(), 1), "page {n}");
+        }
+        assert!(e.ptt_released.len() <= PTT_PAGES);
+    }
+
+    /// ⛔ A stop a page numbered wins over every start that page made before it, of the kinds the
+    /// start names, in whatever order the stops themselves are heard. CONTROLS: a start after the
+    /// stop, one without numbers, another page's, and one a kind it does not name.
+    #[test]
+    fn a_page_stop_wins_over_every_earlier_start_of_its_page() {
+        let mut e = Engine::new("W9XYZ", "EN52", 0);
+        let stopped = |e: &Engine, page: &str, nth: u64, stops: &[PageStop]| {
+            e.stopped_since(Some(page), Some(nth), stops)
+        };
+        assert!(
+            !stopped(&e, "a", 1, &[PageStop::Cw]),
+            "premise: nothing stopped yet"
+        );
+        e.note_stop_from_page(PageStop::Cw, Some("a".into()), Some(5));
+        assert!(
+            stopped(&e, "a", 4, &[PageStop::Cw]),
+            "a start before the stop"
+        );
+        assert!(
+            !stopped(&e, "a", 6, &[PageStop::Cw]),
+            "CONTROL: the start after it"
+        );
+        assert!(
+            !stopped(&e, "a", 4, &[PageStop::Halt]),
+            "CONTROL: a kind not named"
+        );
+        assert!(
+            stopped(&e, "a", 4, &[PageStop::Halt, PageStop::Cw]),
+            "any kind named"
+        );
+        assert!(
+            !stopped(&e, "b", 4, &[PageStop::Cw]),
+            "CONTROL: another page's start"
+        );
+        assert!(
+            !e.stopped_since(None, None, &[PageStop::Cw]),
+            "CONTROL: no numbers"
+        );
+        // An older stop heard last keeps the newer one's number.
+        e.note_stop_from_page(PageStop::Cw, Some("a".into()), Some(2));
+        assert!(
+            stopped(&e, "a", 4, &[PageStop::Cw]),
+            "the older stop undid the newer"
+        );
+        // A stop without numbers notes nothing.
+        e.note_stop_from_page(PageStop::Halt, None, None);
+        assert!(!stopped(&e, "a", 4, &[PageStop::Halt]));
+        // However many pages there have been, the newest is still kept and the list stays short.
+        for n in 0..200 {
+            e.note_stop_from_page(PageStop::Halt, Some(n.to_string()), Some(2));
+            assert!(
+                stopped(&e, &n.to_string(), 1, &[PageStop::Halt]),
+                "page {n}"
+            );
+        }
+        assert!(e.page_stops.len() <= STOP_PAGES);
+    }
+
+    /// The computer's microphone goes the same way: a press heard after its release arms no over.
+    #[test]
+    fn a_press_heard_after_its_release_arms_no_computer_microphone() {
+        let mut e = Engine::new("W9XYZ", "EN52", 0);
+        e.set_license_class("extra");
+        e.set_operating_mode("phone", false);
+        e.set_frequency(14.250, "20m", "USB");
+        e.settings.pc_mic = true;
+        e.settings.pc_mic_device = "Headset".into();
+        e.set_ptt_from_page(true, "a".into(), 1);
+        assert!(e.pc_mic_armed(), "premise: the press arms it");
+        e.set_ptt_from_page(false, "a".into(), 4);
+        e.set_ptt_from_page(true, "a".into(), 3);
+        assert!(
+            !e.pc_mic_armed(),
+            "the late press armed an over nobody holds"
+        );
     }
 
     /// ⭐ THE TWO REFUSALS OF THE SWITCH, BY VALUE: anything else holding the transmitter, in its own

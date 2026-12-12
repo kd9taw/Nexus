@@ -187,6 +187,10 @@ const TABLE: [string, string, string[], string[]][] = [
   // or province, a DX station's serial.
   ['arrlrtty', 'w_ve', ['RST', 'State', 'Serial'], ['', '', '']],
   ['arrlrtty', 'dx', ['RST', 'State', 'Serial'], ['', '', '']],
+  // …and the 10-Meter Contest's: a W/VE or Mexican station's state or province, a DX station's
+  // serial.
+  ['arrl10', 'w_ve', ['RST', 'State', 'Serial'], ['', '', '']],
+  ['arrl10', 'dx', ['RST', 'State', 'Serial'], ['', '', '']],
 ]
 
 describe('every received box in every shipped contest says what it holds', () => {

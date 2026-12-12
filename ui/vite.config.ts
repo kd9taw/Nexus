@@ -72,10 +72,13 @@ export default defineConfig({
         'Nexus — third-party notices for the app\'s interface\n\n' +
         'The interface bundles the npm packages below. Each is followed by the license files its\n' +
         'published package carries or, where a package publishes none, by the reviewed upstream text\n' +
-        'that NOTICE names for it. The CQ-zone data the interface also bundles comes first.\n' +
+        'that NOTICE names for it. The CQ-zone data and the country flags the interface also bundles\n' +
+        'come first.\n' +
         'These notices supplement Nexus COPYING and NOTICE.\n\n' +
         'CQ zone boundaries (cqzones.geojson), from HB9HIL hamradio-zones-geojson\n' +
-        readFileSync(new URL('./src/data/cqzones.LICENSE.txt', import.meta.url), 'utf8') + '\n' + bundledLicenses(modules) })
+        readFileSync(new URL('./src/data/cqzones.LICENSE.txt', import.meta.url), 'utf8') + '\n' +
+        'Country flags (flag-*.svg), from Twemoji, https://github.com/jdecked/twemoji\n' +
+        readFileSync(new URL('../licenses/ui/TWEMOJI-GRAPHICS-LICENSE.txt', import.meta.url), 'utf8') + '\n' + bundledLicenses(modules) })
       this.emitFile({ type: 'asset', fileName: 'rust/THIRD-PARTY.txt',
         source: readFileSync(new URL('../licenses/rust/THIRD-PARTY.txt', import.meta.url), 'utf8') })
       this.emitFile({ type: 'asset', fileName: 'NOTICE.txt',

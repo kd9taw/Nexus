@@ -4909,7 +4909,7 @@ impl Default for JtdxCustom {
 /// multithreaded decoder (`mainwindow.cpp:1911-1955`: 3 cycles, sensitivity 3, RX-frequency
 /// sensitivity 3, wideband DX-call search on, no thinning) on WSJT-X's automatic thread count,
 /// so it finishes inside the budget. EASY is the light rung under it, for a slow computer and
-/// the floor of the CPU guard: 2 cycles and sensitivity 2 (about half KEEN's work), on the same
+/// the floor of a step down: 2 cycles and sensitivity 2 (about half KEEN's work), on the same
 /// automatic thread count, so a multi-core computer spreads it as it spreads KEEN (#583: on one
 /// thread, Easy could finish after Keen). LUDICROUS is KEEN with JTDX's SWL mode and up to ft8var's ceiling of 12
 /// threads (never more than the computer's logical cores).

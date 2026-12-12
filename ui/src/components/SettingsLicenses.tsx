@@ -35,6 +35,8 @@ export function SettingsLicenses() {
     <Dialog open={open} onOpenChange={setOpen} title={t('settings.licenses.title')} className="licenses-dialog" onCloseAutoFocus={returnFocus}>
       {/* The app's credits page: PSK Reporter's live feed asks for one visible line naming it. */}
       <p className="settings-note">{t('credit.pskReporter')}</p>
+      {/* CC BY 4.0 asks for a credit where the pictures are: this one is the operator's to read. */}
+      <p className="settings-note">{t('credit.twemoji')}</p>
       {text !== null
         ? <pre className="licenses-text">{text}</pre>
         : <p className="settings-note" role="status">{failed ? t('settings.licenses.unavailable') : t('settings.licenses.loading')}</p>}

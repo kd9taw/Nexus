@@ -46,7 +46,7 @@ describe('every contest the screen used to list', () => {
   })
 
   it('offers the same value lists, in the same blocks, counting the same multipliers', () => {
-    expect(golden.domains.length).toBe(6)
+    expect(golden.domains.length).toBe(7)
     for (const was of golden.domains) {
       const d = contestDomain(was.id)
       expect(d, was.id).toBeDefined()

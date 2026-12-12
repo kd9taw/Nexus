@@ -567,6 +567,8 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
 - **[FFTW](https://www.fftw.org/)** (GPL), **[Tauri](https://tauri.app/)**, React,
   [cpal](https://github.com/RustAudio/cpal),
   [alsa-rs](https://github.com/diwic/alsa-rs) (Linux device names),
+  [Twemoji](https://github.com/jdecked/twemoji) country flags (© Twitter and the Twemoji
+  contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)),
   Natural Earth basemap (public domain), NASA Earth Observatory's Blue Marble and Black Marble
   imagery on the 3-D globes (public domain),
   the US Counties award's county list from the US Census Bureau (public domain),

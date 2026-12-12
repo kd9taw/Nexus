@@ -1,8 +1,7 @@
 // The JTDX-style FT8 decoder's step-down notice: one line when Nexus steps the decoder's preset down
 // because full passes took too long ("FT8 decoding took too long … now runs Keen instead of
 // Ludicrous"), and once when a pass is late for a reply and the preset stays, on Easy (the lightest)
-// or the presets above it. Under Easy, Keen and Ludicrous the step lasts until decoding keeps up
-// again; under Custom (the CPU guard), for the session.
+// or any other preset. The step lasts until decoding keeps up again.
 //
 // What raises it is the engine's own record (`AppSnapshot.ft8StepDown`, written only by the step),
 // each step once (`seq`). A step made before this window opened (a reload, a pop-out) is history,
@@ -48,9 +47,7 @@ export function useFt8StepDownNotice(snap: Pick<AppSnapshot, 'ft8StepDown'> | nu
         ? sd.from === 'easy'
           ? t('ft8StepDown.floor', { ms, budget })
           : t('ft8StepDown.late', { ms, budget, from })
-        : sd.chosen === 'custom'
-          ? t('ft8StepDown.stepped', { ms, budget, from, to })
-          : t('ft8StepDown.steppedUntil', { ms, budget, from, to }),
+        : t('ft8StepDown.steppedUntil', { ms, budget, from, to }),
       'info',
       FT8_STEP_DOWN_NOTICE_MS,
     )

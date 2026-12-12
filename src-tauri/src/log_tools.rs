@@ -579,6 +579,13 @@ mod tests {
     #[test]
     fn a_dxcc_mismatch_is_asked_only_of_a_current_entity() {
         assert_eq!(dxcc_mismatch("W1AW", 291), None, "agrees");
+        for call in ["W1AW/R", "W1AW/LH", "W1AW/FD", "W1AW/MM"] {
+            assert_eq!(
+                dxcc_mismatch(call, 291),
+                None,
+                "{call}: no country of its own"
+            );
+        }
         assert_eq!(
             dxcc_mismatch("W1AW", 1),
             Some(Some(291)),

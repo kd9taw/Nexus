@@ -132,6 +132,17 @@ pub struct HuntDto {
     pub states: Vec<String>,
 }
 
+/// A contact logged with the park or summit its station's live spot named.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpottedParkLogged {
+    /// `logged_tick` at that contact.
+    pub tick: u32,
+    pub call: String,
+    pub program: String,
+    pub reference: String,
+}
+
 /// The operator's activation as the POTA/SOTA panel, the log form and the snapshot show it —
 /// every field null/empty when not activating.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -3613,6 +3624,8 @@ pub fn mult_scope_tag(s: tempo_core::contest::MultScope) -> &'static str {
 pub struct LocationWarningDto {
     pub typed: String,
     pub hints: Vec<String>,
+    /// The DXCC entity the station's own call is in, so the words can name Mexico.
+    pub entity: String,
 }
 
 impl From<&tempo_core::contest::LocationWarning> for LocationWarningDto {
@@ -3620,6 +3633,7 @@ impl From<&tempo_core::contest::LocationWarning> for LocationWarningDto {
         Self {
             typed: w.typed.clone(),
             hints: w.hints.iter().map(|h| h.to_string()).collect(),
+            entity: w.entity.to_string(),
         }
     }
 }
@@ -5415,9 +5429,8 @@ pub struct AutoRadioSwitch {
 }
 
 /// What the JTDX-style FT8 decoder did about a full pass that took too long
-/// ([`AppSnapshot::ft8_step_down`]). Under Easy, Keen and Ludicrous one longer than a reply can
-/// wait is only said; passes far longer step the preset down one, until the chosen preset is tried
-/// again. Under Custom the CPU guard steps down for the rest of the session. A preset picked in
+/// ([`AppSnapshot::ft8_step_down`]). One longer than a reply can wait is only said; passes far
+/// longer step the preset down one, until the chosen preset is tried again. A preset picked in
 /// Settings starts over.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5456,7 +5469,7 @@ pub struct DecodeLoad {
     /// The JTDX-style preset the last pass ran, `None` for the standard decoder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<crate::settings::JtdxPreset>,
-    /// The CPU guard had stepped that preset down from the one chosen in Settings.
+    /// The decoder had stepped that preset down from the one chosen in Settings.
     #[serde(default)]
     pub stepped_down: bool,
     /// The decoder threads the last pass ran on, and the computer's logical cores.
@@ -5611,6 +5624,10 @@ pub struct AppSnapshot {
     /// log prompt's sound on change (Settings `soundLogPrompt`).
     #[serde(default)]
     pub auto_logged_tick: u32,
+    /// The last contact logged with a park or summit its live spot named, for the UI to say so
+    /// once (its `tick` moves with each). Absent until there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spotted_park_logged: Option<SpottedParkLogged>,
     /// Bumped on every band change, by any route — the cockpits clear their call boxes on
     /// change (the FT DX call, the JS8 To box, the JTTY Call box, the log strip's call).
     #[serde(default)]

@@ -1,6 +1,6 @@
 // #648: THE PARK NEED'S TOOLTIP SAYS WHAT CLEARS IT. It said the need "clears when you log them today", but only a
-// contact logged WITH the park clears it, and an FT8 contact can be logged without one
-// (the activator answered your CQ). The operator worked the park, watched the PARK chip stay, and
+// contact logged WITH the park clears it, and a contact can be logged without one
+// (the station is spotted at two parks, say). The operator worked the park, watched the PARK chip stay, and
 // nothing said why. In every catalogue the tooltip now carries the POTA/SOTA board's own sentence about it.
 import { describe, it, expect } from 'vitest'
 import { EN } from './en'

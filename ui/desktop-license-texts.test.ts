@@ -24,6 +24,10 @@ describe('the desktop build emits the texts Settings ▸ Licenses shows', () => 
     const generate = plugin!.generateBundle as (this: unknown, options: unknown, bundle: unknown) => void
     generate.call({ emitFile: (file: { fileName: string; source: string }) => { emitted[file.fileName] = file.source } }, {}, bundle)
     expect(Object.keys(emitted).sort()).toEqual(['NOTICE.txt', 'THIRD-PARTY.txt', 'rust/THIRD-PARTY.txt'])
+    // The country flags' licence, whole, and named as theirs.
+    const flags = readFileSync(new URL('../licenses/ui/TWEMOJI-GRAPHICS-LICENSE.txt', import.meta.url), 'utf8')
+    expect(emitted['THIRD-PARTY.txt']).toMatch(/Country flags[^\n]*Twemoji/)
+    expect(emitted['THIRD-PARTY.txt']).toContain(flags)
     expect(emitted['NOTICE.txt']).toBe(readFileSync(new URL('../NOTICE', import.meta.url), 'utf8'))
   })
 })

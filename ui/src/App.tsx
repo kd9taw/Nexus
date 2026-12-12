@@ -2054,6 +2054,21 @@ function App() {
     }
   }, [snap?.loggedTick, settings?.clearDxAfterLog, refreshNeeds])
 
+  // A contact logged with the park its station's live spot named: Nexus added it, so it is said, once per contact.
+  // The first value is adopted: a fresh window is not a contact.
+  const spottedPark = snap?.spottedParkLogged
+  const spottedParkTick = useRef<number | null>(null)
+  useEffect(() => {
+    if (!snap) return
+    const tick = spottedPark?.tick ?? 0
+    if (spottedParkTick.current != null && tick !== spottedParkTick.current && spottedPark) {
+      const { call, program, reference } = spottedPark
+      pushToast(t('shell.toast.spottedPark', { call, park: `${program} ${reference}` }), 'info', 8000)
+    }
+    spottedParkTick.current = tick
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the tick moves with every contact it names
+  }, [snap != null, spottedPark?.tick])
+
   // The log prompt's sound (#541, off by default): the popup coming up, or a contact Auto-log
   // wrote with no popup to show it. Once each, never on a re-render (useLogPromptSound).
   useLogPromptSound(snap ? (snap.pendingLog ?? null) : undefined, snap?.autoLoggedTick, settings?.soundLogPrompt === true)
@@ -3082,7 +3097,7 @@ function App() {
     [],
   )
 
-  // When the JTDX-style FT8 decoder's CPU guard steps its preset down: one line saying why.
+  // When the JTDX-style FT8 decoder steps its preset down: one line saying why.
   useFt8StepDownNotice(snap)
   // The decoder readout's webview probe: logs this window's script timing around each FT pass.
   useWebviewProbe(snap?.decodeLoad?.tier)

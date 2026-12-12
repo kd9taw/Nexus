@@ -257,16 +257,25 @@ fn a_record_without_a_known_number_counts_by_its_call() {
 #[test]
 fn dxcc_zero_earns_no_entity() {
     let mut a = Awards::new();
-    add(&mut a, "W1AW/MM", true, None, dxcc_of(dxcc::NO_DXCC_ENTITY));
+    let at_sea = RecordFields {
+        cqz: Some(8),
+        ..dxcc_of(dxcc::NO_DXCC_ENTITY)
+    };
+    add(&mut a, "W1AW/MM", true, None, at_sea);
     let s = a.summary();
     assert_eq!(s.qsos, 1);
     assert_eq!((s.dxcc_worked, s.dxcc_worked_total), (0, 0));
     assert_eq!(s.waz_worked, 1, "its zone still counts");
 
-    // Control: without the number, cty.dat keeps the home entity.
+    // Without the number the call says the same: at sea, so no entity, and no zone of home's.
     let mut b = Awards::new();
     add(&mut b, "W1AW/MM", true, None, RecordFields::default());
-    assert_eq!(b.summary().dxcc_worked, 1);
+    let s = b.summary();
+    assert_eq!((s.qsos, s.dxcc_worked, s.waz_worked), (1, 0, 0));
+    // Control: the same call ashore.
+    let mut c = Awards::new();
+    add(&mut c, "W1AW/M", true, None, RecordFields::default());
+    assert_eq!(c.summary().dxcc_worked, 1);
 }
 
 /// LoTW's DXCC wins over the log's for counting; the log's stays as entered; the difference is

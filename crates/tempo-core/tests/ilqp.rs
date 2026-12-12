@@ -744,6 +744,15 @@ fn a_section_typed_where_a_state_belongs_is_warned_about_with_the_state_to_type(
     });
     assert_eq!(dx.role().id, "dx");
     assert!(dx.location_warning.is_none());
+    // An Alaskan call with a state this party does not list is warned too: its W/VE list has
+    // Alaska send AK.
+    let kl7 = select(&StationData {
+        mycall: "KL7AAA".to_string(),
+        ..station("ALASKA", "")
+    });
+    assert_eq!(kl7.role().id, "dx");
+    let w = kl7.location_warning.expect("AK is on this party's list");
+    assert_eq!((w.typed.as_str(), w.entity), ("ALASKA", "Alaska"));
 }
 
 /// ⭐ **FT8 and FT4 earn nothing** — *"Due to the complexity of creating a log entry

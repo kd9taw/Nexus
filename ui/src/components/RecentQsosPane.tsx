@@ -38,6 +38,7 @@
 // are data.
 import { t } from '../i18n'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
+import { FlagLine } from './FlagMark'
 import { DEFAULT_LOG_QUERY, fmtUtc } from '../features/logQuery'
 import { useLogAnswer } from '../features/logSource'
 
@@ -100,7 +101,11 @@ export function RecentQsos({ logTick, active = true, onOpen }: RecentQsosProps) 
         const cells = (
           <>
             <span className="recent-qso-when mono">{fmtUtc(q.whenUnix)}</span>
-            <span className="recent-qso-call mono">{q.call}</span>
+            <span className="recent-qso-call mono">
+              <FlagLine call={q.call} entity={q.entity} dxcc={q.dxcc} named>
+                {q.call}
+              </FlagLine>
+            </span>
             <span className="recent-qso-bm">{[q.band, q.mode].filter(Boolean).join(' ')}</span>
           </>
         )

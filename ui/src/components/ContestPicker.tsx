@@ -14,13 +14,14 @@
 // (`scripts/browser-probe --desktop contestpick`); jsdom lays nothing out.
 //
 // CLOSING: a pick, Esc, a press outside it, the trigger again, any scroll of the scroller, a window
-// resize, Tab out of either end, or the field being locked or unmounted. It closes rather than
+// resize, Tab out of either end (forward, on to what follows the field), or the field being locked or
+// unmounted. It closes rather than
 // follows, so it is never glued to something stale. Esc is never prevented or stopped here: on a
 // screen where Esc is the stop key the same press still stops.
 //
 // THE KEYBOARD: Enter, Space or ArrowDown on the field opens it with the caret in the search box;
-// the rest is the list's (arrows, Home, End, Enter, a letter goes to the box). After a pick or Esc
-// the keyboard is back on the field.
+// the rest is the list's (arrows, Home, End, Enter, a letter goes to the box). Tab walks search box →
+// the rows (one stop) → "Build or import your own…". After a pick or Esc the keyboard is back on the field.
 // ---------------------------------------------------------------------------
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -178,13 +179,14 @@ export function ContestPicker({
     }
   }, [shown, close])
 
-  // Tab out of either end closes it and leaves the keyboard on the field, where Tab carries on.
+  // Tab out of either end closes it, as a dropdown does: Shift+Tab off the search box lands on the field;
+  // Tab off the last stop puts the keyboard on the field and lets the browser's own Tab carry on from
+  // there, to whatever follows the field. Tab between the stops (search, a row, the foot) is the browser's.
   const onBoxKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Tab') return
     const stops = [...(box.current?.querySelectorAll<HTMLElement>('input, button:not([tabindex="-1"])') ?? [])].filter((el) => !el.hasAttribute('disabled'))
-    const edge = e.shiftKey ? stops[0] : stops[stops.length - 1]
-    if (e.target !== edge && stops.includes(e.target as HTMLElement)) return
-    e.preventDefault()
+    if (e.target !== (e.shiftKey ? stops[0] : stops[stops.length - 1])) return
+    if (e.shiftKey) e.preventDefault()
     close(true)
   }
 

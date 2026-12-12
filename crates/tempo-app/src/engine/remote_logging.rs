@@ -3,6 +3,7 @@
 //! run after releasing Engine. A failed append is never replayed automatically.
 
 use super::{Engine, LogWriteOutcome};
+use crate::station::SpottedPark;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -81,6 +82,10 @@ pub(crate) struct HeldQso {
     /// (`StalledQso::station`): neither the hold nor the log funnel adds the station's later
     /// profile or activation to it. Not journaled: a restart logs it as before.
     pub(crate) stamped: bool,
+    /// The one park or summit this station's live spot named when the contact was finished
+    /// ([`Engine::built_qso`]), for the log to add where nothing better names one. Beside the
+    /// record, never on it, so a hunt still pending when it is logged wins.
+    pub(crate) spotted_park: Option<SpottedPark>,
 }
 
 impl HeldQso {
@@ -91,6 +96,7 @@ impl HeldQso {
             confirm_only: false,
             gridless: false,
             stamped: false,
+            spotted_park: None,
         }
     }
 
@@ -141,6 +147,10 @@ struct PendingRecord {
     /// it reads past it, and logs the contact as one with a grid source of its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     gridless: bool,
+    /// [`HeldQso::spotted_park`]. Written only when there is one, and a build that does not know
+    /// it reads past it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spotted_park: Option<SpottedPark>,
 }
 
 /// The journal's contacts: this build's queue, or the single record older builds wrote.
@@ -159,6 +169,7 @@ fn pending_record(held: &HeldQso) -> PendingRecord {
         confirm_only: held.confirm_only,
         waits_for_log_qso: false,
         gridless: held.gridless,
+        spotted_park: held.spotted_park.clone(),
     }
 }
 
@@ -175,6 +186,7 @@ impl PendingRecord {
         HeldQso {
             confirm_only: self.confirm_only,
             gridless: self.gridless,
+            spotted_park: self.spotted_park,
             ..HeldQso::new(record, grid_source)
         }
     }
@@ -219,6 +231,7 @@ pub struct PendingLogIdentity {
     grid_source: GridSource,
     confirm_only: bool,
     gridless: bool,
+    spotted_park: Option<SpottedPark>,
     path: Option<PathBuf>,
     epoch: u64,
 }
@@ -430,6 +443,7 @@ impl Engine {
     pub(super) fn reset_qso_log_identity(&mut self) {
         self.qso_logged = false;
         self.qso_log_epoch = next_identity();
+        self.qso_moved_unix = super::now_unix_secs();
         self.roger_click = None;
         self.queued_73_click = None;
     }
@@ -462,6 +476,7 @@ impl Engine {
             grid_source: held.grid_source,
             confirm_only: held.confirm_only,
             gridless: held.gridless,
+            spotted_park: held.spotted_park.clone(),
             path: self.station.pending_qso_path.clone(),
             epoch: self.pending_log_epoch,
         })
@@ -542,6 +557,7 @@ impl Engine {
                 Vec::new(),
                 false,
                 held.gridless,
+                held.spotted_park,
             );
             // One taken from those waiting for Log QSO leaves the journal once it is appended.
             if self.set_aside_qsos.len() != waiting {
@@ -615,6 +631,11 @@ impl Engine {
         // client the operator confirmed from.
         let dropped = self.rederive_after_edits(&mut record, pending.record(), pending.grid_source);
         // Its park was decided when it was held.
+        // The spot named the park of the call as decoded; a corrected one is another station's.
+        let spotted_park = pending
+            .spotted_park
+            .clone()
+            .filter(|_| crate::station::same_station_place(&record.call, &pending.record.call));
         let outcome = self.log_qso_inner(
             record,
             true,
@@ -622,6 +643,7 @@ impl Engine {
             Vec::new(),
             true,
             pending.gridless || dropped,
+            spotted_park,
         );
         Ok(PendingLogConfirmation { pending, outcome })
     }

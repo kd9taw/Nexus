@@ -2992,6 +2992,8 @@ export const EN = {
   'logEntry.countyLine.incomplete': 'Finish the county line: 2 to {{max}} counties joined by / or +.',
   'logEntry.contest.location.blank': 'Your call is in the US or Canada, but no contest state or province is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside the US and Canada.',
   'logEntry.contest.location.unlisted': '{{typed}} is not a state or province this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside the US and Canada.',
+  'logEntry.contest.location.blankMexico': 'Your call is in Mexico, but no contest state is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside Mexico.',
+  'logEntry.contest.location.unlistedMexico': '{{typed}} is not a state this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside Mexico.',
   'logEntry.contest.location.hint': 'Did you mean {{codes}}?',
   'logEntry.sent.aria': 'What you are sending',
   'logEntry.sent.label': 'Sending',
@@ -3052,6 +3054,8 @@ export const EN = {
     other: '{{count}} contacts were logged without your confirmation — the queue was full. They are in your log and your connectors will upload them; the Connections log names them.',
   },
   'logPrompt.discard': 'Discard',
+  'logPrompt.park.aria': 'Park or summit for this contact',
+  'logPrompt.park.remove': 'Log without this park or summit',
   'logPrompt.widen.aria': 'Widen the log prompt',
   'logPrompt.widen.title': 'Drag to widen the log prompt',
   'logPrompt.log': 'Log QSO',
@@ -3620,7 +3624,7 @@ export const EN = {
     'New US state on this band (5BWAS) — a hint from the grid; confirm from the log',
   'need.badge.park.label': 'PARK',
   'need.badge.park.title':
-    'A park or summit you have not worked in the activation running right now — POTA credits a reference once per activator per UTC day, so the same park tomorrow counts again. Only a contact logged with the park clears it: if yours has none, add it in the Logbook (Park (worked)).',
+    'A park or summit you have not worked in the activation running right now — POTA credits a reference once per activator per UTC day, so the same park tomorrow counts again. Only a contact logged with the park clears it. Nexus adds it to an FT8 or FT4 contact when they are spotted at just one park; if yours has none, add it in the Logbook (Park (worked)).',
   'need.badge.dxped.label': 'DXPED',
   'need.badge.dxped.title': 'Active DXpedition — limited-time window',
   'need.badge.confirm.label': 'LoTW',
@@ -3665,7 +3669,7 @@ export const EN = {
   'need.chip.newPark.label': 'NEW PARK',
   'need.chip.newPark.short': 'PARK',
   'need.chip.newPark.title':
-    'A park or summit you have not worked in this activation. An activator comes back to the same reference again and again and each visit is a fresh contact, so this clears when you log them today and returns next time they are out. Only a contact logged with the park clears it: if yours has none, add it in the Logbook (Park (worked)).',
+    'A park or summit you have not worked in this activation. An activator comes back to the same reference again and again and each visit is a fresh contact, so this clears when you log them today and returns next time they are out. Only a contact logged with the park clears it. Nexus adds it to an FT8 or FT4 contact when they are spotted at just one park; if yours has none, add it in the Logbook (Park (worked)).',
   'need.chip.confirm.label': 'LoTW',
   'need.chip.confirm.short': 'LoTW',
   'need.chip.confirm.title':
@@ -6733,6 +6737,7 @@ export const EN = {
   'settings.contestStation.section.hint': 'Your ARRL or RAC section, as {{contest}} uses it. Field Day uses the same box.',
   'settings.contestScore.incomplete': 'This score leaves out the bonus points this contest works out from your log — this build does not compute them, so what the sponsor credits you will be higher. Everything the log needs to be accepted is here; the number is not your claimed score.',
   'settings.contestScore.contactsOnly': 'Nexus does not compute QTCs or the multipliers for this contest, so the number here is your contact count, not your score. Everything the log needs to be accepted is here.',
+  'settings.contestScore.maritimeRegion': 'One multiplier is not counted here: the ITU region (1, 2 or 3) a maritime mobile station sends. Log it in the serial box as sent — ARRL\'s log checker counts it, so your score there can be higher. Everything the log needs to be accepted is here.',
   'settings.contestCategory.unassisted.label': 'Unassisted entry',
   // Two whole accessible names — the switch does one of two different things, and neither is
   // the other with a word swapped.
@@ -10118,7 +10123,7 @@ export const EN = {
   'settings.digital.jtdxPreset.keen': 'Keen',
   'settings.digital.jtdxPreset.ludicrous': 'Ludicrous',
   'settings.digital.jtdxPreset.custom': 'Custom',
-  'settings.digital.jtdxPreset.hint': 'Easy is a light decode on several cores, for a slow computer. Keen is WSJT-X\'s own defaults for this decoder, on several cores. Ludicrous adds JTDX\'s SWL mode and decodes on up to 12 cores. Turning any setting under Advanced makes it Custom. If decoding cannot keep up, Nexus steps down one preset and says so, and steps back up once decoding keeps up again (from Custom it stays on Easy).',
+  'settings.digital.jtdxPreset.hint': 'Easy is a light decode on several cores, for a slow computer. Keen is WSJT-X\'s own defaults for this decoder, on several cores. Ludicrous adds JTDX\'s SWL mode and decodes on up to 12 cores. Turning any setting under Advanced makes it Custom. If decoding cannot keep up, Nexus steps down one preset (from Custom, to Easy) and says so, and steps back up once decoding keeps up again.',
   'settings.digital.jtdxPreset.ludicrousWarning': 'Ludicrous decodes on up to {{cores}} cores; this computer has {{have}}. On a Raspberry Pi or a small laptop, decodes may arrive too late to answer.',
   'settings.digital.jtdxPreset.keenWarning': 'Keen decodes on {{cores}} cores (WSJT-X picks the count from this computer); this computer has {{have}}. On a Raspberry Pi or a small laptop, decodes may arrive too late to answer.',
   'settings.digital.decodeLoad.label': 'Decoding',
@@ -10154,10 +10159,9 @@ export const EN = {
   'settings.digital.jtdx.wideDx.hint': 'Look for the DX call you have entered across the whole band, not only near your RX frequency.',
   'settings.digital.jtdx.swl.label': 'SWL mode',
   'settings.digital.jtdx.swl.hint': 'JTDX\'s listening mode: a wider time search (±3.5 s) and lower thresholds. More weak decodes, more time.',
-  'ft8StepDown.stepped': 'FT8 decoding took {{ms}} ms, more than the {{budget}} ms a reply can wait. The JTDX-style decoder now runs {{to}} instead of {{from}} for this session.',
   'ft8StepDown.steppedUntil': 'FT8 decoding took too long: {{ms}} ms, past the {{budget}} ms limit. The JTDX-style decoder now runs {{to}} instead of {{from}} until decoding keeps up again.',
   'ft8StepDown.late': 'FT8 decoding took {{ms}} ms on {{from}}, past the {{budget}} ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. {{from}} keeps running; a lighter preset (Settings ▸ FT8 / FT4) decodes faster.',
-  'ft8StepDown.floor': 'FT8 decoding took {{ms}} ms on Easy, more than the {{budget}} ms a reply can wait. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 / FT4) is lighter still.',
+  'ft8StepDown.floor': 'FT8 decoding took {{ms}} ms on Easy, past the {{budget}} ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 / FT4) is lighter still.',
   'settings.digital.decodeDepth.hint':
     'Deep finds the most signals (WSJT-X default); Fast saves CPU on old hardware. All Decoder settings drive the native decoder — on a WSJT-X UDP source (companion mode) decodes arrive already made and none of them apply.',
   // F low / F high name the two edges of the search range. `F` is the frequency symbol and the
@@ -15484,6 +15488,7 @@ export const EN = {
   // The station the Log button logged or held: with Auto-log and the popup off, the press can
   // log a contact set aside behind the station now shown.
   'shell.toast.loggedCall': 'Logged QSO with {{call}}',
+  'shell.toast.spottedPark': '{{call}} logged with {{park}}, from their spot. If that is wrong, change it in the Logbook.',
   // Log pressed on a contact whose offer for that station, band and mode already waits in the
   // log popup: nothing new was held.
   'shell.toast.logWaiting': '{{call}} is already waiting in the log popup',
@@ -17179,6 +17184,8 @@ export const EN = {
   // The credit line PSK Reporter's live feed asks for, under every box built from its reports and in
   // Settings ▸ Licenses. PSK Reporter, mqtt.pskreporter.info and the two names are names: never translated.
   'credit.pskReporter': 'Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE.',
+  // The country flags' credit, in Settings ▸ Licenses. Twemoji, Twitter and CC BY 4.0 are names: never translated.
+  'credit.twemoji': 'Country flags: Twemoji, © Twitter and the Twemoji contributors, licensed under CC BY 4.0.',
   'map.muf.qth.head': 'MUF (3000 km) · at your QTH',
   'map.muf.qth.value': '{{mhz}} MHz',
   'map.muf.qth.edge': '{{band}} is the highest band open · {{open}} open',

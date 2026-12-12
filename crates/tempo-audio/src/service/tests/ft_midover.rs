@@ -14,6 +14,7 @@ use super::decode_in_flight::ft8_frame;
 use super::*;
 use crate::rig::remote_tests::{retuning_peer, writes, Peer};
 use tempo_app::engine::{run_decode_job_streaming, DecodePass, DecodeProgress, StreamedDecode};
+use tempo_app::settings::{DecoderStyle, JtdxPreset};
 
 const TX2: &str = "W1AW KD9TAW -10";
 const RR73: &str = "W1AW KD9TAW RR73";
@@ -845,13 +846,12 @@ fn ft4_an_rr73_only_the_late_full_pass_finds_turns_the_report_on_the_air_into_73
 
 // ── A slow decoder on the preset the operator chose (#583) ───────────────────────────────────
 
-/// [`Qso::heard_before`] two periods, on the JTDX-style decoder at Ludicrous, its full passes
+/// [`Qso::heard_before`] two periods, on the JTDX-style decoder at `preset`, its full passes
 /// taking 5 s here: late for a reply, so they warn, and the preset stays.
-fn on_a_slow_decoder() -> Qso<MockBackend> {
-    use tempo_app::settings::{DecoderStyle, JtdxPreset};
+fn on_a_slow_decoder(preset: JtdxPreset) -> Qso<MockBackend> {
     let s = Qso::station(Tier::Ft8, MockBackend::new(), 2, |set| {
         set.ft8_decoder = DecoderStyle::Jtdx;
-        set.jtdx_preset = JtdxPreset::Ludicrous;
+        set.jtdx_preset = preset;
     });
     let slot = s.slot() - 2;
     let mut e = s.engine.lock().unwrap();
@@ -868,7 +868,7 @@ fn on_a_slow_decoder() -> Qso<MockBackend> {
     s
 }
 
-fn ran(result: &DecodeResult) -> Option<tempo_app::settings::JtdxPreset> {
+fn ran(result: &DecodeResult) -> Option<JtdxPreset> {
     result.measured().and_then(|m| m.spec.preset)
 }
 
@@ -878,11 +878,17 @@ fn ran(result: &DecodeResult) -> Option<tempo_app::settings::JtdxPreset> {
 /// the end and the PTT it had.
 #[test]
 fn ft8_a_slow_pass_on_the_chosen_preset_keys_on_time_and_only_switches_the_over() {
-    let mut s = on_a_slow_decoder();
+    for preset in [JtdxPreset::Ludicrous, JtdxPreset::Custom] {
+        a_slow_pass_on_the_chosen_preset_keys_on_time_and_only_switches_the_over_on(preset);
+    }
+}
+
+fn a_slow_pass_on_the_chosen_preset_keys_on_time_and_only_switches_the_over_on(preset: JtdxPreset) {
+    let mut s = on_a_slow_decoder(preset);
     let (worker, full) = full_pass_running_at_the_boundary(&mut s);
     assert_eq!(
         ran(&full),
-        Some(tempo_app::settings::JtdxPreset::Ludicrous),
+        Some(preset),
         "the preset chosen is the one that ran"
     );
     assert_eq!(
@@ -917,7 +923,13 @@ fn ft8_a_slow_pass_on_the_chosen_preset_keys_on_time_and_only_switches_the_over(
 /// the slot, as before. (TX is off at the boundary, so nothing keys there, and on again 1 s later.)
 #[test]
 fn ft8_a_decode_that_lands_late_in_the_slot_keys_nothing() {
-    let mut s = on_a_slow_decoder();
+    for preset in [JtdxPreset::Ludicrous, JtdxPreset::Custom] {
+        a_decode_that_lands_late_in_the_slot_keys_nothing_on(preset);
+    }
+}
+
+fn a_decode_that_lands_late_in_the_slot_keys_nothing_on(preset: JtdxPreset) {
+    let mut s = on_a_slow_decoder(preset);
     let (worker, full) = full_pass_running_at_the_boundary(&mut s);
     s.engine.lock().unwrap().set_tx_enabled(false);
     s.run_to(1_000.0);
@@ -945,7 +957,13 @@ fn ft8_a_decode_that_lands_late_in_the_slot_keys_nothing() {
 /// the key waits no longer than it did.
 #[test]
 fn ft8_a_pass_the_key_waits_behind_is_light_on_a_slow_decoder() {
-    let mut s = on_a_slow_decoder();
+    for preset in [JtdxPreset::Ludicrous, JtdxPreset::Custom] {
+        a_pass_the_key_waits_behind_is_light_on_a_slow_decoder_on(preset);
+    }
+}
+
+fn a_pass_the_key_waits_behind_is_light_on_a_slow_decoder_on(preset: JtdxPreset) {
+    let mut s = on_a_slow_decoder(preset);
     let worker = HeldWorker::install(&mut s.state);
     s.t = s.t0 - s.period_ms;
     s.run_to(20.0 - s.period_ms);
@@ -960,7 +978,7 @@ fn ft8_a_pass_the_key_waits_behind_is_light_on_a_slow_decoder() {
         result.measured().is_some_and(|m| m.spec.deferred),
         "premise: the key waits behind this pass"
     );
-    assert_eq!(ran(&result), Some(tempo_app::settings::JtdxPreset::Easy));
+    assert_eq!(ran(&result), Some(JtdxPreset::Easy));
     s.run_to(800.0);
     assert_eq!(
         s.ptt_lines(),

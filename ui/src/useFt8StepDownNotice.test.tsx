@@ -43,18 +43,20 @@ describe('the FT8 decoder step-down notice', () => {
     expect(toasts).toHaveLength(1)
   })
 
-  it('says a step from Custom is for the session', () => {
+  it('says a step from Custom as any other', () => {
     const next = mount()
     next(step(1, 'custom', 'easy', 'custom'))
     expect(toasts[0].message).toBe(
-      'FT8 decoding took 2900 ms, more than the 2100 ms a reply can wait. The JTDX-style decoder now runs Easy instead of Custom for this session.',
+      'FT8 decoding took too long: 2900 ms, past the 2100 ms limit. The JTDX-style decoder now runs Easy instead of Custom until decoding keeps up again.',
     )
   })
 
   it('says the floor', () => {
     const next = mount()
     next(step(3, 'easy', null))
-    expect(toasts[0].message).toContain('Easy is the lightest JTDX-style preset')
+    expect(toasts[0].message).toBe(
+      'FT8 decoding took 2900 ms on Easy, past the 2100 ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 / FT4) is lighter still.',
+    )
   })
 
   it('says a late pass that keeps the preset, and what a lighter one is for', () => {
