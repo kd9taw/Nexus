@@ -541,7 +541,7 @@ fn check(def: &CustomDef, now_unix: u64) -> Result<(), String> {
             "Cabrillo contest name {token:?} must be 1 to 32 of A-Z, 0-9 and -"
         ));
     }
-    if let Some(shipped) = table().rulesets.iter().find(|r| {
+    if let Some(shipped) = super::rulesets().iter().find(|r| {
         r.contest_id.eq_ignore_ascii_case(token)
             || crate::contest::cabrillo_contest_token(r.contest_id).eq_ignore_ascii_case(token)
     }) {

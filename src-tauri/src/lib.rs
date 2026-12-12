@@ -83,6 +83,9 @@ mod contest_spot;
 /// Is the data folder somewhere a DATABASE must not live — a network share, or a folder some
 /// consumer sync client is also writing to? The log is the one thing here that cannot be rebuilt.
 mod data_folder_location;
+/// The contest rules file: its signature, the startup and daily check, and putting a newer one in
+/// use without a restart.
+mod fd_rules_feed;
 /// Band map frequency markers: a dial and a call to come back to, per contest session, local only.
 mod freq_markers;
 /// The IOTA island-group list on this machine: downloaded only with the operator's yes, never
@@ -5151,6 +5154,7 @@ fn data_dir_entries(from: &Path) -> Vec<PathBuf> {
         "fcc-states.bin",
         "fcc-states.meta.json",
         "fd-rules.json",
+        "fd-rules.json.minisig",
         "fd-rules.meta.json",
         "tles.json",
         tempo_app::upload_start::FILE_NAME,
@@ -14376,17 +14380,14 @@ async fn fetch_cty() -> Result<CtyStatus, String> {
     Ok(cty_status())
 }
 
-// --- Field Day rules data (downloaded to the SHARED data dir; the parameters behind FD
-// scoring, windows, bonuses, sections — tempo_core::fd_rules). The cty block's shape with
-// TWO deltas: the freshness key is the file's own `generated` ISO stamp (no separate
-// manifest — the rules file is small and self-describing), and there is NO weekly staleness
-// cron (rules change ~yearly; the pre-event Settings button is the refresh path).
+// --- Contest rules data (downloaded to the SHARED data dir; the parameters behind every
+// contest's scoring, windows, bonuses, sections — tempo_core::fd_rules). Signed, checked at
+// startup and daily, and put in use with no restart: `fd_rules_feed` says how.
 //
-// ⚠️ STARTUP-ONLY SWAP, exactly like cty: the rules table is a set-once OnceLock serving
-// `&'static` borrows, so a downloaded file activates at the NEXT launch —
-// `fd_rules_load_from_disk` runs in `run()` right after `cty_load_from_disk`, BEFORE the
-// engine builds (fd_score runs in its very first snapshot), and `fetch_fd_rules` only
-// stages bytes on disk. See tempo_core::fd_rules::install_from for the seed-floor rule. ---
+// The STARTUP table is still a set-once OnceLock: `fd_rules_load_from_disk` runs in `run()`
+// right after `cty_load_from_disk`, BEFORE the engine builds (fd_score runs in its very first
+// snapshot). A newer file a check brings goes over it through `install_live`, which never
+// changes a running contest. See tempo_core::fd_rules::install_from for the seed-floor rule. ---
 
 /// ⭐ **Place a callsign for the contest scorer, out of the country file.**
 ///
@@ -14491,21 +14492,6 @@ fn contest_call_resolver_install() {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
-struct FdRulesMeta {
-    /// The installed file's `generated` ISO stamp — the freshness key.
-    generated: String,
-    rules_year: u16,
-    fetched_at: i64,
-}
-
-fn fd_rules_path() -> PathBuf {
-    shared_data_dir().join("fd-rules.json")
-}
-fn fd_rules_meta_path() -> PathBuf {
-    shared_data_dir().join("fd-rules.meta.json")
-}
-
 #[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct FdRulesStatus {
@@ -14517,37 +14503,53 @@ struct FdRulesStatus {
     /// newer than `active_generated`, the UI shows "applies at next launch".
     installed_generated: String,
     fetched_at: i64,
-}
-
-fn fd_rules_meta() -> FdRulesMeta {
-    std::fs::read_to_string(fd_rules_meta_path())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    /// The automatic startup + daily check's switch ([`fd_rules_feed::Meta::auto`]).
+    auto_check: bool,
+    /// Unix seconds of the last check, whatever came of it (0: none).
+    attempted_at: i64,
+    /// What came of it: `current`, `installed`, `nextLaunch`, `waiting` (a newer file changes a
+    /// contest that is running, and waits for it to stop), `refusedSignature`, `refusedInvalid`,
+    /// `failed`; `""` before the first check.
+    last_result: String,
+    /// The detail behind `last_result` (the contests a waiting file changes, why a file was
+    /// refused); `""` when there is none.
+    last_detail: String,
 }
 
 fn fd_rules_status() -> FdRulesStatus {
-    let m = fd_rules_meta();
+    let m = fd_rules_feed::read_meta(&shared_data_dir());
     FdRulesStatus {
         rules_year: tempo_core::fd_rules::active_rules_year(),
         active_generated: tempo_core::fd_rules::active_generated().to_string(),
+        auto_check: m.auto_on(),
+        attempted_at: m.attempted_at,
+        last_result: m.last_result,
+        last_detail: m.last_detail,
         installed_generated: m.generated,
         fetched_at: m.fetched_at,
     }
 }
 
-/// Activate the downloaded fd-rules.json, if there is one and it beats the seed floor.
+/// Activate the downloaded fd-rules.json, if there is one, its signature checks out
+/// ([`fd_rules_feed::startup_text`]) and it beats the seed floor.
 /// MUST run before anything reads the ruleset (see the `run()` call site). Milestone-logs
 /// which data won either way; an `AlreadyInitialized` is logged as an ERROR because it
 /// means a read beat us here — a code-ordering regression to fix, not a state to accept.
 fn fd_rules_load_from_disk() {
     let seed = tempo_core::fd_rules::seed_generated();
-    let text = match std::fs::read_to_string(fd_rules_path()) {
-        Ok(t) => t,
-        Err(_) => {
+    let text = match fd_rules_feed::startup_text(&shared_data_dir(), fd_rules_feed::PUBLIC_KEY) {
+        Ok(Some(t)) => t,
+        Ok(None) => {
             tempo_core::applog::info(
                 "startup",
                 &format!("fd-rules: no downloaded file — bundled seed ({seed}) active"),
+            );
+            return;
+        }
+        Err(e) => {
+            tempo_core::applog::info(
+                "startup",
+                &format!("fd-rules: downloaded file not used ({e}) — bundled seed ({seed}) active"),
             );
             return;
         }
@@ -14573,60 +14575,73 @@ fn fd_rules_load_from_disk() {
     }
 }
 
-/// BLOCKING: download fd-rules.json if the hosted file's `generated` differs from what we
-/// hold (or we hold nothing), VALIDATE it with the tempo-core loader's scratch parse (never
-/// the global table — a corrupt download must never replace a good local copy), persist it
-/// atomically to the shared data dir, and stamp the meta. NO table swap — the file
-/// activates at the next launch. Returns Ok(true) when it installed a new file.
-fn fd_rules_download_if_newer() -> Result<bool, String> {
-    let local = fd_rules_meta();
-    let have = fd_rules_path().exists();
-    let c = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = c
-        .get(format!("{FCC_STATES_BASE}/fd-rules.json"))
-        .send()
-        .map_err(|e| e.to_string())?
-        .error_for_status()
-        .map_err(|e| e.to_string())?;
-    let text = propagation::live::body::read_capped(resp, DATA_FILE_BYTES, "fd-rules.json")?;
-    let stats = tempo_core::fd_rules::validate(&text)
-        .map_err(|e| format!("downloaded fd-rules.json failed validation: {e}"))?;
-    if stats.generated == local.generated && have {
-        // Same content — just refresh the fetched_at stamp (the status line's
-        // "checked" date) without rewriting the file.
-        let _ = std::fs::write(
-            fd_rules_meta_path(),
-            serde_json::to_string(&FdRulesMeta {
-                fetched_at: now_unix(),
-                ..local
-            })
-            .unwrap_or_default(),
-        );
-        return Ok(false);
+/// The contest rules windows are told about when a check puts a newer file in use, so a
+/// screen listing contests can read them again.
+const FD_RULES_CHANGED_EVENT: &str = "fd-rules-changed";
+
+/// BLOCKING: one check of the published rules file ([`fd_rules_feed::check`]): fetched with its
+/// ETag, its signature verified, validated by the tempo-core loader, and put in use at once under
+/// the engine lock with the contests the station is running
+/// ([`tempo_app::engine::Engine::running_contest_ids`]), which a newer file never changes.
+fn fd_rules_check_now(
+    engine: &SharedEngine,
+    app: Option<&tauri::AppHandle>,
+) -> Result<fd_rules_feed::Outcome, String> {
+    let outcome = fd_rules_feed::check(
+        &shared_data_dir(),
+        fd_rules_feed::PUBLIC_KEY,
+        now_unix(),
+        fd_rules_feed::http_fetch,
+        fd_rules_feed::http_fetch_sig,
+        tempo_core::fd_rules::validate,
+        |text| {
+            // Under the engine lock: no contest can start between reading what runs and the swap.
+            let eng = engine_lock(engine);
+            let running = eng.running_contest_ids();
+            let running: Vec<&str> = running.iter().map(String::as_str).collect();
+            tempo_core::fd_rules::install_live(text, &running)
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    let line = match &outcome {
+        fd_rules_feed::Outcome::Installed { added, changed } => format!(
+            "fd-rules: newer rules in use (added: {}; changed: {})",
+            added.join(", "),
+            changed.join(", ")
+        ),
+        fd_rules_feed::Outcome::Waiting(ids) => format!(
+            "fd-rules: newer rules wait until the running contest stops ({})",
+            ids.join(", ")
+        ),
+        fd_rules_feed::Outcome::NextLaunch => {
+            "fd-rules: newer rules kept; they apply at the next start".into()
+        }
+        fd_rules_feed::Outcome::Current => "fd-rules: rules are current".into(),
+    };
+    tempo_core::applog::info("fd-rules", &line);
+    if matches!(outcome, fd_rules_feed::Outcome::Installed { .. }) {
+        if let Some(app) = app {
+            use tauri::Emitter;
+            let _ = app.emit(FD_RULES_CHANGED_EVENT, ());
+        }
     }
-    if let Some(dir) = fd_rules_path().parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    // Atomic install: per-process temp then rename, so two radio instances sharing this dir
-    // can never read a half-written file (same shape as the cty install above).
-    let final_path = fd_rules_path();
-    let tmp = final_path.with_extension(format!("json.{}.tmp", std::process::id()));
-    std::fs::write(&tmp, &text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &final_path).map_err(|e| e.to_string())?;
-    let _ = std::fs::write(
-        fd_rules_meta_path(),
-        serde_json::to_string(&FdRulesMeta {
-            // Stamp the VALIDATED file's own values, not a manifest's claim.
-            generated: stats.generated.clone(),
-            rules_year: stats.rules_year,
-            fetched_at: now_unix(),
-        })
-        .unwrap_or_default(),
+    Ok(outcome)
+}
+
+/// The automatic check: once a minute or two after startup (jittered, so installs never meet on
+/// the server), then daily, never while switched off, always on a thread of its own.
+fn fd_rules_spawn_checker(engine: SharedEngine, app: tauri::AppHandle) {
+    fd_rules_feed::spawn_checker(
+        std::time::Duration::from_secs(30 + subsec_jitter(90)),
+        std::time::Duration::from_secs(3600),
+        || fd_rules_feed::read_meta(&shared_data_dir()),
+        now_unix,
+        move || {
+            if let Err(e) = fd_rules_check_now(&engine, Some(&app)) {
+                tempo_core::applog::info("fd-rules", &format!("fd-rules: check: {e}"));
+            }
+        },
     );
-    Ok(true)
 }
 
 #[tauri::command]
@@ -14634,14 +14649,36 @@ fn get_fd_rules_status() -> FdRulesStatus {
     fd_rules_status()
 }
 
-/// The Settings "Check for rules updates" button (Field Day Setup). The downloaded file
-/// applies at the NEXT launch; the returned status carries both stamps so the UI can say so.
+/// The Settings "Check for rules updates" button. A newer file is in use when this returns,
+/// unless it changes the section list (next launch: the status says so) or a running contest
+/// (it waits, and this returns why as an error).
 #[tauri::command]
-async fn fetch_fd_rules() -> Result<FdRulesStatus, String> {
-    tauri::async_runtime::spawn_blocking(fd_rules_download_if_newer)
-        .await
-        .map_err(|e| e.to_string())??;
+async fn fetch_fd_rules(
+    app: tauri::AppHandle,
+    state: State<'_, SharedEngine>,
+) -> Result<FdRulesStatus, String> {
+    let engine = state.inner().clone();
+    let outcome =
+        tauri::async_runtime::spawn_blocking(move || fd_rules_check_now(&engine, Some(&app)))
+            .await
+            .map_err(|e| e.to_string())??;
+    // Said as a failure, so the button's toast says it rather than "already current".
+    if let fd_rules_feed::Outcome::Waiting(ids) = outcome {
+        return Err(format!(
+            "a newer rules file changes the contest you are running ({}); it is put in use \
+             once that contest is stopped",
+            ids.join(", ")
+        ));
+    }
     Ok(fd_rules_status())
+}
+
+/// The automatic check's switch, kept beside the rules file ([`fd_rules_feed::Meta::auto`]).
+/// Off, nothing is fetched until the button is pressed.
+#[tauri::command]
+fn set_fd_rules_auto_check(enabled: bool) -> FdRulesStatus {
+    fd_rules_feed::set_auto(&shared_data_dir(), enabled);
+    fd_rules_status()
 }
 
 /// The ACTIVE event's ruleset FACTS for the warn-only advisories (banned-mode
@@ -59436,6 +59473,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         fetch_cty,
         get_fd_rules_status,
         fetch_fd_rules,
+        set_fd_rules_auto_check,
         get_fd_ruleset,
         preview_fd_ruleset,
         contest_windows,
@@ -59589,6 +59627,12 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             }));
             // The IOTA list tells the windows when a background download changes it.
             iota_list::set_app(app.handle().clone());
+            // The contest rules check: on a thread of its own, after startup, then daily; never
+            // while switched off (`fd_rules_feed`).
+            fd_rules_spawn_checker(
+                app.state::<SharedEngine>().inner().clone(),
+                app.handle().clone(),
+            );
             // Probe the display's physical density HERE, on the main thread, where GDK is safe
             // to call. The frontend reads the cached answer through `display_metrics` and uses
             // it to seed the UI scale cap on a first launch only. No-op off Linux.

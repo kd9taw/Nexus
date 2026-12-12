@@ -1,0 +1,921 @@
+//! The contest rules file (`fd-rules.json`): signed, checked quietly at startup and once a day,
+//! and put in use without a restart.
+//!
+//! **What it is.** Every contest Nexus runs is a ruleset in one JSON file
+//! (`tempo_core::fd_rules`). A copy ships inside the app; a newer one is published beside the
+//! source on every reviewed change and fetched from `hamradiotools.io/nexus/fd-rules.json`.
+//!
+//! **Signed.** The file is published with a detached minisign signature
+//! (`fd-rules.json.minisig`, Ed25519, prehashed: minisign's default). [`PUBLIC_KEY`] is compiled
+//! in and is NOT the updater's key: a leak of one cannot sign for the other. A file that is
+//! unsigned, signed by another key, signed in minisign's legacy mode, or altered after signing is
+//! refused exactly as an invalid one is: the rules in use stay, nothing is written, the status
+//! says why. The signature is checked BEFORE the file is parsed, and again when the app starts
+//! and reads the copy kept on disk, so a copy an earlier build fetched unsigned is not used.
+//!
+//! **Quiet.** One plain GET of a public file (and of its signature), with `If-None-Match` so an
+//! unchanged file costs a 304. It carries no callsign, grid, account or setting; it shows the
+//! server this computer's address, the time and that it is Nexus. It runs on a thread of its own,
+//! a minute or two after startup and then once a day, never on the startup path, and never while
+//! the switch is off ([`Meta::auto`], kept beside the file as the IOTA list's switch is).
+//!
+//! **No restart, never mid-contest.** A verified, valid file goes through
+//! [`tempo_core::fd_rules::install_live`] under the engine lock, with the contests the station is
+//! running: a new contest is offered at once, and a file that would change or drop a running
+//! contest waits whole (it is not written either, so a restart cannot apply it) until that
+//! contest stops. The running contest keeps the ruleset it started with.
+//!
+//! **What the file cannot do.** Choose what FT8/FT4 send: that is code, by contest id
+//! (`tempo_core::fieldday::FtMessages::of_contest`), and a file's rulesets are never an operator's
+//! own contest and never carry an FT activity (`tempo_core::fd_rules::install_live`).
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use tempo_core::fd_rules::{LiveInstall, LiveRefusal};
+
+/// ⚠️ **PLACEHOLDER — the rules-signing PUBLIC key goes here**: the second line of the
+/// `fd-rules.pub` file `minisign -G` writes (base64, starts `RW`). Empty, every downloaded rules
+/// file is refused ("no rules-signing key in this build") and the bundled rules stay in use; that
+/// is the safe failure, not a working state. Never the updater's key (`tauri.conf.json`), and
+/// never the secret key: that lives only in the publish workflow's secret.
+pub(crate) const PUBLIC_KEY: &str = "";
+
+/// Where the file is fetched from (the site redirects it to the published copy).
+const FILE_URL: &str = "https://hamradiotools.io/nexus/fd-rules.json";
+/// Where its signature is fetched from: the rolling release the publish job uploads both to. Any
+/// copy will do: a signature proves the file whoever serves it.
+const SIG_URL: &str =
+    "https://github.com/kd9taw/Nexus/releases/download/fd-rules/fd-rules.json.minisig";
+/// The most the file is read to (it was about 340 KB on 2026-12-11).
+const FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// The most a signature is read to (a minisign signature is about 330 bytes).
+const SIG_BYTES: u64 = 4096;
+/// The daily check.
+pub(crate) const CHECK_EVERY_SECS: i64 = 86_400;
+
+pub(crate) fn file_path(dir: &Path) -> PathBuf {
+    dir.join("fd-rules.json")
+}
+pub(crate) fn sig_path(dir: &Path) -> PathBuf {
+    dir.join("fd-rules.json.minisig")
+}
+pub(crate) fn meta_path(dir: &Path) -> PathBuf {
+    dir.join("fd-rules.meta.json")
+}
+
+/// What is kept beside the file. The first three keys are the ones earlier builds wrote and read.
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone, Debug, PartialEq)]
+pub(crate) struct Meta {
+    /// The kept file's `generated` stamp.
+    pub generated: String,
+    pub rules_year: u16,
+    /// Unix seconds of the last check that reached the file (kept, current or waiting).
+    pub fetched_at: i64,
+    /// The kept file's ETag, sent back as `If-None-Match`. Only ever one this build verified.
+    #[serde(default)]
+    pub etag: String,
+    /// The automatic check's switch: `None` (never set) and `Some(true)` are on.
+    #[serde(default)]
+    pub auto: Option<bool>,
+    /// Unix seconds of the last attempt, whatever came of it.
+    #[serde(default)]
+    pub attempted_at: i64,
+    /// What came of it: [`Outcome::code`] or a refusal's code ([`Refused::code`]).
+    #[serde(default)]
+    pub last_result: String,
+    /// The detail behind `last_result`, in plain words (`""` when there is none).
+    #[serde(default)]
+    pub last_detail: String,
+}
+
+impl Meta {
+    pub(crate) fn auto_on(&self) -> bool {
+        self.auto != Some(false)
+    }
+}
+
+pub(crate) fn read_meta(dir: &Path) -> Meta {
+    std::fs::read_to_string(meta_path(dir))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+pub(crate) fn write_meta(dir: &Path, m: &Meta) {
+    if let Ok(json) = serde_json::to_string(m) {
+        let _ = std::fs::write(meta_path(dir), json);
+    }
+}
+
+/// Held while the meta is read and written back, so a check that ends while the switch is turned
+/// never writes back the switch as it read it at its start. Never held across a fetch.
+static META: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn meta_lock() -> std::sync::MutexGuard<'static, ()> {
+    META.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Turn the automatic check on or off.
+pub(crate) fn set_auto(dir: &Path, enabled: bool) {
+    let _keep = meta_lock();
+    let mut m = read_meta(dir);
+    m.auto = Some(enabled);
+    write_meta(dir, &m);
+}
+
+/// ⭐ **Is `sig` a signature of `file` by `key`?** minisign's own format (`minisign -S`), checked
+/// by `minisign-verify`, the crate the updater already verifies installers with. Prehashed only:
+/// the legacy mode (`minisign -l`) is refused, so there is one format to publish and to accept.
+pub(crate) fn verify(file: &[u8], sig: &str, key: &str) -> Result<(), String> {
+    if key.trim().is_empty() {
+        return Err("no rules-signing key in this build".into());
+    }
+    let key = minisign_verify::PublicKey::from_base64(key.trim())
+        .map_err(|e| format!("the rules-signing key in this build is unreadable: {e}"))?;
+    let sig = minisign_verify::Signature::decode(sig)
+        .map_err(|e| format!("not a minisign signature: {e}"))?;
+    key.verify(file, &sig, false)
+        .map_err(|e| format!("signature does not match: {e}"))
+}
+
+/// What the fetch of the file brought.
+pub(crate) enum Fetched {
+    /// 304: the file kept here is the published one.
+    NotModified,
+    Body {
+        text: String,
+        etag: String,
+    },
+}
+
+/// Why a check kept the rules in use. Each is also recorded in the meta, by code.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Refused {
+    /// Could not reach the file or its signature.
+    Network(String),
+    /// Unsigned, signed by another key, or altered.
+    Signature(String),
+    /// Signed, but not a rules file this build can run (or older than the one in use).
+    Invalid(String),
+}
+
+impl Refused {
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Refused::Network(_) => "failed",
+            Refused::Signature(_) => "refusedSignature",
+            Refused::Invalid(_) => "refusedInvalid",
+        }
+    }
+    fn detail(&self) -> &str {
+        match self {
+            Refused::Network(d) | Refused::Signature(d) | Refused::Invalid(d) => d,
+        }
+    }
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refused::Network(d) => write!(f, "{d}"),
+            Refused::Signature(d) => write!(f, "rules update refused (signature): {d}"),
+            Refused::Invalid(d) => write!(f, "rules update refused: {d}"),
+        }
+    }
+}
+
+/// What a check did.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Outcome {
+    /// The rules in use are the published ones.
+    Current,
+    /// A newer file is in use now: these contests were added and changed.
+    Installed {
+        added: Vec<String>,
+        changed: Vec<String>,
+    },
+    /// A newer file is kept and applies at the next start.
+    NextLaunch,
+    /// A newer file changes a contest that is running: nothing was kept; the next check tries
+    /// again.
+    Waiting(Vec<String>),
+}
+
+impl Outcome {
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Outcome::Current => "current",
+            Outcome::Installed { .. } => "installed",
+            Outcome::NextLaunch => "nextLaunch",
+            Outcome::Waiting(_) => "waiting",
+        }
+    }
+}
+
+/// Write `bytes` to `path` through a per-process temp file and a rename, so a reader (another
+/// instance sharing the folder) never sees half of it.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+/// ⭐ **One check**, with its I/O handed in so a test can run it: fetch the file (sending the kept
+/// ETag), fetch its signature, verify, validate, put it in use (`install`, which knows the running
+/// contests), and only then keep it on disk with its signature. Every refusal leaves the file on
+/// disk, the rules in use and the ETag as they were, and records why.
+pub(crate) fn check(
+    dir: &Path,
+    key: &str,
+    now: i64,
+    fetch: impl FnOnce(&str) -> Result<Fetched, String>,
+    fetch_sig: impl FnOnce() -> Result<String, String>,
+    validate: impl FnOnce(&str) -> Result<tempo_core::fd_rules::RulesStats, String>,
+    install: impl FnOnce(&str) -> Result<LiveInstall, LiveRefusal>,
+) -> Result<Outcome, Refused> {
+    let mut meta = read_meta(dir);
+    meta.attempted_at = now;
+    let result = check_inner(dir, key, &meta, fetch, fetch_sig, validate, install);
+    let mut meta = match &result {
+        Ok((_, Some(kept))) => kept.clone(),
+        _ => meta,
+    };
+    match &result {
+        Ok((outcome, _)) => {
+            meta.fetched_at = now;
+            meta.last_result = outcome.code().into();
+            meta.last_detail = match outcome {
+                Outcome::Waiting(ids) => ids.join(", "),
+                _ => String::new(),
+            };
+        }
+        Err(r) => {
+            meta.last_result = r.code().into();
+            meta.last_detail = r.detail().into();
+        }
+    }
+    meta.attempted_at = now;
+    // The switch is the operator's, and may have been turned while this check ran.
+    let _keep = meta_lock();
+    meta.auto = read_meta(dir).auto;
+    write_meta(dir, &meta);
+    result.map(|(o, _)| o)
+}
+
+#[allow(clippy::type_complexity)]
+fn check_inner(
+    dir: &Path,
+    key: &str,
+    meta: &Meta,
+    fetch: impl FnOnce(&str) -> Result<Fetched, String>,
+    fetch_sig: impl FnOnce() -> Result<String, String>,
+    validate: impl FnOnce(&str) -> Result<tempo_core::fd_rules::RulesStats, String>,
+    install: impl FnOnce(&str) -> Result<LiveInstall, LiveRefusal>,
+) -> Result<(Outcome, Option<Meta>), Refused> {
+    // Only an ETag this build verified is sent, and only while that file is still here: a copy an
+    // earlier build fetched unsigned must be fetched again, or a 304 would keep it forever.
+    let etag = if file_path(dir).is_file() && sig_path(dir).is_file() {
+        meta.etag.as_str()
+    } else {
+        ""
+    };
+    let (text, etag) = match fetch(etag).map_err(Refused::Network)? {
+        Fetched::NotModified => return Ok((Outcome::Current, None)),
+        Fetched::Body { text, etag } => (text, etag),
+    };
+    let sig = fetch_sig().map_err(|e| Refused::Signature(format!("no signature: {e}")))?;
+    verify(text.as_bytes(), &sig, key).map_err(Refused::Signature)?;
+    let stats = validate(&text).map_err(Refused::Invalid)?;
+    let outcome = match install(&text) {
+        Ok(LiveInstall::Unchanged) => Outcome::Current,
+        Ok(LiveInstall::Installed { added, changed, .. }) => Outcome::Installed { added, changed },
+        Ok(LiveInstall::NextLaunch { .. }) => Outcome::NextLaunch,
+        Err(LiveRefusal::Running(ids)) => return Ok((Outcome::Waiting(ids), None)),
+        Err(e) => return Err(Refused::Invalid(e.to_string())),
+    };
+    // In use (or due at the next start): keep it, signature first, so a crash between the two
+    // leaves a file that fails its check at startup rather than an unchecked one.
+    write_atomic(&sig_path(dir), sig.as_bytes()).map_err(Refused::Network)?;
+    write_atomic(&file_path(dir), text.as_bytes()).map_err(Refused::Network)?;
+    Ok((
+        outcome,
+        Some(Meta {
+            generated: stats.generated,
+            rules_year: stats.rules_year,
+            etag,
+            ..meta.clone()
+        }),
+    ))
+}
+
+/// The kept file's text, if its kept signature verifies under `key`: what the app installs at
+/// startup. A file with no signature beside it, or one that does not match, is not used (the
+/// bundled rules are), and its ETag is forgotten so the next check fetches it again.
+pub(crate) fn startup_text(dir: &Path, key: &str) -> Result<Option<String>, String> {
+    let Ok(text) = std::fs::read_to_string(file_path(dir)) else {
+        return Ok(None);
+    };
+    let checked = std::fs::read_to_string(sig_path(dir))
+        .map_err(|_| "it has no signature".to_string())
+        .and_then(|sig| verify(text.as_bytes(), &sig, key));
+    match checked {
+        Ok(()) => Ok(Some(text)),
+        Err(e) => {
+            let mut m = read_meta(dir);
+            if !m.etag.is_empty() {
+                m.etag.clear();
+                write_meta(dir, &m);
+            }
+            Err(e)
+        }
+    }
+}
+
+/// Whether the automatic check runs now: never with the switch off; once per launch (`first`);
+/// then when a day has passed since the last attempt.
+pub(crate) fn due(meta: &Meta, now: i64, first: bool) -> bool {
+    meta.auto_on() && (first || now - meta.attempted_at >= CHECK_EVERY_SECS)
+}
+
+/// ⭐ **The automatic check's thread.** Returns at once: the first check runs after `first_delay`,
+/// then the switch is read every `tick` and a check runs whenever [`due`]. Nothing here runs on
+/// the caller's thread, so startup never waits on the network.
+pub(crate) fn spawn_checker(
+    first_delay: Duration,
+    tick: Duration,
+    meta: impl Fn() -> Meta + Send + 'static,
+    now: impl Fn() -> i64 + Send + 'static,
+    run: impl Fn() + Send + 'static,
+) -> std::thread::JoinHandle<()> {
+    std::thread::Builder::new()
+        .name("fd-rules-check".into())
+        .spawn(move || {
+            std::thread::sleep(first_delay);
+            let mut first = true;
+            loop {
+                if due(&meta(), now(), first) {
+                    run();
+                }
+                first = false;
+                std::thread::sleep(tick);
+            }
+        })
+        .expect("spawn the rules check thread")
+}
+
+/// The real fetch of the file, with `If-None-Match` when `etag` is not empty.
+pub(crate) fn http_fetch(etag: &str) -> Result<Fetched, String> {
+    let c = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut req = c.get(FILE_URL);
+    if !etag.is_empty() {
+        req = req.header(reqwest::header::IF_NONE_MATCH, etag);
+    }
+    let resp = req.send().map_err(|e| e.to_string())?;
+    if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+        return Ok(Fetched::NotModified);
+    }
+    let resp = resp.error_for_status().map_err(|e| e.to_string())?;
+    let etag = resp
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    let text = propagation::live::body::read_capped(resp, FILE_BYTES, "fd-rules.json")?;
+    Ok(Fetched::Body { text, etag })
+}
+
+/// The real fetch of the signature.
+pub(crate) fn http_fetch_sig() -> Result<String, String> {
+    let c = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = c
+        .get(SIG_URL)
+        .send()
+        .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| e.to_string())?;
+    propagation::live::body::read_capped(resp, SIG_BYTES, "fd-rules.json.minisig")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    // ---- A minisign signer for the tests: a key made here, never stored. -------------------
+
+    /// BLAKE2b-512 (RFC 7693), for minisign's prehashed mode. Test-only: the app never hashes,
+    /// `minisign-verify` does.
+    fn blake2b512(data: &[u8]) -> [u8; 64] {
+        const IV: [u64; 8] = [
+            0x6a09e667f3bcc908,
+            0xbb67ae8584caa73b,
+            0x3c6ef372fe94f82b,
+            0xa54ff53a5f1d36f1,
+            0x510e527fade682d1,
+            0x9b05688c2b3e6c1f,
+            0x1f83d9abfb41bd6b,
+            0x5be0cd19137e2179,
+        ];
+        const SIGMA: [[usize; 16]; 12] = [
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+            [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+            [11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4],
+            [7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
+            [9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13],
+            [2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
+            [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11],
+            [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+            [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
+            [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+            [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+        ];
+        fn g(v: &mut [u64; 16], a: usize, b: usize, c: usize, d: usize, x: u64, y: u64) {
+            v[a] = v[a].wrapping_add(v[b]).wrapping_add(x);
+            v[d] = (v[d] ^ v[a]).rotate_right(32);
+            v[c] = v[c].wrapping_add(v[d]);
+            v[b] = (v[b] ^ v[c]).rotate_right(24);
+            v[a] = v[a].wrapping_add(v[b]).wrapping_add(y);
+            v[d] = (v[d] ^ v[a]).rotate_right(16);
+            v[c] = v[c].wrapping_add(v[d]);
+            v[b] = (v[b] ^ v[c]).rotate_right(63);
+        }
+        let mut h = IV;
+        h[0] ^= 0x0101_0000 ^ 64;
+        let mut t: u128 = 0;
+        let blocks = data.len().div_ceil(128).max(1);
+        for i in 0..blocks {
+            let chunk = &data[i * 128..data.len().min((i + 1) * 128)];
+            let mut block = [0u8; 128];
+            block[..chunk.len()].copy_from_slice(chunk);
+            t += chunk.len() as u128;
+            let last = i == blocks - 1;
+            let m: Vec<u64> = (0..16)
+                .map(|j| u64::from_le_bytes(block[j * 8..j * 8 + 8].try_into().unwrap()))
+                .collect();
+            let mut v = [0u64; 16];
+            v[..8].copy_from_slice(&h);
+            v[8..].copy_from_slice(&IV);
+            v[12] ^= t as u64;
+            v[13] ^= (t >> 64) as u64;
+            if last {
+                v[14] = !v[14];
+            }
+            for s in SIGMA.iter() {
+                g(&mut v, 0, 4, 8, 12, m[s[0]], m[s[1]]);
+                g(&mut v, 1, 5, 9, 13, m[s[2]], m[s[3]]);
+                g(&mut v, 2, 6, 10, 14, m[s[4]], m[s[5]]);
+                g(&mut v, 3, 7, 11, 15, m[s[6]], m[s[7]]);
+                g(&mut v, 0, 5, 10, 15, m[s[8]], m[s[9]]);
+                g(&mut v, 1, 6, 11, 12, m[s[10]], m[s[11]]);
+                g(&mut v, 2, 7, 8, 13, m[s[12]], m[s[13]]);
+                g(&mut v, 3, 4, 9, 14, m[s[14]], m[s[15]]);
+            }
+            for j in 0..8 {
+                h[j] ^= v[j] ^ v[j + 8];
+            }
+        }
+        let mut out = [0u8; 64];
+        for (j, w) in h.iter().enumerate() {
+            out[j * 8..j * 8 + 8].copy_from_slice(&w.to_le_bytes());
+        }
+        out
+    }
+
+    fn b64(bytes: &[u8]) -> String {
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut s = String::new();
+        for c in bytes.chunks(3) {
+            let n = (u32::from(c[0]) << 16)
+                | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+                | u32::from(*c.get(2).unwrap_or(&0));
+            for k in 0..4 {
+                if k <= c.len() {
+                    s.push(A[(n >> (18 - 6 * k) & 63) as usize] as char);
+                } else {
+                    s.push('=');
+                }
+            }
+        }
+        s
+    }
+
+    /// A signing key made for one test: its minisign public key, and a signer.
+    struct TestKey {
+        pair: ring::signature::Ed25519KeyPair,
+        id: [u8; 8],
+    }
+
+    impl TestKey {
+        fn new(id: u8) -> Self {
+            let rng = ring::rand::SystemRandom::new();
+            let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+            let pair = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+            TestKey { pair, id: [id; 8] }
+        }
+        fn public(&self) -> String {
+            use ring::signature::KeyPair;
+            let mut b = b"Ed".to_vec();
+            b.extend_from_slice(&self.id);
+            b.extend_from_slice(self.pair.public_key().as_ref());
+            b64(&b)
+        }
+        /// `minisign -S`'s output for `file`: prehashed (`ED`), or legacy (`Ed`).
+        fn sign_as(&self, file: &[u8], prehashed: bool) -> String {
+            let (alg, signed) = if prehashed {
+                (b"ED", blake2b512(file).to_vec())
+            } else {
+                (b"Ed", file.to_vec())
+            };
+            let sig = self.pair.sign(&signed);
+            let mut bin1 = alg.to_vec();
+            bin1.extend_from_slice(&self.id);
+            bin1.extend_from_slice(sig.as_ref());
+            let trusted = "timestamp:1797000000\tfile:fd-rules.json\thashed";
+            let mut global = sig.as_ref().to_vec();
+            global.extend_from_slice(trusted.as_bytes());
+            let gsig = self.pair.sign(&global);
+            format!(
+                "untrusted comment: signature from minisign secret key\n{}\ntrusted comment: {trusted}\n{}\n",
+                b64(&bin1),
+                b64(gsig.as_ref())
+            )
+        }
+        fn sign(&self, file: &[u8]) -> String {
+            self.sign_as(file, true)
+        }
+    }
+
+    const FILE: &str = r#"{"schema":2,"generated":"2099-01-01T00:00:00Z","rulesets":[]}"#;
+
+    fn dir() -> PathBuf {
+        let d = crate::test_dirs::root().join("fd-rules-feed");
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn stats(_: &str) -> Result<tempo_core::fd_rules::RulesStats, String> {
+        Ok(tempo_core::fd_rules::RulesStats {
+            generated: "2099-01-01T00:00:00Z".into(),
+            rules_year: 2099,
+            sections: 85,
+        })
+    }
+
+    /// One check against a stand-in server serving `file` and `sig`; counts the installs.
+    fn run(
+        d: &Path,
+        key: &str,
+        file: &str,
+        sig: Option<String>,
+        installs: &AtomicUsize,
+    ) -> Result<Outcome, Refused> {
+        let body = file.to_string();
+        check(
+            d,
+            key,
+            1_000,
+            move |_| {
+                Ok(Fetched::Body {
+                    text: body,
+                    etag: "\"e1\"".into(),
+                })
+            },
+            move || sig.ok_or_else(|| "HTTP status client error (404 Not Found)".to_string()),
+            stats,
+            |_| {
+                installs.fetch_add(1, Ordering::SeqCst);
+                Ok(LiveInstall::Installed {
+                    generated: "2099-01-01T00:00:00Z".into(),
+                    added: vec!["zzqp".into()],
+                    changed: vec![],
+                    removed: vec![],
+                })
+            },
+        )
+    }
+
+    #[test]
+    fn the_blake2b_the_tests_sign_with_is_blake2b() {
+        // RFC 7693 Appendix A: BLAKE2b-512("abc").
+        let want = "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d1\
+                    7d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923";
+        let got: String = blake2b512(b"abc")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn a_correctly_signed_file_is_put_in_use_and_kept_with_its_signature() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let n = AtomicUsize::new(0);
+        let got = run(&d, &k.public(), FILE, Some(k.sign(FILE.as_bytes())), &n);
+        assert_eq!(
+            got,
+            Ok(Outcome::Installed {
+                added: vec!["zzqp".into()],
+                changed: vec![]
+            })
+        );
+        assert_eq!(n.load(Ordering::SeqCst), 1);
+        assert_eq!(std::fs::read_to_string(file_path(&d)).unwrap(), FILE);
+        let m = read_meta(&d);
+        assert_eq!(m.etag, "\"e1\"");
+        assert_eq!(m.generated, "2099-01-01T00:00:00Z");
+        assert_eq!(m.last_result, "installed");
+        // ...and the copy kept on disk is the one the next start uses.
+        assert_eq!(startup_text(&d, &k.public()), Ok(Some(FILE.to_string())));
+    }
+
+    /// Every way a file can fail its signature: refused, never installed, nothing written, the
+    /// kept copy and its ETag untouched, and the status says why.
+    #[test]
+    fn a_tampered_unsigned_or_foreign_signed_file_is_refused_and_the_rules_in_use_kept() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let other = TestKey::new(2);
+        let same_id_other = TestKey::new(1);
+        let n = AtomicUsize::new(0);
+        // A good file kept first, so "kept" is visible.
+        run(&d, &k.public(), FILE, Some(k.sign(FILE.as_bytes())), &n).unwrap();
+        let kept = std::fs::read(file_path(&d)).unwrap();
+        let tampered = FILE.replace("2099", "2098");
+        let cases: Vec<(&str, String, Option<String>)> = vec![
+            (
+                "altered after signing",
+                tampered.clone(),
+                Some(k.sign(FILE.as_bytes())),
+            ),
+            ("unsigned", tampered.clone(), None),
+            (
+                "signed by another key",
+                tampered.clone(),
+                Some(other.sign(tampered.as_bytes())),
+            ),
+            (
+                "another key under our key id",
+                tampered.clone(),
+                Some(same_id_other.sign(tampered.as_bytes())),
+            ),
+            (
+                "legacy (not prehashed) signature",
+                tampered.clone(),
+                Some(k.sign_as(tampered.as_bytes(), false)),
+            ),
+            (
+                "garbage signature",
+                tampered.clone(),
+                Some("not a signature".into()),
+            ),
+        ];
+        for (what, file, sig) in cases {
+            let before = n.load(Ordering::SeqCst);
+            let got = run(&d, &k.public(), &file, sig, &n);
+            assert!(matches!(got, Err(Refused::Signature(_))), "{what}: {got:?}");
+            assert_eq!(n.load(Ordering::SeqCst), before, "{what}: never installed");
+            assert_eq!(
+                std::fs::read(file_path(&d)).unwrap(),
+                kept,
+                "{what}: kept copy untouched"
+            );
+            let m = read_meta(&d);
+            assert_eq!(m.last_result, "refusedSignature", "{what}");
+            assert_eq!(
+                m.etag, "\"e1\"",
+                "{what}: the ETag of the copy in use stays"
+            );
+            assert_eq!(m.generated, "2099-01-01T00:00:00Z", "{what}");
+        }
+    }
+
+    #[test]
+    fn with_no_key_compiled_in_every_file_is_refused() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let n = AtomicUsize::new(0);
+        let got = run(&d, "", FILE, Some(k.sign(FILE.as_bytes())), &n);
+        assert!(matches!(got, Err(Refused::Signature(_))), "{got:?}");
+        assert_eq!(n.load(Ordering::SeqCst), 0);
+        assert!(!file_path(&d).exists());
+    }
+
+    #[test]
+    fn a_kept_copy_without_a_good_signature_is_not_used_at_startup() {
+        let d = dir();
+        let k = TestKey::new(1);
+        assert_eq!(startup_text(&d, &k.public()), Ok(None), "nothing kept");
+        // An earlier build's download: no signature beside it.
+        std::fs::write(file_path(&d), FILE).unwrap();
+        write_meta(
+            &d,
+            &Meta {
+                etag: "\"old\"".into(),
+                ..Meta::default()
+            },
+        );
+        assert!(startup_text(&d, &k.public()).is_err());
+        assert_eq!(
+            read_meta(&d).etag,
+            "",
+            "its ETag is forgotten, so it is fetched again"
+        );
+        // Edited after it was kept.
+        std::fs::write(sig_path(&d), k.sign(FILE.as_bytes())).unwrap();
+        assert_eq!(startup_text(&d, &k.public()), Ok(Some(FILE.to_string())));
+        std::fs::write(file_path(&d), FILE.replace("2099", "2098")).unwrap();
+        assert!(startup_text(&d, &k.public()).is_err());
+    }
+
+    #[test]
+    fn a_file_that_would_change_a_running_contest_is_not_kept() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let got = check(
+            &d,
+            &k.public(),
+            5,
+            |_| {
+                Ok(Fetched::Body {
+                    text: FILE.into(),
+                    etag: "\"e2\"".into(),
+                })
+            },
+            || Ok(k.sign(FILE.as_bytes())),
+            stats,
+            |_| Err(LiveRefusal::Running(vec!["ohqp".into()])),
+        );
+        assert_eq!(got, Ok(Outcome::Waiting(vec!["ohqp".into()])));
+        assert!(
+            !file_path(&d).exists(),
+            "not written, so a restart cannot apply it"
+        );
+        let m = read_meta(&d);
+        assert_eq!(m.etag, "", "no ETag: the next check fetches it again");
+        assert_eq!(
+            (m.last_result.as_str(), m.last_detail.as_str()),
+            ("waiting", "ohqp")
+        );
+    }
+
+    #[test]
+    fn the_kept_etag_is_sent_and_a_304_changes_nothing() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let n = AtomicUsize::new(0);
+        run(&d, &k.public(), FILE, Some(k.sign(FILE.as_bytes())), &n).unwrap();
+        let sent = std::sync::Mutex::new(String::new());
+        let got = check(
+            &d,
+            &k.public(),
+            9,
+            |etag| {
+                *sent.lock().unwrap() = etag.to_string();
+                Ok(Fetched::NotModified)
+            },
+            || panic!("no signature fetch on a 304"),
+            stats,
+            |_| panic!("no install on a 304"),
+        );
+        assert_eq!(got, Ok(Outcome::Current));
+        assert_eq!(*sent.lock().unwrap(), "\"e1\"");
+        assert_eq!(read_meta(&d).fetched_at, 9);
+    }
+
+    /// The switch turned off while a check is in flight stays off when the check ends.
+    #[test]
+    fn a_check_in_flight_never_turns_the_switch_back_on() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let got = check(
+            &d,
+            &k.public(),
+            5,
+            |_| {
+                set_auto(&d, false);
+                Ok(Fetched::NotModified)
+            },
+            || panic!("no signature fetch on a 304"),
+            stats,
+            |_| panic!("no install on a 304"),
+        );
+        assert_eq!(got, Ok(Outcome::Current));
+        let m = read_meta(&d);
+        assert_eq!(m.auto, Some(false));
+        assert!(!m.auto_on());
+        assert_eq!(m.attempted_at, 5);
+    }
+
+    #[test]
+    fn a_signed_file_this_build_cannot_run_is_refused() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let got = check(
+            &d,
+            &k.public(),
+            5,
+            |_| {
+                Ok(Fetched::Body {
+                    text: FILE.into(),
+                    etag: String::new(),
+                })
+            },
+            || Ok(k.sign(FILE.as_bytes())),
+            |_| Err("schema 3 (this build reads schema 2)".into()),
+            |_| panic!("an invalid file is never installed"),
+        );
+        assert!(matches!(got, Err(Refused::Invalid(_))));
+        assert!(!file_path(&d).exists());
+    }
+
+    // ---- The schedule. ---------------------------------------------------------------------
+
+    #[test]
+    fn the_check_is_due_once_per_launch_then_daily_and_never_while_switched_off() {
+        let on = Meta {
+            attempted_at: 1_000,
+            ..Meta::default()
+        };
+        assert!(due(&on, 1_001, true), "at startup");
+        assert!(!due(&on, 1_000 + CHECK_EVERY_SECS - 1, false));
+        assert!(due(&on, 1_000 + CHECK_EVERY_SECS, false), "a day later");
+        let off = Meta {
+            auto: Some(false),
+            ..on.clone()
+        };
+        assert!(!due(&off, 1_001, true));
+        assert!(!due(&off, i64::MAX, false));
+    }
+
+    /// Startup never waits for the check: the thread is handed back while a check is stuck
+    /// mid-fetch. And with the switch off, it never checks at all; on, it does (the control).
+    #[test]
+    fn the_check_never_blocks_startup_and_never_runs_switched_off() {
+        let ran = Arc::new(AtomicUsize::new(0));
+        let (stuck_tx, stuck_rx) = std::sync::mpsc::channel::<()>();
+        let stuck_rx = std::sync::Mutex::new(stuck_rx);
+        let r = ran.clone();
+        // "Startup" is the thread that calls `spawn_checker`; it must be handed back while the
+        // check is stuck on a fetch that never answers.
+        let (back_tx, back_rx) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let h = spawn_checker(
+                Duration::ZERO,
+                Duration::from_millis(5),
+                Meta::default,
+                || 0,
+                move || {
+                    r.fetch_add(1, Ordering::SeqCst);
+                    let _ = stuck_rx.lock().unwrap().recv();
+                },
+            );
+            let _ = back_tx.send(());
+            drop(h);
+        });
+        back_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("startup was handed back at once, with the check still in flight");
+        let t0 = std::time::Instant::now();
+        while ran.load(Ordering::SeqCst) == 0 && t0.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            ran.load(Ordering::SeqCst),
+            1,
+            "the check ran, on its own thread"
+        );
+        drop(stuck_tx);
+
+        let off = Arc::new(AtomicUsize::new(0));
+        let o = off.clone();
+        let _h = spawn_checker(
+            Duration::ZERO,
+            Duration::from_millis(1),
+            || Meta {
+                auto: Some(false),
+                ..Meta::default()
+            },
+            || i64::MAX,
+            move || {
+                o.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(off.load(Ordering::SeqCst), 0, "switched off: never checked");
+    }
+}

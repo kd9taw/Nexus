@@ -98,6 +98,10 @@ tauri-plugin-autostart = "2"
 # plugin's own dependency, NOT registered as a plugin — the webview gets no filesystem ACL.
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
+# Verifies the contest rules file's minisign signature (`fd_rules_feed`). NOT A NEW PACKAGE:
+# already in this tree through tauri-plugin-updater, which verifies installers with it; MIT,
+# compatible with our GPL-3.0-only, zero dependencies. Named here so nothing leans on that.
+minisign-verify = "0.2"
 # The version in a leftover updater folder's name, compared with the running build's
 # (`updater_leftovers.rs`). NOT A NEW PACKAGE: already in this tree through tauri (whose
 # `PackageInfo::version` is this type), MIT OR Apache-2.0.

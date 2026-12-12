@@ -2677,9 +2677,18 @@ reads are here with it.
   running, a Save that picks a contest the station cannot enter yet is refused, with the
   reason, and so is one when the station cannot be asked.
 - **Check for rules updates** — the rules data behind every contest on the list:
-  scoring, dates, exchanges and multipliers. The line beside the button says which
-  rules year and data date are in use; a downloaded update applies at the next
-  launch.
+  scoring, dates, exchanges and multipliers. Nexus also checks by itself, a minute or
+  two after it starts and once a day after that. A newer file is used at once, with no
+  restart, so a contest it adds is on the list straight away. A contest you are running
+  keeps the rules it started with: a file that would change it waits until you stop that
+  contest. Every file is signed, and one that is not signed with Nexus's key, or was
+  changed after it was signed, is refused and the rules you have stay in use. The line
+  beside the button says which rules year and data date are in use.
+
+  The check is a plain download of a public file and its signature, from
+  hamradiotools.io and GitHub. It sends nothing about you or your station: no callsign,
+  grid, account or setting. Like any download, it shows those servers your internet
+  address, the time and that the program asking is Nexus.
 
 ### Your station data
 

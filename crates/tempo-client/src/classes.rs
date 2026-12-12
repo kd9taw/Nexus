@@ -555,6 +555,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("set_eqsl_password",              RefusedHere, "Credentials are set at the shack only."),
     ("set_experience_level",           RunsAtShack, "The shack's answer to how much its operator has done; it picks starting screens and keys nothing."),
     ("set_fd_operator",                RunsAtShack, "Who is at the key in the shack's contest session."),
+    ("set_fd_rules_auto_check",        RefusedHere, "Whether the shack checks for contest rules updates by itself is its operator's own switch, turned at the shack."),
     ("set_filter_width",               RunsAtShack, "The shack's rig control."),
     ("set_flex_pan_ref",               RunsAtShack, "The shack's FlexRadio panadapter."),
     ("set_flex_pan_span",              RunsAtShack, "The shack's FlexRadio panadapter."),
