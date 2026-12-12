@@ -10099,6 +10099,7 @@ export const DE: PartialCatalog = {
   "mail.account.password": "Winlink-Passwort",
   "mail.account.saved": "Passwort im Schlüsselbund dieses Computers gespeichert.",
   "mail.account.notSaved": "Kein Passwort gespeichert.",
+  "mail.account.keyringLocked": "Der Schlüsselbund des Systems ist gesperrt oder läuft nicht, daher kann Nexus nicht sehen, ob ein Passwort gespeichert ist. Entsperre ihn: Das Passwort muss nicht erneut eingegeben werden.",
   "mail.account.savePassword": "Passwort speichern",
   "mail.account.clearPassword": "Passwort entfernen",
   "mail.account.saveFailed": "Das Passwort konnte nicht gespeichert werden: {{why}}",

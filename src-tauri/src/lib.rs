@@ -40962,6 +40962,11 @@ struct CredStatus {
     /// (`stored` is then false). Never "no credential": the key may well be there, and an operator
     /// told it is missing enters it again.
     keyring_unavailable: bool,
+    /// The operator has set this service up, as far as can be told without the keyring: its
+    /// username, email or address is filled in, or its upload is switched on. Connections turns a
+    /// row red for a locked keyring only where this is set; a service never set up stays as it
+    /// was. RepeaterBook and Winlink keep nothing outside the keyring, so theirs is always false.
+    configured: bool,
     /// The associated non-secret identity (username/email), for display.
     identity: String,
     /// Does this connector push QSOs outward at all? False for the lookup-only ones (QRZ
@@ -41107,6 +41112,7 @@ fn credentials_status(
             connector: "LoTW".into(),
             stored: stored_lotw,
             keyring_unavailable: locked(LOTW_KEYCHAIN_USER),
+            configured: !lotw_user.trim().is_empty(),
             identity: lotw_user,
             uploads: true,
             // LoTW's upload has no per-QSO auto toggle of its own beyond the batch timer,
@@ -41125,6 +41131,7 @@ fn credentials_status(
             connector: "QRZ callbook (name/QTH)".into(),
             stored: stored_qrz,
             keyring_unavailable: locked(QRZ_KEYCHAIN_USER),
+            configured: !qrz_user.trim().is_empty(),
             identity: qrz_user.clone(),
             // Lookup only — it never uploads, and the panel's second line says "last lookup"
             // rather than "last upload" because of this flag. The signal itself IS wired now
@@ -41142,6 +41149,7 @@ fn credentials_status(
             connector: "QRZ Logbook".into(),
             stored: stored_qrz_book,
             keyring_unavailable: !stored_qrz_book && qrz_book_users.iter().any(|u| locked(u)),
+            configured: qrz_book_on,
             identity: qrz_user,
             uploads: true,
             enabled: qrz_book_on,
@@ -41155,6 +41163,7 @@ fn credentials_status(
             connector: "eQSL".into(),
             stored: has(EQSL_KEYCHAIN_USER),
             keyring_unavailable: locked(EQSL_KEYCHAIN_USER),
+            configured: eqsl_on || !eqsl_user.trim().is_empty(),
             identity: eqsl_user,
             uploads: true,
             enabled: eqsl_on,
@@ -41168,6 +41177,7 @@ fn credentials_status(
             connector: "ClubLog".into(),
             stored: has(CLUBLOG_KEYCHAIN_USER) && clublog_key,
             keyring_unavailable: locked(CLUBLOG_KEYCHAIN_USER),
+            configured: clublog_on || !clublog_email.trim().is_empty(),
             identity: clublog_email,
             uploads: true,
             enabled: clublog_on,
@@ -41189,6 +41199,7 @@ fn credentials_status(
             connector: "HRDLog.net".into(),
             stored: has(HRDLOG_KEYCHAIN_USER),
             keyring_unavailable: locked(HRDLOG_KEYCHAIN_USER),
+            configured: hrdlog_on,
             identity: mycall.clone(),
             uploads: true,
             enabled: hrdlog_on,
@@ -41204,6 +41215,7 @@ fn credentials_status(
             connector: "World Radio League".into(),
             stored: has(WRL_KEYCHAIN_USER),
             keyring_unavailable: locked(WRL_KEYCHAIN_USER),
+            configured: wrl_on,
             // The key covers the whole WRL account; nothing account-identifying is
             // stored client-side, so no identity string to show.
             identity: String::new(),
@@ -41221,6 +41233,7 @@ fn credentials_status(
             connector: "Cloudlog".into(),
             stored: has(CLOUDLOG_KEYCHAIN_USER),
             keyring_unavailable: locked(CLOUDLOG_KEYCHAIN_USER),
+            configured: !cloudlog_url.trim().is_empty(),
             identity: cloudlog_url,
             uploads: true,
             enabled: cloudlog_on,
@@ -41237,6 +41250,7 @@ fn credentials_status(
             connector: "RepeaterBook".into(),
             stored: stored_rb,
             keyring_unavailable: locked(REPEATERBOOK_KEYCHAIN_USER),
+            configured: false,
             identity: String::new(),
             uploads: false,
             enabled: stored_rb,
@@ -41252,6 +41266,7 @@ fn credentials_status(
             connector: "Winlink".into(),
             stored: has(WINLINK_KEYCHAIN_USER),
             keyring_unavailable: locked(WINLINK_KEYCHAIN_USER),
+            configured: false,
             identity: mycall.clone(),
             // Winlink carries MAIL, not QSO uploads, so "never uploaded anything" is not a fault
             // and must not be rendered as one — the same reason the two lookup-only rows above
@@ -41302,7 +41317,8 @@ fn keychain_has(user: &str) -> Option<bool> {
 /// could not see. Nothing here writes.
 fn keychain_holds(entry: &keyring::Entry) -> Option<bool> {
     match entry.get_password() {
-        Ok(_) | Err(keyring::Error::BadEncoding(_)) => Some(true),
+        // More than one stored key matching is still a key stored ([`keyring_refusal`]).
+        Ok(_) | Err(keyring::Error::BadEncoding(_) | keyring::Error::Ambiguous(_)) => Some(true),
         Err(keyring::Error::NoEntry) => Some(false),
         Err(_) => None,
     }
@@ -41324,9 +41340,29 @@ fn keyring_unavailable(e: &keyring::Error) -> String {
     )
 }
 
+/// What a keychain read that failed with `e` says, for any error but "no entry" and "not readable
+/// text": more than one stored key matching the entry is said as that (unlocking would not help,
+/// and the error's own rendering lists the matching items, so it is not shown); anything else is a
+/// keyring locked or not running ([`keyring_unavailable`]).
+fn keyring_refusal(e: &keyring::Error) -> String {
+    match e {
+        keyring::Error::Ambiguous(_) => "The system keyring holds more than one key for this \
+             service, so Nexus cannot tell which to use. Remove the extra one with your system's \
+             keyring or password manager. Nothing stored was changed."
+            .to_string(),
+        e => keyring_unavailable(e),
+    }
+}
+
 /// Whether a refused keychain read said the keyring is locked or not running.
 fn is_keyring_unavailable(why: &str) -> bool {
     why.starts_with(KEYRING_UNAVAILABLE)
+}
+
+/// Whether `res` failed only because the keyring is locked or not running: nothing reached the
+/// service, so it is no evidence about the service and is never stamped as its failure.
+fn keyring_refused<T>(res: &Result<T, String>) -> bool {
+    matches!(res, Err(why) if is_keyring_unavailable(why))
 }
 
 /// A connector's secret from the keychain `entry`, for a request that spends it. `missing` is
@@ -41342,7 +41378,7 @@ fn stored_secret(entry: &keyring::Entry, missing: &str) -> Result<String, String
              Settings."
                 .to_string(),
         ),
-        Err(e) => Err(keyring_unavailable(&e)),
+        Err(e) => Err(keyring_refusal(&e)),
     }
 }
 
@@ -41423,7 +41459,7 @@ fn read_keychain_secret(user: &str) -> Result<Option<String>, String> {
         Err(keyring::Error::BadEncoding(_)) => {
             Err("the key stored in the system keyring is not readable text".to_string())
         }
-        Err(e) => Err(keyring_unavailable(&e)),
+        Err(e) => Err(keyring_refusal(&e)),
     }
 }
 
@@ -46516,7 +46552,9 @@ async fn qrz_test_connection(
     // QRZ's own reason in this session's connection log, and the operator is reading it in
     // the Test button's own result right now — so it has been shown, and nothing server-
     // supplied needs to go on disk (see `note_conn_health`).
+    // A keyring locked or not running is no evidence about QRZ: nothing was asked.
     match &res {
+        _ if keyring_refused(&res) => {}
         Ok(_) => note_conn_health("qrz-logbook", true, conn_detail!("")),
         Err(_) => note_conn_health("qrz-logbook", false, QRZ_LOGBOOK_TEST_FAILED),
     }
@@ -47211,6 +47249,7 @@ mod upload_record_tests {
                 },
                 wait,
                 NOW,
+                &|_| Some(false),
             );
         }
 
@@ -48896,8 +48935,11 @@ async fn wrl_push_qso(
     // forever, while the identical failure on the auto path recorded WRL_UNREACHABLE — two
     // answers to one question, and the quieter one was the button an operator presses
     // *because* the row says it has never been verified.
-    let (ok, detail) = wrl_health_of(&res);
-    note_conn_health("wrl", ok, detail);
+    // A keyring locked or not running is no evidence about WRL: nothing was sent.
+    if !keyring_refused(&res) {
+        let (ok, detail) = wrl_health_of(&res);
+        note_conn_health("wrl", ok, detail);
+    }
     res
 }
 
@@ -48954,8 +48996,11 @@ async fn hrdlog_push_qso(
     // the evidence an operator reaches for when the row says "not verified yet". BOTH halves
     // stamp: a push that never reached HRDLog is evidence too, and leaving it unrecorded is
     // what kept the row unverified through the very failure the operator was chasing.
-    let (ok, detail) = hrdlog_health_of(&res);
-    note_conn_health("hrdlog", ok, detail);
+    // A keyring locked or not running is no evidence about HRDLog: nothing was sent.
+    if !keyring_refused(&res) {
+        let (ok, detail) = hrdlog_health_of(&res);
+        note_conn_health("hrdlog", ok, detail);
+    }
     res
 }
 
@@ -50060,6 +50105,19 @@ fn upload_failure_line(
     format!("{connector} did not take the QSO with {call}: {class}, {status}")
 }
 
+/// What a failed Cloudlog/Wavelog upload leaves behind: the class [`diag_upload_failure`] names,
+/// and the stamp on the connector's row. A key the keyring refused never reached the instance, so
+/// it is no evidence about the instance: no stamp, and the diagnostic line names the keyring.
+fn cloudlog_failure_record(
+    e: &propagation::live::cloudlog::CloudlogError,
+) -> (&'static str, Option<ConnDetail>) {
+    if is_keyring_unavailable(&e.message) {
+        ("KeyringUnavailable", None)
+    } else {
+        (cloudlog_class_name(e.class), Some(cloudlog_stamp(e.class)))
+    }
+}
+
 /// A Cloudlog/Wavelog failure class as [`diag_upload_failure`] names it. Exhaustive, so a class
 /// added later has to be named here before it compiles.
 fn cloudlog_class_name(class: propagation::live::cloudlog::CloudlogFailure) -> &'static str {
@@ -50202,6 +50260,8 @@ fn upload_cancelled(engine: &SharedEngine, rec: &tempo_core::logbook::QsoRecord)
 /// One due record's trip through the upload worker: `legs` is what it sends now
 /// ([`legs_to_send_now`]). DXKeeper first, then every service it owes. What a service failed for a
 /// reason that may pass goes back on the queue, and only that; DXKeeper has its own wait.
+// One more than clippy's seven: the keychain probe is passed in so a test never reads the real one.
+#[allow(clippy::too_many_arguments)]
 fn send_queued_upload(
     engine: &SharedEngine,
     p: tempo_app::engine::PendingUpload,
@@ -50210,6 +50270,7 @@ fn send_queued_upload(
     on: ConnectorToggles,
     wait: &mut DxkeeperWait,
     now_unix: i64,
+    keyring: &dyn Fn(&str) -> Option<bool>,
 ) {
     use tempo_app::engine::upload_legs::DXKEEPER;
     use tempo_net::dxkeeper::PushError;
@@ -50260,7 +50321,24 @@ fn send_queued_upload(
             .unwrap_or_else(|e| e.into_inner())
             .contest_upload_done(&rec, DXKEEPER);
     }
-    let services = legs & !DXKEEPER;
+    // The legs that spend a stored secret wait, untried, while the keyring is locked or not
+    // running: not a failure, so no attempt is spent, nothing is stamped and nothing is given up.
+    let keyring_waits = legs_waiting_for_keyring(legs & !DXKEEPER, &on, keyring);
+    if keyring_waits != 0 {
+        announce_keyring_wait(keyring_waits);
+        engine_lock_result(engine)
+            .unwrap_or_else(|e| e.into_inner())
+            .requeue_after_failure(
+                rec.clone(),
+                keyring_waits,
+                p.attempts,
+                now_unix + KEYRING_WAIT_SECS,
+                p.origin,
+            );
+    } else {
+        KEYRING_WAIT_ANNOUNCED.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+    let services = legs & !DXKEEPER & !keyring_waits;
     let failed = auto_push_one(engine, LoggedQso::from(p.rec), &rec, on, services);
     // Deleted during the trip: what failed is not retried, and nothing is left owing to give up on.
     if upload_cancelled(engine, &rec) {
@@ -50316,6 +50394,65 @@ fn send_queued_upload(
         // comes due, and without this they would all be due in the past when it
         // recovers and leave inside one tick — the burst again, compressed.
         eng.requeue_after_failure(rec, failed, attempts, due, p.origin);
+    }
+}
+
+/// How long a leg waiting for the OS keyring stays on the queue before the keyring is asked again.
+const KEYRING_WAIT_SECS: i64 = 60;
+
+/// The legs already told, this time the keyring is locked, that they wait for it: each says so
+/// once, not once a minute for every contact. Cleared when the keyring answers again.
+static KEYRING_WAIT_ANNOUNCED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The owed service legs in `services` that must wait for the OS keyring: every enabled leg that
+/// spends a stored secret, when `probe` (answering as [`keychain_has`] does) gets no answer for
+/// the first of them. One read per record: every secret lives in the same keyring. A leg the
+/// keyring answers for — key or no key — goes ahead as before.
+fn legs_waiting_for_keyring(
+    services: u8,
+    on: &ConnectorToggles,
+    probe: &dyn Fn(&str) -> Option<bool>,
+) -> u8 {
+    use tempo_app::engine::upload_legs as legs;
+    let owed: Vec<(u8, &str)> = [
+        (on.qrz_on, legs::QRZ, QRZ_LOGBOOK_KEYCHAIN_USER),
+        (on.clublog_on, legs::CLUBLOG, CLUBLOG_KEYCHAIN_USER),
+        (on.eqsl_on, legs::EQSL, EQSL_KEYCHAIN_USER),
+        (on.hrdlog_on, legs::HRDLOG, HRDLOG_KEYCHAIN_USER),
+        (on.wrl_on, legs::WRL, WRL_KEYCHAIN_USER),
+        (on.cloudlog_on, legs::CLOUDLOG, CLOUDLOG_KEYCHAIN_USER),
+    ]
+    .into_iter()
+    .filter(|&(is_on, leg, _)| is_on && services & leg != 0)
+    .map(|(_, leg, user)| (leg, user))
+    .collect();
+    match owed.first() {
+        Some(&(_, user)) if probe(user).is_none() => owed.iter().fold(0, |m, &(leg, _)| m | leg),
+        _ => 0,
+    }
+}
+
+/// Say once in the Connections log, per service, that its uploads wait for the keyring.
+fn announce_keyring_wait(waiting: u8) {
+    use tempo_app::engine::upload_legs as legs;
+    let fresh =
+        waiting & !KEYRING_WAIT_ANNOUNCED.fetch_or(waiting, std::sync::atomic::Ordering::Relaxed);
+    for (leg, service) in [
+        (legs::QRZ, "QRZ Logbook"),
+        (legs::CLUBLOG, "ClubLog"),
+        (legs::EQSL, "eQSL"),
+        (legs::HRDLOG, "HRDLog.net"),
+        (legs::WRL, "World Radio League"),
+        (legs::CLOUDLOG, "Cloudlog"),
+    ] {
+        if fresh & leg != 0 {
+            conn_log(
+                service,
+                "info",
+                "uploads wait: the system keyring is locked or not running. They go out with \
+                 the key already saved once it is unlocked; nothing needs entering again.",
+            );
+        }
     }
 }
 
@@ -50636,7 +50773,12 @@ fn auto_push_one(
             match cloudlog_push_qso_impl(&dto, engine, cloudlog_key_from_keychain) {
                 Ok(_) => {
                     conn_log("Cloudlog", "ok", format!("auto-forward {call}"));
-                    ("Cloudlog ✓".to_string(), true, conn_detail!(""), false)
+                    (
+                        "Cloudlog ✓".to_string(),
+                        true,
+                        Some(conn_detail!("")),
+                        false,
+                    )
                 }
                 Err(e) => {
                     conn_log(
@@ -50646,7 +50788,8 @@ fn auto_push_one(
                     );
                     // The class and the status only — `e.message` is the instance's, and stays on
                     // screen.
-                    diag_upload_failure("Cloudlog", cloudlog_class_name(e.class), e.status, &dto);
+                    let (class, stamp) = cloudlog_failure_record(&e);
+                    diag_upload_failure("Cloudlog", class, e.status, &dto);
                     // #226: only a failure that can clear on its own is retried. A refusal (a
                     // callsign where the location number goes, a bad key, a URL that is not the
                     // API) was retried up to the budget and failed the same way every time; it is
@@ -50658,7 +50801,7 @@ fn auto_push_one(
                     (
                         format!("Cloudlog ✗ {}", e.message),
                         false,
-                        cloudlog_stamp(e.class),
+                        stamp,
                         refusal.is_none(),
                     )
                 }
@@ -50679,7 +50822,9 @@ fn auto_push_one(
         // returns the CLASS beside the instance's words, and `cloudlog_stamp` maps it to one
         // of Nexus's own sentences. HRDLog and WRL had this all along; only the naming was
         // missing here.
-        note_conn_health("cloudlog", ok, detail);
+        if let Some(detail) = detail {
+            note_conn_health("cloudlog", ok, detail);
+        }
         parts.push(part);
         all_ok &= ok;
         if transient {
@@ -57905,6 +58050,7 @@ fn start_on_the_logbook(
                     },
                     &mut dxk_wait,
                     now_unix,
+                    &keychain_has,
                 );
             }
             dxkeeper_wait_tick(&push_engine, dxk.as_ref(), &mut dxk_wait, now_unix);
@@ -83530,6 +83676,205 @@ mod keyring_locked_tests {
         );
     }
 
+    /// ⭐ Promise 3, the queue. A contact whose upload meets a locked keyring waits on the queue,
+    /// untried: no leg starts (so nothing is stamped as the service failing), no attempt is
+    /// spent, and it is still there long past the budget that gives a failing upload up.
+    #[test]
+    fn uploads_that_meet_a_locked_keyring_wait_and_are_never_given_up() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        let rec = tempo_core::logbook::parse_adif(
+            "<CALL:5>K1KEY<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>",
+        )
+        .pop()
+        .unwrap();
+        engine_lock(&engine).log_qso(rec);
+        let mut p = engine_lock(&engine)
+            .take_pending_uploads()
+            .pop()
+            .expect("queued");
+        let owed = legs::WRL | legs::CLOUDLOG;
+        let on = || ConnectorToggles {
+            qrz_on: false,
+            clublog_on: false,
+            eqsl_on: false,
+            hrdlog_on: false,
+            wrl_on: true,
+            n3fjp_on: false,
+            cloudlog_on: true,
+        };
+        // A leg that starts would read the real keychain and reach the network: stop it there.
+        LEG_UNDER_WAY
+            .with(|hook| *hook.borrow_mut() = Some(Box::new(|leg| panic!("leg {leg} was tried"))));
+        let mut wait = DxkeeperWait::default();
+        for round in 0..(2 * tempo_app::engine::MAX_UPLOAD_RETRIES as usize) {
+            send_queued_upload(&engine, p, owed, None, on(), &mut wait, NOW, &|_| None);
+            let mut queue = engine_lock(&engine).take_pending_uploads();
+            assert_eq!(queue.len(), 1, "round {round}: still waiting");
+            p = queue.pop().unwrap();
+            assert_eq!((p.legs, p.attempts), (owed, 0), "round {round}");
+            assert!(
+                p.retry_after_unix >= NOW + KEYRING_WAIT_SECS,
+                "round {round}"
+            );
+        }
+        LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = None);
+
+        // Which legs wait: only those that spend a secret, and only while the keyring is silent.
+        let all =
+            legs::QRZ | legs::CLUBLOG | legs::EQSL | legs::HRDLOG | legs::WRL | legs::CLOUDLOG;
+        let every = ConnectorToggles {
+            qrz_on: true,
+            clublog_on: true,
+            eqsl_on: true,
+            hrdlog_on: true,
+            wrl_on: true,
+            n3fjp_on: true,
+            cloudlog_on: true,
+        };
+        assert_eq!(
+            legs_waiting_for_keyring(all | legs::N3FJP, &every, &|_| None),
+            all
+        );
+        assert_eq!(
+            legs_waiting_for_keyring(all, &every, &|_| Some(false)),
+            0,
+            "CONTROL: a keyring that answers, even with no key, holds nothing back"
+        );
+        assert_eq!(legs_waiting_for_keyring(all, &every, &|_| Some(true)), 0);
+        assert_eq!(legs_waiting_for_keyring(legs::N3FJP, &every, &|_| None), 0);
+        assert_eq!(legs_waiting_for_keyring(owed, &on(), &|_| None), owed);
+        assert_eq!(
+            legs_waiting_for_keyring(
+                all,
+                &ConnectorToggles {
+                    wrl_on: false,
+                    ..on()
+                },
+                &|_| None
+            ),
+            legs::CLOUDLOG,
+            "a service switched off is not waited for"
+        );
+        // A manual push or Test the keyring refused is no evidence about the service.
+        assert!(keyring_refused::<()>(&Err(keyring_unavailable(
+            &keyring::Error::NoStorageAccess("locked".into())
+        ))));
+        assert!(!keyring_refused::<()>(&Err(NO_WRL_KEY.to_string())));
+        assert!(!keyring_refused::<()>(&Err(
+            "connection refused".to_string()
+        )));
+    }
+
+    /// Connections turns a row red for a locked keyring only where the operator set the service
+    /// up (a username, an address or its upload switched on); one never set up stays as it was.
+    /// The raw fact still goes out on every row, for a screen that is using the service now.
+    #[test]
+    fn a_locked_keyring_turns_only_the_services_set_up_red() {
+        let rows = |settings| {
+            credentials_status(
+                &Mutex::new(Engine::with_settings(settings)),
+                &LogTallies::default(),
+                &|_| None,
+            )
+            .unwrap()
+        };
+        for row in rows(Default::default()) {
+            assert!(!row.configured, "{} was never set up", row.id);
+            assert!(
+                row.keyring_unavailable,
+                "{}: the fact still goes out",
+                row.id
+            );
+        }
+        let set_up = rows(tempo_app::settings::Settings {
+            lotw_username: "W9TST".into(),
+            qrz_username: "W9TST".into(),
+            qrz_logbook_upload: true,
+            eqsl_username: "W9TST".into(),
+            clublog_email: "w9tst@example.invalid".into(),
+            hrdlog_upload: true,
+            wrl_upload: true,
+            cloudlog_url: "https://log.example.invalid".into(),
+            ..Default::default()
+        });
+        let configured: Vec<&str> = set_up
+            .iter()
+            .filter(|r| r.configured)
+            .map(|r| r.id.as_str())
+            .collect();
+        assert_eq!(
+            configured,
+            [
+                "lotw",
+                "qrz-xml",
+                "qrz-logbook",
+                "eqsl",
+                "clublog",
+                "hrdlog",
+                "wrl",
+                "cloudlog"
+            ],
+            "RepeaterBook and Winlink keep nothing outside the keyring that says so"
+        );
+        let reply = serde_json::to_string(&set_up[0]).unwrap();
+        assert!(reply.contains("\"configured\":true"), "{reply}");
+    }
+
+    /// More than one stored key matching an entry is said as that, never as a locked keyring:
+    /// unlocking would not help, and the row is not "no key" either.
+    #[test]
+    fn more_than_one_matching_key_is_not_called_a_locked_keyring() {
+        let entry = entry_holding(Some(FAKE_KEY));
+        lock(&entry, keyring::Error::Ambiguous(Vec::new()));
+        let why = stored_secret(&entry, NO_WRL_KEY).expect_err("cannot tell which");
+        assert!(!is_keyring_unavailable(&why), "{why}");
+        assert!(!why.contains("No World Radio League"), "{why}");
+        assert!(why.contains("more than one"), "{why}");
+        assert_eq!(keyring_refusal(&keyring::Error::Ambiguous(Vec::new())), why);
+        let entry = entry_holding(Some(FAKE_KEY));
+        lock(&entry, keyring::Error::Ambiguous(Vec::new()));
+        assert_eq!(
+            keychain_holds(&entry),
+            Some(true),
+            "a key is stored, more than once"
+        );
+        // CONTROL: a locked keyring still says so through the same door.
+        assert!(is_keyring_unavailable(&keyring_refusal(
+            &keyring::Error::NoStorageAccess("locked".into())
+        )));
+    }
+
+    /// A Cloudlog upload the keyring refused never reached the instance: it is not stamped on the
+    /// row as the instance failing, and the diagnostic log names the keyring, not "Unreachable".
+    #[test]
+    fn a_cloudlog_upload_the_keyring_refused_is_not_stamped_unreachable() {
+        use propagation::live::cloudlog::{CloudlogError, CloudlogFailure};
+        let keyring = CloudlogError {
+            class: CloudlogFailure::Unreachable,
+            message: keyring_unavailable(&keyring::Error::NoStorageAccess("locked".into())),
+            status: None,
+        };
+        assert_eq!(
+            cloudlog_failure_record(&keyring),
+            ("KeyringUnavailable", None)
+        );
+        let network = CloudlogError {
+            class: CloudlogFailure::Unreachable,
+            message: "connection refused".into(),
+            status: None,
+        };
+        assert_eq!(
+            cloudlog_failure_record(&network),
+            (
+                "Unreachable",
+                Some(cloudlog_stamp(CloudlogFailure::Unreachable))
+            ),
+            "CONTROL: a network failure is still stamped"
+        );
+    }
+
     /// ⭐ Promise 5. What the operator is told carries no byte of the secret: not for a locked
     /// keyring, not for a stored value that is not text (whose error holds the stored bytes).
     #[test]
@@ -83581,6 +83926,7 @@ mod keyring_locked_tests {
                 if stmt.contains("map_err(|_|")
                     || stmt.contains("unwrap_or_default()")
                     || stmt.contains("get_password().is_ok()")
+                    || stmt.contains("get_password().ok()")
                     || line.contains("if let Ok(")
                 {
                     found.push(format!("{}: {}", i + 1, line.trim()));
@@ -83594,6 +83940,7 @@ mod keyring_locked_tests {
             "Ok(x()?.get_password().unwrap_or_default())",
             "e.get_password().is_ok()",
             "if let Ok(password) = x()?.get_password() {",
+            "let token = entry.get_password().ok();",
         ] {
             assert_eq!(blind(planted).len(), 1, "missed {planted:?}");
         }

@@ -32,13 +32,20 @@ describe('connState covers every row a connector can be in', () => {
   it('a locked or absent keyring is said as such, never as no credential', () => {
     // The backend could not tell whether a key is stored, so `stored` is false; reading that as
     // "no credential" is what sends an operator to enter a key that is still there.
-    const locked = cred({ stored: false, keyringUnavailable: true, lastFailureUnix: 5 })
+    const locked = cred({ stored: false, keyringUnavailable: true, configured: true, lastFailureUnix: 5 })
     expect(connState(locked)).toBe('locked')
     expect(stateLabel('locked')).toBe('keyring locked or not running')
     expect(dotClass('locked')).toBe('bad')
     // A genuinely missing key still says so, with or without the field.
     expect(connState(cred({ stored: false, keyringUnavailable: false }))).toBe('none')
     expect(connState(cred({ stored: false }))).toBe('none')
+  })
+
+  it('a locked keyring turns only a service the operator set up red', () => {
+    // A service never set up stays as it was: a red row the operator never configured is noise.
+    expect(connState(cred({ stored: false, keyringUnavailable: true, configured: false }))).toBe('none')
+    expect(connState(cred({ stored: false, keyringUnavailable: true }))).toBe('none')
+    expect(connState(cred({ stored: false, keyringUnavailable: true, configured: true }))).toBe('locked')
   })
 
   it('a kill-switch beats a stale success', () => {

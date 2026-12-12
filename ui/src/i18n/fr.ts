@@ -4886,6 +4886,7 @@ export const FR: PartialCatalog = {
   "mail.account.password": "Mot de passe Winlink",
   "mail.account.saved": "Mot de passe enregistré dans le trousseau de cet ordinateur.",
   "mail.account.notSaved": "Aucun mot de passe enregistré.",
+  "mail.account.keyringLocked": "Le trousseau du système est verrouillé ou ne fonctionne pas : Nexus ne peut pas voir si un mot de passe est enregistré. Déverrouillez-le, inutile de saisir à nouveau le mot de passe.",
   "mail.account.savePassword": "Enregistrer le mot de passe",
   "mail.account.clearPassword": "Retirer le mot de passe",
   "mail.account.saveFailed": "Impossible d’enregistrer le mot de passe : {{why}}",

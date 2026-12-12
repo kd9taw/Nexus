@@ -778,6 +778,7 @@ export const ZH: PartialCatalog = {
   "mail.account.password": "Winlink 密码",
   "mail.account.saved": "密码已保存到这台计算机的钥匙串。",
   "mail.account.notSaved": "尚未保存密码。",
+  "mail.account.keyringLocked": "系统钥匙串已锁定或未运行，Nexus 无法确认是否已保存密码。请将其解锁，无需重新输入密码。",
   "mail.account.savePassword": "保存密码",
   "mail.account.clearPassword": "移除密码",
   "mail.account.saveFailed": "无法保存密码：{{why}}",

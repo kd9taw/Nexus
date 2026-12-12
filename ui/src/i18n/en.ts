@@ -15703,6 +15703,7 @@ export const EN = {
   'mail.account.password': 'Winlink password',
   'mail.account.saved': 'Password saved in this computer\'s keychain.',
   'mail.account.notSaved': 'No password saved.',
+  'mail.account.keyringLocked': 'The system keyring is locked or not running, so Nexus cannot see whether a password is saved. Unlock it: there is no need to enter the password again.',
   'mail.account.savePassword': 'Save password',
   'mail.account.clearPassword': 'Remove password',
   'mail.account.saveFailed': 'Could not save the password: {{why}}',

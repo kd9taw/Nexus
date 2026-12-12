@@ -780,6 +780,7 @@ export const ZH_HANT: PartialCatalog = {
   "mail.account.password": "Winlink 密碼",
   "mail.account.saved": "密碼已儲存到這台電腦的鑰匙串。",
   "mail.account.notSaved": "尚未儲存密碼。",
+  "mail.account.keyringLocked": "系統鑰匙串已鎖定或未執行，Nexus 無法確認是否已儲存密碼。請將其解鎖，無需重新輸入密碼。",
   "mail.account.savePassword": "儲存密碼",
   "mail.account.clearPassword": "移除密碼",
   "mail.account.saveFailed": "無法儲存密碼：{{why}}",

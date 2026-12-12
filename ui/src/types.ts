@@ -4269,6 +4269,10 @@ export interface CredStatus {
   /** The OS keyring is locked or not running, so whether a secret is stored cannot be told
    *  (`stored` is then false). Never "no credential". Absent from an older backend. */
   keyringUnavailable?: boolean
+  /** The operator set this service up, as far as can be told without the keyring (a username,
+   *  email or address, or its upload switched on). A locked keyring turns only such a row red.
+   *  Always false for RepeaterBook and Winlink, which keep nothing outside the keyring. */
+  configured?: boolean
   identity: string
   /** Does this connector push QSOs outward at all? False for lookup-only (QRZ callbook,
    *  RepeaterBook), where "never uploaded" is not a fault. */

@@ -4886,6 +4886,7 @@ export const ES: PartialCatalog = {
   "mail.account.password": "Contraseña de Winlink",
   "mail.account.saved": "Contraseña guardada en el llavero de este ordenador.",
   "mail.account.notSaved": "No hay ninguna contraseña guardada.",
+  "mail.account.keyringLocked": "El llavero del sistema está bloqueado o no se está ejecutando, así que Nexus no puede ver si hay una contraseña guardada. Desbloquéalo: no hace falta volver a introducir la contraseña.",
   "mail.account.savePassword": "Guardar contraseña",
   "mail.account.clearPassword": "Quitar contraseña",
   "mail.account.saveFailed": "No se pudo guardar la contraseña: {{why}}",

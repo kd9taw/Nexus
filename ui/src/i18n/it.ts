@@ -12010,6 +12010,7 @@ export const IT: PartialCatalog = {
   "mail.account.password": "Password Winlink",
   "mail.account.saved": "Password salvata nel portachiavi di questo computer.",
   "mail.account.notSaved": "Nessuna password salvata.",
+  "mail.account.keyringLocked": "Il portachiavi di sistema è bloccato o non è in esecuzione, quindi Nexus non può vedere se una password è salvata. Sbloccalo: non serve inserire di nuovo la password.",
   "mail.account.savePassword": "Salva password",
   "mail.account.clearPassword": "Rimuovi password",
   "mail.account.saveFailed": "Impossibile salvare la password: {{why}}",

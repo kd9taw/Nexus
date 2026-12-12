@@ -27,8 +27,9 @@ export type ConnState = 'locked' | 'none' | 'paused' | 'failing' | 'off' | 'work
 
 /** Which state a row is in. The ORDER is the design:
  *
- *  0. A keyring that cannot be read beats everything: nothing below can be told, and its
- *     `stored` is false only because the key could not be seen.
+ *  0. A keyring that cannot be read beats everything, for a service the operator set up:
+ *     nothing below can be told, and its `stored` is false only because the key could not be
+ *     seen. A service never set up stays as it was (`none`): a red row nobody configured is noise.
  *  1. No credential beats everything — there is nothing to be healthy about.
  *  2. A kill-switch beats a stale success: while it is set, nothing is being sent at all.
  *  3. A failure not OLDER than the last success beats that success. ⚠️ Not older, not newer:
@@ -47,7 +48,7 @@ export type ConnState = 'locked' | 'none' | 'paused' | 'failing' | 'off' | 'work
  *     degradation. "No news" is not good news; it is no news.
  */
 export function connState(c: CredStatus): ConnState {
-  if (c.keyringUnavailable) return 'locked'
+  if (c.keyringUnavailable && c.configured) return 'locked'
   if (!c.stored) return 'none'
   if (c.paused) return 'paused'
   if (
