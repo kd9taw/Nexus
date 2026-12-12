@@ -41,11 +41,23 @@ describe('connState covers every row a connector can be in', () => {
     expect(connState(cred({ stored: false }))).toBe('none')
   })
 
-  it('a locked keyring turns only a service the operator set up red', () => {
-    // A service never set up stays as it was: a red row the operator never configured is noise.
-    expect(connState(cred({ stored: false, keyringUnavailable: true, configured: false }))).toBe('none')
-    expect(connState(cred({ stored: false, keyringUnavailable: true }))).toBe('none')
+  it('a locked keyring turns only a service the operator set up red, and no row reads no credential', () => {
+    // A service that shows no sign of being set up (RepeaterBook and Winlink never can; an upload
+    // switched off) may still hold a key: grey, and never "no credential", which would send the
+    // operator to enter it again. A red row the operator never configured would be noise.
+    for (const quiet of [
+      cred({ stored: false, keyringUnavailable: true, configured: false }),
+      cred({ stored: false, keyringUnavailable: true }),
+    ]) {
+      const s = connState(quiet)
+      expect(s).not.toBe('none')
+      expect(s).toBe('lockedQuiet')
+      expect(dotClass(s)).toBe('off')
+      expect(stateLabel(s)).toBe('keyring locked')
+    }
     expect(connState(cred({ stored: false, keyringUnavailable: true, configured: true }))).toBe('locked')
+    // CONTROL: a keyring that answered with no key is still "no credential".
+    expect(connState(cred({ stored: false, keyringUnavailable: false, configured: false }))).toBe('none')
   })
 
   it('a kill-switch beats a stale success', () => {
