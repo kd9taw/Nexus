@@ -55,11 +55,11 @@ const features = {
 /** The file the station holds: every Contesting value set, Contest mode off. */
 let station: Record<string, unknown> = {}
 
-function renderPanel(target?: string) {
-  return render(
+const panel = (target?: string, targetSeq = 0) => (
     <SettingsPanel
       fieldDay={null as never}
       target={target}
+      targetSeq={targetSeq}
       activeRadioId={0}
       scale={1 as never}
       scaleMode={'auto' as never}
@@ -70,9 +70,9 @@ function renderPanel(target?: string) {
       onDensityChange={() => {}}
       onResetLayout={() => {}}
       features={features}
-    />,
-  )
-}
+    />
+)
+const renderPanel = (target?: string) => render(panel(target))
 
 beforeEach(() => {
   // jsdom lays nothing out and has no scrollIntoView: a link's landing scroll needs one to call.
@@ -289,3 +289,66 @@ describe('a link to a card the Event hides draws it, says whose it is, and chang
     }
   })
 })
+
+// ⭐ THE SEVEN CONTROLS OF YOUR STATION DATA, BY NAME. The census walks Settings on a Field Day, where
+// this card is not drawn, so it does not guard them any more; this does, in both views and by both
+// ways to a hidden card (a link and a search pick).
+describe('the station-data controls: there for a contest, hidden on a Field Day, drawn again by a link or a search', () => {
+  const card = () => document.getElementById('settings-contest-station')
+  const captions = () => [...(card()?.querySelectorAll('.settings-label') ?? [])].map((n) => n.textContent)
+  const BOXES = ['County', 'State or province', 'Check', 'CQ zone', 'ITU zone', 'Show the RST sent box']
+  /** The six boxes are drawn, each a control an operator can use. */
+  const allSeven = () => {
+    for (const name of BOXES) expect(captions(), name).toContain(name)
+    for (const value of ['COOK', 'IL', '74']) expect(card()!.querySelector(`input[value="${value}"]`), value).not.toBeNull()
+    expect(card()!.querySelectorAll('input[type="number"]')).toHaveLength(2)
+    expect(card()!.querySelector('[role="switch"], input[type="checkbox"]')).not.toBeNull()
+    expect(card()!.querySelectorAll('input:disabled, button:disabled')).toHaveLength(0)
+  }
+  /** The tab's section list follows the cards drawn (it watches the scroller), a tick after them. */
+  const listed = () => waitFor(() => expect(screen.getByRole('link', { name: 'Your station data' })).toBeTruthy())
+
+  it('a contest: all seven', async () => {
+    await open('ilqp')
+    allSeven()
+    await listed()
+  })
+
+  it('a Field Day: none of them, and no link in the section list', async () => {
+    for (const pick of ['arrlfd', 'wfd']) {
+      await open(pick)
+      expect(card(), pick).toBeNull()
+      for (const name of BOXES) expect(screen.queryByText(name), `${name} on ${pick}`).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Your station data' }), pick).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('a Field Day, by a link: all seven', async () => {
+    for (const pick of ['arrlfd', 'wfd']) {
+      // Settings already open on the tab, then the link: the way a pointer elsewhere in the app arrives.
+      const view = await open(pick)
+      expect(card(), pick).toBeNull()
+      view.rerender(panel('contest-station', 1))
+      await waitFor(() => expect(card(), pick).not.toBeNull())
+      allSeven()
+      await listed()
+      expect(card()!.querySelector('[data-off-event]'), pick).not.toBeNull()
+      cleanup()
+    }
+  })
+
+  it.each(['county', 'cq zone', 'rst sent'])('a Field Day, by a search for "%s": all seven, and no setting changed', async (words) => {
+    await open('arrlfd')
+    expect(card()).toBeNull()
+    fireEvent.change(screen.getByRole('combobox', { name: /find a setting/i }), { target: { value: words } })
+    fireEvent.pointerDown(await screen.findByRole('button', { name: /Your station data/ }))
+    await waitFor(() => expect(card()).not.toBeNull())
+    allSeven()
+    await listed()
+    expect(card()!.querySelector('[data-off-event]')).not.toBeNull()
+    expect(pressed()).toBe('ARRL Field Day')
+    expect(await saveAndDiff()).toEqual({})
+  })
+})
+
