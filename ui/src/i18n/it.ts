@@ -250,6 +250,8 @@ export const IT: PartialCatalog = {
   "logEntry.countyLine.incomplete": "Completa la county line: da 2 a {{max}} contee unite da / o +.",
   "logEntry.contest.location.blank": "Il tuo nominativo è negli USA o in Canada, ma non è impostato alcuno stato o provincia per il contest, quindi Nexus invierà lo scambio DX senza QTH. Imposta il tuo in Impostazioni › Contest, oppure ignora questo messaggio se operi da fuori USA e Canada.",
   "logEntry.contest.location.unlisted": "{{typed}} non è uno stato o una provincia elencati da questo contest, quindi Nexus invierà lo scambio DX senza QTH. Imposta il tuo in Impostazioni › Contest, oppure ignora questo messaggio se operi da fuori USA e Canada.",
+  "logEntry.contest.location.blankMexico": "Il tuo nominativo è in Messico, ma non è impostato alcuno stato per il contest, quindi Nexus invierà lo scambio DX senza QTH. Imposta il tuo in Impostazioni › Contest, oppure ignora questo messaggio se operi da fuori del Messico.",
+  "logEntry.contest.location.unlistedMexico": "{{typed}} non è uno stato elencato da questo contest, quindi Nexus invierà lo scambio DX senza QTH. Imposta il tuo in Impostazioni › Contest, oppure ignora questo messaggio se operi da fuori del Messico.",
   "logEntry.contest.location.hint": "Intendevi {{codes}}?",
   "logEntry.sent.aria": "Cosa stai inviando",
   "logEntry.sent.label": "Invio",

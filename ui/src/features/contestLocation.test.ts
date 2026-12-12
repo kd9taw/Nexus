@@ -20,6 +20,18 @@ describe('the W/VE location warning', () => {
     expect(locationWarningText({ typed: 'ZZ', hints: [] })).not.toMatch(/Did you mean/)
   })
 
+  it('names Mexico for a Mexican call, and the US or Canada for every other', () => {
+    expect(locationWarningText({ typed: '', hints: [], entity: 'Mexico' })).toBe(
+      'Your call is in Mexico, but no contest state is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside Mexico.',
+    )
+    expect(locationWarningText({ typed: 'GDL', hints: [], entity: 'Mexico' })).toBe(
+      'GDL is not a state this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside Mexico.',
+    )
+    // CONTROLS: Alaska is in the US; an older engine sends no entity.
+    expect(locationWarningText({ typed: '', hints: [], entity: 'Alaska' })).toBe(BLANK)
+    expect(locationWarningText({ typed: '', hints: [], entity: 'United States' })).toBe(BLANK)
+  })
+
   it('is the notice when a contest starts with it set, and only then', () => {
     const snap = (w?: ContestLocationWarning) =>
       ({ fieldDay: w ? { locationWarning: w } : {} }) as unknown as AppSnapshot

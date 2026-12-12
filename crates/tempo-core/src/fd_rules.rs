@@ -486,6 +486,21 @@ pub struct FdRuleset {
     /// entry picked and never a reading of its rows. `""` writes what `CATEGORY-MODE` in
     /// [`cabrillo_headers`](Self::cabrillo_headers) says (the log's mode), or none.
     pub cabrillo_mode_category: &'static str,
+    /// ⭐ **The `CATEGORY-MODE` values an entry in this contest may take**, when the sponsor's
+    /// entry modes are fewer than Cabrillo's: the ARRL 10-Meter Contest's Mixed-Mode, CW-Only and
+    /// Phone-Only (Special Rules 3.2) are `CW SSB MIXED`. With a list, the log's mode is read off
+    /// the contacts that count — a contact in a mode the contest bans is no part of the entry —
+    /// and a phone contact is `SSB` unless the list takes `FM`, so an FM contact on 29 MHz does
+    /// not turn a phone entry into a mixed one. A mode the list does not take claims nothing.
+    /// Empty means the log's every mode, as before (`cabrillo_category_mode` in fieldday.rs).
+    ///
+    /// ⚠️ A key of its own, as is the one below: every build ignores a key it does not know, so an
+    /// older build writes the log's mode as it always did.
+    pub cabrillo_mode_categories: &'static [&'static str],
+    /// ⭐ **The `CATEGORY-MODE` of every multi-operator entry**, where the sponsor allows one mode
+    /// only (the ARRL 10-Meter Contest, Special Rules 3.3: *"Multioperator stations may only enter
+    /// as Mixed-Mode"*). Written for a `MULTI-OP` entry whatever its log holds; `""` = the log's.
+    pub cabrillo_multi_op_mode_category: &'static str,
     /// ⭐ **The header lines the sponsor requires**: the file's `cabrillo.required`, from
     /// [`CABRILLO_REQUIRABLE`], then its `cabrillo.entry_required`, from
     /// [`CABRILLO_ENTRY_REQUIRABLE`] (the Illinois QSO Party's entry class and email). What the
@@ -1466,6 +1481,15 @@ struct CabrilloSpec {
     /// The contest's own `CATEGORY-MODE`, from [`CABRILLO_MODE_CATEGORIES`]; `""` = none.
     #[serde(default)]
     mode_category: String,
+    /// The `CATEGORY-MODE` values an entry may take, from [`CABRILLO_MODE_CATEGORIES`]; `[]` = the
+    /// log's every mode. This and the key under it are keys of their own, so a build that
+    /// predates them still loads this file.
+    #[serde(default)]
+    mode_categories: Vec<String>,
+    /// A multi-operator entry's `CATEGORY-MODE`, from [`CABRILLO_MODE_CATEGORIES`]; `""` = the
+    /// log's.
+    #[serde(default)]
+    multi_op_mode_category: String,
     /// The header lines the sponsor requires, from [`CABRILLO_REQUIRABLE`]; each one this ruleset
     /// writes.
     #[serde(default)]
@@ -3025,6 +3049,37 @@ mode class ({})",
                 "{tag}: cabrillo mode category {mode:?} is not CW, DIGI, FM, RTTY, SSB or MIXED"
             ));
         }
+        // The entry modes and the multi-operator mode narrow the mode READ OFF THE LOG, so they
+        // mean nothing beside the contest's own mode or without the CATEGORY-MODE line.
+        let multi_op_mode = r.cabrillo.multi_op_mode_category.as_str();
+        let mut modes: Vec<&str> = Vec::new();
+        for m in &r.cabrillo.mode_categories {
+            if !CABRILLO_MODE_CATEGORIES.contains(&m.as_str()) {
+                return Err(format!(
+                    "{tag}: cabrillo mode category {m:?} is not CW, DIGI, FM, RTTY, SSB or MIXED"
+                ));
+            }
+            if modes.contains(&m.as_str()) {
+                return Err(format!(
+                    "{tag}: cabrillo mode category {m:?} is listed twice"
+                ));
+            }
+            modes.push(m);
+        }
+        if !multi_op_mode.is_empty() && !CABRILLO_MODE_CATEGORIES.contains(&multi_op_mode) {
+            return Err(format!(
+                "{tag}: cabrillo mode category {multi_op_mode:?} is not CW, DIGI, FM, RTTY, SSB \
+                 or MIXED"
+            ));
+        }
+        if (!modes.is_empty() || !multi_op_mode.is_empty())
+            && (!mode.is_empty() || !r.cabrillo.headers.iter().any(|h| h == "CATEGORY-MODE"))
+        {
+            return Err(format!(
+                "{tag}: cabrillo mode_categories and multi_op_mode_category narrow the log's mode, \
+                 so they need CATEGORY-MODE in headers and no mode_category"
+            ));
+        }
         let listed = |list: &[String], h: &str| list.iter().any(|x| x == h);
         let mut required: Vec<&str> = Vec::new();
         for h in &r.cabrillo.required {
@@ -3775,6 +3830,8 @@ fn build_ruleset(r: RulesetSpec, reserved: &Reserved) -> FdRuleset {
         cabrillo_soapbox: r.cabrillo.soapbox,
         cabrillo_band_categories: leak_keys(r.cabrillo.band_categories),
         cabrillo_mode_category: leak_str(r.cabrillo.mode_category),
+        cabrillo_mode_categories: leak_keys(r.cabrillo.mode_categories),
+        cabrillo_multi_op_mode_category: leak_str(r.cabrillo.multi_op_mode_category),
         // The lines the Contest screen names: `required`'s, then the entrant's own.
         cabrillo_required: leak_keys(
             r.cabrillo
@@ -5893,6 +5950,46 @@ mod tests {
         }
     }
 
+    /// ⭐ **The entry-mode keys refuse what would ship wrong**: a mode Cabrillo has no value for,
+    /// one listed twice, and either key beside the contest's own mode or without the CATEGORY-MODE
+    /// line, where it would narrow a mode that is never read off the log. CONTROL: the ARRL
+    /// 10-Meter Contest's own values load.
+    #[test]
+    fn the_entry_mode_keys_refuse_what_would_ship_wrong() {
+        let with = |cabrillo: serde_json::Value| {
+            let mut v: serde_json::Value = serde_json::from_str(SEED).unwrap();
+            v["rulesets"][0]["cabrillo"] = cabrillo;
+            parse_spec(&v.to_string())
+        };
+        let refused = |cabrillo: serde_json::Value| with(cabrillo).expect_err("refused");
+        assert!(with(serde_json::json!({
+            "headers": ["CATEGORY-MODE"],
+            "mode_categories": ["CW", "SSB", "MIXED"],
+            "multi_op_mode_category": "MIXED",
+        }))
+        .is_ok());
+        assert!(refused(serde_json::json!({
+            "headers": ["CATEGORY-MODE"], "mode_categories": ["PH"]
+        }))
+        .contains("cabrillo mode category \"PH\" is not CW, DIGI, FM, RTTY, SSB or MIXED"));
+        assert!(refused(serde_json::json!({
+            "headers": ["CATEGORY-MODE"], "mode_categories": ["CW", "CW"]
+        }))
+        .contains("cabrillo mode category \"CW\" is listed twice"));
+        assert!(refused(serde_json::json!({
+            "headers": ["CATEGORY-MODE"], "multi_op_mode_category": "MULTI"
+        }))
+        .contains("cabrillo mode category \"MULTI\" is not CW, DIGI, FM, RTTY, SSB or MIXED"));
+        let narrows = "cabrillo mode_categories and multi_op_mode_category narrow the log's mode, \
+                       so they need CATEGORY-MODE in headers and no mode_category";
+        assert!(refused(serde_json::json!({"mode_categories": ["CW"]})).contains(narrows));
+        assert!(refused(serde_json::json!({"multi_op_mode_category": "MIXED"})).contains(narrows));
+        assert!(refused(serde_json::json!({
+            "headers": ["CATEGORY-MODE"], "mode_category": "CW", "mode_categories": ["CW"]
+        }))
+        .contains(narrows));
+    }
+
     /// ⭐ The three keys refuse what would ship wrong — a band or a mode Cabrillo has no value for, a
     /// band twice, a required line this build cannot name or this ruleset never writes, one twice —
     /// each by name. CONTROL: the same keys with values the sponsor uses load.
@@ -7289,11 +7386,15 @@ mod tests {
                 (
                     x.cabrillo_band_categories,
                     x.cabrillo_mode_category,
+                    x.cabrillo_mode_categories,
+                    x.cabrillo_multi_op_mode_category,
                     x.cabrillo_required
                 ),
                 (
                     y.cabrillo_band_categories,
                     y.cabrillo_mode_category,
+                    y.cabrillo_mode_categories,
+                    y.cabrillo_multi_op_mode_category,
                     y.cabrillo_required
                 ),
                 "{}: category lines",

@@ -3631,9 +3631,13 @@ impl FieldDayLog {
                 |b| b.to_string(),
             ),
             // The contest's own mode where the ruleset names it (every CQ WW CW entry is a CW
-            // entry), and otherwise the log's, where the sponsor's template takes that.
+            // entry), and otherwise the log's, where the sponsor's template takes that — as one of
+            // the sponsor's entry modes where it names them.
             category_mode: if rs.cabrillo_mode_category.is_empty() {
-                declared("CATEGORY-MODE", cabrillo_category_mode(&self.qsos))
+                declared(
+                    "CATEGORY-MODE",
+                    cabrillo_entry_mode(&self.qsos, rs, self.session.entry_category),
+                )
             } else {
                 rs.cabrillo_mode_category.to_string()
             },
@@ -4142,6 +4146,52 @@ fn cabrillo_category_mode(qsos: &[LoggedQso]) -> String {
         first.to_string()
     } else {
         "MIXED".to_string()
+    }
+}
+
+/// ⭐ **`CATEGORY-MODE` as one of the sponsor's entry modes**
+/// ([`FdRuleset::cabrillo_mode_categories`](crate::fd_rules::FdRuleset::cabrillo_mode_categories)),
+/// for a ruleset that names them; [`cabrillo_category_mode`] unchanged for every other.
+///
+/// A multi-operator entry where the sponsor allows it one mode is that mode. Otherwise only the
+/// contacts that count are read — a contact in a banned mode is logged and is no part of the
+/// entry — and FM is the phone entry's `SSB` unless the sponsor takes `FM`: the ARRL 10-Meter
+/// Contest's entry modes are Mixed-Mode, CW-Only and Phone-Only, and FM is phone there. A mode the
+/// sponsor does not take, or a log with no contact that counts, claims nothing.
+fn cabrillo_entry_mode(
+    qsos: &[LoggedQso],
+    rs: &crate::fd_rules::FdRuleset,
+    operator: crate::contest::OperatorCategory,
+) -> String {
+    if operator == crate::contest::OperatorCategory::MultiOp
+        && !rs.cabrillo_multi_op_mode_category.is_empty()
+    {
+        return rs.cabrillo_multi_op_mode_category.to_string();
+    }
+    let takes = rs.cabrillo_mode_categories;
+    if takes.is_empty() {
+        return cabrillo_category_mode(qsos);
+    }
+    let mut kinds = qsos.iter().filter(|q| !q.banned_under(rs)).map(|q| {
+        let kind = cabrillo_category_mode(std::slice::from_ref(q));
+        if kind == "FM" && !takes.contains(&"FM") {
+            "SSB".to_string()
+        } else {
+            kind
+        }
+    });
+    let Some(first) = kinds.next() else {
+        return String::new();
+    };
+    let mode = if kinds.all(|k| k == first) {
+        first
+    } else {
+        "MIXED".to_string()
+    };
+    if takes.contains(&mode.as_str()) {
+        mode
+    } else {
+        String::new()
     }
 }
 

@@ -237,6 +237,8 @@ export const ZH: PartialCatalog = {
   "logEntry.countyLine.incomplete": "补全县界线：2 到 {{max}} 个县，用 / 或 + 连接。",
   "logEntry.contest.location.blank": "你的呼号属于美国或加拿大，但未设置比赛州/省，因此 Nexus 将发送不带 QTH 的 DX 交换信息。请在设置 › 比赛中设置，若你在美国和加拿大以外操作可忽略。",
   "logEntry.contest.location.unlisted": "{{typed}} 不在本比赛列出的州/省中，因此 Nexus 将发送不带 QTH 的 DX 交换信息。请在设置 › 比赛中设置，若你在美国和加拿大以外操作可忽略。",
+  "logEntry.contest.location.blankMexico": "你的呼号属于墨西哥，但未设置比赛州，因此 Nexus 将发送不带 QTH 的 DX 交换信息。请在设置 › 比赛中设置，若你在墨西哥以外操作可忽略。",
+  "logEntry.contest.location.unlistedMexico": "{{typed}} 不在本比赛列出的州中，因此 Nexus 将发送不带 QTH 的 DX 交换信息。请在设置 › 比赛中设置，若你在墨西哥以外操作可忽略。",
   "logEntry.contest.location.hint": "你是不是想输入 {{codes}}？",
   "logEntry.sent.aria": "你正在发送的内容",
   "logEntry.sent.label": "发送中",

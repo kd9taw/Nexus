@@ -613,6 +613,91 @@ fn category_mode_is_cw_ssb_or_mixed_as_the_log_is() {
     }
 }
 
+/// ⭐ **CATEGORY-MODE names one of the contest's three entry modes, read off the contacts that
+/// count.** Special Rules 3.2: *"Single Operator and Single Operator Unlimited stations in any power
+/// category can enter as Mixed-Mode, CW-Only, or Phone-Only"* — FM is phone (2.2: *"once on phone
+/// and once on CW"*), and a contact in a mode the contest does not take is logged and scores nothing,
+/// so it is no part of which entry this is. A log with no CW or phone contact claims no mode.
+#[test]
+fn category_mode_reads_the_scoring_contacts_and_fm_is_phone() {
+    type Row = (&'static str, &'static str);
+    let cases: [(&[Row], Option<&str>); 7] = [
+        (&[("PH", "USB"), ("PH", "FM")], Some("SSB")),
+        (&[("PH", "FM")], Some("SSB")),
+        (&[("CW", ""), ("DIG", "FT8")], Some("CW")),
+        (&[("PH", "USB"), ("DIG", "RTTY")], Some("SSB")),
+        (&[("CW", ""), ("PH", "FM")], Some("MIXED")),
+        (&[("CW", ""), ("DIG", "FT8"), ("PH", "LSB")], Some("MIXED")),
+        (&[("DIG", "FT8")], None),
+    ];
+    for (rows, want) in cases {
+        let mut log = log_for("W9XYZ", "IL");
+        log.band = "10m".to_string();
+        for (i, (class, submode)) in rows.iter().enumerate() {
+            let call = format!("K2A{}", char::from(b'A' + i as u8));
+            let ex = fields(&[("RST", "599"), ("QTH", "NY")]);
+            assert!(log.log_fields_at(&call, &ex, class, submode, 0, START + i as u64));
+        }
+        let cab = log.cabrillo(28_030).expect("one entry");
+        let got = cab.lines().find_map(|l| l.strip_prefix("CATEGORY-MODE: "));
+        assert_eq!(got, want, "{rows:?}: {cab}");
+    }
+}
+
+/// ⭐ **A multi-operator entry is Mixed-Mode, whatever it worked.** Special Rules 3.3:
+/// *"Multioperator stations may only enter as Mixed-Mode."*
+#[test]
+fn a_multi_operator_entry_is_mixed_mode() {
+    let entry = |operator: &str| {
+        let mut st = station("W9XYZ", "IL");
+        st.contest_category_operator = operator.to_string();
+        let mut log = FieldDayLog::new("W9XYZ", select(&st), "10m");
+        assert!(work(
+            &mut log,
+            "CW",
+            "K2AAA",
+            &[("RST", "599"), ("QTH", "NY")],
+            1
+        ));
+        log.cabrillo(28_030).expect("one entry")
+    };
+    let cab = entry("MULTI-OP");
+    assert!(
+        cab.lines().any(|l| l == "CATEGORY-OPERATOR: MULTI-OP"),
+        "{cab}"
+    );
+    assert!(cab.lines().any(|l| l == "CATEGORY-MODE: MIXED"), "{cab}");
+    // CONTROL: the same CW-only log from a single operator is a CW-only entry.
+    let cab = entry("SINGLE-OP");
+    assert!(cab.lines().any(|l| l == "CATEGORY-MODE: CW"), "{cab}");
+}
+
+/// ⭐ **An Alaskan, Hawaiian or Mexican call with no state set is warned before it sends the DX
+/// exchange**, as a US or Canadian one is. Rules p.1: *"W/VE stations, including Alaska and
+/// Hawaii) send their state or province. ... Mexican stations send their state or province."* The
+/// role follows the state the operator set, so a blank one lands on the DX side and sends a serial.
+#[test]
+fn an_alaskan_hawaiian_or_mexican_call_without_a_state_is_warned() {
+    let warning = |call: &str, qth: &str| select(&station(call, qth)).location_warning;
+    for call in ["KL7XYZ", "KH6XYZ", "XE1XYZ", "W9XYZ", "VE3XYZ"] {
+        let w = warning(call, "").unwrap_or_else(|| panic!("{call} with no state is warned"));
+        assert_eq!(w.typed, "", "{call}");
+        assert_eq!(
+            select(&station(call, "")).role().id,
+            "dx",
+            "a warning, not a refusal"
+        );
+    }
+    let xe = warning("XE1XYZ", "GDL").expect("an unlisted value is warned");
+    assert_eq!((xe.typed.as_str(), xe.entity), ("GDL", "Mexico"));
+    assert_eq!(warning("KL7XYZ", "").expect("warned").entity, "Alaska");
+    // CONTROLS: a listed state, and a DX call, are not warned.
+    assert_eq!(warning("XE1XYZ", "JAL"), None);
+    assert_eq!(warning("KH6XYZ", "HI"), None);
+    assert_eq!(warning("DL9XYZ", ""), None);
+    assert_eq!(warning("KP4XYZ", ""), None);
+}
+
 /// ⭐ **LOCATION is the ARRL/RAC section for a W/VE entry, and DX for everyone else** — Mexico
 /// included. The Cabrillo header specification: *"For USA and Canada stations LOCATION must be the
 /// ARRL section abbreviation. For foreign stations LOCATION must be 'DX'."*

@@ -239,6 +239,8 @@ export const ZH_HANT: PartialCatalog = {
   "logEntry.countyLine.incomplete": "補全縣界線：2 到 {{max}} 個縣，用 / 或 + 連線。",
   "logEntry.contest.location.blank": "你的呼號屬於美國或加拿大，但未設定比賽州/省，因此 Nexus 將傳送不帶 QTH 的 DX 交換資訊。請在設定 › 比賽中設定，若你在美國和加拿大以外操作可忽略。",
   "logEntry.contest.location.unlisted": "{{typed}} 不在本比賽列出的州/省中，因此 Nexus 將傳送不帶 QTH 的 DX 交換資訊。請在設定 › 比賽中設定，若你在美國和加拿大以外操作可忽略。",
+  "logEntry.contest.location.blankMexico": "你的呼號屬於墨西哥，但未設定比賽州，因此 Nexus 將傳送不帶 QTH 的 DX 交換資訊。請在設定 › 比賽中設定，若你在墨西哥以外操作可忽略。",
+  "logEntry.contest.location.unlistedMexico": "{{typed}} 不在本比賽列出的州中，因此 Nexus 將傳送不帶 QTH 的 DX 交換資訊。請在設定 › 比賽中設定，若你在墨西哥以外操作可忽略。",
   "logEntry.contest.location.hint": "你是不是想輸入 {{codes}}？",
   "logEntry.sent.aria": "你正在傳送的內容",
   "logEntry.sent.label": "傳送中",

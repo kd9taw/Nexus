@@ -1956,6 +1956,8 @@ export const JA: PartialCatalog = {
   "logEntry.countyLine.incomplete": "郡境を完成させてください: 2〜{{max}}郡を / または + で区切って入力します。",
   "logEntry.contest.location.blank": "コールサインは米国またはカナダですが、コンテスト用の州・準州が設定されていないため、Nexus は QTH なしの DX 交換を送ります。設定 › コンテストで設定してください。米国・カナダ国外から運用している場合は無視して構いません。",
   "logEntry.contest.location.unlisted": "{{typed}} はこのコンテストの州・準州の一覧にないため、Nexus は QTH なしの DX 交換を送ります。設定 › コンテストで設定してください。米国・カナダ国外から運用している場合は無視して構いません。",
+  "logEntry.contest.location.blankMexico": "コールサインはメキシコですが、コンテスト用の州が設定されていないため、Nexus は QTH なしの DX 交換を送ります。設定 › コンテストで設定してください。メキシコ国外から運用している場合は無視して構いません。",
+  "logEntry.contest.location.unlistedMexico": "{{typed}} はこのコンテストの州の一覧にないため、Nexus は QTH なしの DX 交換を送ります。設定 › コンテストで設定してください。メキシコ国外から運用している場合は無視して構いません。",
   "logEntry.contest.location.hint": "{{codes}} のことですか？",
   "logEntry.sent.aria": "送信中の内容",
   "logEntry.sent.label": "送信中",
