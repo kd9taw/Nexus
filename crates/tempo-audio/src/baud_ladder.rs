@@ -483,7 +483,7 @@ pub fn ladder_applies(
         "cat" | "vox" => None,
         "rts" | "dtr" => {
             let ptt = ptt_serial_port.trim();
-            if !(ptt.is_empty() || ptt.eq_ignore_ascii_case(serial_port.trim())) {
+            if !(ptt.is_empty() || tempo_app::serial_port::same_port(ptt, serial_port)) {
                 return None; // a dedicated PTT port: its failure says nothing about CAT
             }
             Some(if ptt_method == "rts" {
@@ -1816,6 +1816,37 @@ mod tests {
             ladder_applies(false, 3078, "COM4", "rts", " COM4 ", false),
             rts
         );
+    }
+
+    /// Linux: a PTT port saved as the `ttyUSBn` the CAT port's permanent `/dev/serial/by-id/`
+    /// link points at is the CAT port (`tempo_app::serial_port::same_port`): keying shares it, so
+    /// the ladder applies and carries the line. A PTT port on another node is a dedicated one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_ptt_port_named_as_the_cat_ports_tty_shares_the_cat_port() {
+        let dev = std::env::temp_dir().join(format!("nexus-ladder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dev);
+        std::fs::create_dir_all(dev.join("serial/by-id")).unwrap();
+        for n in ["ttyUSB0", "ttyUSB1"] {
+            std::fs::write(dev.join(n), b"").unwrap();
+        }
+        std::os::unix::fs::symlink("../../ttyUSB0", dev.join("serial/by-id/usb-rig-if00-port0"))
+            .unwrap();
+        let at = |p: &str| dev.join(p).to_string_lossy().into_owned();
+        let link = at("serial/by-id/usb-rig-if00-port0");
+        let rts = Some(LadderGate {
+            keying: Some(crate::rig::SerialLine::Rts),
+            rts_keys: true,
+        });
+        assert_eq!(
+            ladder_applies(false, 3078, &link, "rts", &at("ttyUSB0"), false),
+            rts
+        );
+        assert_eq!(
+            ladder_applies(false, 3078, &link, "rts", &at("ttyUSB1"), false),
+            None
+        );
+        let _ = std::fs::remove_dir_all(dev);
     }
 
     // ---- A sweep never keys an RTS-keyed interface ----

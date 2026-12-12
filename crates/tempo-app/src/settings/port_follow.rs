@@ -54,9 +54,11 @@ pub struct PortFollow {
     /// two halves swapped numbers), for the log: it is opened as chosen, never followed, but worth
     /// a line when the radio stops answering.
     pub replaced: Vec<String>,
-    /// The active radio's CAT port, when it is one of `replaced`: its sentence, for the launch's
-    /// CAT status, so the operator sees it on screen and not only in the log.
-    pub cat_replaced: Option<String>,
+    /// The ones of `replaced` that are the active radio's CAT port or a port that keys (its PTT
+    /// port, the CW keyline, the WinKeyer, the FSK keyline): for the launch's CAT status, so the
+    /// operator sees them on screen and not only in the log. A keying port that is another device
+    /// now keys that device, and CAT can connect while it does.
+    pub shown_replaced: Vec<String>,
 }
 
 /// `Settings::port_identities`' reader, which never fails the file. The map is a cache Nexus
@@ -156,14 +158,14 @@ pub fn not_here_words(port: &str, present: &[PresentPort], could_be: &[String]) 
     words
 }
 
-/// The launch's CAT status with the port findings in front: the ports followed and the CAT port
-/// now being another device, always (the operator must learn the name changed, and a port that
+/// The launch's CAT status with the port findings in front: the ports followed and the CAT or a
+/// keying port now being another device, always (the operator must learn the name changed, and a port that
 /// answers as another device is a surprise either way), and the CAT port's "isn't on this
 /// computer" words only when the connect failed (`ok == Some(false)`), since a port that is gone
 /// is why.
 pub fn launch_cat_detail(notes: &PortFollow, ok: Option<bool>, detail: &str) -> String {
     let mut parts: Vec<&str> = notes.followed.iter().map(String::as_str).collect();
-    parts.extend(notes.cat_replaced.as_deref());
+    parts.extend(notes.shown_replaced.iter().map(String::as_str));
     if ok == Some(false) {
         parts.extend(notes.cat_missing.as_deref());
     }
@@ -203,6 +205,26 @@ pub fn cat_port_not_here(
     Some(not_here_words(port, present, &could_be))
 }
 
+/// One port setting of a save, by its permanent name ([`crate::serial_port::permanent_name_for`])
+/// unless a port in `named` (the settings the save replaces) is it. Returns whether it changed.
+fn name_permanently_if_new(
+    field: &mut String,
+    named: &[(String, PortRole)],
+    present: &[PresentPort],
+    by_id: impl Fn(&str) -> Option<String>,
+) -> bool {
+    if named.iter().any(|(n, _)| same_port(n, field)) {
+        return false;
+    }
+    match crate::serial_port::permanent_name_for(field, present, by_id).filter(|n| n != field) {
+        Some(name) => {
+            *field = name;
+            true
+        }
+        None => false,
+    }
+}
+
 impl Settings {
     /// Save a port picked or typed in this save by its permanent name where it has one (`by_id`,
     /// on Linux [`crate::serial_port::permanent_name`]: the `/dev/serial/by-id/` link of a
@@ -227,15 +249,29 @@ impl Settings {
         let named = before.named_ports();
         let mut changed = false;
         for (_, field) in self.port_fields() {
-            if named.iter().any(|(n, _)| same_port(n, field)) {
-                continue;
-            }
-            if let Some(name) = crate::serial_port::permanent_name_for(field, present, &by_id)
-                .filter(|n| n != field)
-            {
-                *field = name;
-                changed = true;
-            }
+            changed |= name_permanently_if_new(field, &named, present, &by_id);
+        }
+        changed
+    }
+
+    /// [`Self::name_ports_permanently`] for one radio's edit (`update_radio_profile`: the radio's
+    /// own Settings page and the Add-a-radio wizard), on the ports in `patch`, with `self` the
+    /// settings the edit replaces. The same rule: only a port no setting of `self` named.
+    pub fn name_patch_ports_permanently(
+        &self,
+        patch: &mut crate::settings::RadioProfilePatch,
+        present: &[PresentPort],
+        by_id: impl Fn(&str) -> Option<String>,
+    ) -> bool {
+        let named = self.named_ports();
+        let mut changed = false;
+        for field in [
+            &mut patch.serial_port,
+            &mut patch.ptt_serial_port,
+            &mut patch.rotator_port,
+            &mut patch.amp_port,
+        ] {
+            changed |= name_permanently_if_new(field, &named, present, &by_id);
         }
         changed
     }
@@ -367,6 +403,16 @@ impl Settings {
         }
         let names = self.named_ports();
         let cat = self.serial_port.trim().to_string();
+        let shown: Vec<String> = [
+            &self.serial_port,
+            &self.ptt_serial_port,
+            &self.cw_key_port,
+            &self.winkeyer_port,
+            &self.rtty_fsk_port,
+        ]
+        .into_iter()
+        .map(|p| p.trim().to_string())
+        .collect();
         let mut moves: Vec<(String, String)> = Vec::new();
         for (name, role) in &names {
             if let Some(here) = present.iter().find(|p| same_port(&p.name, name)) {
@@ -397,8 +443,8 @@ impl Settings {
                     _ => None,
                 };
                 if let Some(words) = words {
-                    if same_port(name, &cat) {
-                        out.cat_replaced = Some(words.clone());
+                    if shown.iter().any(|p| same_port(name, p)) {
+                        out.shown_replaced.push(words.clone());
                     }
                     out.replaced.push(words);
                 }
@@ -695,7 +741,7 @@ mod tests {
                     .to_string()
             ]
         );
-        assert_eq!(got.cat_replaced.as_ref(), got.replaced.first());
+        assert_eq!(got.shown_replaced, got.replaced);
         let mut same = Settings {
             serial_port: "COM5".into(),
             ..Settings::default()
@@ -705,7 +751,7 @@ mod tests {
             &[usb("COM5", 0x10C4, 0xEA60, "IC7300-0001234", None)],
             nothing,
         );
-        assert!(got.replaced.is_empty() && got.cat_replaced.is_none());
+        assert!(got.replaced.is_empty() && got.shown_replaced.is_empty());
     }
 
     /// ⭐ Linux: the FTDX101's CP2105 came back with its two halves on each other's ttyUSB
@@ -739,14 +785,18 @@ mod tests {
                     .to_string(),
             ]
         );
-        assert_eq!(got.cat_replaced.as_deref(), Some(cat));
+        assert_eq!(
+            got.shown_replaced, got.replaced,
+            "CAT and PTT both on screen"
+        );
+        let ptt = &got.replaced[1];
         assert_eq!(
             launch_cat_detail(&got, Some(true), "Connected."),
-            format!("{cat} Connected.")
+            format!("{cat} {ptt} Connected.")
         );
         assert_eq!(
             launch_cat_detail(&got, Some(false), "No answer."),
-            format!("{cat} No answer.")
+            format!("{cat} {ptt} No answer.")
         );
     }
 
@@ -906,7 +956,7 @@ mod tests {
         before.remember_present_ports(&[usb("/dev/ttyUSB0", 0x10C4, 0xEA70, "00A5B1C2", Some(0))]);
         // The launch with the cable on ttyUSB0 reports it, and remembers it there.
         let launch = before.follow_moved_ports(&[cable()], nothing);
-        assert!(launch.cat_replaced.is_some());
+        assert!(!launch.shown_replaced.is_empty());
         let present = [
             cable(),
             usb("/dev/ttyUSB1", 0x10C4, 0xEA70, "00A5B1C2", Some(0)),
@@ -933,6 +983,93 @@ mod tests {
             (picked.serial_port.as_str(), picked.cw_key_port.as_str()),
             ("/dev/ttyUSB0", link("/dev/ttyUSB2").unwrap().as_str())
         );
+    }
+
+    /// ⭐ A keying port that is another device now is said on screen, as the CAT port is: with CAT
+    /// still the radio and connecting, the PTT, CW-key, WinKeyer or FSK cable's saved `ttyUSB1`
+    /// can be the radio's other port or another radio after a renumbering, and opening it keys
+    /// that. Said in the launch's CAT status, whether or not CAT connects. A rotator or an
+    /// amplifier port keys nothing, and stays in the log.
+    #[test]
+    fn a_keying_port_that_is_another_device_is_said_on_screen() {
+        for keying in ["ptt", "cw", "winkeyer", "fsk"] {
+            let mut s = saved(Settings {
+                serial_port: "/dev/ttyUSB0".into(),
+                rotator_port: "/dev/ttyUSB2".into(),
+                ..Settings::default()
+            });
+            let port = "/dev/ttyUSB1".to_string();
+            match keying {
+                "ptt" => s.ptt_serial_port = port,
+                "cw" => s.cw_key_port = port,
+                "winkeyer" => s.winkeyer_port = port,
+                _ => s.rtty_fsk_port = port,
+            }
+            s.sync_active_from_flat();
+            let rig = usb("/dev/ttyUSB0", 0x10C4, 0xEA60, "IC7300-0001234", None);
+            s.remember_present_ports(&[
+                rig.clone(),
+                usb("/dev/ttyUSB1", 0x0403, 0x6001, "A10K3B2X", None),
+                usb("/dev/ttyUSB2", 0x0403, 0x6001, "ROT00004", None),
+            ]);
+            let got = s.follow_moved_ports(
+                &[
+                    rig,
+                    usb("/dev/ttyUSB1", 0x0403, 0x6001, "ROT00004", None),
+                    usb("/dev/ttyUSB2", 0x0403, 0x6001, "A10K3B2X", None),
+                ],
+                nothing,
+            );
+            assert_eq!(got.replaced.len(), 2, "{keying}: both are logged");
+            let said = launch_cat_detail(&got, Some(true), "Connected.");
+            assert_eq!(
+                said,
+                format!("{} Connected.", got.replaced[0]),
+                "{keying}: the keying port on screen, the rotator's not"
+            );
+            assert!(said.starts_with("/dev/ttyUSB1 "), "{keying}: {said}");
+        }
+    }
+
+    /// ⭐ A radio edited on its own page or added by the Add-a-radio wizard (`update_radio_profile`)
+    /// saves a port picked there by its permanent name, as a Settings save does
+    /// ([`Settings::name_ports_permanently`], the same rule: only a port no setting named before).
+    #[test]
+    fn a_radio_edit_saves_a_newly_picked_port_by_its_permanent_name() {
+        let before = saved(Settings {
+            serial_port: "/dev/ttyUSB0".into(),
+            ..Settings::default()
+        });
+        let present = [
+            usb("/dev/ttyUSB0", 0x10C4, 0xEA60, "IC7300-0001234", None),
+            usb("/dev/ttyUSB1", 0x0403, 0x6001, "A10K3B2X", Some(0)),
+            usb("/dev/ttyUSB2", 0x10C4, 0xEA60, "IC9700-0005678", None),
+        ];
+        let link = udev_link(&present);
+        let mut patch = crate::settings::tests::patch_of(&crate::settings::RadioProfile {
+            serial_port: "/dev/ttyUSB2".into(),
+            ptt_serial_port: "/dev/ttyUSB1".into(),
+            rotator_port: "/dev/ttyUSB0".into(),
+            ..Default::default()
+        });
+        patch.amp_port = "/dev/ttyACM0".into();
+        assert!(before.name_patch_ports_permanently(&mut patch, &present, &link));
+        assert_eq!(
+            [
+                patch.serial_port.as_str(),
+                patch.ptt_serial_port.as_str(),
+                patch.rotator_port.as_str(),
+                patch.amp_port.as_str(),
+            ],
+            [
+                link("/dev/ttyUSB2").unwrap().as_str(),
+                link("/dev/ttyUSB1").unwrap().as_str(),
+                "/dev/ttyUSB0",
+                "/dev/ttyACM0",
+            ],
+            "new ports renamed; one the settings named, and one not here, kept"
+        );
+        assert!(!before.name_patch_ports_permanently(&mut patch, &present, &link));
     }
 
     /// Gone with nothing like it here: the words name the port and the ports that are here.

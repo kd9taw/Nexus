@@ -7104,8 +7104,9 @@ pub fn port_clash_introduced(
 /// be auto-bumped — it's real hardware — so this is a WARNING the operator must act
 /// on, surfaced in the snapshot (it self-clears once the ports differ). Only counts
 /// radios that actually use a serial CAT link (a real rig on a serial connection with
-/// a port set); network CAT and VOX/none don't own a COM port. Case-insensitive
-/// (`COM3` == `com3`). Returns the first collision message, else `None`.
+/// a port set); network CAT and VOX/none don't own a COM port. One port however it is spelled
+/// ([`crate::serial_port::same_port`]: `COM3` == `com3`, and on Linux a `/dev/serial/by-id/` link
+/// == the `ttyUSBn` it points at). Returns the first collision message, else `None`.
 pub fn serial_port_conflicts(radios: &[RadioProfile]) -> Option<String> {
     let mut used: Vec<(String, String)> = Vec::new(); // (port, radio name)
     for p in radios.iter().filter(|p| {
@@ -7115,7 +7116,10 @@ pub fn serial_port_conflicts(radios: &[RadioProfile]) -> Option<String> {
             && !p.serial_port.trim().is_empty()
     }) {
         let port = p.serial_port.trim();
-        if let Some((_, other)) = used.iter().find(|(u, _)| u.eq_ignore_ascii_case(port)) {
+        if let Some((_, other)) = used
+            .iter()
+            .find(|(u, _)| crate::serial_port::same_port(u, port))
+        {
             return Some(format!(
                 "{other} and {} are both on serial port {port} — only one radio can own a COM port. \
                  Give them different ports (or disable one).",
@@ -7231,7 +7235,8 @@ fn shared_audio_device(
 /// port toggles its DTR/RTS, which on most rigs is the PTT/keying line — so the keyer
 /// would fight rigctld for the port and can key the rig just by connecting. Warn (same
 /// surface as [`serial_port_conflicts`]) when the configured `cw_key_port` matches any
-/// enabled serial radio's CAT port. Case-insensitive; only when the serial keyer is the
+/// enabled serial radio's CAT port, however either is spelled ([`crate::serial_port::same_port`]);
+/// only when the serial keyer is the
 /// selected backend. The keyer ALSO deasserts both lines on open as a hard safety net —
 /// this warning is so the operator fixes the config rather than relying on that.
 pub fn cw_key_port_conflict(
@@ -7252,7 +7257,7 @@ pub fn cw_key_port_conflict(
             p.enabled
                 && p.rig_model > 0
                 && p.rig_conn.eq_ignore_ascii_case("serial")
-                && p.serial_port.trim().eq_ignore_ascii_case(kp)
+                && crate::serial_port::same_port(&p.serial_port, kp)
         })
         .map(|p| {
             format!(
@@ -7293,7 +7298,8 @@ pub fn amp_port_conflict(
         .filter(|p| p.enabled && !p.amp_port.trim().is_empty() && !p.amp_model.trim().is_empty())
     {
         let ap = p.amp_port.trim();
-        let same = |other: &str| !other.trim().is_empty() && other.trim().eq_ignore_ascii_case(ap);
+        // However either is spelled; an empty name matches nothing.
+        let same = |other: &str| crate::serial_port::same_port(other, ap);
 
         // Its own rotator, which this radio's rotctld opens.
         if p.rotator_model > 0 && same(&p.rotator_port) {
@@ -11950,7 +11956,7 @@ mod tests {
     }
 
     /// Helper for the patch test above: the patch a Save would build from a profile.
-    fn patch_of(p: &RadioProfile) -> RadioProfilePatch {
+    pub(super) fn patch_of(p: &RadioProfile) -> RadioProfilePatch {
         RadioProfilePatch {
             ptt_method: p.ptt_method.clone(),
             rig_model: p.rig_model,
@@ -20674,6 +20680,56 @@ mod tests {
         // Network-CAT radio owns no COM port, so no collision even on a matching string.
         let net = [rig("Flex", "COM3", "network", 2036, true)];
         assert!(cw_key_port_conflict(CwKeyerBackend::Serial, "COM3", &net).is_none());
+    }
+
+    /// ⭐ Linux: once one setting is picked again from the list, a station holds one port under
+    /// two names, its permanent `/dev/serial/by-id/` link in that setting and the `ttyUSBn` it
+    /// points at in another. Every warning that two settings share a port reads the two as one
+    /// port (`crate::serial_port::same_port`), or it goes quiet exactly when it is true: a CW
+    /// keyline on the CAT port keys the radio's PTT line. A link to another node is another port.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_by_id_link_and_its_tty_are_one_port_to_every_sharing_warning() {
+        let dev = std::env::temp_dir().join(format!("nexus-share-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dev);
+        std::fs::create_dir_all(dev.join("serial/by-id")).unwrap();
+        for n in ["ttyUSB0", "ttyUSB1"] {
+            std::fs::write(dev.join(n), b"").unwrap();
+        }
+        let by_id = "serial/by-id/usb-Silicon_Labs_CP2102_D30A1B2C-if00-port0";
+        std::os::unix::fs::symlink("../../ttyUSB0", dev.join(by_id)).unwrap();
+        let at = |p: &str| dev.join(p).to_string_lossy().into_owned();
+        let (link, tty0, tty1) = (at(by_id), at("ttyUSB0"), at("ttyUSB1"));
+        let rig = |name: &str, port: &str| RadioProfile {
+            name: name.into(),
+            serial_port: port.into(),
+            rig_conn: "serial".into(),
+            rig_model: 1042,
+            enabled: true,
+            ..Default::default()
+        };
+
+        // The CW keyline on the CAT port, the CAT port saved by its link.
+        let cat = [rig("FTDX10", &link)];
+        assert!(cw_key_port_conflict(CwKeyerBackend::Serial, &tty0, &cat).is_some());
+        assert!(cw_key_port_conflict(CwKeyerBackend::Serial, &tty1, &cat).is_none());
+
+        // Two radios on one port.
+        assert!(serial_port_conflicts(&[rig("FTDX10", &link), rig("IC-7300", &tty0)]).is_some());
+        assert!(serial_port_conflicts(&[rig("FTDX10", &link), rig("IC-7300", &tty1)]).is_none());
+
+        // An amplifier on the radio's CAT port, and on the CW keyline's.
+        let mut amp = rig("FTDX10", &link);
+        amp.amp_model = "spe".into();
+        amp.amp_port = tty0.clone();
+        assert!(amp_port_conflict(std::slice::from_ref(&amp), "", "", "").is_some());
+        amp.amp_port = tty1.clone();
+        assert!(amp_port_conflict(std::slice::from_ref(&amp), "", "", "").is_none());
+        amp.serial_port = tty1.clone();
+        amp.amp_port = link.clone();
+        assert!(amp_port_conflict(std::slice::from_ref(&amp), "", "", "").is_none());
+        assert!(amp_port_conflict(std::slice::from_ref(&amp), &tty0, "", "").is_some());
+        let _ = std::fs::remove_dir_all(dev);
     }
 
     /// ⭐ SERIAL PORTS ARE EXCLUSIVE-OPEN, and the amplifier poller takes a hold on `amp_port`

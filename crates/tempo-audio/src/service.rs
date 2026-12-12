@@ -7523,7 +7523,7 @@ impl RadioLoop {
     fn apply_port_alias(&self, want: &mut Transport) {
         if let Some((cfg, actual)) = &self.cat_port_alias {
             if want.serial_port == *cfg {
-                if want.ptt_serial_port == want.serial_port {
+                if crate::ports::same_port(&want.ptt_serial_port, &want.serial_port) {
                     want.ptt_serial_port = actual.clone();
                 }
                 want.serial_port = actual.clone();
@@ -7574,7 +7574,7 @@ impl RadioLoop {
                 want.serial_port
             ));
             self.cat_port_alias = Some((want.serial_port.clone(), actual.clone()));
-            if want.ptt_serial_port == want.serial_port {
+            if crate::ports::same_port(&want.ptt_serial_port, &want.serial_port) {
                 want.ptt_serial_port = actual.clone();
             }
             want.serial_port = actual;
@@ -24290,7 +24290,9 @@ impl CwStuck {
         !self.watch.key_up_failing()
             || !crate::control_line::SharedControlLines::held(&self.port)
             || now.is_some_and(|(port, line, sk)| {
-                port.eq_ignore_ascii_case(&self.port) && *line == self.line && sk.key_up_went_out()
+                tempo_app::serial_port::same_port(port, &self.port)
+                    && *line == self.line
+                    && sk.key_up_went_out()
             })
     }
 }
@@ -24488,7 +24490,7 @@ fn open_serial_ptt(t: &Transport, line: SerialLine, allow_coexist: bool) -> RigO
     // On a serial-CAT rig, the keying port must be a different port from the CAT port.
     let cat_off_serial = t.is_network() || t.is_icom_lan() || t.is_tci();
     let separate = t.cat_available()
-        && (cat_off_serial || !ptt_port.eq_ignore_ascii_case(t.serial_port.trim()));
+        && (cat_off_serial || !crate::ports::same_port(&ptt_port, &t.serial_port));
     if separate {
         let mut open = open_cat(
             t,
@@ -59938,6 +59940,30 @@ mod tests {
         keyed.remember_port_identity_in(|| vec![ic7300("COM3")]);
         let opened = keyed.resolve_port_alias_in(&want, || vec![ic7300("COM12")], &ptt_on("com12"));
         assert_eq!(opened.serial_port, "COM3", "the settings key PTT on COM12");
+    }
+
+    /// A PTT port that is the CAT port spelled another way (`com3` beside `COM3`) moves with CAT
+    /// when CAT is followed, at the follow and on every tick after it: keying left on the name
+    /// that is gone would not key.
+    #[test]
+    fn a_ptt_port_spelled_another_way_follows_with_cat() {
+        let mut state = loop_state();
+        state.applied.serial_port = "COM3".to_string();
+        state.applied.ptt_serial_port = "com3".to_string();
+        state.cat_port_configured = "COM3".to_string();
+        state.remember_port_identity_in(|| vec![ic7300("COM3")]);
+        let want = state.applied.clone();
+        let opened = state.resolve_port_alias_in(&want, || vec![ic7300("COM12")], &no_ports_set());
+        assert_eq!(
+            (opened.serial_port.as_str(), opened.ptt_serial_port.as_str()),
+            ("COM12", "COM12")
+        );
+        let mut next = want.clone();
+        state.apply_port_alias(&mut next);
+        assert_eq!(
+            (next.serial_port.as_str(), next.ptt_serial_port.as_str()),
+            ("COM12", "COM12")
+        );
     }
 
     /// A cable plugged in after the identity was captured, while CAT kept working, is a neighbour

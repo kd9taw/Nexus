@@ -571,3 +571,51 @@ fn a_keyer_dropped_while_stuck_on_a_held_port_keeps_the_warning_until_the_key_is
         "a key-up on the line went out: the warning goes"
     );
 }
+
+/// ⛔ Linux: a key-up on the stuck keyline's port proves it up however the port is spelled. The
+/// CW key port picked again from the list is saved by its permanent `/dev/serial/by-id/` link,
+/// and the keyer now on it keys the same node the stuck one held as `ttyUSBn`: its key-up going
+/// out is the proof the warning waits for (`tempo_app::serial_port::same_port`). A key-up on
+/// another port proves nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_key_up_under_the_ports_by_id_link_proves_the_stuck_key_up() {
+    let dev = std::env::temp_dir().join(format!("nexus-cw-stuck-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dev);
+    std::fs::create_dir_all(dev.join("serial/by-id")).unwrap();
+    for n in ["ttyUSB0", "ttyUSB1"] {
+        std::fs::write(dev.join(n), b"").unwrap();
+    }
+    std::os::unix::fs::symlink("../../ttyUSB0", dev.join("serial/by-id/usb-key-if00-port0"))
+        .unwrap();
+    let at = |p: &str| dev.join(p).to_string_lossy().into_owned();
+    let (tty, link) = (at("ttyUSB0"), at("serial/by-id/usb-key-if00-port0"));
+    fake_ports::install(&tty);
+    // Serial PTT holds the port, so no close proves the key up.
+    let ptt = crate::control_line::SharedControlLines::open(&tty).expect("premise: PTT holds it");
+    let stuck = crate::serial_keyer::SerialKeyer::keying_checked(|down| down);
+    stuck.hold(Duration::from_millis(10));
+    let start = std::time::Instant::now();
+    while !stuck.key_up_failing() && start.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(stuck.key_up_failing(), "premise: the key-up keeps failing");
+    let said = CwStuck {
+        why: String::new(),
+        port: tty.clone(),
+        line: "dtr".into(),
+        watch: stuck.stuck_watch(),
+    };
+    let up_on = |port: &str| {
+        let fresh = crate::serial_keyer::SerialKeyer::keying_checked(|_| true);
+        let start = std::time::Instant::now();
+        while !fresh.key_up_went_out() && start.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        said.proven_up(Some(&(port.to_string(), "dtr".to_string(), fresh)))
+    };
+    assert!(!up_on(&at("ttyUSB1")), "another port proves nothing");
+    assert!(up_on(&link), "the same port by its link proves it up");
+    drop(ptt);
+    let _ = std::fs::remove_dir_all(dev);
+}

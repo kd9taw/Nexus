@@ -33048,6 +33048,9 @@ fn update_radio_profile_in(
     afar: Option<&command_dispatch::Afar>,
     watched: bool,
 ) -> Result<(AppSnapshot, Settings), String> {
+    // Read before the lock: the enumeration reads the system's USB devices.
+    #[cfg(feature = "radio")]
+    let present = tempo_audio::ports::present_ports();
     let mut eng = engine_lock(state);
     command_dispatch::keep_the_shacks_radio_ptt(eng.settings(), id, &mut patch, afar);
     command_dispatch::keep_the_shacks_radio_icom_address(eng.settings(), id, &mut patch, afar);
@@ -33056,6 +33059,14 @@ fn update_radio_profile_in(
         id,
         &mut patch,
         watched,
+    );
+    // On Linux a `ttyUSBn` picked here is saved by its permanent `/dev/serial/by-id/` name, as a
+    // Settings save saves it; a port the settings already named is kept as it is.
+    #[cfg(feature = "radio")]
+    eng.settings().name_patch_ports_permanently(
+        &mut patch,
+        &present,
+        tempo_app::serial_port::permanent_name,
     );
     let before = eng.settings().clone();
     eng.update_radio_profile(id, patch)?;
@@ -33112,6 +33123,21 @@ mod tx_card_record_tests {
                 "{sig}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod radio_edit_port_name_tests {
+    /// A radio's own Settings page and the Add-a-radio wizard save through
+    /// `update_radio_profile_in`: a port picked there is saved by its permanent name before the
+    /// edit applies, as a Settings save saves it (`Settings::name_patch_ports_permanently`).
+    #[test]
+    fn a_radio_edit_names_its_new_ports_before_it_applies() {
+        let src = include_str!("lib.rs");
+        let rest = &src[src.find("\nfn update_radio_profile_in(").expect("the fn") + 1..];
+        let body = &rest[..rest.find("\n}\n").expect("its end")];
+        let at = |n: &str| body.find(n).unwrap_or_else(|| panic!("has {n}"));
+        assert!(at("name_patch_ports_permanently(") < at("eng.update_radio_profile(id, patch)?;"));
     }
 }
 
