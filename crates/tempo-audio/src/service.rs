@@ -7327,7 +7327,7 @@ impl RadioLoop {
         self.cat_port_neighbours = ports()
             .into_iter()
             .map(|p| p.name)
-            .filter(|n| *n != in_use)
+            .filter(|n| !crate::ports::same_port(n, &in_use))
             .collect();
     }
 
@@ -7382,14 +7382,15 @@ impl RadioLoop {
         }
         self.cat_port_alias = None;
         let ports = ports();
+        // By `same_port`, so a port saved by its Linux by-id link is the `ttyUSBn` listed here.
         self.cat_port_neighbours = ports
             .iter()
-            .filter(|p| p.name != name)
+            .filter(|p| !crate::ports::same_port(&p.name, &name))
             .map(|p| p.name.clone())
             .collect();
         self.cat_port_identity = ports
             .into_iter()
-            .find(|p| p.name == name)
+            .find(|p| crate::ports::same_port(&p.name, &name))
             .and_then(|p| p.identity)
             .map(|id| (name, id));
     }
@@ -59962,6 +59963,35 @@ mod tests {
         other.cat_port_configured = "COM9".to_string();
         other.refresh_port_neighbours_in(|| vec![ic7300("COM12")]);
         assert!(other.cat_port_neighbours.is_empty());
+    }
+
+    /// ⭐ Linux: a CAT port saved by its permanent `/dev/serial/by-id/` link gets its identity
+    /// captured from the `ttyUSBn` node the enumeration lists, and that node is the CAT port
+    /// itself, never one of its own neighbours.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_cat_port_saved_by_its_by_id_link_has_its_identity_captured() {
+        let dev = std::env::temp_dir().join(format!("nexus-catid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dev);
+        std::fs::create_dir_all(dev.join("by-id")).unwrap();
+        let at = |p: &str| dev.join(p).to_string_lossy().into_owned();
+        for n in ["ttyUSB0", "ttyUSB1"] {
+            std::fs::write(dev.join(n), b"").unwrap();
+        }
+        std::os::unix::fs::symlink("../ttyUSB0", dev.join("by-id/usb-IC7300-if00-port0")).unwrap();
+        let link = at("by-id/usb-IC7300-if00-port0");
+        let mut state = loop_state();
+        state.applied.serial_port = link.clone();
+        state.cat_port_configured = link.clone();
+        state.remember_port_identity_in(|| vec![ic7300(&at("ttyUSB0")), ic7300(&at("ttyUSB1"))]);
+        let captured = state.cat_port_identity.clone();
+        let neighbours = state.cat_port_neighbours.clone();
+        state.refresh_port_neighbours_in(|| vec![ic7300(&at("ttyUSB0")), ic7300(&at("ttyUSB1"))]);
+        let refreshed = state.cat_port_neighbours.clone();
+        let _ = std::fs::remove_dir_all(&dev);
+        assert_eq!(captured.map(|(port, _)| port), Some(link));
+        assert_eq!(neighbours, vec![at("ttyUSB1")]);
+        assert_eq!(refreshed, vec![at("ttyUSB1")]);
     }
 
     /// "Never while the saved port exists" is about the port the SETTINGS name, not the alias

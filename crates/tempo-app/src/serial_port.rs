@@ -17,6 +17,8 @@
 /// ([`expand_home_with`]), as the port opener reads it (`tempo_audio::ports::heal_stored_port`).
 /// On Linux a path is also read through its links ([`resolved_link`]), so a port's permanent
 /// `/dev/serial/by-id/` name ([`permanent_name`]) and the `ttyUSBn` it points at now are one port.
+/// That reads the filesystem on every call: microseconds under `/dev`, but a typed path on a
+/// network mount can make it wait on that mount.
 pub fn same_port(a: &str, b: &str) -> bool {
     #[cfg(unix)]
     let home = std::env::var_os("HOME");
@@ -179,8 +181,8 @@ fn looks_like_com(s: &str) -> bool {
 /// USB serial device, which names it by vendor, product, serial number and interface
 /// (`usb-Silicon_Labs_CP2105_…_00A5B1C2-if00-port0`). A `ttyUSBn` number is handed out in the
 /// order devices appear, so it changes across boots and power cycles and can name another device
-/// tomorrow; the by-id link always names this one. A picked `ttyUSBn` is saved by it
-/// ([`crate::settings::Settings::name_ports_permanently`]) and the picker offers it. `None` for a
+/// tomorrow; the by-id link names this one when the device has a serial number of its own
+/// ([`permanent_name_for`] says when it is used). `None` for a
 /// port with no link (a built-in `ttyS0`, a virtual port) and on every other platform, where
 /// nothing changes.
 pub fn permanent_name(port: &str) -> Option<String> {
@@ -214,6 +216,48 @@ pub fn by_id_name_in(dir: &std::path::Path, port: &str) -> Option<String> {
         .into_iter()
         .find(|l| std::fs::canonicalize(l).is_ok_and(|n| n == node))
         .map(|l| l.to_string_lossy().into_owned())
+}
+
+/// The permanent name to offer and save `port` by, when it is safe to: `by_id`'s answer
+/// ([`permanent_name`] live) for a port that is
+/// - a numbered kernel name, `/dev/ttyUSB<n>` or `/dev/ttyACM<n>`. Any other name was chosen:
+///   the operator's own udev link (`/dev/ft991-cat`), a `/dev/serial/by-path/` name, a by-id link,
+///   a virtual port. It is theirs and stays as it is;
+/// - ONE device by its own serial number: its present identity has a [`PortIdentity::serial_key`]
+///   and no other port here has the same vendor, product, serial number and interface. udev builds
+///   the by-id name from exactly those, so two cables without a serial number of their own (a CH340
+///   and its twin), with a factory one (`0001`) or with the same one programmed in share ONE link,
+///   which points at whichever appeared last. That name is not permanent, and saving both settings
+///   by it would put them on one cable for good.
+///
+/// `None` otherwise: the port keeps its kernel name, as before.
+pub fn permanent_name_for(
+    port: &str,
+    present: &[PresentPort],
+    by_id: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let port = port.trim();
+    let number = port
+        .strip_prefix("/dev/ttyUSB")
+        .or_else(|| port.strip_prefix("/dev/ttyACM"))?;
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let id = present
+        .iter()
+        .find(|p| same_port(&p.name, port))?
+        .identity
+        .as_ref()?;
+    id.serial_key()?;
+    let alike = present
+        .iter()
+        .filter_map(|p| p.identity.as_ref())
+        .filter(|o| {
+            (o.vid, o.pid, o.interface) == (id.vid, id.pid, id.interface)
+                && o.serial.trim() == id.serial.trim()
+        })
+        .count();
+    (alike == 1).then(|| by_id(port)).flatten()
 }
 
 /// A serial port present on this computer now, with its USB identity when it is a USB port.

@@ -20422,13 +20422,17 @@ fn set_settings(
     // names are now, read from this computer's enumeration (nothing is opened), so a port picked
     // today is followed after tomorrow's renumbering (`Settings::remember_present_ports`).
     settings.port_identities = shack.port_identities.clone();
-    // On Linux a picked `ttyUSBn` is saved by its permanent `/dev/serial/by-id/` name, which the
-    // next boot's renumbering cannot hand to another device (`serial_port::permanent_name`; no
-    // other platform has one, so nothing changes there). Before the identities, which are kept
+    // On Linux a `ttyUSBn` picked or typed in this save is saved by its permanent
+    // `/dev/serial/by-id/` name, which the next boot's renumbering cannot hand to another device;
+    // a port the settings already named is never rewritten (`Settings::name_ports_permanently`;
+    // no other platform has one, so nothing changes there). Before the identities, which are kept
     // by the saved name.
-    settings.name_ports_permanently(tempo_app::serial_port::permanent_name);
     #[cfg(feature = "radio")]
-    settings.remember_present_ports(&tempo_audio::ports::present_ports());
+    {
+        let present = tempo_audio::ports::present_ports();
+        settings.name_ports_permanently(&shack, &present, tempo_app::serial_port::permanent_name);
+        settings.remember_present_ports(&present);
+    }
     let engine = state.inner().clone();
     // A form save: the ENGINE's roster wins, so a stale panel cannot revert a rig just added.
     let snap = apply_and_persist(

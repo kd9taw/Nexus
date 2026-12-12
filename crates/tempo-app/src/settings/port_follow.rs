@@ -204,15 +204,35 @@ pub fn cat_port_not_here(
 }
 
 impl Settings {
-    /// Save every port setting by its permanent name where it has one (`permanent`, on Linux
-    /// [`crate::serial_port::permanent_name`]: the `/dev/serial/by-id/` link of a picked
-    /// `ttyUSBn`), so a renumbering at the next boot cannot hand the setting to another device.
-    /// A port with none stays as typed. Rewrites names only; opens nothing. Returns whether a
-    /// name changed.
-    pub fn name_ports_permanently(&mut self, permanent: impl Fn(&str) -> Option<String>) -> bool {
+    /// Save a port picked or typed in this save by its permanent name where it has one (`by_id`,
+    /// on Linux [`crate::serial_port::permanent_name`]: the `/dev/serial/by-id/` link of a
+    /// `ttyUSBn`, under [`crate::serial_port::permanent_name_for`]'s rules), so a renumbering at the
+    /// next boot cannot hand the setting to another device.
+    ///
+    /// Only a port that no port setting of `before` (the settings this save replaces) named. A
+    /// saved port is never rewritten by a later save: after a reboot the saved `ttyUSB0` can be
+    /// another device, the launch says so, and a save made then for anything else would cement
+    /// that device under its permanent name, which no reboot puts right. The remembered identity
+    /// cannot tell a right port from a wrong one here, because every launch remembers the device
+    /// now at each saved name ([`Self::follow_moved_ports`]). A port saved by its kernel name
+    /// moves to its permanent name when the operator picks it again.
+    ///
+    /// Rewrites names only; opens nothing. Returns whether a name changed.
+    pub fn name_ports_permanently(
+        &mut self,
+        before: &Settings,
+        present: &[PresentPort],
+        by_id: impl Fn(&str) -> Option<String>,
+    ) -> bool {
+        let named = before.named_ports();
         let mut changed = false;
         for (_, field) in self.port_fields() {
-            if let Some(name) = permanent(field.trim()).filter(|n| n != field) {
+            if named.iter().any(|(n, _)| same_port(n, field)) {
+                continue;
+            }
+            if let Some(name) = crate::serial_port::permanent_name_for(field, present, &by_id)
+                .filter(|n| n != field)
+            {
                 *field = name;
                 changed = true;
             }
@@ -730,42 +750,188 @@ mod tests {
         );
     }
 
-    /// ⭐ Linux: a picked ttyUSB that has a permanent name (its `/dev/serial/by-id/` link) is
-    /// saved by that name, in every port setting and every radio's copy, so the next boot's
-    /// renumbering cannot hand the setting to another device. A port with none stays as typed.
-    #[test]
-    fn a_picked_tty_with_a_permanent_name_is_saved_by_it() {
-        const IF00: &str = "/dev/serial/by-id/usb-Silicon_Labs_CP2105_00A5B1C2-if00-port0";
-        const IF01: &str = "/dev/serial/by-id/usb-Silicon_Labs_CP2105_00A5B1C2-if01-port0";
-        let mut s = Settings {
-            serial_port: "/dev/ttyUSB0".into(),
-            ptt_serial_port: " /dev/ttyUSB1 ".into(),
-            rotator_port: "/dev/ttyS0".into(),
-            ..Settings::default()
-        };
+    /// A station's settings before a save, with its radio copy made as `load` makes it.
+    fn saved(s: Settings) -> Settings {
+        let mut s = s;
         s.ensure_radio_profiles();
         s.sync_active_from_flat();
-        let permanent = |p: &str| match p {
-            "/dev/ttyUSB0" => Some(IF00.to_string()),
-            "/dev/ttyUSB1" => Some(IF01.to_string()),
-            _ => None,
-        };
-        assert!(s.name_ports_permanently(permanent));
+        s
+    }
+
+    /// The by-id link udev gives a port: built from the vendor, the product and the serial
+    /// number, so two cables with no serial number of their own get ONE link between them.
+    fn udev_link(present: &[PresentPort]) -> impl Fn(&str) -> Option<String> + '_ {
+        move |port: &str| {
+            let id = present.iter().find(|p| p.name == port)?.identity.as_ref()?;
+            Some(format!(
+                "/dev/serial/by-id/usb-{:04x}_{:04x}_{}-if{:02}-port0",
+                id.vid,
+                id.pid,
+                id.serial,
+                id.interface.unwrap_or(0)
+            ))
+        }
+    }
+
+    /// ⭐ Linux: a `ttyUSB` or `ttyACM` port picked or typed in this save, whose device is ONE
+    /// device by its own serial number, is saved by its permanent name (its `/dev/serial/by-id/`
+    /// link), in every port setting and every radio's copy, so the next boot's renumbering cannot
+    /// hand the setting to another device. Both halves of a CP2105 are one device each (their
+    /// interface numbers differ). A built-in port stays as typed.
+    #[test]
+    fn a_newly_picked_tty_with_a_permanent_name_is_saved_by_it() {
+        let before = saved(Settings::default());
+        let mut present = cp2105("/dev/ttyUSB0", "/dev/ttyUSB1");
+        present.push(usb("/dev/ttyACM0", 0x2341, 0x0043, "85735313", Some(0)));
+        present.push(plain("/dev/ttyS0"));
+        let link = udev_link(&present);
+        let mut s = saved(Settings {
+            serial_port: "/dev/ttyUSB0".into(),
+            ptt_serial_port: " /dev/ttyUSB1 ".into(),
+            cw_key_port: "/dev/ttyACM0".into(),
+            rotator_port: "/dev/ttyS0".into(),
+            ..Settings::default()
+        });
+        assert!(s.name_ports_permanently(&before, &present, |p| link(p)
+            .or_else(|| Some("/dev/serial/by-id/built-in".into()))));
+        let (cat, ptt, cw) = (
+            link("/dev/ttyUSB0").unwrap(),
+            link("/dev/ttyUSB1").unwrap(),
+            link("/dev/ttyACM0").unwrap(),
+        );
         assert_eq!(
-            (s.serial_port.as_str(), s.ptt_serial_port.as_str()),
-            (IF00, IF01)
+            (
+                s.serial_port.as_str(),
+                s.ptt_serial_port.as_str(),
+                s.cw_key_port.as_str()
+            ),
+            (cat.as_str(), ptt.as_str(), cw.as_str())
         );
         assert_eq!(
             (
                 s.radios[0].serial_port.as_str(),
                 s.radios[0].ptt_serial_port.as_str()
             ),
-            (IF00, IF01)
+            (cat.as_str(), ptt.as_str())
         );
-        assert_eq!(s.rotator_port, "/dev/ttyS0");
+        assert_eq!(s.rotator_port, "/dev/ttyS0", "not a USB port");
         assert!(
-            !s.name_ports_permanently(permanent),
+            !s.name_ports_permanently(&before, &present, &link),
             "nothing left to rename"
+        );
+    }
+
+    /// ⭐ Two identical cables that carry no serial number of their own (a CH340 PTT cable and its
+    /// twin), or the factory serial a whole production run shares (a CP2102's `0001`), or the same
+    /// serial number programmed into both: udev gives them ONE by-id link, which points at
+    /// whichever appeared last. Saving by it would put both settings on one cable for good and
+    /// the other cable on nothing, so each keeps its `ttyUSB` name. A lone such cable keeps it
+    /// too: its link is shared the moment its twin is plugged in.
+    #[test]
+    fn cables_without_a_serial_number_of_their_own_keep_their_tty_names() {
+        let before = saved(Settings::default());
+        for (serial, twin) in [
+            ("", true),
+            ("0001", true),
+            ("ABCD1234", true),
+            ("", false),
+            ("0001", false),
+        ] {
+            let mut present = vec![usb("/dev/ttyUSB0", 0x1A86, 0x7523, serial, Some(0))];
+            if twin {
+                present.push(usb("/dev/ttyUSB1", 0x1A86, 0x7523, serial, Some(0)));
+            }
+            let link = udev_link(&present);
+            let mut s = saved(Settings {
+                ptt_serial_port: "/dev/ttyUSB0".into(),
+                cw_key_port: "/dev/ttyUSB1".into(),
+                ..Settings::default()
+            });
+            assert!(
+                !s.name_ports_permanently(&before, &present, &link),
+                "serial {serial:?}, twin {twin}"
+            );
+            assert_eq!(
+                (s.ptt_serial_port.as_str(), s.cw_key_port.as_str()),
+                ("/dev/ttyUSB0", "/dev/ttyUSB1")
+            );
+        }
+    }
+
+    /// ⭐ A name the operator chose is theirs: their own udev link (`/dev/ft991-cat`), a
+    /// `/dev/serial/by-path/` name (the stable name for a cable with no serial number), a by-id
+    /// link, a `~/` pty. Only a numbered kernel name (`/dev/ttyUSB3`, `/dev/ttyACM0`) is renamed.
+    #[test]
+    fn a_name_the_operator_chose_is_never_rewritten() {
+        let before = saved(Settings::default());
+        let chosen = [
+            "/dev/ft991-cat",
+            "/dev/serial/by-path/pci-0000:00:14.0-usb-0:2:1.0-port0",
+            "/dev/serial/by-id/usb-FTDI_FT232R_A10K3B2X-if00-port0",
+            "~/rig-pty1",
+            "/dev/ttyUSB",
+            "/dev/ttyUSB0x",
+        ];
+        for name in chosen {
+            let present = vec![usb(name, 0x0403, 0x6001, "A10K3B2X", Some(0))];
+            let mut s = saved(Settings {
+                serial_port: name.into(),
+                ..Settings::default()
+            });
+            assert!(
+                !s.name_ports_permanently(&before, &present, |_| Some(
+                    "/dev/serial/by-id/usb-other-if00-port0".into()
+                )),
+                "{name}"
+            );
+            assert_eq!(s.serial_port, name);
+        }
+    }
+
+    /// ⭐ A port the settings already named before this save is never rewritten by it, only one
+    /// picked or typed now. The scenario: after a reboot the saved `/dev/ttyUSB0` is the PTT
+    /// cable (the launch says so), and the operator saves Settings for something else. Renaming
+    /// it then would save CAT by the CABLE's permanent name, which no reboot puts right. Nor
+    /// does the device's identity tell a right port from a wrong one: every launch remembers
+    /// the device now at each saved name, so one launch with the ports mixed up makes the wrong
+    /// device "match". A port moved from one setting to another is not new either.
+    #[test]
+    fn a_saved_tty_is_never_rewritten_at_a_later_save() {
+        let cable = || usb("/dev/ttyUSB0", 0x10C4, 0xEA60, "D30A1B2C", Some(0));
+        let mut before = saved(Settings {
+            serial_port: "/dev/ttyUSB0".into(),
+            ptt_serial_port: "/dev/ttyUSB1".into(),
+            ..Settings::default()
+        });
+        before.remember_present_ports(&[usb("/dev/ttyUSB0", 0x10C4, 0xEA70, "00A5B1C2", Some(0))]);
+        // The launch with the cable on ttyUSB0 reports it, and remembers it there.
+        let launch = before.follow_moved_ports(&[cable()], nothing);
+        assert!(launch.cat_replaced.is_some());
+        let present = [
+            cable(),
+            usb("/dev/ttyUSB1", 0x10C4, 0xEA70, "00A5B1C2", Some(0)),
+        ];
+        let link = udev_link(&present);
+        let mut s = before.clone();
+        s.mygrid = "EN52".into();
+        assert!(!s.name_ports_permanently(&before, &present, &link));
+        assert_eq!(s.serial_port, "/dev/ttyUSB0");
+        // Moved from PTT to CAT in this save: still a port the settings named.
+        let mut moved = before.clone();
+        moved.serial_port = "/dev/ttyUSB1".into();
+        moved.ptt_serial_port = String::new();
+        assert!(!moved.name_ports_permanently(&before, &present, &link));
+        assert_eq!(moved.serial_port, "/dev/ttyUSB1");
+        // The same save picking a port the settings never named renames that one alone.
+        let mut picked = before.clone();
+        picked.cw_key_port = "/dev/ttyUSB2".into();
+        let mut with_key = present.to_vec();
+        with_key.push(usb("/dev/ttyUSB2", 0x0403, 0x6001, "A10K3B2X", Some(0)));
+        let link = udev_link(&with_key);
+        assert!(picked.name_ports_permanently(&before, &with_key, &link));
+        assert_eq!(
+            (picked.serial_port.as_str(), picked.cw_key_port.as_str()),
+            ("/dev/ttyUSB0", link("/dev/ttyUSB2").unwrap().as_str())
         );
     }
 
