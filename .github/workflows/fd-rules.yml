@@ -15,6 +15,14 @@
 # hamradiotools.io is the same one-time `_redirects` site edit as fcc-states/cty; the
 # optional Cloudflare R2 step below hosts it directly under the domain when the secret
 # exists.
+#
+# SIGNED. The publish job signs the file with minisign (a detached `fd-rules.json.minisig`,
+# uploaded beside it) using the FD_RULES_SIGNING_KEY secret, then verifies the signature with the
+# public key compiled into the app (src-tauri/src/fd_rules_feed.rs, read by the validate job), so
+# a secret that does not match the app's key cannot publish a file every install would refuse.
+# With no secret, or no key in the source, the job FAILS BEFORE UPLOADING ANYTHING: the copy
+# already published stays exactly as it was, and older builds keep reading it. The secret is the
+# contents of an unencrypted minisign secret key (`minisign -G -W`); nothing else ever holds it.
 name: Field Day rules data (fd-rules.json)
 
 on:
@@ -25,6 +33,7 @@ on:
       - crates/tempo-core/src/fd_rules.rs
       - crates/tempo-core/src/bin/fd-rules-check.rs
       - scripts/fd-rules-released-loader.sh
+      - src-tauri/src/fd_rules_feed.rs
       - .github/workflows/fd-rules.yml
   workflow_dispatch: {}
 
@@ -47,6 +56,8 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      pubkey: ${{ steps.pubkey.outputs.pubkey }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -148,6 +159,14 @@ jobs:
             exit 1
           fi
 
+      # The key the app checks signatures with, as the source has it, for the publish job to
+      # check its own signature against. Read, not run: a sed over one line.
+      - name: Read the rules-signing public key the app is built with
+        id: pubkey
+        run: |
+          key=$(sed -n 's/^pub(crate) const PUBLIC_KEY: &str = "\(.*\)";$/\1/p' src-tauri/src/fd_rules_feed.rs)
+          echo "pubkey=$key" >> "$GITHUB_OUTPUT"
+
       - name: Stage the artifact
         run: |
           mkdir -p out
@@ -176,6 +195,32 @@ jobs:
         with:
           node-version: '20'
 
+      # Nothing is uploaded unless this passes: no secret, no key in the source, or a secret that
+      # is not the source's key, and the published copy stays as it was.
+      - name: Sign the file, and check the signature with the app's key
+        env:
+          FD_RULES_SIGNING_KEY: ${{ secrets.FD_RULES_SIGNING_KEY }}
+          PUBKEY: ${{ needs.validate.outputs.pubkey }}
+        run: |
+          if [ -z "$FD_RULES_SIGNING_KEY" ]; then
+            echo "::error::No FD_RULES_SIGNING_KEY secret, so the rules file cannot be signed. Nothing was published; the copy already published is unchanged."
+            exit 1
+          fi
+          if [ -z "$PUBKEY" ]; then
+            echo "::error::src-tauri/src/fd_rules_feed.rs has no rules-signing public key (PUBLIC_KEY is empty). Nothing was published."
+            exit 1
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+          umask 077
+          key="$RUNNER_TEMP/fd-rules.key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$FD_RULES_SIGNING_KEY" > "$key"
+          generated=$(jq -r .generated out/fd-rules.json)
+          minisign -S -s "$key" -m out/fd-rules.json -x out/fd-rules.json.minisig \
+            -t "fd-rules.json generated $generated" < /dev/null
+          minisign -V -P "$PUBKEY" -m out/fd-rules.json -x out/fd-rules.json.minisig
+
       - name: Publish to the rolling `fd-rules` Release (automatic source, no secrets)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -189,9 +234,9 @@ jobs:
           gh release view fd-rules >/dev/null 2>&1 \
             || gh release create fd-rules \
                  --title "Field Day rules data (fd-rules.json)" \
-                 --notes "Auto-published when the in-repo rules seed changes. Nexus downloads this for Field Day scoring parameters; it activates at the next launch." \
+                 --notes "Auto-published when the in-repo rules seed changes, with its minisign signature. Nexus downloads both for contest scoring parameters." \
                  --latest=false
-          gh release upload fd-rules out/fd-rules.json --clobber
+          gh release upload fd-rules out/fd-rules.json out/fd-rules.json.minisig --clobber
 
       - name: (optional) Publish under hamradiotools.io via Cloudflare R2
         env:
@@ -203,3 +248,4 @@ jobs:
             exit 0
           fi
           npx --yes wrangler@4.129.1 r2 object put nexus-data/fd-rules.json --file out/fd-rules.json --content-type application/json
+          npx --yes wrangler@4.129.1 r2 object put nexus-data/fd-rules.json.minisig --file out/fd-rules.json.minisig --content-type text/plain
