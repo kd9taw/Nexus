@@ -6,7 +6,7 @@ real time, and the **POTA/SOTA hunter**, which finds activators and tags your
 contact for upload. The hunter ships enabled — the wizard turns everything on.
 **Contest mode is the exception**: it stays off until you switch it on at the
 top of the **Contest** screen (the tent in the left bar) or in
-[Contesting ▸ Event](settings-reference.md#event), under the picker, because it
+[Contesting ▸ Event](settings-reference.md#event), beside the event, because it
 reshapes the app for a weekend most operators are not having. It is one switch for
 whichever contest is picked in [Settings ▸ Contesting ▸ Event](settings-reference.md#event),
 Field Day or any other, and it names that contest wherever it is shown: with the

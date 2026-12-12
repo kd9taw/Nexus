@@ -18,6 +18,7 @@ import { SettingsPanel } from './SettingsPanel'
 import { t } from '../i18n'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
+import { contestField, contestList, contestRows, eventChip, eventChips, openContestList, pickContest } from './__fixtures__/pickContest'
 
 const api = vi.hoisted(() => {
   const spies: Record<string, ReturnType<typeof vi.fn>> = {}
@@ -130,20 +131,19 @@ describe('the contest picker', () => {
     )
     renderPanel()
     await openContesting()
-    const group = await groupFor('Contest')
-    // ⭐ NINETEEN contests: the two Field Day events, the four state QSO parties batch 8
-    // shipped as rulesets and nobody could select, Sweepstakes' TWO weekends, ARRL VHF's
-    // THREE runnings, CQ WW's and CQ WPX's two each — ARRL and CQ both run the CW and
-    // Phone runnings as separate contests on separate weekends, with separate scores and
-    // separate Cabrillo tokens, and ARRL VHF's three differ in their point table as well
-    // as their weekend — and CQ WW RTTY, a different sponsor's contest with its own
-    // exchange, and the Illinois QSO Party, whose ruleset landed with the county
-    // type-ahead, and the New York QSO Party after it, and the ARRL RTTY Roundup. The names are
-    // the sponsors' own, and
-    // the order is the picker's.
-    expect([...group.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
-      'ARRL Field Day',
-      'Winter Field Day',
+    await screen.findByRole('button', { name: 'Start contest…' })
+    // ⭐ THE EVENT SWITCH: Contest, and the two Field Days, which have a setup of their own.
+    expect(eventChips().map((b) => b.textContent)).toEqual(['Contest', 'ARRL Field Day', 'Winter Field Day'])
+    expect(eventChips().map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true'])
+    // On a Field Day there is no Contest field: the list opens from "Contest" on the switch.
+    expect(contestField()).toBeNull()
+    openContestList()
+    // ⭐ EVERY OTHER CONTEST IS IN THE LIST: Sweepstakes' TWO weekends, ARRL VHF's THREE runnings,
+    // CQ WW's and CQ WPX's two each (ARRL and CQ run the CW and Phone runnings as separate
+    // contests, with separate scores and Cabrillo tokens), CQ WW RTTY, the ARRL RTTY Roundup, the
+    // WAE's three and the state QSO parties. The names are the sponsors' own; with no dates known
+    // the order is the shipped list's. The two Field Days are on the switch, never in the list.
+    expect(contestRows().map((b) => b.textContent)).toEqual([
       'ARRL November Sweepstakes (CW)',
       'ARRL November Sweepstakes (Phone)',
       'ARRL January VHF Contest',
@@ -165,7 +165,6 @@ describe('the contest picker', () => {
       'Tennessee QSO Party',
       'Texas QSO Party',
     ])
-    expect((await chip('Contest', 'Winter Field Day')).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('picks a QSO party, and Field Day\'s class, section and power multiplier go, which it does not use', async () => {
@@ -174,9 +173,15 @@ describe('the contest picker', () => {
     )
     renderPanel()
     await openContesting()
-    expect((await chip('Contest', 'Tennessee QSO Party')).getAttribute('aria-pressed')).toBe(
-      'true',
-    )
+    await screen.findByRole('button', { name: 'Start contest…' })
+    expect(eventChip('Contest').getAttribute('aria-pressed')).toBe('true')
+    expect(contestField()!.textContent).toContain('Tennessee QSO Party')
+    openContestList()
+    expect(contestRows().filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.textContent)).toEqual([
+      'Tennessee QSO Party',
+    ])
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(contestList()).toBeNull()
     // CLASS and SECTION are Field Day's own exchange. A Tennessee QSO Party operator
     // sends a county, from Station data — prompting for a Field Day class here would be
     // asking for a value nothing transmits.
@@ -223,31 +228,55 @@ describe('the contest picker', () => {
   })
 })
 
-// A pick saved while a contest runs switches it at once, as turning Contest mode off and on
-// does: the running contest ends and the new one starts in S&P, each keeping its own contacts.
-// The place the pick is made says so, naming the contest running.
-describe('beside the picker while Contest mode is running a contest', () => {
-  const RUNNING = (contest: string) =>
-    `Contest mode is on for ${contest}. Saving a different pick ends it and starts the new one at once, without calling CQ. Each contest keeps its own contacts.`
+// ⛔ WHILE A CONTEST RUNS THE EVENT SWITCH AND THE CONTEST FIELD ARE LOCKED. A pick plus a Save used
+// to end the running contest and start the picked one at once. Now Stop contest… ends it, and Switch
+// contest… opens the contest setup, which asks before it ends one to start another.
+describe('while a contest runs, the Event card is locked', () => {
+  const LOCKED = (contest: string) =>
+    `${contest} is running. Stop it to choose another event, or use Switch contest… to end it and start another.`
 
-  it('says a saved pick switches at once, naming the contest running', async () => {
+  it('the switch and the Contest field are disabled, and it says why, naming the contest running', async () => {
     renderPanel({ event: 'ilqp', role: 'in_state' })
     await openContesting()
-    const line = await screen.findByText(RUNNING('Illinois QSO Party'))
-    expect(line.closest('.settings-field')).toBe(await groupFor('Contest'))
+    const line = await screen.findByText(LOCKED('Illinois QSO Party'))
+    expect(sectionOf(line)).toBe('Event')
+    expect(eventChips().map((b) => b.disabled)).toEqual([true, true, true])
+    // The card shows what runs, whatever this form loaded.
+    expect(eventChip('Contest').getAttribute('aria-pressed')).toBe('true')
+    expect(contestField()!.textContent).toContain('Illinois QSO Party')
+    expect(contestField()!.disabled).toBe(true)
+    // A press on the locked field opens nothing.
+    fireEvent.click(contestField()!)
+    expect(contestList()).toBeNull()
+  })
+
+  it('Stop contest… and Switch contest… are both there, and Switch opens the contest setup', async () => {
+    renderPanel({ event: 'ilqp', role: 'in_state' })
+    await openContesting()
+    expect(sectionOf(await screen.findByRole('button', { name: 'Stop contest…' }))).toBe('Event')
+    fireEvent.click(screen.getByRole('button', { name: 'Switch contest…' }))
+    expect(await screen.findByRole('dialog', { name: 'Set up a contest' })).toBeTruthy()
   })
 
   it('a session with no contest id is ARRL Field Day', async () => {
     renderPanel({ event: '', role: '' })
     await openContesting()
-    expect(await screen.findByText(RUNNING('ARRL Field Day'))).not.toBeNull()
+    expect(await screen.findByText(LOCKED('ARRL Field Day'))).not.toBeNull()
+    expect(eventChip('ARRL Field Day').getAttribute('aria-pressed')).toBe('true')
+    expect(eventChips().every((b) => b.disabled)).toBe(true)
   })
 
-  it('CONTROL: with no contest running, a pick starts with the next session, and it says nothing', async () => {
+  it('CONTROL: with no contest running nothing is locked, and there is no Switch contest…', async () => {
     renderPanel()
     await openContesting()
-    expect((await groupFor('Contest')).textContent).toContain('Which contest you are entering.')
-    expect(screen.queryByText(/Saving a different pick/)).toBeNull()
+    await screen.findByRole('button', { name: 'Start contest…' })
+    expect(eventChips().map((b) => b.disabled)).toEqual([false, false, false])
+    expect(screen.queryByText(/is running\. Stop it/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Switch contest…' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Stop contest…' })).toBeNull()
+    pickContest('Ohio QSO Party')
+    expect(contestField()!.disabled).toBe(false)
+    expect(contestField()!.textContent).toContain('Ohio QSO Party')
   })
 })
 

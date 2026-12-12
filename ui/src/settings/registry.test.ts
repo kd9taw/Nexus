@@ -427,6 +427,15 @@ describe('resolveTarget — a stale pointer must land, never dead-end', () => {
     expect(searchSettings('start contest')[0]?.section.id).toBe('contest-pick')
   })
 
+  it('the RST sent box is found in Your station data, where it now is, and Switch contest… in Event', () => {
+    for (const q of ['rst sent', 'snt', 'sent report']) {
+      expect(searchSettings(q)[0]?.section.id, q).toBe('contest-station')
+    }
+    expect(searchSettings('switch contest')[0]?.section.id).toBe('contest-pick')
+    // Field Day's own section box is still found in Field Day's card.
+    expect(searchSettings('arrl section')[0]?.section.id).toBe('field-day')
+  })
+
   it('every alias resolves to a live tab', () => {
     const tabIds = new Set(SETTINGS_TABS.map((t) => t.id))
     const dead = Object.entries(TAB_ALIASES)
@@ -537,8 +546,8 @@ describe('the Settings regroup — every section keeps its id and lands on one t
       logbook: ['logbook-display', 'log-line', 'logbook-history', 'callbook', 'connections-b4', 'lotw-users', 'callsign-state',
         'country-file', 'iota-list'],
       services: ['connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm', 'confirmations'],
-      contesting: ['contest-pick', 'contest-station', 'contest-category', 'scp-call-history', 'contest-keys',
-        'field-day', 'field-day-identity', 'field-day-club', 'contest-rules-updates'],
+      contesting: ['contest-pick', 'field-day', 'contest-station', 'contest-category', 'scp-call-history', 'contest-keys',
+        'field-day-identity', 'field-day-club', 'contest-rules-updates'],
       appearance: ['workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'windows',
         'connect-web', 'accessibility'],
       app: ['features', 'app-updates', 'open-spotting-network', 'start-at-sign-in', 'this-computer', 'performance',

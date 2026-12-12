@@ -253,6 +253,20 @@ describe('the cards: balanced columns in the one scroller', () => {
     }
   })
 
+  it('the Event card (Contesting\'s first) spans every column at every tier, and holds two columns of its own from md', () => {
+    const card = el('fieldset', ['settings-section'], { id: 'settings-contest-pick' })
+    for (const tier of TIERS) {
+      expect(value(chain(tier, SCROLL, CARDS, card), 'column-span'), tier).toBe('all')
+      // Inside: the event and its contest beside Contest mode from md; one column below.
+      const cols = value(chain(tier, SCROLL, CARDS, card, el('div', ['settings-event'])), 'grid-template-columns')!
+      expect(cols.split(/\s+(?![^(]*\))/).length, tier).toBe(tier === 'xs' || tier === 'sm' ? 1 : 2)
+      // Every track shrinks: a long contest name cannot push the card past its box.
+      expect(cols, tier).toMatch(/^minmax\(0, ?1fr\)/)
+    }
+    // Control: the card under it keeps to its column.
+    expect(value(chain('md', SCROLL, CARDS, el('fieldset', ['settings-section'], { id: 'settings-contest-station' })), 'column-span')).not.toBe('all')
+  })
+
   it('spans the two tables across every column: Decode highlighting, Working Frequencies', () => {
     // Alerts keeps to the columns: it is taller than a screen there, so it continues in the next
     // column (data-tall) and balances, where spanning them all made Spots & Alerts longer than before.

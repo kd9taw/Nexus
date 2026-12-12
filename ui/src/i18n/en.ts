@@ -5938,6 +5938,8 @@ export const EN = {
   'contestPick.search.placeholder': 'Search contests…',
   'contestPick.noMatch': 'No contest matches "{{query}}".',
   'contestPick.noMatch.hint': 'A contest that is not in the list can be built as your own.',
+  'contestPick.own.action': 'Build or import your own…',
+  'contestPick.dialog.aria': 'Choose a contest',
   'contestSetup.pick.soon': 'Running now or this week',
   'contestSetup.pick.later': 'Later',
   'contestSetup.pick.running': 'Running now, until {{end}}',
@@ -5991,7 +5993,7 @@ export const EN = {
   'contestSetup.start.refusedRestored': 'The station did not enter {{contest}}: {{reason}} Your answers were put back, and {{running}} is on again.',
   'contestSetup.start.refusedRestoredUnknown': 'The station did not enter {{contest}}. Your answers were put back, and {{running}} is on again.',
   'contestSetup.start.restoreFailed': 'The station did not enter {{contest}}, and putting the earlier settings back failed: {{error}}. Contest mode may still be saved on: check Settings ▸ Contesting.',
-  'settings.save.contestUncheckable': 'Not saved: picking {{contest}} would end the running contest, and the station could not check that {{contest}} can start.',
+  'settings.save.contestRunning': 'Not saved: {{contest}} is running, and this form holds {{pick}} as the event. Save does not switch contests. Choose Keep {{contest}}, or use Switch contest… to end it and start another.',
   'settings.save.entryCall.title': 'Change the call anyway?',
   'settings.save.entryCall.body': 'This entry is operated under {{call}}. Its rules allow one call per entry, and a radio used under one call may not then be used under another. Your log and Cabrillo stay under {{call}}.',
   'settings.save.entryCall.action': 'Change the call',
@@ -6646,13 +6648,17 @@ export const EN = {
   'settings.contestPick.rstSent.label': 'Show the RST sent box',
   'settings.contestPick.rstSent.hint': 'Adds an RST sent box to the contest entry, beside the received report. It shows the report each contact logs as sent (59 on phone, 599 on CW and digital), and a report typed there is logged for that contact only. Space and Tab skip it. It shows only in contests whose exchange sends a report.',
   'settings.contestPick.contest.label': 'Contest',
-  'settings.contestPick.contest.aria': 'Which contest you are entering',
-  'settings.contestPick.contest.hint':
-    'Which contest you are entering. It decides the exchange, what counts as a duplicate, and how the log is scored — so the setup below belongs to the one you pick.',
-  // Shown beside the picker while a contest session runs. `{{contest}}` is the running contest's
-  // own name, invariant.
-  'settings.contestPick.contest.running':
-    'Contest mode is on for {{contest}}. Saving a different pick ends it and starts the new one at once, without calling CQ. Each contest keeps its own contacts.',
+  'settings.contestPick.contest.hint': 'It decides the exchange, what counts as a duplicate, and how the log is scored, so the setup below belongs to the one you pick.',
+  'settings.contestPick.contest.running': 'You picked {{pick}}, and {{contest}} is running. Save does not switch contests: keep {{contest}}, or use Switch contest… to end it and start {{pick}}.',
+  'settings.contestPick.event.label': 'Event',
+  'settings.contestPick.event.aria': 'What you are operating',
+  'settings.contestPick.event.contest': 'Contest',
+  'settings.contestPick.event.hint': 'Field Day and Winter Field Day have their own setup. Every other contest is chosen from the list.',
+  'settings.contestPick.contest.choose': 'Choose a contest…',
+  'settings.contestPick.contest.none': 'No contest chosen yet. {{event}} stays the event until you choose one.',
+  'settings.contestPick.locked': '{{contest}} is running. Stop it to choose another event, or use Switch contest… to end it and start another.',
+  'settings.contestPick.switch.action': 'Switch contest…',
+  'settings.contestPick.keepRunning.action': 'Keep {{contest}}',
   'settings.contestPick.role.label': 'Your role',
   'settings.contestPick.role.value': 'Your station is {{role}}. Your location decides this, so moving across the line changes it.',
   'settings.contestPick.role.symmetric':
@@ -6704,6 +6710,9 @@ export const EN = {
   'settings.contestPick.soapbox.hint': 'Your comments on the contest, for the SOAPBOX lines of the Cabrillo log. Each line you type is a line there, and a long one is wrapped to fit. The California QSO Party asks for its award lines here (YL, YOUTH, MOBILE, NEW CONTESTER…). Leave it blank to leave it out.',
   'settings.contestStation.legend': 'Your station data',
   'settings.contestStation.note': 'What your station sends when a contest asks for it. Fill in the ones your contest uses — a QSO party wants your county or your state, Sweepstakes wants your check. Nothing here is guessed: an exchange that goes on the air has to be one you typed.',
+  'settings.contestStation.offEvent': 'These boxes are for contests. The event now is {{contest}}, which sends your class and section.',
+  'settings.contestStation.notUsed': 'Not used in {{contest}}',
+  'settings.contestStation.used': 'Used in {{contest}}',
   'settings.contestStation.county.label': 'County',
   'settings.contestStation.county.hint': 'Your county, abbreviated the way the QSO party abbreviates it (Franklin is FRAN). Only in-state entries send this.',
   'settings.contestStation.state.label': 'State or province',
@@ -6848,6 +6857,7 @@ export const EN = {
   // stored `fdActive` setting does. {{contest}} is the picked contest's own name, invariant.
   'settings.fieldDay.legend': 'Field Day',
   'settings.fieldDay.mode.label': 'Contest mode',
+  'settings.fieldDay.offEvent': 'These are used when the event is Field Day or Winter Field Day. The event now is {{contest}}.',
   'settings.fieldDay.mode.aria.enable': 'Enable Contest mode: {{contest}}',
   'settings.fieldDay.mode.aria.disable': 'Disable Contest mode: {{contest}}',
   'settings.fieldDay.mode.hint':
@@ -6857,7 +6867,6 @@ export const EN = {
   'settings.fieldDay.mode.on': 'On: {{contest}}',
   'settings.fieldDay.mode.off': 'Off',
   'settings.fieldDay.mode.waiting': 'Waiting for Class + Section',
-  'settings.save.contestBlocked': 'Saving would switch the running contest to {{contest}}, which cannot start yet: {{reason}}',
   'settings.fieldDay.needExchange':
     "<b>Set your Class + Section to start operating.</b> Contest mode is on, but the station won't enter {{contest}} until both are filled in below.",
   // The exchange field, named as its own event names it. The letters quoted in the hints are

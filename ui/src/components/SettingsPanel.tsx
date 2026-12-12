@@ -1,5 +1,5 @@
 import { localizeRefusal } from '../radioRefusal'
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { RemoteStation } from '../remote-native/RemoteStation'
 import { ConnectEntry } from '../lan/ConnectEntry'
 import { LanStation } from '../remote-native/LanStation'
@@ -162,7 +162,7 @@ import { catDetailText } from '../features/catDetail'
 import { LOCALE_NATIVE_NAME, localeChoices, useLocale } from '../i18n/useLocale'
 import { LocaleBetaNote } from './LocaleBetaNote'
 import { T } from '../i18n/T'
-import { CONTESTS, CONTESTS_SENDING_POWER, clubSyncRefusalText, contestClubRefusal, contestName, contestRoleWords, isFieldDay } from '../fdEvent'
+import { CONTESTS_SENDING_POWER, clubSyncRefusalText, contestClubRefusal, contestName, contestRoleWords, isFieldDay } from '../fdEvent'
 import { ADDR_SEP, clubLinkLines, FIND_CLUB_EVENTS_SECS } from '../features/clubLink'
 import {
   CLUB_SEARCH_PORT,
@@ -272,7 +272,7 @@ import { continentName } from './CountryExclude'
 import { fetchFccStates, getFccStatesStatus, type FccStatesStatus } from '../api'
 import { fetchCty, getCtyStatus, type CtyStatus } from '../api'
 import { fetchFdRules, getFdRulesStatus, type FdRulesStatus } from '../api'
-import { getFdRuleset, previewFdRuleset, type FdRulesetDto } from '../api'
+import { contestWindows, getFdRuleset, previewFdRuleset, type ContestWindow, type FdRulesetDto } from '../api'
 import { locationWarningText } from '../features/contestLocation'
 import { fetchTlesNow, getTleStatus, importTles, type TleStatus } from '../api'
 import { tleRefreshMessage } from '../features/tleMessages'
@@ -317,10 +317,11 @@ import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { SettingsLicenses } from './SettingsLicenses'
 import { ContestOverDialog, contestOverOffer, hasOffer, type ContestOverOffer } from './ContestOverDialog'
 import { ContestSetupWizard, SETUP_KEYS } from './ContestSetupWizard'
+import { ContestPicker } from './ContestPicker'
+import { contestWhen } from './ContestPickList'
 import { CustomContestActions } from './CustomContestBuilder'
 import { customContest, enteredSlotLabel, enteredTyped, reloadCustomContests, useCustomContests } from '../features/customContests'
 import { contestSummaryText } from './ContestView'
-import { blockerText, startBlocker } from '../features/contestStart'
 import { Js8HeartbeatSettings } from './Js8HeartbeatSettings'
 import { Js8ListsSettings } from './Js8ListsSettings'
 import { Js8PaneStyleSettings } from './Js8PaneStyleSettings'
@@ -2553,6 +2554,35 @@ export function SettingsPanel({
    * already marks precisely the moments the form equals what is stored.
    */
   const savedRef = useRef<Settings | null>(null)
+  // ⭐ THE EVENT CARD'S OWN STATE, none of it stored. `contestView`: "Contest" was chosen on the Event
+  // switch while a Field Day is still the pick, so the card asks for a contest and the pick stays
+  // what it was until a row is chosen. The list's dates are the loaded rules data's (no network).
+  const [contestView, setContestView] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [eventWindows, setEventWindows] = useState<ContestWindow[] | null>(null)
+  useEffect(() => {
+    let live = true
+    contestWindows()
+      .then((w) => live && setEventWindows(Array.isArray(w) ? w : []))
+      .catch(() => live && setEventWindows([]))
+    return () => {
+      live = false
+    }
+  }, [])
+  // ⭐ WHILE A CONTEST RUNS, THE PICK IS THE RUNNING CONTEST. One started elsewhere after this form
+  // loaded (the Contest screen, another window) is the station's pick now: a form that had not
+  // changed the pick takes it, form and baseline both, so the card shows what runs and a Save sends
+  // no pick. A pick this form holds UNSAVED is left alone: the card says so and offers to keep the
+  // running contest, and Save refuses to switch (`handleSubmit`).
+  const runningEvent = fieldDay ? fieldDay.event || 'arrlfd' : null
+  useEffect(() => {
+    const saved = savedRef.current
+    if (!runningEvent || !form || !saved) return
+    const pick = (v: string | undefined) => (v ?? '').trim() || 'arrlfd'
+    if (pick(form.fdEvent) !== pick(saved.fdEvent) || pick(form.fdEvent) === runningEvent) return
+    savedRef.current = { ...saved, fdEvent: runningEvent }
+    setForm((prev) => (prev ? { ...prev, fdEvent: runningEvent } : prev))
+  }, [runningEvent, form])
   // The contest-over checklist, while a Save that turns Contest mode off waits for its answer — or
   // while Stop contest… does (`overVia`), whose Turn off is its own save of the mode alone.
   const [overOffer, setOverOffer] = useState<ContestOverOffer | null>(null)
@@ -2562,7 +2592,9 @@ export function SettingsPanel({
   const [setupOpen, setSetupOpen] = useState(false)
   const [setupEdit, setSetupEdit] = useState<string | undefined>(undefined)
   // The operator's own contests, for the picker, and a line saying what Export or Delete did.
-  const ownContests = useCustomContests()
+  // Read for the subscription: the picked contest's name (`contestName`) is the operator's own once
+  // their contests have loaded, and when one is renamed.
+  useCustomContests()
   const [ownNote, setOwnNote] = useState<{ text: string; bad?: boolean } | null>(null)
   useEffect(() => {
     void reloadCustomContests()
@@ -4502,34 +4534,17 @@ export function SettingsPanel({
       )
       return
     }
-    // ⭐ A SAVE THAT WOULD SWITCH THE RUNNING CONTEST TO ONE THAT CANNOT START is refused, saying why.
-    // Saving a new pick ends the running contest (`save_switches_contest`), and a pick the engine
-    // cannot enter would leave Contest mode on with nothing running. "Running" is the live station's
-    // (the snapshot), never this form's copy, which a start on the Contest screen does not update.
-    // Asked of the engine's own preview of what this Save would leave (`preview_fd_ruleset`), which
-    // saves nothing, over the settings held now. When that cannot be asked, the Save is refused.
+    // ⭐ A SAVE NEVER SWITCHES A RUNNING CONTEST. The station ends the running contest and starts the
+    // picked one when a save carries a different pick (`save_switches_contest`); from this form that
+    // was one stray click and a Save. While a contest runs the Event switch and the picker are locked,
+    // so the only pick this form can hold against it is one made before it started: that Save is
+    // refused whole, saying so. "Running" is the live station's (the snapshot), never this form's
+    // copy. Switching is the contest setup's (Switch contest…), which asks first.
     const writing = changedSince(savedRef.current, form)
     if (fieldDay && 'fdEvent' in writing && ((writing.fdEvent ?? '').trim() || 'arrlfd') !== (fieldDay.event || 'arrlfd')) {
-      let leaves: Partial<Settings>
-      let preview: FdRulesetDto | null
-      try {
-        leaves = { ...(await getSettings()), ...writing }
-        preview = (await previewFdRuleset(writing)) ?? null
-      } catch {
-        preview = null
-        leaves = {}
-      }
-      if (!preview) {
-        setTab('contesting')
-        setError(t('settings.save.contestUncheckable', { contest: pickedContest }))
-        return
-      }
-      const blocked = startBlocker({ fdEvent: leaves.fdEvent ?? '', fdClass: leaves.fdClass ?? '', fdSection: leaves.fdSection ?? '' }, preview)
-      if (blocked) {
-        setTab('contesting')
-        setError(t('settings.save.contestBlocked', { contest: pickedContest, reason: blockerText(blocked, pickedContest) }))
-        return
-      }
+      setTab('contesting')
+      setError(t('settings.save.contestRunning', { contest: contestName(fieldDay.event || 'arrlfd'), pick: pickedContest }))
+      return
     }
     // ⭐ THE STATION'S CALL CHANGED WHILE A CONTEST ENTRY RUNS asks once before it saves (the
     // operator's decision, 2026-11-01): an entry is operated under one call (ARRL Field Day rules
@@ -4866,12 +4881,34 @@ export function SettingsPanel({
   // The contest Contest mode starts, by its sponsor's name: the switch names it wherever it is
   // offered. A blank pick is ARRL Field Day, the contest a blank pick runs.
   const pickedContest = contestName(form.fdEvent?.trim() || 'arrlfd')
+  // ⭐ THE EVENT VIEW: Contest, or one of the two Field Days. It is the pick itself, except while
+  // "Contest" was chosen with a Field Day still picked (`contestView`): then the card asks for a
+  // contest and everything below still belongs to the Field Day, the pick until a row is chosen.
+  // While a contest runs the view is the pick's alone (the switch is locked).
+  const onContest = !isFieldDay(form.fdEvent) || (contestView && !runningEvent)
+  const noContestYet = onContest && isFieldDay(form.fdEvent)
+  // A pick this form holds unsaved against the running contest (see the effect above `adoptSaved`).
+  const pickAgainstRunning = runningEvent !== null && pickedEvent !== runningEvent
+  const runningContest = runningEvent ? contestName(runningEvent) : ''
+  const pickEvent = (id: string) => {
+    setContestView(false)
+    if (pickedEvent === id) return
+    markDirty()
+    setForm((prev) => (prev ? { ...prev, fdEvent: id } : prev))
+  }
+  // ⭐ THE TWO CARDS THE EVENT SWAPS: Field Day's (class, section, power) for the two Field Days,
+  // Your station data for a contest. A search pick or a link to the one the Event hides draws it
+  // anyway while it is the open target, with a line saying which event uses it: a place the operator
+  // was sent to is always there. No setting changes either way; the hidden card's values stay.
+  const fieldDayCard = isFieldDay(form.fdEvent) || targetOpens('field-day', openTarget)
+  const stationCard = !isFieldDay(form.fdEvent) || targetOpens('contest-station', openTarget)
+  // What the picked contest's exchange and log read, as the engine names them; null while not known.
+  const pickSent = [rulesetPreview, pickFacts].find((f) => f?.event === pickedEvent)?.sentSettings ?? null
   // A contest that is not a Field Day and reads the ARRL section (Sweepstakes sends it; the ARRL
   // RTTY Roundup and the ARRL VHF contests head their log with it) gets the section's box under
   // Your station data. Asked of the engine (`sent_settings`), never of a list kept here.
   const pickReadsSection =
-    !isFieldDay(form.fdEvent) &&
-    ([rulesetPreview, pickFacts].find((f) => f?.event === pickedEvent)?.sentSettings ?? []).includes('fd_section')
+    !isFieldDay(form.fdEvent) && (pickSent ?? []).includes('fd_section')
   /** The ARRL section's box: one setting (`fdSection`) and one check, in Field Day's group for the
    *  two Field Days and under Your station data for another contest that reads it. Never both. */
   const fdSectionField = (hint: string) => (
@@ -15614,50 +15651,105 @@ export function SettingsPanel({
                guard's scope note. */
             <fieldset className="settings-section" id="settings-contest-pick" {...fold('contest-pick')}>
               <legend>{t('settings.contestPick.legend')}</legend>
-              {/* ⭐ THE CONTEST PICKER (§9). It is the event chips, one level up: the
-                  contest is what decides the exchange, the dupe rule, the multiplier
-                  universe and the Cabrillo headers, so it is the first thing on this
-                  tab, and Field Day below shows its fields for the two contests they describe.
-                  Six shipped contests: the two Field Day events and the four state QSO
-                  parties. The list is `CONTESTS` — the rules-file ids, in one place —
-                  so adding a contest is a rules-file row plus a line there, and nothing
-                  in this file learns a contest by name.
+              {/* ⭐ THE EVENT CARD, first on the tab and across every column of it. The event decides
+                  the exchange, the dupe rule, the multiplier universe and the Cabrillo headers, and
+                  which of the two cards below is drawn (Field Day's, or Your station data).
 
-                  The contest NAMES are the events' own — invariant tokens, shared with
-                  the header, never translated. */}
+                  THE EVENT SWITCH: Contest, or one of the two Field Days, which have a setup of
+                  their own. A Field Day chip is the pick (`fdEvent`). "Contest" opens the list and
+                  changes nothing until a row is picked. Every other contest is chosen from that list
+                  (ContestPicker.tsx: the contest setup's own pick list, so the two cannot differ).
+
+                  ⛔ WHILE A CONTEST RUNS THE SWITCH AND THE PICKER ARE LOCKED. A pick plus a Save
+                  used to end the running contest at once. Now Stop contest… ends it, and Switch
+                  contest… opens the contest setup, which asks before it ends one to start another.
+
+                  The contest NAMES are the events' own — invariant tokens, shared with the header,
+                  never translated. */}
+              <div className="settings-event">
+              <div>
               <div className="settings-field">
-                <span className="settings-label">{t('settings.contestPick.contest.label')}</span>
-                <div className="theme-switcher" role="group" aria-label={t('settings.contestPick.contest.aria')}>
-                  {CONTESTS.map((ev) => (
+                <span className="settings-label">{t('settings.contestPick.event.label')}</span>
+                <div className="theme-switcher" role="group" aria-label={t('settings.contestPick.event.aria')}>
+                  <button
+                    type="button"
+                    className={`theme-chip${onContest ? ' active' : ''}`}
+                    aria-pressed={onContest}
+                    disabled={!!runningEvent}
+                    onClick={() => {
+                      // From a Field Day: the list opens, and the Field Day stays the pick until a row is chosen.
+                      if (isFieldDay(form.fdEvent)) setContestView(true)
+                      setPickerOpen(true)
+                    }}
+                  >
+                    {t('settings.contestPick.event.contest')}
+                  </button>
+                  {(['arrlfd', 'wfd'] as const).map((id) => (
                     <button
-                      key={ev.id}
+                      key={id}
                       type="button"
-                      className={`theme-chip${(form.fdEvent || 'arrlfd') === ev.id ? ' active' : ''}`}
-                      aria-pressed={(form.fdEvent || 'arrlfd') === ev.id}
+                      className={`theme-chip${!onContest && pickedEvent === id ? ' active' : ''}`}
+                      aria-pressed={!onContest && pickedEvent === id}
+                      disabled={!!runningEvent}
                       onClick={() => {
-                        markDirty()
-                        setForm((prev) => prev ? { ...prev, fdEvent: ev.id } : prev)
+                        setPickerOpen(false)
+                        pickEvent(id)
                       }}
                     >
-                      {ev.name}
-                    </button>
-                  ))}
-                  {/* The operator's own contests, by the names they gave them (never translated). */}
-                  {ownContests.map((c) => (
-                    <button
-                      key={c.def.id}
-                      type="button"
-                      className={`theme-chip${(form.fdEvent || 'arrlfd') === c.def.id ? ' active' : ''}`}
-                      aria-pressed={(form.fdEvent || 'arrlfd') === c.def.id}
-                      onClick={() => {
-                        markDirty()
-                        setForm((prev) => prev ? { ...prev, fdEvent: c.def.id } : prev)
-                      }}
-                    >
-                      {c.def.name}
+                      {contestName(id)}
                     </button>
                   ))}
                 </div>
+                {!onContest &&
+                  (() => {
+                    const w = eventWindows?.find((x) => x.id === pickedEvent)
+                    return w ? (
+                      <span className="settings-hint mono" data-event-when>
+                        {contestWhen(w, Date.now() / 1000)}
+                      </span>
+                    ) : null
+                  })()}
+                <span className="settings-hint">{t('settings.contestPick.event.hint')}</span>
+                {/* The lock, said where the switch is. */}
+                {runningEvent && !pickAgainstRunning && (
+                  <span className="settings-hint" data-event-locked>
+                    {t('settings.contestPick.locked', { contest: runningContest })}
+                  </span>
+                )}
+                {/* A pick made here before the contest started, never saved: Save will not switch
+                    contests, and one press puts the running contest back as the pick. */}
+                {pickAgainstRunning && (
+                  <span className="fd-section-warn" role="status" data-event-against>
+                    {t('settings.contestPick.contest.running', { pick: pickedContest, contest: runningContest })}{' '}
+                    <button
+                      type="button"
+                      className="settings-refresh"
+                      onClick={() => adoptSaved({ fdEvent: runningEvent ?? '' })}
+                    >
+                      {t('settings.contestPick.keepRunning.action', { contest: runningContest })}
+                    </button>
+                  </span>
+                )}
+              </div>
+
+              {onContest && (
+              <div className="settings-field" data-contest-picker>
+                <span className="settings-label">{t('settings.contestPick.contest.label')}</span>
+                <ContestPicker
+                  value={noContestYet ? '' : pickedEvent}
+                  onPick={pickEvent}
+                  windows={eventWindows}
+                  exclude={['arrlfd', 'wfd']}
+                  disabled={!!runningEvent}
+                  open={pickerOpen}
+                  onOpenChange={setPickerOpen}
+                  onBuild={() => setSetupOpen(true)}
+                />
+                {noContestYet && (
+                  <span className="settings-hint" role="status">
+                    {t('settings.contestPick.contest.none', { event: pickedContest })}
+                  </span>
+                )}
                 {/* Edit…, Export… and Delete for the picked one of the operator's own contests. Building
                     a new one, and importing one, are in the contest setup (Start contest…). */}
                 {(() => {
@@ -15686,16 +15778,8 @@ export function SettingsPanel({
                   </span>
                 )}
                 <span className="settings-hint">{t('settings.contestPick.contest.hint')}</span>
-                {/* While a contest runs, saving a different pick ends it and starts the new one
-                    at once, as turning Contest mode off and on does (`Engine::save_switches_contest`);
-                    every other save keeps the session, which is what protects its log. Said here,
-                    where the pick is made; the Contest screen says it switched. */}
-                {fieldDay && (
-                  <span className="settings-hint">
-                    {t('settings.contestPick.contest.running', { contest: contestName(fieldDay.event || 'arrlfd') })}
-                  </span>
-                )}
               </div>
+              )}
 
               {/* ⭐ THE ROLE. It is READ-ONLY and comes from the live session, because a role
                   is DERIVED from where the operator is, never typed: crossing a state line
@@ -15703,6 +15787,9 @@ export function SettingsPanel({
                   location would let the two disagree. Both Field Day events are
                   symmetric — one unconditional role, an empty id — so there is nothing
                   to show yet, and the block says so rather than showing a blank chip. */}
+              {/* With "Contest" chosen and no contest picked yet there is no contest to have a role in: the
+                  block would describe the Field Day that is still the event. */}
+              {!noContestYet && (
               <div className="settings-field">
                 <span className="settings-label">{t('settings.contestPick.role.label')}</span>
                 {/* THE LIVE SESSION'S role wins when there is one — it is the role
@@ -15743,7 +15830,9 @@ export function SettingsPanel({
                   ) : null
                 })()}
               </div>
+              )}
 
+              </div>
               {/* ⭐ CONTEST MODE: Start contest… / Stop contest…, under the picker it starts. Not a switch
                   the form saves any more: Start opens the contest setup (ContestSetupWizard.tsx),
                   which saves the contest with the mode on and checks the engine entered it; Stop opens
@@ -15764,17 +15853,26 @@ export function SettingsPanel({
                         : t('settings.fieldDay.mode.off')}
                   </span>{' '}
                   {fieldDay ? (
-                    <button
-                      type="button"
-                      className="settings-refresh"
-                      onClick={() => void stopContest()}
-                    >
-                      {t('settings.fieldDay.mode.stop')}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="settings-refresh"
+                        onClick={() => void stopContest()}
+                      >
+                        {t('settings.fieldDay.mode.stop')}
+                      </button>{' '}
+                      {/* The one way to another contest while this one runs: the contest setup, which
+                          names the running contest and asks for a tick before it ends it. */}
+                      <button type="button" className="settings-refresh" onClick={() => setSetupOpen(true)}>
+                        {t('settings.contestPick.switch.action')}
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"
                       className="settings-refresh"
+                      // "Contest" chosen and no contest picked yet: there is nothing to start.
+                      disabled={noContestYet}
                       onClick={() => setSetupOpen(true)}
                     >
                       {t('settings.fieldDay.mode.start')}
@@ -15783,27 +15881,89 @@ export function SettingsPanel({
                 </span>
                 <span className="settings-hint">{t('settings.fieldDay.mode.hint', { contest: pickedContest })}</span>
               </div>
-              {/* The entry's optional "RST sent" box (N1MM's Snt): off, the entry is what it always
-                  was. It saves with the form, and shows only in a contest that sends a report. */}
-              <div className="settings-field">
-                <label className="settings-toggle">
-                  <span className="settings-label">{t('settings.contestPick.rstSent.label')}</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={!!form.contestRstSentBox}
-                    className={`toggle${form.contestRstSentBox ? ' on' : ''}`}
-                    onClick={() => updateBool('contestRstSentBox', !form.contestRstSentBox)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                </label>
-                <span className="settings-hint">{t('settings.contestPick.rstSent.hint')}</span>
               </div>
             </fieldset>
           )}
 
-          {tab === 'contesting' && (
+          {/* ⭐ FIELD DAY'S OWN FIELDS, for the two Field Day events and for nothing else: class
+              and section are their exchange, and the power multiplier (below) is ARRL Field Day's
+              alone. A QSO party sends a county or a state, from Your station data above;
+              prompting for a Field Day class there would be asking for a value nothing
+              transmits. The switch serves every contest and sits in Event; the rules data has its
+              own section, last on the tab. */}
+          {tab === 'contesting' && fieldDayCard && (
+          <fieldset className="settings-section" id="settings-field-day" {...fold('field-day')}>
+            <legend>{t('settings.fieldDay.legend')}</legend>
+            {/* Drawn for a contest only because a search or a link opened it: say whose it is. */}
+            {!isFieldDay(form.fdEvent) && (
+              <p className="settings-note" data-off-event>
+                {t('settings.fieldDay.offEvent', { contest: pickedContest })}
+              </p>
+            )}
+            {isFieldDay(form.fdEvent) && form.fdActive &&
+              (!form.fdClass.trim() || !form.fdSection.trim()) && (
+                <p className="settings-note">
+                  <T k="settings.fieldDay.needExchange" tags={{ b: <strong /> }} vals={{ contest: pickedContest }} />
+                </p>
+              )}
+            <div className="settings-grid">
+              <label className="settings-field">
+                <span className="settings-label">
+                  {(form.fdEvent ?? 'arrlfd') === 'wfd'
+                    ? t('settings.fieldDay.category.label')
+                    : t('settings.fieldDay.class.label')}
+                </span>
+                <input
+                  className="settings-input mono"
+                  type="text"
+                  value={form.fdClass}
+                  onChange={(e) => update('fdClass', upperTyped(e.target))}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <span className="settings-hint">
+                  {(form.fdEvent ?? 'arrlfd') === 'wfd'
+                    ? t('settings.fieldDay.category.hint')
+                    : t('settings.fieldDay.class.hint')}
+                </span>
+              </label>
+
+              {!pickReadsSection && fdSectionField(t('settings.fieldDay.section.hint', { count: FD_SECTION_OPTIONS.length }))}
+
+              {/* ARRL Field Day's power multiplier, shown for it alone: no other contest's score
+                  reads it (Winter Field Day scores by its objectives), as the Contest screen's
+                  scoring panel already holds. The setting itself is kept as it is. */}
+              {(form.fdEvent ?? '').trim() !== 'wfd' && (
+              <div className="settings-field">
+                <span className="settings-label">{t('settings.fieldDay.power.label')}</span>
+                <div className="theme-switcher" role="group" aria-label={t('settings.fieldDay.power.aria')}>
+                  {([
+                    { value: 5, labelKey: 'settings.fieldDay.power.qrp.label',     hintKey: 'settings.fieldDay.power.qrp.hint' },
+                    { value: 2, labelKey: 'settings.fieldDay.power.hundred.label', hintKey: 'settings.fieldDay.power.hundred.hint' },
+                    { value: 1, labelKey: 'settings.fieldDay.power.high.label',    hintKey: 'settings.fieldDay.power.high.hint' },
+                  ] as const).map((p) => (
+                    <button
+                      key={p.value}
+                      type="button"
+                      className={`theme-chip${(form.fdPowerMult ?? 1) === p.value ? ' active' : ''}`}
+                      aria-pressed={(form.fdPowerMult ?? 1) === p.value}
+                      title={t(p.hintKey)}
+                      onClick={() => {
+                        markDirty()
+                        setForm((prev) => prev ? { ...prev, fdPowerMult: p.value } : prev)
+                      }}
+                    >
+                      {t(p.labelKey)}
+                    </button>
+                  ))}
+                </div>
+                <span className="settings-hint">{t('settings.fieldDay.power.hint')}</span>
+              </div>
+              )}
+            </div>
+          </fieldset>
+          )}
+          {tab === 'contesting' && stationCard && (
             <fieldset className="settings-section" id="settings-contest-station" {...fold('contest-station')}>
               <legend>{t('settings.contestStation.legend')}</legend>
               {/* ⭐ THE STATION DATA A SENT EXCHANGE NEEDS (§3.4).
@@ -15820,7 +15980,19 @@ export function SettingsPanel({
                   guessed, and a guessed exchange goes on the air. The hints say which
                   contest each one is for, because most operators will fill in one. */}
               <p className="settings-note">{t('settings.contestStation.note')}</p>
-              <div className="settings-grid">
+              {/* Drawn for a Field Day only because a search or a link opened it: say whose it is. */}
+              {isFieldDay(form.fdEvent) && (
+                <p className="settings-note" data-off-event>
+                  {t('settings.contestStation.offEvent', { contest: pickedContest })}
+                </p>
+              )}
+              {/* ⭐ THE BOXES THE PICKED CONTEST SENDS COME FIRST, under its name; the rest follow, none
+                  hidden (a value typed for another contest stays in reach). Which is which is the
+                  engine's answer for this pick (`sentSettings`); until it is known the boxes stand
+                  in their one order with no line over them. */}
+              {(() => {
+                const boxes: [string, ReactNode][] = [
+                  ['contest_qth_county', (
                 <label className="settings-field">
                   <span className="settings-label">{t('settings.contestStation.county.label')}</span>
                   <input
@@ -15834,7 +16006,8 @@ export function SettingsPanel({
                   />
                   <span className="settings-hint">{t('settings.contestStation.county.hint')}</span>
                 </label>
-
+                  )],
+                  ['contest_qth_state', (
                 <label className="settings-field">
                   <span className="settings-label">{t('settings.contestStation.state.label')}</span>
                   <input
@@ -15851,7 +16024,8 @@ export function SettingsPanel({
                       QSO party's state slot, and no validator downstream can tell. */}
                   <span className="settings-hint">{t('settings.contestStation.state.hint')}</span>
                 </label>
-
+                  )],
+                  ['contest_check', (
                 <label className="settings-field">
                   <span className="settings-label">{t('settings.contestStation.check.label')}</span>
                   <input
@@ -15867,7 +16041,8 @@ export function SettingsPanel({
                   />
                   <span className="settings-hint">{t('settings.contestStation.check.hint')}</span>
                 </label>
-
+                  )],
+                  ['contest_cq_zone', (
                 <label className="settings-field">
                   <span className="settings-label">{t('settings.contestStation.cqZone.label')}</span>
                   <input
@@ -15882,7 +16057,8 @@ export function SettingsPanel({
                   />
                   <span className="settings-hint">{t('settings.contestStation.cqZone.hint')}</span>
                 </label>
-
+                  )],
+                  ['contest_itu_zone', (
                 <label className="settings-field">
                   <span className="settings-label">{t('settings.contestStation.ituZone.label')}</span>
                   <input
@@ -15897,7 +16073,13 @@ export function SettingsPanel({
                   />
                   <span className="settings-hint">{t('settings.contestStation.ituZone.hint')}</span>
                 </label>
-
+                  )],
+                ]
+                const sent = boxes.filter(([name]) => pickSent?.includes(name))
+                const notSent = boxes.filter(([name]) => !pickSent?.includes(name))
+                // What only a contest that uses it shows: the section, the power, an own contest's typed values.
+                const own = (
+                  <>
                 {pickReadsSection &&
                   fdSectionField(t('settings.contestStation.section.hint', { contest: pickedContest }))}
 
@@ -15953,6 +16135,49 @@ export function SettingsPanel({
                     </label>
                   ))
                 })()}
+                  </>
+                )
+                const row = (list: [string, ReactNode][]) => list.map(([name, box]) => <Fragment key={name}>{box}</Fragment>)
+                if (!pickSent) {
+                  return (
+                    <div className="settings-grid">
+                      {row(boxes)}
+                      {own}
+                    </div>
+                  )
+                }
+                return (
+                  <>
+                    <p className="settings-label settings-sent-tag" data-sent="yes">{t('settings.contestStation.used', { contest: pickedContest })}</p>
+                    <div className="settings-grid" data-sent-boxes="yes">
+                      {row(sent)}
+                      {own}
+                    </div>
+                    {notSent.length > 0 && (
+                      <>
+                        <p className="settings-label settings-sent-tag" data-sent="no">{t('settings.contestStation.notUsed', { contest: pickedContest })}</p>
+                        <div className="settings-grid" data-sent-boxes="no">{row(notSent)}</div>
+                      </>
+                    )}
+                  </>
+                )
+              })()}
+              {/* The entry's optional "RST sent" box (N1MM's Snt): off, the entry is what it always
+                  was. It saves with the form, and shows only in a contest that sends a report. */}
+              <div className="settings-field">
+                <label className="settings-toggle">
+                  <span className="settings-label">{t('settings.contestPick.rstSent.label')}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={!!form.contestRstSentBox}
+                    className={`toggle${form.contestRstSentBox ? ' on' : ''}`}
+                    onClick={() => updateBool('contestRstSentBox', !form.contestRstSentBox)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <span className="settings-hint">{t('settings.contestPick.rstSent.hint')}</span>
               </div>
             </fieldset>
           )}
@@ -16628,78 +16853,6 @@ export function SettingsPanel({
             </fieldset>
           )}
 
-          {/* ⭐ FIELD DAY'S OWN FIELDS, for the two Field Day events and for nothing else: class
-              and section are their exchange, and the power multiplier (below) is ARRL Field Day's
-              alone. A QSO party sends a county or a state, from Your station data above;
-              prompting for a Field Day class there would be asking for a value nothing
-              transmits. The switch serves every contest and sits in Event; the rules data has its
-              own section, last on the tab. */}
-          {tab === 'contesting' && isFieldDay(form.fdEvent) && (
-          <fieldset className="settings-section" id="settings-field-day" {...fold('field-day')}>
-            <legend>{t('settings.fieldDay.legend')}</legend>
-            {form.fdActive &&
-              (!form.fdClass.trim() || !form.fdSection.trim()) && (
-                <p className="settings-note">
-                  <T k="settings.fieldDay.needExchange" tags={{ b: <strong /> }} vals={{ contest: pickedContest }} />
-                </p>
-              )}
-            <div className="settings-grid">
-              <label className="settings-field">
-                <span className="settings-label">
-                  {(form.fdEvent ?? 'arrlfd') === 'wfd'
-                    ? t('settings.fieldDay.category.label')
-                    : t('settings.fieldDay.class.label')}
-                </span>
-                <input
-                  className="settings-input mono"
-                  type="text"
-                  value={form.fdClass}
-                  onChange={(e) => update('fdClass', upperTyped(e.target))}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-                <span className="settings-hint">
-                  {(form.fdEvent ?? 'arrlfd') === 'wfd'
-                    ? t('settings.fieldDay.category.hint')
-                    : t('settings.fieldDay.class.hint')}
-                </span>
-              </label>
-
-              {fdSectionField(t('settings.fieldDay.section.hint', { count: FD_SECTION_OPTIONS.length }))}
-
-              {/* ARRL Field Day's power multiplier, shown for it alone: no other contest's score
-                  reads it (Winter Field Day scores by its objectives), as the Contest screen's
-                  scoring panel already holds. The setting itself is kept as it is. */}
-              {(form.fdEvent ?? '').trim() !== 'wfd' && (
-              <div className="settings-field">
-                <span className="settings-label">{t('settings.fieldDay.power.label')}</span>
-                <div className="theme-switcher" role="group" aria-label={t('settings.fieldDay.power.aria')}>
-                  {([
-                    { value: 5, labelKey: 'settings.fieldDay.power.qrp.label',     hintKey: 'settings.fieldDay.power.qrp.hint' },
-                    { value: 2, labelKey: 'settings.fieldDay.power.hundred.label', hintKey: 'settings.fieldDay.power.hundred.hint' },
-                    { value: 1, labelKey: 'settings.fieldDay.power.high.label',    hintKey: 'settings.fieldDay.power.high.hint' },
-                  ] as const).map((p) => (
-                    <button
-                      key={p.value}
-                      type="button"
-                      className={`theme-chip${(form.fdPowerMult ?? 1) === p.value ? ' active' : ''}`}
-                      aria-pressed={(form.fdPowerMult ?? 1) === p.value}
-                      title={t(p.hintKey)}
-                      onClick={() => {
-                        markDirty()
-                        setForm((prev) => prev ? { ...prev, fdPowerMult: p.value } : prev)
-                      }}
-                    >
-                      {t(p.labelKey)}
-                    </button>
-                  ))}
-                </div>
-                <span className="settings-hint">{t('settings.fieldDay.power.hint')}</span>
-              </div>
-              )}
-            </div>
-          </fieldset>
-          )}
           {/* WHO'S WHO — the three identities a club event uses, side by side.
               A club site answers "who are you?" three ways and they are NOT the same
               answer: the club call goes on the air, the position is which tent you are

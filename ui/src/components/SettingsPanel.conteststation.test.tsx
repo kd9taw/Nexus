@@ -17,6 +17,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
+import { pickContest } from './__fixtures__/pickContest'
 
 // THE BUDGET (2026-10-09). The slowest case here, "⭐ carries every value into the save payload and back…", takes
 // 0.28 s and 0.28 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
@@ -130,6 +131,12 @@ const BLOCK = [
 ] as const
 
 describe('the station-data block', () => {
+  // A contest is the pick: Your station data is a contest's group (a blank pick is ARRL Field Day,
+  // which has Field Day's group in its place).
+  beforeEach(() => {
+    stored = { ...stored, fdEvent: 'ohqp' }
+  })
+
   it('renders under the contest picker and above Your entry', async () => {
     renderPanel()
     await openContesting()
@@ -173,7 +180,7 @@ describe('the station-data block', () => {
     // setup, which is the exact hazard renaming a persisted serde field carries.
     expect(sent.fdClass).toBe(defaultSettings.fdClass)
     expect(sent.fdSection).toBe(defaultSettings.fdSection)
-    expect(sent.fdEvent).toBe(defaultSettings.fdEvent)
+    expect(sent.fdEvent).toBe('ohqp')
 
     // THE ROUND TRIP. Mount again against what the save persisted: a key that reached
     // the payload but not the form on reload is still a key that does not work.
@@ -505,10 +512,10 @@ describe('the ARRL section, for a contest that is not a Field Day and reads it',
     engine()
     renderPanel()
     await openContesting()
-    await inputFor('County')
+    await inputFor('FD Class')
     await waitFor(() => expect(api.get('getFdRuleset')).toHaveBeenCalled())
     await new Promise((r) => setTimeout(r, 0))
-    expect(sectionBox()).toBeUndefined()
+    expect(station()).toBeNull()
     const all = [...document.querySelectorAll('.settings-label')].filter((l) => l.textContent === 'ARRL Section')
     expect(all).toHaveLength(1)
     expect(all[0].closest('fieldset')!.id).toBe('settings-field-day')
@@ -521,9 +528,9 @@ describe('the ARRL section, for a contest that is not a Field Day and reads it',
     await openContesting()
     await inputFor('County')
     expect(sectionBox()).toBeUndefined()
-    fireEvent.click(await screen.findByRole('button', { name: 'ARRL November Sweepstakes (CW)' }))
+    pickContest('ARRL November Sweepstakes (CW)')
     await waitFor(() => expect(sectionBox()).toBeTruthy())
-    fireEvent.click(await screen.findByRole('button', { name: 'Illinois QSO Party' }))
+    pickContest('Illinois QSO Party')
     await waitFor(() => expect(sectionBox()).toBeUndefined())
   })
 
@@ -540,5 +547,47 @@ describe('the ARRL section, for a contest that is not a Field Day and reads it',
     fireEvent.change(sectionBox()!, { target: { value: 'WI' } })
     expect(sectionBox()!.getAttribute('aria-invalid')).toBe('false')
     expect(station().querySelector('[role="alert"]')).toBeNull()
+  })
+
+  // ⭐ THE BOXES THE PICKED CONTEST USES COME FIRST, under its name; the rest follow, none hidden.
+  const groups = () =>
+    [...station().querySelectorAll('[data-sent]')].map((tag) => [
+      tag.textContent,
+      [...tag.nextElementSibling!.querySelectorAll('.settings-label')].map((l) => l.textContent),
+    ])
+
+  it('the boxes this contest uses come first, named; the rest follow under "Not used"', async () => {
+    stored = { ...stored, fdEvent: 'arrlss_cw' }
+    engine()
+    renderPanel()
+    await openContesting()
+    await waitFor(() => expect(sectionBox()).toBeTruthy())
+    expect(groups()).toEqual([
+      ['Used in ARRL November Sweepstakes (CW)', ['Check', 'ARRL Section']],
+      ['Not used in ARRL November Sweepstakes (CW)', ['County', 'State or province', 'CQ zone', 'ITU zone']],
+    ])
+    // It follows a pick that is not saved yet.
+    pickContest('Illinois QSO Party')
+    await waitFor(() => expect(groups()[0]?.[0]).toBe('Used in Illinois QSO Party'))
+    expect(groups()).toEqual([
+      ['Used in Illinois QSO Party', ['County', 'State or province']],
+      ['Not used in Illinois QSO Party', ['Check', 'CQ zone', 'ITU zone']],
+    ])
+  })
+
+  it('CONTROL: until the engine has said what the contest uses, the boxes stand in their one order, unnamed', async () => {
+    stored = { ...stored, fdEvent: 'ilqp' }
+    renderPanel()
+    await openContesting()
+    await inputFor('County')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(groups()).toEqual([])
+    expect([...station().querySelectorAll('.settings-grid .settings-label')].map((l) => l.textContent)).toEqual([
+      'County',
+      'State or province',
+      'Check',
+      'CQ zone',
+      'ITU zone',
+    ])
   })
 })

@@ -738,8 +738,18 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     keywords: ['contest', 'field day', 'winter field day', 'arrl', 'wfd', 'event',
       'which contest', 'role', 'in state', 'out of state', 'contest mode', 'field day mode',
       'start the contest', 'start contest', 'stop contest', 'set up a contest', 'contest setup',
-      'wizard', 'switch', 'picker', 'search contests', 'choose a contest',
-      'rst sent', 'snt', 'sent report'],
+      'wizard', 'switch', 'picker', 'search contests', 'choose a contest'],
+  },
+  // FIELD DAY'S OWN FIELDS — the class (or WFD's class and category), the ARRL section, and ARRL
+  // Field Day's power multiplier — shown only while one of the two Field Days is picked. It was
+  // "Field Day Setup", then "Contest mode" while it also held the switch and the rules data; the
+  // id stays `field-day` (a public name), and the old labels are in SECTION_ALIASES.
+  {
+    id: 'field-day',
+    label: 'Field Day',
+    tab: 'contesting',
+    keywords: ['arrl', 'winter field day', 'wfd', 'class', 'fd class', 'wfd category',
+      'section', 'arrl section', 'exchange', 'power multiplier', 'battery', 'natural power'],
   },
   // The station data a SENT exchange needs (spec §3.4). It sits under the contest
   // picker because WHICH of these fields goes on the air is the contest's business —
@@ -752,7 +762,8 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     neededInHourOne: true,
     keywords: ['county', 'state', 'province', 'qth', 'check', 'first licensed',
       'cq zone', 'itu zone', 'zone', 'power sent', 'exchange', 'qso party',
-      'sweepstakes', 'my county', 'my state', 'station data', 'what i send'],
+      'sweepstakes', 'my county', 'my state', 'station data', 'what i send',
+      'rst sent', 'snt', 'sent report'],
   },
   // What the entry's Cabrillo log declares: the category, the power, the assistance, the station
   // type, the email, the sponsor's entry class, the club and the other operators, the band
@@ -793,17 +804,6 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     tab: 'contesting',
     keywords: ['esm', 'n1mm esm', 'enter key', 'run', 's&p', 'search and pounce', 'call once',
       'role picker', 'steps', 'next message', 'his call', 'tu'],
-  },
-  // FIELD DAY'S OWN FIELDS — the class (or WFD's class and category), the ARRL section, and ARRL
-  // Field Day's power multiplier — shown only while one of the two Field Days is picked. It was
-  // "Field Day Setup", then "Contest mode" while it also held the switch and the rules data; the
-  // id stays `field-day` (a public name), and the old labels are in SECTION_ALIASES.
-  {
-    id: 'field-day',
-    label: 'Field Day',
-    tab: 'contesting',
-    keywords: ['arrl', 'winter field day', 'wfd', 'class', 'fd class', 'wfd category',
-      'section', 'arrl section', 'exchange', 'power multiplier', 'battery', 'natural power'],
   },
   // A club site answers "who are you?" three different ways — the call that goes on the air,
   // the tent you are sitting in, and the person at the key — and all three already existed as

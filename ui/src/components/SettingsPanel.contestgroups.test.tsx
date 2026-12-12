@@ -16,12 +16,13 @@
 //  4. a whole stored settings file, every Contesting value set: each control shows its value,
 //     and a Save that changed nothing writes the same file back.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { FieldDayStatus } from '../types'
 import { CONTESTS, CONTESTS_SENDING_POWER, isFieldDay } from '../fdEvent'
 import defaultSettings from './__fixtures__/defaultSettings.json'
+import { contestField, eventChip, pickContest } from './__fixtures__/pickContest'
 // ⭐ A whole settings file as this release's Rust `Settings` serialises it (every key, 335 of
 // them), with every Contesting value set away from its default (the Cabrillo declarations
 // included) and the Station tab's State set to a ragchew QTH. Made by serialising `Settings` with those values; nothing in it is typed by
@@ -135,10 +136,11 @@ const pressedIn = (group: string) =>
     (b) => b.getAttribute('aria-pressed') === 'true',
   )?.textContent ?? null
 
-const chipFor = (contest: string) =>
-  within(screen.getByRole('group', { name: 'Which contest you are entering' })).getByRole('button', {
-    name: contest,
-  })
+/** The event the card shows as picked: a Field Day's chip on the switch, else the Contest field's contest. */
+const pickedEvent = () =>
+  pressedIn('What you are operating') === 'Contest'
+    ? (contestField()?.querySelector('.contest-picker-name')?.textContent ?? null)
+    : pressedIn('What you are operating')
 
 // The Cabrillo declarations each contest's rules data gives the preview, as the seed has them:
 // CQ WW CW has all five (its band category too), the Illinois QSO Party the mailing address and
@@ -160,31 +162,33 @@ const CLASS = 'Which multi-operator class you are entering'
 const OVERLAY = 'Which overlay category you are also entering'
 const BAND = 'Which band category you are entering'
 
+// One order for every event. The Event swaps two of them: Field Day's group for the two Field Days,
+// Your station data for a contest.
 const LEGENDS = [
   'Event',
+  'Field Day',
   'Your station data',
   'Your entry',
   'Super Check Partial and call history',
   'Enter Sends Message',
-  'Field Day',
   "Who's who at this event",
   'Club Sync',
   'Contest list and rules updates',
 ]
 
 describe('the groups, in the order an entry is set up', () => {
-  it('Event, station data, entry, the aids, Field Day, the club, the rules data', async () => {
+  it('Event, Field Day, entry, the aids, the club, the rules data: a Field Day has no station data group', async () => {
     renderPanel()
     await openTab('Contesting')
-    await screen.findByRole('group', { name: 'Which contest you are entering' })
-    expect(legends()).toEqual(LEGENDS)
+    await screen.findByRole('group', { name: 'What you are operating' })
+    expect(legends()).toEqual(LEGENDS.filter((l) => l !== 'Your station data'))
   })
 
   it('a contest that is not a Field Day has no Field Day group, and nothing else moves', async () => {
     station = { ...station, fdEvent: 'ilqp' }
     renderPanel()
     await openTab('Contesting')
-    await screen.findByRole('group', { name: 'Which contest you are entering' })
+    await screen.findByRole('group', { name: 'What you are operating' })
     expect(legends()).toEqual(LEGENDS.filter((l) => l !== 'Field Day'))
   })
 
@@ -192,19 +196,14 @@ describe('the groups, in the order an entry is set up', () => {
     station = { ...station, fdScoreboard: true }
     renderPanel()
     await openTab('Contesting')
-    await screen.findByRole('group', { name: 'Which contest you are entering' })
+    await screen.findByRole('group', { name: 'What you are operating' })
     const where: Record<string, Element | null> = {
-      'the contest picker': screen.getByRole('group', { name: 'Which contest you are entering' }),
+      'the Event switch': screen.getByRole('group', { name: 'What you are operating' }),
       'Your role': fieldLabelled('Your role'),
       // Start contest… / Stop contest…: it opens the setup or the end-of-contest checklist; the form
       // no longer saves the mode.
       'the Contest mode switch': screen.getByRole('button', { name: /^(Start|Stop) contest…$/ }),
       'Check for rules updates': screen.getByRole('button', { name: 'Check for rules updates' }),
-      County: boxLabelled('County'),
-      'State or province': boxLabelled('State or province'),
-      Check: boxLabelled('Check'),
-      'CQ zone': boxLabelled('CQ zone'),
-      'ITU zone': boxLabelled('ITU zone'),
       'Entry category': screen.getByRole('group', { name: 'How many operators are at this station' }),
       'Power category': screen.getByRole('group', { name: 'Which power category you are entering' }),
       'Spotting assistance': screen.getByRole('group', { name: 'Whether your entry uses spotting assistance' }),
@@ -229,15 +228,10 @@ describe('the groups, in the order an entry is set up', () => {
     }
     const placed = Object.fromEntries(Object.entries(where).map(([name, el]) => [name, groupOf(el)]))
     expect(placed).toEqual({
-      'the contest picker': 'Event',
+      'the Event switch': 'Event',
       'Your role': 'Event',
       'the Contest mode switch': 'Event',
       'Check for rules updates': 'Contest list and rules updates',
-      County: 'Your station data',
-      'State or province': 'Your station data',
-      Check: 'Your station data',
-      'CQ zone': 'Your station data',
-      'ITU zone': 'Your station data',
       'Entry category': 'Your entry',
       'Power category': 'Your entry',
       'Spotting assistance': 'Your entry',
@@ -260,6 +254,36 @@ describe('the groups, in the order an entry is set up', () => {
       'Join event at': 'Club Sync',
       'Spectator scoreboard': 'Club Sync',
     })
+  })
+
+  it('a contest: the Contest field in Event, and the station boxes and the RST sent box in Your station data', async () => {
+    station = { ...station, fdEvent: 'ilqp' }
+    renderPanel()
+    await openTab('Contesting')
+    await screen.findByRole('group', { name: 'What you are operating' })
+    const where: Record<string, Element | null> = {
+      'the Contest field': contestField(),
+      County: boxLabelled('County'),
+      'State or province': boxLabelled('State or province'),
+      Check: boxLabelled('Check'),
+      'CQ zone': boxLabelled('CQ zone'),
+      'ITU zone': boxLabelled('ITU zone'),
+      'Show the RST sent box': screen.getByRole('switch', { name: 'Show the RST sent box' }),
+      'FD Class': boxLabelled('FD Class'),
+    }
+    expect(Object.fromEntries(Object.entries(where).map(([name, el]) => [name, groupOf(el)]))).toEqual({
+      'the Contest field': 'Event',
+      County: 'Your station data',
+      'State or province': 'Your station data',
+      Check: 'Your station data',
+      'CQ zone': 'Your station data',
+      'ITU zone': 'Your station data',
+      'Show the RST sent box': 'Your station data',
+      'FD Class': '(not on the tab)',
+    })
+    // The RST sent box is the group's last row.
+    const fields = [...document.querySelectorAll('#settings-contest-station .settings-field')]
+    expect(fields[fields.length - 1]?.textContent).toContain('Show the RST sent box')
   })
 
   it('the Illinois QSO Party\'s entry class sits with the rest of the entry', async () => {
@@ -303,11 +327,12 @@ describe('per contest, as it is picked', () => {
   async function perContest(seen: () => boolean) {
     renderPanel()
     await openTab('Contesting')
-    await screen.findByRole('group', { name: 'Which contest you are entering' })
+    await screen.findByRole('group', { name: 'What you are operating' })
     const out: string[] = []
     for (const c of CONTESTS) {
-      fireEvent.click(chipFor(c.name))
-      expect(chipFor(c.name).getAttribute('aria-pressed'), c.id).toBe('true')
+      pickContest(c.name)
+      expect(pickedEvent(), c.id).toBe(c.name)
+      if (!isFieldDay(c.id)) expect(eventChip('Contest').getAttribute('aria-pressed'), c.id).toBe('true')
       if (seen()) out.push(c.id)
     }
     return out
@@ -358,7 +383,7 @@ describe('a stored settings file, every Contesting value set', () => {
         `[data-esm-cockpit="${cockpit}"] [data-esm-role="again"] select`,
       ) as HTMLSelectElement | null)?.value ?? null
     return {
-      contest: pressedIn('Which contest you are entering'),
+      contest: pickedEvent(),
       // On shows Stop contest…, off shows Start contest… (the live station's state, which the file's
       // fdActive puts the station in).
       'Contest mode': screen.queryByRole('button', { name: 'Stop contest…' })
@@ -372,6 +397,7 @@ describe('a stored settings file, every Contesting value set', () => {
       'CQ zone': value('CQ zone'),
       'ITU zone': value('ITU zone'),
       'Power sent': value('Power sent'),
+      'Show the RST sent box': checked('Show the RST sent box'),
       'Entry category': pressedIn('How many operators are at this station'),
       'Power category': pressedIn('Which power category you are entering'),
       'Spotting assistance': pressedIn('Whether your entry uses spotting assistance'),
@@ -424,13 +450,15 @@ describe('a stored settings file, every Contesting value set', () => {
     return {
       contest: CONTESTS.find((c) => c.id === pick)!.name,
       'Contest mode': 'true',
-      County: 'COOK',
-      'State or province': 'IL',
-      Check: '74',
-      'CQ zone': '4',
-      'ITU zone': '8',
+      // Your station data is a contest's group: kept in the file for a Field Day, and not shown.
+      County: fd ? null : 'COOK',
+      'State or province': fd ? null : 'IL',
+      Check: fd ? null : '74',
+      'CQ zone': fd ? null : '4',
+      'ITU zone': fd ? null : '8',
       // Kept in the file, shown only where an exchange sends it — nowhere in this release.
       'Power sent': CONTESTS_SENDING_POWER.includes(pick) ? 'KW' : null,
+      'Show the RST sent box': fd ? null : String((storedFile as Record<string, unknown>).contestRstSentBox === true),
       'Entry category': 'MULTI-OP',
       'Power category': 'LOW',
       'Spotting assistance': 'ASSISTED',
@@ -487,7 +515,7 @@ describe('a stored settings file, every Contesting value set', () => {
     // The file saves Contest mode on, so the station runs its pick.
     renderPanel({ event: pick, log: [] } as unknown as FieldDayStatus)
     await openTab('Contesting')
-    await screen.findByRole('group', { name: 'Which contest you are entering' })
+    await screen.findByRole('group', { name: 'What you are operating' })
     if (pick === 'ilqp') await waitFor(() => expect(boxLabelled('Entry class')).not.toBeNull())
     if (pick === 'cqww_cw') await screen.findByRole('group', { name: CLASS })
     expect(shown()).toEqual(stored(pick))

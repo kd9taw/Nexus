@@ -29,6 +29,13 @@ import { groupContests, type ContestPickRow } from '../features/contestPick'
 import { useCustomContests } from '../features/customContests'
 import { contestStamp } from './ContestSoon'
 
+/** A contest's dates as its row says them: "Running now, until …" or its start and end. */
+export function contestWhen(w: ContestWindow, now: number): string {
+  return w.startUnix <= now
+    ? t('contestSetup.pick.running', { end: contestStamp(w.endUnix) })
+    : t('contestSetup.pick.window', { start: contestStamp(w.startUnix), end: contestStamp(w.endUnix) })
+}
+
 export function ContestPickList({
   value,
   onPick,
@@ -118,13 +125,7 @@ export function ContestPickList({
         onClick={() => onPick(r.id)}
       >
         <span className="contest-setup-pick-name">{r.name}</span>
-        {r.window && (
-          <span className="contest-setup-pick-when">
-            {r.window.startUnix <= now
-              ? t('contestSetup.pick.running', { end: contestStamp(r.window.endUnix) })
-              : t('contestSetup.pick.window', { start: contestStamp(r.window.startUnix), end: contestStamp(r.window.endUnix) })}
-          </span>
-        )}
+        {r.window && <span className="contest-setup-pick-when">{contestWhen(r.window, now)}</span>}
       </button>
     )
   }
@@ -142,6 +143,8 @@ export function ContestPickList({
         autoComplete="off"
         spellCheck={false}
       />
+      {/* The rows' own box: a host that floats the list scrolls this and keeps the search box in place. */}
+      <div className="contest-pick-rows">
       {typed && !first && (
         <div className="contest-pick-none" role="status">
           <p>{t('contestPick.noMatch', { query: typed })}</p>
@@ -176,6 +179,7 @@ export function ContestPickList({
           )
         ),
       )}
+      </div>
     </div>
   )
 }

@@ -35376,6 +35376,117 @@ tr.sel .aprs-sym {
 .contest-pick-none p {
   margin: 0 0 var(--space-1);
 }
+/* The contest picker (ContestPicker.tsx): the field in Settings' Event card, and its floating box.
+   The box is portaled and fixed, placed and sized inline in window pixels by the component (no
+   window units here); the list's rows are its one scroller, the search box and the foot stay put. */
+.contest-picker-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 560px;
+  min-height: 30px;
+  text-align: left;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 700;
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+}
+.contest-picker-trigger[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+.contest-picker-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.contest-picker-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.contest-picker-caret {
+  flex: none;
+  color: var(--text-dim);
+}
+.contest-picker-box {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--elev-3);
+  color: var(--text);
+  overflow: hidden;
+}
+.contest-picker-body,
+.contest-picker-body > .contest-pick-list {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.contest-picker-body > .contest-pick-list {
+  padding: var(--space-2) var(--space-2) 0;
+}
+.contest-picker-body .contest-pick-search {
+  flex: none;
+  margin-bottom: var(--space-2);
+}
+.contest-picker-body .contest-pick-rows {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.contest-picker-body .contest-setup-pick.sel .contest-setup-pick-name::before {
+  content: '✓ ';
+  color: var(--accent);
+}
+.contest-picker-foot {
+  flex: none;
+  text-align: left;
+  background: var(--bg-elev);
+  border: none;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+  padding: var(--space-2);
+  cursor: pointer;
+}
+/* Settings' Event card: it spans every column of the cards (the two tables' mechanism), and from md
+   holds the event and its contest on the left, Contest mode and its buttons on the right. */
+.settings-cards > .settings-section[id='settings-contest-pick'] {
+  column-span: all;
+}
+.settings-event {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 var(--space-4);
+}
+[data-viewport='md'] .settings-event,
+[data-viewport='lg'] .settings-event,
+[data-viewport='xl'] .settings-event,
+[data-viewport='xxl'] .settings-event,
+[data-viewport='xxxl'] .settings-event {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 22em);
+}
+.settings-event > * {
+  min-width: 0;
+}
+/* Your station data: the line over the boxes the picked contest sends, and over the rest. */
+.settings-sent-tag {
+  margin: var(--space-2) 0 var(--space-1);
+}
 .contest-setup-tick {
   display: flex;
   align-items: center;

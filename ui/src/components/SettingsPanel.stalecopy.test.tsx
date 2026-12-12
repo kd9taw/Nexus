@@ -16,6 +16,7 @@ import { SETTINGS_SECTIONS, SETTINGS_TABS } from '../settings/registry'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
 import defaultSettings from './__fixtures__/defaultSettings.json'
+import { pickContest } from './__fixtures__/pickContest'
 
 // THE BUDGET (2026-10-09). The slowest case here, "Save: 'use one radio' chosen after Settings opened…", takes 0.52 s
 // and 0.48 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than one
@@ -369,8 +370,12 @@ describe('an edit made in any section of Settings is saved', () => {
     { section: 'n1mm', ...field('n1mmAddr', '', '10.0.0.2:12060', '10.0.0.9:12060'), edit: setIn('n1mm', 'textbox', /^N1MM contact broadcast address/, '10.0.0.9:12060') },
     { section: 'lotw-users', ...field('lotwMaxAgeDays', 365, 90, 180), edit: setIn('lotw-users', 'spinbutton', /^Count as a LoTW user/, '180') },
     { section: 'confirmations', ...field('lotwUsername', 'KD9TAW', 'KD9TAW/P', 'KD9TAW/M'), edit: setIn('confirmations', 'textbox', /^LoTW username/, 'KD9TAW/M') },
-    { section: 'contest-pick', ...field('fdEvent', 'arrlfd', 'wfd', 'ohqp'), edit: clickIn('contest-pick', 'button', 'Ohio QSO Party') },
-    { section: 'contest-station', ...field('contestQthState', '', 'WI', 'IL'), edit: setIn('contest-station', 'textbox', /^State or province/, 'il') },
+    { section: 'contest-pick', ...field('fdEvent', 'arrlfd', 'wfd', 'ohqp'), edit: async () => {
+      await inSection('contest-pick')
+      pickContest('Ohio QSO Party')
+    } },
+    // Your station data is a contest's group, so a contest is the pick it loads with.
+    { section: 'contest-station', ...field('contestQthState', '', 'WI', 'IL'), load: { contestQthState: '', fdEvent: 'ohqp' }, elsewhere: { contestQthState: 'WI', fdEvent: 'ohqp' }, edit: setIn('contest-station', 'textbox', /^State or province/, 'il') },
     { section: 'contest-category', ...field('unassistedMode', false, false, true), edit: clickIn('contest-category', 'switch', 'Declare an unassisted contest entry') },
     { section: 'scp-call-history', ...field('scpEnabled', true, true, false), edit: clickIn('scp-call-history', 'switch', 'Super Check Partial') },
     { section: 'contest-keys', ...field('contestEsmCw', false, false, true), edit: clickIn('contest-keys', 'switch', 'ESM in the CW cockpit') },
