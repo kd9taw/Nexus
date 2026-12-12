@@ -47093,7 +47093,7 @@ mod tests {
     }
 
     /// PTT Method VOX: Nexus sends the radio no key at all (`Rig::key` answers Ok and sends
-    /// nothing), so a PTT or Tune press says so (`pttVox`) instead of doing nothing silently. Not
+    /// nothing), so a Phone PTT press says so (`pttVox`) instead of doing nothing silently. Not
     /// on a TCI connection, which keys through the SDR program whatever PTT Method says, and not
     /// for any method that sends a key. Absent from the wire when false.
     #[test]

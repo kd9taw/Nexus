@@ -46,7 +46,6 @@ import { stationProfileName } from '../components/StationProfiles'
 import { DashboardSwitch, NowBar } from '../components/NowBar'
 import { appVersion, repairClock } from '../api'
 import { pushToast } from '../toast'
-import { sayVoxOnTune } from '../voxNotice'
 import { t } from '../i18n'
 import { useLocale } from '../i18n/useLocale'
 import { T } from '../i18n/T'
@@ -889,10 +888,7 @@ function TxCluster({ radio, tier, tx }: { radio: RadioStatus; tier: Tier; tx: Sh
         type="button"
         className={`op-btn tune${radio.tuning ? ' keyed' : ''}`}
         aria-pressed={radio.tuning}
-        onClick={() => {
-          sayVoxOnTune(radio)
-          tx.onSetTune(!radio.tuning)
-        }}
+        onClick={() => tx.onSetTune(!radio.tuning)}
         disabled={noTx}
         title={noTx ? NO_TX_WHY : 'Key a tune carrier'}
       >

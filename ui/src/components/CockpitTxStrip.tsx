@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
-import { sayVoxOnTune } from '../voxNotice'
 import { catSaysTxOff } from '../features/catDetail'
 import type { RadioStatus } from '../types'
 import { isOnAir } from '../types'
@@ -190,10 +189,7 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
             type="button"
             className={`op-btn tune${radio.tuning ? ' keyed' : ''}`}
             aria-pressed={radio.tuning}
-            onClick={() => {
-              sayVoxOnTune(radio)
-              onTune(!radio.tuning)
-            }}
+            onClick={() => onTune(!radio.tuning)}
             disabled={!radio.txAllowed}
             title={radio.txRefusal ?? "Key a steady carrier to tune an ATU/amp (auto-stops on the tune watchdog). Click again to stop."}
           >

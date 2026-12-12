@@ -5,23 +5,29 @@
 // light ON AIR with nothing else said: from the chair, a dead line. A press now toasts the words
 // once — on the press, never on its release — and keys exactly as before: `setPtt(true)` still goes
 // out, so the engine's path, the ON AIR face and every gate are what they were. With any other
-// method (no `pttVox`) nothing is said.
+// method (no `pttVox`) nothing is said, and neither does a press whose over is a microphone Nexus
+// plays (the Remote's streamed mic, or a computer driving the station), which is what VOX keys on.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, cleanup, fireEvent, act } from '@testing-library/react'
 import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 import { EN } from '../i18n/en'
 
-const { setPtt, setTxEnabled, pushToast } = vi.hoisted(() => ({
+const { setPtt, setTxEnabled, pushToast, armStreamMic, at } = vi.hoisted(() => ({
   setPtt: vi.fn(async () => ({})),
   setTxEnabled: vi.fn(async () => ({})),
   pushToast: vi.fn(),
+  armStreamMic: vi.fn(async () => true),
+  at: { driving: false, streamInput: false },
 }))
 
 vi.mock('../api', () => ({
   getSettings: vi.fn(async () => ({})),
   setPtt,
   setTxEnabled,
+  armStreamMic,
+  releaseStreamMic: vi.fn(async () => {}),
+  holdPttLock: vi.fn(async () => ({ ask: false })),
   setRfPower: vi.fn(async () => {}),
   setMicGain: vi.fn(async () => {}),
   setNrLevel: vi.fn(async () => {}),
@@ -45,6 +51,14 @@ vi.mock('../toast', () => ({
   pushToast,
   withErrorToast: vi.fn(async (action: () => Promise<unknown>) => action()),
 }))
+vi.mock('../features/durableStore', async (actual) => ({
+  ...(await actual<typeof import('../features/durableStore')>()),
+  drivesAnotherStation: () => at.driving,
+}))
+vi.mock('../remote-native/stream-input', async (actual) => ({
+  ...(await actual<typeof import('../remote-native/stream-input')>()),
+  isStreamInput: () => at.streamInput,
+}))
 
 vi.mock('./CockpitHeader', () => ({ CockpitHeader: () => <header className="cockpit-header" /> }))
 vi.mock('./PhoneScope', () => ({ PhoneScope: () => <div data-testid="scope-stub" /> }))
@@ -58,6 +72,9 @@ afterEach(() => {
   setPtt.mockClear()
   setTxEnabled.mockClear()
   pushToast.mockClear()
+  armStreamMic.mockClear()
+  at.driving = false
+  at.streamInput = false
 })
 
 function makeSnap(over: Record<string, unknown> = {}): AppSnapshot {
@@ -155,5 +172,24 @@ describe('the Phone PTT under PTT Method VOX', () => {
     await press()
     expect(setPtt).toHaveBeenCalledWith(true)
     expect(voxToasts()).toBe(0)
+  })
+
+  it("the Remote's streamed microphone says nothing: the over is a voice Nexus plays", async () => {
+    at.streamInput = true
+    renderPhone({ pttVox: true })
+    await press()
+    expect(armStreamMic, 'the press must arm the streamed mic as before').toHaveBeenCalled()
+    expect(voxToasts()).toBe(0)
+  })
+
+  it('a computer driving the station says nothing: the station plays its voice', async () => {
+    at.driving = true
+    renderPhone({ pttVox: true })
+    await press()
+    expect(setPtt, 'the press must hold the station key as before').toHaveBeenCalledWith(true)
+    expect(voxToasts()).toBe(0)
+    await act(async () => {
+      fireEvent.pointerUp(ptt())
+    })
   })
 })

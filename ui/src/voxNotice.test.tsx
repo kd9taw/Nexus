@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 //
-// PTT METHOD VOX KEYS NOTHING, AND A TUNE START SAYS SO (operator decision, 2026-12-11), on every
-// Tune button Nexus draws: the TX strip of the cockpits (`CockpitTxStrip`), FT's own strip
-// (`OperateQsoStrip`) and the shell's second row on screens with no cockpit (`ShellBars`). Words
-// only: the click calls its `onTune` exactly as before (the tone still plays, which is what the
-// radio's VOX keys on). A stop of a running tune says nothing, nor does Tune while it is the Flex
-// radio's own carrier, nor any method that sends a key (no `pttVox`).
+// TUNE SAYS NOTHING UNDER PTT METHOD VOX (operator decision, 2026-12-11): Tune plays Nexus's tone,
+// and under VOX that tone is what keys the radio, so a VOX station's Tune works and a notice would
+// read as a fault. Only Phone's PTT press says that VOX keys nothing (PhoneCockpit.voxNote.test).
+// Held on every Tune button Nexus draws: the TX strip of the cockpits (`CockpitTxStrip`), FT's own
+// strip (`OperateQsoStrip`) and the shell's second row on screens with no cockpit (`ShellBars`).
+// The click calls its `onTune` exactly as before, on a start and on a stop.
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { render, cleanup, screen, fireEvent } from '@testing-library/react'
 import { CockpitTxStrip } from './components/CockpitTxStrip'
@@ -59,37 +59,20 @@ const surfaces: [string, (r: RadioStatus, onTune: (on: boolean) => void) => void
 
 describe('Tune under PTT Method VOX', () => {
   for (const [name, draw] of surfaces) {
-    it(`${name}: a Tune start says VOX keys nothing, and still tunes as before`, () => {
+    it(`${name}: a Tune start says nothing, and tunes as before`, () => {
       const onTune = vi.fn()
       draw(radio({ pttVox: true }), onTune)
       fireEvent.click(screen.getByRole('button', { name: 'Tune' }))
-      expect(vi.mocked(pushToast)).toHaveBeenCalledWith(VOX, 'info', 5000)
-      expect(voxToasts()).toBe(1)
+      expect(voxToasts()).toBe(0)
       expect(onTune.mock.calls).toEqual([[true]])
     })
 
-    it(`${name}: stopping a running tune says nothing`, () => {
+    it(`${name}: stopping a running tune says nothing, and stops as before`, () => {
       const onTune = vi.fn()
       draw(radio({ pttVox: true, tuning: true }), onTune)
       fireEvent.click(screen.getByRole('button', { name: 'Tune' }))
       expect(voxToasts()).toBe(0)
       expect(onTune.mock.calls).toEqual([[false]])
     })
-
-    it(`${name}: CONTROL — CAT, RTS or DTR keying (no pttVox) says nothing`, () => {
-      const onTune = vi.fn()
-      draw(radio({}), onTune)
-      fireEvent.click(screen.getByRole('button', { name: 'Tune' }))
-      expect(voxToasts()).toBe(0)
-      expect(onTune.mock.calls).toEqual([[true]])
-    })
   }
-
-  it("the Flex radio's own carrier keys the radio itself: nothing is said", () => {
-    const onTune = vi.fn()
-    render(<CockpitTxStrip radio={radio({ pttVox: true, flexTune: { txTimeoutMs: 0 } as never })} onTune={onTune} onStopTx={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Tune' }))
-    expect(voxToasts()).toBe(0)
-    expect(onTune.mock.calls).toEqual([[true]])
-  })
 })

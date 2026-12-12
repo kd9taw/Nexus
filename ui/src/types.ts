@@ -2179,8 +2179,8 @@ export interface RadioStatus {
    * from the transmit dial) though it allows the mode's own emission: Tune keys nothing, and the
    * note beside it says why. Absent when false. */
   tuneToneRefused?: boolean
-  /** The radio in use is keyed by its own VOX (PTT Method VOX): Nexus sends it no key, so a PTT or
-   * Tune press says so (`sayVoxKeysNothing`). Absent when false, and from a station older than it. */
+  /** The radio in use is keyed by its own VOX (PTT Method VOX): Nexus sends it no key, so a PTT
+   * press on Phone says so (`sayVoxKeysNothing`). Absent when false, and from a station older than it. */
   pttVox?: boolean
   /** A Tune press was refused because a slot over was on the air with Split Operation Rig or Fake
    * It: shown beside Tune while that over is on the air. Absent when false. */

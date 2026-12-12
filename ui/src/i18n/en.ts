@@ -8865,7 +8865,7 @@ export const EN = {
   'settings.rigControl.ptt.rts': 'Serial RTS',
   'settings.rigControl.ptt.dtr': 'Serial DTR',
   'settings.rigControl.ptt.vox': 'VOX (no keying)',
-  // Toasted on a PTT press or a Tune start while PTT Method is VOX: Nexus sends the radio no key.
+  // Toasted on a Phone PTT press while PTT Method is VOX: Nexus sends the radio no key.
   'radio.ptt.voxKeysNothing': "PTT method is VOX: Nexus won't key the radio (Settings ▸ Radio)",
   // Under PTT Method, whatever the method, on a radio Hamlib cannot key over CAT; the setup wizard
   // shows the same sentence under its keying choice. VOX, Serial RTS and Serial DTR are the
