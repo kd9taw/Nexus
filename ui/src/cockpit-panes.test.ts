@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { CHIP_BANDS } from './features/myBands'
 import { LEFT_SIDE_MAX_SHARE, LEFT_SIDE_MIN_EM, leftSideRange, logColValue } from './features/paneColumns'
 
 // THE PANE-GRID STRUCTURAL SHEET (2026-07-30 layout assessment, design3 §3/§5).
@@ -2280,5 +2281,37 @@ describe('Settings ▸ Services ▸ Confirmations: the LoTW Sync buttons stay in
     const row = [new Set(['settings-grid']), new Set(['settings-field']), new Set(['settings-input-row'])]
     expect(chainWinner(row, blockDecl('flex-wrap'))).toBeNull()
     expect(chainWinner([...row, new Set(['settings-refresh'])], blockDecl('flex'))?.value).toBe('0 0 auto')
+  })
+})
+
+describe('THE BAND GRID HOLDS ITS STOCK HEIGHT: more bands than the stock twelve scroll inside it', () => {
+  // Computed across both sheets for the grid as BandButtons draws it (`data-squeeze` past twelve bands). The geometry
+  // is real Chrome's: scripts/browser-probe --desktop radioframe, check (n) with bands added.
+  const v = (attrs: string[], prop: string) => chainWinner([new Set(['radio-arranged']), new Set(['rw-bands', ...attrs])], blockDecl(prop))
+
+  it('a squeezed grid is capped at the stock rows and scrolls inside', () => {
+    const sq = ["[data-squeeze='on']"]
+    expect(v(sq, 'max-height')?.value, 'a grid of more bands grows the head and the frame scrolls').toBe('calc(var(--rw-bands-rows, 3) * (28px + 0.3em) - 0.3em)')
+    expect(v(sq, 'overflow-y')?.value, 'what the cap leaves out could not be scrolled to').toBe('auto')
+  })
+
+  it('the stock grid is untouched: no cap, no scroller', () => {
+    expect(v([], 'max-height')).toBeNull()
+    expect(v([], 'overflow-y')).toBeNull()
+  })
+
+  it('the rows the cap counts are the stock twelve’s at each column count', () => {
+    // The column counts live with the widget (radio.css, four across) and the Strip's row (radioScreen.css, six
+    // across, which writes the rows beside them); the cap's default is the four-across count.
+    const cols = (sheet: string, sel: string) => {
+      const body = sheet.slice(sheet.indexOf(`${sel} {`)).split('}')[0]
+      return Number(/grid-template-columns:\s*repeat\((\d+),/.exec(body)?.[1])
+    }
+    const radio = read('features/widgets/radio/radio.css')
+    const screen = read('components/radioScreen.css')
+    const strip = ".radio-arranged[data-arranged='strip'] .rw-bands"
+    expect(Math.ceil(CHIP_BANDS.length / cols(radio, '.rw-bands'))).toBe(3)
+    const stripBody = screen.slice(screen.indexOf(`${strip} {`)).split('}')[0]
+    expect(Number(/--rw-bands-rows:\s*(\d+)/.exec(stripBody)?.[1])).toBe(Math.ceil(CHIP_BANDS.length / cols(screen, strip)))
   })
 })

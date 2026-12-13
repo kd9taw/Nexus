@@ -568,6 +568,18 @@
   overflow-y: auto;
 }
 
+/* THE BAND GRID (features/widgets/radio/BandButtons, Phone's and CW's band buttons) HOLDS ITS STOCK HEIGHT. The
+   stock twelve (160 m to 6 m and 2 m) are three rows four across, or two six across in the Strip's row (radioScreen.css
+   writes `--rw-bands-rows` there beside its column count). A station that adds bands in My bands gets the grid
+   `data-squeeze`, held to those rows and scrolling inside itself; the grid scrolls the radio's band into view. Without
+   it each further row grew the head, the frame scrolled (16 px at 1366×768 with 70 cm added, 80 px with every band)
+   and the parked dock covered the feet of the canvas's panes. A row is a cell's 28 px floor and the grid's 0.3em gap
+   (radio.css). Twelve bands or fewer never wear it: the grid is then its own height, as it always was. */
+.rw-bands[data-squeeze='on'] {
+  max-height: calc(var(--rw-bands-rows, 3) * (28px + 0.3em) - 0.3em);
+  overflow-y: auto;
+}
+
 /* THE MACRO BANK — a keyboard dock of 12 or 16 macro keys (Settings ▸ CW / RTTY / PSK ▸ Macro keys;
    8, the default, is the dock as it always was and wears none of these). The keys stand in GROUPS OF
    FOUR, the way a keyboard groups its F-keys — F1–F4, F5–F8, F9–F12, then keys 13–16, which no key

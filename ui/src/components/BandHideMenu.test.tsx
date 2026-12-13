@@ -242,6 +242,34 @@ describe('Settings ▸ Station ▸ My bands', () => {
     expect((screen.getByRole('button', { name: t('myBands.menu.showAll') }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  // A band beyond the stock twelve made the grid a row taller, which grew the screen's head and put the feet of its
+  // panes under the dock at 1366×768. Past twelve bands the grid is `data-squeeze`, held to the stock rows
+  // (cockpit-panes.css); at twelve or fewer it wears nothing new, so the stock grid is drawn as it always was.
+  it('past the stock twelve bands the grid is squeezed to the stock rows; at twelve it wears nothing new', async () => {
+    render(
+      <>
+        <SettingsMyBands />
+        <BandButtons current="" condition={cond} onPick={() => {}} />
+      </>,
+    )
+    const grid = () => document.querySelector<HTMLElement>('.rw-bands')!
+    const band = (b: string) => within(screen.getByRole('group', { name: t('settings.station.myBands.label') })).getByRole('button', { name: b })
+    expect(cells()).toEqual([...BAND_BUTTONS])
+    expect(grid().hasAttribute('data-squeeze')).toBe(false)
+    expect(document.querySelectorAll('.rw-band[data-long]')).toHaveLength(0)
+    fireEvent.click(band('70cm'))
+    await waitFor(() => expect(cells()).toHaveLength(13))
+    expect(grid().getAttribute('data-squeeze')).toBe('on')
+    // The one face over four characters is set smaller, to stand inside a cell six across.
+    fireEvent.click(band('1.25cm'))
+    await waitFor(() => expect(cells()).toHaveLength(14))
+    expect([...document.querySelectorAll<HTMLElement>('.rw-band[data-long]')].map((c) => c.dataset.band)).toEqual(['1.25cm'])
+    fireEvent.click(band('70cm'))
+    fireEvent.click(band('1.25cm'))
+    await waitFor(() => expect(cells()).toHaveLength(12))
+    expect(grid().hasAttribute('data-squeeze')).toBe(false)
+  })
+
   // The operator's report: bands ticked here (70 cm, 23 cm…) never reached the band buttons, which drew a fixed
   // 160 m to 2 m. A tick is now the band's button and chip; the band menus list it whether or not it is ticked.
   it('ticking 1.25 m, 70 cm and 23 cm puts each on the band buttons and in the filter row; unticking takes it out', async () => {

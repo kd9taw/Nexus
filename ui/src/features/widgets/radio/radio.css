@@ -267,6 +267,15 @@
   color: var(--text);
   padding: 0 0.3em;
 }
+/* A face over four characters (1.25cm): smaller and closer set, on the cell's whole width, or it runs past both edges
+   of a cell six across (38 px for 44 px of text at 1366×768). */
+.rw-band[data-long] {
+  padding: 0;
+}
+.rw-band[data-long] .rw-band-num {
+  font-size: 0.8em;
+  letter-spacing: -0.03em;
+}
 /* The forecast tint: green open, amber fair, neutral grey closed, an untinted dashed outline for no
    data. Never red. The word rides on the title, so the tint is never the only carrier. */
 .rw-band[data-cond='open'] {

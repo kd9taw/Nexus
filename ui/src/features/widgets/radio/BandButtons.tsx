@@ -19,6 +19,11 @@
 //     Every cell opens the band's own menu (components/BandHideMenu: Hide / Show all bands) on a right-click, a
 //     long press, or the Menu key or Shift+F10 on a button. Its Hide refuses the last band the grid shows, and a
 //     grid left with none (hidden from Settings) says "All bands hidden" with a Show all bands button.
+//   · THE STOCK HEIGHT. More bands than the stock twelve never make the grid taller: it is `data-squeeze` then, held
+//     to the stock twelve's rows (cockpit-panes.css) and scrolling inside itself, so a band added in My bands never
+//     grows the head and pushes the screen's panes under its dock. The band the radio is on is scrolled into the
+//     grid's view whenever it or the bands change (the grid's own scroll only: the screen never moves for it).
+import { useLayoutEffect, useRef } from 'react'
 import { t } from '../../../i18n'
 import type { BandCondition } from '../../../bandConditions'
 import { CHIP_BANDS, useMyBands } from '../../myBands'
@@ -30,7 +35,8 @@ import './radio.css'
 export const BAND_BUTTONS: readonly string[] = CHIP_BANDS
 
 /** A band's number, as a band button prints it (`20m` → `20`); a centimetre band keeps its unit (`70cm`), or it
- *  would read as metres. */
+ *  would read as metres. A face over four characters (`1.25cm`) is `data-long`, set smaller (radio.css) so it stands
+ *  inside a cell six across. */
 const label = (band: string) => (band.endsWith('cm') ? band : band.replace(/m$/, ''))
 
 export interface BandButtonsProps {
@@ -48,8 +54,23 @@ export function BandButtons({ current, condition, onPick, canPick }: BandButtons
   const my = useMyBands()
   const shown = BAND_LABELS.filter((band) => band === current || my.offers(band))
   const menu = useBandHideMenu(shown)
+  const squeeze = shown.length > CHIP_BANDS.length
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const grid = ref.current
+    const cell = grid?.querySelector<HTMLElement>('.rw-band[aria-current="true"]')
+    if (!grid || !cell || !squeeze) return
+    const g = grid.getBoundingClientRect()
+    const c = cell.getBoundingClientRect()
+    // Screen px to layout px: the app may be zoomed, and the grid scrolls in layout px.
+    const k = g.height > 0 ? grid.offsetHeight / g.height : 1
+    const top = (c.top - g.top) * k
+    const bottom = (c.bottom - g.top) * k
+    if (top < 0) grid.scrollTop += top
+    else if (bottom > grid.clientHeight) grid.scrollTop += bottom - grid.clientHeight
+  }, [current, shown.length, squeeze])
   return (
-    <div className="rw-bands" role="group" aria-label={t('radioWidgets.bands.aria')}>
+    <div ref={ref} className="rw-bands" role="group" aria-label={t('radioWidgets.bands.aria')} data-squeeze={squeeze ? 'on' : undefined}>
       {shown.length === 0 && <AllBandsHidden />}
       {shown.map((band) => {
         const c = condition(band)
@@ -59,6 +80,7 @@ export function BandButtons({ current, condition, onPick, canPick }: BandButtons
           'data-band': band,
           'data-cond': c.state,
           'data-off': onPick != null && !pickable ? '' : undefined,
+          'data-long': label(band).length > 4 ? '' : undefined,
           title: onPick != null && !pickable ? `${c.title} · ${t('radioWidgets.bands.notLicensed')}` : c.title,
           'aria-current': band === current ? ('true' as const) : undefined,
         }

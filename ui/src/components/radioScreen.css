@@ -366,6 +366,8 @@
 }
 .radio-arranged[data-arranged='strip'] .rw-bands {
   grid-template-columns: repeat(6, minmax(0, 1fr));
+  /* The stock twelve's rows here, which a grid of more bands is held to (cockpit-panes.css `.rw-bands`). */
+  --rw-bands-rows: 2;
 }
 .radio-arranged[data-arranged='strip'] .ph-mode-pick {
   grid-template-columns: repeat(6, minmax(0, 1fr));

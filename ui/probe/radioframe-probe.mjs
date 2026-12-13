@@ -108,6 +108,12 @@
 //       not scroll, and every pane of the canvas is whole above the dock, the topmost thing just over its foot. The
 //       head's fill row was what the frame had left over CW's canvas, not Phone's: the frame scrolled 42 px at
 //       1920×1080 and 22 px at 1366×768, and the parked dock covered the foot of Contact, Spots and Recent contacts.
+//       WITH BANDS ADDED in My bands (one, 70 cm, and every band there is), Phone and CW at the floor screen, each held to
+//       its own page with none added: the band grid is its stock height and scrolls inside itself, the frame scrolls no
+//       more, no further pane foot sits under the dock, no band's number runs past its cell, and the band the radio is
+//       on is scrolled into the grid's view (1.25 cm, out of view as opened on 20 m: that is the row's control, and the
+//       cell count is the control that the bands reached the grid). Each added band grew the head a row a band line:
+//       16 px of frame scroll at the floor with 70 cm, 80 px with every band, the dock over four panes' feet.
 //
 //   (o) VFO B'S PANEL CUTS NONE OF ITS WORDS (part `matrix`): at the floor screen, Phone and CW, in the nine languages,
 //       the note in its tag row and the reason it has no frequency stand whole in their rows and the panel, in every
@@ -469,10 +475,11 @@ const UNTICK = (label) => `(async () => {
   btn.blur()
   return was
 })()`
-/** Check (n): the Phone frame's scroll range, and the canvas's panes not whole above the dock (their foot past the
- *  dock's top or the window's, or something else the topmost thing 2 px over it). */
-const PHONE_FIT = `(() => {
-  const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+/** Check (n): a frame's scroll range, and the canvas's panes not whole above the dock (their foot past the dock's top
+ *  or the window's, or something else the topmost thing 2 px over it); with the band grid's cells and height, for the
+ *  rows with bands added. */
+const FIT = (route) => `(() => {
+  const fr = document.querySelector('main.board-frame[data-frame="${route}"]')
   const dock = fr.querySelector(':scope > .cockpit-txdock').getBoundingClientRect()
   const panes = [...fr.querySelectorAll('.board-canvas [data-pane]')].filter((e) => e.getBoundingClientRect().height > 0 && !e.parentElement.closest('[data-pane]'))
   const cut = []
@@ -481,8 +488,30 @@ const PHONE_FIT = `(() => {
     const t = document.elementFromPoint(r.left + r.width / 2, r.bottom - 2)
     if (r.bottom > dock.top + 0.5 || r.bottom > innerHeight + 0.5 || !t || !e.contains(t)) cut.push(e.dataset.pane + ' foot ' + Math.round(r.bottom) + ' dock ' + Math.round(dock.top))
   }
-  return { range: fr.scrollHeight - fr.clientHeight, panes: panes.length, cut }
+  const grid = fr.querySelector('.rw-bands')
+  const cells = grid ? [...grid.querySelectorAll('.rw-band')] : []
+  // A cell's number past the cell's own edges (the 1.25cm label spilled over both dashed edges in a six-across grid).
+  const spill = cells.filter((c) => { const r = c.getBoundingClientRect(), n = c.querySelector('.rw-band-num').getBoundingClientRect(); return n.left < r.left - 0.5 || n.right > r.right + 0.5 }).map((c) => c.dataset.band)
+  return { range: fr.scrollHeight - fr.clientHeight, panes: panes.length, cut, cells: cells.length, gridH: grid ? grid.getBoundingClientRect().height : null, spill }
 })()`
+/** Is the band's cell whole inside the grid's own box (the grid scrolls inside itself)? Within 1 px: a scroll position
+ *  is whole pixels, so the grid's last row can stand up to a pixel under a 60.2 px box at the end of its scroll. */
+const BAND_IN_VIEW = (route, band) => `(() => {
+  const grid = document.querySelector('main.board-frame[data-frame="${route}"] .rw-bands')
+  const c = grid && grid.querySelector('.rw-band[data-band="${band}"]')
+  if (!c) return null
+  const g = grid.getBoundingClientRect(), r = c.getBoundingClientRect()
+  return r.top >= g.top - 1 && r.bottom <= g.bottom + 1
+})()`
+const PHONE_FIT = FIT('phone')
+/** Check (n) WITH BANDS ADDED in Settings ▸ Station ▸ My bands (`addedBands` over the fixture): one band (70 cm, the
+ *  common case) and every band there is. A band beyond the stock twelve grew the head a row a band line, so the frame
+ *  scrolled 16 px at the floor screen with one and 80 px with all 26, and the parked dock covered the foot of the
+ *  canvas's panes. The grid keeps its stock height and scrolls inside itself, so the frame is as it is with none: the
+ *  rows read (n) on Phone and CW, the grid's cell count (else the row reads nothing it was meant to), and the grid's
+ *  height against the stock page's. */
+const EXTRA_BANDS = ['2200m', '630m', '8m', '5m', '4m', '1.25m', '70cm', '33cm', '23cm', '13cm', '9cm', '6cm', '3cm', '1.25cm']
+const ADDED_ROWS = [['one band added (70cm)', ['70cm'], 13], ['every band added', EXTRA_BANDS, 26]]
 let fitRead = 0
 let fitControl = false
 let airControl = false
@@ -503,6 +532,9 @@ try {
       }
       // (n) as opened, before the checks below scroll, Tab and fold it.
       let fitLine = ''
+      // The page as opened is the stock one the rows with bands added are held to; they open after it closes (a page
+      // with bands added writes the My bands mirror, and every open page of the origin follows it).
+      const stock = entry[1] === '100' && entry[0] === FLOOR ? await p.evaluate(FIT(route)) : null
       if (route === 'phone' && entry[1] === '100' && (entry[0] === FLOOR || entry[0] === FHD)) {
         const f = await p.evaluate(PHONE_FIT)
         fitRead++
@@ -526,6 +558,37 @@ try {
       if (route === 'phone') foldLine = await foldCheck(p, at)
       console.log(`radioframe: ${at}: scrolls ${s.range} px, ${s.controls} strip and dock controls${foldLine}${fitLine}`)
       await p.close()
+      if (stock) {
+        // (n) with bands added, on both screens: a page of its own each, held to the stock page.
+        for (const [what, bands, cells] of ADDED_ROWS) {
+          const q = await openPage(route, keySel, entry, null, null, { 'probe.settingsPatch': JSON.stringify({ addedBands: bands }) })
+          const f = q.ok ? await q.evaluate(FIT(route)) : null
+          // The band the radio is on is always in view: with every band added the last cell (1.25 cm) is under the
+          // grid's foot as opened on 20 m (else the grid does not scroll and this reads nothing), and in view once the
+          // radio goes there.
+          let onLast = null
+          if (f && cells === 26) {
+            const before = await q.evaluate(BAND_IN_VIEW(route, '1.25cm'))
+            await q.evaluate(`(window.__push({ band: '1.25cm', dialMhz: 24192.1 }), 1)`)
+            await sleep(400)
+            const after = await q.evaluate(BAND_IN_VIEW(route, '1.25cm'))
+            onLast = { before, after }
+            if (before !== false) reds.push(`${at} ${what}: the 1.25cm cell is in view on 20 m, so the grid does not scroll and the radio's band check reads nothing`)
+            if (after !== true) reds.push(`${at} ${what}: the radio on 1.25cm, its cell is not in view in the grid`)
+          }
+          await q.close()
+          fitRead++
+          if (!f) { drew = false; console.log(`radioframe: ${at} ${what}: the screen never drew its frame`); continue }
+          if (f.cells !== cells) reds.push(`${at} ${what}: (n) the band grid drew ${f.cells} cells, not ${cells}; the row reads nothing it was meant to`)
+          if (f.range > stock.range) reds.push(`${at} ${what}: (n) the frame scrolls ${f.range} px (${stock.range} with none added)`)
+          const pane = (c) => c.split(' ')[0]
+          const cut = f.cut.filter((c) => !stock.cut.some((x) => pane(x) === pane(c)))
+          if (cut.length) reds.push(`${at} ${what}: (n) not whole above the dock: ${cut.join(' · ')}`)
+          if (f.spill.length) reds.push(`${at} ${what}: a band's number runs past its cell: ${f.spill.join(' · ')}`)
+          if (Math.abs(f.gridH - stock.gridH) > 0.5) reds.push(`${at} ${what}: (n) the band grid is ${f.gridH.toFixed(1)} px tall, ${stock.gridH.toFixed(1)} with none added`)
+          console.log(`radioframe: ${at} ${what}: ${f.cells} cells, grid ${f.gridH.toFixed(1)} px (stock ${stock.gridH.toFixed(1)}), scroll ${f.range} px (stock ${stock.range}), ${f.panes} canvas panes, ${cut.length} cut beyond stock's ${stock.cut.length}${onLast ? `, 1.25cm in view on 20 m ${onLast.before} / on 1.25cm ${onLast.after}` : ''}`)
+        }
+      }
     }
   }
   // (c) AT EVERY MATRIX ENTRY (probe/sizes.mjs MATRIX, the spec's "PTT, Lock and Stop TX measured identical folded and
