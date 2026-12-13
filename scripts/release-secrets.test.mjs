@@ -2072,7 +2072,10 @@ const GOOD_KEY = `RW${'Ab+/9'.repeat(10)}Zz09`;
 const RULES_KEY_STEP = 'Refuse an empty or malformed PUBLIC_KEY';
 const FEED_KEY_STEP = 'Read the rules-signing public key at this commit';
 // The declaration replaced by `decl`, in a copy of the real file.
-const feedWith = (decl) => plant(FEED_SOURCE, KEY_DECL, decl);
+// The live declaration line, whatever key it holds, found by its prefix so the key commit cannot strand it.
+const LIVE_DECL = FEED_SOURCE.split('\n').find((l) => l.startsWith('pub(crate) const PUBLIC_KEY: &str = '));
+const LIVE_KEY = (LIVE_DECL || '').match(/"([^"]*)"/)?.[1] ?? '';
+const feedWith = (decl) => plant(FEED_SOURCE, LIVE_DECL, decl);
 const KEY_CASES = {
   empty: KEY_DECL,
   keyed: `pub(crate) const PUBLIC_KEY: &str = "${GOOD_KEY}";`,
@@ -2144,10 +2147,12 @@ test("release.yml's rules-key gate passes a well-formed key and refuses an empty
   };
   refused('empty', 'PUBLIC_KEY is empty');
   for (const [name, needle] of Object.entries(REFUSED_READS)) refused(name, needle);
-  // The source as it is today reads, and is refused as empty: the read itself works on the real line.
+  // The source as it is today reads: the read itself works on the real line, and the shipped key passes.
+  assert.ok(LIVE_DECL, 'fd_rules_feed.rs has no PUBLIC_KEY declaration');
+  assert.ok(LIVE_KEY.startsWith('RW'), `the shipped PUBLIC_KEY is not a minisign key: ${LIVE_DECL}`);
   const today = runKeyStep(step, FEED_SOURCE);
-  assert.notEqual(today.status, 0, today.out);
-  assert.ok(today.out.includes('PUBLIC_KEY is empty'), today.out);
+  assert.equal(today.status, 0, today.out);
+  assert.ok(today.out.includes(`Rules-signing key: ${LIVE_KEY}`), today.out);
 });
 
 test("fd-rules.yml publishes unsigned only on an empty key it read, and fails on a key it cannot read", () => {
