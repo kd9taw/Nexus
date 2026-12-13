@@ -13,22 +13,25 @@
 //     are plain cells, never buttons that do nothing. A band the host says it cannot pick (`canPick`: outside
 //     the licence's plan for the mode) is a plain cell too, dimmed, with the reason as its title. Picking a
 //     band moves the rig; nothing here keys.
-//   · MY BANDS (#588). A band the station has hidden (features/myBands) leaves the grid; the band the radio is
-//     on never does. Hidden is not "not licensed": a band outside the licence's plan stays, dimmed, as above.
+//   · MY BANDS (#588). The grid is the station's own bands, in band order (features/myBands `offers`): 160 m to
+//     6 m and 2 m as it ships, less any the station hid, plus any it added in Settings ▸ Station ▸ My bands
+//     (70 cm, 23 cm…), so a band ticked there is a button here. The band the radio is on always shows. Hidden is not "not licensed": a band outside the licence's plan stays, dimmed, as above.
 //     Every cell opens the band's own menu (components/BandHideMenu: Hide / Show all bands) on a right-click, a
 //     long press, or the Menu key or Shift+F10 on a button. Its Hide refuses the last band the grid shows, and a
 //     grid left with none (hidden from Settings) says "All bands hidden" with a Show all bands button.
 import { t } from '../../../i18n'
 import type { BandCondition } from '../../../bandConditions'
-import { useMyBands } from '../../myBands'
+import { CHIP_BANDS, useMyBands } from '../../myBands'
+import { BAND_LABELS } from '../../../band'
 import { AllBandsHidden, useBandHideMenu } from '../../../components/BandHideMenu'
 import './radio.css'
 
-/** The bands on the grid, low to high. */
-export const BAND_BUTTONS = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m'] as const
+/** The bands on the grid as it ships, low to high: My bands' own default (features/myBands). */
+export const BAND_BUTTONS: readonly string[] = CHIP_BANDS
 
-/** A band's number, as a band button prints it (`20m` → `20`). */
-const label = (band: string) => band.replace(/m$/, '')
+/** A band's number, as a band button prints it (`20m` → `20`); a centimetre band keeps its unit (`70cm`), or it
+ *  would read as metres. */
+const label = (band: string) => (band.endsWith('cm') ? band : band.replace(/m$/, ''))
 
 export interface BandButtonsProps {
   /** The band the radio is on. */
@@ -43,7 +46,7 @@ export interface BandButtonsProps {
 
 export function BandButtons({ current, condition, onPick, canPick }: BandButtonsProps) {
   const my = useMyBands()
-  const shown = BAND_BUTTONS.filter((band) => band === current || my.shows(band))
+  const shown = BAND_LABELS.filter((band) => band === current || my.offers(band))
   const menu = useBandHideMenu(shown)
   return (
     <div className="rw-bands" role="group" aria-label={t('radioWidgets.bands.aria')}>

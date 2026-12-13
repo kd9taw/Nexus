@@ -24,6 +24,7 @@ import { CwCockpit } from './CwCockpit'
 import { useRadioReadouts } from './radioScreen'
 import { PHONE_PANEL_IDS, type PanelLayoutApi } from '../features/panelState'
 import { loadKeyerFold, saveKeyerFold } from '../features/keyerFold'
+import { setAddedBandsMirror } from '../features/myBands'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -190,6 +191,25 @@ describe('the band grid picks through the band menu’s own licensed gate', () =
       fireEvent.click(forty)
     })
     expect(vi.mocked(api.pickBand).mock.calls).toEqual([['40m', 'phone']])
+  })
+})
+
+describe('the band grid offers the station’s own bands (Settings ▸ My bands)', () => {
+  afterEach(() => setAddedBandsMirror([]))
+
+  it('a band ticked beyond 2 m (1.25 m, 70 cm, 23 cm) is a button on CW’s grid, in band order; unticked, it is not', async () => {
+    const api = await import('../api')
+    const plan = ['40m', '20m', '2m', '1.25m', '70cm', '23cm'].map((band) => ({ band }))
+    vi.mocked(api.getLicensedBandPlan).mockResolvedValue(plan as never)
+    const grid = () => frame('cw')!.querySelector('.board-head .rw-bands, .board-canvas .rw-bands')!
+    const bands = () => [...grid().querySelectorAll<HTMLElement>('.rw-band')].map((c) => c.dataset.band)
+    cwFramed.render(panelsWith<string>([]) as never)
+    await settle()
+    // As it ships: 160 m to 6 m and 2 m, nothing above.
+    expect(bands()).toEqual(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m'])
+    await act(async () => setAddedBandsMirror(['70cm', '23cm', '1.25m']))
+    expect(bands()).toEqual(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', '1.25m', '70cm', '23cm'])
+    for (const band of ['1.25m', '70cm', '23cm']) expect(grid().querySelector(`[data-band="${band}"]`)!.tagName, band).toBe('BUTTON')
   })
 })
 

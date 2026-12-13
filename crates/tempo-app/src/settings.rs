@@ -4078,6 +4078,12 @@ pub struct Settings {
     /// Read leniently ([`lenient_hidden_bands`]): a wrong entry costs that entry, never the file.
     #[serde(default, deserialize_with = "lenient_hidden_bands")]
     pub hidden_bands: Vec<String>,
+    /// "My bands": the bands beyond 160 m to 6 m and 2 m this station turned on, so the UI's band
+    /// buttons and band filter rows offer them as well (its band menus list them anyway). Empty, as
+    /// it ships, adds none. Display only, as [`Self::hidden_bands`] is, and read as leniently,
+    /// through the same reader: a wrong entry costs that entry, never the file.
+    #[serde(default, deserialize_with = "lenient_hidden_bands")]
+    pub added_bands: Vec<String>,
 
     // --- Auto-CQ caller selection (W1.4) ---
     /// When running CQ and several stations answer, which one to work first:
@@ -8030,6 +8036,7 @@ impl Default for Settings {
             date_format: String::new(),
             scale_digits_pct: SCALE_DIGITS_PCT_DEFAULT,
             hidden_bands: Vec::new(),
+            added_bands: Vec::new(),
             lotw_username: String::new(),
             lotw_last_qsl: String::new(),
             lotw_cursor_every_call: false,
@@ -15307,6 +15314,38 @@ mod tests {
         // What the UI sends back (`set_settings` deserialises a whole struct) reads the same.
         let again: Settings = serde_json::from_str(&serde_json::to_string(&back).unwrap()).unwrap();
         assert_eq!(again.hidden_bands, ["60m", "12m", "2m"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "My bands", the bands added beyond 160 m to 6 m and 2 m: none as it ships, on the wire key
+    /// the UI writes (`addedBands`); a file from before it loads none; a choice survives a save and
+    /// a load, read as leniently as the hidden list.
+    #[test]
+    fn no_band_is_added_as_it_ships_and_a_choice_round_trips() {
+        let s = Settings::default();
+        assert!(s.added_bands.is_empty(), "no band is added by default");
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(
+            json.contains("\"addedBands\":[]"),
+            "the wire key the UI writes"
+        );
+        let mut older: serde_json::Value = serde_json::from_str(&json).unwrap();
+        older.as_object_mut().unwrap().remove("addedBands");
+        let older: Settings = serde_json::from_value(older).unwrap();
+        assert!(older.added_bands.is_empty(), "a file from before it: none");
+        let dir = scratch_dir("added_bands_round_trip");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let mut doc: serde_json::Value = serde_json::from_str(&json).unwrap();
+        doc["dateFormat"] = serde_json::json!("dmy");
+        doc["addedBands"] = serde_json::json!(["23cm", "70cm", "11m", 5, "70cm", "1.25m"]);
+        std::fs::write(&path, doc.to_string()).unwrap();
+        let back = Settings::load_at(&path, 0);
+        assert_eq!(back.added_bands, ["1.25m", "70cm", "23cm"]);
+        assert_eq!(back.date_format, "dmy", "the rest of the file loads");
+        let again: Settings = serde_json::from_str(&serde_json::to_string(&back).unwrap()).unwrap();
+        assert_eq!(again.added_bands, ["1.25m", "70cm", "23cm"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

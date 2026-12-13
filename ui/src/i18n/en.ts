@@ -11694,7 +11694,7 @@ export const EN = {
   'myBands.rows.hide.title': 'Shown for now: these are on bands hidden in Settings ▸ Station ▸ My bands. Click to hide them again.',
   'myBands.rows.empty': 'Everything left is on bands you have hidden.',
   'settings.station.myBands.label': 'My bands',
-  'settings.station.myBands.hint': 'Untick a band you never use: it leaves the band buttons, menus and filters, and its stations leave the Needed, Spots and POTA/SOTA boards (a note there counts them and shows them with a click). Right-clicking a band hides it too. The radio’s band always shows.',
+  'settings.station.myBands.hint': 'Ticked bands are on the band buttons and filters; tick any other you use (70 cm, 23 cm…). Untick a band you never use: it leaves the menus too, and its stations the Needed, Spots and POTA/SOTA boards. Right-click a band to hide it. The radio’s band always shows.',
   'settings.workspace.density.label': 'Density',
   'settings.workspace.density.aria': 'Information density',
   // `guided` is the roomy density (it had no Settings chip before Touch arrived); `standard`

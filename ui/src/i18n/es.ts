@@ -9659,7 +9659,7 @@ export const ES: PartialCatalog = {
   "myBands.rows.hide.title": "Se muestran por ahora: están en bandas ocultas en Mis bandas, en los ajustes. Haz clic para volver a ocultarlas.",
   "myBands.rows.empty": "Todo lo demás está en bandas que has ocultado.",
   "settings.station.myBands.label": "Mis bandas",
-  "settings.station.myBands.hint": "Desmarca una banda que nunca uses: desaparece de los botones, menús y filtros de banda, y sus estaciones dejan las listas de Necesarios, Spots y POTA/SOTA (un aviso allí dice cuántas son y las muestra con un clic). Un clic derecho en una banda también la oculta. La banda de la radio siempre se muestra.",
+  "settings.station.myBands.hint": "Las bandas marcadas están en los botones y filtros; marca cualquier otra que uses (70 cm, 23 cm…). Desmarca una banda que nunca uses: deja también los menús, y sus estaciones las listas de Necesarios, Spots y POTA/SOTA. Un clic derecho en una banda la oculta. La banda de la radio siempre se muestra.",
   "settings.workspace.textSize.label": "Tamaño del texto",
   "settings.workspace.textSize.large": "Grande",
   "settings.workspace.textSize.larger": "Más grande",

@@ -1,7 +1,8 @@
-// MY BANDS (#588) — Settings ▸ Station: which bands this station uses. A band unticked here leaves
-// the band buttons, the band menus and the band filter rows, and its stations the Needed, Spots and
-// POTA/SOTA boards (features/myBands.ts holds the rule);
-// every band is ticked as it ships. The same list is edited by "Hide this band" / "Show all bands"
+// MY BANDS (#588) — Settings ▸ Station: which bands this station uses. A band ticked here is a band
+// button in the Phone and CW grids and a chip in the boards' band filter rows; a band unticked here
+// leaves those, the band menus too, and its stations the Needed, Spots and POTA/SOTA boards
+// (features/myBands.ts holds the rule). 160 m to 6 m and 2 m are ticked as it ships; any other band
+// (70 cm, 23 cm…) is ticked by the operator, and until then it is in the band menus only. The same list is edited by "Hide this band" / "Show all bands"
 // on a right-click of any band button or chip, so this row reads the live list and SAVES ON CHANGE,
 // through the same writer, rather than waiting for the form's Save: two copies of one list would
 // write each other away.
@@ -11,7 +12,7 @@
 //
 // ⚠️ Born migrated (i18n/hardcoded-strings.test.ts): band names are invariant tokens.
 import { BAND_LABELS } from '../band'
-import { hideBand, showAllBands, showBand, useMyBands } from '../features/myBands'
+import { CHIP_BANDS, hideBand, showAllBands, showBand, useMyBands } from '../features/myBands'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 
@@ -19,7 +20,7 @@ const failed = () => pushToast(t('settings.save.failed'), 'error')
 
 export function SettingsMyBands({ readOnly = false }: { readOnly?: boolean }) {
   const my = useMyBands()
-  const shownHere = BAND_LABELS.filter((b) => my.shows(b))
+  const shownHere = BAND_LABELS.filter((b) => my.offers(b))
   return (
     <div className="settings-field settings-my-bands">
       {/* Show all bands rides on the label's line, not one of its own: the Station tab is already
@@ -39,22 +40,23 @@ export function SettingsMyBands({ readOnly = false }: { readOnly?: boolean }) {
       </div>
       <div className="theme-switcher" role="group" aria-labelledby="settings-my-bands-label">
         {BAND_LABELS.map((band) => {
-          const listed = my.hidden.includes(band)
+          // Ticked: one of the station's bands (160 m to 6 m and 2 m as it ships, or one it added), not hidden.
+          const ticked = !my.hidden.includes(band) && (CHIP_BANDS.includes(band) || my.added.includes(band))
           const onIt = band === my.rigBand
           // The last band still ticked stays: a station with no band left has nothing to offer.
-          const last = !listed && shownHere.every((b) => b === band)
+          const last = ticked && shownHere.every((b) => b === band)
           return (
             <button
               key={band}
               type="button"
-              className={`theme-chip${listed ? '' : ' active'}`}
-              aria-pressed={!listed}
+              className={`theme-chip${ticked ? ' active' : ''}`}
+              aria-pressed={ticked}
               data-band={band}
-              data-on-it={onIt && !listed ? '' : undefined}
-              // The radio's band cannot be unticked; one already on the list can be ticked back.
-              disabled={readOnly || (onIt && !listed) || last}
+              data-on-it={onIt && ticked ? '' : undefined}
+              // The radio's band cannot be unticked; an unticked one can always be ticked.
+              disabled={readOnly || (onIt && ticked) || last}
               title={onIt ? t('myBands.menu.onIt', { band }) : last ? t('myBands.menu.last', { band }) : undefined}
-              onClick={() => void (listed ? showBand(band) : hideBand(band, shownHere)).catch(failed)}
+              onClick={() => void (ticked ? hideBand(band, shownHere) : showBand(band)).catch(failed)}
             >
               {band}
             </button>

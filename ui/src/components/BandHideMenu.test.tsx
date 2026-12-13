@@ -27,7 +27,7 @@ import { BandMenu } from './BandMenu'
 import { BandFilterChips } from './BandFilterChips'
 import { SettingsMyBands } from './SettingsMyBands'
 import { BAND_LONG_PRESS_MS } from './BandHideMenu'
-import { CHIP_BANDS, getHiddenBands, setHiddenBandsMirror, setRigBand } from '../features/myBands'
+import { CHIP_BANDS, getHiddenBands, setAddedBandsMirror, setHiddenBandsMirror, setRigBand } from '../features/myBands'
 import { BAND_LABELS } from '../band'
 import type { BandCondition } from '../bandConditions'
 
@@ -46,6 +46,7 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear()
   setHiddenBandsMirror([])
+  setAddedBandsMirror([])
   setRigBand('')
   api.current = { hiddenBands: [], licenseClass: 'general' }
   api.getSettings.mockReset().mockImplementation(async () => ({ ...api.current }))
@@ -232,13 +233,57 @@ describe('a board’s band chips and my bands', () => {
 describe('Settings ▸ Station ▸ My bands', () => {
   const band = (b: string) => screen.getByRole('button', { name: b })
 
-  it('offers every band, all ticked as it ships', () => {
+  it('offers every band; 160 m to 6 m and 2 m are ticked as it ships, and no other', () => {
     render(<SettingsMyBands />)
     const group = screen.getByRole('group', { name: t('settings.station.myBands.label') })
     const chips = within(group).getAllByRole('button')
     expect(chips.map((c) => c.textContent)).toEqual([...BAND_LABELS])
-    expect(chips.every((c) => c.getAttribute('aria-pressed') === 'true')).toBe(true)
+    expect(chips.filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.textContent)).toEqual([...CHIP_BANDS])
     expect((screen.getByRole('button', { name: t('myBands.menu.showAll') }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  // The operator's report: bands ticked here (70 cm, 23 cm…) never reached the band buttons, which drew a fixed
+  // 160 m to 2 m. A tick is now the band's button and chip; the band menus list it whether or not it is ticked.
+  it('ticking 1.25 m, 70 cm and 23 cm puts each on the band buttons and in the filter row; unticking takes it out', async () => {
+    const items = ['2m', '70cm'].map((band) => ({ value: band, label: band, conditionBand: band }))
+    render(
+      <>
+        <SettingsMyBands />
+        <BandButtons current="" condition={cond} onPick={() => {}} />
+        <BandFilterChips counts={new Map()} keep={[]} chipClass="np-chip" active={() => false} onToggle={() => {}} />
+        <BandMenu items={items} value={null} onPick={() => {}} triggerLabel="—" triggerClassName="x" ariaLabel="Band" />
+      </>,
+    )
+    const chips = () => [...document.querySelectorAll<HTMLElement>('.np-chip')].map((c) => c.dataset.band)
+    // Settings' own chip for a band (the grid and the row have buttons named for it too).
+    const band = (b: string) => within(screen.getByRole('group', { name: t('settings.station.myBands.label') })).getByRole('button', { name: b })
+    expect(cells()).toEqual([...BAND_BUTTONS])
+    for (const b of ['70cm', '23cm', '1.25m']) fireEvent.click(band(b))
+    await waitFor(() => expect(api.current.addedBands).toEqual(['1.25m', '70cm', '23cm']))
+    expect(api.current.hiddenBands).toEqual([])
+    expect(cells()).toEqual([...BAND_BUTTONS, '1.25m', '70cm', '23cm'])
+    expect(chips()).toEqual([...CHIP_BANDS, '1.25m', '70cm', '23cm'])
+    expect(band('70cm').getAttribute('aria-pressed')).toBe('true')
+    // A centimetre band's button keeps its unit: "70" alone would read as metres.
+    expect(cell('70cm').querySelector('.rw-band-num')!.textContent).toBe('70cm')
+    expect(cell('1.25m').querySelector('.rw-band-num')!.textContent).toBe('1.25')
+    fireEvent.click(band('70cm'))
+    await waitFor(() => expect(api.current.hiddenBands).toEqual(['70cm']))
+    expect(api.current.addedBands).toEqual(['1.25m', '23cm'])
+    expect(cells()).toEqual([...BAND_BUTTONS, '1.25m', '23cm'])
+    expect(chips()).toEqual([...CHIP_BANDS, '1.25m', '23cm'])
+    // Unticked, it leaves the band menu as well, as any unticked band does.
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Band' }), { key: 'Enter' })
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual([expect.stringContaining('2m')])
+  })
+
+  it('a band beyond 2 m that was never ticked is still in the band menus', async () => {
+    const items = ['2m', '70cm'].map((band) => ({ value: band, label: band, conditionBand: band }))
+    render(<BandMenu items={items} value={null} onPick={() => {}} triggerLabel="—" triggerClassName="x" ariaLabel="Band" />)
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Band' }), { key: 'Enter' })
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(2)
   })
 
   it('unticking a band saves at once; ticking it, or Show all bands, brings it back', async () => {
@@ -350,8 +395,8 @@ describe('never locked out of the bands', () => {
   })
 
   it('Settings: the last band still ticked cannot be unticked', () => {
-    const last = BAND_LABELS[BAND_LABELS.length - 1]
-    setHiddenBandsMirror(BAND_LABELS.filter((b) => b !== last))
+    const last = '2m'
+    setHiddenBandsMirror(CHIP_BANDS.filter((b) => b !== last))
     render(<SettingsMyBands />)
     const button = screen.getByRole('button', { name: last }) as HTMLButtonElement
     expect(button.disabled).toBe(true)

@@ -9659,7 +9659,7 @@ export const FR: PartialCatalog = {
   "myBands.rows.hide.title": "Affichées pour l’instant : elles sont sur des bandes masquées dans Mes bandes, dans les réglages. Cliquez pour les masquer à nouveau.",
   "myBands.rows.empty": "Tout le reste est sur des bandes que vous avez masquées.",
   "settings.station.myBands.label": "Mes bandes",
-  "settings.station.myBands.hint": "Décochez une bande que vous n’utilisez jamais : elle quitte les boutons, menus et filtres de bande, et ses stations quittent les listes Manquants, Spots et POTA/SOTA (une note y indique leur nombre et les affiche d’un clic). Un clic droit sur une bande la masque aussi. La bande de la radio reste toujours affichée.",
+  "settings.station.myBands.hint": "Les bandes cochées figurent dans les boutons et filtres ; cochez toute autre bande utilisée (70 cm, 23 cm…). Décochez une bande jamais utilisée : elle quitte aussi les menus, et ses stations les listes Manquants, Spots et POTA/SOTA. Un clic droit sur une bande la masque. La bande de la radio reste toujours affichée.",
   "settings.workspace.textSize.label": "Taille du texte",
   "settings.workspace.textSize.large": "Grande",
   "settings.workspace.textSize.larger": "Plus grande",

@@ -496,7 +496,7 @@ export const ZH: PartialCatalog = {
   "myBands.rows.hide.title": "暂时显示：它们位于设置中“我的波段”隐藏的波段上。点击可再次隐藏。",
   "myBands.rows.empty": "其余全部位于你隐藏的波段上。",
   "settings.station.myBands.label": "我的波段",
-  "settings.station.myBands.hint": "取消勾选从不使用的波段，它就会从波段按钮、菜单和筛选中消失，该波段的电台也会从“需求”、Spot 和 POTA/SOTA 列表中消失（列表上会注明数量，点击即可显示）。右键单击波段也可以隐藏它。电台所在的波段始终显示。",
+  "settings.station.myBands.hint": "勾选的波段会出现在波段按钮和筛选中；也请勾选你使用的其他波段（70 厘米、23 厘米…）。取消勾选从不使用的波段，它也会从菜单中消失，其电台会从“需求”、Spot 和 POTA/SOTA 列表中消失。右键单击波段也可隐藏。电台所在的波段始终显示。",
   "settings.workspace.density.label": "密度",
   "settings.workspace.density.aria": "信息密度",
   "settings.workspace.density.guided": "宽松",

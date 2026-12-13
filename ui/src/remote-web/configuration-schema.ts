@@ -282,6 +282,7 @@ export const SETTINGS_KEYS = [
   'dateFormat',
   'scaleDigitsPct',
   'hiddenBands',
+  'addedBands',
   'bestCaller',
   'bestCallerMinSnr',
   'blockedCalls',
@@ -407,6 +408,8 @@ export const NEWER_SETTINGS = {
   scaleDigitsPct: 100,
   // …and one that predates "my bands" hides no band.
   hiddenBands: [],
+  // …and one that predates added bands adds none.
+  addedBands: [],
   // A station that predates the Needed board's WPX and WAE chips shows neither: both settings off.
   showWpxNeeds: false,
   showWaeNeeds: false,
@@ -746,6 +749,7 @@ export const SETTINGS_SHAPES = {
   "dateFormat": "string",
   "scaleDigitsPct": "number",
   "hiddenBands": "array",
+  "addedBands": "array",
   "bestCaller": "string",
   "bestCallerMinSnr": "nullable-number",
   "blockedCalls": "array",
