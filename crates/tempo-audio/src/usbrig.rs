@@ -363,13 +363,15 @@ pub struct KnownInterface {
 /// This is [`resolve_lines`](crate::rigctld_proc)'s `rts_deliberate` answer: only a port
 /// where RTS is POSITIVELY known to key something may cost a rig its declared hardware
 /// handshake (the KD9TAW bench regression, 2026-08-09 — an FTDX10 on its own USB port lost
-/// CAT to a handshake-drop meant for Digirig cables). Case-insensitive on the port name
-/// (Windows COM names arrive in either case). Unknown port / no match = `false`, which
-/// keeps pre-#44 behaviour — the safe side for CAT.
+/// CAT to a handshake-drop meant for Digirig cables). The port name is read by
+/// [`crate::ports::same_port`]: case-insensitive (Windows COM names arrive in either case), and
+/// on Linux through its links, so a cable saved by its `/dev/serial/by-id/` name is the
+/// `ttyUSBn` the enumeration lists. Unknown port / no match = `false`, which keeps pre-#44
+/// behaviour — the safe side for CAT.
 pub fn keying_interface_in(ports: &[crate::ports::UsbPort], port_name: &str) -> bool {
     ports
         .iter()
-        .filter(|p| p.port_name.eq_ignore_ascii_case(port_name))
+        .filter(|p| crate::ports::same_port(&p.port_name, port_name))
         .any(|p| {
             match_interface(p.vid, p.pid, &p.product, &p.manufacturer)
                 .is_some_and(|i| matches!(i.ptt_method, "rts" | "dtr"))

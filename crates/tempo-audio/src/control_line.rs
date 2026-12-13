@@ -263,7 +263,7 @@ impl SharedControlLines {
     pub fn held(port: &str) -> bool {
         with_open_ports(|open| {
             open.iter()
-                .any(|(name, held)| name.eq_ignore_ascii_case(port) && held.strong_count() > 0)
+                .any(|(name, held)| crate::ports::same_port(name, port) && held.strong_count() > 0)
         })
     }
 
@@ -663,6 +663,32 @@ mod tests {
                 "{stored}: closed with its last holder"
             );
         }
+    }
+
+    /// ⛔ Linux: a port held under its `ttyUSBn` node is held under its permanent
+    /// `/dev/serial/by-id/` link, as [`SharedControlLines::open`] shares it: the stuck-key
+    /// warning reads "still held" by the name its keyer had, which a re-pick from the list can
+    /// have changed to the link. Another node is not held.
+    #[cfg(all(feature = "serial", target_os = "linux"))]
+    #[test]
+    fn a_port_held_under_its_tty_is_held_under_its_by_id_link() {
+        let dev = std::env::temp_dir().join(format!("nexus-held-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dev);
+        std::fs::create_dir_all(dev.join("serial/by-id")).unwrap();
+        for n in ["ttyUSB0", "ttyUSB1"] {
+            std::fs::write(dev.join(n), b"").unwrap();
+        }
+        std::os::unix::fs::symlink("../../ttyUSB0", dev.join("serial/by-id/usb-key-if00-port0"))
+            .unwrap();
+        let at = |p: &str| dev.join(p).to_string_lossy().into_owned();
+        let (tty, link) = (at("ttyUSB0"), at("serial/by-id/usb-key-if00-port0"));
+        fake_ports::install(&tty);
+        let held = SharedControlLines::open(&tty).expect("opens");
+        assert!(SharedControlLines::held(&link), "held by its link");
+        assert!(!SharedControlLines::held(&at("ttyUSB1")), "another node");
+        drop(held);
+        assert!(!SharedControlLines::held(&link), "closed with its holder");
+        let _ = std::fs::remove_dir_all(dev);
     }
 
     /// ⛔ THE KEYERS OPEN THE PORT AS CAT AND SERIAL PTT OPEN IT: the stored name healed
