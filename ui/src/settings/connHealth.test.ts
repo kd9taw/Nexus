@@ -60,6 +60,21 @@ describe('connState covers every row a connector can be in', () => {
     expect(connState(cred({ stored: false, keyringUnavailable: false, configured: false }))).toBe('none')
   })
 
+  it('a key the keyring refused while others read is named as unreadable, never as a locked keyring', () => {
+    // On a Mac, "Deny" for one item: the Connections log says the key could not be read though
+    // other keys read fine, and the row beside it must agree rather than say "keyring locked".
+    const denied = cred({ stored: false, keyringUnavailable: true, keyUnreadable: true, configured: true })
+    const s = connState(denied)
+    expect(s).toBe('unreadable')
+    expect(stateLabel(s)).toBe('key could not be read from the keyring')
+    expect(stateLabel(s)).not.toMatch(/locked/)
+    expect(dotClass(s)).toBe('bad')
+    // An item the keyring refused exists, set up or not: still never "no credential".
+    expect(connState(cred({ stored: false, keyringUnavailable: true, keyUnreadable: true }))).toBe('unreadable')
+    // CONTROL: a keyring that refused every read is still locked.
+    expect(connState(cred({ stored: false, keyringUnavailable: true, keyUnreadable: false, configured: true }))).toBe('locked')
+  })
+
   it('a kill-switch beats a stale success', () => {
     expect(connState(cred({ paused: true, lastSuccessUnix: 100 }))).toBe('paused')
   })

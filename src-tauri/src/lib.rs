@@ -40962,6 +40962,10 @@ struct CredStatus {
     /// (`stored` is then false). Never "no credential": the key may well be there, and an operator
     /// told it is missing enters it again.
     keyring_unavailable: bool,
+    /// The keyring refused this key while another key read fine in the same pass: the item's own
+    /// refusal (on a Mac, "Deny" for it), not a locked keyring. Set only with
+    /// `keyring_unavailable`, which still keeps the row from reading as "no credential".
+    key_unreadable: bool,
     /// The operator has set this service up, as far as can be told without the keyring: its
     /// username, email or address is filled in, or its upload is switched on. Connections turns a
     /// row red for a locked keyring only where this is set; a service never set up stays as it
@@ -41106,12 +41110,13 @@ fn credentials_status(
         .chain([QRZ_LOGBOOK_KEYCHAIN_USER.to_string()])
         .collect();
     let stored_qrz_book = qrz_book_users.iter().any(|u| has(u));
-    Ok(vec![
+    let mut rows = vec![
         CredStatus {
             id: "lotw".into(),
             connector: "LoTW".into(),
             stored: stored_lotw,
             keyring_unavailable: locked(LOTW_KEYCHAIN_USER),
+            key_unreadable: false,
             configured: !lotw_user.trim().is_empty(),
             identity: lotw_user,
             uploads: true,
@@ -41131,6 +41136,7 @@ fn credentials_status(
             connector: "QRZ callbook (name/QTH)".into(),
             stored: stored_qrz,
             keyring_unavailable: locked(QRZ_KEYCHAIN_USER),
+            key_unreadable: false,
             configured: !qrz_user.trim().is_empty(),
             identity: qrz_user.clone(),
             // Lookup only — it never uploads, and the panel's second line says "last lookup"
@@ -41149,6 +41155,7 @@ fn credentials_status(
             connector: "QRZ Logbook".into(),
             stored: stored_qrz_book,
             keyring_unavailable: !stored_qrz_book && qrz_book_users.iter().any(|u| locked(u)),
+            key_unreadable: false,
             configured: qrz_book_on,
             identity: qrz_user,
             uploads: true,
@@ -41163,6 +41170,7 @@ fn credentials_status(
             connector: "eQSL".into(),
             stored: has(EQSL_KEYCHAIN_USER),
             keyring_unavailable: locked(EQSL_KEYCHAIN_USER),
+            key_unreadable: false,
             configured: eqsl_on || !eqsl_user.trim().is_empty(),
             identity: eqsl_user,
             uploads: true,
@@ -41177,6 +41185,7 @@ fn credentials_status(
             connector: "ClubLog".into(),
             stored: has(CLUBLOG_KEYCHAIN_USER) && clublog_key,
             keyring_unavailable: locked(CLUBLOG_KEYCHAIN_USER),
+            key_unreadable: false,
             configured: clublog_on || !clublog_email.trim().is_empty(),
             identity: clublog_email,
             uploads: true,
@@ -41199,6 +41208,7 @@ fn credentials_status(
             connector: "HRDLog.net".into(),
             stored: has(HRDLOG_KEYCHAIN_USER),
             keyring_unavailable: locked(HRDLOG_KEYCHAIN_USER),
+            key_unreadable: false,
             configured: hrdlog_on,
             identity: mycall.clone(),
             uploads: true,
@@ -41215,6 +41225,7 @@ fn credentials_status(
             connector: "World Radio League".into(),
             stored: has(WRL_KEYCHAIN_USER),
             keyring_unavailable: locked(WRL_KEYCHAIN_USER),
+            key_unreadable: false,
             configured: wrl_on,
             // The key covers the whole WRL account; nothing account-identifying is
             // stored client-side, so no identity string to show.
@@ -41233,6 +41244,7 @@ fn credentials_status(
             connector: "Cloudlog".into(),
             stored: has(CLOUDLOG_KEYCHAIN_USER),
             keyring_unavailable: locked(CLOUDLOG_KEYCHAIN_USER),
+            key_unreadable: false,
             configured: !cloudlog_url.trim().is_empty(),
             identity: cloudlog_url,
             uploads: true,
@@ -41250,6 +41262,7 @@ fn credentials_status(
             connector: "RepeaterBook".into(),
             stored: stored_rb,
             keyring_unavailable: locked(REPEATERBOOK_KEYCHAIN_USER),
+            key_unreadable: false,
             configured: false,
             identity: String::new(),
             uploads: false,
@@ -41266,6 +41279,7 @@ fn credentials_status(
             connector: "Winlink".into(),
             stored: has(WINLINK_KEYCHAIN_USER),
             keyring_unavailable: locked(WINLINK_KEYCHAIN_USER),
+            key_unreadable: false,
             configured: false,
             identity: mycall.clone(),
             // Winlink carries MAIL, not QSO uploads, so "never uploaded anything" is not a fault
@@ -41281,7 +41295,15 @@ fn credentials_status(
             last_failure_detail: None,
             paused: false,
         },
-    ])
+    ];
+    // A key refused while another read fine in this pass is that key's own refusal (on a Mac,
+    // "Deny" for that one item), as the upload worker tells it apart: its row says so rather
+    // than "keyring locked", agreeing with the Connections log beside it.
+    let opened = answers.borrow().values().any(|a| *a == Some(true));
+    for row in &mut rows {
+        row.key_unreadable = opened && row.keyring_unavailable;
+    }
+    Ok(rows)
 }
 
 /// The effective ClubLog **application** key: the Settings override when set,
@@ -50616,7 +50638,8 @@ struct KeyringWait {
     /// When the contacts waiting for the keyring were stamped due: the wait's end as it was set,
     /// which a key read elsewhere does not move ([`Self::nudge`]).
     stamp: i64,
-    /// The tick a stored key was last read in: the rest of that tick asks nothing.
+    /// The tick a stored key was last read in: the rest of that tick asks nothing. Cleared by
+    /// the refusal it shows to be one key's ([`Self::refusal`]).
     answered_at: Option<i64>,
     /// The tick the last locked spell ended in, and the time the contacts that waited were due
     /// then: those of the catch-up are put back in line.
@@ -50734,8 +50757,9 @@ impl KeyringWait {
         self.answered_at = Some(now);
     }
 
-    /// The keyring refused at `now` the key `leg` reads. After a key read in this tick, or when the
-    /// keyring has refused this key before while it was open, the refusal is that key's alone: it
+    /// The keyring refused at `now` the key `leg` reads. After a key read in this tick and since the
+    /// last refusal, or when the keyring has refused this key before while it was open, the
+    /// refusal is that key's alone: it
     /// waits, longer each time, and nothing else does (`false`). Otherwise the keyring looks
     /// locked (`true`): every key waits, and nothing more is read this tick.
     fn refusal(&mut self, now: i64, leg: u8) -> bool {
@@ -50749,6 +50773,11 @@ impl KeyringWait {
             };
             key.until = now + wait;
             key.next = (wait * 2).min(KEYRING_WAIT_MAX_SECS);
+            // The read that showed the keyring open has answered for this refusal and no other:
+            // a keyring that locks mid-tick refuses every key after it, and each taken for its
+            // own would be read on its own timer, a dialog each. The next refusal needs a fresh
+            // read to be a key's own; without one it is the lock it most likely is.
+            self.answered_at = None;
             false
         } else {
             self.refused(now);
@@ -84115,6 +84144,47 @@ mod keyring_locked_tests {
         assert!(locked.as_deref().is_some_and(is_keyring_unavailable));
     }
 
+    /// ⭐ Settings ▸ Connections says what the Connections log says: a key the keyring refused
+    /// while another key read fine in the same pass (on a Mac, "Deny" for that one item) is that
+    /// key's own refusal, never "keyring locked". It is still no "no key" either. A keyring that
+    /// refused every read is still locked, and no row of it is called unreadable.
+    #[test]
+    fn a_key_refused_while_others_read_is_unreadable_not_locked() {
+        let engine = Mutex::new(Engine::with_settings(Default::default()));
+        let json = |rows: &[CredStatus], id: &str| {
+            serde_json::to_string(rows.iter().find(|r| r.id == id).expect(id)).unwrap()
+        };
+        let rows = credentials_status(&engine, &LogTallies::default(), &|user| {
+            (user != HRDLOG_KEYCHAIN_USER).then_some(true)
+        })
+        .unwrap();
+        let hrdlog = json(&rows, "hrdlog");
+        assert!(hrdlog.contains("\"keyUnreadable\":true"), "{hrdlog}");
+        assert!(
+            hrdlog.contains("\"keyringUnavailable\":true"),
+            "never no key: {hrdlog}"
+        );
+        assert!(hrdlog.contains("\"stored\":false"), "{hrdlog}");
+        let wrl = json(&rows, "wrl");
+        assert!(wrl.contains("\"keyUnreadable\":false"), "{wrl}");
+        assert!(wrl.contains("\"stored\":true"), "{wrl}");
+        // CONTROL: every read refused is a locked keyring, with no key called unreadable.
+        let rows = credentials_status(&engine, &LogTallies::default(), &|_| None).unwrap();
+        for row in &rows {
+            let one = serde_json::to_string(row).unwrap();
+            assert!(one.contains("\"keyUnreadable\":false"), "{one}");
+            assert!(row.keyring_unavailable, "{one}");
+        }
+        // CONTROL: a key with no entry beside one that reads is no keyring trouble at all.
+        let rows = credentials_status(&engine, &LogTallies::default(), &|user| {
+            Some(user != HRDLOG_KEYCHAIN_USER)
+        })
+        .unwrap();
+        let hrdlog = json(&rows, "hrdlog");
+        assert!(hrdlog.contains("\"keyUnreadable\":false"), "{hrdlog}");
+        assert!(hrdlog.contains("\"keyringUnavailable\":false"), "{hrdlog}");
+    }
+
     /// ⭐ Promise 4. A key that is genuinely not there still says "no key stored", and a row
     /// with no key is no keyring trouble.
     #[test]
@@ -85266,6 +85336,152 @@ mod keyring_locked_tests {
         assert!(
             hrdlog_reads >= quarters - 2,
             "CONTROL: and is still asked for, about once a quarter hour ({hrdlog_reads})"
+        );
+    }
+
+    /// ⭐ A keyring that locks in the middle of a tick, after a key was read in it (a laptop that
+    /// sleeps during an upload, gnome-keyring restarting and coming back locked), is a locked
+    /// keyring, not one refused key per service. One key read is evidence for one refusal only:
+    /// the next refusal needs a fresh read to be a key's own. So a spell begins in that very tick,
+    /// and six locked hours cost about the reads of a keyring locked from the start, never a read
+    /// of every service's key on its own timer (on GNOME, a dialog each).
+    #[test]
+    fn a_keyring_that_locks_mid_tick_after_a_read_is_a_locked_keyring() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        const HOURS: i64 = 6;
+        let on = || ConnectorToggles {
+            qrz_on: false,
+            clublog_on: false,
+            eqsl_on: false,
+            hrdlog_on: true,
+            wrl_on: true,
+            n3fjp_on: false,
+            cloudlog_on: false,
+        };
+        let lock_all = || {
+            THREAD_KEYRING.with(|k| {
+                *k.borrow_mut() = Some(
+                    [HRDLOG_KEYCHAIN_USER, WRL_KEYCHAIN_USER]
+                        .into_iter()
+                        .map(|u| (u.to_string(), None))
+                        .collect(),
+                )
+            })
+        };
+        // Six hours, a contact every ten minutes after two waiting at the start, through the
+        // worker's own due check and trip. `mid_tick`: both keys read until the first leg of the
+        // first tick has read its own, then the keyring locks; otherwise it is locked from the
+        // start. A leg whose key reads reads it for real (the worker sees the read) and stops
+        // short of the service. The keyring reads after the first tick, whether a spell held from
+        // the first tick on, and the legs told their key was refused while others read fine.
+        let run = |mid_tick: bool| -> (usize, bool, u8) {
+            let engine: SharedEngine =
+                std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+            let held = if mid_tick { Some(FAKE_KEY) } else { None };
+            with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, held), (WRL_KEYCHAIN_USER, held)]);
+            let lock_next = Rc::new(Cell::new(mid_tick));
+            let lock = Rc::clone(&lock_next);
+            LEG_UNDER_WAY.with(|hook| {
+                *hook.borrow_mut() = Some(Box::new(move |leg| {
+                    let user = if leg == legs::HRDLOG {
+                        HRDLOG_KEYCHAIN_USER
+                    } else {
+                        WRL_KEYCHAIN_USER
+                    };
+                    let reads = THREAD_KEYRING.with(|k| {
+                        matches!(
+                            k.borrow().as_ref().and_then(|m| m.get(user).copied()),
+                            Some(Some(_))
+                        )
+                    });
+                    if reads {
+                        assert_eq!(keychain_has(user), Some(true));
+                        LEG_STOPPED.with(|s| s.set(s.get() | leg));
+                        if lock.replace(false) {
+                            lock_all();
+                        }
+                    } else {
+                        LEG_STOPPED.with(|s| s.set(s.get() & !leg));
+                    }
+                }))
+            });
+            let mut gate = KeyringWait::default();
+            let mut wait = DxkeeperWait::default();
+            let log = |n: usize| {
+                engine_lock(&engine).log_qso(
+                    tempo_core::logbook::parse_adif(&format!(
+                        "<CALL:5>K{n:04}<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>"
+                    ))
+                    .pop()
+                    .unwrap(),
+                )
+            };
+            log(9001);
+            log(9002);
+            let mut logged = 0;
+            let mut first_tick_reads = 0;
+            let mut held_throughout = true;
+            let mut now = NOW;
+            while now < NOW + HOURS * 3600 {
+                if now > NOW && (now - NOW) % 600 == 0 {
+                    logged += 1;
+                    log(logged);
+                }
+                let queue = engine_lock(&engine).take_pending_uploads();
+                for p in queue {
+                    if !upload_due(&p, now, None) {
+                        engine_lock(&engine).requeue_upload_at(
+                            p.rec,
+                            p.legs,
+                            p.attempts,
+                            p.retry_after_unix,
+                            p.origin,
+                        );
+                        continue;
+                    }
+                    let send = p.legs & (legs::HRDLOG | legs::WRL);
+                    send_queued_upload(
+                        &engine,
+                        p,
+                        send,
+                        None,
+                        on(),
+                        &mut wait,
+                        now,
+                        &mut gate,
+                        &keychain_has,
+                    );
+                }
+                if now == NOW {
+                    first_tick_reads = thread_keyring_reads().len();
+                }
+                held_throughout &= gate.in_spell();
+                now += 2;
+            }
+            let reads = thread_keyring_reads().len() - first_tick_reads;
+            LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = None);
+            LEG_STOPPED.with(|s| s.set(0));
+            THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
+            let queue = engine_lock(&engine).take_pending_uploads();
+            assert!(queue.iter().all(|p| p.attempts == 0), "nothing spent");
+            (reads, held_throughout, gate.told)
+        };
+        let (locked_reads, locked_held, locked_told) = run(false);
+        assert!(locked_held, "CONTROL: locked from the start is a spell");
+        assert_eq!(locked_told, 0, "CONTROL: and no key is called refused");
+        let (reads, held, told) = run(true);
+        assert!(
+            held,
+            "a keyring that locked mid-tick is a spell from that tick on"
+        );
+        assert_eq!(told & legs::HRDLOG, 0, "HRDLog was never called refused");
+        assert!(
+            reads <= locked_reads + 2,
+            "{HOURS} locked hours read the keyring {reads} times, against {locked_reads} for one \
+             locked from the start"
         );
     }
 

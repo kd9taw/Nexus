@@ -13,7 +13,10 @@
 import type { CredStatus } from '../types'
 import { displayDate } from '../features/dateFormat'
 
-/** The nine states a connector row can be in.
+/** The ten states a connector row can be in.
+ *  - `unreadable` — the keyring refused this one key while other keys read fine (on a Mac,
+ *                "Deny" for that item) (red); never `locked`, which the Connections log beside
+ *                it contradicts, and never `none`: the item is there
  *  - `locked`  — the OS keyring is locked or not running, so whether a credential is stored
  *                cannot be told, for a service the operator set up (red); never `none`, which
  *                sends the operator to re-enter it
@@ -26,7 +29,7 @@ import { displayDate } from '../features/dateFormat'
  *  - `working` — an upload got through, and nothing has failed since (green)
  *  - `lookup`  — lookup-only; it never uploads, so it cannot be behind (grey)
  *  - `idle`    — stored, enabled, and never once verified (amber) */
-export type ConnState = 'locked' | 'lockedQuiet' | 'none' | 'paused' | 'failing' | 'off' | 'working' | 'lookup' | 'idle'
+export type ConnState = 'unreadable' | 'locked' | 'lockedQuiet' | 'none' | 'paused' | 'failing' | 'off' | 'working' | 'lookup' | 'idle'
 
 /** Which state a row is in. The ORDER is the design:
  *
@@ -34,7 +37,9 @@ export type ConnState = 'locked' | 'lockedQuiet' | 'none' | 'paused' | 'failing'
  *     is false only because the key could not be seen. Red for a service the operator set up;
  *     grey for one with no sign of it outside the keyring (a red row nobody configured is noise),
  *     but never `none` — RepeaterBook's token, Winlink's password or a key whose upload is off
- *     may well be there, and "no credential" would send the operator to enter it again.
+ *     may well be there, and "no credential" would send the operator to enter it again. A key
+ *     refused while others read fine is that key's own refusal, red whether set up or not: the
+ *     item it refused is there.
  *  1. No credential beats everything — there is nothing to be healthy about.
  *  2. A kill-switch beats a stale success: while it is set, nothing is being sent at all.
  *  3. A failure not OLDER than the last success beats that success. ⚠️ Not older, not newer:
@@ -53,7 +58,7 @@ export type ConnState = 'locked' | 'lockedQuiet' | 'none' | 'paused' | 'failing'
  *     degradation. "No news" is not good news; it is no news.
  */
 export function connState(c: CredStatus): ConnState {
-  if (c.keyringUnavailable) return c.configured ? 'locked' : 'lockedQuiet'
+  if (c.keyringUnavailable) return c.keyUnreadable ? 'unreadable' : c.configured ? 'locked' : 'lockedQuiet'
   if (!c.stored) return 'none'
   if (c.paused) return 'paused'
   if (
@@ -73,6 +78,7 @@ export function dotClass(s: ConnState): 'on' | 'bad' | 'warn' | 'off' {
   switch (s) {
     case 'working':
       return 'on'
+    case 'unreadable':
     case 'locked':
     case 'failing':
     case 'paused':
@@ -87,6 +93,8 @@ export function dotClass(s: ConnState): 'on' | 'bad' | 'warn' | 'off' {
 /** The words beside the dot. Plain, and each says what to DO where there is something. */
 export function stateLabel(s: ConnState): string {
   switch (s) {
+    case 'unreadable':
+      return 'key could not be read from the keyring'
     case 'locked':
       return 'keyring locked or not running'
     case 'lockedQuiet':

@@ -4269,6 +4269,10 @@ export interface CredStatus {
   /** The OS keyring is locked or not running, so whether a secret is stored cannot be told
    *  (`stored` is then false). Never "no credential". Absent from an older backend. */
   keyringUnavailable?: boolean
+  /** The keyring refused this key while another read fine in the same pass: that item's own
+   *  refusal (on a Mac, "Deny" for it), not a locked keyring. Set only with `keyringUnavailable`.
+   *  Absent from an older backend. */
+  keyUnreadable?: boolean
   /** The operator set this service up, as far as can be told without the keyring (a username,
    *  email or address, or its upload switched on). A locked keyring turns only such a row red.
    *  Always false for RepeaterBook and Winlink, which keep nothing outside the keyring. */
