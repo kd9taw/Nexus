@@ -195,7 +195,7 @@ describe('Check for rules updates does what it did', () => {
     api.get('fetchFdRules').mockImplementation(() => Promise.reject(new Error('no route to host')))
     renderPanel()
     await openTab('Contesting')
-    const FAILED = 'The last check failed: no route to host. Nothing changed.'
+    const FAILED = 'The last check failed: no route to host.'
     // CONTROL: before any check there is no such line.
     await checkButton()
     await waitFor(() => expect(statusLines()).toContain(STATUS))
@@ -302,7 +302,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
   const KEYLESS = { ...KEYED, keyed: false }
   const autoSwitch = () => within(section()).queryByRole('switch', { name: 'Check for updates by itself' }) as HTMLButtonElement | null
   const AUTO_HINT =
-    'A minute or two after Nexus starts, then once a day, Nexus downloads the public rules file and its signature from its releases on GitHub. It sends nothing about you or your station. Turn this off and Nexus checks only when you press the button.'
+    'A minute or two after Nexus starts, then once a day, Nexus downloads the public rules file and its signature from its releases on GitHub. Nothing about you or your station is sent: GitHub sees what any download shows, your internet address, the time, the file asked for and which copy of it you already have. Turn this off and Nexus checks only when you press the button.'
   const KEYED_HINT =
     'One file holds every contest in the list: dates, exchanges, scoring and multipliers. Every file is signed, and one that is not is refused. A newer file is put in use at once, with no restart; one that would change a contest you are running waits until you stop that contest.'
 
@@ -417,9 +417,11 @@ describe('the automatic check: a switch in a build with the key, words in one wi
       [{ lastResult: 'current' }, 'The last check found the rules current.'],
       [{ lastResult: 'installed' }, 'The last check put a newer rules file in use.'],
       [{ lastResult: 'waiting', lastDetail: 'cqww-cw' }, 'The last check found a newer rules file. It is put in use when you stop the contest it changes (cqww-cw).'],
-      [{ lastResult: 'refusedSignature', lastDetail: 'signature does not match' }, 'The last check refused a rules file whose signature did not check out (signature does not match). The rules in use stay.'],
+      [{ lastResult: 'refusedSignature', lastDetail: 'signature does not match' }, "Two checks in a row found a rules file and a signature that didn't match (signature does not match). The rules in use stay."],
       [{ lastResult: 'refusedInvalid', lastDetail: 'bad window' }, 'The last check refused a rules file this version of Nexus cannot use (bad window). The rules in use stay.'],
-      [{ lastResult: 'failed', lastDetail: 'timed out' }, 'The last check failed: timed out. Nothing changed.'],
+      // A file that could not be saved: only "nothing changed" where that is true.
+      [{ lastResult: 'failed', lastDetail: 'disk full' }, 'The last check could not save a newer rules file on this computer (disk full). The rules in use stay.'],
+      [{ lastResult: 'failedInUse', lastDetail: 'disk full' }, 'The last check put a newer rules file in use, but could not save it on this computer (disk full). It is used until Nexus restarts; after that the older rules are used until a check can save it.'],
     ]
     for (const [over, line] of cases) {
       rulesAre({ ...KEYED, attemptedAt: 1_796_824_920, fetchedAt: 1_796_824_920, ...over })
@@ -427,6 +429,9 @@ describe('the automatic check: a switch in a build with the key, words in one wi
       await openTab('Contesting')
       await checkButton()
       await waitFor(() => expect(statusLines(), String(over.lastResult)).toEqual([STATUS, line]))
+      // Drawn as a warning exactly when something was refused or could not be saved.
+      const warn = ['refusedSignature', 'refusedInvalid', 'failed', 'failedInUse'].includes(String(over.lastResult))
+      expect(section().querySelector('[data-rules-result]')!.classList.contains('settings-warn'), String(over.lastResult)).toBe(warn)
       // When it last checked is when it last reached the server, whatever it found there.
       expect(section().querySelector('[data-rules-checked]')!.textContent).toBe(`Last checked ${displayLocalDateTime(new Date(1_796_824_920 * 1000))}`)
       cleanup()
@@ -473,6 +478,6 @@ describe('the automatic check: a switch in a build with the key, words in one wi
     await openTab('Contesting')
     await waitFor(() => expect(statusLines()).toContain('The last check found the rules current.'))
     fireEvent.click(await checkButton())
-    await waitFor(() => expect(statusLines()).toEqual([STATUS, 'The last check failed: no route to host. Nothing changed.']))
+    await waitFor(() => expect(statusLines()).toEqual([STATUS, 'The last check failed: no route to host.']))
   })
 })

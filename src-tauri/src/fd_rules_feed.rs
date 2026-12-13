@@ -20,19 +20,23 @@
 //! written, the status says why. The signature is checked BEFORE the file is parsed, and again
 //! when the app starts and reads the copy kept on disk, so a copy an earlier build fetched
 //! unsigned is not used. (Between the two uploads of one publish, a check can meet a new file
-//! and the old signature: it is refused, and the next check takes it.)
+//! and the old signature: it is refused without a word, and only a second check in a row that
+//! finds the same is said, as a file and signature that "didn't match".)
 //!
 //! **Quiet.** One plain GET of a public file (and of its signature), with `If-None-Match` so an
-//! unchanged file costs a 304. It carries no callsign, grid, account or setting; it shows the
-//! server this computer's address, the time and that it is Nexus. It runs on a thread of its own,
+//! unchanged file costs a 304. Its only headers are `Host`, `Accept`, `Accept-Encoding` and, for
+//! the file, `If-None-Match` (no User-Agent, no cookie; pinned by a test), so GitHub sees what any
+//! download shows: this computer's address, the time, the file asked for and which copy of it is
+//! kept here. It runs on a thread of its own,
 //! a minute or two after startup and then once a day, never on the startup path, and never while
 //! the switch is off ([`Meta::auto`], kept beside the file as the IOTA list's switch is).
 //!
-//! **Offline, it is not there at all.** A check that cannot reach the server (DNS, refused,
-//! timeout, no route, TLS) shows no toast and no status line, records only the attempt's time,
-//! writes one debug-level log line per spell without a connection ([`auto_log`]) and is not
-//! retried early: the next attempt is the next daily slot, after a failed startup check too. Only
-//! the button reports a failure to connect, once per press.
+//! **Offline, it is not there at all.** A check that cannot fetch the file or its signature (DNS,
+//! refused, timeout, no route, TLS, or the server answering 404, 5xx or 429) shows no toast and no
+//! status line, records only the attempt's time, writes one debug-level log line per spell
+//! without a connection ([`auto_log`]) and is not retried early: the next attempt is the next
+//! start of Nexus or the next daily slot, whichever comes first. Only the button reports it, once
+//! per press: it could not fetch the update, try again later.
 //!
 //! **No restart, never mid-contest.** A verified, valid file goes through
 //! [`tempo_core::fd_rules::install_live`] under the engine lock, with the contests the station is
@@ -135,6 +139,10 @@ pub(crate) struct Meta {
     /// The detail behind `last_result`, in plain words (`""` when there is none).
     #[serde(default)]
     pub last_detail: String,
+    /// The last check that reached the server found a file and a signature that did not match,
+    /// and it was not said: the next one says it if it finds the same ([`check`]).
+    #[serde(default)]
+    pub sig_mismatch: bool,
 }
 
 impl Meta {
@@ -201,11 +209,16 @@ pub(crate) enum Fetched {
 /// Why a check kept the rules in use. Each is also recorded in the meta, by code.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Refused {
-    /// Could not reach the file or its signature. Never recorded: see [`check`].
+    /// Could not fetch the file or its signature: no connection, or the server did not send it
+    /// (a 404, a 5xx, a 429). Never recorded: see [`check`].
     Network(String),
     /// Could not keep a file on this computer's disk.
     Disk(String),
-    /// Unsigned, signed by another key, or altered.
+    /// A newer file was put in use, but could not be kept on disk: it is used until Nexus
+    /// restarts, and the next check fetches it again.
+    InUseNotKept(String),
+    /// A signature arrived and does not match the file: signed by another key, altered, or a
+    /// publish caught between its two uploads. Recorded only the second time in a row ([`check`]).
     Signature(String),
     /// Signed, but not a rules file this build can run (or older than the one in use).
     Invalid(String),
@@ -215,6 +228,7 @@ impl Refused {
     pub(crate) fn code(&self) -> &'static str {
         match self {
             Refused::Network(_) | Refused::Disk(_) => "failed",
+            Refused::InUseNotKept(_) => "failedInUse",
             Refused::Signature(_) => "refusedSignature",
             Refused::Invalid(_) => "refusedInvalid",
         }
@@ -223,6 +237,7 @@ impl Refused {
         match self {
             Refused::Network(d)
             | Refused::Disk(d)
+            | Refused::InUseNotKept(d)
             | Refused::Signature(d)
             | Refused::Invalid(d) => d,
         }
@@ -232,8 +247,22 @@ impl Refused {
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Refused::Network(d) | Refused::Disk(d) => write!(f, "{d}"),
-            Refused::Signature(d) => write!(f, "rules update refused (signature): {d}"),
+            Refused::Network(d) => {
+                write!(f, "couldn't fetch the rules update ({d}); try again later")
+            }
+            Refused::Disk(d) => write!(
+                f,
+                "couldn't save the rules file on this computer ({d}); the rules in use stay"
+            ),
+            Refused::InUseNotKept(d) => write!(
+                f,
+                "the newer rules are in use, but couldn't be saved on this computer ({d}); after \
+                 Nexus restarts the older rules are used until a check can save them"
+            ),
+            Refused::Signature(d) => write!(
+                f,
+                "the rules file and its signature didn't match ({d}); the rules in use stay"
+            ),
             Refused::Invalid(d) => write!(f, "rules update refused: {d}"),
         }
     }
@@ -281,8 +310,9 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// ⭐ **One check**, with its I/O handed in so a test can run it: fetch the file (sending the kept
 /// ETag), fetch its signature, verify, validate, put it in use (`install`, which knows the running
 /// contests), and only then keep it on disk with its signature. Every refusal leaves the file on
-/// disk, the rules in use and the ETag as they were, and records why, except a failure to reach
-/// the server, which records only the attempt's time.
+/// disk, the rules in use and the ETag as they were, and records why, except a failure to fetch
+/// either file and the first of a file and signature that do not match, which record only the
+/// attempt's time.
 pub(crate) fn check(
     dir: &Path,
     key: &str,
@@ -311,11 +341,19 @@ pub(crate) fn check(
         // No connection is not a result: the status keeps the last check that reached the file, so
         // an offline station is shown nothing. The button says it once, from the `Err` it returns.
         Err(Refused::Network(_)) => {}
+        // A file and signature that do not match, the first time: one publish uploads the file and
+        // then its signature, so a check between the two meets a new file beside the old
+        // signature. Nothing is said until the next check that reaches the server finds the same;
+        // it does not change what "Last checked" shows either. The button still says it.
+        Err(Refused::Signature(_)) if !meta.sig_mismatch => meta.sig_mismatch = true,
         Err(r) => {
             meta.fetched_at = now;
             meta.last_result = r.code().into();
             meta.last_detail = r.detail().into();
         }
+    }
+    if !matches!(result, Err(Refused::Network(_) | Refused::Signature(_))) {
+        meta.sig_mismatch = false;
     }
     meta.attempted_at = now;
     // The switch is the operator's, and may have been turned while this check ran.
@@ -360,9 +398,15 @@ fn check_inner(
         Err(e) => return Err(Refused::Invalid(e.to_string())),
     };
     // In use (or due at the next start): keep it, signature first, so a crash between the two
-    // leaves a file that fails its check at startup rather than an unchecked one.
-    write_atomic(&sig_path(dir), sig.as_bytes()).map_err(Refused::Disk)?;
-    write_atomic(&file_path(dir), text.as_bytes()).map_err(Refused::Disk)?;
+    // leaves a file that fails its check at startup rather than an unchecked one. A file already
+    // in use that cannot be kept stays in use until Nexus restarts, and says so: "nothing
+    // changed" would be false. The ETag is not kept either, so the next check fetches it again.
+    let not_kept = |e: String| match outcome {
+        Outcome::Installed { .. } => Refused::InUseNotKept(e),
+        _ => Refused::Disk(e),
+    };
+    write_atomic(&sig_path(dir), sig.as_bytes()).map_err(not_kept)?;
+    write_atomic(&file_path(dir), text.as_bytes()).map_err(not_kept)?;
     Ok((
         outcome,
         Some(Meta {
@@ -491,8 +535,8 @@ pub(crate) fn auto_log(offline: &AtomicBool, result: &Result<Outcome, Refused>) 
                 AutoLog::Nothing
             } else {
                 AutoLog::Debug(format!(
-                    "fd-rules: automatic check could not reach the server ({e}); \
-                     next try at the daily check"
+                    "fd-rules: automatic check could not fetch the rules file ({e}); \
+                     next try at the next start or the daily check"
                 ))
             }
         }
@@ -532,9 +576,9 @@ pub(crate) fn http_fetch(url: &str, etag: &str) -> Result<Fetched, String> {
     Ok(Fetched::Body { text, etag })
 }
 
-/// The real fetch of the signature from `url` ([`SIG_URL`]). Not reaching the server is a
-/// [`Refused::Network`], as for the file; a server that answers without one is a
-/// [`Refused::Signature`].
+/// The real fetch of the signature from `url` ([`SIG_URL`]). Every way of not getting it (no
+/// connection, or the server answering 404, 5xx or 429) is a [`Refused::Network`], exactly as for
+/// the file: only a signature that arrived can be refused.
 pub(crate) fn http_fetch_sig(url: &str) -> Result<String, Refused> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
@@ -545,7 +589,7 @@ pub(crate) fn http_fetch_sig(url: &str) -> Result<String, Refused> {
         .send()
         .map_err(|e| Refused::Network(e.to_string()))?
         .error_for_status()
-        .map_err(|e| Refused::Signature(format!("no signature: {e}")))?;
+        .map_err(|e| Refused::Network(e.to_string()))?;
     propagation::live::body::read_capped(resp, SIG_BYTES, "fd-rules.json.minisig")
         .map_err(Refused::Network)
 }
@@ -725,11 +769,23 @@ mod tests {
         sig: Option<String>,
         installs: &AtomicUsize,
     ) -> Result<Outcome, Refused> {
+        run_at(d, key, file, sig, installs, 1_000)
+    }
+
+    /// [`run`] at `now`. A signature of `None` is one the server did not send (a 404).
+    fn run_at(
+        d: &Path,
+        key: &str,
+        file: &str,
+        sig: Option<String>,
+        installs: &AtomicUsize,
+        now: i64,
+    ) -> Result<Outcome, Refused> {
         let body = file.to_string();
         check(
             d,
             key,
-            1_000,
+            now,
             move |_| {
                 Ok(Fetched::Body {
                     text: body,
@@ -738,9 +794,7 @@ mod tests {
             },
             move || {
                 sig.ok_or_else(|| {
-                    Refused::Signature(
-                        "no signature: HTTP status client error (404 Not Found)".to_string(),
-                    )
+                    Refused::Network("HTTP status client error (404 Not Found)".to_string())
                 })
             },
             stats,
@@ -810,7 +864,6 @@ mod tests {
                 tampered.clone(),
                 Some(k.sign(FILE.as_bytes())),
             ),
-            ("unsigned", tampered.clone(), None),
             (
                 "signed by another key",
                 tampered.clone(),
@@ -834,14 +887,28 @@ mod tests {
         ];
         for (what, file, sig) in cases {
             let before = n.load(Ordering::SeqCst);
-            write_meta(
-                &d,
-                &Meta {
-                    fetched_at: 0,
-                    ..read_meta(&d)
+            let shown = Meta {
+                fetched_at: 0,
+                last_result: "installed".into(),
+                last_detail: String::new(),
+                sig_mismatch: false,
+                ..read_meta(&d)
+            };
+            write_meta(&d, &shown);
+            // The first time, nothing is said: it may be a publish caught between its two files.
+            let got = run_at(&d, &k.public(), &file, sig.clone(), &n, 1_000);
+            assert!(matches!(got, Err(Refused::Signature(_))), "{what}: {got:?}");
+            assert_eq!(
+                read_meta(&d),
+                Meta {
+                    attempted_at: 1_000,
+                    sig_mismatch: true,
+                    ..shown.clone()
                 },
+                "{what}: the first time, only the attempt is kept"
             );
-            let got = run(&d, &k.public(), &file, sig, &n);
+            // The next check finds the same: said.
+            let got = run_at(&d, &k.public(), &file, sig, &n, 2_000);
             assert!(matches!(got, Err(Refused::Signature(_))), "{what}: {got:?}");
             assert_eq!(n.load(Ordering::SeqCst), before, "{what}: never installed");
             assert_eq!(
@@ -851,7 +918,7 @@ mod tests {
             );
             let m = read_meta(&d);
             assert_eq!(m.last_result, "refusedSignature", "{what}");
-            assert_eq!(m.fetched_at, 1_000, "{what}: the server was reached");
+            assert_eq!(m.fetched_at, 2_000, "{what}: the server was reached");
             assert_eq!(
                 m.etag, "\"e1\"",
                 "{what}: the ETag of the copy in use stays"
@@ -1147,6 +1214,7 @@ mod tests {
             attempted_at: 500,
             last_result: "current".into(),
             last_detail: String::new(),
+            sig_mismatch: false,
         }
     }
 
@@ -1360,5 +1428,256 @@ mod tests {
         );
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(off.load(Ordering::SeqCst), 0, "switched off: never checked");
+    }
+
+    // ---- A server that answers, but not with a good pair. ---------------------------------
+
+    /// An HTTP server on 127.0.0.1 for `requests` requests: each is answered `status` with `body`,
+    /// and its head (request line and headers) is handed back as it came.
+    fn serve(
+        status: &'static str,
+        body: &'static str,
+        requests: usize,
+    ) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..requests {
+                let Ok((mut s, _)) = l.accept() else { return };
+                let mut head = Vec::new();
+                let mut b = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && s.read(&mut b).unwrap_or(0) == 1 {
+                    head.push(b[0]);
+                }
+                let _ = tx.send(String::from_utf8_lossy(&head).into_owned());
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        (base, rx)
+    }
+
+    /// A signature the server did not send (a 404 mid-publish or on a broken publish, a 5xx, a
+    /// 429) is a failure to fetch it, exactly as the same answer for the file is: nothing shown,
+    /// only the attempt's time kept, and the button says it could not fetch the update. Only a
+    /// signature that arrived and does not match the file is a refusal.
+    #[test]
+    fn a_signature_the_server_did_not_send_is_a_failure_to_fetch_like_the_file() {
+        let d = dir();
+        let k = TestKey::new(1);
+        for status in [
+            "404 Not Found",
+            "500 Internal Server Error",
+            "503 Service Unavailable",
+            "429 Too Many Requests",
+        ] {
+            write_meta(&d, &checked_before());
+            let (base, _) = serve(status, "nope", 1);
+            let got = check(
+                &d,
+                &k.public(),
+                1_000,
+                |_| {
+                    Ok(Fetched::Body {
+                        text: FILE.into(),
+                        etag: "\"e1\"".into(),
+                    })
+                },
+                || http_fetch_sig(&format!("{base}/fd-rules.json.minisig")),
+                stats,
+                |_| panic!("nothing is put in use"),
+            );
+            let Err(r @ Refused::Network(why)) = &got else {
+                panic!("{status}: {got:?}")
+            };
+            assert!(why.contains(&status[..3]), "{status}: {why}");
+            assert_eq!(
+                read_meta(&d),
+                Meta {
+                    attempted_at: 1_000,
+                    ..checked_before()
+                },
+                "{status}: only the attempt's time"
+            );
+            let said = r.to_string();
+            assert!(
+                said.contains("couldn't fetch the rules update")
+                    && said.contains("try again later"),
+                "{status}: {said}"
+            );
+        }
+        // CONTROL: the same answer for the file was already quiet.
+        write_meta(&d, &checked_before());
+        let (base, _) = serve("404 Not Found", "nope", 1);
+        let got = check(
+            &d,
+            &k.public(),
+            1_000,
+            |etag| http_fetch(&format!("{base}/fd-rules.json"), etag),
+            || panic!("no signature fetch without the file"),
+            stats,
+            |_| panic!("nothing is put in use"),
+        );
+        assert!(matches!(got, Err(Refused::Network(_))), "{got:?}");
+    }
+
+    /// One publish replaces the file and then its signature, so a check between the two meets a
+    /// new file beside an old signature. A file and signature that do not match are therefore
+    /// said only when the next check that reaches the server finds the same, and then as "didn't
+    /// match", not as a refused signature. A check in between that finds a good pair starts over;
+    /// one that cannot reach the server does not.
+    #[test]
+    fn a_file_and_signature_that_do_not_match_are_said_only_the_second_time_in_a_row() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let n = AtomicUsize::new(0);
+        let newer = FILE.replace("\"rulesets\"", "\"rulesets\" ");
+        let old_sig = || Some(k.sign(FILE.as_bytes()));
+        write_meta(&d, &checked_before());
+
+        let got = run_at(&d, &k.public(), &newer, old_sig(), &n, 1_000);
+        assert!(matches!(got, Err(Refused::Signature(_))), "{got:?}");
+        assert_eq!(
+            read_meta(&d),
+            Meta {
+                attempted_at: 1_000,
+                sig_mismatch: true,
+                ..checked_before()
+            },
+            "the first time: nothing shown, only the attempt kept"
+        );
+
+        let got = run_at(&d, &k.public(), &newer, old_sig(), &n, 2_000);
+        let Err(r @ Refused::Signature(_)) = &got else {
+            panic!("{got:?}")
+        };
+        let said = r.to_string();
+        assert!(
+            said.contains("didn't match") && !said.contains("refused"),
+            "{said}"
+        );
+        let m = read_meta(&d);
+        assert_eq!(
+            (m.last_result.as_str(), m.fetched_at),
+            ("refusedSignature", 2_000),
+            "the second time in a row: said"
+        );
+        assert!(
+            m.last_detail.contains("does not match"),
+            "{}",
+            m.last_detail
+        );
+
+        // A good pair starts over.
+        run_at(&d, &k.public(), FILE, old_sig(), &n, 3_000).unwrap();
+        assert!(!read_meta(&d).sig_mismatch);
+        run_at(&d, &k.public(), &newer, old_sig(), &n, 4_000).unwrap_err();
+        let m = read_meta(&d);
+        assert_eq!(
+            (m.last_result.as_str(), m.fetched_at, m.sig_mismatch),
+            ("installed", 3_000, true),
+            "after a good check, the first mismatch is quiet again"
+        );
+        // A check that cannot reach the server in between does not.
+        let url = unreachable_url();
+        check(
+            &d,
+            &k.public(),
+            5_000,
+            |etag| http_fetch(&url, etag),
+            || panic!("no signature fetch without the file"),
+            stats,
+            |_| panic!("nothing is put in use"),
+        )
+        .unwrap_err();
+        run_at(&d, &k.public(), &newer, old_sig(), &n, 6_000).unwrap_err();
+        assert_eq!(read_meta(&d).last_result, "refusedSignature");
+    }
+
+    /// A newer file put in use that cannot be kept on disk says what is true: it is in use until
+    /// Nexus restarts. One that was not put in use (kept for the next start) and cannot be kept
+    /// is a plain failure to save, with the rules in use as they were.
+    #[test]
+    fn rules_put_in_use_but_not_saved_say_so() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let n = AtomicUsize::new(0);
+        // The file's place is taken by a folder, so it cannot be written.
+        std::fs::create_dir_all(file_path(&d).join("x")).unwrap();
+        let got = run(&d, &k.public(), FILE, Some(k.sign(FILE.as_bytes())), &n);
+        assert_eq!(n.load(Ordering::SeqCst), 1, "put in use");
+        let Err(r @ Refused::InUseNotKept(_)) = &got else {
+            panic!("{got:?}")
+        };
+        let said = r.to_string();
+        assert!(
+            said.contains("in use")
+                && said.contains("restart")
+                && !said.contains("Nothing changed"),
+            "{said}"
+        );
+        assert_eq!(read_meta(&d).last_result, "failedInUse");
+
+        // CONTROL: kept for the next start, so nothing was put in use.
+        let got = check(
+            &d,
+            &k.public(),
+            2_000,
+            |_| {
+                Ok(Fetched::Body {
+                    text: FILE.into(),
+                    etag: "\"e2\"".into(),
+                })
+            },
+            || Ok(k.sign(FILE.as_bytes())),
+            stats,
+            |_| {
+                Ok(LiveInstall::NextLaunch {
+                    generated: "2099-01-01T00:00:00Z".into(),
+                })
+            },
+        );
+        let Err(r @ Refused::Disk(_)) = &got else {
+            panic!("{got:?}")
+        };
+        assert!(r.to_string().contains("couldn't save"), "{r}");
+        assert_eq!(read_meta(&d).last_result, "failed");
+    }
+
+    /// What the two requests carry, which the privacy sentence in Settings and the guide states:
+    /// no User-Agent, no cookie, nothing about the station or this copy of Nexus; the file's
+    /// request also sends back the kept file's ETag. A header added to either fails here first,
+    /// so that sentence is changed with it.
+    #[test]
+    fn the_requests_carry_nothing_that_names_nexus_or_the_station() {
+        let (base, heads) = serve("200 OK", "x", 2);
+        let _ = http_fetch(&format!("{base}/fd-rules.json"), "\"e1\"");
+        let _ = http_fetch_sig(&format!("{base}/fd-rules.json.minisig"));
+        let names = |head: String| {
+            let mut v: Vec<String> = head
+                .lines()
+                .skip(1)
+                .filter(|l| !l.is_empty())
+                .map(|l| l.split(':').next().unwrap().trim().to_ascii_lowercase())
+                .collect();
+            v.sort();
+            v
+        };
+        let wait = Duration::from_secs(10);
+        assert_eq!(
+            names(heads.recv_timeout(wait).unwrap()),
+            ["accept", "accept-encoding", "host", "if-none-match"],
+            "the file"
+        );
+        assert_eq!(
+            names(heads.recv_timeout(wait).unwrap()),
+            ["accept", "accept-encoding", "host"],
+            "the signature"
+        );
     }
 }

@@ -6931,12 +6931,12 @@ export const EN = {
   'settings.fdRules.checked': 'Last checked {{when}}',
   'settings.fdRules.neverChecked': 'Not checked yet on this computer.',
   'settings.fdRules.neverReached': 'Last checked: never (no connection)',
-  'settings.fdRules.lastFailed': 'The last check failed: {{detail}}. Nothing changed.',
+  'settings.fdRules.lastFailed': 'The last check failed: {{detail}}.',
   // The automatic check's switch, in a build with the rules-signing key only. The hint is the
   // privacy sentence: what is fetched, from where, how often, and how to stop it.
   'settings.fdRules.auto.label': 'Check for updates by itself',
   'settings.fdRules.auto.hint':
-    'A minute or two after Nexus starts, then once a day, Nexus downloads the public rules file and its signature from its releases on GitHub. It sends nothing about you or your station. Turn this off and Nexus checks only when you press the button.',
+    'A minute or two after Nexus starts, then once a day, Nexus downloads the public rules file and its signature from its releases on GitHub. Nothing about you or your station is sent: GitHub sees what any download shows, your internet address, the time, the file asked for and which copy of it you already have. Turn this off and Nexus checks only when you press the button.',
   'settings.fdRules.hintKeyed':
     'One file holds every contest in the list: dates, exchanges, scoring and multipliers. Every file is signed, and one that is not is refused. A newer file is put in use at once, with no restart; one that would change a contest you are running waits until you stop that contest.',
   'settings.fdRules.update.installed': 'Rules data updated: the newer file is in use (data {{date}}).',
@@ -6947,9 +6947,13 @@ export const EN = {
   'settings.fdRules.result.waiting':
     'The last check found a newer rules file. It is put in use when you stop the contest it changes ({{detail}}).',
   'settings.fdRules.result.refusedSignature':
-    'The last check refused a rules file whose signature did not check out ({{detail}}). The rules in use stay.',
+    "Two checks in a row found a rules file and a signature that didn't match ({{detail}}). The rules in use stay.",
   'settings.fdRules.result.refusedInvalid':
     'The last check refused a rules file this version of Nexus cannot use ({{detail}}). The rules in use stay.',
+  'settings.fdRules.result.notSaved':
+    'The last check could not save a newer rules file on this computer ({{detail}}). The rules in use stay.',
+  'settings.fdRules.result.failedInUse':
+    'The last check put a newer rules file in use, but could not save it on this computer ({{detail}}). It is used until Nexus restarts; after that the older rules are used until a check can save it.',
   // ── Settings ▸ Contesting ▸ Who's who at this event ─────────────────────────────────
   // Three names, three different jobs, and until now nothing said so: the club call lived on
   // Station, the position name under a networking heading on Contesting, the operator on

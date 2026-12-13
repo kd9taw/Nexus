@@ -14779,7 +14779,7 @@ fn fd_rules_check_now(
     engine: &SharedEngine,
     app: Option<&tauri::AppHandle>,
 ) -> Result<fd_rules_feed::Outcome, fd_rules_feed::Refused> {
-    let outcome = fd_rules_feed::check(
+    let result = fd_rules_feed::check(
         &shared_data_dir(),
         fd_rules_feed::PUBLIC_KEY,
         now_unix(),
@@ -14793,7 +14793,18 @@ fn fd_rules_check_now(
             let running: Vec<&str> = running.iter().map(String::as_str).collect();
             tempo_core::fd_rules::install_live(text, &running)
         },
-    )?;
+    );
+    // A newer file in use changes the contest list now, whether or not it could be kept on disk.
+    if matches!(
+        result,
+        Ok(fd_rules_feed::Outcome::Installed { .. }) | Err(fd_rules_feed::Refused::InUseNotKept(_))
+    ) {
+        if let Some(app) = app {
+            use tauri::Emitter;
+            let _ = app.emit(FD_RULES_CHANGED_EVENT, ());
+        }
+    }
+    let outcome = result?;
     let line = match &outcome {
         fd_rules_feed::Outcome::Installed { added, changed } => format!(
             "fd-rules: newer rules in use (added: {}; changed: {})",
@@ -14810,12 +14821,6 @@ fn fd_rules_check_now(
         fd_rules_feed::Outcome::Current => "fd-rules: rules are current".into(),
     };
     tempo_core::applog::info("fd-rules", &line);
-    if matches!(outcome, fd_rules_feed::Outcome::Installed { .. }) {
-        if let Some(app) = app {
-            use tauri::Emitter;
-            let _ = app.emit(FD_RULES_CHANGED_EVENT, ());
-        }
-    }
     Ok(outcome)
 }
 

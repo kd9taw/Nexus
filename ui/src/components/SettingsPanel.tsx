@@ -1056,8 +1056,10 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[]
 /** The last rules check's result as a line of Contest list and rules updates, or null for none:
  *  before any check, and for a file kept for the next start, which the "Update downloaded" line
  *  says while it is true (a result line would outlive the restart that applies it). A check that
- *  could not reach the server leaves no result (so an offline station sees no red line); `failed`
- *  is a file that could not be kept on disk, and reads as the failed press's own line does. */
+ *  could not reach the server leaves no result (so an offline station sees no red line), and nor
+ *  does the first of a file and signature that do not match (a check can land between a publish's
+ *  two uploads); `failed` is a newer file that could not be kept on disk, and `failedInUse` one
+ *  put in use that could not be kept, so it is in use only until Nexus restarts. */
 function fdRulesResult(st: FdRulesStatus): string | null {
   const detail = st.lastDetail ?? ''
   switch (st.lastResult) {
@@ -1066,7 +1068,8 @@ function fdRulesResult(st: FdRulesStatus): string | null {
     case 'waiting': return t('settings.fdRules.result.waiting', { detail })
     case 'refusedSignature': return t('settings.fdRules.result.refusedSignature', { detail })
     case 'refusedInvalid': return t('settings.fdRules.result.refusedInvalid', { detail })
-    case 'failed': return t('settings.fdRules.lastFailed', { detail })
+    case 'failed': return t('settings.fdRules.result.notSaved', { detail })
+    case 'failedInUse': return t('settings.fdRules.result.failedInUse', { detail })
     default: return null
   }
 }

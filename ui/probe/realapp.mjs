@@ -49,11 +49,12 @@ export async function startApp(tag, { stub = '', switches = [] } = {}) {
     streak: { enabled: false, weeks: 0, activeThisWeek: false } }
   stubSrc += `\nexport async function getSatellites(): Promise<any> { return ${JSON.stringify(satellites)} }\nexport async function getJourney(): Promise<any> { return ${JSON.stringify(journey)} }\n`
   // Settings' data-file rows (Logbook and Contesting tabs) format these four answers' counts and dates: `{}` crashes them.
+  // The rules answer is a released (keyed) build's, so the probes that open Contesting draw its automatic-check switch.
   stubSrc += `
 export async function getLotwUsersStatus(): Promise<any> { return { count: 214880, fetchedAt: 1795000000 } }
 export async function getFccStatesStatus(): Promise<any> { return { count: 761204, fetchedAt: 1795000000, generated: '2026-11-18' } }
 export async function getCtyStatus(): Promise<any> { return { count: 346, fetchedAt: 1795000000, generated: '2026-11-12', activeVer: 'VER20261112', installedVer: 'VER20261112' } }
-export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 2026, activeGenerated: '2026-05-01', installedGenerated: '2026-05-01', fetchedAt: 1795000000 } }
+export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 2026, activeGenerated: '2026-05-01', installedGenerated: '2026-05-01', fetchedAt: 1795000000, keyed: true, autoCheck: true } }
 `
   if (stub) {
     // A command the stub already answers (`getSatTrackStatus` → null) gives way to the probe's answer: one line, or
