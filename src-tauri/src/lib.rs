@@ -41315,10 +41315,16 @@ static KEYRING_KEY_READ: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 thread_local! {
     /// This thread is the upload worker, whose own key reads are not news to it.
     static UPLOAD_WORKER_THREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A stored key was read on this thread since the flag was last taken: for the upload worker,
+    /// proof that the keyring is open, so that a key refused after it is that key's own refusal
+    /// ([`KeyringWait::refusal`]).
+    static KEY_READ_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Say that a stored key was read ([`KEYRING_KEY_READ`]), unless the upload worker read it.
+/// Say that a stored key was read: on this thread ([`KEY_READ_HERE`]), and to the upload worker
+/// ([`KEYRING_KEY_READ`]) unless the upload worker read it.
 fn note_key_read() {
+    KEY_READ_HERE.with(|read| read.set(true));
     if !UPLOAD_WORKER_THREAD.with(std::cell::Cell::get) {
         KEYRING_KEY_READ.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -47685,6 +47691,7 @@ mod upload_record_tests {
                 &gone.rec,
                 on(),
                 legs::N3FJP,
+                &mut |_| true,
             )
             .failed;
             assert_eq!(failed, 0, "nothing tried, so nothing to retry");
@@ -47696,6 +47703,7 @@ mod upload_record_tests {
                 &kept.rec,
                 on(),
                 legs::N3FJP,
+                &mut |_| true,
             )
             .failed;
             assert_eq!(failed, 0);
@@ -47741,6 +47749,7 @@ mod upload_record_tests {
                 &control.rec,
                 on(),
                 both,
+                &mut |_| true,
             );
             assert_eq!(*started.borrow(), [legs::N3FJP, legs::CLOUDLOG], "CONTROL");
             assert_eq!(arrived(&n3fjp).len(), 1, "CONTROL");
@@ -47758,6 +47767,7 @@ mod upload_record_tests {
                 &gone.rec,
                 on(),
                 both,
+                &mut |_| true,
             );
             crate::LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = None);
             assert_eq!(arrived(&n3fjp).len(), 1, "the leg under way went");
@@ -50191,6 +50201,13 @@ fn leg_under_way(leg: u8) {
     }
 }
 
+// Legs a test lets start and then stops short of the service, as if it had answered: a leg whose
+// key reads fine would otherwise reach the real service.
+#[cfg(test)]
+thread_local! {
+    static LEG_STOPPED: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
 /// HRD Logbook drain (F4MQS): the datagram used to be fire-and-forget from log_qso, so a QSO logged
 /// while HRD was closed vanished. Now the engine queues them and the upload worker sends them here,
 /// each tick — CONNECTED to the target so a closed HRD on localhost surfaces ConnectionRefused
@@ -50366,30 +50383,46 @@ fn send_queued_upload(
     // The legs that spend a stored secret wait, untried, while the keyring is locked or not
     // running: not a failure, so no attempt is spent, nothing is stamped and nothing is given up.
     // They are due when the keyring is next asked ([`KeyringWait`]), at a time of their own: a
-    // catch-up record that sends nothing takes no pacing slot, so it slows nobody else's.
-    // QRZ Logbook's key is the one its upload will pick: the profiles the contact was logged
-    // under first (#503).
-    let qrz_users = if on.qrz_on && legs & tempo_app::engine::upload_legs::QRZ != 0 {
-        let (_, profiles) = qrz_push_call_and_profiles(
-            engine_lock(engine).settings(),
-            &LoggedQso::from(rec.clone()),
-        );
-        qrz_logbook_users(&profiles)
+    // catch-up record that sends nothing takes no pacing slot, so it slows nobody else's. A leg
+    // whose own key the keyring refused while it was open waits for that key alone, and the rest
+    // go.
+    let services = legs & !DXKEEPER;
+    let key_waits = keyring.keys_waiting(now_unix, services);
+    // The keyring is asked only in a locked spell: otherwise each upload's own read is the only
+    // read of its key. QRZ Logbook's key is the one its upload will pick: the profiles the
+    // contact was logged under first (#503).
+    let keyring_waits = if keyring.in_spell() {
+        let qrz_users = if on.qrz_on {
+            let (_, profiles) = qrz_push_call_and_profiles(
+                engine_lock(engine).settings(),
+                &LoggedQso::from(rec.clone()),
+            );
+            qrz_logbook_users(&profiles)
+        } else {
+            Vec::new()
+        };
+        let (last, skip) = (keyring.refused, keyring.keys_refused(KEYRING_LEGS));
+        legs_waiting_for_keyring(
+            services & !key_waits,
+            &on,
+            &qrz_users,
+            last,
+            skip,
+            &mut |leg, user| keyring.answer(now_unix, leg, user, probe),
+        )
     } else {
-        Vec::new()
+        0
     };
-    let keyring_waits = legs_waiting_for_keyring(legs & !DXKEEPER, &on, &qrz_users, &mut |user| {
-        keyring.answer(now_unix, user, probe)
-    });
     if keyring_waits != 0 {
         keyring.announce(keyring_waits);
+        let held = keyring_waits | key_waits;
         engine_lock_result(engine)
             .unwrap_or_else(|e| e.into_inner())
             .requeue_upload_at(
                 rec.clone(),
-                keyring_waits,
+                held,
                 p.attempts,
-                keyring.until,
+                keyring.free_at(held),
                 p.origin,
             );
     } else if p.origin == tempo_app::engine::UploadOrigin::CatchUp
@@ -50401,29 +50434,69 @@ fn send_queued_upload(
         // One that never waited (its time is its own) keeps its slot.
         engine_lock_result(engine)
             .unwrap_or_else(|e| e.into_inner())
-            .requeue_after_failure(rec, legs & !DXKEEPER, p.attempts, now_unix, p.origin);
+            .requeue_after_failure(rec, services, p.attempts, now_unix, p.origin);
         return;
+    } else if key_waits != 0 {
+        engine_lock_result(engine)
+            .unwrap_or_else(|e| e.into_inner())
+            .requeue_upload_at(
+                rec.clone(),
+                key_waits,
+                p.attempts,
+                keyring.free_at(key_waits),
+                p.origin,
+            );
     }
-    let services = legs & !DXKEEPER & !keyring_waits;
+    let services = services & !keyring_waits & !key_waits;
+    // A read the keyring refused on this trip is told apart here, as it happens: after a key read
+    // (this tick, or on this trip) it is that one key's, otherwise the keyring looks locked and
+    // the legs after it read nothing ([`KeyringWait::refusal`]).
+    KEY_READ_HERE.with(|read| read.set(false));
     let PushedLegs {
         failed,
-        keyring: refused,
+        keyring: locked,
+        unread,
         tried,
-    } = auto_push_one(engine, LoggedQso::from(p.rec), &rec, on, services);
+    } = {
+        let mut refusal = |leg: u8| {
+            if KEY_READ_HERE.with(|read| read.replace(false)) {
+                keyring.opened(now_unix);
+            }
+            keyring.refusal(now_unix, leg)
+        };
+        auto_push_one(
+            engine,
+            LoggedQso::from(p.rec),
+            &rec,
+            on,
+            services,
+            &mut refusal,
+        )
+    };
+    if KEY_READ_HERE.with(|read| read.replace(false)) {
+        keyring.opened(now_unix);
+    }
+    // A leg that went and was not refused got past its key: a wait of that key's own is over.
+    keyring.keys_answered(tried & !locked & !unread);
     // Deleted during the trip: what failed is not retried, and nothing is left owing to give up on.
     if upload_cancelled(engine, &rec) {
         return;
     }
-    // A leg whose own read met a locked keyring (the ask had let it go) waits as if the ask had
-    // been refused: nothing spent, and the keyring is not read again before the wait ends.
+    // A leg whose own read was refused waits as if the ask had held it: nothing spent, and its key
+    // (every key, while the keyring looks locked) is not read again before the wait ends.
+    let refused = locked | unread;
     if refused != 0 {
-        keyring.refused_by_upload(now_unix);
-        keyring.announce(refused);
+        keyring.announce(locked);
+        keyring.announce_keys(unread);
         engine_lock_result(engine)
             .unwrap_or_else(|e| e.into_inner())
-            .requeue_upload_at(rec.clone(), refused, p.attempts, keyring.until, p.origin);
-    } else if tried & KEYRING_LEGS != 0 {
-        keyring.keys_read();
+            .requeue_upload_at(
+                rec.clone(),
+                refused,
+                p.attempts,
+                keyring.free_at(refused),
+                p.origin,
+            );
     }
     let capped = cap_hrdlog_retries(failed, p.attempts);
     if capped != failed {
@@ -50478,28 +50551,71 @@ fn send_queued_upload(
     }
 }
 
+/// Whether the queued upload `p` is due at `now`: its time has come, or it waits for the keyring
+/// and a key read elsewhere ended that wait early (`released`: the stamp it carries, from
+/// [`KeyringWait::nudge`]).
+fn upload_due(p: &tempo_app::engine::PendingUpload, now: i64, released: Option<i64>) -> bool {
+    p.retry_after_unix <= now || Some(p.retry_after_unix) == released
+}
+
 /// The first wait of legs that met a locked or absent OS keyring, before it is asked again.
 const KEYRING_WAIT_SECS: i64 = 60;
 
 /// The longest wait between asks of a keyring that stays locked: about a quarter of an hour.
 const KEYRING_WAIT_MAX_SECS: i64 = 900;
 
-/// The upload worker's asks of an OS keyring that is locked or not running.
+/// The upload services whose legs spend a key kept in the OS keyring, as the Connections log names
+/// them.
+const KEYRING_SERVICES: [(u8, &str); 6] = {
+    use tempo_app::engine::upload_legs as legs;
+    [
+        (legs::QRZ, "QRZ Logbook"),
+        (legs::CLUBLOG, "ClubLog"),
+        (legs::EQSL, "eQSL"),
+        (legs::HRDLOG, "HRDLog.net"),
+        (legs::WRL, "World Radio League"),
+        (legs::CLOUDLOG, "Cloudlog"),
+    ]
+};
+
+/// The wait of one key the keyring refused while it was open ([`KeyringWait::refusal`]).
+#[derive(Clone, Copy, Default)]
+struct KeyWait {
+    /// When it is next read: until then its leg waits, unread.
+    until: i64,
+    /// The wait its next refusal sets (0: it has not been refused).
+    next: i64,
+}
+
+/// The upload worker's asks of an OS keyring that is locked or not running, and its waits for a key
+/// the keyring will not give.
 ///
 /// ⛔ NO PROMPT STORM. On GNOME every read of a locked item raises an unlock dialog, and on macOS
-/// "Deny" answers as locked, so a read per waiting contact was a dialog per contact, every minute,
-/// with no end (and #154 showed what a stream of keyring reads does to gnome-keyring). So the
-/// keyring is read at most once a tick, one answer serving every contact due in it, and not at all
-/// inside a wait: every waiting contact is due when the wait ends, and one logged meanwhile joins
-/// them unread. Each refusal doubles the wait, from [`KEYRING_WAIT_SECS`] to
-/// [`KEYRING_WAIT_MAX_SECS`]; a key read ends the spell and the next one starts from a minute.
-/// An upload's own read the keyring refused counts as a refusal too ([`Self::refused_by_upload`]).
+/// every read of an item Nexus may not use asks again, so a read per waiting contact was a dialog
+/// per contact, every minute, with no end (and #154 showed what a stream of keyring reads does to
+/// gnome-keyring). So while the keyring looks locked it is read at most once a tick, one answer
+/// serving every contact due in it, and not at all inside a wait: every waiting contact is due
+/// when the wait ends, and one logged meanwhile joins them unread. Each refusal doubles the wait,
+/// from [`KEYRING_WAIT_SECS`] to [`KEYRING_WAIT_MAX_SECS`]; a key read ends the spell and the next
+/// one starts from a minute. Outside a spell nothing is asked: each upload's own read is the only
+/// read of its key.
+///
+/// ⛔ ONE KEY IS NOT THE KEYRING. The keyring reports a refusal of one item as it reports a locked
+/// keyring (macOS answers "Deny" on its question whether Nexus may use an item as a platform
+/// failure, and an app update can bring that question back for every item). Once a key has been
+/// read in the tick, a refusal is that key's alone: only the legs that read it wait, on a wait of
+/// its own that grows the same way, and every other service goes on sending. A key refused while
+/// the keyring looked locked is read last at the next ask, so a key that will never be given cannot
+/// keep answering for the rest.
 #[derive(Default)]
 struct KeyringWait {
     /// While the keyring stays locked: when it is next asked, and every waiting contact is due.
     until: i64,
     /// The wait the next refusal sets, once a spell has begun (0: none has).
     next: i64,
+    /// When the contacts waiting for the keyring were stamped due: the wait's end as it was set,
+    /// which a key read elsewhere does not move ([`Self::nudge`]).
+    stamp: i64,
     /// The tick a stored key was last read in: the rest of that tick asks nothing.
     answered_at: Option<i64>,
     /// The tick the last locked spell ended in, and the time the contacts that waited were due
@@ -50509,25 +50625,78 @@ struct KeyringWait {
     /// The keychain users with no entry, read in the tick `absent_at`: not read again that tick.
     absent: Vec<String>,
     absent_at: i64,
-    /// An upload's own read was refused after the keyring had answered the ask (one item it may
-    /// read, another it may not, as macOS can answer): a key read at the next ask does not end
-    /// the spell, only an upload that reads its keys does ([`Self::keys_read`]), so that the
-    /// asks still grow less often.
-    upload_refused: bool,
+    /// The legs whose key was refused in this spell while no key read showed the keyring open:
+    /// the next ask reads every other key first.
+    refused: u8,
+    /// Each leg's key the keyring refused while it was open, by the leg's bit.
+    keys: [KeyWait; 8],
     /// The wait was ended early once this spell, by a key read elsewhere in the app.
     nudged: bool,
     /// The legs already told, this spell, that they wait: each says so once a spell.
     announced: u8,
+    /// The legs already told that their own key could not be read: once until it is read.
+    told: u8,
 }
 
 impl KeyringWait {
-    /// What the keyring answers for `user` at `now`, through `probe` (as [`keychain_has`]
-    /// answers); `None` with no read while a wait runs. Only a key read ends a spell: no key
-    /// for `user` says nothing about the rest, since a missing item is reported as missing even
-    /// while the Secret Service collection is locked.
+    /// Whether the keyring looks locked: a refusal has begun a spell that no key read has ended.
+    fn in_spell(&self) -> bool {
+        self.next != 0
+    }
+
+    /// The wait of the key `leg` reads.
+    fn key(&mut self, leg: u8) -> &mut KeyWait {
+        &mut self.keys[leg.trailing_zeros() as usize % 8]
+    }
+
+    /// The legs in `legs` whose own key's wait runs at `now`.
+    fn keys_waiting(&self, now: i64, legs: u8) -> u8 {
+        (0..8u8)
+            .filter(|&i| legs & (1 << i) != 0 && now < self.keys[usize::from(i)].until)
+            .fold(0, |m, i| m | (1 << i))
+    }
+
+    /// The legs in `legs` whose own key the keyring has refused while it was open: their uploads'
+    /// own reads try them again, never an ask.
+    fn keys_refused(&self, legs: u8) -> u8 {
+        (0..8u8)
+            .filter(|&i| legs & (1 << i) != 0 && self.keys[usize::from(i)].next != 0)
+            .fold(0, |m, i| m | (1 << i))
+    }
+
+    /// The legs in `legs` went and their keys were not refused: a wait of a key of their own is
+    /// over.
+    fn keys_answered(&mut self, legs: u8) {
+        for i in 0..8u8 {
+            if legs & (1 << i) != 0 {
+                self.keys[usize::from(i)] = KeyWait::default();
+            }
+        }
+        self.told &= !legs;
+    }
+
+    /// The earliest time one of the waiting `legs` may go: a contact waiting with them is due then.
+    fn free_at(&self, legs: u8) -> i64 {
+        (0..8u8)
+            .filter(|&i| legs & (1 << i) != 0)
+            .map(|i| self.until.max(self.keys[usize::from(i)].until))
+            .min()
+            .unwrap_or(self.until)
+    }
+
+    /// What the keyring answers at `now` for `user`, the key `leg` reads, through `probe` (as
+    /// [`keychain_has`] answers); `None` with no read while a wait runs, the keyring's or that
+    /// key's. Only a key read ends a spell: no key for `user` says nothing about the rest, since a
+    /// missing item is reported as missing even while the Secret Service collection is locked.
     /// A user found with no entry is remembered for the tick, and not read again in it.
-    fn read(&mut self, now: i64, user: &str, probe: &dyn Fn(&str) -> Option<bool>) -> Option<bool> {
-        if now < self.until {
+    fn read(
+        &mut self,
+        now: i64,
+        leg: u8,
+        user: &str,
+        probe: &dyn Fn(&str) -> Option<bool>,
+    ) -> Option<bool> {
+        if now < self.until || self.keys_waiting(now, leg) != 0 {
             return None;
         }
         if self.absent_at == now && self.absent.iter().any(|u| u == user) {
@@ -50535,36 +50704,10 @@ impl KeyringWait {
         }
         let answer = probe(user);
         match answer {
-            None => self.refused(now),
-            Some(true) => {
-                let released_at = if self.next != 0 {
-                    Some(now)
-                } else {
-                    self.released_at
-                };
-                let released_from = if self.next != 0 {
-                    self.until
-                } else {
-                    self.released_from
-                };
-                *self = if self.upload_refused {
-                    // The spell goes on behind the wait it ended: an upload has yet to read.
-                    KeyringWait {
-                        answered_at: Some(now),
-                        released_at,
-                        released_from,
-                        absent: Vec::new(),
-                        ..std::mem::take(self)
-                    }
-                } else {
-                    KeyringWait {
-                        answered_at: Some(now),
-                        released_at,
-                        released_from,
-                        ..KeyringWait::default()
-                    }
-                };
+            None => {
+                self.refusal(now, leg);
             }
+            Some(true) => self.opened(now),
             Some(false) => {
                 if self.absent_at != now {
                     self.absent.clear();
@@ -50576,6 +50719,44 @@ impl KeyringWait {
         answer
     }
 
+    /// A stored key was read at `now`: the keyring is open. A locked spell ends there, and the
+    /// contacts that waited for it are due.
+    fn opened(&mut self, now: i64) {
+        if self.in_spell() {
+            self.released_at = Some(now);
+            self.released_from = self.stamp;
+            self.until = 0;
+            self.next = 0;
+            self.refused = 0;
+            self.nudged = false;
+            self.announced = 0;
+        }
+        self.answered_at = Some(now);
+    }
+
+    /// The keyring refused at `now` the key `leg` reads. After a key read in this tick, or when the
+    /// keyring has refused this key before while it was open, the refusal is that key's alone: it
+    /// waits, longer each time, and nothing else does (`false`). Otherwise the keyring looks
+    /// locked (`true`): every key waits, and nothing more is read this tick.
+    fn refusal(&mut self, now: i64, leg: u8) -> bool {
+        let open = self.answered_at == Some(now);
+        let key = self.key(leg);
+        if open || key.next != 0 {
+            let wait = if key.next == 0 {
+                KEYRING_WAIT_SECS
+            } else {
+                key.next
+            };
+            key.until = now + wait;
+            key.next = (wait * 2).min(KEYRING_WAIT_MAX_SECS);
+            false
+        } else {
+            self.refused(now);
+            self.refused |= leg;
+            true
+        }
+    }
+
     /// The keyring refused a read at `now`: wait, longer each time, and read nothing more this tick.
     fn refused(&mut self, now: i64) {
         let wait = if self.next == 0 {
@@ -50584,34 +50765,21 @@ impl KeyringWait {
             self.next
         };
         self.until = now + wait;
+        self.stamp = self.until;
         self.next = (wait * 2).min(KEYRING_WAIT_MAX_SECS);
         self.answered_at = None;
     }
 
-    /// An upload's own read of its key met a locked keyring at `now`, after the ask had let it go.
-    fn refused_by_upload(&mut self, now: i64) {
-        self.refused(now);
-        self.upload_refused = true;
-    }
-
-    /// The uploads of a trip read every key they spend: a spell an upload's refusal began is over.
-    fn keys_read(&mut self) {
-        if self.upload_refused {
-            *self = KeyringWait {
-                answered_at: self.answered_at,
-                released_at: self.released_at,
-                released_from: self.released_from,
-                ..KeyringWait::default()
-            };
-        }
-    }
-
     /// A key was read elsewhere in the app: the keyring may be unlocked now, so the wait ends at
-    /// `now`, once a spell, and the contacts waiting go when the keyring answers this tick.
-    fn nudge(&mut self, now: i64) {
+    /// `now`, once a spell. The stamp the waiting contacts carry, for the worker to send them now
+    /// rather than at their old time.
+    fn nudge(&mut self, now: i64) -> Option<i64> {
         if now < self.until && !self.nudged {
             self.until = now;
             self.nudged = true;
+            Some(self.stamp)
+        } else {
+            None
         }
     }
 
@@ -50620,29 +50788,22 @@ impl KeyringWait {
     fn answer(
         &mut self,
         now: i64,
+        leg: u8,
         user: &str,
         probe: &dyn Fn(&str) -> Option<bool>,
     ) -> Option<bool> {
         if self.answered_at == Some(now) {
             return Some(true);
         }
-        self.read(now, user, probe)
+        self.read(now, leg, user, probe)
     }
 
     /// Say in the Connections log, once a spell per service, that its uploads wait for the
     /// keyring. The legs newly told.
     fn announce(&mut self, waiting: u8) -> u8 {
-        use tempo_app::engine::upload_legs as legs;
         let fresh = waiting & !self.announced;
         self.announced |= waiting;
-        for (leg, service) in [
-            (legs::QRZ, "QRZ Logbook"),
-            (legs::CLUBLOG, "ClubLog"),
-            (legs::EQSL, "eQSL"),
-            (legs::HRDLOG, "HRDLog.net"),
-            (legs::WRL, "World Radio League"),
-            (legs::CLOUDLOG, "Cloudlog"),
-        ] {
+        for (leg, service) in KEYRING_SERVICES {
             if fresh & leg != 0 {
                 conn_log(
                     service,
@@ -50655,6 +50816,31 @@ impl KeyringWait {
         }
         fresh
     }
+
+    /// Say in the Connections log, once until it is read, that a service's uploads wait because
+    /// the keyring would not give its key while other keys read fine. The legs newly told.
+    fn announce_keys(&mut self, waiting: u8) -> u8 {
+        let fresh = waiting & !self.told;
+        self.told |= waiting;
+        for (leg, service) in KEYRING_SERVICES {
+            if fresh & leg != 0 {
+                conn_log(service, "error", keyring_key_refused_line(service));
+            }
+        }
+        fresh
+    }
+}
+
+/// What the Connections log says when the keyring would not give `service`'s key while other keys
+/// in it read fine.
+fn keyring_key_refused_line(service: &str) -> String {
+    format!(
+        "uploads wait: Nexus could not read the {service} key from the system keyring, though \
+         other keys there read fine. On a Mac this is \"Deny\" on the keychain's question whether \
+         Nexus may use it. Nexus tries again a minute later, then less and less often, down to once \
+         every quarter of an hour: allow Nexus to use the key when asked. Nothing stored was \
+         changed."
+    )
 }
 
 /// The upload legs that spend a secret kept in the OS keyring.
@@ -50663,22 +50849,27 @@ const KEYRING_LEGS: u8 = {
     legs::QRZ | legs::CLUBLOG | legs::EQSL | legs::HRDLOG | legs::WRL | legs::CLOUDLOG
 };
 
-/// The owed service legs in `services` that must wait for the OS keyring: every enabled leg that
-/// spends a stored secret, when the keyring does not answer (`answer` as [`KeyringWait::answer`]).
-/// It is asked for the keys those legs read, in order — QRZ Logbook's as its upload picks one
-/// (`qrz_users`: the record's profiles' own, then the station-wide one) — until one answers:
-/// "no entry" settles nothing (a locked Secret Service says it without a prompt), a key read lets
-/// every leg go, and a refusal holds every leg back. Every secret lives in the same keyring, and
-/// a refusal ends the tick's reads, so a record reads at most one locked item. A leg the keyring
-/// answers for — key or no key — goes ahead as before.
+/// The owed service legs in `services` that must wait for a keyring that looks locked: every
+/// enabled leg that spends a stored secret, when the keyring does not answer (`answer` as
+/// [`KeyringWait::answer`], with the leg whose key it reads). The keys are read in turn until one
+/// answers: those the owed legs read first — QRZ Logbook's as its upload picks one (`qrz_users`:
+/// the record's profiles' own, then the station-wide one) — then those of every other service
+/// switched on, and last those refused earlier in this spell (`last`), so that one key the
+/// keyring will never give cannot answer for the rest. A key the keyring refused while it was open
+/// (`skip`) is never asked: its upload's own read tries it. "No entry" settles nothing (a locked
+/// Secret Service says it without a prompt), a key read lets every leg go, and a refusal holds
+/// every owed leg back. Every secret lives in the same keyring, and a refusal ends the tick's
+/// reads, so a record reads at most one locked item.
 fn legs_waiting_for_keyring(
     services: u8,
     on: &ConnectorToggles,
     qrz_users: &[String],
-    answer: &mut dyn FnMut(&str) -> Option<bool>,
+    last: u8,
+    skip: u8,
+    answer: &mut dyn FnMut(u8, &str) -> Option<bool>,
 ) -> u8 {
     use tempo_app::engine::upload_legs as legs;
-    let owed: Vec<(u8, Vec<&str>)> = [
+    let enabled: Vec<(u8, Vec<&str>)> = [
         (
             on.qrz_on,
             legs::QRZ,
@@ -50691,14 +50882,31 @@ fn legs_waiting_for_keyring(
         (on.cloudlog_on, legs::CLOUDLOG, vec![CLOUDLOG_KEYCHAIN_USER]),
     ]
     .into_iter()
-    .filter(|(is_on, leg, _)| *is_on && services & leg != 0)
+    .filter(|(is_on, _, _)| *is_on)
     .map(|(_, leg, users)| (leg, users))
     .collect();
-    for user in owed.iter().flat_map(|(_, users)| users) {
-        match answer(user) {
-            Some(false) => continue,
-            Some(true) => return 0,
-            None => return owed.iter().fold(0, |m, (leg, _)| m | leg),
+    let owed = enabled
+        .iter()
+        .filter(|(leg, _)| services & leg != 0)
+        .fold(0, |m, (leg, _)| m | leg);
+    if owed == 0 {
+        return 0;
+    }
+    for (owed_first, refused_last) in [(true, false), (false, false), (true, true), (false, true)] {
+        for (leg, users) in &enabled {
+            if skip & leg != 0
+                || (owed & leg != 0) != owed_first
+                || (last & leg != 0) != refused_last
+            {
+                continue;
+            }
+            for user in users {
+                match answer(*leg, user) {
+                    Some(false) => continue,
+                    Some(true) => return 0,
+                    None => return owed,
+                }
+            }
         }
     }
     0
@@ -50722,21 +50930,26 @@ struct PushedLegs {
     /// reject (bad auth, malformed) or a success is NOT here, so the worker's re-queue never
     /// re-pushes a leg that already landed.
     failed: u8,
-    /// Wait for the keyring: its own read of the key met a locked keyring, or a leg after one
-    /// that did, which was not tried so that the keyring is read no more on this trip. Not a
-    /// failure: nothing reached the service.
+    /// Wait for the keyring: its own read of the key met a keyring that looks locked, or a leg
+    /// after one that did, which was not tried so that the keyring is read no more on this trip.
+    /// Not a failure: nothing reached the service.
     keyring: u8,
+    /// Wait for their own key, which the keyring refused while it was open. Not a failure either.
+    unread: u8,
     /// Started.
     tried: u8,
 }
 
-/// Push one logged QSO to each enabled+owed connector ([`PushedLegs`]).
+/// Push one logged QSO to each enabled+owed connector ([`PushedLegs`]). `refusal` is told each
+/// leg whose read of its key the keyring refused, and says whether the keyring looks locked
+/// ([`KeyringWait::refusal`]).
 fn auto_push_one(
     engine: &SharedEngine,
     dto: LoggedQso,
     rec: &tempo_core::logbook::QsoRecord,
     on: ConnectorToggles,
     owed: u8,
+    refusal: &mut dyn FnMut(u8) -> bool,
 ) -> PushedLegs {
     let ConnectorToggles {
         qrz_on,
@@ -50748,20 +50961,25 @@ fn auto_push_one(
         cloudlog_on,
     } = on;
     use tempo_app::engine::upload_legs as legs;
-    // Legs that wait for the keyring ([`PushedLegs::keyring`]), and those started.
+    // Legs that wait for the keyring ([`PushedLegs::keyring`]), for their own key
+    // ([`PushedLegs::unread`]), and those started.
     let keyring = std::cell::Cell::new(0u8);
+    let unread = std::cell::Cell::new(0u8);
     let tried = std::cell::Cell::new(0u8);
-    // A leg whose read of its key met a locked keyring: it waits, untried by the service.
-    let waits = |leg: u8, why: &str| {
-        let locked = is_keyring_unavailable(why);
-        if locked {
-            keyring.set(keyring.get() | leg);
+    // A leg whose read of its key the keyring refused: it waits, untried by the service.
+    let mut waits = |leg: u8, why: &str| {
+        let refused = is_keyring_unavailable(why);
+        if refused {
+            let waiting = if refusal(leg) { &keyring } else { &unread };
+            waiting.set(waiting.get() | leg);
         }
-        locked
+        refused
     };
+    // The toast's word for a leg that waits, `service` as the toast names it.
+    let wait_part = |leg: u8, service: &str| keyring_wait_part(service, unread.get() & leg != 0);
     // Asked before each leg: a push can take many seconds, and a contact deleted meanwhile sends no
-    // more. A leg already under way when it went is past this. Once the keyring has refused a
-    // read on this trip, a leg that would read it again waits instead.
+    // more. A leg already under way when it went is past this. Once the keyring has looked locked
+    // on this trip, a leg that would read it again waits instead.
     let owes = |leg: u8| {
         if owed & leg != 0 && keyring.get() != 0 && KEYRING_LEGS & leg != 0 {
             keyring.set(keyring.get() | leg);
@@ -50774,6 +50992,10 @@ fn auto_push_one(
         }
         if owes {
             tried.set(tried.get() | leg);
+        }
+        #[cfg(test)]
+        if owes && LEG_STOPPED.with(std::cell::Cell::get) & leg != 0 {
+            return false;
         }
         owes
     };
@@ -50818,7 +51040,7 @@ fn auto_push_one(
                 // A QRZ reply (auth-fail / reject) is definitive — don't retry.
                 (part, ok, false)
             }
-            Err(e) if waits(legs::QRZ, &e) => (keyring_wait_part("QRZ"), false, false),
+            Err(e) if waits(legs::QRZ, &e) => (wait_part(legs::QRZ, "QRZ"), false, false),
             Err(e) => {
                 conn_log(
                     "QRZ Logbook",
@@ -50869,7 +51091,9 @@ fn auto_push_one(
                 // "serverError" = ClubLog temporarily busy → retry; auth/reject = don't.
                 (part, ok, r.result.as_str() == "serverError")
             }
-            Err(e) if waits(legs::CLUBLOG, &e) => (keyring_wait_part("ClubLog"), false, false),
+            Err(e) if waits(legs::CLUBLOG, &e) => {
+                (wait_part(legs::CLUBLOG, "ClubLog"), false, false)
+            }
             Err(e) => {
                 conn_log(
                     "ClubLog",
@@ -50926,7 +51150,7 @@ fn auto_push_one(
                 (part, ok, detail, r.result.as_str() == "unknown")
             }
             Err(e) if waits(legs::HRDLOG, &e) => (
-                keyring_wait_part("HRDLog"),
+                wait_part(legs::HRDLOG, "HRDLog"),
                 false,
                 HRDLOG_UNREACHABLE,
                 false,
@@ -50977,7 +51201,7 @@ fn auto_push_one(
                 // "retry" = eQSL temporarily unavailable → retry; authfail/reject = don't.
                 (part, ok, r.outcome.as_str() == "retry")
             }
-            Err(e) if waits(legs::EQSL, &e) => (keyring_wait_part("eQSL"), false, false),
+            Err(e) if waits(legs::EQSL, &e) => (wait_part(legs::EQSL, "eQSL"), false, false),
             Err(e) => {
                 conn_log("eQSL", "error", format!("auto-push QSO with {call} — {e}"));
                 diag_upload_failure("eQSL", "Unreachable", None, &dto);
@@ -51028,7 +51252,7 @@ fn auto_push_one(
                 (part, ok, detail, wrl_retries(&r.result))
             }
             Err(e) if waits(legs::WRL, &e) => {
-                (keyring_wait_part("WRL"), false, WRL_UNREACHABLE, false)
+                (wait_part(legs::WRL, "WRL"), false, WRL_UNREACHABLE, false)
             }
             Err(e) => {
                 conn_log(
@@ -51081,7 +51305,7 @@ fn auto_push_one(
                     )
                 }
                 Err(e) if waits(legs::CLOUDLOG, &e.message) => {
-                    (keyring_wait_part("Cloudlog"), false, None, false)
+                    (wait_part(legs::CLOUDLOG, "Cloudlog"), false, None, false)
                 }
                 Err(e) => {
                     conn_log(
@@ -51140,13 +51364,19 @@ fn auto_push_one(
     PushedLegs {
         failed,
         keyring: keyring.get(),
+        unread: unread.get(),
         tried: tried.get(),
     }
 }
 
-/// The toast's word for a leg that waits for the keyring, `service` as the toast names it.
-fn keyring_wait_part(service: &str) -> String {
-    format!("{service} waits for the keyring")
+/// The toast's word for a leg that waits for the keyring, `service` as the toast names it: for its
+/// own key (`own_key`, refused while other keys read fine) or for a keyring that looks locked.
+fn keyring_wait_part(service: &str, own_key: bool) -> String {
+    if own_key {
+        format!("{service} key could not be read from the keyring")
+    } else {
+        format!("{service} waits for the keyring")
+    }
 }
 
 // ----- Parks / Summits On The Air -------------------------------------------
@@ -58289,20 +58519,29 @@ fn start_on_the_logbook(
             // change the outcome for a record we are about to send.
             let due_now = now_unix();
             // A key read elsewhere since the last tick (Connections, a Test, a lookup): the
-            // keyring may have been unlocked, so a wait running ends now, once a spell. The
-            // worker's own reads are no such news.
+            // keyring may have been unlocked, so a wait running ends now, once a spell, and the
+            // contacts waiting for it are due this tick. The worker's own reads are no such news.
             UPLOAD_WORKER_THREAD.with(|w| w.set(true));
-            if KEYRING_KEY_READ.swap(false, std::sync::atomic::Ordering::Relaxed) {
-                keyring_wait.nudge(due_now);
-            }
-            let anything_due = recs.iter().any(|p| p.retry_after_unix <= due_now);
+            let released = if KEYRING_KEY_READ.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                keyring_wait.nudge(due_now)
+            } else {
+                None
+            };
+            let anything_due = recs.iter().any(|p| upload_due(p, due_now, released));
             // Through the worker's keyring asks ([`KeyringWait`]): while a locked keyring's wait
-            // runs this reads nothing, and a read here serves the waiting contacts' tick too.
+            // runs this reads nothing, and a read here serves the waiting contacts' tick too. A
+            // ClubLog key refused while the keyring looked locked is read by the next ask, after
+            // the others, never first here.
             let creds_ready: Option<bool> = if !anything_due {
                 None
             } else {
                 Some(clublog_credentials_ready(&cl_email, &cl_key, || {
-                    keyring_wait.read(due_now, CLUBLOG_KEYCHAIN_USER, &keychain_has)
+                    let leg = tempo_app::engine::upload_legs::CLUBLOG;
+                    if keyring_wait.refused & leg != 0 {
+                        None
+                    } else {
+                        keyring_wait.read(due_now, leg, CLUBLOG_KEYCHAIN_USER, &keychain_has)
+                    }
                 }))
             };
             if clublog_on
@@ -58341,7 +58580,7 @@ fn start_on_the_logbook(
                 // push every few minutes for a genuinely-down service. It is ALSO what
                 // paces the catch-up: `requeue_catch_up` stamps those records one
                 // spacing apart, so all but the one whose slot has come round land here.
-                if p.retry_after_unix > now_unix {
+                if !upload_due(&p, now_unix, released) {
                     let mut eng =
                         engine_lock_result(&push_engine).unwrap_or_else(|e| e.into_inner());
                     eng.requeue_upload_at(p.rec, p.legs, p.attempts, p.retry_after_unix, p.origin);
@@ -84003,8 +84242,8 @@ mod keyring_locked_tests {
     }
 
     /// ⭐ Promise 3, the queue. A contact whose upload meets a locked keyring waits on the queue,
-    /// untried: no leg starts (so nothing is stamped as the service failing), no attempt is
-    /// spent, and it is still there long past the budget that gives a failing upload up.
+    /// unsent: nothing reaches a service (so nothing is stamped as the service failing), no
+    /// attempt is spent, and it is still there long past the budget that gives a failing upload up.
     #[test]
     fn uploads_that_meet_a_locked_keyring_wait_and_are_never_given_up() {
         use tempo_app::engine::upload_legs as legs;
@@ -84030,9 +84269,7 @@ mod keyring_locked_tests {
             n3fjp_on: false,
             cloudlog_on: true,
         };
-        // A leg that starts would read the real keychain and reach the network: stop it there.
-        LEG_UNDER_WAY
-            .with(|hook| *hook.borrow_mut() = Some(Box::new(|leg| panic!("leg {leg} was tried"))));
+        with_thread_keyring(&[(WRL_KEYCHAIN_USER, None), (CLOUDLOG_KEYCHAIN_USER, None)]);
         let mut wait = DxkeeperWait::default();
         let mut gate = KeyringWait::default();
         for round in 0..(2 * tempo_app::engine::MAX_UPLOAD_RETRIES as usize) {
@@ -84046,7 +84283,7 @@ mod keyring_locked_tests {
                 &mut wait,
                 now,
                 &mut gate,
-                &|_| None,
+                &keychain_has,
             );
             let mut queue = engine_lock(&engine).take_pending_uploads();
             assert_eq!(queue.len(), 1, "round {round}: still waiting");
@@ -84057,7 +84294,12 @@ mod keyring_locked_tests {
                 "round {round}"
             );
         }
-        LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = None);
+        assert_eq!(
+            thread_keyring_reads().len(),
+            2 * tempo_app::engine::MAX_UPLOAD_RETRIES as usize,
+            "one read a round"
+        );
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
 
         // Which legs wait: only those that spend a secret, and only while the keyring is silent.
         let all =
@@ -84072,21 +84314,22 @@ mod keyring_locked_tests {
             cloudlog_on: true,
         };
         let qrz = qrz_logbook_users(&[]);
+        let locked = &mut |_: u8, _: &str| None;
         assert_eq!(
-            legs_waiting_for_keyring(all | legs::N3FJP, &every, &qrz, &mut |_| None),
+            legs_waiting_for_keyring(all | legs::N3FJP, &every, &qrz, 0, 0, locked),
             all
         );
         assert_eq!(
-            legs_waiting_for_keyring(all, &every, &qrz, &mut |_| Some(true)),
+            legs_waiting_for_keyring(all, &every, &qrz, 0, 0, &mut |_, _| Some(true)),
             0,
             "CONTROL: a keyring that answers, even with no key, holds nothing back"
         );
         assert_eq!(
-            legs_waiting_for_keyring(legs::N3FJP, &every, &qrz, &mut |_| None),
+            legs_waiting_for_keyring(legs::N3FJP, &every, &qrz, 0, 0, locked),
             0
         );
         assert_eq!(
-            legs_waiting_for_keyring(owed, &on(), &qrz, &mut |_| None),
+            legs_waiting_for_keyring(owed, &on(), &qrz, 0, 0, locked),
             owed
         );
         assert_eq!(
@@ -84097,7 +84340,9 @@ mod keyring_locked_tests {
                     ..on()
                 },
                 &qrz,
-                &mut |_| None
+                0,
+                0,
+                locked
             ),
             legs::CLOUDLOG,
             "a service switched off is not waited for"
@@ -84145,19 +84390,14 @@ mod keyring_locked_tests {
             n3fjp_on: false,
             cloudlog_on: true,
         };
-        LEG_UNDER_WAY
-            .with(|hook| *hook.borrow_mut() = Some(Box::new(|leg| panic!("leg {leg} was tried"))));
-        let reads = Cell::new(0usize);
-        let answer: Cell<Option<bool>> = Cell::new(None);
-        let probe = |_: &str| {
-            reads.set(reads.get() + 1);
-            answer.get()
-        };
+        // Locked: the first read is an upload's own, every later one the worker's ask.
+        with_thread_keyring(&[(WRL_KEYCHAIN_USER, None), (CLOUDLOG_KEYCHAIN_USER, None)]);
+        let reads = || thread_keyring_reads().len();
         let mut gate = KeyringWait::default();
         let mut wait = DxkeeperWait::default();
         // One worker tick at `now`: what is due goes through the worker's trip, the rest back.
         let mut tick = |now: i64, gate: &mut KeyringWait| -> usize {
-            let before = reads.get();
+            let before = reads();
             let queue = engine_lock(&engine).take_pending_uploads();
             for p in queue {
                 if p.retry_after_unix > now {
@@ -84171,9 +84411,19 @@ mod keyring_locked_tests {
                     continue;
                 }
                 let legs = p.legs & (legs::WRL | legs::CLOUDLOG);
-                send_queued_upload(&engine, p, legs, None, on(), &mut wait, now, gate, &probe);
+                send_queued_upload(
+                    &engine,
+                    p,
+                    legs,
+                    None,
+                    on(),
+                    &mut wait,
+                    now,
+                    gate,
+                    &keychain_has,
+                );
             }
-            reads.get() - before
+            reads() - before
         };
         let due = || -> Vec<i64> {
             let q = engine_lock(&engine).take_pending_uploads();
@@ -84211,15 +84461,23 @@ mod keyring_locked_tests {
         let stamps = due();
         assert_eq!(stamps.len(), WAITING + 1, "every contact still waits");
         assert!(stamps.iter().all(|&t| t == NOW + 5400), "{stamps:?}");
-        LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = None);
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
+        let _ = engine_lock(&engine).take_pending_uploads();
         // The keyring answers: one read serves the tick, and the next spell starts from a minute.
-        answer.set(Some(true));
-        let before = reads.get();
-        assert_eq!(gate.answer(NOW + 5400, "a", &probe), Some(true));
-        assert_eq!(gate.answer(NOW + 5400, "b", &probe), Some(true));
-        assert_eq!(reads.get() - before, 1, "one answer serves them all");
+        let reads = Cell::new(0usize);
+        let answer: Cell<Option<bool>> = Cell::new(Some(true));
+        let probe = |_: &str| {
+            reads.set(reads.get() + 1);
+            answer.get()
+        };
+        assert_eq!(gate.answer(NOW + 5400, legs::WRL, "a", &probe), Some(true));
+        assert_eq!(
+            gate.answer(NOW + 5400, legs::CLOUDLOG, "b", &probe),
+            Some(true)
+        );
+        assert_eq!(reads.get(), 1, "one answer serves them all");
         answer.set(None);
-        assert_eq!(gate.answer(NOW + 5402, "a", &probe), None);
+        assert_eq!(gate.answer(NOW + 5402, legs::WRL, "a", &probe), None);
         assert_eq!(
             gate.until,
             NOW + 5402 + KEYRING_WAIT_SECS,
@@ -84228,12 +84486,12 @@ mod keyring_locked_tests {
         // No key for one service says nothing about the rest: the spell goes on.
         answer.set(Some(false));
         assert_eq!(
-            gate.read(NOW + 5402 + KEYRING_WAIT_SECS, "c", &probe),
+            gate.read(NOW + 5402 + KEYRING_WAIT_SECS, legs::CLOUDLOG, "c", &probe),
             Some(false)
         );
         answer.set(None);
         assert_eq!(
-            gate.answer(NOW + 5402 + KEYRING_WAIT_SECS, "a", &probe),
+            gate.answer(NOW + 5402 + KEYRING_WAIT_SECS, legs::WRL, "a", &probe),
             None
         );
         assert_eq!(
@@ -84275,11 +84533,9 @@ mod keyring_locked_tests {
             retry_after_unix: 0,
             corrected: false,
         };
-        LEG_UNDER_WAY
-            .with(|hook| *hook.borrow_mut() = Some(Box::new(|leg| panic!("leg {leg} was tried"))));
+        with_thread_keyring(&[(WRL_KEYCHAIN_USER, None)]);
         let mut gate = KeyringWait::default();
         let mut wait = DxkeeperWait::default();
-        let locked = |_: &str| None;
         let trip = |gate: &mut KeyringWait, wait: &mut DxkeeperWait, call: &str, legs: u8, now| {
             send_queued_upload(
                 &engine,
@@ -84290,7 +84546,7 @@ mod keyring_locked_tests {
                 wait,
                 now,
                 gate,
-                &locked,
+                &keychain_has,
             )
         };
         trip(&mut gate, &mut wait, "K1WAIT", legs::WRL, NOW);
@@ -84300,12 +84556,12 @@ mod keyring_locked_tests {
         assert_eq!(gate.announced, legs::WRL, "not started over");
         trip(&mut gate, &mut wait, "K3WAIT", legs::WRL, NOW + 600);
         assert_eq!(gate.announce(legs::WRL), 0, "said once this spell");
-        LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = None);
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
         // No key for one service is no end of the spell; a key read is.
-        gate.read(NOW + 3600, "x", &|_| Some(false));
+        gate.read(NOW + 3600, legs::WRL, "x", &|_| Some(false));
         assert_eq!(gate.announce(legs::WRL), 0);
         // ("x" again would be the no-entry this tick already read.)
-        gate.read(NOW + 3600, "y", &|_| Some(true));
+        gate.read(NOW + 3600, legs::WRL, "y", &|_| Some(true));
         assert_eq!(
             gate.announce(legs::WRL),
             legs::WRL,
@@ -84344,8 +84600,7 @@ mod keyring_locked_tests {
                 .map(|n| (rec(format!("K{n}OLD")), legs::WRL))
                 .collect(),
         );
-        LEG_UNDER_WAY
-            .with(|hook| *hook.borrow_mut() = Some(Box::new(|leg| panic!("leg {leg} was tried"))));
+        with_thread_keyring(&[(WRL_KEYCHAIN_USER, None)]);
         let mut gate = KeyringWait::default();
         let mut wait = DxkeeperWait::default();
         let mut send_all = |gate: &mut KeyringWait,
@@ -84378,11 +84633,15 @@ mod keyring_locked_tests {
             stamps
         };
         assert_eq!(
-            send_all(&mut gate, NOW, &|_| None),
+            send_all(&mut gate, NOW, &keychain_has),
             [NOW + KEYRING_WAIT_SECS; 4],
             "waiting together, at the next ask, with no slot each"
         );
+        assert_eq!(thread_keyring_reads(), [WRL_KEYCHAIN_USER], "one read");
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
         // The keyring answers at the next ask: nothing goes this tick, and they go one at a time.
+        LEG_UNDER_WAY
+            .with(|hook| *hook.borrow_mut() = Some(Box::new(|leg| panic!("leg {leg} was tried"))));
         let paced = send_all(&mut gate, NOW + KEYRING_WAIT_SECS, &|_| Some(true));
         LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = None);
         assert_eq!(paced.len(), 4, "{paced:?}");
@@ -84399,8 +84658,8 @@ mod keyring_locked_tests {
     /// ⭐ The keyring is asked for the key each upload actually reads. A QRZ Logbook key kept only
     /// under the station profile (none station-wide) is the profile's: on a locked keyring the
     /// station-wide entry answers "no entry" without a prompt, and that must not let every upload
-    /// through to read its own locked item. So no leg is tried, nothing is spent, and the keyring
-    /// is read at most once a tick.
+    /// through to read its own locked item. So only the first upload's own read is made, nothing
+    /// is spent, and the keyring is read at most once a tick.
     #[test]
     fn a_qrz_key_kept_only_under_a_profile_waits_for_a_locked_keyring() {
         use std::cell::RefCell;
@@ -84437,22 +84696,17 @@ mod keyring_locked_tests {
             cloudlog_on: false,
         };
         // Locked: the items that are there cannot be read; the station-wide QRZ one is not there.
-        let reads = RefCell::new(Vec::<String>::new());
-        let probe = |user: &str| {
-            reads.borrow_mut().push(user.to_string());
-            if user == QRZ_LOGBOOK_KEYCHAIN_USER {
-                Some(false)
-            } else {
-                None
-            }
-        };
-        LEG_UNDER_WAY
-            .with(|hook| *hook.borrow_mut() = Some(Box::new(|leg| panic!("leg {leg} was tried"))));
+        with_thread_keyring(&[(profile_user.as_str(), None), (WRL_KEYCHAIN_USER, None)]);
+        let tried = std::rc::Rc::new(RefCell::new(Vec::<u8>::new()));
+        let seen = tried.clone();
+        LEG_UNDER_WAY.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |leg| seen.borrow_mut().push(leg)))
+        });
         let mut gate = KeyringWait::default();
         let mut wait = DxkeeperWait::default();
         let mut now = NOW;
         while now < NOW + 1200 {
-            let before = reads.borrow().len();
+            let before = thread_keyring_reads().len();
             let queue = engine_lock(&engine).take_pending_uploads();
             for p in queue {
                 if p.retry_after_unix > now {
@@ -84474,14 +84728,16 @@ mod keyring_locked_tests {
                     &mut wait,
                     now,
                     &mut gate,
-                    &probe,
+                    &keychain_has,
                 );
             }
-            let n = reads.borrow().len() - before;
+            let n = thread_keyring_reads().len() - before;
             assert!(n <= 1, "{n} keyring reads in the tick at +{}", now - NOW);
             now += 2;
         }
         LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = None);
+        let reads = thread_keyring_reads();
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
         let queue = engine_lock(&engine).take_pending_uploads();
         assert_eq!(queue.len(), 1, "still waiting");
         assert_eq!(
@@ -84489,10 +84745,22 @@ mod keyring_locked_tests {
             (owed, 0),
             "nothing spent"
         );
+        assert_eq!(
+            *tried.borrow(),
+            [legs::QRZ],
+            "only the first upload went, and read its locked key"
+        );
+        assert_eq!(
+            reads.first(),
+            Some(&profile_user),
+            "the profile's key first"
+        );
         assert!(
-            reads.borrow().iter().all(|u| *u == profile_user),
-            "the key the upload reads is asked for: {:?}",
-            reads.borrow()
+            reads.len() > 1
+                && reads
+                    .iter()
+                    .all(|u| *u == profile_user || u == WRL_KEYCHAIN_USER),
+            "the keys the uploads read are asked for, never the station-wide QRZ one: {reads:?}"
         );
     }
 
@@ -84516,12 +84784,20 @@ mod keyring_locked_tests {
         let reads = RefCell::new(Vec::<String>::new());
         let mut gate = KeyringWait::default();
         let owed_now = |gate: &mut KeyringWait, now: i64, keys: &dyn Fn(&str) -> Option<bool>| {
-            legs_waiting_for_keyring(legs::QRZ | legs::WRL, &on, &qrz, &mut |u| {
-                gate.answer(now, u, &|u: &str| {
-                    reads.borrow_mut().push(u.to_string());
-                    keys(u)
-                })
-            })
+            let (last, skip) = (gate.refused, gate.keys_refused(KEYRING_LEGS));
+            legs_waiting_for_keyring(
+                legs::QRZ | legs::WRL,
+                &on,
+                &qrz,
+                last,
+                skip,
+                &mut |leg, u| {
+                    gate.answer(now, leg, u, &|u: &str| {
+                        reads.borrow_mut().push(u.to_string());
+                        keys(u)
+                    })
+                },
+            )
         };
         // No key anywhere: nothing waits, every key is read once, and not again this tick.
         let none = |_: &str| Some(false);
@@ -84554,11 +84830,21 @@ mod keyring_locked_tests {
             legs::QRZ | legs::WRL
         );
         assert_eq!(reads.borrow().len(), 3, "nothing read inside the wait");
-        // The keyring answers with the WRL key: every leg goes.
+        // The keyring answers with the WRL key: every leg goes. The WRL key, refused last time,
+        // is read after the others.
+        reads.borrow_mut().clear();
         let wrl_key = |u: &str| Some(u == WRL_KEYCHAIN_USER);
         assert_eq!(
             owed_now(&mut gate, NOW + 4 + KEYRING_WAIT_SECS, &wrl_key),
             0
+        );
+        assert_eq!(
+            *reads.borrow(),
+            [
+                "qrz-logbook-key.p1",
+                QRZ_LOGBOOK_KEYCHAIN_USER,
+                WRL_KEYCHAIN_USER
+            ]
         );
     }
 
@@ -84590,8 +84876,8 @@ mod keyring_locked_tests {
         for call in ["K0OLD", "K1OLD"] {
             engine_lock(&engine).requeue_upload_at(rec(call), legs::WRL, 0, NOW, CatchUp);
         }
-        // No WRL key, so a leg that goes reaches nothing.
-        with_thread_keyring(&[]);
+        // Locked at first; then no WRL key, so a leg that goes reaches nothing.
+        with_thread_keyring(&[(WRL_KEYCHAIN_USER, None)]);
         let mut gate = KeyringWait::default();
         let mut wait = DxkeeperWait::default();
         let mut tick = |gate: &mut KeyringWait, now: i64, probe: &dyn Fn(&str) -> Option<bool>| {
@@ -84620,7 +84906,8 @@ mod keyring_locked_tests {
                 );
             }
         };
-        tick(&mut gate, NOW, &|_| None);
+        tick(&mut gate, NOW, &keychain_has);
+        with_thread_keyring(&[]);
         // Its own slot comes round in the tick the keyring answers.
         let at = NOW + KEYRING_WAIT_SECS;
         engine_lock(&engine).requeue_upload_at(rec("K9OWN"), legs::WRL, 0, at - 10, CatchUp);
@@ -84655,8 +84942,9 @@ mod keyring_locked_tests {
         const NOW: i64 = 1_792_324_800;
         let mut gate = KeyringWait::default();
         let locked = |_: &str| None;
+        let wrl = tempo_app::engine::upload_legs::WRL;
         for n in 0..5 {
-            let _ = gate.answer(gate.until.max(NOW + n), "a", &locked);
+            let _ = gate.answer(gate.until.max(NOW + n), wrl, "a", &locked);
         }
         assert!(
             gate.until - NOW > 600,
@@ -84664,11 +84952,19 @@ mod keyring_locked_tests {
             gate.until - NOW
         );
         let long = gate.until;
-        gate.nudge(NOW + 1000);
+        assert_eq!(
+            gate.nudge(NOW + 1000),
+            Some(long),
+            "the stamp the waiting contacts carry"
+        );
         assert_eq!(gate.until, NOW + 1000, "the wait ends now");
-        assert_eq!(gate.answer(NOW + 1000, "a", &locked), None, "still locked");
+        assert_eq!(
+            gate.answer(NOW + 1000, wrl, "a", &locked),
+            None,
+            "still locked"
+        );
         let again = gate.until;
-        gate.nudge(NOW + 1002);
+        assert_eq!(gate.nudge(NOW + 1002), None);
         assert_eq!(gate.until, again, "once a spell");
         assert!(again > long, "and the wait still grows");
         // A key read is the news the worker takes.
@@ -84678,10 +84974,10 @@ mod keyring_locked_tests {
         assert!(KEYRING_KEY_READ.load(std::sync::atomic::Ordering::Relaxed));
         THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
         // A spell that ends starts the next one with its nudge unspent.
-        let _ = gate.read(gate.until, "a", &|_| Some(true));
-        let _ = gate.answer(gate.until + 2, "a", &locked);
+        let _ = gate.read(gate.until, wrl, "a", &|_| Some(true));
+        let _ = gate.answer(gate.until + 2, wrl, "a", &locked);
         let start = gate.until;
-        gate.nudge(start - 30);
+        assert_eq!(gate.nudge(start - 30), Some(start));
         assert_eq!(gate.until, start - 30);
     }
 
@@ -84768,12 +85064,267 @@ mod keyring_locked_tests {
         THREAD_KEYRING_READS.with(|r| r.borrow().clone())
     }
 
-    /// ⭐ An upload the ask let go (a key read for another service) whose own read the keyring
-    /// refused waits like one the ask held back: nothing spent, no failure, the legs after it on
-    /// the same trip read nothing, and the asks still grow less often while its read is refused.
-    /// Once it reads its key the next spell starts from a minute again.
+    /// ⭐ An upload whose own read the keyring refuses, with no key read before it, waits as the
+    /// ask would have held it: nothing spent, no failure, and the legs after it on the same trip
+    /// read nothing. Once a key reads at the next ask the keyring is open, so the same refusal is
+    /// that key's alone: its upload waits for it, ever less often, and the other legs go. Once the
+    /// key answers, its wait is over.
     #[test]
     fn an_upload_whose_own_read_meets_a_locked_keyring_waits() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        let owed = legs::HRDLOG | legs::WRL;
+        let on = || ConnectorToggles {
+            qrz_on: false,
+            clublog_on: false,
+            eqsl_on: false,
+            hrdlog_on: true,
+            wrl_on: true,
+            n3fjp_on: false,
+            cloudlog_on: false,
+        };
+        engine_lock(&engine).log_qso(
+            tempo_core::logbook::parse_adif(
+                "<CALL:5>K1ACL<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>",
+            )
+            .pop()
+            .unwrap(),
+        );
+        // HRDLog's code is there but may not be read; WRL has no key (so nothing reaches WRL).
+        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None)]);
+        let asked = |_: &str| Some(true);
+        let mut gate = KeyringWait::default();
+        let mut wait = DxkeeperWait::default();
+        let mut trip = |gate: &mut KeyringWait, now| {
+            let queue = engine_lock(&engine).take_pending_uploads();
+            for p in queue {
+                let legs = p.legs & owed;
+                send_queued_upload(&engine, p, legs, None, on(), &mut wait, now, gate, &asked);
+            }
+            let queue = engine_lock(&engine).take_pending_uploads();
+            let owing: Vec<(u8, u8, i64)> = queue
+                .iter()
+                .map(|p| (p.legs, p.attempts, p.retry_after_unix))
+                .collect();
+            // Only what HRDLog owes is followed further.
+            for p in queue.into_iter().filter(|p| p.legs & legs::HRDLOG != 0) {
+                engine_lock(&engine).requeue_upload_at(
+                    p.rec,
+                    p.legs,
+                    p.attempts,
+                    p.retry_after_unix,
+                    p.origin,
+                );
+            }
+            owing
+        };
+        assert_eq!(
+            trip(&mut gate, NOW),
+            [(owed, 0, NOW + KEYRING_WAIT_SECS)],
+            "nothing spent"
+        );
+        assert_eq!(
+            thread_keyring_reads(),
+            [HRDLOG_KEYCHAIN_USER],
+            "WRL, after it, read nothing"
+        );
+        assert_eq!(gate.announced, owed, "said, once");
+        // The next ask reads a key: the keyring is open, and HRDLog's refusal is its key's own.
+        let at = NOW + KEYRING_WAIT_SECS;
+        let owing = trip(&mut gate, at);
+        assert_eq!(
+            thread_keyring_reads(),
+            [
+                HRDLOG_KEYCHAIN_USER,
+                HRDLOG_KEYCHAIN_USER,
+                WRL_KEYCHAIN_USER
+            ],
+            "HRDLog's own read, then WRL's"
+        );
+        assert!(!gate.in_spell(), "the keyring is open");
+        assert!(
+            owing.contains(&(legs::HRDLOG, 0, at + KEYRING_WAIT_SECS)),
+            "HRDLog waits for its key, unspent: {owing:?}"
+        );
+        assert!(
+            owing.iter().any(|&(l, n, _)| l == legs::WRL && n == 1),
+            "WRL went (and found no key): {owing:?}"
+        );
+        assert_eq!(gate.told, legs::HRDLOG, "HRDLog's own line, once");
+        // Refused again at its time: it waits twice as long, and the keyring is still open.
+        let at = at + KEYRING_WAIT_SECS;
+        let owing = trip(&mut gate, at);
+        assert!(
+            owing.contains(&(legs::HRDLOG, 0, at + 2 * KEYRING_WAIT_SECS)),
+            "{owing:?}"
+        );
+        assert!(!gate.in_spell());
+        // Its key answers (no code after all): its wait is over.
+        with_thread_keyring(&[]);
+        let _ = trip(&mut gate, at + 2 * KEYRING_WAIT_SECS);
+        assert_eq!(thread_keyring_reads(), [HRDLOG_KEYCHAIN_USER]);
+        assert_eq!(gate.keys_refused(KEYRING_LEGS), 0, "no key waits");
+        assert_eq!(gate.told, 0);
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
+        let _ = engine_lock(&engine).take_pending_uploads();
+    }
+
+    /// ⭐ One key the keyring will not give while the rest read fine (on a Mac, Deny on the
+    /// keychain's prompt for that one item, which the keyring reports as it reports a locked
+    /// keyring) holds back only the service that reads it. Six hours of a contact every ten
+    /// minutes, through the worker's own trip and its own probe: World Radio League, whose key
+    /// reads, sends every one; HRDLog.net's legs wait for their key, unspent, and that key is read
+    /// ever less often, at most once a quarter of an hour.
+    #[test]
+    fn one_key_the_keyring_refuses_holds_back_only_the_service_that_reads_it() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        const HOURS: i64 = 6;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        let owed = legs::HRDLOG | legs::WRL;
+        let on = || ConnectorToggles {
+            qrz_on: false,
+            clublog_on: false,
+            eqsl_on: false,
+            hrdlog_on: true,
+            wrl_on: true,
+            n3fjp_on: false,
+            cloudlog_on: false,
+        };
+        with_thread_keyring(&[
+            (HRDLOG_KEYCHAIN_USER, None),
+            (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ]);
+        // A WRL upload that goes stops short of the service, as if it had been sent.
+        LEG_STOPPED.with(|s| s.set(legs::WRL));
+        let mut gate = KeyringWait::default();
+        let mut wait = DxkeeperWait::default();
+        let mut logged = 0;
+        let mut now = NOW;
+        while now < NOW + HOURS * 3600 {
+            if (now - NOW) % 600 == 0 {
+                logged += 1;
+                engine_lock(&engine).log_qso(
+                    tempo_core::logbook::parse_adif(&format!(
+                        "<CALL:5>K{logged:04}<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>"
+                    ))
+                    .pop()
+                    .unwrap(),
+                );
+            }
+            let queue = engine_lock(&engine).take_pending_uploads();
+            for p in queue {
+                if p.retry_after_unix > now {
+                    engine_lock(&engine).requeue_upload_at(
+                        p.rec,
+                        p.legs,
+                        p.attempts,
+                        p.retry_after_unix,
+                        p.origin,
+                    );
+                    continue;
+                }
+                send_queued_upload(
+                    &engine,
+                    p,
+                    owed,
+                    None,
+                    on(),
+                    &mut wait,
+                    now,
+                    &mut gate,
+                    &keychain_has,
+                );
+            }
+            now += 2;
+        }
+        LEG_STOPPED.with(|s| s.set(0));
+        let hrdlog_reads = thread_keyring_reads()
+            .iter()
+            .filter(|u| *u == HRDLOG_KEYCHAIN_USER)
+            .count();
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
+        let queue = engine_lock(&engine).take_pending_uploads();
+        assert_eq!(
+            queue.iter().filter(|p| p.legs & legs::WRL != 0).count(),
+            0,
+            "every contact went to WRL, whose key reads"
+        );
+        assert_eq!(queue.len(), logged, "every contact still owes HRDLog.net");
+        assert!(
+            queue
+                .iter()
+                .all(|p| p.legs & legs::HRDLOG != 0 && p.attempts == 0),
+            "nothing spent"
+        );
+        let quarters = usize::try_from(HOURS * 4).unwrap();
+        assert!(
+            hrdlog_reads <= quarters + 6,
+            "HRDLog.net's key was read {hrdlog_reads} times in {HOURS} hours"
+        );
+        assert!(
+            hrdlog_reads >= quarters - 2,
+            "CONTROL: and is still asked for, about once a quarter hour ({hrdlog_reads})"
+        );
+    }
+
+    /// ⭐ Outside a locked spell a key is read once, by the upload that spends it, with no ask
+    /// reading it first: on a Mac where Nexus was allowed "once", every read is a prompt.
+    #[test]
+    fn a_key_is_read_once_by_the_upload_that_spends_it() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        let on = ConnectorToggles {
+            qrz_on: false,
+            clublog_on: false,
+            eqsl_on: false,
+            hrdlog_on: true,
+            wrl_on: true,
+            n3fjp_on: false,
+            cloudlog_on: false,
+        };
+        engine_lock(&engine).log_qso(
+            tempo_core::logbook::parse_adif(
+                "<CALL:5>K1ONE<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>",
+            )
+            .pop()
+            .unwrap(),
+        );
+        let p = engine_lock(&engine)
+            .take_pending_uploads()
+            .pop()
+            .expect("queued");
+        // No key for either, so nothing reaches a service; a key there is read the same way.
+        with_thread_keyring(&[]);
+        let mut gate = KeyringWait::default();
+        let mut wait = DxkeeperWait::default();
+        send_queued_upload(
+            &engine,
+            p,
+            legs::HRDLOG | legs::WRL,
+            None,
+            on,
+            &mut wait,
+            NOW,
+            &mut gate,
+            &keychain_has,
+        );
+        assert_eq!(
+            thread_keyring_reads(),
+            [HRDLOG_KEYCHAIN_USER, WRL_KEYCHAIN_USER],
+            "each key once"
+        );
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
+        let _ = engine_lock(&engine).take_pending_uploads();
+    }
+
+    /// A locked spell ends only on a key actually read. An upload that stopped before reading its
+    /// key (here eQSL, with no username) says nothing about the keyring, so the next refusal
+    /// still waits longer than the last.
+    #[test]
+    fn a_trip_that_read_no_key_does_not_end_a_locked_spell() {
         use tempo_app::engine::upload_legs as legs;
         const NOW: i64 = 1_792_324_800;
         let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
@@ -84791,67 +85342,193 @@ mod keyring_locked_tests {
                 .pop()
                 .expect("queued")
         };
-        let owed = legs::HRDLOG | legs::WRL;
+        let on = || ConnectorToggles {
+            qrz_on: false,
+            clublog_on: false,
+            eqsl_on: true,
+            hrdlog_on: true,
+            wrl_on: false,
+            n3fjp_on: false,
+            cloudlog_on: false,
+        };
+        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None)]);
+        let no_entry = |_: &str| Some(false);
+        let mut gate = KeyringWait::default();
+        let mut wait = DxkeeperWait::default();
+        let mut trip = |gate: &mut KeyringWait, p, legs, now| {
+            send_queued_upload(
+                &engine,
+                p,
+                legs,
+                None,
+                on(),
+                &mut wait,
+                now,
+                gate,
+                &no_entry,
+            )
+        };
+        trip(&mut gate, log("K1SPL"), legs::HRDLOG, NOW);
+        assert_eq!(
+            gate.until,
+            NOW + KEYRING_WAIT_SECS,
+            "premise: a locked spell"
+        );
+        let at = NOW + KEYRING_WAIT_SECS;
+        trip(&mut gate, log("K2SPL"), legs::EQSL, at);
+        assert_eq!(
+            thread_keyring_reads(),
+            [HRDLOG_KEYCHAIN_USER],
+            "premise: the eQSL upload read no key"
+        );
+        let at = at + 2;
+        trip(&mut gate, log("K3SPL"), legs::HRDLOG, at);
+        assert_eq!(
+            gate.until,
+            at + 2 * KEYRING_WAIT_SECS,
+            "the spell goes on, so the wait doubles"
+        );
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
+        let _ = engine_lock(&engine).take_pending_uploads();
+    }
+
+    /// ⭐ A key read elsewhere in the app (opening Settings ▸ Connections does one) sends the
+    /// contacts that were waiting for the keyring at once, not at their old time, through the
+    /// worker's own due check, nudge and trip. The catch-up among them is still put back in line.
+    #[test]
+    fn a_key_read_elsewhere_sends_the_waiting_contacts_at_once() {
+        use tempo_app::engine::upload_legs as legs;
+        use tempo_app::engine::UploadOrigin::CatchUp;
+        const NOW: i64 = 1_792_324_800;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        let rec = |call: &str| {
+            tempo_core::logbook::parse_adif(&format!(
+                "<CALL:{}>{call}<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>",
+                call.len()
+            ))
+            .pop()
+            .unwrap()
+        };
         let on = || ConnectorToggles {
             qrz_on: false,
             clublog_on: false,
             eqsl_on: false,
-            hrdlog_on: true,
+            hrdlog_on: false,
             wrl_on: true,
             n3fjp_on: false,
             cloudlog_on: false,
         };
-        // HRDLog's code is there but may not be read; WRL has no key (so nothing reaches WRL).
-        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None)]);
-        let asked = |_: &str| Some(true);
+        engine_lock(&engine).log_qso(rec("K1NOW"));
+        for call in ["K0OLD", "K1OLD"] {
+            engine_lock(&engine).requeue_upload_at(rec(call), legs::WRL, 0, NOW, CatchUp);
+        }
+        with_thread_keyring(&[(WRL_KEYCHAIN_USER, None)]);
         let mut gate = KeyringWait::default();
         let mut wait = DxkeeperWait::default();
-        let mut trip = |gate: &mut KeyringWait, p, now| {
-            send_queued_upload(&engine, p, owed, None, on(), &mut wait, now, gate, &asked)
+        let mut tick = |gate: &mut KeyringWait, now: i64, key_read_elsewhere: bool| {
+            let released = if key_read_elsewhere {
+                gate.nudge(now)
+            } else {
+                None
+            };
+            let queue = engine_lock(&engine).take_pending_uploads();
+            for p in queue {
+                if !upload_due(&p, now, released) {
+                    engine_lock(&engine).requeue_upload_at(
+                        p.rec,
+                        p.legs,
+                        p.attempts,
+                        p.retry_after_unix,
+                        p.origin,
+                    );
+                    continue;
+                }
+                let legs = p.legs & legs::WRL;
+                send_queued_upload(
+                    &engine,
+                    p,
+                    legs,
+                    None,
+                    on(),
+                    &mut wait,
+                    now,
+                    gate,
+                    &keychain_has,
+                );
+            }
         };
-        let waiting = |now: i64| {
-            let mut queue = engine_lock(&engine).take_pending_uploads();
-            assert_eq!(queue.len(), 1, "at +{}: one contact waiting", now - NOW);
-            let p = queue.pop().unwrap();
-            assert_eq!(
-                (p.legs, p.attempts),
-                (owed, 0),
-                "at +{}: nothing spent",
-                now - NOW
-            );
-            p
+        let waiting = || {
+            let queue = engine_lock(&engine).take_pending_uploads();
+            let mut owing: Vec<(String, u8, i64)> = queue
+                .iter()
+                .map(|p| (p.rec.call.clone(), p.attempts, p.retry_after_unix))
+                .collect();
+            owing.sort();
+            for p in queue {
+                engine_lock(&engine).requeue_upload_at(
+                    p.rec,
+                    p.legs,
+                    p.attempts,
+                    p.retry_after_unix,
+                    p.origin,
+                );
+            }
+            owing
         };
-        trip(&mut gate, log("K1ACL"), NOW);
-        assert_eq!(
-            thread_keyring_reads(),
-            [HRDLOG_KEYCHAIN_USER],
-            "WRL, after it, read nothing"
+        // Locked for most of an hour: the wait has grown long.
+        let mut now = NOW;
+        while now < NOW + 3000 {
+            tick(&mut gate, now, false);
+            now += 2;
+        }
+        let before = waiting();
+        assert_eq!(before.len(), 3, "premise: all three wait");
+        let due = before[0].2;
+        assert!(
+            due - now > 300,
+            "premise: a long wait is left ({} s)",
+            due - now
         );
-        let p = waiting(NOW);
-        assert_eq!(p.retry_after_unix, NOW + KEYRING_WAIT_SECS);
-        assert_eq!(gate.until, NOW + KEYRING_WAIT_SECS);
-        assert_eq!(gate.announced, owed, "said, once");
-        // The next ask is let go again and the read refused again: the wait doubles.
-        let at = NOW + KEYRING_WAIT_SECS;
-        trip(&mut gate, p, at);
-        let p = waiting(at);
-        assert_eq!(p.retry_after_unix, at + 2 * KEYRING_WAIT_SECS);
-        assert_eq!(thread_keyring_reads().len(), 2, "one read an ask");
-        // HRDLog's read answers now (no code after all): the upload read its keys, the spell
-        // is over, and the next refusal waits a minute.
-        with_thread_keyring(&[]);
-        let at = at + 2 * KEYRING_WAIT_SECS;
-        trip(&mut gate, p, at);
+        // Unlocked, and a key is read elsewhere. A WRL upload that goes now stops short of the
+        // service, as if it had been sent.
+        with_thread_keyring(&[(WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+        LEG_STOPPED.with(|s| s.set(legs::WRL));
+        tick(&mut gate, now, true);
+        LEG_STOPPED.with(|s| s.set(0));
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
+        let after = waiting();
+        assert!(
+            after.iter().all(|(call, _, _)| call != "K1NOW"),
+            "the live contact went at once, {} s before its old time: {after:?}",
+            due - now
+        );
         assert_eq!(
-            thread_keyring_reads(),
-            [HRDLOG_KEYCHAIN_USER, WRL_KEYCHAIN_USER]
+            after.len(),
+            2,
+            "the catch-up is put back in line: {after:?}"
+        );
+        assert!(after.iter().all(|&(_, n, _)| n == 0), "unspent: {after:?}");
+        assert_eq!(
+            after[1].2 - after[0].2,
+            tempo_app::engine::CATCHUP_UPLOAD_SPACING_SECS,
+            "one spacing apart: {after:?}"
         );
         let _ = engine_lock(&engine).take_pending_uploads();
-        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None)]);
-        let at = at + 2;
-        trip(&mut gate, log("K2ACL"), at);
-        assert_eq!(gate.until, at + KEYRING_WAIT_SECS, "back to a minute");
-        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
+    }
+
+    /// The line for one key the keyring would not give names the service and says what to do,
+    /// and never calls the keyring locked.
+    #[test]
+    fn one_refused_key_is_named_and_not_called_a_locked_keyring() {
+        let line = keyring_key_refused_line("HRDLog.net");
+        assert!(line.contains("HRDLog.net key"), "{line}");
+        assert!(line.contains("allow Nexus"), "{line}");
+        assert!(!line.contains("locked"), "{line}");
+        assert_eq!(
+            keyring_wait_part("HRDLog", true),
+            "HRDLog key could not be read from the keyring"
+        );
+        assert!(keyring_wait_part("HRDLog", false).contains("waits for the keyring"));
     }
 
     /// More than one key for a service is a keyring matter, like a locked one: a push that met it
