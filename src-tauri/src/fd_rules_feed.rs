@@ -1708,6 +1708,28 @@ mod tests {
         );
     }
 
+    /// The same failure with no older signature on disk (an earlier unkeyed build kept an
+    /// unsigned file, which is every install upgrading to a keyed build): the newer signature is
+    /// removed rather than left beside the older file, and the older file is untouched. The next
+    /// start refuses the unsigned file and uses the bundled rules, never an unverified file.
+    #[test]
+    fn a_file_not_saved_with_no_older_signature_removes_the_new_one() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let n = AtomicUsize::new(0);
+        std::fs::write(file_path(&d), FILE).unwrap();
+        assert!(!sig_path(&d).exists());
+
+        let newer = FILE.replace("\"rulesets\"", "\"rulesets\" ");
+        let tmp = file_path(&d).with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::create_dir_all(tmp.join("x")).unwrap();
+        let got = run(&d, &k.public(), &newer, Some(k.sign(newer.as_bytes())), &n);
+        assert!(matches!(got, Err(Refused::InUseNotKept(_))), "{got:?}");
+        assert!(!sig_path(&d).exists(), "the new signature is removed");
+        assert_eq!(std::fs::read_to_string(file_path(&d)).unwrap(), FILE);
+        assert!(startup_text(&d, &k.public()).is_err());
+    }
+
     /// What the two requests carry, which the privacy sentence in Settings and the guide states:
     /// no User-Agent, no cookie, nothing about the station or this copy of Nexus; the file's
     /// request also sends back the kept file's ETag. A header added to either fails here first,
