@@ -35133,9 +35133,12 @@ contact yourself."
             self.flex_tune.is_some() && self.tx_allowed() && !self.tune_allowed();
         s.radio.tune_tone_refused = self.tx_allowed() && !self.tune_tone_allowed();
         // PTT Method VOX sends no key (`Rig::key` under `PttMode::Vox`); TCI keys through the SDR
-        // program whatever it says (the radio loop's `keys_through_the_tci_client`).
+        // program whatever it says (the radio loop's `keys_through_the_tci_client`). With this
+        // computer's microphone the press plays the operator's voice ([`Self::set_ptt`] arms it on
+        // the same predicate), and VOX keys on that, so there is nothing to say.
         s.radio.ptt_vox = self.settings.ptt_method == "vox"
-            && !crate::settings::rig_conn_is_tci(&self.settings.rig_conn);
+            && !crate::settings::rig_conn_is_tci(&self.settings.rig_conn)
+            && !self.pc_mic_wanted();
         s.radio.tune_over_refused = self.app.radio.transmitting
             && self
                 .tune_over_refused_at
@@ -47287,6 +47290,19 @@ mod tests {
         assert!(
             !e.snapshot().radio.ptt_vox,
             "TCI keys through the SDR program"
+        );
+        // This computer's microphone: the press plays the operator's voice to the radio, and VOX
+        // keys on it, so there is nothing to say. Only in Phone, where the press uses it.
+        e.settings.rig_conn = String::new();
+        e.settings.pc_mic = true;
+        assert!(
+            e.snapshot().radio.ptt_vox,
+            "CONTROL: the switch alone, outside Phone, feeds no press"
+        );
+        e.set_operating_mode("phone", false);
+        assert!(
+            !e.snapshot().radio.ptt_vox,
+            "this computer's microphone: VOX keys on the voice Nexus plays"
         );
     }
 
