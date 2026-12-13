@@ -178,6 +178,7 @@ jobs:
     # validation, so a branch's seed is never signed or published.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: rules-publish
     permissions:
       contents: write # publish the rolling Release asset
     steps:
