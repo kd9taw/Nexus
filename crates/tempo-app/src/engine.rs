@@ -18373,8 +18373,10 @@ impl Engine {
     /// Illinois QSO Party built an ARRL Field Day club log in silence — every merged row
     /// lost its county, CW and RTTY with one station counted as two contacts, a mobile's
     /// new county counted as a dupe, and the club file was headed `CONTEST: ARRL-FD`. The
-    /// UI says why it is refused from the same settings (`clubSyncRefusal` in
-    /// `ui/src/fdEvent.ts`).
+    /// UI says why from the same settings and the station's own answer for the contest
+    /// (`clubSyncRefusal` in `ui/src/fdEvent.ts` reads each row's `club_refusal`, which
+    /// [`crate::contest_table`] takes from [`crate::fdevent::club_refusal`]). A contest
+    /// too new for this build has no such answer: the picker greys its row instead.
     pub fn fd_sync_enabled(&self) -> bool {
         (self.settings.fd_host_enable || !self.settings.fd_join_addr.trim().is_empty())
             && self.club_sync_refusal().is_none()

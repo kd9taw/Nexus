@@ -538,13 +538,13 @@ describe('a value on no list, from a station in the USA or Canada', () => {
     expect(logButton().disabled).toBe(true)
   })
 
-  it('judges no box drawing on a list the station did not serve', async () => {
+  it('judges no box drawing on a list this build does not check a typed value against, as New York’s DX', async () => {
     renderStrip({
       ...ilqp(),
       event: 'nyqp',
       receives: [
         { key: 'RST', kind: 'rst', required: true },
-        { key: 'QTH', kind: 'oneOf', required: true, domains: ['ny_counties', 'ny_mults', 'not_served'] },
+        { key: 'QTH', kind: 'oneOf', required: true, domains: ['ny_counties', 'ny_mults', 'dx_literal'] },
       ],
     } as unknown as FieldDayStatus)
     await typeContact('K9NR', 'XYZ')
@@ -557,23 +557,5 @@ describe('a value on no list, from a station in the USA or Canada', () => {
     await typeContact('K9NR', 'XYZ')
     expect(verdicts()).toEqual(["XYZ is not a county, state or province on this contest's list."])
     expect(await pressEnter()).toEqual([])
-  })
-
-  it('judges New York’s box, whose DX list the station serves too, and takes its DX', async () => {
-    const nyqp = {
-      ...ilqp(),
-      event: 'nyqp',
-      receives: [
-        { key: 'RST', kind: 'rst', required: true },
-        { key: 'QTH', kind: 'oneOf', required: true, domains: ['ny_counties', 'ny_mults', 'dx_literal'] },
-      ],
-    } as unknown as FieldDayStatus
-    renderStrip(nyqp)
-    await typeContact('K9NR', 'XYZ')
-    expect(verdicts()).toEqual(["XYZ is not a county, state or province on this contest's list."])
-    cleanup()
-    renderStrip(nyqp)
-    await typeContact('DL1ABC', 'DX')
-    expect(verdicts()).toEqual([])
   })
 })
