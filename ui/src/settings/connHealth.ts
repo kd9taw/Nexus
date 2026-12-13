@@ -13,7 +13,10 @@
 import type { CredStatus } from '../types'
 import { displayDate } from '../features/dateFormat'
 
-/** The ten states a connector row can be in.
+/** The eleven states a connector row can be in.
+ *  - `notAllowed` — the keyring refused this key for a whole day, so Nexus stopped asking for it
+ *                (no read, no prompt) until the operator saves or tests it, switches the
+ *                service off and on, or restarts Nexus (red)
  *  - `unreadable` — the keyring refused this one key while other keys read fine (on a Mac,
  *                "Deny" for that item) (red); never `locked`, which the Connections log beside
  *                it contradicts, and never `none`: the item is there
@@ -29,12 +32,14 @@ import { displayDate } from '../features/dateFormat'
  *  - `working` — an upload got through, and nothing has failed since (green)
  *  - `lookup`  — lookup-only; it never uploads, so it cannot be behind (grey)
  *  - `idle`    — stored, enabled, and never once verified (amber) */
-export type ConnState = 'unreadable' | 'locked' | 'lockedQuiet' | 'none' | 'paused' | 'failing' | 'off' | 'working' | 'lookup' | 'idle'
+export type ConnState = 'notAllowed' | 'unreadable' | 'locked' | 'lockedQuiet' | 'none' | 'paused' | 'failing' | 'off' | 'working' | 'lookup' | 'idle'
 
 /** Which state a row is in. The ORDER is the design:
  *
- *  0. A keyring that cannot be read beats everything: nothing below can be told, and `stored`
- *     is false only because the key could not be seen. Red for a service the operator set up;
+ *  0. A key Nexus stopped asking for beats everything: nothing reads it until the operator acts,
+ *     and the row says what to do. After it, a keyring that cannot be read beats everything
+ *     else: nothing below can be told, and `stored` is false only because the key could not be
+ *     seen. Red for a service the operator set up;
  *     grey for one with no sign of it outside the keyring (a red row nobody configured is noise),
  *     but never `none` — RepeaterBook's token, Winlink's password or a key whose upload is off
  *     may well be there, and "no credential" would send the operator to enter it again. A key
@@ -58,6 +63,7 @@ export type ConnState = 'unreadable' | 'locked' | 'lockedQuiet' | 'none' | 'paus
  *     degradation. "No news" is not good news; it is no news.
  */
 export function connState(c: CredStatus): ConnState {
+  if (c.keyNotAllowed) return 'notAllowed'
   if (c.keyringUnavailable) return c.keyUnreadable ? 'unreadable' : c.configured ? 'locked' : 'lockedQuiet'
   if (!c.stored) return 'none'
   if (c.paused) return 'paused'
@@ -78,6 +84,7 @@ export function dotClass(s: ConnState): 'on' | 'bad' | 'warn' | 'off' {
   switch (s) {
     case 'working':
       return 'on'
+    case 'notAllowed':
     case 'unreadable':
     case 'locked':
     case 'failing':
@@ -93,6 +100,8 @@ export function dotClass(s: ConnState): 'on' | 'bad' | 'warn' | 'off' {
 /** The words beside the dot. Plain, and each says what to DO where there is something. */
 export function stateLabel(s: ConnState): string {
   switch (s) {
+    case 'notAllowed':
+      return 'key not allowed: allow it in Settings'
     case 'unreadable':
       return 'key could not be read from the keyring'
     case 'locked':

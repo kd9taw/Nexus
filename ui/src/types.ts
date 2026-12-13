@@ -4273,6 +4273,10 @@ export interface CredStatus {
    *  refusal (on a Mac, "Deny" for it), not a locked keyring. Set only with `keyringUnavailable`.
    *  Absent from an older backend. */
   keyUnreadable?: boolean
+  /** Nexus stopped asking the keyring for this key after a day of refusals, until the operator
+   *  saves or tests it, switches the service off and on, or restarts Nexus. Absent from an older
+   *  backend. */
+  keyNotAllowed?: boolean
   /** The operator set this service up, as far as can be told without the keyring (a username,
    *  email or address, or its upload switched on). A locked keyring turns only such a row red.
    *  Always false for RepeaterBook and Winlink, which keep nothing outside the keyring. */

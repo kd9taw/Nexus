@@ -75,6 +75,23 @@ describe('connState covers every row a connector can be in', () => {
     expect(connState(cred({ stored: false, keyringUnavailable: true, keyUnreadable: false, configured: true }))).toBe('locked')
   })
 
+  it('a key Nexus stopped asking for says so, and what to do, before anything else', () => {
+    // After a day of refusals the upload worker stops reading the key until the operator acts;
+    // Settings does not read it either, so the row must not fall back to "keyring locked".
+    for (const row of [
+      cred({ stored: false, keyringUnavailable: true, keyUnreadable: true, keyNotAllowed: true, configured: true }),
+      cred({ stored: false, keyringUnavailable: true, keyNotAllowed: true }),
+      cred({ stored: true, keyNotAllowed: true, lastSuccessUnix: 100 }),
+    ]) {
+      const s = connState(row)
+      expect(s).toBe('notAllowed')
+      expect(stateLabel(s)).toBe('key not allowed: allow it in Settings')
+      expect(dotClass(s)).toBe('bad')
+    }
+    // CONTROL: without it the row is what it was.
+    expect(connState(cred({ stored: false, keyringUnavailable: true, keyUnreadable: true, keyNotAllowed: false }))).toBe('unreadable')
+  })
+
   it('a kill-switch beats a stale success', () => {
     expect(connState(cred({ paused: true, lastSuccessUnix: 100 }))).toBe('paused')
   })

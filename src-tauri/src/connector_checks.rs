@@ -115,6 +115,8 @@ fn lotw_test(username: &str, password: &str, fetch: Fetch<'_, String>) -> Result
 
 #[tauri::command]
 pub(crate) async fn eqsl_test_connection(state: State<'_, SharedEngine>) -> Result<String, String> {
+    // The operator acted on this key: one Nexus stopped asking for is asked for again.
+    crate::allow_key_again(tempo_app::engine::upload_legs::EQSL);
     let engine = state.inner().clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
         // Read as `download_eqsl_report_impl` and `eqsl_push_qso_impl` read them.
@@ -181,6 +183,8 @@ fn eqsl_test(
 pub(crate) async fn clublog_test_connection(
     state: State<'_, SharedEngine>,
 ) -> Result<String, String> {
+    // The operator acted on this key: one Nexus stopped asking for is asked for again.
+    crate::allow_key_again(tempo_app::engine::upload_legs::CLUBLOG);
     let engine = state.inner().clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
         // ClubLog asks a program to stop sending credentials it has refused until the operator
