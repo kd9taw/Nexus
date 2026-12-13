@@ -187,6 +187,8 @@ const MIGRATED = [
   'features/catDetail.ts',
   // The one-window radio refusal in the operator's language (its English is the backend's, matched, never shown).
   'radioRefusal.ts',
+  // PTT Method VOX keys nothing, said on a Phone PTT press (2026-12-11), born migrated.
+  'voxNotice.ts',
   // The saved keys held back until the operator confirms them (2026-10-28), born migrated.
   'components/KeyConfirmBanner.tsx',
   // This computer ▸ Audio (2026-10-08), born migrated: a driving computer's headset.
