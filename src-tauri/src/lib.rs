@@ -86208,23 +86208,26 @@ mod keyring_locked_tests {
     /// again if Nexus had stopped: each names the leg it stands for.
     #[test]
     fn saving_or_testing_a_key_asks_for_it_again() {
-        let body = |src: &str, head: &str| -> String {
-            let at = src.find(head).unwrap_or_else(|| panic!("{head}"));
+        // By name, never as the literal `fn <name>(`: other tests find a command by that needle in
+        // this file, and a copy of it here would be found too.
+        let body = |src: &str, name: &str| -> String {
+            let head = format!("fn {name}(");
+            let at = src.find(&head).unwrap_or_else(|| panic!("{head}"));
             src[at..].lines().take(12).collect::<Vec<_>>().join("\n")
         };
         let lib = include_str!("lib.rs");
         let checks = include_str!("connector_checks.rs");
         for (src, head, leg) in [
-            (lib, "fn set_qrz_logbook_key_with(", "QRZ"),
-            (lib, "fn set_station_profile_qrz_key_on(", "QRZ"),
-            (lib, "fn set_eqsl_password(", "EQSL"),
-            (lib, "fn set_clublog_password(", "CLUBLOG"),
-            (lib, "fn set_hrdlog_code(", "HRDLOG"),
-            (lib, "async fn set_wrl_key(", "WRL"),
-            (lib, "fn set_cloudlog_key(", "CLOUDLOG"),
-            (lib, "async fn qrz_test_connection(", "QRZ"),
-            (checks, "async fn eqsl_test_connection(", "EQSL"),
-            (checks, "async fn clublog_test_connection(", "CLUBLOG"),
+            (lib, "set_qrz_logbook_key_with", "QRZ"),
+            (lib, "set_station_profile_qrz_key_on", "QRZ"),
+            (lib, "set_eqsl_password", "EQSL"),
+            (lib, "set_clublog_password", "CLUBLOG"),
+            (lib, "set_hrdlog_code", "HRDLOG"),
+            (lib, "set_wrl_key", "WRL"),
+            (lib, "set_cloudlog_key", "CLOUDLOG"),
+            (lib, "qrz_test_connection", "QRZ"),
+            (checks, "eqsl_test_connection", "EQSL"),
+            (checks, "clublog_test_connection", "CLUBLOG"),
         ] {
             let b = body(src, head);
             assert!(
@@ -86235,7 +86238,7 @@ mod keyring_locked_tests {
             );
         }
         // CONTROL: a command that does not is caught.
-        assert!(!body(lib, "fn set_lotw_password(").contains("allow_key_again("));
+        assert!(!body(lib, "set_lotw_password").contains("allow_key_again("));
     }
 
     /// The line for one key the keyring would not give names the service and says what to do,
