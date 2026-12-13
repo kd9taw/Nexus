@@ -72,7 +72,7 @@ use tempo_core::fd_rules::{LiveInstall, LiveRefusal};
 /// and the button downloads the file unsigned from the site, keeps it and applies it at the next
 /// start. Signing, the automatic check and putting a file in use at once all switch on with the
 /// key. No release is published with it empty: release.yml's `rules-key` job refuses it.
-pub(crate) const PUBLIC_KEY: &str = "";
+pub(crate) const PUBLIC_KEY: &str = "RWQSWHn13Y3tQHarvR24j1JeYscsH5fHQB1yiKCdq5M4brNtsF6qHsJ5";
 
 /// Where a build with no key fetches the file, as every build before signing did (the site
 /// redirects it to the published copy).
