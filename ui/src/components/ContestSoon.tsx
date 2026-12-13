@@ -16,7 +16,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { t } from '../i18n'
 import { zonePair } from '../features/zoneTime'
 import { contestWindows, getSnapshot, type ContestWindow } from '../api'
-import { CONTESTS, contestName } from '../fdEvent'
+import { contestName } from '../fdEvent'
+import { contestEntries } from '../features/contestTable'
 
 const DAY = 86_400
 /** How far ahead a contest counts as "this week": first in the pick list, and the quiet line. */
@@ -33,7 +34,7 @@ export function contestStamp(unix: number): string {
 /** The contest this week, for the quiet line: the soonest one on the picker that STARTS within seven
  *  days of `now` — not one already running, nor one further off. Null when there is none. */
 export function contestSoon(windows: readonly ContestWindow[], now: number): ContestWindow | null {
-  const offered = new Set(CONTESTS.map((c) => c.id))
+  const offered = new Set(contestEntries().filter((c) => !c.needsBuild).map((c) => c.id))
   const soon = windows
     .filter((w) => offered.has(w.id) && w.startUnix > now && w.startUnix - now <= SOON_SECS)
     .sort((a, b) => a.startUnix - b.startUnix)

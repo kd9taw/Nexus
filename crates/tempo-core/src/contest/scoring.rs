@@ -264,8 +264,8 @@ fn canonical_mult_value(raw: &str, domain: Option<&str>) -> String {
 /// is. Keyed by DOMAIN: in CQ WW RTTY's list `NF` and `LB` are two multipliers, and every other
 /// list carries one spelling of each province.
 ///
-/// The multiplier board folds its cells by the same table (`ui/src/features/contestDomains.ts`),
-/// held to this one by a test below.
+/// The multiplier board folds its cells by this very table: the station serves each list's pairs
+/// with it (`tempo_app::contest_table`, the `same` of a served domain).
 const SAME_PROVINCE: &[(&str, &str, &str)] = &[("il_mults", "NL", "NF"), ("il_mults", "PE", "PEI")];
 
 /// The spelling a code of `domain` counts as when [`SAME_PROVINCE`] names it another one, so a
@@ -1427,46 +1427,6 @@ mod tests {
         ] {
             assert_eq!(FD_POINTS.for_mode(m), want, "mode {m:?}");
         }
-    }
-
-    /// ⭐ **The board folds the cells the scorer folds**: `ui/src/features/contestDomains.ts`
-    /// lights and counts one province under either spelling by its own table, which must be
-    /// this one ([`SAME_PROVINCE`]), or the board and the claimed score disagree.
-    #[test]
-    fn the_boards_province_spellings_are_the_scorers() {
-        let ts = include_str!("../../../../ui/src/features/contestDomains.ts");
-        let decl = "const IL_MULTS_SAME: Record<string, string> = {";
-        let start = ts
-            .find(decl)
-            .expect("contestDomains.ts declares IL_MULTS_SAME")
-            + decl.len();
-        let body = &ts[start..start + ts[start..].find('}').expect("the table closes")];
-        let mut board: Vec<(String, String)> = body
-            .split(',')
-            .filter(|kv| !kv.trim().is_empty())
-            .map(|kv| {
-                let (k, v) = kv.split_once(':').expect("code: 'code'");
-                (
-                    k.trim().to_string(),
-                    v.trim().trim_matches('\'').to_string(),
-                )
-            })
-            .collect();
-        board.sort();
-        assert_eq!(
-            board.len(),
-            2,
-            "parsed {board:?} — the parser is broken, not the mirror"
-        );
-        let mut scorer: Vec<(String, String)> = SAME_PROVINCE
-            .iter()
-            .filter(|(d, _, _)| *d == "il_mults")
-            .map(|(_, a, b)| (a.to_string(), b.to_string()))
-            .collect();
-        scorer.sort();
-        assert_eq!(board, scorer);
-        // …and the board's ILQP list is the one that carries it.
-        assert_eq!(ts.matches("same: IL_MULTS_SAME").count(), 1);
     }
 
     /// An empty log scores zero rather than the power tier — `0 × 5` is still 0, but a

@@ -19,7 +19,7 @@ const SS: ContestFieldSpec[] = [
   { key: 'NR', kind: 'serial', required: true, adif: 'SRX' },
   { key: 'PREC', kind: 'pattern', required: true },
   { key: 'CK', kind: 'pattern', required: true },
-  // Sweepstakes' own section list is not one the UI holds: the strip cannot check it.
+  // Sweepstakes' own section list, as the station serves it (with the rest of the contest table).
   { key: 'SEC', kind: 'enum', required: true, domain: 'ss_sections', domains: ['ss_sections'], adif: 'ARRL_SECT' },
 ]
 
@@ -64,7 +64,9 @@ describe('what call history may fill', () => {
     expect(historyFill('DL1ABC', CQWW, ww, 'cqww_cw')).toEqual({ ZN: '14' })
     expect(historyFill('JA1XYZ', CQWW, ww, 'cqww_cw')).toEqual({})
     const ss = file('arrlss_cw', { K5ZD: { CK: '71', Sect: 'NH', Exch1: 'A' } })
-    expect(historyFill('K5ZD', SS, ss, 'arrlss_cw')).toEqual({})
+    // Sweepstakes: the section only — its list is the station's like every other — and never the
+    // check or the precedence beside it.
+    expect(historyFill('K5ZD', SS, ss, 'arrlss_cw')).toEqual({ SEC: 'NH' })
   })
 
   it('uses a file only for the contest it was imported for, and never for a station on the move', () => {

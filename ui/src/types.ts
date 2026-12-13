@@ -5140,6 +5140,10 @@ export interface ContestFieldSpec {
    *  has none, because its free-text arm accepts what no domain holds); this is what the
    *  strip SUGGESTS from, which is how "Cook" can offer the county code COOK. */
   domains?: string[]
+  /** A `oneOf` with a free-text arm: `domains` is not every value it takes (the Texas and
+   *  Tennessee QSO Parties list their counties only, and everyone else sends a state, a province
+   *  or a country through that arm). Absent for every other slot. */
+  open?: boolean
   /** For a `number` slot, its inclusive bounds — a CQ zone is 1–40. Absent for every other
    *  kind, and a number slot without them gets the non-blank test only. */
   min?: number

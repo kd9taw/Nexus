@@ -42,7 +42,7 @@ import { t } from '../i18n'
 import type { FdMergeReport, Settings } from '../types'
 import type { FdRulesetDto } from '../api'
 import { exportLog, fdMergeToGeneral, saveTextToDownloads, setUnassistedMode } from '../api'
-import { CONTESTS, contestFileStem, contestName } from '../fdEvent'
+import { contestFileStem, contestName, contestSubmit } from '../fdEvent'
 import { cabrilloLineWords, READ_AS_THE_SESSION_STARTS } from '../features/contestStart'
 import { isStreamInput } from '../remote-native/stream-input'
 import { pushToast } from '../toast'
@@ -124,9 +124,9 @@ const FIXABLE: Record<string, { key: keyof Settings; list?: keyof NonNullable<Co
   'CATEGORY-TRANSMITTER': { key: 'contestCategoryTransmitter', list: 'transmitterCategories' },
 }
 
-/** Where the sponsor takes the log, if the menu knows: a page or an address, shown to copy. */
+/** Where the sponsor takes the log, if the rules file says: a page or an address, shown to copy. */
 export function contestSubmitAddress(event: string | undefined): string | null {
-  return CONTESTS.find((c) => c.id === (event || 'arrlfd'))?.submit ?? null
+  return contestSubmit(event)
 }
 
 /** What to offer, from the settings the station holds now and the engine's note in them, and the

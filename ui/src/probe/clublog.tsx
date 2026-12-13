@@ -9,6 +9,8 @@
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
+import { reloadContestTable } from '../features/contestTable'
+import { contestTableAnswers } from './contestTableAnswers'
 import { ContestView } from '../components/ContestView'
 import { DetachedPanel } from '../DetachedPanel'
 import { useViewport } from '../useViewport'
@@ -100,6 +102,7 @@ document.documentElement.setAttribute('data-theme', params.get('theme') === 'lig
 localStorage.clear()
 
 const answers: Record<string, () => unknown> = {
+  ...contestTableAnswers,
   get_snapshot: () => snapshot,
   get_settings: () => ({ ...settings, fdActive: true, fdEvent: 'ilqp', fdJoinAddr: '192.168.1.10', fdPositionId: posid(1) }),
   fd_club_log_newest: () => ({ total: 4321, rows }),
@@ -131,4 +134,5 @@ function Contest() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(popout ? <DetachedPanel panel="fdclub" /> : <Contest />)
+// The contest names and value lists are the station's: read them first, as the app does at launch.
+void reloadContestTable().then(() => createRoot(document.getElementById('root')!).render(popout ? <DetachedPanel panel="fdclub" /> : <Contest />))

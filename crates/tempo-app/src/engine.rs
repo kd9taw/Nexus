@@ -18090,8 +18090,8 @@ impl Engine {
     }
 
     /// ⭐ **Why club sync cannot run the contest the picker names, or `None` when it
-    /// can** — the one predicate the host, the position and (mirrored by contest,
-    /// `clubSyncRefusal` in `ui/src/fdEvent.ts`) the screen all answer from.
+    /// can** — the one predicate the host and the position answer from; the screen reads the
+    /// same per-contest answer from the contest list (`crate::contest_table`).
     ///
     /// The club log reads every rule from the contest's ruleset
     /// ([`crate::fdevent::ClubLog`]), so the only contests refused are the ones whose
@@ -18099,6 +18099,8 @@ impl Engine {
     /// a serial-number exchange, or a sponsor template with a transmitter column. A
     /// contest this build's rules table does not carry is refused too: there is no
     /// ruleset to run, and `set_mode`'s Field Day fallback is not one a club may take.
+    /// So is one the rules file says needs a newer Nexus, which `set_mode` will not start
+    /// either ([`crate::contest_table::needs_newer`]).
     pub fn club_sync_refusal(&self) -> Option<crate::fdevent::ClubRefusal> {
         self.club_sync_refusal_reason().err()
     }
@@ -18111,6 +18113,9 @@ impl Engine {
         let id = self.fd_club_contest();
         let rs = tempo_core::fd_rules::ruleset_by_id(&id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
             .ok_or(crate::fdevent::ClubRefusal::NoRuleset)?;
+        if rs.too_new().is_some() {
+            return Err(crate::fdevent::ClubRefusal::NeedsNewer);
+        }
         match crate::fdevent::club_refusal(rs) {
             Some(why) => Err(why),
             None => Ok(rs),
@@ -18215,11 +18220,21 @@ impl Engine {
     /// that could neither score nor export is not one to start collecting rows into.
     pub fn fd_host_start(&mut self, journal_path: PathBuf) -> std::io::Result<()> {
         let rs = self.club_sync_refusal_reason().map_err(|why| {
-            std::io::Error::other(format!(
-                "club sync cannot run {}: {}",
-                crate::fdevent::contest_name(&self.fd_club_contest()),
-                why.sentence()
-            ))
+            // A contest this build is too old for is refused in the words `set_mode` uses,
+            // which name the contest and the version to update to.
+            let needs_newer = tempo_core::fd_rules::ruleset_by_id(
+                &self.fd_club_contest(),
+                tempo_core::fd_rules::CURRENT_RULES_YEAR,
+            )
+            .and_then(crate::contest_table::needs_newer);
+            std::io::Error::other(match (why, needs_newer) {
+                (crate::fdevent::ClubRefusal::NeedsNewer, Some(sentence)) => sentence,
+                _ => format!(
+                    "club sync cannot run {}: {}",
+                    crate::fdevent::contest_name(&self.fd_club_contest()),
+                    why.sentence()
+                ),
+            })
         })?;
         let name = if self.settings.fd_event_name.trim().is_empty() {
             // An unnamed event still needs an on-air label for the beacon.
@@ -18358,8 +18373,10 @@ impl Engine {
     /// Illinois QSO Party built an ARRL Field Day club log in silence — every merged row
     /// lost its county, CW and RTTY with one station counted as two contacts, a mobile's
     /// new county counted as a dupe, and the club file was headed `CONTEST: ARRL-FD`. The
-    /// UI says why it is refused from the same settings (`clubSyncRefusal` in
-    /// `ui/src/fdEvent.ts`).
+    /// UI says why from the same settings and the station's own answer for the contest
+    /// (`clubSyncRefusal` in `ui/src/fdEvent.ts` reads each row's `club_refusal`, which
+    /// [`crate::contest_table`] takes from [`crate::fdevent::club_refusal`]). A contest
+    /// too new for this build has no such answer: the picker greys its row instead.
     pub fn fd_sync_enabled(&self) -> bool {
         (self.settings.fd_host_enable || !self.settings.fd_join_addr.trim().is_empty())
             && self.club_sync_refusal().is_none()
@@ -21674,6 +21691,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
                     self.settings.fd_event.trim(),
                     tempo_core::fd_rules::CURRENT_RULES_YEAR,
                 ) {
+                    // ⚠️ **A contest this build is too old for REFUSES** (its rules-file `meta`
+                    // names a newer `since_build`): it may lean on a building block this build
+                    // lacks, and half-running it is worse than the picker's greyed row.
+                    Some(rs) if rs.too_new().is_some() => {
+                        return Err(crate::contest_table::needs_newer(rs).unwrap_or_default());
+                    }
                     Some(rs) => ContestSession::for_ruleset(rs, &self.contest_station_data())?,
                     None if crate::custom_contests::is_custom_id(&self.settings.fd_event) => {
                         return Err(crate::custom_contests::not_installed(

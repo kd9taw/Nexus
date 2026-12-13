@@ -1,5 +1,6 @@
 import { afterEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
+import contestTable from './features/__fixtures__/contest-table.json'
 
 /** Vitest setup — runs before every test file.
  *
@@ -111,6 +112,11 @@ for (const name of ['localStorage', 'sessionStorage'] as const) {
  *  under every test file's `vi.mock`. */
 const moduleResets = new Set<() => void>()
 ;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets = moduleResets
+
+/** THE STATION'S CONTEST TABLE, as it answers for the bundled rules file: `features/contestTable`
+ *  starts from it in every test file, and again after every test. Data only, so importing it here
+ *  loads no module a test file mocks. */
+;(globalThis as { __nexusContestTable?: unknown }).__nexusContestTable = contestTable
 afterEach(() => {
   for (const reset of moduleResets) reset()
 })

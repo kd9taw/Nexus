@@ -1,27 +1,31 @@
 // @vitest-environment jsdom
 //
 // POWER SENT, WHERE AN EXCHANGE CARRIES IT. Settings ▸ Contesting ▸ Your station data shows the
-// box only for a contest in `CONTESTS_SENDING_POWER`, which is empty in this release because no
-// shipped contest sends the station's power (`SettingsPanel.contestgroups.test.tsx` reads every
-// contest off the panel; `fd_rules.rs` holds the list to the rules seed). This file is the other
+// box only for a contest whose exchange sends it (the station's `sendsPower`), which is none in this
+// release because no shipped contest sends the station's power (`SettingsPanel.contestgroups.test.tsx`
+// reads every contest off the panel; `contest_table.rs` reads it off each ruleset). This file is the other
 // direction, the one the shipped list cannot show: with a contest on the list, the box is there for
 // that contest and for no other, and what is typed in it is saved and comes back.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
-import { CONTESTS } from '../fdEvent'
+import { contestEntries, setContestTable, type ContestDomainList } from '../features/contestTable'
+import table from '../features/__fixtures__/contest-table.json'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import { pickContest } from './__fixtures__/pickContest'
 
 vi.setConfig({ testTimeout: 15_000 })
 
-// The California QSO Party as if its exchange sent the station's power. Any contest would do; one
-// that is not a Field Day shows that nothing else about the pick decides it.
-vi.mock('../fdEvent', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  CONTESTS_SENDING_POWER: ['cqp'],
-}))
+// The California QSO Party as if its exchange sent the station's power (the station's own answer,
+// `sendsPower`, made true for it). Any contest would do; one that is not a Field Day shows that
+// nothing else about the pick decides it. The suite puts the real table back after each test.
+beforeEach(() => {
+  setContestTable(
+    contestEntries().map((c) => (c.id === 'cqp' ? { ...c, sendsPower: true } : c)),
+    table.domains as ContestDomainList[],
+  )
+})
 
 const api = vi.hoisted(() => {
   const spies: Record<string, ReturnType<typeof vi.fn>> = {}
@@ -110,7 +114,7 @@ describe('a contest whose exchange sends the station\'s power', () => {
     await openContesting()
     await screen.findByRole('group', { name: 'What you are operating' })
     const shown: string[] = []
-    for (const c of CONTESTS) {
+    for (const c of contestEntries()) {
       pickContest(c.name)
       if (powerSent()) shown.push(c.id)
     }

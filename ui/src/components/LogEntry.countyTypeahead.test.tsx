@@ -538,7 +538,7 @@ describe('a value on no list, from a station in the USA or Canada', () => {
     expect(logButton().disabled).toBe(true)
   })
 
-  it('judges no box drawing on a list this build does not hold, as New York’s DX', async () => {
+  it('judges no box drawing on a list this build does not check a typed value against, as New York’s DX', async () => {
     renderStrip({
       ...ilqp(),
       event: 'nyqp',

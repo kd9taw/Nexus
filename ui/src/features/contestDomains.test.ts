@@ -14,8 +14,8 @@ import {
 // A QSO-party county exchange is four letters an operator has to know (JODA, SCLA, MCDN)
 // and the NAME is the part they actually know, so the strip has to accept either. These
 // are the rules that decides: what is offered, and what a typed name resolves to.
-// Every code and name below is the Illinois QSO Party's own chart, mirrored in
-// `ilqpQth.ts` and guarded against the rules seed by tempo-core.
+// Every code and name below is the Illinois QSO Party's own chart, as the station serves it
+// from the rules file (the suite loads the station's answer, `__fixtures__/contest-table.json`).
 // ---------------------------------------------------------------------------
 
 const COUNTIES = ['il_counties']
@@ -105,7 +105,7 @@ describe('what the type-ahead offers', () => {
   it('offers nothing for an empty box, an unknown domain, or no domain at all', () => {
     expect(domainSuggestions(COUNTIES, '')).toEqual([])
     expect(domainSuggestions(COUNTIES, '   ')).toEqual([])
-    expect(domainSuggestions(['oh_counties'], 'Franklin')).toEqual([])
+    expect(domainSuggestions(['xx_counties'], 'Franklin')).toEqual([])
     expect(domainSuggestions(undefined, 'Cook')).toEqual([])
     expect(domainSuggestions([], 'Cook')).toEqual([])
   })
@@ -210,8 +210,7 @@ describe('what a typed value resolves to', () => {
 
 // ---------------------------------------------------------------------------
 // THE NEW YORK QSO PARTY — the same type-ahead over the sponsor's three-letter county codes
-// and what everyone else sends, mirrored in `nyqpQth.ts` and guarded against the rules seed
-// by tempo-core.
+// and what everyone else sends, as the station serves them from the rules file.
 // ---------------------------------------------------------------------------
 
 const NY_QTH = ['ny_counties', 'ny_mults', 'dx_literal'] // the NYQP exchange slot's three arms
@@ -250,7 +249,9 @@ describe('the NYQP domains', () => {
       expect(resolveDomainValue(NY_QTH, name)).toBeUndefined()
       expect(domainSuggestions(NY_QTH, name).map((v) => v.code)).toEqual(both)
     }
-    // A DX station's `DX` stays exactly as typed.
-    expect(resolveDomainValue(NY_QTH, 'DX')).toBeUndefined()
+    // A DX station's `DX` stays exactly as typed: it is the one value of the station's `dx_literal`
+    // list, and a value that is already a code resolves to itself.
+    expect(resolveDomainValue(NY_QTH, 'DX')).toBe('DX')
+    expect(resolveDomainValue(NY_QTH, 'dx')).toBe('DX')
   })
 })

@@ -9295,6 +9295,7 @@ export const RU: PartialCatalog = {
   "contestSetup.pick.sub": "Соревнования, идущие сейчас или на этой неделе, показаны первыми. Начните печатать для поиска. Время — UTC.",
   "contestPick.search.label": "Поиск соревнований",
   "contestPick.search.placeholder": "Поиск соревнований…",
+  "contestPick.needsBuild": "нужен Nexus {{version}} или новее",
   "contestPick.noMatch": "Нет соревнований по запросу «{{query}}».",
   "contestPick.noMatch.hint": "Соревнование, которого нет в списке, можно создать как своё.",
   "contestSetup.pick.soon": "Идут сейчас или на этой неделе",

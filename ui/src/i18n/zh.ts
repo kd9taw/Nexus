@@ -8742,6 +8742,7 @@ export const ZH: PartialCatalog = {
   "contestSetup.pick.sub": "正在进行或本周举行的排在前面。输入即可搜索。时间为 UTC。",
   "contestPick.search.label": "搜索竞赛",
   "contestPick.search.placeholder": "搜索竞赛…",
+  "contestPick.needsBuild": "需要 Nexus {{version}} 或更高版本",
   "contestPick.noMatch": "没有与“{{query}}”匹配的竞赛。",
   "contestPick.noMatch.hint": "列表中没有的竞赛可以自建。",
   "contestSetup.pick.soon": "正在进行或本周",

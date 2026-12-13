@@ -10862,6 +10862,7 @@ export const FR: PartialCatalog = {
   "contestSetup.pick.sub": "Les concours en cours ou de cette semaine d'abord. Tapez pour chercher. Heures en UTC.",
   "contestPick.search.label": "Chercher un concours",
   "contestPick.search.placeholder": "Chercher un concours…",
+  "contestPick.needsBuild": "nécessite Nexus {{version}} ou plus récent",
   "contestPick.noMatch": "Aucun concours ne correspond à « {{query}} ».",
   "contestPick.noMatch.hint": "Un concours absent de la liste peut être créé comme le vôtre.",
   "contestSetup.pick.soon": "En cours ou cette semaine",

@@ -13,6 +13,7 @@
 
 import { t } from './i18n'
 import { customContest, isCustomId } from './features/customContests'
+import { contestEntry } from './features/contestTable'
 
 export type FdKind = 'arrlfd' | 'wfd'
 
@@ -29,95 +30,31 @@ export const FD_EVENT_NAMES: Record<FdKind, string> = {
   wfd: 'Winter Field Day',
 }
 
-/**
- * ⭐ **Every contest the picker offers, in the order it offers them** — the rules-file
- * event id (`settings.fdEvent`) and the sponsor's own name for the event.
- *
- * ⚠️ INVARIANT — never translated, for the same reason `FD_EVENT_NAMES` is not: an
- * operator enters "Ohio QSO Party", submits a Cabrillo log to it and reads those words
- * on ohqp.org. A translated event name names nothing.
- *
- * ⚠️ **The ids are the rules file's, and this list is a MENU, not a source of truth.**
- * Rust looks each one up through `fd_rules::ruleset_by_id`, which returns `None` for a
- * ruleset a downloaded rules file dropped — so an id here that the data does not carry
- * costs the operator that contest and nothing else. Adding a contest is a rules-file
- * row plus a line here; nothing else in the UI knows a contest by name.
- *
- * `badge` is the mode badge's own form where the short one has a word too wide for the rail
- * (`contestBadgeName`).
- *
- * `submit` is where the sponsor takes the Cabrillo log, its own page or address, read off its site
- * (2026-10-26). The end-of-contest checklist SHOWS it to copy; Nexus never opens it or sends a log
- * anywhere. Absent where the sponsor names none Nexus could read.
- */
-export const CONTESTS: { id: string; name: string; short: string; badge?: string; submit?: string }[] = [
-  { id: 'arrlfd', name: FD_EVENT_NAMES.arrlfd, short: 'Field Day', submit: 'https://field-day.arrl.org/fdentry.php' },
-  { id: 'wfd', name: FD_EVENT_NAMES.wfd, short: 'WFD' },
-  // ⚠️ Sweepstakes is TWO contests, not one with two modes: ARRL runs the CW weekend
-  // and the Phone weekend separately, scores them separately and gives each its own
-  // Cabrillo token. The sponsor's own names, so an operator reads the same words here
-  // and on arrl.org.
-  { id: 'arrlss_cw', name: 'ARRL November Sweepstakes (CW)', short: 'SS CW', submit: 'https://contest-log-submission.arrl.org/' },
-  { id: 'arrlss_ssb', name: 'ARRL November Sweepstakes (Phone)', short: 'SS Phone', submit: 'https://contest-log-submission.arrl.org/' },
-  // ⚠️ ARRL VHF is THREE contests, not one row with three dates. The January running
-  // prices 902/1296 MHz and 2.3 GHz-and-up differently from June and September
-  // (VHF-Rules.pdf v1.2 §5.1 vs §5.2), each running has its own ADIF id and Cabrillo
-  // token, and each is on its own weekend in its own month. ARRL's own current names,
-  // as they appear on the contest calendar.
-  { id: 'arrlvhf_jan', name: 'ARRL January VHF Contest', short: 'January VHF', badge: 'Jan VHF', submit: 'https://contest-log-submission.arrl.org/' },
-  { id: 'arrlvhf_jun', name: 'ARRL June VHF Contest', short: 'June VHF', badge: 'Jun VHF', submit: 'https://contest-log-submission.arrl.org/' },
-  { id: 'arrlvhf_sep', name: 'ARRL September VHF Contest', short: 'September VHF', badge: 'Sep VHF', submit: 'https://contest-log-submission.arrl.org/' },
-  // The ARRL RTTY Roundup, by the name on arrl.org/rtty-roundup. RTTY only: every other mode is
-  // in the rules data's banned list, so a contact in one is logged and scores nothing.
-  { id: 'arrlrtty', name: 'ARRL RTTY Roundup', short: 'RTTY Roundup', badge: 'RTTY RU', submit: 'https://contest-log-submission.arrl.org/' },
-  // The ARRL 10-Meter Contest, by the name on arrl.org/10-meter. CW and phone only: every digital
-  // mode is in the rules data's banned list, so a contact in one is logged and scores nothing.
-  { id: 'arrl10', name: 'ARRL 10-Meter Contest', short: 'ARRL 10 m', submit: 'https://contest-log-submission.arrl.org/' },
-  // CQ WW and CQ WPX are likewise two contests each, on separate weekends with separate
-  // Cabrillo tokens. The sponsors' own names, from cqww.com and cqwpx.com.
-  // NB the RTTY runnings of both are a DIFFERENT sponsor's contests (CQ/RJ, with the RTTY
-  // Journal) and have their own rules, so they are not arms of these rows.
-  { id: 'cqww_cw', name: 'CQ World-Wide DX Contest (CW)', short: 'CQ WW CW', submit: 'https://cqww.com/logcheck/' },
-  { id: 'cqww_ssb', name: 'CQ World-Wide DX Contest (SSB)', short: 'CQ WW SSB', submit: 'https://cqww.com/logcheck/' },
-  // CQ WW RTTY, therefore, is a row of its own (the sponsor's name, from cqwwrtty.com).
-  { id: 'cqww_rtty', name: 'CQ World-Wide RTTY DX Contest', short: 'CQ WW RTTY', submit: 'https://cqwwrtty.com/logcheck/' },
-  { id: 'cqwpx_cw', name: 'CQ World-Wide WPX Contest (CW)', short: 'CQ WPX CW', submit: 'https://cqwpx.com/logcheck/' },
-  { id: 'cqwpx_ssb', name: 'CQ World-Wide WPX Contest (SSB)', short: 'CQ WPX SSB', submit: 'https://cqwpx.com/logcheck/' },
-  // The WAE DX Contest is three contests, one per mode, each on its own weekend with its own
-  // Cabrillo name and its own upload page. DARC's name, from darc.de; QTCs are not supported.
-  { id: 'waedc_cw', name: 'WAE DX Contest (CW)', short: 'WAE CW', submit: 'https://dxhf2.darc.de/~waecwlog/upload.cgi' },
-  { id: 'waedc_ssb', name: 'WAE DX Contest (SSB)', short: 'WAE SSB', submit: 'https://dxhf2.darc.de/~waessblog/upload.cgi' },
-  { id: 'waedc_rtty', name: 'WAE DX Contest (RTTY)', short: 'WAE RTTY', submit: 'https://dxhf2.darc.de/~waerttylog/upload.cgi' },
-  { id: 'cqp', name: 'California QSO Party', short: 'CQP', submit: 'https://cqp.org/logsubmit-main.html' },
-  // The sponsor is the Western Illinois Amateur Radio Club; the name is the one its own
-  // rules and its sample log use ("Announcing the 2025 Illinois QSO Party").
-  { id: 'ilqp', name: 'Illinois QSO Party', short: 'ILQP', submit: 'n9jf@arrl.net' },
-  // The sponsor is the NYQP committee (nyqp.org); the name is the one its own rules use
-  // ("2026 New York QSO Party Rules").
-  { id: 'nyqp', name: 'New York QSO Party', short: 'NYQP', submit: 'https://nyqp.contesting.com/nyqpsubmitlog.php' },
-  { id: 'ohqp', name: 'Ohio QSO Party', short: 'OhQP', submit: 'https://www.ohqp.org/index.php/submit-log/' },
-  { id: 'tnqp', name: 'Tennessee QSO Party', short: 'TNQP', submit: 'https://tnqp.contesting.com/' },
-  { id: 'txqp', name: 'Texas QSO Party', short: 'TXQP', submit: 'https://txqp.contesting.com/txqpsubmitlog.php' },
-]
-
-/** The sponsor's name for a contest by its rules-file id — the id itself for one this menu
- *  does not list (a contest a downloaded rules file added), which is a token rather than a
- *  guess. An operator-built contest is called what its operator named it (never translated). */
+/** The sponsor's name for a contest by its rules-file id, as the station's rules file gives it
+ *  (`features/contestTable`) — the id itself for one the rules do not name, which is a token rather
+ *  than a guess. An operator-built contest is called what its operator named it (never translated). */
 export function contestName(id: string | undefined): string {
-  return CONTESTS.find((c) => c.id === id)?.name ?? customContest(id)?.def.name ?? id ?? ''
+  return contestEntry(id)?.name ?? customContest(id)?.def.name ?? id ?? ''
 }
 
-/** The short form of that name, for the contest view's header (`short` above — every one
- *  an invariant token, never translated). An operator-built contest's short name, else its name. */
+/** The short form of that name, for the contest view's header (every one an invariant token, never
+ *  translated). An operator-built contest's short name, else its name. */
 export function contestShortName(id: string | undefined): string {
   const own = customContest(id)?.def
-  return CONTESTS.find((c) => c.id === id)?.short ?? (own ? own.short?.trim() || own.name : id) ?? ''
+  return contestEntry(id)?.short ?? (own ? own.short?.trim() || own.name : id) ?? ''
 }
 
-/** The name the rail's mode badge shows: the short form, but `badge` where that has a word too wide
- *  for the rail's 88 px ("September", and "January" at the larger text sizes, measured in Chrome). */
+/** The name the rail's mode badge shows: the short form, but the rules file's `badge` where that has
+ *  a word too wide for the rail's 88 px ("September", and "January" at the larger text sizes). */
 export function contestBadgeName(id: string | undefined): string {
-  return CONTESTS.find((c) => c.id === id)?.badge ?? contestShortName(id)
+  return contestEntry(id)?.badge ?? contestShortName(id)
+}
+
+/** Where the sponsor takes contest `id`'s Cabrillo log, its own page or address, as the rules file
+ *  gives it — blank meaning ARRL Field Day as it does everywhere else; `null` where it names none.
+ *  The end-of-contest checklist SHOWS it to copy; Nexus never opens it or sends a log anywhere. */
+export function contestSubmit(id: string | undefined): string | null {
+  return contestEntry(id?.trim() || 'arrlfd')?.submit || null
 }
 
 /** Is this one of the two Field Day events, whose class + section Settings ▸ Contesting ▸ Field Day
@@ -143,17 +80,13 @@ export const countsOnly = (fieldDay: { event?: string; multCount?: number | null
 export const scoresOwnPoints = (fieldDay: { event?: string; multCount?: number | null } | null | undefined): boolean =>
   countsOnly(fieldDay) && isCustomId(fieldDay?.event)
 
-/**
- * ⭐ **The contests whose exchange SENDS the station's power**, by rules-file id — the only ones
- * Settings ▸ Contesting ▸ Your station data shows **Power sent** for. None of the shipped ones does
- * (the contests that send power, ARRL International DX among them, are not on the picker), so the
- * box is shown for none of them; a value already stored is kept and is still saved.
- *
- * ⚠️ A MIRROR, like `CLUB_SYNC_REFUSED` below: `fd_rules.rs` reads this list back and compares it
- * with every seeded ruleset whose sent exchange reads `contest_power`, both ways, so a contest that
- * starts sending power is a red test rather than a box nobody can find.
- */
-export const CONTESTS_SENDING_POWER: readonly string[] = []
+/** ⭐ **Does contest `id`'s exchange SEND the station's power?** — the station reads it off the
+ *  ruleset's sent exchange (`list_contests` `sendsPower`), so Settings ▸ Contesting ▸ Your station
+ *  data shows **Power sent** for exactly those contests. None of the shipped ones does; a value
+ *  already stored is kept and is still saved. Blank means ARRL Field Day. */
+export function contestSendsPower(id: string | undefined): boolean {
+  return contestEntry(id?.trim() || 'arrlfd')?.sendsPower === true
+}
 
 /** The contest's part of an export's file name — `ilqp-log-<date>.cbr`, `arrlfd-summary-<date>.txt`:
  *  its rules-file id, blank meaning ARRL Field Day as it does everywhere else. Every exported file
@@ -181,38 +114,6 @@ export function contestRoleWords(role: string): string {
 /** Why club sync cannot run a contest — the four reasons the engine refuses one for
  *  (`ClubRefusal::code`). */
 export type ClubSyncRefusal = 'serial' | 'transmitter' | 'unknown' | 'custom'
-
-/**
- * ⭐ **The contests club sync cannot run, and why**, by rules-file id.
- *
- * The club log runs every other contest under that contest's own rules — its exchange,
- * dupe key, multipliers and Cabrillo. The two reasons it cannot are facts about a
- * sponsor's rules, which the engine reads off each ruleset (`club_refusal` in
- * `crates/tempo-app/src/fdevent.rs`): a serial-number exchange must run in ONE sequence
- * for the whole entry while every position gives out its own, and a Cabrillo template
- * with a transmitter column must say which transmitter made each contact, which club
- * sync does not number.
- *
- * ⚠️ A MIRROR, held to the engine by a Rust test that reads this table back and compares
- * it with every seeded ruleset (`the_screen_mirrors_the_contests_club_sync_refuses`), so a
- * contest added to the rules seed without its answer here is a red test rather than a
- * screen that disagrees with the sockets. One line per contest, `id: 'reason',`.
- */
-export const CLUB_SYNC_REFUSED: Record<string, ClubSyncRefusal> = {
-  cqp: 'serial',
-  arrlss_cw: 'serial',
-  arrlss_ssb: 'serial',
-  arrlrtty: 'serial',
-  arrl10: 'serial',
-  cqwpx_cw: 'serial',
-  cqwpx_ssb: 'serial',
-  waedc_cw: 'serial',
-  waedc_ssb: 'serial',
-  waedc_rtty: 'serial',
-  cqww_cw: 'transmitter',
-  cqww_ssb: 'transmitter',
-  cqww_rtty: 'transmitter',
-}
 
 /**
  * ⭐ **Club sync is switched on for a contest it cannot run, so the engine refuses it** —
@@ -261,7 +162,11 @@ export function contestClubRefusal(
   const id = fdEvent?.trim() || 'arrlfd'
   // An operator-built contest (`ClubRefusal::Custom`): every position would need the same definition.
   if (isCustomId(id)) return 'custom'
-  return Object.prototype.hasOwnProperty.call(CLUB_SYNC_REFUSED, id) ? CLUB_SYNC_REFUSED[id] : null
+  // The station's own answer for each offered contest (`club_refusal`, read off the ruleset): a
+  // serial-number exchange must run in ONE sequence for the whole entry while every position gives
+  // out its own, and a transmitter column must say which transmitter made each contact, which club
+  // sync does not number.
+  return contestEntry(id)?.clubRefusal ?? null
 }
 
 /** The sentence a refusal shows — one place, for the surfaces that show it. */

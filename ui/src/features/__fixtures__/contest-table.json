@@ -1,0 +1,5500 @@
+{
+  "contests": [
+    {
+      "badge": "Field Day",
+      "clubRefusal": null,
+      "group": "field_day",
+      "id": "arrlfd",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH",
+        "DIG"
+      ],
+      "name": "ARRL Field Day",
+      "needsBuild": null,
+      "rulesUrl": "https://www.arrl.org/field-day-rules",
+      "sendsPower": false,
+      "short": "Field Day",
+      "sponsor": "ARRL",
+      "submit": "https://field-day.arrl.org/fdentry.php"
+    },
+    {
+      "badge": "WFD",
+      "clubRefusal": null,
+      "group": "field_day",
+      "id": "wfd",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH",
+        "DIG"
+      ],
+      "name": "Winter Field Day",
+      "needsBuild": null,
+      "rulesUrl": "https://winterfieldday.org/downloads/2027-rules-v3.pdf",
+      "sendsPower": false,
+      "short": "WFD",
+      "sponsor": "WFDA",
+      "submit": ""
+    },
+    {
+      "badge": "SS CW",
+      "clubRefusal": "serial",
+      "group": "arrl",
+      "id": "arrlss_cw",
+      "minOffMinutes": 30,
+      "modes": [
+        "CW"
+      ],
+      "name": "ARRL November Sweepstakes (CW)",
+      "needsBuild": null,
+      "rulesUrl": "https://contests.arrl.org/ContestRules/SS-Rules.pdf",
+      "sendsPower": false,
+      "short": "SS CW",
+      "sponsor": "ARRL",
+      "submit": "https://contest-log-submission.arrl.org/"
+    },
+    {
+      "badge": "SS Phone",
+      "clubRefusal": "serial",
+      "group": "arrl",
+      "id": "arrlss_ssb",
+      "minOffMinutes": 30,
+      "modes": [
+        "PH"
+      ],
+      "name": "ARRL November Sweepstakes (Phone)",
+      "needsBuild": null,
+      "rulesUrl": "https://contests.arrl.org/ContestRules/SS-Rules.pdf",
+      "sendsPower": false,
+      "short": "SS Phone",
+      "sponsor": "ARRL",
+      "submit": "https://contest-log-submission.arrl.org/"
+    },
+    {
+      "badge": "Jan VHF",
+      "clubRefusal": null,
+      "group": "arrl",
+      "id": "arrlvhf_jan",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH",
+        "DIG"
+      ],
+      "name": "ARRL January VHF Contest",
+      "needsBuild": null,
+      "rulesUrl": "https://contests.arrl.org/ContestRules/JanJunSep-VHF-Rules.pdf",
+      "sendsPower": false,
+      "short": "January VHF",
+      "sponsor": "ARRL",
+      "submit": "https://contest-log-submission.arrl.org/"
+    },
+    {
+      "badge": "Jun VHF",
+      "clubRefusal": null,
+      "group": "arrl",
+      "id": "arrlvhf_jun",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH",
+        "DIG"
+      ],
+      "name": "ARRL June VHF Contest",
+      "needsBuild": null,
+      "rulesUrl": "https://contests.arrl.org/ContestRules/JanJunSep-VHF-Rules.pdf",
+      "sendsPower": false,
+      "short": "June VHF",
+      "sponsor": "ARRL",
+      "submit": "https://contest-log-submission.arrl.org/"
+    },
+    {
+      "badge": "Sep VHF",
+      "clubRefusal": null,
+      "group": "arrl",
+      "id": "arrlvhf_sep",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH",
+        "DIG"
+      ],
+      "name": "ARRL September VHF Contest",
+      "needsBuild": null,
+      "rulesUrl": "https://contests.arrl.org/ContestRules/JanJunSep-VHF-Rules.pdf",
+      "sendsPower": false,
+      "short": "September VHF",
+      "sponsor": "ARRL",
+      "submit": "https://contest-log-submission.arrl.org/"
+    },
+    {
+      "badge": "RTTY RU",
+      "clubRefusal": "serial",
+      "group": "arrl",
+      "id": "arrlrtty",
+      "minOffMinutes": 30,
+      "modes": [
+        "RTTY"
+      ],
+      "name": "ARRL RTTY Roundup",
+      "needsBuild": null,
+      "rulesUrl": "https://contests.arrl.org/ContestRules/RTTY-RU-Rules.pdf",
+      "sendsPower": false,
+      "short": "RTTY Roundup",
+      "sponsor": "ARRL",
+      "submit": "https://contest-log-submission.arrl.org/"
+    },
+    {
+      "badge": "ARRL 10 m",
+      "clubRefusal": "serial",
+      "group": "arrl",
+      "id": "arrl10",
+      "minOffMinutes": 30,
+      "modes": [
+        "CW",
+        "PH"
+      ],
+      "name": "ARRL 10-Meter Contest",
+      "needsBuild": null,
+      "rulesUrl": "https://www.arrl.org/files/file/Contest%20Rules%20PDFs/2026/10%20Meter%20Rules%20v%202_0%20-%202026.pdf",
+      "sendsPower": false,
+      "short": "ARRL 10 m",
+      "sponsor": "ARRL",
+      "submit": "https://contest-log-submission.arrl.org/"
+    },
+    {
+      "badge": "CQ WW CW",
+      "clubRefusal": "transmitter",
+      "group": "cq",
+      "id": "cqww_cw",
+      "minOffMinutes": 60,
+      "modes": [
+        "CW"
+      ],
+      "name": "CQ World-Wide DX Contest (CW)",
+      "needsBuild": null,
+      "rulesUrl": "https://www.cqww.com/rules/",
+      "sendsPower": false,
+      "short": "CQ WW CW",
+      "sponsor": "CQ",
+      "submit": "https://cqww.com/logcheck/"
+    },
+    {
+      "badge": "CQ WW SSB",
+      "clubRefusal": "transmitter",
+      "group": "cq",
+      "id": "cqww_ssb",
+      "minOffMinutes": 60,
+      "modes": [
+        "PH"
+      ],
+      "name": "CQ World-Wide DX Contest (SSB)",
+      "needsBuild": null,
+      "rulesUrl": "https://www.cqww.com/rules/",
+      "sendsPower": false,
+      "short": "CQ WW SSB",
+      "sponsor": "CQ",
+      "submit": "https://cqww.com/logcheck/"
+    },
+    {
+      "badge": "CQ WW RTTY",
+      "clubRefusal": "transmitter",
+      "group": "cq",
+      "id": "cqww_rtty",
+      "minOffMinutes": 60,
+      "modes": [
+        "RTTY"
+      ],
+      "name": "CQ World-Wide RTTY DX Contest",
+      "needsBuild": null,
+      "rulesUrl": "https://cqwwrtty.com/rules.htm",
+      "sendsPower": false,
+      "short": "CQ WW RTTY",
+      "sponsor": "CQ",
+      "submit": "https://cqwwrtty.com/logcheck/"
+    },
+    {
+      "badge": "CQ WPX CW",
+      "clubRefusal": "serial",
+      "group": "cq",
+      "id": "cqwpx_cw",
+      "minOffMinutes": 60,
+      "modes": [
+        "CW"
+      ],
+      "name": "CQ World-Wide WPX Contest (CW)",
+      "needsBuild": null,
+      "rulesUrl": "https://cqwpx.com/rules/",
+      "sendsPower": false,
+      "short": "CQ WPX CW",
+      "sponsor": "CQ",
+      "submit": "https://cqwpx.com/logcheck/"
+    },
+    {
+      "badge": "CQ WPX SSB",
+      "clubRefusal": "serial",
+      "group": "cq",
+      "id": "cqwpx_ssb",
+      "minOffMinutes": 60,
+      "modes": [
+        "PH"
+      ],
+      "name": "CQ World-Wide WPX Contest (SSB)",
+      "needsBuild": null,
+      "rulesUrl": "https://cqwpx.com/rules/",
+      "sendsPower": false,
+      "short": "CQ WPX SSB",
+      "sponsor": "CQ",
+      "submit": "https://cqwpx.com/logcheck/"
+    },
+    {
+      "badge": "WAE CW",
+      "clubRefusal": "serial",
+      "group": "darc",
+      "id": "waedc_cw",
+      "minOffMinutes": 60,
+      "modes": [
+        "CW"
+      ],
+      "name": "WAE DX Contest (CW)",
+      "needsBuild": null,
+      "rulesUrl": "https://www.darc.de/der-club/referate/conteste/wae-dx-contest/en/wae-rules/",
+      "sendsPower": false,
+      "short": "WAE CW",
+      "sponsor": "DARC",
+      "submit": "https://dxhf2.darc.de/~waecwlog/upload.cgi"
+    },
+    {
+      "badge": "WAE SSB",
+      "clubRefusal": "serial",
+      "group": "darc",
+      "id": "waedc_ssb",
+      "minOffMinutes": 60,
+      "modes": [
+        "PH"
+      ],
+      "name": "WAE DX Contest (SSB)",
+      "needsBuild": null,
+      "rulesUrl": "https://www.darc.de/der-club/referate/conteste/wae-dx-contest/en/wae-rules/",
+      "sendsPower": false,
+      "short": "WAE SSB",
+      "sponsor": "DARC",
+      "submit": "https://dxhf2.darc.de/~waessblog/upload.cgi"
+    },
+    {
+      "badge": "WAE RTTY",
+      "clubRefusal": "serial",
+      "group": "darc",
+      "id": "waedc_rtty",
+      "minOffMinutes": 60,
+      "modes": [
+        "RTTY"
+      ],
+      "name": "WAE DX Contest (RTTY)",
+      "needsBuild": null,
+      "rulesUrl": "https://www.darc.de/der-club/referate/conteste/wae-dx-contest/en/wae-rules/",
+      "sendsPower": false,
+      "short": "WAE RTTY",
+      "sponsor": "DARC",
+      "submit": "https://dxhf2.darc.de/~waerttylog/upload.cgi"
+    },
+    {
+      "badge": "CQP",
+      "clubRefusal": "serial",
+      "group": "qso_party",
+      "id": "cqp",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH"
+      ],
+      "name": "California QSO Party",
+      "needsBuild": null,
+      "rulesUrl": "https://www.cqp.org/Rules.html",
+      "sendsPower": false,
+      "short": "CQP",
+      "sponsor": "NCCC",
+      "submit": "https://cqp.org/logsubmit-main.html"
+    },
+    {
+      "badge": "ILQP",
+      "clubRefusal": null,
+      "group": "qso_party",
+      "id": "ilqp",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH",
+        "DIG"
+      ],
+      "name": "Illinois QSO Party",
+      "needsBuild": null,
+      "rulesUrl": "https://w9awe.org/ilqp/",
+      "sendsPower": false,
+      "short": "ILQP",
+      "sponsor": "WIARC",
+      "submit": "n9jf@arrl.net"
+    },
+    {
+      "badge": "NYQP",
+      "clubRefusal": null,
+      "group": "qso_party",
+      "id": "nyqp",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH",
+        "DIG"
+      ],
+      "name": "New York QSO Party",
+      "needsBuild": null,
+      "rulesUrl": "https://nyqp.org/wordpress/nyqp-rules/",
+      "sendsPower": false,
+      "short": "NYQP",
+      "sponsor": "NYQP",
+      "submit": "https://nyqp.contesting.com/nyqpsubmitlog.php"
+    },
+    {
+      "badge": "OhQP",
+      "clubRefusal": null,
+      "group": "qso_party",
+      "id": "ohqp",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH"
+      ],
+      "name": "Ohio QSO Party",
+      "needsBuild": null,
+      "rulesUrl": "https://www.ohqp.org/index.php/rules/",
+      "sendsPower": false,
+      "short": "OhQP",
+      "sponsor": "",
+      "submit": "https://www.ohqp.org/index.php/submit-log/"
+    },
+    {
+      "badge": "TNQP",
+      "clubRefusal": null,
+      "group": "qso_party",
+      "id": "tnqp",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH",
+        "DIG"
+      ],
+      "name": "Tennessee QSO Party",
+      "needsBuild": null,
+      "rulesUrl": "https://tnqp.org/rules/",
+      "sendsPower": false,
+      "short": "TNQP",
+      "sponsor": "",
+      "submit": "https://tnqp.contesting.com/"
+    },
+    {
+      "badge": "TXQP",
+      "clubRefusal": null,
+      "group": "qso_party",
+      "id": "txqp",
+      "minOffMinutes": null,
+      "modes": [
+        "CW",
+        "PH",
+        "DIG"
+      ],
+      "name": "Texas QSO Party",
+      "needsBuild": null,
+      "rulesUrl": "https://www.txqp.net/index.php/rules/operating-rules",
+      "sendsPower": false,
+      "short": "TXQP",
+      "sponsor": "",
+      "submit": "https://txqp.contesting.com/txqpsubmitlog.php"
+    }
+  ],
+  "domains": [
+    {
+      "groups": [
+        {
+          "label": "",
+          "values": [
+            {
+              "code": "CO",
+              "name": "Colorado"
+            },
+            {
+              "code": "IA",
+              "name": "Iowa"
+            },
+            {
+              "code": "KS",
+              "name": "Kansas"
+            },
+            {
+              "code": "MN",
+              "name": "Minnesota"
+            },
+            {
+              "code": "MO",
+              "name": "Missouri"
+            },
+            {
+              "code": "ND",
+              "name": "North Dakota"
+            },
+            {
+              "code": "NE",
+              "name": "Nebraska"
+            },
+            {
+              "code": "SD",
+              "name": "South Dakota"
+            },
+            {
+              "code": "CT",
+              "name": "Connecticut"
+            },
+            {
+              "code": "EMA",
+              "name": "Eastern Massachusetts"
+            },
+            {
+              "code": "ME",
+              "name": "Maine"
+            },
+            {
+              "code": "NH",
+              "name": "New Hampshire"
+            },
+            {
+              "code": "RI",
+              "name": "Rhode Island"
+            },
+            {
+              "code": "VT",
+              "name": "Vermont"
+            },
+            {
+              "code": "WMA",
+              "name": "Western Massachusetts"
+            },
+            {
+              "code": "ENY",
+              "name": "Eastern New York"
+            },
+            {
+              "code": "NLI",
+              "name": "New York City-Long Island"
+            },
+            {
+              "code": "NNJ",
+              "name": "Northern New Jersey"
+            },
+            {
+              "code": "NNY",
+              "name": "Northern New York"
+            },
+            {
+              "code": "SNJ",
+              "name": "Southern New Jersey"
+            },
+            {
+              "code": "WNY",
+              "name": "Western New York"
+            },
+            {
+              "code": "DE",
+              "name": "Delaware"
+            },
+            {
+              "code": "EPA",
+              "name": "Eastern Pennsylvania"
+            },
+            {
+              "code": "MDC",
+              "name": "Maryland-DC"
+            },
+            {
+              "code": "WPA",
+              "name": "Western Pennsylvania"
+            },
+            {
+              "code": "AL",
+              "name": "Alabama"
+            },
+            {
+              "code": "GA",
+              "name": "Georgia"
+            },
+            {
+              "code": "KY",
+              "name": "Kentucky"
+            },
+            {
+              "code": "NC",
+              "name": "North Carolina"
+            },
+            {
+              "code": "NFL",
+              "name": "Northern Florida"
+            },
+            {
+              "code": "PR",
+              "name": "Puerto Rico"
+            },
+            {
+              "code": "SC",
+              "name": "South Carolina"
+            },
+            {
+              "code": "SFL",
+              "name": "Southern Florida"
+            },
+            {
+              "code": "TN",
+              "name": "Tennessee"
+            },
+            {
+              "code": "VA",
+              "name": "Virginia"
+            },
+            {
+              "code": "VI",
+              "name": "US Virgin Islands"
+            },
+            {
+              "code": "WCF",
+              "name": "West Central Florida"
+            },
+            {
+              "code": "AR",
+              "name": "Arkansas"
+            },
+            {
+              "code": "LA",
+              "name": "Louisiana"
+            },
+            {
+              "code": "MS",
+              "name": "Mississippi"
+            },
+            {
+              "code": "NM",
+              "name": "New Mexico"
+            },
+            {
+              "code": "NTX",
+              "name": "North Texas"
+            },
+            {
+              "code": "OK",
+              "name": "Oklahoma"
+            },
+            {
+              "code": "STX",
+              "name": "South Texas"
+            },
+            {
+              "code": "WTX",
+              "name": "West Texas"
+            },
+            {
+              "code": "EB",
+              "name": "East Bay"
+            },
+            {
+              "code": "LAX",
+              "name": "Los Angeles"
+            },
+            {
+              "code": "ORG",
+              "name": "Orange"
+            },
+            {
+              "code": "PAC",
+              "name": "Pacific"
+            },
+            {
+              "code": "SB",
+              "name": "Santa Barbara"
+            },
+            {
+              "code": "SCV",
+              "name": "Santa Clara Valley"
+            },
+            {
+              "code": "SDG",
+              "name": "San Diego"
+            },
+            {
+              "code": "SF",
+              "name": "San Francisco"
+            },
+            {
+              "code": "SJV",
+              "name": "San Joaquin Valley"
+            },
+            {
+              "code": "SV",
+              "name": "Sacramento Valley"
+            },
+            {
+              "code": "AK",
+              "name": "Alaska"
+            },
+            {
+              "code": "AZ",
+              "name": "Arizona"
+            },
+            {
+              "code": "EWA",
+              "name": "Eastern Washington"
+            },
+            {
+              "code": "ID",
+              "name": "Idaho"
+            },
+            {
+              "code": "MT",
+              "name": "Montana"
+            },
+            {
+              "code": "NV",
+              "name": "Nevada"
+            },
+            {
+              "code": "OR",
+              "name": "Oregon"
+            },
+            {
+              "code": "UT",
+              "name": "Utah"
+            },
+            {
+              "code": "WWA",
+              "name": "Western Washington"
+            },
+            {
+              "code": "WY",
+              "name": "Wyoming"
+            },
+            {
+              "code": "MI",
+              "name": "Michigan"
+            },
+            {
+              "code": "OH",
+              "name": "Ohio"
+            },
+            {
+              "code": "WV",
+              "name": "West Virginia"
+            },
+            {
+              "code": "IL",
+              "name": "Illinois"
+            },
+            {
+              "code": "IN",
+              "name": "Indiana"
+            },
+            {
+              "code": "WI",
+              "name": "Wisconsin"
+            },
+            {
+              "code": "AB",
+              "name": "Alberta"
+            },
+            {
+              "code": "BC",
+              "name": "British Columbia"
+            },
+            {
+              "code": "GH",
+              "name": "Ontario Golden Horseshoe"
+            },
+            {
+              "code": "MB",
+              "name": "Manitoba"
+            },
+            {
+              "code": "NB",
+              "name": "New Brunswick"
+            },
+            {
+              "code": "NL",
+              "name": "Newfoundland and Labrador"
+            },
+            {
+              "code": "NS",
+              "name": "Nova Scotia"
+            },
+            {
+              "code": "ONE",
+              "name": "Ontario East"
+            },
+            {
+              "code": "ONN",
+              "name": "Ontario North"
+            },
+            {
+              "code": "ONS",
+              "name": "Ontario South"
+            },
+            {
+              "code": "PE",
+              "name": "Prince Edward Island"
+            },
+            {
+              "code": "QC",
+              "name": "Quebec"
+            },
+            {
+              "code": "SK",
+              "name": "Saskatchewan"
+            },
+            {
+              "code": "TER",
+              "name": "Territories"
+            }
+          ]
+        }
+      ],
+      "id": "ss_sections",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "W",
+          "values": [
+            {
+              "code": "AL",
+              "name": "Alabama"
+            },
+            {
+              "code": "AZ",
+              "name": "Arizona"
+            },
+            {
+              "code": "AR",
+              "name": "Arkansas"
+            },
+            {
+              "code": "CA",
+              "name": "California"
+            },
+            {
+              "code": "CO",
+              "name": "Colorado"
+            },
+            {
+              "code": "CT",
+              "name": "Connecticut"
+            },
+            {
+              "code": "DC",
+              "name": "District of Columbia"
+            },
+            {
+              "code": "DE",
+              "name": "Delaware"
+            },
+            {
+              "code": "FL",
+              "name": "Florida"
+            },
+            {
+              "code": "GA",
+              "name": "Georgia"
+            },
+            {
+              "code": "ID",
+              "name": "Idaho"
+            },
+            {
+              "code": "IL",
+              "name": "Illinois"
+            },
+            {
+              "code": "IN",
+              "name": "Indiana"
+            },
+            {
+              "code": "IA",
+              "name": "Iowa"
+            },
+            {
+              "code": "KS",
+              "name": "Kansas"
+            },
+            {
+              "code": "KY",
+              "name": "Kentucky"
+            },
+            {
+              "code": "LA",
+              "name": "Louisiana"
+            },
+            {
+              "code": "ME",
+              "name": "Maine"
+            },
+            {
+              "code": "MD",
+              "name": "Maryland"
+            },
+            {
+              "code": "MA",
+              "name": "Massachusetts"
+            },
+            {
+              "code": "MI",
+              "name": "Michigan"
+            },
+            {
+              "code": "MN",
+              "name": "Minnesota"
+            },
+            {
+              "code": "MS",
+              "name": "Mississippi"
+            },
+            {
+              "code": "MO",
+              "name": "Missouri"
+            },
+            {
+              "code": "MT",
+              "name": "Montana"
+            },
+            {
+              "code": "NE",
+              "name": "Nebraska"
+            },
+            {
+              "code": "NV",
+              "name": "Nevada"
+            },
+            {
+              "code": "NH",
+              "name": "New Hampshire"
+            },
+            {
+              "code": "NJ",
+              "name": "New Jersey"
+            },
+            {
+              "code": "NM",
+              "name": "New Mexico"
+            },
+            {
+              "code": "NY",
+              "name": "New York"
+            },
+            {
+              "code": "NC",
+              "name": "North Carolina"
+            },
+            {
+              "code": "ND",
+              "name": "North Dakota"
+            },
+            {
+              "code": "OH",
+              "name": "Ohio"
+            },
+            {
+              "code": "OK",
+              "name": "Oklahoma"
+            },
+            {
+              "code": "OR",
+              "name": "Oregon"
+            },
+            {
+              "code": "PA",
+              "name": "Pennsylvania"
+            },
+            {
+              "code": "RI",
+              "name": "Rhode Island"
+            },
+            {
+              "code": "SC",
+              "name": "South Carolina"
+            },
+            {
+              "code": "SD",
+              "name": "South Dakota"
+            },
+            {
+              "code": "TN",
+              "name": "Tennessee"
+            },
+            {
+              "code": "TX",
+              "name": "Texas"
+            },
+            {
+              "code": "UT",
+              "name": "Utah"
+            },
+            {
+              "code": "VT",
+              "name": "Vermont"
+            },
+            {
+              "code": "VA",
+              "name": "Virginia"
+            },
+            {
+              "code": "WA",
+              "name": "Washington"
+            },
+            {
+              "code": "WV",
+              "name": "West Virginia"
+            },
+            {
+              "code": "WI",
+              "name": "Wisconsin"
+            },
+            {
+              "code": "WY",
+              "name": "Wyoming"
+            }
+          ]
+        },
+        {
+          "label": "VE",
+          "values": [
+            {
+              "code": "AB",
+              "name": "Alberta (VE6)"
+            },
+            {
+              "code": "BC",
+              "name": "British Columbia (VE7)"
+            },
+            {
+              "code": "LB",
+              "name": "Labrador (VO2)"
+            },
+            {
+              "code": "MB",
+              "name": "Manitoba (VE4)"
+            },
+            {
+              "code": "NB",
+              "name": "New Brunswick (VE9)"
+            },
+            {
+              "code": "NF",
+              "name": "Newfoundland and Labrador (VO1/VO2)"
+            },
+            {
+              "code": "NS",
+              "name": "Nova Scotia (VE1)"
+            },
+            {
+              "code": "NT",
+              "name": "Northwest Territories (VE8)"
+            },
+            {
+              "code": "NU",
+              "name": "Nunavut (VY0)"
+            },
+            {
+              "code": "ON",
+              "name": "Ontario (VE3)"
+            },
+            {
+              "code": "PE",
+              "name": "Prince Edward Island (VY2)"
+            },
+            {
+              "code": "QC",
+              "name": "Quebec (VE2)"
+            },
+            {
+              "code": "SK",
+              "name": "Saskatchewan (VE5)"
+            },
+            {
+              "code": "YT",
+              "name": "Yukon Territories (VY1)"
+            }
+          ]
+        }
+      ],
+      "id": "arrl_rtty_qth",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "W",
+          "values": [
+            {
+              "code": "AL",
+              "name": "Alabama"
+            },
+            {
+              "code": "AK",
+              "name": "Alaska"
+            },
+            {
+              "code": "AZ",
+              "name": "Arizona"
+            },
+            {
+              "code": "AR",
+              "name": "Arkansas"
+            },
+            {
+              "code": "CA",
+              "name": "California"
+            },
+            {
+              "code": "CO",
+              "name": "Colorado"
+            },
+            {
+              "code": "CT",
+              "name": "Connecticut"
+            },
+            {
+              "code": "DC",
+              "name": "District of Columbia"
+            },
+            {
+              "code": "DE",
+              "name": "Delaware"
+            },
+            {
+              "code": "FL",
+              "name": "Florida"
+            },
+            {
+              "code": "GA",
+              "name": "Georgia"
+            },
+            {
+              "code": "HI",
+              "name": "Hawaii"
+            },
+            {
+              "code": "ID",
+              "name": "Idaho"
+            },
+            {
+              "code": "IL",
+              "name": "Illinois"
+            },
+            {
+              "code": "IN",
+              "name": "Indiana"
+            },
+            {
+              "code": "IA",
+              "name": "Iowa"
+            },
+            {
+              "code": "KS",
+              "name": "Kansas"
+            },
+            {
+              "code": "KY",
+              "name": "Kentucky"
+            },
+            {
+              "code": "LA",
+              "name": "Louisiana"
+            },
+            {
+              "code": "ME",
+              "name": "Maine"
+            },
+            {
+              "code": "MD",
+              "name": "Maryland"
+            },
+            {
+              "code": "MA",
+              "name": "Massachusetts"
+            },
+            {
+              "code": "MI",
+              "name": "Michigan"
+            },
+            {
+              "code": "MN",
+              "name": "Minnesota"
+            },
+            {
+              "code": "MS",
+              "name": "Mississippi"
+            },
+            {
+              "code": "MO",
+              "name": "Missouri"
+            },
+            {
+              "code": "MT",
+              "name": "Montana"
+            },
+            {
+              "code": "NE",
+              "name": "Nebraska"
+            },
+            {
+              "code": "NV",
+              "name": "Nevada"
+            },
+            {
+              "code": "NH",
+              "name": "New Hampshire"
+            },
+            {
+              "code": "NJ",
+              "name": "New Jersey"
+            },
+            {
+              "code": "NM",
+              "name": "New Mexico"
+            },
+            {
+              "code": "NY",
+              "name": "New York"
+            },
+            {
+              "code": "NC",
+              "name": "North Carolina"
+            },
+            {
+              "code": "ND",
+              "name": "North Dakota"
+            },
+            {
+              "code": "OH",
+              "name": "Ohio"
+            },
+            {
+              "code": "OK",
+              "name": "Oklahoma"
+            },
+            {
+              "code": "OR",
+              "name": "Oregon"
+            },
+            {
+              "code": "PA",
+              "name": "Pennsylvania"
+            },
+            {
+              "code": "RI",
+              "name": "Rhode Island"
+            },
+            {
+              "code": "SC",
+              "name": "South Carolina"
+            },
+            {
+              "code": "SD",
+              "name": "South Dakota"
+            },
+            {
+              "code": "TN",
+              "name": "Tennessee"
+            },
+            {
+              "code": "TX",
+              "name": "Texas"
+            },
+            {
+              "code": "UT",
+              "name": "Utah"
+            },
+            {
+              "code": "VT",
+              "name": "Vermont"
+            },
+            {
+              "code": "VA",
+              "name": "Virginia"
+            },
+            {
+              "code": "WA",
+              "name": "Washington"
+            },
+            {
+              "code": "WV",
+              "name": "West Virginia"
+            },
+            {
+              "code": "WI",
+              "name": "Wisconsin"
+            },
+            {
+              "code": "WY",
+              "name": "Wyoming"
+            }
+          ]
+        },
+        {
+          "label": "VE",
+          "values": [
+            {
+              "code": "AB",
+              "name": "Alberta (VE6)"
+            },
+            {
+              "code": "BC",
+              "name": "British Columbia (VE7)"
+            },
+            {
+              "code": "LB",
+              "name": "Labrador (VO2)"
+            },
+            {
+              "code": "MB",
+              "name": "Manitoba (VE4)"
+            },
+            {
+              "code": "NB",
+              "name": "New Brunswick (VE9)"
+            },
+            {
+              "code": "NF",
+              "name": "Newfoundland and Labrador (VO1/VO2)"
+            },
+            {
+              "code": "NS",
+              "name": "Nova Scotia (VE1)"
+            },
+            {
+              "code": "NT",
+              "name": "Northwest Territories (VE8)"
+            },
+            {
+              "code": "NU",
+              "name": "Nunavut (VY0)"
+            },
+            {
+              "code": "ON",
+              "name": "Ontario (VE3)"
+            },
+            {
+              "code": "PE",
+              "name": "Prince Edward Island (VY2)"
+            },
+            {
+              "code": "QC",
+              "name": "Quebec (VE2)"
+            },
+            {
+              "code": "SK",
+              "name": "Saskatchewan (VE5)"
+            },
+            {
+              "code": "YT",
+              "name": "Yukon Territories (VY1)"
+            }
+          ]
+        },
+        {
+          "label": "XE",
+          "values": [
+            {
+              "code": "AGS",
+              "name": "Aguascalientes"
+            },
+            {
+              "code": "BAC",
+              "name": "Baja California"
+            },
+            {
+              "code": "BCS",
+              "name": "Baja California Sur"
+            },
+            {
+              "code": "CAM",
+              "name": "Campeche"
+            },
+            {
+              "code": "CHI",
+              "name": "Chiapas"
+            },
+            {
+              "code": "CHH",
+              "name": "Chihuahua"
+            },
+            {
+              "code": "CMX",
+              "name": "Ciudad de México"
+            },
+            {
+              "code": "COA",
+              "name": "Coahuila"
+            },
+            {
+              "code": "COL",
+              "name": "Colima"
+            },
+            {
+              "code": "DGO",
+              "name": "Durango"
+            },
+            {
+              "code": "EMX",
+              "name": "Estado de México"
+            },
+            {
+              "code": "GTO",
+              "name": "Guanajuato"
+            },
+            {
+              "code": "GRO",
+              "name": "Guerrero"
+            },
+            {
+              "code": "HGO",
+              "name": "Hidalgo"
+            },
+            {
+              "code": "JAL",
+              "name": "Jalisco"
+            },
+            {
+              "code": "MIC",
+              "name": "Michoacán"
+            },
+            {
+              "code": "MOR",
+              "name": "Morelos"
+            },
+            {
+              "code": "NAY",
+              "name": "Nayarit"
+            },
+            {
+              "code": "NLE",
+              "name": "Nuevo León"
+            },
+            {
+              "code": "OAX",
+              "name": "Oaxaca"
+            },
+            {
+              "code": "PUE",
+              "name": "Puebla"
+            },
+            {
+              "code": "QRO",
+              "name": "Querétaro"
+            },
+            {
+              "code": "QUI",
+              "name": "Quintana Roo"
+            },
+            {
+              "code": "SLP",
+              "name": "San Luis Potosí"
+            },
+            {
+              "code": "SIN",
+              "name": "Sinaloa"
+            },
+            {
+              "code": "SON",
+              "name": "Sonora"
+            },
+            {
+              "code": "TAB",
+              "name": "Tabasco"
+            },
+            {
+              "code": "TAM",
+              "name": "Tamaulipas"
+            },
+            {
+              "code": "TLX",
+              "name": "Tlaxcala"
+            },
+            {
+              "code": "VER",
+              "name": "Veracruz"
+            },
+            {
+              "code": "YUC",
+              "name": "Yucatán"
+            },
+            {
+              "code": "ZAC",
+              "name": "Zacatecas"
+            }
+          ]
+        }
+      ],
+      "id": "arrl10_qth",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "W",
+          "values": [
+            {
+              "code": "AL",
+              "name": "Alabama"
+            },
+            {
+              "code": "AZ",
+              "name": "Arizona"
+            },
+            {
+              "code": "AR",
+              "name": "Arkansas"
+            },
+            {
+              "code": "CA",
+              "name": "California"
+            },
+            {
+              "code": "CO",
+              "name": "Colorado"
+            },
+            {
+              "code": "CT",
+              "name": "Connecticut"
+            },
+            {
+              "code": "DE",
+              "name": "Delaware"
+            },
+            {
+              "code": "DC",
+              "name": "District of Columbia"
+            },
+            {
+              "code": "FL",
+              "name": "Florida"
+            },
+            {
+              "code": "GA",
+              "name": "Georgia"
+            },
+            {
+              "code": "ID",
+              "name": "Idaho"
+            },
+            {
+              "code": "IL",
+              "name": "Illinois"
+            },
+            {
+              "code": "IN",
+              "name": "Indiana"
+            },
+            {
+              "code": "IA",
+              "name": "Iowa"
+            },
+            {
+              "code": "KS",
+              "name": "Kansas"
+            },
+            {
+              "code": "KY",
+              "name": "Kentucky"
+            },
+            {
+              "code": "LA",
+              "name": "Louisiana"
+            },
+            {
+              "code": "ME",
+              "name": "Maine"
+            },
+            {
+              "code": "MD",
+              "name": "Maryland"
+            },
+            {
+              "code": "MA",
+              "name": "Massachusetts"
+            },
+            {
+              "code": "MI",
+              "name": "Michigan"
+            },
+            {
+              "code": "MN",
+              "name": "Minnesota"
+            },
+            {
+              "code": "MS",
+              "name": "Mississippi"
+            },
+            {
+              "code": "MO",
+              "name": "Missouri"
+            },
+            {
+              "code": "MT",
+              "name": "Montana"
+            },
+            {
+              "code": "NE",
+              "name": "Nebraska"
+            },
+            {
+              "code": "NV",
+              "name": "Nevada"
+            },
+            {
+              "code": "NH",
+              "name": "New Hampshire"
+            },
+            {
+              "code": "NJ",
+              "name": "New Jersey"
+            },
+            {
+              "code": "NM",
+              "name": "New Mexico"
+            },
+            {
+              "code": "NY",
+              "name": "New York"
+            },
+            {
+              "code": "NC",
+              "name": "North Carolina"
+            },
+            {
+              "code": "ND",
+              "name": "North Dakota"
+            },
+            {
+              "code": "OH",
+              "name": "Ohio"
+            },
+            {
+              "code": "OK",
+              "name": "Oklahoma"
+            },
+            {
+              "code": "OR",
+              "name": "Oregon"
+            },
+            {
+              "code": "PA",
+              "name": "Pennsylvania"
+            },
+            {
+              "code": "RI",
+              "name": "Rhode Island"
+            },
+            {
+              "code": "SC",
+              "name": "South Carolina"
+            },
+            {
+              "code": "SD",
+              "name": "South Dakota"
+            },
+            {
+              "code": "TN",
+              "name": "Tennessee"
+            },
+            {
+              "code": "TX",
+              "name": "Texas"
+            },
+            {
+              "code": "UT",
+              "name": "Utah"
+            },
+            {
+              "code": "VT",
+              "name": "Vermont"
+            },
+            {
+              "code": "VA",
+              "name": "Virginia"
+            },
+            {
+              "code": "WA",
+              "name": "Washington"
+            },
+            {
+              "code": "WV",
+              "name": "West Virginia"
+            },
+            {
+              "code": "WI",
+              "name": "Wisconsin"
+            },
+            {
+              "code": "WY",
+              "name": "Wyoming"
+            }
+          ]
+        },
+        {
+          "label": "VE",
+          "values": [
+            {
+              "code": "NB",
+              "name": "New Brunswick (VE9)"
+            },
+            {
+              "code": "NS",
+              "name": "Nova Scotia (VE1)"
+            },
+            {
+              "code": "QC",
+              "name": "Quebec (VE2)"
+            },
+            {
+              "code": "ON",
+              "name": "Ontario (VE3)"
+            },
+            {
+              "code": "MB",
+              "name": "Manitoba (VE4)"
+            },
+            {
+              "code": "SK",
+              "name": "Saskatchewan (VE5)"
+            },
+            {
+              "code": "AB",
+              "name": "Alberta (VE6)"
+            },
+            {
+              "code": "BC",
+              "name": "British Columbia (VE7)"
+            },
+            {
+              "code": "NWT",
+              "name": "Northwest Territories (VE8)"
+            },
+            {
+              "code": "NF",
+              "name": "Newfoundland (VO1)"
+            },
+            {
+              "code": "LB",
+              "name": "Labrador (VO2)"
+            },
+            {
+              "code": "NU",
+              "name": "Nunavut (VY0)"
+            },
+            {
+              "code": "YT",
+              "name": "Yukon (VY1)"
+            },
+            {
+              "code": "PEI",
+              "name": "Prince Edward Island (VY2)"
+            }
+          ]
+        }
+      ],
+      "id": "cqww_rtty_qth",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "",
+          "values": [
+            {
+              "code": "ALAM",
+              "name": "Alameda"
+            },
+            {
+              "code": "ALPI",
+              "name": "Alpine"
+            },
+            {
+              "code": "AMAD",
+              "name": "Amador"
+            },
+            {
+              "code": "BUTT",
+              "name": "Butte"
+            },
+            {
+              "code": "CALA",
+              "name": "Calaveras"
+            },
+            {
+              "code": "CCOS",
+              "name": "Contra Costa"
+            },
+            {
+              "code": "COLU",
+              "name": "Colusa"
+            },
+            {
+              "code": "DELN",
+              "name": "Del Norte"
+            },
+            {
+              "code": "ELDO",
+              "name": "El Dorado"
+            },
+            {
+              "code": "FRES",
+              "name": "Fresno"
+            },
+            {
+              "code": "GLEN",
+              "name": "Glenn"
+            },
+            {
+              "code": "HUMB",
+              "name": "Humboldt"
+            },
+            {
+              "code": "IMPE",
+              "name": "Imperial"
+            },
+            {
+              "code": "INYO",
+              "name": "Inyo"
+            },
+            {
+              "code": "KERN",
+              "name": "Kern"
+            },
+            {
+              "code": "KING",
+              "name": "Kings"
+            },
+            {
+              "code": "LAKE",
+              "name": "Lake"
+            },
+            {
+              "code": "LANG",
+              "name": "Los Angeles"
+            },
+            {
+              "code": "LASS",
+              "name": "Lassen"
+            },
+            {
+              "code": "MADE",
+              "name": "Madera"
+            },
+            {
+              "code": "MARN",
+              "name": "Marin"
+            },
+            {
+              "code": "MARP",
+              "name": "Mariposa"
+            },
+            {
+              "code": "MEND",
+              "name": "Mendocino"
+            },
+            {
+              "code": "MERC",
+              "name": "Merced"
+            },
+            {
+              "code": "MODO",
+              "name": "Modoc"
+            },
+            {
+              "code": "MONO",
+              "name": "Mono"
+            },
+            {
+              "code": "MONT",
+              "name": "Monterey"
+            },
+            {
+              "code": "NAPA",
+              "name": "Napa"
+            },
+            {
+              "code": "NEVA",
+              "name": "Nevada"
+            },
+            {
+              "code": "ORAN",
+              "name": "Orange"
+            },
+            {
+              "code": "PLAC",
+              "name": "Placer"
+            },
+            {
+              "code": "PLUM",
+              "name": "Plumas"
+            },
+            {
+              "code": "RIVE",
+              "name": "Riverside"
+            },
+            {
+              "code": "SACR",
+              "name": "Sacramento"
+            },
+            {
+              "code": "SBAR",
+              "name": "Santa Barbara"
+            },
+            {
+              "code": "SBEN",
+              "name": "San Benito"
+            },
+            {
+              "code": "SBER",
+              "name": "San Bernardino"
+            },
+            {
+              "code": "SCLA",
+              "name": "Santa Clara"
+            },
+            {
+              "code": "SCRU",
+              "name": "Santa Cruz"
+            },
+            {
+              "code": "SDIE",
+              "name": "San Diego"
+            },
+            {
+              "code": "SFRA",
+              "name": "San Francisco"
+            },
+            {
+              "code": "SHAS",
+              "name": "Shasta"
+            },
+            {
+              "code": "SIER",
+              "name": "Sierra"
+            },
+            {
+              "code": "SISK",
+              "name": "Siskiyou"
+            },
+            {
+              "code": "SJOA",
+              "name": "San Joaquin"
+            },
+            {
+              "code": "SLUI",
+              "name": "San Luis Obispo"
+            },
+            {
+              "code": "SMAT",
+              "name": "San Mateo"
+            },
+            {
+              "code": "SOLA",
+              "name": "Solano"
+            },
+            {
+              "code": "SONO",
+              "name": "Sonoma"
+            },
+            {
+              "code": "STAN",
+              "name": "Stanislaus"
+            },
+            {
+              "code": "SUTT",
+              "name": "Sutter"
+            },
+            {
+              "code": "TEHA",
+              "name": "Tehama"
+            },
+            {
+              "code": "TRIN",
+              "name": "Trinity"
+            },
+            {
+              "code": "TULA",
+              "name": "Tulare"
+            },
+            {
+              "code": "TUOL",
+              "name": "Tuolumne"
+            },
+            {
+              "code": "VENT",
+              "name": "Ventura"
+            },
+            {
+              "code": "YOLO",
+              "name": "Yolo"
+            },
+            {
+              "code": "YUBA",
+              "name": "Yuba"
+            }
+          ]
+        }
+      ],
+      "id": "ca_counties",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "",
+          "values": [
+            {
+              "code": "AB",
+              "name": "Alberta"
+            },
+            {
+              "code": "AK",
+              "name": "Alaska"
+            },
+            {
+              "code": "AL",
+              "name": "Alabama"
+            },
+            {
+              "code": "AR",
+              "name": "Arkansas"
+            },
+            {
+              "code": "AZ",
+              "name": "Arizona"
+            },
+            {
+              "code": "BC",
+              "name": "British Columbia"
+            },
+            {
+              "code": "CA",
+              "name": "1st CA county counts as CA"
+            },
+            {
+              "code": "CO",
+              "name": "Colorado"
+            },
+            {
+              "code": "CT",
+              "name": "Connecticut"
+            },
+            {
+              "code": "DE",
+              "name": "Delaware"
+            },
+            {
+              "code": "FL",
+              "name": "Florida"
+            },
+            {
+              "code": "GA",
+              "name": "Georgia"
+            },
+            {
+              "code": "HI",
+              "name": "Hawaii"
+            },
+            {
+              "code": "IA",
+              "name": "Iowa"
+            },
+            {
+              "code": "ID",
+              "name": "Idaho"
+            },
+            {
+              "code": "IL",
+              "name": "Illinois"
+            },
+            {
+              "code": "IN",
+              "name": "Indiana"
+            },
+            {
+              "code": "KS",
+              "name": "Kansas"
+            },
+            {
+              "code": "KY",
+              "name": "Kentucky"
+            },
+            {
+              "code": "LA",
+              "name": "Louisiana"
+            },
+            {
+              "code": "MA",
+              "name": "Massachusetts"
+            },
+            {
+              "code": "MB",
+              "name": "Manitoba"
+            },
+            {
+              "code": "MD",
+              "name": "Maryland & DC"
+            },
+            {
+              "code": "ME",
+              "name": "Maine"
+            },
+            {
+              "code": "MI",
+              "name": "Michigan"
+            },
+            {
+              "code": "MN",
+              "name": "Minnesota"
+            },
+            {
+              "code": "MO",
+              "name": "Missouri"
+            },
+            {
+              "code": "MS",
+              "name": "Mississippi"
+            },
+            {
+              "code": "MT",
+              "name": "Montana"
+            },
+            {
+              "code": "NB",
+              "name": "New Brunswick"
+            },
+            {
+              "code": "NC",
+              "name": "North Carolina"
+            },
+            {
+              "code": "ND",
+              "name": "North Dakota"
+            },
+            {
+              "code": "NE",
+              "name": "Nebraska"
+            },
+            {
+              "code": "NH",
+              "name": "New Hampshire"
+            },
+            {
+              "code": "NJ",
+              "name": "New Jersey"
+            },
+            {
+              "code": "NL",
+              "name": "Newfoundland & Labrador"
+            },
+            {
+              "code": "NM",
+              "name": "New Mexico"
+            },
+            {
+              "code": "NS",
+              "name": "Nova Scotia"
+            },
+            {
+              "code": "NT",
+              "name": "Northwest Territories"
+            },
+            {
+              "code": "NU",
+              "name": "Nunavut"
+            },
+            {
+              "code": "NV",
+              "name": "Nevada"
+            },
+            {
+              "code": "NY",
+              "name": "New York"
+            },
+            {
+              "code": "OH",
+              "name": "Ohio"
+            },
+            {
+              "code": "OK",
+              "name": "Oklahoma"
+            },
+            {
+              "code": "ON",
+              "name": "Ontario"
+            },
+            {
+              "code": "OR",
+              "name": "Oregon"
+            },
+            {
+              "code": "PA",
+              "name": "Pennsylvania"
+            },
+            {
+              "code": "PE",
+              "name": "Prince Edward Island"
+            },
+            {
+              "code": "QC",
+              "name": "Quebec"
+            },
+            {
+              "code": "RI",
+              "name": "Rhode Island"
+            },
+            {
+              "code": "SC",
+              "name": "South Carolina"
+            },
+            {
+              "code": "SD",
+              "name": "South Dakota"
+            },
+            {
+              "code": "SK",
+              "name": "Saskatchewan"
+            },
+            {
+              "code": "TN",
+              "name": "Tennessee"
+            },
+            {
+              "code": "TX",
+              "name": "Texas"
+            },
+            {
+              "code": "UT",
+              "name": "Utah"
+            },
+            {
+              "code": "VA",
+              "name": "Virginia"
+            },
+            {
+              "code": "VT",
+              "name": "Vermont"
+            },
+            {
+              "code": "WA",
+              "name": "Washington"
+            },
+            {
+              "code": "WI",
+              "name": "Wisconsin"
+            },
+            {
+              "code": "WV",
+              "name": "West Virginia"
+            },
+            {
+              "code": "WY",
+              "name": "Wyoming"
+            },
+            {
+              "code": "YT",
+              "name": "Yukon"
+            }
+          ]
+        }
+      ],
+      "id": "cqp_states",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "",
+          "values": [
+            {
+              "code": "DX",
+              "name": "DX entity (outside W/VE)"
+            }
+          ]
+        }
+      ],
+      "id": "dx_literal",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "IL",
+          "values": [
+            {
+              "code": "ADAM",
+              "name": "Adams"
+            },
+            {
+              "code": "ALEX",
+              "name": "Alexander"
+            },
+            {
+              "code": "BOND",
+              "name": "Bond"
+            },
+            {
+              "code": "BOON",
+              "name": "Boone"
+            },
+            {
+              "code": "BROW",
+              "name": "Brown"
+            },
+            {
+              "code": "BURO",
+              "name": "Bureau"
+            },
+            {
+              "code": "CALH",
+              "name": "Calhoun"
+            },
+            {
+              "code": "CARR",
+              "name": "Carroll"
+            },
+            {
+              "code": "CASS",
+              "name": "Cass"
+            },
+            {
+              "code": "CHAM",
+              "name": "Champaign"
+            },
+            {
+              "code": "CHRS",
+              "name": "Christian"
+            },
+            {
+              "code": "CLRK",
+              "name": "Clark"
+            },
+            {
+              "code": "CLAY",
+              "name": "Clay"
+            },
+            {
+              "code": "CLNT",
+              "name": "Clinton"
+            },
+            {
+              "code": "COLE",
+              "name": "Coles"
+            },
+            {
+              "code": "COOK",
+              "name": "Cook"
+            },
+            {
+              "code": "CRAW",
+              "name": "Crawford"
+            },
+            {
+              "code": "CUMB",
+              "name": "Cumberland"
+            },
+            {
+              "code": "DEKA",
+              "name": "DeKalb"
+            },
+            {
+              "code": "DEWT",
+              "name": "DeWitt"
+            },
+            {
+              "code": "DOUG",
+              "name": "Douglas"
+            },
+            {
+              "code": "DUPG",
+              "name": "DuPage"
+            },
+            {
+              "code": "EDGR",
+              "name": "Edgar"
+            },
+            {
+              "code": "EDWA",
+              "name": "Edwards"
+            },
+            {
+              "code": "EFFG",
+              "name": "Effingham"
+            },
+            {
+              "code": "FAYE",
+              "name": "Fayette"
+            },
+            {
+              "code": "FORD",
+              "name": "Ford"
+            },
+            {
+              "code": "FRNK",
+              "name": "Franklin"
+            },
+            {
+              "code": "FULT",
+              "name": "Fulton"
+            },
+            {
+              "code": "GALL",
+              "name": "Gallatin"
+            },
+            {
+              "code": "GREE",
+              "name": "Greene"
+            },
+            {
+              "code": "GRUN",
+              "name": "Grundy"
+            },
+            {
+              "code": "HAML",
+              "name": "Hamilton"
+            },
+            {
+              "code": "HANC",
+              "name": "Hancock"
+            },
+            {
+              "code": "HARD",
+              "name": "Hardin"
+            },
+            {
+              "code": "HNDR",
+              "name": "Henderson"
+            },
+            {
+              "code": "HENR",
+              "name": "Henry"
+            },
+            {
+              "code": "IROQ",
+              "name": "Iroquois"
+            },
+            {
+              "code": "JACK",
+              "name": "Jackson"
+            },
+            {
+              "code": "JASP",
+              "name": "Jasper"
+            },
+            {
+              "code": "JEFF",
+              "name": "Jefferson"
+            },
+            {
+              "code": "JERS",
+              "name": "Jersey"
+            },
+            {
+              "code": "JODA",
+              "name": "JoDaviess"
+            },
+            {
+              "code": "JOHN",
+              "name": "Johnson"
+            },
+            {
+              "code": "KANE",
+              "name": "Kane"
+            },
+            {
+              "code": "KANK",
+              "name": "Kankakee"
+            },
+            {
+              "code": "KEND",
+              "name": "Kendall"
+            },
+            {
+              "code": "KNOX",
+              "name": "Knox"
+            },
+            {
+              "code": "LAKE",
+              "name": "Lake"
+            },
+            {
+              "code": "LASA",
+              "name": "LaSalle"
+            },
+            {
+              "code": "LAWR",
+              "name": "Lawrence"
+            },
+            {
+              "code": "LEE",
+              "name": "Lee"
+            },
+            {
+              "code": "LIVG",
+              "name": "Livingston"
+            },
+            {
+              "code": "LOGN",
+              "name": "Logan"
+            },
+            {
+              "code": "MACN",
+              "name": "Macon"
+            },
+            {
+              "code": "MCPN",
+              "name": "Macoupin"
+            },
+            {
+              "code": "MADN",
+              "name": "Madison"
+            },
+            {
+              "code": "MARI",
+              "name": "Marion"
+            },
+            {
+              "code": "MSHL",
+              "name": "Marshall"
+            },
+            {
+              "code": "MASN",
+              "name": "Mason"
+            },
+            {
+              "code": "MSSC",
+              "name": "Massac"
+            },
+            {
+              "code": "MCDN",
+              "name": "McDonough"
+            },
+            {
+              "code": "MCHE",
+              "name": "McHenry"
+            },
+            {
+              "code": "MCLN",
+              "name": "McLean"
+            },
+            {
+              "code": "MNRD",
+              "name": "Menard"
+            },
+            {
+              "code": "MRCR",
+              "name": "Mercer"
+            },
+            {
+              "code": "MNRO",
+              "name": "Monroe"
+            },
+            {
+              "code": "MNTG",
+              "name": "Montgomery"
+            },
+            {
+              "code": "MORG",
+              "name": "Morgan"
+            },
+            {
+              "code": "MOUL",
+              "name": "Moultrie"
+            },
+            {
+              "code": "OGLE",
+              "name": "Ogle"
+            },
+            {
+              "code": "PEOR",
+              "name": "Peoria"
+            },
+            {
+              "code": "PERR",
+              "name": "Perry"
+            },
+            {
+              "code": "PIAT",
+              "name": "Piatt"
+            },
+            {
+              "code": "PIKE",
+              "name": "Pike"
+            },
+            {
+              "code": "POPE",
+              "name": "Pope"
+            },
+            {
+              "code": "PULA",
+              "name": "Pulaski"
+            },
+            {
+              "code": "PUTN",
+              "name": "Putnam"
+            },
+            {
+              "code": "RAND",
+              "name": "Randolph"
+            },
+            {
+              "code": "RICH",
+              "name": "Richland"
+            },
+            {
+              "code": "ROCK",
+              "name": "Rock Island"
+            },
+            {
+              "code": "SALI",
+              "name": "Saline"
+            },
+            {
+              "code": "SANG",
+              "name": "Sangamon"
+            },
+            {
+              "code": "SCHY",
+              "name": "Schuyler"
+            },
+            {
+              "code": "SCOT",
+              "name": "Scott"
+            },
+            {
+              "code": "SHEL",
+              "name": "Shelby"
+            },
+            {
+              "code": "STAR",
+              "name": "Stark"
+            },
+            {
+              "code": "SCLA",
+              "name": "St. Clair"
+            },
+            {
+              "code": "STEP",
+              "name": "Stephenson"
+            },
+            {
+              "code": "TAZW",
+              "name": "Tazewell"
+            },
+            {
+              "code": "UNIO",
+              "name": "Union"
+            },
+            {
+              "code": "VERM",
+              "name": "Vermilion"
+            },
+            {
+              "code": "WABA",
+              "name": "Wabash"
+            },
+            {
+              "code": "WARR",
+              "name": "Warren"
+            },
+            {
+              "code": "WASH",
+              "name": "Washington"
+            },
+            {
+              "code": "WAYN",
+              "name": "Wayne"
+            },
+            {
+              "code": "WHIT",
+              "name": "White"
+            },
+            {
+              "code": "WTSD",
+              "name": "Whiteside"
+            },
+            {
+              "code": "WILL",
+              "name": "Will"
+            },
+            {
+              "code": "WMSN",
+              "name": "Williamson"
+            },
+            {
+              "code": "WBGO",
+              "name": "Winnebago"
+            },
+            {
+              "code": "WOOD",
+              "name": "Woodford"
+            }
+          ]
+        }
+      ],
+      "id": "il_counties",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "W",
+          "values": [
+            {
+              "code": "AL",
+              "name": "Alabama"
+            },
+            {
+              "code": "AK",
+              "name": "Alaska"
+            },
+            {
+              "code": "AZ",
+              "name": "Arizona"
+            },
+            {
+              "code": "AR",
+              "name": "Arkansas"
+            },
+            {
+              "code": "CA",
+              "name": "California"
+            },
+            {
+              "code": "CO",
+              "name": "Colorado"
+            },
+            {
+              "code": "CT",
+              "name": "Connecticut"
+            },
+            {
+              "code": "DC",
+              "name": "District of Columbia"
+            },
+            {
+              "code": "DE",
+              "name": "Delaware"
+            },
+            {
+              "code": "FL",
+              "name": "Florida"
+            },
+            {
+              "code": "GA",
+              "name": "Georgia"
+            },
+            {
+              "code": "HI",
+              "name": "Hawaii"
+            },
+            {
+              "code": "ID",
+              "name": "Idaho"
+            },
+            {
+              "code": "IN",
+              "name": "Indiana"
+            },
+            {
+              "code": "IA",
+              "name": "Iowa"
+            },
+            {
+              "code": "KS",
+              "name": "Kansas"
+            },
+            {
+              "code": "KY",
+              "name": "Kentucky"
+            },
+            {
+              "code": "LA",
+              "name": "Louisiana"
+            },
+            {
+              "code": "ME",
+              "name": "Maine"
+            },
+            {
+              "code": "MD",
+              "name": "Maryland"
+            },
+            {
+              "code": "MA",
+              "name": "Massachusetts"
+            },
+            {
+              "code": "MI",
+              "name": "Michigan"
+            },
+            {
+              "code": "MN",
+              "name": "Minnesota"
+            },
+            {
+              "code": "MS",
+              "name": "Mississippi"
+            },
+            {
+              "code": "MO",
+              "name": "Missouri"
+            },
+            {
+              "code": "MT",
+              "name": "Montana"
+            },
+            {
+              "code": "NE",
+              "name": "Nebraska"
+            },
+            {
+              "code": "NV",
+              "name": "Nevada"
+            },
+            {
+              "code": "NH",
+              "name": "New Hampshire"
+            },
+            {
+              "code": "NJ",
+              "name": "New Jersey"
+            },
+            {
+              "code": "NM",
+              "name": "New Mexico"
+            },
+            {
+              "code": "NY",
+              "name": "New York"
+            },
+            {
+              "code": "NC",
+              "name": "North Carolina"
+            },
+            {
+              "code": "ND",
+              "name": "North Dakota"
+            },
+            {
+              "code": "OH",
+              "name": "Ohio"
+            },
+            {
+              "code": "OK",
+              "name": "Oklahoma"
+            },
+            {
+              "code": "OR",
+              "name": "Oregon"
+            },
+            {
+              "code": "PA",
+              "name": "Pennsylvania"
+            },
+            {
+              "code": "RI",
+              "name": "Rhode Island"
+            },
+            {
+              "code": "SC",
+              "name": "South Carolina"
+            },
+            {
+              "code": "SD",
+              "name": "South Dakota"
+            },
+            {
+              "code": "TN",
+              "name": "Tennessee"
+            },
+            {
+              "code": "TX",
+              "name": "Texas"
+            },
+            {
+              "code": "UT",
+              "name": "Utah"
+            },
+            {
+              "code": "VT",
+              "name": "Vermont"
+            },
+            {
+              "code": "VA",
+              "name": "Virginia"
+            },
+            {
+              "code": "WA",
+              "name": "Washington"
+            },
+            {
+              "code": "WV",
+              "name": "West Virginia"
+            },
+            {
+              "code": "WI",
+              "name": "Wisconsin"
+            },
+            {
+              "code": "WY",
+              "name": "Wyoming"
+            }
+          ]
+        },
+        {
+          "label": "VE",
+          "values": [
+            {
+              "code": "NL",
+              "name": "Newfoundland and Labrador"
+            },
+            {
+              "code": "NF",
+              "name": "Newfoundland"
+            },
+            {
+              "code": "LAB",
+              "name": "Labrador"
+            },
+            {
+              "code": "PE",
+              "name": "Prince Edward Island"
+            },
+            {
+              "code": "PEI",
+              "name": "Prince Edward Island"
+            },
+            {
+              "code": "NS",
+              "name": "Nova Scotia"
+            },
+            {
+              "code": "NB",
+              "name": "New Brunswick"
+            },
+            {
+              "code": "QC",
+              "name": "Quebec"
+            },
+            {
+              "code": "ON",
+              "name": "Ontario"
+            },
+            {
+              "code": "MB",
+              "name": "Manitoba"
+            },
+            {
+              "code": "SK",
+              "name": "Saskatchewan"
+            },
+            {
+              "code": "AB",
+              "name": "Alberta"
+            },
+            {
+              "code": "BC",
+              "name": "British Columbia"
+            },
+            {
+              "code": "NT",
+              "name": "Northwest Territories"
+            },
+            {
+              "code": "NU",
+              "name": "Nunavut"
+            },
+            {
+              "code": "YT",
+              "name": "Yukon"
+            }
+          ]
+        }
+      ],
+      "id": "il_mults",
+      "same": {
+        "NL": "NF",
+        "PE": "PEI"
+      }
+    },
+    {
+      "groups": [
+        {
+          "label": "NY",
+          "values": [
+            {
+              "code": "ALB",
+              "name": "Albany"
+            },
+            {
+              "code": "ALL",
+              "name": "Allegany"
+            },
+            {
+              "code": "BRX",
+              "name": "Bronx"
+            },
+            {
+              "code": "BRM",
+              "name": "Broome"
+            },
+            {
+              "code": "CAT",
+              "name": "Cattaraugus"
+            },
+            {
+              "code": "CAY",
+              "name": "Cayuga"
+            },
+            {
+              "code": "CHA",
+              "name": "Chautauqua"
+            },
+            {
+              "code": "CHE",
+              "name": "Chemung"
+            },
+            {
+              "code": "CGO",
+              "name": "Chenango"
+            },
+            {
+              "code": "CLI",
+              "name": "Clinton"
+            },
+            {
+              "code": "COL",
+              "name": "Columbia"
+            },
+            {
+              "code": "COR",
+              "name": "Cortland"
+            },
+            {
+              "code": "DEL",
+              "name": "Delaware"
+            },
+            {
+              "code": "DUT",
+              "name": "Dutchess"
+            },
+            {
+              "code": "ERI",
+              "name": "Erie"
+            },
+            {
+              "code": "ESS",
+              "name": "Essex"
+            },
+            {
+              "code": "FRA",
+              "name": "Franklin"
+            },
+            {
+              "code": "FUL",
+              "name": "Fulton"
+            },
+            {
+              "code": "GEN",
+              "name": "Genesee"
+            },
+            {
+              "code": "GRE",
+              "name": "Greene"
+            },
+            {
+              "code": "HAM",
+              "name": "Hamilton"
+            },
+            {
+              "code": "HER",
+              "name": "Herkimer"
+            },
+            {
+              "code": "JEF",
+              "name": "Jefferson"
+            },
+            {
+              "code": "KIN",
+              "name": "Kings"
+            },
+            {
+              "code": "LEW",
+              "name": "Lewis"
+            },
+            {
+              "code": "LIV",
+              "name": "Livingston"
+            },
+            {
+              "code": "MAD",
+              "name": "Madison"
+            },
+            {
+              "code": "MON",
+              "name": "Monroe"
+            },
+            {
+              "code": "MTG",
+              "name": "Montgomery"
+            },
+            {
+              "code": "NAS",
+              "name": "Nassau"
+            },
+            {
+              "code": "NEW",
+              "name": "New York"
+            },
+            {
+              "code": "NIA",
+              "name": "Niagara"
+            },
+            {
+              "code": "ONE",
+              "name": "Oneida"
+            },
+            {
+              "code": "ONO",
+              "name": "Onondaga"
+            },
+            {
+              "code": "ONT",
+              "name": "Ontario"
+            },
+            {
+              "code": "ORA",
+              "name": "Orange"
+            },
+            {
+              "code": "ORL",
+              "name": "Orleans"
+            },
+            {
+              "code": "OSW",
+              "name": "Oswego"
+            },
+            {
+              "code": "OTS",
+              "name": "Otsego"
+            },
+            {
+              "code": "PUT",
+              "name": "Putnam"
+            },
+            {
+              "code": "QUE",
+              "name": "Queens"
+            },
+            {
+              "code": "REN",
+              "name": "Rensselaer"
+            },
+            {
+              "code": "RIC",
+              "name": "Richmond"
+            },
+            {
+              "code": "ROC",
+              "name": "Rockland"
+            },
+            {
+              "code": "SAR",
+              "name": "Saratoga"
+            },
+            {
+              "code": "SCH",
+              "name": "Schenectady"
+            },
+            {
+              "code": "SCO",
+              "name": "Schoharie"
+            },
+            {
+              "code": "SCU",
+              "name": "Schuyler"
+            },
+            {
+              "code": "SEN",
+              "name": "Seneca"
+            },
+            {
+              "code": "STL",
+              "name": "St. Lawrence"
+            },
+            {
+              "code": "STE",
+              "name": "Steuben"
+            },
+            {
+              "code": "SUF",
+              "name": "Suffolk"
+            },
+            {
+              "code": "SUL",
+              "name": "Sullivan"
+            },
+            {
+              "code": "TIO",
+              "name": "Tioga"
+            },
+            {
+              "code": "TOM",
+              "name": "Tompkins"
+            },
+            {
+              "code": "ULS",
+              "name": "Ulster"
+            },
+            {
+              "code": "WAR",
+              "name": "Warren"
+            },
+            {
+              "code": "WAS",
+              "name": "Washington"
+            },
+            {
+              "code": "WAY",
+              "name": "Wayne"
+            },
+            {
+              "code": "WES",
+              "name": "Westchester"
+            },
+            {
+              "code": "WYO",
+              "name": "Wyoming"
+            },
+            {
+              "code": "YAT",
+              "name": "Yates"
+            }
+          ]
+        }
+      ],
+      "id": "ny_counties",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "W",
+          "values": [
+            {
+              "code": "AL",
+              "name": "Alabama"
+            },
+            {
+              "code": "AK",
+              "name": "Alaska"
+            },
+            {
+              "code": "AZ",
+              "name": "Arizona"
+            },
+            {
+              "code": "AR",
+              "name": "Arkansas"
+            },
+            {
+              "code": "CA",
+              "name": "California"
+            },
+            {
+              "code": "CO",
+              "name": "Colorado"
+            },
+            {
+              "code": "CT",
+              "name": "Connecticut"
+            },
+            {
+              "code": "DE",
+              "name": "Delaware"
+            },
+            {
+              "code": "FL",
+              "name": "Florida"
+            },
+            {
+              "code": "GA",
+              "name": "Georgia"
+            },
+            {
+              "code": "HI",
+              "name": "Hawaii"
+            },
+            {
+              "code": "ID",
+              "name": "Idaho"
+            },
+            {
+              "code": "IL",
+              "name": "Illinois"
+            },
+            {
+              "code": "IN",
+              "name": "Indiana"
+            },
+            {
+              "code": "IA",
+              "name": "Iowa"
+            },
+            {
+              "code": "KS",
+              "name": "Kansas"
+            },
+            {
+              "code": "KY",
+              "name": "Kentucky"
+            },
+            {
+              "code": "LA",
+              "name": "Louisiana"
+            },
+            {
+              "code": "ME",
+              "name": "Maine"
+            },
+            {
+              "code": "MD",
+              "name": "Maryland"
+            },
+            {
+              "code": "MA",
+              "name": "Massachusetts"
+            },
+            {
+              "code": "MI",
+              "name": "Michigan"
+            },
+            {
+              "code": "MN",
+              "name": "Minnesota"
+            },
+            {
+              "code": "MS",
+              "name": "Mississippi"
+            },
+            {
+              "code": "MO",
+              "name": "Missouri"
+            },
+            {
+              "code": "MT",
+              "name": "Montana"
+            },
+            {
+              "code": "NE",
+              "name": "Nebraska"
+            },
+            {
+              "code": "NV",
+              "name": "Nevada"
+            },
+            {
+              "code": "NH",
+              "name": "New Hampshire"
+            },
+            {
+              "code": "NJ",
+              "name": "New Jersey"
+            },
+            {
+              "code": "NM",
+              "name": "New Mexico"
+            },
+            {
+              "code": "NC",
+              "name": "North Carolina"
+            },
+            {
+              "code": "ND",
+              "name": "North Dakota"
+            },
+            {
+              "code": "OH",
+              "name": "Ohio"
+            },
+            {
+              "code": "OK",
+              "name": "Oklahoma"
+            },
+            {
+              "code": "OR",
+              "name": "Oregon"
+            },
+            {
+              "code": "PA",
+              "name": "Pennsylvania"
+            },
+            {
+              "code": "RI",
+              "name": "Rhode Island"
+            },
+            {
+              "code": "SC",
+              "name": "South Carolina"
+            },
+            {
+              "code": "SD",
+              "name": "South Dakota"
+            },
+            {
+              "code": "TN",
+              "name": "Tennessee"
+            },
+            {
+              "code": "TX",
+              "name": "Texas"
+            },
+            {
+              "code": "UT",
+              "name": "Utah"
+            },
+            {
+              "code": "VT",
+              "name": "Vermont"
+            },
+            {
+              "code": "VA",
+              "name": "Virginia"
+            },
+            {
+              "code": "WA",
+              "name": "Washington"
+            },
+            {
+              "code": "WV",
+              "name": "West Virginia"
+            },
+            {
+              "code": "WI",
+              "name": "Wisconsin"
+            },
+            {
+              "code": "WY",
+              "name": "Wyoming"
+            }
+          ]
+        },
+        {
+          "label": "VE",
+          "values": [
+            {
+              "code": "AB",
+              "name": "Alberta"
+            },
+            {
+              "code": "BC",
+              "name": "British Columbia"
+            },
+            {
+              "code": "MB",
+              "name": "Manitoba"
+            },
+            {
+              "code": "NB",
+              "name": "New Brunswick"
+            },
+            {
+              "code": "NL",
+              "name": "Newfoundland and Labrador"
+            },
+            {
+              "code": "NT",
+              "name": "Northwest Territories"
+            },
+            {
+              "code": "NS",
+              "name": "Nova Scotia"
+            },
+            {
+              "code": "NU",
+              "name": "Nunavut"
+            },
+            {
+              "code": "ON",
+              "name": "Ontario"
+            },
+            {
+              "code": "PE",
+              "name": "Prince Edward Island"
+            },
+            {
+              "code": "QC",
+              "name": "Quebec"
+            },
+            {
+              "code": "SK",
+              "name": "Saskatchewan"
+            },
+            {
+              "code": "YT",
+              "name": "Yukon"
+            }
+          ]
+        }
+      ],
+      "id": "ny_mults",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "",
+          "values": [
+            {
+              "code": "ADAM",
+              "name": "Adams"
+            },
+            {
+              "code": "ALLE",
+              "name": "Allen"
+            },
+            {
+              "code": "ASHL",
+              "name": "Ashland"
+            },
+            {
+              "code": "ASHT",
+              "name": "Ashtabula"
+            },
+            {
+              "code": "ATHE",
+              "name": "Athens"
+            },
+            {
+              "code": "AUGL",
+              "name": "Auglaze"
+            },
+            {
+              "code": "BELM",
+              "name": "Belmont"
+            },
+            {
+              "code": "BROW",
+              "name": "Brown"
+            },
+            {
+              "code": "BUTL",
+              "name": "Butler"
+            },
+            {
+              "code": "CARR",
+              "name": "Carroll"
+            },
+            {
+              "code": "CHAM",
+              "name": "Champaign"
+            },
+            {
+              "code": "CLAR",
+              "name": "Clark"
+            },
+            {
+              "code": "CLER",
+              "name": "Clermont"
+            },
+            {
+              "code": "CLIN",
+              "name": "Clinton"
+            },
+            {
+              "code": "COLU",
+              "name": "Columbiana"
+            },
+            {
+              "code": "COSH",
+              "name": "Coshocton"
+            },
+            {
+              "code": "CRAW",
+              "name": "Crawford"
+            },
+            {
+              "code": "CUYA",
+              "name": "Cuyahoga"
+            },
+            {
+              "code": "DARK",
+              "name": "Darke"
+            },
+            {
+              "code": "DEFI",
+              "name": "Defiance"
+            },
+            {
+              "code": "DELA",
+              "name": "Delaware"
+            },
+            {
+              "code": "ERIE",
+              "name": "Erie"
+            },
+            {
+              "code": "FAIR",
+              "name": "Fairfield"
+            },
+            {
+              "code": "FAYE",
+              "name": "Fayette"
+            },
+            {
+              "code": "FRAN",
+              "name": "Franklin"
+            },
+            {
+              "code": "FULT",
+              "name": "Fulton"
+            },
+            {
+              "code": "GALL",
+              "name": "Gallia"
+            },
+            {
+              "code": "GEAU",
+              "name": "Geauga"
+            },
+            {
+              "code": "GREE",
+              "name": "Greene"
+            },
+            {
+              "code": "GUER",
+              "name": "Guernsey"
+            },
+            {
+              "code": "HAMI",
+              "name": "Hamilton"
+            },
+            {
+              "code": "HANC",
+              "name": "Hancock"
+            },
+            {
+              "code": "HARD",
+              "name": "Hardin"
+            },
+            {
+              "code": "HARR",
+              "name": "Harrison"
+            },
+            {
+              "code": "HENR",
+              "name": "Henry"
+            },
+            {
+              "code": "HIGH",
+              "name": "Highland"
+            },
+            {
+              "code": "HOCK",
+              "name": "Hocking"
+            },
+            {
+              "code": "HOLM",
+              "name": "Holmes"
+            },
+            {
+              "code": "HURO",
+              "name": "Huron"
+            },
+            {
+              "code": "JACK",
+              "name": "Jackson"
+            },
+            {
+              "code": "JEFF",
+              "name": "Jefferson"
+            },
+            {
+              "code": "KNOX",
+              "name": "Knox"
+            },
+            {
+              "code": "LAKE",
+              "name": "Lake"
+            },
+            {
+              "code": "LAWR",
+              "name": "Lawrence"
+            },
+            {
+              "code": "LICK",
+              "name": "Licking"
+            },
+            {
+              "code": "LOGA",
+              "name": "Logan"
+            },
+            {
+              "code": "LORA",
+              "name": "Lorain"
+            },
+            {
+              "code": "LUCA",
+              "name": "Lucas"
+            },
+            {
+              "code": "MADI",
+              "name": "Madison"
+            },
+            {
+              "code": "MAHO",
+              "name": "Mahoning"
+            },
+            {
+              "code": "MARI",
+              "name": "Marion"
+            },
+            {
+              "code": "MEDI",
+              "name": "Medina"
+            },
+            {
+              "code": "MEIG",
+              "name": "Meigs"
+            },
+            {
+              "code": "MERC",
+              "name": "Mercer"
+            },
+            {
+              "code": "MIAM",
+              "name": "Miami"
+            },
+            {
+              "code": "MONR",
+              "name": "Monroe"
+            },
+            {
+              "code": "MONT",
+              "name": "Montgomery"
+            },
+            {
+              "code": "MORG",
+              "name": "Morgan"
+            },
+            {
+              "code": "MORR",
+              "name": "Morrow"
+            },
+            {
+              "code": "MUSK",
+              "name": "Muskingum"
+            },
+            {
+              "code": "NOBL",
+              "name": "Noble"
+            },
+            {
+              "code": "OTTA",
+              "name": "Ottawa"
+            },
+            {
+              "code": "PAUL",
+              "name": "Paulding"
+            },
+            {
+              "code": "PERR",
+              "name": "Perry"
+            },
+            {
+              "code": "PICK",
+              "name": "Pickaway"
+            },
+            {
+              "code": "PIKE",
+              "name": "Pike"
+            },
+            {
+              "code": "PORT",
+              "name": "Portage"
+            },
+            {
+              "code": "PREB",
+              "name": "Preble"
+            },
+            {
+              "code": "PUTN",
+              "name": "Putnam"
+            },
+            {
+              "code": "RICH",
+              "name": "Richland"
+            },
+            {
+              "code": "ROSS",
+              "name": "Ross"
+            },
+            {
+              "code": "SAND",
+              "name": "Sandusky"
+            },
+            {
+              "code": "SCIO",
+              "name": "Scioto"
+            },
+            {
+              "code": "SENE",
+              "name": "Seneca"
+            },
+            {
+              "code": "SHEL",
+              "name": "Shelby"
+            },
+            {
+              "code": "STAR",
+              "name": "Stark"
+            },
+            {
+              "code": "SUMM",
+              "name": "Summit"
+            },
+            {
+              "code": "TRUM",
+              "name": "Trumbull"
+            },
+            {
+              "code": "TUSC",
+              "name": "Tuscarawas"
+            },
+            {
+              "code": "UNIO",
+              "name": "Union"
+            },
+            {
+              "code": "VANW",
+              "name": "VanWert"
+            },
+            {
+              "code": "VINT",
+              "name": "Vinton"
+            },
+            {
+              "code": "WARR",
+              "name": "Warren"
+            },
+            {
+              "code": "WASH",
+              "name": "Washington"
+            },
+            {
+              "code": "WAYN",
+              "name": "Wayne"
+            },
+            {
+              "code": "WILL",
+              "name": "Williams"
+            },
+            {
+              "code": "WOOD",
+              "name": "Wood"
+            },
+            {
+              "code": "WYAN",
+              "name": "Wyandot"
+            }
+          ]
+        }
+      ],
+      "id": "oh_counties",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "",
+          "values": [
+            {
+              "code": "AL",
+              "name": "Alabama"
+            },
+            {
+              "code": "AK",
+              "name": "Alaska"
+            },
+            {
+              "code": "AZ",
+              "name": "Arizona"
+            },
+            {
+              "code": "AR",
+              "name": "Arkansas"
+            },
+            {
+              "code": "CA",
+              "name": "California"
+            },
+            {
+              "code": "CO",
+              "name": "Colorado"
+            },
+            {
+              "code": "CT",
+              "name": "Connecticut"
+            },
+            {
+              "code": "DC",
+              "name": "Washington DC"
+            },
+            {
+              "code": "DE",
+              "name": "Delaware"
+            },
+            {
+              "code": "FL",
+              "name": "Florida"
+            },
+            {
+              "code": "GA",
+              "name": "Georgia"
+            },
+            {
+              "code": "HI",
+              "name": "Hawaii"
+            },
+            {
+              "code": "ID",
+              "name": "Idaho"
+            },
+            {
+              "code": "IL",
+              "name": "Illinois"
+            },
+            {
+              "code": "IN",
+              "name": "Indiana"
+            },
+            {
+              "code": "IA",
+              "name": "Iowa"
+            },
+            {
+              "code": "KS",
+              "name": "Kansas"
+            },
+            {
+              "code": "KY",
+              "name": "Kentucky"
+            },
+            {
+              "code": "LA",
+              "name": "Louisiana"
+            },
+            {
+              "code": "ME",
+              "name": "Maine"
+            },
+            {
+              "code": "MD",
+              "name": "Maryland"
+            },
+            {
+              "code": "MA",
+              "name": "Massachusetts"
+            },
+            {
+              "code": "MI",
+              "name": "Michigan"
+            },
+            {
+              "code": "MN",
+              "name": "Minnesota"
+            },
+            {
+              "code": "MS",
+              "name": "Mississippi"
+            },
+            {
+              "code": "MO",
+              "name": "Missouri"
+            },
+            {
+              "code": "MT",
+              "name": "Montana"
+            },
+            {
+              "code": "NE",
+              "name": "Nebraska"
+            },
+            {
+              "code": "NV",
+              "name": "Nevada"
+            },
+            {
+              "code": "NH",
+              "name": "New Hampshire"
+            },
+            {
+              "code": "NJ",
+              "name": "New Jersey"
+            },
+            {
+              "code": "NM",
+              "name": "New Mexico"
+            },
+            {
+              "code": "NY",
+              "name": "New York"
+            },
+            {
+              "code": "NC",
+              "name": "North Carolina"
+            },
+            {
+              "code": "ND",
+              "name": "North Dakota"
+            },
+            {
+              "code": "OK",
+              "name": "Oklahoma"
+            },
+            {
+              "code": "OR",
+              "name": "Oregon"
+            },
+            {
+              "code": "PA",
+              "name": "Pennsylvania"
+            },
+            {
+              "code": "RI",
+              "name": "Rhode Island"
+            },
+            {
+              "code": "SC",
+              "name": "South Carolina"
+            },
+            {
+              "code": "SD",
+              "name": "South Dakota"
+            },
+            {
+              "code": "TN",
+              "name": "Tennessee"
+            },
+            {
+              "code": "TX",
+              "name": "Texas"
+            },
+            {
+              "code": "UT",
+              "name": "Utah"
+            },
+            {
+              "code": "VT",
+              "name": "Vermont"
+            },
+            {
+              "code": "VA",
+              "name": "Virgina"
+            },
+            {
+              "code": "WA",
+              "name": "Washington"
+            },
+            {
+              "code": "WV",
+              "name": "West Virgina"
+            },
+            {
+              "code": "WI",
+              "name": "Wisconsin"
+            },
+            {
+              "code": "WY",
+              "name": "Wyoming"
+            },
+            {
+              "code": "NL",
+              "name": "Newfoundland"
+            },
+            {
+              "code": "PE",
+              "name": "Prince Edward Island"
+            },
+            {
+              "code": "NS",
+              "name": "Nova Scotia"
+            },
+            {
+              "code": "NB",
+              "name": "New Brunswick"
+            },
+            {
+              "code": "QC",
+              "name": "Quebec"
+            },
+            {
+              "code": "ON",
+              "name": "Ontario"
+            },
+            {
+              "code": "MB",
+              "name": "Manitoba"
+            },
+            {
+              "code": "SK",
+              "name": "Saskatchewan"
+            },
+            {
+              "code": "AB",
+              "name": "Alberta"
+            },
+            {
+              "code": "BC",
+              "name": "British Columbia"
+            },
+            {
+              "code": "NT",
+              "name": "Yukon-NWT-Nu"
+            },
+            {
+              "code": "DX",
+              "name": "DX"
+            }
+          ]
+        }
+      ],
+      "id": "oh_mults",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "",
+          "values": [
+            {
+              "code": "ANDE",
+              "name": "Anderson"
+            },
+            {
+              "code": "BEDF",
+              "name": "Bedford"
+            },
+            {
+              "code": "BENT",
+              "name": "Benton"
+            },
+            {
+              "code": "BLED",
+              "name": "Bledsoe"
+            },
+            {
+              "code": "BLOU",
+              "name": "Blount"
+            },
+            {
+              "code": "BRAD",
+              "name": "Bradley"
+            },
+            {
+              "code": "CAMP",
+              "name": "Campbell"
+            },
+            {
+              "code": "CANN",
+              "name": "Cannon"
+            },
+            {
+              "code": "CARR",
+              "name": "Carroll"
+            },
+            {
+              "code": "CART",
+              "name": "Carter"
+            },
+            {
+              "code": "CHEA",
+              "name": "Cheatham"
+            },
+            {
+              "code": "CHES",
+              "name": "Chester"
+            },
+            {
+              "code": "CLAI",
+              "name": "Claiborne"
+            },
+            {
+              "code": "CLAY",
+              "name": "Clay"
+            },
+            {
+              "code": "COCK",
+              "name": "Cocke"
+            },
+            {
+              "code": "COFF",
+              "name": "Coffee"
+            },
+            {
+              "code": "CROC",
+              "name": "Crockett"
+            },
+            {
+              "code": "CUMB",
+              "name": "Cumberland"
+            },
+            {
+              "code": "DAVI",
+              "name": "Davidson"
+            },
+            {
+              "code": "DECA",
+              "name": "Decatur"
+            },
+            {
+              "code": "DEKA",
+              "name": "Dekalb"
+            },
+            {
+              "code": "DICK",
+              "name": "Dickson"
+            },
+            {
+              "code": "DYER",
+              "name": "Dyer"
+            },
+            {
+              "code": "FAYE",
+              "name": "Fayette"
+            },
+            {
+              "code": "FENT",
+              "name": "Fentress"
+            },
+            {
+              "code": "FRAN",
+              "name": "Franklin"
+            },
+            {
+              "code": "GIBS",
+              "name": "Gibson"
+            },
+            {
+              "code": "GILE",
+              "name": "Giles"
+            },
+            {
+              "code": "GRAI",
+              "name": "Grainger"
+            },
+            {
+              "code": "GREE",
+              "name": "Greene"
+            },
+            {
+              "code": "GRUN",
+              "name": "Grundy"
+            },
+            {
+              "code": "HAMB",
+              "name": "Hamblen"
+            },
+            {
+              "code": "HAMI",
+              "name": "Hamilton"
+            },
+            {
+              "code": "HANC",
+              "name": "Hancock"
+            },
+            {
+              "code": "HARD",
+              "name": "Hardeman"
+            },
+            {
+              "code": "HARN",
+              "name": "Hardin"
+            },
+            {
+              "code": "HAWK",
+              "name": "Hawkins"
+            },
+            {
+              "code": "HAYW",
+              "name": "Haywood"
+            },
+            {
+              "code": "HEND",
+              "name": "Henderson"
+            },
+            {
+              "code": "HENR",
+              "name": "Henry"
+            },
+            {
+              "code": "HICK",
+              "name": "Hickman"
+            },
+            {
+              "code": "HOUS",
+              "name": "Houston"
+            },
+            {
+              "code": "HUMP",
+              "name": "Humphreys"
+            },
+            {
+              "code": "JACK",
+              "name": "Jackson"
+            },
+            {
+              "code": "JEFF",
+              "name": "Jefferson"
+            },
+            {
+              "code": "JOHN",
+              "name": "Johnson"
+            },
+            {
+              "code": "KNOX",
+              "name": "Knox"
+            },
+            {
+              "code": "LAKE",
+              "name": "Lake"
+            },
+            {
+              "code": "LAUD",
+              "name": "Lauderdale"
+            },
+            {
+              "code": "LAWR",
+              "name": "Lawrence"
+            },
+            {
+              "code": "LEWI",
+              "name": "Lewis"
+            },
+            {
+              "code": "LINC",
+              "name": "Lincoln"
+            },
+            {
+              "code": "LOUD",
+              "name": "Loudon"
+            },
+            {
+              "code": "MACO",
+              "name": "Macon"
+            },
+            {
+              "code": "MADI",
+              "name": "Madison"
+            },
+            {
+              "code": "MARI",
+              "name": "Marion"
+            },
+            {
+              "code": "MARS",
+              "name": "Marshall"
+            },
+            {
+              "code": "MAUR",
+              "name": "Maury"
+            },
+            {
+              "code": "MCMI",
+              "name": "McMinn"
+            },
+            {
+              "code": "MCNA",
+              "name": "McNairy"
+            },
+            {
+              "code": "MEIG",
+              "name": "Meigs"
+            },
+            {
+              "code": "MONR",
+              "name": "Monroe"
+            },
+            {
+              "code": "MONT",
+              "name": "Montgomery"
+            },
+            {
+              "code": "MOOR",
+              "name": "Moore"
+            },
+            {
+              "code": "MORG",
+              "name": "Morgan"
+            },
+            {
+              "code": "OBIO",
+              "name": "Obion"
+            },
+            {
+              "code": "OVER",
+              "name": "Overton"
+            },
+            {
+              "code": "PERR",
+              "name": "Perry"
+            },
+            {
+              "code": "PICK",
+              "name": "Pickett"
+            },
+            {
+              "code": "POLK",
+              "name": "Polk"
+            },
+            {
+              "code": "PUTN",
+              "name": "Putnam"
+            },
+            {
+              "code": "RHEA",
+              "name": "Rhea"
+            },
+            {
+              "code": "ROAN",
+              "name": "Roane"
+            },
+            {
+              "code": "ROBE",
+              "name": "Robertson"
+            },
+            {
+              "code": "RUTH",
+              "name": "Rutherford"
+            },
+            {
+              "code": "SCOT",
+              "name": "Scott"
+            },
+            {
+              "code": "SEQU",
+              "name": "Sequatchie"
+            },
+            {
+              "code": "SEVI",
+              "name": "Sevier"
+            },
+            {
+              "code": "SHEL",
+              "name": "Shelby"
+            },
+            {
+              "code": "SMIT",
+              "name": "Smith"
+            },
+            {
+              "code": "STEW",
+              "name": "Stewart"
+            },
+            {
+              "code": "SULL",
+              "name": "Sullivan"
+            },
+            {
+              "code": "SUMN",
+              "name": "Sumner"
+            },
+            {
+              "code": "TIPT",
+              "name": "Tipton"
+            },
+            {
+              "code": "TROU",
+              "name": "Trousdale"
+            },
+            {
+              "code": "UNIC",
+              "name": "Unicoi"
+            },
+            {
+              "code": "UNIO",
+              "name": "Union"
+            },
+            {
+              "code": "VANB",
+              "name": "Van Buren"
+            },
+            {
+              "code": "WARR",
+              "name": "Warren"
+            },
+            {
+              "code": "WASH",
+              "name": "Washington"
+            },
+            {
+              "code": "WAYN",
+              "name": "Wayne"
+            },
+            {
+              "code": "WEAK",
+              "name": "Weakley"
+            },
+            {
+              "code": "WHIT",
+              "name": "White"
+            },
+            {
+              "code": "WILL",
+              "name": "Williamson"
+            },
+            {
+              "code": "WILS",
+              "name": "Wilson"
+            }
+          ]
+        }
+      ],
+      "id": "tn_counties",
+      "same": {}
+    },
+    {
+      "groups": [
+        {
+          "label": "",
+          "values": [
+            {
+              "code": "ANDE",
+              "name": "Anderson"
+            },
+            {
+              "code": "ANDR",
+              "name": "Andrews"
+            },
+            {
+              "code": "ANGE",
+              "name": "Angelina"
+            },
+            {
+              "code": "ARAN",
+              "name": "Aransas"
+            },
+            {
+              "code": "ARCH",
+              "name": "Archer"
+            },
+            {
+              "code": "ARMS",
+              "name": "Armstrong"
+            },
+            {
+              "code": "ATAS",
+              "name": "Atascosa"
+            },
+            {
+              "code": "AUST",
+              "name": "Austin"
+            },
+            {
+              "code": "BAIL",
+              "name": "Bailey"
+            },
+            {
+              "code": "BAND",
+              "name": "Bandera"
+            },
+            {
+              "code": "BAST",
+              "name": "Bastrop"
+            },
+            {
+              "code": "BAYL",
+              "name": "Baylor"
+            },
+            {
+              "code": "BEE",
+              "name": "Bee"
+            },
+            {
+              "code": "BELL",
+              "name": "Bell"
+            },
+            {
+              "code": "BEXA",
+              "name": "Bexar"
+            },
+            {
+              "code": "BLAN",
+              "name": "Blanco"
+            },
+            {
+              "code": "BORD",
+              "name": "Borden"
+            },
+            {
+              "code": "BOSQ",
+              "name": "Bosque"
+            },
+            {
+              "code": "BOWI",
+              "name": "Bowie"
+            },
+            {
+              "code": "BREW",
+              "name": "Brewster"
+            },
+            {
+              "code": "BRIS",
+              "name": "Briscoe"
+            },
+            {
+              "code": "BROO",
+              "name": "Brooks"
+            },
+            {
+              "code": "BROW",
+              "name": "Brown"
+            },
+            {
+              "code": "BURL",
+              "name": "Burleson"
+            },
+            {
+              "code": "BURN",
+              "name": "Burnet"
+            },
+            {
+              "code": "BZIA",
+              "name": "Brazoria"
+            },
+            {
+              "code": "BZOS",
+              "name": "Brazos"
+            },
+            {
+              "code": "CALD",
+              "name": "Caldwell"
+            },
+            {
+              "code": "CALH",
+              "name": "Calhoun"
+            },
+            {
+              "code": "CALL",
+              "name": "Callahan"
+            },
+            {
+              "code": "CAMP",
+              "name": "Camp"
+            },
+            {
+              "code": "CARS",
+              "name": "Carson"
+            },
+            {
+              "code": "CASS",
+              "name": "Cass"
+            },
+            {
+              "code": "CAST",
+              "name": "Castro"
+            },
+            {
+              "code": "CHAM",
+              "name": "Chambers"
+            },
+            {
+              "code": "CHER",
+              "name": "Cherokee"
+            },
+            {
+              "code": "CHIL",
+              "name": "Childress"
+            },
+            {
+              "code": "CLAY",
+              "name": "Clay"
+            },
+            {
+              "code": "CMRN",
+              "name": "Cameron"
+            },
+            {
+              "code": "COCH",
+              "name": "Cochran"
+            },
+            {
+              "code": "COKE",
+              "name": "Coke"
+            },
+            {
+              "code": "COLE",
+              "name": "Coleman"
+            },
+            {
+              "code": "COLN",
+              "name": "Collin"
+            },
+            {
+              "code": "COLO",
+              "name": "Colorado"
+            },
+            {
+              "code": "COLW",
+              "name": "Collingsworth"
+            },
+            {
+              "code": "COMA",
+              "name": "Comanche"
+            },
+            {
+              "code": "COML",
+              "name": "Comal"
+            },
+            {
+              "code": "CONC",
+              "name": "Concho"
+            },
+            {
+              "code": "COOK",
+              "name": "Cooke"
+            },
+            {
+              "code": "CORY",
+              "name": "Coryell"
+            },
+            {
+              "code": "COTT",
+              "name": "Cottle"
+            },
+            {
+              "code": "CRAN",
+              "name": "Crane"
+            },
+            {
+              "code": "CROC",
+              "name": "Crockett"
+            },
+            {
+              "code": "CROS",
+              "name": "Crosby"
+            },
+            {
+              "code": "CULB",
+              "name": "Culberson"
+            },
+            {
+              "code": "DALM",
+              "name": "Dallam"
+            },
+            {
+              "code": "DALS",
+              "name": "Dallas"
+            },
+            {
+              "code": "DAWS",
+              "name": "Dawson"
+            },
+            {
+              "code": "DELT",
+              "name": "Delta"
+            },
+            {
+              "code": "DENT",
+              "name": "Denton"
+            },
+            {
+              "code": "DEWI",
+              "name": "Dewitt"
+            },
+            {
+              "code": "DICK",
+              "name": "Dickens"
+            },
+            {
+              "code": "DIMM",
+              "name": "Dimmit"
+            },
+            {
+              "code": "DONL",
+              "name": "Donley"
+            },
+            {
+              "code": "DSMI",
+              "name": "Deaf Smith"
+            },
+            {
+              "code": "DUVA",
+              "name": "Duval"
+            },
+            {
+              "code": "EAST",
+              "name": "Eastland"
+            },
+            {
+              "code": "ECTO",
+              "name": "Ector"
+            },
+            {
+              "code": "EDWA",
+              "name": "Edwards"
+            },
+            {
+              "code": "ELLI",
+              "name": "Ellis"
+            },
+            {
+              "code": "EPAS",
+              "name": "El Paso"
+            },
+            {
+              "code": "ERAT",
+              "name": "Erath"
+            },
+            {
+              "code": "FALL",
+              "name": "Falls"
+            },
+            {
+              "code": "FANN",
+              "name": "Fannin"
+            },
+            {
+              "code": "FAYE",
+              "name": "Fayette"
+            },
+            {
+              "code": "FBEN",
+              "name": "Fort Bend"
+            },
+            {
+              "code": "FISH",
+              "name": "Fisher"
+            },
+            {
+              "code": "FLOY",
+              "name": "Floyd"
+            },
+            {
+              "code": "FOAR",
+              "name": "Foard"
+            },
+            {
+              "code": "FRAN",
+              "name": "Franklin"
+            },
+            {
+              "code": "FREE",
+              "name": "Freestone"
+            },
+            {
+              "code": "FRIO",
+              "name": "Frio"
+            },
+            {
+              "code": "GAIN",
+              "name": "Gaines"
+            },
+            {
+              "code": "GALV",
+              "name": "Galveston"
+            },
+            {
+              "code": "GARZ",
+              "name": "Garza"
+            },
+            {
+              "code": "GILL",
+              "name": "Gillespie"
+            },
+            {
+              "code": "GLAS",
+              "name": "Glasscock"
+            },
+            {
+              "code": "GOLI",
+              "name": "Goliad"
+            },
+            {
+              "code": "GONZ",
+              "name": "Gonzales"
+            },
+            {
+              "code": "GRAY",
+              "name": "Gray"
+            },
+            {
+              "code": "GREG",
+              "name": "Gregg"
+            },
+            {
+              "code": "GRIM",
+              "name": "Grimes"
+            },
+            {
+              "code": "GRSN",
+              "name": "Grayson"
+            },
+            {
+              "code": "GUAD",
+              "name": "Guadalupe"
+            },
+            {
+              "code": "HALE",
+              "name": "Hale"
+            },
+            {
+              "code": "HALL",
+              "name": "Hall"
+            },
+            {
+              "code": "HAMI",
+              "name": "Hamilton"
+            },
+            {
+              "code": "HANS",
+              "name": "Hansford"
+            },
+            {
+              "code": "HARR",
+              "name": "Harris"
+            },
+            {
+              "code": "HART",
+              "name": "Hartley"
+            },
+            {
+              "code": "HASK",
+              "name": "Haskell"
+            },
+            {
+              "code": "HAYS",
+              "name": "Hays"
+            },
+            {
+              "code": "HDMN",
+              "name": "Hardeman"
+            },
+            {
+              "code": "HEMP",
+              "name": "Hemphill"
+            },
+            {
+              "code": "HEND",
+              "name": "Henderson"
+            },
+            {
+              "code": "HIDA",
+              "name": "Hidalgo"
+            },
+            {
+              "code": "HILL",
+              "name": "Hill"
+            },
+            {
+              "code": "HOCK",
+              "name": "Hockley"
+            },
+            {
+              "code": "HOOD",
+              "name": "Hood"
+            },
+            {
+              "code": "HOPK",
+              "name": "Hopkins"
+            },
+            {
+              "code": "HOUS",
+              "name": "Houston"
+            },
+            {
+              "code": "HOWA",
+              "name": "Howard"
+            },
+            {
+              "code": "HRDN",
+              "name": "Hardin"
+            },
+            {
+              "code": "HRSN",
+              "name": "Harrison"
+            },
+            {
+              "code": "HUDS",
+              "name": "Hudspeth"
+            },
+            {
+              "code": "HUNT",
+              "name": "Hunt"
+            },
+            {
+              "code": "HUTC",
+              "name": "Hutchinson"
+            },
+            {
+              "code": "IRIO",
+              "name": "Irion"
+            },
+            {
+              "code": "JACK",
+              "name": "Jack"
+            },
+            {
+              "code": "JASP",
+              "name": "Jasper"
+            },
+            {
+              "code": "JDAV",
+              "name": "Jeff Davis"
+            },
+            {
+              "code": "JEFF",
+              "name": "Jefferson"
+            },
+            {
+              "code": "JHOG",
+              "name": "Jim Hogg"
+            },
+            {
+              "code": "JKSN",
+              "name": "Jackson"
+            },
+            {
+              "code": "JOHN",
+              "name": "Johnson"
+            },
+            {
+              "code": "JONE",
+              "name": "Jones"
+            },
+            {
+              "code": "JWEL",
+              "name": "Jim Wells"
+            },
+            {
+              "code": "KARN",
+              "name": "Karnes"
+            },
+            {
+              "code": "KAUF",
+              "name": "Kaufman"
+            },
+            {
+              "code": "KEND",
+              "name": "Kendall"
+            },
+            {
+              "code": "KENT",
+              "name": "Kent"
+            },
+            {
+              "code": "KENY",
+              "name": "Kenedy"
+            },
+            {
+              "code": "KERR",
+              "name": "Kerr"
+            },
+            {
+              "code": "KIMB",
+              "name": "Kimble"
+            },
+            {
+              "code": "KING",
+              "name": "King"
+            },
+            {
+              "code": "KINN",
+              "name": "Kinney"
+            },
+            {
+              "code": "KLEB",
+              "name": "Kleberg"
+            },
+            {
+              "code": "KNOX",
+              "name": "Knox"
+            },
+            {
+              "code": "LAMA",
+              "name": "Lamar"
+            },
+            {
+              "code": "LAMB",
+              "name": "Lamb"
+            },
+            {
+              "code": "LAMP",
+              "name": "Lampasas"
+            },
+            {
+              "code": "LAVA",
+              "name": "Lavaca"
+            },
+            {
+              "code": "LEE",
+              "name": "Lee"
+            },
+            {
+              "code": "LEON",
+              "name": "Leon"
+            },
+            {
+              "code": "LIBE",
+              "name": "Liberty"
+            },
+            {
+              "code": "LIME",
+              "name": "Limestone"
+            },
+            {
+              "code": "LIPS",
+              "name": "Lipscomb"
+            },
+            {
+              "code": "LIVO",
+              "name": "Live Oak"
+            },
+            {
+              "code": "LLAN",
+              "name": "Llano"
+            },
+            {
+              "code": "LOVI",
+              "name": "Loving"
+            },
+            {
+              "code": "LSAL",
+              "name": "La Salle"
+            },
+            {
+              "code": "LUBB",
+              "name": "Lubbock"
+            },
+            {
+              "code": "LYNN",
+              "name": "Lynn"
+            },
+            {
+              "code": "MADI",
+              "name": "Madison"
+            },
+            {
+              "code": "MARI",
+              "name": "Marion"
+            },
+            {
+              "code": "MART",
+              "name": "Martin"
+            },
+            {
+              "code": "MASO",
+              "name": "Mason"
+            },
+            {
+              "code": "MATA",
+              "name": "Matagorda"
+            },
+            {
+              "code": "MAVE",
+              "name": "Maverick"
+            },
+            {
+              "code": "MCUL",
+              "name": "McCulloch"
+            },
+            {
+              "code": "MEDI",
+              "name": "Medina"
+            },
+            {
+              "code": "MENA",
+              "name": "Menard"
+            },
+            {
+              "code": "MGMY",
+              "name": "Montgomery"
+            },
+            {
+              "code": "MIDL",
+              "name": "Midland"
+            },
+            {
+              "code": "MILA",
+              "name": "Milam"
+            },
+            {
+              "code": "MILL",
+              "name": "Mills"
+            },
+            {
+              "code": "MITC",
+              "name": "Mitchell"
+            },
+            {
+              "code": "MLEN",
+              "name": "McLennan"
+            },
+            {
+              "code": "MMUL",
+              "name": "McMullen"
+            },
+            {
+              "code": "MONT",
+              "name": "Montague"
+            },
+            {
+              "code": "MOOR",
+              "name": "Moore"
+            },
+            {
+              "code": "MORR",
+              "name": "Morris"
+            },
+            {
+              "code": "MOTL",
+              "name": "Motley"
+            },
+            {
+              "code": "NACO",
+              "name": "Nacogdoches"
+            },
+            {
+              "code": "NAVA",
+              "name": "Navarro"
+            },
+            {
+              "code": "NEWT",
+              "name": "Newton"
+            },
+            {
+              "code": "NOLA",
+              "name": "Nolan"
+            },
+            {
+              "code": "NUEC",
+              "name": "Nueces"
+            },
+            {
+              "code": "OCHI",
+              "name": "Ochiltree"
+            },
+            {
+              "code": "OLDH",
+              "name": "Oldham"
+            },
+            {
+              "code": "ORAN",
+              "name": "Orange"
+            },
+            {
+              "code": "PANO",
+              "name": "Panola"
+            },
+            {
+              "code": "PARK",
+              "name": "Parker"
+            },
+            {
+              "code": "PARM",
+              "name": "Parmer"
+            },
+            {
+              "code": "PECO",
+              "name": "Pecos"
+            },
+            {
+              "code": "POLK",
+              "name": "Polk"
+            },
+            {
+              "code": "POTT",
+              "name": "Potter"
+            },
+            {
+              "code": "PPIN",
+              "name": "Palo Pinto"
+            },
+            {
+              "code": "PRES",
+              "name": "Presidio"
+            },
+            {
+              "code": "RAIN",
+              "name": "Rains"
+            },
+            {
+              "code": "RAND",
+              "name": "Randall"
+            },
+            {
+              "code": "RBSN",
+              "name": "Robertson"
+            },
+            {
+              "code": "REAG",
+              "name": "Reagan"
+            },
+            {
+              "code": "REAL",
+              "name": "Real"
+            },
+            {
+              "code": "REEV",
+              "name": "Reeves"
+            },
+            {
+              "code": "REFU",
+              "name": "Refugio"
+            },
+            {
+              "code": "ROBE",
+              "name": "Roberts"
+            },
+            {
+              "code": "ROCK",
+              "name": "Rockwall"
+            },
+            {
+              "code": "RRIV",
+              "name": "Red River"
+            },
+            {
+              "code": "RUNN",
+              "name": "Runnels"
+            },
+            {
+              "code": "RUSK",
+              "name": "Rusk"
+            },
+            {
+              "code": "SABI",
+              "name": "Sabine"
+            },
+            {
+              "code": "SAUG",
+              "name": "San Augustine"
+            },
+            {
+              "code": "SCHL",
+              "name": "Schleicher"
+            },
+            {
+              "code": "SCUR",
+              "name": "Scurry"
+            },
+            {
+              "code": "SHAC",
+              "name": "Shackelford"
+            },
+            {
+              "code": "SHEL",
+              "name": "Shelby"
+            },
+            {
+              "code": "SHMN",
+              "name": "Sherman"
+            },
+            {
+              "code": "SJAC",
+              "name": "San Jacinto"
+            },
+            {
+              "code": "SMIT",
+              "name": "Smith"
+            },
+            {
+              "code": "SOME",
+              "name": "Somervell"
+            },
+            {
+              "code": "SPAT",
+              "name": "San Patricio"
+            },
+            {
+              "code": "SSAB",
+              "name": "San Saba"
+            },
+            {
+              "code": "STAR",
+              "name": "Starr"
+            },
+            {
+              "code": "STEP",
+              "name": "Stephens"
+            },
+            {
+              "code": "STER",
+              "name": "Sterling"
+            },
+            {
+              "code": "STON",
+              "name": "Stonewall"
+            },
+            {
+              "code": "SUTT",
+              "name": "Sutton"
+            },
+            {
+              "code": "SWIS",
+              "name": "Swisher"
+            },
+            {
+              "code": "TARR",
+              "name": "Tarrant"
+            },
+            {
+              "code": "TAYL",
+              "name": "Taylor"
+            },
+            {
+              "code": "TERL",
+              "name": "Terrell"
+            },
+            {
+              "code": "TERY",
+              "name": "Terry"
+            },
+            {
+              "code": "TGRE",
+              "name": "Tom Green"
+            },
+            {
+              "code": "THRO",
+              "name": "Throckmorton"
+            },
+            {
+              "code": "TITU",
+              "name": "Titus"
+            },
+            {
+              "code": "TRAV",
+              "name": "Travis"
+            },
+            {
+              "code": "TRIN",
+              "name": "Trinity"
+            },
+            {
+              "code": "TYLE",
+              "name": "Tyler"
+            },
+            {
+              "code": "UPSH",
+              "name": "Upshur"
+            },
+            {
+              "code": "UPTO",
+              "name": "Upton"
+            },
+            {
+              "code": "UVAL",
+              "name": "Uvalde"
+            },
+            {
+              "code": "VICT",
+              "name": "Victoria"
+            },
+            {
+              "code": "VVER",
+              "name": "Val Verde"
+            },
+            {
+              "code": "VZAN",
+              "name": "Van Zandt"
+            },
+            {
+              "code": "WALK",
+              "name": "Walker"
+            },
+            {
+              "code": "WALL",
+              "name": "Waller"
+            },
+            {
+              "code": "WARD",
+              "name": "Ward"
+            },
+            {
+              "code": "WASH",
+              "name": "Washington"
+            },
+            {
+              "code": "WEBB",
+              "name": "Webb"
+            },
+            {
+              "code": "WHAR",
+              "name": "Wharton"
+            },
+            {
+              "code": "WHEE",
+              "name": "Wheeler"
+            },
+            {
+              "code": "WICH",
+              "name": "Wichita"
+            },
+            {
+              "code": "WILB",
+              "name": "Wilbarger"
+            },
+            {
+              "code": "WILY",
+              "name": "Willacy"
+            },
+            {
+              "code": "WINK",
+              "name": "Winkler"
+            },
+            {
+              "code": "WISE",
+              "name": "Wise"
+            },
+            {
+              "code": "WLSN",
+              "name": "Wilson"
+            },
+            {
+              "code": "WMSN",
+              "name": "Williamson"
+            },
+            {
+              "code": "WOOD",
+              "name": "Wood"
+            },
+            {
+              "code": "YOAK",
+              "name": "Yoakum"
+            },
+            {
+              "code": "YOUN",
+              "name": "Young"
+            },
+            {
+              "code": "ZAPA",
+              "name": "Zapata"
+            },
+            {
+              "code": "ZAVA",
+              "name": "Zavala"
+            }
+          ]
+        }
+      ],
+      "id": "tx_counties",
+      "same": {}
+    }
+  ]
+}

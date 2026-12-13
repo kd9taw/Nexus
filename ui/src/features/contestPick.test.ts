@@ -2,7 +2,7 @@
 // pick step lists, and so what every other surface showing the same list does.
 import { describe, it, expect } from 'vitest'
 import { groupContests } from './contestPick'
-import { CONTESTS } from '../fdEvent'
+import { contestEntries } from './contestTable'
 import { SOON_SECS } from '../components/ContestSoon'
 import type { ContestWindow, CustomContest } from '../api'
 
@@ -22,13 +22,13 @@ const own = (id: string, name: string, short = ''): CustomContest =>
 const MINE = [own('custom_club_sprint', 'Club Sprint'), own('custom_radio_day', 'Fête de la Radio', 'FDLR')]
 
 const ids = (windows: readonly ContestWindow[] | null, query = '', exclude: readonly string[] = [], mine = MINE) =>
-  Object.fromEntries(groupContests(CONTESTS, mine, windows, NOW, query, exclude).map((g) => [g.key, g.rows.map((r) => r.id)]))
+  Object.fromEntries(groupContests(contestEntries(), mine, windows, NOW, query, exclude).map((g) => [g.key, g.rows.map((r) => r.id)]))
 
 /** The setup's pick step as it sorted before the list was its own module, kept here word for word:
  *  the reference the empty-search order is held to. */
 function oldOrder(windows: readonly ContestWindow[] | null, now: number) {
   const windowOf = (id: string) => windows?.find((w) => w.id === id)
-  const soonFirst = [...CONTESTS].sort((a, b) => (windowOf(a.id)?.startUnix ?? Infinity) - (windowOf(b.id)?.startUnix ?? Infinity))
+  const soonFirst = [...contestEntries()].sort((a, b) => (windowOf(a.id)?.startUnix ?? Infinity) - (windowOf(b.id)?.startUnix ?? Infinity))
   const isSoon = (id: string) => {
     const w = windowOf(id)
     return !!w && w.startUnix - now <= SOON_SECS
@@ -49,12 +49,12 @@ describe('the order with nothing typed', () => {
     expect(is.soon).toEqual(['arrlrtty', 'ilqp'])
     expect(is.later.slice(0, 3)).toEqual(['cqww_cw', 'wfd', 'arrlfd'])
     // Every shipped contest is listed exactly once.
-    expect([...is.soon, ...is.later].sort()).toEqual(CONTESTS.map((c) => c.id).sort())
+    expect([...is.soon, ...is.later].sort()).toEqual(contestEntries().map((c) => c.id).sort())
   })
 
   it("lists the operator's own contests last, as the station lists them", () => {
     expect(ids(WINDOWS).yours).toEqual(['custom_club_sprint', 'custom_radio_day'])
-    expect(groupContests(CONTESTS, MINE, WINDOWS, NOW).map((g) => g.key)).toEqual(['soon', 'later', 'yours'])
+    expect(groupContests(contestEntries(), MINE, WINDOWS, NOW).map((g) => g.key)).toEqual(['soon', 'later', 'yours'])
   })
 
   it('draws the seven-day line exactly where the old list drew it', () => {
@@ -67,13 +67,13 @@ describe('the order with nothing typed', () => {
   it('with no dates known, everything is Later in the shipped order', () => {
     for (const windows of [null, []]) {
       expect(ids(windows).soon).toEqual([])
-      expect(ids(windows).later).toEqual(CONTESTS.map((c) => c.id))
+      expect(ids(windows).later).toEqual(contestEntries().map((c) => c.id))
       expect(ids(windows)).toMatchObject(oldOrder(windows, NOW))
     }
   })
 
   it("carries each row's name and window", () => {
-    const rows = groupContests(CONTESTS, MINE, WINDOWS, NOW).flatMap((g) => g.rows)
+    const rows = groupContests(contestEntries(), MINE, WINDOWS, NOW).flatMap((g) => g.rows)
     expect(rows.find((r) => r.id === 'ilqp')).toMatchObject({ name: 'Illinois QSO Party', window: WINDOWS[1] })
     expect(rows.find((r) => r.id === 'custom_radio_day')).toMatchObject({ name: 'Fête de la Radio', own: MINE[1] })
     expect(rows.find((r) => r.id === 'ilqp')!.own).toBeUndefined()
@@ -102,7 +102,7 @@ describe('search', () => {
     const g = ids(WINDOWS, 'arrl')
     const all = ids(WINDOWS)
     expect(g.soon).toEqual(['arrlrtty'])
-    expect(g.later).toEqual(all.later.filter((id) => CONTESTS.find((c) => c.id === id)!.name.includes('ARRL')))
+    expect(g.later).toEqual(all.later.filter((id) => contestEntries().find((c) => c.id === id)!.name.includes('ARRL')))
     expect(g.later.length).toBeGreaterThan(3)
     expect(g.yours).toEqual([])
   })
