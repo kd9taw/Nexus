@@ -990,6 +990,7 @@ export const DE: PartialCatalog = {
   "settings.contestRules.legend": "Contest-Liste und Regel-Updates",
   "settings.fdRules.checked": "Zuletzt geprüft: {{when}}",
   "settings.fdRules.neverChecked": "Auf diesem Computer noch nicht geprüft.",
+  "settings.fdRules.neverReached": "Zuletzt geprüft: nie (keine Verbindung)",
   "settings.fdRules.lastFailed": "Die letzte Prüfung ist fehlgeschlagen: {{detail}}. Nichts wurde geändert.",
   "settings.fdRules.auto.label": "Selbst nach Updates suchen",
   "settings.fdRules.auto.hint": "Ein bis zwei Minuten nach dem Start von Nexus und danach einmal am Tag lädt Nexus die öffentliche Regeldatei und ihre Signatur aus seinen Releases auf GitHub herunter. Dabei wird nichts über dich oder deine Station gesendet. Schaltest du das aus, prüft Nexus nur, wenn du die Schaltfläche drückst.",

@@ -8991,6 +8991,7 @@ export const ZH: PartialCatalog = {
   "settings.contestRules.legend": "竞赛列表与规则更新",
   "settings.fdRules.checked": "上次检查：{{when}}",
   "settings.fdRules.neverChecked": "这台电脑尚未检查过。",
+  "settings.fdRules.neverReached": "上次检查：从未（无连接）",
   "settings.fdRules.lastFailed": "上次检查失败：{{detail}}。未作任何更改。",
   "settings.fdRules.auto.label": "自动检查更新",
   "settings.fdRules.auto.hint": "Nexus 启动一两分钟后，之后每天一次，Nexus 会从它在 GitHub 上的发布中下载公开的规则文件及其签名。不会发送任何关于你或你的台站的信息。关闭后，Nexus 只在你按下按钮时检查。",

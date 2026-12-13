@@ -14698,7 +14698,8 @@ struct FdRulesStatus {
     attempted_at: i64,
     /// What came of it: `current`, `installed`, `nextLaunch`, `waiting` (a newer file changes a
     /// contest that is running, and waits for it to stop), `refusedSignature`, `refusedInvalid`,
-    /// `failed`; `""` before the first check.
+    /// `failed` (a file that could not be kept on disk); `""` before the first check that reached
+    /// the server. A check that could not reach it is not recorded here, only in `attempted_at`.
     last_result: String,
     /// The detail behind `last_result` (the contests a waiting file changes, why a file was
     /// refused); `""` when there is none.
@@ -14777,13 +14778,13 @@ const FD_RULES_CHANGED_EVENT: &str = "fd-rules-changed";
 fn fd_rules_check_now(
     engine: &SharedEngine,
     app: Option<&tauri::AppHandle>,
-) -> Result<fd_rules_feed::Outcome, String> {
+) -> Result<fd_rules_feed::Outcome, fd_rules_feed::Refused> {
     let outcome = fd_rules_feed::check(
         &shared_data_dir(),
         fd_rules_feed::PUBLIC_KEY,
         now_unix(),
         |etag| fd_rules_feed::http_fetch(fd_rules_feed::file_url(fd_rules_feed::PUBLIC_KEY), etag),
-        fd_rules_feed::http_fetch_sig,
+        || fd_rules_feed::http_fetch_sig(fd_rules_feed::SIG_URL),
         tempo_core::fd_rules::validate,
         |text| {
             // Under the engine lock: no contest can start between reading what runs and the swap.
@@ -14792,8 +14793,7 @@ fn fd_rules_check_now(
             let running: Vec<&str> = running.iter().map(String::as_str).collect();
             tempo_core::fd_rules::install_live(text, &running)
         },
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
     let line = match &outcome {
         fd_rules_feed::Outcome::Installed { added, changed } => format!(
             "fd-rules: newer rules in use (added: {}; changed: {})",
@@ -14820,8 +14820,10 @@ fn fd_rules_check_now(
 }
 
 /// The automatic check: once a minute or two after startup (jittered, so installs never meet on
-/// the server), then daily, never while switched off, always on a thread of its own.
+/// the server), then daily, never while switched off, always on a thread of its own. Offline it
+/// is silent ([`fd_rules_feed::auto_log`]): no toast, no status line, no early retry.
 fn fd_rules_spawn_checker(engine: SharedEngine, app: tauri::AppHandle) {
+    static OFFLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     // A build with no rules-signing key makes no automatic request: there, as before signing,
     // the button is the only way rules are fetched.
     let _ = fd_rules_feed::spawn_checker(
@@ -14830,10 +14832,10 @@ fn fd_rules_spawn_checker(engine: SharedEngine, app: tauri::AppHandle) {
         std::time::Duration::from_secs(3600),
         || fd_rules_feed::read_meta(&shared_data_dir()),
         now_unix,
-        move || {
-            if let Err(e) = fd_rules_check_now(&engine, Some(&app)) {
-                tempo_core::applog::info("fd-rules", &format!("fd-rules: check: {e}"));
-            }
+        move || match fd_rules_feed::auto_log(&OFFLINE, &fd_rules_check_now(&engine, Some(&app))) {
+            fd_rules_feed::AutoLog::Nothing => {}
+            fd_rules_feed::AutoLog::Debug(line) => tempo_core::applog::debug("fd-rules", &line),
+            fd_rules_feed::AutoLog::Info(line) => tempo_core::applog::info("fd-rules", &line),
         },
     );
 }
@@ -14856,7 +14858,8 @@ async fn fetch_fd_rules(
     let outcome =
         tauri::async_runtime::spawn_blocking(move || fd_rules_check_now(&engine, Some(&app)))
             .await
-            .map_err(|e| e.to_string())??;
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
     // Said as a failure, so the button's toast says it rather than "already current".
     if let fd_rules_feed::Outcome::Waiting(ids) = outcome {
         return Err(format!(

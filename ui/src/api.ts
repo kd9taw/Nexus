@@ -620,17 +620,19 @@ export interface FdRulesStatus {
   rulesYear: number
   activeGenerated: string
   installedGenerated: string
-  /** Unix seconds of the last check that reached the file (0: none). */
+  /** Unix seconds of the last check that reached the server, whatever it found (0: none):
+   *  "Last checked". */
   fetchedAt: number
   /** Does the build carry the rules-signing key? Only then does it check by itself (the switch
    *  below) and put a newer file in use at once. */
   keyed?: boolean
   /** The automatic check's switch (on unless turned off). Means nothing without `keyed`. */
   autoCheck?: boolean
-  /** Unix seconds of the last check, whatever came of it (0: none). */
+  /** Unix seconds of the last attempt, including one that could not reach the server (0: none). */
   attemptedAt?: number
-  /** What came of it: `current`, `installed`, `nextLaunch`, `waiting`, `refusedSignature`,
-   *  `refusedInvalid`, `failed`; `''` before the first check. */
+  /** What the last check that reached the server found: `current`, `installed`, `nextLaunch`,
+   *  `waiting`, `refusedSignature`, `refusedInvalid`, `failed` (not kept on disk); `''` before the
+   *  first. A check that could not reach the server is never a result, so offline nothing is red. */
   lastResult?: string
   /** The detail behind `lastResult` (the contests a waiting file changes, why one was refused). */
   lastDetail?: string

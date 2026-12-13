@@ -4437,6 +4437,7 @@ export const JA: PartialCatalog = {
   "settings.contestRules.legend": "コンテスト一覧とルール更新",
   "settings.fdRules.checked": "最終確認: {{when}}",
   "settings.fdRules.neverChecked": "このコンピューターではまだ確認していません。",
+  "settings.fdRules.neverReached": "最終確認: なし（接続なし）",
   "settings.fdRules.lastFailed": "前回の確認に失敗しました: {{detail}}。何も変更されていません。",
   "settings.fdRules.auto.label": "更新を自動で確認する",
   "settings.fdRules.auto.hint": "Nexus の起動から 1〜2 分後と、その後は 1 日に 1 回、Nexus は公開されているルールファイルとその署名を GitHub のリリースからダウンロードします。あなたやあなたの局についての情報は何も送信しません。オフにすると、Nexus はボタンを押したときだけ確認します。",

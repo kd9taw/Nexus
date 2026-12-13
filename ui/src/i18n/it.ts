@@ -9344,6 +9344,7 @@ export const IT: PartialCatalog = {
   "settings.contestRules.legend": "Elenco dei contest e aggiornamenti delle regole",
   "settings.fdRules.checked": "Ultimo controllo: {{when}}",
   "settings.fdRules.neverChecked": "Non ancora controllato su questo computer.",
+  "settings.fdRules.neverReached": "Ultimo controllo: mai (nessuna connessione)",
   "settings.fdRules.lastFailed": "L'ultimo controllo non è riuscito: {{detail}}. Non è cambiato nulla.",
   "settings.fdRules.auto.label": "Cerca aggiornamenti da solo",
   "settings.fdRules.auto.hint": "Un minuto o due dopo l'avvio di Nexus, e poi una volta al giorno, Nexus scarica il file pubblico delle regole e la sua firma dalle sue release su GitHub. Non invia nulla su di te o sulla tua stazione. Se lo disattivi, Nexus controlla solo quando premi il pulsante.",

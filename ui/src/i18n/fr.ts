@@ -8252,6 +8252,7 @@ export const FR: PartialCatalog = {
   "settings.contestRules.legend": "Liste des concours et mises à jour des règles",
   "settings.fdRules.checked": "Dernière vérification : {{when}}",
   "settings.fdRules.neverChecked": "Pas encore vérifié sur cet ordinateur.",
+  "settings.fdRules.neverReached": "Dernière vérification : jamais (pas de connexion)",
   "settings.fdRules.lastFailed": "La dernière vérification a échoué : {{detail}}. Rien n’a changé.",
   "settings.fdRules.auto.label": "Rechercher les mises à jour automatiquement",
   "settings.fdRules.auto.hint": "Une ou deux minutes après le démarrage de Nexus, puis une fois par jour, Nexus télécharge le fichier public des règles et sa signature depuis ses versions publiées sur GitHub. Rien n’est envoyé sur vous ou votre station. Désactivez cette option et Nexus ne vérifie que lorsque vous appuyez sur le bouton.",

@@ -28,6 +28,12 @@
 //! a minute or two after startup and then once a day, never on the startup path, and never while
 //! the switch is off ([`Meta::auto`], kept beside the file as the IOTA list's switch is).
 //!
+//! **Offline, it is not there at all.** A check that cannot reach the server (DNS, refused,
+//! timeout, no route, TLS) shows no toast and no status line, records only the attempt's time,
+//! writes one debug-level log line per spell without a connection ([`auto_log`]) and is not
+//! retried early: the next attempt is the next daily slot, after a failed startup check too. Only
+//! the button reports a failure to connect, once per press.
+//!
 //! **No restart, never mid-contest.** A verified, valid file goes through
 //! [`tempo_core::fd_rules::install_live`] under the engine lock, with the contests the station is
 //! running: a new contest is offered at once, and a file that would change or drop a running
@@ -48,6 +54,7 @@
 //! own contest and never carry an FT activity (`tempo_core::fd_rules::install_live`).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tempo_core::fd_rules::{LiveInstall, LiveRefusal};
@@ -70,7 +77,7 @@ const UNSIGNED_URL: &str = "https://hamradiotools.io/nexus/fd-rules.json";
 /// beside its signature, so the two always come from one place.
 const SIGNED_URL: &str = "https://github.com/kd9taw/Nexus/releases/download/fd-rules/fd-rules.json";
 /// Where its signature is fetched from: beside the file.
-const SIG_URL: &str =
+pub(crate) const SIG_URL: &str =
     "https://github.com/kd9taw/Nexus/releases/download/fd-rules/fd-rules.json.minisig";
 
 /// Does a build with `key` sign-check the rules? Only then does it check by itself and put a
@@ -110,7 +117,8 @@ pub(crate) struct Meta {
     /// The kept file's `generated` stamp.
     pub generated: String,
     pub rules_year: u16,
-    /// Unix seconds of the last check that reached the file (kept, current or waiting).
+    /// Unix seconds of the last check that reached the server, whatever it found: what Settings
+    /// shows as "Last checked". A check that could not reach it leaves this alone.
     pub fetched_at: i64,
     /// The kept file's ETag, sent back as `If-None-Match`. Only ever one this build verified.
     #[serde(default)]
@@ -193,8 +201,10 @@ pub(crate) enum Fetched {
 /// Why a check kept the rules in use. Each is also recorded in the meta, by code.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Refused {
-    /// Could not reach the file or its signature.
+    /// Could not reach the file or its signature. Never recorded: see [`check`].
     Network(String),
+    /// Could not keep a file on this computer's disk.
+    Disk(String),
     /// Unsigned, signed by another key, or altered.
     Signature(String),
     /// Signed, but not a rules file this build can run (or older than the one in use).
@@ -204,14 +214,17 @@ pub(crate) enum Refused {
 impl Refused {
     pub(crate) fn code(&self) -> &'static str {
         match self {
-            Refused::Network(_) => "failed",
+            Refused::Network(_) | Refused::Disk(_) => "failed",
             Refused::Signature(_) => "refusedSignature",
             Refused::Invalid(_) => "refusedInvalid",
         }
     }
     fn detail(&self) -> &str {
         match self {
-            Refused::Network(d) | Refused::Signature(d) | Refused::Invalid(d) => d,
+            Refused::Network(d)
+            | Refused::Disk(d)
+            | Refused::Signature(d)
+            | Refused::Invalid(d) => d,
         }
     }
 }
@@ -219,7 +232,7 @@ impl Refused {
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Refused::Network(d) => write!(f, "{d}"),
+            Refused::Network(d) | Refused::Disk(d) => write!(f, "{d}"),
             Refused::Signature(d) => write!(f, "rules update refused (signature): {d}"),
             Refused::Invalid(d) => write!(f, "rules update refused: {d}"),
         }
@@ -268,13 +281,14 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// ⭐ **One check**, with its I/O handed in so a test can run it: fetch the file (sending the kept
 /// ETag), fetch its signature, verify, validate, put it in use (`install`, which knows the running
 /// contests), and only then keep it on disk with its signature. Every refusal leaves the file on
-/// disk, the rules in use and the ETag as they were, and records why.
+/// disk, the rules in use and the ETag as they were, and records why, except a failure to reach
+/// the server, which records only the attempt's time.
 pub(crate) fn check(
     dir: &Path,
     key: &str,
     now: i64,
     fetch: impl FnOnce(&str) -> Result<Fetched, String>,
-    fetch_sig: impl FnOnce() -> Result<String, String>,
+    fetch_sig: impl FnOnce() -> Result<String, Refused>,
     validate: impl FnOnce(&str) -> Result<tempo_core::fd_rules::RulesStats, String>,
     install: impl FnOnce(&str) -> Result<LiveInstall, LiveRefusal>,
 ) -> Result<Outcome, Refused> {
@@ -294,7 +308,11 @@ pub(crate) fn check(
                 _ => String::new(),
             };
         }
+        // No connection is not a result: the status keeps the last check that reached the file, so
+        // an offline station is shown nothing. The button says it once, from the `Err` it returns.
+        Err(Refused::Network(_)) => {}
         Err(r) => {
+            meta.fetched_at = now;
             meta.last_result = r.code().into();
             meta.last_detail = r.detail().into();
         }
@@ -313,7 +331,7 @@ fn check_inner(
     key: &str,
     meta: &Meta,
     fetch: impl FnOnce(&str) -> Result<Fetched, String>,
-    fetch_sig: impl FnOnce() -> Result<String, String>,
+    fetch_sig: impl FnOnce() -> Result<String, Refused>,
     validate: impl FnOnce(&str) -> Result<tempo_core::fd_rules::RulesStats, String>,
     install: impl FnOnce(&str) -> Result<LiveInstall, LiveRefusal>,
 ) -> Result<(Outcome, Option<Meta>), Refused> {
@@ -331,7 +349,7 @@ fn check_inner(
         Fetched::NotModified => return Ok((Outcome::Current, None)),
         Fetched::Body { text, etag } => (text, etag),
     };
-    let sig = fetch_sig().map_err(|e| Refused::Signature(format!("no signature: {e}")))?;
+    let sig = fetch_sig()?;
     verify(text.as_bytes(), &sig, key).map_err(Refused::Signature)?;
     let stats = validate(&text).map_err(Refused::Invalid)?;
     let outcome = match install(&text) {
@@ -343,8 +361,8 @@ fn check_inner(
     };
     // In use (or due at the next start): keep it, signature first, so a crash between the two
     // leaves a file that fails its check at startup rather than an unchecked one.
-    write_atomic(&sig_path(dir), sig.as_bytes()).map_err(Refused::Network)?;
-    write_atomic(&file_path(dir), text.as_bytes()).map_err(Refused::Network)?;
+    write_atomic(&sig_path(dir), sig.as_bytes()).map_err(Refused::Disk)?;
+    write_atomic(&file_path(dir), text.as_bytes()).map_err(Refused::Disk)?;
     Ok((
         outcome,
         Some(Meta {
@@ -374,7 +392,7 @@ fn check_unsigned(
     if stats.generated == meta.generated && file_path(dir).is_file() {
         return Ok((Outcome::Current, None));
     }
-    write_atomic(&file_path(dir), text.as_bytes()).map_err(Refused::Network)?;
+    write_atomic(&file_path(dir), text.as_bytes()).map_err(Refused::Disk)?;
     Ok((
         Outcome::NextLaunch,
         Some(Meta {
@@ -451,6 +469,44 @@ pub(crate) fn spawn_checker(
     Some(h)
 }
 
+/// What the automatic check writes to the log after one check ([`auto_log`]).
+#[derive(Debug, PartialEq)]
+pub(crate) enum AutoLog {
+    /// Nothing more: a check that reached the server has logged its own line.
+    Nothing,
+    /// The first failure to reach the server since the last check that did: one debug line.
+    Debug(String),
+    /// A file refused, or one that could not be kept.
+    Info(String),
+}
+
+/// ⭐ **An offline station sees nothing from the automatic check**, and its log gets one
+/// debug-level line per spell without a connection, not one a day. `offline` is the automatic
+/// check's own: set by a failure to reach the server, cleared by a check that reached it. Nothing
+/// here retries: the next attempt is the next daily slot ([`due`]).
+pub(crate) fn auto_log(offline: &AtomicBool, result: &Result<Outcome, Refused>) -> AutoLog {
+    match result {
+        Err(Refused::Network(e)) => {
+            if offline.swap(true, Ordering::SeqCst) {
+                AutoLog::Nothing
+            } else {
+                AutoLog::Debug(format!(
+                    "fd-rules: automatic check could not reach the server ({e}); \
+                     next try at the daily check"
+                ))
+            }
+        }
+        Ok(_) => {
+            offline.store(false, Ordering::SeqCst);
+            AutoLog::Nothing
+        }
+        Err(e) => {
+            offline.store(false, Ordering::SeqCst);
+            AutoLog::Info(format!("fd-rules: check: {e}"))
+        }
+    }
+}
+
 /// The real fetch of the file, with `If-None-Match` when `etag` is not empty.
 pub(crate) fn http_fetch(url: &str, etag: &str) -> Result<Fetched, String> {
     let c = reqwest::blocking::Client::builder()
@@ -476,25 +532,28 @@ pub(crate) fn http_fetch(url: &str, etag: &str) -> Result<Fetched, String> {
     Ok(Fetched::Body { text, etag })
 }
 
-/// The real fetch of the signature.
-pub(crate) fn http_fetch_sig() -> Result<String, String> {
+/// The real fetch of the signature from `url` ([`SIG_URL`]). Not reaching the server is a
+/// [`Refused::Network`], as for the file; a server that answers without one is a
+/// [`Refused::Signature`].
+pub(crate) fn http_fetch_sig(url: &str) -> Result<String, Refused> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Refused::Network(e.to_string()))?;
     let resp = c
-        .get(SIG_URL)
+        .get(url)
         .send()
-        .map_err(|e| e.to_string())?
+        .map_err(|e| Refused::Network(e.to_string()))?
         .error_for_status()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Refused::Signature(format!("no signature: {e}")))?;
     propagation::live::body::read_capped(resp, SIG_BYTES, "fd-rules.json.minisig")
+        .map_err(Refused::Network)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     use std::sync::Arc;
 
     // ---- A minisign signer for the tests: a key made here, never stored. -------------------
@@ -677,7 +736,13 @@ mod tests {
                     etag: "\"e1\"".into(),
                 })
             },
-            move || sig.ok_or_else(|| "HTTP status client error (404 Not Found)".to_string()),
+            move || {
+                sig.ok_or_else(|| {
+                    Refused::Signature(
+                        "no signature: HTTP status client error (404 Not Found)".to_string(),
+                    )
+                })
+            },
             stats,
             |_| {
                 installs.fetch_add(1, Ordering::SeqCst);
@@ -769,6 +834,13 @@ mod tests {
         ];
         for (what, file, sig) in cases {
             let before = n.load(Ordering::SeqCst);
+            write_meta(
+                &d,
+                &Meta {
+                    fetched_at: 0,
+                    ..read_meta(&d)
+                },
+            );
             let got = run(&d, &k.public(), &file, sig, &n);
             assert!(matches!(got, Err(Refused::Signature(_))), "{what}: {got:?}");
             assert_eq!(n.load(Ordering::SeqCst), before, "{what}: never installed");
@@ -779,6 +851,7 @@ mod tests {
             );
             let m = read_meta(&d);
             assert_eq!(m.last_result, "refusedSignature", "{what}");
+            assert_eq!(m.fetched_at, 1_000, "{what}: the server was reached");
             assert_eq!(
                 m.etag, "\"e1\"",
                 "{what}: the ETag of the copy in use stays"
@@ -1054,6 +1127,164 @@ mod tests {
     }
 
     // ---- The schedule. ---------------------------------------------------------------------
+
+    /// An address nothing listens on: a connection to it is refused at once, as an offline
+    /// station's is (DNS, no route and TLS failures end in the same `Err` from the fetch).
+    fn unreachable_url() -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l);
+        format!("http://127.0.0.1:{port}/fd-rules.json")
+    }
+
+    fn checked_before() -> Meta {
+        Meta {
+            generated: "2098-01-01T00:00:00Z".into(),
+            rules_year: 2098,
+            fetched_at: 500,
+            etag: "\"e0\"".into(),
+            auto: None,
+            attempted_at: 500,
+            last_result: "current".into(),
+            last_detail: String::new(),
+        }
+    }
+
+    /// An offline station sees nothing from the automatic check: the status keeps the last
+    /// check that reached the file (no "failed" line), only the attempt's time is kept, and the
+    /// next attempt is a day later. That holds whether the file or its signature could not be
+    /// reached; a signature that could not be fetched for want of a connection is not a refusal.
+    #[test]
+    fn with_no_connection_a_check_shows_nothing_and_the_next_is_a_day_later() {
+        let d = dir();
+        let k = TestKey::new(1);
+        write_meta(&d, &checked_before());
+        let url = unreachable_url();
+        let got = check(
+            &d,
+            &k.public(),
+            1_000,
+            |etag| http_fetch(&url, etag),
+            || panic!("no signature fetch without the file"),
+            stats,
+            |_| panic!("nothing is put in use"),
+        );
+        assert!(matches!(got, Err(Refused::Network(_))), "{got:?}");
+        let after = read_meta(&d);
+        assert_eq!(
+            after,
+            Meta {
+                attempted_at: 1_000,
+                ..checked_before()
+            },
+            "only the attempt's time changes"
+        );
+        assert!(
+            !due(&after, 1_000 + CHECK_EVERY_SECS - 1, false),
+            "no early retry"
+        );
+        assert!(
+            due(&after, 1_000 + CHECK_EVERY_SECS, false),
+            "the next daily slot"
+        );
+
+        let sig_url = unreachable_url();
+        let got = check(
+            &d,
+            &k.public(),
+            2_000,
+            |_| {
+                Ok(Fetched::Body {
+                    text: FILE.into(),
+                    etag: "\"e1\"".into(),
+                })
+            },
+            || http_fetch_sig(&sig_url),
+            stats,
+            |_| panic!("nothing is put in use"),
+        );
+        assert!(matches!(got, Err(Refused::Network(_))), "{got:?}");
+        assert_eq!(
+            read_meta(&d),
+            Meta {
+                attempted_at: 2_000,
+                ..checked_before()
+            }
+        );
+    }
+
+    /// One quiet line per spell without a connection: the first failure writes a debug line,
+    /// the next ones nothing, and a check that reaches the server ends the spell. A refusal is
+    /// not a connection failure, and is logged as before.
+    #[test]
+    fn an_offline_spell_writes_one_debug_line() {
+        let offline = AtomicBool::new(false);
+        let net = Err(Refused::Network("dns error".into()));
+        assert!(matches!(auto_log(&offline, &net), AutoLog::Debug(l) if l.contains("dns error")));
+        assert_eq!(auto_log(&offline, &net), AutoLog::Nothing, "the same spell");
+        assert_eq!(
+            auto_log(&offline, &net),
+            AutoLog::Nothing,
+            "still the same spell"
+        );
+        assert_eq!(auto_log(&offline, &Ok(Outcome::Current)), AutoLog::Nothing);
+        assert!(
+            matches!(auto_log(&offline, &net), AutoLog::Debug(_)),
+            "a new spell after a check that reached the server"
+        );
+        let refused = Err(Refused::Signature("signature does not match".into()));
+        assert!(
+            matches!(auto_log(&offline, &refused), AutoLog::Info(l) if l.contains("signature"))
+        );
+        assert!(matches!(auto_log(&offline, &net), AutoLog::Debug(_)));
+    }
+
+    /// The thread itself, against an unreachable address: the startup check fails and is not
+    /// tried again sooner than the daily slot, however often the thread wakes.
+    #[test]
+    fn a_failed_startup_check_is_not_retried_before_the_daily_slot() {
+        let d = dir();
+        let k = TestKey::new(1);
+        write_meta(&d, &checked_before());
+        let url = unreachable_url();
+        // A day after the last attempt: due by the clock, so only the failed check's own
+        // attempt time can hold the thread back.
+        const NOW: i64 = 500 + CHECK_EVERY_SECS;
+        let ran = Arc::new(AtomicUsize::new(0));
+        let r = ran.clone();
+        let (dm, dc, key) = (d.clone(), d.clone(), k.public());
+        let _h = spawn_checker(
+            &key.clone(),
+            Duration::ZERO,
+            Duration::from_millis(1),
+            move || read_meta(&dm),
+            || NOW,
+            move || {
+                r.fetch_add(1, Ordering::SeqCst);
+                let got = check(
+                    &dc,
+                    &key,
+                    NOW,
+                    |etag| http_fetch(&url, etag),
+                    || panic!("no signature fetch without the file"),
+                    stats,
+                    |_| panic!("nothing is put in use"),
+                );
+                assert!(matches!(got, Err(Refused::Network(_))), "{got:?}");
+            },
+        );
+        let t0 = std::time::Instant::now();
+        while ran.load(Ordering::SeqCst) == 0 && t0.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            ran.load(Ordering::SeqCst),
+            1,
+            "one attempt, then the daily slot"
+        );
+        assert_eq!(read_meta(&d).last_result, "current", "nothing to show");
+    }
 
     #[test]
     fn the_check_is_due_once_per_launch_then_daily_and_never_while_switched_off() {

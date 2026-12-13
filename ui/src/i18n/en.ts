@@ -6930,6 +6930,7 @@ export const EN = {
   'settings.contestRules.legend': 'Contest list and rules updates',
   'settings.fdRules.checked': 'Last checked {{when}}',
   'settings.fdRules.neverChecked': 'Not checked yet on this computer.',
+  'settings.fdRules.neverReached': 'Last checked: never (no connection)',
   'settings.fdRules.lastFailed': 'The last check failed: {{detail}}. Nothing changed.',
   // The automatic check's switch, in a build with the rules-signing key only. The hint is the
   // privacy sentence: what is fetched, from where, how often, and how to stop it.

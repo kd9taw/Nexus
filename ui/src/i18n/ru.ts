@@ -9544,6 +9544,7 @@ export const RU: PartialCatalog = {
   "settings.contestRules.legend": "Список соревнований и обновления правил",
   "settings.fdRules.checked": "Последняя проверка: {{when}}",
   "settings.fdRules.neverChecked": "На этом компьютере проверка ещё не выполнялась.",
+  "settings.fdRules.neverReached": "Последняя проверка: никогда (нет соединения)",
   "settings.fdRules.lastFailed": "Последняя проверка не удалась: {{detail}}. Ничего не изменилось.",
   "settings.fdRules.auto.label": "Проверять обновления самостоятельно",
   "settings.fdRules.auto.hint": "Через минуту-две после запуска Nexus, а затем раз в день, Nexus загружает общедоступный файл правил и его подпись из своих выпусков на GitHub. О вас и вашей станции ничего не передаётся. Если выключить, Nexus проверяет обновления только по нажатию кнопки.",

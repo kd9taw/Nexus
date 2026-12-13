@@ -3043,8 +3043,13 @@ picked.
   account or setting); turn this switch off and it checks only when you press
   **Check for rules updates**. Like any download, it shows GitHub your internet
   address, the time and that the program asking is Nexus.
-- **Last checked** — when this computer last asked for the file, by itself or
-  from the button, or that it never has.
+
+  **With no internet connection** the check shows nothing at all: no message, no
+  warning line. It tries again at the next daily check, not sooner. Only a press
+  of **Check for rules updates** tells you it could not connect.
+- **Last checked** — when this computer last reached the server, by itself or
+  from the button; "never (no connection)" when it has tried but never reached
+  it; or that it has never checked.
 - **Check for rules updates** — asks now, whether the switch is on or off.
 
 A build of Nexus made without the rules-signing key (a developer's own build)

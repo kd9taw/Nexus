@@ -8252,6 +8252,7 @@ export const ES: PartialCatalog = {
   "settings.contestRules.legend": "Lista de concursos y actualizaciones de reglas",
   "settings.fdRules.checked": "Última comprobación: {{when}}",
   "settings.fdRules.neverChecked": "Aún no se ha comprobado en este ordenador.",
+  "settings.fdRules.neverReached": "Última comprobación: nunca (sin conexión)",
   "settings.fdRules.lastFailed": "La última comprobación falló: {{detail}}. No ha cambiado nada.",
   "settings.fdRules.auto.label": "Buscar actualizaciones por sí solo",
   "settings.fdRules.auto.hint": "Un minuto o dos después de iniciar Nexus, y luego una vez al día, Nexus descarga el archivo público de reglas y su firma desde sus versiones en GitHub. No envía nada sobre ti ni sobre tu estación. Si lo desactivas, Nexus solo comprueba cuando pulsas el botón.",

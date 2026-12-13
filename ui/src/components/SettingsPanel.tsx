@@ -1055,8 +1055,9 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[]
 
 /** The last rules check's result as a line of Contest list and rules updates, or null for none:
  *  before any check, and for a file kept for the next start, which the "Update downloaded" line
- *  says while it is true (a result line would outlive the restart that applies it). A failure
- *  reads as the failed press's own line does. */
+ *  says while it is true (a result line would outlive the restart that applies it). A check that
+ *  could not reach the server leaves no result (so an offline station sees no red line); `failed`
+ *  is a file that could not be kept on disk, and reads as the failed press's own line does. */
 function fdRulesResult(st: FdRulesStatus): string | null {
   const detail = st.lastDetail ?? ''
   switch (st.lastResult) {
@@ -17321,11 +17322,16 @@ export function SettingsPanel({
               <div className="lotw-users-row">
                 {fdRules !== null && (
                   <span className="settings-hint" data-rules-checked>
-                    {(fdRules.attemptedAt || fdRules.fetchedAt) > 0
+                    {/* The last time the server was reached. An attempt that could not reach it
+                        records only `attemptedAt` and is said here quietly, never as a failure:
+                        offline, the automatic check shows nothing. */}
+                    {fdRules.fetchedAt > 0
                       ? t('settings.fdRules.checked', {
-                          when: displayLocalDateTime(new Date((fdRules.attemptedAt || fdRules.fetchedAt) * 1000)),
+                          when: displayLocalDateTime(new Date(fdRules.fetchedAt * 1000)),
                         })
-                      : t('settings.fdRules.neverChecked')}
+                      : (fdRules.attemptedAt ?? 0) > 0
+                        ? t('settings.fdRules.neverReached')
+                        : t('settings.fdRules.neverChecked')}
                   </span>
                 )}
                 <button

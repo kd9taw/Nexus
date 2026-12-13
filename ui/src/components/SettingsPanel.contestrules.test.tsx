@@ -422,12 +422,12 @@ describe('the automatic check: a switch in a build with the key, words in one wi
       [{ lastResult: 'failed', lastDetail: 'timed out' }, 'The last check failed: timed out. Nothing changed.'],
     ]
     for (const [over, line] of cases) {
-      rulesAre({ ...KEYED, attemptedAt: 1_796_824_920, fetchedAt: 1_796_000_000, ...over })
+      rulesAre({ ...KEYED, attemptedAt: 1_796_824_920, fetchedAt: 1_796_824_920, ...over })
       renderPanel()
       await openTab('Contesting')
       await checkButton()
       await waitFor(() => expect(statusLines(), String(over.lastResult)).toEqual([STATUS, line]))
-      // When it last checked is the attempt, whatever came of it.
+      // When it last checked is when it last reached the server, whatever it found there.
       expect(section().querySelector('[data-rules-checked]')!.textContent).toBe(`Last checked ${displayLocalDateTime(new Date(1_796_824_920 * 1000))}`)
       cleanup()
     }
@@ -441,6 +441,29 @@ describe('the automatic check: a switch in a build with the key, words in one wi
       await waitFor(() => expect(statusLines()).toEqual([STATUS]))
       cleanup()
     }
+  })
+
+  // An offline station sees nothing from the automatic check: an attempt that could not reach the
+  // server records only its time (attemptedAt), so nothing here turns red, and "last checked" is
+  // the last time the server was reached, or never.
+  it('offline: nothing red, and "last checked" is the last time the server was reached', async () => {
+    const warns = () => section().querySelectorAll('.settings-warn').length
+    rulesAre({ ...KEYED, attemptedAt: 1_800_000_000, fetchedAt: 1_796_824_920, lastResult: 'current' })
+    renderPanel()
+    await openTab('Contesting')
+    await checkButton()
+    await waitFor(() => expect(statusLines()).toEqual([STATUS, 'The last check found the rules current.']))
+    expect(section().querySelector('[data-rules-checked]')!.textContent).toBe(`Last checked ${displayLocalDateTime(new Date(1_796_824_920 * 1000))}`)
+    expect(warns()).toBe(0)
+    cleanup()
+    rulesAre({ ...KEYED, attemptedAt: 1_800_000_000, fetchedAt: 0, lastResult: '' })
+    renderPanel()
+    await openTab('Contesting')
+    await checkButton()
+    await waitFor(() => expect(statusLines()).toEqual([STATUS]))
+    expect(section().querySelector('[data-rules-checked]')!.textContent).toBe('Last checked: never (no connection)')
+    expect(warns()).toBe(0)
+    expect(pushToast).not.toHaveBeenCalled()
   })
 
   it('a press that fails: its own line, and the earlier result is not shown beside it', async () => {
