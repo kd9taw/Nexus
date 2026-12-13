@@ -114,6 +114,8 @@ mod log_history;
 mod log_queries;
 /// The Logbook's clean-up tools: duplicates and their merge, bulk edit, and the check's fixes.
 mod log_tools;
+/// A second launch of an open profile brings its window forward instead of a second copy.
+mod one_copy;
 /// The Open Spotting Network trial's worker: score requests and outcome uploads, off by default.
 mod osn;
 /// Parsec presence mode's watcher thread: stop latched transmissions when the operator's Parsec
@@ -199,7 +201,7 @@ use tempo_app::dto::{
 };
 use tempo_app::engine::contest_entry::EntryClaim;
 use tempo_app::engine::remote_stream::OnItsOwn;
-use tempo_app::engine::{engine_lock, engine_lock_result, engine_try_lock, Engine};
+use tempo_app::engine::{engine_lock, engine_lock_result, engine_try_lock, Engine, PageStop};
 use tempo_app::settings::writer::SettingsWriter;
 use tempo_app::settings::{Settings, VoiceMessage};
 
@@ -3530,7 +3532,7 @@ fn profile_open(profile: &str) -> Option<bool> {
 /// What came of this window's profile lock ([`hold_profile_lock`]), kept for the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ProfileLock {
-    /// This window holds it, or needs none (the default profile).
+    /// This window holds it.
     Held,
     /// Another window holds it: the SAME profile is already open.
     HeldElsewhere,
@@ -3546,16 +3548,22 @@ static PROFILE_LOCK: OnceLock<ProfileLock> = OnceLock::new();
 /// Take THIS instance's advisory lock on its active profile's config dir and hold it for the
 /// whole process lifetime (the `File` is leaked so it never drops/unlocks early). `HeldElsewhere`
 /// if the SAME profile is already open in another window — the footgun guard: two instances of
-/// one profile would clobber each other's per-instance journals. The default profile is never
-/// locked (a lone single-radio instance needs no guard and must stay zero-overhead).
+/// one profile would clobber each other's per-instance journals and settings. The default profile
+/// is locked too: its second launch brings the open window forward instead (`one_copy`).
 fn hold_profile_lock() -> ProfileLock {
-    use std::fs::File;
-    let Some(_p) = active_profile() else {
-        return ProfileLock::Held; // default profile: no guard needed
-    };
-    let dir = config_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    let Ok(f) = File::create(dir.join(".lock")) else {
+    lock_profile_dir(&config_dir())
+}
+
+/// [`hold_profile_lock`] on `dir`. Opened without truncating, as the cluster lease is: the file is
+/// only something to lock, and another window may hold it.
+fn lock_profile_dir(dir: &Path) -> ProfileLock {
+    let _ = std::fs::create_dir_all(dir);
+    let Ok(f) = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(".lock"))
+    else {
         return ProfileLock::Unknown; // can't make a lock → fail-open rather than refuse to launch
     };
     match f.try_lock() {
@@ -4215,6 +4223,140 @@ mod roster_mirror_tests {
             .find("\nfn radio_config_for(")
             .expect("radio_config_for")..];
         assert!(body.contains("wsjtx_udp_refused: wsjtx_udp_refusal("));
+    }
+
+    /// Another copy's hold on a profile's lock, from a second open of the file — as another
+    /// process holds it (the lock belongs to the open file, so it conflicts within one process too).
+    fn held_by_another(dir: &Path) -> std::fs::File {
+        std::fs::create_dir_all(dir).unwrap();
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(".lock"))
+            .unwrap();
+        f.try_lock().expect("control: this filesystem locks");
+        f
+    }
+
+    /// One copy per profile: the default profile takes its lock like a named one, so a second
+    /// launch of it sees the first instead of starting a second Engine over the same settings.
+    #[test]
+    fn a_second_default_profile_launch_sees_the_first() {
+        assert_eq!(
+            active_profile(),
+            None,
+            "the test binary runs the default profile"
+        );
+        let _first = held_by_another(&config_dir_for(None));
+        assert_eq!(hold_profile_lock(), ProfileLock::HeldElsewhere);
+    }
+
+    /// Separate profiles still run side by side: the default profile open holds no radio window's
+    /// lock, and a radio window open holds not the default's.
+    #[test]
+    fn two_profiles_still_open_together() {
+        let _default = held_by_another(&config_dir_for(None));
+        assert_eq!(
+            lock_profile_dir(&config_dir_for(Some("r1"))),
+            ProfileLock::Held
+        );
+        assert_eq!(
+            lock_profile_dir(&config_dir_for(Some("hf"))),
+            ProfileLock::Held
+        );
+        assert_eq!(
+            lock_profile_dir(&config_dir_for(Some("r1"))),
+            ProfileLock::HeldElsewhere,
+            "control: the lock taken above is held"
+        );
+    }
+
+    const ONE_COPY_CHILD: &str = "NEXUS_TEST_ONE_COPY_HOLDER";
+
+    /// A copy that crashed never blocks the next launch: the lock is the process's, and goes with
+    /// it however it ends. The holder is this test binary re-run as a child, killed outright.
+    #[test]
+    fn a_crashed_copy_does_not_block_the_next_launch() {
+        if let Some(dir) = std::env::var_os(ONE_COPY_CHILD) {
+            let dir = PathBuf::from(dir);
+            assert_eq!(lock_profile_dir(&dir), ProfileLock::Held);
+            std::fs::write(dir.join("child-holds"), b"").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(120));
+            panic!("the child was not killed");
+        }
+        let dir = test_dirs::root().join("one-copy-crash");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "roster_mirror_tests::a_crashed_copy_does_not_block_the_next_launch",
+                "--nocapture",
+            ])
+            .env(ONE_COPY_CHILD, &dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("re-run this test binary");
+        let start = std::time::Instant::now();
+        while !dir.join("child-holds").exists() {
+            if start.elapsed() > std::time::Duration::from_secs(60) {
+                let _ = child.kill();
+                panic!("the child never took the lock");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // Control: while the child lives, the profile is open elsewhere.
+        assert_eq!(lock_profile_dir(&dir), ProfileLock::HeldElsewhere);
+        child.kill().expect("kill the holder, as a crash");
+        let _ = child.wait();
+        assert!(dir.join(".lock").exists(), "the crash left its lock file");
+        assert_eq!(lock_profile_dir(&dir), ProfileLock::Held);
+    }
+
+    /// ⛔ A second launch of the default profile opens nothing of the station: it asks the open
+    /// window forward before its settings are read or written, an Engine is built or a feed
+    /// starts, and returns unless that window turned out to be on its way out. A named profile's
+    /// second window goes on as before (it opens, and sends no WSJT-X UDP).
+    #[test]
+    fn a_second_default_launch_stands_down_before_the_station_opens() {
+        let src = include_str!("lib.rs");
+        let run = &src[src.find("\npub fn run() {").expect("run")..];
+        let run = &run[..run.find("\n}\n").expect("the end of run")];
+        let gate = run
+            .find("if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {")
+            .expect("the default profile's second launch is handled");
+        let ask = &run[gate..];
+        let ask = &ask[..ask.find("\n    }\n").expect("the end of the ask")];
+        assert!(ask.contains("one_copy::ask_forward("));
+        assert!(ask.contains("one_copy::Asked::Freed => profile_lock = ProfileLock::Held,"));
+        assert!(ask.contains("return;"), "every other answer stands down");
+        assert!(
+            ask.contains(
+                "one_copy::Asked::NoAnswer => {\n                stand_down_for_a_copy_that_does_not_answer();"
+            ),
+            "a copy that does not answer is said, not left as a click that shows nothing"
+        );
+        assert!(
+            run.find("let mut profile_lock = hold_profile_lock();")
+                .unwrap()
+                < gate
+        );
+        for opens in [
+            "Settings::load(",
+            "settings.save(",
+            "SettingsWriter::of(",
+            "launch_engine(",
+            "start_cluster_feeds(",
+            "start_pskr_feed(",
+            "build_app(",
+            "let _ = PROFILE_LOCK.set(profile_lock);",
+        ] {
+            let at = run
+                .find(opens)
+                .unwrap_or_else(|| panic!("run has `{opens}`"));
+            assert!(gate < at, "the stand-down comes before `{opens}`");
+        }
     }
 
     /// ⛔ TX: two windows never send under one WSJT-X id, though each one's roster holds an old
@@ -8994,6 +9136,48 @@ fn stand_down_for_a_conversion_elsewhere() {
                 text.as_ptr(),
                 caption.as_ptr(),
                 MB_ICONINFORMATION | MB_SETFOREGROUND,
+            );
+        }
+    }
+}
+
+/// A second launch of the default profile found it open in a copy that neither answered nor
+/// ended within [`one_copy::PATIENCE`] (hung, or held up by something it is waiting on). This
+/// launch still opens nothing — a second copy over the same settings is what `one_copy` exists to
+/// prevent — but says why, rather than leaving the click with nothing on screen. Said in the
+/// diagnostic log and on stderr and, on Windows, in a message box, as the launch's other
+/// stand-downs are.
+fn stand_down_for_a_copy_that_does_not_answer() {
+    const WHY: &str = "Nexus is already running, but its window did not respond, so this start \
+                       opened nothing. If you cannot see or use Nexus, close it (on Windows from \
+                       the Task Manager) and start it again.";
+    tempo_core::applog::warn(
+        "startup",
+        "Nexus is already open but did not answer; this launch opens nothing (NoAnswer)",
+    );
+    tempo_core::applog::flush();
+    eprintln!("nexus: {WHY}");
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn MessageBoxW(
+                hwnd: *mut std::ffi::c_void,
+                text: *const u16,
+                caption: *const u16,
+                utype: u32,
+            ) -> i32;
+        }
+        const MB_ICONWARNING: u32 = 0x0000_0030;
+        const MB_SETFOREGROUND: u32 = 0x0001_0000;
+        let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+        let text = wide(WHY);
+        let caption = wide("Nexus");
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                caption.as_ptr(),
+                MB_ICONWARNING | MB_SETFOREGROUND,
             );
         }
     }
@@ -32108,17 +32292,28 @@ fn b64_encode(data: &[u8]) -> String {
 ///
 /// `afar`: from a computer driving this station, the stand-down its arm was admitted under (the
 /// command lane's, never that computer's); a Stop since then voids it. Never asked of the off half.
+/// `page` and `nth` number the page's transmit calls: TX Off is noted under them, and a TX On made
+/// before a TX Off or Stop TX the engine has already heard arms nothing (`Engine::stopped_since`).
 #[tauri::command(async)]
 fn set_tx_enabled(
     state: State<'_, SharedEngine>,
     enabled: bool,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     if enabled {
         command_dispatch::still_bound(&eng, afar.as_ref())?;
+        if eng.stopped_since(page.as_deref(), nth, &[PageStop::Halt, PageStop::TxOff]) {
+            tempo_core::applog::info("tx", "transmit not armed: stopped after TX On was pressed");
+            return Ok(eng.snapshot());
+        }
     }
     eng.set_tx_enabled_by_operator(enabled);
+    if !enabled {
+        eng.note_stop_from_page(PageStop::TxOff, page, nth);
+    }
     // TX On refused because a clock repair holds transmit: say so, rather than leave a button
     // that did nothing (`Engine::hold_tx_for_clock_repair`).
     if enabled && !eng.tx_enabled() && eng.clock_repair_holds_tx() {
@@ -32965,20 +33160,29 @@ mod tx_card_record_tests {
 /// Hold (`true`) or release (`false`) a steady tune carrier for ATU/amp tuning.
 /// While tuning, normal slot TX is suppressed and the radio loop plays a steady
 /// f0 sine. Returns the refreshed snapshot. `afar`: as [`set_tx_enabled`]'s, never asked of the
-/// off half.
+/// off half. `page` and `nth` number the page's transmit calls: a Tune made before a Tune off or
+/// Stop TX the engine has already heard keys nothing (`Engine::stopped_since`).
 #[tauri::command(async)]
 fn set_tune(
     state: State<'_, SharedEngine>,
     on: bool,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     if on {
         command_dispatch::still_bound(&eng, afar.as_ref())?;
+        if eng.stopped_since(page.as_deref(), nth, &[PageStop::Halt, PageStop::TuneOff]) {
+            tempo_core::applog::info("tx", "tune not keyed: stopped after it was pressed");
+            return Ok(eng.snapshot());
+        }
     }
     eng.set_tune(on);
     if on {
         command_dispatch::started_from_afar(&mut eng, afar.as_ref());
+    } else {
+        eng.note_stop_from_page(PageStop::TuneOff, page, nth);
     }
     Ok(eng.snapshot())
 }
@@ -33019,11 +33223,19 @@ fn atu_bypass(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
 /// key-time CAT (Split Operation's writes, seconds on a slow radio), and reads the count between
 /// those writes and just before the key, so the stop keys nothing instead of landing after the
 /// key (`tempo_app::engine::StopTx`). The halt itself follows under the lock.
+///
+/// `page` and `nth` number the page's transmit calls: a start it made before this one is not done
+/// when the engine hears it after (`Engine::stopped_since`).
 #[tauri::command(async)]
-fn halt_tx(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+fn halt_tx(
+    state: State<'_, SharedEngine>,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     tempo_app::engine::press_station_stop_tx();
     let mut eng = engine_lock(&state);
     eng.halt_tx();
+    eng.note_stop_from_page(PageStop::Halt, page, nth);
     Ok(eng.snapshot())
 }
 
@@ -33955,16 +34167,24 @@ fn work_spot_split_offset(
 /// type-ahead; the engine expands it (mycall/name/grid + the worked call + a 599 report)
 /// and the radio loop keys it via the rig. Operator-initiated; respects Monitor. `afar`: as
 /// [`set_tx_enabled`]'s. `reply`: the message answers a station, so CW speed match may key it
-/// at that station's speed (`Engine::send_cw_as`); absent is not an answer.
+/// at that station's speed (`Engine::send_cw_as`); absent is not an answer. `page` and `nth`
+/// number the page's transmit calls: a send made before an Esc, Stop TX or TX Off the engine has
+/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`).
 #[tauri::command(async)]
 fn send_cw(
     state: State<'_, SharedEngine>,
     text: String,
     reply: Option<bool>,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     command_dispatch::still_bound(&eng, afar.as_ref())?;
+    if eng.stopped_since(page.as_deref(), nth, &CW_STOPS) {
+        tempo_core::applog::info("tx", "CW not keyed: stopped after it was sent (dropped)");
+        return Ok(eng.snapshot());
+    }
     eng.send_cw_as(&text, reply == Some(true));
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
     Ok(eng.snapshot())
@@ -33973,16 +34193,22 @@ fn send_cw(
 /// Queue CW for Enter Sends Message: `Engine::send_cw_armed`, which never turns TX on and asks
 /// every gate before it takes anything. `Err` is why nothing was taken, and the contest strip
 /// then logs nothing. No operation of the Remote page reaches it; a computer driving the station
-/// does, with `afar` as [`set_tx_enabled`]'s.
+/// does, with `afar` as [`set_tx_enabled`]'s. `page` and `nth` as [`send_cw`]'s; a send stopped
+/// that way is refused in words, so nothing is logged for it.
 #[tauri::command(async)]
 fn send_cw_armed(
     state: State<'_, SharedEngine>,
     text: String,
     reply: Option<bool>,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     command_dispatch::still_bound(&eng, afar.as_ref())?;
+    if eng.stopped_since(page.as_deref(), nth, &CW_STOPS) {
+        return Err(command_dispatch::STOPPED_SINCE.to_string());
+    }
     eng.send_cw_armed_as(&text, reply == Some(true))?;
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
     Ok(eng.snapshot())
@@ -34057,13 +34283,22 @@ fn set_decode_depth(state: State<'_, SharedEngine>, depth: u8) -> Result<AppSnap
     Ok(eng.snapshot())
 }
 
-/// Abort CW in progress (Esc) — stops the rig keyer and clears the queue.
+/// Abort CW in progress (Esc) — stops the rig keyer and clears the queue. `page` and `nth` as
+/// [`halt_tx`]'s.
 #[tauri::command(async)]
-fn stop_cw(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+fn stop_cw(
+    state: State<'_, SharedEngine>,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.stop_cw();
+    eng.note_stop_from_page(PageStop::Cw, page, nth);
     Ok(eng.snapshot())
 }
+
+/// What stops CW keying, and so wins over a send made before it: Esc, Stop TX and TX Off.
+const CW_STOPS: [PageStop; 3] = [PageStop::Halt, PageStop::Cw, PageStop::TxOff];
 
 /// Manual PTT for live phone — key (true) / unkey (false) the rig. Operator push-to-
 /// talk; respects Monitor (a key request is ignored while TX is disabled).
@@ -34473,12 +34708,17 @@ fn set_cw_keyer(
 /// Play a voice-keyer message: read the slot's WAV and queue it for the radio loop to
 /// transmit (PTT + audio). Errors if the slot has no recording, or with the engine's reason
 /// when it refuses the send (TX off, outside the privileges), which the keyer's toast shows.
-/// `afar`: as [`set_tx_enabled`]'s, asked as the message is queued.
+/// `afar`: as [`set_tx_enabled`]'s, asked as the message is queued. `page` and `nth` number the
+/// page's transmit calls: a play made before a Stop, Stop TX or TX Off the engine has already heard
+/// is refused, `STOPPED_SINCE` (`Engine::stopped_since`). The recording is read before the lock is
+/// taken, so that Stop is often heard first.
 #[tauri::command(async)]
 fn play_voice_message(
     state: State<'_, SharedEngine>,
     slot: u8,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let file = {
         let eng = engine_lock(&state);
@@ -34499,22 +34739,36 @@ fn play_voice_message(
             .map_err(|e| format!("Could not read voice message: {e}"))?;
         let mut eng = engine_lock(&state);
         command_dispatch::still_bound(&eng, afar.as_ref())?;
+        if eng.stopped_since(page.as_deref(), nth, &VOICE_STOPS) {
+            return Err(command_dispatch::STOPPED_SINCE.to_string());
+        }
         eng.send_voice(samples)?;
         command_dispatch::started_from_afar(&mut eng, afar.as_ref());
         Ok(eng.snapshot())
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = (file, afar);
+        let _ = (file, afar, page, nth);
         Err("Voice keyer needs the radio build".to_string())
     }
 }
 
-/// Stop voice playback in progress (Esc) — flush queued audio + unkey.
+/// What stops a voice message, and so wins over a play made before it: the keyer's Stop, Stop TX
+/// and TX Off.
+#[cfg(feature = "radio")]
+const VOICE_STOPS: [PageStop; 3] = [PageStop::Halt, PageStop::Voice, PageStop::TxOff];
+
+/// Stop voice playback in progress (Esc) — flush queued audio + unkey. `page` and `nth` as
+/// [`halt_tx`]'s.
 #[tauri::command(async)]
-fn stop_voice(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+fn stop_voice(
+    state: State<'_, SharedEngine>,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.stop_voice();
+    eng.note_stop_from_page(PageStop::Voice, page, nth);
     Ok(eng.snapshot())
 }
 
@@ -56381,10 +56635,53 @@ pub fn run() {
         return;
     }
 
-    // Take this profile's advisory lock (named profiles only — the default single-instance is a
-    // no-op). Lets the launch picker grey out a radio already open in another window, and marks
-    // the same-profile double-launch. Non-fatal: a failure just means the picker can't grey it.
-    let profile_lock = hold_profile_lock();
+    // Take this profile's advisory lock. Lets the launch picker grey out a radio already open in
+    // another window, and marks the same-profile double-launch. Non-fatal: a failure just means
+    // the picker can't grey it.
+    let mut profile_lock = hold_profile_lock();
+    // ⛔ The default profile already open: bring that window forward and open nothing here — no
+    // settings written, no Engine, no radio (`one_copy`). Unless that copy is on its way out (a
+    // restart): then the lock comes free and this launch is the one that opens.
+    if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {
+        match one_copy::ask_forward(&config_dir(), one_copy::PATIENCE, || {
+            hold_profile_lock() == ProfileLock::Held
+        }) {
+            one_copy::Asked::Freed => profile_lock = ProfileLock::Held,
+            one_copy::Asked::NoAnswer => {
+                stand_down_for_a_copy_that_does_not_answer();
+                return;
+            }
+            asked => {
+                tempo_core::applog::info(
+                    "startup",
+                    &format!("Nexus is already open; this launch opens nothing ({asked:?})"),
+                );
+                tempo_core::applog::flush();
+                return;
+            }
+        }
+    }
+    if profile_lock == ProfileLock::Held && active_profile().is_none() {
+        if let Err(e) = one_copy::answer_requests(
+            config_dir(),
+            || {
+                QUIT_CLEANUP_RAN.load(std::sync::atomic::Ordering::SeqCst)
+                    || quit::a_quit_has_begun()
+            },
+            || {
+                tempo_core::applog::info(
+                    "startup",
+                    "Nexus was started again: bringing this window forward",
+                );
+                if let Some(app) = TV_APP.get() {
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || one_copy::bring_forward(&handle));
+                }
+            },
+        ) {
+            eprintln!("tempo: a second launch cannot bring this window forward: {e}");
+        }
+    }
     let _ = PROFILE_LOCK.set(profile_lock);
     if profile_lock == ProfileLock::HeldElsewhere {
         eprintln!(
@@ -63161,13 +63458,13 @@ mod tests {
                 .find(|c| c.id == "ilqp")
                 .map(|c| (c.start_unix, c.end_unix))
         };
-        // The rules data's own (19 plus the three WAE rows); an operator contest another test
-        // installed is not one of them.
+        // The rules data's own (19 plus the three WAE rows and the ARRL 10-Meter Contest); an
+        // operator contest another test installed is not one of them.
         let shipped = super::contest_windows_at(w.start_unix)
             .into_iter()
             .filter(|c| !c.id.starts_with("custom_"))
             .count();
-        assert_eq!(shipped, 22);
+        assert_eq!(shipped, 23);
         assert_eq!(at(w.start_unix + 60), Some((w.start_unix, w.end_unix)));
         let next = rs.event_window(2027);
         assert_eq!(at(w.end_unix), Some((next.start_unix, next.end_unix)));
@@ -71048,25 +71345,55 @@ mod tests {
         tauri::App<tauri::test::MockRuntime>,
         impl Fn(serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>>,
     ) {
-        use crate::set_ptt;
+        let (engine, app, send) = a_station_on("phone", 14.250, "USB");
+        (engine, app, move |args| send("set_ptt", args))
+    }
+
+    /// A station in the section `mode` that may key on 20 m, the transmit commands behind Tauri's
+    /// own dispatch, and the way to send it one call as the page does: the receiver hears the
+    /// answer.
+    #[allow(clippy::type_complexity)]
+    fn a_station_on(
+        mode: &str,
+        mhz: f64,
+        rig_mode: &str,
+    ) -> (
+        SharedEngine,
+        tauri::App<tauri::test::MockRuntime>,
+        impl Fn(&str, serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>>,
+    ) {
+        use crate::{
+            halt_tx, play_voice_message, send_cw, send_cw_armed, set_ptt, set_tune, set_tx_enabled,
+            stop_cw, stop_voice,
+        };
         let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN52", 0);
         e.set_license_class("extra");
-        e.set_operating_mode("phone", false);
-        e.set_frequency(14.250, "20m", "USB");
+        e.set_operating_mode(mode, false);
+        e.set_frequency(mhz, "20m", rig_mode);
         let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
         let app = tauri::test::mock_builder()
             .manage(engine.clone())
-            .invoke_handler(tauri::generate_handler![set_ptt])
+            .invoke_handler(tauri::generate_handler![
+                halt_tx,
+                play_voice_message,
+                send_cw,
+                send_cw_armed,
+                set_ptt,
+                set_tune,
+                set_tx_enabled,
+                stop_cw,
+                stop_voice
+            ])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("a mock app");
         tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .expect("a main window");
         let runner = crate::command_dispatch::tauri_runner(app.handle().clone());
-        let send = move |args| {
+        let send = move |cmd: &str, args| {
             let (answer, answered) = std::sync::mpsc::channel();
             runner(
-                "set_ptt".to_string(),
+                cmd.to_string(),
                 args,
                 Box::new(move |result| {
                     let _ = answer.send(result);
@@ -71075,6 +71402,213 @@ mod tests {
             answered
         };
         (engine, app, send)
+    }
+
+    /// ⛔ TX OFF AND STOP TX WIN OVER THE TX ON BEFORE THEM, whichever the engine hears first. A TX
+    /// On heard after the TX Off (or Stop TX) pressed after it left transmit armed with the
+    /// operator believing it off. CONTROLS: the TX On after each arms, and calls without numbers
+    /// run as they always did.
+    #[test]
+    fn a_tx_on_the_engine_hears_after_its_stop_arms_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("phone", 14.250, "USB");
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        let armed = || engine_lock(&engine).tx_enabled();
+        let tx = |on: bool, nth: u64| json!({"enabled": on, "page": "a", "nth": nth});
+        assert!(ask("set_tx_enabled", tx(true, 1)).is_ok());
+        assert!(armed(), "premise: TX On arms");
+        for (stop, args) in [
+            ("set_tx_enabled", tx(false, 3)),
+            ("halt_tx", json!({"page": "a", "nth": 5})),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(!armed(), "premise: {stop} disarms");
+            assert!(ask("set_tx_enabled", tx(true, nth - 1)).is_ok());
+            assert!(!armed(), "a TX On made before {stop} armed after it");
+        }
+        assert!(ask("set_tx_enabled", tx(true, 6)).is_ok());
+        assert!(armed(), "CONTROL: the TX On after the stops arms");
+        // Without numbers, as before.
+        assert!(ask("set_tx_enabled", json!({"enabled": false})).is_ok());
+        assert!(ask("set_tx_enabled", json!({"enabled": true})).is_ok());
+        assert!(
+            armed(),
+            "CONTROL: a TX On without numbers runs as it always did"
+        );
+    }
+
+    /// ⛔ TUNE OFF AND STOP TX WIN OVER THE TUNE BEFORE THEM, whichever the engine hears first. A
+    /// Tune on heard after the Tune off (or Stop TX) pressed after it held the carrier up with the
+    /// button reading off, until the tune limit ended it. CONTROLS: the Tune after each keys, and
+    /// calls without numbers run as they always did.
+    #[test]
+    fn a_tune_the_engine_hears_after_its_stop_keys_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("phone", 14.250, "USB");
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        let tuning = || engine_lock(&engine).tuning();
+        let tune = |on: bool, nth: u64| json!({"on": on, "page": "a", "nth": nth});
+        assert!(ask("set_tune", tune(true, 1)).is_ok());
+        assert!(tuning(), "premise: Tune keys");
+        for (stop, args) in [
+            ("set_tune", tune(false, 3)),
+            ("halt_tx", json!({"page": "a", "nth": 5})),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(!tuning(), "premise: {stop} ends the carrier");
+            assert!(ask("set_tune", tune(true, nth - 1)).is_ok());
+            assert!(!tuning(), "a Tune made before {stop} keyed after it");
+        }
+        assert!(ask("set_tune", tune(true, 6)).is_ok());
+        assert!(tuning(), "CONTROL: the Tune after the stops keys");
+        assert!(ask("set_tune", tune(false, 7)).is_ok());
+        assert!(!tuning());
+        // Without numbers, as before.
+        assert!(ask("set_tune", json!({"on": false})).is_ok());
+        assert!(ask("set_tune", json!({"on": true})).is_ok());
+        assert!(
+            tuning(),
+            "CONTROL: a Tune without numbers runs as it always did"
+        );
+    }
+
+    /// ⛔ A STOP WINS OVER THE VOICE MESSAGE PLAYED BEFORE IT, whichever of the two the engine
+    /// hears first: the keyer's ■ Stop, Stop TX and TX Off each. `play_voice_message` reads its
+    /// recording before it takes the engine's lock, so a Stop pressed after Play could be heard
+    /// first and the message then played whole. A play stopped that way says so. CONTROLS: the
+    /// play after each plays, and calls without numbers run as they always did.
+    #[test]
+    fn a_voice_message_the_engine_hears_after_its_stop_plays_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("phone", 14.250, "USB");
+        let dir = std::env::temp_dir().join(format!("nexus-voice-order-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("f1.wav");
+        let voice = crate::lan_client::audio_road::voice_message(&[0.1; 1_200]).unwrap();
+        std::fs::write(&wav, voice).unwrap();
+        {
+            let mut e = engine_lock(&engine);
+            let mut settings = e.settings().clone();
+            settings.voice_messages = vec![tempo_app::settings::VoiceMessage {
+                slot: 1,
+                label: "CQ".into(),
+                file: wav.display().to_string(),
+            }];
+            e.apply_settings(settings);
+        }
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        // Whether a message would play now. Takes what was queued.
+        let plays = || engine_lock(&engine).poll_voice().is_some();
+        let on = |nth: u64| json!({"enabled": true, "page": "a", "nth": nth});
+        let play = |nth: u64| json!({"slot": 1, "page": "a", "nth": nth});
+        let stopped = Err(crate::command_dispatch::STOPPED_SINCE.to_string());
+        assert!(ask("set_tx_enabled", on(1)).is_ok());
+        assert!(ask("play_voice_message", play(2)).is_ok());
+        assert!(plays(), "premise: a play plays");
+        for (stop, args) in [
+            ("stop_voice", json!({"page": "a", "nth": 5})),
+            ("halt_tx", json!({"page": "a", "nth": 9})),
+            (
+                "set_tx_enabled",
+                json!({"enabled": false, "page": "a", "nth": 13}),
+            ),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask("set_tx_enabled", on(nth - 2)).is_ok());
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(ask("set_tx_enabled", on(nth + 1)).is_ok(), "TX on again");
+            assert_eq!(ask("play_voice_message", play(nth - 1)), stopped, "{stop}");
+            assert!(!plays(), "a play made before {stop} played after it");
+        }
+        assert!(ask("play_voice_message", play(15)).is_ok());
+        assert!(plays(), "CONTROL: the play after the stops plays");
+        // Without numbers, as before.
+        assert!(ask("stop_voice", json!({})).is_ok());
+        assert!(ask("play_voice_message", json!({"slot": 1})).is_ok());
+        assert!(
+            plays(),
+            "CONTROL: a play without numbers runs as it always did"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// ⛔ A STOP WINS OVER THE CW SEND BEFORE IT, whichever of the two the engine hears first:
+    /// CW's Esc, Stop TX and TX Off each. `send_cw` turns TX on and supersedes a pending CW stop,
+    /// so a send heard after the stop pressed later went out whole. A start Enter Sends Message
+    /// queued the same way is refused in words, so the contest strip logs nothing. CONTROLS: the
+    /// send after each keys, and calls without numbers run as they always did.
+    #[test]
+    fn a_cw_send_the_engine_hears_after_its_stop_keys_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("cw", 14.030, "CW");
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        // Whether CW would key now. Takes what was queued.
+        let keys = || {
+            let mut eng = engine_lock(&engine);
+            let keyed = eng.poll_cw_one().is_some();
+            while eng.poll_cw_one().is_some() {}
+            keyed
+        };
+        let numbered = |nth: u64| json!({"page": "a", "nth": nth});
+        let cw = |nth: u64| json!({"text": "CQ", "page": "a", "nth": nth});
+        assert!(ask("send_cw", cw(1)).is_ok());
+        assert!(keys(), "premise: a send keys");
+        for (stop, args) in [
+            ("stop_cw", numbered(3)),
+            ("halt_tx", numbered(5)),
+            (
+                "set_tx_enabled",
+                json!({"enabled": false, "page": "a", "nth": 7}),
+            ),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(ask("send_cw", cw(nth - 1)).is_ok());
+            assert!(!keys(), "a send made before {stop} keyed after it");
+        }
+        assert!(ask("send_cw", cw(8)).is_ok());
+        assert!(keys(), "CONTROL: the send after the stops keys");
+        // Enter Sends Message: refused in words, so nothing is logged.
+        assert!(ask("stop_cw", numbered(10)).is_ok());
+        assert_eq!(
+            ask("send_cw_armed", cw(9)),
+            Err(crate::command_dispatch::STOPPED_SINCE.to_string())
+        );
+        assert!(!keys(), "an Enter made before Esc keyed after it");
+        assert!(
+            ask("send_cw_armed", cw(11)).is_ok(),
+            "CONTROL: the next Enter"
+        );
+        assert!(keys());
+        // Without numbers, as before.
+        assert!(ask("stop_cw", json!({})).is_ok());
+        assert!(ask("send_cw", json!({"text": "CQ"})).is_ok());
+        assert!(
+            keys(),
+            "CONTROL: a send without numbers runs as it always did"
+        );
+        // Another page's stop says nothing of this page's sends.
+        assert!(ask("stop_cw", json!({"page": "b", "nth": 50})).is_ok());
+        assert!(ask("send_cw", cw(12)).is_ok());
+        assert!(keys(), "another page's stop held back this page's send");
     }
 
     /// ⛔ A RELEASE WINS OVER THE PRESS BEFORE IT, whichever of the two the engine hears first.

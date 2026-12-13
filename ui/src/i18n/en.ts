@@ -2992,6 +2992,8 @@ export const EN = {
   'logEntry.countyLine.incomplete': 'Finish the county line: 2 to {{max}} counties joined by / or +.',
   'logEntry.contest.location.blank': 'Your call is in the US or Canada, but no contest state or province is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside the US and Canada.',
   'logEntry.contest.location.unlisted': '{{typed}} is not a state or province this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside the US and Canada.',
+  'logEntry.contest.location.blankMexico': 'Your call is in Mexico, but no contest state is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside Mexico.',
+  'logEntry.contest.location.unlistedMexico': '{{typed}} is not a state this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside Mexico.',
   'logEntry.contest.location.hint': 'Did you mean {{codes}}?',
   'logEntry.sent.aria': 'What you are sending',
   'logEntry.sent.label': 'Sending',
@@ -6733,6 +6735,7 @@ export const EN = {
   'settings.contestStation.section.hint': 'Your ARRL or RAC section, as {{contest}} uses it. Field Day uses the same box.',
   'settings.contestScore.incomplete': 'This score leaves out the bonus points this contest works out from your log — this build does not compute them, so what the sponsor credits you will be higher. Everything the log needs to be accepted is here; the number is not your claimed score.',
   'settings.contestScore.contactsOnly': 'Nexus does not compute QTCs or the multipliers for this contest, so the number here is your contact count, not your score. Everything the log needs to be accepted is here.',
+  'settings.contestScore.maritimeRegion': 'One multiplier is not counted here: the ITU region (1, 2 or 3) a maritime mobile station sends. Log it in the serial box as sent — ARRL\'s log checker counts it, so your score there can be higher. Everything the log needs to be accepted is here.',
   'settings.contestCategory.unassisted.label': 'Unassisted entry',
   // Two whole accessible names — the switch does one of two different things, and neither is
   // the other with a word swapped.

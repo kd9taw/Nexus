@@ -356,6 +356,9 @@ const DUPE_POLICY: &[(&str, bool)] = &[
     // …and the RTTY Roundup, whose rules carry the same LGCK.1 sentence (RTTY-RU-Rules.pdf
     // v3.0b, "Log Checking Penalties").
     ("arrlrtty", true),
+    // …and the 10-Meter Contest's (10 Meter Rules v2.0, LGCK.1: "Duplicate contacts are removed
+    // with no additional scoring penalty.").
+    ("arrl10", true),
     // CQ XII.E.1 — the same sentence, plus an entrant instruction in as many words:
     // "please do not remove any QSOs from your log! This will cause the other station
     // that worked you to lose credit for the contact."

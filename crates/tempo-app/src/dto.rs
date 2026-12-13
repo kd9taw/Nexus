@@ -3624,6 +3624,8 @@ pub fn mult_scope_tag(s: tempo_core::contest::MultScope) -> &'static str {
 pub struct LocationWarningDto {
     pub typed: String,
     pub hints: Vec<String>,
+    /// The DXCC entity the station's own call is in, so the words can name Mexico.
+    pub entity: String,
 }
 
 impl From<&tempo_core::contest::LocationWarning> for LocationWarningDto {
@@ -3631,6 +3633,7 @@ impl From<&tempo_core::contest::LocationWarning> for LocationWarningDto {
         Self {
             typed: w.typed.clone(),
             hints: w.hints.iter().map(|h| h.to_string()).collect(),
+            entity: w.entity.to_string(),
         }
     }
 }

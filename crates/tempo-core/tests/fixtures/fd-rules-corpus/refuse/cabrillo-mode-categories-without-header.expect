@@ -1,0 +1,1 @@
+ruleset arrlfd/2026: cabrillo mode_categories and multi_op_mode_category narrow the log's mode, so they need CATEGORY-MODE in headers and no mode_category

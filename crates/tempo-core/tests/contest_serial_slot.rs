@@ -67,14 +67,16 @@ fn declared() -> StationData {
 /// against the seed below.
 ///
 /// The ARRL RTTY Roundup is one of them for its DX role only (W/VE stations send a state,
-/// Special Rules 4.2), so it is composed here from a DX entrant.
-const SERIAL_EVENTS: [&str; 9] = [
+/// Special Rules 4.2), so it is composed here from a DX entrant; so is the ARRL 10-Meter
+/// Contest (Special Rules 4.3).
+const SERIAL_EVENTS: [&str; 10] = [
     "cqwpx_cw",
     "cqwpx_ssb",
     "arrlss_cw",
     "arrlss_ssb",
     "cqp",
     "arrlrtty",
+    "arrl10",
     "waedc_cw",
     "waedc_ssb",
     "waedc_rtty",
@@ -86,7 +88,7 @@ fn every_shipped_serial_ruleset_composes_a_serial_to_send() {
     for event in SERIAL_EVENTS {
         let rs = ruleset_by_id(event, CURRENT_RULES_YEAR)
             .unwrap_or_else(|| panic!("{event} is a shipped ruleset"));
-        let entrant = if event == "arrlrtty" {
+        let entrant = if event == "arrlrtty" || event == "arrl10" {
             StationData {
                 mycall: "DL9XYZ".into(),
                 contest_qth_state: String::new(),

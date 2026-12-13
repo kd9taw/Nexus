@@ -4950,6 +4950,9 @@ export interface DupeRule {
 export interface ContestLocationWarning {
   typed: string
   hints: string[]
+  /** The DXCC entity the station's own call is in (cty.dat's spelling, `Mexico` for a Mexican
+   *  call), so the words name the right country. Absent from an older engine. */
+  entity?: string
 }
 
 export interface FieldDayStatus {

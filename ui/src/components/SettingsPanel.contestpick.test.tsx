@@ -150,6 +150,7 @@ describe('the contest picker', () => {
       'ARRL June VHF Contest',
       'ARRL September VHF Contest',
       'ARRL RTTY Roundup',
+      'ARRL 10-Meter Contest',
       'CQ World-Wide DX Contest (CW)',
       'CQ World-Wide DX Contest (SSB)',
       'CQ World-Wide RTTY DX Contest',
