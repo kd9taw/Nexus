@@ -401,12 +401,21 @@ fn check_inner(
     // leaves a file that fails its check at startup rather than an unchecked one. A file already
     // in use that cannot be kept stays in use until Nexus restarts, and says so: "nothing
     // changed" would be false. The ETag is not kept either, so the next check fetches it again.
+    // When the signature is saved and the file then is not, the older signature is put back (or
+    // the new one removed), so the next start reads the older pair, as both messages say.
     let not_kept = |e: String| match outcome {
         Outcome::Installed { .. } => Refused::InUseNotKept(e),
         _ => Refused::Disk(e),
     };
+    let older_sig = std::fs::read(sig_path(dir)).ok();
     write_atomic(&sig_path(dir), sig.as_bytes()).map_err(not_kept)?;
-    write_atomic(&file_path(dir), text.as_bytes()).map_err(not_kept)?;
+    if let Err(e) = write_atomic(&file_path(dir), text.as_bytes()) {
+        let _ = match &older_sig {
+            Some(b) => write_atomic(&sig_path(dir), b),
+            None => std::fs::remove_file(sig_path(dir)).map_err(|e| e.to_string()),
+        };
+        return Err(not_kept(e));
+    }
     Ok((
         outcome,
         Some(Meta {
@@ -1647,6 +1656,56 @@ mod tests {
         };
         assert!(r.to_string().contains("couldn't save"), "{r}");
         assert_eq!(read_meta(&d).last_result, "failed");
+    }
+
+    /// When the newer signature is saved and the newer file then is not, the older signature is
+    /// put back, so the next start still reads the older pair: "the older rules are used" stays
+    /// true. A pair left half-replaced would fail its check there and fall to the bundled rules.
+    #[test]
+    fn a_file_not_saved_leaves_the_older_pair_usable_at_the_next_start() {
+        let d = dir();
+        let k = TestKey::new(1);
+        let n = AtomicUsize::new(0);
+        run(&d, &k.public(), FILE, Some(k.sign(FILE.as_bytes())), &n).unwrap();
+        assert_eq!(
+            startup_text(&d, &k.public()).unwrap().as_deref(),
+            Some(FILE)
+        );
+
+        // The newer file's temp place is taken by a folder: its signature saves, the file does not.
+        let newer = FILE.replace("\"rulesets\"", "\"rulesets\" ");
+        let tmp = file_path(&d).with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::create_dir_all(tmp.join("x")).unwrap();
+        let got = run_at(
+            &d,
+            &k.public(),
+            &newer,
+            Some(k.sign(newer.as_bytes())),
+            &n,
+            2_000,
+        );
+        assert!(matches!(got, Err(Refused::InUseNotKept(_))), "{got:?}");
+        assert_eq!(
+            startup_text(&d, &k.public()).unwrap().as_deref(),
+            Some(FILE),
+            "the next start uses the older rules"
+        );
+
+        // A newer pair that saves still replaces it.
+        std::fs::remove_dir_all(&tmp).unwrap();
+        run_at(
+            &d,
+            &k.public(),
+            &newer,
+            Some(k.sign(newer.as_bytes())),
+            &n,
+            3_000,
+        )
+        .unwrap();
+        assert_eq!(
+            startup_text(&d, &k.public()).unwrap().as_deref(),
+            Some(newer.as_str())
+        );
     }
 
     /// What the two requests carry, which the privacy sentence in Settings and the guide states:
