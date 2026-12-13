@@ -3673,6 +3673,13 @@ pub struct FdFieldDto {
     /// the tables, keyed by these ids.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub domains: Vec<String>,
+    /// ⭐ **A `oneOf` with an arm that is not a list** (free text): the sponsor's "or anything
+    /// else", so [`domains`](Self::domains) is NOT every value the slot takes. The Texas and
+    /// Tennessee QSO Parties list their own counties only, and a station outside the state sends
+    /// its state or province through this arm; the strip must not refuse what it cannot check.
+    /// `false` (absent from the wire) for every other slot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
     /// For a `number` slot, its inclusive bounds (a CQ zone: 1 and 40) — what lets the
     /// strip refuse `41` while it is typed. `None` for every other kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3724,6 +3731,10 @@ impl FdFieldDto {
                     })
                     .collect(),
                 _ => Vec::new(),
+            },
+            open: match f.kind {
+                FieldKind::OneOf(arms) => arms.iter().any(|a| !matches!(a, FieldKind::Enum { .. })),
+                _ => false,
             },
             min,
             max,
@@ -6061,6 +6072,45 @@ mod tests {
             }
         }
         assert!(slots >= 30, "checked only {slots} slots");
+    }
+
+    /// ⭐ **The screen's tests read the station's own exchange boxes.**
+    /// `contest-exchange-slots.json` is every seeded contest's exchange slots as this DTO sends
+    /// them, keyed by rules-file id and slot key, written by this test. A UI test of a box's
+    /// verdict reads its contest's real slot from it rather than a hand-typed spec, so a slot
+    /// the station describes differently fails here until the file is written again
+    /// (`NEXUS_BLESS_CONTEST_TABLE=1`), and the diff is the review.
+    #[test]
+    fn the_ui_exchange_slot_fixture_is_the_stations_answer() {
+        use tempo_core::fd_rules::{ruleset_by_id, rulesets, CURRENT_RULES_YEAR};
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../ui/src/features/__fixtures__/contest-exchange-slots.json");
+        let mut all = serde_json::Map::new();
+        for rs in rulesets() {
+            // The id as the screen holds it, with the slots of the ruleset it resolves to.
+            let rs = ruleset_by_id(rs.event, CURRENT_RULES_YEAR).unwrap();
+            let slots: serde_json::Map<String, serde_json::Value> = rs
+                .exchange
+                .fields
+                .iter()
+                .map(|f| {
+                    let wire = serde_json::to_value(FdFieldDto::from_spec(f)).unwrap();
+                    (f.key.to_string(), wire)
+                })
+                .collect();
+            all.insert(rs.event.to_string(), slots.into());
+        }
+        let want = serde_json::to_string_pretty(&all).unwrap() + "\n";
+        if std::env::var_os("NEXUS_BLESS_CONTEST_TABLE").is_some() {
+            std::fs::write(&path, &want).expect("write the fixture");
+        }
+        let have = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            have == want,
+            "{} is not the station's answer for the bundled seed: run this test with \
+             NEXUS_BLESS_CONTEST_TABLE=1 and review the diff",
+            path.display()
+        );
     }
 
     /// ⭐ THE WIRE KEYS THE PANE READS, spelled out one at a time.

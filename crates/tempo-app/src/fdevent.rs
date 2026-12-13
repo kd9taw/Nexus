@@ -89,6 +89,11 @@ pub enum ClubRefusal {
     /// The operator built this contest. Every position would need the identical definition,
     /// and nothing carries one to the others.
     Custom,
+    /// The rules file says the contest needs a newer Nexus than this one
+    /// ([`FdRuleset::too_new`]): it may lean on a building block this build lacks, so this
+    /// build will not start it, and a club log it scored and exported could be wrong. Answered
+    /// for the running build, never by [`club_refusal`], which reads the ruleset alone.
+    NeedsNewer,
 }
 
 impl ClubRefusal {
@@ -99,6 +104,7 @@ impl ClubRefusal {
             ClubRefusal::TransmitterColumn => "transmitter",
             ClubRefusal::NoRuleset => "unknown",
             ClubRefusal::Custom => "custom",
+            ClubRefusal::NeedsNewer => "needsBuild",
         }
     }
 
@@ -118,6 +124,7 @@ impl ClubRefusal {
             ClubRefusal::Custom => {
                 "it is a contest you built, and every position would need the same definition"
             }
+            ClubRefusal::NeedsNewer => "it needs a newer Nexus than this one",
         }
     }
 }

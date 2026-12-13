@@ -157,12 +157,18 @@ const LISTED_QTH_ENTITIES: ReadonlySet<string> = new Set(['United States', 'Alas
  *  share (`WASHINGTON`). Logged as typed, it scores no county for either station.
  *
  *  Judged only where both answers are known: the call's country (`entity`, the country file's
- *  answer for the call in the box), and the lists. A list this build does not hold (New York's
- *  `dx_literal`) may hold the value, so `inDomain` counts it as holding it: refusing what cannot be
- *  checked would block a legal contact. A box naming no list at all refuses nothing. */
+ *  answer for the call in the box), and the lists. A list this build does not hold may hold the
+ *  value, so `inDomain` counts it as holding it: refusing what cannot be checked would block a
+ *  legal contact. A box naming no list at all refuses nothing.
+ *
+ *  A box with a free-text arm (`open`) is judged only when its lists hold the states and
+ *  provinces, as Illinois's do: the arm is then for a DX station's country alone. Where they do
+ *  not (the Texas and Tennessee parties list their counties and nothing else), a station outside
+ *  the state sends its state or province through that arm, so nothing is refused. */
 function offTheLists(spec: ContestFieldSpec, value: string, entity: string | null | undefined): boolean {
   if (spec.kind !== 'oneOf' || !entity || !LISTED_QTH_ENTITIES.has(entity)) return false
   const lists = spec.domains ?? []
+  if (spec.open && !lists.some((id) => STATE_LISTS.has(id))) return false
   return lists.length > 0 && !lists.some((id) => inDomain(id, value))
 }
 

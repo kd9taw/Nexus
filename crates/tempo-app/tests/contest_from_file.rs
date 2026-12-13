@@ -103,6 +103,20 @@ fn a_new_rules_file_row_is_picked_started_logged_and_exported() {
         "{cbr}"
     );
 
+    // -- The unmerged-contacts merge reads a contest back only where entering it would be
+    //    allowed: the too-new one is refused in the start refusal's words, and Ohio's (the
+    //    control) is merged.
+    let e = std::sync::Mutex::new(e);
+    let (merged, _) = tempo_app::engine::contest_unmerged::merge_unmerged(&e, "ohqp");
+    merged.expect("the control: another contest's contacts merge");
+    let (merged, _) = tempo_app::engine::contest_unmerged::merge_unmerged(&e, "yyqp");
+    assert_eq!(
+        merged.expect_err("a too-new contest's contacts are not read back"),
+        "Why QSO Party needs Nexus 99.0.0 or later, and this is Nexus 1.26.1. Update Nexus to run \
+         it, or pick another contest."
+    );
+    drop(e);
+
     // -- The too-new row refuses to start, by name -----------------------------------------
     let mut e = Engine::new("W9XYZ", "EN52", 0);
     let mut s = e.settings().clone();
@@ -120,5 +134,12 @@ fn a_new_rules_file_row_is_picked_started_logged_and_exported() {
         e.snapshot().field_day.is_none(),
         "no session, and never Field Day"
     );
+    // …and club sync will not host it either, in the same words: an older host would score the
+    // club's log and write its Cabrillo for rules it may not understand.
+    let host = e
+        .fd_host_start(d.join("club-yy.journal"))
+        .expect_err("club sync hosting of a too-new contest is refused");
+    assert_eq!(host.to_string(), err);
+    assert!(e.club_sync_refusal().is_some(), "and sync does not run it");
     let _ = std::fs::remove_dir_all(&d);
 }
