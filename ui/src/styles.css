@@ -9632,6 +9632,15 @@ select optgroup {
   background: color-mix(in srgb, var(--raw-000000) 55%, transparent);
   backdrop-filter: blur(2px);
 }
+/* The prompt to log dims the screen behind it only lightly and does not blur it (#661): the operator
+   keeps reading the decodes and the band activity while logging. The backdrop still covers the window,
+   so the prompt stays modal, and the light dim keeps Stop TX, TX Off and Tune behind it looking
+   covered: at full brightness they looked live while the backdrop took their clicks. Every other
+   dialog on this backdrop keeps its full dim and blur. */
+.logconfirm-backdrop.log-prompt-backdrop {
+  background: color-mix(in srgb, var(--raw-000000) 20%, transparent);
+  backdrop-filter: none;
+}
 /* The card and its edge handle (#551). The card scrolls; the frame round it does not, so the handle
    stays on the card's edge however far it is scrolled. */
 .logconfirm-frame {

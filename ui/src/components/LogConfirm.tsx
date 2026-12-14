@@ -380,7 +380,7 @@ export function LogConfirm({ record, onConfirm, onDiscard, waiting = 0, autoLogg
   }, [])
 
   return (
-    <div ref={backdropRef} className="logconfirm-backdrop" role="dialog" aria-modal="true" aria-label={t('logPrompt.aria')} style={place?.backdrop}>
+    <div ref={backdropRef} className="logconfirm-backdrop log-prompt-backdrop" role="dialog" aria-modal="true" aria-label={t('logPrompt.aria')} style={place?.backdrop}>
       {/* The frame holds the card and its edge handle: the card scrolls, the frame does not, so the
           handle stays on the card's edge however far the card is scrolled. */}
       <div className="logconfirm-frame">
