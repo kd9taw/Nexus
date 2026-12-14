@@ -71,6 +71,26 @@ export function bandLabelForMhz(mhz: number): string {
   return ''
 }
 
+/**
+ * The two bands of a cross-band (satellite) contact, or null for a contact on one band.
+ *
+ * The log keeps such a contact on the band it was RECEIVED on (the downlink: the band
+ * worked-before and the awards read) while its frequency is the uplink, so the band alone beside
+ * the frequency reads as a mistake (QO-100: "3cm" beside 2400 MHz). This names both legs exactly
+ * when the ADIF writer sends them as two bands — BAND from the frequency, BAND_RX the stored band
+ * (the engine's `cross_band_tx_band`): a transmit leg on another band of the table, and a receive
+ * leg on the stored band. Every other row (simplex, a same-band split, a row whose band was moved
+ * to its uplink) is written with one band and shown with one.
+ */
+export function crossBandLegs(q: { band: string; freqMhz: number; freqRxMhz?: number | null }): { tx: string; rx: string } | null {
+  const rxMhz = q.freqRxMhz ?? 0
+  const band = q.band.trim()
+  if (!(rxMhz > 0) || !(q.freqMhz > 0) || !band) return null
+  const tx = bandLabelForMhz(q.freqMhz)
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  return tx && !same(tx, band) && same(bandLabelForMhz(rxMhz), band) ? { tx, rx: band } : null
+}
+
 /** The [lo, hi] MHz edges of a band label (e.g. "20m" → {lo: 14.0, hi: 14.35}), or null for an
  * unknown label. Used by the band-strip to lay spots + the dial marker on a proportional scale. */
 export function bandRangeForLabel(label: string): { lo: number; hi: number } | null {

@@ -48,6 +48,7 @@ import { qslGlyphs } from '../features/qslGlyphs'
 import { UTC_DATE_FORMAT, UTC_TIME_FORMATS } from '../features/utcLog'
 import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
 import { LocalEcho } from './LocalEcho'
+import { crossBandLegs } from '../band'
 import {
   addedColumnText,
   columnName,
@@ -324,6 +325,21 @@ function CardBody({
     .filter(Boolean)
     .join(' · ')
 
+  // A satellite contact is kept on its RECEIVE band while its frequency is the uplink: its Band box
+  // says so and carries both legs under it, so the band is not "corrected" to the uplink's.
+  const legs = crossBandLegs(q)
+  const bandBox = () =>
+    legs ? (
+      <div className="local-echo-field">
+        {box('band', t('contactCard.band.rx'), { 'aria-describedby': `${id}-band-legs`, title: t('contactCard.band.rxTitle', { tx: legs.tx, rx: legs.rx }) })}
+        <span id={`${id}-band-legs`} className="local-echo mono">
+          {t('logbook.band.legs', { tx: legs.tx, rx: legs.rx })}
+        </span>
+      </div>
+    ) : (
+      box('band', t('logbook.field.band.label'))
+    )
+
   /** `echo`, for a UTC time box: the instant it means, drawn beside it on the local clock. */
   const box = (
     k: keyof CardDraft,
@@ -481,7 +497,7 @@ function CardBody({
             {box('date', t('logbook.field.date.label'), { placeholder: UTC_DATE_FORMAT, maxLength: 10, className: 'settings-input mono' })}
             {box('timeOn', t('logbook.field.time.label'), { placeholder: UTC_TIME_FORMATS.short, maxLength: 8, className: 'settings-input mono', title: q.timeKnown === false ? t('contactCard.dateOnly') : undefined }, logEchoUnix(draft.date, draft.timeOn))}
             {box('timeOff', t('logbook.field.end.label'), { placeholder: UTC_TIME_FORMATS.short, maxLength: 8, className: 'settings-input mono' }, logEndEchoUnix(draft.date, draft.timeOn, draft.timeOff))}
-            {box('band', t('logbook.field.band.label'))}
+            {bandBox()}
             {box('freq', t('logbook.field.freq.label'), { inputMode: 'decimal', className: 'settings-input mono' })}
             {box('mode', t('logbook.field.mode.label'))}
             {box('rstSent', t('logbook.field.rstSent.label'))}
@@ -697,7 +713,10 @@ function CardBody({
                     }}
                   >
                     <td>{fmtUtc(r.whenUnix)}</td>
-                    <td>{r.band}</td>
+                    {(() => {
+                      const l = crossBandLegs(r)
+                      return l ? <td title={t('logbook.band.legsTitle', { tx: l.tx, rx: l.rx })}>{t('logbook.band.legs', { tx: l.tx, rx: l.rx })}</td> : <td>{r.band}</td>
+                    })()}
                     <td>{r.freqMhz.toFixed(3)}</td>
                     <td>{r.mode}</td>
                     <td>{r.rstSent ?? ''}</td>
