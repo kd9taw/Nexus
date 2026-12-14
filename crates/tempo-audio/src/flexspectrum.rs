@@ -550,7 +550,12 @@ fn route_meters(
         if let Some(db) = smeter {
             e.observe_rig_smeter(db);
         }
-        if swr.is_some() || alc.is_some() || po_w.is_some() {
+        // ⚠️ THE TRANSMIT METERS ONLY WHILE ON THE AIR (#665). The radio streams them keyed or
+        // not, and the engine takes them on the Hamlib poll's contract, read only while keyed: a
+        // resting FWDPWR (a few milliwatts, never zero once out of dBm) after the unkey started a
+        // new over and the contact logged ~0 W, and refilled the bars the unkey had blanked. The
+        // engine's own on-air state decides, as it does for the pan's span.
+        if (swr.is_some() || alc.is_some() || po_w.is_some()) && e.on_air() {
             e.observe_rig_tx_meters(swr, alc, po_w, None);
         }
         if let Some(c) = pa_temp_c {
@@ -1200,6 +1205,83 @@ mod tests {
         meters.lock().unwrap().get_mut(&7).expect("def").num = None;
         route_meters(&engine, &bus, &meters, &pairs[..1], 14_074_000, Some(0));
         assert_eq!(bus.smeter_db(), Some(20));
+    }
+
+    /// THE LOGGED POWER IS THE OVER'S, NOT THE READING AFTER IT (#665, a FLEX-8400 logging 0 W).
+    ///
+    /// The radio streams its `FWDPWR` meter all the time, keyed or not, and a dBm figure is never
+    /// zero in watts: at rest it is a few milliwatts. The engine takes transmit meters on the
+    /// contract that they are read only while keyed (the Hamlib poll's rule), so a resting reading
+    /// after the unkey started a new over of ~0 W and the contact logged `0`. Here an over at
+    /// 47 dBm (50 W) is followed, after the unkey, by the radio's resting 10 dBm: the contact logs
+    /// 50 W and the bars the unkey blanked stay blank. The control: while keyed, the same stream's
+    /// readings do reach the engine.
+    #[test]
+    fn a_flex_logs_the_power_of_its_over_not_the_resting_meter_after_the_unkey() {
+        use tempo_app::test_util::StoredLog;
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        assert_eq!(
+            engine.lock().unwrap().settings().station_power_w,
+            None,
+            "precondition: no Station power to fall back on"
+        );
+        let bus = MeterFeed::default();
+        let meters = Arc::new(Mutex::new(HashMap::new()));
+        meters.lock().unwrap().insert(
+            12,
+            MeterDef {
+                index: 12,
+                source: "TX-".into(),
+                name: "FWDPWR".into(),
+                unit: "dBm".into(),
+                num: None,
+            },
+        );
+        let fwd = |dbm: i16| [(12u16, dbm * 128)];
+
+        engine.lock().unwrap().observe_rig_ptt(true);
+        for dbm in [46, 47, 47] {
+            route_meters(&engine, &bus, &meters, &fwd(dbm), 14_074_000, Some(0));
+        }
+        let keyed_po = engine.lock().unwrap().snapshot().radio.tx_po_w;
+        assert!(
+            keyed_po.is_some_and(|w| (w - 50.1).abs() < 0.1),
+            "control: keyed, the stream's forward power reaches the engine ({keyed_po:?})"
+        );
+
+        {
+            let mut e = engine.lock().unwrap();
+            e.observe_rig_ptt(false);
+            e.clear_rig_tx_meters();
+        }
+        for _ in 0..3 {
+            route_meters(&engine, &bus, &meters, &fwd(10), 14_074_000, Some(0));
+        }
+
+        // Made just now: the log stamps the station's power only on a fresh contact.
+        let mut q = tempo_core::logbook::parse_adif(
+            "<CALL:4>W1AW<BAND:3>20m<FREQ:9>14.074000<MODE:3>FT8<QSO_DATE:8>20260910\
+             <TIME_ON:6>120000<EOR>",
+        )
+        .remove(0);
+        q.when_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        engine.lock().unwrap().log_qso(q);
+        let log = engine.stored_log();
+        assert_eq!(
+            log.iter()
+                .find(|r| r.call == "W1AW")
+                .and_then(|r| r.tx_power),
+            Some(50.0),
+            "the contact logs the over's 50 W, not the resting meter's 0"
+        );
+        assert_eq!(
+            engine.lock().unwrap().snapshot().radio.tx_po_w,
+            None,
+            "unkeyed, the resting meter does not refill the bars the unkey blanked"
+        );
     }
 
     #[test]
