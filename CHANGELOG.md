@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A voice-keyer message stopped right after you play it no longer plays.** Nexus reads the recording before it queues it, so a **■ Stop**, **Stop TX** or **TX Off** pressed a moment after a message key was often handled first, and the whole message then went out. The stop now always wins over a play made before it, and the keyer says the message did not play; a play after the stop works as before. With Enter Sends Message, a contact stopped that way is not logged.
 - **A quick Tune on and off can no longer leave the tune carrier up.** Turning **Tune** off (or pressing **Stop TX**) right after turning it on could be handled before the Tune itself while Nexus was busy, and the carrier then stayed up, with the button reading off, until the one-minute tune limit ended it. The off now always wins over the Tune before it, and a Tune after it keys as before.
 - **TX Off pressed right after TX On now stays off.** While Nexus was busy, **TX Off** or **Stop TX** pressed a moment after **TX On** could be handled first, and the TX On after it then left transmit armed. The stop now always wins over a TX On made before it, and a TX On after it arms as before.
+- **Settings search finds the Expert Electronics MB1 (#568).** Typing **MB1**, **Expert Electronics**, **ExpertSDR** or **EESDR** in the Settings search now takes you to Settings ▸ Radio ▸ Rig & CAT, where the TCI connection to ExpertSDR lives.
 
 ## [1.26.1] — 2026-12-09
 
