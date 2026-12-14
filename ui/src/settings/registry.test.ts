@@ -638,6 +638,14 @@ describe('slugs agree with the generated manual', () => {
 describe('searchSettings — the operator types their own words', () => {
   const ids = (q: string) => searchSettings(q).map((h) => h.section.id)
 
+  it('finds the TCI connection by the Expert Electronics radio and program an MB1 owner names (#568)', () => {
+    // An MB1 owner searches for the box on the desk, its maker, or the program it runs, and the
+    // connection that serves it (ExpertSDR's TCI) lives in Rig & CAT.
+    for (const q of ['mb1', 'expert electronics', 'expertsdr', 'eesdr']) {
+      expect(searchSettings(q)[0]?.section.id, q).toBe('rig-control')
+    }
+  })
+
   it('finds a section by the words that are NOT in its label', () => {
     // The whole reason this searches keywords. None of these strings appear in the heading the
     // operator would have to guess, and each is what a real report called the thing.

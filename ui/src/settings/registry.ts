@@ -227,6 +227,9 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       // serve it: an SDR owner searches for the program they run, or for the box in its settings.
       'tci', 'tci server', 'find tci server', 'expertsdr', 'expertsdr3', 'sunsdr', 'thetis',
       'pihpsdr', 'anan', 'hermes lite', 'sdr program', 'websocket', '50001', '40001',
+      // Expert Electronics' radios run ExpertSDR, which serves TCI (#568): the maker, the MB1 and the
+      // program's short name an owner types.
+      'expert electronics', 'mb1', 'eesdr', 'colibri',
       // "Read the sub receiver", under what an IC-9700 owner sees: the panel flicking to Sub.
       'sub receiver', 'read the sub receiver', 'second receiver', 'dual receiver', 'sub band',
       'flicker', 'ic-9700'],

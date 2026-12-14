@@ -9207,7 +9207,7 @@ export const ZH: PartialCatalog = {
   "settings.rigControl.tci.spots.hint": "在程序的全景上标出你仍需要的电台，最多 100 个。点击其中一个会让 Nexus 调谐到它；从不发射。",
   "settings.rigControl.conn.omnirig": "OmniRig（电台在 OmniRig 中设置）",
   "settings.rigControl.conn.omnirig.unavailable": "OmniRig — 仅限 Windows",
-  "settings.rigControl.conn.hint": "USB/COM 口上的电台用串口（大多数电台，包括 Xiegu）。凡是通过 TCP 提供 CAT 的都选网络：本机上的 SDR 程序（Thetis、PowerSDR、SmartSDR CAT、piHPSDR），或远程 rigctld。SDR 程序自带的 TCI 服务器选 TCI（ExpertSDR3、Thetis、piHPSDR），此时无需选择电台型号。<b>电台型号</b>仍决定使用哪种 CAT 方言 — 对 SDR 而言，请选择你启动的那个程序，而不是电台内部的板卡。Icom 走其 <b>LAN 口</b>时需要中间程序，因为 Icom 的网络协议是它自己的：用 wfview 时，开启其 rigctld 服务器，并用“网络”+ 电台型号 <b>NET rigctl</b> 指向它；用 RS-BA1 时，选择“串口”、你的 Icom 型号以及 RS-BA1 创建的虚拟 COM 口。",
+  "settings.rigControl.conn.hint": "USB/COM 口上的电台用串口（大多数电台，包括 Xiegu）。凡是通过 TCP 提供 CAT 的都选网络：本机上的 SDR 程序（Thetis、PowerSDR、SmartSDR CAT、piHPSDR），或远程 rigctld。SDR 程序自带的 TCI 服务器选 TCI（ExpertSDR3、Thetis、piHPSDR），此时无需选择电台型号。<b>电台型号</b>仍决定使用哪种 CAT 方言 — 对 SDR 而言，请选择你启动的那个程序，而不是电台内部的板卡。Icom 走其 <b>LAN 口</b>时，若 Nexus 支持该型号，可用 <b>Icom 网络</b> 直接连接（Beta：仅接收与控制，暂不能发射）。要发射，或用于其他 Icom，需要中间程序：用 wfview 时，开启其 rigctld 服务器，并用“网络”+ 电台型号 <b>NET rigctl</b> 指向它；用 RS-BA1 时，选择“串口”、你的 Icom 型号以及 RS-BA1 创建的虚拟 COM 口。",
   "settings.rigControl.conn.omnirig.hint": "<b>OmniRig</b> 把电台控制交给 VE3NEA 的 OmniRig 服务器，这是大多数 Windows 日志与竞赛程序已经在用的。<em>请在 OmniRig 中</em>设置电台 — 电台类型、COM 口、波特率 — Nexus 在那里与它通信，因此上方的电台型号、串口和波特率都不生效。{{availability}}",
   "settings.rigControl.conn.omnirig.unavailable.why": "此处灰显是因为 OmniRig 是 Windows 程序，而当前不是 Windows。",
   "settings.rigControl.conn.omnirig.install": "请先安装并运行 OmniRig；没有它 Nexus 无法启动。",
