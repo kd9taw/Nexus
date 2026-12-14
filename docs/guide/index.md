@@ -216,6 +216,10 @@ Fourteen panels tear off into their own OS window — see
 - **[FAQ](faq.md)** — short answers to the questions new and experienced operators ask most.
 - **[FreeDV beside Nexus](freedv.md)** — run FreeDV's own app beside Nexus: it shares the radio, and its contacts land in your log.
 
+### Community
+- **[Videos](videos.md)** — videos about Nexus made by other operators; each link opens
+  the video on YouTube.
+
 ## Find it fast
 
 Where the common jobs live. These links land on the exact section, not the top
