@@ -92,6 +92,24 @@ describe('connState covers every row a connector can be in', () => {
     expect(connState(cred({ stored: false, keyringUnavailable: true, keyUnreadable: true, keyNotAllowed: false }))).toBe('unreadable')
   })
 
+  it('a keyring Nexus stopped asking says so, and what to do, before what the row read', () => {
+    // After a day of asks a locked keyring is not asked again until the operator acts; the row says
+    // so whatever its own read found, and only a key Nexus stopped asking for comes before it.
+    for (const row of [
+      cred({ stored: false, keyringUnavailable: true, configured: true, keyringNotAsked: true }),
+      cred({ stored: false, keyringUnavailable: true, keyUnreadable: true, keyringNotAsked: true }),
+      cred({ stored: true, keyringNotAsked: true, lastSuccessUnix: 100 }),
+    ]) {
+      const s = connState(row)
+      expect(s).toBe('notUnlocked')
+      expect(stateLabel(s)).toBe('keyring not unlocked: unlock it or save a key to try again')
+      expect(dotClass(s)).toBe('bad')
+    }
+    expect(connState(cred({ keyNotAllowed: true, keyringNotAsked: true }))).toBe('notAllowed')
+    // CONTROL: without it the row is what it was.
+    expect(connState(cred({ stored: false, keyringUnavailable: true, configured: true, keyringNotAsked: false }))).toBe('locked')
+  })
+
   it('a kill-switch beats a stale success', () => {
     expect(connState(cred({ paused: true, lastSuccessUnix: 100 }))).toBe('paused')
   })

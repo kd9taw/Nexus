@@ -4277,6 +4277,10 @@ export interface CredStatus {
    *  saves or tests it, switches the service off and on, or restarts Nexus. Absent from an older
    *  backend. */
   keyNotAllowed?: boolean
+  /** The upload worker stopped asking the keyring after a day in which it stayed locked, until the
+   *  operator saves or tests a key, switches a service, or restarts Nexus. Set on the rows of the
+   *  services whose uploads wait for it. Absent from an older backend. */
+  keyringNotAsked?: boolean
   /** The operator set this service up, as far as can be told without the keyring (a username,
    *  email or address, or its upload switched on). A locked keyring turns only such a row red.
    *  Always false for RepeaterBook and Winlink, which keep nothing outside the keyring. */

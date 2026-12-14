@@ -20252,6 +20252,11 @@ fn set_settings(
         settings,
         false,
     )?;
+    // Switching an upload on or off is acting on its key, the moment it is saved.
+    allow_key_again(upload_switches_changed(
+        &shack,
+        engine_lock(&engine).settings(),
+    ));
     let_go_of_waits_with_no_key(&engine, &shack, change_keychain);
     Ok(snap)
 }
@@ -40972,6 +40977,10 @@ struct CredStatus {
     /// not read again, here or there, until the operator saves or tests it, switches the service
     /// off and on, or restarts Nexus.
     key_not_allowed: bool,
+    /// The upload worker stopped asking the keyring after a day in which it stayed locked: the
+    /// row of a service whose uploads wait for it says so, until the operator saves or tests a
+    /// key, switches a service, or restarts Nexus (a key read elsewhere has it asked once more).
+    keyring_not_asked: bool,
     /// The operator has set this service up, as far as can be told without the keyring: its
     /// username, email or address is filled in, or its upload is switched on. Connections turns a
     /// row red for a locked keyring only where this is set; a service never set up stays as it
@@ -41019,6 +41028,7 @@ async fn get_credentials_status(
             &tallies,
             &keychain_has,
             KEYS_NOT_ALLOWED.load(std::sync::atomic::Ordering::Relaxed),
+            KEYRING_NOT_ASKED.load(std::sync::atomic::Ordering::Relaxed),
         )
     })
     .await
@@ -41058,14 +41068,18 @@ fn key_leg_of_row(id: &str) -> u8 {
 /// under ([`keychain_has`]). It says nothing else: a remote client shows these rows, so no secret
 /// is ever in reach of them.
 ///
-/// Its last argument, `not_allowed`: the upload legs whose key the upload worker stopped
-/// asking for after a day of refusals ([`KEYS_NOT_ALLOWED`]): those keys are not read here either
-/// (on a Mac each read of one is a prompt), and their rows say what to do.
+/// `not_allowed`: the upload legs whose key the upload worker stopped asking for after a day of
+/// refusals ([`KEYS_NOT_ALLOWED`]): those keys are not read here either (on a Mac each read of one
+/// is a prompt), and their rows say what to do. `keyring_not_asked`: the worker stopped asking a
+/// keyring that stayed locked for a day ([`KEYRING_NOT_ASKED`]); the rows of the services whose
+/// uploads wait for it say so. Their keys are still read here, as before: a read that finds the
+/// keyring unlocked is what asks it again.
 fn credentials_status(
     engine: &Mutex<Engine>,
     tallies: &LogTallies,
     read: &dyn Fn(&str) -> Option<bool>,
     not_allowed: u8,
+    keyring_not_asked: bool,
 ) -> Result<Vec<CredStatus>, String> {
     // Each keychain user is asked once: `Some(stored)`, or `None` when the keyring is locked or
     // not running ([`keychain_has`]).
@@ -41172,6 +41186,7 @@ fn credentials_status(
             keyring_unavailable: locked(LOTW_KEYCHAIN_USER),
             key_unreadable: false,
             key_not_allowed: false,
+            keyring_not_asked: false,
             configured: !lotw_user.trim().is_empty(),
             identity: lotw_user,
             uploads: true,
@@ -41193,6 +41208,7 @@ fn credentials_status(
             keyring_unavailable: locked(QRZ_KEYCHAIN_USER),
             key_unreadable: false,
             key_not_allowed: false,
+            keyring_not_asked: false,
             configured: !qrz_user.trim().is_empty(),
             identity: qrz_user.clone(),
             // Lookup only — it never uploads, and the panel's second line says "last lookup"
@@ -41213,6 +41229,7 @@ fn credentials_status(
             keyring_unavailable: !stored_qrz_book && qrz_book_users.iter().any(|u| locked(u)),
             key_unreadable: false,
             key_not_allowed: false,
+            keyring_not_asked: false,
             configured: qrz_book_on,
             identity: qrz_user,
             uploads: true,
@@ -41229,6 +41246,7 @@ fn credentials_status(
             keyring_unavailable: locked(EQSL_KEYCHAIN_USER),
             key_unreadable: false,
             key_not_allowed: false,
+            keyring_not_asked: false,
             configured: eqsl_on || !eqsl_user.trim().is_empty(),
             identity: eqsl_user,
             uploads: true,
@@ -41245,6 +41263,7 @@ fn credentials_status(
             keyring_unavailable: locked(CLUBLOG_KEYCHAIN_USER),
             key_unreadable: false,
             key_not_allowed: false,
+            keyring_not_asked: false,
             configured: clublog_on || !clublog_email.trim().is_empty(),
             identity: clublog_email,
             uploads: true,
@@ -41269,6 +41288,7 @@ fn credentials_status(
             keyring_unavailable: locked(HRDLOG_KEYCHAIN_USER),
             key_unreadable: false,
             key_not_allowed: false,
+            keyring_not_asked: false,
             configured: hrdlog_on,
             identity: mycall.clone(),
             uploads: true,
@@ -41287,6 +41307,7 @@ fn credentials_status(
             keyring_unavailable: locked(WRL_KEYCHAIN_USER),
             key_unreadable: false,
             key_not_allowed: false,
+            keyring_not_asked: false,
             configured: wrl_on,
             // The key covers the whole WRL account; nothing account-identifying is
             // stored client-side, so no identity string to show.
@@ -41307,6 +41328,7 @@ fn credentials_status(
             keyring_unavailable: locked(CLOUDLOG_KEYCHAIN_USER),
             key_unreadable: false,
             key_not_allowed: false,
+            keyring_not_asked: false,
             configured: !cloudlog_url.trim().is_empty(),
             identity: cloudlog_url,
             uploads: true,
@@ -41326,6 +41348,7 @@ fn credentials_status(
             keyring_unavailable: locked(REPEATERBOOK_KEYCHAIN_USER),
             key_unreadable: false,
             key_not_allowed: false,
+            keyring_not_asked: false,
             configured: false,
             identity: String::new(),
             uploads: false,
@@ -41344,6 +41367,7 @@ fn credentials_status(
             keyring_unavailable: locked(WINLINK_KEYCHAIN_USER),
             key_unreadable: false,
             key_not_allowed: false,
+            keyring_not_asked: false,
             configured: false,
             identity: mycall.clone(),
             // Winlink carries MAIL, not QSO uploads, so "never uploaded anything" is not a fault
@@ -41367,6 +41391,7 @@ fn credentials_status(
     for row in &mut rows {
         row.key_unreadable = opened && row.keyring_unavailable;
         row.key_not_allowed = key_leg_of_row(&row.id) & not_allowed != 0;
+        row.keyring_not_asked = keyring_not_asked && key_leg_of_row(&row.id) != 0;
     }
     Ok(rows)
 }
@@ -42660,19 +42685,22 @@ enum UploadToggle {
 fn set_upload_toggle(state: &SharedEngine, which: UploadToggle, on: bool) {
     {
         let mut eng = engine_lock(state);
-        let (connector, already) = {
+        use tempo_app::engine::upload_legs as legs;
+        let (connector, already, leg) = {
             let s = eng.settings();
             match which {
-                UploadToggle::Qrz => ("QRZ Logbook", s.qrz_logbook_upload),
-                UploadToggle::Clublog => ("ClubLog", s.clublog_upload),
-                UploadToggle::Eqsl => ("eQSL", s.eqsl_upload),
-                UploadToggle::Hrdlog => ("HRDLog.net", s.hrdlog_upload),
-                UploadToggle::Wrl => ("World Radio League", s.wrl_upload),
+                UploadToggle::Qrz => ("QRZ Logbook", s.qrz_logbook_upload, legs::QRZ),
+                UploadToggle::Clublog => ("ClubLog", s.clublog_upload, legs::CLUBLOG),
+                UploadToggle::Eqsl => ("eQSL", s.eqsl_upload, legs::EQSL),
+                UploadToggle::Hrdlog => ("HRDLog.net", s.hrdlog_upload, legs::HRDLOG),
+                UploadToggle::Wrl => ("World Radio League", s.wrl_upload, legs::WRL),
             }
         };
         if already == on {
             return;
         }
+        // Switching it is acting on its key.
+        allow_key_again(leg);
         let updated = match which {
             UploadToggle::Qrz => eng.set_upload_toggles(Some(on), None, None),
             UploadToggle::Clublog => eng.set_upload_toggles(None, Some(on), None),
@@ -42764,6 +42792,8 @@ fn answer_saved_key(
 /// Remove the stored Cloudlog/Wavelog API key from the OS keychain (idempotent).
 #[tauri::command(async)]
 fn clear_cloudlog_key(state: State<'_, SharedEngine>) -> Result<(), String> {
+    // The operator acted on this key: one Nexus stopped asking for is asked for again.
+    allow_key_again(tempo_app::engine::upload_legs::CLOUDLOG);
     let entry = cloudlog_keychain()?;
     key_typed_in_settings(&state, None, || {
         clear_keychain_entry(&entry)?;
@@ -50683,27 +50713,74 @@ const KEY_NOT_ALLOWED_UNTIL: i64 = i64::MAX / 4;
 /// Connections, and cleared by the operator acting on the key ([`allow_key_again`]).
 static KEYS_NOT_ALLOWED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// The operator acted on the key of the upload `legs` (saved it, or tested it): one Nexus stopped
-/// asking for is asked for again from the worker's next tick, and its waiting contacts go then.
+/// Whether the upload worker stopped asking a keyring that stayed locked, as the worker last said:
+/// read by Settings ▸ Connections, and cleared by the operator acting on any key
+/// ([`allow_key_again`]).
+static KEYRING_NOT_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The operator acted on the key of the upload `legs` (saved it, tested it, or switched its service
+/// on or off): one Nexus stopped asking for is asked for again from the worker's next tick, and
+/// its waiting contacts go then. A keyring Nexus stopped asking is asked again as well.
 fn allow_key_again(legs: u8) {
-    KEYS_NOT_ALLOWED.fetch_and(!legs, std::sync::atomic::Ordering::Relaxed);
+    allow_key_again_in(legs, &KEYS_NOT_ALLOWED, &KEYRING_NOT_ASKED);
 }
 
-/// At the start of a worker tick: the keys Nexus stopped asking for that are no longer in
-/// `not_allowed` (the operator acted on them, [`allow_key_again`]) or whose service is switched
-/// off (`off`; switching it off and on again is acting on it) are asked for again, from a minute,
-/// and the contacts in `recs` that waited for them are due `now`. The legs asked for again.
+/// [`allow_key_again`] on the flags `keys` and `keyring` stand for ([`KEYS_NOT_ALLOWED`],
+/// [`KEYRING_NOT_ASKED`]).
+fn allow_key_again_in(
+    legs: u8,
+    keys: &std::sync::atomic::AtomicU8,
+    keyring: &std::sync::atomic::AtomicBool,
+) {
+    keys.fetch_and(!legs, std::sync::atomic::Ordering::Relaxed);
+    if legs != 0 {
+        keyring.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// At the end of a worker tick: the keys it stopped asking for, and whether it stopped asking the
+/// keyring, for Settings ▸ Connections to say so (`keys`, `keyring` as [`allow_key_again_in`]).
+fn publish_not_asked(
+    wait: &mut KeyringWait,
+    keys: &std::sync::atomic::AtomicU8,
+    keyring: &std::sync::atomic::AtomicBool,
+) {
+    keys.fetch_or(
+        std::mem::take(&mut wait.unpublished),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    if std::mem::take(&mut wait.keyring_unpublished) {
+        keyring.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// At the start of a worker tick: what Nexus stopped asking for is asked for again once the
+/// operator has acted on it (`keys`, `keyring_flag` as [`allow_key_again_in`]), and the contacts
+/// in `recs` that waited for it are put back in the catch-up's line from `now`, one spacing apart,
+/// never all in one tick. The legs whose key is asked for again.
+///
+/// A key, once it is no longer in `keys`, and only while its service is on: a contact sent to a
+/// service switched off is done with that service, so one that waited would be dropped. Switching
+/// the service off is acting on its key (it leaves `keys` here, whoever switched it); its key is
+/// asked for again, and its contacts go, once it is back on. Until then they wait, unread.
+///
+/// The keyring, once `keyring_flag` is down, or once a key read elsewhere in the app showed it may
+/// be unlocked ([`KeyringWait::nudge`]); that one is asked once, and if it is still locked Nexus
+/// stops asking again at once, until the operator acts.
 fn keys_allowed_again(
     keyring: &mut KeyringWait,
-    recs: &mut [tempo_app::engine::PendingUpload],
-    not_allowed: u8,
+    engine: &SharedEngine,
+    recs: &mut Vec<tempo_app::engine::PendingUpload>,
+    keys: &std::sync::atomic::AtomicU8,
+    keyring_flag: &std::sync::atomic::AtomicBool,
     off: u8,
     now: i64,
 ) -> u8 {
-    let again = keyring.stopped & (!not_allowed | off);
-    if again == 0 {
-        return 0;
+    let switched_off = keyring.stopped & off;
+    if switched_off != 0 {
+        keys.fetch_and(!switched_off, std::sync::atomic::Ordering::Relaxed);
     }
+    let again = keyring.stopped & !keys.load(std::sync::atomic::Ordering::Relaxed) & !off;
     for i in 0..8u8 {
         if again & (1 << i) != 0 {
             keyring.keys[usize::from(i)] = KeyWait::default();
@@ -50711,12 +50788,73 @@ fn keys_allowed_again(
     }
     keyring.stopped &= !again;
     keyring.told &= !again;
-    for p in recs {
-        if p.retry_after_unix == KEY_NOT_ALLOWED_UNTIL {
-            p.retry_after_unix = now;
+    let not_acted = keyring_flag.load(std::sync::atomic::Ordering::Relaxed);
+    let asked = keyring.given_up && (keyring.wake || !not_acted);
+    if asked {
+        keyring.ask_again(now, not_acted);
+        keyring_flag.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+    let freed = if asked { !keyring.stopped } else { again };
+    if freed == 0 {
+        return again;
+    }
+    let (go, stay): (Vec<_>, Vec<_>) = std::mem::take(recs)
+        .into_iter()
+        .partition(|p| p.retry_after_unix == KEY_NOT_ALLOWED_UNTIL && p.legs & freed != 0);
+    *recs = stay;
+    if !go.is_empty() {
+        let mut eng = engine_lock_result(engine).unwrap_or_else(|e| e.into_inner());
+        for p in go {
+            eng.requeue_after_failure(
+                p.rec,
+                p.legs,
+                p.attempts,
+                now,
+                tempo_app::engine::UploadOrigin::CatchUp,
+            );
         }
     }
     again
+}
+
+/// The upload legs that spend a key kept in the OS keyring whose service `on` has switched off.
+fn keyring_legs_off(on: &ConnectorToggles) -> u8 {
+    use tempo_app::engine::upload_legs as legs;
+    [
+        (on.qrz_on, legs::QRZ),
+        (on.clublog_on, legs::CLUBLOG),
+        (on.eqsl_on, legs::EQSL),
+        (on.hrdlog_on, legs::HRDLOG),
+        (on.wrl_on, legs::WRL),
+        (on.cloudlog_on, legs::CLOUDLOG),
+    ]
+    .into_iter()
+    .filter(|&(is_on, _)| !is_on)
+    .fold(0, |mask, (_, leg)| mask | leg)
+}
+
+/// The upload legs that spend a stored key whose switch a settings save turned on or off, from
+/// `before` to `after`, as the upload worker reads the switches (a Cloudlog with no address is
+/// off).
+fn upload_switches_changed(before: &Settings, after: &Settings) -> u8 {
+    use tempo_app::engine::upload_legs as legs;
+    let switches = |s: &Settings| {
+        [
+            (s.qrz_logbook_upload, legs::QRZ),
+            (s.clublog_upload, legs::CLUBLOG),
+            (s.eqsl_upload, legs::EQSL),
+            (s.hrdlog_upload, legs::HRDLOG),
+            (s.wrl_upload, legs::WRL),
+            (
+                s.cloudlog_upload && !s.cloudlog_url.trim().is_empty(),
+                legs::CLOUDLOG,
+            ),
+        ]
+        .into_iter()
+        .filter(|&(on, _)| on)
+        .fold(0, |mask, (_, leg)| mask | leg)
+    };
+    switches(before) ^ switches(after)
 }
 
 /// The upload services whose legs spend a key kept in the OS keyring, as the Connections log names
@@ -50740,8 +50878,12 @@ struct KeyWait {
     until: i64,
     /// The wait its next refusal sets (0: it has not been refused).
     next: i64,
-    /// When the refusals that run on unbroken began: a day of them and it is not asked for again.
-    since: i64,
+    /// How long the refusals that run on unbroken have been asked through: a day of them and it is
+    /// not asked for again. The waits between them, each counted up to the read that ended it, so
+    /// a machine asleep in between adds no more than the wait it had set.
+    asked: i64,
+    /// When it was last refused.
+    last: i64,
 }
 
 /// The upload worker's asks of an OS keyring that is locked or not running, and its waits for a key
@@ -50766,6 +50908,11 @@ struct KeyWait {
 /// ([`keys_allowed_again`]): its contacts stay queued, nothing spent, and Connections says why. A key refused while
 /// the keyring looked locked is read last at the next ask, so a key that will never be given cannot
 /// keep answering for the rest.
+///
+/// ⛔ NOR A KEYRING THAT NEVER OPENS. A locked spell that runs on through a day of asks (a keyring
+/// never unlocked, or a refused key with no other key to tell it apart from a lock) is not asked
+/// again either, until the operator acts: the same day, counted the same way, and the same
+/// promise that nothing waiting is given up.
 #[derive(Default)]
 struct KeyringWait {
     /// While the keyring stays locked: when it is next asked, and every waiting contact is due.
@@ -50801,6 +50948,20 @@ struct KeyringWait {
     stopped: u8,
     /// Of those, the legs the worker has yet to publish in [`KEYS_NOT_ALLOWED`].
     unpublished: u8,
+    /// How long this spell has been asked through, counted as a key's is ([`KeyWait::asked`]), and
+    /// when it was last refused.
+    asked: i64,
+    last_ask: i64,
+    /// The keyring stayed locked through a day of asks, and is no longer asked until the
+    /// operator acts ([`keys_allowed_again`]).
+    given_up: bool,
+    /// Not yet published in [`KEYRING_NOT_ASKED`].
+    keyring_unpublished: bool,
+    /// A key read elsewhere since Nexus stopped asking: ask once more at the next tick.
+    wake: bool,
+    /// Asked again for a key read elsewhere, not by the operator: one more refusal and Nexus stops
+    /// asking again at once, and another read elsewhere does not ask again.
+    woken: bool,
 }
 
 impl KeyringWait {
@@ -50887,6 +51048,12 @@ impl KeyringWait {
     /// A stored key was read at `now`: the keyring is open. A locked spell ends there, and the
     /// contacts that waited for it are due.
     fn opened(&mut self, now: i64) {
+        // Read while Nexus had stopped asking (no read of its own does): ask again next tick, so
+        // the contacts held for it are let go.
+        if self.given_up {
+            self.wake = true;
+        }
+        self.woken = false;
         if self.in_spell() {
             self.released_at = Some(now);
             self.released_from = self.stamp;
@@ -50909,16 +51076,18 @@ impl KeyringWait {
         let key = self.key(leg);
         if open || key.next != 0 {
             let wait = if key.next == 0 {
-                key.since = now;
+                key.asked = 0;
                 KEYRING_WAIT_SECS
             } else {
+                key.asked += key.until.min(now) - key.last;
                 key.next
             };
+            key.last = now;
             key.until = now + wait;
             key.next = (wait * 2).min(KEY_WAIT_MAX_SECS);
             // A day of refusals: no more reads, so no more prompts, until the operator acts. Its
             // contacts stay queued, nothing spent, and Connections says what to do.
-            if now - key.since >= KEY_REFUSED_GIVE_UP_SECS {
+            if key.asked >= KEY_REFUSED_GIVE_UP_SECS {
                 key.until = KEY_NOT_ALLOWED_UNTIL;
                 self.stop_asking(leg);
             }
@@ -50938,20 +51107,67 @@ impl KeyringWait {
     /// The keyring refused a read at `now`: wait, longer each time, and read nothing more this tick.
     fn refused(&mut self, now: i64) {
         let wait = if self.next == 0 {
+            self.asked = 0;
             KEYRING_WAIT_SECS
         } else {
+            self.asked += self.until.min(now) - self.last_ask;
             self.next
         };
+        self.last_ask = now;
         self.until = now + wait;
         self.stamp = self.until;
         self.next = (wait * 2).min(KEYRING_WAIT_MAX_SECS);
         self.answered_at = None;
+        // A day of asks, or the one ask a key read elsewhere bought: no more asks, so no more
+        // prompts, until the operator acts. Every contact waiting stays queued, nothing spent.
+        if self.woken || self.asked >= KEY_REFUSED_GIVE_UP_SECS {
+            self.stop_asking_the_keyring();
+        }
+    }
+
+    /// Stop asking the keyring, and say so in the Connections log once, under each service told
+    /// that its uploads wait for it.
+    fn stop_asking_the_keyring(&mut self) {
+        self.until = KEY_NOT_ALLOWED_UNTIL;
+        self.stamp = self.until;
+        if self.given_up {
+            return;
+        }
+        self.given_up = true;
+        self.keyring_unpublished = true;
+        if self.woken {
+            return;
+        }
+        for (leg, service) in KEYRING_SERVICES {
+            if self.announced & leg != 0 {
+                conn_log(service, "error", keyring_not_unlocked_line());
+            }
+        }
+    }
+
+    /// Ask the keyring again at `now`, from a minute, Nexus having stopped asking it:
+    /// `for_a_read_elsewhere` when the operator has not acted, so only once.
+    fn ask_again(&mut self, now: i64, for_a_read_elsewhere: bool) {
+        self.given_up = false;
+        self.wake = false;
+        self.woken = for_a_read_elsewhere;
+        self.until = now;
+        self.stamp = now;
+        self.next = KEYRING_WAIT_SECS;
+        self.asked = 0;
+        self.last_ask = now;
     }
 
     /// A key was read elsewhere in the app: the keyring may be unlocked now, so the wait ends at
     /// `now`, once a spell. The stamp the waiting contacts carry, for the worker to send them now
     /// rather than at their old time.
     fn nudge(&mut self, now: i64) -> Option<i64> {
+        // Nexus stopped asking: one more ask, at the next tick, and only once until the operator
+        // acts ([`keys_allowed_again`]).
+        if self.given_up {
+            self.wake |= !self.woken;
+            return None;
+        }
         if now < self.until && !self.nudged {
             self.until = now;
             self.nudged = true;
@@ -51044,6 +51260,15 @@ fn keyring_key_not_allowed_line(service: &str) -> String {
          testing the key in Settings, switching the service off and on, or restarting Nexus asks \
          for it again."
     )
+}
+
+/// What the Connections log says when Nexus stops asking a keyring that stayed locked for a day.
+fn keyring_not_unlocked_line() -> String {
+    "keyring not unlocked: unlock it or save a key to try again. The system keyring stayed locked \
+     for a day of asks, so Nexus stopped asking it; its uploads wait in the queue, none given up. \
+     Saving or testing a key in Settings, switching a service off and on, or restarting Nexus asks \
+     again."
+        .to_string()
 }
 
 /// The upload legs that spend a secret kept in the OS keyring.
@@ -58648,8 +58873,8 @@ fn start_on_the_logbook(
                     // Nothing enabled: LEAVE the queue intact (bounded at 256) so
                     // flipping a toggle on later still uploads this session's
                     // recent QSOs — log-first-configure-later must not lose them.
-                    // Every service is off: a key Nexus stopped asking for is asked for again
-                    // once one is switched back on ([`keys_allowed_again`]).
+                    // Every service is off: acting on every key. A key Nexus stopped asking for is
+                    // asked for again once its own service is back on ([`keys_allowed_again`]).
                     allow_key_again(KEYRING_LEGS);
                     continue;
                 }
@@ -58733,32 +58958,29 @@ fn start_on_the_logbook(
             } else {
                 None
             };
-            // A key Nexus stopped asking for after a day of refusals is asked for again once the
-            // operator acts on it (saves or tests it, or switches its service off): its contacts
-            // are due now.
+            // A key Nexus stopped asking for after a day of refusals, or a keyring that stayed
+            // locked for a day, is asked again once the operator acts (saves or tests a key, or
+            // switches a service; a key only once its service is on): the contacts that waited
+            // are put back in the catch-up's line.
             let mut recs = recs;
-            let off = {
-                use tempo_app::engine::upload_legs as legs;
-                [
-                    (qrz_on, legs::QRZ),
-                    (clublog_on, legs::CLUBLOG),
-                    (eqsl_on, legs::EQSL),
-                    (hrdlog_on, legs::HRDLOG),
-                    (wrl_on, legs::WRL),
-                    (cloudlog_on, legs::CLOUDLOG),
-                ]
-                .into_iter()
-                .filter(|&(is_on, _)| !is_on)
-                .fold(0, |mask, (_, leg)| mask | leg)
-            };
-            let again = keys_allowed_again(
+            let off = keyring_legs_off(&ConnectorToggles {
+                qrz_on,
+                clublog_on,
+                eqsl_on,
+                hrdlog_on,
+                wrl_on,
+                n3fjp_on,
+                cloudlog_on,
+            });
+            keys_allowed_again(
                 &mut keyring_wait,
+                &push_engine,
                 &mut recs,
-                KEYS_NOT_ALLOWED.load(std::sync::atomic::Ordering::Relaxed),
+                &KEYS_NOT_ALLOWED,
+                &KEYRING_NOT_ASKED,
                 off,
                 due_now,
             );
-            allow_key_again(again);
             let anything_due = recs.iter().any(|p| upload_due(p, due_now, released));
             // Through the worker's keyring asks ([`KeyringWait`]): while a locked keyring's wait
             // runs this reads nothing, and a read here serves the waiting contacts' tick too. A
@@ -58847,10 +59069,7 @@ fn start_on_the_logbook(
                 );
             }
             // The keys this tick stopped asking for, for Settings ▸ Connections to say so.
-            KEYS_NOT_ALLOWED.fetch_or(
-                std::mem::take(&mut keyring_wait.unpublished),
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            publish_not_asked(&mut keyring_wait, &KEYS_NOT_ALLOWED, &KEYRING_NOT_ASKED);
             dxkeeper_wait_tick(&push_engine, dxk.as_ref(), &mut dxk_wait, now_unix);
             drain_hrd(&push_engine);
             drain_adif_tcp(&push_engine, u64::try_from(now_unix).unwrap_or(0));
@@ -81927,6 +82146,7 @@ mod remote_credential_reply_tests {
             &LogTallies::default(),
             &|user| Some(saved.contains(&user) && stored_secrets().contains_key(user)),
             0,
+            false,
         )
         .expect("the badges read");
         let reply = serde_json::to_string(&rows).expect("the rows serialize");
@@ -84335,7 +84555,8 @@ mod keyring_locked_tests {
             assert_eq!(keychain_holds(&entry), None);
         }
         let engine = Mutex::new(Engine::with_settings(Default::default()));
-        let rows = credentials_status(&engine, &LogTallies::default(), &|_| None, 0).unwrap();
+        let rows =
+            credentials_status(&engine, &LogTallies::default(), &|_| None, 0, false).unwrap();
         assert_eq!(rows.len(), 10, "premise: every row");
         for row in &rows {
             assert!(
@@ -84370,6 +84591,7 @@ mod keyring_locked_tests {
             &LogTallies::default(),
             &|user| (user != HRDLOG_KEYCHAIN_USER).then_some(true),
             0,
+            false,
         )
         .unwrap();
         let hrdlog = json(&rows, "hrdlog");
@@ -84383,7 +84605,8 @@ mod keyring_locked_tests {
         assert!(wrl.contains("\"keyUnreadable\":false"), "{wrl}");
         assert!(wrl.contains("\"stored\":true"), "{wrl}");
         // CONTROL: every read refused is a locked keyring, with no key called unreadable.
-        let rows = credentials_status(&engine, &LogTallies::default(), &|_| None, 0).unwrap();
+        let rows =
+            credentials_status(&engine, &LogTallies::default(), &|_| None, 0, false).unwrap();
         for row in &rows {
             let one = serde_json::to_string(row).unwrap();
             assert!(one.contains("\"keyUnreadable\":false"), "{one}");
@@ -84395,6 +84618,7 @@ mod keyring_locked_tests {
             &LogTallies::default(),
             &|user| Some(user != HRDLOG_KEYCHAIN_USER),
             0,
+            false,
         )
         .unwrap();
         let hrdlog = json(&rows, "hrdlog");
@@ -84417,7 +84641,8 @@ mod keyring_locked_tests {
         assert_eq!(locked, None, "a missing password is not a locked keyring");
         let engine = Mutex::new(Engine::with_settings(Default::default()));
         for answer in [Some(false), Some(true)] {
-            let rows = credentials_status(&engine, &LogTallies::default(), &|_| answer, 0).unwrap();
+            let rows =
+                credentials_status(&engine, &LogTallies::default(), &|_| answer, 0, false).unwrap();
             for row in &rows {
                 assert!(!row.keyring_unavailable, "{} with {answer:?}", row.id);
             }
@@ -86105,67 +86330,6 @@ mod keyring_locked_tests {
         );
     }
 
-    /// ⭐ A key Nexus stopped asking for is asked for again once the operator acts on it (saves or
-    /// tests it, which clears it from [`KEYS_NOT_ALLOWED`]), or switches its service off: its
-    /// contacts go at once if it reads now, and until then nothing is read.
-    #[test]
-    fn a_key_no_longer_asked_for_is_asked_again_once_the_operator_acts() {
-        use tempo_app::engine::upload_legs as legs;
-        const NOW: i64 = 1_792_324_800;
-        const DAY_OUT: i64 = NOW + 26 * 3600;
-        for by_switching_off in [false, true] {
-            let engine: SharedEngine =
-                std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
-            with_thread_keyring(&[
-                (HRDLOG_KEYCHAIN_USER, None),
-                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
-            ]);
-            LEG_STOPPED.with(|s| s.set(legs::WRL));
-            let mut gate = KeyringWait::default();
-            // The worker's start of a tick, with the operator yet to act: nothing is asked again.
-            let mut not_yet =
-                |gate: &mut KeyringWait, recs: &mut [tempo_app::engine::PendingUpload], now| {
-                    let published = gate.stopped;
-                    assert_eq!(keys_allowed_again(gate, recs, published, 0, now), 0);
-                };
-            a_day_of_one_refused_key(&engine, &mut gate, NOW, DAY_OUT, &mut not_yet);
-            assert_eq!(gate.stopped, legs::HRDLOG, "premise: no longer asked for");
-            assert_eq!(gate.unpublished, legs::HRDLOG, "for the worker to publish");
-            // The operator allows the key and acts on it.
-            THREAD_KEYRING.with(|k| {
-                *k.borrow_mut() = Some(
-                    [
-                        (HRDLOG_KEYCHAIN_USER.to_string(), Some(FAKE_KEY)),
-                        (WRL_KEYCHAIN_USER.to_string(), Some(FAKE_KEY)),
-                    ]
-                    .into_iter()
-                    .collect(),
-                )
-            });
-            LEG_STOPPED.with(|s| s.set(legs::WRL | legs::HRDLOG));
-            let mut acted =
-                |gate: &mut KeyringWait, recs: &mut [tempo_app::engine::PendingUpload], now| {
-                    let (not_allowed, off) = if by_switching_off {
-                        (legs::HRDLOG, legs::HRDLOG)
-                    } else {
-                        (0, 0)
-                    };
-                    keys_allowed_again(gate, recs, not_allowed, off, now);
-                };
-            a_day_of_one_refused_key(&engine, &mut gate, DAY_OUT, DAY_OUT + 2, &mut acted);
-            LEG_STOPPED.with(|s| s.set(0));
-            THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
-            let queue = engine_lock(&engine).take_pending_uploads();
-            assert_eq!(gate.stopped, 0, "asked for again ({by_switching_off})");
-            assert_eq!(gate.told, 0, "and its line may be said again");
-            assert!(
-                queue.is_empty(),
-                "every waiting contact went in that tick ({by_switching_off}): {} left",
-                queue.len()
-            );
-        }
-    }
-
     /// Connections says what the log says once Nexus stops asking for a key, and does not read
     /// that key either (each read of it can be a prompt).
     #[test]
@@ -86177,8 +86341,8 @@ mod keyring_locked_tests {
             asked.borrow_mut().push(user.to_string());
             Some(true)
         };
-        let rows =
-            credentials_status(&engine, &LogTallies::default(), &read, legs::HRDLOG).unwrap();
+        let rows = credentials_status(&engine, &LogTallies::default(), &read, legs::HRDLOG, false)
+            .unwrap();
         let row =
             |id: &str| serde_json::to_string(rows.iter().find(|r| r.id == id).unwrap()).unwrap();
         assert!(
@@ -86194,7 +86358,7 @@ mod keyring_locked_tests {
         assert!(!asked.borrow().iter().any(|u| u == HRDLOG_KEYCHAIN_USER));
         // CONTROL: with nothing stopped it is read, and no row says so.
         asked.borrow_mut().clear();
-        let rows = credentials_status(&engine, &LogTallies::default(), &read, 0).unwrap();
+        let rows = credentials_status(&engine, &LogTallies::default(), &read, 0, false).unwrap();
         assert!(asked.borrow().iter().any(|u| u == HRDLOG_KEYCHAIN_USER));
         assert!(rows.iter().all(|r| !r.key_not_allowed));
         let line = keyring_key_not_allowed_line("HRDLog.net");
@@ -86225,6 +86389,7 @@ mod keyring_locked_tests {
             (lib, "set_hrdlog_code", "HRDLOG"),
             (lib, "set_wrl_key", "WRL"),
             (lib, "set_cloudlog_key", "CLOUDLOG"),
+            (lib, "clear_cloudlog_key", "CLOUDLOG"),
             (lib, "qrz_test_connection", "QRZ"),
             (checks, "eqsl_test_connection", "EQSL"),
             (checks, "clublog_test_connection", "CLUBLOG"),
@@ -86279,6 +86444,7 @@ mod keyring_locked_tests {
                 &LogTallies::default(),
                 &|_| None,
                 0,
+                false,
             )
             .unwrap()
         };
@@ -86459,5 +86625,596 @@ mod keyring_locked_tests {
         ] {
             assert_eq!(blind(src), Vec::<String>::new(), "{file}");
         }
+    }
+
+    /// Stand-ins for [`KEYS_NOT_ALLOWED`] and [`KEYRING_NOT_ASKED`]: those are the whole process's,
+    /// and these tests run side by side.
+    #[derive(Default)]
+    struct Flags {
+        keys: std::sync::atomic::AtomicU8,
+        keyring: std::sync::atomic::AtomicBool,
+    }
+
+    /// The switches of eQSL, HRDLog.net and World Radio League; every other service off.
+    fn switches(eqsl: bool, hrdlog: bool, wrl: bool) -> ConnectorToggles {
+        ConnectorToggles {
+            qrz_on: false,
+            clublog_on: false,
+            eqsl_on: eqsl,
+            hrdlog_on: hrdlog,
+            wrl_on: wrl,
+            n3fjp_on: false,
+            cloudlog_on: false,
+        }
+    }
+
+    /// One tick of the upload worker, in its order: the way out when every service is off, the
+    /// nudge of a key read elsewhere (`read_elsewhere`), the drain, the asks again
+    /// ([`keys_allowed_again`]), the due check, the trip of every leg owed
+    /// ([`legs_to_send_now`]), and the publish ([`publish_not_asked`]). `on`: eQSL, HRDLog.net
+    /// and World Radio League's switches.
+    fn worker_tick(
+        engine: &SharedEngine,
+        gate: &mut KeyringWait,
+        flags: &Flags,
+        on: (bool, bool, bool),
+        read_elsewhere: bool,
+        now: i64,
+    ) {
+        let (e, h, w) = on;
+        if !(e || h || w) {
+            allow_key_again_in(KEYRING_LEGS, &flags.keys, &flags.keyring);
+            return;
+        }
+        let released = if read_elsewhere {
+            gate.nudge(now)
+        } else {
+            None
+        };
+        let mut recs = engine_lock(engine).take_pending_uploads();
+        let off = keyring_legs_off(&switches(e, h, w));
+        keys_allowed_again(
+            gate,
+            engine,
+            &mut recs,
+            &flags.keys,
+            &flags.keyring,
+            off,
+            now,
+        );
+        let mut left = recs
+            .iter()
+            .filter(|p| p.origin == tempo_app::engine::UploadOrigin::CatchUp)
+            .count();
+        let mut wait = DxkeeperWait::default();
+        for p in recs {
+            if !upload_due(&p, now, released) {
+                engine_lock(engine).requeue_upload_at(
+                    p.rec,
+                    p.legs,
+                    p.attempts,
+                    p.retry_after_unix,
+                    p.origin,
+                );
+                continue;
+            }
+            let send = legs_to_send_now(engine, &p, now, &mut left);
+            if send == 0 {
+                continue;
+            }
+            send_queued_upload(
+                engine,
+                p,
+                send,
+                None,
+                switches(e, h, w),
+                &mut wait,
+                now,
+                gate,
+                &keychain_has,
+            );
+        }
+        publish_not_asked(gate, &flags.keys, &flags.keyring);
+    }
+
+    /// The keychain user the upload `leg` reads.
+    fn user_of(leg: u8) -> &'static str {
+        use tempo_app::engine::upload_legs as legs;
+        match leg {
+            legs::HRDLOG => HRDLOG_KEYCHAIN_USER,
+            legs::WRL => WRL_KEYCHAIN_USER,
+            legs::EQSL => EQSL_KEYCHAIN_USER,
+            other => panic!("leg {other}"),
+        }
+    }
+
+    /// A leg whose key the thread's keyring gives reads it, as its upload would, and stops short of
+    /// the service as if it had answered: sent. One whose key is refused runs on and meets the
+    /// refusal.
+    fn send_what_reads() {
+        LEG_UNDER_WAY.with(|h| {
+            *h.borrow_mut() = Some(Box::new(|leg| {
+                let user = user_of(leg);
+                let readable = THREAD_KEYRING.with(|k| {
+                    matches!(
+                        k.borrow().as_ref().and_then(|m| m.get(user).copied()),
+                        Some(Some(_))
+                    )
+                });
+                if readable {
+                    assert_eq!(keychain_has(user), Some(true));
+                    LEG_STOPPED.with(|s| s.set(s.get() | leg));
+                } else {
+                    LEG_STOPPED.with(|s| s.set(s.get() & !leg));
+                }
+            }))
+        });
+    }
+
+    fn stop_sending() {
+        LEG_UNDER_WAY.with(|h| *h.borrow_mut() = None);
+        LEG_STOPPED.with(|s| s.set(0));
+        THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
+    }
+
+    fn set_thread_keyring(keys: &[(&str, Option<&'static str>)]) {
+        THREAD_KEYRING.with(|k| {
+            *k.borrow_mut() = Some(keys.iter().map(|&(u, h)| (u.to_string(), h)).collect())
+        });
+    }
+
+    fn reads_of(user: &str) -> usize {
+        thread_keyring_reads().iter().filter(|u| *u == user).count()
+    }
+
+    fn log_contact(engine: &SharedEngine, n: i64) {
+        engine_lock(engine).log_qso(
+            tempo_core::logbook::parse_adif(&format!(
+                "<CALL:5>K{:04}<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>",
+                n % 10_000
+            ))
+            .pop()
+            .unwrap(),
+        );
+    }
+
+    /// What is still queued, left on the queue.
+    fn owing(engine: &SharedEngine) -> Vec<tempo_app::engine::PendingUpload> {
+        let q = engine_lock(engine).take_pending_uploads();
+        for p in &q {
+            engine_lock(engine).requeue_upload_at(
+                p.rec.clone(),
+                p.legs,
+                p.attempts,
+                p.retry_after_unix,
+                p.origin,
+            );
+        }
+        q
+    }
+
+    /// Ticks from `from` to `to`, a contact logged every ten minutes when `log`; the times HRDLog.net's
+    /// key was read.
+    fn run(
+        engine: &SharedEngine,
+        gate: &mut KeyringWait,
+        flags: &Flags,
+        on: (bool, bool, bool),
+        from: i64,
+        to: i64,
+        log: bool,
+    ) -> Vec<i64> {
+        let mut reads = Vec::new();
+        let mut now = from;
+        while now < to {
+            if log && (now - from) % 600 == 0 {
+                log_contact(engine, now / 600);
+            }
+            let before = reads_of(HRDLOG_KEYCHAIN_USER);
+            worker_tick(engine, gate, flags, on, false, now);
+            for _ in before..reads_of(HRDLOG_KEYCHAIN_USER) {
+                reads.push(now);
+            }
+            now += 2;
+        }
+        reads
+    }
+
+    /// ⭐ A key Nexus stopped asking for keeps every contact that waited for it when the operator
+    /// switches its service off and on, whether the worker sees it off for a tick or every service
+    /// goes off at once, and they go once it is on again: none dropped as if the service were
+    /// done with them. While it is off, the other services go on and its contacts stay queued.
+    /// CONTROL: the same contacts after a save. Each way, they go one catch-up spacing apart, not in
+    /// one tick.
+    #[test]
+    fn switching_a_stopped_service_off_and_on_keeps_its_waiting_contacts() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        const DAY_OUT: i64 = NOW + 26 * 3600;
+        for how in ["seen off", "every service off", "saved"] {
+            let engine: SharedEngine =
+                std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+            with_thread_keyring(&[
+                (HRDLOG_KEYCHAIN_USER, None),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
+            send_what_reads();
+            let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+            run(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                NOW,
+                DAY_OUT,
+                true,
+            );
+            assert_eq!(
+                gate.stopped,
+                legs::HRDLOG,
+                "premise: no longer asked for ({how})"
+            );
+            assert_eq!(
+                flags.keys.load(std::sync::atomic::Ordering::Relaxed),
+                legs::HRDLOG
+            );
+            let waiting = owing(&engine)
+                .iter()
+                .filter(|p| p.legs & legs::HRDLOG != 0)
+                .count();
+            assert_eq!(waiting, 26 * 6, "premise ({how})");
+            // The operator allows the key in the keyring, then acts.
+            set_thread_keyring(&[
+                (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
+            let r0 = reads_of(HRDLOG_KEYCHAIN_USER);
+            let mut now = DAY_OUT;
+            match how {
+                "seen off" => {
+                    worker_tick(&engine, &mut gate, &flags, (false, false, true), false, now);
+                    now += 2;
+                }
+                "every service off" => {
+                    worker_tick(
+                        &engine,
+                        &mut gate,
+                        &flags,
+                        (false, false, false),
+                        false,
+                        now,
+                    );
+                    now += 2;
+                    // One service back on: HRDLog.net's contacts stay queued, unread.
+                    run(
+                        &engine,
+                        &mut gate,
+                        &flags,
+                        (false, false, true),
+                        now,
+                        now + 600,
+                        false,
+                    );
+                    now += 600;
+                    let held = owing(&engine);
+                    assert_eq!(
+                        held.iter().filter(|p| p.legs & legs::HRDLOG != 0).count(),
+                        waiting,
+                        "still queued while HRDLog.net is off"
+                    );
+                    assert!(held
+                        .iter()
+                        .all(|p| p.legs == legs::HRDLOG && p.attempts == 0));
+                    assert_eq!(
+                        reads_of(HRDLOG_KEYCHAIN_USER),
+                        r0,
+                        "not read while it is off"
+                    );
+                }
+                _ => allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring),
+            }
+            let reads = run(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                now,
+                now + 3600,
+                false,
+            );
+            stop_sending();
+            let still = owing(&engine);
+            let _ = engine_lock(&engine).take_pending_uploads();
+            assert_eq!(gate.stopped, 0, "asked for again ({how})");
+            assert_eq!(
+                reads.len(),
+                waiting,
+                "every waiting contact sent once ({how}); {} still owed",
+                still.len()
+            );
+            assert!(still.is_empty(), "nothing left ({how}): {}", still.len());
+            // A slot is due on the first 2 s tick at or after it.
+            let closest = reads.windows(2).map(|w| w[1] - w[0]).min().unwrap_or(0);
+            assert!(
+                closest >= tempo_app::engine::CATCHUP_UPLOAD_SPACING_SECS - 2,
+                "one catch-up spacing apart, not a burst ({how}): {closest} s"
+            );
+        }
+    }
+
+    /// ⭐ A keyring that stays locked through a whole day of asks (one service only, so no other
+    /// key ever reads; or a Linux keyring never unlocked) is not asked again: no read and no
+    /// prompt, its contacts queued with nothing spent, and Connections says what to do. A key read
+    /// elsewhere asks it once more, no more; the operator saving a key asks again, and the contacts
+    /// go one catch-up spacing apart.
+    #[test]
+    fn a_keyring_locked_for_a_day_is_not_asked_again_until_the_operator_acts() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None)]);
+        send_what_reads();
+        let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+        let only_hrdlog = (false, true, false);
+        let in_the_day = run(
+            &engine,
+            &mut gate,
+            &flags,
+            only_hrdlog,
+            NOW,
+            NOW + 23 * 3600,
+            true,
+        );
+        let rest = run(
+            &engine,
+            &mut gate,
+            &flags,
+            only_hrdlog,
+            NOW + 23 * 3600,
+            NOW + 30 * 3600,
+            true,
+        );
+        let last = rest.last().copied().unwrap_or(0);
+        assert!(
+            gate.in_spell(),
+            "premise: a locked keyring, never one key's refusal"
+        );
+        assert!(
+            in_the_day.len() >= 50,
+            "CONTROL: asked through the day ({})",
+            in_the_day.len()
+        );
+        assert!(
+            (NOW + 24 * 3600..=NOW + 24 * 3600 + 900).contains(&last),
+            "the last ask about a day in: {:.2} h",
+            (last - NOW) as f64 / 3600.0
+        );
+        assert!(gate.given_up, "no longer asked");
+        assert!(
+            flags.keyring.load(std::sync::atomic::Ordering::Relaxed),
+            "for Connections to say so"
+        );
+        let queue = owing(&engine);
+        assert_eq!(queue.len(), 30 * 6, "every contact still queued");
+        assert!(
+            queue
+                .iter()
+                .all(|p| p.legs == legs::HRDLOG && p.attempts == 0),
+            "nothing spent"
+        );
+        // A key read elsewhere: the keyring may be open. One ask; still locked, so no more.
+        let r0 = reads_of(HRDLOG_KEYCHAIN_USER);
+        let mut now = NOW + 30 * 3600;
+        for _ in 0..3 {
+            worker_tick(&engine, &mut gate, &flags, only_hrdlog, true, now);
+            now += 2;
+            run(
+                &engine,
+                &mut gate,
+                &flags,
+                only_hrdlog,
+                now,
+                now + 3600,
+                false,
+            );
+            now += 3600;
+        }
+        assert_eq!(
+            reads_of(HRDLOG_KEYCHAIN_USER) - r0,
+            1,
+            "one ask for a key read elsewhere"
+        );
+        assert!(gate.given_up, "and not asked again");
+        assert!(flags.keyring.load(std::sync::atomic::Ordering::Relaxed));
+        // The operator unlocks it and saves a key: asked again, and every contact goes, paced.
+        set_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY))]);
+        allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+        let sent = run(
+            &engine,
+            &mut gate,
+            &flags,
+            only_hrdlog,
+            now,
+            now + 2 * 3600,
+            false,
+        );
+        stop_sending();
+        let left = owing(&engine);
+        let _ = engine_lock(&engine).take_pending_uploads();
+        assert!(!gate.given_up && !gate.in_spell(), "asked, and it answered");
+        assert!(!flags.keyring.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(left.is_empty(), "{} left", left.len());
+        // The ask that finds it open, then each contact's own read as it is sent.
+        let sends = &sent[1..];
+        assert_eq!(sends.len(), 30 * 6, "each sent once");
+        let closest = sends.windows(2).map(|w| w[1] - w[0]).min().unwrap_or(0);
+        assert!(
+            closest >= tempo_app::engine::CATCHUP_UPLOAD_SPACING_SECS - 2,
+            "paced (a slot goes on the first 2 s tick at or after it): {closest} s"
+        );
+    }
+
+    /// Two keys Nexus stopped asking for: the operator acting on one asks for that one alone. The
+    /// other is not read, and its contacts stay waiting, until the operator acts on it too.
+    #[test]
+    fn acting_on_one_stopped_key_leaves_the_other_alone() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        const DAY_OUT: i64 = NOW + 26 * 3600;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        with_thread_keyring(&[
+            (HRDLOG_KEYCHAIN_USER, None),
+            (WRL_KEYCHAIN_USER, None),
+            (EQSL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ]);
+        send_what_reads();
+        let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+        let all = (true, true, true);
+        run(&engine, &mut gate, &flags, all, NOW, DAY_OUT, true);
+        assert_eq!(
+            gate.stopped,
+            legs::HRDLOG | legs::WRL,
+            "premise: both stopped"
+        );
+        set_thread_keyring(&[
+            (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+            (WRL_KEYCHAIN_USER, None),
+            (EQSL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ]);
+        allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+        let w0 = reads_of(WRL_KEYCHAIN_USER);
+        run(
+            &engine,
+            &mut gate,
+            &flags,
+            all,
+            DAY_OUT,
+            DAY_OUT + 2 * 3600,
+            false,
+        );
+        let q = owing(&engine);
+        assert_eq!(reads_of(WRL_KEYCHAIN_USER), w0, "the other key is not read");
+        assert_eq!(gate.stopped, legs::WRL);
+        assert_eq!(q.len(), 26 * 6, "{} queued", q.len());
+        assert!(
+            q.iter()
+                .all(|p| p.legs == legs::WRL && p.retry_after_unix == KEY_NOT_ALLOWED_UNTIL),
+            "HRDLog.net's went; World Radio League's still wait for it"
+        );
+        set_thread_keyring(&[
+            (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+            (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            (EQSL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ]);
+        allow_key_again_in(legs::WRL, &flags.keys, &flags.keyring);
+        let now = DAY_OUT + 2 * 3600;
+        run(&engine, &mut gate, &flags, all, now, now + 3600, false);
+        stop_sending();
+        let left = owing(&engine);
+        let _ = engine_lock(&engine).take_pending_uploads();
+        assert!(left.is_empty(), "{} left", left.len());
+        assert_eq!(gate.stopped, 0);
+    }
+
+    /// "A day" is a day of asking: time the machine spent asleep between two asks does not count,
+    /// for one refused key and for a locked keyring alike. CONTROL: the same day spent awake stops.
+    #[test]
+    fn a_day_asleep_between_asks_is_not_a_day_of_asking() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        for (keys, on) in [
+            (
+                vec![
+                    (HRDLOG_KEYCHAIN_USER, None),
+                    (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+                ],
+                (false, true, true),
+            ),
+            (vec![(HRDLOG_KEYCHAIN_USER, None)], (false, true, false)),
+        ] {
+            let engine: SharedEngine =
+                std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+            with_thread_keyring(&keys);
+            send_what_reads();
+            let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+            run(&engine, &mut gate, &flags, on, NOW, NOW + 3600, true);
+            // Asleep for a day; then an hour awake.
+            let woke = NOW + 26 * 3600;
+            let after = run(&engine, &mut gate, &flags, on, woke, woke + 3600, true);
+            stop_sending();
+            let _ = engine_lock(&engine).take_pending_uploads();
+            assert!(!after.is_empty(), "asked after waking ({on:?})");
+            assert_eq!(gate.stopped, 0, "the key is still asked for ({on:?})");
+            assert!(!gate.given_up, "the keyring is still asked ({on:?})");
+            assert_eq!(flags.keys.load(std::sync::atomic::Ordering::Relaxed), 0);
+            let _ = legs::HRDLOG;
+        }
+    }
+
+    /// Settings ▸ Connections says the keyring is not asked any more, and what to do, on the rows
+    /// of the services whose uploads wait for it.
+    #[test]
+    fn a_keyring_no_longer_asked_is_said_so_in_connections() {
+        let engine = Mutex::new(Engine::with_settings(Default::default()));
+        let read = |_: &str| None;
+        let rows = credentials_status(&engine, &LogTallies::default(), &read, 0, true).unwrap();
+        let row = |id: &str| rows.iter().find(|r| r.id == id).unwrap();
+        for id in [
+            "qrz-logbook",
+            "clublog",
+            "eqsl",
+            "hrdlog",
+            "wrl",
+            "cloudlog",
+        ] {
+            assert!(row(id).keyring_not_asked, "{id}");
+        }
+        assert!(
+            !row("lotw").keyring_not_asked,
+            "LoTW is no upload the worker asks for"
+        );
+        assert!(serde_json::to_string(row("hrdlog"))
+            .unwrap()
+            .contains("\"keyringNotAsked\":true"));
+        // CONTROL: while it is asked, no row says so.
+        let rows = credentials_status(&engine, &LogTallies::default(), &read, 0, false).unwrap();
+        assert!(rows.iter().all(|r| !r.keyring_not_asked));
+    }
+
+    /// Switching an upload on or off is the operator acting on its key, the moment it happens: an
+    /// off and on inside one tick of the worker is not missed. Each switch names its own leg.
+    #[test]
+    fn switching_an_upload_is_acting_on_its_key() {
+        use tempo_app::engine::upload_legs as legs;
+        let before = Settings::default();
+        let mut after = before.clone();
+        assert_eq!(
+            upload_switches_changed(&before, &after),
+            0,
+            "CONTROL: nothing switched"
+        );
+        after.hrdlog_upload = !before.hrdlog_upload;
+        assert_eq!(upload_switches_changed(&before, &after), legs::HRDLOG);
+        after.wrl_upload = !before.wrl_upload;
+        after.qrz_logbook_upload = !before.qrz_logbook_upload;
+        after.clublog_upload = !before.clublog_upload;
+        after.eqsl_upload = !before.eqsl_upload;
+        after.cloudlog_upload = true;
+        after.cloudlog_url = "https://log.example.org".into();
+        assert_eq!(
+            upload_switches_changed(&before, &after),
+            legs::HRDLOG | legs::WRL | legs::QRZ | legs::CLUBLOG | legs::EQSL | legs::CLOUDLOG
+        );
+        let lib = include_str!("lib.rs");
+        let body = |name: &str| -> String {
+            let head = format!("fn {name}(");
+            let at = lib.find(&head).unwrap_or_else(|| panic!("{head}"));
+            let end = lib[at..].find("\n}\n").unwrap_or(lib.len() - at);
+            lib[at..at + end].to_string()
+        };
+        assert!(body("set_settings").contains("allow_key_again(upload_switches_changed("));
+        assert!(body("set_upload_toggle").contains("allow_key_again("));
+        // CONTROL: a command that does not is caught.
+        assert!(!body("set_lotw_password").contains("allow_key_again("));
     }
 }
