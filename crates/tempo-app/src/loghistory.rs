@@ -30,14 +30,17 @@
 //!
 //! **The undo of a callsign correction** (operator rulings) is the one undo that puts stamps back,
 //! and it decides service by service, in the same hold of the Engine lock as the change
-//! ([`corrections_undone`]). A service the corrected call has not been sent to — its share of the
-//! correction's re-send still on the queue, untried, or never to be tried (switched off), and no
-//! stamp of it taking the call; for LoTW, no stamp and no batch running — gets back the marks the
+//! ([`corrections_undone`]). A service the corrected call has not been sent to — its upload under that
+//! call still on the queue and never started, or never to be tried (switched off), and no stamp
+//! of it taking the call; for LoTW, no stamp and no batch running — gets back the marks the
 //! correction took off (its stamp; LoTW's with `LOTW_QSL_SENT`). A service that has the corrected
-//! call, or may have, stays marked not uploaded and is named in the answer. What is queued under
-//! the call the undo replaces is taken off the queue: the log no longer holds that call. After a
-//! restart nothing is known of what was sent, and the contact stays owed to every service. No
-//! upload state is recorded that cannot be shown to be true.
+//! call, or may have, stays marked not uploaded and is named in the answer. An upload that was
+//! waiting for the contact when its call was corrected (a key, a service switched off, a retry),
+//! and waits still, goes on waiting as it waited, under the call put back, and the held list's
+//! copy gets back the services the correction took off it; the rest queued under the call the
+//! undo replaces is taken off the queue: the log no longer holds that call. After a restart
+//! nothing is known of what was sent, and the contact stays owed to every service. No upload
+//! state is recorded that cannot be shown to be true.
 //!
 //! **What the undo of a run leaves alone**, and names in the answer ([`Undone`]):
 //!
@@ -501,13 +504,15 @@ fn plan_undo(
 /// that has, or may have, stays marked not uploaded, and the contact is returned with their names
 /// for the answer to say so — with none when nothing is known of the correction (after a
 /// restart), when it stays owed to every service. Returned too, with the call it carries now, is
-/// every such contact: what is queued under that call is cancelled once the undo is made.
+/// every such contact, as the undo leaves it and whether its correction's record answered: once
+/// the undo is made, what was waiting for it before the correction goes on waiting under the call
+/// put back, and what else is queued under the call it carried is cancelled.
 #[allow(clippy::type_complexity)]
 fn corrections_undone(
     station: &crate::station::StationCore,
     on: u8,
     pairs: &mut [RowPair],
-) -> (Vec<(RecordId, String, String)>, Vec<Owed>) {
+) -> (Vec<(RecordId, String, Arc<QsoRecord>, bool)>, Vec<Owed>) {
     let mut cancel = Vec::new();
     let mut owed = Vec::new();
     for (before, after) in pairs.iter_mut() {
@@ -518,8 +523,8 @@ fn corrections_undone(
         if a.call.trim().eq_ignore_ascii_case(b.call.trim()) {
             continue;
         }
-        cancel.push((id, b.call.clone(), a.call.clone()));
         let Some(undone) = station.correction_undone(b, a, on) else {
+            cancel.push((id, b.call.clone(), a.clone(), false));
             owed.push(Owed {
                 id,
                 call: a.call.clone(),
@@ -543,6 +548,7 @@ fn corrections_undone(
                 services: undone.reached,
             });
         }
+        cancel.push((id, b.call.clone(), a.clone(), true));
     }
     (cancel, owed)
 }
@@ -684,9 +690,8 @@ fn undo_entries(
             // What is queued under the calls it undid goes only with the change, in the same
             // hold: the upload worker never sees it in between.
             if matches!(made, Some((true, _))) {
-                for (id, left, to) in cancel {
-                    e.dxkeeper_call_undone(id, &left, &to);
-                    e.station_mut().cancel_queued_uploads(id, &left);
+                for (id, left, to, undone) in cancel {
+                    e.correction_call_undone(id, &left, &to, undone);
                 }
             }
             Ok(made.map(|(committed, duplicates)| (committed, duplicates, owed)))

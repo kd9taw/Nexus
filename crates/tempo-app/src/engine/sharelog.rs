@@ -48,7 +48,6 @@ impl Engine {
             legs: owed,
             attempts: 0,
             retry_after_unix: 0,
-            corrected: false,
         });
     }
 }

@@ -23790,7 +23790,6 @@ mod contest_session_tests {
                 legs: legs::CLOUDLOG,
                 attempts: 0,
                 retry_after_unix: 0,
-                corrected: false,
             }
         };
         let said = |call: &str| {
@@ -24216,7 +24215,6 @@ mod contest_session_tests {
                 legs: leg,
                 attempts: 0,
                 retry_after_unix: 0,
-                corrected: false,
             }
         };
         let now = now_unix();
@@ -47109,7 +47107,6 @@ mod upload_record_tests {
             legs: tempo_app::engine::upload_legs::ALL,
             attempts: 0,
             retry_after_unix: 0,
-            corrected: false,
         };
         assert_eq!(
             crate::dxkeeper_target_for(Some(&dxk), &owing(&mine)),
@@ -50638,6 +50635,14 @@ fn send_queued_upload(
             &mut refusal,
         )
     };
+    // Started and past its key, so each may have it: what an undo of a correction of its call
+    // says ([`tempo_app::engine::Engine::upload_tried`]).
+    let went = tried & !locked & !unread;
+    if went != 0 {
+        engine_lock_result(engine)
+            .unwrap_or_else(|e| e.into_inner())
+            .upload_tried(&rec, went);
+    }
     if KEY_READ_HERE.with(|read| read.replace(false)) {
         keyring.opened(now_unix);
     }
@@ -59232,6 +59237,10 @@ fn start_on_the_logbook(
                     &keychain_has,
                 );
             }
+            // Everything this tick took is sent, back on the queue, or settled.
+            engine_lock_result(&push_engine)
+                .unwrap_or_else(|e| e.into_inner())
+                .upload_tick_over();
             // The keys this tick stopped asking for, for Settings ▸ Connections to say so.
             publish_not_asked(&mut keyring_wait, &KEYS_NOT_ALLOWED, &KEYRING_NOT_ASKED);
             dxkeeper_wait_tick(&push_engine, dxk.as_ref(), &mut dxk_wait, now_unix);
@@ -62574,7 +62583,6 @@ mod tests {
             legs: legs::ALL,
             attempts: 0,
             retry_after_unix: 0,
-            corrected: false,
         }];
 
         let lines = super::upload_dropped_lines(&dropped, legs::QRZ | legs::CLUBLOG);
@@ -85207,7 +85215,6 @@ mod keyring_locked_tests {
             legs,
             attempts: 0,
             retry_after_unix: 0,
-            corrected: false,
         };
         with_thread_keyring(&[(WRL_KEYCHAIN_USER, None)]);
         let mut gate = KeyringWait::default();
@@ -86959,6 +86966,7 @@ mod keyring_locked_tests {
                 tempo_app::logwrite::stamp_push(engine, &rec, service, status);
             }
         }
+        engine_lock(engine).upload_tick_over();
         publish_not_asked(gate, &flags.keys, &flags.keyring);
     }
 
@@ -86968,6 +86976,9 @@ mod keyring_locked_tests {
         static TRIP_CALL: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
         /// Every leg a hook let go as sent ([`count_sends`]), by contact, in order.
         static SENDS: std::cell::RefCell<Vec<(String, u8)>> = const { std::cell::RefCell::new(Vec::new()) };
+        /// Every leg a hook let go, sent or failed by the network ([`count_sends`]): what the
+        /// service may have.
+        static TRIED: std::cell::RefCell<Vec<(String, u8)>> = const { std::cell::RefCell::new(Vec::new()) };
         /// The network is down: a leg whose key reads fails as a transport error would
         /// ([`count_sends`]).
         static NET_DOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -87502,6 +87513,7 @@ mod keyring_locked_tests {
     /// ([`NET_DOWN`]) a leg whose key reads fails as a transport error does, and is not sent.
     fn count_sends() {
         SENDS.with(|s| s.borrow_mut().clear());
+        TRIED.with(|s| s.borrow_mut().clear());
         LEG_UNDER_WAY.with(|h| {
             *h.borrow_mut() = Some(Box::new(|leg| {
                 let user = user_of(leg);
@@ -87516,6 +87528,8 @@ mod keyring_locked_tests {
                 LEG_FAILS.with(|s| s.set(s.get() & !leg));
                 if readable {
                     assert_eq!(keychain_has(user), Some(true));
+                    let call = TRIP_CALL.with(|c| c.borrow().clone());
+                    TRIED.with(|s| s.borrow_mut().push((call, leg)));
                     if down {
                         LEG_FAILS.with(|s| s.set(s.get() | leg));
                         NET_FAILS.with(|n| n.set(n.get() + 1));
@@ -87844,7 +87858,6 @@ mod keyring_locked_tests {
             legs,
             attempts: 0,
             retry_after_unix,
-            corrected: false,
         };
         let lines = upload_dropped_lines(&[held(legs::HRDLOG, KEY_NOT_ALLOWED_UNTIL)], legs::WRL);
         assert_eq!(lines.len(), 1, "{lines:?}");
@@ -87984,6 +87997,7 @@ mod keyring_locked_tests {
 
     /// One contact as the operator sees it, through its corrections, and what the walk ITSELF
     /// says it is owed: never the product's own record of what is owed.
+    #[derive(Clone)]
     struct Contact {
         /// Its call as the Logbook holds it now.
         call: String,
@@ -87998,8 +88012,15 @@ mod keyring_locked_tests {
         /// The services it went to, under its call as it is now.
         sent: u8,
         /// The services it is accounted for without a send, and why: lost on quit (the CHANGELOG
-        /// says so), or named in the Connections log as dropped or given up.
+        /// says so), named in the Connections log as dropped or given up, or named by the undo of
+        /// a correction as maybe holding the corrected call.
         excused: [Option<&'static str>; 6],
+        /// The services that may have it, under its call as it is now: sent, or failed by the
+        /// network on the way.
+        tried: u8,
+        /// Its corrections not undone, the latest last: each one's history entry, and the contact
+        /// as it was before it.
+        undo: Vec<(i64, Contact)>,
     }
 
     /// One walk of the upload worker ([`worker_tick_on`], the real functions in the worker's
@@ -88038,14 +88059,15 @@ mod keyring_locked_tests {
         /// When the operator or the keyring did something the worker may answer with an ask.
         events: Vec<i64>,
         sends_seen: usize,
+        tried_seen: usize,
         trail: Vec<String>,
         errors: Vec<String>,
         /// What the walk reached, for its power to be checked: ticks with a key no longer asked
         /// for, and with the keyring no longer asked; contacts excused by a Connections line;
         /// contacts lost on quit; contest contacts still owed at a restart; key saves whose sweep
-        /// ran with a contact still owed there; corrections of a contact still owed somewhere; and
-        /// legs the network failed.
-        reached: [usize; 8],
+        /// ran with a contact still owed there; corrections of a contact still owed somewhere;
+        /// legs the network failed; and undone corrections that gave back an upload still waiting.
+        reached: [usize; 9],
     }
 
     impl Walker {
@@ -88104,9 +88126,10 @@ mod keyring_locked_tests {
                 refused: Default::default(),
                 events: Vec::new(),
                 sends_seen: 0,
+                tried_seen: 0,
                 trail: Vec::new(),
                 errors: Vec::new(),
-                reached: [0; 8],
+                reached: [0; 9],
             };
             w.keyring();
             w
@@ -88189,6 +88212,15 @@ mod keyring_locked_tests {
             }
             self.reached[0] += usize::from(self.gate.stopped != 0);
             self.reached[1] += usize::from(self.gate.given_up);
+            let tried = TRIED.with(|s| s.borrow()[self.tried_seen..].to_vec());
+            self.tried_seen += tried.len();
+            for (call, leg) in tried {
+                if let Some(&n) = self.by_call.get(&call) {
+                    if self.contacts[n].call == call {
+                        self.contacts[n].tried |= leg;
+                    }
+                }
+            }
             let sends = SENDS.with(|s| s.borrow()[self.sends_seen..].to_vec());
             self.sends_seen += sends.len();
             for (call, leg) in sends {
@@ -88362,6 +88394,10 @@ mod keyring_locked_tests {
             assert!(back == calls, "premise: the log read back whole");
             self.gate = KeyringWait::default();
             self.flags = Flags::default();
+            // The launch reads the log back from its file, with no history to undo.
+            for c in self.contacts.iter_mut() {
+                c.undo.clear();
+            }
             self.event("restart".into());
             self.then_tick();
         }
@@ -88380,19 +88416,122 @@ mod keyring_locked_tests {
                 .expect("premise: in the log");
             let to = format!("K{:04}X{}", n + 1, self.contacts[n].corrections + 1);
             correct(&self.engine, &rec, &to);
+            let id = rec.id.expect("a logged row has an id");
+            let seq = (0..100)
+                .find_map(|_| {
+                    let found = tempo_app::loghistory::history_of(&self.engine, id)
+                        .expect("its history")
+                        .iter()
+                        .rev()
+                        .find(|e| {
+                            e.undoes.is_none()
+                                && e.changes()
+                                    .iter()
+                                    .any(|c| c.tag == "CALL" && c.new.as_deref() == Some(&*to))
+                        })
+                        .map(|e| e.seq);
+                    if found.is_none() {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    found
+                })
+                .expect("the correction in the history");
             if (0..WALK.len()).any(|k| Self::waiting(&self.contacts[n], k)) {
                 self.reached[6] += 1;
             }
             let on = self.on_mask();
+            let was = Contact {
+                undo: Vec::new(),
+                ..self.contacts[n].clone()
+            };
             let c = &mut self.contacts[n];
+            c.undo.push((seq, was));
             c.call = to.clone();
             c.corrections += 1;
             c.owed = Some(on);
             c.contest = false;
             c.sent = 0;
             c.excused = [None; 6];
+            c.tried = 0;
             self.by_call.insert(to.clone(), n);
             self.event(format!("{old} corrected to {to}"));
+        }
+
+        /// Contact `n`'s latest correction undone in the Logbook (the desktop's undo): it is as it
+        /// was before the correction, except at each service the undo names as maybe holding the
+        /// corrected call, where it is accounted for. What the undo names is held to what happened:
+        /// a service sent the corrected call is named, and one never sent it (nor failed by the
+        /// network on the way) is not. With nothing known of
+        /// the correction (a restart since), the undo names no service, and it is accounted for
+        /// at every one.
+        fn undo(&mut self, n: usize) {
+            use crate::remote_service::stored_log_tests::StoredLog;
+            let Some((seq, was)) = self.contacts[n].undo.pop() else {
+                return;
+            };
+            let now = self.contacts[n].clone();
+            let id = self
+                .engine
+                .stored_log()
+                .iter()
+                .find(|r| r.call == now.call)
+                .and_then(|r| r.id)
+                .expect("premise: in the log");
+            let (undone, dur) = tempo_app::loghistory::undo_entry(&self.engine, seq);
+            let undone = undone.expect("premise: undone");
+            dur.wait(std::time::Duration::from_secs(60))
+                .expect("the undo written");
+            // `None`: nothing known, every service named.
+            let named: Option<Vec<&str>> = match undone.owed.iter().find(|o| o.id == id) {
+                None => Some(Vec::new()),
+                Some(o) if o.services.is_empty() => None,
+                Some(o) => Some(o.services.clone()),
+            };
+            let on = self.on_mask();
+            let mut c = Contact {
+                corrections: now.corrections,
+                undo: std::mem::take(&mut self.contacts[n].undo),
+                ..was.clone()
+            };
+            // Contest mode went off since: what it held is owed to the services on now.
+            if c.owed.is_none() && !self.contest {
+                c.owed = Some(on);
+            }
+            let mut gave_back = false;
+            for (k, &(leg, _, service)) in WALK.iter().enumerate() {
+                let name = match leg {
+                    tempo_app::engine::upload_legs::QRZ => "QRZ",
+                    tempo_app::engine::upload_legs::CLUBLOG => "Club Log",
+                    tempo_app::engine::upload_legs::EQSL => "eQSL",
+                    tempo_app::engine::upload_legs::HRDLOG => "HRDLog.net",
+                    tempo_app::engine::upload_legs::WRL => "World Radio League",
+                    _ => "Cloudlog/Wavelog",
+                };
+                let is_named = named.as_ref().is_none_or(|v| v.contains(&name));
+                if let Some(named) = &named {
+                    if !named.contains(&name) && now.sent & leg != 0 {
+                        self.error(format!(
+                            "{} undone to {} without naming {service}, which has it",
+                            now.call, was.call
+                        ));
+                    }
+                    if named.contains(&name) && now.tried & leg == 0 {
+                        self.error(format!(
+                            "{} undone to {} naming {service}, never sent it",
+                            now.call, was.call
+                        ));
+                    }
+                }
+                if is_named {
+                    c.sent &= !leg;
+                    c.excused[k] = Some("named by the undo of a correction");
+                } else if named.is_some() && Self::waiting(&was, k) {
+                    gave_back = true;
+                }
+            }
+            self.reached[8] += usize::from(gave_back);
+            self.contacts[n] = c;
+            self.event(format!("{} undone to {}", now.call, was.call));
         }
 
         /// One step of the walk. `long`: advances of up to 30 h; otherwise up to 10 min.
@@ -88427,6 +88566,8 @@ mod keyring_locked_tests {
                             contest: self.contest,
                             sent: 0,
                             excused: [None; 6],
+                            tried: 0,
+                            undo: Vec::new(),
                         });
                     }
                     self.note(format!("log to K{:04}", self.contacts.len()));
@@ -88574,6 +88715,33 @@ mod keyring_locked_tests {
                     if !self.contacts.is_empty() {
                         let n = dice.below(self.contacts.len() as u64) as usize;
                         self.correct(n);
+                        // Now and then undone at once, as a slip of the keyboard is.
+                        if dice.below(3) == 0 {
+                            self.undo(n);
+                        }
+                    }
+                    self.then_tick();
+                }
+                98 => {
+                    // A contact whose upload waited when its call was corrected, first.
+                    let undoable = |waited: bool| -> Vec<usize> {
+                        (0..self.contacts.len())
+                            .filter(|&n| {
+                                self.contacts[n].undo.last().is_some_and(|(_, was)| {
+                                    !waited || (0..WALK.len()).any(|k| Self::waiting(was, k))
+                                })
+                            })
+                            .collect()
+                    };
+                    let mut undoable = undoable(true);
+                    if undoable.is_empty() {
+                        undoable = (0..self.contacts.len())
+                            .filter(|&n| !self.contacts[n].undo.is_empty())
+                            .collect();
+                    }
+                    if !undoable.is_empty() {
+                        let n = undoable[dice.below(undoable.len() as u64) as usize];
+                        self.undo(n);
                     }
                     self.then_tick();
                 }
@@ -88675,9 +88843,9 @@ mod keyring_locked_tests {
 
     /// Walk `seeds` walks of `steps` steps; every failure names its seed and how it got there. What
     /// the walks reached, summed ([`Walker::reached`]).
-    fn walk(seeds: std::ops::Range<u64>, steps: usize, long: bool) -> (Vec<String>, [usize; 8]) {
+    fn walk(seeds: std::ops::Range<u64>, steps: usize, long: bool) -> (Vec<String>, [usize; 9]) {
         let mut failed = Vec::new();
-        let mut reached = [0; 8];
+        let mut reached = [0; 9];
         for seed in seeds {
             let mut dice = Dice(seed);
             let mut w = Walker::new(true);
@@ -88706,13 +88874,16 @@ mod keyring_locked_tests {
     /// the six services whose uploads spend a key (contacts logged, time passing, a service
     /// switched off or on, every service off or on, a key saved through its own command with the
     /// catch-up sweep it runs, tested, denied or allowed, the keyring locked or unlocked, contest
-    /// mode on or off, a call corrected in the Logbook, the network down or up, Nexus restarted
-    /// with the log and contest mode's held list read back from disk, Connections opened): every
-    /// contact is sent to each service switched on when it was logged or last corrected (or when
-    /// contest mode, holding it, went off) exactly once, once that service is on and its key
-    /// readable, or is accounted for (lost on quit, unless contest mode kept it on disk, or named
-    /// in the Connections log as dropped or given up); none is sent to a service anywhere else
-    /// more than once, to a service switched off, or under a call it was corrected from; and no
+    /// mode on or off, a call corrected in the Logbook and the correction undone, the network down
+    /// or up, Nexus restarted with the log and contest mode's held list read back from disk,
+    /// Connections opened): every contact is sent to each service switched on when it was logged
+    /// or last corrected (or when contest mode, holding it, went off) exactly once, once that
+    /// service is on and its key readable, or is accounted for (lost on quit, unless contest mode
+    /// kept it on disk, or named in the Connections log as dropped or given up, or named by an
+    /// undo of a correction as maybe holding the corrected call, as it must be once sent it);
+    /// none is sent to a service anywhere else more than once, to a service switched off, or
+    /// under a call it no longer has; an undo names no service it was waiting for that was never
+    /// sent the corrected call; and no
     /// key is refused sooner than a minute after its last refusal, or more than a day of asks
     /// allows, with nothing done in between. What each contact is owed is the walk's own account
     /// ([`Contact`]), never the product's.
@@ -88731,7 +88902,8 @@ mod keyring_locked_tests {
             "walks {from}..{to}: ticks with a key not asked for {}, with the keyring not asked {}; \
              contacts named as dropped or given up {}, lost on quit {}, contest contacts kept \
              over a restart {}; sweeps with a contact still owed {}, corrections of a contact \
-             still owed {}, legs the network failed {}",
+             still owed {}, legs the network failed {}, undone corrections that gave back an \
+             upload still waiting {}",
             reached[0],
             reached[1],
             reached[2],
@@ -88739,7 +88911,8 @@ mod keyring_locked_tests {
             reached[4],
             reached[5],
             reached[6],
-            reached[7]
+            reached[7],
+            reached[8]
         );
         assert!(
             failed.is_empty(),
@@ -89850,6 +90023,131 @@ mod keyring_locked_tests {
             vec![(false, [0, 1, 1, 1], 0, false), (true, [0, 1, 1, 1], 0, false)],
             "(restart, [busted to HRDLog.net, corrected to HRDLog.net, busted to WRL, corrected to \
              WRL], left, the held file still there)"
+        );
+    }
+
+    /// The latest history entry of the contact `rec`, undone: the undo of its latest correction.
+    fn undo_latest(engine: &SharedEngine, rec: &tempo_core::logbook::QsoRecord) {
+        let id = rec.id.expect("a logged row has an id");
+        let h = tempo_app::loghistory::history_of(engine, id).expect("its history");
+        let (undone, dur) =
+            tempo_app::loghistory::undo_entry(engine, h.last().expect("an entry").seq);
+        undone.expect("undone");
+        dur.wait(std::time::Duration::from_secs(60))
+            .expect("the undo written");
+    }
+
+    /// ⭐ A contact contest mode holds, its call corrected and the correction undone before it is
+    /// sent anywhere: it goes out once to every service, under its own call, and never under the
+    /// corrected one. The correction took the services off the held list's copy; its undo gives
+    /// them back. Undone while contest mode still holds it, with a restart before the release;
+    /// and undone after contest mode went off, when the copy is released at once.
+    #[test]
+    fn a_held_contest_contacts_correction_undone_goes_once_under_its_own_call() {
+        use crate::remote_service::stored_log_tests::StoredLog;
+        use tempo_app::engine::upload_legs as legs;
+        let start = near_real_clock(0);
+        let sent = |call: &str, leg: u8| {
+            SENDS.with(|s| {
+                s.borrow()
+                    .iter()
+                    .filter(|(c, l)| c == call && *l == leg)
+                    .count()
+            })
+        };
+        let mut results = Vec::new();
+        for (restart, undo_after_off) in [(false, false), (true, false), (false, true)] {
+            let dir = std::env::temp_dir().join(format!(
+                "kr14-undone-{}-{restart}-{undo_after_off}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("contest_held_uploads.json");
+            let launch = |path: &std::path::Path| -> SharedEngine {
+                let mut e = Engine::new("W9XYZ", "EN61", 0);
+                let mut s = e.settings().clone();
+                s.hrdlog_upload = true;
+                s.wrl_upload = true;
+                e.apply_settings(s);
+                e.set_contest_held_uploads_path(path.to_path_buf());
+                e.restore_contest_held_uploads(start);
+                std::sync::Arc::new(Mutex::new(e))
+            };
+            let contest = |on: bool, e: &mut Engine| {
+                let mut s = e.settings().clone();
+                s.fd_active = on;
+                s.fd_class = "3A".into();
+                s.fd_section = "WI".into();
+                e.apply_settings(s);
+            };
+            with_thread_keyring(&[
+                (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
+            count_sends();
+            let mut engine = launch(&path);
+            {
+                let mut e = engine_lock(&engine);
+                contest(true, &mut e);
+                e.set_mode("fieldday-sp").unwrap();
+                e.log_qso(
+                    tempo_core::logbook::parse_adif(
+                        "<CALL:5>K0001<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>",
+                    )
+                    .pop()
+                    .unwrap(),
+                );
+                assert!(e.take_pending_uploads().is_empty(), "premise: held");
+            }
+            let rec = engine
+                .stored_log()
+                .iter()
+                .find(|r| r.call == "K0001")
+                .map(|r| tempo_core::logbook::QsoRecord::clone(r))
+                .expect("premise: logged");
+            correct(&engine, &rec, "K9FIX");
+            if undo_after_off {
+                contest(false, &mut engine_lock(&engine));
+            }
+            undo_latest(&engine, &rec);
+            if restart {
+                drop(engine);
+                engine = launch(&path);
+            }
+            contest(false, &mut engine_lock(&engine));
+            let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+            let mut now = start;
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                3600,
+            );
+            results.push((
+                (restart, undo_after_off),
+                [
+                    sent("K0001", legs::HRDLOG),
+                    sent("K9FIX", legs::HRDLOG),
+                    sent("K0001", legs::WRL),
+                    sent("K9FIX", legs::WRL),
+                ],
+                owing(&engine).len(),
+            ));
+            stop_sending();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert_eq!(
+            results,
+            vec![
+                ((false, false), [1, 0, 1, 0], 0),
+                ((true, false), [1, 0, 1, 0], 0),
+                ((false, true), [1, 0, 1, 0], 0),
+            ],
+            "((restart, undone after contest mode went off), [own call to HRDLog.net, corrected to \
+             HRDLog.net, own call to WRL, corrected to WRL], left)"
         );
     }
 }
