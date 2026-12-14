@@ -30,6 +30,7 @@ import { DEFAULT_LOG_QUERY, defaultAsc, fmtUtc, logQueryKey, type LogQuery, type
 import { failureToShow, logSource, useLogAnswer, useLogAnswers, useLogPages, useLogStatus } from '../features/logSource'
 import { LOTW_SKIP_TOAST_MS, lotwSkipNote } from '../features/lotwSkips'
 import { lotwOneRefusal } from '../features/lotwBacklog'
+import { LOTW_SETTINGS_TARGET } from '../features/lotwSetUp'
 import { sayExportLacks } from '../features/exportLacks'
 import { UTC_DATE_FORMAT, UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDateTimeToUnix, utcTime } from '../features/utcLog'
 import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
@@ -167,6 +168,13 @@ interface Props {
   /** The activation running now, off the snapshot: while there is one, "This activation" filters
    *  the list to its contacts (features/potaActivation `activationFilter`). */
   activation?: Activation | null
+  /** Whether LoTW is set up (features/lotwSetUp), off the settings. While it is `false` the summary
+   *  line says so and links to LoTW's settings; absent = not known yet (the settings are still
+   *  being read), and nothing is said. */
+  lotwSetUp?: boolean
+  /** Opens Settings at a deep-link target (settings/registry). Absent where there is no Settings
+   *  to open, and the LoTW signpost is not drawn. */
+  onOpenSettings?: (where: string) => void
 }
 
 interface DraftQso {
@@ -373,6 +381,8 @@ export function Logbook({
   columnsOf,
   onColumnsChange,
   activation,
+  lotwSetUp,
+  onOpenSettings,
 }: Props) {
   // The desktop asks `LogSource` for the pages of the list it shows (below, after the sort and
   // search state they are cut by). The source follows `logTick`, so the list moves when the log
@@ -3222,6 +3232,25 @@ export function Logbook({
           )}
           {picked.size > 0 && (
             <span className="log-summary-item">{t('logbook.summary.picked', { count: picked.size })}</span>
+          )}
+          {/* THE LoTW SIGNPOST: while LoTW is not set up, say so here, by the upload button a new
+              operator looks at, and link to its settings. Gone once it is set up (features/lotwSetUp).
+              The link is a marker in the catalog's words: the button comes from here, never the catalog. */}
+          {lotwSetUp === false && onOpenSettings && (
+            <span className="log-summary-item log-lotw-setup" title={t('logbook.lotw.setup.title')}>
+              <T
+                k="logbook.lotw.setup"
+                tags={{
+                  a: (
+                    <button
+                      type="button"
+                      className="settings-linkbtn"
+                      onClick={() => onOpenSettings(LOTW_SETTINGS_TARGET)}
+                    />
+                  ),
+                }}
+              />
+            </span>
           )}
           <SharedLogSummary />
           <QslKey />

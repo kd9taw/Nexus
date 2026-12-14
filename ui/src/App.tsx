@@ -97,6 +97,7 @@ import { screenWorkArea, suggestedLayout, switchLayout, useLayout, type Layout }
 import { layoutLockReason } from './shell/LayoutSwitch'
 import { useLayoutOffer } from './useLayoutOffer'
 import { DEFAULT_LOG_COLUMNS } from './features/logColumns'
+import { lotwSetUp } from './features/lotwSetUp'
 import { readSimpleLogColumns, writeSimpleLogColumns } from './features/simpleLogColumns'
 import { useBelowFloorHint } from './useBelowFloorHint'
 import { useViewport, useViewportClass, viewportAtLeast } from './useViewport'
@@ -4104,6 +4105,9 @@ function App() {
             onConsumeFocusCall={() => setLogFocus(null)}
             logTick={snap.logTick}
             activation={snap.activation ?? null}
+            // The LoTW signpost: said only once the settings are read, and gone once LoTW is set up.
+            lotwSetUp={settings ? lotwSetUp(settings) : undefined}
+            onOpenSettings={openSettingsAt}
             // The column choice lives in settings.json, saved through its one writer: a settings
             // save from an older copy keeps the live one (`set_logbook_columns`).
             // Simple keeps its own choice, on this computer (features/simpleLogColumns): Full's is not read
