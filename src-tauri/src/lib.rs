@@ -88018,9 +88018,10 @@ mod keyring_locked_tests {
         /// The services that may have it, under its call as it is now: sent, or failed by the
         /// network on the way.
         tried: u8,
-        /// Its corrections not undone, the latest last: each one's history entry, and the contact
-        /// as it was before it.
-        undo: Vec<(i64, Contact)>,
+        /// Its corrections not undone, the latest last: each one's history entry, the contact as it
+        /// was before it, and the services the upload queue held it for then (only to measure
+        /// the walk's reach).
+        undo: Vec<(i64, Contact, u8)>,
     }
 
     /// One walk of the upload worker ([`worker_tick_on`], the real functions in the worker's
@@ -88066,7 +88067,8 @@ mod keyring_locked_tests {
         /// for, and with the keyring no longer asked; contacts excused by a Connections line;
         /// contacts lost on quit; contest contacts still owed at a restart; key saves whose sweep
         /// ran with a contact still owed there; corrections of a contact still owed somewhere;
-        /// legs the network failed; and undone corrections that gave back an upload still waiting.
+        /// legs the network failed; and undone corrections with an upload the contact was waiting
+        /// for, queued before the correction, still queued under the corrected call.
         reached: [usize; 9],
     }
 
@@ -88415,6 +88417,10 @@ mod keyring_locked_tests {
                 .map(|r| tempo_core::logbook::QsoRecord::clone(r))
                 .expect("premise: in the log");
             let to = format!("K{:04}X{}", n + 1, self.contacts[n].corrections + 1);
+            let queued = owing(&self.engine)
+                .iter()
+                .filter(|p| p.rec.id == rec.id)
+                .fold(0, |m, p| m | p.legs);
             correct(&self.engine, &rec, &to);
             let id = rec.id.expect("a logged row has an id");
             let seq = (0..100)
@@ -88445,7 +88451,7 @@ mod keyring_locked_tests {
                 ..self.contacts[n].clone()
             };
             let c = &mut self.contacts[n];
-            c.undo.push((seq, was));
+            c.undo.push((seq, was, queued));
             c.call = to.clone();
             c.corrections += 1;
             c.owed = Some(on);
@@ -88466,7 +88472,7 @@ mod keyring_locked_tests {
         /// at every one.
         fn undo(&mut self, n: usize) {
             use crate::remote_service::stored_log_tests::StoredLog;
-            let Some((seq, was)) = self.contacts[n].undo.pop() else {
+            let Some((seq, was, queued_before)) = self.contacts[n].undo.pop() else {
                 return;
             };
             let now = self.contacts[n].clone();
@@ -88477,6 +88483,12 @@ mod keyring_locked_tests {
                 .find(|r| r.call == now.call)
                 .and_then(|r| r.id)
                 .expect("premise: in the log");
+            // What the queue holds for it under the corrected call, and held before the correction:
+            // only to measure the walk's reach, never what it is owed.
+            let queued = owing(&self.engine)
+                .iter()
+                .filter(|p| p.rec.id == Some(id) && p.rec.call == now.call)
+                .fold(0, |m, p| m | p.legs);
             let (undone, dur) = tempo_app::loghistory::undo_entry(&self.engine, seq);
             let undone = undone.expect("premise: undone");
             dur.wait(std::time::Duration::from_secs(60))
@@ -88525,7 +88537,10 @@ mod keyring_locked_tests {
                 if is_named {
                     c.sent &= !leg;
                     c.excused[k] = Some("named by the undo of a correction");
-                } else if named.is_some() && Self::waiting(&was, k) {
+                } else if named.is_some()
+                    && Self::waiting(&was, k)
+                    && queued & queued_before & leg != 0
+                {
                     gave_back = true;
                 }
             }
@@ -88712,11 +88727,21 @@ mod keyring_locked_tests {
                     self.then_tick();
                 }
                 91..=94 => {
-                    if !self.contacts.is_empty() {
-                        let n = dice.below(self.contacts.len() as u64) as usize;
+                    // Half the time a contact still waiting somewhere, when one is.
+                    let waiting: Vec<usize> = (0..self.contacts.len())
+                        .filter(|&n| (0..WALK.len()).any(|k| Self::waiting(&self.contacts[n], k)))
+                        .collect();
+                    let n = if !waiting.is_empty() && dice.below(2) == 0 {
+                        Some(waiting[dice.below(waiting.len() as u64) as usize])
+                    } else if !self.contacts.is_empty() {
+                        Some(dice.below(self.contacts.len() as u64) as usize)
+                    } else {
+                        None
+                    };
+                    if let Some(n) = n {
                         self.correct(n);
-                        // Now and then undone at once, as a slip of the keyboard is.
-                        if dice.below(3) == 0 {
+                        // Half the time undone at once, as a slip of the keyboard is.
+                        if dice.below(2) == 0 {
                             self.undo(n);
                         }
                     }
@@ -88727,7 +88752,7 @@ mod keyring_locked_tests {
                     let undoable = |waited: bool| -> Vec<usize> {
                         (0..self.contacts.len())
                             .filter(|&n| {
-                                self.contacts[n].undo.last().is_some_and(|(_, was)| {
+                                self.contacts[n].undo.last().is_some_and(|(_, was, _)| {
                                     !waited || (0..WALK.len()).any(|k| Self::waiting(was, k))
                                 })
                             })
@@ -88902,8 +88927,8 @@ mod keyring_locked_tests {
             "walks {from}..{to}: ticks with a key not asked for {}, with the keyring not asked {}; \
              contacts named as dropped or given up {}, lost on quit {}, contest contacts kept \
              over a restart {}; sweeps with a contact still owed {}, corrections of a contact \
-             still owed {}, legs the network failed {}, undone corrections that gave back an \
-             upload still waiting {}",
+             still owed {}, legs the network failed {}, undone corrections with a waiting \
+             upload still queued {}",
             reached[0],
             reached[1],
             reached[2],
