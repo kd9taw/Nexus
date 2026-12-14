@@ -256,6 +256,7 @@ import { pcMicLane } from './features/pcMic'
 import { voiceDroppedLane } from './features/voiceDropped'
 import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
+import { useAprsIsStatus, useConnectionNotices } from './features/connectionNotices'
 import { heldLine, txOnHeldLane } from './features/txOnHeld'
 import { drivesAnotherStation } from './features/durableStore'
 import { boardWindowNamesNow } from './features/widgets/boardHost'
@@ -3100,6 +3101,19 @@ function App() {
     },
     [],
   )
+
+  // The radio not answering CAT, at launch or mid-session, and a service the operator switched on
+  // that will not connect: one sticky corner notice per episode, naming it and where to fix it, as
+  // the logbook's launch notice is (features/connectionNotices.ts).
+  const aprsIs = useAprsIsStatus(settings?.aprsIsEnabled === true)
+  useConnectionNotices({
+    catOk: snap?.radio.catOk,
+    rigName: settings?.rigModelName ?? '',
+    feedHealth,
+    clusterOn: settings?.clusterEnabled === true && !settings.unassistedMode,
+    aprsIs,
+    openSettingsAt,
+  })
 
   // When the JTDX-style FT8 decoder steps its preset down: one line saying why.
   useFt8StepDownNotice(snap)

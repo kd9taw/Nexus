@@ -15550,6 +15550,22 @@ export const EN = {
     'Nexus did not open the logbook database because your data folder is on a network drive, where a database can be damaged by the way file locking works across a network. Nothing is lost: this session keeps your log in log.adi, as before. To use the database, move the data folder to a drive inside this computer in Settings ▸ App ▸ Data & log folder.',
   'shell.logStore.failed':
     'Nexus could not open the logbook database. Reason: {{reason}}. Nothing is lost: this session keeps your log in log.adi, as before. The diagnostic log has the details, in Settings ▸ Services ▸ Integrations & Feeds ▸ Diagnostic log.',
+  // The corner notices for a connection that is down (features/connectionNotices.ts): the radio
+  // not answering CAT, and a service the operator switched on that will not connect. `{{rig}}` is
+  // the radio's model name; `{{service}}` is RBN, PSK Reporter, or the DX cluster name below with
+  // the node being tried. The Settings paths name the tab and section as this language labels them.
+  'shell.catNotice.named':
+    '{{rig}} is not answering CAT, so Nexus cannot read or set the radio. Check that the radio is on and connected, then see Settings ▸ Radio ▸ Rig & CAT.',
+  'shell.catNotice.unnamed':
+    'The radio is not answering CAT, so Nexus cannot read or set it. Check that the radio is on and connected, then see Settings ▸ Radio ▸ Rig & CAT.',
+  'shell.serviceNotice.feed':
+    '{{service}} is not connecting, so its spots are missing. Check the internet connection, then see Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.',
+  'shell.serviceNotice.clusterName':
+    'DX cluster',
+  'shell.serviceNotice.aprsIs':
+    'APRS-IS is not connecting, so stations heard over the internet are missing. Check the internet connection, then see Settings ▸ APRS.',
+  'shell.notice.openSettings':
+    'Open Settings',
   // A file Nexus could not read at launch and KEPT rather than save over (features/keptFiles.ts):
   // a torn journal, or one a newer Nexus wrote. `{{path}}` is the file's full path on the
   // operator's computer, a token. One sentence per store says what the file held; `other` is a
