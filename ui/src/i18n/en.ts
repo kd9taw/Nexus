@@ -12943,6 +12943,7 @@ export const EN = {
     'F Tol in Hz',
   'operate.header.msk144Ftol.title':
     'F Tol: how far either side of Rx the MSK144 decoder searches. Widen it for a station off frequency; a wider search takes longer. WSJT-X’s control, kept between sessions.',
+  'operate.header.msk144Ftol.failed': 'F Tol was not changed',
   'operate.header.msk144Rx.title':
     'Rx: the centre of the MSK144 search, 1400–1600 Hz as in WSJT-X. Enter/blur commits.',
 

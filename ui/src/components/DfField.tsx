@@ -7,6 +7,7 @@ import { t } from '../i18n'
 import { clampOffsetHz } from '../txMessages'
 import { MSK144_FTOL_DEFAULT_HZ, MSK144_FTOL_VALUES_HZ, MSK144_RX_MAX_HZ, MSK144_RX_MIN_HZ, MSK144_RX_STEP_HZ } from '../msk144'
 import { setMsk144Ftol } from '../api'
+import { withErrorToast } from '../toast'
 import type { AppSnapshot } from '../types'
 
 /** The two fields' labels: direction tokens that also read out in each field's accessible
@@ -112,9 +113,11 @@ export function FtolField({ hz, onSnap }: { hz: number | undefined; onSnap?: (s:
         value={String(value)}
         aria-label={t('operate.header.msk144Ftol.aria')}
         onChange={(e) => {
-          void setMsk144Ftol(Number(e.target.value))
-            .then((s) => onSnap?.(s))
-            .catch(() => {})
+          // A station that refuses it (an older Remote shack has no F Tol) is said so: the list
+          // goes back to the value the station holds, and without words that reads as a dead control.
+          void withErrorToast(() => setMsk144Ftol(Number(e.target.value)), t('operate.header.msk144Ftol.failed')).then((s) => {
+            if (s) onSnap?.(s)
+          })
         }}
       >
         {choices.map((v) => (

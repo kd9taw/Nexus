@@ -5215,6 +5215,7 @@ export const ES: PartialCatalog = {
   "operate.header.msk144Period.title": "Periodo T/R — 15 s es el caballo de batalla en 6 m; 30 s facilita la búsqueda profunda en 2 m",
   "operate.header.msk144Ftol.aria": "F Tol en Hz",
   "operate.header.msk144Ftol.title": "F Tol: hasta dónde busca el decodificador MSK144 a cada lado de Rx. Ábralo para una estación fuera de frecuencia; una búsqueda más ancha tarda más. El control de WSJT-X, se conserva entre sesiones.",
+  "operate.header.msk144Ftol.failed": "F Tol no se cambió",
   "operate.header.msk144Rx.title": "Rx: el centro de la búsqueda MSK144, 1400–1600 Hz como en WSJT-X. Intro o salir del campo lo aplica.",
   "operate.header.offsets.aria": "Offsets de audio (Hz)",
   "operate.header.popOut.aria": "Abrir Operate en su propia ventana",

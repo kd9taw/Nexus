@@ -564,6 +564,25 @@ describe('MSK144’s decode tools: Rx held to 1400–1600 and F Tol where Tx sta
     expect(onSnap).toHaveBeenCalledWith(after)
   })
 
+  it('an F Tol the station refuses (an older Remote shack has no F Tol) is said, not silently snapped back', async () => {
+    const api = await import('../../../api')
+    const { subscribeToasts } = await import('../../../toast')
+    vi.mocked(api.setMsk144Ftol).mockRejectedValue(new Error('unknown command: set_msk144_ftol'))
+    let errors: string[] = []
+    const off = subscribeToasts((all) => {
+      errors = all.filter((x) => x.kind === 'error').map((x) => x.message)
+    })
+    const onSnap = vi.fn()
+    line('xl', { onSnap })
+    onMsk()
+    fireEvent.change(within(decode()).getByRole('combobox', { name: FTOL() }), { target: { value: '200' } })
+    await act(async () => {})
+    off()
+    expect(onSnap).not.toHaveBeenCalled()
+    expect(errors).toEqual([`${t('operate.header.msk144Ftol.failed')}: unknown command: set_msk144_ftol`])
+    expect((within(decode()).getByRole('combobox', { name: FTOL() }) as HTMLSelectElement).value, 'the value the station holds').toBe('50')
+  })
+
   it('on MSK144 the Rx box is WSJT-X’s: 1400 to 1600 in steps of 10, and a typed value outside is held to the range', () => {
     const onTune = vi.fn()
     line('xl', { onTune })

@@ -2781,6 +2781,7 @@ export const IT: PartialCatalog = {
   "operate.header.msk144Period.title": "Periodo T/R — 15 s è il cavallo di battaglia dei 6 m; 30 s facilita la ricerca profonda sui 2 m",
   "operate.header.msk144Ftol.aria": "F Tol in Hz",
   "operate.header.msk144Ftol.title": "F Tol: quanto il decodificatore MSK144 cerca su ciascun lato di Rx. Allargalo per una stazione fuori frequenza; una ricerca più larga richiede più tempo. Il controllo di WSJT-X, mantenuto tra le sessioni.",
+  "operate.header.msk144Ftol.failed": "F Tol non è stato modificato",
   "operate.header.msk144Rx.title": "Rx: il centro della ricerca MSK144, 1400–1600 Hz come in WSJT-X. Invio o uscita dal campo conferma.",
   "operate.header.decodeDepth.aria": "Profondità di decodifica",
   "operate.header.decodeDepth.title": "Profondità di decodifica FT8/FT4 — Profonda cattura segnali più deboli ma usa più CPU/batteria (una leva per uso portatile/POTA)",

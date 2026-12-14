@@ -7562,6 +7562,7 @@ export const DE: PartialCatalog = {
   "operate.header.msk144Period.title": "T/R-Periode — 15 s ist das Arbeitspferd auf 6 m; 30 s erleichtert die Tiefensuche auf 2 m",
   "operate.header.msk144Ftol.aria": "F Tol in Hz",
   "operate.header.msk144Ftol.title": "F Tol: wie weit der MSK144-Dekoder auf beiden Seiten von Rx sucht. Für eine Station neben der Frequenz weiter stellen; eine breitere Suche dauert länger. Das Bedienelement von WSJT-X, bleibt zwischen Sitzungen erhalten.",
+  "operate.header.msk144Ftol.failed": "F Tol wurde nicht geändert",
   "operate.header.msk144Rx.title": "Rx: die Mitte der MSK144-Suche, 1400–1600 Hz wie in WSJT-X. Eingabe/Verlassen übernimmt.",
   "operate.header.decodeDepth.aria": "Dekodiertiefe",
   "operate.header.decodeDepth.title": "FT8/FT4-Dekodiertiefe — „Tief“ findet schwächere Signale, kostet aber mehr CPU/Akku (ein Hebel fürs Feld und für POTA)",

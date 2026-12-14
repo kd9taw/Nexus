@@ -2764,6 +2764,7 @@ export const ZH: PartialCatalog = {
   "operate.header.msk144Period.title": "T/R 周期 —— 15 秒是 6 米主力；30 秒便于在 2 米深搜",
   "operate.header.msk144Ftol.aria": "F Tol（Hz）",
   "operate.header.msk144Ftol.title": "F Tol：MSK144 解码器在 Rx 两侧搜索多远。电台频率有偏差时调宽；搜索越宽耗时越长。WSJT-X 的控件，跨会话保留。",
+  "operate.header.msk144Ftol.failed": "F Tol 未更改",
   "operate.header.msk144Rx.title": "Rx：MSK144 搜索的中心，1400–1600 Hz，与 WSJT-X 一致。按回车或离开输入框即生效。",
   "operate.header.decodeDepth.aria": "解码深度",
   "operate.header.decodeDepth.title": "FT8/FT4 解码深度——深度可捕获更弱信号但更耗 CPU/电量（外场/POTA 调节项）",

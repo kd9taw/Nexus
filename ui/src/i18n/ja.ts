@@ -8177,6 +8177,7 @@ export const JA: PartialCatalog = {
   "operate.header.msk144Period.title": "T/R 周期 — 15 s が 6 m の定番。30 s は 2 m のディープサーチが楽になります",
   "operate.header.msk144Ftol.aria": "F Tol (Hz)",
   "operate.header.msk144Ftol.title": "F Tol：MSK144デコーダーがRxの両側を探索する幅です。周波数がずれた局には広げます。広いほど探索に時間がかかります。WSJT-Xと同じ操作で、セッションをまたいで保持されます。",
+  "operate.header.msk144Ftol.failed": "F Tol を変更できませんでした",
   "operate.header.msk144Rx.title": "Rx：MSK144の探索の中心です。WSJT-Xと同じく1400–1600 Hz。Enterまたはフォーカスを外すと確定します。",
   "operate.header.decodeDepth.aria": "デコード深度",
   "operate.header.decodeDepth.title": "FT8/FT4 のデコード深度 — ディープは微弱信号を拾えますが CPU とバッテリーを多く使います（移動運用/POTA 向けの調整）",
