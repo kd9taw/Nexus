@@ -5212,6 +5212,7 @@ export const RU: PartialCatalog = {
   "ota.sort.desc.aria": "Сортировать по убыванию",
   "ota.loading": "Загрузка…",
   "ota.empty.filtered": "Нет активаторов, соответствующих текущим фильтрам.",
+  "ota.sota.retired": "Споты SOTA сейчас недоступны — SOTA закрыла адрес, который использует Nexus.",
   "ota.empty.place": "Сейчас нет активаторов: {{place}}.",
   "ota.empty.place.reset": "Показать все",
   "ota.empty": "В данный момент активаторы {{program}} не обнаружены.",

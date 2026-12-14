@@ -289,6 +289,9 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
       ? reread.spots
       : fetched
   const loading = potaAsking || sotaAsking || wwffAsking
+  // SOTAwatch has retired the address the station asks: said in a line of its own, so a SOTA board
+  // does not read as "nobody on a summit" and a Both board says which rows it lacks.
+  const sotaRetired = wantSota && sota?.retired === true
   const answeredAt = Math.max(pota?.at ?? 0, sota?.at ?? 0, wwff?.at ?? 0)
   const lastUpdated = answeredAt > 0 ? new Date(answeredAt) : null
   // Band filter — set of band strings; empty = All.
@@ -1280,9 +1283,15 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
         </>}
       </div>
 
+      {sotaRetired && (
+        <p className="aw-empty pota-empty" role="status">
+          {t('ota.sota.retired')}
+        </p>
+      )}
+
       {/* Spot list */}
       {filtered.length === 0 ? (
-        <p className="aw-empty pota-empty">
+        sotaRetired && program === 'SOTA' && !loading ? null : <p className="aw-empty pota-empty">
           {loading
             ? t('ota.loading')
             : observation && observation.feeds.some(f => (program === 'Both' || f.program === program) && f.status !== 'ready')

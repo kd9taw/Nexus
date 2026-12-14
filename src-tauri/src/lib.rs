@@ -51108,6 +51108,29 @@ fn cached_ota_spots(
         .ok_or_else(|| format!("No {program} spots cached yet."))
 }
 
+/// A fetch of `program`'s feed, kept in the shared cache as what the feed says now, and handed back
+/// unchanged. Rows replace whatever was cached. A feed that has retired the address Nexus asks
+/// ([`propagation::pota::SOTA_SPOTS_RETIRED`]) has nobody on it either, so it is kept as an empty
+/// list: the cache then holds what it did when that reply read as no spots, so a re-read
+/// ([`cached_ota_spots`]) still answers on Both, and rows cached before the retirement do not
+/// outlive it in the Needed, pouncer and TCI readers. Any other failure leaves the cache alone (a
+/// feed hiccup, retried next poll).
+fn keep_ota_fetch(
+    cache: &SharedOtaSpots,
+    program: &str,
+    fetched: Result<Vec<propagation::OtaSpot>, String>,
+) -> Result<Vec<propagation::OtaSpot>, String> {
+    let kept = match &fetched {
+        Ok(rows) => Some(rows.clone()),
+        Err(e) if e == propagation::pota::SOTA_SPOTS_RETIRED => Some(Vec::new()),
+        Err(_) => None,
+    };
+    if let (Some(rows), Ok(mut c)) = (kept, cache.lock()) {
+        c.insert(program.to_string(), (now_unix(), rows));
+    }
+    fetched
+}
+
 /// The rows the hunter board lists for `program`: every one, except that WWFF's are only the
 /// activations on the air now. WWFF Spotline's `spots.json` keeps the latest spot of every
 /// activator over about the last day (49 rows, 8 under an hour old, on 2026-11-03), and the board
@@ -51172,14 +51195,11 @@ async fn get_ota_spots(
                 ))
             }
         }
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())?;
         // Refresh the lock-only cache the Needed scorer reads for POTA/SOTA tags —
         // keyed PER PROGRAM ("Both" mode fetches POTA and SOTA concurrently; a
         // single slot let the last writer evict the other program's activators).
-        if let Ok(mut c) = ota_cache.lock() {
-            c.insert(program.clone(), (now_unix(), spots.clone()));
-        }
-        spots
+        keep_ota_fetch(&ota_cache, &program, spots)?
     };
     let now = now_unix();
     let spots = ota_board_rows(&program, spots, now);
@@ -57317,11 +57337,7 @@ pub fn run() {
                     propagation::live::wwff::fetch_wwff_spots(env!("CARGO_PKG_VERSION")),
                 ),
             ] {
-                if let Ok(v) = fetched {
-                    if let Ok(mut c) = ota.lock() {
-                        c.insert(prog.to_string(), (now_unix(), v));
-                    }
-                }
+                let _ = keep_ota_fetch(&ota, prog, fetched);
             }
             std::thread::sleep(std::time::Duration::from_secs(180));
         });
@@ -77956,6 +77972,46 @@ mod tests {
         let rows = crate::cached_ota_spots(&cache, "SOTA").expect("the cached programme");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].activator, "VK3KR");
+    }
+
+    /// SOTAwatch's retirement reply reaches the board as its error, and the cache keeps SOTA as
+    /// an empty list: a Both board's re-read after a logged contact asks every programme's cached
+    /// rows, and one with no SOTA entry rejected the whole re-read. Rows cached before the
+    /// retirement are replaced, not kept. CONTROL: any other failure leaves the cache as it was.
+    #[test]
+    fn a_retired_sota_feed_is_cached_as_no_rows_and_its_error_still_reaches_the_board() {
+        let cache: crate::SharedOtaSpots =
+            std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let retired = || Err(propagation::pota::SOTA_SPOTS_RETIRED.to_string());
+        assert_eq!(
+            crate::keep_ota_fetch(&cache, "SOTA", retired()).map(|v| v.len()),
+            Err(propagation::pota::SOTA_SPOTS_RETIRED.to_string()),
+            "the board still hears the retirement"
+        );
+        assert_eq!(
+            crate::cached_ota_spots(&cache, "SOTA").map(|v| v.len()),
+            Ok(0),
+            "a re-read answers, with no rows"
+        );
+        crate::keep_ota_fetch(&cache, "SOTA", Ok(vec![ota_spot("VK3KR", "VK3/VN-012")])).unwrap();
+        let _ = crate::keep_ota_fetch(&cache, "SOTA", retired());
+        assert_eq!(
+            crate::cached_ota_spots(&cache, "SOTA").map(|v| v.len()),
+            Ok(0),
+            "rows from before the retirement do not outlive it"
+        );
+        crate::keep_ota_fetch(&cache, "SOTA", Ok(vec![ota_spot("VK3KR", "VK3/VN-012")])).unwrap();
+        let _ = crate::keep_ota_fetch(&cache, "SOTA", Err("timed out".into()));
+        assert_eq!(
+            crate::cached_ota_spots(&cache, "SOTA").map(|v| v.len()),
+            Ok(1),
+            "a failed fetch keeps what was cached"
+        );
+        let _ = crate::keep_ota_fetch(&cache, "POTA", Err("timed out".into()));
+        assert!(
+            crate::cached_ota_spots(&cache, "POTA").is_err(),
+            "a failed fetch caches nothing"
+        );
     }
 
     #[test]

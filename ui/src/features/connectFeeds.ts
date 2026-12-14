@@ -39,6 +39,7 @@ import {
   getKpForecast,
   getOtaSpots,
   getPathOutlook,
+  OTA_SPOTS_RETIRED,
   getPathRegions,
   getSolarIndices,
   getSolarRegions,
@@ -158,6 +159,9 @@ export const BEST_TIMES: KeyedFeed<BestTimesView> = {
 export interface OtaAnswer {
   readonly spots: OtaSpot[]
   readonly at: number
+  /** The programme's feed has retired the address the station asks (`OTA_SPOTS_RETIRED`): the
+   *  board says so instead of "nobody on the air". The next answer with rows clears it. */
+  readonly retired: boolean
 }
 /** pota.app's, SOTAwatch's or WWFF Spotline's list, a plain minute (the board's own timer before it was a feed); one feed
  *  per programme, so a board on Both and a board on POTA share the POTA poll. A failed fetch says so in a
@@ -166,10 +170,19 @@ export interface OtaAnswer {
 function otaSpots(program: 'POTA' | 'SOTA' | 'WWFF'): Feed<OtaAnswer> {
   return {
     name: `otaSpots:${program}`,
-    load: async () => ({
-      spots: (await withErrorToast(() => getOtaSpots(program), t('ota.spots.failed', { program }))) ?? [],
-      at: Date.now(),
-    }),
+    load: async () => {
+      let retired = false
+      const spots = await withErrorToast(
+        () =>
+          getOtaSpots(program).catch((err: unknown) => {
+            if (err !== OTA_SPOTS_RETIRED) throw err
+            retired = true
+            return []
+          }),
+        t('ota.spots.failed', { program }),
+      )
+      return { spots: spots ?? [], at: Date.now(), retired }
+    },
     everyMs: 60_000,
   }
 }

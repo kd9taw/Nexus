@@ -15,8 +15,8 @@ use tauri::Manager;
 /// lease, and the screens' snapshot poll is answered from the feed the shack pushes; a station
 /// command runs at the shack, with this computer's own two settings shown in place of the shack's;
 /// a start, with no Stop road beside this link, never leaves this computer, a Stop runs at the
-/// shack, and a command of this computer's runs here. Leave hands the lease back, so control is
-/// free at once. CONTROL: the shack ran exactly what was sent to it.
+/// shack, a command's error reaches the screen word for word, and a command of this computer's
+/// runs here. Leave hands the lease back, so control is free at once. CONTROL: the shack ran exactly what was sent to it.
 #[test]
 fn client_mode_drives_the_shack_end_to_end() {
     let app = App::new();
@@ -79,11 +79,20 @@ fn client_mode_drives_the_shack_end_to_end() {
         Err(json!("nexusClient:noStopRoad"))
     );
     assert!(ask(&screens.main, "halt_tx", json!({})).is_ok());
+    // A command's error reaches the screen as the shack's command said it: the SOTA board reads
+    // SOTAwatch's retirement off this exact token, and anything else is its failed-fetch toast.
+    assert_eq!(
+        ask(&screens.main, "get_ota_spots", json!({"program": "SOTA"})),
+        Err(json!(propagation::pota::SOTA_SPOTS_RETIRED))
+    );
     assert_eq!(
         ask(&screens.popout, "app_version", json!({})),
         Ok(json!("ran here"))
     );
-    assert_eq!(sent_here(&app), ["get_settings", "halt_tx"]);
+    assert_eq!(
+        sent_here(&app),
+        ["get_settings", "halt_tx", "get_ota_spots"]
+    );
     assert_eq!(screens.ran_here(), ["app_version"]);
 
     driving.abort();
@@ -106,7 +115,10 @@ fn client_mode_drives_the_shack_end_to_end() {
         }
         assert_eq!(state["value"]["phase"], "available", "{state}");
     });
-    assert_eq!(sent_here(&app), ["get_settings", "halt_tx"]);
+    assert_eq!(
+        sent_here(&app),
+        ["get_settings", "halt_tx", "get_ota_spots"]
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -4820,6 +4820,7 @@ export const ZH_HANT: PartialCatalog = {
   "ota.sort.desc.aria": "降序排列",
   "ota.loading": "正在載入…",
   "ota.empty.filtered": "沒有啟用者符合目前篩選條件。",
+  "ota.sota.retired": "SOTA Spot 暫不可用——SOTA 已停用 Nexus 使用的位址。",
   "ota.empty.place": "目前沒有來自{{place}}的啟用者。",
   "ota.empty.place.reset": "顯示全部地區",
   "ota.empty": "目前沒有 {{program}} 啟用者被看到。",

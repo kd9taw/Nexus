@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::pota::{parse_pota_spots, parse_sota_spots, OtaSpot};
+use crate::pota::{parse_pota_spots, sota_spots_reply, OtaSpot};
 
 const UA: &str = "nexus-pota/0.1 (+ham radio parks/summits on the air)";
 const POTA_SPOTS_URL: &str = "https://api.pota.app/spot/activator";
@@ -37,12 +37,13 @@ pub fn fetch_pota_spots() -> Result<Vec<OtaSpot>, String> {
     Ok(parse_pota_spots(&get_text(&c, POTA_SPOTS_URL)?))
 }
 
-/// Fetch the most recent `count` SOTAwatch spots (clamped 1..=50).
+/// Fetch the most recent `count` SOTAwatch spots (clamped 1..=50). A reply that is SOTAwatch's
+/// retirement notice is the error [`crate::pota::SOTA_SPOTS_RETIRED`] (see [`sota_spots_reply`]).
 pub fn fetch_sota_spots(count: u32) -> Result<Vec<OtaSpot>, String> {
     let c = client()?;
     let n = count.clamp(1, 50);
     let url = format!("https://api-db2.sota.org.uk/api/spots/{n}/all");
-    Ok(parse_sota_spots(&get_text(&c, &url)?))
+    sota_spots_reply(&get_text(&c, &url)?)
 }
 
 const POTA_PARK_URL: &str = "https://api.pota.app/park/";

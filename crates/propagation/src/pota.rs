@@ -137,6 +137,38 @@ pub fn parse_sota_spots(json: &str) -> Vec<OtaSpot> {
         .collect()
 }
 
+/// What [`sota_spots_reply`] answers, as its error, when SOTAwatch has retired the spots address
+/// Nexus asks: the board shows that as a note rather than as an empty list or a failed fetch. A
+/// fixed token, not prose, because the UI matches it exactly (`OTA_SPOTS_RETIRED` in `ui/src/api.ts`).
+pub const SOTA_SPOTS_RETIRED: &str = "sota-spots-retired";
+
+/// A SOTAwatch spots reply, read: the spots, or [`SOTA_SPOTS_RETIRED`] when the reply is the
+/// retirement notice. Since 2026-12-14 the address answers 200 with ONE row whose association,
+/// summit and activator read `DEPRECATED`, whose frequency is empty and whose comment says the
+/// endpoint is deprecated (`tests/fixtures/sotawatch-spots-retired-2026-12-14.json`).
+/// [`parse_sota_spots`] skips that row, so without this the board read "nobody on a summit". A
+/// plain empty list is no notice: nobody spotted is an ordinary answer. A reply that carries a
+/// real spot is read as spots whatever else it holds, so the note goes away by itself the moment
+/// the feed has rows again.
+pub fn sota_spots_reply(json: &str) -> Result<Vec<OtaSpot>, String> {
+    let spots = parse_sota_spots(json);
+    if !spots.is_empty() {
+        return Ok(spots);
+    }
+    let rows: Vec<serde_json::Value> = serde_json::from_str(json).unwrap_or_default();
+    let notice = |v: &serde_json::Value| {
+        ["activatorCallsign", "summitCode", "associationCode"]
+            .iter()
+            .any(|k| s(v, k).is_some_and(|x| x.trim().eq_ignore_ascii_case("DEPRECATED")))
+            || s(v, "comments").is_some_and(|c| c.to_ascii_lowercase().contains("deprecated"))
+    };
+    if rows.iter().any(notice) {
+        Err(SOTA_SPOTS_RETIRED.to_string())
+    } else {
+        Ok(spots)
+    }
+}
+
 /// Parse the WWFF Spotline spots JSON (`https://spots.wwff.co/static/spots.json`, see
 /// [`crate::live::wwff`] for its terms): an array of objects with `activator`, `reference`
 /// (`KFF-1234`), `reference_name`, `frequency_khz` (a NUMBER, kHz), `mode`, `spotter`, `remarks`,
@@ -760,6 +792,36 @@ mod tests {
         assert_eq!(
             spot_country(&spot("SOTA", "☕️/SS-001", "W9ABC")),
             (Some("United States"), Some("NA"))
+        );
+    }
+
+    /// SOTAwatch's retirement notice, as the address answered it on 2026-12-14, is the
+    /// retired token, not an empty list.
+    #[test]
+    fn sotawatch_retirement_notice_is_said_not_read_as_no_spots() {
+        let body = include_str!("../tests/fixtures/sotawatch-spots-retired-2026-12-14.json");
+        assert_eq!(sota_spots_reply(body), Err(SOTA_SPOTS_RETIRED.to_string()));
+    }
+
+    /// Nobody spotted is an ordinary answer, and a reply with a real spot is spots, even with a
+    /// notice row beside it: the note leaves by itself once the feed has rows again.
+    #[test]
+    fn an_empty_list_or_a_real_spot_is_no_retirement_notice() {
+        assert_eq!(sota_spots_reply("[]"), Ok(vec![]));
+        let notice = include_str!("../tests/fixtures/sotawatch-spots-retired-2026-12-14.json")
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']');
+        let real = r#"{"timeStamp":"2026-06-07T05:32:14","callsign":"VK3HN",
+           "associationCode":"VK3","summitCode":"VN-012","activatorCallsign":"VK3KR",
+           "frequency":"7.033","mode":"CW","summitDetails":"Mt Mitchell"}"#;
+        let spots = sota_spots_reply(&format!("[{notice},{real}]")).expect("spots");
+        assert_eq!(spots.len(), 1);
+        assert_eq!(spots[0].activator, "VK3KR");
+        // A row that is merely incomplete is skipped as before, never read as the notice.
+        assert_eq!(
+            sota_spots_reply(r#"[{"activatorCallsign":"VK3KR"}]"#),
+            Ok(vec![])
         );
     }
 
