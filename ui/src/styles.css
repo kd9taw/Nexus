@@ -22933,6 +22933,11 @@ button.cq-skiptx1.on {
   font-size: 0.78rem;
   color: var(--text-dim);
 }
+/* The count that says what the board lists when pointed at (its `title`; a class, because the
+   sheet keys no rule on a `title` attribute). */
+.np-count-about {
+  cursor: help;
+}
 /* Phone-source liveness line — Phone needs come ONLY from the human DX-cluster node, so
  * this explains an empty Phone column at a glance (RBN covers CW/digital). Mirrors the
  * Now-Bar pill state colors. */
@@ -23998,6 +24003,19 @@ button.cq-skiptx1.on {
 }
 .np-grid > .np-empty {
   margin: auto;
+}
+/* What the board lists (Spots against Needed), on a line of its own under the empty-state line:
+   the two are centred as one block, so the line above gives up its lower margin and padding. */
+.np-grid > .np-empty:has(+ .np-about) {
+  margin-bottom: 0;
+  padding-bottom: var(--space-2);
+}
+.np-grid > .np-about {
+  margin: 0 auto auto;
+  padding: 0 14px 22px;
+  font-size: 0.78rem;
+  color: var(--text-faint);
+  text-align: center;
 }
 
 /* ── NeededPanel: filter bar + evidence line ───────────────────────────────── */

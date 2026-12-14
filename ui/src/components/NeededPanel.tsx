@@ -657,7 +657,8 @@ export function NeededPanel({
     <Root className={pane ? 'np-board' : section ? 'panel needed-panel section-lead np-section needed-section' : 'layout single needed-panel'}>
       <div className="np-head">
         {!pane && <h2>{t('needed.title')}</h2>}
-        <span className="np-count">{rows.length}</span>
+        {/* What this board lists, against Spots: the count's tooltip in every placement. */}
+        <span className="np-count np-count-about" title={t('needed.about')}>{rows.length}</span>
         {alerts.length !== rows.length && (
           <span className="np-count np-count-filtered">
             {t('needed.countFiltered', { count: alerts.length })}
@@ -918,9 +919,14 @@ export function NeededPanel({
           <span className="np-th-static">{t('needed.column.why')}</span>
         </div>
         {rows.length === 0 ? (
+          <>
           <div className="np-empty">
             {onHidden > 0 ? t('myBands.rows.empty') : hasActiveFilters ? t('needed.empty.filtered') : t('needed.empty')}
           </div>
+          {/* What the board lists, on a line of its own below whichever line says why it is empty
+              (as on Spots). */}
+          <div className="np-about">{t('needed.about')}</div>
+          </>
         ) : (
           rows.map((a, i) => {
             const canQsy = knownBands.has(a.band)

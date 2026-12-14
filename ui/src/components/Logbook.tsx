@@ -31,6 +31,7 @@ import { DEFAULT_LOG_QUERY, defaultAsc, fmtUtc, logQueryKey, type LogQuery, type
 import { failureToShow, logSource, useLogAnswer, useLogAnswers, useLogPages, useLogStatus } from '../features/logSource'
 import { LOTW_SKIP_TOAST_MS, lotwSkipNote } from '../features/lotwSkips'
 import { lotwOneRefusal } from '../features/lotwBacklog'
+import { LOTW_SETTINGS_TARGET } from '../features/lotwSetUp'
 import { sayExportLacks } from '../features/exportLacks'
 import { UTC_DATE_FORMAT, UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDateTimeToUnix, utcTime } from '../features/utcLog'
 import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
@@ -168,6 +169,13 @@ interface Props {
   /** The activation running now, off the snapshot: while there is one, "This activation" filters
    *  the list to its contacts (features/potaActivation `activationFilter`). */
   activation?: Activation | null
+  /** Whether LoTW is set up (features/lotwSetUp), off the settings. While it is `false` the upload
+   *  button is Set up LoTW, which opens LoTW's settings; absent = not known yet (the settings are
+   *  still being read), and the upload button stands as ever. */
+  lotwSetUp?: boolean
+  /** Opens Settings at a deep-link target (settings/registry). Absent where there is no Settings
+   *  to open, and the LoTW signpost is not drawn. */
+  onOpenSettings?: (where: string) => void
 }
 
 interface DraftQso {
@@ -374,6 +382,8 @@ export function Logbook({
   columnsOf,
   onColumnsChange,
   activation,
+  lotwSetUp,
+  onOpenSettings,
 }: Props) {
   // The desktop asks `LogSource` for the pages of the list it shows (below, after the sort and
   // search state they are cut by). The source follows `logTick`, so the list moves when the log
@@ -3185,24 +3195,43 @@ export function Logbook({
             {trayAfter('import')}
             {groupButton('export', groupLabel('export'), t('logbook.group.export.title'))}
             {trayAfter('export')}
-            <button
-              type="button"
-              className="export-btn"
-              onClick={onUploadLotw}
-              disabled={uploading || unsentLotw === 0}
-              title={
-                // A second statement with its own count, appended — see the catalog note on the
-                // import toast for why it is not one message.
-                t('logbook.lotw.upload.title') +
-                (timelessLotw ? t('logbook.lotw.upload.timeless', { count: timelessLotw }) : '')
-              }
-            >
-              {uploading
-                ? t('logbook.lotw.upload.busy')
-                : unsentLotw
-                  ? t('logbook.lotw.upload.labelCount', { count: unsentLotw })
-                  : t('logbook.lotw.upload.label')}
-            </button>
+            {/* THE LoTW SIGNPOST: while LoTW is not set up (features/lotwSetUp) the upload button, where a
+                new operator looks for LoTW, is Set up LoTW instead and opens LoTW's own group in Settings.
+                An upload could only be refused then, and the summary line still counts what waits to go.
+                It takes the button's place rather than standing beside it. Measured at 1366 px: beside it,
+                the toolbar went onto a second line in every language but Chinese at one text size or
+                another; on the summary line, German, Spanish, French, Italian and Russian wrapped at the
+                larger text sizes. In the button's place it is no wider than the upload label it replaces,
+                except in Spanish, by a few letters. */}
+            {lotwSetUp === false && onOpenSettings && !uploading ? (
+              <button
+                type="button"
+                className="export-btn log-lotw-setup"
+                onClick={() => onOpenSettings(LOTW_SETTINGS_TARGET)}
+                title={t('logbook.lotw.setup.title')}
+              >
+                {t('logbook.lotw.setup')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="export-btn"
+                onClick={onUploadLotw}
+                disabled={uploading || unsentLotw === 0}
+                title={
+                  // A second statement with its own count, appended — see the catalog note on the
+                  // import toast for why it is not one message.
+                  t('logbook.lotw.upload.title') +
+                  (timelessLotw ? t('logbook.lotw.upload.timeless', { count: timelessLotw }) : '')
+                }
+              >
+                {uploading
+                  ? t('logbook.lotw.upload.busy')
+                  : unsentLotw
+                    ? t('logbook.lotw.upload.labelCount', { count: unsentLotw })
+                    : t('logbook.lotw.upload.label')}
+              </button>
+            )}
             {groupButton('sync', groupLabel('sync'), t('logbook.group.sync.title'))}
             {trayAfter('sync')}
             {groupButton('tools', groupLabel('tools'), t('logbook.group.tools.title'))}

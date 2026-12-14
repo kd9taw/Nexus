@@ -568,7 +568,8 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   const headEl = (
     <div className="np-head">
       {!pane && <h2>{t('spots.title')}</h2>}
-      <span className="np-count">{rows.length}</span>
+      {/* What this board lists, against Needed: the count's tooltip in every placement. */}
+      <span className="np-count np-count-about" title={t('spots.about')}>{rows.length}</span>
       {spots.length !== rows.length && <span className="np-count np-count-filtered">{t('spots.countFiltered', { count: spots.length })}</span>}
       <HiddenBandsNote count={onHidden} shown={showHiddenBands} onToggle={() => setShowHiddenBands((v) => !v)} chipClass="np-chip" />
       {/* Not in a pane: "every spot on the air" is untrue of a filtered pane. */}
@@ -771,6 +772,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
           <span className="np-th-static" data-col="comment">{t('spots.column.comment')}</span>
         </div>
         {rows.length === 0 ? (
+          <>
           <div className="np-empty">
             {/* When Hide worked is what emptied the board, say so and name the way back — a
                 default-on filter that leaves a blank panel is the report this feature must not
@@ -783,6 +785,11 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
                   ? t('spots.empty.filtered')
                   : t('spots.empty')}
           </div>
+          {/* An empty board is where a new operator asks what it is for: what it lists, on a line of
+              its own below whichever line says why it is empty (that line stays the whole of
+              `.np-empty`). */}
+          <div className="np-about">{t('spots.about')}</div>
+          </>
         ) : (
           drawnRows.map((s) => {
             const canQsy = knownBands.has(s.band)
