@@ -445,7 +445,8 @@ pub fn freedv_band_plan(us_station: bool) -> Vec<BandChannel> {
 /// ⚠️ ONE EXCEPTION, and it has to be: **FT2's plan comes from DECODIUM**, not
 /// WSJT-X, which has no FT2 rows at all. The on-air FT2 population runs Decodium,
 /// so Decodium's `models/FrequencyList.cpp` is the authority for that mode the
-/// same way WSJT-X's .ini is for the rest. See [`ft2_band_plan`].
+/// same way WSJT-X's .ini is for the rest. See [`ft2_band_plan`]. MSK144 also
+/// carries one row beyond WSJT-X's table, 50.280 — see [`msk144_band_plan`].
 pub fn band_plan_for(tier: crate::dto::Tier) -> Vec<BandChannel> {
     use crate::dto::Tier;
     match tier {
@@ -689,12 +690,24 @@ pub fn q65_band_plan() -> Vec<BandChannel> {
     ]
 }
 
-/// MSK144 calling/beacon frequencies, taken verbatim from WSJT-X's own
-/// frequency table (see the module note). 6 entries.
+/// MSK144 calling/beacon frequencies: WSJT-X's own frequency table (see the
+/// module note), taken verbatim, plus one row it does not have — 50.280, the
+/// European 6 m meteor-scatter frequency, added on request as a deliberate
+/// difference from WSJT-X. 7 entries. 50.280 sits after 50.260 so the first
+/// 6 m row, the one a band pick and the fall-back QSY land on, stays WSJT-X's
+/// 50.260, and its own id ("6m-3") leaves every existing row's id as it was.
 pub fn msk144_band_plan() -> Vec<BandChannel> {
     let n = "WSJT-X MSK144 calling frequency (from WSJT-X's default table)";
     vec![
         ch("6m", "VHF", 50.260000, "USB", "6 m · MSK144", n),
+        ch(
+            "6m-3",
+            "VHF",
+            50.280000,
+            "USB",
+            "6 m · MSK144",
+            "European 6 m meteor-scatter frequency (not in WSJT-X's default table)",
+        ),
         ch("6m-2", "VHF", 50.380000, "USB", "6 m · MSK144", n),
         ch("4m", "VHF", 70.230000, "USB", "4 m · MSK144", n),
         ch("2m", "VHF", 144.150000, "USB", "2 m · MSK144", n),
@@ -1930,6 +1943,30 @@ mod wsjtx_parity_tests {
         assert_eq!(f(Tier::Ft2, "20m"), Some(14.084));
         assert_eq!(f(Tier::Ft2, "2m"), Some(144.177));
         assert_eq!(f(Tier::Ft2, "6m"), Some(50.316));
+    }
+
+    /// MSK144 offers 50.280, the European 6 m meteor-scatter frequency, beside
+    /// WSJT-X's own 50.260 and 50.380 — and adding it moves no default: the first
+    /// 6 m row (the one a 6 m band pick and a fall-back QSY land on) is still 50.260.
+    #[test]
+    fn msk144_offers_the_european_6m_frequency_without_moving_the_default() {
+        let six: Vec<f64> = band_plan_for(Tier::Msk144)
+            .into_iter()
+            .filter(|c| canonical_band(&c.band) == "6m")
+            .map(|c| c.dial_mhz)
+            .collect();
+        assert_eq!(six, vec![50.260, 50.280, 50.380]);
+        let plan = band_plan_for(Tier::Msk144);
+        assert_eq!(plan.first().map(|c| c.dial_mhz), Some(50.260));
+        assert_eq!(
+            plan.iter().find(|c| c.band == "6m").map(|c| c.dial_mhz),
+            Some(50.260)
+        );
+        // Every row's band id is unique, so a band pick reaches each one.
+        let mut ids: Vec<_> = plan.iter().map(|c| c.band.clone()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), plan.len());
     }
 
     /// FT2 is a general-purpose slotted tier, not a specialty one — its plan spans

@@ -300,7 +300,7 @@ fn every_plan_dial_still_keys_at_its_default_offset() {
         }
     }
     for class in VHF_CLASSES {
-        for dial in [50.260, 50.380, 144.150, 144.360, 432.360] {
+        for dial in [50.260, 50.280, 50.380, 144.150, 144.360, 432.360] {
             if !digital(class, Tier::Msk144, dial, 1500.0).tx_allowed() {
                 wrong.push(format!("{class} MSK144 {dial:.3} refused"));
             }
