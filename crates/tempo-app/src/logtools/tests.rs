@@ -1142,6 +1142,46 @@ fn the_adif_2190m_band_is_the_2200m_band() {
     );
 }
 
+/// A satellite contact is kept on its RECEIVE band (the downlink) while FREQ holds the uplink. A
+/// QO-100 row whose band was moved to the uplink's (13cm) is counted on the wrong band for
+/// worked-before, and Log Check offers it back to the band its FREQ_RX names — unless a
+/// confirmation fixed it. CONTROLS: the row as logged (3cm) is no problem at all, and a 13cm row
+/// with no receive frequency is judged on its FREQ as before.
+#[test]
+fn a_satellite_row_moved_to_its_uplink_band_is_offered_its_receive_band() {
+    let mut r = tempo_core::logbook::parse_adif(&adif("SP9XYZ", "120000", "")).remove(0);
+    r.id = Some("~0000000000000001".parse().unwrap());
+    r.freq_mhz = 2400.0417;
+    r.freq_rx_mhz = Some(10489.5417);
+    let kinds = |r: &QsoRecord| -> Vec<(ProblemKind, Option<Option<String>>)> {
+        problems_of(r, &|_: &str, _: u32| None, 1_790_000_000)
+            .into_iter()
+            .map(|p| (p.kind, p.fix.map(|f| f.value)))
+            .collect()
+    };
+    r.band = "3cm".into();
+    assert_eq!(kinds(&r), vec![], "logged on its receive band: right");
+    r.band = "13cm".into();
+    assert_eq!(
+        kinds(&r),
+        vec![(ProblemKind::BandFreq, Some(Some("3cm".to_string())))],
+        "moved to the uplink band: offered back to the receive band"
+    );
+    r.qsl_rcvd.lotw = true;
+    assert_eq!(
+        kinds(&r),
+        vec![(ProblemKind::BandFreq, None)],
+        "LoTW-confirmed: listed, never fixed"
+    );
+    r.qsl_rcvd.lotw = false;
+    r.freq_rx_mhz = None;
+    assert_eq!(
+        kinds(&r),
+        vec![],
+        "control: no FREQ_RX, FREQ judges the band"
+    );
+}
+
 /// ⛔ A run of more than the writer's chunk is refused while the FT sequencer is armed and changes
 /// nothing — as a large undo is — while a small one is made; disarmed, the large one is made.
 #[test]
