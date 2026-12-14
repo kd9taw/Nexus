@@ -160,3 +160,43 @@ fn the_loops_keyed_word_follows_tune_ptt_cw_and_the_radio_keyed_at_the_radio() {
         "keyed at the radio: the word falls with the read"
     );
 }
+
+/// ⛔ THE LOOP TELLS THE FALL BEFORE IT BLANKS THE METERS, in `RadioLoop::step`'s meter block.
+///
+/// The Flex meter worker reads [`Engine::loop_keyed`] and hands its frame to
+/// [`Engine::observe_rig_tx_meters`] under one engine lock, and the loop takes the lock once to
+/// tell the fall ([`Engine::observe_loop_keyed`]) and once more to blank
+/// ([`Engine::clear_rig_tx_meters`]). In this order a frame that lands between the two sees the
+/// word down and is dropped, and one that lands before the tell folds into the over the blank then
+/// closes. The other way round, a resting frame between the blank and the tell still sees the word
+/// up and opens a new over of a few milliwatts after the blank, and the next contact logs ~0 W: the
+/// bug this word was added to fix.
+///
+/// The end state of a step is the same in both orders, so no run of the loop between steps can
+/// see the difference, and the window is one lock release wide, too narrow for a racing thread to
+/// land in on demand. The order is therefore pinned on the step's source, as the monitor's
+/// ordering is (`bound_monitor.rs`). The Flex tests in `flexspectrum.rs` prove that a frame after
+/// the tell is dropped; this proves the tell comes first.
+#[test]
+fn the_loop_tells_the_engine_it_is_not_keyed_before_it_blanks_the_transmit_meters() {
+    let src = include_str!("../../service.rs");
+    let start = src
+        .find("\n    fn step<B: AudioBackend>(")
+        .expect("RadioLoop::step");
+    let step = &src[start..];
+    let step = &step[..step.find("\n    }\n").expect("the end of RadioLoop::step")];
+    let (tell, blank) = (".observe_loop_keyed(", ".clear_rig_tx_meters()");
+    for needle in [tell, blank] {
+        assert_eq!(
+            step.matches(needle).count(),
+            1,
+            "RadioLoop::step calls {needle} once; a second call needs its own place in the order"
+        );
+    }
+    assert!(
+        step.find(tell) < step.find(blank),
+        "the loop must tell the engine the station is no longer keyed BEFORE it blanks the \
+         transmit meters: a Flex frame read between the blank and the tell would start a new \
+         over of the resting meter, and the contact would log ~0 W"
+    );
+}
