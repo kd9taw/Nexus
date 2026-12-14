@@ -50891,6 +50891,21 @@ fn keys_allowed_again(
             eng.contest_upload_parked(rec, *legs);
         }
     }
+    // Said once, as the service goes off: how many wait for it, and that they are kept.
+    for (leg, service) in KEYRING_SERVICES {
+        let n = parked_now.iter().filter(|(_, legs)| legs & leg != 0).count();
+        if n != 0 {
+            conn_log(
+                service,
+                "info",
+                format!(
+                    "switched off with {n} contact{} still to upload: they wait, and go once it \
+                     is switched on again while Nexus is running",
+                    if n == 1 { "" } else { "s" }
+                ),
+            );
+        }
+    }
     if !released.is_empty() {
         let mut eng = engine_lock_result(engine).unwrap_or_else(|e| e.into_inner());
         for (rec, legs, attempts) in released {
