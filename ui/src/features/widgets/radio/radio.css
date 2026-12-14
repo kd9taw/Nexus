@@ -267,6 +267,24 @@
   color: var(--text);
   padding: 0 0.3em;
 }
+/* A face of four characters or more (2200, 70cm, 1.25, 1.25cm; `data-long` is its length) is SIZED TO ITS CELL, on
+   the cell's whole width, or it runs past both edges of a cell six across: 1.25cm was 44 px of text in 38 px at
+   1366×768, and at Text size Larger every four-character face ran 2.6 px past each edge and 1.25cm 5.5 px. The cell is
+   the face's container (the contract's one use for `@container` units: content fitting its own component), and the
+   face is at most what it was, less where the cell is too narrow for it: a monospace character is about 0.6em, so 4
+   of them at 38cqi fill 91% of the cell, and 6 closer set at 26cqi 89%. Three characters or fewer (every stock band)
+   are untouched. */
+.rw-band[data-long] {
+  padding: 0;
+  container-type: inline-size;
+}
+.rw-band[data-long='4'] .rw-band-num {
+  font-size: min(1em, 38cqi);
+}
+.rw-band[data-long='6'] .rw-band-num {
+  font-size: min(0.8em, 26cqi);
+  letter-spacing: -0.03em;
+}
 /* The forecast tint: green open, amber fair, neutral grey closed, an untinted dashed outline for no
    data. Never red. The word rides on the title, so the tint is never the only carrier. */
 .rw-band[data-cond='open'] {

@@ -6650,6 +6650,9 @@ export interface Settings {
    *  band buttons, the band menus, the band filter rows and the rows of the Needed, Spots and POTA/SOTA
    *  boards. Empty or absent shows every band; the band the radio is on always shows. */
   hiddenBands?: string[]
+  /** "My bands": the bands beyond 160 m to 6 m and 2 m this station turned on, so they join the band buttons
+   *  and the band filter rows (the band menus list them anyway). Empty or absent adds none. */
+  addedBands?: string[]
   // --- Auto-CQ caller selection (W1.4) ---
   /** When several stations answer your CQ, which to work first:
    *  'first' (stock), 'strongest', 'farthest', or 'cq_first'. */

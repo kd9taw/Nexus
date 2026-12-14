@@ -498,7 +498,7 @@ export const ZH_HANT: PartialCatalog = {
   "myBands.rows.hide.title": "暫時顯示：它們位於設定中「我的波段」隱藏的波段上。點擊可再次隱藏。",
   "myBands.rows.empty": "其餘全部位於你隱藏的波段上。",
   "settings.station.myBands.label": "我的波段",
-  "settings.station.myBands.hint": "取消勾選從不使用的波段，它就會從波段按鈕、選單和篩選中消失，該波段的電台也會從「需求」、Spot 和 POTA/SOTA 清單中消失（清單上會註明數量，點擊即可顯示）。在波段上按右鍵也可以隱藏它。電台所在的波段一律顯示。",
+  "settings.station.myBands.hint": "勾選的波段會出現在波段按鈕和篩選中；也請勾選你使用的其他波段（70 公分、23 公分…）。取消勾選從不使用的波段，它也會從選單中消失，其電台會從「需求」、Spot 和 POTA/SOTA 清單中消失。在波段上按右鍵也可隱藏。電台所在的波段一律顯示。",
   "settings.workspace.density.label": "密度",
   "settings.workspace.density.aria": "資訊密度",
   "settings.workspace.density.guided": "寬鬆",

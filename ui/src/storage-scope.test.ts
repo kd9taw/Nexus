@@ -309,6 +309,8 @@ const SHARED = [
   'nexus.scaleDigitsPct',
   // "My bands" (features/myBands, #588): the station's hidden-bands list, mirrored from settings the same way.
   'nexus.hiddenBands',
+  // …and the bands it added, mirrored beside it.
+  'nexus.addedBands',
   // Logbook globe on/off (D#278): how this operator wants the Logbook to look, not a window
   // property — the same classification as units (features/logbookGlobe).
   'nexus.logbook.globe',

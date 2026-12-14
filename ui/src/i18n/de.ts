@@ -2281,7 +2281,7 @@ export const DE: PartialCatalog = {
   "myBands.rows.hide.title": "Vorerst angezeigt: auf Bändern, die unter „Meine Bänder“ in den Einstellungen ausgeblendet sind. Klicken, um sie wieder auszublenden.",
   "myBands.rows.empty": "Alles Übrige ist auf Bändern, die du ausgeblendet hast.",
   "settings.station.myBands.label": "Meine Bänder",
-  "settings.station.myBands.hint": "Ein Band abwählen, das du nie nutzt: Es verschwindet aus Bandtasten, Menüs und Filtern, und seine Stationen verschwinden aus „Benötigt“, Spots und POTA/SOTA (dort nennt ein Hinweis ihre Zahl und zeigt sie per Klick). Ein Rechtsklick auf ein Band blendet es ebenfalls aus. Das Band des Funkgeräts wird immer angezeigt.",
+  "settings.station.myBands.hint": "Angehakte Bänder stehen in Bandtasten und Filtern; hake jedes andere an, das du nutzt (70 cm, 23 cm …). Ein nie genutztes Band abwählen: Es verschwindet auch aus den Menüs, seine Stationen aus „Benötigt“, Spots und POTA/SOTA. Rechtsklick auf ein Band blendet es aus. Das Band des Funkgeräts wird immer angezeigt.",
   "settings.workspace.density.label": "Dichte",
   "settings.workspace.density.aria": "Informationsdichte",
   "settings.workspace.density.guided": "Komfortabel",

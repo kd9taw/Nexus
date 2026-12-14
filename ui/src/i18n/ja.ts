@@ -7358,7 +7358,7 @@ export const JA: PartialCatalog = {
   "myBands.rows.hide.title": "一時的に表示中：設定の「使うバンド」で隠したバンドにあります。クリックすると再び隠します。",
   "myBands.rows.empty": "残りはすべて、隠したバンドにあります。",
   "settings.station.myBands.label": "使うバンド",
-  "settings.station.myBands.hint": "使わないバンドのチェックを外すと、バンドボタン、メニュー、フィルターから消え、そのバンドの局は「未交信」、スポット、POTA/SOTA の一覧からも消えます（一覧に件数が表示され、クリックすると表示できます）。バンドを右クリックしても隠せます。無線機のバンドは常に表示されます。",
+  "settings.station.myBands.hint": "チェックしたバンドがバンドボタンとフィルターに出ます。使うほかのバンド（70 cm、23 cm など）もチェックしてください。使わないバンドのチェックを外すとメニューからも消え、その局は「未交信」、スポット、POTA/SOTA の一覧から消えます。右クリックでも隠せます。無線機のバンドは常に表示されます。",
   "settings.workspace.density.label": "表示密度",
   "settings.workspace.density.aria": "情報密度",
   "settings.workspace.density.guided": "ゆったり",

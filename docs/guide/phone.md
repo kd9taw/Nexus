@@ -61,9 +61,11 @@ are the two tabs at the lower left.*
 ### The radio
 
 **Bands.** One button per band; the band you are on is lit. A band outside your licence's
-plan for phone is dimmed. To take a band you never use off the grid, right-click it and
-choose **Hide**, or untick it in [Settings ▸ Station](settings-reference.md#station) under
-My bands.
+plan for phone is dimmed. The grid shows 160 m to 6 m and 2 m to start; to add another
+band (70 cm, say), tick it in [Settings ▸ Station](settings-reference.md#station) under
+My bands. The grid stays the same height however many bands you add: past twelve it scrolls,
+and the band you are on is always scrolled into view. To take a band you never use off the
+grid, right-click it and choose **Hide**, or untick it there.
 
 **Mode.** **AUTO**, **USB**, **LSB**, **FM** and **AM**. On AUTO the sideband follows the
 band, LSB below 10 MHz (except 60 m, which is USB) and USB above, and the button shows what it settled on

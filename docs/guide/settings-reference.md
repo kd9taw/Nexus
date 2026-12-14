@@ -80,7 +80,10 @@ Your operator identity, license privileges, and default frequency.
   naming them, whenever the change would turn screens off. It saves
   when you pick it. A station set up before this question existed shows **Not set**,
   and nothing changes until you pick an answer. It changes nothing about transmitting.
-- **My bands** — the bands this station uses, every one ticked to start. Untick a
+- **My bands** — the bands this station uses. 160 m to 6 m and 2 m are ticked to
+  start; tick any other band you use (1.25 m, 70 cm, 23 cm…) and it joins the Phone and
+  CW band buttons and the band filters on the POTA / SOTA, Spots and Needed boards, in
+  band order. Until you tick one of those other bands it is in the band menus only. Untick a
   band you never use (no antenna for it, say) and it leaves the Phone and CW band
   buttons, the band menus, and the band filters on the POTA / SOTA, Spots and Needed
   boards. The stations on it leave those three boards too, and nothing leaves

@@ -551,7 +551,7 @@ export const IT: PartialCatalog = {
   "myBands.rows.hide.title": "Mostrate per ora: sono su bande nascoste in Le mie bande, nelle impostazioni. Fai clic per nasconderle di nuovo.",
   "myBands.rows.empty": "Tutto il resto è su bande che hai nascosto.",
   "settings.station.myBands.label": "Le mie bande",
-  "settings.station.myBands.hint": "Deseleziona una banda che non usi mai: sparisce da pulsanti, menu e filtri di banda, e le sue stazioni spariscono dagli elenchi Mancanti, Spot e POTA/SOTA (una nota lì dice quante sono e le mostra con un clic). Anche un clic destro su una banda la nasconde. La banda della radio resta sempre visibile.",
+  "settings.station.myBands.hint": "Le bande selezionate sono nei pulsanti e nei filtri; seleziona ogni altra che usi (70 cm, 23 cm…). Deseleziona una banda che non usi mai: sparisce anche dai menu, e le sue stazioni dagli elenchi Mancanti, Spot e POTA/SOTA. Un clic destro su una banda la nasconde. La banda della radio resta sempre visibile.",
   "settings.workspace.density.label": "Densità",
   "settings.workspace.density.aria": "Densità delle informazioni",
   "settings.workspace.density.guided": "Ampia",

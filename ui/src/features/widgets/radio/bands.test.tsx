@@ -11,6 +11,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { BandButtons, BAND_BUTTONS } from './BandButtons'
+import { BAND_LABELS } from '../../../band'
+import { setAddedBandsMirror } from '../../myBands'
 import type { BandCondition, BandConditionState } from '../../../bandConditions'
 import { colourOn, tokenColour, valueOn } from './radioCascade.testkit'
 import { contrastOf, deltaEOf, rgbOf } from '../../../tokens/signals'
@@ -133,4 +135,78 @@ describe('the band buttons', () => {
       }
     })
   }
+})
+
+describe('the band buttons with every band added (more than the stock twelve: the grid is capped and scrolls)', () => {
+  afterEach(() => {
+    setAddedBandsMirror([])
+    vi.unstubAllGlobals()
+  })
+
+  // The grid scrolls the radio's band into its view when the band changes, and ALSO when the grid's own size does:
+  // the Strip (six across) and the Console (four across) arrange it differently, so a window crossing between them,
+  // or a text size, left the radio's band out of view at the scroll the other arrangement had (1.25 cm at 1366 in the
+  // Strip, scrollTop 96, then 1920 in the Console: the cell out of view until the band changed).
+  it('keeps the radio’s band in view when the grid is resized, not only when the band changes', () => {
+    const observed: Array<() => void> = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private cb: () => void) {}
+      observe() { observed.push(this.cb) }
+      unobserve() {}
+      disconnect() { observed.splice(observed.indexOf(this.cb), 1) }
+    })
+    setAddedBandsMirror(BAND_LABELS)
+    // A layout in place of jsdom's none: the grid's box is 60 px tall at the top of the page, and the radio's cell
+    // sits at `cellAt` inside its content, so on screen at cellAt − scrollTop.
+    let scroll = 0
+    let cellAt = 96
+    const { container } = render(<BandButtons current="1.25cm" condition={cond} />)
+    const g = container.querySelector<HTMLElement>('.rw-bands')!
+    expect(g.hasAttribute('data-capped')).toBe(true)
+    Object.defineProperty(g, 'scrollTop', { get: () => scroll, set: (v: number) => { scroll = v }, configurable: true })
+    Object.defineProperty(g, 'clientHeight', { get: () => 60, configurable: true })
+    Object.defineProperty(g, 'offsetHeight', { get: () => 60, configurable: true })
+    g.getBoundingClientRect = () => ({ top: 0, bottom: 60, height: 60, left: 0, right: 240, width: 240, x: 0, y: 0, toJSON() {} }) as DOMRect
+    const cell = g.querySelector<HTMLElement>('[data-band="1.25cm"]')!
+    cell.getBoundingClientRect = () => ({ top: cellAt - scroll, bottom: cellAt - scroll + 28, height: 28, left: 0, right: 40, width: 40, x: 0, y: cellAt - scroll, toJSON() {} }) as DOMRect
+    expect(observed.length, 'the capped grid watches its own size').toBe(1)
+    // As the Strip left it: the cell in view at scrollTop 96 (its top at 0).
+    scroll = 96
+    // The Console: the cell is now in the seventh row, at 224 px, out of view at the Strip's scroll.
+    cellAt = 224
+    observed.forEach((f) => f())
+    expect(cellAt - scroll, 'the cell’s top, in view').toBeGreaterThanOrEqual(0)
+    expect(cellAt - scroll + 28, 'the cell’s foot, in view').toBeLessThanOrEqual(60)
+    // And back up: a cell above the view scrolls to whole pixels, rounded outward (a fraction cut a pixel of its ring).
+    cellAt = 0.4
+    observed.forEach((f) => f())
+    expect(scroll).toBe(0)
+  })
+
+  it('every face of four characters or more is sized to its own cell; three or fewer are untouched', () => {
+    setAddedBandsMirror(BAND_LABELS)
+    const { container } = render(<BandButtons current="20m" condition={cond} />)
+    const cells = [...container.querySelectorAll<HTMLElement>('.rw-band')]
+    expect(cells).toHaveLength(BAND_LABELS.length)
+    let long = 0
+    for (const c of cells) {
+      const num = c.querySelector('.rw-band-num')!
+      const face = num.textContent!
+      const size = valueOn(num, 'dark', 'font-size')
+      if (face.length > 3) {
+        long++
+        // The cell is the face's container, and the face's size is bounded by the cell's width.
+        expect(valueOn(c, 'dark', 'container-type'), `${face}'s cell`).toBe('inline-size')
+        expect(size, `${face} is sized to its cell`).toMatch(/^min\([\d.]+em, [\d.]+cqi\)$/)
+        const [, em, cqi] = /^min\(([\d.]+)em, ([\d.]+)cqi\)$/.exec(size!)!.map(Number)
+        expect(Number(em), `${face} is never larger than a face`).toBeLessThanOrEqual(1)
+        // A monospace character is at most about 0.6em wide: the face fits its cell's width.
+        expect(face.length * 0.6 * Number(cqi), `${face} at its cap fits the cell`).toBeLessThanOrEqual(100)
+      } else {
+        expect(valueOn(c, 'dark', 'container-type'), `${face}'s cell`).toBeNull()
+        expect(size ?? '', `${face} keeps its size`).not.toMatch(/cqi/)
+      }
+    }
+    expect(long, 'the faces this reads').toBeGreaterThanOrEqual(5)
+  })
 })

@@ -73,7 +73,7 @@ import { t } from './i18n'
 import { resolveUnits, setUnitsMirror } from './units'
 import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
 import { setScaleDigitsMirror } from './features/scaleDigits'
-import { setHiddenBandsMirror, setRigBand } from './features/myBands'
+import { setAddedBandsMirror, setHiddenBandsMirror, setRigBand } from './features/myBands'
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
@@ -1785,6 +1785,9 @@ function App() {
   useEffect(() => {
     if (settingsLoaded) setHiddenBandsMirror(settings?.hiddenBands)
   }, [settingsLoaded, settings?.hiddenBands])
+  useEffect(() => {
+    if (settingsLoaded) setAddedBandsMirror(settings?.addedBands)
+  }, [settingsLoaded, settings?.addedBands])
   const rigBandNow = snap?.radio.band
   useEffect(() => setRigBand(rigBandNow), [rigBandNow])
 

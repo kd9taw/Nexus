@@ -25,12 +25,16 @@ import {
   CHIP_BANDS,
   HIDDEN_BANDS_KEY,
   asHiddenBands,
+  ADDED_BANDS_KEY,
   bandChipRow,
+  bandOffered,
   bandShows,
+  getAddedBands,
   countByBand,
   getHiddenBands,
   hiddenBandRows,
   hideBand,
+  setAddedBandsMirror,
   setHiddenBandsMirror,
   setRigBand,
   showAllBands,
@@ -40,11 +44,12 @@ import { BAND_LABELS } from '../band'
 
 /** A surface that shows every band: only the band itself is in question. */
 const ALL = BAND_LABELS
-const shows = (hidden: string[], rig = '') => ({ shows: (b: string) => bandShows(b, hidden, rig) })
+const shows = (hidden: string[], rig = '', added: string[] = []) => ({ shows: (b: string) => bandShows(b, hidden, rig), added })
 
 beforeEach(() => {
   localStorage.clear()
   setHiddenBandsMirror([])
+  setAddedBandsMirror([])
   setRigBand('')
   api.current = { hiddenBands: [], licenseClass: 'general', mycall: 'KD9TAW' }
   api.getSettings.mockReset().mockImplementation(async () => ({ ...api.current }))
@@ -71,6 +76,15 @@ describe('a board’s band filter row', () => {
     expect(row.map((c) => c.band)).toEqual(['2200m', ...CHIP_BANDS, '70cm'])
     expect(row.find((c) => c.band === '2m')).toEqual({ band: '2m', count: 1 })
     expect(bandChipRow(new Map(), [], shows([])).map((c) => c.band)).toEqual([...CHIP_BANDS])
+  })
+
+  it('a band the station added (My bands) is in the row always, in band order, empty or not; hidden, it leaves', () => {
+    const counts = countByBand(['20m'], (b) => b)
+    expect(bandChipRow(counts, [], shows([], '', ['70cm', '1.25m'])).map((c) => c.band)).toEqual([...CHIP_BANDS, '1.25m', '70cm'])
+    expect(bandChipRow(counts, [], shows([], '', ['70cm'])).find((c) => c.band === '70cm')).toEqual({ band: '70cm', count: 0 })
+    // CONTROL: not added, an empty 70 cm has no chip.
+    expect(bandChipRow(counts, [], shows([])).map((c) => c.band)).not.toContain('70cm')
+    expect(bandChipRow(counts, [], shows(['70cm'], '', ['70cm'])).map((c) => c.band)).not.toContain('70cm')
   })
 
   it('a band label it does not know goes last rather than vanishing', () => {
@@ -121,7 +135,7 @@ describe('hiding and showing a band', () => {
   it('round-trips through the station’s settings, and nothing else in them changes', async () => {
     expect(await hideBand('12m', ALL)).toBe(true)
     expect(await hideBand('60m', ALL)).toBe(true)
-    expect(api.current).toEqual({ hiddenBands: ['60m', '12m'], licenseClass: 'general', mycall: 'KD9TAW' })
+    expect(api.current).toEqual({ hiddenBands: ['60m', '12m'], addedBands: [], licenseClass: 'general', mycall: 'KD9TAW' })
     expect(getHiddenBands()).toEqual(['60m', '12m'])
     expect(JSON.parse(localStorage.getItem(HIDDEN_BANDS_KEY)!)).toEqual(['60m', '12m'])
     await showBand('60m')
@@ -169,6 +183,45 @@ describe('hiding and showing a band', () => {
     api.setSettings.mockRejectedValueOnce(new Error('disk full'))
     await expect(hideBand('12m', ALL)).rejects.toThrow('disk full')
     expect(getHiddenBands()).toEqual([])
+  })
+})
+
+describe('the station’s bands: 160 m to 6 m and 2 m, plus the added, less the hidden', () => {
+  it('a band beyond 2 m is offered once added and not before; hidden, it is not offered even if added', () => {
+    expect(bandOffered('70cm', [], [], '')).toBe(false)
+    expect(bandOffered('70cm', [], ['70cm'], '')).toBe(true)
+    expect(bandOffered('70cm', ['70cm'], ['70cm'], '')).toBe(false)
+    expect(bandOffered('20m', [], [], '')).toBe(true)
+    expect(bandOffered('20m', ['20m'], [], '')).toBe(false)
+    // The radio's band always is.
+    expect(bandOffered('23cm', [], [], '23cm')).toBe(true)
+    // A band menu lists 70 cm whether or not it is added: only hiding takes it out.
+    expect(bandShows('70cm', [], '')).toBe(true)
+  })
+
+  it('showing a band beyond 2 m adds it; hiding it un-adds it and hides it from the band menus too', async () => {
+    await showBand('70cm')
+    expect(api.current).toMatchObject({ hiddenBands: [], addedBands: ['70cm'] })
+    expect(getAddedBands()).toEqual(['70cm'])
+    expect(JSON.parse(localStorage.getItem(ADDED_BANDS_KEY)!)).toEqual(['70cm'])
+    await showBand('23cm')
+    await showBand('1.25m')
+    expect(api.current.addedBands).toEqual(['1.25m', '70cm', '23cm'])
+    expect(await hideBand('70cm', ALL)).toBe(true)
+    expect(api.current).toMatchObject({ hiddenBands: ['70cm'], addedBands: ['1.25m', '23cm'] })
+    // Show all bands un-hides; what was added stays added.
+    await showAllBands()
+    expect(api.current).toMatchObject({ hiddenBands: [], addedBands: ['1.25m', '23cm'] })
+    // A band of 160 m to 2 m is never written to the added list.
+    await hideBand('20m', ALL)
+    await showBand('20m')
+    expect(api.current).toMatchObject({ hiddenBands: [], addedBands: ['1.25m', '23cm'] })
+  })
+
+  it('a save that fails puts both lists back', async () => {
+    api.setSettings.mockRejectedValueOnce(new Error('disk full'))
+    await expect(showBand('70cm')).rejects.toThrow('disk full')
+    expect(getAddedBands()).toEqual([])
   })
 })
 
