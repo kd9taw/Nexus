@@ -50931,6 +50931,19 @@ fn keys_allowed_again(
     again
 }
 
+/// The upload worker's tick with every service off, where it takes nothing off the queue: a contact
+/// contest mode held, taken once already, keeps in its file the services that went off since the
+/// last tick took the queue ([`keys_allowed_again`]), so a restart before one is on again leaves it
+/// owed to them, waiting for the operator. The queue itself waits for the first tick with a service
+/// on, which parks it as it does every service going off; the file is told now, since that tick may
+/// never come in this run.
+fn every_service_off(keyring: &KeyringWait, engine: &mut Engine) {
+    let newly_off = KEYRING_LEGS & !keyring.off.unwrap_or(KEYRING_LEGS);
+    if newly_off != 0 {
+        engine.contest_queue_parked(newly_off);
+    }
+}
+
 /// The upload legs that spend a key kept in the OS keyring whose service `on` has switched off.
 fn keyring_legs_off(on: &ConnectorToggles) -> u8 {
     use tempo_app::engine::upload_legs as legs;
@@ -59021,6 +59034,7 @@ fn start_on_the_logbook(
                     // Every service is off: acting on every key. A key Nexus stopped asking for is
                     // asked for again once its own service is back on ([`keys_allowed_again`]).
                     allow_key_again(KEYRING_LEGS);
+                    every_service_off(&keyring_wait, &mut eng);
                     // A held contact the full queue dropped is named even now: it was going.
                     drop(eng);
                     for (service, line) in upload_dropped_lines(&dropped, 0) {
@@ -86842,6 +86856,7 @@ mod keyring_locked_tests {
         let dropped = engine_lock(engine).take_dropped_uploads();
         if on == 0 {
             allow_key_again_in(KEYRING_LEGS, &flags.keys, &flags.keyring);
+            every_service_off(gate, &mut engine_lock(engine));
             for (service, line) in upload_dropped_lines(&dropped, 0) {
                 conn_log(service, "error", line);
             }
@@ -89326,6 +89341,125 @@ mod keyring_locked_tests {
             );
             allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
             engine_lock(&engine).set_hrdlog_upload(true);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                3600,
+            );
+            results.push((
+                restart,
+                sends_to(legs::HRDLOG),
+                sends_to(legs::WRL),
+                path.exists(),
+            ));
+            stop_sending();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert_eq!(
+            results,
+            vec![
+                (false, (5, 1), (5, 1), false),
+                (true, (5, 1), (5, 1), false)
+            ],
+            "(restart, HRDLog.net sent, WRL sent, the held file still there)"
+        );
+    }
+
+    /// ⭐ A contact contest mode held, released and waiting its turn when every service is switched
+    /// off, outlives a restart while they are still off: switched back on one at a time, each gets
+    /// it. The worker's way out with every service off is where it learns they went off, so it keeps
+    /// that in the held file there, as it does when one goes off alone. CONTROL: no restart.
+    #[test]
+    fn a_contest_contact_waiting_when_every_service_goes_off_outlives_a_restart() {
+        use tempo_app::engine::upload_legs as legs;
+        let start = near_real_clock(0);
+        let mut results = Vec::new();
+        for restart in [false, true] {
+            let dir =
+                std::env::temp_dir().join(format!("kr13-alloff-{}-{restart}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("contest_held_uploads.json");
+            let switch = |e: &mut Engine, hrdlog: bool, wrl: bool| {
+                let mut s = e.settings().clone();
+                s.hrdlog_upload = hrdlog;
+                s.wrl_upload = wrl;
+                e.apply_settings(s);
+            };
+            let launch = |path: &std::path::Path, on: bool| -> SharedEngine {
+                let mut e = Engine::new("W9XYZ", "EN61", 0);
+                switch(&mut e, on, on);
+                e.set_contest_held_uploads_path(path.to_path_buf());
+                e.restore_contest_held_uploads(start);
+                std::sync::Arc::new(Mutex::new(e))
+            };
+            let contest = |on: bool, e: &mut Engine| {
+                let mut s = e.settings().clone();
+                s.fd_active = on;
+                s.fd_class = "3A".into();
+                s.fd_section = "WI".into();
+                e.apply_settings(s);
+            };
+            with_thread_keyring(&[
+                (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
+            count_sends();
+            let mut engine = launch(&path, true);
+            {
+                let mut e = engine_lock(&engine);
+                contest(true, &mut e);
+                e.set_mode("fieldday-sp").unwrap();
+                for n in 1..=5 {
+                    e.log_qso(
+                        tempo_core::logbook::parse_adif(&format!(
+                            "<CALL:5>K000{n}<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>"
+                        ))
+                        .pop()
+                        .unwrap(),
+                    );
+                }
+                assert!(e.take_pending_uploads().is_empty(), "premise: held");
+                contest(false, &mut e);
+            }
+            let (mut gate, mut flags) = (KeyringWait::default(), Flags::default());
+            let mut now = start;
+            // One tick with both on: the first released contact goes to both.
+            ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 2);
+            // Every service switched off while the rest wait their turn.
+            allow_key_again_in(legs::HRDLOG | legs::WRL, &flags.keys, &flags.keyring);
+            switch(&mut engine_lock(&engine), false, false);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, false, false),
+                &mut now,
+                60,
+            );
+            assert!(path.exists(), "premise: the held file still owes both");
+            if restart {
+                drop(engine);
+                engine = launch(&path, false);
+                gate = KeyringWait::default();
+                flags = Flags::default();
+            }
+            // HRDLog.net back on first, World Radio League later.
+            allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            switch(&mut engine_lock(&engine), true, false);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, false),
+                &mut now,
+                3600,
+            );
+            allow_key_again_in(legs::WRL, &flags.keys, &flags.keyring);
+            switch(&mut engine_lock(&engine), true, true);
             ticks(
                 &engine,
                 &mut gate,

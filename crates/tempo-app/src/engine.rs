@@ -21217,6 +21217,25 @@ impl Engine {
         self.persist_contest_held_uploads();
     }
 
+    /// [`Self::contest_upload_parked`] for every contact on the upload queue the worker has already
+    /// taken once, on the `legs` it owes: what the worker keeps waiting when it sees those services
+    /// go off with every service off, where it does not take the queue. Nothing on the queue moves.
+    pub fn contest_queue_parked(&mut self, legs: u8) {
+        if self.contest_held_uploads.is_empty() {
+            return;
+        }
+        let taken: Vec<(QsoRecord, u8)> = self
+            .station
+            .pending_uploads
+            .iter()
+            .filter(|p| p.retry_after_unix != 0 && p.legs & legs != 0)
+            .map(|p| (p.rec.clone(), p.legs & legs))
+            .collect();
+        for (rec, legs) in &taken {
+            self.contest_upload_parked(rec, *legs);
+        }
+    }
+
     /// Keep the held list at `path` from now on. See [`Self::restore_contest_held_uploads`].
     pub fn set_contest_held_uploads_path(&mut self, path: PathBuf) {
         self.contest_held_path = Some(path);
