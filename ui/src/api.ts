@@ -6465,11 +6465,22 @@ export async function setMsk144Period(secs: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_msk144_period', { secs })
 }
 
+/** Set MSK144's F Tol, Hz: how far either side of the Rx marker the decoder searches (WSJT-X's
+ * values, 20 to 500; the engine snaps to them). A narrow write, as the T/R period's is; it keys
+ * nothing and changes nothing that is sent. */
+export async function setMsk144Ftol(hz: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_msk144_ftol', { hz })
+}
+
 /** One Fast Graph power sample: raw 20 ms RMS, monotonic seq for delta polling. */
 export interface FastPowerSample {
   seq: number
   unixMs: number
   rms: number
+  /** The tick's spectrum: 64 bins from 0 to 3 kHz, two hex digits a bin (`00`..`ff` up the
+   *  waterfall's 120 dB axis), bin 0 first. One column of the graph's frequency picture.
+   *  Absent from a station older than it. */
+  spec?: string
 }
 
 /** Fast-mode (MSK144) power trace since `sinceSeq` — the Fast Graph's poll. Meter bus only,

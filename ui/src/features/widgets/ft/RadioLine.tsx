@@ -41,7 +41,7 @@ import { FrequencyControl } from '../../../components/FrequencyControl'
 import { RIT, TuningStrip, XIT, fmtOffset } from '../../../components/TuningStrip'
 import { showWhenDriving } from '../../drivingRefusal'
 import { SplitControl } from '../../../components/SplitControl'
-import { DfField, DF_RX, DF_TX } from '../../../components/DfField'
+import { DfField, DF_RX, DF_TX, FTOL_LABEL, FtolField, msk144RxProps } from '../../../components/DfField'
 import { Menu } from '../../../components/ui/Menu'
 import { MenuContent, MenuRoot } from '../../../components/ui/MenuParts'
 import { IS_MAC, FN_KEY_HINT } from '../../../platform'
@@ -53,7 +53,7 @@ import type { BoardTier } from '../../boards/boardGrid'
 import { useShellSlot } from '../../../shell/shellSlots'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { useFtFrame } from './ftFrame'
-import { SHELL_TIERS, toolHomes, type ToolHomes } from './toolHomes'
+import { SHELL_TIERS, toolHomes, waterfallHasBar, type ToolHomes } from './toolHomes'
 import { formOf } from '../formOption'
 import { useFrameSheets } from '../../boards/frameSheets'
 import { CanvasDrawer, SheetButton, useSheetDomId, useSheetOwner } from '../../../components/FrameSheet'
@@ -198,6 +198,7 @@ const DEFAULT_COMPANION_ADDR = '127.0.0.1:2237'
 export function DecodeTools() {
   const radio = useFtRadio()
   const frame = useFtFrame()
+  const msk = useFtWaterfall()?.tier === 'MSK144'
   if (!radio) return null
   const tune = frame.onTune
   return (
@@ -224,8 +225,9 @@ export function DecodeTools() {
         ))}
       </div>
       <div className="cockpit-offsets" role="group" aria-label={t('operate.header.offsets.aria')}>
-        <DfField key="rx" label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} />
-        <DfField key="tx" label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />
+        <DfField key="rx" label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} {...(msk ? msk144RxProps() : {})} />
+        {/* MSK144 keys 1500 Hz whatever the Tx offset says, and WSJT-X hides its Tx box there: F Tol has its place. */}
+        {msk ? <FtolField key="ftol" hz={radio.msk144FtolHz} onSnap={frame.onSnap} /> : <DfField key="tx" label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />}
       </div>
       <button
         type="button"
@@ -376,25 +378,27 @@ function StationMenuItems() {
 
 /** An offset field as a menu row: the arrows stop on the row, Enter puts the caret in its field, and while the field
  *  has the keyboard the menu leaves its keys alone (Esc still closes the menu). The pointer moving over the row does
- *  not take the caret out of the field. */
-function MenuField({ label, children }: { label: string; children: ReactNode }) {
+ *  not take the caret out of the field. The field is a number box or, for MSK144's F Tol, a list (`name`: the row's
+ *  accessible name where "… offset in Hz" would not say what it sets). */
+function MenuField({ label, name, children }: { label: string; name?: string; children: ReactNode }) {
+  const isField = (el: Element | null) => el?.tagName === 'INPUT' || el?.tagName === 'SELECT'
   return (
     <RM.Item
       className="ui-menu-item rl-menu-item rl-menu-field"
       // Named for what it sets ("Rx offset in Hz"): its words alone read "RxHz".
-      aria-label={t('operate.header.df.aria', { label })}
+      aria-label={name ?? t('operate.header.df.aria', { label })}
       onSelect={(e) => {
         e.preventDefault()
-        ;(e.currentTarget as HTMLElement).querySelector('input')?.focus()
+        ;(e.currentTarget as HTMLElement).querySelector<HTMLElement>('input, select')?.focus()
       }}
       onPointerMove={(e) => {
-        if ((e.currentTarget as HTMLElement).contains(document.activeElement) && document.activeElement?.tagName === 'INPUT') e.preventDefault()
+        if ((e.currentTarget as HTMLElement).contains(document.activeElement) && isField(document.activeElement)) e.preventDefault()
       }}
       onPointerLeave={(e) => {
-        if ((e.currentTarget as HTMLElement).contains(document.activeElement) && document.activeElement?.tagName === 'INPUT') e.preventDefault()
+        if ((e.currentTarget as HTMLElement).contains(document.activeElement) && isField(document.activeElement)) e.preventDefault()
       }}
       onKeyDown={(e) => {
-        if ((e.target as HTMLElement).tagName === 'INPUT' && e.key !== 'Escape') e.stopPropagation()
+        if (isField(e.target as HTMLElement) && e.key !== 'Escape') e.stopPropagation()
       }}
     >
       {children}
@@ -407,6 +411,7 @@ function MenuField({ label, children }: { label: string; children: ReactNode }) 
 function DecodeMenuItems() {
   const radio = useFtRadio()
   const frame = useFtFrame()
+  const msk = useFtWaterfall()?.tier === 'MSK144'
   if (!radio) return null
   const tune = frame.onTune
   return (
@@ -433,11 +438,17 @@ function DecodeMenuItems() {
         ))}
       </RM.RadioGroup>
       <MenuField label={DF_RX}>
-        <DfField label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} />
+        <DfField label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} {...(msk ? msk144RxProps() : {})} />
       </MenuField>
-      <MenuField label={DF_TX}>
-        <DfField label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />
-      </MenuField>
+      {msk ? (
+        <MenuField label={FTOL_LABEL} name={t('operate.header.msk144Ftol.aria')}>
+          <FtolField hz={radio.msk144FtolHz} onSnap={frame.onSnap} />
+        </MenuField>
+      ) : (
+        <MenuField label={DF_TX}>
+          <DfField label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />
+        </MenuField>
+      )}
       <RM.Item
         className="ui-menu-item rl-menu-item"
         onSelect={(e) => {
@@ -595,7 +606,7 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
   // Every control there is the line's own element with its own handler: none is added, and none keys anything.
   const compact = formOf('radioLine', settings) === 'compact'
   const slot = useShellSlot('modeTools', !compact && info.tier != null && SHELL_TIERS.has(info.tier) && frame.active !== false)
-  const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available, compact)
+  const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available, compact, waterfallHasBar(wf?.tier))
   const sheets = useFrameSheets()
   const drawerId = useSheetDomId()
   useSheetOwner('radio')

@@ -415,6 +415,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setLogbookColumns: 'outward',
   setLogbookFilters: 'outward',
   setLotwPassword: 'outward',
+  setMsk144Ftol: 'outward',
   setMsk144Period: 'outward',
   setPegLock: 'outward',
   setPounceSpotterFilter: 'outward',

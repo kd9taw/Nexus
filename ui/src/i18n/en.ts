@@ -12939,6 +12939,12 @@ export const EN = {
   'operate.header.msk144Period.aria': 'MSK144 T/R period (seconds)',
   'operate.header.msk144Period.title':
     'T/R period — 15 s is the 6 m workhorse; 30 s eases deep-search on 2 m',
+  'operate.header.msk144Ftol.aria':
+    'F Tol in Hz',
+  'operate.header.msk144Ftol.title':
+    'F Tol: how far either side of Rx the MSK144 decoder searches. Widen it for a station off frequency; a wider search takes longer. WSJT-X’s control, kept between sessions.',
+  'operate.header.msk144Rx.title':
+    'Rx: the centre of the MSK144 search, 1400–1600 Hz as in WSJT-X. Enter/blur commits.',
 
   'operate.header.decodeDepth.aria': 'Decode depth',
   'operate.header.decodeDepth.title':
@@ -16276,7 +16282,8 @@ export const EN = {
 
   // ── The MSK144 Fast Graph ───────────────────────────────────────────────────────────
   // The callsigns and the second ticks drawn on it are data and a scale.
-  'fastGraph.aria': 'Fast Graph — signal power across the T/R period; pings draw as spikes',
+  'fastGraph.aria':
+    'Fast Graph — above, the 0–3 kHz frequency picture with the Rx centre and the F Tol window; below, signal power across the T/R period; pings draw as spikes',
 
   // ── The meters ──────────────────────────────────────────────────────────────────────
   // ⚠️ Every reading is a measurement built in the component — the RX level in dB on WSJT-X's

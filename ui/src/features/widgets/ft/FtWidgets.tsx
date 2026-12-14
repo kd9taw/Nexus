@@ -47,7 +47,7 @@ import { selectStation, useWidgetSelection } from '../selectionBus'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { useFtFrame, type FtFrameActions } from './ftFrame'
 import { useFrameInfo } from '../../boards/BoardFrame'
-import { toolHomes } from './toolHomes'
+import { toolHomes, waterfallHasBar } from './toolHomes'
 import { DecodeTools } from './RadioLine'
 import { boardFormOf, formOf } from '../formOption'
 import { useFrameSheets } from '../../boards/frameSheets'
@@ -377,7 +377,7 @@ export function WaterfallWidget({ settings }: CockpitWidgetProps) {
   // a board with no radio line has none to give. A compact line always hands them here (its own row has none).
   const info = useFrameInfo()
   const lineCompact = boardFormOf(info, 'radioLine') === 'compact'
-  const decodeHere = info.widgets.has('radioLine') && toolHomes(info.tier, info.widgets, false, lineCompact).decode === 'waterfall'
+  const decodeHere = info.widgets.has('radioLine') && toolHomes(info.tier, info.widgets, false, lineCompact, waterfallHasBar(wf?.tier)).decode === 'waterfall'
   const overlay = useMemo(
     () => (radio && d ? ftOverlay(d.decodes ?? [], radio.rxOffsetHz, radio.txOffsetHz, radio.sideband) : null),
     [d, radio],
@@ -411,7 +411,7 @@ export function WaterfallWidget({ settings }: CockpitWidgetProps) {
         {t('operate.waterfall.redock.label')}
       </button>
     )
-  if (wf.tier === 'MSK144') return <FastGraph periodS={d.periodSecs || 15} decodes={d.decodes?.filter((x) => x.tier === 'MSK144')} theme={wf.theme} />
+  if (wf.tier === 'MSK144') return <FastGraph periodS={d.periodSecs || 15} decodes={d.decodes?.filter((x) => x.tier === 'MSK144')} theme={wf.theme} rxHz={radio?.rxOffsetHz} ftolHz={radio?.msk144FtolHz} />
   return (
     <Waterfall
       {...frame.paneClose?.('waterfall')}

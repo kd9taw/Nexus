@@ -2,7 +2,7 @@
 // with and without a waterfall on the board, with and without the shell's slot. One home per group, always.
 import { describe, expect, it } from 'vitest'
 import { BOARD_TIERS } from '../../boards/boardGrid'
-import { toolHomes } from './toolHomes'
+import { toolHomes, waterfallHasBar } from './toolHomes'
 
 const WF = new Set(['radioLine', 'waterfall', 'callRoster'])
 const NO_WF = new Set(['radioLine', 'callRoster'])
@@ -41,6 +41,18 @@ describe('toolHomes', () => {
       const full = toolHomes(tier, wf, slot)
       expect(toolHomes(tier, wf, slot, false)).toEqual(full)
       expect(Object.values(full)).not.toContain('drawer')
+    }
+  })
+
+  it('on MSK144 the waterfall has no title bar: the decode tools go where they go with no waterfall, and nothing else moves', () => {
+    expect(waterfallHasBar('MSK144')).toBe(false)
+    for (const mode of ['FT8', 'FT4', 'WSPR', 'Q65', undefined]) expect(waterfallHasBar(mode), String(mode)).toBe(true)
+    for (const tier of [...BOARD_TIERS, null]) for (const slot of [true, false]) for (const compact of [true, false]) {
+      const at = `${tier} ${slot} ${compact}`
+      expect(toolHomes(tier, WF, slot, compact, false), at).toEqual(toolHomes(tier, NO_WF, slot, compact))
+      expect(toolHomes(tier, WF, slot, compact, false).decode, at).not.toBe('waterfall')
+      // With a bar it is what it always was.
+      expect(toolHomes(tier, WF, slot, compact, true), at).toEqual(toolHomes(tier, WF, slot, compact))
     }
   })
 

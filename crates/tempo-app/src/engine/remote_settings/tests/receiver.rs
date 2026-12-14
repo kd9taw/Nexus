@@ -67,7 +67,8 @@ fn receiver_settings_match_native_across_digital_tiers_without_touching_tx_or_ot
                     settings(&native.engine)
                 );
                 // #101: WSPR holds the marker inside its 200 Hz sub-band, natively and remotely.
-                let want = if tier == Tier::Wspr {
+                // MSK144 holds it to the same span, WSJT-X's range for its Rx box in that mode.
+                let want = if matches!(tier, Tier::Wspr | Tier::Msk144) {
                     hz.clamp(1400.0, 1600.0)
                 } else {
                     hz

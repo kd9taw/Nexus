@@ -95,6 +95,7 @@
     "micGain": null,
     "monitor": null,
     "monitorGain": null,
+    "msk144FtolHz": 50,
     "nb": null,
     "nextSlotMs": null,
     "notch": null,

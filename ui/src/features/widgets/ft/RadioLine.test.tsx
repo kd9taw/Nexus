@@ -513,3 +513,107 @@ describe('a control the row clips is out of the keyboard’s reach while it is c
     expect(amt.textContent).not.toBe(before)
   })
 })
+
+// MSK144'S DECODE TOOLS ARE WSJT-X'S. In MSK144 WSJT-X shows the Rx box and F Tol and hides the Tx box
+// (WSJT-X 3.0.2 `widgets/mainwindow.cpp:11515`, `displayWidgets(nWidgets("1011111101…"))`: the second
+// widget, `TxFreqSpinBox`, is off; the third and fourth, `RxFreqSpinBox` and `sbFtol`, are on), holds Rx to
+// 1400–1600 Hz in steps of 10 (`:11494-11496`), and offers F Tol 20, 50, 100, 150 … 500 (`:11513`).
+describe('MSK144’s decode tools: Rx held to 1400–1600 and F Tol where Tx stands on the other modes', () => {
+  const onMsk = (ftol?: number) =>
+    act(() =>
+      publishFtSlices({
+        ...FULL_FT,
+        waterfall: { ...FULL_FT.waterfall, tier: 'MSK144' },
+        radio: { ...FULL_FT.radio, ...(ftol == null ? {} : { msk144FtolHz: ftol }) } as typeof FULL_FT.radio,
+      }),
+    )
+  const decode = () => within(lineEl()).getByRole('group', { name: DECODE() })
+  const FTOL = () => t('operate.header.msk144Ftol.aria')
+  const RX = () => t('operate.header.df.aria', { label: 'Rx' })
+  const TX = () => t('operate.header.df.aria', { label: 'Tx' })
+
+  it('on FT8 the tools are Rx and Tx, and there is no F Tol', () => {
+    line('xl')
+    expect(within(decode()).getByRole('spinbutton', { name: TX() })).toBeTruthy()
+    expect(within(decode()).queryByRole('combobox', { name: FTOL() })).toBeNull()
+    const rx = within(decode()).getByRole('spinbutton', { name: RX() }) as HTMLInputElement
+    expect([rx.min, rx.max, rx.step]).toEqual(['200', '4000', '1'])
+  })
+
+  it('on MSK144 F Tol stands in Tx’s place with WSJT-X’s values, at the default until one is set', () => {
+    line('xl')
+    onMsk()
+    expect(within(decode()).queryByRole('spinbutton', { name: TX() }), 'WSJT-X hides the Tx box in MSK144').toBeNull()
+    const ftol = within(decode()).getByRole('combobox', { name: FTOL() }) as HTMLSelectElement
+    expect([...ftol.options].map((o) => Number(o.value))).toEqual([20, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500])
+    expect(ftol.value, 'WSJT-X’s default').toBe('50')
+    onMsk(200)
+    expect((within(decode()).getByRole('combobox', { name: FTOL() }) as HTMLSelectElement).value).toBe('200')
+  })
+
+  it('choosing an F Tol makes the narrow call and hands the frame the snapshot it answers', async () => {
+    const api = await import('../../../api')
+    const after = { radio: { msk144FtolHz: 200 } } as never
+    vi.mocked(api.setMsk144Ftol).mockResolvedValue(after)
+    const onSnap = vi.fn()
+    line('xl', { onSnap })
+    onMsk()
+    fireEvent.change(within(decode()).getByRole('combobox', { name: FTOL() }), { target: { value: '200' } })
+    await act(async () => {})
+    expect(api.setMsk144Ftol).toHaveBeenCalledWith(200)
+    expect(onSnap).toHaveBeenCalledWith(after)
+  })
+
+  it('on MSK144 the Rx box is WSJT-X’s: 1400 to 1600 in steps of 10, and a typed value outside is held to the range', () => {
+    const onTune = vi.fn()
+    line('xl', { onTune })
+    onMsk()
+    const rx = within(decode()).getByRole('spinbutton', { name: RX() }) as HTMLInputElement
+    expect([rx.min, rx.max, rx.step]).toEqual(['1400', '1600', '10'])
+    fireEvent.focus(rx)
+    fireEvent.change(rx, { target: { value: '1900' } })
+    fireEvent.blur(rx)
+    expect(onTune).toHaveBeenLastCalledWith(1600, 'rx')
+    expect(rx.value).toBe('1600')
+    fireEvent.focus(rx)
+    fireEvent.change(rx, { target: { value: '900' } })
+    fireEvent.blur(rx)
+    expect(onTune).toHaveBeenLastCalledWith(1400, 'rx')
+  })
+
+  it('the row keeps its shape between FT8 and MSK144: one control in, one out', () => {
+    line('xl')
+    const shape = () => decode().querySelectorAll('button, select, input').length
+    const n = shape()
+    onMsk()
+    expect(shape()).toBe(n)
+  })
+
+  it('folded into More ▾ (a narrow frame with no waterfall) the same F Tol is a row of the menu', async () => {
+    line('md', {}, new Set(['radioLine']), false)
+    onMsk(100)
+    fireEvent.pointerDown(screen.getByRole('button', { name: t('radioLine.more.label') }), { button: 0, ctrlKey: false })
+    const menu = await screen.findByRole('menu')
+    const ftol = within(menu).getByRole('combobox', { name: FTOL() }) as HTMLSelectElement
+    expect(ftol.value).toBe('100')
+    expect(within(menu).queryByRole('spinbutton', { name: TX() })).toBeNull()
+  })
+})
+
+describe('on MSK144 at md, where the waterfall would hold the decode tools, they stand in More ▾ (the Fast Graph has no title bar)', () => {
+  const DECODE_NAME = () => t('radioLine.decodeTools.aria')
+  it('on FT8 at md with a waterfall they are not in More ▾; on MSK144 they are, F Tol with them', async () => {
+    line('md', {}, ON_BOARD, true)
+    fireEvent.pointerDown(lineEl().querySelector<HTMLElement>('.rl-more')!, { button: 0, ctrlKey: false })
+    let menu = await screen.findByRole('menu')
+    expect(within(menu).queryByRole('group', { name: DECODE_NAME() }), 'FT8: the waterfall’s title bar has them').toBeNull()
+    cleanup()
+    resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
+    line('md', {}, ON_BOARD, true)
+    act(() => publishFtSlices({ ...FULL_FT, waterfall: { ...FULL_FT.waterfall, tier: 'MSK144' } }))
+    fireEvent.pointerDown(lineEl().querySelector<HTMLElement>('.rl-more')!, { button: 0, ctrlKey: false })
+    menu = await screen.findByRole('menu')
+    expect(within(menu).getByRole('group', { name: DECODE_NAME() })).toBeTruthy()
+    expect(within(menu).getByRole('combobox', { name: t('operate.header.msk144Ftol.aria') })).toBeTruthy()
+  })
+})
