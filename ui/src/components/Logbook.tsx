@@ -545,7 +545,11 @@ export function Logbook({
       off()
     }
   }, [parkNameOn])
-  const gridTemplate = logGridTemplate(cols, colChoice, narrowWindow)
+  // The band column's room for a cross-band contact's two legs ("13cm ↑ / 3cm ↓"): on once the list on
+  // screen has drawn one, and kept for that list, so scrolling past one does not move the columns back
+  // and forth. Set below, where the rows are read; a list with none keeps today's widths exactly.
+  const [bandLegs, setBandLegs] = useState<{ list: string | null; on: boolean }>({ list: null, on: false })
+  const gridTemplate = logGridTemplate(cols, colChoice, narrowWindow, bandLegs.on)
   const tableMinW = logTableMinWidth(cols, colChoice)
   // The card docks where the window holds the table at its useful width AND the card at its least
   // (`.log-dock` min-width, DOCK_MIN_REM at this text size, with the panel's own edges): it never
@@ -1642,6 +1646,11 @@ export function Logbook({
       ? { q: page.rows[k], key: page.keys[k], ref: { id: page.keys[k], editKey: page.editKeys[k] } }
       : undefined
   }
+  const legsDrawn = virtualRows.some((v) => {
+    const row = rowAt(v.index)
+    return !!row && !!crossBandLegs(row.q)
+  })
+  if (bandLegs.list !== drawnList || (legsDrawn && !bandLegs.on)) setBandLegs({ list: drawnList, on: bandLegs.list === drawnList ? true : legsDrawn })
 
   /** Pick rows for "Export selected": one row toggles; a run (Shift) adds every row from the last
    *  one picked. A run is picked only once all of it has loaded — part of it would export less
