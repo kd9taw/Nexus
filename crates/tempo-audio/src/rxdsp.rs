@@ -267,8 +267,14 @@ impl RxDsp {
             self.window.drain(0..drop);
         }
         // With it, this tick's spectrum over 0–3 kHz: one column of the graph's frequency
-        // picture, off the same rolling window the waterfall row below is built from.
-        meters.push_fast_power(unix_ms, rms, fast_spectrum(&self.window));
+        // picture, off the same rolling window the waterfall row below is built from. Worked out
+        // only while a Fast Graph reads the feed; otherwise a dark column.
+        let spec = if meters.fast_spectrum_wanted() {
+            fast_spectrum(&self.window)
+        } else {
+            [0; FAST_SPEC_BINS]
+        };
+        meters.push_fast_power(unix_ms, rms, spec);
         if pcm.is_empty() {
             return false;
         }
@@ -575,6 +581,8 @@ mod tests {
             tap.publish_card(ring.clone(), 48_000);
             let (feed, meters) = (SpectrumFeed::default(), MeterFeed::default());
             let mut dsp = RxDsp::new();
+            // The Fast Graph is reading: its poll is what asks for the picture.
+            meters.fast_power_since(0);
             let audio = tone(48_000, hz, 48_000 / 4);
             for chunk in audio.chunks(960) {
                 ring.push_slice(chunk);
@@ -613,6 +621,41 @@ mod tests {
         dsp.tick(&tap, &feed, &meters);
         let quiet = meters.fast_power_since(0).pop().unwrap();
         assert!(quiet.spec.bytes().all(|b| b == b'0'), "silence is dark");
+    }
+
+    /// The picture is worked out only while a Fast Graph reads the feed: no screen draws it
+    /// unread, and it is an FFT every 20 ms in every mode. The power trace runs regardless, and
+    /// the first read turns the picture on from the next tick.
+    #[test]
+    fn the_fast_graph_picture_is_worked_out_only_while_something_reads_it() {
+        let tap = RxTap::new();
+        let ring = Arc::new(SpscRing::new(48_000));
+        tap.publish_card(ring.clone(), 48_000);
+        let (feed, meters) = (SpectrumFeed::default(), MeterFeed::default());
+        let mut dsp = RxDsp::new();
+        let audio = tone(48_000, 1_523.0, 48_000 / 4);
+        let mut chunks = audio.chunks(960);
+        for chunk in chunks.by_ref().take(6) {
+            ring.push_slice(chunk);
+            dsp.tick(&tap, &feed, &meters);
+        }
+        let unread = meters.fast_power_since(0);
+        assert_eq!(unread.len(), 6, "the power trace runs unread");
+        assert!(unread.iter().all(|s| s.rms > 0.1), "with the tone's power");
+        assert!(
+            unread.iter().all(|s| s.spec.bytes().all(|b| b == b'0')),
+            "no picture is worked out while nothing reads it"
+        );
+        // That read was the Fast Graph's: the picture follows.
+        for chunk in chunks.take(6) {
+            ring.push_slice(chunk);
+            dsp.tick(&tap, &feed, &meters);
+        }
+        let read = meters.fast_power_since(6);
+        assert!(
+            read.iter().all(|s| s.spec.bytes().any(|b| b != b'0')),
+            "the picture once something reads it"
+        );
     }
 
     #[test]

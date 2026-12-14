@@ -1489,6 +1489,9 @@ struct FastPowerRing {
     /// same tick's audio over 0–3 kHz ([`FAST_SPEC_BINS`]): the Fast Graph's frequency picture.
     buf: std::collections::VecDeque<(u64, u64, f32, [u8; FAST_SPEC_BINS])>,
     next_seq: u64,
+    /// When the feed was last read ([`MeterFeed::fast_power_since`]): the spectrum is worked out
+    /// only while a Fast Graph polls ([`MeterFeed::fast_spectrum_wanted`]).
+    read_at: Option<Instant>,
 }
 
 /// Bins in a Fast Graph spectrum, over [`FAST_SPEC_HI_HZ`]: WSJT-X's own picture is 64 rows over
@@ -1503,12 +1506,16 @@ impl Default for FastPowerRing {
         Self {
             buf: std::collections::VecDeque::with_capacity(Self::DEPTH),
             next_seq: 0,
+            read_at: None,
         }
     }
 }
 
 impl FastPowerRing {
     const DEPTH: usize = 3200;
+    /// How long a read keeps the spectrum worked out: many times the Fast Graph's 100 ms poll,
+    /// with room for one relayed over Remote.
+    const READ_TTL: Duration = Duration::from_secs(3);
 }
 
 /// One Fast Graph power sample on the wire (`get_fast_power`).
@@ -1584,10 +1591,14 @@ impl MeterFeed {
 
     /// Samples with sequence >= `since` — the Fast Graph's poll delta. A `since` older than
     /// the ring answers from the ring's start (the caller sees the gap in the sequences).
+    ///
+    /// A read is also the Fast Graph's standing request for the spectrum
+    /// ([`MeterFeed::fast_spectrum_wanted`]).
     pub fn fast_power_since(&self, since: u64) -> Vec<FastPowerSample> {
-        let Ok(g) = self.fast.lock() else {
+        let Ok(mut g) = self.fast.lock() else {
             return Vec::new();
         };
+        g.read_at = Some(Instant::now());
         g.buf
             .iter()
             .filter(|(seq, ..)| *seq >= since)
@@ -1598,6 +1609,26 @@ impl MeterFeed {
                 spec: spec.iter().map(|b| format!("{b:02x}")).collect(),
             })
             .collect()
+    }
+
+    /// Whether a sample's spectrum is worth working out: the feed was read in the last
+    /// [`FastPowerRing::READ_TTL`]. Only the Fast Graph reads it, and only MSK144 shows one, so
+    /// in every other mode the rx-dsp thread pushes a dark column instead of an FFT every 20 ms.
+    pub fn fast_spectrum_wanted(&self) -> bool {
+        self.fast.lock().is_ok_and(|g| {
+            g.read_at
+                .is_some_and(|at| at.elapsed() < FastPowerRing::READ_TTL)
+        })
+    }
+
+    /// Test-only: age the last read of the Fast Graph feed.
+    #[cfg(test)]
+    pub fn backdate_fast_read_for_test(&self, by: Duration) {
+        if let Ok(mut g) = self.fast.lock() {
+            if let Some(at) = g.read_at.as_mut() {
+                *at = Instant::now() - by;
+            }
+        }
     }
 
     /// Store the CAT S-meter (dB rel S9), `None` = no reading (unsupported rig / dead link).
@@ -73742,6 +73773,22 @@ mod tests {
     }
 
     /// The Fast Graph's data contract: raw samples, monotonic sequence, delta polling.
+    /// The Fast Graph's poll is its standing request for the spectrum: none before the first
+    /// read, one for a few seconds after each, and none once the polling stops.
+    #[test]
+    fn the_fast_graph_spectrum_is_wanted_only_while_the_feed_is_read() {
+        let m = MeterFeed::default();
+        assert!(!m.fast_spectrum_wanted(), "never read: not wanted");
+        m.fast_power_since(0);
+        assert!(m.fast_spectrum_wanted(), "just read: wanted");
+        m.backdate_fast_read_for_test(Duration::from_secs(2));
+        assert!(m.fast_spectrum_wanted(), "a slow relayed poll still counts");
+        m.backdate_fast_read_for_test(Duration::from_secs(4));
+        assert!(!m.fast_spectrum_wanted(), "the graph went away: not wanted");
+        m.fast_power_since(0);
+        assert!(m.fast_spectrum_wanted(), "it came back");
+    }
+
     #[test]
     fn the_fast_power_ring_serves_deltas_and_keeps_raw_rms() {
         let m = MeterFeed::default();
