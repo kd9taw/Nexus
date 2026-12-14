@@ -9632,6 +9632,13 @@ select optgroup {
   background: color-mix(in srgb, var(--raw-000000) 55%, transparent);
   backdrop-filter: blur(2px);
 }
+/* The prompt to log leaves the screen behind it in plain sight (#661): the operator keeps reading the
+   decodes and the band activity while logging. The backdrop still covers the window, so the prompt
+   stays modal; it is only see-through. Every other dialog on this backdrop keeps its dim and blur. */
+.logconfirm-backdrop.log-prompt-backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
 /* The card and its edge handle (#551). The card scrolls; the frame round it does not, so the handle
    stays on the card's edge however far it is scrolled. */
 .logconfirm-frame {
