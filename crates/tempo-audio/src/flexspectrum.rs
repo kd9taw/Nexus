@@ -550,12 +550,14 @@ fn route_meters(
         if let Some(db) = smeter {
             e.observe_rig_smeter(db);
         }
-        // ⚠️ THE TRANSMIT METERS ONLY WHILE ON THE AIR (#665). The radio streams them keyed or
-        // not, and the engine takes them on the Hamlib poll's contract, read only while keyed: a
-        // resting FWDPWR (a few milliwatts, never zero once out of dBm) after the unkey started a
-        // new over and the contact logged ~0 W, and refilled the bars the unkey had blanked. The
-        // engine's own on-air state decides, as it does for the pan's span.
-        if (swr.is_some() || alc.is_some() || po_w.is_some()) && e.on_air() {
+        // ⚠️ THE TRANSMIT METERS ONLY WHILE THE RADIO LOOP SAYS KEYED (#665). The radio streams
+        // them keyed or not, and the engine takes them on the CAT poll's contract, read only while
+        // keyed: a resting FWDPWR (a few milliwatts, never zero once out of dBm) after the unkey
+        // started a new over and the contact logged ~0 W, and refilled the bars the unkey had
+        // blanked. The loop's own keyed state decides ([`Engine::loop_keyed`]), the one its poll
+        // reads under and blanks the bars at the fall of: never `on_air`, whose slot flag stays up
+        // to the end of an FT slot, seconds past the over.
+        if (swr.is_some() || alc.is_some() || po_w.is_some()) && e.loop_keyed() {
             e.observe_rig_tx_meters(swr, alc, po_w, None);
         }
         if let Some(c) = pa_temp_c {
@@ -1207,25 +1209,17 @@ mod tests {
         assert_eq!(bus.smeter_db(), Some(20));
     }
 
-    /// THE LOGGED POWER IS THE OVER'S, NOT THE READING AFTER IT (#665, a FLEX-8400 logging 0 W).
-    ///
-    /// The radio streams its `FWDPWR` meter all the time, keyed or not, and a dBm figure is never
-    /// zero in watts: at rest it is a few milliwatts. The engine takes transmit meters on the
-    /// contract that they are read only while keyed (the Hamlib poll's rule), so a resting reading
-    /// after the unkey started a new over of ~0 W and the contact logged `0`. Here an over at
-    /// 47 dBm (50 W) is followed, after the unkey, by the radio's resting 10 dBm: the contact logs
-    /// 50 W and the bars the unkey blanked stay blank. The control: while keyed, the same stream's
-    /// readings do reach the engine.
-    #[test]
-    fn a_flex_logs_the_power_of_its_over_not_the_resting_meter_after_the_unkey() {
-        use tempo_app::test_util::StoredLog;
+    type MeterTable = Arc<Mutex<HashMap<u16, MeterDef>>>;
+
+    /// A Flex's forward-power meter (`FWDPWR`, dBm, meter 12) on an engine with no Station power to
+    /// fall back on: the engine, the meter feed and the meter table.
+    fn fwdpwr_scene() -> (Arc<Mutex<Engine>>, MeterFeed, MeterTable) {
         let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
         assert_eq!(
             engine.lock().unwrap().settings().station_power_w,
             None,
             "precondition: no Station power to fall back on"
         );
-        let bus = MeterFeed::default();
         let meters = Arc::new(Mutex::new(HashMap::new()));
         meters.lock().unwrap().insert(
             12,
@@ -1237,28 +1231,18 @@ mod tests {
                 num: None,
             },
         );
-        let fwd = |dbm: i16| [(12u16, dbm * 128)];
+        (engine, MeterFeed::default(), meters)
+    }
 
-        engine.lock().unwrap().observe_rig_ptt(true);
-        for dbm in [46, 47, 47] {
-            route_meters(&engine, &bus, &meters, &fwd(dbm), 14_074_000, Some(0));
-        }
-        let keyed_po = engine.lock().unwrap().snapshot().radio.tx_po_w;
-        assert!(
-            keyed_po.is_some_and(|w| (w - 50.1).abs() < 0.1),
-            "control: keyed, the stream's forward power reaches the engine ({keyed_po:?})"
-        );
+    /// One frame of that meter at `dbm`.
+    fn fwd(dbm: i16) -> [(u16, i16); 1] {
+        [(12u16, dbm * 128)]
+    }
 
-        {
-            let mut e = engine.lock().unwrap();
-            e.observe_rig_ptt(false);
-            e.clear_rig_tx_meters();
-        }
-        for _ in 0..3 {
-            route_meters(&engine, &bus, &meters, &fwd(10), 14_074_000, Some(0));
-        }
-
-        // Made just now: the log stamps the station's power only on a fresh contact.
+    /// The power a contact made just now logs (the log stamps the station's power only on a fresh
+    /// contact).
+    fn logged_power(engine: &Arc<Mutex<Engine>>) -> Option<f64> {
+        use tempo_app::test_util::StoredLog;
         let mut q = tempo_core::logbook::parse_adif(
             "<CALL:4>W1AW<BAND:3>20m<FREQ:9>14.074000<MODE:3>FT8<QSO_DATE:8>20260910\
              <TIME_ON:6>120000<EOR>",
@@ -1269,11 +1253,79 @@ mod tests {
             .unwrap()
             .as_secs();
         engine.lock().unwrap().log_qso(q);
-        let log = engine.stored_log();
+        engine
+            .stored_log()
+            .iter()
+            .find(|r| r.call == "W1AW")
+            .and_then(|r| r.tx_power)
+    }
+
+    /// An over at 47 dBm (50 W) while the radio loop says keyed, the loop's unkey (its keyed state
+    /// falls, then it blanks the meters), and the radio's resting 10 dBm after it. `at_the_radio`:
+    /// the over is keyed at the radio, and the loop's PTT read rises and falls with its word.
+    fn an_over_then_the_resting_meter(
+        engine: &Arc<Mutex<Engine>>,
+        bus: &MeterFeed,
+        meters: &MeterTable,
+        at_the_radio: bool,
+    ) {
+        {
+            let mut e = engine.lock().unwrap();
+            if at_the_radio {
+                e.observe_rig_ptt(true);
+            }
+            e.observe_loop_keyed(true);
+        }
+        for dbm in [46, 47, 47] {
+            route_meters(engine, bus, meters, &fwd(dbm), 14_074_000, Some(0));
+        }
+        let keyed_po = engine.lock().unwrap().snapshot().radio.tx_po_w;
+        assert!(
+            keyed_po.is_some_and(|w| (w - 50.1).abs() < 0.1),
+            "control: keyed, the stream's forward power reaches the engine ({keyed_po:?})"
+        );
+        {
+            let mut e = engine.lock().unwrap();
+            if at_the_radio {
+                e.observe_rig_ptt(false);
+            }
+            e.observe_loop_keyed(false);
+            e.clear_rig_tx_meters();
+        }
+        for _ in 0..3 {
+            route_meters(engine, bus, meters, &fwd(10), 14_074_000, Some(0));
+        }
+    }
+
+    /// THE LOGGED POWER IS THE OVER'S, NOT THE READING AFTER IT: AN FT8 OVER (#665, a FLEX-8400
+    /// logging 0 W).
+    ///
+    /// The radio streams its `FWDPWR` meter all the time, keyed or not, and a dBm figure is never
+    /// zero in watts: at rest it is a few milliwatts. The engine takes transmit meters on the
+    /// contract that they are read only while keyed (the CAT poll's rule), so a resting reading
+    /// after the unkey started a new over of ~0 W and the contact logged `0`. FT8 is the shape a
+    /// gate on [`Engine::on_air`] missed: the slot flag it reads stays up to the end of the slot,
+    /// seconds after the radio loop has ended the over and blanked the meters, so the resting
+    /// reading in that tail still started a new over. The contact logs the over's 50 W, and the
+    /// bars the unkey blanked stay blank.
+    #[test]
+    fn a_flex_ft8_over_logs_its_power_not_the_resting_meter_in_the_rest_of_its_slot() {
+        let (engine, bus, meters) = fwdpwr_scene();
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_tier(tempo_app::dto::Tier::Ft8);
+            e.set_tx_enabled(true);
+            e.broadcast("CQ W9XYZ EN37");
+            let own = u64::from(!e.tx_even());
+            assert!(e.plan_tx(own).is_some(), "premise: the CQ over is planned");
+        }
+        an_over_then_the_resting_meter(&engine, &bus, &meters, false);
+        assert!(
+            engine.lock().unwrap().on_air(),
+            "premise: the slot flag outlasts the over the loop has ended"
+        );
         assert_eq!(
-            log.iter()
-                .find(|r| r.call == "W1AW")
-                .and_then(|r| r.tx_power),
+            logged_power(&engine),
             Some(50.0),
             "the contact logs the over's 50 W, not the resting meter's 0"
         );
@@ -1281,6 +1333,48 @@ mod tests {
             engine.lock().unwrap().snapshot().radio.tx_po_w,
             None,
             "unkeyed, the resting meter does not refill the bars the unkey blanked"
+        );
+    }
+
+    /// The same for an over keyed at the radio (its mic), seen by the radio loop's PTT read: the
+    /// loop's keyed state rises and falls with that read, and the resting meter after it is not the
+    /// contact's power.
+    #[test]
+    fn a_flex_logs_the_power_of_its_over_not_the_resting_meter_after_the_unkey() {
+        let (engine, bus, meters) = fwdpwr_scene();
+        an_over_then_the_resting_meter(&engine, &bus, &meters, true);
+        assert_eq!(
+            logged_power(&engine),
+            Some(50.0),
+            "the contact logs the over's 50 W, not the resting meter's 0"
+        );
+        assert_eq!(
+            engine.lock().unwrap().snapshot().radio.tx_po_w,
+            None,
+            "unkeyed, the resting meter does not refill the bars the unkey blanked"
+        );
+    }
+
+    /// The control for every other radio: the CAT poll's readings reach the engine as before. The
+    /// gate is the Flex stream's alone; the poll reads only while keyed by its own rule, and the
+    /// engine takes what it is given.
+    #[test]
+    fn the_cat_polls_transmit_meters_are_not_gated_on_the_loops_keyed_word() {
+        let (engine, _, _) = fwdpwr_scene();
+        let mut e = engine.lock().unwrap();
+        assert!(!e.loop_keyed(), "premise: the loop has said nothing");
+        e.observe_rig_tx_meters(Some(1.3), Some(0.2), Some(40.0), None);
+        let radio = e.snapshot().radio;
+        assert_eq!(
+            (radio.tx_swr, radio.tx_po_w),
+            (Some(1.3), Some(40.0)),
+            "the poll's reading shows"
+        );
+        drop(e);
+        assert_eq!(
+            logged_power(&engine),
+            Some(40.0),
+            "and is the contact's power"
         );
     }
 
