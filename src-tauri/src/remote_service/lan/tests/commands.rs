@@ -15,7 +15,8 @@ const SLOW: [&str; 2] = ["ask_log", "search_parks"];
 
 /// The app's own handler as a test stands it in. It records each call it runs, in order; holds
 /// the [`SLOW`] ones while the test holds them; answers `get_snapshot` with a count of its calls,
-/// `get_settings` with a fixed copy, `dxcc_entity_names` with 200 KB; and echoes anything else.
+/// `get_settings` with a fixed copy, `dxcc_entity_names` with 200 KB, `get_ota_spots` with
+/// SOTAwatch's retirement error; and echoes anything else.
 #[derive(Clone)]
 pub(super) struct App {
     ran: Arc<Mutex<Vec<(String, Value)>>>,
@@ -78,6 +79,9 @@ impl App {
                 }),
                 "get_settings" => json!({"settings":"as read"}),
                 "dxcc_entity_names" => json!("x".repeat(200_000)),
+                "get_ota_spots" => {
+                    return answer(Err(propagation::pota::SOTA_SPOTS_RETIRED.to_string()))
+                }
                 _ => json!({"ran": cmd, "args": args}),
             };
             answer(Ok(value))
