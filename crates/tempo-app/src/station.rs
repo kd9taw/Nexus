@@ -4476,7 +4476,11 @@ impl StationCore {
                 }
             }
             let taken = upload.retry_after_unix != 0;
-            for p in self.pending_uploads.iter_mut().filter(|p| p.rec.id == Some(id)) {
+            for p in self
+                .pending_uploads
+                .iter_mut()
+                .filter(|p| p.rec.id == Some(id))
+            {
                 let both = p.legs & upload.legs;
                 if taken && p.retry_after_unix == 0 && p.attempts == 0 {
                     p.legs &= !both;

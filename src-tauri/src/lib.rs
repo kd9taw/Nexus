@@ -50893,7 +50893,10 @@ fn keys_allowed_again(
     }
     // Said once, as the service goes off: how many wait for it, and that they are kept.
     for (leg, service) in KEYRING_SERVICES {
-        let n = parked_now.iter().filter(|(_, legs)| legs & leg != 0).count();
+        let n = parked_now
+            .iter()
+            .filter(|(_, legs)| legs & leg != 0)
+            .count();
         if n != 0 {
             conn_log(
                 service,
@@ -88398,7 +88401,10 @@ mod keyring_locked_tests {
             s.wrl_upload = true;
             e.apply_settings(s);
             let engine: SharedEngine = std::sync::Arc::new(Mutex::new(e));
-            with_thread_keyring(&[(EQSL_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+            with_thread_keyring(&[
+                (EQSL_KEYCHAIN_USER, None),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
             count_sends();
             let (mut gate, flags) = (KeyringWait::default(), Flags::default());
             let mut now = start;
@@ -88415,7 +88421,10 @@ mod keyring_locked_tests {
                 .filter(|p| p.legs & legs::EQSL != 0)
                 .count();
             assert_eq!(sends_to(legs::EQSL).0, 0, "premise: none reached eQSL");
-            set_thread_keyring(&[(EQSL_KEYCHAIN_USER, Some(FAKE_KEY)), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+            set_thread_keyring(&[
+                (EQSL_KEYCHAIN_USER, Some(FAKE_KEY)),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
             allow_key_again_in(legs::EQSL, &flags.keys, &flags.keyring);
             // What the save's sweep picks: the contacts the log shows unsent to eQSL.
             let picked = {
@@ -88439,10 +88448,20 @@ mod keyring_locked_tests {
                 worker_tick(&engine, &mut gate, &flags, (true, false, true), false, now);
                 now += 2;
             }
-            results.push((save, held, picked, swept, sends_to(legs::EQSL), owing(&engine).len()));
+            results.push((
+                save,
+                held,
+                picked,
+                swept,
+                sends_to(legs::EQSL),
+                owing(&engine).len(),
+            ));
             stop_sending();
         }
-        assert!(results[1].2 > 0, "premise: the save's sweep picks contacts: {results:?}");
+        assert!(
+            results[1].2 > 0,
+            "premise: the save's sweep picks contacts: {results:?}"
+        );
         let held = results[0].1;
         assert!(
             results.iter().all(|r| r.4 == (held, 1) && r.5 == 0),
@@ -88492,7 +88511,8 @@ mod keyring_locked_tests {
             },
             |_, _| (),
         );
-        made.expect("premise: corrected").expect("premise: corrected");
+        made.expect("premise: corrected")
+            .expect("premise: corrected");
     }
 
     /// ⭐ A call corrected in the Logbook while its upload waits is sent only as corrected, to
@@ -88502,23 +88522,52 @@ mod keyring_locked_tests {
     fn a_call_corrected_while_its_upload_waits_goes_only_as_corrected() {
         use tempo_app::engine::upload_legs as legs;
         let sent = |call: &str, leg: u8| {
-            SENDS.with(|s| s.borrow().iter().filter(|(c, l)| c == call && *l == leg).count())
+            SENDS.with(|s| {
+                s.borrow()
+                    .iter()
+                    .filter(|(c, l)| c == call && *l == leg)
+                    .count()
+            })
         };
         // A key no longer asked for, after a day of refusals.
         let start = near_real_clock(26 * 3600);
         let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
-        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+        with_thread_keyring(&[
+            (HRDLOG_KEYCHAIN_USER, None),
+            (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ]);
         count_sends();
         let (mut gate, flags) = (KeyringWait::default(), Flags::default());
         let mut now = start;
         log_contact(&engine, 1);
-        ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 26 * 3600);
+        ticks(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, true, true),
+            &mut now,
+            26 * 3600,
+        );
         assert_eq!(gate.stopped, legs::HRDLOG, "premise: no longer asked for");
-        assert_eq!(sent("K0001", legs::WRL), 1, "premise: WRL had the busted call");
+        assert_eq!(
+            sent("K0001", legs::WRL),
+            1,
+            "premise: WRL had the busted call"
+        );
         correct_call(&engine, "K0001", "K9FIX");
-        set_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+        set_thread_keyring(&[
+            (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+            (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ]);
         allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
-        ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 3 * 3600);
+        ticks(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, true, true),
+            &mut now,
+            3 * 3600,
+        );
         let stopped = [
             sent("K0001", legs::HRDLOG),
             sent("K9FIX", legs::HRDLOG),
@@ -88533,14 +88582,45 @@ mod keyring_locked_tests {
         let (mut gate, flags) = (KeyringWait::default(), Flags::default());
         let mut now = start;
         log_contact(&engine, 2);
-        ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 10);
+        ticks(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, true, true),
+            &mut now,
+            10,
+        );
         allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
-        ticks(&engine, &mut gate, &flags, (false, false, true), &mut now, 10);
+        ticks(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, false, true),
+            &mut now,
+            10,
+        );
         correct_call(&engine, "K0002", "K9FIY");
-        set_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
-        ticks(&engine, &mut gate, &flags, (false, false, true), &mut now, 600);
+        set_thread_keyring(&[
+            (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+            (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ]);
+        ticks(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, false, true),
+            &mut now,
+            600,
+        );
         allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
-        ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 3600);
+        ticks(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, true, true),
+            &mut now,
+            3600,
+        );
         let off = [
             sent("K0002", legs::HRDLOG),
             sent("K9FIY", legs::HRDLOG),
@@ -88565,7 +88645,10 @@ mod keyring_locked_tests {
         let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
         log_contact(&engine, 3);
         // In the worker's hand, off the lock.
-        let held = engine_lock(&engine).take_pending_uploads().pop().expect("queued");
+        let held = engine_lock(&engine)
+            .take_pending_uploads()
+            .pop()
+            .expect("queued");
         correct(&engine, &held.rec, "K9FIZ");
         // Its key's wait: back on the queue for HRDLog.net alone, due in a minute.
         let due = 1_792_324_860;
@@ -88577,11 +88660,20 @@ mod keyring_locked_tests {
             tempo_app::engine::UploadOrigin::Live,
         );
         let q = owing(&engine);
-        let calls: Vec<_> = q.iter().map(|p| (p.rec.call.clone(), p.legs, p.retry_after_unix)).collect();
-        assert!(q.iter().all(|p| p.rec.call == "K9FIZ"), "only as corrected: {calls:?}");
+        let calls: Vec<_> = q
+            .iter()
+            .map(|p| (p.rec.call.clone(), p.legs, p.retry_after_unix))
+            .collect();
+        assert!(
+            q.iter().all(|p| p.rec.call == "K9FIZ"),
+            "only as corrected: {calls:?}"
+        );
         let hrdlog: Vec<_> = q.iter().filter(|p| p.legs & legs::HRDLOG != 0).collect();
         assert_eq!(hrdlog.len(), 1, "HRDLog.net owed once: {calls:?}");
-        assert_eq!(hrdlog[0].retry_after_unix, due, "keeping its wait: {calls:?}");
+        assert_eq!(
+            hrdlog[0].retry_after_unix, due,
+            "keeping its wait: {calls:?}"
+        );
         assert_eq!(
             q.iter().fold(0, |m, p| m | p.legs),
             legs::ALL,
@@ -88603,19 +88695,37 @@ mod keyring_locked_tests {
         let mut said = Vec::new();
         for waiting in [true, false] {
             let start = near_real_clock(3600);
-            let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+            let engine: SharedEngine =
+                std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
             let hrdlog = if waiting { None } else { Some(FAKE_KEY) };
-            with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, hrdlog), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+            with_thread_keyring(&[
+                (HRDLOG_KEYCHAIN_USER, hrdlog),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
             count_sends();
             let (mut gate, flags) = (KeyringWait::default(), Flags::default());
             let mut now = start;
             for n in 1..=3 {
                 log_contact(&engine, n);
             }
-            ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 10);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                10,
+            );
             CONN_SEEN.with(|s| *s.borrow_mut() = Some(Vec::new()));
             allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
-            ticks(&engine, &mut gate, &flags, (false, false, true), &mut now, 600);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, false, true),
+                &mut now,
+                600,
+            );
             said.push(
                 conn_lines()
                     .into_iter()
@@ -88643,7 +88753,8 @@ mod keyring_locked_tests {
         let start = near_real_clock(0);
         let mut results = Vec::new();
         for restart in [false, true] {
-            let dir = std::env::temp_dir().join(format!("kr10-held-{}-{restart}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("kr10-held-{}-{restart}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join("contest_held_uploads.json");
@@ -88664,7 +88775,10 @@ mod keyring_locked_tests {
                 s.fd_section = "WI".into();
                 e.apply_settings(s);
             };
-            with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+            with_thread_keyring(&[
+                (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
             count_sends();
             let mut engine = launch(&path, true);
             {
@@ -88690,25 +88804,57 @@ mod keyring_locked_tests {
             // HRDLog.net switched off: its contacts wait, World Radio League's go on.
             allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
             engine_lock(&engine).set_hrdlog_upload(false);
-            ticks(&engine, &mut gate, &flags, (false, false, true), &mut now, 300);
-            assert!(path.exists(), "premise: the held file still owes HRDLog.net");
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, false, true),
+                &mut now,
+                300,
+            );
+            assert!(
+                path.exists(),
+                "premise: the held file still owes HRDLog.net"
+            );
             if restart {
                 drop(engine);
                 engine = launch(&path, false);
                 gate = KeyringWait::default();
                 flags = Flags::default();
             }
-            ticks(&engine, &mut gate, &flags, (false, false, true), &mut now, 600);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, false, true),
+                &mut now,
+                600,
+            );
             allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
             engine_lock(&engine).set_hrdlog_upload(true);
-            ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 3600);
-            results.push((restart, sends_to(legs::HRDLOG), sends_to(legs::WRL), path.exists()));
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                3600,
+            );
+            results.push((
+                restart,
+                sends_to(legs::HRDLOG),
+                sends_to(legs::WRL),
+                path.exists(),
+            ));
             stop_sending();
             let _ = std::fs::remove_dir_all(&dir);
         }
         assert_eq!(
             results,
-            vec![(false, (5, 1), (5, 1), false), (true, (5, 1), (5, 1), false)],
+            vec![
+                (false, (5, 1), (5, 1), false),
+                (true, (5, 1), (5, 1), false)
+            ],
             "(restart, HRDLog.net sent, WRL sent, the held file still there)"
         );
     }
