@@ -3800,6 +3800,10 @@ struct ContestHeldFile {
     /// ([`ContestHeld::parked`]), in the same order; absent reads as none.
     #[serde(default)]
     parked: Vec<u8>,
+    /// Which contacts were already handed to the upload queue ([`ContestHeld::released`]), in the
+    /// same order; absent reads as none.
+    #[serde(default)]
+    released: Vec<bool>,
 }
 
 /// Version 2 added [`upload_legs::DXKEEPER`] to `owed`; [`contest_held_from_json`] reads version 1.
@@ -3830,6 +3834,7 @@ fn contest_held_to_json(held: &[ContestHeld]) -> std::io::Result<String> {
         aside: held.iter().map(|h| h.dxkeeper_aside).collect(),
         peer: held.iter().map(|h| h.peer.clone()).collect(),
         parked: held.iter().map(|h| h.parked).collect(),
+        released: held.iter().map(|h| h.released).collect(),
     };
     serde_json::to_string(&file).map_err(std::io::Error::other)
 }
@@ -3860,6 +3865,7 @@ fn contest_held_from_json(text: &str) -> Result<Vec<ContestHeld>, String> {
     let mut aside = file.aside.into_iter();
     let mut peer = file.peer.into_iter();
     let mut parked = file.parked.into_iter();
+    let mut released = file.released.into_iter();
     Ok(held
         .into_iter()
         .zip(file.owed)
@@ -3870,7 +3876,7 @@ fn contest_held_from_json(text: &str) -> Result<Vec<ContestHeld>, String> {
             } else {
                 owed
             },
-            released: false,
+            released: released.next().unwrap_or(false),
             parked: parked.next().unwrap_or(0),
             dxkeeper_waiting: false,
             dxkeeper_aside: aside.next().unwrap_or(false),
@@ -21125,10 +21131,18 @@ impl Engine {
 
     /// Hand the held contacts of `peer` (`None`: this computer's own) to the upload queue.
     pub(crate) fn release_held_for(&mut self, peer: Option<&str>) {
-        for held in self
+        self.release_held(|_, h| h.peer.as_deref() == peer);
+    }
+
+    /// Hand the held contacts `pick` chooses by place and contact, and not yet handed over, to the
+    /// upload queue.
+    fn release_held(&mut self, pick: impl Fn(usize, &ContestHeld) -> bool) {
+        let mut any = false;
+        for (_, held) in self
             .contest_held_uploads
             .iter_mut()
-            .filter(|h| !h.released && h.peer.as_deref() == peer)
+            .enumerate()
+            .filter(|(i, h)| !h.released && pick(*i, h))
         {
             let aside = if held.dxkeeper_aside {
                 upload_legs::DXKEEPER
@@ -21153,6 +21167,11 @@ impl Engine {
                 UploadOrigin::CatchUp,
             );
             held.released = true;
+            any = true;
+        }
+        // Kept in the file: a launch during the next contest does not hold them again.
+        if any {
+            self.persist_contest_held_uploads();
         }
     }
 
@@ -21220,6 +21239,12 @@ impl Engine {
         ) else {
             return;
         };
+        // One the last run had already handed to the upload queue goes again now, whatever the
+        // switch says: the contest that held it is over, and the next one does not hold it again.
+        let again: Vec<bool> = held
+            .iter_mut()
+            .map(|h| std::mem::take(&mut h.released))
+            .collect();
         // Owing DXKeeper alone, it has had its services and was waiting when the last run ended. It
         // waits now, not on the upload queue, whose cap and catch-up pacing are for the services.
         for h in held.iter_mut().filter(|h| h.owed == upload_legs::DXKEEPER) {
@@ -21228,9 +21253,8 @@ impl Engine {
         }
         held.append(&mut self.contest_held_uploads);
         self.contest_held_uploads = held;
-        if !self.settings.fd_active {
-            self.release_contest_uploads();
-        }
+        let off = !self.settings.fd_active;
+        self.release_held(|i, h| (off && h.peer.is_none()) || again.get(i) == Some(&true));
     }
 
     /// Write the held list to its file, or remove the file when nothing is held: temp file,

@@ -89353,6 +89353,144 @@ mod keyring_locked_tests {
         );
     }
 
+    /// ⭐ A contact a contest released, still waiting to upload when Nexus restarts during the next
+    /// contest, keeps waiting for a service switched off meanwhile, and goes once it is on: the
+    /// restart does not hold it again for that contest, to be judged by the switches when it ends.
+    /// CONTROL: no restart.
+    #[test]
+    fn a_released_contest_contact_waiting_through_a_restart_in_the_next_contest_keeps_its_services()
+    {
+        use tempo_app::engine::upload_legs as legs;
+        let start = near_real_clock(0);
+        let sent = |leg: u8| SENDS.with(|s| s.borrow().iter().filter(|(_, l)| *l == leg).count());
+        let mut results = Vec::new();
+        for restart in [false, true] {
+            let dir = std::env::temp_dir()
+                .join(format!("kr12-released-{}-{restart}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("contest_held_uploads.json");
+            let contest = |on: bool, s: &mut Settings| {
+                s.fd_active = on;
+                s.fd_class = "3A".into();
+                s.fd_section = "WI".into();
+            };
+            let launch = |path: &std::path::Path, in_contest: bool| -> SharedEngine {
+                let mut e = Engine::new("W9XYZ", "EN61", 0);
+                let mut s = e.settings().clone();
+                s.hrdlog_upload = true;
+                s.wrl_upload = true;
+                contest(in_contest, &mut s);
+                e.apply_settings(s);
+                e.set_contest_held_uploads_path(path.to_path_buf());
+                e.restore_contest_held_uploads(start);
+                std::sync::Arc::new(Mutex::new(e))
+            };
+            let switch_contest = |on: bool, engine: &SharedEngine| {
+                let mut e = engine_lock(engine);
+                let mut s = e.settings().clone();
+                contest(on, &mut s);
+                e.apply_settings(s);
+            };
+            // The keyring locked: the released contacts wait.
+            with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, None)]);
+            count_sends();
+            let mut engine = launch(&path, false);
+            switch_contest(true, &engine);
+            {
+                let mut e = engine_lock(&engine);
+                e.set_mode("fieldday-sp").unwrap();
+                for n in 1..=2 {
+                    e.log_qso(
+                        tempo_core::logbook::parse_adif(&format!(
+                            "<CALL:5>K000{n}<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>"
+                        ))
+                        .pop()
+                        .unwrap(),
+                    );
+                }
+                assert!(e.take_pending_uploads().is_empty(), "premise: held");
+            }
+            switch_contest(false, &engine);
+            let (mut gate, mut flags) = (KeyringWait::default(), Flags::default());
+            let mut now = start;
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                60,
+            );
+            assert_eq!(owing(&engine).len(), 2, "premise: released, waiting");
+            // The next contest starts, and Nexus is restarted during it.
+            switch_contest(true, &engine);
+            if restart {
+                drop(engine);
+                engine = launch(&path, true);
+                gate = KeyringWait::default();
+                flags = Flags::default();
+            }
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                60,
+            );
+            // HRDLog.net switched off while they wait; then the contest ends and the keyring opens.
+            allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            engine_lock(&engine).set_hrdlog_upload(false);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, false, true),
+                &mut now,
+                60,
+            );
+            switch_contest(false, &engine);
+            set_thread_keyring(&[
+                (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, false, true),
+                &mut now,
+                2 * 3600,
+            );
+            let before_on = sent(legs::HRDLOG);
+            allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            engine_lock(&engine).set_hrdlog_upload(true);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                3600,
+            );
+            results.push((
+                restart,
+                before_on,
+                sent(legs::HRDLOG),
+                sent(legs::WRL),
+                owing(&engine).len(),
+            ));
+            stop_sending();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert_eq!(
+            results,
+            vec![(false, 0, 2, 2, 0), (true, 0, 2, 2, 0)],
+            "(restart, HRDLog.net sent while off, HRDLog.net sent, WRL sent, left)"
+        );
+    }
+
     /// ⭐ A contact contest mode held, whose call is corrected while it still waits for a service,
     /// goes out as corrected, and a restart after that never sends the busted call: the correction's
     /// re-send owes every service, so the held list no longer keeps the copy under the old call.
