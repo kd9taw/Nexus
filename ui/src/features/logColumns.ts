@@ -40,6 +40,8 @@ export interface LogColumn {
   track: string
   /** The track in the fitted narrow table (`sm`/`xs`), where it differs. */
   narrowTrack?: string
+  /** The track while the list shows a cross-band contact (the band column only): room for both legs. */
+  legsTrack?: string
   /** The narrowest a drag may make it, in px. */
   minPx: number
   group: LogColumnGroup
@@ -89,12 +91,20 @@ const CALL_TRACK = 'minmax(96px, 1fr)'
 const DATE_TRACK = 'minmax(84px, 0.8fr)'
 const TIME_TRACK = 'minmax(84px, 0.8fr)'
 const QSL_TRACK = 'minmax(88px, 0.7fr)'
+/** A CROSS-BAND CONTACT NAMES BOTH ITS BANDS ("1.25m ↑ / 70cm ↓", the widest pair a satellite works)
+ *  and its 0.7fr share was sized for "20m": at 1366×768 it held 76 px of the 103 the pair needs, and
+ *  the receive band — the one the contact is kept on — was the part cut. So while the list shows such
+ *  a contact the band track floors at the pair's width, in `em` of the row's own font (it follows the
+ *  text size; 9.3em measured in Chrome, the rest is room for a wider face). Only then: a log with no
+ *  cross-band contact keeps the 0.7fr it always had, to the pixel. */
+const LEGS_EM = 10
+const BAND_LEGS_TRACK = `minmax(${LEGS_EM}em, 0.7fr)`
 
 /** Every column, in the order the table shows them. */
 export const LOG_COLUMNS: readonly LogColumn[] = [
   { id: 'call', labelKey: 'logbook.column.call', track: CALL_TRACK, minPx: 64, group: 'contact', base: true, narrow: true, fixed: true, sort: 'call' },
   { id: 'country', labelKey: 'logbook.column.country', track: '1.3fr', minPx: 48, group: 'location', base: true, narrow: true, sort: 'country' },
-  { id: 'band', labelKey: 'logbook.column.band', track: '0.7fr', minPx: 40, group: 'contact', base: true, narrow: true, sort: 'band' },
+  { id: 'band', labelKey: 'logbook.column.band', track: '0.7fr', legsTrack: BAND_LEGS_TRACK, minPx: 40, group: 'contact', base: true, narrow: true, sort: 'band' },
   { id: 'freq', labelKey: 'logbook.column.freq', track: '1fr', minPx: 48, group: 'contact', base: true, sort: 'freq' },
   { id: 'mode', labelKey: 'logbook.column.mode', track: '0.7fr', minPx: 40, group: 'contact', base: true, sort: 'mode' },
   { id: 'sent', labelKey: 'logbook.column.sent', track: '0.6fr', minPx: 32, group: 'contact', base: true, sort: 'sent' },
@@ -341,8 +351,9 @@ export function renderedColumns(saved: LogColumnsSaved, narrowWindow: boolean): 
   return narrowWindow && !isWideTable(saved) ? cols.filter((c) => c.narrow) : cols
 }
 
-/** The `grid-template-columns` for `cols`: a dragged width in px, otherwise the column's share. */
-export function logGridTemplate(cols: readonly LogColumn[], saved: LogColumnsSaved, narrowWindow: boolean): string {
+/** The `grid-template-columns` for `cols`: a dragged width in px, otherwise the column's share —
+ *  its legs track while the list shows a cross-band contact (`legs`). */
+export function logGridTemplate(cols: readonly LogColumn[], saved: LogColumnsSaved, narrowWindow: boolean, legs = false): string {
   // The narrow tracks belong to the fitted narrow table only; a wide one keeps its own at any size.
   const fitted = narrowWindow && !isWideTable(saved)
   return cols
@@ -350,7 +361,7 @@ export function logGridTemplate(cols: readonly LogColumn[], saved: LogColumnsSav
       if (c.id === 'actions') return ACTIONS_TRACK
       const px = saved.widths[c.id]
       if (px !== undefined) return `${px}px`
-      return (fitted && c.narrowTrack) || c.track
+      return (legs && c.legsTrack) || (fitted && c.narrowTrack) || c.track
     })
     .join(' ')
 }

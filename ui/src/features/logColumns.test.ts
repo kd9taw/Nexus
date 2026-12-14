@@ -117,6 +117,31 @@ describe('the defaults are the table the Logbook had', () => {
   })
 })
 
+describe('a cross-band contact on the list: room for both its bands', () => {
+  // "1.25m ↑ / 70cm ↓" needs 9.3em of the row's font; the 0.7fr share was sized for "20m".
+  const LEGS = 'minmax(10em, 0.7fr)'
+  it('only the band track takes its floor, in every table, and every other track is as it was', () => {
+    for (const saved of [DEFAULT_LOG_COLUMNS, legacyLogColumns(true)]) {
+      for (const narrow of [false, true]) {
+        const cols = renderedColumns(saved, narrow)
+        const plain = tracksOf(logGridTemplate(cols, saved, narrow))
+        const legs = tracksOf(logGridTemplate(cols, saved, narrow, true))
+        const band = cols.findIndex((c) => c.id === 'band')
+        expect(legs[band]).toBe(LEGS)
+        expect(legs.filter((_, i) => i !== band)).toEqual(plain.filter((_, i) => i !== band))
+      }
+    }
+  })
+  it('with none, the template is the one the table always had', () => {
+    expect(logGridTemplate(renderedColumns(DEFAULT_LOG_COLUMNS, false), DEFAULT_LOG_COLUMNS, false, false)).toBe(template(DEFAULT_LOG_COLUMNS))
+  })
+  it('a width the operator dragged is theirs, cross-band or not', () => {
+    const dragged = withColumnWidth(DEFAULT_LOG_COLUMNS, 'band', 60, null)
+    const cols = renderedColumns(dragged, false)
+    expect(tracksOf(logGridTemplate(cols, dragged, false, true))[cols.findIndex((c) => c.id === 'band')]).toBe('60px')
+  })
+})
+
 describe('show and hide', () => {
   it('turns an added column on and off', () => {
     const on = withColumnShown(DEFAULT_LOG_COLUMNS, 'iota', true)

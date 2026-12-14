@@ -83,8 +83,8 @@ const HF: LoggedQso = { ...BASE, id: 'id-hf', call: 'DL1ABC', band: '20m', freqM
 
 const LEGS = t('logbook.band.legs', { tx: '13cm', rx: '3cm' })
 
-async function mounted() {
-  engine.log = [BASE, EARLIER, MOVED, HF]
+async function mounted(log: LoggedQso[] = [BASE, EARLIER, MOVED, HF]) {
+  engine.log = log
   engine.revision += 1
   vi.mocked(api.editQsoById).mockClear()
   render(
@@ -109,6 +109,20 @@ describe('the Logbook band column', () => {
     expect(cells, 'the row moved to its uplink band: the one band it is stored on').toContain('13cm')
     const legsCell = [...document.querySelectorAll<HTMLElement>('.logbook-row:not(.head) .log-cell')].find((c) => c.textContent === LEGS)!
     expect(legsCell.title, 'the words behind the arrows').toBe(t('logbook.band.legsTitle', { tx: '13cm', rx: '3cm' }))
+  })
+
+  // The two legs need more than the "20m" share; the room is given only while the list shows them.
+  const bandTrack = () => {
+    const cols = document.querySelector<HTMLElement>('.logbook-table')!.style.getPropertyValue('--log-cols')
+    return cols.split(/ (?![^(]*\))/)[2]
+  }
+  it('widens the band column for a list that shows a cross-band contact', async () => {
+    await mounted()
+    await waitFor(() => expect(bandTrack()).toBe('minmax(10em, 0.7fr)'))
+  })
+  it('CONTROL: a list with none keeps the band column it always had', async () => {
+    await mounted([HF, MOVED])
+    expect(bandTrack()).toBe('0.7fr')
   })
 })
 
