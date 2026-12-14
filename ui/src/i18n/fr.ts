@@ -5636,6 +5636,7 @@ export const FR: PartialCatalog = {
   "ota.badge.newPark.title": "Vous n'avez jamais enregistré ce parc/sommet — un new one",
   "ota.empty": "Aucun activateur {{program}} spotté en ce moment.",
   "ota.empty.filtered": "Aucun activateur ne correspond aux filtres actuels.",
+  "ota.sota.retired": "Les spots SOTA sont indisponibles pour le moment — SOTA a retiré l’adresse qu’utilise Nexus.",
   "ota.empty.place": "Aucun activateur depuis {{place}} pour le moment.",
   "ota.empty.place.reset": "Tout afficher",
   "ota.filter.all": "Tout",

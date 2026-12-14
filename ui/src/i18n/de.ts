@@ -6067,6 +6067,7 @@ export const DE: PartialCatalog = {
   "ota.sort.desc.aria": "Absteigend sortieren",
   "ota.loading": "Lädt…",
   "ota.empty.filtered": "Keine Aktivierer passen zu den aktuellen Filtern.",
+  "ota.sota.retired": "SOTA-Spots sind derzeit nicht verfügbar — SOTA hat die Adresse stillgelegt, die Nexus nutzt.",
   "ota.empty.place": "Derzeit keine Aktivierer aus {{place}}.",
   "ota.empty.place.reset": "Überall anzeigen",
   "ota.empty": "Derzeit keine {{program}}-Aktivierer gespottet.",

@@ -4964,6 +4964,7 @@ export const IT: PartialCatalog = {
   "ota.sort.desc.aria": "Ordine decrescente",
   "ota.loading": "Caricamento…",
   "ota.empty.filtered": "Nessun attivatore corrisponde ai filtri attuali.",
+  "ota.sota.retired": "Gli spot SOTA non sono disponibili al momento: SOTA ha dismesso l’indirizzo usato da Nexus.",
   "ota.empty.place": "Nessun attivatore da {{place}} al momento.",
   "ota.empty.place.reset": "Mostra ovunque",
   "ota.empty": "Nessun attivatore {{program}} segnalato in questo momento.",

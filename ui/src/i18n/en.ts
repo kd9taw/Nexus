@@ -5561,6 +5561,7 @@ export const EN = {
   // name, frequency, mode and band — all data, assembled in the component and never here.
   'ota.loading': 'Loading…',
   'ota.empty.filtered': 'No activators match the current filters.',
+  'ota.sota.retired': 'SOTA spots are unavailable right now — SOTA has retired the address Nexus uses.',
   'ota.empty.place': 'No activators from {{place}} right now.',
   'ota.empty.place.reset': 'Show everywhere',
   'ota.empty': 'No {{program}} activators spotted right now.',

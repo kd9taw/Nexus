@@ -3740,6 +3740,7 @@ export const JA: PartialCatalog = {
   "ota.sort.desc.aria": "降順で並べ替え",
   "ota.loading": "読み込み中…",
   "ota.empty.filtered": "現在のフィルターに一致するアクティベーターはいません。",
+  "ota.sota.retired": "SOTA のスポットは現在利用できません。Nexus が使うアドレスを SOTA が廃止しました。",
   "ota.empty.place": "現在 {{place}} のアクティベーターはいません。",
   "ota.empty.place.reset": "すべての地域を表示",
   "ota.empty": "現在スポットされている {{program}} アクティベーターはいません。",

@@ -4814,6 +4814,7 @@ export const ZH: PartialCatalog = {
   "ota.sort.desc.aria": "降序排列",
   "ota.loading": "正在加载…",
   "ota.empty.filtered": "没有激活者符合当前筛选条件。",
+  "ota.sota.retired": "SOTA Spot 暂不可用——SOTA 已停用 Nexus 使用的地址。",
   "ota.empty.place": "目前没有来自{{place}}的激活者。",
   "ota.empty.place.reset": "显示全部地区",
   "ota.empty": "当前没有 {{program}} 激活者被看到。",

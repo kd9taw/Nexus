@@ -5975,6 +5975,11 @@ export async function detectRigs(): Promise<DetectedRig[]> {
   return invoke<DetectedRig[]>('detect_rigs')
 }
 
+/** What `getOtaSpots('SOTA')` rejects with when SOTAwatch has retired the spots address the
+ *  station asks (propagation's `SOTA_SPOTS_RETIRED`, matched exactly): the board says so in a
+ *  line of its own, where any other rejection is a failed fetch. */
+export const OTA_SPOTS_RETIRED = 'sota-spots-retired'
+
 /** Activators on the air now for the program ("POTA" | "SOTA" | "WWFF") — the hunter feed. */
 export async function getOtaSpots(program: string, cached = false): Promise<OtaSpot[]> {
   // `cached`: re-derive what the LOG says over the rows the last fetch left in the shared cache,
