@@ -88063,7 +88063,10 @@ mod keyring_locked_tests {
             {
                 let eng = engine_lock(&engine);
                 assert_eq!(switched_on(eng.settings()), WALK_LEGS, "premise: all on");
-                assert!(!eng.keys_to_confirm().cloudlog, "premise: Cloudlog's key confirmed");
+                assert!(
+                    !eng.keys_to_confirm().cloudlog,
+                    "premise: Cloudlog's key confirmed"
+                );
             }
             let w = Walker {
                 engine,
@@ -88181,11 +88184,15 @@ mod keyring_locked_tests {
                 return;
             };
             if on & leg == 0 {
-                self.error(format!("{call} sent to {service} while it was switched off"));
+                self.error(format!(
+                    "{call} sent to {service} while it was switched off"
+                ));
             }
             let now = self.contacts[n].call.clone();
             if now != call {
-                self.error(format!("{call} sent to {service} after it was corrected to {now}"));
+                self.error(format!(
+                    "{call} sent to {service} after it was corrected to {now}"
+                ));
                 return;
             }
             if self.contacts[n].sent & leg != 0 {
@@ -88300,8 +88307,12 @@ mod keyring_locked_tests {
                     self.reached[4] += 1;
                 }
             }
-            let mut calls: Vec<String> =
-                self.engine.stored_log().iter().map(|r| r.call.clone()).collect();
+            let mut calls: Vec<String> = self
+                .engine
+                .stored_log()
+                .iter()
+                .map(|r| r.call.clone())
+                .collect();
             calls.sort();
             let settings = engine_lock(&self.engine).settings().clone();
             // The exit path: the engine no window shares any more, written out, then gone before
@@ -88538,10 +88549,7 @@ mod keyring_locked_tests {
                 95..=97 => {
                     self.down = !self.down;
                     NET_DOWN.with(|d| d.set(self.down));
-                    self.event(format!(
-                        "network {}",
-                        if self.down { "down" } else { "up" }
-                    ));
+                    self.event(format!("network {}", if self.down { "down" } else { "up" }));
                     self.then_tick();
                 }
                 _ => {
