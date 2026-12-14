@@ -1483,12 +1483,20 @@ pub struct MeterFeed {
 /// Sized for two 30 s periods at the 20 ms tick (3000 samples) with headroom — enough for the
 /// Fast Graph's current + previous panels at the longest offered T/R period.
 struct FastPowerRing {
-    /// (sequence, unix ms, raw RMS 0..1). Sequence is monotonic so a poller can ask for the
-    /// delta since its last read and detect gaps; RAW rms, not the ballistics-shaped meter —
-    /// a ping IS the attack the ballistics exist to smooth away.
-    buf: std::collections::VecDeque<(u64, u64, f32)>,
+    /// (sequence, unix ms, raw RMS 0..1, spectrum). Sequence is monotonic so a poller can ask
+    /// for the delta since its last read and detect gaps; RAW rms, not the ballistics-shaped
+    /// meter — a ping IS the attack the ballistics exist to smooth away. The spectrum is the
+    /// same tick's audio over 0–3 kHz ([`FAST_SPEC_BINS`]): the Fast Graph's frequency picture.
+    buf: std::collections::VecDeque<(u64, u64, f32, [u8; FAST_SPEC_BINS])>,
     next_seq: u64,
 }
+
+/// Bins in a Fast Graph spectrum, over [`FAST_SPEC_HI_HZ`]: WSJT-X's own picture is 64 rows over
+/// 0–3 kHz, each the sum of two bins of a 512-point FFT at 12 kHz, 46.875 Hz wide (`hspec.f90`,
+/// `do i=1,64`; drawn by `widgets/fastplot.cpp:177-186`).
+pub const FAST_SPEC_BINS: usize = 64;
+/// The top of the Fast Graph's frequency picture, Hz: 64 bins of 46.875 Hz.
+pub const FAST_SPEC_HI_HZ: f32 = 3000.0;
 
 impl Default for FastPowerRing {
     fn default() -> Self {
@@ -1504,13 +1512,17 @@ impl FastPowerRing {
 }
 
 /// One Fast Graph power sample on the wire (`get_fast_power`).
-#[derive(Clone, Copy, serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FastPowerSample {
     pub seq: u64,
     pub unix_ms: u64,
     /// Raw tick RMS, 0..1 linear.
     pub rms: f32,
+    /// The tick's spectrum, [`FAST_SPEC_BINS`] bins from 0 Hz to [`FAST_SPEC_HI_HZ`], two hex
+    /// digits a bin (`00`..`ff` up the waterfall's own dB axis): one column of the Fast Graph's
+    /// frequency picture. Text, because a poll after a quiet spell carries a period's worth.
+    pub spec: String,
 }
 
 /// The cells behind [`MeterFeed`]. `rx_level` is f32 bits; `smeter_cdb` encodes
@@ -1556,16 +1568,17 @@ impl MeterFeed {
         use std::sync::atomic::Ordering;
         f32::from_bits(self.inner.rx_level.load(Ordering::Relaxed))
     }
-    /// Retain one raw 20 ms RMS sample for the Fast Graph — the rx-dsp thread, every tick
-    /// that drained audio. Cheap when nobody reads it: a mutex push into a fixed ring.
-    pub fn push_fast_power(&self, unix_ms: u64, rms: f32) {
+    /// Retain one raw 20 ms RMS sample and that tick's spectrum for the Fast Graph — the rx-dsp
+    /// thread, every tick that drained audio. Cheap when nobody reads it: a mutex push into a
+    /// fixed ring.
+    pub fn push_fast_power(&self, unix_ms: u64, rms: f32, spec: [u8; FAST_SPEC_BINS]) {
         if let Ok(mut g) = self.fast.lock() {
             let seq = g.next_seq;
             g.next_seq += 1;
             if g.buf.len() >= FastPowerRing::DEPTH {
                 g.buf.pop_front();
             }
-            g.buf.push_back((seq, unix_ms, rms));
+            g.buf.push_back((seq, unix_ms, rms, spec));
         }
     }
 
@@ -1577,8 +1590,13 @@ impl MeterFeed {
         };
         g.buf
             .iter()
-            .filter(|(seq, _, _)| *seq >= since)
-            .map(|&(seq, unix_ms, rms)| FastPowerSample { seq, unix_ms, rms })
+            .filter(|(seq, ..)| *seq >= since)
+            .map(|&(seq, unix_ms, rms, spec)| FastPowerSample {
+                seq,
+                unix_ms,
+                rms,
+                spec: spec.iter().map(|b| format!("{b:02x}")).collect(),
+            })
             .collect()
     }
 
@@ -2749,6 +2767,10 @@ pub struct DecodeJob {
     /// next period's early-pass moment ([`DecodeJob::with_rescue_give_up_at`]); `None` runs it to
     /// its end.
     rescue_give_up_at: Option<Instant>,
+    /// The sample of the frame this pass decodes from; everything before it reaches the decoder
+    /// as silence ([`DecodeJob::with_decode_from`]). 0, every pass but MSK144's repeating early
+    /// one, decodes the whole frame.
+    decode_from: usize,
     /// The engine's decode epoch as it is now ([`Engine::live_decode_epoch`]), read while the pass
     /// runs: a pass whose result will be dropped as stale gives its rescue up.
     live_epoch: Arc<std::sync::atomic::AtomicU64>,
@@ -2770,6 +2792,21 @@ impl DecodeJob {
     /// 13.4 s, so that pass can never hold the decoder at the full pass's moment.
     pub fn with_give_up_at(mut self, at: Instant) -> Self {
         self.give_up_at = Some(at);
+        self
+    }
+
+    /// Decode only from sample `from` of the frame on: the decoder is handed silence before it,
+    /// which an MSK144 block costs nothing to pass over (`mskrtd.f90:103`, `if(rms.lt.1.0) go to
+    /// 999`). The frame itself is kept whole, so a re-decode of it still has all of its audio.
+    ///
+    /// MSK144's repeating early pass sets it. Each of those passes used to decode the whole
+    /// period so far again, so its cost grew through the period and with F Tol (a 15 s period of
+    /// band noise: 0.6 s at F Tol 50, 4.5 s at 500), and a pass still running at the boundary
+    /// holds the modem the next over is built with. WSJT-X decodes each 0.3 s step once, as it
+    /// arrives (`hspec.f90`); a pass that decodes only what the last one had not heard in full
+    /// costs the same wherever in the period it runs.
+    pub fn with_decode_from(mut self, from: usize) -> Self {
+        self.decode_from = from;
         self
     }
 
@@ -3269,6 +3306,7 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
         ctx,
         give_up_at,
         rescue_give_up_at,
+        decode_from,
         live_epoch,
     } = job;
     let mut sink = JobSink {
@@ -3321,7 +3359,10 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
             if A7_RESET_OWED.swap(false, std::sync::atomic::Ordering::SeqCst) {
                 modes::reset_ft8_a7();
             }
-            let iwave = channel::capture_to_i16(&frame);
+            let mut iwave = channel::capture_to_i16(&frame);
+            // A pass that decodes only the frame's later part ([`DecodeJob::with_decode_from`]).
+            let quiet = decode_from.min(iwave.len());
+            iwave[..quiet].fill(0);
             // The 47 step: the source subtracts this period's early decodes for its full pass.
             // Nothing is decoded.
             if pass == DecodePass::Residual {
@@ -9122,6 +9163,9 @@ impl Engine {
         let live_source_radios = std::mem::take(&mut self.settings.radios);
         let live_active = self.settings.active_radio;
         let live_pegged = self.settings.radio_pegged;
+        // MSK144's F Tol is the FT cockpit's control, like JTTY's F Tol below: read before the
+        // new settings land, so a form save keeps it.
+        let live_msk144_ftol = self.settings.msk144_ftol_hz;
         // The routing rules + default radio are part of that same live roster state (they key on
         // `RadioProfile::id`), owned by `set_routing_rules`/`set_default_radio`. They MUST be
         // captured here too: while the operator is editing a NON-ACTIVE radio the panel saves via
@@ -9503,9 +9547,14 @@ impl Engine {
             self.settings.hold_tx_freq = self.hold_tx_freq;
             self.settings.jtty_ftol_hz = self.jtty_ftol_setting();
             self.settings.jtty_serial = self.jtty_serial();
+            self.settings.msk144_ftol_hz = live_msk144_ftol;
         } else {
             self.tx_offset_hz = self.settings.tx_offset_hz;
-            self.rx_offset_hz = self.settings.rx_offset_hz;
+            // A restored RX offset is held to what the tier in use allows, as every later move of
+            // the marker is: on MSK144 the decoder's search centre is never outside 1400–1600 Hz.
+            let (lo, hi) = Self::rx_offset_bounds(self.app.tier());
+            self.rx_offset_hz = self.settings.rx_offset_hz.clamp(lo, hi);
+            self.settings.rx_offset_hz = self.rx_offset_hz;
             self.hold_tx_freq = self.settings.hold_tx_freq;
             self.adopt_jtty_ftol(self.settings.jtty_ftol_hz);
             self.adopt_jtty_serial(self.settings.jtty_serial);
@@ -25780,6 +25829,27 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.settings.msk144_period_s = secs;
     }
 
+    /// MSK144's F Tol in Hz, as the decoder and the cockpit read it: the saved value when it is
+    /// one WSJT-X's control offers ([`modes::MSK144_FTOL_VALUES_HZ`]), else its default 50.
+    pub fn msk144_ftol_hz(&self) -> u32 {
+        let saved = self.settings.msk144_ftol_hz;
+        if modes::MSK144_FTOL_VALUES_HZ.contains(&(saved as i32)) {
+            saved
+        } else {
+            modes::MSK144_FTOL_DEFAULT_HZ as u32
+        }
+    }
+
+    /// Set MSK144's F Tol (Hz) — the cockpit's narrow write, as [`Self::set_msk144_period`] is.
+    /// One of WSJT-X's values (20, 50, 100, 150 … 500); anything else is its default 50. The
+    /// next decode pass searches the new width: receive only, it keys nothing and moves no
+    /// period.
+    pub fn set_msk144_ftol(&mut self, hz: u32) {
+        self.remote_actuation.revoke();
+        self.settings.msk144_ftol_hz = hz;
+        self.settings.msk144_ftol_hz = self.msk144_ftol_hz();
+    }
+
     /// Set the RX capture gain (≥1.0 multiplier on received audio before decode). Headroom for a
     /// quiet interface; clamped to 1.0–8.0 (+18 dB). Applied live by the audio service. The active
     /// radio's profile takes the same value, for the reason [`Self::set_tx_level`] gives.
@@ -32502,6 +32572,26 @@ contact yourself."
         }
     }
 
+    /// The span the RX marker may sit in on `tier`: the TX bounds, and on MSK144 the 1400–1600 Hz
+    /// WSJT-X holds its Rx box to on entering the mode (WSJT-X 3.0.2
+    /// `widgets/mainwindow.cpp:11494-11495`, `RxFreqSpinBox->setMinimum(1400)` /
+    /// `setMaximum(1600)`).
+    ///
+    /// MSK144's marker is the centre of the decoder's F Tol search, and the decoder honours it
+    /// only inside that range: a marker left at 1200 used to be shown as 1200 while the search
+    /// stayed on 1500. Held to the range, the number on screen is where the decoder looks. RX
+    /// only: MSK144's transmitter keys 1500 Hz whatever either offset says, and its TX bounds are
+    /// unchanged.
+    pub(crate) fn rx_offset_bounds(tier: Tier) -> (f32, f32) {
+        match tier {
+            Tier::Msk144 => (
+                modes::MSK144_RX_CENTRE_MIN_HZ as f32,
+                modes::MSK144_RX_CENTRE_MAX_HZ as f32,
+            ),
+            _ => Self::tx_offset_bounds(tier),
+        }
+    }
+
     /// Set the transmit audio offset (Hz), clamped to the usable passband for the ACTIVE
     /// tier. Used for FT1 + DX1 TX modulation. Live — read by the next `poll_tx`.
     ///
@@ -32536,10 +32626,11 @@ contact yourself."
     /// and a function called `set_rx_offset` that also set TX could not be read as what it said.
     pub fn set_rx_offset(&mut self, hz: f32) {
         self.remote_actuation.revoke();
-        // Per-tier, the same bounds as TX (#101): on WSPR the marker stays inside the 200 Hz
-        // sub-band every WSPR decoder searches, instead of pointing at audio no WSPR signal
-        // can occupy. Every other tier keeps the whole 200–4000 Hz span.
-        let (lo, hi) = Self::tx_offset_bounds(self.app.tier());
+        // Per-tier (#101): on WSPR the marker stays inside the 200 Hz sub-band every WSPR decoder
+        // searches, instead of pointing at audio no WSPR signal can occupy, and on MSK144 inside
+        // WSJT-X's 1400–1600 Hz (`rx_offset_bounds`). Every other tier keeps the whole
+        // 200–4000 Hz span.
+        let (lo, hi) = Self::rx_offset_bounds(self.app.tier());
         self.rx_offset_hz = hz.clamp(lo, hi);
         self.settings.rx_offset_hz = self.rx_offset_hz;
     }
@@ -35235,6 +35326,7 @@ contact yourself."
         s.radio.voice_dropped = self.voice_dropped.clone();
         s.radio.atu_failed = self.atu_failed.clone();
         s.radio.decode_depth = self.settings.decode_depth.clamp(1, 3);
+        s.radio.msk144_ftol_hz = self.msk144_ftol_hz();
         s.radio.rig_confirmed = self.rig_confirmed;
         s.radio.flex_dax_tx = self.flex_dax_tx;
         s.radio.flex_radio_has_mic = self.flex_radio_has_mic;
@@ -37415,6 +37507,7 @@ contact yourself."
                 ctx: None,
                 give_up_at: None,
                 rescue_give_up_at: None,
+                decode_from: 0,
                 live_epoch: self.live_decode_epoch.clone(),
             };
         }
@@ -37449,6 +37542,7 @@ contact yourself."
                 ctx: None,
                 give_up_at: None,
                 rescue_give_up_at: None,
+                decode_from: 0,
                 live_epoch: self.live_decode_epoch.clone(),
             };
         }
@@ -37548,6 +37642,16 @@ contact yourself."
             Some((lo, hi)) if self.app.tier() == Tier::Js8 => (lo as i32, hi as i32),
             _ => (nfa, nfb),
         };
+        // MSK144 searches no band: it looks F Tol either side of the RX marker, so the band it
+        // is handed IS that window (`Msk144Mode::decode_frame` reads F Tol back off it). WSJT-X
+        // hands `mskrtd` the Rx box and the F Tol box the same way (`hspec_(.., &RxFreq, &ftol,
+        // ..)`, WSJT-X 3.0.2 `widgets/mainwindow.cpp:2626`, `:2640-2641`). F Low / F High do
+        // not apply to the mode.
+        let (nfa, nfb) = if self.app.tier() == Tier::Msk144 {
+            modes::msk144_ftol_window(nfqso, self.msk144_ftol_hz() as i32)
+        } else {
+            (nfa, nfb)
+        };
         DecodeJob {
             source,
             next_source,
@@ -37604,6 +37708,7 @@ contact yourself."
             ctx: None,
             give_up_at: None,
             rescue_give_up_at: None,
+            decode_from: 0,
             live_epoch: self.live_decode_epoch.clone(),
         }
     }
@@ -72718,6 +72823,188 @@ mod tests {
         );
     }
 
+    /// A 15 s period buffer holding ~0.6 s of an MSK144 message, 3 s in: the early pass's shape.
+    /// The transmitter keys the mode's fixed 1500 Hz centre.
+    fn msk144_ping_at_1500(text: &str) -> Vec<f32> {
+        let mode = modes::make_mode(modes::mode::ModeKind::Msk144 { period_s: 5 });
+        let burst = mode.gen_wave(&mode.encode(text), 12_000.0, 1_500.0);
+        let mut frame = vec![0.0f32; 15 * 12_000];
+        let n = burst.len().min(7_200);
+        frame[3 * 12_000..3 * 12_000 + n].copy_from_slice(&burst[..n]);
+        frame
+    }
+
+    /// A pass told to decode from a sample on hears nothing before it and everything after: the
+    /// shape of MSK144's repeating early pass, which decodes only what the last pass had not
+    /// heard in full. The ping is 3.0–3.6 s into the frame.
+    #[test]
+    fn a_decode_job_decodes_only_from_where_it_is_told() {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(Tier::Msk144);
+        let frame = msk144_ping_at_1500("KD9TAW W9XYZ EN37");
+        let heard = |e: &Engine, slot: u64, from: usize| {
+            let job = e
+                .build_decode_job(frame.clone(), slot, DecodePass::Early)
+                .with_decode_from(from);
+            run_decode_job(job)
+                .decodes()
+                .iter()
+                .any(|d| d.message.contains("W9XYZ"))
+        };
+        assert!(heard(&e, 1, 0), "control: the whole frame decodes the ping");
+        assert!(
+            !heard(&e, 3, 5 * 12_000),
+            "decoding from 5 s heard a ping at 3 s"
+        );
+        assert!(
+            heard(&e, 5, 2 * 12_000),
+            "decoding from 2 s lost a ping at 3 s"
+        );
+        // Past the frame's end is the whole frame silent, not a panic.
+        assert!(!heard(&e, 7, usize::MAX));
+    }
+
+    /// MSK144's F Tol is the operator's, as in WSJT-X, and it reaches the decoder: the decode
+    /// job's band is the RX marker ± F Tol, and a station outside that window decodes only once
+    /// F Tol is widened to take it in. The station here is on 1500 Hz with the marker at 1600,
+    /// so it is 100 Hz off the search centre: outside ± 50, inside ± 200.
+    #[test]
+    fn msk144_f_tol_reaches_the_decode_job_and_the_decoder() {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(Tier::Msk144);
+        assert_eq!(e.snapshot().radio.msk144_ftol_hz, 50, "WSJT-X's default");
+        let job = e.build_decode_job(vec![0.0f32; 1024], 1, DecodePass::Early);
+        assert_eq!((job.nfa, job.nfb, job.nfqso), (1450, 1550, 1500));
+
+        e.set_rx_offset(1600.0);
+        let job = e.build_decode_job(vec![0.0f32; 1024], 1, DecodePass::Early);
+        assert_eq!((job.nfa, job.nfb, job.nfqso), (1550, 1650, 1600));
+        let frame = msk144_ping_at_1500("KD9TAW W9XYZ EN37");
+        assert_eq!(
+            e.ingest_early(&frame, 1),
+            0,
+            "100 Hz off the centre decoded at F Tol 50"
+        );
+
+        e.set_msk144_ftol(200);
+        assert_eq!(e.snapshot().radio.msk144_ftol_hz, 200);
+        let job = e.build_decode_job(vec![0.0f32; 1024], 3, DecodePass::Early);
+        assert_eq!((job.nfa, job.nfb, job.nfqso), (1400, 1800, 1600));
+        assert!(
+            e.ingest_early(&frame, 3) >= 1,
+            "100 Hz off the centre did not decode at F Tol 200"
+        );
+
+        // Control: the other WSJT-X tiers keep their F Low / F High band.
+        e.set_tier(Tier::Ft8);
+        let job = e.build_decode_job(vec![0.0f32; 1024], 5, DecodePass::Boundary);
+        assert!(job.nfb - job.nfa > 1000, "FT8 searches its passband");
+    }
+
+    /// F Tol takes WSJT-X's values, is saved per mode as WSJT-X saves `Ftol_MSK144`, and comes
+    /// back on the next start. A settings-form save keeps the cockpit's live value (the form
+    /// may predate it); a restore takes the bundle's.
+    #[test]
+    fn msk144_f_tol_takes_wsjtxs_values_and_is_kept() {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        assert_eq!(e.settings().msk144_ftol_hz, 50);
+        for hz in [20, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500] {
+            e.set_msk144_ftol(hz);
+            assert_eq!(e.settings().msk144_ftol_hz, hz);
+        }
+        for bad in [0, 10, 175, 501, 1350] {
+            e.set_msk144_ftol(bad);
+            assert_eq!(
+                e.settings().msk144_ftol_hz,
+                50,
+                "{bad} is not a WSJT-X value"
+            );
+        }
+
+        e.set_msk144_ftol(200);
+        let saved = serde_json::to_string(e.settings()).unwrap();
+        assert!(
+            saved.contains("\"msk144FtolHz\":200"),
+            "saved as msk144FtolHz"
+        );
+        let mut next = Engine::with_settings(serde_json::from_str(&saved).unwrap());
+        next.set_tier(Tier::Msk144);
+        let job = next.build_decode_job(vec![0.0f32; 1024], 1, DecodePass::Boundary);
+        assert_eq!(
+            (job.nfa, job.nfb),
+            (1300, 1700),
+            "the next start decodes with it"
+        );
+
+        // A settings file from before the control: WSJT-X's default.
+        let mut old: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        old.as_object_mut().unwrap().remove("msk144FtolHz");
+        let old: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(old.msk144_ftol_hz, 50);
+        // A hand-edited value the control cannot hold reads as the default.
+        let mut odd = e.settings().clone();
+        odd.msk144_ftol_hz = 1350;
+        assert_eq!(Engine::with_settings(odd).msk144_ftol_hz(), 50);
+
+        // A form save carries whatever the form last read.
+        let mut form = e.settings().clone();
+        form.msk144_ftol_hz = 50;
+        e.apply_settings(form.clone());
+        assert_eq!(
+            e.settings().msk144_ftol_hz,
+            200,
+            "a form save keeps the live F Tol"
+        );
+        e.apply_restored_settings(form);
+        assert_eq!(
+            e.settings().msk144_ftol_hz,
+            50,
+            "a restore takes the bundle's"
+        );
+    }
+
+    /// MSK144's RX marker is held to 1400–1600 Hz, the range WSJT-X holds its Rx box to in the
+    /// mode (WSJT-X 3.0.2 `widgets/mainwindow.cpp:11494-11495`). It is the centre the decoder
+    /// searches around, so the number on screen is where the decoder looks; it used to move
+    /// anywhere in 200–4000 while the decoder silently searched 1500 for anything outside.
+    #[test]
+    fn msk144_rx_marker_is_held_to_wsjtxs_1400_to_1600() {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(Tier::Ft8);
+        e.set_rx_offset(1200.0);
+        e.set_tier(Tier::Msk144);
+        assert_eq!(
+            e.rx_offset_hz(),
+            1500.0,
+            "entering the mode parks it on 1500"
+        );
+
+        e.set_rx_offset(1200.0);
+        assert_eq!(e.rx_offset_hz(), 1400.0, "below the range clamps up");
+        e.set_rx_offset(2500.0);
+        assert_eq!(e.rx_offset_hz(), 1600.0, "above the range clamps down");
+        e.set_rx_offset(1580.0);
+        assert_eq!(e.rx_offset_hz(), 1580.0, "inside it is left alone");
+        assert_eq!(e.snapshot().radio.rx_offset_hz, 1580.0);
+        assert_eq!(e.settings().rx_offset_hz, 1580.0);
+        let job = e.build_decode_job(vec![0.0f32; 1024], 1, DecodePass::Boundary);
+        assert_eq!(job.nfqso, 1580, "the decoder searches around the marker");
+
+        // A restore that carries an offset from another mode is held the same way.
+        let mut bundle = e.settings().clone();
+        bundle.rx_offset_hz = 900.0;
+        e.apply_restored_settings(bundle);
+        assert_eq!(e.rx_offset_hz(), 1400.0);
+
+        // Controls: the TX offset's span is untouched (the transmitter keys 1500 Hz whatever it
+        // says), and the next tier has the whole span back.
+        e.set_tx_offset(2400.0);
+        assert_eq!(e.tx_offset_hz(), 2400.0);
+        e.set_tier(Tier::Ft8);
+        e.set_rx_offset(250.0);
+        assert_eq!(e.rx_offset_hz(), 250.0);
+    }
+
     #[test]
     fn decode_controls_reach_the_decode_job() {
         let mut e = Engine::new("KD9TAW", "EN52", 0);
@@ -73453,11 +73740,19 @@ mod tests {
     fn the_fast_power_ring_serves_deltas_and_keeps_raw_rms() {
         let m = MeterFeed::default();
         for i in 0..5u64 {
-            m.push_fast_power(1_000 + i * 20, 0.1 * (i as f32 + 1.0));
+            let mut spec = [0u8; FAST_SPEC_BINS];
+            spec[32] = 0xa0 + i as u8;
+            spec[63] = 0x0f;
+            m.push_fast_power(1_000 + i * 20, 0.1 * (i as f32 + 1.0), spec);
         }
         let all = m.fast_power_since(0);
         assert_eq!(all.len(), 5);
         assert_eq!(all[0].seq, 0);
+        // The tick's spectrum rides with it: two hex digits a bin, bin 0 first.
+        assert_eq!(all[4].spec.len(), 2 * FAST_SPEC_BINS);
+        assert_eq!(&all[4].spec[64..66], "a4", "bin 32 of the last sample");
+        assert_eq!(&all[4].spec[126..], "0f", "bin 63");
+        assert!(all[4].spec[..64].bytes().all(|b| b == b'0'));
         // RAW rms, not the ballistics-shaped meter — a ping IS the attack the meter smooths.
         assert!((all[4].rms - 0.5).abs() < 1e-6);
         let delta = m.fast_power_since(3);
@@ -73469,7 +73764,7 @@ mod tests {
         assert_eq!(delta[0].seq, 3);
         // The ring caps: sequences keep climbing while old samples fall off the front.
         for i in 0..4000u64 {
-            m.push_fast_power(2_000 + i * 20, 0.0);
+            m.push_fast_power(2_000 + i * 20, 0.0, [0; FAST_SPEC_BINS]);
         }
         let tail = m.fast_power_since(0);
         assert!(

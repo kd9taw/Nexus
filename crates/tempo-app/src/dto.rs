@@ -2325,6 +2325,11 @@ pub struct RadioStatus {
     /// cockpit can show + change it live (a mid-session CPU/battery lever), not only Settings.
     #[serde(default = "default_decode_depth_dto")]
     pub decode_depth: u8,
+    /// MSK144's F Tol in Hz (WSJT-X's `Ftol_MSK144`: 20, 50, 100, 150 … 500), mirrored for the
+    /// FT cockpit's F Tol box and the Fast Graph's marks. The decoder looks this far either side
+    /// of `rx_offset_hz`.
+    #[serde(default = "default_msk144_ftol_dto")]
+    pub msk144_ftol_hz: u32,
     /// Whether a QSO recording (audio bridge) is streaming live RX to disk. Drives the
     /// Phone cockpit's REC badge; persists across UI nav (it's loop-owned, not per-view).
     #[serde(default)]
@@ -2674,6 +2679,10 @@ fn default_txlevel() -> f32 {
 fn default_true() -> bool {
     true
 }
+fn default_msk144_ftol_dto() -> u32 {
+    modes::MSK144_FTOL_DEFAULT_HZ as u32
+}
+
 fn default_decode_depth_dto() -> u8 {
     3
 }

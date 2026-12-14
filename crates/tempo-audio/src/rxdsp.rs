@@ -30,7 +30,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tempo_app::dto::Spectrum;
-use tempo_app::engine::{MeterFeed, SpectrumFeed, SPECTRUM_BINS, SPECTRUM_HI_HZ};
+use tempo_app::engine::{
+    MeterFeed, SpectrumFeed, FAST_SPEC_BINS, FAST_SPEC_HI_HZ, SPECTRUM_BINS, SPECTRUM_HI_HZ,
+};
 use tempo_core::spectrum::{HiDefZoom, ScopeAnalysis, WindowN};
 
 use crate::capture_resample::CaptureResampler;
@@ -258,15 +260,17 @@ impl RxDsp {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        meters.push_fast_power(unix_ms, rms);
         let pcm = self.rs.process(&dev);
-        if pcm.is_empty() {
-            return false;
-        }
         self.window.extend_from_slice(&pcm);
         if self.window.len() > MAX_WINDOW {
             let drop = self.window.len() - MAX_WINDOW;
             self.window.drain(0..drop);
+        }
+        // With it, this tick's spectrum over 0–3 kHz: one column of the graph's frequency
+        // picture, off the same rolling window the waterfall row below is built from.
+        meters.push_fast_power(unix_ms, rms, fast_spectrum(&self.window));
+        if pcm.is_empty() {
+            return false;
         }
         feed.publish_audio(compute_row(&self.window));
         // The CW zero-beat reading, off the SAME rolling window the row was just built from —
@@ -480,6 +484,34 @@ fn empty_row() -> Spectrum {
     compute_row(&[])
 }
 
+/// One column of the Fast Graph's frequency picture: the newest audio over 0–3 kHz in
+/// [`FAST_SPEC_BINS`] bins, each 0..=255 up the waterfall's own dB axis.
+///
+/// WSJT-X's fast modes draw this picture above the power trace (`widgets/fastplot.cpp:177-186`,
+/// from `hspec.f90`'s `s(0:63,jh)`: a 512-point FFT at 12 kHz every 256 samples, two bins summed
+/// into each of 64 rows, 46.875 Hz a row). The grid here is the same 64 rows over the same span.
+/// The window is [`WindowN::Fast`], the shortest this thread's FFT has: 1024 Hann-weighted
+/// samples, about 43 ms of effective audio where WSJT-X's has 43 ms unweighted, so a ping is as
+/// sharp in time. DISPLAY ONLY: no decoder reads it.
+fn fast_spectrum(audio: &[f32]) -> [u8; FAST_SPEC_BINS] {
+    let mut out = [0u8; FAST_SPEC_BINS];
+    if audio.is_empty() {
+        return out;
+    }
+    let row = tempo_core::spectrum::power_spectrum_n(
+        audio,
+        ANALYSIS_RATE,
+        0.0,
+        FAST_SPEC_HI_HZ,
+        FAST_SPEC_BINS,
+        WindowN::Fast,
+    );
+    for (o, v) in out.iter_mut().zip(row) {
+        *o = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    out
+}
+
 /// Spawn the producer thread. Panic-wrapped: a silent death here would kill the waterfall with
 /// no other symptom, which is exactly the silent-fallback failure mode the TX-safety notes warn
 /// about, so the panic is surfaced rather than swallowed.
@@ -530,6 +562,57 @@ mod tests {
             .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
             .map(|(i, _)| i)
             .unwrap_or(0)
+    }
+
+    /// The Fast Graph's samples carry the tick's spectrum over 0–3 kHz in 64 bins of 46.875 Hz,
+    /// so a signal off MSK144's 1500 Hz centre is drawn where it is: each tone peaks in the bin
+    /// that holds it. (The tones sit mid-bin: one on a bin's edge lights both neighbours alike.)
+    #[test]
+    fn the_fast_graph_sample_carries_the_ticks_spectrum_over_0_to_3_khz() {
+        let peak_bin_of = |hz: f32| {
+            let tap = RxTap::new();
+            let ring = Arc::new(SpscRing::new(48_000));
+            tap.publish_card(ring.clone(), 48_000);
+            let (feed, meters) = (SpectrumFeed::default(), MeterFeed::default());
+            let mut dsp = RxDsp::new();
+            let audio = tone(48_000, hz, 48_000 / 4);
+            for chunk in audio.chunks(960) {
+                ring.push_slice(chunk);
+                dsp.tick(&tap, &feed, &meters);
+            }
+            let last = meters.fast_power_since(0).pop().expect("a sample a tick");
+            assert_eq!(last.spec.len(), 2 * FAST_SPEC_BINS);
+            let bins: Vec<u8> = (0..FAST_SPEC_BINS)
+                .map(|i| u8::from_str_radix(&last.spec[2 * i..2 * i + 2], 16).unwrap())
+                .collect();
+            let peak = (0..FAST_SPEC_BINS).max_by_key(|&i| bins[i]).unwrap();
+            assert!(
+                bins[peak] > 150,
+                "the tone is drawn bright, got {}",
+                bins[peak]
+            );
+            peak
+        };
+        // 46.875 Hz a bin from 0 Hz: bin 32 is 1500–1546.875, bin 34 is 1593.75–1640.625.
+        assert_eq!(peak_bin_of(1_523.0), 32);
+        assert_eq!(
+            peak_bin_of(1_617.0),
+            34,
+            "120 Hz up is two and a half bins up"
+        );
+        assert_eq!(peak_bin_of(680.0), 14);
+        assert_eq!(peak_bin_of(2_930.0), 62);
+
+        // No audio open: nothing is pushed, and a tick of silence is a dark column.
+        let tap = RxTap::new();
+        let ring = Arc::new(SpscRing::new(48_000));
+        tap.publish_card(ring.clone(), 48_000);
+        let (feed, meters) = (SpectrumFeed::default(), MeterFeed::default());
+        let mut dsp = RxDsp::new();
+        ring.push_slice(&[0.0; 960]);
+        dsp.tick(&tap, &feed, &meters);
+        let quiet = meters.fast_power_since(0).pop().unwrap();
+        assert!(quiet.spec.bytes().all(|b| b == b'0'), "silence is dark");
     }
 
     #[test]

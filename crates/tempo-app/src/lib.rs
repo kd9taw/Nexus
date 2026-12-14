@@ -392,6 +392,7 @@ impl AppState {
                 voice_dropped: None,
                 atu_failed: None,
                 decode_depth: 3,
+                msk144_ftol_hz: 50,
                 qso_recording: false,
                 cat_ok: None,
                 cat_detail: String::new(),
