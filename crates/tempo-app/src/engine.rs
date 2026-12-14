@@ -22042,11 +22042,41 @@ Pick the one you operate from on the Contesting tab in Settings.",
             && matches!(&self.mode, Mode::Qso { station: was, .. }
                 if was.dxcall.as_deref().is_some_and(|c| same_call(c, dxcall))
                     && (self.qso_logged || ft_contact_complete(was, self.qso_report_sent)));
+        // A click on their R-report opens at our RR73 (or RRR), which carries no report, so the
+        // contact would log with RST_SENT blank although our report to them went out, perhaps
+        // several times, before a halt or the run's give-up (#663). The report already sent TO
+        // THIS CALL is the one logged: the live contact's, else the one the give-up set aside
+        // ([`StalledQso`]). WSJT-X keeps `m_rptSent` across Halt Tx and the double-click
+        // (`widgets/mainwindow.cpp` 3.0.2: set at transmit 8153-8176, cleared only by
+        // `clearDX` 9825, logged from 10594); it is not per station there, and a report sent to
+        // another call is never carried here. Only into Confirming, where the report decides
+        // nothing but the field. A contact opened at our 73 (a click on their RR73) is judged
+        // complete by its report, so a carried one would make a re-click's 73 a second copy of
+        // the contact it closes; and one opened before our report records its own when sent.
+        // Read before the rescue below replaces anything. Logging only: the overs are unchanged.
+        let report_already_sent = if station.state == QsoState::Confirming {
+            let live = match &self.mode {
+                Mode::Qso { station: was, .. }
+                    if was.dxcall.as_deref().is_some_and(|c| same_call(c, dxcall)) =>
+                {
+                    self.qso_report_sent
+                }
+                _ => None,
+            };
+            live.or_else(|| {
+                self.stalled_qso
+                    .as_ref()
+                    .filter(|st| same_call(&st.dxcall, dxcall))
+                    .and_then(|st| st.tx_report)
+            })
+        } else {
+            None
+        };
         self.rescue_replaced_contact();
         // Offered for the log only when the last over we sent was not already a 73
         // ([`Self::last_over_was_73`]), read before this click's 73 goes out.
         let first_73 = !queued_73_to_them && !self.last_over_was_73();
-        let opening_report = report_in(station.outgoing());
+        let opening_report = report_in(station.outgoing()).or(report_already_sent);
         self.mode = Mode::Qso {
             station: Box::new(station),
             running: true,
@@ -93168,5 +93198,342 @@ mod custom_contest_gone_ft8_click_tests {
             "{err}"
         );
         nothing_on_the_air(&mut e, "logger reply");
+    }
+}
+
+/// The report we sent is logged when the contact is finished by a NEW click or a new run over,
+/// not only when the contact that sent it finishes. Logging only: every test here also pins the
+/// overs we put on the air, which the fix leaves exactly as they were.
+#[cfg(test)]
+mod rst_sent_carry_tests {
+    use super::tests::dec_snr;
+    use super::*;
+    use crate::test_util::StoredLog;
+
+    fn ft8() -> Engine {
+        let mut e = Engine::new("SA7LAV", "JO76", 0);
+        e.set_tier(Tier::Ft8);
+        e
+    }
+
+    /// Every over we sent, in order.
+    fn overs(e: &Engine) -> Vec<String> {
+        e.own_tx.iter().map(|o| o.text.clone()).collect()
+    }
+
+    /// The RST_SENT of the last contact logged with `call`.
+    fn rst_sent(e: &Engine, call: &str) -> Option<String> {
+        e.stored_log()
+            .iter()
+            .rev()
+            .find(|r| r.call == call)
+            .unwrap_or_else(|| panic!("{call} is logged: {:?}", e.stored_log()))
+            .rst_sent
+            .clone()
+    }
+
+    /// S&P: MI7JQH answers with a grid, our report goes out three times unanswered, the operator
+    /// halts, MI7JQH's R-report arrives and the operator clicks it.
+    fn sp_halt_and_reclick(e: &mut Engine, before_reclick: impl FnOnce(&mut Engine)) {
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV MI7JQH IO74", -6)], 1);
+        e.call_station_ctx(
+            "MI7JQH",
+            None,
+            Some("SA7LAV MI7JQH IO74"),
+            Some(-6),
+            Some(807.0),
+        )
+        .expect("the click works MI7JQH");
+        for slot in [1u64, 3, 5] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 2);
+        }
+        e.halt_tx();
+        before_reclick(e);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV MI7JQH R+01", -6)], 7);
+        e.call_station_ctx(
+            "MI7JQH",
+            None,
+            Some("SA7LAV MI7JQH R+01"),
+            Some(-6),
+            Some(807.0),
+        )
+        .expect("the re-click arms the RR73");
+        for slot in [7u64, 9] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+    }
+
+    /// (1) The report repeated, a halt, and a click on the partner's R-report: the RR73 goes out
+    /// from the new click, and the contact is logged with the report we sent MI7JQH.
+    #[test]
+    fn a_halt_and_a_reclick_on_their_r_report_logs_the_report_we_sent() {
+        let mut e = ft8();
+        sp_halt_and_reclick(&mut e, |_| {});
+        assert_eq!(
+            overs(&e),
+            [
+                "MI7JQH SA7LAV -06",
+                "MI7JQH SA7LAV -06",
+                "MI7JQH SA7LAV -06",
+                "MI7JQH SA7LAV RR73"
+            ],
+            "the overs on the air"
+        );
+        assert_eq!(rst_sent(&e, "MI7JQH").as_deref(), Some("-06"));
+    }
+
+    /// CQ run: F4LZZ answers our CQ, our report goes out three times unanswered and the run gives
+    /// up; F4LZZ's R-report then arrives and is clicked.
+    fn run_gives_up_then_r_report_clicked(e: &mut Engine, then: impl FnOnce(&mut Engine)) {
+        e.set_mode("qso-run").unwrap();
+        e.poll_tx(0); // our CQ
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+        for slot in [2u64, 4, 6] {
+            e.poll_tx(slot); // our report, unanswered
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        e.poll_tx(8); // the run gave up: CQ
+        then(e);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-07", -12)], 9);
+        e.call_station_ctx(
+            "F4LZZ",
+            None,
+            Some("SA7LAV F4LZZ R-07"),
+            Some(-12),
+            Some(672.0),
+        )
+        .expect("the click arms the RR73");
+        for slot in [9u64, 11] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+    }
+
+    /// (2) The run gave up on F4LZZ with our report across, set the contact aside, and the late
+    /// R-report is answered from a click: the contact is logged with the -12 we sent F4LZZ, which
+    /// the set-aside contact still held.
+    #[test]
+    fn a_late_r_report_after_the_run_gave_up_logs_the_report_we_sent() {
+        let mut e = ft8();
+        run_gives_up_then_r_report_clicked(&mut e, |_| {});
+        assert_eq!(
+            overs(&e),
+            [
+                "CQ SA7LAV JO76",
+                "F4LZZ SA7LAV -12",
+                "F4LZZ SA7LAV -12",
+                "F4LZZ SA7LAV -12",
+                "CQ SA7LAV JO76",
+                "F4LZZ SA7LAV RR73"
+            ],
+            "the overs on the air"
+        );
+        assert_eq!(rst_sent(&e, "F4LZZ").as_deref(), Some("-12"));
+    }
+
+    /// (3) A report sent to ANOTHER call is never carried: WSJT-X would log the last report it
+    /// sent anyone; Nexus logs only the one sent to this station, or none.
+    #[test]
+    fn a_report_sent_to_another_call_is_never_logged_for_this_one() {
+        // The live contact is with PD0HLA, our +13 to it on the air; F4LZZ's R-report is clicked.
+        let mut e = ft8();
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV PD0HLA JO22", 13)], 1);
+        e.call_station_ctx(
+            "PD0HLA",
+            None,
+            Some("SA7LAV PD0HLA JO22"),
+            Some(13),
+            Some(672.0),
+        )
+        .unwrap();
+        e.poll_tx(1);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-07", -12)], 3);
+        e.call_station_ctx(
+            "F4LZZ",
+            None,
+            Some("SA7LAV F4LZZ R-07"),
+            Some(-12),
+            Some(672.0),
+        )
+        .unwrap();
+        for slot in [3u64, 5] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        assert_eq!(
+            overs(&e),
+            ["PD0HLA SA7LAV +13", "F4LZZ SA7LAV RR73"],
+            "the overs on the air"
+        );
+        assert_eq!(
+            rst_sent(&e, "F4LZZ"),
+            None,
+            "the live contact's +13 was PD0HLA's"
+        );
+
+        // The run gave up on PD0HLA with its +13 set aside; F4LZZ's R-report is clicked.
+        let mut e = ft8();
+        e.set_mode("qso-run").unwrap();
+        e.poll_tx(0);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV PD0HLA JO22", 13)], 1);
+        for slot in [2u64, 4, 6] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        e.poll_tx(8);
+        assert!(
+            e.stalled_qso
+                .as_ref()
+                .is_some_and(|st| st.dxcall == "PD0HLA" && st.tx_report == Some(13)),
+            "control: PD0HLA's contact is set aside with our +13"
+        );
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-07", -12)], 9);
+        e.call_station_ctx(
+            "F4LZZ",
+            None,
+            Some("SA7LAV F4LZZ R-07"),
+            Some(-12),
+            Some(672.0),
+        )
+        .unwrap();
+        for slot in [9u64, 11] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        assert_eq!(
+            overs(&e),
+            [
+                "CQ SA7LAV JO76",
+                "PD0HLA SA7LAV +13",
+                "PD0HLA SA7LAV +13",
+                "PD0HLA SA7LAV +13",
+                "CQ SA7LAV JO76",
+                "F4LZZ SA7LAV RR73"
+            ],
+            "the overs on the air"
+        );
+        assert_eq!(
+            rst_sent(&e, "F4LZZ"),
+            None,
+            "the set-aside +13 was PD0HLA's"
+        );
+    }
+
+    /// (4) A click on their RR73 after the halt: the RR73 already finished the contact the halt
+    /// left, which the click logs as it replaces it, with our report, once, as before.
+    #[test]
+    fn a_click_on_their_rr73_after_a_halt_logs_the_contact_once_as_before() {
+        let mut e = ft8();
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV MI7JQH IO74", -6)], 1);
+        e.call_station_ctx(
+            "MI7JQH",
+            None,
+            Some("SA7LAV MI7JQH IO74"),
+            Some(-6),
+            Some(807.0),
+        )
+        .unwrap();
+        for slot in [1u64, 3, 5] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 2);
+        }
+        e.halt_tx();
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV MI7JQH RR73", -6)], 7);
+        e.call_station_ctx(
+            "MI7JQH",
+            None,
+            Some("SA7LAV MI7JQH RR73"),
+            Some(-6),
+            Some(807.0),
+        )
+        .unwrap();
+        for slot in [7u64, 9] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        assert_eq!(
+            overs(&e),
+            [
+                "MI7JQH SA7LAV -06",
+                "MI7JQH SA7LAV -06",
+                "MI7JQH SA7LAV -06",
+                "MI7JQH SA7LAV 73"
+            ],
+            "the overs on the air"
+        );
+        let logged: Vec<_> = e
+            .stored_log()
+            .into_iter()
+            .filter(|r| r.call == "MI7JQH")
+            .map(|r| r.rst_sent.clone())
+            .collect();
+        assert_eq!(
+            logged,
+            [Some("-06".to_string())],
+            "logged once, with our report"
+        );
+    }
+
+    /// (3) A click that opens BEFORE our report (their CQ) carries nothing: the report of the
+    /// contact it starts is the one it sends.
+    #[test]
+    fn a_click_on_their_cq_carries_no_report() {
+        let mut e = ft8();
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV MI7JQH IO74", -6)], 1);
+        e.call_station_ctx(
+            "MI7JQH",
+            None,
+            Some("SA7LAV MI7JQH IO74"),
+            Some(-6),
+            Some(807.0),
+        )
+        .unwrap();
+        e.poll_tx(1);
+        e.halt_tx();
+        assert_eq!(
+            e.qso_report_sent,
+            Some(-6),
+            "control: our -06 to MI7JQH is live"
+        );
+        e.ingest_decodes_for_test(&[dec_snr("CQ MI7JQH IO74", -6)], 3);
+        e.call_station_ctx(
+            "MI7JQH",
+            None,
+            Some("CQ MI7JQH IO74"),
+            Some(-6),
+            Some(807.0),
+        )
+        .unwrap();
+        assert_eq!(e.qso_report_sent, None, "a fresh start at our grid");
+    }
+
+    /// (4) The normal path: the report goes once, their R-report advances the sequencer, and the
+    /// contact is logged with the report we sent, as before.
+    #[test]
+    fn the_report_answered_first_time_is_logged_as_before() {
+        let mut e = ft8();
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV MI7JQH IO74", -6)], 1);
+        e.call_station_ctx(
+            "MI7JQH",
+            None,
+            Some("SA7LAV MI7JQH IO74"),
+            Some(-6),
+            Some(807.0),
+        )
+        .unwrap();
+        e.poll_tx(1);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV MI7JQH R+01", -6)], 3);
+        for slot in [3u64, 5] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        assert_eq!(
+            overs(&e),
+            ["MI7JQH SA7LAV -06", "MI7JQH SA7LAV RR73"],
+            "the overs on the air"
+        );
+        assert_eq!(rst_sent(&e, "MI7JQH").as_deref(), Some("-06"));
     }
 }
