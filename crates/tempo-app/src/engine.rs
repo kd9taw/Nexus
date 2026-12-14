@@ -40327,8 +40327,28 @@ contact yourself."
 
     /// The Field Day half of an edit: the contest log's own row, corrected to the general log's
     /// edited contact `row`, as the edit left it — see [`Self::update_qso`] for why this join
-    /// lives here.
+    /// lives here. And a copy the held list keeps under a call the contact no longer has owes the
+    /// services nothing more: the correction's re-send owes every one
+    /// ([`crate::station::StationCore::requeue_if_corrected`]), and the held copy, never done
+    /// under the corrected call, would go out under the busted one at the next launch. Its
+    /// DXKeeper leg stays, as a correction accepts both of DXKeeper's copies.
     pub(crate) fn correct_contest_row(&mut self, row: &QsoRecord) {
+        let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+        let mut changed = false;
+        for h in self
+            .contest_held_uploads
+            .iter_mut()
+            .filter(|h| row.id.is_some() && h.rec.id == row.id && !same(&h.rec.call, &row.call))
+        {
+            let kept = h.owed & upload_legs::DXKEEPER;
+            changed |= kept != h.owed;
+            h.owed = kept;
+            h.parked &= kept;
+        }
+        if changed {
+            self.contest_held_uploads.retain(|h| h.owed != 0);
+            self.persist_contest_held_uploads();
+        }
         let qid = row
             .contest
             .as_deref()

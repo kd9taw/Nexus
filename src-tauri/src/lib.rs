@@ -89337,4 +89337,132 @@ mod keyring_locked_tests {
         );
     }
 
+    /// ⭐ A contact contest mode held, whose call is corrected while it still waits for a service,
+    /// goes out as corrected, and a restart after that never sends the busted call: the correction's
+    /// re-send owes every service, so the held list no longer keeps the copy under the old call.
+    /// CONTROL: no restart.
+    #[test]
+    fn a_held_contest_contact_corrected_is_not_sent_busted_after_a_restart() {
+        use tempo_app::engine::upload_legs as legs;
+        let start = near_real_clock(0);
+        let sent = |call: &str, leg: u8| {
+            SENDS.with(|s| {
+                s.borrow()
+                    .iter()
+                    .filter(|(c, l)| c == call && *l == leg)
+                    .count()
+            })
+        };
+        let mut results = Vec::new();
+        for restart in [false, true] {
+            let dir = std::env::temp_dir()
+                .join(format!("kr12-corrected-{}-{restart}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("contest_held_uploads.json");
+            let launch = |path: &std::path::Path| -> SharedEngine {
+                let mut e = Engine::new("W9XYZ", "EN61", 0);
+                let mut s = e.settings().clone();
+                s.hrdlog_upload = true;
+                s.wrl_upload = true;
+                e.apply_settings(s);
+                e.set_contest_held_uploads_path(path.to_path_buf());
+                e.restore_contest_held_uploads(start);
+                std::sync::Arc::new(Mutex::new(e))
+            };
+            let contest = |on: bool, e: &mut Engine| {
+                let mut s = e.settings().clone();
+                s.fd_active = on;
+                s.fd_class = "3A".into();
+                s.fd_section = "WI".into();
+                e.apply_settings(s);
+            };
+            with_thread_keyring(&[
+                (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
+            count_sends();
+            let mut engine = launch(&path);
+            {
+                let mut e = engine_lock(&engine);
+                contest(true, &mut e);
+                e.set_mode("fieldday-sp").unwrap();
+                for n in 1..=2 {
+                    e.log_qso(
+                        tempo_core::logbook::parse_adif(&format!(
+                            "<CALL:5>K000{n}<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>"
+                        ))
+                        .pop()
+                        .unwrap(),
+                    );
+                }
+                assert!(e.take_pending_uploads().is_empty(), "premise: held");
+                contest(false, &mut e);
+            }
+            let (mut gate, mut flags) = (KeyringWait::default(), Flags::default());
+            let mut now = start;
+            // One tick with both on: the first released contact goes to both.
+            ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 2);
+            // HRDLog.net switched off: the second's leg waits, World Radio League's goes.
+            allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            engine_lock(&engine).set_hrdlog_upload(false);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, false, true),
+                &mut now,
+                600,
+            );
+            assert_eq!(
+                sent("K0002", legs::WRL),
+                1,
+                "premise: WRL had the busted call"
+            );
+            correct_call(&engine, "K0002", "K9FIX");
+            allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            engine_lock(&engine).set_hrdlog_upload(true);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                3600,
+            );
+            if restart {
+                drop(engine);
+                engine = launch(&path);
+                gate = KeyringWait::default();
+                flags = Flags::default();
+            }
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                3600,
+            );
+            results.push((
+                restart,
+                [
+                    sent("K0002", legs::HRDLOG),
+                    sent("K9FIX", legs::HRDLOG),
+                    sent("K0002", legs::WRL),
+                    sent("K9FIX", legs::WRL),
+                ],
+                owing(&engine).len(),
+                path.exists(),
+            ));
+            stop_sending();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert_eq!(
+            results,
+            vec![(false, [0, 1, 1, 1], 0, false), (true, [0, 1, 1, 1], 0, false)],
+            "(restart, [busted to HRDLog.net, corrected to HRDLog.net, busted to WRL, corrected to \
+             WRL], left, the held file still there)"
+        );
+    }
 }
