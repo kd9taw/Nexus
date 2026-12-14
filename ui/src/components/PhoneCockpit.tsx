@@ -122,6 +122,7 @@ import {
   setSidebandOverride,
 } from '../api'
 import { pushToast } from '../toast'
+import { sayVoxKeysNothing } from '../voxNotice'
 import { isStreamInput } from '../remote-native/stream-input'
 import { RotorStrip } from './RotorStrip'
 import { rotorPointAt } from './rotorPointAt'
@@ -1467,6 +1468,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       )
       return
     }
+    // PTT Method VOX: the key below sends the radio nothing, so the press says so (once, on the
+    // press). Not above, where the over is a microphone Nexus plays, which is what VOX keys on.
+    if (on) sayVoxKeysNothing(snapRef.current.radio)
     setKeyed(on)
     void setPtt(on)
     // A release from either side lets go of both: the shack's key and the streamed over.

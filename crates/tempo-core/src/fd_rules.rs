@@ -559,9 +559,117 @@ pub struct FdRuleset {
     /// where `custom` is set): that activity's messages where this build sends them, the standard
     /// messages otherwise. A shipped contest's messages go by its id and never look here.
     pub ft_activity: Option<custom::FtActivity>,
+    /// ⭐ **What the screen says about this contest** ([`ContestMeta`]): its name, badges, where
+    /// its log goes, its off-time rule and the oldest build that can run it. Empty for a ruleset
+    /// whose file carries no `meta` block, and for an operator's own contest, whose name is its
+    /// definition's.
+    pub meta: ContestMeta,
+}
+
+/// ⭐ **The display facts of a contest, as the rules file states them** — the optional `meta`
+/// block of a ruleset. Everything a screen used to know about a contest by its id (the picker's
+/// names, the badge, the sponsor's upload address, the minimum off time) rides here, so a contest
+/// in the existing vocabulary reaches the picker, the setup and the Contest screen as a rules-file
+/// row with no release.
+///
+/// ⚠️ **Display only, and never transmit.** Nothing here chooses an FT8/FT4 message set, an
+/// exchange or a score: those are the ruleset's other blocks and code (`fieldday.rs`
+/// `of_contest`). A wrong `meta` names a contest wrongly; it cannot change what goes on the air.
+///
+/// ⚠️ **A key older builds ignore** (the additive rule in this module's header): 1.14 to 1.26 read
+/// a file carrying it exactly as one without, which `scripts/fd-rules-released-loader.sh` proves on
+/// every publish.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContestMeta {
+    /// The sponsor's own name for the event, never translated (`"Ohio QSO Party"`); `""` when the
+    /// file names none, and the screen then shows the id.
+    pub name: &'static str,
+    /// The short form, for a header (`"OhQP"`); `""` = the name.
+    pub short: &'static str,
+    /// The mode badge's form where `short` has a word too wide for the rail (`"Sep VHF"`); `""` =
+    /// `short`.
+    pub badge: &'static str,
+    /// Who runs it (`"ARRL"`), a token.
+    pub sponsor: &'static str,
+    /// A family of contests (`"arrl"`, `"qso_party"`), a token.
+    pub group: &'static str,
+    /// The modes the contest is run in, as badges (`"CW"`, `"SSB"`, `"RTTY"`). Bans stay in
+    /// [`FdRuleset::banned_modes`]; this scores and refuses nothing.
+    pub modes: &'static [&'static str],
+    /// The sponsor's rules page.
+    pub rules_url: &'static str,
+    /// Where the sponsor takes the Cabrillo log: its page, or an address. Shown to copy; Nexus
+    /// never opens it or sends a log anywhere.
+    pub submit: &'static str,
+    /// The shortest break the sponsor's rules count as off time, in minutes; `0` = the rules name
+    /// none.
+    pub min_off_minutes: u32,
+    /// ⭐ **The oldest Nexus that can run this contest** (`"1.27.0"`), or `""` for any. A row that
+    /// needs a building block a build lacks still LOADS everywhere (the publish gate proves it),
+    /// and an older build shows it greyed, "needs Nexus 1.27", and will not start it
+    /// ([`FdRuleset::needs_build`]).
+    pub since_build: &'static str,
+    /// How the multiplier board blocks a declared domain's values, by domain id — display order;
+    /// a group with no codes takes every value no other group lists. Absent for a domain whose
+    /// board is one block.
+    pub domain_groups: &'static [(&'static str, &'static [DomainGroup])],
+}
+
+/// One block of a multiplier board: a label (a token: `"W"`, `"VE"`, `"IL"`) and the codes in it.
+/// No codes means every value of the domain no other group lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DomainGroup {
+    pub label: &'static str,
+    pub codes: &'static [&'static str],
+}
+
+/// The version of the Nexus build running this process (`"1.26.1"`), set once at launch
+/// ([`set_running_build`]).
+static RUNNING_BUILD: OnceLock<String> = OnceLock::new();
+
+/// ⭐ **Tell the rules table which Nexus is running**, once, at launch — what
+/// [`FdRuleset::too_new`] compares a contest's `since_build` with. A second call is ignored.
+pub fn set_running_build(version: &str) {
+    let _ = RUNNING_BUILD.set(version.trim().to_string());
+}
+
+/// The running build's version, or `""` when the launch has not said ([`set_running_build`]).
+pub fn running_build() -> &'static str {
+    RUNNING_BUILD.get().map_or("", String::as_str)
+}
+
+/// `major.minor.patch` of a version, a pre-release suffix ignored (`"1.27.0-beta.1"` is 1.27.0);
+/// `None` for anything else.
+fn version_triple(v: &str) -> Option<(u64, u64, u64)> {
+    let core = v.trim().split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let mut next = || parts.next().and_then(|p| p.parse::<u64>().ok());
+    let triple = (next()?, next()?, next()?);
+    parts.next().is_none().then_some(triple)
 }
 
 impl FdRuleset {
+    /// ⭐ **The build this contest needs, when `running` is older** — its `since_build`, or `None`
+    /// when `running` can run it (or the file names no build). A version that cannot be read on
+    /// either side is not evidence of anything newer: `running` unreadable answers `None`, and a
+    /// `since_build` the loader refuses never reaches here.
+    pub fn needs_build(&self, running: &str) -> Option<&'static str> {
+        let need = self.meta.since_build;
+        if need.is_empty() {
+            return None;
+        }
+        let have = version_triple(running)?;
+        let want = version_triple(need)?;
+        (want > have).then_some(need)
+    }
+
+    /// [`needs_build`](Self::needs_build) against the build running this process
+    /// ([`running_build`]). A process whose launch never said which build it is (a test, a tool)
+    /// refuses nothing.
+    pub fn too_new(&self) -> Option<&'static str> {
+        self.needs_build(running_build())
+    }
+
     /// Points for one claimed bonus id (`None` = unknown id, scores nothing) —
     /// the moved `fd_bonus_points` semantics.
     pub fn bonus(&self, id: &str) -> Option<u32> {
@@ -827,6 +935,23 @@ pub fn ruleset_ids() -> Vec<&'static str> {
     ids
 }
 
+/// ⭐ **Every contest the rules in use offer, one ruleset each** — the active one by year
+/// ([`ruleset_by_id`] at [`CURRENT_RULES_YEAR`]), in the file's order. The rules in use are a file
+/// [`install_live`] put in use while the app runs, else the table it started with
+/// ([`all_rulesets`]). The operator's own contests are not here ([`custom_defs`]). What the contest
+/// picker lists.
+pub fn rulesets() -> Vec<&'static FdRuleset> {
+    let mut out: Vec<&'static FdRuleset> = Vec::new();
+    for r in all_rulesets() {
+        if !out.iter().any(|o| o.event == r.event) {
+            if let Some(rs) = ruleset_by_id(r.event, CURRENT_RULES_YEAR) {
+                out.push(rs);
+            }
+        }
+    }
+    out
+}
+
 /// ⭐ **The operator's own contests** ([`custom`]) — the USER layer beside the rules table.
 ///
 /// Not the `OnceLock`: a contest is built, edited and deleted while the app runs, so this layer
@@ -908,7 +1033,12 @@ pub fn ruleset(event: FdEvent, year: u16) -> &'static FdRuleset {
 /// Tennessee QSO Party and nothing else, because every reader of one comes through
 /// here and gets a `None` to handle. The floor guards the panic, not the menu.
 pub fn ruleset_by_id(event_id: &str, year: u16) -> Option<&'static FdRuleset> {
-    let mine = || rulesets().iter().copied().filter(|r| r.event == event_id);
+    let mine = || {
+        all_rulesets()
+            .iter()
+            .copied()
+            .filter(|r| r.event == event_id)
+    };
     mine()
         .filter(|r| r.rules_year <= year)
         .max_by_key(|r| r.rules_year)
@@ -922,7 +1052,7 @@ pub fn ruleset_by_id(event_id: &str, year: u16) -> Option<&'static FdRuleset> {
 pub fn ruleset_by_contest_id(contest_id: &str, year: u16) -> Option<&'static FdRuleset> {
     let id = contest_id.trim();
     let mine = || {
-        rulesets()
+        all_rulesets()
             .iter()
             .copied()
             .filter(|r| r.contest_id.eq_ignore_ascii_case(id))
@@ -1196,9 +1326,11 @@ struct LiveLayer {
 
 static LIVE: RwLock<Option<LiveLayer>> = RwLock::new(None);
 
-/// The rulesets in use: the live layer's when a newer file was installed while the app runs,
-/// else the table the app started with.
-fn rulesets() -> &'static [&'static FdRuleset] {
+/// ⭐ **The rulesets in use, every year of each**: the live layer's when a newer file was installed
+/// while the app runs, else the table the app started with. The one source every reader of the
+/// rules file's contests comes through — [`rulesets`] (the contest list, names and value lists),
+/// [`ruleset_by_id`], [`ruleset_by_contest_id`] — so a file put in use live reaches all of them.
+fn all_rulesets() -> &'static [&'static FdRuleset] {
     let live = LIVE.read().unwrap_or_else(|e| e.into_inner());
     match live.as_ref() {
         Some(l) => l.rulesets,
@@ -1357,7 +1489,7 @@ fn raw_of(text: &str) -> (BTreeMap<String, Vec<serde_json::Value>>, serde_json::
 ///   running contest keeps the very ruleset it started with, and a file is never half in use.
 /// - A contest the file leaves alone keeps the very `&'static` entry it had, not an equal copy.
 /// - A contest the file adds, changes or drops is so from now on, for every lookup
-///   ([`ruleset_by_id`], [`ruleset_by_contest_id`], [`ruleset_ids`]).
+///   ([`rulesets`], [`ruleset_by_id`], [`ruleset_by_contest_id`], [`ruleset_ids`]).
 /// - A file that changes the section list applies at the next start ([`LiveInstall::NextLaunch`]).
 ///
 /// It passes [`parse_spec`] first, as every rules file does, and is never older than the rules in
@@ -1506,7 +1638,7 @@ pub fn active_generated() -> &'static str {
 /// The ACTIVE table's newest `rules_year`, for the status surface. Same
 /// load-if-needed caveat as [`active_generated`].
 pub fn active_rules_year() -> u16 {
-    rulesets()
+    all_rulesets()
         .iter()
         .map(|r| r.rules_year)
         .max()
@@ -1601,6 +1733,164 @@ struct RulesetSpec {
     /// role lists, and may not re-point one.
     #[serde(default)]
     location_aliases: std::collections::BTreeMap<String, String>,
+    /// The display facts ([`ContestMeta`]). `#[serde(default)]` for the `score_note_key` reason:
+    /// absent is what every file written before this key means, a contest the screen names by
+    /// its id. A block that IS present is validated in full ([`validate_meta`]).
+    #[serde(default)]
+    meta: MetaSpec,
+}
+
+/// A ruleset's `meta` block in the rules file — every key optional.
+#[derive(Debug, Default, serde::Deserialize)]
+struct MetaSpec {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    short: String,
+    #[serde(default)]
+    badge: String,
+    #[serde(default)]
+    sponsor: String,
+    #[serde(default)]
+    group: String,
+    #[serde(default)]
+    modes: Vec<String>,
+    #[serde(default)]
+    rules_url: String,
+    #[serde(default)]
+    submit: String,
+    #[serde(default)]
+    min_off_minutes: u32,
+    #[serde(default)]
+    since_build: String,
+    /// Domain id → its board's blocks, in order.
+    #[serde(default)]
+    domain_groups: std::collections::BTreeMap<String, Vec<DomainGroupSpec>>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct DomainGroupSpec {
+    label: String,
+    #[serde(default)]
+    codes: Vec<String>,
+}
+
+/// The longest name, short name or badge a `meta` block may carry.
+const META_TEXT_MAX: usize = 80;
+/// The longest off time a `meta` block may name, in minutes (a whole 10-hour break would be a
+/// typo for a contest that lasts a weekend).
+const META_OFF_MAX_MINUTES: u32 = 600;
+
+/// ⭐ **The checks a `meta` block must pass**, each refused by name: one-line text of a sane
+/// length, tokens for sponsor, group and modes, `https://` pages (and an address or a page for the
+/// log), an off time under ten hours, a readable `since_build`, and board groups that name only the
+/// ruleset's own domains and their codes, each code once, at most one catch-all group.
+fn validate_meta(tag: &str, r: &RulesetSpec) -> Result<(), String> {
+    let m = &r.meta;
+    let one_line = |what: &str, v: &str| -> Result<(), String> {
+        if v.chars().count() > META_TEXT_MAX || v.chars().any(char::is_control) || v.trim() != v {
+            return Err(format!(
+                "{tag}: meta.{what} {v:?} is not one trimmed line of at most {META_TEXT_MAX} characters"
+            ));
+        }
+        Ok(())
+    };
+    one_line("name", &m.name)?;
+    one_line("short", &m.short)?;
+    one_line("badge", &m.badge)?;
+    let token = |what: &str, v: &str| -> Result<(), String> {
+        if !v.is_empty()
+            && (v.len() > 24
+                || !v
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+        {
+            return Err(format!("{tag}: meta.{what} {v:?} is not a token"));
+        }
+        Ok(())
+    };
+    token("sponsor", &m.sponsor)?;
+    token("group", &m.group)?;
+    for mode in &m.modes {
+        if mode.is_empty()
+            || mode.len() > 8
+            || !mode
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        {
+            return Err(format!(
+                "{tag}: meta.modes {mode:?} is not an upper-case mode token"
+            ));
+        }
+    }
+    let page =
+        |v: &str| v.starts_with("https://") && v.len() > 8 && !v.contains(char::is_whitespace);
+    if !m.rules_url.is_empty() && !page(&m.rules_url) {
+        return Err(format!(
+            "{tag}: meta.rules_url {:?} is not an https:// page",
+            m.rules_url
+        ));
+    }
+    let address = |v: &str| {
+        v.split_once('@').is_some_and(|(a, d)| {
+            !a.is_empty() && d.contains('.') && !v.contains(char::is_whitespace)
+        })
+    };
+    if !m.submit.is_empty() && !page(&m.submit) && !address(&m.submit) {
+        return Err(format!(
+            "{tag}: meta.submit {:?} is neither an https:// page nor an address",
+            m.submit
+        ));
+    }
+    if m.min_off_minutes > META_OFF_MAX_MINUTES {
+        return Err(format!(
+            "{tag}: meta.min_off_minutes {} is over {META_OFF_MAX_MINUTES}",
+            m.min_off_minutes
+        ));
+    }
+    if !m.since_build.is_empty() && version_triple(&m.since_build).is_none() {
+        return Err(format!(
+            "{tag}: meta.since_build {:?} is not a version",
+            m.since_build
+        ));
+    }
+    for (domain, groups) in &m.domain_groups {
+        let Some(d) = r.domains.iter().find(|d| d.id == *domain) else {
+            return Err(format!(
+                "{tag}: meta.domain_groups names {domain:?}, which this ruleset does not declare"
+            ));
+        };
+        let mut seen: Vec<&str> = Vec::new();
+        let mut catch_all = 0;
+        for g in groups {
+            one_line("domain_groups label", &g.label)?;
+            catch_all += usize::from(g.codes.is_empty());
+            for code in &g.codes {
+                if !d.values.iter().any(|v| v.code == *code) {
+                    return Err(format!(
+                        "{tag}: meta.domain_groups {domain}: {code:?} is not a value of the domain"
+                    ));
+                }
+                if seen.contains(&code.as_str()) {
+                    return Err(format!(
+                        "{tag}: meta.domain_groups {domain}: {code:?} is in two groups"
+                    ));
+                }
+                seen.push(code);
+            }
+        }
+        if groups.is_empty() || catch_all > 1 {
+            return Err(format!(
+                "{tag}: meta.domain_groups {domain} needs groups, at most one without codes"
+            ));
+        }
+        if catch_all == 0 && seen.len() != d.values.len() {
+            return Err(format!(
+                "{tag}: meta.domain_groups {domain} leaves values out of every group"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A ruleset's Cabrillo template in the rules file. Every part defaults to "what the
@@ -2553,6 +2843,7 @@ fn validate_ruleset(r: &RulesetSpec, custom: bool) -> Result<(), String> {
     if r.contest_id.is_empty() {
         return Err(format!("{tag}: empty contest_id"));
     }
+    validate_meta(&tag, r)?;
     // The same four checks as before the block landed, on the block's own
     // paths. Messages are deliberately unchanged: they are what the corpus
     // fixtures match on.
@@ -4054,6 +4345,38 @@ fn build_ruleset(r: RulesetSpec, reserved: &Reserved) -> FdRuleset {
         },
         custom: false,
         ft_activity: None,
+        meta: build_meta(r.meta),
+    }
+}
+
+fn build_meta(m: MetaSpec) -> ContestMeta {
+    ContestMeta {
+        name: leak_str(m.name),
+        short: leak_str(m.short),
+        badge: leak_str(m.badge),
+        sponsor: leak_str(m.sponsor),
+        group: leak_str(m.group),
+        modes: leak_keys(m.modes),
+        rules_url: leak_str(m.rules_url),
+        submit: leak_str(m.submit),
+        min_off_minutes: m.min_off_minutes,
+        since_build: leak_str(m.since_build),
+        domain_groups: Box::leak(
+            m.domain_groups
+                .into_iter()
+                .map(|(domain, groups)| {
+                    let groups: Vec<DomainGroup> = groups
+                        .into_iter()
+                        .map(|g| DomainGroup {
+                            label: leak_str(g.label),
+                            codes: leak_keys(g.codes),
+                        })
+                        .collect();
+                    (leak_str(domain), &*Box::leak(groups.into_boxed_slice()))
+                })
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        ),
     }
 }
 
@@ -4659,352 +4982,6 @@ mod tests {
             rust_divs, ts_divs,
             "the division block order drifted between the two lists"
         );
-    }
-
-    /// ⭐ **CQ WW RTTY's QTH list is the same list on both sides of the IPC.** The UI holds a
-    /// copy (`ui/src/features/cqwwRttyQth.ts`) so the entry strip can refuse a typo while it
-    /// is typed, with no round trip; a code on one side and not the other is a legal QTH
-    /// refused, or a typo accepted and logged as a multiplier.
-    #[test]
-    fn the_typescript_cqww_rtty_qth_mirror_matches_the_seed_domain() {
-        let ts_src = include_str!("../../../ui/src/features/cqwwRttyQth.ts");
-        let ts: Vec<(&str, &str)> = ts_src
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.starts_with("//") && !l.starts_with('*') && !l.starts_with("/*"))
-            .filter_map(|l| Some((ts_str_field(l, "code")?, ts_str_field(l, "name")?)))
-            .collect();
-        // A parser that found nothing would pass nothing below — but say so by name.
-        assert!(
-            ts.len() > 50,
-            "parsed only {} QTH rows out of cqwwRttyQth.ts — the parser is broken, not the mirror",
-            ts.len()
-        );
-        let rs = ruleset_by_id("cqww_rtty", CURRENT_RULES_YEAR).expect("cqww_rtty is seeded");
-        let domain = rs
-            .domains
-            .iter()
-            .find(|d| d.id == "cqww_rtty_qth")
-            .expect("the QTH domain is declared");
-        assert_eq!(
-            domain.values.len(),
-            63,
-            "48 states + DC + 14 Canadian call areas"
-        );
-        assert_eq!(
-            ts,
-            domain.values.to_vec(),
-            "ui/src/features/cqwwRttyQth.ts drifted from the seed's cqww_rtty_qth \
-             (code, name and order)"
-        );
-        // POSITIVE CONTROL: a mirror missing one code is not equal.
-        let mut short = ts.clone();
-        short.retain(|(c, _)| *c != "PEI");
-        assert_ne!(short, domain.values.to_vec());
-    }
-
-    /// ⭐ **The Illinois QSO Party's two universes, mirrored into the UI and guarded.**
-    ///
-    /// The strip answers three questions on every keystroke — is this a legal county, what
-    /// county is the operator typing the NAME of, and which cells does the board have —
-    /// and all three must cost no IPC, so the tables live in TypeScript as well. A
-    /// mirror that drifts is a county the operator cannot type or a suggestion that fills
-    /// in the wrong code, so both directions are compared here: every code, every name
-    /// and the order.
-    #[test]
-    fn the_typescript_ilqp_mirror_matches_the_seed_domains() {
-        let ts_src = include_str!("../../../ui/src/features/ilqpQth.ts");
-        let ts: Vec<(&str, &str)> = ts_src
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.starts_with("//") && !l.starts_with('*') && !l.starts_with("/*"))
-            .filter_map(|l| Some((ts_str_field(l, "code")?, ts_str_field(l, "name")?)))
-            .collect();
-        // A parser that found nothing would pass the comparisons below it.
-        assert!(
-            ts.len() > 150,
-            "parsed only {} rows out of ilqpQth.ts — the parser is broken, not the mirror",
-            ts.len()
-        );
-        let rs = ruleset_by_id("ilqp", CURRENT_RULES_YEAR).expect("ilqp is seeded");
-        let domain = |id: &str| {
-            rs.domains
-                .iter()
-                .find(|d| d.id == id)
-                .unwrap_or_else(|| panic!("{id} is declared"))
-                .values
-                .to_vec()
-        };
-        let counties = domain("il_counties");
-        let mults = domain("il_mults");
-        assert_eq!(counties.len(), 102, "Illinois' whole county chart");
-        assert_eq!(
-            mults.len(),
-            66,
-            "49 states + DC + the Canadian codes, both spellings"
-        );
-        let want: Vec<(&str, &str)> = counties.iter().chain(&mults).copied().collect();
-        assert_eq!(
-            ts, want,
-            "ui/src/features/ilqpQth.ts drifted from the seed's ILQP domains \
-             (code, name and order)"
-        );
-        // POSITIVE CONTROL: a mirror missing one county is not equal.
-        let mut short = ts.clone();
-        short.retain(|(c, _)| *c != "COOK");
-        assert_ne!(short, want);
-    }
-
-    /// ⭐ **The New York QSO Party's two universes, mirrored into the UI and guarded** — the
-    /// ILQP guard above, for the same three keystroke questions (a legal county, the county
-    /// the operator is typing the NAME of, the board's cells).
-    #[test]
-    fn the_typescript_nyqp_mirror_matches_the_seed_domains() {
-        let ts_src = include_str!("../../../ui/src/features/nyqpQth.ts");
-        let ts: Vec<(&str, &str)> = ts_src
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.starts_with("//") && !l.starts_with('*') && !l.starts_with("/*"))
-            .filter_map(|l| Some((ts_str_field(l, "code")?, ts_str_field(l, "name")?)))
-            .collect();
-        // A parser that found nothing would pass the comparisons below it.
-        assert!(
-            ts.len() > 100,
-            "parsed only {} rows out of nyqpQth.ts — the parser is broken, not the mirror",
-            ts.len()
-        );
-        let rs = ruleset_by_id("nyqp", CURRENT_RULES_YEAR).expect("nyqp is seeded");
-        let domain = |id: &str| {
-            rs.domains
-                .iter()
-                .find(|d| d.id == id)
-                .unwrap_or_else(|| panic!("{id} is declared"))
-                .values
-                .to_vec()
-        };
-        let counties = domain("ny_counties");
-        let mults = domain("ny_mults");
-        assert_eq!(counties.len(), 62, "New York's 62 counties");
-        assert_eq!(mults.len(), 62, "49 states + 13 provinces");
-        let want: Vec<(&str, &str)> = counties.iter().chain(&mults).copied().collect();
-        assert_eq!(
-            ts, want,
-            "ui/src/features/nyqpQth.ts drifted from the seed's NYQP domains \
-             (code, name and order)"
-        );
-        // POSITIVE CONTROL: a mirror missing one county is not equal.
-        let mut short = ts.clone();
-        short.retain(|(c, _)| *c != "MON");
-        assert_ne!(short, want);
-    }
-
-    /// ⭐ **The ARRL RTTY Roundup's state and province list is the same list on both sides of the
-    /// IPC** — the CQ WW RTTY guard above, for `ui/src/features/arrlRttyQth.ts`.
-    #[test]
-    fn the_typescript_arrl_rtty_qth_mirror_matches_the_seed_domain() {
-        let ts_src = include_str!("../../../ui/src/features/arrlRttyQth.ts");
-        let ts: Vec<(&str, &str)> = ts_src
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.starts_with("//") && !l.starts_with('*') && !l.starts_with("/*"))
-            .filter_map(|l| Some((ts_str_field(l, "code")?, ts_str_field(l, "name")?)))
-            .collect();
-        assert!(
-            ts.len() > 50,
-            "parsed only {} rows out of arrlRttyQth.ts — the parser is broken, not the mirror",
-            ts.len()
-        );
-        let rs = ruleset_by_id("arrlrtty", CURRENT_RULES_YEAR).expect("arrlrtty is seeded");
-        let domain = rs
-            .domains
-            .iter()
-            .find(|d| d.id == "arrl_rtty_qth")
-            .expect("the QTH domain is declared");
-        assert_eq!(
-            domain.values.len(),
-            63,
-            "48 states + DC + 14 Canadian provinces and territories (Labrador included)"
-        );
-        assert_eq!(
-            ts,
-            domain.values.to_vec(),
-            "ui/src/features/arrlRttyQth.ts drifted from the seed's arrl_rtty_qth \
-             (code, name and order)"
-        );
-        // POSITIVE CONTROL: a mirror missing one code is not equal.
-        let mut short = ts.clone();
-        short.retain(|(c, _)| *c != "LB");
-        assert_ne!(short, domain.values.to_vec());
-    }
-
-    /// ⭐ **The ARRL 10-Meter Contest's state, province and Mexican state list is the same list on
-    /// both sides of the IPC** — the RTTY Roundup guard above, for `ui/src/features/arrl10Qth.ts`.
-    #[test]
-    fn the_typescript_arrl10_qth_mirror_matches_the_seed_domain() {
-        let ts_src = include_str!("../../../ui/src/features/arrl10Qth.ts");
-        let ts: Vec<(&str, &str)> = ts_src
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.starts_with("//") && !l.starts_with('*') && !l.starts_with("/*"))
-            .filter_map(|l| Some((ts_str_field(l, "code")?, ts_str_field(l, "name")?)))
-            .collect();
-        assert!(
-            ts.len() > 50,
-            "parsed only {} rows out of arrl10Qth.ts — the parser is broken, not the mirror",
-            ts.len()
-        );
-        let rs = ruleset_by_id("arrl10", CURRENT_RULES_YEAR).expect("arrl10 is seeded");
-        let domain = rs
-            .domains
-            .iter()
-            .find(|d| d.id == "arrl10_qth")
-            .expect("the QTH domain is declared");
-        assert_eq!(
-            domain.values.len(),
-            97,
-            "50 states + DC + 14 Canadian provinces and territories (Labrador included) + 32 \
-             Mexican states"
-        );
-        assert_eq!(
-            ts,
-            domain.values.to_vec(),
-            "ui/src/features/arrl10Qth.ts drifted from the seed's arrl10_qth (code, name and order)"
-        );
-        // POSITIVE CONTROL: a mirror missing one code is not equal.
-        let mut short = ts.clone();
-        short.retain(|(c, _)| *c != "ZAC");
-        assert_ne!(short, domain.values.to_vec());
-    }
-
-    /// ⭐ **Every contest the bundled rules table carries is on the picker's menu.**
-    ///
-    /// The picker (`CONTESTS` in ui/src/fdEvent.ts) is a hand-written list, because a ruleset
-    /// has no display name — so a contest added to the seed and not to the menu ships
-    /// scored, tested and unreachable, and nothing says so. One direction only: a menu entry
-    /// the data does not carry is the documented degradation (a downloaded file that dropped
-    /// a contest), while a seeded contest nobody can pick is simply a missed line.
-    #[test]
-    fn every_seeded_ruleset_is_on_the_contest_picker() {
-        let ts_src = include_str!("../../../ui/src/fdEvent.ts");
-        let menu: Vec<&str> = ts_src
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.starts_with("//") && !l.starts_with('*') && !l.starts_with("/*"))
-            .filter_map(|l| ts_str_field(l, "id"))
-            .collect();
-        // A parser that found nothing would pass the comparison below it.
-        assert!(
-            menu.len() >= 15,
-            "parsed only {} contest ids out of fdEvent.ts — the parser is broken, not the menu",
-            menu.len()
-        );
-        let unpicked = |menu: &[&str]| -> Vec<&'static str> {
-            table()
-                .rulesets
-                .iter()
-                .map(|r| r.event)
-                .filter(|e| !menu.contains(e))
-                .collect()
-        };
-        assert!(
-            unpicked(&menu).is_empty(),
-            "ruleset(s) {:?} are in the rules seed but not in CONTESTS in ui/src/fdEvent.ts — \
-             no operator can pick them",
-            unpicked(&menu)
-        );
-        // POSITIVE CONTROL: the same comparison against a menu missing one entry names it.
-        let short: Vec<&str> = menu.iter().copied().filter(|id| *id != "ohqp").collect();
-        assert_eq!(unpicked(&short), vec!["ohqp"]);
-    }
-
-    /// The settings a ruleset's SENT exchange reads, over every role: a `setting:` source by its
-    /// own name, a `derived:` one by the inputs [`SENT_SLOT_DERIVATIONS`] declares for it.
-    fn sent_settings(rs: &FdRuleset) -> std::collections::BTreeSet<&'static str> {
-        let mut out = std::collections::BTreeSet::new();
-        for role in rs.exchange.roles {
-            for key in role.sends {
-                let Some(field) = rs.exchange.fields.iter().find(|f| f.key == *key) else {
-                    continue;
-                };
-                match field.source.split_once(':') {
-                    Some(("setting", name)) => {
-                        out.insert(name);
-                    }
-                    Some(("derived", what)) => {
-                        if let Some((_, inputs)) =
-                            SENT_SLOT_DERIVATIONS.iter().find(|(id, _)| *id == what)
-                        {
-                            out.extend(inputs.iter().copied());
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        out
-    }
-
-    /// The ids in `CONTESTS_SENDING_POWER`'s list, or `None` when fdEvent.ts does not declare it.
-    fn ts_contests_sending_power(ts: &str) -> Option<std::collections::BTreeSet<&str>> {
-        let declared = ts.split("export const CONTESTS_SENDING_POWER").nth(1)?;
-        let list = declared.split_once('=')?.1;
-        let body = list.split_once('[')?.1.split_once(']')?.0;
-        Some(
-            body.split(',')
-                .map(|id| id.trim().trim_matches('\''))
-                .filter(|id| !id.is_empty())
-                .collect(),
-        )
-    }
-
-    /// ⭐ **Settings shows Power sent for exactly the contests whose exchange sends it.**
-    ///
-    /// `CONTESTS_SENDING_POWER` in ui/src/fdEvent.ts is that list, written out, because the panel
-    /// needs the answer for a pick not yet saved and the rules data lives here. It is held to every
-    /// seeded ruleset both ways: a contest whose exchange starts sending `contest_power` without a
-    /// line there would ship a slot nobody can fill, and a line there for a contest that sends none
-    /// would show a box nothing reads. Empty today: no seeded contest sends the station's power.
-    #[test]
-    fn power_sent_is_offered_for_exactly_the_contests_whose_exchange_sends_it() {
-        let ts = include_str!("../../../ui/src/fdEvent.ts");
-        let mirrored = ts_contests_sending_power(ts)
-            .expect("CONTESTS_SENDING_POWER is declared in ui/src/fdEvent.ts");
-        let reading = |setting: &str| -> std::collections::BTreeSet<&'static str> {
-            table()
-                .rulesets
-                .iter()
-                .filter(|r| sent_settings(r).contains(setting))
-                .map(|r| r.event)
-                .collect()
-        };
-        assert_eq!(
-            mirrored,
-            reading("contest_power"),
-            "CONTESTS_SENDING_POWER in ui/src/fdEvent.ts"
-        );
-        // POSITIVE CONTROLS. The parser reads a list that names contests, and refuses a file
-        // without the declaration rather than reading it as an empty list…
-        assert_eq!(
-            ts_contests_sending_power(
-                "export const CONTESTS_SENDING_POWER: readonly string[] = ['arrldx', 'iaru']\n"
-            ),
-            Some(["arrldx", "iaru"].into_iter().collect())
-        );
-        assert_eq!(
-            ts_contests_sending_power("export const CONTESTS = []\n"),
-            None
-        );
-        // …and the reading of the seed finds the settings exchanges DO send, by value.
-        assert_eq!(
-            reading("contest_cq_zone"),
-            ["cqww_cw", "cqww_rtty", "cqww_ssb"].into_iter().collect()
-        );
-        assert_eq!(
-            reading("contest_check"),
-            ["arrlss_cw", "arrlss_ssb"].into_iter().collect()
-        );
-        assert!(reading("contest_qth_state").contains("ilqp"));
-        assert!(reading("contest_category_power").contains("arrlss_cw"));
     }
 
     /// SAME GUARD for the RETIRED list: [`RETIRED_SECTIONS`] vs `RETIRED_SECTIONS`
@@ -7609,5 +7586,160 @@ mod tests {
             a.rulesets[0].exchange, c.rulesets[0].exchange,
             "the exchange comparison must be able to fail"
         );
+    }
+
+    /// A copy of the seed with the `meta` of ruleset `event` replaced, parsed.
+    fn with_meta(event: &str, meta: serde_json::Value) -> Result<FileSpec, String> {
+        let mut v: serde_json::Value = serde_json::from_str(SEED).unwrap();
+        let r = v["rulesets"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|r| r["event"] == event)
+            .expect("the seed carries it");
+        r["meta"] = meta;
+        parse_spec(&v.to_string())
+    }
+
+    /// ⭐ **Every contest the bundled rules carry names itself**: a name and a short name, which
+    /// is what the picker, the header and every sentence that names a contest read. A seeded row
+    /// without them would reach the picker as its id.
+    #[test]
+    fn every_seeded_ruleset_names_itself_in_its_meta() {
+        let nameless: Vec<&str> = table()
+            .rulesets
+            .iter()
+            .filter(|r| r.meta.name.is_empty() || r.meta.short.is_empty())
+            .map(|r| r.event)
+            .collect();
+        assert!(
+            nameless.is_empty(),
+            "seeded without a meta name: {nameless:?}"
+        );
+        // POSITIVE CONTROL: a row whose meta names nothing is seen by the same filter.
+        let bare = build(with_meta("ohqp", serde_json::json!({})).expect("meta is optional"));
+        let found: Vec<&str> = bare
+            .rulesets
+            .iter()
+            .filter(|r| r.meta.name.is_empty())
+            .map(|r| r.event)
+            .collect();
+        assert_eq!(found, ["ohqp"]);
+    }
+
+    /// The block is optional and older files carry none: a ruleset without `meta` loads, with an
+    /// empty one.
+    #[test]
+    fn a_ruleset_without_meta_loads_with_an_empty_one() {
+        let mut v: serde_json::Value = serde_json::from_str(SEED).unwrap();
+        for r in v["rulesets"].as_array_mut().unwrap() {
+            r.as_object_mut().unwrap().remove("meta");
+        }
+        let t = build(parse_spec(&v.to_string()).expect("a file without meta loads"));
+        assert!(t.rulesets.iter().all(|r| r.meta == ContestMeta::default()));
+    }
+
+    /// ⭐ **A `meta` block that is present is checked, each fault refused by name** — and the same
+    /// insertions with good values load (the positive control for each).
+    #[test]
+    fn a_malformed_meta_is_refused_by_name() {
+        use serde_json::json;
+        let refused = |meta: serde_json::Value, want: &str| {
+            let e = with_meta("ilqp", meta).expect_err(want);
+            assert!(e.contains(want), "{e} should name {want}");
+        };
+        refused(json!({"name": "Two\nlines"}), "meta.name");
+        refused(json!({"short": " padded"}), "meta.short");
+        refused(json!({"badge": "x".repeat(81)}), "meta.badge");
+        refused(json!({"sponsor": "Not a token"}), "meta.sponsor");
+        refused(json!({"modes": ["cw"]}), "meta.modes");
+        refused(
+            json!({"rules_url": "http://example.org/"}),
+            "meta.rules_url",
+        );
+        refused(json!({"submit": "ftp://example.org/"}), "meta.submit");
+        refused(json!({"min_off_minutes": 601}), "meta.min_off_minutes");
+        refused(json!({"since_build": "next"}), "meta.since_build");
+        refused(
+            json!({"domain_groups": {"oh_counties": [{"label": "OH"}]}}),
+            "does not declare",
+        );
+        refused(
+            json!({"domain_groups": {"il_mults": [{"label": "W", "codes": ["ZZ"]}]}}),
+            "not a value",
+        );
+        refused(
+            json!({"domain_groups": {"il_mults": [{"label": "W"}, {"label": "X"}]}}),
+            "at most one",
+        );
+        refused(
+            json!({"domain_groups": {"il_mults": [{"label": "W", "codes": ["IN"]}]}}),
+            "leaves values out",
+        );
+        refused(
+            json!({"domain_groups": {"il_mults": [{"label": "W", "codes": ["IN"]}, {"label": "X", "codes": ["IN"]}, {"label": "R"}]}}),
+            "two groups",
+        );
+        // POSITIVE CONTROLS: every key, well formed.
+        let ok = with_meta(
+            "ilqp",
+            json!({
+                "name": "Illinois QSO Party", "short": "ILQP", "badge": "IL", "sponsor": "WIARC",
+                "group": "qso_party", "modes": ["CW", "PH", "FT8"], "rules_url": "https://w9awe.org/ilqp/",
+                "submit": "n9jf@arrl.net", "min_off_minutes": 600, "since_build": "1.27.0-beta.1",
+                "domain_groups": {"il_mults": [{"label": "W"}, {"label": "VE", "codes": ["ON"]}]},
+            }),
+        );
+        let t = build(ok.expect("a well-formed meta loads"));
+        let il = t.rulesets.iter().find(|r| r.event == "ilqp").unwrap();
+        assert_eq!(il.meta.since_build, "1.27.0-beta.1");
+        assert_eq!(il.meta.domain_groups[0].1[1].codes, ["ON"]);
+        assert!(with_meta("ilqp", json!({"submit": "https://w9awe.org/"})).is_ok());
+    }
+
+    /// ⭐ **`since_build` greys a contest on an older build and nothing else** — compared as a
+    /// version, a pre-release counting as its release, and a build that never said which it is
+    /// refusing nothing.
+    #[test]
+    fn since_build_names_the_build_a_contest_needs_only_when_this_one_is_older() {
+        let t = build(
+            with_meta(
+                "tnqp",
+                serde_json::json!({"name": "T", "short": "T", "since_build": "1.27.0"}),
+            )
+            .unwrap(),
+        );
+        let tn = t.rulesets.iter().find(|r| r.event == "tnqp").unwrap();
+        assert_eq!(tn.needs_build("1.26.1"), Some("1.27.0"));
+        assert_eq!(
+            tn.needs_build("1.9.9"),
+            Some("1.27.0"),
+            "a version, not a string"
+        );
+        assert_eq!(tn.needs_build("1.27.0"), None);
+        assert_eq!(tn.needs_build("1.27.0-beta.2"), None);
+        assert_eq!(tn.needs_build("1.100.0"), None);
+        assert_eq!(tn.needs_build("2.0.0"), None);
+        assert_eq!(tn.needs_build(""), None, "an unknown build refuses nothing");
+        // Every seeded contest runs on every build.
+        assert!(table()
+            .rulesets
+            .iter()
+            .all(|r| r.needs_build("0.0.1").is_none()));
+    }
+
+    /// ⭐ **The picker's list is every contest the table offers, once each, in the file's order.**
+    #[test]
+    fn rulesets_lists_each_contest_once_in_the_files_order() {
+        let listed: Vec<&str> = rulesets().iter().map(|r| r.event).collect();
+        let mut file: Vec<&str> = Vec::new();
+        for r in table().rulesets {
+            if !file.contains(&r.event) {
+                file.push(r.event);
+            }
+        }
+        assert_eq!(listed, file);
+        assert!(listed.len() >= 22, "{listed:?}");
+        assert!(!listed.iter().any(|id| id.starts_with(custom::ID_PREFIX)));
     }
 }

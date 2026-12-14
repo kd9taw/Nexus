@@ -24,6 +24,8 @@ export type ContestPickRow = {
   window?: ContestWindow
   /** Set on one of the operator's own contests. */
   own?: CustomContest
+  /** The Nexus this contest needs, when this build is older: shown greyed and not picked. */
+  needsBuild?: string | null
 }
 export type ContestPickGroup = { key: 'soon' | 'later' | 'yours'; label: string; rows: ContestPickRow[] }
 
@@ -33,7 +35,7 @@ const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCas
 /** The three groups, always in this order; a group may hold no rows. `exclude` leaves contests out by
  *  id (a host that offers them another way). */
 export function groupContests(
-  contests: readonly { id: string; name: string; short?: string; badge?: string }[],
+  contests: readonly { id: string; name: string; short?: string; badge?: string; needsBuild?: string | null }[],
   own: readonly CustomContest[],
   windows: readonly ContestWindow[] | null,
   now: number,
@@ -54,7 +56,12 @@ export function groupContests(
     .filter((c) => !exclude.includes(c.id))
     .sort((a, b) => (windowOf(a.id)?.startUnix ?? Infinity) - (windowOf(b.id)?.startUnix ?? Infinity))
     .filter((c) => matches(c.name, c.short, c.badge, c.id))
-  const row = (c: { id: string; name: string }): ContestPickRow => ({ id: c.id, name: c.name, window: windowOf(c.id) })
+  const row = (c: { id: string; name: string; needsBuild?: string | null }): ContestPickRow => ({
+    id: c.id,
+    name: c.name,
+    window: windowOf(c.id),
+    ...(c.needsBuild ? { needsBuild: c.needsBuild } : {}),
+  })
   return [
     { key: 'soon', label: t('contestSetup.pick.soon'), rows: soonFirst.filter((c) => isSoon(c.id)).map(row) },
     { key: 'later', label: t('contestSetup.pick.later'), rows: soonFirst.filter((c) => !isSoon(c.id)).map(row) },

@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CONTESTS } from './fdEvent'
+import { contestEntries } from './features/contestTable'
 
 // The spectator scoreboard for any contest club sync runs, executed for real — the
 // companion of fdBoardPage.test.ts, which covers the Field Day board. The payload it
@@ -68,7 +68,7 @@ beforeEach(() => {
 describe('the scoreboard for any contest club sync runs', () => {
   it('names every contest by the UI’s own table, and the table by it', () => {
     const b = boot()
-    const ui = Object.fromEntries(CONTESTS.map((c) => [c.id, c.name]))
+    const ui = Object.fromEntries(contestEntries().map((c) => [c.id, c.name]))
     expect(b.CONTEST_NAMES).toEqual(ui)
     // POSITIVE CONTROL: the same comparison catches a copy that drifted.
     expect({ ...b.CONTEST_NAMES, ilqp: 'Illinois Party' }).not.toEqual(ui)

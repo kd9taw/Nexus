@@ -100,6 +100,11 @@ impl Engine {
                 tempo_core::fd_rules::CURRENT_RULES_YEAR,
             )
             .ok_or_else(|| format!("{event} is not a contest this build's rules hold."))?;
+            // A contest this build is too old for is not entered, so it is not read back here
+            // either, and in the same words.
+            if let Some(why) = crate::contest_table::needs_newer(rs) {
+                return Err(why);
+            }
             ContestSession::for_ruleset(rs, &self.contest_station_data())?
         };
         let mut report = tempo_core::contest::plan_aged_merge(

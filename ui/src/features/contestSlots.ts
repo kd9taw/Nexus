@@ -63,6 +63,21 @@ const COUNTY_LISTS: Record<string, { state: string }> = {
 const STATE_LISTS: ReadonlySet<string> = new Set(['arrl10_qth', 'arrl_rtty_qth', 'cqp_states', 'cqww_rtty_qth', 'il_mults', 'ny_mults', 'oh_mults'])
 const SECTION_LISTS: ReadonlySet<string> = new Set(['arrl_sections', 'fd_sections', 'ss_sections'])
 
+/** ⭐ **The lists a TYPED value is held to** — the ones the build before the lists came from the
+ *  rules file checked while typing, and no others. Every other list the station serves (a county
+ *  list, California's and Ohio's state lists, Sweepstakes' sections, `dx_literal`) still feeds the
+ *  type-ahead, the names a box resolves and the boards, but refuses nothing: reading the lists from
+ *  the file must not refuse a value that build took (`contestSlots.noNewRefusal.test.ts`). Ohio's
+ *  and California's lists, for one, are their sponsors' multiplier lists and hold no DC, which a DC
+ *  station still sends. New York's box also names `dx_literal`, which is not here, so it refuses
+ *  nothing, as before. Adding a list here is a new refusal: a behaviour change of its own. */
+const CHECKED_LISTS: ReadonlySet<string> = new Set([
+  'fd_sections', 'arrl_sections', 'arrl10_qth', 'arrl_rtty_qth', 'cqww_rtty_qth', 'il_counties', 'il_mults', 'ny_counties', 'ny_mults',
+])
+
+/** Does list `id` take `value` while it is typed? A list not in `CHECKED_LISTS` takes anything. */
+const holds = (id: string | undefined, value: string): boolean => !id || !CHECKED_LISTS.has(id) || inDomain(id, value)
+
 /** The roles of a station OUTSIDE the state whose QSO party it works (`contestRoleWords`' ids).
  *  It works only that state's stations, so a county box holds that state's counties alone. */
 const OUTSIDE_ROLES: ReadonlySet<string> = new Set(['out_of_state', 'w_ve', 'dx'])
@@ -157,13 +172,20 @@ const LISTED_QTH_ENTITIES: ReadonlySet<string> = new Set(['United States', 'Alas
  *  share (`WASHINGTON`). Logged as typed, it scores no county for either station.
  *
  *  Judged only where both answers are known: the call's country (`entity`, the country file's
- *  answer for the call in the box), and the lists. A list this build does not hold (New York's
- *  `dx_literal`) may hold the value, so `inDomain` counts it as holding it: refusing what cannot be
- *  checked would block a legal contact. A box naming no list at all refuses nothing. */
+ *  answer for the call in the box), and the lists. A list this build does not hold, or does not
+ *  check typed values against (`CHECKED_LISTS`), may hold the value, so it counts as holding it:
+ *  refusing what cannot be checked would block a legal contact. A box naming no list at all
+ *  refuses nothing.
+ *
+ *  A box with a free-text arm (`open`) is judged only when its lists hold the states and
+ *  provinces, as Illinois's do: the arm is then for a DX station's country alone. Where they do
+ *  not (the Texas and Tennessee parties list their counties and nothing else), a station outside
+ *  the state sends its state or province through that arm, so nothing is refused. */
 function offTheLists(spec: ContestFieldSpec, value: string, entity: string | null | undefined): boolean {
   if (spec.kind !== 'oneOf' || !entity || !LISTED_QTH_ENTITIES.has(entity)) return false
   const lists = spec.domains ?? []
-  return lists.length > 0 && !lists.some((id) => inDomain(id, value))
+  if (spec.open && !lists.some((id) => STATE_LISTS.has(id))) return false
+  return lists.length > 0 && !lists.some((id) => holds(id, value))
 }
 
 /** Is this slot's typed value good enough to log?
@@ -202,7 +224,7 @@ export function fdFieldOk(spec: ContestFieldSpec, raw: string, line?: string, en
   const v = fdSlotValue(spec, raw, line)
   if (v === '') return !spec.required
   if (line && isCountyLine(v)) return readCountyLine(line, v).ok
-  if (spec.kind === 'enum') return inDomain(spec.domain, v)
+  if (spec.kind === 'enum') return holds(spec.domain, v)
   if (spec.kind === 'number' && spec.min != null && spec.max != null) {
     return /^\d{1,3}$/.test(v) && Number(v) >= spec.min && Number(v) <= spec.max
   }

@@ -3942,6 +3942,49 @@ mod tests {
         );
     }
 
+    /// ⭐ Linux: a Digirig saved by its permanent `/dev/serial/by-id/` link is still the keying
+    /// cable it is. The enumeration lists the `ttyUSBn` node the link points at, so a match by
+    /// spelling alone said "not a keying interface" for every renamed port, and the
+    /// Hardware-handshake drop and refusal both lost the cable. A link to another node is still
+    /// another port.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_digirig_saved_by_its_by_id_link_is_still_a_keying_interface() {
+        use crate::ports::UsbPort;
+        let dev = std::env::temp_dir().join(format!("nexus-keyif-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dev);
+        std::fs::create_dir_all(dev.join("by-id")).unwrap();
+        let at = |p: &str| dev.join(p).to_string_lossy().into_owned();
+        for n in ["ttyUSB0", "ttyUSB1"] {
+            std::fs::write(dev.join(n), b"").unwrap();
+        }
+        std::os::unix::fs::symlink("../ttyUSB0", dev.join("by-id/usb-Digirig-if00-port0")).unwrap();
+        std::os::unix::fs::symlink("../ttyUSB1", dev.join("by-id/usb-FTDX10-if00-port0")).unwrap();
+        let ports = vec![
+            UsbPort {
+                port_name: at("ttyUSB0"),
+                vid: 0x10C4,
+                pid: 0xEA60,
+                product: "Digirig Mobile".into(),
+                manufacturer: "Silicon Labs".into(),
+            },
+            UsbPort {
+                port_name: at("ttyUSB1"),
+                vid: 0x10C4,
+                pid: 0xEA60,
+                product: "FTDX10".into(),
+                manufacturer: "Yaesu".into(),
+            },
+        ];
+        let digirig = at("by-id/usb-Digirig-if00-port0");
+        let ftdx10 = at("by-id/usb-FTDX10-if00-port0");
+        let keying = crate::usbrig::keying_interface_in(&ports, &digirig);
+        let rig = crate::usbrig::keying_interface_in(&ports, &ftdx10);
+        let _ = std::fs::remove_dir_all(&dev);
+        assert!(keying, "the Digirig, by its by-id link");
+        assert!(!rig, "the radio's own port, by its by-id link");
+    }
+
     /// The override is not a blanket one. A backend that already leaves RTS free gets no
     /// handshake flag — without this, the test above passes just as well for a hook that
     /// emits it unconditionally, and every operator loses their flow control for nothing.

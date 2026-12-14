@@ -21,6 +21,7 @@ pub mod clocksync;
 pub mod club_firewall;
 pub mod clubclock;
 pub mod connect_web;
+pub mod contest_table;
 pub mod custom_contests;
 pub mod decode_load;
 pub mod dto;
@@ -289,6 +290,7 @@ impl AppState {
                 flex_tune: None,
                 flex_tune_refused: false,
                 tune_tone_refused: false,
+                ptt_vox: false,
                 tune_over_refused: false,
                 atu_carrier_refused_mhz: None,
                 flex_atu: None,

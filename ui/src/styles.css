@@ -35346,6 +35346,11 @@ tr.sel .aprs-sym {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
+/* A contest whose rules-file row needs a newer Nexus: shown, with the version, and not pickable. */
+.contest-setup-pick.needs-build {
+  color: var(--text-dim);
+  cursor: not-allowed;
+}
 .contest-setup-pick-name {
   font-weight: 700;
   min-width: 0;

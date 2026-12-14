@@ -7,7 +7,7 @@
 //!   also goes on the air.
 //! - **Power sent** (`contest_power`) is a slot an exchange may SEND. No shipped contest's does, so
 //!   it reaches no log and no exchange, and Settings shows it for none of them
-//!   (`CONTESTS_SENDING_POWER` in ui/src/fdEvent.ts, held to the seed in `fd_rules`).
+//!   (`sends_power` in the contest list, read off each ruleset by `crate::contest_table`).
 //! - **Power multiplier** (`fd_power_mult`) is ARRL Field Day's SCORE, and reaches no log either.
 //!
 //! Every seeded contest this test binary can start is run, each with every piece of station data

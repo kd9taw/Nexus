@@ -1,0 +1,406 @@
+{
+  "arrl10": {
+    "NR": {
+      "adif": "SRX",
+      "key": "NR",
+      "kind": "serial",
+      "required": false
+    },
+    "QTH": {
+      "domain": "arrl10_qth",
+      "domains": [
+        "arrl10_qth"
+      ],
+      "key": "QTH",
+      "kind": "enum",
+      "required": false
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "arrlfd": {
+    "CLASS": {
+      "adif": "CLASS",
+      "key": "CLASS",
+      "kind": "pattern",
+      "required": true
+    },
+    "SECTION": {
+      "adif": "ARRL_SECT",
+      "domain": "fd_sections",
+      "domains": [
+        "fd_sections"
+      ],
+      "key": "SECTION",
+      "kind": "enum",
+      "required": true
+    }
+  },
+  "arrlrtty": {
+    "NR": {
+      "adif": "SRX",
+      "key": "NR",
+      "kind": "serial",
+      "required": false
+    },
+    "QTH": {
+      "domain": "arrl_rtty_qth",
+      "domains": [
+        "arrl_rtty_qth"
+      ],
+      "key": "QTH",
+      "kind": "enum",
+      "required": false
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "arrlss_cw": {
+    "CALL": {
+      "key": "CALL",
+      "kind": "call",
+      "required": true
+    },
+    "CK": {
+      "key": "CK",
+      "kind": "pattern",
+      "required": true
+    },
+    "NR": {
+      "adif": "SRX",
+      "key": "NR",
+      "kind": "serial",
+      "required": true
+    },
+    "PREC": {
+      "key": "PREC",
+      "kind": "pattern",
+      "required": true
+    },
+    "SEC": {
+      "adif": "ARRL_SECT",
+      "domain": "ss_sections",
+      "domains": [
+        "ss_sections"
+      ],
+      "key": "SEC",
+      "kind": "enum",
+      "required": true
+    }
+  },
+  "arrlss_ssb": {
+    "CALL": {
+      "key": "CALL",
+      "kind": "call",
+      "required": true
+    },
+    "CK": {
+      "key": "CK",
+      "kind": "pattern",
+      "required": true
+    },
+    "NR": {
+      "adif": "SRX",
+      "key": "NR",
+      "kind": "serial",
+      "required": true
+    },
+    "PREC": {
+      "key": "PREC",
+      "kind": "pattern",
+      "required": true
+    },
+    "SEC": {
+      "adif": "ARRL_SECT",
+      "domain": "ss_sections",
+      "domains": [
+        "ss_sections"
+      ],
+      "key": "SEC",
+      "kind": "enum",
+      "required": true
+    }
+  },
+  "arrlvhf_jan": {
+    "GRID": {
+      "adif": "GRIDSQUARE",
+      "key": "GRID",
+      "kind": "grid",
+      "required": true
+    }
+  },
+  "arrlvhf_jun": {
+    "GRID": {
+      "adif": "GRIDSQUARE",
+      "key": "GRID",
+      "kind": "grid",
+      "required": true
+    }
+  },
+  "arrlvhf_sep": {
+    "GRID": {
+      "adif": "GRIDSQUARE",
+      "key": "GRID",
+      "kind": "grid",
+      "required": true
+    }
+  },
+  "cqp": {
+    "NR": {
+      "adif": "SRX",
+      "key": "NR",
+      "kind": "serial",
+      "required": true
+    },
+    "QTH": {
+      "domains": [
+        "ca_counties",
+        "cqp_states",
+        "dx_literal"
+      ],
+      "key": "QTH",
+      "kind": "oneOf",
+      "required": true
+    }
+  },
+  "cqwpx_cw": {
+    "NR": {
+      "adif": "SRX",
+      "key": "NR",
+      "kind": "serial",
+      "required": true
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "cqwpx_ssb": {
+    "NR": {
+      "adif": "SRX",
+      "key": "NR",
+      "kind": "serial",
+      "required": true
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "cqww_cw": {
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    },
+    "ZN": {
+      "adif": "CQZ",
+      "key": "ZN",
+      "kind": "number",
+      "max": 40,
+      "min": 1,
+      "required": true
+    }
+  },
+  "cqww_rtty": {
+    "QTH": {
+      "domain": "cqww_rtty_qth",
+      "domains": [
+        "cqww_rtty_qth"
+      ],
+      "key": "QTH",
+      "kind": "enum",
+      "required": false
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    },
+    "ZN": {
+      "adif": "CQZ",
+      "key": "ZN",
+      "kind": "number",
+      "max": 40,
+      "min": 1,
+      "required": true
+    }
+  },
+  "cqww_ssb": {
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    },
+    "ZN": {
+      "adif": "CQZ",
+      "key": "ZN",
+      "kind": "number",
+      "max": 40,
+      "min": 1,
+      "required": true
+    }
+  },
+  "ilqp": {
+    "QTH": {
+      "domains": [
+        "il_counties",
+        "il_mults"
+      ],
+      "key": "QTH",
+      "kind": "oneOf",
+      "open": true,
+      "required": true
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "nyqp": {
+    "QTH": {
+      "domains": [
+        "ny_counties",
+        "ny_mults",
+        "dx_literal"
+      ],
+      "key": "QTH",
+      "kind": "oneOf",
+      "required": true
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "ohqp": {
+    "QTH": {
+      "domains": [
+        "oh_counties",
+        "oh_mults"
+      ],
+      "key": "QTH",
+      "kind": "oneOf",
+      "required": true
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "tnqp": {
+    "QTH": {
+      "domains": [
+        "tn_counties"
+      ],
+      "key": "QTH",
+      "kind": "oneOf",
+      "open": true,
+      "required": true
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "txqp": {
+    "QTH": {
+      "domains": [
+        "tx_counties"
+      ],
+      "key": "QTH",
+      "kind": "oneOf",
+      "open": true,
+      "required": true
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "waedc_cw": {
+    "NR": {
+      "adif": "SRX",
+      "key": "NR",
+      "kind": "serial",
+      "required": true
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "waedc_rtty": {
+    "NR": {
+      "adif": "SRX",
+      "key": "NR",
+      "kind": "serial",
+      "required": true
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "waedc_ssb": {
+    "NR": {
+      "adif": "SRX",
+      "key": "NR",
+      "kind": "serial",
+      "required": true
+    },
+    "RST": {
+      "adif": "RST_RCVD",
+      "key": "RST",
+      "kind": "rst",
+      "required": true
+    }
+  },
+  "wfd": {
+    "CLASS": {
+      "adif": "CLASS",
+      "key": "CLASS",
+      "kind": "pattern",
+      "required": true
+    },
+    "SECTION": {
+      "adif": "ARRL_SECT",
+      "domain": "fd_sections",
+      "domains": [
+        "fd_sections"
+      ],
+      "key": "SECTION",
+      "kind": "enum",
+      "required": true
+    }
+  }
+}

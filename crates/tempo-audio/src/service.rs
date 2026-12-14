@@ -7331,7 +7331,7 @@ impl RadioLoop {
         self.cat_port_neighbours = ports()
             .into_iter()
             .map(|p| p.name)
-            .filter(|n| *n != in_use)
+            .filter(|n| !crate::ports::same_port(n, &in_use))
             .collect();
     }
 
@@ -7386,14 +7386,15 @@ impl RadioLoop {
         }
         self.cat_port_alias = None;
         let ports = ports();
+        // By `same_port`, so a port saved by its Linux by-id link is the `ttyUSBn` listed here.
         self.cat_port_neighbours = ports
             .iter()
-            .filter(|p| p.name != name)
+            .filter(|p| !crate::ports::same_port(&p.name, &name))
             .map(|p| p.name.clone())
             .collect();
         self.cat_port_identity = ports
             .into_iter()
-            .find(|p| p.name == name)
+            .find(|p| crate::ports::same_port(&p.name, &name))
             .and_then(|p| p.identity)
             .map(|id| (name, id));
     }
@@ -7526,7 +7527,7 @@ impl RadioLoop {
     fn apply_port_alias(&self, want: &mut Transport) {
         if let Some((cfg, actual)) = &self.cat_port_alias {
             if want.serial_port == *cfg {
-                if want.ptt_serial_port == want.serial_port {
+                if crate::ports::same_port(&want.ptt_serial_port, &want.serial_port) {
                     want.ptt_serial_port = actual.clone();
                 }
                 want.serial_port = actual.clone();
@@ -7577,7 +7578,7 @@ impl RadioLoop {
                 want.serial_port
             ));
             self.cat_port_alias = Some((want.serial_port.clone(), actual.clone()));
-            if want.ptt_serial_port == want.serial_port {
+            if crate::ports::same_port(&want.ptt_serial_port, &want.serial_port) {
                 want.ptt_serial_port = actual.clone();
             }
             want.serial_port = actual;
@@ -24360,7 +24361,9 @@ impl CwStuck {
         !self.watch.key_up_failing()
             || !crate::control_line::SharedControlLines::held(&self.port)
             || now.is_some_and(|(port, line, sk)| {
-                port.eq_ignore_ascii_case(&self.port) && *line == self.line && sk.key_up_went_out()
+                tempo_app::serial_port::same_port(port, &self.port)
+                    && *line == self.line
+                    && sk.key_up_went_out()
             })
     }
 }
@@ -24558,7 +24561,7 @@ fn open_serial_ptt(t: &Transport, line: SerialLine, allow_coexist: bool) -> RigO
     // On a serial-CAT rig, the keying port must be a different port from the CAT port.
     let cat_off_serial = t.is_network() || t.is_icom_lan() || t.is_tci();
     let separate = t.cat_available()
-        && (cat_off_serial || !ptt_port.eq_ignore_ascii_case(t.serial_port.trim()));
+        && (cat_off_serial || !crate::ports::same_port(&ptt_port, &t.serial_port));
     if separate {
         let mut open = open_cat(
             t,
@@ -59842,6 +59845,47 @@ mod tests {
         );
     }
 
+    /// ⭐ Linux: a port another setting names by its permanent `/dev/serial/by-id/` link is
+    /// taken under its `ttyUSBn` name too. The in-session follow sees the radio's device at the
+    /// node the PTT setting's link points at, and refuses it exactly as it refuses that node by
+    /// name; a link to another node takes nothing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_port_taken_by_its_by_id_link_is_taken() {
+        let dev = std::env::temp_dir().join(format!("nexus-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dev);
+        std::fs::create_dir_all(dev.join("by-id")).unwrap();
+        for n in ["ttyUSB1", "ttyUSB2"] {
+            std::fs::write(dev.join(n), b"").unwrap();
+        }
+        let at = |p: &str| dev.join(p).to_string_lossy().into_owned();
+        std::os::unix::fs::symlink(at("ttyUSB1"), dev.join("by-id/usb-cable-if00-port0")).unwrap();
+        std::os::unix::fs::symlink(at("ttyUSB2"), dev.join("by-id/usb-other-if00-port0")).unwrap();
+        let radio = identity_at(&[ic7300("/dev/ttyUSB0")], "/dev/ttyUSB0");
+        let here = [ic7300(&at("ttyUSB1"))];
+        assert_eq!(
+            alias_for(
+                "/dev/ttyUSB0",
+                &radio,
+                &here,
+                &[at("by-id/usb-cable-if00-port0")],
+                &[]
+            ),
+            None
+        );
+        assert_eq!(
+            alias_for(
+                "/dev/ttyUSB0",
+                &radio,
+                &here,
+                &[at("by-id/usb-other-if00-port0")],
+                &[]
+            ),
+            Some(at("ttyUSB1"))
+        );
+        let _ = std::fs::remove_dir_all(dev);
+    }
+
     /// ⭐ THE CABLE THAT IS NOT THE RADIO. CAT's port vanishes mid-session; what is left is a
     /// generic bridge of the same chip: a PTT or CW-key cable. The old rule (VID, PID, product)
     /// took it, and opened CAT on a keying line. It is a different device (its own serial
@@ -59970,6 +60014,30 @@ mod tests {
         assert_eq!(opened.serial_port, "COM3", "the settings key PTT on COM12");
     }
 
+    /// A PTT port that is the CAT port spelled another way (`com3` beside `COM3`) moves with CAT
+    /// when CAT is followed, at the follow and on every tick after it: keying left on the name
+    /// that is gone would not key.
+    #[test]
+    fn a_ptt_port_spelled_another_way_follows_with_cat() {
+        let mut state = loop_state();
+        state.applied.serial_port = "COM3".to_string();
+        state.applied.ptt_serial_port = "com3".to_string();
+        state.cat_port_configured = "COM3".to_string();
+        state.remember_port_identity_in(|| vec![ic7300("COM3")]);
+        let want = state.applied.clone();
+        let opened = state.resolve_port_alias_in(&want, || vec![ic7300("COM12")], &no_ports_set());
+        assert_eq!(
+            (opened.serial_port.as_str(), opened.ptt_serial_port.as_str()),
+            ("COM12", "COM12")
+        );
+        let mut next = want.clone();
+        state.apply_port_alias(&mut next);
+        assert_eq!(
+            (next.serial_port.as_str(), next.ptt_serial_port.as_str()),
+            ("COM12", "COM12")
+        );
+    }
+
     /// A cable plugged in after the identity was captured, while CAT kept working, is a neighbour
     /// once CAT recovers from an outage with it present: from then on it was "there all along"
     /// and is never followed onto.
@@ -59993,6 +60061,35 @@ mod tests {
         other.cat_port_configured = "COM9".to_string();
         other.refresh_port_neighbours_in(|| vec![ic7300("COM12")]);
         assert!(other.cat_port_neighbours.is_empty());
+    }
+
+    /// ⭐ Linux: a CAT port saved by its permanent `/dev/serial/by-id/` link gets its identity
+    /// captured from the `ttyUSBn` node the enumeration lists, and that node is the CAT port
+    /// itself, never one of its own neighbours.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_cat_port_saved_by_its_by_id_link_has_its_identity_captured() {
+        let dev = std::env::temp_dir().join(format!("nexus-catid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dev);
+        std::fs::create_dir_all(dev.join("by-id")).unwrap();
+        let at = |p: &str| dev.join(p).to_string_lossy().into_owned();
+        for n in ["ttyUSB0", "ttyUSB1"] {
+            std::fs::write(dev.join(n), b"").unwrap();
+        }
+        std::os::unix::fs::symlink("../ttyUSB0", dev.join("by-id/usb-IC7300-if00-port0")).unwrap();
+        let link = at("by-id/usb-IC7300-if00-port0");
+        let mut state = loop_state();
+        state.applied.serial_port = link.clone();
+        state.cat_port_configured = link.clone();
+        state.remember_port_identity_in(|| vec![ic7300(&at("ttyUSB0")), ic7300(&at("ttyUSB1"))]);
+        let captured = state.cat_port_identity.clone();
+        let neighbours = state.cat_port_neighbours.clone();
+        state.refresh_port_neighbours_in(|| vec![ic7300(&at("ttyUSB0")), ic7300(&at("ttyUSB1"))]);
+        let refreshed = state.cat_port_neighbours.clone();
+        let _ = std::fs::remove_dir_all(&dev);
+        assert_eq!(captured.map(|(port, _)| port), Some(link));
+        assert_eq!(neighbours, vec![at("ttyUSB1")]);
+        assert_eq!(refreshed, vec![at("ttyUSB1")]);
     }
 
     /// "Never while the saved port exists" is about the port the SETTINGS name, not the alias

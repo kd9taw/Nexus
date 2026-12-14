@@ -162,7 +162,7 @@ import { catDetailText } from '../features/catDetail'
 import { LOCALE_NATIVE_NAME, localeChoices, useLocale } from '../i18n/useLocale'
 import { LocaleBetaNote } from './LocaleBetaNote'
 import { T } from '../i18n/T'
-import { CONTESTS_SENDING_POWER, clubSyncRefusalText, contestClubRefusal, contestName, contestRoleWords, isFieldDay } from '../fdEvent'
+import { clubSyncRefusalText, contestSendsPower, contestClubRefusal, contestName, contestRoleWords, isFieldDay } from '../fdEvent'
 import { ADDR_SEP, clubLinkLines, FIND_CLUB_EVENTS_SECS } from '../features/clubLink'
 import {
   CLUB_SEARCH_PORT,
@@ -16108,7 +16108,7 @@ export function SettingsPanel({
                 const sent = boxes.filter(([name]) => pickSent?.includes(name))
                 const notSent = boxes.filter(([name]) => !pickSent?.includes(name))
                 // What only a contest that uses it shows: the section, the power, an own contest's typed values.
-                const sendsPower = CONTESTS_SENDING_POWER.includes((form.fdEvent ?? '').trim() || 'arrlfd')
+                const sendsPower = contestSendsPower(form.fdEvent)
                 const enteredSlots = customContest((form.fdEvent ?? '').trim())?.enteredSlots ?? []
                 const ownShows = pickReadsSection || sendsPower || enteredSlots.length > 0
                 const own = (
@@ -16117,9 +16117,9 @@ export function SettingsPanel({
                   fdSectionField(t('settings.contestStation.section.hint', { contest: pickedContest }))}
 
                 {/* Only for a contest whose exchange sends the station's power: nothing else reads
-                    it, and none of the shipped contests does (`CONTESTS_SENDING_POWER`). A value
-                    already stored stays in the form, so a Save keeps it. */}
-                {sendsPower && (
+                    it, and none of the shipped contests does (`contestSendsPower`, the station's
+                    reading of the rules). A value already stored stays in the form, so a Save keeps it. */}
+                {contestSendsPower(form.fdEvent) && (
                 <label className="settings-field">
                   <span className="settings-label">{t('settings.contestStation.power.label')}</span>
                   <input

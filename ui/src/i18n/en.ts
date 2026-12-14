@@ -5940,6 +5940,8 @@ export const EN = {
   // The contest pick list (ContestPickList): the setup's pick step, and any other list of the same choice.
   'contestPick.search.label': 'Search contests',
   'contestPick.search.placeholder': 'Search contests…',
+  // A contest whose rules-file row needs a newer build, on the pick list beside its greyed name.
+  'contestPick.needsBuild': 'needs Nexus {{version}} or later',
   'contestPick.noMatch': 'No contest matches "{{query}}".',
   'contestPick.noMatch.hint': 'A contest that is not in the list can be built as your own.',
   'contestPick.own.action': 'Build or import your own…',
@@ -8923,6 +8925,8 @@ export const EN = {
   'settings.rigControl.ptt.rts': 'Serial RTS',
   'settings.rigControl.ptt.dtr': 'Serial DTR',
   'settings.rigControl.ptt.vox': 'VOX (no keying)',
+  // Toasted on a Phone PTT press while PTT Method is VOX: Nexus sends the radio no key.
+  'radio.ptt.voxKeysNothing': "PTT method is VOX: Nexus won't key the radio (Settings ▸ Radio)",
   // Under PTT Method, whatever the method, on a radio Hamlib cannot key over CAT; the setup wizard
   // shows the same sentence under its keying choice. VOX, Serial RTS and Serial DTR are the
   // options' own names above; SignaLink is an interface.
@@ -15780,7 +15784,7 @@ export const EN = {
   'nav.stats.title':
     'Statistics — your logbook sliced: QSOs by band/mode/year/hour, top DXCC entities, states, confirmations',
   // The rail's contest item: a word, so it translates. {{contest}} is the picked contest's own
-  // name (fdEvent.ts CONTESTS), which a translator leaves exactly as it is.
+  // name (the rules file's, through fdEvent.ts contestName), which a translator leaves exactly as it is.
   'nav.fieldDay.label': 'Contest',
   'nav.fieldDay.title': 'Contest — {{contest}}',
   'nav.fdClub.label': 'Club Board',

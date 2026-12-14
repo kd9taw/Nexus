@@ -72,8 +72,30 @@ pub fn available_ports() -> Vec<String> {
 /// with no action from the operator, if the loop did it. The loop needs no pty scan: it finds a
 /// typed pty link by the path itself (`typed_port_exists`).
 pub fn picker_ports() -> Vec<String> {
-    #[cfg_attr(not(all(feature = "serial", target_os = "macos")), allow(unused_mut))]
+    #[cfg_attr(
+        not(all(feature = "serial", any(target_os = "macos", target_os = "linux"))),
+        allow(unused_mut)
+    )]
     let mut names = available_ports();
+    // On Linux a USB port is offered by its permanent `/dev/serial/by-id/` name, the one that
+    // still names this device after the next boot renumbers the `ttyUSBn`s, when the device has
+    // a serial number of its own (`tempo_app::serial_port::permanent_name_for`: twin cables
+    // without one share one link). Any other port keeps its own name.
+    #[cfg(all(feature = "serial", target_os = "linux"))]
+    {
+        let present = present_ports();
+        names = names
+            .into_iter()
+            .map(|n| {
+                tempo_app::serial_port::permanent_name_for(
+                    &n,
+                    &present,
+                    tempo_app::serial_port::permanent_name,
+                )
+                .unwrap_or(n)
+            })
+            .collect();
+    }
     // Judged against the OS's own list: a node it enumerates as hardware is never added.
     #[cfg(all(feature = "serial", target_os = "macos"))]
     {
@@ -730,6 +752,35 @@ fn collapse_tty_twins(ports: Vec<UsbPort>) -> Vec<UsbPort> {
         .collect()
 }
 
+/// The Linux picker's label for a port, read through its permanent name
+/// ([`tempo_app::serial_port::permanent_name`]): the USB product, and for a device with more
+/// than one port (the FTDX101's and FT-891's CP2105, whose two ports share one product string
+/// and one serial number) which port it is, counted from 1 ("…, port 2"). Linux numbers the one
+/// interface of a single-port cable 0 too, so the number is said only when the same device shows
+/// another. Empty for a port with no USB identity.
+pub fn port_label(name: &str, present: &[tempo_app::serial_port::PresentPort]) -> String {
+    let Some(id) = present
+        .iter()
+        .find(|p| same_port(&p.name, name))
+        .and_then(|p| p.identity.as_ref())
+    else {
+        return String::new();
+    };
+    let mut ports: Vec<u8> = present
+        .iter()
+        .filter_map(|p| p.identity.as_ref())
+        .filter(|o| o.vid == id.vid && o.pid == id.pid && !id.serial.is_empty())
+        .filter(|o| o.serial == id.serial)
+        .filter_map(|o| o.interface)
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    match id.interface {
+        Some(i) if ports.len() > 1 => format!("{}, port {}", id.product, u16::from(i) + 1),
+        _ => id.product.clone(),
+    }
+}
+
 /// USB serial ports — empty without the `serial` feature (no enumeration backend).
 #[cfg(not(feature = "serial"))]
 pub fn available_usb_ports() -> Vec<UsbPort> {
@@ -816,6 +867,54 @@ pub(crate) mod tests {
         assert!(!same_port("  ", "COM5"));
         // A non-ASCII name cannot panic the prefix check.
         assert!(same_port("ポート", "ポート"));
+    }
+
+    /// The Linux picker labels a port with its product and, for a device with more than one
+    /// port (the FTDX101's CP2105), which port it is, counted from 1 as the radio's manual does.
+    /// A single-port cable (Linux numbers its one interface 0 too) and a port with no USB
+    /// identity get the product alone, or nothing.
+    #[test]
+    fn a_port_of_a_dual_port_radio_is_labelled_with_which_port() {
+        use tempo_app::serial_port::{PortIdentity, PresentPort};
+        let usb = |name: &str, product: &str, serial: &str, iface: u8| PresentPort {
+            name: name.into(),
+            identity: Some(PortIdentity {
+                vid: 0x10C4,
+                pid: 0xEA70,
+                serial: serial.into(),
+                product: product.into(),
+                interface: Some(iface),
+            }),
+        };
+        let cp2105 = "CP2105 Dual USB to UART Bridge Controller";
+        let present = vec![
+            usb("/dev/ttyUSB0", cp2105, "00A5B1C2", 0),
+            usb("/dev/ttyUSB1", cp2105, "00A5B1C2", 1),
+            usb(
+                "/dev/ttyUSB2",
+                "CP2102 USB to UART Bridge Controller",
+                "0001",
+                0,
+            ),
+            PresentPort {
+                name: "/dev/ttyS0".into(),
+                identity: None,
+            },
+        ];
+        assert_eq!(
+            port_label("/dev/ttyUSB0", &present),
+            format!("{cp2105}, port 1")
+        );
+        assert_eq!(
+            port_label("/dev/ttyUSB1", &present),
+            format!("{cp2105}, port 2")
+        );
+        assert_eq!(
+            port_label("/dev/ttyUSB2", &present),
+            "CP2102 USB to UART Bridge Controller"
+        );
+        assert_eq!(port_label("/dev/ttyS0", &present), "");
+        assert_eq!(port_label("/dev/ttyUSB7", &present), "");
     }
 
     /// THE SIBLING COLLAPSE, driven by injected maps — which is all CI can do here, and enough:

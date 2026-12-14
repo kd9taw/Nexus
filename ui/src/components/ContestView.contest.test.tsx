@@ -129,9 +129,9 @@ describe('the multiplier display is the session’s boards', () => {
               scope: 'perLog',
               worked: ['EMA'],
             },
-            // A board over a domain this build carries no value set for: it shows what
+            // A board over a domain the station served no value set for: it shows what
             // was worked and claims no total, rather than inventing a universe.
-            { id: 'county', slot: 'QTH', domain: 'tn_counties', scope: 'perBand', worked: ['DAV'] },
+            { id: 'county', slot: 'QTH', domain: 'not_served', scope: 'perBand', worked: ['DAV'] },
           ],
         })}
         onSetMode={() => {}}

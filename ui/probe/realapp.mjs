@@ -48,6 +48,10 @@ export async function startApp(tag, { stub = '', switches = [] } = {}) {
   const journey = { level: 1, xp: 0, xpIntoLevel: 0, xpForLevel: 100, totalQsos: 0, nextMilestone: null, firsts: [], ladders: [], collections: [], feats: [], bests: [],
     streak: { enabled: false, weeks: 0, activeThisWeek: false } }
   stubSrc += `\nexport async function getSatellites(): Promise<any> { return ${JSON.stringify(satellites)} }\nexport async function getJourney(): Promise<any> { return ${JSON.stringify(journey)} }\n`
+  // The contests the station's rules offer and their value lists, as the station answers for the bundled rules
+  // file (the fixture a Rust test holds to `list_contests`): without them no built-in contest is on any list.
+  const contestTable = JSON.parse(await readFile(join(UI, 'src', 'features', '__fixtures__', 'contest-table.json'), 'utf8'))
+  stubSrc += `\nexport async function listContests(): Promise<any> { return ${JSON.stringify(contestTable.contests)} }\nexport async function contestDomainLists(): Promise<any> { return ${JSON.stringify(contestTable.domains)} }\n`
   // Settings' data-file rows (Logbook and Contesting tabs) format these four answers' counts and dates: `{}` crashes them.
   // The rules answer is a released (keyed) build's, so the probes that open Contesting draw its automatic-check switch.
   stubSrc += `

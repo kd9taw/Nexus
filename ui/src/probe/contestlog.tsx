@@ -7,6 +7,8 @@
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
+import { reloadContestTable } from '../features/contestTable'
+import { contestTableAnswers } from './contestTableAnswers'
 import { DetachedPanel } from '../DetachedPanel'
 import settings from '../components/__fixtures__/defaultSettings.json'
 import { LOGGER_LAYOUT_KEY } from '../features/contestLoggerLayout'
@@ -78,6 +80,7 @@ localStorage.clear()
 if (params.get('layout') === 'entry') localStorage.setItem(LOGGER_LAYOUT_KEY, 'entry')
 
 const answers: Record<string, () => unknown> = {
+  ...contestTableAnswers,
   get_snapshot: () => snapshot,
   get_settings: () => ({ ...settings, fdActive: true, fdEvent: 'ilqp', fdOperator: 'KD9TAW', contestRstSentBox: rstSent }),
   get_window_on_top: () => ({ supported: true, on: false }),
@@ -101,4 +104,5 @@ window.__TAURI_INTERNALS__ = {
   },
 }
 
-createRoot(document.getElementById('root')!).render(<DetachedPanel panel="contestlog" />)
+// The contest names and value lists are the station's: read them first, as the app does at launch.
+void reloadContestTable().then(() => createRoot(document.getElementById('root')!).render(<DetachedPanel panel="contestlog" />))

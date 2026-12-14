@@ -2179,6 +2179,9 @@ export interface RadioStatus {
    * from the transmit dial) though it allows the mode's own emission: Tune keys nothing, and the
    * note beside it says why. Absent when false. */
   tuneToneRefused?: boolean
+  /** The radio in use is keyed by its own VOX (PTT Method VOX): Nexus sends it no key, so a PTT
+   * press on Phone says so (`sayVoxKeysNothing`). Absent when false, and from a station older than it. */
+  pttVox?: boolean
   /** A Tune press was refused because a slot over was on the air with Split Operation Rig or Fake
    * It: shown beside Tune while that over is on the air. Absent when false. */
   tuneOverRefused?: boolean
@@ -5137,6 +5140,10 @@ export interface ContestFieldSpec {
    *  has none, because its free-text arm accepts what no domain holds); this is what the
    *  strip SUGGESTS from, which is how "Cook" can offer the county code COOK. */
   domains?: string[]
+  /** A `oneOf` with a free-text arm: `domains` is not every value it takes (the Texas and
+   *  Tennessee QSO Parties list their counties only, and everyone else sends a state, a province
+   *  or a country through that arm). Absent for every other slot. */
+  open?: boolean
   /** For a `number` slot, its inclusive bounds — a CQ zone is 1–40. Absent for every other
    *  kind, and a number slot without them gets the non-blank test only. */
   min?: number

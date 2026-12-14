@@ -16,8 +16,8 @@
 // country is not half of a county line. One bad part refuses the whole line: logging the good
 // half of `COOK/XYZ` would credit a contact the operator did not mean to log alone.
 //
-// ZERO IPC, like the rest of the strip's while-typing verdict: the county list is the mirror in
-// `ilqpQth.ts`, read through `contestDomains.ts`.
+// ZERO IPC, like the rest of the strip's while-typing verdict: the county list is the station's,
+// read once at launch (`features/contestTable`) and through `contestDomains.ts`.
 // ---------------------------------------------------------------------------
 
 import { getLocale } from '../i18n'

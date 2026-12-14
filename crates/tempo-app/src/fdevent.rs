@@ -89,6 +89,11 @@ pub enum ClubRefusal {
     /// The operator built this contest. Every position would need the identical definition,
     /// and nothing carries one to the others.
     Custom,
+    /// The rules file says the contest needs a newer Nexus than this one
+    /// ([`FdRuleset::too_new`]): it may lean on a building block this build lacks, so this
+    /// build will not start it, and a club log it scored and exported could be wrong. Answered
+    /// for the running build, never by [`club_refusal`], which reads the ruleset alone.
+    NeedsNewer,
 }
 
 impl ClubRefusal {
@@ -99,6 +104,7 @@ impl ClubRefusal {
             ClubRefusal::TransmitterColumn => "transmitter",
             ClubRefusal::NoRuleset => "unknown",
             ClubRefusal::Custom => "custom",
+            ClubRefusal::NeedsNewer => "needsBuild",
         }
     }
 
@@ -118,6 +124,7 @@ impl ClubRefusal {
             ClubRefusal::Custom => {
                 "it is a contest you built, and every position would need the same definition"
             }
+            ClubRefusal::NeedsNewer => "it needs a newer Nexus than this one",
         }
     }
 }
@@ -130,9 +137,8 @@ impl ClubRefusal {
 /// refused before any club is built. Everything else a ruleset can say — its exchange,
 /// roles, dupe key, mode groups, multipliers and caps, bonus stations, Cabrillo token,
 /// headers and location slot, and whether duplicates are reported — the club log reads
-/// from the ruleset like a position's own log does. The UI mirrors the answer per
-/// contest (`CLUB_SYNC_REFUSED` in `ui/src/fdEvent.ts`), and a test holds the two
-/// together.
+/// from the ruleset like a position's own log does. The screen reads this very answer per
+/// contest from the contest list (`crate::contest_table`), so the two cannot disagree.
 pub fn club_refusal(rs: &FdRuleset) -> Option<ClubRefusal> {
     if rs.custom {
         return Some(ClubRefusal::Custom);
@@ -182,45 +188,15 @@ pub fn contest_name(event_id: &str) -> String {
 }
 
 /// ⭐ **A contest as the Settings contest picker names it**: the words a sentence that tells an
-/// operator to pick a contest must use, so they match the menu. A rules-file id the picker does
-/// not list (one off the network, or a downloaded rules file's) is named as [`contest_name`]
-/// names it.
+/// operator to pick a contest must use, so they match the menu. The menu's name is the rules
+/// file's (`meta.name`, [`crate::contest_table`]); a rules-file id the loaded table does not name
+/// (one off the network, or a row with no meta) is named as [`contest_name`] names it.
 pub fn picker_name(event_id: &str) -> String {
     let id = canonical_contest(event_id);
-    PICKER_NAMES
-        .iter()
-        .find(|(known, _)| *known == id)
-        .map_or_else(|| contest_name(&id), |(_, name)| (*name).to_string())
+    tempo_core::fd_rules::ruleset_by_id(&id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
+        .filter(|rs| !rs.custom && !rs.meta.name.is_empty())
+        .map_or_else(|| contest_name(&id), |rs| rs.meta.name.to_string())
 }
-
-/// The picker's names by rules-file id: `CONTESTS` in `ui/src/fdEvent.ts` (with
-/// `FD_EVENT_NAMES` for the two Field Days), which a test holds this table to. The sponsors' own
-/// names, never translated.
-const PICKER_NAMES: &[(&str, &str)] = &[
-    ("arrlfd", "ARRL Field Day"),
-    ("wfd", "Winter Field Day"),
-    ("arrlss_cw", "ARRL November Sweepstakes (CW)"),
-    ("arrlss_ssb", "ARRL November Sweepstakes (Phone)"),
-    ("arrlvhf_jan", "ARRL January VHF Contest"),
-    ("arrlvhf_jun", "ARRL June VHF Contest"),
-    ("arrlvhf_sep", "ARRL September VHF Contest"),
-    ("arrlrtty", "ARRL RTTY Roundup"),
-    ("arrl10", "ARRL 10-Meter Contest"),
-    ("cqww_cw", "CQ World-Wide DX Contest (CW)"),
-    ("cqww_ssb", "CQ World-Wide DX Contest (SSB)"),
-    ("cqww_rtty", "CQ World-Wide RTTY DX Contest"),
-    ("cqwpx_cw", "CQ World-Wide WPX Contest (CW)"),
-    ("cqwpx_ssb", "CQ World-Wide WPX Contest (SSB)"),
-    ("waedc_cw", "WAE DX Contest (CW)"),
-    ("waedc_ssb", "WAE DX Contest (SSB)"),
-    ("waedc_rtty", "WAE DX Contest (RTTY)"),
-    ("cqp", "California QSO Party"),
-    ("ilqp", "Illinois QSO Party"),
-    ("nyqp", "New York QSO Party"),
-    ("ohqp", "Ohio QSO Party"),
-    ("tnqp", "Tennessee QSO Party"),
-    ("txqp", "Texas QSO Party"),
-];
 
 /// ⭐ **The sentence for a position logging one contest at a club running another** —
 /// one wording, whichever end finds it (the host at JOIN, or the position on a welcome).
@@ -6318,114 +6294,46 @@ mod tests {
         }
     }
 
-    /// ⭐ **The screen mirrors the contests club sync refuses.** `CLUB_SYNC_REFUSED` in
-    /// ui/src/fdEvent.ts must hold, for every seeded ruleset the club log cannot run, the
-    /// reason [`club_refusal`] gives — and nothing else — or the screen and the sockets
-    /// disagree: a "Not syncing" note over a club that runs, or silence over one that does
-    /// not.
-    #[test]
-    fn the_screen_mirrors_the_contests_club_sync_refuses() {
-        let ts = include_str!("../../../ui/src/fdEvent.ts");
-        let block = ts
-            .split("export const CLUB_SYNC_REFUSED")
-            .nth(1)
-            .expect("the table is in fdEvent.ts")
-            .split("\n}")
-            .next()
-            .unwrap();
-        let mirrored: HashMap<String, String> = block
-            .lines()
-            .filter_map(|l| {
-                let (id, why) = l.trim().split_once(':')?;
-                let id = id.trim();
-                let ok = !id.is_empty()
-                    && id
-                        .chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-                ok.then(|| {
-                    let why = why.trim().trim_end_matches(',').trim_matches('\'');
-                    (id.to_string(), why.to_string())
-                })
-            })
-            .collect();
-        assert!(
-            mirrored.len() >= 8,
-            "parsed only {} entries — the parser is broken, not the table",
-            mirrored.len()
-        );
-        let engine: HashMap<String, String> = seeded_events()
-            .into_iter()
-            .filter_map(|e| club_refusal(party(&e)).map(|r| (e, r.code().to_string())))
-            .collect();
-        assert_eq!(mirrored, engine, "ui/src/fdEvent.ts CLUB_SYNC_REFUSED");
-        // POSITIVE CONTROL: the comparison sees one entry missing.
-        let mut short = mirrored.clone();
-        short.remove("cqp");
-        assert_ne!(short, engine);
-    }
-
-    /// ⭐ **A refusal names a contest as the picker does.** [`PICKER_NAMES`] must hold what
-    /// `CONTESTS` in ui/src/fdEvent.ts shows for each id, in its order (the two Field Days
-    /// through `FD_EVENT_NAMES`), or a sentence that says "Pick X" names what the menu does not.
+    /// ⭐ **A refusal names a contest as the picker does**, and the picker's names are the rules
+    /// file's now: each shipped contest is named exactly as the hand-written menu named it before
+    /// the names moved into the file (this table is that menu, frozen), so a sentence that says
+    /// "Pick X" still names what the menu shows.
     #[test]
     fn the_picker_names_are_the_menus() {
-        let ts = include_str!("../../../ui/src/fdEvent.ts");
-        let block = |name: &str, end: &str| -> String {
-            ts.split(name)
-                .nth(1)
-                .unwrap_or_else(|| panic!("{name} is in fdEvent.ts"))
-                .split(end)
-                .next()
-                .unwrap()
-                .to_string()
-        };
-        // `FD_EVENT_NAMES`' lines: `arrlfd: 'ARRL Field Day',`.
-        let fd_names: HashMap<String, String> = block("export const FD_EVENT_NAMES", "\n}")
-            .lines()
-            .filter_map(|l| {
-                let (id, name) = l.trim().split_once(':')?;
-                let name = name.trim().trim_end_matches(',');
-                let name = name.strip_prefix('\'')?.strip_suffix('\'')?;
-                Some((id.trim().to_string(), name.to_string()))
-            })
-            .collect();
-        let quoted = |l: &str, key: &str| -> Option<String> {
-            let rest = l.split(&format!("{key}: '")).nth(1)?;
-            Some(rest.split('\'').next()?.to_string())
-        };
-        let menu: Vec<(String, String)> = block("export const CONTESTS", "\n]")
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.starts_with("{ id:"))
-            .filter_map(|l| {
-                let id = quoted(l, "id")?;
-                let name = quoted(l, "name").or_else(|| {
-                    let kind = l.split("name: FD_EVENT_NAMES.").nth(1)?.split(',').next()?;
-                    fd_names.get(kind.trim()).cloned()
-                })?;
-                Some((id, name))
-            })
-            .collect();
-        assert!(
-            menu.len() >= 15,
-            "parsed only {} picker entries — the parser is broken, not the menu",
-            menu.len()
-        );
-        let table: Vec<(String, String)> = PICKER_NAMES
-            .iter()
-            .map(|(id, name)| (id.to_string(), name.to_string()))
-            .collect();
-        assert_eq!(
-            table, menu,
-            "PICKER_NAMES against CONTESTS in ui/src/fdEvent.ts"
-        );
-        // POSITIVE CONTROL: one name moved on the menu is seen.
-        let mut moved = menu.clone();
-        if let Some(entry) = moved.iter_mut().find(|(id, _)| id == "ilqp") {
-            entry.1 = "IL QSO Party".into();
+        const BEFORE: &[(&str, &str)] = &[
+            ("arrlfd", "ARRL Field Day"),
+            ("wfd", "Winter Field Day"),
+            ("arrlss_cw", "ARRL November Sweepstakes (CW)"),
+            ("arrlss_ssb", "ARRL November Sweepstakes (Phone)"),
+            ("arrlvhf_jan", "ARRL January VHF Contest"),
+            ("arrlvhf_jun", "ARRL June VHF Contest"),
+            ("arrlvhf_sep", "ARRL September VHF Contest"),
+            ("arrlrtty", "ARRL RTTY Roundup"),
+            ("arrl10", "ARRL 10-Meter Contest"),
+            ("cqww_cw", "CQ World-Wide DX Contest (CW)"),
+            ("cqww_ssb", "CQ World-Wide DX Contest (SSB)"),
+            ("cqww_rtty", "CQ World-Wide RTTY DX Contest"),
+            ("cqwpx_cw", "CQ World-Wide WPX Contest (CW)"),
+            ("cqwpx_ssb", "CQ World-Wide WPX Contest (SSB)"),
+            ("waedc_cw", "WAE DX Contest (CW)"),
+            ("waedc_ssb", "WAE DX Contest (SSB)"),
+            ("waedc_rtty", "WAE DX Contest (RTTY)"),
+            ("cqp", "California QSO Party"),
+            ("ilqp", "Illinois QSO Party"),
+            ("nyqp", "New York QSO Party"),
+            ("ohqp", "Ohio QSO Party"),
+            ("tnqp", "Tennessee QSO Party"),
+            ("txqp", "Texas QSO Party"),
+        ];
+        for (id, name) in BEFORE {
+            assert_eq!(picker_name(id), *name, "{id}");
         }
-        assert_ne!(table, moved);
-        assert_eq!(picker_name("ilqp"), "Illinois QSO Party");
+        // Every seeded contest is on it: the frozen menu and the table hold the same ids.
+        let mut seeded = seeded_events();
+        seeded.sort();
+        let mut frozen: Vec<String> = BEFORE.iter().map(|(id, _)| id.to_string()).collect();
+        frozen.sort();
+        assert_eq!(seeded, frozen);
         assert_eq!(picker_name(""), "ARRL Field Day", "the blank default");
         // An id the picker does not list, off the network: named as a refusal always named it.
         assert_eq!(picker_name("bogus\nid"), "bogus?id");

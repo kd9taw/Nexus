@@ -7619,6 +7619,24 @@ mod logbook_startup_tests {
         );
     }
 
+    /// ⭐ **The rules table knows which Nexus this is before anything reads it**: a contest whose
+    /// rules-file row needs a newer build is greyed and refused only when the launch says which
+    /// build is running, and says it from the version the app shows (tauri.conf.json's).
+    #[test]
+    fn the_launch_tells_the_rules_table_its_version_before_loading_it() {
+        let src = include_str!("lib.rs");
+        let run = body_of(src, "pub fn run(");
+        let stamp = "tempo_core::fd_rules::set_running_build(&context().package_info().version.to_string());";
+        let at_stamp = run.find(stamp).expect("the launch names its build");
+        let at_load = run
+            .find("fd_rules_load_from_disk();")
+            .expect("the launch loads the rules");
+        assert!(
+            at_stamp < at_load,
+            "the build is named before the rules load"
+        );
+    }
+
     /// The body of the top-level function `sig` in this file.
     fn body_of<'a>(src: &'a str, sig: &str) -> &'a str {
         let start = src
@@ -15135,6 +15153,23 @@ fn custom_contests<R>(f: impl FnOnce(&mut tempo_app::custom_contests::Store) -> 
     with_custom_contests(&CUSTOM_CONTESTS, custom_contests_path(), f)
 }
 
+/// ⭐ **Every contest the loaded rules offer**, as the picker lists it: the sponsor's names and
+/// badge, the log's upload page, the off-time rule, the club-sync and power-sent answers and the
+/// build each needs (`tempo_app::contest_table`). The screen reads it once at launch; the rules
+/// table does not change while the app runs.
+#[tauri::command]
+fn list_contests() -> Vec<tempo_app::contest_table::ContestEntry> {
+    tempo_app::contest_table::list()
+}
+
+/// ⭐ **Every value list the offered contests' exchanges draw on**, each once — what the entry
+/// strip's while-typing verdict and the multiplier boards read. Read once at launch, so a
+/// keystroke costs no call.
+#[tauri::command]
+fn contest_domains() -> Vec<tempo_app::contest_table::ContestDomain> {
+    tempo_app::contest_table::domains()
+}
+
 /// ⭐ **The operator's own contests**, with what the setup needs for each (the slots to type,
 /// the settings it sends from, whether contacts lock its exchange).
 #[tauri::command]
@@ -20478,8 +20513,17 @@ fn set_settings(
     // names are now, read from this computer's enumeration (nothing is opened), so a port picked
     // today is followed after tomorrow's renumbering (`Settings::remember_present_ports`).
     settings.port_identities = shack.port_identities.clone();
+    // On Linux a `ttyUSBn` picked or typed in this save is saved by its permanent
+    // `/dev/serial/by-id/` name, which the next boot's renumbering cannot hand to another device;
+    // a port the settings already named is never rewritten (`Settings::name_ports_permanently`;
+    // no other platform has one, so nothing changes there). Before the identities, which are kept
+    // by the saved name.
     #[cfg(feature = "radio")]
-    settings.remember_present_ports(&tempo_audio::ports::present_ports());
+    {
+        let present = tempo_audio::ports::present_ports();
+        settings.name_ports_permanently(&shack, &present, tempo_app::serial_port::permanent_name);
+        settings.remember_present_ports(&present);
+    }
     let engine = state.inner().clone();
     // A form save: the ENGINE's roster wins, so a stale panel cannot revert a rig just added.
     let snap = apply_and_persist(
@@ -26834,6 +26878,7 @@ struct SerialPortInfo {
 async fn get_serial_ports_detailed() -> Vec<SerialPortInfo> {
     #[cfg(feature = "radio")]
     {
+        #[cfg(not(target_os = "linux"))]
         let usb = tempo_audio::ports::available_usb_ports();
         // The product string alone is NOT an identity: two radios with the same bridge chip give
         // every one of their ports the byte-identical label ("CP2105 Dual USB to UART Bridge
@@ -26846,9 +26891,16 @@ async fn get_serial_ports_detailed() -> Vec<SerialPortInfo> {
         // where IOKit answers nothing. The label and the name are unchanged, so a picker that
         // ignores these fields behaves exactly as before.
         let (ifaces, locs, audio) = tempo_audio::usbtopo::serial_topology();
+        // Linux lists a USB port by its permanent by-id name, so its label is read through that
+        // link, and says which port of a dual-port radio it is (`ports::port_label`).
+        #[cfg(target_os = "linux")]
+        let present = tempo_audio::ports::present_ports();
         tempo_audio::ports::picker_ports()
             .into_iter()
             .map(|name| {
+                #[cfg(target_os = "linux")]
+                let label = tempo_audio::ports::port_label(&name, &present);
+                #[cfg(not(target_os = "linux"))]
                 let label = usb
                     .iter()
                     .find(|u| u.port_name == name)
@@ -33098,6 +33150,9 @@ fn update_radio_profile_in(
     afar: Option<&command_dispatch::Afar>,
     watched: bool,
 ) -> Result<(AppSnapshot, Settings), String> {
+    // Read before the lock: the enumeration reads the system's USB devices.
+    #[cfg(feature = "radio")]
+    let present = tempo_audio::ports::present_ports();
     let mut eng = engine_lock(state);
     command_dispatch::keep_the_shacks_radio_ptt(eng.settings(), id, &mut patch, afar);
     command_dispatch::keep_the_shacks_radio_icom_address(eng.settings(), id, &mut patch, afar);
@@ -33106,6 +33161,15 @@ fn update_radio_profile_in(
         id,
         &mut patch,
         watched,
+    );
+    // On Linux a `ttyUSBn` picked here is saved by its permanent `/dev/serial/by-id/` name, as a
+    // Settings save saves it; a port the settings already named is kept as it is.
+    #[cfg(feature = "radio")]
+    eng.settings().name_patch_ports_permanently(
+        id,
+        &mut patch,
+        &present,
+        tempo_app::serial_port::permanent_name,
     );
     let before = eng.settings().clone();
     eng.update_radio_profile(id, patch)?;
@@ -33162,6 +33226,21 @@ mod tx_card_record_tests {
                 "{sig}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod radio_edit_port_name_tests {
+    /// A radio's own Settings page and the Add-a-radio wizard save through
+    /// `update_radio_profile_in`: a port picked there is saved by its permanent name before the
+    /// edit applies, as a Settings save saves it (`Settings::name_patch_ports_permanently`).
+    #[test]
+    fn a_radio_edit_names_its_new_ports_before_it_applies() {
+        let src = include_str!("lib.rs");
+        let rest = &src[src.find("\nfn update_radio_profile_in(").expect("the fn") + 1..];
+        let body = &rest[..rest.find("\n}\n").expect("its end")];
+        let at = |n: &str| body.find(n).unwrap_or_else(|| panic!("has {n}"));
+        assert!(at("name_patch_ports_permanently(") < at("eng.update_radio_profile(id, patch)?;"));
     }
 }
 
@@ -56770,6 +56849,9 @@ pub fn run() {
     // downloaded fd-rules.json (if any, and only if it beats the bundled seed) BEFORE the
     // engine builds, because fd_score reads the ruleset in the engine's very first
     // snapshot and whoever touches the table first locks the data in for the session.
+    // The table learns which Nexus this is first: a contest whose rules-file row needs a newer one
+    // is listed greyed and refuses to start.
+    tempo_core::fd_rules::set_running_build(&context().package_info().version.to_string());
     fd_rules_load_from_disk();
 
     // The operator's own contests, which compile against the rules table just activated.
@@ -59793,6 +59875,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_fd_ruleset,
         preview_fd_ruleset,
         contest_windows,
+        list_contests,
+        contest_domains,
         list_custom_contests,
         list_unusable_custom_contests,
         preview_custom_contest,
@@ -63466,13 +63550,14 @@ mod tests {
                 .find(|c| c.id == "ilqp")
                 .map(|c| (c.start_unix, c.end_unix))
         };
-        // The rules data's own (19 plus the three WAE rows and the ARRL 10-Meter Contest); an
-        // operator contest another test installed is not one of them.
+        // The rules data's own, every one the picker lists; an operator contest another test
+        // installed is not one of them.
         let shipped = super::contest_windows_at(w.start_unix)
             .into_iter()
             .filter(|c| !c.id.starts_with("custom_"))
             .count();
-        assert_eq!(shipped, 23);
+        assert_eq!(shipped, tempo_app::contest_table::list().len());
+        assert!(shipped >= 22, "{shipped}");
         assert_eq!(at(w.start_unix + 60), Some((w.start_unix, w.end_unix)));
         let next = rs.event_window(2027);
         assert_eq!(at(w.end_unix), Some((next.start_unix, next.end_unix)));
