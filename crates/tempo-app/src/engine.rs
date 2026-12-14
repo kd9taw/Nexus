@@ -2769,7 +2769,7 @@ pub struct DecodeJob {
     rescue_give_up_at: Option<Instant>,
     /// The sample of the frame this pass decodes from; everything before it reaches the decoder
     /// as silence ([`DecodeJob::with_decode_from`]). 0, every pass but MSK144's repeating early
-    /// one, decodes the whole frame.
+    /// one and its boundary one, decodes the whole frame.
     decode_from: usize,
     /// The engine's decode epoch as it is now ([`Engine::live_decode_epoch`]), read while the pass
     /// runs: a pass whose result will be dropped as stale gives its rescue up.
@@ -2799,7 +2799,8 @@ impl DecodeJob {
     /// which an MSK144 block costs nothing to pass over (`mskrtd.f90:103`, `if(rms.lt.1.0) go to
     /// 999`). The frame itself is kept whole, so a re-decode of it still has all of its audio.
     ///
-    /// MSK144's repeating early pass sets it. Each of those passes used to decode the whole
+    /// MSK144's repeating early pass sets it, and so does its boundary pass, which used to decode
+    /// the whole period again after the key. Each of those early passes used to decode the whole
     /// period so far again, so its cost grew through the period and with F Tol (a 15 s period of
     /// band noise: 0.6 s at F Tol 50, 4.5 s at 500), and a pass still running at the boundary
     /// holds the modem the next over is built with. WSJT-X decodes each 0.3 s step once, as it
@@ -2826,6 +2827,11 @@ impl DecodeJob {
     /// Which pass this job is.
     pub fn pass(&self) -> DecodePass {
         self.pass
+    }
+
+    /// The sample of the frame this pass decodes from ([`DecodeJob::with_decode_from`]).
+    pub fn decode_from(&self) -> usize {
+        self.decode_from
     }
 
     /// This full pass was dispatched at the period boundary, not at its own moment (the first
