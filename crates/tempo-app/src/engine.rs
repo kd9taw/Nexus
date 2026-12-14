@@ -5616,6 +5616,10 @@ pub struct Engine {
     /// Until when the radio loop holds the key on a deadline of its own — a voice-keyer message
     /// or an APRS frame it is still playing — see [`Self::observe_loop_tx_hold`]. `None` = none.
     loop_tx_hold_until: Option<Instant>,
+    /// The radio loop's own word that the station is keyed right now — see
+    /// [`Self::observe_loop_keyed`]. Read by transmit meters that arrive whether or not the
+    /// station is keyed ([`Self::loop_keyed`]).
+    loop_keyed: bool,
     /// The band, FT mode and radio the FT drive last settled on ([`Self::settle_ft_drive`]):
     /// `None` until the first radio-loop tick, and while the station is on no FT mode.
     ft_drive_at: Option<ft_drive::FtDriveSlot>,
@@ -8652,6 +8656,7 @@ impl Engine {
             rig_keyed: false,
             cw_keying_until: None,
             loop_tx_hold_until: None,
+            loop_keyed: false,
             ft_drive_at: None,
             key_changes: Arc::default(),
             qrz_book_turns: std::collections::BTreeMap::new(),
@@ -15729,6 +15734,28 @@ impl Engine {
         self.loop_tx_hold_until = left_ms.filter(|ms| ms.is_finite() && *ms > 0.0).map(|ms| {
             Instant::now() + Duration::from_millis(ms.ceil() as u64 + CW_KEYING_MARGIN_MS)
         });
+    }
+
+    /// The radio loop's word, on each change, that the station is keyed now: the composite its
+    /// transmit-meter poll reads under (an over, a tune, a held PTT or a CW word of its own, or the
+    /// rig keyed at the radio as its PTT read says), at whose fall it blanks the meters
+    /// ([`Self::clear_rig_tx_meters`]). A mirror of the loop's state, never a second opinion of the
+    /// engine's: it keys nothing and gates no key.
+    pub fn observe_loop_keyed(&mut self, keyed: bool) {
+        self.loop_keyed = keyed;
+    }
+
+    /// Whether the radio loop last said the station is keyed ([`Self::observe_loop_keyed`]).
+    ///
+    /// ⚠️ THE GATE FOR TRANSMIT METERS THAT ARRIVE KEYED OR NOT (#665: a Flex streams its forward
+    /// power, SWR and ALC all the time). [`Self::observe_rig_tx_meters`] takes its readings on the
+    /// poll's contract, read only while keyed, so such a source must hand them over only while this
+    /// holds: then its readings are taken exactly when the poll's would be. Not [`Self::on_air`],
+    /// which is broader: its slot flag stays up for the rest of the slot after an FT over ends,
+    /// and a CW word's window runs a margin past the word, so a resting reading after the unkey
+    /// passed it and started a new over of a few milliwatts, which the contact logged as 0 W.
+    pub fn loop_keyed(&self) -> bool {
+        self.loop_keyed
     }
 
     /// Whether the rig is still sending the CW word the radio loop handed it

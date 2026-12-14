@@ -5751,6 +5751,9 @@ struct RadioLoop {
     /// When it was last told a deadline: the wall clock's `now` and the monotonic clock's, to see
     /// the wall clock step under the engine's copy ([`Self::tell_tx_hold`]).
     tx_hold_told_at: Option<(f64, Instant)>,
+    /// What the engine was last told of the transmit meters' keyed state, `keyed_now` or the rig
+    /// keyed at the radio ([`Engine::observe_loop_keyed`]), so it hears each edge once.
+    loop_keyed_told: bool,
     /// Last FM repeater config (shift, offset Hz, CTCSS Hz) the RIG ACCEPTED — so the
     /// shift/offset/CTCSS commands only fire on change, not every loop. `None` when not
     /// in FM. ⚠️ It is set from the rig's answer, never from the fact that the commands
@@ -6835,6 +6838,7 @@ impl RadioLoop {
             cw_keying_told: 0.0,
             tx_hold_told: 0.0,
             tx_hold_told_at: None,
+            loop_keyed_told: false,
             last_fm: None,
             fm_push_misses: 0,
             remote_retune_uncertain: false,
@@ -19088,7 +19092,16 @@ impl RadioLoop {
                 self.log_foreign_ptt(false, now, "Nexus keyed, so its PTT is no longer read");
                 engine_lock(engine).observe_rig_ptt(false);
             }
-            if (meters_now || self.rig_keyed) && self.cat_ok != Some(false) {
+            // ⚠️ THE ENGINE HEARS THIS BLOCK'S OWN "KEYED" (#665), before the unkey's blank below:
+            // a meter source that streams keyed or not (a Flex's) takes its transmit readings
+            // only while it holds ([`Engine::loop_keyed`]), so they start and end with the
+            // poll's. A resting reading after the blank no longer starts an over of milliwatts.
+            let tx_keyed = meters_now || self.rig_keyed;
+            if tx_keyed != self.loop_keyed_told {
+                self.loop_keyed_told = tx_keyed;
+                engine_lock(engine).observe_loop_keyed(tx_keyed);
+            }
+            if tx_keyed && self.cat_ok != Some(false) {
                 // A thin tune lead waits a tick rather than risk the gap (see `meters_now`). The
                 // lead RIGHT NOW: what was queued at the last chunk, less what has played since.
                 let lead_now_ms = self.tune_queued_ms
@@ -25188,6 +25201,7 @@ mod tests {
     mod test_cat_refused;
     mod test_cat_while_keyed;
     mod tx_extras;
+    mod tx_meter_keyed;
     mod tx_unit_ends;
     mod udp_decode_time;
     mod udp_low_confidence;
