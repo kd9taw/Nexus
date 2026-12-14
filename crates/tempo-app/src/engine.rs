@@ -3619,6 +3619,11 @@ pub enum UploadOrigin {
     CatchUp,
 }
 
+/// The due time of an upload that waits until the operator acts — a key Nexus stopped asking for,
+/// or a service switched off with the contact owed to it — past any time the upload worker meets.
+/// Far from `i64::MAX`, so that nothing adding to it overflows.
+pub const UPLOAD_WAITS_FOR_THE_OPERATOR: i64 = i64::MAX / 4;
+
 /// One QSO awaiting connector auto-upload, plus which legs it still owes and how
 /// many times it has been retried.
 #[derive(Clone)]
@@ -3756,6 +3761,11 @@ struct ContestHeld {
     rec: QsoRecord,
     owed: u8,
     released: bool,
+    /// The owed services that were switched off while it waited for them
+    /// ([`Engine::contest_upload_parked`]): released, they wait for the service to be on again,
+    /// not judged by whether it is on now. Kept in the file, so a restart while one is still off
+    /// keeps them owed.
+    parked: u8,
     dxkeeper_waiting: bool,
     /// An undo moved the row off this copy's call ([`Engine::dxkeeper_call_undone`]): its DXKeeper
     /// leg stays owed but is not sent, unless the call comes back. Kept in the file, since a redo can
@@ -3786,6 +3796,10 @@ struct ContestHeldFile {
     /// which uploads them once all the same.
     #[serde(default)]
     peer: Vec<Option<String>>,
+    /// Each contact's owed services that wait for the operator to switch them on again
+    /// ([`ContestHeld::parked`]), in the same order; absent reads as none.
+    #[serde(default)]
+    parked: Vec<u8>,
 }
 
 /// Version 2 added [`upload_legs::DXKEEPER`] to `owed`; [`contest_held_from_json`] reads version 1.
@@ -3815,6 +3829,7 @@ fn contest_held_to_json(held: &[ContestHeld]) -> std::io::Result<String> {
         owed: held.iter().map(|h| h.owed).collect(),
         aside: held.iter().map(|h| h.dxkeeper_aside).collect(),
         peer: held.iter().map(|h| h.peer.clone()).collect(),
+        parked: held.iter().map(|h| h.parked).collect(),
     };
     serde_json::to_string(&file).map_err(std::io::Error::other)
 }
@@ -3844,6 +3859,7 @@ fn contest_held_from_json(text: &str) -> Result<Vec<ContestHeld>, String> {
     }
     let mut aside = file.aside.into_iter();
     let mut peer = file.peer.into_iter();
+    let mut parked = file.parked.into_iter();
     Ok(held
         .into_iter()
         .zip(file.owed)
@@ -3855,6 +3871,7 @@ fn contest_held_from_json(text: &str) -> Result<Vec<ContestHeld>, String> {
                 owed
             },
             released: false,
+            parked: parked.next().unwrap_or(0),
             dxkeeper_waiting: false,
             dxkeeper_aside: aside.next().unwrap_or(false),
             peer: peer.next().flatten(),
@@ -20918,6 +20935,7 @@ impl Engine {
             rec,
             owed,
             released: false,
+            parked: 0,
             dxkeeper_waiting: false,
             dxkeeper_aside: false,
             peer,
@@ -20961,6 +20979,7 @@ impl Engine {
             rec: rec.clone(),
             owed: upload_legs::DXKEEPER,
             released: true,
+            parked: 0,
             dxkeeper_waiting: true,
             dxkeeper_aside: false,
             peer: None,
@@ -21023,6 +21042,7 @@ impl Engine {
                     rec,
                     owed: upload_legs::DXKEEPER,
                     released: true,
+                    parked: 0,
                     dxkeeper_waiting: false,
                     dxkeeper_aside: true,
                     peer: None,
@@ -21115,11 +21135,21 @@ impl Engine {
             } else {
                 0
             };
+            let owed = held.owed & !aside;
             self.station.requeue_upload_at(
                 held.rec.clone(),
-                held.owed & !aside,
+                owed & !held.parked,
                 0,
                 0,
+                UploadOrigin::CatchUp,
+            );
+            // A service switched off while the contact waited for it: it waits for the operator
+            // to switch it on again, whether or not it is on now.
+            self.station.requeue_upload_at(
+                held.rec.clone(),
+                owed & held.parked,
+                0,
+                UPLOAD_WAITS_FOR_THE_OPERATOR,
                 UploadOrigin::CatchUp,
             );
             held.released = true;
@@ -21140,6 +21170,7 @@ impl Engine {
             return;
         };
         self.contest_held_uploads[i].owed &= !done;
+        self.contest_held_uploads[i].parked &= !done;
         // With DXKeeper's leg spent it is not waiting, whatever the services still owe.
         if done & upload_legs::DXKEEPER != 0 {
             self.contest_held_uploads[i].dxkeeper_waiting = false;
@@ -21148,6 +21179,22 @@ impl Engine {
         if self.contest_held_uploads[i].owed == 0 {
             self.contest_held_uploads.remove(i);
         }
+        self.persist_contest_held_uploads();
+    }
+
+    /// The upload worker keeps `rec` waiting for the `legs` services, switched off while it was
+    /// owed to them, until each is on again. A held contact keeps that in its file: after a
+    /// restart they are still owed, and wait for the operator as they did, whether or not they are
+    /// on at launch ([`Self::release_held_for`]).
+    pub fn contest_upload_parked(&mut self, rec: &QsoRecord, legs: u8) {
+        let Some(held) = self
+            .contest_held_uploads
+            .iter_mut()
+            .find(|h| h.owed & legs & !h.parked != 0 && h.rec == *rec)
+        else {
+            return;
+        };
+        held.parked |= legs & held.owed;
         self.persist_contest_held_uploads();
     }
 

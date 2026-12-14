@@ -50731,10 +50731,10 @@ const KEY_WAIT_MAX_SECS: i64 = 3600;
 /// (operator, 2026-12-13): a day.
 const KEY_REFUSED_GIVE_UP_SECS: i64 = 24 * 3600;
 
-/// The wait of a key Nexus stopped asking for ([`KeyringWait::refusal`]): its contacts carry it as
-/// their due time, past any time the worker meets, until the operator acts
-/// ([`keys_allowed_again`]). Far from `i64::MAX`, so that nothing adding to it overflows.
-const KEY_NOT_ALLOWED_UNTIL: i64 = i64::MAX / 4;
+/// The wait of a key Nexus stopped asking for ([`KeyringWait::refusal`]), and of a service switched
+/// off: its contacts carry it as their due time, past any time the worker meets, until the
+/// operator acts ([`keys_allowed_again`]).
+const KEY_NOT_ALLOWED_UNTIL: i64 = tempo_app::engine::UPLOAD_WAITS_FOR_THE_OPERATOR;
 
 /// The upload legs whose key Nexus stopped asking for, as the worker last said: read by Settings ▸
 /// Connections, and cleared by the operator acting on the key ([`allow_key_again`]).
@@ -50841,6 +50841,9 @@ fn keys_allowed_again(
     // are now, as every contact logged now is.
     let newly_off = off & !keyring.off.unwrap_or(off);
     keyring.off = Some(off);
+    // A contact contest mode held keeps what it waits for in its file, so a restart while the
+    // service is still off keeps it owed ([`tempo_app::engine::Engine::contest_upload_parked`]).
+    let mut parked_now = Vec::new();
     // The legs that leave the sentinel: their service on, their key asked for, and the keyring
     // asked. The rest of the record stays.
     let free = !off & !keyring.stopped & if keyring.given_up { !KEYRING_LEGS } else { !0 };
@@ -50854,6 +50857,9 @@ fn keys_allowed_again(
     let mut parked = Vec::new();
     let mut released = Vec::new();
     for p in recs.iter_mut() {
+        if p.legs & newly_off != 0 && p.retry_after_unix != 0 {
+            parked_now.push((p.rec.clone(), p.legs & newly_off));
+        }
         if p.retry_after_unix == KEY_NOT_ALLOWED_UNTIL {
             let go = p.legs & free;
             if go == 0 || (go != p.legs && room == 0) {
@@ -50879,6 +50885,12 @@ fn keys_allowed_again(
     }
     recs.retain(|p| p.legs != 0);
     recs.extend(parked);
+    if !parked_now.is_empty() {
+        let mut eng = engine_lock_result(engine).unwrap_or_else(|e| e.into_inner());
+        for (rec, legs) in &parked_now {
+            eng.contest_upload_parked(rec, *legs);
+        }
+    }
     if !released.is_empty() {
         let mut eng = engine_lock_result(engine).unwrap_or_else(|e| e.into_inner());
         for (rec, legs, attempts) in released {
