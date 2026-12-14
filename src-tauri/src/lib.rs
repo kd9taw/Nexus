@@ -39888,7 +39888,12 @@ fn upload_give_up_lines(failed: u8, retries: u8, qso: &GivenUpQso) -> Vec<(&'sta
 /// #290: one connection-log line per connector that is ON and was still owed an upload the full
 /// queue dropped (`StationCore::enqueue_upload`), naming the QSO. A connector that is off gets no
 /// line — nothing was going to be sent to it — so with every connector off, when the queue only
-/// holds the session's contacts in case one is turned on, nothing is said.
+/// holds the session's contacts in case one is turned on, nothing is said. A contact the worker
+/// has already taken (it carries a time: held for a key, the keyring or its service to be on
+/// again, waiting its turn, or retried) holds only what it owed, and still owes while a service is
+/// off ([`keys_allowed_again`]): it is named under every service it holds, on or off. Held
+/// contacts count toward the queue's limit like any other, and its rule decides which goes; none
+/// goes unsaid.
 fn upload_dropped_lines(
     dropped: &[tempo_app::engine::PendingUpload],
     on: u8,
@@ -39896,8 +39901,11 @@ fn upload_dropped_lines(
     let mut lines = Vec::new();
     for p in dropped {
         let (y, mo, d, h, mi, _) = tempo_core::logbook::datetime_utc(p.rec.when_unix);
+        // One the worker has taken before (it carries a time) holds only legs that were owed, and
+        // still are while their service is off ([`keys_allowed_again`]): it was going there.
+        let named = if p.retry_after_unix != 0 { !0 } else { on };
         for (leg, service) in UPLOAD_LEG_SERVICES {
-            if p.legs & on & leg != 0 {
+            if p.legs & named & leg != 0 {
                 lines.push((
                     service,
                     format!(
@@ -40978,8 +40986,9 @@ struct CredStatus {
     /// off and on, or restarts Nexus.
     key_not_allowed: bool,
     /// The upload worker stopped asking the keyring after a day in which it stayed locked: the
-    /// row of a service whose uploads wait for it says so, until the operator saves or tests a
-    /// key, switches a service, or restarts Nexus (a key read elsewhere has it asked once more).
+    /// row of a service set up, whose uploads wait for it, says so, until the operator saves or
+    /// tests a key, switches a service, or restarts Nexus (a key read elsewhere has it asked once
+    /// more).
     keyring_not_asked: bool,
     /// The operator has set this service up, as far as can be told without the keyring: its
     /// username, email or address is filled in, or its upload is switched on. Connections turns a
@@ -41071,9 +41080,9 @@ fn key_leg_of_row(id: &str) -> u8 {
 /// `not_allowed`: the upload legs whose key the upload worker stopped asking for after a day of
 /// refusals ([`KEYS_NOT_ALLOWED`]): those keys are not read here either (on a Mac each read of one
 /// is a prompt), and their rows say what to do. `keyring_not_asked`: the worker stopped asking a
-/// keyring that stayed locked for a day ([`KEYRING_NOT_ASKED`]); the rows of the services whose
-/// uploads wait for it say so. Their keys are still read here, as before: a read that finds the
-/// keyring unlocked is what asks it again.
+/// keyring that stayed locked for a day ([`KEYRING_NOT_ASKED`]); the rows of the services set up,
+/// whose uploads wait for it, say so. Their keys are still read here, as before: a read that finds
+/// the keyring unlocked is what asks it again.
 fn credentials_status(
     engine: &Mutex<Engine>,
     tallies: &LogTallies,
@@ -41391,7 +41400,7 @@ fn credentials_status(
     for row in &mut rows {
         row.key_unreadable = opened && row.keyring_unavailable;
         row.key_not_allowed = key_leg_of_row(&row.id) & not_allowed != 0;
-        row.keyring_not_asked = keyring_not_asked && key_leg_of_row(&row.id) != 0;
+        row.keyring_not_asked = keyring_not_asked && key_leg_of_row(&row.id) != 0 && row.configured;
     }
     Ok(rows)
 }
@@ -50518,7 +50527,10 @@ fn send_queued_upload(
     // whose own key the keyring refused while it was open waits for that key alone, and the rest
     // go.
     let services = legs & !DXKEEPER;
-    let key_waits = keyring.keys_waiting(now_unix, services);
+    // A key's wait holds only a service that is on: a contact logged while its service is off is
+    // done with that service, as for any service switched off. What was already waiting when it
+    // went off waits on for it ([`keys_allowed_again`]).
+    let key_waits = keyring.keys_waiting(now_unix, services & !keyring_legs_off(&on));
     // The keyring is asked only in a locked spell: otherwise each upload's own read is the only
     // read of its key. QRZ Logbook's key is the one its upload will pick: the profiles the
     // contact was logged under first (#503).
@@ -50767,6 +50779,18 @@ fn publish_not_asked(
 /// The keyring, once `keyring_flag` is down, or once a key read elsewhere in the app showed it may
 /// be unlocked ([`KeyringWait::nudge`]); that one is asked once, and if it is still locked Nexus
 /// stops asking again at once, until the operator acts.
+///
+/// ⛔ HELD AND RELEASED PER LEG, AND ONLY FOR A SERVICE THAT IS ON. Every tick, each leg waiting at
+/// [`KEY_NOT_ALLOWED_UNTIL`] leaves it once its service is on, its key is asked for and the
+/// keyring is asked; the record's other legs stay. A leg whose turn comes while its service is off
+/// is done with that service, and lost: three reviews in a row each found one more way to get
+/// there (a stopped key switched off and on; a keyring asked again the same way; a held service
+/// left off until the queue's limit dropped what it held). So a service switched off since the
+/// last tick keeps every leg already queued for it, whatever that leg waited for, and a contact
+/// logged while it is off is done with it as before. A split takes free room on the queue, never
+/// another contact's place. The walks of
+/// `keyring_locked_tests::no_contact_is_dropped_or_sent_twice_whatever_the_operator_and_the_keyring_do`
+/// hold this down over any order of acts.
 fn keys_allowed_again(
     keyring: &mut KeyringWait,
     engine: &SharedEngine,
@@ -50794,21 +50818,59 @@ fn keys_allowed_again(
         keyring.ask_again(now, not_acted);
         keyring_flag.store(false, std::sync::atomic::Ordering::Relaxed);
     }
-    let freed = if asked { !keyring.stopped } else { again };
-    if freed == 0 {
-        return again;
+    // Per LEG, never per record. A service switched off since the last tick keeps every leg
+    // queued for it, whatever that leg waited for (a key, the keyring, its turn in a paced
+    // release, or nothing): it waits at the sentinel until the service is on again, since a leg
+    // whose turn comes while its service is off is done with it, and lost. Not a contact the
+    // worker has yet to take (due at 0, as logged): that one is judged by the switches as they
+    // are now, as every contact logged now is.
+    let newly_off = off & !keyring.off.unwrap_or(off);
+    keyring.off = Some(off);
+    // The legs that leave the sentinel: their service on, their key asked for, and the keyring
+    // asked. The rest of the record stays.
+    let free = !off & !keyring.stopped & if keyring.given_up { !KEYRING_LEGS } else { !0 };
+    // A record split in two is one more on the queue, whose limit counts records: a split that
+    // pushed another contact off it would trade one loss for another. So a split takes free room,
+    // and without any the record waits whole at the sentinel, its legs leaving as room comes back.
+    let mut room = engine_lock_result(engine)
+        .unwrap_or_else(|e| e.into_inner())
+        .catch_up_room()
+        .saturating_sub(recs.len());
+    let mut parked = Vec::new();
+    let mut released = Vec::new();
+    for p in recs.iter_mut() {
+        if p.retry_after_unix == KEY_NOT_ALLOWED_UNTIL {
+            let go = p.legs & free;
+            if go == 0 || (go != p.legs && room == 0) {
+                continue;
+            }
+            if go != p.legs {
+                room -= 1;
+            }
+            released.push((p.rec.clone(), go, p.attempts));
+            p.legs &= !go;
+        } else if p.legs & newly_off != 0 && p.retry_after_unix != 0 {
+            if p.legs & !newly_off == 0 || room == 0 {
+                p.retry_after_unix = KEY_NOT_ALLOWED_UNTIL;
+                continue;
+            }
+            room -= 1;
+            let mut held = p.clone();
+            held.legs &= newly_off;
+            held.retry_after_unix = KEY_NOT_ALLOWED_UNTIL;
+            p.legs &= !newly_off;
+            parked.push(held);
+        }
     }
-    let (go, stay): (Vec<_>, Vec<_>) = std::mem::take(recs)
-        .into_iter()
-        .partition(|p| p.retry_after_unix == KEY_NOT_ALLOWED_UNTIL && p.legs & freed != 0);
-    *recs = stay;
-    if !go.is_empty() {
+    recs.retain(|p| p.legs != 0);
+    recs.extend(parked);
+    if !released.is_empty() {
         let mut eng = engine_lock_result(engine).unwrap_or_else(|e| e.into_inner());
-        for p in go {
+        for (rec, legs, attempts) in released {
             eng.requeue_after_failure(
-                p.rec,
-                p.legs,
-                p.attempts,
+                rec,
+                legs,
+                attempts,
                 now,
                 tempo_app::engine::UploadOrigin::CatchUp,
             );
@@ -50935,6 +50997,10 @@ struct KeyringWait {
     /// The legs whose key was refused in this spell while no key read showed the keyring open:
     /// the next ask reads every other key first.
     refused: u8,
+    /// Of those, the legs of the last spell a key read ended, but for any whose own key has been
+    /// read since: the keyring was open after all, so each one's refusal was most likely its own
+    /// key's ([`Self::refusal`]).
+    refused_then_open: u8,
     /// Each leg's key the keyring refused while it was open, by the leg's bit.
     keys: [KeyWait; 8],
     /// The wait was ended early once this spell, by a key read elsewhere in the app.
@@ -50962,6 +51028,9 @@ struct KeyringWait {
     /// Asked again for a key read elsewhere, not by the operator: one more refusal and Nexus stops
     /// asking again at once, and another read elsewhere does not ask again.
     woken: bool,
+    /// The upload legs whose service was switched off when the worker last took the queue
+    /// ([`keys_allowed_again`]); `None` before it first did.
+    off: Option<u8>,
 }
 
 impl KeyringWait {
@@ -50999,6 +51068,7 @@ impl KeyringWait {
             }
         }
         self.told &= !legs;
+        self.refused_then_open &= !legs;
     }
 
     /// The earliest time one of the waiting `legs` may go: a contact waiting with them is due then.
@@ -51033,7 +51103,10 @@ impl KeyringWait {
             None => {
                 self.refusal(now, leg);
             }
-            Some(true) => self.opened(now),
+            Some(true) => {
+                self.opened(now);
+                self.refused_then_open &= !leg;
+            }
             Some(false) => {
                 if self.absent_at != now {
                     self.absent.clear();
@@ -51059,6 +51132,7 @@ impl KeyringWait {
             self.released_from = self.stamp;
             self.until = 0;
             self.next = 0;
+            self.refused_then_open = self.refused;
             self.refused = 0;
             self.nudged = false;
             self.announced = 0;
@@ -51071,8 +51145,16 @@ impl KeyringWait {
     /// refusal is that key's alone: it
     /// waits, longer each time, and nothing else does (`false`). Otherwise the keyring looks
     /// locked (`true`): every key waits, and nothing more is read this tick.
+    ///
+    /// So is a refusal of a key refused in the last spell, which a key read then ended, with
+    /// nothing refused since that read: the keyring was open, and this key alone was not given.
+    /// Its contact may well come a tick after that read (a waiting catch-up contact is put back in
+    /// line when the keyring answers), and taken for a lock its refusal would begin a fresh spell
+    /// from a minute, every minute, for ever, never a day of asks.
     fn refusal(&mut self, now: i64, leg: u8) -> bool {
-        let open = self.answered_at == Some(now);
+        let open = self.answered_at == Some(now)
+            || (self.answered_at.is_some() && self.refused_then_open & leg != 0);
+        self.refused_then_open &= !leg;
         let key = self.key(leg);
         if open || key.next != 0 {
             let wait = if key.next == 0 {
@@ -58876,6 +58958,11 @@ fn start_on_the_logbook(
                     // Every service is off: acting on every key. A key Nexus stopped asking for is
                     // asked for again once its own service is back on ([`keys_allowed_again`]).
                     allow_key_again(KEYRING_LEGS);
+                    // A held contact the full queue dropped is named even now: it was going.
+                    drop(eng);
+                    for (service, line) in upload_dropped_lines(&dropped, 0) {
+                        conn_log(service, "error", line);
+                    }
                     continue;
                 }
                 (
@@ -86702,6 +86789,7 @@ mod keyring_locked_tests {
             if send == 0 {
                 continue;
             }
+            TRIP_CALL.with(|c| *c.borrow_mut() = p.rec.call.clone());
             send_queued_upload(
                 engine,
                 p,
@@ -86715,6 +86803,14 @@ mod keyring_locked_tests {
             );
         }
         publish_not_asked(gate, &flags.keys, &flags.keyring);
+    }
+
+    thread_local! {
+        /// The call of the contact whose trip [`worker_tick`] is on, for a hook to count what
+        /// each contact was sent.
+        static TRIP_CALL: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+        /// Every leg a hook let go as sent ([`count_sends`]), by contact, in order.
+        static SENDS: std::cell::RefCell<Vec<(String, u8)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
     /// The keychain user the upload `leg` reads.
@@ -87152,11 +87248,26 @@ mod keyring_locked_tests {
     }
 
     /// Settings ▸ Connections says the keyring is not asked any more, and what to do, on the rows
-    /// of the services whose uploads wait for it.
+    /// of the services whose uploads wait for it: those set up. One never set up stays grey, as
+    /// for a locked keyring.
     #[test]
     fn a_keyring_no_longer_asked_is_said_so_in_connections() {
-        let engine = Mutex::new(Engine::with_settings(Default::default()));
         let read = |_: &str| None;
+        let never_set_up = Mutex::new(Engine::with_settings(Default::default()));
+        let rows =
+            credentials_status(&never_set_up, &LogTallies::default(), &read, 0, true).unwrap();
+        for row in &rows {
+            assert!(!row.keyring_not_asked, "{} was never set up", row.id);
+        }
+        let engine = Mutex::new(Engine::with_settings(tempo_app::settings::Settings {
+            qrz_logbook_upload: true,
+            eqsl_username: "W9TST".into(),
+            clublog_email: "w9tst@example.invalid".into(),
+            hrdlog_upload: true,
+            wrl_upload: true,
+            cloudlog_url: "https://log.example.invalid".into(),
+            ..Default::default()
+        }));
         let rows = credentials_status(&engine, &LogTallies::default(), &read, 0, true).unwrap();
         let row = |id: &str| rows.iter().find(|r| r.id == id).unwrap();
         for id in [
@@ -87216,5 +87327,995 @@ mod keyring_locked_tests {
         assert!(body("set_upload_toggle").contains("allow_key_again("));
         // CONTROL: a command that does not is caught.
         assert!(!body("set_lotw_password").contains("allow_key_again("));
+    }
+
+    /// As [`send_what_reads`], and each leg let go is written down against its contact
+    /// ([`SENDS`]): what each service would have received.
+    fn count_sends() {
+        SENDS.with(|s| s.borrow_mut().clear());
+        LEG_UNDER_WAY.with(|h| {
+            *h.borrow_mut() = Some(Box::new(|leg| {
+                let user = user_of(leg);
+                let readable = THREAD_KEYRING.with(|k| {
+                    matches!(
+                        k.borrow().as_ref().and_then(|m| m.get(user).copied()),
+                        Some(Some(_))
+                    )
+                });
+                if readable {
+                    assert_eq!(keychain_has(user), Some(true));
+                    LEG_STOPPED.with(|s| s.set(s.get() | leg));
+                    let call = TRIP_CALL.with(|c| c.borrow().clone());
+                    SENDS.with(|s| s.borrow_mut().push((call, leg)));
+                } else {
+                    LEG_STOPPED.with(|s| s.set(s.get() & !leg));
+                }
+            }))
+        });
+    }
+
+    /// How many uploads the service of `leg` received, and the most any one contact got there.
+    fn sends_to(leg: u8) -> (usize, usize) {
+        let mut each = std::collections::HashMap::<String, usize>::new();
+        for (call, l) in SENDS.with(|s| s.borrow().clone()) {
+            if l == leg {
+                *each.entry(call).or_default() += 1;
+            }
+        }
+        (
+            each.values().sum(),
+            each.values().copied().max().unwrap_or(0),
+        )
+    }
+
+    /// ⭐ A keyring Nexus stopped asking, asked again because the operator switched a service off
+    /// and on, keeps every contact that waited for it: those of the service that is off stay
+    /// queued, unread, for as long as it is off, and go once it is on again. Whether it was off
+    /// for one tick, a minute or ten, still locked when it went off, or every service went off
+    /// and came back one at a time. CONTROL: the operator saves a key instead.
+    #[test]
+    fn a_keyring_asked_again_by_switching_a_service_keeps_its_waiting_contacts() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        const DAY_OUT: i64 = NOW + 26 * 3600;
+        let both = (false, true, true);
+        let readable = [
+            (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+            (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ];
+        for (how, off_secs, unlocked_first) in [
+            ("saved (CONTROL)", 0, true),
+            ("off one tick", 2, true),
+            ("off 60 s", 60, true),
+            ("off 10 min", 600, true),
+            ("off 60 s while still locked, then saved", 60, false),
+            ("every service off, then one at a time", 0, true),
+        ] {
+            let engine: SharedEngine =
+                std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+            with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, None)]);
+            count_sends();
+            let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+            run(&engine, &mut gate, &flags, both, NOW, DAY_OUT, true);
+            assert!(gate.given_up, "premise: not asked any more ({how})");
+            let waiting = owing(&engine).len();
+            assert_eq!(waiting, 26 * 6, "premise ({how})");
+            let mut now = DAY_OUT;
+            if unlocked_first {
+                set_thread_keyring(&readable);
+            }
+            if how.starts_with("every") {
+                // Every service off: the worker leaves the queue alone, and acts on every key.
+                run(
+                    &engine,
+                    &mut gate,
+                    &flags,
+                    (false, false, false),
+                    now,
+                    now + 60,
+                    false,
+                );
+                now += 60;
+                run(
+                    &engine,
+                    &mut gate,
+                    &flags,
+                    (false, false, true),
+                    now,
+                    now + 600,
+                    false,
+                );
+                now += 600;
+                assert_eq!(
+                    owing(&engine)
+                        .iter()
+                        .filter(|p| p.legs & legs::HRDLOG != 0)
+                        .count(),
+                    waiting,
+                    "HRDLog.net's still queued while it is off ({how})"
+                );
+            } else if off_secs == 0 {
+                allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            } else {
+                // Switched off (acting on its key), seen off, then on again (acting again).
+                allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+                run(
+                    &engine,
+                    &mut gate,
+                    &flags,
+                    (false, false, true),
+                    now,
+                    now + off_secs,
+                    false,
+                );
+                now += off_secs;
+                allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            }
+            if !unlocked_first {
+                run(&engine, &mut gate, &flags, both, now, now + 3600, false);
+                now += 3600;
+                set_thread_keyring(&readable);
+                allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            }
+            run(&engine, &mut gate, &flags, both, now, now + 3 * 3600, false);
+            let left = owing(&engine).len();
+            stop_sending();
+            let _ = engine_lock(&engine).take_pending_uploads();
+            assert_eq!(
+                (sends_to(legs::HRDLOG), sends_to(legs::WRL), left),
+                ((waiting, 1), (waiting, 1), 0),
+                "every waiting contact sent once to each, none left ({how})"
+            );
+        }
+    }
+
+    /// ⭐ A key Nexus stopped asking for, whose service the operator switches off and leaves off:
+    /// the contacts that were waiting for it stay queued (and no more), and the contacts logged
+    /// while it is off are done with it, as for any service switched off: two days of logging fill
+    /// nothing and the queue's limit drops nothing. Switched on again with the key allowed, the
+    /// waiting contacts go, and only they. CONTROL: the other service gets every contact once.
+    #[test]
+    fn a_stopped_key_whose_service_stays_off_holds_only_what_was_waiting() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        const DAY_OUT: i64 = NOW + 26 * 3600;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        with_thread_keyring(&[
+            (HRDLOG_KEYCHAIN_USER, None),
+            (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ]);
+        count_sends();
+        let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+        run(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, true, true),
+            NOW,
+            DAY_OUT,
+            true,
+        );
+        assert_eq!(gate.stopped, legs::HRDLOG, "premise: no longer asked for");
+        let waiting: std::collections::HashSet<String> = owing(&engine)
+            .iter()
+            .filter(|p| p.legs & legs::HRDLOG != 0)
+            .map(|p| p.rec.call.clone())
+            .collect();
+        assert_eq!(waiting.len(), 26 * 6, "premise");
+        // Switched off, and left off for two days of a contact every ten minutes.
+        allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+        let mut dropped = 0;
+        let mut now = DAY_OUT;
+        while now < DAY_OUT + 48 * 3600 {
+            if (now - DAY_OUT) % 600 == 0 {
+                log_contact(&engine, 5000 + (now - DAY_OUT) / 600);
+            }
+            dropped += engine_lock(&engine).take_dropped_uploads().len();
+            worker_tick(&engine, &mut gate, &flags, (false, false, true), false, now);
+            now += 2;
+        }
+        let queue = owing(&engine);
+        assert_eq!(dropped, 0, "the queue's limit dropped nothing");
+        assert_eq!(queue.len(), waiting.len(), "nothing more owed to it");
+        assert!(queue
+            .iter()
+            .all(|p| p.legs == legs::HRDLOG && waiting.contains(&p.rec.call)));
+        // On again, the key allowed: the waiting contacts go, paced, and none logged while off.
+        set_thread_keyring(&[
+            (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+            (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ]);
+        allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+        run(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, true, true),
+            now,
+            now + 3 * 3600,
+            false,
+        );
+        let left = owing(&engine).len();
+        let to_hrdlog: Vec<String> = SENDS.with(|s| {
+            s.borrow()
+                .iter()
+                .filter(|(_, l)| *l == legs::HRDLOG)
+                .map(|(c, _)| c.clone())
+                .collect()
+        });
+        let wrl = sends_to(legs::WRL);
+        stop_sending();
+        let _ = engine_lock(&engine).take_pending_uploads();
+        assert_eq!(left, 0);
+        assert_eq!(to_hrdlog.len(), waiting.len(), "each waiting contact once");
+        assert!(
+            to_hrdlog.iter().all(|c| waiting.contains(c)),
+            "none logged while off"
+        );
+        assert_eq!(
+            wrl,
+            (26 * 6 + 48 * 6, 1),
+            "CONTROL: World Radio League, each once"
+        );
+    }
+
+    /// ⭐ While the keyring is locked (an ordinary wait, not a day of asks), a service switched off
+    /// keeps the contacts that were waiting for the keyring, however long it stays off, and they
+    /// go once it is on again and the keyring is unlocked; so do the contacts released after a
+    /// stop whose turn comes while their service is off. CONTROL: left on throughout.
+    #[test]
+    fn a_service_switched_off_while_its_contacts_wait_keeps_them() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        let both = (false, true, true);
+        let readable = [
+            (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+            (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ];
+        for how in [
+            "left on (CONTROL)",
+            "off for an hour of a locked spell",
+            "off mid-release",
+        ] {
+            let engine: SharedEngine =
+                std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+            let mut now = NOW;
+            let waiting;
+            let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+            if how == "off mid-release" {
+                // HRDLog.net's key stopped after a day; the operator allows and saves it, and
+                // switches the service off ten minutes into the paced release, for ten minutes.
+                with_thread_keyring(&[
+                    (HRDLOG_KEYCHAIN_USER, None),
+                    (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+                ]);
+                count_sends();
+                run(&engine, &mut gate, &flags, both, now, now + 26 * 3600, true);
+                now += 26 * 3600;
+                assert_eq!(gate.stopped, legs::HRDLOG, "premise");
+                waiting = 26 * 6;
+                set_thread_keyring(&readable);
+                allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+                run(&engine, &mut gate, &flags, both, now, now + 600, false);
+                now += 600;
+                let (sent, _) = sends_to(legs::HRDLOG);
+                assert!(sent > 0 && sent < waiting, "premise: mid-release ({sent})");
+                allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+                run(
+                    &engine,
+                    &mut gate,
+                    &flags,
+                    (false, false, true),
+                    now,
+                    now + 600,
+                    false,
+                );
+                now += 600;
+                allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            } else {
+                // Locked: contacts wait for the keyring, asked every quarter of an hour at most.
+                with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, None)]);
+                count_sends();
+                run(&engine, &mut gate, &flags, both, now, now + 2 * 3600, true);
+                now += 2 * 3600;
+                assert!(
+                    gate.in_spell() && !gate.given_up,
+                    "premise: an ordinary wait"
+                );
+                waiting = 2 * 6;
+                if how != "left on (CONTROL)" {
+                    allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+                    run(
+                        &engine,
+                        &mut gate,
+                        &flags,
+                        (false, false, true),
+                        now,
+                        now + 3600,
+                        false,
+                    );
+                    now += 3600;
+                    allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+                }
+                set_thread_keyring(&readable);
+            }
+            run(&engine, &mut gate, &flags, both, now, now + 3 * 3600, false);
+            let left = owing(&engine).len();
+            let got = (sends_to(legs::HRDLOG), sends_to(legs::WRL));
+            stop_sending();
+            let _ = engine_lock(&engine).take_pending_uploads();
+            assert_eq!(
+                (got, left),
+                (((waiting, 1), (waiting, 1)), 0),
+                "every waiting contact sent once to each ({how})"
+            );
+        }
+    }
+
+    /// A contact the worker has taken (held for a key or the keyring, or waiting its turn) that the
+    /// full queue drops is named in the Connections log under every service it holds, switched on
+    /// or not: it was going to be sent there. CONTROL: a contact just logged, owed to a service
+    /// that is off, says nothing, as before.
+    #[test]
+    fn a_taken_contact_the_full_queue_drops_is_named_even_while_its_service_is_off() {
+        use tempo_app::engine::{upload_legs as legs, PendingUpload, UploadOrigin};
+        let held = |legs: u8, retry_after_unix: i64| PendingUpload {
+            rec: tempo_core::logbook::parse_adif(
+                "<CALL:5>K9HLD<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>",
+            )
+            .pop()
+            .unwrap(),
+            origin: UploadOrigin::CatchUp,
+            legs,
+            attempts: 0,
+            retry_after_unix,
+            corrected: false,
+        };
+        let lines = upload_dropped_lines(&[held(legs::HRDLOG, KEY_NOT_ALLOWED_UNTIL)], legs::WRL);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0].0, "HRDLog.net");
+        assert!(lines[0].1.contains("K9HLD"), "{}", lines[0].1);
+        assert_eq!(
+            upload_dropped_lines(&[held(legs::HRDLOG, KEY_NOT_ALLOWED_UNTIL)], 0).len(),
+            1,
+            "named with every service off too"
+        );
+        assert_eq!(
+            upload_dropped_lines(&[held(legs::HRDLOG, 1_792_324_800)], 0).len(),
+            1,
+            "waiting its turn, named with every service off"
+        );
+        assert!(
+            upload_dropped_lines(&[held(legs::HRDLOG, 0)], legs::WRL).is_empty(),
+            "CONTROL: just logged, for a service that is off"
+        );
+    }
+
+    /// A walk's dice (splitmix64): the same seed walks the same way on every run and machine.
+    struct Dice(u64);
+
+    impl Dice {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+
+        /// An even number of seconds from `lo` to `hi`, both even.
+        fn secs(&mut self, lo: i64, hi: i64) -> i64 {
+            lo + 2 * (self.below(((hi - lo) / 2 + 1) as u64) as i64)
+        }
+    }
+
+    /// The services a walk drives, as the Connections log names them.
+    const WALK: [(u8, &str, &str); 3] = {
+        use tempo_app::engine::upload_legs as legs;
+        [
+            (legs::EQSL, EQSL_KEYCHAIN_USER, "eQSL"),
+            (legs::HRDLOG, HRDLOG_KEYCHAIN_USER, "HRDLog.net"),
+            (legs::WRL, WRL_KEYCHAIN_USER, "World Radio League"),
+        ]
+    };
+    const WALK_LEGS: u8 = WALK[0].0 | WALK[1].0 | WALK[2].0;
+    const WALK_START: i64 = 1_792_324_800;
+
+    /// One walk of the upload worker ([`worker_tick`], the real functions in the worker's order)
+    /// through an operator and a keyring doing anything, in any order, and what it owes: each
+    /// contact is owed to the services switched on when the worker first took it, and to no other.
+    struct Walker {
+        engine: SharedEngine,
+        gate: KeyringWait,
+        flags: Flags,
+        now: i64,
+        on: [bool; 3],
+        locked: bool,
+        denied: [bool; 3],
+        /// Jump over the ticks in which nothing on the queue is due: such a tick reads nothing and
+        /// sends nothing, and every act ticks at once. [`a_walk_that_skips_idle_ticks_is_the_walk_that_ticks_every_two_seconds`]
+        /// holds this to the walk that ticks every 2 s.
+        skip: bool,
+        /// A key was read elsewhere since the last tick (a Test, or Connections opened).
+        read_elsewhere: bool,
+        logged: i64,
+        /// Logged while every service was off: the worker has not taken them yet.
+        unseen: Vec<String>,
+        owed: std::collections::HashMap<String, u8>,
+        /// Owed, and accounted for without a send: lost on quit (the CHANGELOG says so), or named
+        /// in the Connections log as dropped by the full queue.
+        excused: std::collections::HashMap<(String, u8), &'static str>,
+        /// The refused reads of each service's key: a prompt each on GNOME or a Mac.
+        refused: [Vec<i64>; 3],
+        /// When the operator or the keyring did something the worker may answer with an ask.
+        events: Vec<i64>,
+        sends_seen: usize,
+        trail: Vec<String>,
+        errors: Vec<String>,
+        /// What the walk reached, for its power to be checked: a key no longer asked for, the
+        /// keyring no longer asked, a held contact named as dropped by the full queue, and
+        /// contacts lost on quit.
+        reached: [usize; 4],
+    }
+
+    impl Walker {
+        fn new(skip: bool) -> Self {
+            with_thread_keyring(&[]);
+            count_sends();
+            let mut engine = Engine::new("W9XYZ", "EN61", 0);
+            // eQSL's upload asks for its username before its key.
+            let mut settings = engine.settings().clone();
+            settings.eqsl_username = "W9XYZ".into();
+            engine.apply_settings(settings);
+            let w = Walker {
+                engine: std::sync::Arc::new(Mutex::new(engine)),
+                gate: KeyringWait::default(),
+                flags: Flags::default(),
+                now: WALK_START,
+                on: [true; 3],
+                locked: false,
+                denied: [false; 3],
+                skip,
+                read_elsewhere: false,
+                logged: 0,
+                unseen: Vec::new(),
+                owed: Default::default(),
+                excused: Default::default(),
+                refused: Default::default(),
+                events: Vec::new(),
+                sends_seen: 0,
+                trail: Vec::new(),
+                errors: Vec::new(),
+                reached: [0; 4],
+            };
+            w.keyring();
+            w
+        }
+
+        fn keyring(&self) {
+            let keys: Vec<(&str, Option<&'static str>)> = WALK
+                .iter()
+                .enumerate()
+                .map(|(k, &(_, user, _))| {
+                    (user, (!self.locked && !self.denied[k]).then_some(FAKE_KEY))
+                })
+                .collect();
+            set_thread_keyring(&keys);
+        }
+
+        fn on_mask(&self) -> u8 {
+            WALK.iter()
+                .zip(self.on)
+                .filter(|(_, on)| *on)
+                .fold(0, |m, (&(leg, _, _), _)| m | leg)
+        }
+
+        fn readable(&self, k: usize) -> bool {
+            !self.locked && !self.denied[k]
+        }
+
+        /// The operator acted on the keys of `legs` ([`allow_key_again`]).
+        fn act(&self, legs: u8) {
+            allow_key_again_in(legs, &self.flags.keys, &self.flags.keyring);
+        }
+
+        fn event(&mut self, what: String) {
+            self.events.push(self.now);
+            self.note(what);
+        }
+
+        fn note(&mut self, what: String) {
+            self.trail.push(format!(
+                "{:.3} h: {what}",
+                (self.now - WALK_START) as f64 / 3600.0
+            ));
+        }
+
+        /// One tick of the worker at `now`, the dropped first, as the worker takes them.
+        fn tick(&mut self) {
+            let on = self.on_mask();
+            if on != 0 {
+                for call in std::mem::take(&mut self.unseen) {
+                    self.owed.insert(call, on);
+                }
+            }
+            let dropped = engine_lock(&self.engine).take_dropped_uploads();
+            let lines = upload_dropped_lines(&dropped, on);
+            for p in &dropped {
+                if let Some(i) = self.unseen.iter().position(|c| *c == p.rec.call) {
+                    // Every service off since it was logged: owed to none yet, and said nowhere,
+                    // as before.
+                    self.unseen.remove(i);
+                    continue;
+                }
+                for &(leg, _, service) in &WALK {
+                    let named = lines.iter().any(|(s, line)| {
+                        *s == service && line.contains(&format!("QSO with {} (", p.rec.call))
+                    });
+                    if p.legs & leg != 0 && named {
+                        self.excused.insert(
+                            (p.rec.call.clone(), leg),
+                            "named as dropped by the full queue",
+                        );
+                        self.reached[2] += 1;
+                    }
+                }
+            }
+            THREAD_KEYRING_READS.with(|r| r.borrow_mut().clear());
+            worker_tick(
+                &self.engine,
+                &mut self.gate,
+                &self.flags,
+                (self.on[0], self.on[1], self.on[2]),
+                std::mem::take(&mut self.read_elsewhere),
+                self.now,
+            );
+            for user in THREAD_KEYRING_READS.with(|r| std::mem::take(&mut *r.borrow_mut())) {
+                let k = WALK.iter().position(|w| w.1 == user).expect("a walked key");
+                if !self.readable(k) {
+                    self.refused[k].push(self.now);
+                }
+            }
+            let sends = SENDS.with(|s| s.borrow()[self.sends_seen..].to_vec());
+            self.sends_seen += sends.len();
+            self.reached[0] += usize::from(self.gate.stopped != 0);
+            self.reached[1] += usize::from(self.gate.given_up);
+            for (call, leg) in sends {
+                if on & leg == 0 {
+                    let line = format!("{call} sent to leg {leg} while it was switched off");
+                    self.errors.push(line);
+                }
+            }
+        }
+
+        /// Tick from `now` to `to`, on the 2 s grid. Skipping, the next tick is the next time
+        /// something is due, or the very next one after a tick that changed the queue (a record
+        /// that left it makes room for one waiting to be split).
+        fn advance(&mut self, to: i64) {
+            let mut queued = None;
+            while self.now < to {
+                self.tick();
+                let next = if self.skip {
+                    let queue = owing(&self.engine);
+                    let changed = queued != Some(queue.len());
+                    queued = Some(queue.len());
+                    let soonest = queue
+                        .iter()
+                        .map(|p| p.retry_after_unix)
+                        .min()
+                        .unwrap_or(i64::MAX / 2);
+                    let at = if changed {
+                        self.now + 2
+                    } else {
+                        soonest.clamp(self.now + 2, i64::MAX / 2)
+                    };
+                    WALK_START + (at - WALK_START + 1) / 2 * 2
+                } else {
+                    self.now + 2
+                };
+                self.now = next.min(to);
+            }
+        }
+
+        /// The tick that follows an act or a contact.
+        fn then_tick(&mut self) {
+            self.tick();
+            self.now += 2;
+        }
+
+        /// One step of the walk. `long`: advances of up to 30 h; otherwise up to 10 min.
+        fn step(&mut self, dice: &mut Dice, long: bool) {
+            let k = dice.below(3) as usize;
+            let (leg, _, service) = WALK[k];
+            match dice.below(100) {
+                0..=29 => {
+                    // Now and then a run of forty between two ticks, as a contest's pile-up logs.
+                    let run = if dice.below(12) == 0 { 40 } else { 1 };
+                    for _ in 0..run {
+                        self.logged += 1;
+                        assert!(self.logged < 10_000, "each contact its own call");
+                        log_contact(&self.engine, self.logged);
+                        self.unseen.push(format!("K{:04}", self.logged % 10_000));
+                    }
+                    self.note(format!("log to K{:04}", self.logged));
+                    self.then_tick();
+                }
+                30..=54 => {
+                    let to = self.now + dice.secs(2, 300);
+                    self.advance(to);
+                }
+                55..=62 => {
+                    let to = self.now
+                        + if long {
+                            dice.secs(300, 3 * 3600)
+                        } else {
+                            dice.secs(2, 600)
+                        };
+                    self.advance(to);
+                }
+                63..=66 => {
+                    let to = self.now
+                        + if long {
+                            dice.secs(3 * 3600, 30 * 3600)
+                        } else {
+                            dice.secs(2, 600)
+                        };
+                    self.note(format!(
+                        "advance to {:.2} h",
+                        (to - WALK_START) as f64 / 3600.0
+                    ));
+                    self.advance(to);
+                }
+                67..=72 => {
+                    self.on[k] = !self.on[k];
+                    self.act(leg);
+                    self.event(format!(
+                        "{service} switched {}",
+                        if self.on[k] { "on" } else { "off" }
+                    ));
+                    self.then_tick();
+                }
+                73..=74 => {
+                    self.act(self.on_mask());
+                    self.on = [false; 3];
+                    self.event("every service off".into());
+                    self.then_tick();
+                }
+                75..=76 => {
+                    self.act(WALK_LEGS & !self.on_mask());
+                    self.on = [true; 3];
+                    self.event("every service on".into());
+                    self.then_tick();
+                }
+                77..=80 => {
+                    self.act(leg);
+                    if !self.locked {
+                        self.denied[k] = false;
+                        self.keyring();
+                    }
+                    self.event(format!("{service} key saved"));
+                    self.then_tick();
+                }
+                81..=83 => {
+                    self.act(leg);
+                    self.read_elsewhere |= self.readable(k);
+                    self.event(format!("{service} key tested"));
+                    self.then_tick();
+                }
+                84..=86 => {
+                    self.denied[k] = true;
+                    self.keyring();
+                    self.event(format!("{service} key denied"));
+                    self.then_tick();
+                }
+                87..=89 => {
+                    self.denied[k] = false;
+                    self.keyring();
+                    self.event(format!("{service} key allowed"));
+                    self.then_tick();
+                }
+                90..=92 => {
+                    self.locked = true;
+                    self.keyring();
+                    self.event("keyring locked".into());
+                    self.then_tick();
+                }
+                93..=95 => {
+                    self.locked = false;
+                    self.keyring();
+                    self.event("keyring unlocked".into());
+                    self.then_tick();
+                }
+                96 => {
+                    // Quit and start again: the waiting queue is lost (the CHANGELOG says so),
+                    // and the worker starts from nothing.
+                    let mut lost = engine_lock(&self.engine).take_pending_uploads();
+                    lost.extend(engine_lock(&self.engine).take_dropped_uploads());
+                    for p in lost {
+                        if let Some(i) = self.unseen.iter().position(|c| *c == p.rec.call) {
+                            self.unseen.remove(i);
+                            continue;
+                        }
+                        for &(leg, _, _) in &WALK {
+                            if p.legs & leg != 0 {
+                                self.excused
+                                    .insert((p.rec.call.clone(), leg), "lost on quit");
+                                self.reached[3] += 1;
+                            }
+                        }
+                    }
+                    self.gate = KeyringWait::default();
+                    self.flags = Flags::default();
+                    self.event("restart".into());
+                    self.then_tick();
+                }
+                _ => {
+                    // Settings ▸ Connections opened: it reads every key it may.
+                    self.read_elsewhere |= (0..3).any(|k| self.readable(k));
+                    self.event("Connections opened".into());
+                    self.then_tick();
+                }
+            }
+        }
+
+        /// Everything made good, by the operator's own hand: keyring unlocked, every key allowed
+        /// and saved, every service on; then six hours, more than the longest wait (an hour) and
+        /// a full queue's paced release take. What it owes is settled.
+        fn finish(&mut self) {
+            self.locked = false;
+            self.denied = [false; 3];
+            self.keyring();
+            self.act(WALK_LEGS & !self.on_mask());
+            self.on = [true; 3];
+            self.act(WALK_LEGS);
+            self.event("all made good".into());
+            self.then_tick();
+            let to = self.now + 6 * 3600;
+            self.advance(to);
+        }
+
+        /// What went wrong: every contact owed sent once to each service it is owed to, or
+        /// accounted for; none sent where it was not owed; nothing left; and no key read and
+        /// refused sooner than a minute after the last, or more than a day of asks allows, with
+        /// nothing done in between.
+        fn verdict(&mut self) -> Vec<String> {
+            let mut errors = std::mem::take(&mut self.errors);
+            let left = owing(&self.engine);
+            if !left.is_empty() {
+                errors.push(format!(
+                    "{} still queued with everything made good: {:?}",
+                    left.len(),
+                    left.iter()
+                        .take(5)
+                        .map(|p| (p.rec.call.clone(), p.legs, p.retry_after_unix))
+                        .collect::<Vec<_>>()
+                ));
+            }
+            let mut got = std::collections::HashMap::<(String, u8), usize>::new();
+            for (call, leg) in SENDS.with(|s| s.borrow().clone()) {
+                if !self.owed.contains_key(&call) {
+                    errors.push(format!("{call} sent to leg {leg}, owed to none"));
+                }
+                *got.entry((call, leg)).or_default() += 1;
+            }
+            let mut owed: Vec<_> = self.owed.iter().collect();
+            owed.sort();
+            for (call, &legs) in owed {
+                for &(leg, _, service) in &WALK {
+                    let key = (call.clone(), leg);
+                    let n = got.get(&key).copied().unwrap_or(0);
+                    if legs & leg == 0 {
+                        if n != 0 {
+                            errors
+                                .push(format!("{call} sent to {service}, off when it was logged"));
+                        }
+                    } else if let Some(why) = self.excused.get(&key) {
+                        if n != 0 {
+                            errors.push(format!("{call} sent to {service} {n}x, and {why}"));
+                        }
+                    } else if n != 1 {
+                        errors.push(format!("{call} sent to {service} {n}x, owed once"));
+                    }
+                }
+            }
+            for (k, reads) in self.refused.iter().enumerate() {
+                let stretch = |t: i64| self.events.partition_point(|&e| e <= t);
+                for w in reads.windows(2) {
+                    if stretch(w[0]) == stretch(w[1]) && w[1] - w[0] < KEYRING_WAIT_SECS {
+                        errors.push(format!(
+                            "{} refused twice {} s apart with nothing done between, at {:.3} h",
+                            WALK[k].2,
+                            w[1] - w[0],
+                            (w[1] - WALK_START) as f64 / 3600.0
+                        ));
+                    }
+                }
+                let mut per = std::collections::HashMap::<usize, usize>::new();
+                for &t in reads {
+                    *per.entry(stretch(t)).or_default() += 1;
+                }
+                // A day of asks of a locked keyring: 1 + 4 doublings to a quarter of an hour + 95.
+                if let Some(most) = per.values().max().filter(|&&n| n > 101) {
+                    errors.push(format!(
+                        "{} refused {most} times with nothing done",
+                        WALK[k].2
+                    ));
+                }
+            }
+            errors
+        }
+    }
+
+    /// Walk `seeds` walks of `steps` steps; every failure names its seed and how it got there. What
+    /// the walks reached, summed ([`Walker::reached`]).
+    fn walk(seeds: std::ops::Range<u64>, steps: usize, long: bool) -> (Vec<String>, [usize; 4]) {
+        let mut failed = Vec::new();
+        let mut reached = [0; 4];
+        for seed in seeds {
+            let mut dice = Dice(seed);
+            let mut w = Walker::new(true);
+            for _ in 0..steps {
+                w.step(&mut dice, long);
+            }
+            w.finish();
+            let errors = w.verdict();
+            stop_sending();
+            for (sum, n) in reached.iter_mut().zip(w.reached) {
+                *sum += n;
+            }
+            if !errors.is_empty() {
+                let trail = w.trail[w.trail.len().saturating_sub(40)..].join("\n  ");
+                failed.push(format!(
+                    "seed {seed}: {} errors, first: {}\n  last steps:\n  {trail}",
+                    errors.len(),
+                    errors[..errors.len().min(4)].join(" | ")
+                ));
+            }
+        }
+        (failed, reached)
+    }
+
+    /// ⭐ THE PROPERTY. Whatever the operator and the keyring do, in any order (contacts logged,
+    /// time passing, a service switched off or on, every service off or on, a key saved, tested,
+    /// denied or allowed, the keyring locked or unlocked, Nexus restarted, Connections opened):
+    /// every contact is sent to each service it is owed to exactly once, once that service is on
+    /// and its key readable, or is accounted for (lost on quit, or named in the Connections log as
+    /// dropped by the full queue); none is sent to a service that is off, or that was off when the
+    /// worker took it; and no key is refused sooner than a minute after its last refusal, or more
+    /// than a day of asks allows, with nothing done in between.
+    ///
+    /// Each walk is seeded and the same on every run: eight walks of 3000 steps, a quarter in each
+    /// of four tests so that they run side by side (about two minutes each). `KEYRING_WALK_SEEDS`
+    /// walks more of them.
+    fn walk_a_quarter(quarter: u64) {
+        let seeds = std::env::var("KEYRING_WALK_SEEDS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(8u64);
+        let from = seeds * quarter / 4;
+        let to = seeds * (quarter + 1) / 4;
+        let (failed, reached) = walk(from..to, 3000, true);
+        eprintln!(
+            "walks {from}..{to}: ticks with a key not asked for {}, with the keyring not asked {}; \
+             held contacts named as dropped {}, lost on quit {}",
+            reached[0], reached[1], reached[2], reached[3]
+        );
+        assert!(
+            failed.is_empty(),
+            "{} of seeds {from}..{to} failed:\n{}",
+            failed.len(),
+            failed[..failed.len().min(3)].join("\n")
+        );
+        // The walks reach what the property is about, or a green says nothing.
+        assert!(
+            reached.iter().all(|&n| n > 0),
+            "walks {from}..{to} reached too little: {reached:?}"
+        );
+    }
+
+    #[test]
+    fn no_contact_is_dropped_or_sent_twice_whatever_the_operator_and_the_keyring_do() {
+        walk_a_quarter(0);
+    }
+
+    #[test]
+    fn no_contact_is_dropped_or_sent_twice_second_quarter_of_the_walks() {
+        walk_a_quarter(1);
+    }
+
+    #[test]
+    fn no_contact_is_dropped_or_sent_twice_third_quarter_of_the_walks() {
+        walk_a_quarter(2);
+    }
+
+    #[test]
+    fn no_contact_is_dropped_or_sent_twice_fourth_quarter_of_the_walks() {
+        walk_a_quarter(3);
+    }
+
+    /// The walk above skips the ticks in which nothing on the queue is due. That it is the walk
+    /// the worker really takes, one tick every 2 s, is checked here, over shorter walks: the same
+    /// sends to the same contacts, the same refused reads at the same times.
+    #[test]
+    fn a_walk_that_skips_idle_ticks_is_the_walk_that_ticks_every_two_seconds() {
+        for seed in 1000..1006u64 {
+            let walked = |skip: bool| {
+                let mut dice = Dice(seed);
+                let mut w = Walker::new(skip);
+                for _ in 0..400 {
+                    w.step(&mut dice, false);
+                }
+                w.finish();
+                let sends = SENDS.with(|s| s.borrow().clone());
+                let errors = w.verdict();
+                stop_sending();
+                (sends, w.refused.clone(), w.owed.len(), errors)
+            };
+            let (skipped, every) = (walked(true), walked(false));
+            assert!(!every.0.is_empty(), "premise: something sent (seed {seed})");
+            assert!(skipped == every, "seed {seed}: the walks differ");
+        }
+    }
+
+    /// ⭐ One key the keyring refuses while another reads fine, with only catch-up contacts owed to
+    /// its service: its refusal is that key's own, asked ever less often and no more after a day,
+    /// not a locked keyring asked every minute for ever. (The read that shows the keyring open puts
+    /// a waiting catch-up contact back in line, so its own read comes a tick later, with no read of
+    /// its own in that tick.) CONTROL: the contact is still owed, nothing spent.
+    #[test]
+    fn a_refused_key_with_only_catch_up_waiting_is_not_asked_every_minute() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        let rec = tempo_core::logbook::parse_adif(
+            "<CALL:5>K9CAT<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>",
+        )
+        .pop()
+        .unwrap();
+        engine_lock(&engine).log_qso(rec.clone());
+        let _ = engine_lock(&engine).take_pending_uploads();
+        engine_lock(&engine).requeue_upload_at(
+            rec,
+            legs::HRDLOG,
+            0,
+            NOW,
+            tempo_app::engine::UploadOrigin::CatchUp,
+        );
+        with_thread_keyring(&[
+            (HRDLOG_KEYCHAIN_USER, None),
+            (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+        ]);
+        send_what_reads();
+        let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+        let refused = run(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, true, true),
+            NOW,
+            NOW + 30 * 3600,
+            false,
+        );
+        let left = owing(&engine);
+        stop_sending();
+        let _ = engine_lock(&engine).take_pending_uploads();
+        assert!(
+            refused.len() <= 31,
+            "a day of asks for one key is about 30: {} (the last {:?})",
+            refused.len(),
+            refused
+                .iter()
+                .rev()
+                .take(3)
+                .map(|t| t - NOW)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(gate.stopped, legs::HRDLOG, "not asked for after a day");
+        assert_eq!(left.len(), 1, "CONTROL: still owed");
+        assert_eq!(left[0].attempts, 0, "CONTROL: nothing spent");
     }
 }
