@@ -766,13 +766,14 @@ const ACTIVATIONS: Narrow = Narrow {
     uploads: false,
 };
 
-/// The log's POTA activator standing per callsign, a portable `/P` merged into the plain call
-/// (`tempo_core::pota_awards::add`). Kept against `index_rev`: no stamp
+/// The log's activations as the POTA activator standing counts them, a portable `/P` merged
+/// into the plain call (`tempo_core::pota_awards::add`): `by_callsign` of them is the standing
+/// per callsign, `combined` the operator's own calls together. Kept against `index_rev`: no stamp
 /// changes a park, a call, a band, a mode or a time.
 pub(crate) fn pota_activator_kept(
     engine: &Mutex<Engine>,
     tallies: &LogTallies,
-) -> Result<Arc<Vec<tempo_core::pota_awards::ActivatorStats>>, String> {
+) -> Result<Arc<Vec<tempo_core::logbook::LoggedActivation>>, String> {
     let eng = engine_lock(engine);
     let mark = eng.log_index_rev();
     if let Some(kept) = tallies.pota_activator.get(mark, &()) {
@@ -788,8 +789,7 @@ pub(crate) fn pota_activator_kept(
             ControlFlow::Continue(())
         })
         .map_err(unreadable)?;
-    let stats = tempo_core::pota_awards::by_callsign(&found.finish());
-    keep(&tallies.pota_activator, mark, (), stats, fresh)
+    keep(&tallies.pota_activator, mark, (), found.finish(), fresh)
 }
 
 /// One logged record as the Journey reads it.

@@ -6059,14 +6059,26 @@ export interface MyPark {
   activations: number
 }
 
+/** The operator's own calls counted together: the Settings ▸ Station call and every station
+ *  profile's, less those left out. Validity stays per call; parks, activations and the ladders are
+ *  counted across them (`tempo_core::pota_awards::combined`). */
+export interface CombinedActivator {
+  /** The own calls with activations, each with whether it is counted. */
+  calls: Array<{ call: string; counted: boolean }>
+  stats: ActivatorStats
+}
+
 export interface PotaActivator {
   calls: ActivatorStats[]
+  /** Null (or absent) unless two of the operator's own calls have activations. */
+  combined?: CombinedActivator | null
   parks: MyPark[]
 }
 
-/** The operator's POTA activator standing per callsign, and the parks of theirs the map shows. */
-export async function getPotaActivator(): Promise<PotaActivator> {
-  return invoke<PotaActivator>('get_pota_activator')
+/** The operator's POTA activator standing per callsign and for their own calls together, less
+ *  the `leaveOut` calls, and the parks of theirs the map shows. */
+export async function getPotaActivator(leaveOut?: string[]): Promise<PotaActivator> {
+  return invoke<PotaActivator>('get_pota_activator', { leaveOut: leaveOut ?? null })
 }
 
 /** The street-map packs installed in the maps folder. Empty until the operator downloads one. */

@@ -6,7 +6,7 @@
 // from the catalog. Not from it: the award names (programme names, invariant tokens), entity
 // names, band and mode names, calls, prefixes, grids and references (data).
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Grid3x3, Send, Award, Trees } from 'lucide-react'
 import type {
   CustomAward,
@@ -76,7 +76,8 @@ function useStationRead<T>(read: () => Promise<T>): [T | null, boolean, () => vo
     return () => {
       live = false
     }
-    // `read` is a module function; the tick re-reads after a change made here.
+    // `read` is a module function, or a closure over state changed together with the tick; the
+    // tick re-reads after a change made here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick])
   return [value, failed, () => setTick((n) => n + 1)]
@@ -255,8 +256,19 @@ const REPEAT_STEP = 20
 const KILO_QSOS = 1000
 const POTA_PARKS_SHOWN = 10
 
-/** One callsign's achievements, each counted as POTA defines it (`tempo_core::pota_awards`). */
-function ActivatorBlock({ s, many }: { s: ActivatorStats; many: boolean }) {
+/** One callsign's achievements, each counted as POTA defines it (`tempo_core::pota_awards`) —
+ *  or, under `head`, the operator's own calls together, with `children` under the heading. */
+function ActivatorBlock({
+  s,
+  many,
+  head,
+  children,
+}: {
+  s: ActivatorStats
+  many: boolean
+  head?: string
+  children?: ReactNode
+}) {
   const [all, setAll] = useState(false)
   // The park nearest its next Repeat Offender tier is the one with the most activations; Kilo's
   // is the one with the most contacts.
@@ -269,9 +281,12 @@ function ActivatorBlock({ s, many }: { s: ActivatorStats; many: boolean }) {
   const shown = all ? s.parks : s.parks.slice(0, POTA_PARKS_SHOWN)
   return (
     <div className="aw-pota-call">
-      {many && (
-        <h4>{s.callsign ? t('awards.pota.call', { call: s.callsign }) : t('awards.pota.noCall')}</h4>
+      {head ? (
+        <h4>{head}</h4>
+      ) : (
+        many && <h4>{s.callsign ? t('awards.pota.call', { call: s.callsign }) : t('awards.pota.noCall')}</h4>
       )}
+      {children}
       <p className="aw-empty">
         {t('awards.pota.summary', { activations: s.activations, parks: s.parksActivated, qsos: s.qsos })}
         {s.attempts > 0 && <> · {t('awards.pota.attempts', { count: s.attempts })}</>}
@@ -354,11 +369,36 @@ function ActivatorBlock({ s, many }: { s: ActivatorStats; many: boolean }) {
   )
 }
 
+/** The own calls the operator unticked in the combined block (a club call set up as a profile):
+ *  a standing statement about whose activations are theirs, so one key for every window. */
+function readLeaveOut(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem('nexus.awards.pota.leaveOut') ?? '[]')
+    return Array.isArray(v) ? v.filter((c): c is string => typeof c === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 /** POTA's activator achievements, counted from the log: valid activations, parks activated,
- *  Repeat Offender, Kilo and Rover, per callsign the activations were worked under. */
+ *  Repeat Offender, Kilo and Rover, per callsign the activations were worked under — and, first,
+ *  the operator's own calls together (as pota.app shows an account with linked calls) once two
+ *  of them have activations. */
 export function PotaActivatorPanel() {
-  const [pota, failed] = useStationRead<PotaActivator>(getPotaActivator)
+  const [leaveOut, setLeaveOut] = useState<string[]>(readLeaveOut)
+  const [pota, failed, reread] = useStationRead<PotaActivator>(() => getPotaActivator(leaveOut))
   const calls = pota?.calls ?? []
+  const combined = pota?.combined ?? null
+  const count = (call: string, counted: boolean) => {
+    const next = counted ? leaveOut.filter((c) => c !== call) : [...leaveOut.filter((c) => c !== call), call]
+    setLeaveOut(next)
+    try {
+      localStorage.setItem('nexus.awards.pota.leaveOut', JSON.stringify(next))
+    } catch {
+      /* storage refused: the choice holds for this visit */
+    }
+    reread()
+  }
   return (
     <div className="aw-panel aw-pota-panel">
       <h3>
@@ -373,6 +413,20 @@ export function PotaActivatorPanel() {
       ) : (
         <>
           <p className="aw-empty">{t('awards.pota.note')}</p>
+          {combined && (
+            <ActivatorBlock s={combined.stats} many head={t('awards.pota.combined')}>
+              <p className="aw-empty" title={t('awards.pota.combinedHint')}>
+                {t('awards.pota.combinedCalls')}
+                {combined.calls.map((c) => (
+                  <label key={c.call}>
+                    {' '}
+                    <input type="checkbox" checked={c.counted} onChange={(e) => count(c.call, e.target.checked)} />
+                    {c.call}
+                  </label>
+                ))}
+              </p>
+            </ActivatorBlock>
+          )}
           {calls.map((s) => (
             <ActivatorBlock key={s.callsign ?? ''} s={s} many={calls.length > 1} />
           ))}

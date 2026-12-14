@@ -286,6 +286,9 @@ export const PER_SURFACE = [
 /** Keys that describe the STATION or the PERSON and must never be scoped. Listed rather
  *  than inferred so a failure names the key that leaked. */
 const SHARED = [
+  // The own calls unticked in the POTA activator's combined block (AwardsMore): whose activations
+  // are the operator's (a club call's are the club's) is a statement about the person, not a window.
+  'nexus.awards.pota.leaveOut',
   // The Mail account callsign: the operator's, in every window, and a key the station keeps.
   'nexus.mail.callsign',
   // SSTV's "My picture already shows my callsign", remembered per picture by the hash of its bytes
