@@ -94,7 +94,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'setArea', 'setAttDb', 'setBetaUpdates', 'setBlockedCalls', 'setClientAudio', 'setClublogPassword',
   'setCustomAwards', 'setCwPeerInfo', 'setCwRstSent', 'setDataFolder',
   'setDecodeDepth', 'setDefaultRadio', 'setDxBox', 'setDxccById', 'setEqslPassword', 'setExperienceLevel',
-  'setFdOperator', 'setFilterWidth', 'setFlexPanRef', 'setFlexPanSpan', 'setFrequency', 'setHamqthPassword',
+  'setFdOperator', 'setFdRulesAutoCheck', 'setFilterWidth', 'setFlexPanRef', 'setFlexPanSpan', 'setFrequency', 'setHamqthPassword',
   'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIotaListEnabled', 'setLaunchAtLogin', 'setLogFormGrid',
   'setLogbookColumns', 'setLogbookFilters', 'setLotwPassword', 'setMode', 'setMonitorGain', 
   'setNotchFreq', 'setNrLevel', 'setOperatingMode', 'setPegLock', 'setPounceSpotterFilter', 'setPreampDb',

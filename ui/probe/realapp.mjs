@@ -53,11 +53,12 @@ export async function startApp(tag, { stub = '', switches = [] } = {}) {
   const contestTable = JSON.parse(await readFile(join(UI, 'src', 'features', '__fixtures__', 'contest-table.json'), 'utf8'))
   stubSrc += `\nexport async function listContests(): Promise<any> { return ${JSON.stringify(contestTable.contests)} }\nexport async function contestDomainLists(): Promise<any> { return ${JSON.stringify(contestTable.domains)} }\n`
   // Settings' data-file rows (Logbook and Contesting tabs) format these four answers' counts and dates: `{}` crashes them.
+  // The rules answer is a released (keyed) build's, so the probes that open Contesting draw its automatic-check switch.
   stubSrc += `
 export async function getLotwUsersStatus(): Promise<any> { return { count: 214880, fetchedAt: 1795000000 } }
 export async function getFccStatesStatus(): Promise<any> { return { count: 761204, fetchedAt: 1795000000, generated: '2026-11-18' } }
 export async function getCtyStatus(): Promise<any> { return { count: 346, fetchedAt: 1795000000, generated: '2026-11-12', activeVer: 'VER20261112', installedVer: 'VER20261112' } }
-export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 2026, activeGenerated: '2026-05-01', installedGenerated: '2026-05-01', fetchedAt: 1795000000 } }
+export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 2026, activeGenerated: '2026-05-01', installedGenerated: '2026-05-01', fetchedAt: 1795000000, keyed: true, autoCheck: true } }
 `
   if (stub) {
     // A command the stub already answers (`getSatTrackStatus` → null) gives way to the probe's answer: one line, or

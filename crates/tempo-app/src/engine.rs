@@ -81,6 +81,9 @@ pub mod contest_removal;
 /// Removing the newest contest contact, through the engine.
 #[cfg(test)]
 mod contest_removal_tests;
+/// The contests a newer rules file may not change while they run.
+#[cfg(test)]
+mod contest_rules_hold_tests;
 /// The plain modes never wait on the contest picked in Settings.
 #[cfg(test)]
 mod contest_setup_tests;
@@ -19369,6 +19372,30 @@ impl Engine {
     /// Is the pump with this generation the one that owns the club link now?
     pub fn fd_link_owned_by(&self, gen: u64) -> bool {
         self.fd_link_gen == gen
+    }
+
+    /// ⭐ **The contests running now, by rules-file id** — what a newer rules file installed while
+    /// the app runs may not change (`tempo_core::fd_rules::install_live`): the contest Contest mode
+    /// is on for (blank is ARRL Field Day, as everywhere), and the contest of the session that is
+    /// open. Empty with neither.
+    pub fn running_contest_ids(&self) -> Vec<String> {
+        let mut ids = Vec::new();
+        if self.settings.fd_active {
+            let picked = self.settings.fd_event.trim();
+            let id = if picked.is_empty() {
+                tempo_core::fieldday::FdEvent::from_code(picked).code()
+            } else {
+                picked
+            };
+            ids.push(id.to_string());
+        }
+        if let Mode::FieldDay { station, .. } = &self.mode {
+            let id = &station.log.session.event_id;
+            if !id.is_empty() && !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        ids
     }
 
     /// The `CONTEST_ID`s the running contest stamps on its rows (a contest split by mode has one

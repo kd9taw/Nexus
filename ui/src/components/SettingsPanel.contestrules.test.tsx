@@ -195,7 +195,7 @@ describe('Check for rules updates does what it did', () => {
     api.get('fetchFdRules').mockImplementation(() => Promise.reject(new Error('no route to host')))
     renderPanel()
     await openTab('Contesting')
-    const FAILED = 'The last check failed: no route to host. Nothing changed.'
+    const FAILED = 'The last check failed: no route to host.'
     // CONTROL: before any check there is no such line.
     await checkButton()
     await waitFor(() => expect(statusLines()).toContain(STATUS))
@@ -290,5 +290,194 @@ describe('the status line says which data is in use and when it was checked', ()
     await openTab('Contesting')
     await checkButton()
     await waitFor(() => expect(statusLines()).toEqual([STATUS]))
+  })
+})
+
+// THE AUTOMATIC CHECK. A build with the rules-signing key checks a minute or two after it starts and
+// once a day, on unless the operator turns it off here, and puts a newer file in use at once. A build
+// without the key checks only when the button is pressed, and a download applies at the next start:
+// there is no switch, and the words say so. Every line and toast is true for the build it is drawn in.
+describe('the automatic check: a switch in a build with the key, words in one without', () => {
+  const KEYED = { ...CURRENT, keyed: true, autoCheck: true, attemptedAt: 0, lastResult: '', lastDetail: '' }
+  const KEYLESS = { ...KEYED, keyed: false }
+  const autoSwitch = () => within(section()).queryByRole('switch', { name: 'Check for updates by itself' }) as HTMLButtonElement | null
+  const AUTO_HINT =
+    'A minute or two after Nexus starts, then once a day, Nexus downloads the public rules file and its signature from its releases on GitHub. Nothing about you or your station is sent: GitHub sees what any download shows, your internet address, the time, the file asked for and which copy of it you already have. Turn this off and Nexus checks only when you press the button.'
+  const KEYED_HINT =
+    'One file holds every contest in the list: dates, exchanges, scoring and multipliers. Every file is signed, and one that is not is refused. A newer file is put in use at once, with no restart; one that would change a contest you are running waits until you stop that contest.'
+
+  it('a build with no key: no switch, and the hint says only the button checks', async () => {
+    rulesAre(KEYLESS)
+    renderPanel()
+    await openTab('Contesting')
+    await checkButton()
+    await waitFor(() => expect(statusLines()).toContain(STATUS))
+    expect(autoSwitch()).toBeNull()
+    expect(section().textContent).toContain(HINT)
+    expect(section().textContent).not.toContain(KEYED_HINT)
+    expect(section().textContent).not.toContain(AUTO_HINT)
+  })
+
+  it('a build with the key: the switch, on, with what it fetches, from where, how often and how to stop it', async () => {
+    rulesAre(KEYED)
+    renderPanel()
+    await openTab('Contesting')
+    await waitFor(() => expect(autoSwitch()).not.toBeNull())
+    expect(autoSwitch()!.getAttribute('aria-checked')).toBe('true')
+    expect(autoSwitch()!.disabled).toBe(false)
+    expect(section().textContent).toContain(AUTO_HINT)
+    expect(section().textContent).toContain(KEYED_HINT)
+    // The keyless words are not drawn: "checks only when you press" and "next start" are false here.
+    expect(section().textContent).not.toContain(HINT)
+  })
+
+  it('turning it off asks the station, and the switch shows what the station answers', async () => {
+    rulesAre(KEYED)
+    api.get('setFdRulesAutoCheck').mockImplementation((on: unknown) => Promise.resolve({ ...KEYED, autoCheck: on } as never))
+    renderPanel()
+    await openTab('Contesting')
+    await waitFor(() => expect(autoSwitch()).not.toBeNull())
+    fireEvent.click(autoSwitch()!)
+    expect(api.get('setFdRulesAutoCheck')).toHaveBeenCalledWith(false)
+    await waitFor(() => expect(autoSwitch()!.getAttribute('aria-checked')).toBe('false'))
+    fireEvent.click(autoSwitch()!)
+    expect(api.get('setFdRulesAutoCheck')).toHaveBeenLastCalledWith(true)
+    await waitFor(() => expect(autoSwitch()!.getAttribute('aria-checked')).toBe('true'))
+    // Not a form setting: Save is never involved.
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+  })
+
+  it('off at the station reads off; a switch the station refused says why', async () => {
+    rulesAre({ ...KEYED, autoCheck: false })
+    api.get('setFdRulesAutoCheck').mockImplementation(() => Promise.reject(new Error('That can only be done at the station, on its own screen.')))
+    renderPanel()
+    await openTab('Contesting')
+    await waitFor(() => expect(autoSwitch()).not.toBeNull())
+    expect(autoSwitch()!.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(autoSwitch()!)
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith('That can only be done at the station, on its own screen.', 'error'))
+    expect(autoSwitch()!.getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('from a computer driving the station: drawn, disabled, and says it is set at the station', async () => {
+    api.get('isTauri').mockImplementation(() => true as never)
+    api.get('clientStatus').mockImplementation(() => Promise.resolve({ station: 'shack' } as never))
+    rulesAre(KEYED)
+    renderPanel()
+    await openTab('Contesting')
+    await waitFor(() => expect(autoSwitch()?.disabled).toBe(true))
+    expect(autoSwitch()!.getAttribute('aria-checked')).toBe('true')
+    expect(section().querySelector('[data-set-at-station="fdRulesAutoCheck"]')!.textContent).toBe('Set at the station')
+    fireEvent.click(autoSwitch()!)
+    expect(api.get('setFdRulesAutoCheck')).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: at the station itself the same switch is live and carries no such line', async () => {
+    rulesAre(KEYED)
+    renderPanel()
+    await openTab('Contesting')
+    await waitFor(() => expect(autoSwitch()).not.toBeNull())
+    expect(autoSwitch()!.disabled).toBe(false)
+    expect(section().querySelector('[data-set-at-station]')).toBeNull()
+  })
+
+  it('a newer file put in use by the press: the toast says it is in use, not "already current"', async () => {
+    rulesAre(KEYED)
+    const NEW = `${YEAR}-12-05T08:00:00Z`
+    api.get('fetchFdRules').mockImplementation(() =>
+      Promise.resolve({ ...KEYED, activeGenerated: NEW, installedGenerated: NEW, fetchedAt: 1_800_000_000, attemptedAt: 1_800_000_000, lastResult: 'installed' } as never),
+    )
+    renderPanel()
+    await openTab('Contesting')
+    fireEvent.click(await checkButton())
+    await waitFor(() => expect(pushToast).toHaveBeenCalled())
+    expect(pushToast).toHaveBeenCalledWith(`Rules data updated: the newer file is in use (data ${YEAR}-12-05).`, 'success', 5000)
+    await waitFor(() => expect(statusLines()).toContain('The last check put a newer rules file in use.'))
+    expect(statusLines().join('\n')).not.toMatch(/next time Nexus starts/)
+  })
+
+  it('a newer file kept for the next start, keyed or not: the toast says so', async () => {
+    for (const st of [KEYED, KEYLESS]) {
+      rulesAre(st)
+      api.get('fetchFdRules').mockImplementation(() =>
+        Promise.resolve({ ...st, installedGenerated: `${YEAR}-12-05T08:00:00Z`, fetchedAt: 1_800_000_000, attemptedAt: 1_800_000_000, lastResult: 'nextLaunch' } as never),
+      )
+      renderPanel()
+      await openTab('Contesting')
+      fireEvent.click(await checkButton())
+      await waitFor(() => expect(pushToast).toHaveBeenCalled())
+      expect(pushToast).toHaveBeenCalledWith(`Rules data downloaded — applies at next launch (data ${YEAR}-12-05).`, 'success', 5000)
+      cleanup()
+      vi.mocked(pushToast).mockClear()
+    }
+  })
+
+  it('the last check\'s result, from the automatic check or the button, under the data in use', async () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ lastResult: 'current' }, 'The last check found the rules current.'],
+      [{ lastResult: 'installed' }, 'The last check put a newer rules file in use.'],
+      [{ lastResult: 'waiting', lastDetail: 'cqww-cw' }, 'The last check found a newer rules file. It is put in use when you stop the contest it changes (cqww-cw).'],
+      [{ lastResult: 'refusedSignature', lastDetail: 'signature does not match' }, "Two checks in a row found a rules file and a signature that didn't match (signature does not match). The rules in use stay."],
+      [{ lastResult: 'refusedInvalid', lastDetail: 'bad window' }, 'The last check refused a rules file this version of Nexus cannot use (bad window). The rules in use stay.'],
+      // A file that could not be saved: only "nothing changed" where that is true.
+      [{ lastResult: 'failed', lastDetail: 'disk full' }, 'The last check could not save a newer rules file on this computer (disk full). The rules in use stay.'],
+      [{ lastResult: 'failedInUse', lastDetail: 'disk full' }, 'The last check put a newer rules file in use, but could not save it on this computer (disk full). It is used until Nexus restarts; after that the older rules are used until a check can save it.'],
+    ]
+    for (const [over, line] of cases) {
+      rulesAre({ ...KEYED, attemptedAt: 1_796_824_920, fetchedAt: 1_796_824_920, ...over })
+      renderPanel()
+      await openTab('Contesting')
+      await checkButton()
+      await waitFor(() => expect(statusLines(), String(over.lastResult)).toEqual([STATUS, line]))
+      // Drawn as a warning exactly when something was refused or could not be saved.
+      const warn = ['refusedSignature', 'refusedInvalid', 'failed', 'failedInUse'].includes(String(over.lastResult))
+      expect(section().querySelector('[data-rules-result]')!.classList.contains('settings-warn'), String(over.lastResult)).toBe(warn)
+      // When it last checked is when it last reached the server, whatever it found there.
+      expect(section().querySelector('[data-rules-checked]')!.textContent).toBe(`Last checked ${displayLocalDateTime(new Date(1_796_824_920 * 1000))}`)
+      cleanup()
+    }
+    // CONTROL: a file kept for the next start has its own line already, and no result line of its own
+    // (after a restart it would no longer be true); and no result yet, no line.
+    for (const over of [{ lastResult: 'nextLaunch' }, { lastResult: '' }]) {
+      rulesAre({ ...KEYED, attemptedAt: 1_796_824_920, ...over })
+      renderPanel()
+      await openTab('Contesting')
+      await checkButton()
+      await waitFor(() => expect(statusLines()).toEqual([STATUS]))
+      cleanup()
+    }
+  })
+
+  // An offline station sees nothing from the automatic check: an attempt that could not reach the
+  // server records only its time (attemptedAt), so nothing here turns red, and "last checked" is
+  // the last time the server was reached, or never.
+  it('offline: nothing red, and "last checked" is the last time the server was reached', async () => {
+    const warns = () => section().querySelectorAll('.settings-warn').length
+    rulesAre({ ...KEYED, attemptedAt: 1_800_000_000, fetchedAt: 1_796_824_920, lastResult: 'current' })
+    renderPanel()
+    await openTab('Contesting')
+    await checkButton()
+    await waitFor(() => expect(statusLines()).toEqual([STATUS, 'The last check found the rules current.']))
+    expect(section().querySelector('[data-rules-checked]')!.textContent).toBe(`Last checked ${displayLocalDateTime(new Date(1_796_824_920 * 1000))}`)
+    expect(warns()).toBe(0)
+    cleanup()
+    rulesAre({ ...KEYED, attemptedAt: 1_800_000_000, fetchedAt: 0, lastResult: '' })
+    renderPanel()
+    await openTab('Contesting')
+    await checkButton()
+    await waitFor(() => expect(statusLines()).toEqual([STATUS]))
+    expect(section().querySelector('[data-rules-checked]')!.textContent).toBe('Last checked: never (no connection)')
+    expect(warns()).toBe(0)
+    expect(pushToast).not.toHaveBeenCalled()
+  })
+
+  it('a press that fails: its own line, and the earlier result is not shown beside it', async () => {
+    rulesAre({ ...KEYED, attemptedAt: 1_796_824_920, lastResult: 'current' })
+    api.get('fetchFdRules').mockImplementation(() => Promise.reject(new Error('no route to host')))
+    renderPanel()
+    await openTab('Contesting')
+    await waitFor(() => expect(statusLines()).toContain('The last check found the rules current.'))
+    fireEvent.click(await checkButton())
+    await waitFor(() => expect(statusLines()).toEqual([STATUS, 'The last check failed: no route to host.']))
   })
 })

@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // ⭐ THE CONTESTS THE STATION'S RULES OFFER, AS THE SCREEN KNOWS THEM — the list (`list_contests`)
-// and the value lists their exchanges draw on (`contest_domains`), read once at launch and held for
-// every surface that names a contest, offers one, or checks an exchange value while it is typed.
+// and the value lists their exchanges draw on (`contest_domains`), read at launch and again whenever
+// the station puts a newer rules file in use (`fd-rules-changed`), and held for every surface that
+// names a contest, offers one, or checks an exchange value while it is typed.
 //
 // The rules file is the source: each ruleset's `meta` block carries the sponsor's names, the badge,
 // where the log goes and the off-time rule, and the station reads the club-sync and power-sent
@@ -52,6 +53,25 @@ export async function reloadContestTable(): Promise<readonly ContestEntry[]> {
   ])
   setContestTable(Array.isArray(list) ? list : contests, Array.isArray(lists) ? lists : [...domains.values()])
   return contests
+}
+/** What the station tells every window when a rules file was put in use while it runs (the signed
+ *  check's live install): the contests, their names and their value lists may all have changed. */
+export const FD_RULES_CHANGED_EVENT = 'fd-rules-changed'
+
+/** Read the table again each time the station puts a newer rules file in use, so a contest the file
+ *  adds is on the picker and a corrected name or list is shown, with no restart. `listen` is the
+ *  event bridge's, handed in by the app's entry (this module is on a panel's graph, so it never
+ *  reads the window's backend object itself); without one (a plain browser preview, the Remote
+ *  page) the launch read stands. */
+export function followContestTableChanges(
+  listen: ((event: string, handler: () => void) => Promise<() => void>) | undefined,
+): void {
+  if (!listen) return
+  void listen(FD_RULES_CHANGED_EVENT, () => {
+    void reloadContestTable()
+  }).catch(() => {
+    /* a listener that fails to register must not take the app down */
+  })
 }
 /** ⭐ THE TEST SUITE'S STATION. `test-setup.ts` hands every test file the station's own answer for
  *  the bundled rules (`__fixtures__/contest-table.json`, written by the Rust test that holds it to

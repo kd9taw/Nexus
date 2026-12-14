@@ -5,7 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { ClientInput } from './components/ClientBanner'
 import { DetachedPanel } from './DetachedPanel'
 import { redockAllStalePopouts } from './features/panelState'
-import { reloadContestTable } from './features/contestTable'
+import { followContestTableChanges, reloadContestTable } from './features/contestTable'
 import { migrateKeyerFold } from './features/keyerFold'
 import { loadDurable, setRemoteStation } from './features/durableStore'
 import { installStreamInput } from './remote-native/stream-input'
@@ -42,10 +42,11 @@ const panel = new URLSearchParams(window.location.search).get('panel')
 // which surface a window is.
 if (panel) document.documentElement.dataset.panel = panel
 
-// The contests the station's rules offer, and the value lists their exchanges draw on — read once,
-// in every window (a pop-out names contests too), before anything needs a contest's name. The table
-// does not change while the station runs.
+// The contests the station's rules offer, and the value lists their exchanges draw on — read in
+// every window (a pop-out names contests too), before anything needs a contest's name, and again
+// whenever the station puts a newer rules file in use while it runs.
 void reloadContestTable()
+followContestTableChanges(window.__TAURI__?.event?.listen)
 
 // Fresh main-window boot: clear any stale "popped out" state. A detached panel window never
 // survives an app restart (only the main window is restored), so a leftover pop-out — e.g. from

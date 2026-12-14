@@ -927,7 +927,7 @@ impl FdRuleset {
 /// the operator's own contests ([`custom`]), in the order they were installed.
 pub fn ruleset_ids() -> Vec<&'static str> {
     let mut ids: Vec<&'static str> = Vec::new();
-    for r in table().rulesets.iter().chain(user().iter()) {
+    for r in rulesets().iter().chain(user().iter()) {
         if !ids.contains(&r.event) {
             ids.push(r.event);
         }
@@ -935,12 +935,14 @@ pub fn ruleset_ids() -> Vec<&'static str> {
     ids
 }
 
-/// ⭐ **Every contest the loaded rules table offers, one ruleset each** — the active one by year
-/// ([`ruleset_by_id`] at [`CURRENT_RULES_YEAR`]), in the file's order. The operator's own contests
-/// are not here ([`custom_defs`]). What the contest picker lists.
+/// ⭐ **Every contest the rules in use offer, one ruleset each** — the active one by year
+/// ([`ruleset_by_id`] at [`CURRENT_RULES_YEAR`]), in the file's order. The rules in use are a file
+/// [`install_live`] put in use while the app runs, else the table it started with
+/// ([`all_rulesets`]). The operator's own contests are not here ([`custom_defs`]). What the contest
+/// picker lists.
 pub fn rulesets() -> Vec<&'static FdRuleset> {
     let mut out: Vec<&'static FdRuleset> = Vec::new();
-    for r in table().rulesets.iter() {
+    for r in all_rulesets() {
         if !out.iter().any(|o| o.event == r.event) {
             if let Some(rs) = ruleset_by_id(r.event, CURRENT_RULES_YEAR) {
                 out.push(rs);
@@ -1032,8 +1034,7 @@ pub fn ruleset(event: FdEvent, year: u16) -> &'static FdRuleset {
 /// here and gets a `None` to handle. The floor guards the panic, not the menu.
 pub fn ruleset_by_id(event_id: &str, year: u16) -> Option<&'static FdRuleset> {
     let mine = || {
-        table()
-            .rulesets
+        all_rulesets()
             .iter()
             .copied()
             .filter(|r| r.event == event_id)
@@ -1051,8 +1052,7 @@ pub fn ruleset_by_id(event_id: &str, year: u16) -> Option<&'static FdRuleset> {
 pub fn ruleset_by_contest_id(contest_id: &str, year: u16) -> Option<&'static FdRuleset> {
     let id = contest_id.trim();
     let mine = || {
-        table()
-            .rulesets
+        all_rulesets()
             .iter()
             .copied()
             .filter(|r| r.contest_id.eq_ignore_ascii_case(id))
@@ -1292,17 +1292,50 @@ struct RulesTable {
     /// The two derived domains, kept so an operator's contest ([`custom`]) resolves
     /// `fd_sections` to the very domain the shipped rulesets hold.
     reserved: Reserved,
+    /// The text the table was built from: what [`install_live`] compares a newer file with,
+    /// contest by contest. `""` for a table built by a test.
+    source: &'static str,
 }
 
 static TABLE: OnceLock<RulesTable> = OnceLock::new();
 
 fn table() -> &'static RulesTable {
     TABLE.get_or_init(|| {
-        build(
+        let mut t = build(
             parse_spec(SEED)
                 .expect("the bundled fd-rules seed must parse — a build-time invariant"),
-        )
+        );
+        t.source = SEED;
+        t
     })
+}
+
+/// ⭐ **A newer rules file put in use while the app runs** ([`install_live`]), over the table the
+/// app started with. `None` until one is.
+///
+/// Replaced whole by each install, never edited: a reader takes the `&'static` slice and is done
+/// with the lock. Every entry is leaked, as the table's are, so a reader that holds a ruleset
+/// keeps it whatever is installed after; and a contest a newer file leaves alone keeps the very
+/// entry it had, so nothing that holds one sees a copy.
+struct LiveLayer {
+    generated: &'static str,
+    rulesets: &'static [&'static FdRuleset],
+    /// The text this layer was built from, for the next [`install_live`] to compare with.
+    source: String,
+}
+
+static LIVE: RwLock<Option<LiveLayer>> = RwLock::new(None);
+
+/// ⭐ **The rulesets in use, every year of each**: the live layer's when a newer file was installed
+/// while the app runs, else the table the app started with. The one source every reader of the
+/// rules file's contests comes through — [`rulesets`] (the contest list, names and value lists),
+/// [`ruleset_by_id`], [`ruleset_by_contest_id`] — so a file put in use live reaches all of them.
+fn all_rulesets() -> &'static [&'static FdRuleset] {
+    let live = LIVE.read().unwrap_or_else(|e| e.into_inner());
+    match live.as_ref() {
+        Some(l) => l.rulesets,
+        None => table().rulesets,
+    }
 }
 
 /// What loading learned about a rules file — the numbers the meta stamp and
@@ -1378,12 +1411,167 @@ pub fn install_from(text: &str) -> Result<RulesStats, RulesInitError> {
         });
     }
     let stats = stats_of(&spec);
-    if TABLE.set(build(spec)).is_err() {
+    let mut built = build(spec);
+    built.source = Box::leak(text.to_string().into_boxed_str());
+    if TABLE.set(built).is_err() {
         // The freshly-built (leaked) table is dropped from reach here — a
         // one-shot ~10 KB leak on a path that names a code bug to fix anyway.
         return Err(RulesInitError::AlreadyInitialized);
     }
     Ok(stats)
+}
+
+/// What [`install_live`] did with a newer rules file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiveInstall {
+    /// The file is the rules already in use: nothing changed.
+    Unchanged,
+    /// In use from now on, with no restart: the contests it added, changed and dropped, by id.
+    Installed {
+        generated: String,
+        added: Vec<String>,
+        changed: Vec<String>,
+        removed: Vec<String>,
+    },
+    /// Valid and newer, but it changes the ARRL/RAC section list, which this build reads once
+    /// per launch ([`sections`] hands out `&'static` borrows of it): it applies at the next start.
+    NextLaunch { generated: String },
+}
+
+/// Why [`install_live`] put nothing in use. The rules in use are untouched on every one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiveRefusal {
+    /// Doesn't parse, or fails the structural validation every rules file passes.
+    Invalid(String),
+    /// Older than the rules in use: never step back.
+    Older { candidate: String, active: String },
+    /// It changes or drops these contests, and they are running: the file waits until they
+    /// are not, and the running contest keeps the ruleset it started with.
+    Running(Vec<String>),
+}
+
+impl std::fmt::Display for LiveRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LiveRefusal::Invalid(why) => write!(f, "not a valid fd-rules file: {why}"),
+            LiveRefusal::Older { candidate, active } => write!(
+                f,
+                "candidate generated {candidate} is older than the rules in use ({active})"
+            ),
+            LiveRefusal::Running(ids) => write!(
+                f,
+                "it changes a contest that is running ({}); it waits until that contest stops",
+                ids.join(", ")
+            ),
+        }
+    }
+}
+
+/// A rules file's rulesets as JSON, grouped by event id, and its section list: what
+/// [`install_live`] compares, contest by contest. Only ever given text [`parse_spec`] accepted.
+fn raw_of(text: &str) -> (BTreeMap<String, Vec<serde_json::Value>>, serde_json::Value) {
+    let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    let mut by_id: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+    for r in v["rulesets"].as_array().into_iter().flatten() {
+        if let Some(id) = r["event"].as_str() {
+            by_id.entry(id.to_string()).or_default().push(r.clone());
+        }
+    }
+    (by_id, v["sections"].clone())
+}
+
+/// ⭐ **Put a newer rules file in use while the app runs**, so a contest it adds is offered at
+/// once, with no restart.
+///
+/// Compared with the rules in use contest by contest (each event id's rulesets, as JSON):
+/// - **A contest in `running` is never changed or dropped.** If the file would change or drop
+///   one, NOTHING is installed ([`LiveRefusal::Running`]) and the caller tries again later; a
+///   running contest keeps the very ruleset it started with, and a file is never half in use.
+/// - A contest the file leaves alone keeps the very `&'static` entry it had, not an equal copy.
+/// - A contest the file adds, changes or drops is so from now on, for every lookup
+///   ([`rulesets`], [`ruleset_by_id`], [`ruleset_by_contest_id`], [`ruleset_ids`]).
+/// - A file that changes the section list applies at the next start ([`LiveInstall::NextLaunch`]).
+///
+/// It passes [`parse_spec`] first, as every rules file does, and is never older than the rules in
+/// use. FT8/FT4 messages are not in it to change: they are chosen in code, by id
+/// ([`crate::fieldday::FtMessages::of_contest`]), and [`build_ruleset`] gives every ruleset from
+/// a file `custom: false` and no FT activity.
+///
+/// Whether this file is genuine is the caller's to settle before it gets here (the app checks
+/// its signature); this checks only that it is a rules file this build can run.
+pub fn install_live(text: &str, running: &[&str]) -> Result<LiveInstall, LiveRefusal> {
+    let spec = parse_spec(text).map_err(LiveRefusal::Invalid)?;
+    let mut live = LIVE.write().unwrap_or_else(|e| e.into_inner());
+    let (active, current_rulesets, current_source) = match live.as_ref() {
+        Some(l) => (l.generated, l.rulesets, l.source.as_str()),
+        None => (table().generated, table().rulesets, table().source),
+    };
+    // ISO-8601 UTC stamps compare correctly as plain strings.
+    if spec.generated.as_str() < active {
+        return Err(LiveRefusal::Older {
+            candidate: spec.generated.clone(),
+            active: active.to_string(),
+        });
+    }
+    let (now, now_sections) = raw_of(current_source);
+    let (new, new_sections) = raw_of(text);
+    let added: Vec<String> = new
+        .keys()
+        .filter(|id| !now.contains_key(*id))
+        .cloned()
+        .collect();
+    let changed: Vec<String> = new
+        .iter()
+        .filter(|(id, v)| now.get(*id).is_some_and(|n| n != *v))
+        .map(|(id, _)| id.clone())
+        .collect();
+    let removed: Vec<String> = now
+        .keys()
+        .filter(|id| !new.contains_key(*id))
+        .cloned()
+        .collect();
+    let held: Vec<String> = changed
+        .iter()
+        .chain(&removed)
+        .filter(|id| running.contains(&id.as_str()))
+        .cloned()
+        .collect();
+    if !held.is_empty() {
+        return Err(LiveRefusal::Running(held));
+    }
+    if new_sections != now_sections {
+        return Ok(LiveInstall::NextLaunch {
+            generated: spec.generated,
+        });
+    }
+    if added.is_empty() && changed.is_empty() && removed.is_empty() && spec.generated == active {
+        return Ok(LiveInstall::Unchanged);
+    }
+    let generated = spec.generated.clone();
+    let built = build(spec);
+    let entries: Vec<&'static FdRuleset> = built
+        .rulesets
+        .iter()
+        .map(|r| {
+            let same = !added.iter().chain(&changed).any(|id| id == r.event);
+            current_rulesets
+                .iter()
+                .copied()
+                .find(|c| same && c.event == r.event && c.rules_year == r.rules_year)
+                .unwrap_or(*r)
+        })
+        .collect();
+    *live = Some(LiveLayer {
+        generated: built.generated,
+        rulesets: Box::leak(entries.into_boxed_slice()),
+        source: text.to_string(),
+    });
+    Ok(LiveInstall::Installed {
+        generated,
+        added,
+        changed,
+        removed,
+    })
 }
 
 /// The BUNDLED seed's `generated` stamp — the floor [`install_from`] compares
@@ -1440,14 +1628,17 @@ fn is_event_id(id: &str) -> bool {
 /// NB this loads the table (with the seed) if nothing has yet, exactly like
 /// [`ruleset`].
 pub fn active_generated() -> &'static str {
-    table().generated
+    let live = LIVE.read().unwrap_or_else(|e| e.into_inner());
+    match live.as_ref() {
+        Some(l) => l.generated,
+        None => table().generated,
+    }
 }
 
 /// The ACTIVE table's newest `rules_year`, for the status surface. Same
 /// load-if-needed caveat as [`active_generated`].
 pub fn active_rules_year() -> u16 {
-    table()
-        .rulesets
+    all_rulesets()
         .iter()
         .map(|r| r.rules_year)
         .max()
@@ -3841,6 +4032,7 @@ fn build(spec: FileSpec) -> RulesTable {
         rulesets: Box::leak(rulesets.into_boxed_slice()),
         sections: sections_static,
         reserved,
+        source: "",
     }
 }
 

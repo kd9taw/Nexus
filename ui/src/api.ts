@@ -609,29 +609,51 @@ export async function fetchCty(): Promise<CtyStatus> {
   return invoke<CtyStatus>('fetch_cty')
 }
 
-/** Field Day rules-data currency — the "check for rules updates" row in
- * Settings ▸ Contesting ▸ Contest list and rules updates. Same set-once discipline as the
- * country file: `activeGenerated` is the data scoring THIS session (the
- * bundled seed, or a previously downloaded file), `installedGenerated` what is
- * staged on disk (empty until a download happens; newer than active ⇒
- * "applies at next launch"). */
+/** Contest rules-data currency — Settings ▸ Contesting ▸ Contest list and rules updates.
+ * `activeGenerated` is the data scoring now (the bundled seed, a file kept at the last start, or,
+ * in a build with the rules-signing key, one a check put in use since), `installedGenerated` the
+ * file kept on disk (empty until a download; newer than active ⇒ it applies at the next start).
+ * The fields after `fetchedAt` come from builds with the signed feed; an older station leaves
+ * them out, which reads as a build without the key and no result. */
 export interface FdRulesStatus {
   /** Newest rules year in the ACTIVE table. */
   rulesYear: number
   activeGenerated: string
   installedGenerated: string
+  /** Unix seconds of the last check that reached the server, whatever it found (0: none):
+   *  "Last checked". */
   fetchedAt: number
+  /** Does the build carry the rules-signing key? Only then does it check by itself (the switch
+   *  below) and put a newer file in use at once. */
+  keyed?: boolean
+  /** The automatic check's switch (on unless turned off). Means nothing without `keyed`. */
+  autoCheck?: boolean
+  /** Unix seconds of the last attempt, including one that could not reach the server (0: none). */
+  attemptedAt?: number
+  /** What the last check that reached the server found: `current`, `installed`, `nextLaunch`,
+   *  `waiting`, `refusedSignature`, `refusedInvalid`, `failed` (not kept on disk); `''` before the
+   *  first. A check that could not reach the server is never a result, so offline nothing is red. */
+  lastResult?: string
+  /** The detail behind `lastResult` (the contests a waiting file changes, why one was refused). */
+  lastDetail?: string
 }
 
 export async function getFdRulesStatus(): Promise<FdRulesStatus> {
   return invoke<FdRulesStatus>('get_fd_rules_status')
 }
 
-/** Download the hosted fd-rules.json if its `generated` stamp differs from
- * what we hold (validated with the app loader's own checks before it ever
- * touches disk). Applies at the next launch — never mid-session. */
+/** Check the published rules file now (validated with the app loader's own checks before it
+ * touches disk). With the rules-signing key, a newer signed file is in use when this returns
+ * (`lastResult: 'installed'`), unless it changes the section list (`nextLaunch`) or a running
+ * contest (rejected, with why); without the key it is kept and applies at the next start. */
 export async function fetchFdRules(): Promise<FdRulesStatus> {
   return invoke<FdRulesStatus>('fetch_fd_rules')
+}
+
+/** Turn the automatic rules check (a minute or two after startup, then daily) on or off. The
+ * station's own switch: refused from a computer driving it. */
+export async function setFdRulesAutoCheck(enabled: boolean): Promise<FdRulesStatus> {
+  return invoke<FdRulesStatus>('set_fd_rules_auto_check', { enabled })
 }
 
 /** The ACTIVE Field Day event's ruleset FACTS for the warn-only advisories

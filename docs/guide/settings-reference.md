@@ -3028,13 +3028,41 @@ scoring and multipliers. It is the last section on the tab, whichever contest is
 picked.
 
 - The first line says which rules year and data date are in use. Under it, when
-  they apply: that a downloaded update is waiting for the next start, that the
-  rules are from an earlier year, or why the last check from this page failed.
-- **Last checked** — when this computer last asked for the file, or that it never
-  has.
-- **Check for rules updates** — asks now. Nexus checks only when you press the
-  button. A downloaded update applies the next time Nexus starts, and never
-  changes a contest that is running.
+  they apply: what the last check found (the rules were current, a newer file was
+  put in use, a newer file waits for the contest you are running, or a file was
+  refused and why, or a newer file that could not be saved on this computer),
+  that a downloaded update is waiting for the next start, that the rules are from
+  an earlier year, or why the last press of the button failed.
+- **Check for updates by itself** — on by default. A newer rules file is put in
+  use at once, with no restart, so a contest it adds is on the list straight
+  away. A contest you are running keeps the rules it started with: a file that
+  would change it waits until you stop that contest. Every file is signed, and one
+  that is not signed with Nexus's key, or was changed after it was signed, is
+  refused and the rules you have stay in use. A check can land while a new file is
+  being published, between the file and its signature, so a file and signature
+  that don't match are mentioned only when the next check finds the same. On a
+  computer driving the station the switch is the station's, shown read-only.
+
+  **What it fetches:** a minute or two after Nexus starts and then once a day,
+  Nexus downloads the public rules file and its signature from Nexus's releases
+  on GitHub; turn this switch off and it checks only when you press
+  **Check for rules updates**. Nothing about you or your station is sent (no
+  callsign, grid, account, setting or program name): GitHub sees what any
+  download shows, your internet address, the time, the file asked for and which
+  copy of it you already have.
+
+  **With no internet connection, or when GitHub does not send the file**, the
+  check shows nothing at all: no message, no warning line. It tries again when
+  Nexus next starts or at the next daily check, whichever comes first. Only a
+  press of **Check for rules updates** tells you it could not fetch the update.
+- **Last checked** — when this computer last reached the server, by itself or
+  from the button; "never (no connection)" when it has tried but never reached
+  it; or that it has never checked.
+- **Check for rules updates** — asks now, whether the switch is on or off.
+
+A build of Nexus made without the rules-signing key (a developer's own build)
+has no switch: it checks only when you press the button, and a downloaded
+update applies the next time Nexus starts. Every published release has the key.
 
 ---
 

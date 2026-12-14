@@ -12687,6 +12687,7 @@
     {"section":"settings","state":"capable › tab: Contesting","role":"spinbutton","name":"ITU zone Your ITU zone, 1 to 90. IARU asks for it. Leave it at 0 if you do not know it yet.","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Contesting","role":"switch","name":"Call once (S&P)","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Contesting","role":"switch","name":"Check for a newer list once a day","shortcut":"","count":1},
+    {"section":"settings","state":"capable › tab: Contesting","role":"switch","name":"Check for updates by itself","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Contesting","role":"switch","name":"Declare an unassisted contest entry","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Contesting","role":"switch","name":"ESM in the CW cockpit","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Contesting","role":"switch","name":"ESM in the Phone cockpit","shortcut":"","count":1},
