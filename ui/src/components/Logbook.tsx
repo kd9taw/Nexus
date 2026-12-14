@@ -21,6 +21,7 @@ import { LogTools, type LogTool } from './LogTools'
 import { updateOneFromCallbook, useCallbookUpdateEnd } from './LogCallbookUpdate'
 import { sayUndone } from './QsoHistory'
 import { gpuCapableForGlobe } from '../gpu'
+import { crossBandLegs } from '../band'
 import { GlobeGuard } from './GlobeGuard'
 import { useLogbookGlobe } from '../features/logbookGlobe'
 import { PaneSeam } from './PaneSeam'
@@ -650,6 +651,8 @@ export function Logbook({
     if (!dirty) dockKept.current = null
   }, [])
   const editingKey = editing?.key ?? null
+  // A satellite row's Band box holds its RECEIVE band (the contact card's own box says the same).
+  const editingLegs = editing ? crossBandLegs(editing.row) : null
   // Column sort — the order the engine cuts the list's pages in (`features/logQuery`). Default
   // newest-first (the log's own order is oldest-first, which the test user disliked).
   // Re-spot a logged contact to the cluster (row 📢): seeded with the row's call,
@@ -3267,8 +3270,14 @@ export function Logbook({
               <input className="settings-input" value={draft.grid} onChange={(e) => setField('grid', e.target.value)} autoComplete="off" spellCheck={false} />
             </label>
             <label className="logbook-field">
-              <span>{t('logbook.field.band.label')}</span>
-              <input className="settings-input" value={draft.band} onChange={(e) => setField('band', e.target.value)} autoComplete="off" />
+              <span>{editingLegs ? t('contactCard.band.rx') : t('logbook.field.band.label')}</span>
+              <input
+                className="settings-input"
+                value={draft.band}
+                onChange={(e) => setField('band', e.target.value)}
+                autoComplete="off"
+                title={editingLegs ? t('contactCard.band.rxTitle', { tx: editingLegs.tx, rx: editingLegs.rx }) : undefined}
+              />
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.freq.label')}</span>
@@ -3731,12 +3740,19 @@ export function Logbook({
                           </span>
                         </>
                       )
-                    case 'band':
+                    case 'band': {
+                      // A satellite contact names both legs: it is kept on its receive band, beside an uplink frequency.
+                      const legs = crossBandLegs(q)
                       return (
                         <>
-                          <span className="log-cell">{q.band}</span>
+                          {legs ? (
+                            <span className="log-cell" title={t('logbook.band.legsTitle', { tx: legs.tx, rx: legs.rx })}>{t('logbook.band.legs', { tx: legs.tx, rx: legs.rx })}</span>
+                          ) : (
+                            <span className="log-cell">{q.band}</span>
+                          )}
                         </>
                       )
+                    }
                     case 'freq':
                       return (
                         <>
