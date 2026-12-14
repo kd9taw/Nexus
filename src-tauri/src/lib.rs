@@ -89353,6 +89353,105 @@ mod keyring_locked_tests {
         );
     }
 
+    /// ⭐ A key saved during a contest sends the contacts contest mode holds once, when it ends: the
+    /// save's catch-up sweep, which queues every contact the log shows unsent to that service,
+    /// leaves to the held list the contacts it holds. CONTROL: no key saved.
+    #[test]
+    fn a_key_saved_during_a_contest_sends_each_held_contact_once() {
+        use tempo_app::engine::upload_legs as legs;
+        let start = near_real_clock(0);
+        let mut results = Vec::new();
+        for save in [false, true] {
+            let dir =
+                std::env::temp_dir().join(format!("kr12-sweep-{}-{save}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let settings = |on: bool, s: &mut Settings| {
+                s.eqsl_username = "W9XYZ".into();
+                s.eqsl_upload = true;
+                s.fd_active = on;
+                s.fd_class = "3A".into();
+                s.fd_section = "WI".into();
+            };
+            let launch = |in_contest: bool| -> SharedEngine {
+                let mut e = Engine::new("W9XYZ", "EN61", 0);
+                let mut s = e.settings().clone();
+                settings(in_contest, &mut s);
+                e.apply_settings(s);
+                e.set_log_path(dir.join("log.adi"));
+                e.set_contest_held_uploads_path(dir.join("contest_held_uploads.json"));
+                e.restore_contest_held_uploads(start);
+                std::sync::Arc::new(Mutex::new(e))
+            };
+            let contest = |on: bool, engine: &SharedEngine| {
+                let mut e = engine_lock(engine);
+                let mut s = e.settings().clone();
+                settings(on, &mut s);
+                e.apply_settings(s);
+            };
+            with_thread_keyring(&[(EQSL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+            count_sends();
+            let mut engine = launch(true);
+            {
+                let mut e = engine_lock(&engine);
+                e.set_mode("fieldday-sp").unwrap();
+                for n in 1..=3 {
+                    e.log_qso(
+                        tempo_core::logbook::parse_adif(&format!(
+                            "<CALL:5>K000{n}<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>"
+                        ))
+                        .pop()
+                        .unwrap(),
+                    );
+                }
+                assert!(e.take_pending_uploads().is_empty(), "premise: held");
+            }
+            let (mut gate, mut flags) = (KeyringWait::default(), Flags::default());
+            let mut now = start;
+            if save {
+                save_upload_login(&engine, EQSL_LOGIN, || Ok(true), || Ok(()), None)
+                    .expect("saved");
+            }
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (true, false, false),
+                &mut now,
+                600,
+            );
+            let during = SENDS.with(|s| s.borrow().len());
+            // Nexus restarted during the contest; then the contest ends.
+            std::sync::Arc::try_unwrap(engine)
+                .unwrap_or_else(|_| panic!("premise: the only engine"))
+                .into_inner()
+                .unwrap_or_else(|e| e.into_inner())
+                .flush_log_store(std::time::Duration::from_secs(60))
+                .expect("the log written out");
+            engine = launch(true);
+            gate = KeyringWait::default();
+            flags = Flags::default();
+            contest(false, &engine);
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (true, false, false),
+                &mut now,
+                3600,
+            );
+            results.push((save, during, sends_to(legs::EQSL), owing(&engine).len()));
+            stop_sending();
+            drop(engine);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert_eq!(
+            results,
+            vec![(false, 0, (3, 1), 0), (true, 0, (3, 1), 0)],
+            "(key saved, sent during the contest, (eQSL sent, most to one contact), left)"
+        );
+    }
+
     /// ⭐ A contact a contest released, still waiting to upload when Nexus restarts during the next
     /// contest, keeps waiting for a service switched off meanwhile, and goes once it is on: the
     /// restart does not hold it again for that contest, to be judged by the switches when it ends.

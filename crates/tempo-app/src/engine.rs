@@ -40110,8 +40110,19 @@ contact yourself."
         self.station.catch_up_room()
     }
 
-    /// See [`StationCore::requeue_catch_up`].
-    pub fn requeue_catch_up(&mut self, stale: Vec<(QsoRecord, u8)>) -> usize {
+    /// See [`StationCore::requeue_catch_up`]. A contact the held list keeps is left to it on the
+    /// services it still owes: it goes when it is released, and a copy queued now as well would
+    /// go mid-contest and again then, the held copy never done by the other's send.
+    pub fn requeue_catch_up(&mut self, mut stale: Vec<(QsoRecord, u8)>) -> usize {
+        for (rec, owed) in stale.iter_mut().filter(|(rec, _)| rec.id.is_some()) {
+            for h in self
+                .contest_held_uploads
+                .iter()
+                .filter(|h| h.rec.id == rec.id)
+            {
+                *owed &= !h.owed;
+            }
+        }
         self.station.requeue_catch_up(stale)
     }
 
