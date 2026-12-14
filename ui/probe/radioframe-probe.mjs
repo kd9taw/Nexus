@@ -114,6 +114,10 @@
 //       on is scrolled into the grid's view (1.25 cm, out of view as opened on 20 m: that is the row's control, and the
 //       cell count is the control that the bands reached the grid). Each added band grew the head a row a band line:
 //       16 px of frame scroll at the floor with 70 cm, 80 px with every band, the dock over four panes' feet.
+//       And with every band at TEXT SIZE LARGER, held to the stock page at Larger: the grid draws no horizontal scrollbar
+//       (overflow-y: auto computes overflow-x to auto, and the faces a pixel past the last column drew one a quarter of
+//       the grid's height, 46 of 61 px left), and no face runs past its cell (every four-character face ran 2.6 px past
+//       each edge there, 1.25cm 5.5 px).
 //
 //   (o) VFO B'S PANEL CUTS NONE OF ITS WORDS (part `matrix`): at the floor screen, Phone and CW, in the nine languages,
 //       the note in its tag row and the reason it has no frequency stand whole in their rows and the panel, in every
@@ -492,7 +496,9 @@ const FIT = (route) => `(() => {
   const cells = grid ? [...grid.querySelectorAll('.rw-band')] : []
   // A cell's number past the cell's own edges (the 1.25cm label spilled over both dashed edges in a six-across grid).
   const spill = cells.filter((c) => { const r = c.getBoundingClientRect(), n = c.querySelector('.rw-band-num').getBoundingClientRect(); return n.left < r.left - 0.5 || n.right > r.right + 0.5 }).map((c) => c.dataset.band)
-  return { range: fr.scrollHeight - fr.clientHeight, panes: panes.length, cut, cells: cells.length, gridH: grid ? grid.getBoundingClientRect().height : null, spill }
+  // A horizontal scrollbar inside the grid: its box less its content height (the grid has no border).
+  const hbar = grid ? grid.offsetHeight - grid.clientHeight : 0
+  return { range: fr.scrollHeight - fr.clientHeight, panes: panes.length, cut, cells: cells.length, gridH: grid ? grid.getBoundingClientRect().height : null, spill, hbar }
 })()`
 /** Is the band's cell whole inside the grid's own box (the grid scrolls inside itself)? Within 1 px: a scroll position
  *  is whole pixels, so the grid's last row can stand up to a pixel under a 60.2 px box at the end of its scroll. */
@@ -511,7 +517,7 @@ const PHONE_FIT = FIT('phone')
  *  rows read (n) on Phone and CW, the grid's cell count (else the row reads nothing it was meant to), and the grid's
  *  height against the stock page's. */
 const EXTRA_BANDS = ['2200m', '630m', '8m', '5m', '4m', '1.25m', '70cm', '33cm', '23cm', '13cm', '9cm', '6cm', '3cm', '1.25cm']
-const ADDED_ROWS = [['one band added (70cm)', ['70cm'], 13], ['every band added', EXTRA_BANDS, 26]]
+const ADDED_ROWS = [['one band added (70cm)', ['70cm'], 13, null], ['every band added', EXTRA_BANDS, 26, null], ['every band added, Text size Larger', EXTRA_BANDS, 26, 'larger']]
 let fitRead = 0
 let fitControl = false
 let airControl = false
@@ -560,8 +566,17 @@ try {
       await p.close()
       if (stock) {
         // (n) with bands added, on both screens: a page of its own each, held to the stock page.
-        for (const [what, bands, cells] of ADDED_ROWS) {
-          const q = await openPage(route, keySel, entry, null, null, { 'probe.settingsPatch': JSON.stringify({ addedBands: bands }) })
+        for (const [what, bands, cells, text] of ADDED_ROWS) {
+          const textSize = text ? { 'nexus-text-size': text } : {}
+          // A text size is held to its own stock page: the stock grid is taller at Larger.
+          let base = stock
+          if (text) {
+            const b = await openPage(route, keySel, entry, null, null, textSize)
+            base = b.ok ? await b.evaluate(FIT(route)) : null
+            await b.close()
+            if (!base) { drew = false; console.log(`radioframe: ${at} ${what}: the stock page never drew its frame`); continue }
+          }
+          const q = await openPage(route, keySel, entry, null, null, { ...textSize, 'probe.settingsPatch': JSON.stringify({ addedBands: bands }) })
           const f = q.ok ? await q.evaluate(FIT(route)) : null
           // The band the radio is on is always in view: with every band added the last cell (1.25 cm) is under the
           // grid's foot as opened on 20 m (else the grid does not scroll and this reads nothing), and in view once the
@@ -580,13 +595,14 @@ try {
           fitRead++
           if (!f) { drew = false; console.log(`radioframe: ${at} ${what}: the screen never drew its frame`); continue }
           if (f.cells !== cells) reds.push(`${at} ${what}: (n) the band grid drew ${f.cells} cells, not ${cells}; the row reads nothing it was meant to`)
-          if (f.range > stock.range) reds.push(`${at} ${what}: (n) the frame scrolls ${f.range} px (${stock.range} with none added)`)
+          if (f.range > base.range) reds.push(`${at} ${what}: (n) the frame scrolls ${f.range} px (${base.range} with none added)`)
           const pane = (c) => c.split(' ')[0]
-          const cut = f.cut.filter((c) => !stock.cut.some((x) => pane(x) === pane(c)))
+          const cut = f.cut.filter((c) => !base.cut.some((x) => pane(x) === pane(c)))
           if (cut.length) reds.push(`${at} ${what}: (n) not whole above the dock: ${cut.join(' · ')}`)
+          if (f.hbar > 1) reds.push(`${at} ${what}: the band grid draws a horizontal scrollbar, ${f.hbar} px of its height`)
           if (f.spill.length) reds.push(`${at} ${what}: a band's number runs past its cell: ${f.spill.join(' · ')}`)
-          if (Math.abs(f.gridH - stock.gridH) > 0.5) reds.push(`${at} ${what}: (n) the band grid is ${f.gridH.toFixed(1)} px tall, ${stock.gridH.toFixed(1)} with none added`)
-          console.log(`radioframe: ${at} ${what}: ${f.cells} cells, grid ${f.gridH.toFixed(1)} px (stock ${stock.gridH.toFixed(1)}), scroll ${f.range} px (stock ${stock.range}), ${f.panes} canvas panes, ${cut.length} cut beyond stock's ${stock.cut.length}${onLast ? `, 1.25cm in view on 20 m ${onLast.before} / on 1.25cm ${onLast.after}` : ''}`)
+          if (Math.abs(f.gridH - base.gridH) > 0.5) reds.push(`${at} ${what}: (n) the band grid is ${f.gridH.toFixed(1)} px tall, ${base.gridH.toFixed(1)} with none added`)
+          console.log(`radioframe: ${at} ${what}: ${f.cells} cells, grid ${f.gridH.toFixed(1)} px (stock ${base.gridH.toFixed(1)}), scroll ${f.range} px (stock ${base.range}), ${f.panes} canvas panes, ${cut.length} cut beyond stock's ${base.cut.length}, sideways bar ${f.hbar} px${onLast ? `, 1.25cm in view on 20 m ${onLast.before} / on 1.25cm ${onLast.after}` : ''}`)
         }
       }
     }
