@@ -88500,7 +88500,7 @@ mod keyring_locked_tests {
     /// The contact `rec`, corrected in the Logbook to the call `to`.
     fn correct(engine: &SharedEngine, rec: &tempo_core::logbook::QsoRecord, to: &str) {
         let id = rec.id.expect("a logged row has an id");
-        let key = tempo_core::logbook::QsoEdit::project(&rec).key();
+        let key = tempo_core::logbook::QsoEdit::project(rec).key();
         let (made, _) = tempo_app::logwrite::update_row(
             engine,
             id,
