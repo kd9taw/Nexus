@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A quick Tune on and off can no longer leave the tune carrier up.** Turning **Tune** off (or pressing **Stop TX**) right after turning it on could be handled before the Tune itself while Nexus was busy, and the carrier then stayed up, with the button reading off, until the one-minute tune limit ended it. The off now always wins over the Tune before it, and a Tune after it keys as before.
 - **TX Off pressed right after TX On now stays off.** While Nexus was busy, **TX Off** or **Stop TX** pressed a moment after **TX On** could be handled first, and the TX On after it then left transmit armed. The stop now always wins over a TX On made before it, and a TX On after it arms as before.
 - **Settings search finds the Expert Electronics MB1 (#568).** Typing **MB1**, **Expert Electronics**, **ExpertSDR** or **EESDR** in the Settings search now takes you to Settings ▸ Radio ▸ Rig & CAT, where the TCI connection to ExpertSDR lives.
+- **The Connection hint no longer says every Icom on its LAN port needs another program (#563).** Settings ▸ Radio ▸ Rig & CAT said an Icom on its network port needed wfview or RS-BA1 in between. Nexus's own **Icom network** connection reaches the Icoms it supports directly, for receive and control (Beta, no transmit yet); the hint now says so, in every language, and keeps wfview and RS-BA1 for transmitting or for an Icom it does not support yet.
 
 ## [1.26.1] — 2026-12-09
 
