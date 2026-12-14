@@ -102,7 +102,7 @@ beforeEach(() => {
   localStorage.setItem('nexus.needed.autopop', 'off')
   state.snap = base
   state.push = null
-  state.settings = { ...settingsFixture, rigModelName: 'Icom IC-7300', clusterEnabled: false, unassistedMode: false }
+  state.settings = { ...settingsFixture, rigModel: 3073, rigModelName: 'Icom IC-7300', clusterEnabled: false, unassistedMode: false }
   state.feedHealth = null
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
   unsubscribe = subscribeToasts((now) => {
