@@ -40891,7 +40891,22 @@ fn conn_log_standing_ends(connector: &'static str) {
         .retain(|ev| !(ev.standing && ev.connector == connector));
 }
 
+// The Connections log lines this test thread wrote since it began keeping them (`Some`), as
+// `(connector, level, message)`: the ring is the whole process's, and tests run side by side.
+#[cfg(test)]
+type ConnSeen = Option<Vec<(String, String, String)>>;
+#[cfg(test)]
+thread_local! {
+    static CONN_SEEN: std::cell::RefCell<ConnSeen> = const { std::cell::RefCell::new(None) };
+}
+
 fn conn_log_event(connector: &'static str, level: &'static str, message: String, standing: bool) {
+    #[cfg(test)]
+    CONN_SEEN.with(|s| {
+        if let Some(seen) = s.borrow_mut().as_mut() {
+            seen.push((connector.to_string(), level.to_string(), message.clone()));
+        }
+    });
     let message = EphemeralText::new(message);
     eprintln!("conn[{connector}/{level}]");
     let mut log = CONN_LOG.lock().unwrap_or_else(|e| e.into_inner());
@@ -88317,5 +88332,320 @@ mod keyring_locked_tests {
         assert_eq!(gate.stopped, legs::HRDLOG, "not asked for after a day");
         assert_eq!(left.len(), 1, "CONTROL: still owed");
         assert_eq!(left[0].attempts, 0, "CONTROL: nothing spent");
+    }
+
+    /// A walk's or a scenario's clock near the real one, on the 2 s grid: the catch-up's pacing
+    /// reads the real clock ([`StationCore::requeue_upload_at`]), so a record a sweep or a release
+    /// queues is due at a real time, which a simulated clock far from it would never reach.
+    fn near_real_clock(before: i64) -> i64 {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        (now - before) / 2 * 2
+    }
+
+    /// eQSL as its password's save names it ([`set_eqsl_password`]).
+    const EQSL_LOGIN: UploadLogin = UploadLogin {
+        leg: tempo_app::engine::upload_legs::EQSL,
+        service: "eQSL",
+        toggle: UploadToggle::Eqsl,
+        saved: "password saved to the OS keychain",
+        lead_in: "password saved",
+    };
+
+    /// ⭐ Saving a key Nexus stopped asking for, as Connections tells the operator to, sends each
+    /// waiting contact once. The save asks for the key again AND runs the catch-up sweep, which
+    /// queues every contact the log shows unsent there: the very contacts already waiting, since
+    /// none reached the service. CONTROL: the key asked for again with no sweep (a Test).
+    #[test]
+    fn saving_a_stopped_key_sends_each_waiting_contact_once() {
+        use tempo_app::engine::upload_legs as legs;
+        let start = near_real_clock(26 * 3600);
+        let mut results = Vec::new();
+        for save in [false, true] {
+            let mut e = Engine::new("W9XYZ", "EN61", 0);
+            let mut s = e.settings().clone();
+            s.eqsl_username = "W9XYZ".into();
+            s.eqsl_upload = true;
+            s.wrl_upload = true;
+            e.apply_settings(s);
+            let engine: SharedEngine = std::sync::Arc::new(Mutex::new(e));
+            with_thread_keyring(&[(EQSL_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+            count_sends();
+            let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+            let mut now = start;
+            while now < start + 26 * 3600 {
+                if (now - start) % 600 == 0 {
+                    log_contact(&engine, now / 600);
+                }
+                worker_tick(&engine, &mut gate, &flags, (true, false, true), false, now);
+                now += 2;
+            }
+            assert_eq!(gate.stopped, legs::EQSL, "premise: no longer asked for");
+            let held = owing(&engine)
+                .iter()
+                .filter(|p| p.legs & legs::EQSL != 0)
+                .count();
+            assert_eq!(sends_to(legs::EQSL).0, 0, "premise: none reached eQSL");
+            set_thread_keyring(&[(EQSL_KEYCHAIN_USER, Some(FAKE_KEY)), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+            allow_key_again_in(legs::EQSL, &flags.keys, &flags.keyring);
+            // What the save's sweep picks: the contacts the log shows unsent to eQSL.
+            let picked = {
+                let (rows, room) = {
+                    let eng = engine_lock(&engine);
+                    (eng.log_rows(), eng.catch_up_room())
+                };
+                tempo_app::station::catch_up_records(&rows, legs::EQSL, room, Default::default())
+                    .expect("the log reads")
+                    .len()
+            };
+            let queued = owing(&engine).len();
+            if save {
+                // The save's own path: the key is stored, the upload is on, the sweep runs.
+                save_upload_login(&engine, EQSL_LOGIN, || Ok(true), || Ok(()), None)
+                    .expect("saved");
+            }
+            let swept = owing(&engine).len() - queued;
+            let to = now + 3 * 3600;
+            while now < to {
+                worker_tick(&engine, &mut gate, &flags, (true, false, true), false, now);
+                now += 2;
+            }
+            results.push((save, held, picked, swept, sends_to(legs::EQSL), owing(&engine).len()));
+            stop_sending();
+        }
+        assert!(results[1].2 > 0, "premise: the save's sweep picks contacts: {results:?}");
+        let held = results[0].1;
+        assert!(
+            results.iter().all(|r| r.4 == (held, 1) && r.5 == 0),
+            "(saved, waiting, picked, queued by the save, (eQSL sent, most to one contact), left): \
+             {results:?}"
+        );
+    }
+
+    /// Ticks of the worker from `now` for `secs`, every 2 s.
+    fn ticks(
+        engine: &SharedEngine,
+        gate: &mut KeyringWait,
+        flags: &Flags,
+        on: (bool, bool, bool),
+        now: &mut i64,
+        secs: i64,
+    ) {
+        let to = *now + secs;
+        while *now < to {
+            worker_tick(engine, gate, flags, on, false, *now);
+            *now += 2;
+        }
+    }
+
+    /// The waiting contact whose call is `call`, corrected in the Logbook to `to` (the desktop's
+    /// edit).
+    fn correct_call(engine: &SharedEngine, call: &str, to: &str) {
+        let rec = owing(engine)
+            .into_iter()
+            .find(|p| p.rec.call == call)
+            .expect("premise: waiting")
+            .rec;
+        let id = rec.id.expect("a logged row has an id");
+        let key = tempo_core::logbook::QsoEdit::project(&rec).key();
+        let (made, _) = tempo_app::logwrite::update_row(
+            engine,
+            id,
+            &key,
+            |r| tempo_core::logbook::QsoRecord {
+                call: to.into(),
+                ..r.clone()
+            },
+            |_, _| (),
+        );
+        made.expect("premise: corrected").expect("premise: corrected");
+    }
+
+    /// ⭐ A call corrected in the Logbook while its upload waits is sent only as corrected, to
+    /// every service: one whose key Nexus stopped asking for, and one switched off with the contact
+    /// waiting. A service that already had the busted call gets the corrected one once.
+    #[test]
+    fn a_call_corrected_while_its_upload_waits_goes_only_as_corrected() {
+        use tempo_app::engine::upload_legs as legs;
+        let sent = |call: &str, leg: u8| {
+            SENDS.with(|s| s.borrow().iter().filter(|(c, l)| c == call && *l == leg).count())
+        };
+        // A key no longer asked for, after a day of refusals.
+        let start = near_real_clock(26 * 3600);
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+        count_sends();
+        let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+        let mut now = start;
+        log_contact(&engine, 1);
+        ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 26 * 3600);
+        assert_eq!(gate.stopped, legs::HRDLOG, "premise: no longer asked for");
+        assert_eq!(sent("K0001", legs::WRL), 1, "premise: WRL had the busted call");
+        correct_call(&engine, "K0001", "K9FIX");
+        set_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+        allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+        ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 3 * 3600);
+        let stopped = [
+            sent("K0001", legs::HRDLOG),
+            sent("K9FIX", legs::HRDLOG),
+            sent("K9FIX", legs::WRL),
+        ];
+        stop_sending();
+        // A service switched off with the contact waiting for the keyring.
+        let start = near_real_clock(3600);
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, None)]);
+        count_sends();
+        let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+        let mut now = start;
+        log_contact(&engine, 2);
+        ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 10);
+        allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+        ticks(&engine, &mut gate, &flags, (false, false, true), &mut now, 10);
+        correct_call(&engine, "K0002", "K9FIY");
+        set_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+        ticks(&engine, &mut gate, &flags, (false, false, true), &mut now, 600);
+        allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+        ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 3600);
+        let off = [
+            sent("K0002", legs::HRDLOG),
+            sent("K9FIY", legs::HRDLOG),
+            sent("K0002", legs::WRL),
+            sent("K9FIY", legs::WRL),
+        ];
+        let left = owing(&engine).len();
+        stop_sending();
+        assert_eq!(
+            (stopped, off, left),
+            ([0, 1, 1], [0, 1, 0, 1], 0),
+            "([busted to HRDLog.net, corrected to HRDLog.net, corrected to WRL] with a stopped \
+             key; [busted, corrected to HRDLog.net, busted, corrected to WRL] switched off; left)"
+        );
+    }
+
+    /// The Connections log lines of this thread, as `(service, level, message)`.
+    fn conn_lines() -> Vec<(String, String, String)> {
+        CONN_SEEN.with(|s| s.borrow().clone().unwrap_or_default())
+    }
+
+    /// ⭐ Switching a service off with contacts waiting for it says so, once, in plain words: how
+    /// many wait, and that they go once it is on again. CONTROL: switched off with nothing waiting
+    /// for it, nothing is said.
+    #[test]
+    fn switching_a_service_off_with_uploads_waiting_says_so_once() {
+        use tempo_app::engine::upload_legs as legs;
+        let mut said = Vec::new();
+        for waiting in [true, false] {
+            let start = near_real_clock(3600);
+            let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+            let hrdlog = if waiting { None } else { Some(FAKE_KEY) };
+            with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, hrdlog), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+            count_sends();
+            let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+            let mut now = start;
+            for n in 1..=3 {
+                log_contact(&engine, n);
+            }
+            ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 10);
+            CONN_SEEN.with(|s| *s.borrow_mut() = Some(Vec::new()));
+            allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            ticks(&engine, &mut gate, &flags, (false, false, true), &mut now, 600);
+            said.push(
+                conn_lines()
+                    .into_iter()
+                    .filter(|(service, level, _)| service == "HRDLog.net" && level == "info")
+                    .map(|(_, _, line)| line)
+                    .collect::<Vec<_>>(),
+            );
+            stop_sending();
+        }
+        assert_eq!(said[0].len(), 1, "one line: {said:?}");
+        assert!(
+            said[0][0].contains("3 contacts") && said[0][0].contains("switched on again"),
+            "{said:?}"
+        );
+        assert!(said[1].is_empty(), "CONTROL: nothing waited: {said:?}");
+    }
+
+    /// ⭐ A contact contest mode held, waiting for a service switched off after the contest, outlives
+    /// a restart while that service is still off, and goes once it is on: the held file keeps it
+    /// owed. A service off when the contest ended is not owed, so the file empties.
+    /// CONTROL: no restart.
+    #[test]
+    fn a_contest_contact_waiting_for_a_service_switched_off_outlives_a_restart() {
+        use tempo_app::engine::upload_legs as legs;
+        let start = near_real_clock(0);
+        let mut results = Vec::new();
+        for restart in [false, true] {
+            let dir = std::env::temp_dir().join(format!("kr10-held-{}-{restart}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("contest_held_uploads.json");
+            let launch = |path: &std::path::Path, hrdlog: bool| -> SharedEngine {
+                let mut e = Engine::new("W9XYZ", "EN61", 0);
+                let mut s = e.settings().clone();
+                s.hrdlog_upload = hrdlog;
+                s.wrl_upload = true;
+                e.apply_settings(s);
+                e.set_contest_held_uploads_path(path.to_path_buf());
+                e.restore_contest_held_uploads(start);
+                std::sync::Arc::new(Mutex::new(e))
+            };
+            let contest = |on: bool, e: &mut Engine| {
+                let mut s = e.settings().clone();
+                s.fd_active = on;
+                s.fd_class = "3A".into();
+                s.fd_section = "WI".into();
+                e.apply_settings(s);
+            };
+            with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)), (WRL_KEYCHAIN_USER, Some(FAKE_KEY))]);
+            count_sends();
+            let mut engine = launch(&path, true);
+            {
+                let mut e = engine_lock(&engine);
+                contest(true, &mut e);
+                e.set_mode("fieldday-sp").unwrap();
+                for n in 1..=5 {
+                    e.log_qso(
+                        tempo_core::logbook::parse_adif(&format!(
+                            "<CALL:5>K000{n}<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>"
+                        ))
+                        .pop()
+                        .unwrap(),
+                    );
+                }
+                assert!(e.take_pending_uploads().is_empty(), "premise: held");
+                contest(false, &mut e);
+            }
+            let (mut gate, mut flags) = (KeyringWait::default(), Flags::default());
+            let mut now = start;
+            // One tick with both on: the first released contact goes to both.
+            ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 2);
+            // HRDLog.net switched off: its contacts wait, World Radio League's go on.
+            allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            engine_lock(&engine).set_hrdlog_upload(false);
+            ticks(&engine, &mut gate, &flags, (false, false, true), &mut now, 300);
+            assert!(path.exists(), "premise: the held file still owes HRDLog.net");
+            if restart {
+                drop(engine);
+                engine = launch(&path, false);
+                gate = KeyringWait::default();
+                flags = Flags::default();
+            }
+            ticks(&engine, &mut gate, &flags, (false, false, true), &mut now, 600);
+            allow_key_again_in(legs::HRDLOG, &flags.keys, &flags.keyring);
+            engine_lock(&engine).set_hrdlog_upload(true);
+            ticks(&engine, &mut gate, &flags, (false, true, true), &mut now, 3600);
+            results.push((restart, sends_to(legs::HRDLOG), sends_to(legs::WRL), path.exists()));
+            stop_sending();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert_eq!(
+            results,
+            vec![(false, (5, 1), (5, 1), false), (true, (5, 1), (5, 1), false)],
+            "(restart, HRDLog.net sent, WRL sent, the held file still there)"
+        );
     }
 }

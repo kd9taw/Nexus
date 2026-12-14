@@ -4444,10 +4444,34 @@ impl StationCore {
     ///
     /// What is dropped waits in [`Self::take_dropped_uploads`] for the connector worker to
     /// name it in the Connections log.
+    ///
+    /// ⛔ ONE ENTRY OWES A SERVICE A CONTACT, never two. A contact the queue already owes a
+    /// service is not queued for it again, so it cannot be sent there twice: the catch-up sweep
+    /// a saved key runs picks every contact the log shows unsent, which is every contact still
+    /// waiting for that key. The legs another entry of the contact owes are taken off the one
+    /// arriving, which is left out once it owes nothing. Except that a contact's FRESH entry (due
+    /// at once, never tried: a correction's re-send) gives up its legs to one the upload worker
+    /// already took and put back, whose wait is a decision of the worker's (a held key, a service
+    /// switched off).
     pub(crate) fn enqueue_upload(&mut self, mut upload: PendingUpload) {
         upload.legs = self.legs_here(upload.legs);
         if upload.legs == 0 {
             return;
+        }
+        if let Some(id) = upload.rec.id {
+            let taken = upload.retry_after_unix != 0;
+            for p in self.pending_uploads.iter_mut().filter(|p| p.rec.id == Some(id)) {
+                let both = p.legs & upload.legs;
+                if taken && p.retry_after_unix == 0 && p.attempts == 0 {
+                    p.legs &= !both;
+                } else {
+                    upload.legs &= !both;
+                }
+            }
+            self.pending_uploads.retain(|p| p.legs != 0);
+            if upload.legs == 0 {
+                return;
+            }
         }
         self.pending_uploads.push_back(upload);
         if self.pending_uploads.len() <= UPLOAD_QUEUE_CAP {
