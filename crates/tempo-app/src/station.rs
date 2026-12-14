@@ -4452,13 +4452,29 @@ impl StationCore {
     /// arriving, which is left out once it owes nothing. Except that a contact's FRESH entry (due
     /// at once, never tried: a correction's re-send) gives up its legs to one the upload worker
     /// already took and put back, whose wait is a decision of the worker's (a held key, a service
-    /// switched off).
+    /// switched off). And a copy of a contact whose call was corrected since goes as corrected.
     pub(crate) fn enqueue_upload(&mut self, mut upload: PendingUpload) {
         upload.legs = self.legs_here(upload.legs);
         if upload.legs == 0 {
             return;
         }
         if let Some(id) = upload.rec.id {
+            // A copy the worker held while the contact's call was corrected goes as corrected: as
+            // the correction's own entry carries it, or not at all once none is left (the
+            // correction's re-send owed every service).
+            let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+            if let Some(to) = self.corrections.get(&id).map(|c| c.to.clone()) {
+                if !same(&upload.rec.call, &to) {
+                    let Some(newer) = self
+                        .pending_uploads
+                        .iter()
+                        .find(|p| p.rec.id == Some(id) && same(&p.rec.call, &to))
+                    else {
+                        return;
+                    };
+                    upload.rec = newer.rec.clone();
+                }
+            }
             let taken = upload.retry_after_unix != 0;
             for p in self.pending_uploads.iter_mut().filter(|p| p.rec.id == Some(id)) {
                 let both = p.legs & upload.legs;
@@ -5307,6 +5323,17 @@ impl StationCore {
                         lotw_qsl_sent: lotw_qsl_sent(before).map(str::to_string),
                     },
                 );
+            }
+            // What already waits for this contact (a key held, a service switched off, a retry)
+            // goes as corrected, when its wait ends, and the re-send owes only what it does not:
+            // the busted call is never sent after the correction, nor the contact twice.
+            for p in self
+                .pending_uploads
+                .iter_mut()
+                .filter(|p| after.id.is_some() && p.rec.id == after.id)
+            {
+                p.rec = after.clone();
+                p.corrected = true;
             }
             self.enqueue_upload(crate::engine::PendingUpload {
                 rec: after.clone(),

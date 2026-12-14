@@ -88448,6 +88448,11 @@ mod keyring_locked_tests {
             .find(|p| p.rec.call == call)
             .expect("premise: waiting")
             .rec;
+        correct(engine, &rec, to);
+    }
+
+    /// The contact `rec`, corrected in the Logbook to the call `to`.
+    fn correct(engine: &SharedEngine, rec: &tempo_core::logbook::QsoRecord, to: &str) {
         let id = rec.id.expect("a logged row has an id");
         let key = tempo_core::logbook::QsoEdit::project(&rec).key();
         let (made, _) = tempo_app::logwrite::update_row(
@@ -88522,6 +88527,38 @@ mod keyring_locked_tests {
             ([0, 1, 1], [0, 1, 0, 1], 0),
             "([busted to HRDLog.net, corrected to HRDLog.net, corrected to WRL] with a stopped \
              key; [busted, corrected to HRDLog.net, busted, corrected to WRL] switched off; left)"
+        );
+    }
+
+    /// A copy of a contact the worker holds while its call is corrected goes back on the queue as
+    /// corrected, keeping its wait, and the correction's re-send does not owe that service again.
+    #[test]
+    fn a_copy_the_worker_holds_while_its_call_is_corrected_goes_back_as_corrected() {
+        use tempo_app::engine::upload_legs as legs;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        log_contact(&engine, 3);
+        // In the worker's hand, off the lock.
+        let held = engine_lock(&engine).take_pending_uploads().pop().expect("queued");
+        correct(&engine, &held.rec, "K9FIZ");
+        // Its key's wait: back on the queue for HRDLog.net alone, due in a minute.
+        let due = 1_792_324_860;
+        engine_lock(&engine).requeue_upload_at(
+            held.rec,
+            legs::HRDLOG,
+            0,
+            due,
+            tempo_app::engine::UploadOrigin::Live,
+        );
+        let q = owing(&engine);
+        let calls: Vec<_> = q.iter().map(|p| (p.rec.call.clone(), p.legs, p.retry_after_unix)).collect();
+        assert!(q.iter().all(|p| p.rec.call == "K9FIZ"), "only as corrected: {calls:?}");
+        let hrdlog: Vec<_> = q.iter().filter(|p| p.legs & legs::HRDLOG != 0).collect();
+        assert_eq!(hrdlog.len(), 1, "HRDLog.net owed once: {calls:?}");
+        assert_eq!(hrdlog[0].retry_after_unix, due, "keeping its wait: {calls:?}");
+        assert_eq!(
+            q.iter().fold(0, |m, p| m | p.legs),
+            legs::ALL,
+            "every service still owed the corrected call: {calls:?}"
         );
     }
 

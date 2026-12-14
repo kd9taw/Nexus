@@ -3643,8 +3643,9 @@ pub struct PendingUpload {
     /// [`crate::station::StationCore::requeue_if_corrected`] queued it. While it is still on the
     /// queue, no connector it fans out to has been tried with the corrected call (the worker
     /// takes the whole queue at once), so an undo of the correction may cancel it and put those
-    /// services' marks back ([`CorrectedFrom`]). Every other entry, and every re-queue, is
-    /// `false`.
+    /// services' marks back ([`CorrectedFrom`]). So is an entry already waiting for the contact
+    /// when its call was corrected, which goes as corrected. Every other entry, and every
+    /// re-queue, is `false`.
     pub corrected: bool,
 }
 
