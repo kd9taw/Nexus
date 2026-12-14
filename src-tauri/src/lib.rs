@@ -86927,15 +86927,21 @@ mod keyring_locked_tests {
                 &keychain_has,
             );
             let sent: Vec<u8> = SENDS.with(|s| s.borrow()[before..].iter().map(|x| x.1).collect());
-            let mut eng = engine_lock(engine);
             for leg in sent {
-                let outcome = tempo_core::logbook::UploadOutcome::Accepted;
-                match leg {
-                    legs::QRZ => eng.stamp_qrz_upload(&rec, outcome, now, None),
-                    legs::CLUBLOG => eng.stamp_clublog_upload(&rec, outcome, now, None),
-                    legs::EQSL => eng.stamp_eqsl_upload(&rec, outcome, now, None),
-                    _ => true,
+                use tempo_core::logbook::UploadService as Service;
+                let service = match leg {
+                    legs::QRZ => Service::Qrz,
+                    legs::CLUBLOG => Service::Clublog,
+                    legs::EQSL => Service::Eqsl,
+                    _ => continue,
                 };
+                // Planned with the Engine lock released, as the real push stamps.
+                let status = tempo_core::logbook::UploadStatus {
+                    outcome: tempo_core::logbook::UploadOutcome::Accepted,
+                    when_unix: now,
+                    detail: None,
+                };
+                tempo_app::logwrite::stamp_push(engine, &rec, service, status);
             }
         }
         publish_not_asked(gate, &flags.keys, &flags.keyring);
@@ -88191,8 +88197,9 @@ mod keyring_locked_tests {
         /// The Connections log since the last look: a contact it names as dropped by the full
         /// queue, or given up after its retries, is accounted for at that service, as it is now.
         fn hear(&mut self) {
-            let lines = conn_lines();
-            for (service, level, line) in lines[self.heard..].iter() {
+            let lines = conn_lines_since(self.heard);
+            self.heard += lines.len();
+            for (service, level, line) in lines.iter() {
                 if level != "error" || !(line.contains("dropped") || line.contains("gave up")) {
                     continue;
                 }
@@ -88214,7 +88221,6 @@ mod keyring_locked_tests {
                     }
                 }
             }
-            self.heard = lines.len();
         }
 
         /// Tick from `now` to `to`, on the 2 s grid. Skipping, the next tick is the next time
@@ -88294,17 +88300,27 @@ mod keyring_locked_tests {
                     self.reached[4] += 1;
                 }
             }
-            let (settings, calls) = {
-                let eng = engine_lock(&self.engine);
-                eng.flush_log_store(std::time::Duration::from_secs(60))
-                    .expect("the log written out");
-                let mut calls: Vec<String> =
-                    eng.stored_log().iter().map(|r| r.call.clone()).collect();
-                calls.sort();
-                (eng.settings().clone(), calls)
-            };
+            let mut calls: Vec<String> =
+                self.engine.stored_log().iter().map(|r| r.call.clone()).collect();
+            calls.sort();
+            let settings = engine_lock(&self.engine).settings().clone();
+            // The exit path: the engine no window shares any more, written out, then gone before
+            // the next launch opens its files.
+            let quitting = std::mem::replace(
+                &mut self.engine,
+                std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0))),
+            );
+            let quitting = std::sync::Arc::try_unwrap(quitting)
+                .unwrap_or_else(|_| panic!("premise: the walk holds the only engine"))
+                .into_inner()
+                .unwrap_or_else(|e| e.into_inner());
+            quitting
+                .flush_log_store(std::time::Duration::from_secs(60))
+                .expect("the log written out");
+            drop(quitting);
             self.engine = launch(&self.dir, settings, self.now);
-            let mut back: Vec<String> = engine_lock(&self.engine)
+            let mut back: Vec<String> = self
+                .engine
                 .stored_log()
                 .iter()
                 .map(|r| r.call.clone())
@@ -88322,7 +88338,8 @@ mod keyring_locked_tests {
         fn correct(&mut self, n: usize) {
             use crate::remote_service::stored_log_tests::StoredLog;
             let old = self.contacts[n].call.clone();
-            let rec = engine_lock(&self.engine)
+            let rec = self
+                .engine
                 .stored_log()
                 .iter()
                 .find(|r| r.call == old)
@@ -88437,7 +88454,7 @@ mod keyring_locked_tests {
                         self.keyring();
                     }
                     let owed_there = self.contacts.iter().any(|c| Self::waiting(c, k));
-                    let heard = conn_lines().len();
+                    let heard = self.heard + conn_lines_since(self.heard).len();
                     match login_of(leg) {
                         Some(login) => {
                             let _ = save_upload_login(
@@ -88459,7 +88476,7 @@ mod keyring_locked_tests {
                         }
                         None => {}
                     }
-                    let swept = conn_lines()[heard..]
+                    let swept = conn_lines_since(heard)
                         .iter()
                         .any(|(_, _, line)| line.contains("re-queued"));
                     self.reached[5] += usize::from(swept && owed_there);
@@ -89124,7 +89141,19 @@ mod keyring_locked_tests {
 
     /// The Connections log lines of this thread, as `(service, level, message)`.
     fn conn_lines() -> Vec<(String, String, String)> {
-        CONN_SEEN.with(|s| s.borrow().clone().unwrap_or_default())
+        conn_lines_since(0)
+    }
+
+    /// [`conn_lines`] from the `from`th on: a walk reads only what is new, never the whole of a
+    /// log that grows with every tick.
+    fn conn_lines_since(from: usize) -> Vec<(String, String, String)> {
+        CONN_SEEN.with(|s| {
+            s.borrow()
+                .as_deref()
+                .and_then(|seen| seen.get(from..))
+                .map(<[_]>::to_vec)
+                .unwrap_or_default()
+        })
     }
 
     /// ⭐ Switching a service off with contacts waiting for it says so, once, in plain words: how
@@ -89299,4 +89328,5 @@ mod keyring_locked_tests {
             "(restart, HRDLog.net sent, WRL sent, the held file still there)"
         );
     }
+
 }
