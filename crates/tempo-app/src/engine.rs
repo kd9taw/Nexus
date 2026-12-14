@@ -21272,8 +21272,21 @@ impl Engine {
     /// The upload worker keeps `rec` waiting for the `legs` services, switched off while it was
     /// owed to them, until each is on again. A held contact keeps that in its file: after a
     /// restart they are still owed, and wait for the operator as they did, whether or not they are
-    /// on at launch ([`Self::release_held_for`]).
+    /// on at launch ([`Self::release_held_for`]). Under a call a correction gave the contact, the
+    /// services it took off the held copy are kept parked with the correction, so that its undo
+    /// gives them back waiting as they wait now ([`Self::correction_call_undone`]).
     pub fn contest_upload_parked(&mut self, rec: &QsoRecord, legs: u8) {
+        let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+        if let Some(c) = rec
+            .id
+            .and_then(|id| self.station.corrections.get_mut(&id))
+            .and_then(|c| c.last_mut())
+            .filter(|c| same(&c.to, &rec.call))
+        {
+            for h in c.held.iter_mut() {
+                h.parked |= legs & h.owed;
+            }
+        }
         let Some(held) = self
             .contest_held_uploads
             .iter_mut()
