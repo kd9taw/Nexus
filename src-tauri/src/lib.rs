@@ -87887,6 +87887,8 @@ mod keyring_locked_tests {
         ]
     };
     const WALK_LEGS: u8 = KEYRING_LEGS;
+    /// The most contacts a walk lets contest mode hold at once ([`Walker::step`]).
+    const HELD_MOST: usize = 96;
 
     /// The login save of the service of `leg` that runs the catch-up sweep, as its command names it
     /// ([`save_upload_login`]): QRZ Logbook's, ClubLog's and eQSL's, the services whose uploads
@@ -88137,6 +88139,11 @@ mod keyring_locked_tests {
             self.errors.push(at);
         }
 
+        /// Logged in contest mode and not yet sent everywhere it is owed, so on its held list.
+        fn held(c: &Contact) -> bool {
+            c.contest && c.owed.unwrap_or(WALK_LEGS) & !c.sent != 0
+        }
+
         /// Owed to a service, not yet sent there and not accounted for.
         fn waiting(c: &Contact, k: usize) -> bool {
             let leg = WALK[k].0;
@@ -88381,7 +88388,16 @@ mod keyring_locked_tests {
             match dice.below(100) {
                 0..=27 => {
                     // Now and then a run of forty between two ticks, as a contest's pile-up logs.
-                    let run = if dice.below(12) == 0 { 40 } else { 1 };
+                    let mut run = if dice.below(12) == 0 { 40 } else { 1 };
+                    // Contest mode's held list stays within what one release can hand the upload
+                    // queue and name: a release (contest mode off, or a launch) queues the whole
+                    // list at once, and past the queue's 256 the contacts it pushes off are named
+                    // in the Connections log only up to 256 a tick, the rest in the diagnostic log
+                    // alone. Not a keyring matter, and no walk here can tell a loss from that.
+                    if self.contest {
+                        let held = self.contacts.iter().filter(|c| Self::held(c)).count();
+                        run = run.min(HELD_MOST.saturating_sub(held));
+                    }
                     let on = self.on_mask();
                     for _ in 0..run {
                         let n = self.contacts.len();
