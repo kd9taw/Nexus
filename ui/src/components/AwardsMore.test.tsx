@@ -264,6 +264,56 @@ describe('Awards: POTA activator', () => {
     expect(await screen.findByText(EN['awards.pota.empty'])).toBeTruthy()
   })
 
+  it('counts the operator’s own calls together above the per-call blocks, and a call left out stays out', async () => {
+    localStorage.clear()
+    const own = (counted: boolean[]) => ({
+      calls: [{ call: 'SE7N', counted: counted[0] }, { call: 'SA7LAV', counted: counted[1] }],
+      stats: { ...stats, callsign: null, activations: 69, parksActivated: 54, nextParkTier: 75 },
+    })
+    vi.mocked(getPotaActivator).mockResolvedValue({
+      calls: [{ ...stats, callsign: 'SE7N' }, { ...stats, callsign: 'SA7LAV' }],
+      combined: own([true, true]),
+      parks: [],
+    })
+    render(<PotaActivatorPanel />)
+    const head = await screen.findByText(EN['awards.pota.combined'])
+    const blocks = [...document.querySelectorAll('.aw-pota-call')]
+    expect(blocks[0].contains(head), 'the combined block comes first').toBe(true)
+    expect(blocks.map((b) => b.querySelector('h4')!.textContent)).toEqual([
+      EN['awards.pota.combined'],
+      'Worked as SE7N',
+      'Worked as SA7LAV',
+    ])
+    expect(within(blocks[0] as HTMLElement).getByText(/54 parks activated/)).toBeTruthy()
+    expect(vi.mocked(getPotaActivator)).toHaveBeenLastCalledWith([])
+    // Untick SA7LAV: it is asked for without it, and that is remembered for the next visit.
+    vi.mocked(getPotaActivator).mockResolvedValue({
+      calls: [{ ...stats, callsign: 'SE7N' }, { ...stats, callsign: 'SA7LAV' }],
+      combined: own([true, false]),
+      parks: [],
+    })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'SA7LAV' }))
+    await waitFor(() => expect(vi.mocked(getPotaActivator)).toHaveBeenLastCalledWith(['SA7LAV']))
+    await waitFor(() => expect((screen.getByRole('checkbox', { name: 'SA7LAV' }) as HTMLInputElement).checked).toBe(false))
+    expect((screen.getByRole('checkbox', { name: 'SE7N' }) as HTMLInputElement).checked).toBe(true)
+    cleanup()
+    render(<PotaActivatorPanel />)
+    await screen.findByText(EN['awards.pota.combined'])
+    expect(vi.mocked(getPotaActivator)).toHaveBeenLastCalledWith(['SA7LAV'])
+    // Ticked back: asked for with every call again.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'SA7LAV' }))
+    await waitFor(() => expect(vi.mocked(getPotaActivator)).toHaveBeenLastCalledWith([]))
+    localStorage.clear()
+  })
+
+  it('shows no combined block while one own call has activations', async () => {
+    vi.mocked(getPotaActivator).mockResolvedValue({ calls: [stats], combined: null, parks: [] })
+    render(<PotaActivatorPanel />)
+    await screen.findByText(/Acadia/)
+    expect(screen.queryByText(EN['awards.pota.combined'])).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
   it('is a station read: an observed summary shows none of it', async () => {
     vi.mocked(getAwards).mockResolvedValue(BASE)
     render(<AwardsView showGamification={false} observation={BASE} />)

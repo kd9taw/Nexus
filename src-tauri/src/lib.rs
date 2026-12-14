@@ -291,8 +291,8 @@ struct LogTallies {
     stats: Arc<Tally<String, propagation::LogStats>>,
     /// The upload health the Settings panel polls.
     upload_health: Arc<Tally<(), tempo_core::logbook::UploadHealth>>,
-    /// The POTA activator standing per callsign.
-    pota_activator: Arc<Tally<(), Vec<tempo_core::pota_awards::ActivatorStats>>>,
+    /// The log's activations the POTA activator standing is counted from.
+    pota_activator: Arc<Tally<(), Vec<tempo_core::logbook::LoggedActivation>>>,
     /// The custom awards' standing, per their definitions.
     custom: Arc<
         Tally<Vec<propagation::custom::CustomAward>, Vec<propagation::custom::CustomAwardProgress>>,
@@ -51523,13 +51523,41 @@ struct MyParkDto {
     activations: u32,
 }
 
+/// One of the operator's own calls in the combined standing, and whether it is counted.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CombinedCallDto {
+    call: String,
+    counted: bool,
+}
+
+/// The operator's own calls counted together (`tempo_core::pota_awards::combined`).
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CombinedActivatorDto {
+    calls: Vec<CombinedCallDto>,
+    stats: ActivatorStatsDto,
+}
+
 /// `get_pota_activator`'s answer.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PotaActivatorDto {
     calls: Vec<ActivatorStatsDto>,
+    /// The own calls together; `None` unless two of them have activations.
+    combined: Option<CombinedActivatorDto>,
     /// Your parks that can be placed: the activation's, then those activated, each once.
     parks: Vec<MyParkDto>,
+}
+
+/// The calls that are the operator's own for the combined POTA standing: the Settings ▸ Station
+/// call and every station profile's, as typed (the fold upper-cases them and takes a `/P` off).
+fn pota_own_calls(settings: &tempo_app::settings::Settings) -> Vec<String> {
+    std::iter::once(&settings.mycall)
+        .chain(settings.station_profiles.iter().map(|p| &p.call))
+        .filter(|c| !c.trim().is_empty())
+        .map(|c| c.trim().to_string())
+        .collect()
 }
 
 fn utc_ymd(day_unix: u64) -> String {
@@ -51554,14 +51582,16 @@ fn park_place(
 }
 
 /// ★ The operator's POTA activator standing — valid activations, parks activated, Repeat
-/// Offender, Kilo and Rover counts per callsign — counted from the log by the activation
-/// counter's own rule (`tempo_core::pota_awards`), and the parks of theirs the map shows. From
-/// the store, off the engine lock; kept until the log changes.
+/// Offender, Kilo and Rover counts per callsign, and their own calls together less the
+/// `leave_out` ones the Awards view unticked — counted from the log by the activation counter's
+/// own rule (`tempo_core::pota_awards`), and the parks of theirs the map shows. From the store,
+/// off the engine lock; kept until the log changes.
 #[tauri::command]
 async fn get_pota_activator(
     state: State<'_, SharedEngine>,
     tallies: State<'_, LogTallies>,
     parks: State<'_, SharedParks>,
+    leave_out: Option<Vec<String>>,
 ) -> Result<PotaActivatorDto, String> {
     let (engine, tallies, parks) = (
         state.inner().clone(),
@@ -51569,38 +51599,54 @@ async fn get_pota_activator(
         parks.inner().clone(),
     );
     log_folds::off_the_runtime(move || {
-        let stats = log_folds::pota_activator_kept(&engine, &tallies)?;
-        let running = engine_lock(&engine)
-            .activation_record()
-            .filter(|a| !a.restored && a.program.eq_ignore_ascii_case("POTA"))
-            .map(|a| (a.refs.clone(), a.grid.clone()));
+        let acts = log_folds::pota_activator_kept(&engine, &tallies)?;
+        let stats = tempo_core::pota_awards::by_callsign(&acts);
+        let (running, own) = {
+            let eng = engine_lock(&engine);
+            let running = eng
+                .activation_record()
+                .filter(|a| !a.restored && a.program.eq_ignore_ascii_case("POTA"))
+                .map(|a| (a.refs.clone(), a.grid.clone()));
+            (running, pota_own_calls(eng.settings()))
+        };
+        let combined = tempo_core::pota_awards::combined(
+            &acts,
+            own.iter().map(String::as_str),
+            leave_out.as_deref().unwrap_or_default(),
+        );
         let dir = parks.lock().unwrap_or_else(|e| e.into_inner());
-        let calls = stats
-            .iter()
-            .map(|s| ActivatorStatsDto {
-                callsign: s.callsign.clone(),
-                activations: s.activations,
-                attempts: s.attempts,
-                qsos: s.qsos,
-                parks_activated: s.parks_activated,
-                next_park_tier: s.next_park_tier(),
-                rover_best: s.rover_best,
-                rover_best_date: s.rover_best_day_unix.map(utc_ymd),
-                rover_days: s.rover_days,
-                parks: s
-                    .parks
-                    .iter()
-                    .map(|p| ParkStandingDto {
-                        reference: p.reference.clone(),
-                        name: dir.lookup(&p.reference).map(|d| d.name).unwrap_or_default(),
-                        activations: p.activations,
-                        attempts: p.attempts,
-                        qsos: p.qsos,
-                        last_date: utc_ymd(p.last_day_unix),
-                    })
-                    .collect(),
-            })
-            .collect();
+        let dto = |s: &tempo_core::pota_awards::ActivatorStats| ActivatorStatsDto {
+            callsign: s.callsign.clone(),
+            activations: s.activations,
+            attempts: s.attempts,
+            qsos: s.qsos,
+            parks_activated: s.parks_activated,
+            next_park_tier: s.next_park_tier(),
+            rover_best: s.rover_best,
+            rover_best_date: s.rover_best_day_unix.map(utc_ymd),
+            rover_days: s.rover_days,
+            parks: s
+                .parks
+                .iter()
+                .map(|p| ParkStandingDto {
+                    reference: p.reference.clone(),
+                    name: dir.lookup(&p.reference).map(|d| d.name).unwrap_or_default(),
+                    activations: p.activations,
+                    attempts: p.attempts,
+                    qsos: p.qsos,
+                    last_date: utc_ymd(p.last_day_unix),
+                })
+                .collect(),
+        };
+        let calls = stats.iter().map(dto).collect();
+        let combined = combined.map(|c| CombinedActivatorDto {
+            calls: c
+                .calls
+                .into_iter()
+                .map(|(call, counted)| CombinedCallDto { call, counted })
+                .collect(),
+            stats: dto(&c.stats),
+        });
         // Valid activations per park, every call together, in the order first seen.
         let mut activated: Vec<(String, u32)> = Vec::new();
         for p in stats.iter().flat_map(|s| s.parks.iter()) {
@@ -51645,7 +51691,11 @@ async fn get_pota_activator(
                 });
             }
         }
-        Ok(PotaActivatorDto { calls, parks: map })
+        Ok(PotaActivatorDto {
+            calls,
+            combined,
+            parks: map,
+        })
     })
     .await
 }
@@ -74673,14 +74723,36 @@ mod tests {
                  <STATION_CALLSIGN:6>KD9TAW<MY_SIG:4>POTA<MY_SIG_INFO:7>US-0001<EOR>\n";
         engine.lock().unwrap().import_adif(&adif);
         let tallies = crate::LogTallies::default();
-        let stats = crate::log_folds::pota_activator_kept(&engine, &tallies).unwrap();
+        let kept = crate::log_folds::pota_activator_kept(&engine, &tallies).unwrap();
+        let stats = tempo_core::pota_awards::by_callsign(&kept);
         assert_eq!(stats.len(), 1);
         assert_eq!(stats[0].callsign.as_deref(), Some("KD9TAW"));
         assert_eq!((stats[0].activations, stats[0].qsos), (1, 10));
         let again = crate::log_folds::pota_activator_kept(&engine, &tallies).unwrap();
         assert!(
-            std::sync::Arc::ptr_eq(&stats, &again),
+            std::sync::Arc::ptr_eq(&kept, &again),
             "kept while the log is unchanged"
+        );
+    }
+
+    /// ★ The calls combined as the operator's own, with nothing configured for it: the Settings
+    /// ▸ Station call and every station profile's, blanks skipped.
+    #[test]
+    fn the_own_pota_calls_are_the_station_call_and_every_profiles() {
+        let s = tempo_app::settings::Settings {
+            mycall: "SE7N".into(),
+            station_profiles: ["SE7N", "SA7LAV/P", " ", "SK7CLUB"]
+                .iter()
+                .map(|c| tempo_app::settings::StationProfile {
+                    call: c.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        assert_eq!(
+            crate::pota_own_calls(&s),
+            ["SE7N", "SE7N", "SA7LAV/P", "SK7CLUB"]
         );
     }
 

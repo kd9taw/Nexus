@@ -20,6 +20,20 @@
 //! `KD9TAW/M` or any other suffix stays a call of its own. The activations are folded for this by
 //! [`add`]; the per-activation export still keeps a file per call as signed.
 //!
+//! # Your calls together
+//!
+//! pota.app lets an operator link the calls they have held (an upgrade, a special-event call) into
+//! one account, and shows the account's achievements over all of them. [`combined`] is that view:
+//! the standing of the operator's own calls counted as one, beside the per-call standings, never in
+//! place of them. **Validity stays per call** — an activation is still a park × UTC day × call with
+//! ten distinct contacts under that one call, so six under one call and six under another at one
+//! park on one day stay two short activations. What is counted across the calls is what is built
+//! from valid activations: the activations themselves (summed), the parks activated (a park counts
+//! once, under whichever call), each park's Repeat Offender count (summed), Kilo's contacts and the
+//! Rover days (a day's valid parks under every call). Two valid activations of one park on one day
+//! under two calls count as two, as the per-call standings already do; whether pota.app folds that
+//! rare case into one is not documented.
+//!
 //! # The achievements, as POTA defines them
 //!
 //! From docs.pota.app/docs/achievements.html and docs.pota.app/docs/rules.html, read 2026-10-25:
@@ -149,6 +163,55 @@ pub fn by_callsign(activations: &[LoggedActivation]) -> Vec<ActivatorStats> {
             .then_with(|| a.callsign.cmp(&b.callsign))
     });
     out
+}
+
+/// The operator's own calls counted as one ([module docs](self#your-calls-together)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Combined {
+    /// The own calls with POTA activations in the log, in [`by_callsign`]'s order, each with
+    /// whether it is counted (`false` = the operator left it out).
+    pub calls: Vec<(String, bool)>,
+    /// The counted calls' standing together; `callsign` is `None`.
+    pub stats: ActivatorStats,
+}
+
+/// ★ The standing of the operator's `own` calls together, leaving out `left_out` — `None` unless
+/// at least two of the own calls have POTA activations in the log (the per-call standing already
+/// says everything for one). Calls are compared as the log keys them: upper case, a portable `/P`
+/// taken off ([`without_portable_p`]).
+pub fn combined<'a>(
+    activations: &[LoggedActivation],
+    own: impl IntoIterator<Item = &'a str>,
+    left_out: &[String],
+) -> Option<Combined> {
+    let key = |c: &str| without_portable_p(c.to_ascii_uppercase());
+    let own: HashSet<String> = own.into_iter().map(key).collect();
+    let left_out: HashSet<String> = left_out.iter().map(|c| key(c)).collect();
+    let calls: Vec<(String, bool)> = by_callsign(activations)
+        .into_iter()
+        .filter_map(|s| s.callsign)
+        .filter(|c| own.contains(c))
+        .map(|c| {
+            let counted = !left_out.contains(&c);
+            (c, counted)
+        })
+        .collect();
+    if calls.len() < 2 {
+        return None;
+    }
+    let counted: Vec<&LoggedActivation> = activations
+        .iter()
+        .filter(|a| is_pota(a))
+        .filter(|a| {
+            a.callsign
+                .as_ref()
+                .is_some_and(|c| calls.iter().any(|(k, on)| *on && k == c))
+        })
+        .collect();
+    Some(Combined {
+        stats: one_call(None, &counted),
+        calls,
+    })
 }
 
 fn one_call(callsign: Option<String>, acts: &[&LoggedActivation]) -> ActivatorStats {
@@ -395,6 +458,150 @@ mod tests {
         let s = &by_callsign(&[sota, bare, odd])[0];
         assert_eq!(s.activations, 1);
         assert_eq!(s.parks[0].reference, "US-0001");
+    }
+
+    /// `n` distinct contacts from `park` under `call` on the `k`-th day of a synthetic 2025
+    /// calendar of 28-day months — enough distinct dates for a long activation history.
+    fn on_day(park: &str, k: u32, call: &str, n: usize) -> String {
+        let date = format!("2025{:02}{:02}", k / 28 + 1, k % 28 + 1);
+        (0..n)
+            .map(|i| {
+                let worked = format!("K{i}AA");
+                format!(
+                    "<CALL:{}>{worked}<BAND:3>20m<MODE:3>SSB<QSO_DATE:8>{date}<TIME_ON:6>1200{:02}\
+                     <STATION_CALLSIGN:{}>{call}<MY_SIG:4>POTA<MY_SIG_INFO:{}>{park}<EOR>\n",
+                    worked.len(),
+                    i % 60,
+                    call.len(),
+                    park.len(),
+                )
+            })
+            .collect()
+    }
+
+    /// The log's activations, through [`add`] in log order.
+    fn activations_of(adif: &str) -> Vec<LoggedActivation> {
+        let mut found = Activations::default();
+        for r in parse_adif(adif) {
+            add(&mut found, &r);
+        }
+        found.finish()
+    }
+
+    /// ★ The reporter's numbers, from a synthetic log: SE7N alone has 53 parks and 67 valid
+    /// activations; SA7LAV (some of it signed SA7LAV/P) has two, one at a park SE7N also
+    /// activated and one at SE-0113, which only SA7LAV has. Together: 54 parks, 69 activations,
+    /// the next parks award at 75 — and the per-call standings are what they were.
+    #[test]
+    fn own_calls_together_match_the_linked_account_numbers() {
+        let mut adif = adif_header();
+        for k in 0..53 {
+            adif += &on_day(&format!("SE-{:04}", k + 1), k, "SE7N", 10);
+        }
+        for k in 0..14 {
+            adif += &on_day(&format!("SE-{:04}", k + 1), 53 + k, "SE7N", 12);
+        }
+        adif += &on_day("SE-0113", 70, "SA7LAV/P", 10);
+        adif += &on_day("SE-0001", 71, "SA7LAV", 11);
+        let acts = activations_of(&adif);
+        let per_call = by_callsign(&acts);
+        let of = |call: &str| {
+            per_call
+                .iter()
+                .find(|s| s.callsign.as_deref() == Some(call))
+        };
+        let se7n = of("SE7N").unwrap();
+        assert_eq!((se7n.parks_activated, se7n.activations), (53, 67));
+        let lav = of("SA7LAV").unwrap();
+        assert_eq!((lav.parks_activated, lav.activations), (2, 2));
+
+        let c = combined(&acts, ["SE7N", "SA7LAV"], &[]).expect("two own calls with activations");
+        assert_eq!(
+            c.calls,
+            vec![("SE7N".to_string(), true), ("SA7LAV".to_string(), true)]
+        );
+        let s = &c.stats;
+        assert_eq!(s.callsign, None);
+        assert_eq!((s.parks_activated, s.activations, s.attempts), (54, 69, 0));
+        assert_eq!(s.next_park_tier(), Some(75));
+        let se1 = s.parks.iter().find(|p| p.reference == "SE-0001").unwrap();
+        assert_eq!(
+            se1.activations, 3,
+            "Repeat Offender sums the calls' activations of a park"
+        );
+        assert_eq!(se1.qsos, 10 + 12 + 11, "Kilo sums their contacts");
+        assert_eq!(s.parks[0].reference, "SE-0001", "most activations first");
+    }
+
+    /// Validity stays per call: six under one call and six under another at one park on one day
+    /// are two short activations together too, never one valid one.
+    #[test]
+    fn own_calls_together_never_add_up_to_a_valid_activation() {
+        let acts = [
+            act("US-0001", 0, Some("W1A"), 6),
+            act("US-0001", 0, Some("W1B"), 6),
+        ];
+        let s = combined(&acts, ["W1A", "W1B"], &[]).unwrap().stats;
+        assert_eq!((s.activations, s.attempts, s.parks_activated), (0, 2, 0));
+        assert_eq!(s.qsos, 12);
+    }
+
+    /// Rover counts a day's valid parks under every own call: three under one and two under the
+    /// other on one day are a Warthog day together, though neither call has one alone.
+    #[test]
+    fn own_calls_together_count_a_days_parks_across_calls() {
+        let mut acts: Vec<LoggedActivation> = (0..3)
+            .map(|k| act(&format!("US-000{k}"), 0, Some("W1A"), 10))
+            .collect();
+        acts.extend((3..5).map(|k| act(&format!("US-000{k}"), 0, Some("W1B"), 10)));
+        let s = combined(&acts, ["W1A", "W1B"], &[]).unwrap().stats;
+        assert_eq!((s.rover_best, s.rover_best_day_unix), (5, Some(D0)));
+        assert_eq!(s.rover_days, [1, 0, 0, 0, 0, 0]);
+        assert!(by_callsign(&acts).iter().all(|c| c.rover_days == [0; 6]));
+    }
+
+    /// Only own calls are combined, and only once two of them have activations: another
+    /// station's call in the log is never counted, and one own call alone has nothing to add.
+    #[test]
+    fn own_calls_together_need_two_own_calls_with_activations() {
+        let acts = [
+            act("US-0001", 0, Some("W1A"), 10),
+            act("US-0002", 0, Some("K9ZZ"), 10),
+        ];
+        assert_eq!(combined(&acts, ["W1A", "W1B"], &[]), None, "W1B has none");
+        let acts = [
+            act("US-0001", 0, Some("W1A"), 10),
+            act("US-0002", 0, Some("W1B"), 10),
+            act("US-0003", 0, Some("K9ZZ"), 10),
+        ];
+        // Own calls as Settings spells them: any case, a portable /P.
+        let c = combined(&acts, ["w1a", "W1B/P"], &[]).unwrap();
+        assert_eq!(c.stats.activations, 2, "K9ZZ is not an own call");
+        assert_eq!(c.calls.len(), 2);
+    }
+
+    /// A call left out (a club call set up as a profile) is listed unticked and not counted; the
+    /// block stays while two own calls have activations, so it can be ticked back.
+    #[test]
+    fn an_own_call_left_out_is_listed_and_not_counted() {
+        let acts = [
+            act("US-0001", 0, Some("W1A"), 10),
+            act("US-0002", 1, Some("W1B"), 10),
+            act("US-0003", 2, Some("W1CLUB"), 10),
+            act("US-0004", 3, Some("W1CLUB"), 10),
+        ];
+        let c = combined(&acts, ["W1A", "W1B", "W1CLUB"], &["w1club/P".into()]).unwrap();
+        assert_eq!(c.stats.activations, 2);
+        assert_eq!(c.stats.parks_activated, 2);
+        assert!(c.calls.contains(&("W1CLUB".to_string(), false)));
+        assert!(c.calls.contains(&("W1A".to_string(), true)));
+        let c = combined(
+            &acts,
+            ["W1A", "W1B", "W1CLUB"],
+            &["W1A".into(), "W1B".into()],
+        )
+        .unwrap();
+        assert_eq!(c.stats.activations, 2, "W1CLUB alone, still shown");
     }
 
     #[test]
