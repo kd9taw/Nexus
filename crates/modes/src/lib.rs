@@ -40,8 +40,14 @@ pub use ft2::{BAUD as FT2_TONE_SPACING_HZ, NTONES as FT2_NTONES};
 
 /// MSK144's symbol rate (Bd) and the audio centre it always keys on (Hz), and the band a Q65
 /// period and submode occupies (Hz), so the licence gate can judge them without naming the modem
-/// crates.
-pub use msk144::{BAUD as MSK144_BAUD, TX_CENTRE_HZ as MSK144_TX_CENTRE_HZ};
+/// crates. MSK144's F Tol values, its receive-centre range and the band an F Tol stands for
+/// ride along for the engine's F Tol control.
+pub use msk144::{
+    ftol_window as msk144_ftol_window, BAUD as MSK144_BAUD,
+    FTOL_DEFAULT_HZ as MSK144_FTOL_DEFAULT_HZ, FTOL_VALUES_HZ as MSK144_FTOL_VALUES_HZ,
+    RX_CENTRE_MAX_HZ as MSK144_RX_CENTRE_MAX_HZ, RX_CENTRE_MIN_HZ as MSK144_RX_CENTRE_MIN_HZ,
+    TX_CENTRE_HZ as MSK144_TX_CENTRE_HZ,
+};
 pub use q65::bandwidth_hz as q65_bandwidth_hz;
 
 #[cfg(test)]

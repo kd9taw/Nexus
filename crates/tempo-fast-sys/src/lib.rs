@@ -1164,6 +1164,7 @@ extern "C" {
         mycall: *const c_char,
         hiscall: *const c_char,
         nfqso: c_int,
+        ntol: c_int, // F Tol, Hz: 20..=500; anything else ⇒ WSJT-X's default 50
         out: *mut Msk144DecodeT,
         max_out: c_int,
     ) -> c_int;

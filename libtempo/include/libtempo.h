@@ -709,11 +709,14 @@ typedef struct {
  *   iwave      : ntrperiod*12000 int16 audio samples @ 12 kHz
  *   ntrperiod  : 5, 10, 15 or 30 (s). Anything else returns -1.
  *   nutc       : per-period label; MUST DIFFER between periods (see above)
- *   nfa, nfb   : search band edges (Hz). MSK144 searches a centre +/- tolerance
- *                rather than a range, so both are derived from what is asked for.
+ *   nfa, nfb   : accepted for ABI uniformity and unused. MSK144 searches a
+ *                centre +/- tolerance rather than a range: nfqso and ntol.
  *   ndepth     : 1..3 (3 = deepest; <=0 defaults to 3)
  *   mycall/hiscall : NUL/space-terminated callsigns (may be "")
- *   nfqso      : QSO/RX audio freq (Hz). 0 / out of [nfa,nfb] = band mid
+ *   nfqso      : QSO/RX audio freq (Hz), honoured inside 1400..1600; anything
+ *                else (including 0) = the mode's own 1500 Hz centre
+ *   ntol       : F Tol (Hz), how far either side of nfqso to look, honoured
+ *                inside 20..500; anything else (including 0) = 50
  *   out        : caller array of msk144_decode_t (capacity max_out)
  *   max_out    : capacity of out
  *
@@ -727,7 +730,7 @@ int msk144_decode_frame(const int16_t *iwave /*[ntrperiod*12000]*/,
                         int ntrperiod, int nutc,
                         int nfa, int nfb, int ndepth,
                         const char *mycall, const char *hiscall,
-                        int nfqso,
+                        int nfqso, int ntol,
                         msk144_decode_t *out, int max_out);
 
 /*===========================================================================

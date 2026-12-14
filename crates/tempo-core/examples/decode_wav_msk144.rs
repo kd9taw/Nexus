@@ -15,6 +15,9 @@
 //!     constant nutc would silently drop every repeat after the first. The Mode
 //!     layer derives nutc from `frame_time_ms`, so this steps it per file — get
 //!     that wrong and a ladder reads as a decoder that stops working.
+//!   * `--ftol` is WSJT-X's F Tol (20..500 Hz, default 50) and `--rx` its Rx frequency
+//!     (1400..1600, default 1500): the decoder looks F Tol either side of Rx. A recording
+//!     that decodes at `--ftol 200` and not at the default holds a signal off frequency.
 //!   * The decode type is printed (`&` single-ping, `^` long average, plain
 //!     frame-averaged), because on meteor scatter WHICH kind of decode you got is
 //!     operationally meaningful.
@@ -53,6 +56,8 @@ fn decode_file(
     kind: ModeKind,
     period_s: usize,
     file_index: usize,
+    rx_hz: i32,
+    ftol_hz: i32,
 ) -> Result<usize, String> {
     let (samples, sr) = read_wav_i16(path).map_err(|e| e.to_string())?;
     let f: Vec<f32> = samples.iter().map(|&s| s as f32 / 32768.0).collect();
@@ -79,15 +84,17 @@ fn decode_file(
         // Distinct per (file, slot) — see the banner. The Mode layer turns
         // frame_time_ms into mskrtd's nutc, and a repeated value suppresses decodes.
         let frame_time_ms = ((file_index * n_slots + slot) as i64) * (period_s as i64) * 1000;
+        // The band IS the F Tol window in MSK144 (`Msk144Mode::decode_frame`).
+        let (nfa, nfb) = modes::msk144_ftol_window(rx_hz, ftol_hz);
         let req = DecodeRequest {
             iwave: &frame,
-            nfa: 200,
-            nfb: 2900,
+            nfa,
+            nfb,
             ndepth: 3,
             mycall: "",
             hiscall: "",
             nqso_progress: 0,
-            nfqso: 1500,
+            nfqso: rx_hz,
             nftx: 1500,
             frame_time_ms,
             ap: true, // stock (FT8/FT4 AP controls; inert for MSK144)
@@ -120,6 +127,8 @@ fn decode_file(
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut period_s: u16 = 15;
+    let mut rx_hz: i32 = modes::MSK144_TX_CENTRE_HZ as i32;
+    let mut ftol_hz: i32 = modes::MSK144_FTOL_DEFAULT_HZ;
     let mut files: Vec<String> = Vec::new();
 
     let mut it = argv.iter();
@@ -132,12 +141,33 @@ fn main() {
                     std::process::exit(2);
                 }
             },
+            "--ftol" => match it.next().and_then(|v| v.parse::<i32>().ok()) {
+                Some(v) if modes::MSK144_FTOL_VALUES_HZ.contains(&v) => ftol_hz = v,
+                _ => {
+                    eprintln!("--ftol needs one of {:?}", modes::MSK144_FTOL_VALUES_HZ);
+                    std::process::exit(2);
+                }
+            },
+            "--rx" => match it.next().and_then(|v| v.parse::<i32>().ok()) {
+                Some(v)
+                    if (modes::MSK144_RX_CENTRE_MIN_HZ..=modes::MSK144_RX_CENTRE_MAX_HZ)
+                        .contains(&v) =>
+                {
+                    rx_hz = v
+                }
+                _ => {
+                    eprintln!("--rx needs a frequency in 1400..1600");
+                    std::process::exit(2);
+                }
+            },
             other => files.push(other.to_string()),
         }
     }
 
     if files.is_empty() {
-        eprintln!("usage: decode_wav_msk144 [--period 5|10|15|30] FILE.wav [...]");
+        eprintln!(
+            "usage: decode_wav_msk144 [--period 5|10|15|30] [--ftol HZ] [--rx HZ] FILE.wav [...]"
+        );
         std::process::exit(2);
     }
     if !ModeKind::MSK144_PERIODS.contains(&period_s) {
@@ -147,14 +177,16 @@ fn main() {
 
     let kind = ModeKind::Msk144 { period_s };
     eprintln!(
-        "# mode: {} (blind, ndepth 3, 200-2900 Hz, {} s period, {} samples/frame)",
+        "# mode: {} (blind, ndepth 3, Rx {} Hz, F Tol {} Hz, {} s period, {} samples/frame)",
         kind.as_str(),
+        rx_hz,
+        ftol_hz,
         period_s,
         kind.frame_samples()
     );
     for (i, path) in files.iter().enumerate() {
         eprintln!("# file: {path}");
-        match decode_file(path, kind, period_s as usize, i) {
+        match decode_file(path, kind, period_s as usize, i, rx_hz, ftol_hz) {
             Ok(n) => eprintln!("# {path}: {n} decode(s)"),
             Err(e) => eprintln!("# {path}: ERROR {e}"),
         }

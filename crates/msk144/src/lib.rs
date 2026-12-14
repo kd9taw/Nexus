@@ -64,6 +64,47 @@ pub const SAMPLE_RATE: f32 = 12_000.0;
 /// tone spacing, putting the tones at 1000 and 2000 Hz — a 1500 Hz centre.
 pub const TX_CENTRE_HZ: f32 = 1500.0;
 
+/// WSJT-X's F Tol default for MSK144, in Hz: `Ftol_MSK144` reads back as 50 when nothing is
+/// saved (WSJT-X 3.0.2 `widgets/mainwindow.cpp:11487`).
+pub const FTOL_DEFAULT_HZ: i32 = 50;
+
+/// The F Tol values WSJT-X offers in MSK144, in Hz (WSJT-X 3.0.2 `widgets/mainwindow.cpp:11513`,
+/// `ui->sbFtol->values ({20, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500})`).
+///
+/// F Tol is how far from the receive centre the decoder looks for a signal: `mskrtd` hands it
+/// to `msk144spd` and `msk144sync` as `ntol` (`mskrtd.f90:127`, `:154`). It is a frequency-ERROR
+/// budget (a rig a little off, RIT left on, a test transmitter not at 1500 Hz), not a band to
+/// search: the widest value looks 500 Hz either side of the centre and no further.
+pub const FTOL_VALUES_HZ: [i32; 11] = [20, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500];
+
+/// The receive centre WSJT-X allows in MSK144, in Hz: its Rx spin box is held to 1400..1600 on
+/// entering the mode (WSJT-X 3.0.2 `widgets/mainwindow.cpp:11494-11495`).
+pub const RX_CENTRE_MIN_HZ: i32 = 1400;
+/// See [`RX_CENTRE_MIN_HZ`].
+pub const RX_CENTRE_MAX_HZ: i32 = 1600;
+
+/// The audio window an F Tol stands for around a receive centre: `centre - F Tol ..= centre +
+/// F Tol`. The inverse is [`ftol_of_window`]; a caller that speaks in band edges (the `Mode`
+/// trait's `nfa`/`nfb`) carries F Tol to the decoder as this window.
+pub fn ftol_window(centre_hz: i32, ftol_hz: i32) -> (i32, i32) {
+    (centre_hz - ftol_hz, centre_hz + ftol_hz)
+}
+
+/// The F Tol a band `nfa..=nfb` stands for: half its width when that is one WSJT-X's control
+/// can hold (20..=500 Hz), else [`FTOL_DEFAULT_HZ`].
+///
+/// The fallback is what keeps a caller's ordinary passband from widening the search. Half of
+/// 200..2900 is 1350 Hz, which cost 2.55 s per 15 s period and would report a signal a
+/// kilohertz off frequency (see the note in `msk144_cabi.f90`); it reads as the default here.
+pub fn ftol_of_window(nfa: i32, nfb: i32) -> i32 {
+    let half = (nfb - nfa) / 2;
+    if (FTOL_VALUES_HZ[0]..=FTOL_VALUES_HZ[FTOL_VALUES_HZ.len() - 1]).contains(&half) {
+        half
+    } else {
+        FTOL_DEFAULT_HZ
+    }
+}
+
 /// Tone separation in Hz: `BAUD/2` = 1000. Not a free parameter — an index of 0.5
 /// is what makes this minimum-shift keying rather than arbitrary FSK.
 pub const TONE_SPACING_HZ: f32 = BAUD / 2.0;
@@ -257,13 +298,14 @@ const MAX_DECODES: usize = 100;
 /// `nfa..=nfb` is **accepted for ABI uniformity and otherwise ignored.** MSK144
 /// does not search a band: the signal is 1000 Hz wide and always centred on
 /// [`TX_CENTRE_HZ`] — [`gen_wave`] ignores `f0` for the same reason — so the
-/// decoder pins that centre and searches only WSJT-X's ±50 Hz frequency-error
-/// budget (`Ftol_MSK144`, mainwindow.cpp:1444). Sizing the tolerance from the
-/// passband instead cost 2.55 s per 15 s period and would accept a signal a
-/// kilohertz off frequency; see the note in `msk144_cabi.f90`.
+/// decoder looks only `ftol_hz` either side of the receive centre.
 ///
 /// `nfqso` is the QSO/RX audio frequency, honoured only inside upstream's
 /// 1400..1600 clamp; anything else (including 0) falls back to the fixed centre.
+///
+/// `ftol_hz` is WSJT-X's F Tol, the frequency-error budget around `nfqso`
+/// ([`FTOL_VALUES_HZ`], default [`FTOL_DEFAULT_HZ`]). The C ABI honours 20..=500 and
+/// reads anything else as the default.
 ///
 /// # Panics
 /// Panics if `iwave.len() < nmax(period_s)` or `period_s` is unsupported. These are
@@ -280,6 +322,7 @@ pub fn decode_frame(
     mycall: &str,
     hiscall: &str,
     nfqso: i32,
+    ftol_hz: i32,
 ) -> Vec<Decode> {
     assert!(
         period_supported(period_s),
@@ -314,6 +357,7 @@ pub fn decode_frame(
                 myc.as_ptr(),
                 hisc.as_ptr(),
                 nfqso,
+                ftol_hz,
                 out.as_mut_ptr(),
                 out.len() as i32,
             )
@@ -524,7 +568,7 @@ mod tests {
                     iwave[i] = (v * 8000.0) as i16;
                 }
             }
-            let d = decode_frame(&iwave, p, 0, 300, 2700, 3, "", "", 1500);
+            let d = decode_frame(&iwave, p, 0, 300, 2700, 3, "", "", 1500, FTOL_DEFAULT_HZ);
             assert!(
                 d.iter().any(|r| r.message.trim() == MSG),
                 "MSK144-{p} did not decode its own transmission: {:?}",
@@ -565,7 +609,7 @@ mod tests {
         // a station 1000 Hz from the centre is not an MSK144 contact, and WSJT-X
         // would never report it.
         let iwave = one_period_at("K1ABC W9XYZ EN37", 15, 2500.0);
-        let d = decode_frame(&iwave, 15, 0, 200, 2900, 3, "", "", 1500);
+        let d = decode_frame(&iwave, 15, 0, 200, 2900, 3, "", "", 1500, FTOL_DEFAULT_HZ);
         assert!(
             !d.iter().any(|r| r.message.trim() == "K1ABC W9XYZ EN37"),
             "a signal 1000 Hz off the MSK144 centre was reported as a decode: {:?}",
@@ -583,13 +627,96 @@ mod tests {
         const MSG: &str = "K1ABC W9XYZ EN37";
         let iwave = one_period_at(MSG, 15, TX_CENTRE_HZ);
         for nfqso in [0, 700, 1200, 1500, 2500] {
-            let d = decode_frame(&iwave, 15, 0, 200, 2900, 3, "", "", nfqso);
+            let d = decode_frame(&iwave, 15, 0, 200, 2900, 3, "", "", nfqso, FTOL_DEFAULT_HZ);
             assert!(
                 d.iter().any(|r| r.message.trim() == MSG),
                 "an RX offset of {nfqso} Hz lost a signal on the MSK144 centre: {:?}",
                 d.iter().map(|r| r.message.trim()).collect::<Vec<_>>()
             );
         }
+    }
+
+    /// Whether `MSG` is among what a 15 s period decodes to at this centre and F Tol.
+    fn heard_at(iwave: &[i16], nutc: i32, nfqso: i32, ftol_hz: i32) -> bool {
+        const MSG: &str = "K1ABC W9XYZ EN37";
+        decode_frame(iwave, 15, nutc, 200, 2900, 3, "", "", nfqso, ftol_hz)
+            .iter()
+            .any(|r| r.message.trim() == MSG)
+    }
+
+    #[test]
+    fn f_tol_decides_whether_a_signal_off_the_centre_decodes() {
+        // ⭐ F TOL IS THE OPERATOR'S, AS IN WSJT-X. A station 120 Hz from the receive centre
+        // (RIT left on, a rig a little off, a test transmitter not at 1500 Hz) is outside the
+        // default ±50 Hz and inside ±200 Hz: WSJT-X 3.0.2 decodes it at F Tol 200 and not at
+        // 50, and so must this. Before F Tol was a control the search was fixed at 50 and
+        // nothing an operator could do brought such a signal in.
+        let off = one_period_at("K1ABC W9XYZ EN37", 15, TX_CENTRE_HZ + 120.0);
+        assert!(
+            !heard_at(&off, 1, 1500, 50),
+            "a signal 120 Hz off the centre decoded at F Tol 50"
+        );
+        assert!(
+            heard_at(&off, 2, 1500, 200),
+            "a signal 120 Hz off the centre did not decode at F Tol 200"
+        );
+        // The other direction, and the widest value: 400 Hz below, heard at 500 only.
+        let low = one_period_at("K1ABC W9XYZ EN37", 15, TX_CENTRE_HZ - 400.0);
+        assert!(!heard_at(&low, 3, 1500, 200), "400 Hz off decoded at 200");
+        assert!(heard_at(&low, 4, 1500, 500), "400 Hz off not heard at 500");
+    }
+
+    #[test]
+    fn an_f_tol_the_control_cannot_hold_reads_as_the_default() {
+        // The C ABI's own guard: 0, a negative value and one past WSJT-X's widest are all the
+        // default 50, never a wider search. 1350 is half the ordinary 200..2900 passband, the
+        // value that once made a decode take 2.55 s and report signals a kilohertz off.
+        let off = one_period_at("K1ABC W9XYZ EN37", 15, TX_CENTRE_HZ + 120.0);
+        for (i, bad) in [0, -200, 501, 1350].into_iter().enumerate() {
+            assert!(
+                !heard_at(&off, 10 + i as i32, 1500, bad),
+                "F Tol {bad} widened the search past the default"
+            );
+        }
+        let on = one_period_at("K1ABC W9XYZ EN37", 15, TX_CENTRE_HZ);
+        for (i, bad) in [0, -200, 501, 1350].into_iter().enumerate() {
+            assert!(
+                heard_at(&on, 20 + i as i32, 1500, bad),
+                "F Tol {bad} lost a signal on the centre"
+            );
+        }
+    }
+
+    #[test]
+    fn the_receive_centre_moves_the_f_tol_window() {
+        // WSJT-X's Rx box runs 1400..1600 in MSK144 and the search is centred on it
+        // (`mskrtd.f90:82`, `fc=nrxfreq`). A signal at 1580 is outside 1500 ± 50 and inside
+        // 1580 ± 50.
+        let at_1580 = one_period_at("K1ABC W9XYZ EN37", 15, 1580.0);
+        assert!(
+            !heard_at(&at_1580, 30, 1500, 50),
+            "1580 heard from 1500 ± 50"
+        );
+        assert!(
+            heard_at(&at_1580, 31, 1580, 50),
+            "1580 not heard at 1580 ± 50"
+        );
+    }
+
+    #[test]
+    fn a_band_stands_for_an_f_tol_only_when_the_control_could_hold_it() {
+        for ftol in FTOL_VALUES_HZ {
+            let (nfa, nfb) = ftol_window(1500, ftol);
+            assert_eq!(ftol_of_window(nfa, nfb), ftol);
+            let (nfa, nfb) = ftol_window(1420, ftol);
+            assert_eq!(ftol_of_window(nfa, nfb), ftol);
+        }
+        assert!(FTOL_VALUES_HZ.contains(&FTOL_DEFAULT_HZ));
+        // An ordinary passband, a collapsed one and a reversed one are the default.
+        assert_eq!(ftol_of_window(200, 2900), FTOL_DEFAULT_HZ);
+        assert_eq!(ftol_of_window(300, 2700), FTOL_DEFAULT_HZ);
+        assert_eq!(ftol_of_window(1500, 1500), FTOL_DEFAULT_HZ);
+        assert_eq!(ftol_of_window(2900, 200), FTOL_DEFAULT_HZ);
     }
 
     #[test]
@@ -610,14 +737,14 @@ mod tests {
     #[should_panic(expected = "not supported")]
     fn decoding_at_an_unsupported_period_panics() {
         let iwave = vec![0i16; nmax(15)];
-        let _ = decode_frame(&iwave, 60, 1, 200, 2900, 3, "", "", 1500);
+        let _ = decode_frame(&iwave, 60, 1, 200, 2900, 3, "", "", 1500, FTOL_DEFAULT_HZ);
     }
 
     #[test]
     #[should_panic(expected = "samples for a 30s period")]
     fn a_buffer_sized_for_the_wrong_period_panics() {
         let iwave = vec![0i16; nmax(15)];
-        let _ = decode_frame(&iwave, 30, 1, 200, 2900, 3, "", "", 1500);
+        let _ = decode_frame(&iwave, 30, 1, 200, 2900, 3, "", "", 1500, FTOL_DEFAULT_HZ);
     }
 
     #[test]
@@ -625,7 +752,18 @@ mod tests {
     #[should_panic(expected = "six-digit UTC field")]
     fn a_label_of_seven_digits_panics_in_a_debug_build() {
         let iwave = vec![0i16; nmax(15)];
-        let _ = decode_frame(&iwave, 15, 1_000_000, 200, 2900, 3, "", "", 1500);
+        let _ = decode_frame(
+            &iwave,
+            15,
+            1_000_000,
+            200,
+            2900,
+            3,
+            "",
+            "",
+            1500,
+            FTOL_DEFAULT_HZ,
+        );
     }
 
     #[test]
@@ -651,6 +789,7 @@ mod tests {
                 "KD9TAW",
                 "W1AW",
                 1500,
+                FTOL_DEFAULT_HZ,
             );
             assert!(d.is_empty(), "MSK144-{p} decoded {} from noise", d.len());
         }
