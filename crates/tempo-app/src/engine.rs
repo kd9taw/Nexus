@@ -93536,4 +93536,78 @@ mod rst_sent_carry_tests {
         );
         assert_eq!(rst_sent(&e, "MI7JQH").as_deref(), Some("-06"));
     }
+
+    /// (5) The newest report wins: the run gave up on F4LZZ with our -12 set aside, F4LZZ's grid
+    /// is clicked again and our -20 goes out twice, the operator halts, and F4LZZ's R-report is
+    /// clicked. The live contact's -20, the report last sent, is logged, never the set-aside -12.
+    #[test]
+    fn the_live_report_wins_over_the_one_the_give_up_set_aside() {
+        let mut e = ft8();
+        e.set_mode("qso-run").unwrap();
+        e.poll_tx(0); // our CQ
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+        for slot in [2u64, 4, 6] {
+            e.poll_tx(slot); // our -12, unanswered
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        e.poll_tx(8); // the run gave up: CQ
+        assert!(
+            e.stalled_qso
+                .as_ref()
+                .is_some_and(|st| st.dxcall == "F4LZZ" && st.tx_report == Some(-12)),
+            "control: F4LZZ's contact is set aside with our -12"
+        );
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -20)], 9);
+        e.call_station_ctx(
+            "F4LZZ",
+            None,
+            Some("SA7LAV F4LZZ JN03"),
+            Some(-20),
+            Some(672.0),
+        )
+        .expect("the click works F4LZZ again");
+        for slot in [9u64, 11] {
+            e.poll_tx(slot); // our -20, unanswered
+            e.ingest_decodes_for_test(&[], slot + 2);
+        }
+        e.halt_tx();
+        assert!(
+            e.stalled_qso
+                .as_ref()
+                .is_some_and(|st| st.dxcall == "F4LZZ" && st.tx_report == Some(-12)),
+            "control: the set-aside -12 is still there when the R-report is clicked"
+        );
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-07", -20)], 13);
+        e.call_station_ctx(
+            "F4LZZ",
+            None,
+            Some("SA7LAV F4LZZ R-07"),
+            Some(-20),
+            Some(672.0),
+        )
+        .expect("the click arms the RR73");
+        for slot in [13u64, 15] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        assert_eq!(
+            overs(&e),
+            [
+                "CQ SA7LAV JO76",
+                "F4LZZ SA7LAV -12",
+                "F4LZZ SA7LAV -12",
+                "F4LZZ SA7LAV -12",
+                "CQ SA7LAV JO76",
+                "F4LZZ SA7LAV -20",
+                "F4LZZ SA7LAV -20",
+                "F4LZZ SA7LAV RR73"
+            ],
+            "the overs on the air"
+        );
+        assert_eq!(
+            rst_sent(&e, "F4LZZ").as_deref(),
+            Some("-20"),
+            "the report last sent, not the set-aside -12"
+        );
+    }
 }
