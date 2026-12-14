@@ -1690,10 +1690,10 @@ export const EN = {
     "Nexus could not open your file manager. The file is at {{path}}. Log in on POTA's page and drop it there, or choose it. Nothing has gone to POTA yet.",
 
   'logbook.lotw.upload.label': 'Upload to LoTW',
-  // The summary line's signpost while LoTW is not set up: a link (the <a> marker) to LoTW's own
-  // group in Settings. Short on purpose: it shares one line with the counts and the QSL key, and a
-  // sentence there wrapped the line in German and Russian at 1366 px.
-  'logbook.lotw.setup': '<a>Set up LoTW</a>',
+  // While LoTW is not set up, the upload button's face: it opens LoTW's own group in Settings.
+  // Short on purpose: it stands in the toolbar in the upload label's place, and the toolbar has no
+  // room to spare at 1366 px in most languages at the larger text sizes.
+  'logbook.lotw.setup': 'Set up LoTW',
   'logbook.lotw.setup.title': 'LoTW is not set up yet. This opens the LoTW settings: your LoTW login to download confirmations, and your TQSL Station Location to upload.',
   'logbook.lotw.upload.labelCount': 'Upload to LoTW ({{count}})',
   'logbook.lotw.upload.busy': 'Uploading…',
@@ -3482,10 +3482,10 @@ export const EN = {
   // do the POTA/SOTA filter chips: those are the programmes' own names.
   'needed.title': 'Needed now',
   'needed.countFiltered': 'of {{count}}',
-  'needed.hint': 'only what your log still needs — single-click a row to QSY and listen',
+  'needed.hint': 'what your log still needs — single-click a row to QSY and listen',
   // What the board lists, against the other one: the tooltip of its count, and a line under
   // its empty state. New operators took Spots and Needed for the same list.
-  'needed.about': 'Needed lists only the stations heard or spotted that your log still needs.',
+  'needed.about': 'Needed lists the stations heard or spotted that your log still needs, plus live activators and your watch list.',
   'needed.filters.aria': 'Filter needed alerts',
   'needed.filters.modes.aria': 'Modes shown',
   'needed.filter.toggle.title': 'Filter the board by need type, band, or mode',

@@ -38,6 +38,14 @@ describe('the two sentences', () => {
     expect(t('spots.about')).toContain(t('spots.title'))
     expect(t('needed.about')).toContain('Needed')
   })
+  it("Needed's names the rows it holds that the log does not need: the watch list's, and live activators", () => {
+    // An activator already worked in this activation stays on the board as a label, and a watched
+    // station leads it whatever the awards say, so "only what your log needs" was untrue.
+    expect(t('needed.about').toLowerCase()).toContain(t('needed.filter.wanted').toLowerCase())
+    expect(t('needed.about')).toContain('activators')
+    expect(t('needed.about')).not.toMatch(/\bonly\b/)
+    expect(t('needed.hint')).not.toMatch(/\bonly\b/)
+  })
 })
 
 describe('Spots says what it lists', () => {
