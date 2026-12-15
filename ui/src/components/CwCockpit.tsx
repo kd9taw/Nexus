@@ -1431,7 +1431,7 @@ export function CwCockpit({
     <>
       {audioSpanChips}
       {filterLimits && !stacked && (
-        <span className="ph-scope-sub" role="status">
+        <span className="ph-scope-sub ph-scope-note" role="status">
           {t('cw.scope.filterLimit', { hz: filterHz })}
         </span>
       )}

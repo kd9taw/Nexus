@@ -12,6 +12,9 @@ import { CwCockpit } from './CwCockpit'
 import { cwScopeWindow } from '../waterfall'
 import type { AppSnapshot } from '../types'
 import type { ReactNode } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { chainOf, parseRules, winnerAt } from '../cssCascade'
 
 const decodeState = {
   text: '',
@@ -295,6 +298,26 @@ describe('the CW audio scope says when the radio\'s filter is what limits it', (
     await renderCw({ filterWidthHz: 1000 })
     fireEvent.click(chip('Std'))
     expect(note()?.textContent).toBe("Showing your radio's 1000 Hz filter — widen it on the radio to see more.")
+  })
+
+  it('gives way in the toolbar strip instead of wrapping it: a small basis, its own width at most', async () => {
+    // With four span chips, the note at its natural one-line width pushed the strip onto a second row
+    // at 1366x768, and that row came out of the scope's picture. jsdom lays nothing out, so this pins
+    // the cascade that lets it yield, computed on the note the cockpit renders over the real sheets;
+    // the geometry itself is the browser's to prove.
+    await renderCw({ filterWidthHz: 500 })
+    const el = note()!.closest('[role="status"]')!
+    const rules = parseRules(['styles.css', 'cockpit-panes.css'].map((f) => readFileSync(resolve(process.cwd(), 'src', f), 'utf8')
+      // Comments blanked to spaces, as the other cascade guards read the sheets.
+      .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))).join('\n'))
+    const won = (...props: string[]) => winnerAt(rules, 'dark', chainOf(el), ...props)?.value ?? null
+    // Placed on the line at a basis far under its one-line width, so it never forces a break…
+    expect(won('flex', 'flex-basis')).toMatch(/^1 1 \d+(\.\d+)?em$/)
+    expect(won('min-width')).toBe('0')
+    // …and growing back to no more than its own width where there is room.
+    expect(won('max-width')).toBe('max-content')
+    // Never one unbreakable line.
+    expect(won('white-space')).toBeNull()
   })
 
   it('never in Filter, which frames the filter by design', async () => {
