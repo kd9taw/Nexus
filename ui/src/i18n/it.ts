@@ -11515,7 +11515,7 @@ export const IT: PartialCatalog = {
   "osn.settings.figures.use": "Usa i dati di banda",
   "osn.settings.figures.needsSwitch": "Per i dati di banda, uno dei due interruttori qui sopra deve essere attivo.",
   "osn.settings.notices.label": "Avvisi di apertura e chiusura",
-  "osn.settings.notices.hint": "Una breve nota quando è probabile che una banda si apra o si chiuda entro un’ora verso una zona della tua lista osservati. Finché è attivo, Nexus chiede dati di banda ogni 15 minuti mentre è in funzione.",
+  "osn.settings.notices.hint": "Una breve nota quando è probabile che una banda si apra o si chiuda entro un’ora verso una zona della tua lista osservati. Finché è attivo, Nexus chiede dati di banda circa ogni 15 minuti mentre è in funzione.",
   "osn.settings.figures.hint": "I dati di banda sono tre richieste senza nominativo. «Prossima ora per zona» e gli avvisi inviano le prime due lettere del tuo locatore, circa ogni 15 minuti. «Entità sentite qui» invia le stesse due lettere, circa una volta all’ora. «Chi potrebbe sentirmi» invia quelle due lettere e la banda sullo schermo, circa ogni 15 minuti per ciascuna banda. Se una risposta fallisce o tarda, Nexus chiede di nuovo prima, all’inizio dopo un minuto e poi meno spesso. Ognuna viene chiesta solo mentre il suo riquadro è sullo schermo, salvo che gli avvisi mantengono attiva la prima finché sono attivi. Il server vede il tuo indirizzo internet, e il suo registro delle richieste conserva l’indirizzo con le due lettere e la banda fino a sette giorni. Non viene inviato nulla del tuo log.",
   "connect.pane.osnBands.title": "Prossima ora per zona",
   "connect.pane.osnDxcc.title": "Entità sentite qui",

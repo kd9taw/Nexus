@@ -1749,6 +1749,15 @@ button.nb-chip:hover {
   grid-column: 1 / -1;
   break-inside: avoid;
 }
+/* Closer rows than a section's usual ones: kept whole, the box may leave a column's foot empty, and the App tab
+   is held to its length (the settings probe). */
+.settings-grid.osn-settings,
+.settings-grid.osn-choice {
+  gap: var(--space-3);
+}
+.osn-settings > p.settings-hint {
+  margin: 0;
+}
 /* Settings ▸ Open Spotting Network: the outbox, the file as it is, in a box of its own that scrolls. */
 .osn-details > summary {
   cursor: pointer;

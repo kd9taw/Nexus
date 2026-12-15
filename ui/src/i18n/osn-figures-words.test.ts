@@ -54,7 +54,7 @@ const CONSENT: Record<string, string> = {
   'osn.settings.figures.needsSwitch': 'Band figures need one of the two switches above to be on.',
   'osn.settings.notices.label': 'Opening and closing notices',
   'osn.settings.notices.hint':
-    'A short note when a band is likely to open or close within the hour to an area on your watch list. While this is on, Nexus asks for band figures every 15 minutes while it runs.',
+    'A short note when a band is likely to open or close within the hour to an area on your watch list. While this is on, Nexus asks for band figures about every 15 minutes while it runs.',
   'osn.settings.figures.hint':
     'The band figures are three requests that carry no callsign. "Next hour by area" and the notices send the first two letters of your locator, about every 15 minutes. "Entities heard here" sends the same two letters, about once an hour. "Who may hear me" sends those two letters and the band on screen, about every 15 minutes for each band. If an answer fails or is late, Nexus asks again sooner, after a minute at first and then less often. Each is asked only while its box is on screen, except that the notices keep the first one going while they are on. The server sees your internet address, and its request log keeps the address with the two letters and the band for up to seven days. Nothing about your logbook is sent.',
 }
@@ -232,7 +232,7 @@ describe('every translation of the consent text states what the English states',
       en: /asks again sooner/, de: /früher noch einmal/, es: /vuelve a preguntar antes/, fr: /redemande plus tôt/, it: /chiede di nuovo prima/,
       ja: /それより早く/, ru: /запрашивает снова раньше/, zh: /提前再次请求/, 'zh-hant': /提前再次請求/,
     }
-    for (const [key, times] of [['osn.step.figures.when', 2], ['osn.consent.figures', 1], ['osn.settings.figures.hint', 2]] as const) {
+    for (const [key, times] of [['osn.step.figures.when', 2], ['osn.consent.figures', 1], ['osn.settings.figures.hint', 2], ['osn.settings.notices.hint', 1]] as const) {
       expect(text(cat, key).match(PACE[lang]) ?? [], key).toHaveLength(times)
       expect(text(cat, key).match(/15/g) ?? [], key).toHaveLength(times)
     }

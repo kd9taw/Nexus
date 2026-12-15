@@ -11584,7 +11584,7 @@ export const ZH_HANT: PartialCatalog = {
   "osn.settings.figures.use": "使用波段資料",
   "osn.settings.figures.needsSwitch": "波段資料需要上方兩個開關中的一個處於開啟狀態。",
   "osn.settings.notices.label": "開通和關閉通知",
-  "osn.settings.notices.hint": "當某個波段可能在一小時內對你關注清單中的地區開通或關閉時，給出簡短提示。開啟期間，Nexus 執行時每 15 分鐘請求一次波段資料。",
+  "osn.settings.notices.hint": "當某個波段可能在一小時內對你關注清單中的地區開通或關閉時，給出簡短提示。開啟期間，Nexus 執行時大約每 15 分鐘請求一次波段資料。",
   "osn.settings.figures.hint": "波段資料是三種不帶呼號的請求。「各地區未來一小時」和通知傳送你網格定位的前兩個字母，大約每 15 分鐘一次。「此地聽到的實體」傳送同樣的兩個字母，大約每小時一次。「誰可能聽到我」傳送這兩個字母和螢幕上的波段，每個波段大約每 15 分鐘一次。如果請求失敗或回覆延遲，Nexus 會提前再次請求：起初在一分鐘後，之後間隔逐漸拉長。每種請求只在其對應的框顯示在螢幕上時進行，但通知開啟期間會讓第一種持續進行。伺服器能看到你的網路位址，其請求日誌會將該位址與這兩個字母和波段一起保留，最多七天。不傳送任何有關你日誌簿的內容。",
   "connect.pane.osnBands.title": "各地區未來一小時",
   "connect.pane.osnDxcc.title": "此地聽到的實體",

@@ -11628,7 +11628,7 @@ export const FR: PartialCatalog = {
   "osn.settings.figures.use": "Utiliser les données de bande",
   "osn.settings.figures.needsSwitch": "Les données de bande demandent qu’un des deux interrupteurs ci-dessus soit activé.",
   "osn.settings.notices.label": "Avis d’ouverture et de fermeture",
-  "osn.settings.notices.hint": "Une courte note quand une bande va probablement s’ouvrir ou se fermer dans l’heure vers une zone de ta liste de veille. Tant que c’est activé, Nexus demande des données de bande toutes les 15 minutes pendant qu’il tourne.",
+  "osn.settings.notices.hint": "Une courte note quand une bande va probablement s’ouvrir ou se fermer dans l’heure vers une zone de ta liste de veille. Tant que c’est activé, Nexus demande des données de bande environ toutes les 15 minutes pendant qu’il tourne.",
   "osn.settings.figures.hint": "Les données de bande sont trois requêtes sans indicatif. « Prochaine heure par zone » et les avis envoient les deux premières lettres de ton locator, environ toutes les 15 minutes. « Entités entendues ici » envoie les mêmes deux lettres, environ une fois par heure. « Qui pourrait m’entendre » envoie ces deux lettres et la bande à l’écran, environ toutes les 15 minutes pour chaque bande. Si une réponse échoue ou tarde, Nexus redemande plus tôt, d’abord au bout d’une minute, puis moins souvent. Chacune n’est demandée que tant que son panneau est à l’écran, sauf que les avis maintiennent la première tant qu’ils sont activés. Le serveur voit ton adresse internet, et son journal des requêtes garde l’adresse avec les deux lettres et la bande jusqu’à sept jours. Rien de ton journal n’est envoyé.",
   "connect.pane.osnBands.title": "Prochaine heure par zone",
   "connect.pane.osnDxcc.title": "Entités entendues ici",
