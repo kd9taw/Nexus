@@ -305,7 +305,7 @@ struct Held {
 #[derive(Default)]
 struct Asked {
     next_at: u64,
-    /// The last wait for figures that were due and not there; 0 after a reply that was on time.
+    /// The last retry's wait, an unreadable reply or old figures included; 0 after new figures.
     late_s: u64,
     /// The server called the request wrong (400): it is not made again.
     refused: bool,
@@ -541,8 +541,9 @@ impl Figures {
                 None => {
                     // Asking again sooner would not change the shape of the answer.
                     self.down.remove(&route);
-                    self.asked.entry(request.path.clone()).or_default().next_at =
-                        now + route.pace().period_s;
+                    let asked = self.asked.entry(request.path.clone()).or_default();
+                    asked.next_at = now + route.pace().period_s;
+                    asked.late_s = route.pace().retry_longest_s;
                     self.set_link(route, Link::Unreadable);
                 }
             },
@@ -584,13 +585,15 @@ impl Figures {
         link: Link,
     ) {
         let route = request.route;
-        let last = self.down.get(&route).map_or(0, |d| d.wait_s);
-        let wait_s = route.pace().retry_after(last);
+        let wait_s = route
+            .pace()
+            .retry_after(self.last_wait(request))
+            .max(held_s);
         self.down.insert(
             route,
             Down {
                 wait_s,
-                until: now + wait_s.max(held_s),
+                until: now + wait_s,
                 why,
             },
         );
@@ -598,9 +601,18 @@ impl Figures {
         self.set_link(route, link);
     }
 
+    /// The wait before this retry, whatever it was for: a failure and old figures in turn lengthen
+    /// the wait as two failures do.
+    fn last_wait(&self, request: &Request) -> u64 {
+        let down = self.down.get(&request.route).map_or(0, |d| d.wait_s);
+        let late = self.asked.get(&request.path).map_or(0, |a| a.late_s);
+        down.max(late)
+    }
+
     fn answered(&mut self, request: &Request, now: u64, figures: Parsed) {
         let route = request.route;
         let pace = route.pace();
+        let last = self.last_wait(request);
         self.down.remove(&route);
         self.set_link(route, Link::Ok);
         let due = figures
@@ -612,7 +624,7 @@ impl Figures {
             asked.next_at = due.min(now + pace.longest_s());
         } else {
             // The next figures were due already and these are still the old ones.
-            asked.late_s = pace.retry_after(asked.late_s);
+            asked.late_s = pace.retry_after(last);
             asked.next_at = now + asked.late_s;
         }
         if self.ctx.gate != Gate::On || self.ctx.field.as_deref() != Some(&request.field) {

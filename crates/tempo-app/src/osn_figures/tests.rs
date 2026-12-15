@@ -440,7 +440,7 @@ fn the_next_request_follows_next_as_of_and_no_cache_header() {
 }
 
 /// The waits after each of `n` answers the same, each request being made as soon as it may.
-fn waits(route: Route, n: usize, answer: impl Fn(u64) -> Result<Reply, String>) -> Vec<u64> {
+fn waits(route: Route, n: usize, mut answer: impl FnMut(u64) -> Result<Reply, String>) -> Vec<u64> {
     let mut f = figures(with(|_| {}));
     let mut now = T + 1000;
     look(&mut f, route, now);
@@ -480,7 +480,7 @@ fn failures_and_late_figures_back_off_and_retry_after_is_followed() {
         }
         for code in [429, 503] {
             let asked = waits(route, 6, |_| status(code, "", Some(300)));
-            assert_eq!(asked, [300, 300, 300, 480, 900, 900], "{code}");
+            assert_eq!(asked, [300, 600, 900, 900, 900, 900], "{code}");
             assert_eq!(waits(route, 1, |_| status(code, "", Some(90_000))), [3600]);
         }
         assert_eq!(waits(route, 1, |_| status(500, "", Some(300))), [60]);
@@ -492,8 +492,44 @@ fn failures_and_late_figures_back_off_and_retry_after_is_followed() {
     }
 }
 
-/// A success ends the back-off: the next failure waits a minute again, and so does the next reply
-/// that is late.
+/// ⛔ The operator is told this: no retry comes sooner than 60 seconds, and each one waits longer
+/// than the last up to 15 minutes, whatever mix of failures and old figures is answered. A
+/// `Retry-After` may ask for longer, never for less.
+#[test]
+fn every_retry_waits_longer_than_the_last_whatever_went_wrong() {
+    type Answer = fn(&Value) -> Result<Reply, String>;
+    let wrong: [Answer; 6] = [
+        |_| Err("no network".into()),
+        |old| ok(old),
+        |_| status(503, "", None),
+        |_| status(503, "", Some(5)),
+        |_| status(429, "", Some(200)),
+        |_| status(500, "", None),
+    ];
+    for route in ROUTES {
+        let mut old = fixture_reply(route);
+        old["asOf"] = json!(T - 7200);
+        old["nextAsOf"] = json!(T - 3600);
+        // Every order of three of them, over and over.
+        for order in 0..wrong.len().pow(3) {
+            let turn = std::cell::Cell::new(0);
+            let waited = waits(route, 8, |_| {
+                let i = turn.replace(turn.get() + 1) % 3;
+                wrong[order / wrong.len().pow(i) % wrong.len()](&old)
+            });
+            assert!(waited[0] >= 60, "{waited:?}");
+            for pair in waited.windows(2) {
+                let longer = pair[1] > pair[0] || pair == [900, 900];
+                assert!(longer && pair[1] <= 900, "{route:?} {order}: {waited:?}");
+            }
+        }
+        let mut turns = [status(200, "<html>", None), Err("no network".into())].into_iter();
+        let waited = waits(route, 2, |_| turns.next().unwrap());
+        assert_eq!(waited[1], 900, "{route:?}: after an unreadable reply");
+    }
+}
+
+/// New figures on time end the back-off: the next failure waits a minute again. Old ones do not.
 #[test]
 fn a_success_ends_the_back_off() {
     let mut f = figures(with(|_| {}));
@@ -526,7 +562,13 @@ fn a_success_ends_the_back_off() {
     answer(&mut f, Route::Bands, T + 1140, ok(&newer));
     answer(&mut f, Route::Bands, T + 1860, ok(&newer));
     answer(&mut f, Route::Bands, T + 1920, Err("down".into()));
-    assert_eq!(next_at(&mut f, Route::Bands, T + 1921), T + 1980);
+    assert_eq!(next_at(&mut f, Route::Bands, T + 1921), T + 2040);
+    f.in_flight = None;
+    newer["asOf"] = json!(T + 1800);
+    newer["nextAsOf"] = json!(T + 2700);
+    answer(&mut f, Route::Bands, T + 2040, ok(&newer));
+    answer(&mut f, Route::Bands, T + 2760, Err("down".into()));
+    assert_eq!(next_at(&mut f, Route::Bands, T + 2761), T + 2820);
 }
 
 /// A 429 holds all three routes; a 503 holds its own.
