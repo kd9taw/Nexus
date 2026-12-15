@@ -118,6 +118,8 @@ mod log_tools;
 mod one_copy;
 /// The Open Spotting Network trial's worker: score requests and outcome uploads, off by default.
 mod osn;
+/// The Open Spotting Network's band figures: the thread that asks for them, and what the screens read.
+mod osn_figures;
 /// Parsec presence mode's watcher thread: stop latched transmissions when the operator's Parsec
 /// session drops (off by default; started on Windows only).
 mod parsec_presence;
