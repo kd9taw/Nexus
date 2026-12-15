@@ -20,7 +20,7 @@ import { RU } from './i18n/ru'
 import { ZH } from './i18n/zh'
 import { ZH_HANT } from './i18n/zh-hant'
 import { installExternalLinkInterceptor } from './externalLinks'
-import { clientStatus, isTauri, openExternalUrl } from './api'
+import { clientStatus, isTauri, mailDev, openExternalUrl } from './api'
 import { pushToast } from './toast'
 import { t } from './i18n'
 import './styles.css'
@@ -131,7 +131,7 @@ void (async () => {
   await loadDurable()
   // Whether this launch shows the hidden Mail screen (NEXUS_MAIL_DEV=1), before the first render
   // resolves the view a deep link or the last session asks for. Never rejects.
-  await loadMailDev()
+  await loadMailDev(mailDev)
 })().finally(() => {
   // A streamed Remote operator's input, as DOM events in this window and nowhere else. The main
   // window only: the station sends it nowhere else. Inert until a stream is admitted at the shack.

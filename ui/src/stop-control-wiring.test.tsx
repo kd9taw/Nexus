@@ -73,6 +73,7 @@ import { EN } from './i18n'
 import type { AppSnapshot } from './types'
 import App from './App'
 import { loadMailDev } from './features/mailDev'
+import { mailDev } from './api'
 import { installStreamInput } from './remote-native/stream-input'
 import { allFeatureIds, featureById, sectionFeatures, type View } from './features/registry'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
@@ -374,7 +375,7 @@ async function mountOn(view: string, area: 'dx' | 'msg' = 'dx'): Promise<void> {
   localStorage.setItem('nexus.workspace', area)
   window.location.hash = `#${view}`
   // main.tsx's boot step: these launches carry NEXUS_MAIL_DEV=1 (the bridge answers `mail_dev`).
-  if (view === 'mail') await loadMailDev()
+  if (view === 'mail') await loadMailDev(mailDev)
   render(<App />)
   await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull(), { timeout: 10_000 })
 }
