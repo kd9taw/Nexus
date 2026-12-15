@@ -239,6 +239,93 @@ fn a_reversed_split_names_vfo_a_as_the_transmitter() {
     );
 }
 
+/// EVERY SPLIT READ TELLS ONE STORY, straight and reversed. From one engine state, `s` (the TX
+/// VFO), `i` (where the radio transmits), `f` (the dial), `\get_vfo_info` for each VFO and
+/// `\get_rig_info` (its TX=1 and RX=1 rows) must name the same transmitter and the same receiver.
+/// The two states hold the same two frequencies on the same two VFOs, so only where the radio
+/// transmits differs: the rig_info rows' flags must follow it. `v` answers VFOA in both, on
+/// purpose (WSJT-X decides which VFO it writes from `v`).
+#[test]
+fn every_split_read_agrees_straight_and_reversed() {
+    let tail = "Split=1 SatMode=0\nRig=NET rigctl\nApp=Hamlib\nVersion=20241103 1.1.0\nModel=2\n";
+    // (state, dial, TX freq, TX VFO, the whole \get_rig_info answer)
+    let cases = [
+        (
+            "straight",
+            "14074000",
+            "14076000",
+            "VFOB",
+            format!(
+                "VFO=VFOA Freq=14074000 Mode=PKTUSB Width=2700 RX=1 TX=0\n\
+                 VFO=VFOB Freq=14076000 Mode=PKTUSB Width=2700 RX=0 TX=1\n\
+                 {tail}CRC=0xbfd056f0\n\n"
+            ),
+        ),
+        (
+            "reversed",
+            "14076000",
+            "14074000",
+            "VFOA",
+            format!(
+                "VFO=VFOA Freq=14074000 Mode=PKTUSB Width=2700 RX=0 TX=1\n\
+                 VFO=VFOB Freq=14076000 Mode=PKTUSB Width=2700 RX=1 TX=0\n\
+                 {tail}CRC=0x4af19b76\n\n"
+            ),
+        ),
+    ];
+    for (state, dial, tx, tx_vfo, rig_info) in cases {
+        let shared = engine();
+        let rig = EngineRig::new(shared.clone());
+        {
+            let mut e = engine_lock(&shared);
+            e.rig_split_applied(14_076_000);
+            if state == "reversed" {
+                // VFO B selected; the radio receives on B (14.076) and transmits on A (14.074).
+                e.observe_rig_freq_after_vfo_select(14_076_000, true);
+            }
+        }
+        let rx_vfo = if tx_vfo == "VFOA" { "VFOB" } else { "VFOA" };
+        assert_eq!(ask(&rig, "s"), format!("1\n{tx_vfo}\n"), "{state}: s");
+        assert_eq!(ask(&rig, "i"), format!("{tx}\n"), "{state}: i");
+        assert_eq!(ask(&rig, "f"), format!("{dial}\n"), "{state}: f");
+        assert_eq!(ask(&rig, "v"), "VFOA\n", "{state}: v stays VFOA");
+        assert_eq!(
+            ask(&rig, &format!("\\get_vfo_info {tx_vfo}")),
+            format!("{tx}\nPKTUSB\n2700\n1\n0\n"),
+            "{state}: the TX VFO's row"
+        );
+        assert_eq!(
+            ask(&rig, &format!("\\get_vfo_info {rx_vfo}")),
+            format!("{dial}\nPKTUSB\n2700\n1\n0\n"),
+            "{state}: the RX VFO's row"
+        );
+        assert_eq!(
+            ask(&rig, "\\get_vfo_info currVFO"),
+            format!("{dial}\nPKTUSB\n2700\n1\n0\n"),
+            "{state}: currVFO is the dial"
+        );
+        let info = ask(&rig, "\\get_rig_info");
+        assert_eq!(info, rig_info, "{state}: \\get_rig_info");
+        // And the same story read off the answer itself, not off the literal.
+        let row = |flag: &str| {
+            info.lines()
+                .find(|l| l.starts_with("VFO=") && l.ends_with(flag))
+                .unwrap_or_else(|| panic!("{state}: no row ending {flag}"))
+                .to_string()
+        };
+        let tx_row = row("RX=0 TX=1");
+        let rx_row = row("RX=1 TX=0");
+        assert!(
+            tx_row.starts_with(&format!("VFO={tx_vfo} Freq={tx} ")),
+            "{state}: {tx_row}"
+        );
+        assert!(
+            rx_row.starts_with(&format!("VFO={rx_vfo} Freq={dial} ")),
+            "{state}: {rx_row}"
+        );
+    }
+}
+
 /// RIT IS ANSWERED ONLY WHERE THE CONNECTION CAN SET IT, the guard XIT has: through OmniRig's
 /// shim, which refuses `J`, a requested offset never reached the radio, so `j` is not available.
 #[test]
