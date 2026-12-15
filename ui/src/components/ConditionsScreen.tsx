@@ -83,6 +83,7 @@ import {
 } from '../features/conditions/conditionsBoardState'
 import { migrate, MINE_ID, readOldConditions } from '../features/conditions/conditionsMigrate'
 import { pinsOf } from '../features/conditions/mapLayers'
+import { useOsnFiguresInUse } from '../features/osnFigures'
 import { t } from '../i18n'
 import { CONDITIONS_PLACE, STAGE_PLACE } from '../features/boards/boardStore'
 import { FREE_HOME_ID } from '../features/boards/homes'
@@ -201,7 +202,7 @@ export function ConditionsScreen(props: Props) {
     },
     [rec, recordKey],
   )
-  const { boards, active } = boardsOf(rec)
+  const { boards, active } = boardsOf(rec, useOsnFiguresInUse())
   const intent = boardIntent(active)
   // The board's goal is what every box outside Conditions reads as this window's goal (WidgetView, the rail).
   useEffect(() => {

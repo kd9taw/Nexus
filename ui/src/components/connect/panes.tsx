@@ -44,6 +44,9 @@ import { SatDopplerPane } from '../prop/SatDopplerPane'
 import { HeardNearPane, heardNearAnswer } from '../prop/HeardNearPane'
 import { ComingPane, comingAnswer } from '../prop/ComingPane'
 import { BandLadderPane, ladderAnswer } from '../prop/BandLadderPane'
+import { OsnBandsPane } from '../osn/OsnBandsPane'
+import { OsnDxccPane } from '../osn/OsnDxccPane'
+import { OsnReachPane } from '../osn/OsnReachPane'
 import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
 import { SpaceWxGauges } from '../prop/SpaceWxGauges'
 import { BandAdvisor } from '../prop/BandAdvisor'
@@ -1103,6 +1106,39 @@ export const PANES: PaneDef[] = [
     answer: heardNearAnswer,
     basis: 'measured',
     expert: (c) => (heardNearAnswer(c) != null ? <HeardNearPane ctx={c} /> : null),
+  },
+  {
+    // NEXT HOUR BY AREA — the Open Spotting Network's measured chance that each band is open between the
+    // operator's area and each far one (OsnBandsPane). Self-fetching, as the next two are, so each draws its
+    // own one line when it has no figures, and the credit under the figures is the server's own.
+    id: 'osnBands',
+    get title() {
+      return t('connect.pane.osnBands.title')
+    },
+    category: 'bands',
+    basic: () => t('osn.bands.basic'),
+    expert: (c) => <OsnBandsPane ctx={c} />,
+  },
+  {
+    // ENTITIES HEARD HERE — the DXCC entities receivers in the operator's area are hearing (OsnDxccPane),
+    // marked against the log on this computer. It names no station and works none.
+    id: 'osnDxcc',
+    get title() {
+      return t('connect.pane.osnDxcc.title')
+    },
+    category: 'activity',
+    basic: () => t('osn.dxcc.basic'),
+    expert: (c) => <OsnDxccPane ctx={c} />,
+  },
+  {
+    // WHO MAY HEAR ME — the forecast beside Getting Out's measurement (OsnReachPane), for the band on screen.
+    id: 'osnReach',
+    get title() {
+      return t('connect.pane.osnReach.title')
+    },
+    category: 'activity',
+    basic: () => t('osn.reach.basic'),
+    expert: (c) => <OsnReachPane ctx={c} />,
   },
 ]
 

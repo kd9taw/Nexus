@@ -390,9 +390,9 @@ describe('the boxes show figures and nothing else', () => {
       expect(file.slice(SRC.length + 1), 'the settings seam is out of reach').not.toBe('settings/patch.ts')
     }
     expect(names.has('getDxccEntities'), 'control: the walk reads the api imports').toBe(true)
-    // Reads, the log's questions, and this computer's own display preferences. A tune, a mode, a spot worked or a
+    // Reads, the log's questions, one text constant, and this computer's own display preferences. A tune, a mode, a spot worked or a
     // call queued is none of these.
-    const harmless = (n: string) => n.startsWith('get') || ['askLog', 'uiStateLoad', 'uiStateSave'].includes(n)
+    const harmless = (n: string) => n.startsWith('get') || ['askLog', 'uiStateLoad', 'uiStateSave', 'OTA_SPOTS_RETIRED'].includes(n)
     expect([...names].filter((n) => isTransmitCall(n) || !harmless(n))).toEqual([])
     // CONTROL: the same reading, pointed at a box that works stations, finds it.
     const chase = reachableFrom([resolve(SRC, 'components/SpotsPanel.tsx')], new Set([api]))

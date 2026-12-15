@@ -70,8 +70,8 @@ export function paneOfWidget(widget: string): PaneId | null {
 }
 
 /** Every factory and gallery board, named in the language on screen. */
-export function stockBoards(): Board[] {
-  return [...CONDITIONS_BOARD_IDS, ...GALLERY_BOARD_IDS].map(conditionsFactoryBoard)
+export function stockBoards(osnFigures = false): Board[] {
+  return [...CONDITIONS_BOARD_IDS, ...GALLERY_BOARD_IDS].map((id) => conditionsFactoryBoard(id, osnFigures))
 }
 
 /** The board ids this window may show. */
@@ -144,9 +144,10 @@ export function saveRecord(r: ConditionsBoardsRecord, key: RecordKey = KEY): voi
   surfaceSet(key, JSON.stringify(r))
 }
 
-/** The boards the picker offers this window, and the one on screen. */
-export function boardsOf(r: ConditionsBoardsRecord): { boards: Board[]; active: Board } {
-  const boards = [...stockBoards(), ...(r.mine ? [r.mine] : [])]
+/** The boards the picker offers this window, and the one on screen. `osnFigures`: the Open Spotting Network's
+ *  band figures are in use on this station (conditionsBoards `OSN_TABS`). */
+export function boardsOf(r: ConditionsBoardsRecord, osnFigures = false): { boards: Board[]; active: Board } {
+  const boards = [...stockBoards(osnFigures), ...(r.mine ? [r.mine] : [])]
   return { boards, active: boards.find((b) => b.id === r.active) ?? boards[0] }
 }
 
@@ -170,11 +171,20 @@ function factoryBox(board: Board, key: string): BoxState | null {
   return coerceBox({ shown: opens && tabs.includes(opens) ? opens : shown, tabs })
 }
 
+const OSN_PANES: readonly PaneId[] = ['osnBands', 'osnDxcc', 'osnReach']
+
+/** A stock box with some of its tabs left out (never the one it shows). */
+function without(box: BoxState | null, gone: ReadonlySet<PaneId>): BoxState | null {
+  return box?.tabs && gone.size > 0 ? coerceBox({ ...box, tabs: box.tabs.filter((p) => !gone.has(p)) }) : box
+}
+
 /** Every box of a board as it stands now: the operator's changes over the factory's. */
 export function boxesOf(board: Board, edits: BoardEdits | undefined): Record<string, BoxState> {
   const out: Record<string, BoxState> = {}
+  // What the operator put in a box is theirs: a band-figure tab the board gained later never takes it from them.
+  const taken = new Set(Object.values(edits?.boxes ?? {}).flatMap(boxPanes).filter((p) => OSN_PANES.includes(p)))
   for (const key of boxKeys(board)) {
-    const b = edits?.boxes[key] ?? factoryBox(board, key)
+    const b = edits?.boxes[key] ?? without(factoryBox(board, key), taken)
     if (b) out[key] = b
   }
   return dedupe(out)

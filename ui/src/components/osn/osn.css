@@ -1,0 +1,249 @@
+/* THE OPEN SPOTTING NETWORK'S BAND-FIGURE BOXES (OsnBandsPane, OsnDxccPane, OsnReachPane). Lists that scroll in their
+   pane's own body; nothing here sets a box's size. A chance is one hue, the app's "open" green, stronger as it rises,
+   and the number is always written with it. The one container query fits a matrix row to the box it is in. */
+.osn-box {
+  container: osn / inline-size;
+}
+.osn-box p,
+.osn-box ul,
+.osn-box h4 {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.osn-meta,
+.osn-best,
+.osn-tools,
+.osn-legend {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+.osn-meta,
+.osn-note,
+.osn-legend,
+.osn-dim,
+.osn-usual,
+.osn-path,
+.osn-region,
+.osn-when {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+.osn-note,
+.osn-head,
+.osn-best,
+.osn-tools,
+.osn-legend {
+  margin-top: var(--space-1) !important;
+  line-height: 1.4;
+}
+.osn-head,
+.osn-best {
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text);
+}
+.osn-tools {
+  align-items: center;
+  font-size: var(--fs-label);
+}
+.osn-tools label,
+.osn-notices label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.osn-box :is(.osn-band, .osn-field, .osn-star, .osn-reset) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.osn-box :is(.osn-band, .osn-field) {
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+}
+.osn-box :is(.osn-band, .osn-field)[aria-pressed='true'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.osn-box .osn-star {
+  min-width: 1.4em;
+  color: var(--text-dim);
+}
+.osn-box .osn-star[aria-pressed='true'] {
+  color: var(--accent);
+}
+.osn-box .osn-reset {
+  text-decoration: underline;
+}
+
+/* Tables: the matrix and the two-direction list. */
+.osn-table {
+  width: 100%;
+  margin-top: var(--space-1);
+  border-collapse: collapse;
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.osn-table th,
+.osn-table td {
+  padding: 1px;
+  text-align: left;
+  font-weight: 400;
+  vertical-align: baseline;
+}
+.osn-table thead th {
+  color: var(--text-dim);
+}
+.osn-table tbody tr {
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+}
+.osn-area {
+  display: flex;
+  align-items: baseline;
+  column-gap: var(--space-1);
+  min-width: 0;
+}
+.osn-region {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.osn-matrix {
+  table-layout: fixed;
+}
+.osn-matrix :is(td, thead th + th) {
+  width: 2.9em;
+  text-align: center;
+}
+.osn-matrix thead th:first-child {
+  min-width: 3.6em;
+}
+.osn-cell {
+  position: relative;
+  display: block;
+  min-height: 1.5em;
+  line-height: 1.5;
+  border-radius: 3px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--state-good) calc(var(--osn-p, 0) * 45%), transparent);
+}
+/* Open now: a dot in the cell's corner, clear of the digits. */
+.osn-cell[data-open]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--state-good);
+  box-shadow: 0 0 0 1px var(--panel);
+}
+.osn-mark {
+  color: var(--text-dim);
+}
+.osn-mark[data-open] {
+  color: var(--state-good);
+}
+.osn-ways .osn-area {
+  flex-wrap: wrap;
+}
+.osn-way {
+  display: block;
+  white-space: nowrap;
+}
+.osn-usual {
+  display: block;
+}
+/* A box too narrow for a region's name beside eleven bands shows the field code, and the bands without their unit; the
+   hovers have both. */
+@container osn (max-width: 480px) {
+  .osn-matrix :is(td, thead th + th) {
+    width: 1.95em;
+  }
+  .osn-matrix :is(.osn-region, .osn-unit) {
+    display: none;
+  }
+}
+
+.osn-notices {
+  margin-top: var(--space-2);
+}
+.osn-notices header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--space-2);
+  font-size: var(--fs-label);
+}
+.osn-notices h4 {
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
+.osn-notices li {
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+}
+
+/* Who may hear me, and the entities: one row each. */
+.osn-reach,
+.osn-entities {
+  margin-top: var(--space-1) !important;
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+}
+.osn-reach li,
+.osn-entities li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  padding: 2px 0;
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+}
+.osn-name {
+  font-weight: 600;
+}
+.osn-reach .osn-path {
+  margin-right: auto;
+}
+.osn-bar {
+  flex: 0 0 100%;
+  height: 4px;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(to right, var(--state-good) calc(var(--osn-p) * 100%), var(--border-soft) 0);
+}
+.osn-figures,
+.osn-bandchips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  font-size: var(--fs-micro);
+}
+.osn-entities .osn-name {
+  flex: 1 1 8em;
+}
+.osn-entities :is(.osn-figures, .osn-chips) {
+  flex: 2 1 14em;
+}
+.osn-bandchip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 0 var(--space-1);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.osn-bandchip[data-new] {
+  border-color: var(--accent);
+}
