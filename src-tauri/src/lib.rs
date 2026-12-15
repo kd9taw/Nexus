@@ -88374,11 +88374,11 @@ mod keyring_locked_tests {
                 let (contest, kept) = (self.contacts[n].contest, self.contacts[n].kept);
                 let mut still = false;
                 let mut kept_still = false;
-                for k in 0..WALK.len() {
+                for (k, walk) in WALK.iter().enumerate() {
                     if !Self::waiting(&self.contacts[n], k) {
                         continue;
                     }
-                    if contest && kept & WALK[k].0 != 0 {
+                    if contest && kept & walk.0 != 0 {
                         still = true;
                         kept_still = true;
                     } else {
