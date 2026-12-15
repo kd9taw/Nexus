@@ -1252,7 +1252,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     hz: filterHz,
     defaultHz: 2400,
     limits: PASSBAND_LIMITS.phone,
-    of: `${snap.activeRadioId}|${snap.radio.rigMode}`,
+    of: `${snap.activeRadioId}|${snap.radio.rigMode}|${snap.radio.band}`,
     onSnap,
     onError: () => pushToast(t('phone.filter.failed'), 'error'),
   })
@@ -2101,7 +2101,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const onScopePassband = useScopePassband({
     enabled: passbandEditable && !snap.radio.txBusyReason && !snap.radio.transmitting && snap.radio.rigKeyed !== true,
     limits: PASSBAND_LIMITS.phone,
-    send: setFilterWidth,
+    send: (hz) => {
+      filterWidth.forget()
+      return setFilterWidth(hz)
+    },
     onSnap,
     onError: () => pushToast(t('phone.filter.failed'), 'error'),
   })

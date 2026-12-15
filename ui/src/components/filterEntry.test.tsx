@@ -47,7 +47,14 @@ vi.mock('./BandStrip', () => ({ BandStrip: () => null }))
 vi.mock('./VoiceKeyer', () => ({ VoiceKeyer: () => null }))
 vi.mock('./LogEntry', () => ({ LogEntry: () => null }))
 vi.mock('./SpotDialog', () => ({ SpotDialog: () => null }))
-vi.mock('./PhoneScope', () => ({ PhoneScope: () => null }))
+// The scope's filter edge, for a test to drag.
+let dragEdge: ((hz: number) => void) | undefined
+vi.mock('./PhoneScope', () => ({
+  PhoneScope: (p: { onPassband?: (hz: number) => void }) => {
+    dragEdge = p.onPassband
+    return null
+  },
+}))
 
 const width = vi.mocked(setFilterWidth)
 const notch = vi.mocked(setNotchFreq)
@@ -57,6 +64,8 @@ type Rounds = (hz: number) => number
 const up = (table: number[]): Rounds => (hz) => table.find((w) => hz <= w) ?? table[table.length - 1]
 const FTDX10_SSB = up([300, 400, 600, 850, 1100, 1200, 1500, 1650, 1800, 1950, 2100, 2200, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3000, 3200, 3500, 4000])
 const FTDX10_CW = up([50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 800, 1200, 1400, 1700, 2000, 2400, 3000])
+const FT991_SSB = up([200, 400, 600, 850, 1100, 1350, 1500, 1650, 1800, 1950, 2100, 2200, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3000, 3200])
+const FT991_CW = up([50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 800, 1200, 1400, 1700, 2000, 2400, 3000])
 const ICOM_WIDTHS = [...Array.from({ length: 10 }, (_, i) => 50 + 50 * i), ...Array.from({ length: 31 }, (_, i) => 600 + 100 * i)]
 const ICOM: Rounds = (hz) => ICOM_WIDTHS.reduce((best, w) => (Math.abs(w - hz) <= Math.abs(best - hz) ? w : best))
 const ANY: Rounds = (hz) => hz
@@ -97,10 +106,14 @@ function Station({ mode, radio }: { mode: Mode; radio: Record<string, unknown> }
   )
 }
 
+/** Let `ms` pass, a quarter second at a time: React draws a snapshot when its `act` ends, not inside it. */
 const tick = async (ms: number) => {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms)
-  })
+  for (let left = ms; left >= 0; left -= 250) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(Math.min(left, 250))
+    })
+    if (left === 0) break
+  }
 }
 async function station(mode: Mode, rounds: Rounds = ANY, radio: Record<string, unknown> = {}) {
   width.mockImplementation(async (hz: number) => {
@@ -361,7 +374,7 @@ describe('the wheel over the number', () => {
     }
     await tick(200)
     expect(asks().length).toBeLessThanOrEqual(4)
-    expect(asks().at(-1)).toBe(3600)
+    expect(asks().pop()).toBe(3600)
   })
   it('does nothing with CAT down, while a width is typed, or for a radio left behind', async () => {
     await station('phone', ANY, { catOk: false })
@@ -418,13 +431,13 @@ describe('− and + get past a width the radio will not leave', () => {
     for (let i = 0; i < 60 && shown() !== '0.3k'; i++) expect(await pressesToMove('−')).toBeLessThanOrEqual(4)
     expect(shown()).toBe('0.3k')
   })
-  it('the wheel gets through as the buttons do', async () => {
-    await station('phone', FTDX10_SSB, { filterWidthHz: 2100 })
-    for (let i = 0; i < 2; i++) {
-      fireEvent.wheel(number(), { deltaY: 100 })
-      await tick(5000)
-    }
-    expect(shown()).toBe('1.95k')
+  it.each([
+    ['FT-991A SSB', 'phone', FT991_SSB, 3200, '0.4k'], ['FT-991A CW', 'cw', FT991_CW, 2000, '50'],
+    ['FTDX10 CW', 'cw', FTDX10_CW, 2000, '50'], ['IC-9700 SSB', 'phone', ICOM, 3600, '0.3k'], ['IC-9700 CW', 'cw', ICOM, 2000, '50'],
+  ] as const)('%s: − goes all the way down, four presses at most for each width', async (_name, mode, rounds, top, bottom) => {
+    await station(mode, rounds, { filterWidthHz: top })
+    for (let i = 0; i < 60 && shown() !== bottom; i++) expect(await pressesToMove('−')).toBeLessThanOrEqual(4)
+    expect(shown()).toBe(bottom)
   })
   it('quick presses add up, one step each, and after they come back the next reaches further', async () => {
     await station('cw', FTDX10_CW, { filterWidthHz: 1200 })
@@ -436,14 +449,25 @@ describe('− and + get past a width the radio will not leave', () => {
     await press('−')
     expect(asks()).toEqual([1150, 1100, 1000])
   })
-  it('so do the notches of one spin', async () => {
+  it('a press made before the station took the last one is remembered from where the run began', async () => {
+    await station('cw', FTDX10_CW, { filterWidthHz: 1200 })
+    await press('−')
+    const minus = document.querySelector('.ph-filter-step')!
+    fireEvent.click(minus)
+    fireEvent.click(minus)
+    await tick(5000)
+    expect(shown()).toBe('1200')
+    await press('−')
+    expect(asks()).toEqual([1150, 1100, 1050, 900])
+  })
+  it('so do the notches of one spin, and the press after it is one step', async () => {
     await station('cw', FTDX10_CW, { filterWidthHz: 1200 })
     fireEvent.wheel(number(), { deltaY: 100 })
     fireEvent.wheel(number(), { deltaY: 100 })
     await tick(6000)
     expect(shown()).toBe('1200')
     await press('−')
-    expect(asks()).toEqual([1100, 1000])
+    expect(asks()).toEqual([1100, 1150])
   })
   it('a radio that takes any width moves one step a press, every time', async () => {
     await station('phone')
@@ -470,6 +494,121 @@ describe('− and + get past a width the radio will not leave', () => {
     act(() => report({ filterWidthHz: 2100 }))
     await press('−')
     expect(asks()).toEqual([2000, 2000])
+  })
+  // From 1200 CW, a press the radio put back: the next one would reach two steps, to 1100.
+  const stuckOnce = async () => {
+    await station('cw', FTDX10_CW, { filterWidthHz: 1200 })
+    await press('−')
+    await tick(5000)
+    expect(shown()).toBe('1200')
+  }
+  /** The radio goes back to 1200 at once, well inside the time in which that could be its answer to the press. */
+  const putBack = async () => {
+    act(() => report({ filterWidthHz: 1200 }))
+    await tick(1250)
+    expect(shown()).toBe('1200')
+  }
+  it('one step again after the width really moved', async () => {
+    await station('cw', FTDX10_CW, { filterWidthHz: 600 })
+    await pressesToMove('−')
+    expect(shown()).toBe('500')
+    width.mockClear()
+    await press('−')
+    expect(asks()).toEqual([450])
+  })
+  it('one step again after the other direction', async () => {
+    await stuckOnce()
+    await press('+')
+    await tick(5000)
+    act(() => report({ filterWidthHz: 1200 }))
+    await tick(5000)
+    await press('−')
+    expect(asks()).toEqual([1150, 1250, 1150])
+  })
+  it('one step again after a typed width, though the radio went back to the same one', async () => {
+    await stuckOnce()
+    await typeWidth('1100')
+    await putBack()
+    await press('−')
+    expect(asks()).toEqual([1150, 1100, 1150])
+  })
+  it('one step again after the wheel', async () => {
+    await stuckOnce()
+    fireEvent.wheel(number(), { deltaY: 100 })
+    await tick(5000)
+    await press('−')
+    expect(asks()).toEqual([1150, 1150, 1150])
+  })
+  it('one step again after a drag of the scope’s edge', async () => {
+    await stuckOnce()
+    act(() => dragEdge!(1050))
+    await tick(250)
+    await putBack()
+    await press('−')
+    expect(asks()).toEqual([1150, 1050, 1150])
+  })
+  it.each([
+    ['mode', { rigMode: 'CWR' }, {}, { rigMode: 'CW' }, {}],
+    ['band', { band: '40m' }, {}, { band: '20m' }, {}],
+    ['radio', {}, { activeRadioId: 'b' }, {}, { activeRadioId: 'a' }],
+  ] as const)('one step again after another %s, and after coming back from it', async (_name, radio, top, radioBack, topBack) => {
+    await stuckOnce()
+    act(() => report(radio, top))
+    act(() => report(radioBack, topBack))
+    await press('−')
+    expect(asks()).toEqual([1150, 1150])
+  })
+  it('quick presses before the radio has answered add one step each, however many', async () => {
+    await station('cw', FTDX10_CW, { filterWidthHz: 1200 })
+    for (let i = 0; i < 5; i++) {
+      await press('−')
+      await tick(200)
+    }
+    expect(asks()).toEqual([1150, 1100, 1050, 1000, 950])
+  })
+  it('the old width, shown for a moment as the loop reads before it writes, is not an answer', async () => {
+    await station('cw', FTDX10_CW, { filterWidthHz: 1200 })
+    await press('−')
+    await press('−')
+    await tick(400)
+    act(() => report({ filterWidthHz: 1200 })) // the read that comes before our write
+    await tick(250)
+    await press('−')
+    expect(asks()).toEqual([1150, 1100, 1050]) // one step more, not twice as far
+    await tick(5000)
+    expect(shown()).toBe('1200') // the radio's answer to that one
+    await press('−')
+    expect(asks()).toEqual([1150, 1100, 1050, 900])
+    cleanup()
+    width.mockClear()
+    await station('cw', FTDX10_CW, { filterWidthHz: 1200 })
+    await press('−')
+    await tick(400)
+    act(() => report({ filterWidthHz: 1200 }))
+    await tick(100)
+    act(() => report({ filterWidthHz: 1150 })) // written: the width asked for stands again
+    await tick(1000)
+    await press('−')
+    await press('−')
+    expect(asks()).toEqual([1150, 1100, 1050])
+  })
+  it.each([['−', 300, '2.4k', 2500], ['+', 4000, '2.4k', 2300]] as const)('at the radio’s last width, %s goes no further than %i, and the way back is one step', async (which, limit, at, back) => {
+    await station('phone', () => 2400) // one width only
+    for (let i = 0; i < 10; i++) {
+      await press(which)
+      await tick(5000)
+      expect(shown()).toBe(at)
+    }
+    for (const hz of asks()) expect(hz).toBeGreaterThanOrEqual(300)
+    for (const hz of asks()) expect(hz).toBeLessThanOrEqual(4000)
+    expect(asks().pop()).toBe(limit)
+    await press(which === '−' ? '+' : '−')
+    expect(asks().pop()).toBe(back)
+  })
+  it('at the control’s own limit a press sends nothing', async () => {
+    await station('phone', ANY, { filterWidthHz: 300 })
+    for (let i = 0; i < 3; i++) await press('−')
+    expect(asks()).toEqual([])
   })
   it('sends nothing on its own after a press', async () => {
     await station('phone', FTDX10_SSB, { filterWidthHz: 2100 })

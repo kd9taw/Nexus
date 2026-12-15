@@ -720,7 +720,7 @@ export function CwCockpit({
     hz: filterHz,
     defaultHz: 500,
     limits: PASSBAND_LIMITS.cw,
-    of: `${snap.activeRadioId}|${snap.radio.rigMode}`,
+    of: `${snap.activeRadioId}|${snap.radio.rigMode}|${snap.radio.band}`,
     onSnap,
     onError: () => pushToast(t('cw.filter.failed'), 'error'),
   })
@@ -1250,7 +1250,10 @@ export function CwCockpit({
   const onScopePassband = useScopePassband({
     enabled: passbandEditable && !snap.radio.txBusyReason && !snap.radio.transmitting && snap.radio.rigKeyed !== true,
     limits: PASSBAND_LIMITS.cw,
-    send: setFilterWidth,
+    send: (hz) => {
+      filterWidth.forget()
+      return setFilterWidth(hz)
+    },
     onSnap,
     onError: () => pushToast(t('cw.filter.failed'), 'error'),
   })
