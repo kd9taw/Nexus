@@ -32,10 +32,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::Mutex;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::osn::{my_identity, Reply};
+use crate::osn::{my_identity, Reply, MAX_RETRY_AFTER_S};
 use crate::settings::Settings;
 
 /// The bands the server has figures for, as it writes them. Any other band asks nothing.
@@ -205,6 +205,30 @@ pub struct Request {
     pub path: String,
     field: String,
     band: Option<&'static str>,
+}
+
+/// ⛔ What leaves the machine. `None` for a band the server has no figures for.
+fn request(route: Route, field: &str, band: Option<&str>) -> Option<Request> {
+    let band = match route {
+        Route::Reach => Some(known_band(band?)?),
+        _ => None,
+    };
+    let path = match route {
+        Route::Bands => format!("/v0/bands/now?field={field}"),
+        Route::Dxcc => format!("/v0/dxcc/next?field={field}"),
+        Route::Reach => format!("/v0/reach?square={field}&band={}", band?),
+    };
+    Some(Request {
+        route,
+        path,
+        field: field.to_string(),
+        band,
+    })
+}
+
+fn known_band(band: &str) -> Option<&'static str> {
+    let band = band.trim();
+    BANDS.into_iter().find(|b| b.eq_ignore_ascii_case(band))
 }
 
 /// The shell's HTTP: one GET with no body. `Err` is no reply at all. Implementations send the user
@@ -415,27 +439,298 @@ impl Figures {
         }
     }
 
+    /// The operator's request for `route`, if there is one to make at all.
+    fn request(&self, route: Route, band: Option<&str>) -> Option<Request> {
+        request(route, self.ctx.field.as_deref()?, band)
+    }
+
     /// A box reads its figures, which is also what keeps them asked for ([`WANTED_S`]). `band` is
     /// for reach alone.
     pub fn read(&mut self, route: Route, band: Option<&str>, now: u64) -> View {
-        let _ = (route, band, now);
-        View {
+        let none = View {
             gate: self.ctx.gate,
             phase: Phase::None,
             reply: None,
             why: None,
+        };
+        if self.ctx.gate != Gate::On {
+            return none;
+        }
+        let Some(request) = self.request(route, band) else {
+            return none;
+        };
+        self.wanted.insert((route, request.band), now);
+        if let Some(held) = self.held.get(&request.path) {
+            if now.saturating_sub(held.as_of) < route.pace().too_old_s {
+                if let Some(reply) = &held.reply {
+                    let aged = now >= held.next_as_of;
+                    return View {
+                        phase: if aged { Phase::Aged } else { Phase::Current },
+                        reply: Some(reply.clone()),
+                        ..none
+                    };
+                }
+            }
+        }
+        if let Some(down) = self.down.get(&route) {
+            return View {
+                why: down.why.clone(),
+                ..none
+            };
+        }
+        if self.asked.contains_key(&request.path) || waiting(self.limited_until, now) {
+            return none;
+        }
+        View {
+            phase: Phase::Asking,
+            ..none
         }
     }
 
     /// The request to make now, if any: one at a time, each answered to [`Self::done`].
     pub fn next_request(&mut self, now: u64) -> Option<Request> {
-        let _ = now;
-        None
+        // ⛔ The gate, before anything else.
+        if self.ctx.gate != Gate::On {
+            return None;
+        }
+        self.held
+            .retain(|_, h| now.saturating_sub(h.as_of) < Route::Dxcc.pace().too_old_s);
+        self.wanted.retain(|_, at| now.abs_diff(*at) < WANTED_S);
+        if self.in_flight.is_some() || waiting(self.limited_until, now) {
+            return None;
+        }
+        let mut routes = Vec::new();
+        if self.ctx.notices || self.wanted.contains_key(&(Route::Bands, None)) {
+            routes.push((Route::Bands, None));
+        }
+        if self.wanted.contains_key(&(Route::Dxcc, None)) {
+            routes.push((Route::Dxcc, None));
+        }
+        for band in BANDS {
+            if self.wanted.contains_key(&(Route::Reach, Some(band))) {
+                routes.push((Route::Reach, Some(band)));
+            }
+        }
+        let due = routes
+            .into_iter()
+            .filter_map(|(route, band)| self.request(route, band))
+            .find(|r| {
+                let asked = self.asked.get(&r.path);
+                let down = self.down.get(&r.route);
+                !asked.is_some_and(|a| a.refused || waiting(a.next_at, now))
+                    && !down.is_some_and(|d| waiting(d.until, now))
+            })?;
+        self.in_flight = Some(due.clone());
+        Some(due)
     }
 
     /// The answer to `request`. One that arrives after the gate shut sets its waits and is dropped.
     pub fn done(&mut self, request: &Request, now: u64, result: Result<Reply, String>) {
-        let _ = (request, now, result);
+        if self.in_flight.as_ref() != Some(request) {
+            return;
+        }
+        self.in_flight = None;
+        let route = request.route;
+        let reply = match result {
+            Ok(reply) => reply,
+            Err(_) => return self.failed(request, now, 0, None, Link::Unreachable),
+        };
+        match reply.status {
+            200 => match parse(request, &reply.body) {
+                Some(figures) => self.answered(request, now, figures),
+                None => {
+                    // Asking again sooner would not change the shape of the answer.
+                    self.down.remove(&route);
+                    self.asked.entry(request.path.clone()).or_default().next_at =
+                        now + route.pace().period_s;
+                    self.set_link(route, Link::Unreadable);
+                }
+            },
+            400 => {
+                self.down.remove(&route);
+                self.asked.entry(request.path.clone()).or_default().refused = true;
+                let why: String = why(&reply.body)
+                    .unwrap_or_default()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(200)
+                    .collect();
+                self.log.push(format!(
+                    "the Open Spotting Network refused the {} request; it is not made again: {why}",
+                    route.name()
+                ));
+            }
+            status => {
+                let held = match status {
+                    429 | 503 => reply.retry_after.unwrap_or(0).min(MAX_RETRY_AFTER_S),
+                    _ => 0,
+                };
+                let why = (status == 503).then(|| why(&reply.body)).flatten();
+                self.failed(request, now, held, why, Link::Status(status));
+                if status == 429 {
+                    self.limited_until = self.down[&route].until;
+                }
+            }
+        }
+    }
+
+    /// No figures came: the route waits, longer each time, and never less than the server asked.
+    fn failed(
+        &mut self,
+        request: &Request,
+        now: u64,
+        held_s: u64,
+        why: Option<String>,
+        link: Link,
+    ) {
+        let route = request.route;
+        let last = self.down.get(&route).map_or(0, |d| d.wait_s);
+        let wait_s = route.pace().retry_after(last);
+        self.down.insert(
+            route,
+            Down {
+                wait_s,
+                until: now + wait_s.max(held_s),
+                why,
+            },
+        );
+        self.asked.entry(request.path.clone()).or_default();
+        self.set_link(route, link);
+    }
+
+    fn answered(&mut self, request: &Request, now: u64, figures: Parsed) {
+        let route = request.route;
+        let pace = route.pace();
+        self.down.remove(&route);
+        self.set_link(route, Link::Ok);
+        let due = figures
+            .next_as_of
+            .saturating_add(pace.settle_s + (self.spread)(pace.spread_s));
+        let asked = self.asked.entry(request.path.clone()).or_default();
+        if due > now {
+            asked.late_s = 0;
+            asked.next_at = due.min(now + pace.longest_s());
+        } else {
+            // The next figures were due already and these are still the old ones.
+            asked.late_s = pace.retry_after(asked.late_s);
+            asked.next_at = now + asked.late_s;
+        }
+        if self.ctx.gate != Gate::On || self.ctx.field.as_deref() != Some(&request.field) {
+            return;
+        }
+        if route == Route::Bands
+            && self.ctx.notices
+            && now.saturating_sub(figures.as_of) < pace.too_old_s
+        {
+            self.notice(now, figures.as_of, &figures.out);
+        }
+        let held = self.held.get(&request.path);
+        if held.is_none_or(|h| figures.as_of > h.as_of) {
+            self.held.insert(
+                request.path.clone(),
+                Held {
+                    as_of: figures.as_of,
+                    next_as_of: figures.next_as_of,
+                    reply: figures.reply,
+                },
+            );
+        }
+    }
+
+    /// The notice rule, as the network measured it; a threshold changed here leaves its figures
+    /// behind. Opening: closed now, and 0.70 or more on two replies in a row. Closing: open now,
+    /// and 0.15 or less. Neither is repeated until the band flips or the chance moves back past
+    /// 0.60 or 0.25. A reply that does not follow the last by exactly one period starts afresh.
+    fn notice(&mut self, now: u64, as_of: u64, out: &[(String, Vec<BandFigure>)]) {
+        if self.last_as_of.is_some_and(|last| as_of <= last) {
+            return;
+        }
+        if self.last_as_of != as_of.checked_sub(Route::Bands.pace().period_s) {
+            self.armed.clear();
+        }
+        self.last_as_of = Some(as_of);
+        let watched: HashSet<String> = self.ctx.watched().into_iter().collect();
+        self.armed.retain(|(area, _), _| watched.contains(area));
+        let mut found: Vec<(NoticeKind, &'static str, String, f64)> = Vec::new();
+        for (area, bands) in out.iter().filter(|(area, _)| watched.contains(area)) {
+            for entry in bands {
+                let Some(band) = known_band(&entry.band) else {
+                    continue;
+                };
+                let armed = self.armed.entry((area.clone(), band)).or_default();
+                let (Some(open), Some(next)) = (entry.open, entry.next) else {
+                    armed.streak = 0;
+                    continue;
+                };
+                if !open {
+                    armed.close = true;
+                    armed.streak = if next >= 0.70 {
+                        (armed.streak + 1).min(2)
+                    } else {
+                        0
+                    };
+                    if armed.open && armed.streak >= 2 {
+                        armed.open = false;
+                        found.push((NoticeKind::Opening, band, area.clone(), next));
+                    } else if next < 0.60 {
+                        armed.open = true;
+                    }
+                } else {
+                    armed.open = true;
+                    armed.streak = 0;
+                    if armed.close && next <= 0.15 {
+                        armed.close = false;
+                        found.push((NoticeKind::Closing, band, area.clone(), next));
+                    } else if next > 0.25 {
+                        armed.close = true;
+                    }
+                }
+            }
+        }
+        // From here notices are only left out, and the rule's state above never knows.
+        found.retain(|(kind, band, area, _)| {
+            let wanted = match kind {
+                NoticeKind::Opening => !self.ctx.hidden_bands.iter().any(|b| b == band),
+                NoticeKind::Closing => self.ctx.radio_band == *band,
+            };
+            let given = self
+                .given
+                .get(&(*kind, area.clone(), (*band).to_string()))
+                .is_some_and(|at| now.abs_diff(*at) < GIVEN_S);
+            wanted && !given
+        });
+        for kind in [NoticeKind::Opening, NoticeKind::Closing] {
+            for band in BANDS {
+                let these: Vec<_> = found
+                    .iter()
+                    .filter(|(k, b, ..)| *k == kind && *b == band)
+                    .collect();
+                let pct = match these[..] {
+                    [] => continue,
+                    // 0 to 1 (`chance`), so the cast is exact.
+                    [(.., next)] => Some((next * 100.0).round() as u8),
+                    _ => None,
+                };
+                let areas: Vec<String> = these.iter().map(|(_, _, a, _)| a.clone()).collect();
+                for area in &areas {
+                    self.given
+                        .insert((kind, area.clone(), band.to_string()), now);
+                }
+                self.given_changed = true;
+                self.last_id += 1;
+                self.notices.push_back(Notice {
+                    id: self.last_id,
+                    at: now,
+                    kind,
+                    band,
+                    areas,
+                    pct,
+                });
+            }
+        }
+        while self.notices.len() > NOTICES_KEPT {
+            self.notices.pop_front();
+        }
     }
 
     /// The notices of this run given after the one numbered `after` (0 for all), oldest first.
@@ -446,18 +741,49 @@ impl Figures {
 
     /// The text of [`GIVEN_NAME`], read once at start. One that cannot be read is no notices given.
     pub fn load_given(&mut self, text: &str) {
-        let _ = text;
+        let given: Vec<Given> = serde_json::from_str(text).unwrap_or_default();
+        self.given
+            .extend(given.into_iter().map(|g| ((g.kind, g.area, g.band), g.at)));
     }
 
     /// The new text of [`GIVEN_NAME`] when a notice was given since the last call: the last hour's.
     pub fn take_given_to_save(&mut self, now: u64) -> Option<String> {
-        let _ = now;
-        None
+        if !std::mem::take(&mut self.given_changed) {
+            return None;
+        }
+        self.given.retain(|_, at| now.abs_diff(*at) < GIVEN_S);
+        let given: Vec<Given> = self
+            .given
+            .iter()
+            .map(|((kind, area, band), at)| Given {
+                kind: *kind,
+                area: area.clone(),
+                band: band.clone(),
+                at: *at,
+            })
+            .collect();
+        serde_json::to_string(&given).ok()
     }
 
     /// The log lines owed since the last call: one per change of state, never one per attempt.
     pub fn take_log_lines(&mut self) -> Vec<String> {
         std::mem::take(&mut self.log)
+    }
+
+    fn set_link(&mut self, route: Route, link: Link) {
+        if self.links.insert(route, link) == Some(link) {
+            return;
+        }
+        let what = match link {
+            Link::Ok => "the server is answering".to_string(),
+            Link::Unreachable => "the server cannot be reached; backing off".to_string(),
+            Link::Status(status) => format!("the server answered {status}; backing off"),
+            Link::Unreadable => "the server's answer could not be read".to_string(),
+        };
+        self.log.push(format!(
+            "Open Spotting Network band figures ({}): {what}",
+            route.name()
+        ));
     }
 }
 
@@ -481,6 +807,142 @@ pub fn pass(
 /// The lock, past a poisoned one: a panic elsewhere must not stop the feature quietly forever.
 pub fn lock(figures: &Mutex<Figures>) -> std::sync::MutexGuard<'_, Figures> {
     figures.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+// ---- the replies ----
+
+/// What the rules take from a reply.
+struct Parsed {
+    as_of: u64,
+    next_as_of: u64,
+    /// The reply as received, or `None` when it has no figures in it.
+    reply: Option<Value>,
+    /// `bands/now` alone: each far area's outbound bands.
+    out: Vec<(String, Vec<BandFigure>)>,
+}
+
+/// The keys every reply has.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Head {
+    v: u64,
+    as_of: u64,
+    next_as_of: u64,
+    attribution: String,
+}
+
+#[derive(Deserialize)]
+struct BandsBody {
+    field: String,
+    regions: Vec<Region>,
+}
+
+#[derive(Deserialize)]
+struct Region {
+    field: String,
+    out: Vec<BandFigure>,
+    #[serde(rename = "in")]
+    _in: Vec<BandFigure>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct BandFigure {
+    band: String,
+    open: Option<bool>,
+    #[serde(default, deserialize_with = "chance")]
+    next: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct DxccBody {
+    field: String,
+    measured: bool,
+    entities: Vec<Entity>,
+}
+
+#[derive(Deserialize)]
+struct Entity {
+    #[serde(rename = "id")]
+    _id: u64,
+    #[serde(rename = "bands")]
+    _bands: Vec<EntityBand>,
+}
+
+#[derive(Deserialize)]
+struct EntityBand {
+    #[serde(rename = "band")]
+    _band: String,
+    #[serde(rename = "heard")]
+    _heard: Option<bool>,
+    #[serde(rename = "next", default, deserialize_with = "chance")]
+    _next: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct ReachBody {
+    square: String,
+    band: String,
+    fields: Vec<ReachField>,
+}
+
+#[derive(Deserialize)]
+struct ReachField {
+    #[serde(rename = "field")]
+    _field: String,
+    #[serde(rename = "chance", default, deserialize_with = "chance")]
+    _chance: Option<f64>,
+    #[serde(rename = "receivers")]
+    _receivers: Option<u64>,
+}
+
+/// A chance, 0 to 1, or null. Anything else is not a reply this build can read.
+fn chance<'de, D: Deserializer<'de>>(de: D) -> Result<Option<f64>, D::Error> {
+    let chance = Option::<f64>::deserialize(de)?;
+    if chance.is_some_and(|c| !(0.0..=1.0).contains(&c)) {
+        return Err(serde::de::Error::custom("a chance outside 0 to 1"));
+    }
+    Ok(chance)
+}
+
+/// A 200's body, if it answers `request` in the shape this build knows. Keys it does not know are
+/// let through.
+fn parse(request: &Request, body: &str) -> Option<Parsed> {
+    let reply: Value = serde_json::from_str(body).ok()?;
+    let head = Head::deserialize(&reply).ok()?;
+    if head.v != 1 || head.attribution.trim().is_empty() || head.next_as_of <= head.as_of {
+        return None;
+    }
+    let mut out = Vec::new();
+    let (answers, empty) = match request.route {
+        Route::Bands => {
+            let b = BandsBody::deserialize(&reply).ok()?;
+            out = b.regions.into_iter().map(|r| (r.field, r.out)).collect();
+            (b.field == request.field, out.is_empty())
+        }
+        Route::Dxcc => {
+            let b = DxccBody::deserialize(&reply).ok()?;
+            // `measured: false` comes with no entities and is an answer of its own: "no measure".
+            let empty = b.measured && b.entities.is_empty();
+            (b.field == request.field, empty)
+        }
+        Route::Reach => {
+            let b = ReachBody::deserialize(&reply).ok()?;
+            let answers = b.square == request.field && Some(b.band.as_str()) == request.band;
+            (answers, b.fields.is_empty())
+        }
+    };
+    answers.then_some(Parsed {
+        as_of: head.as_of,
+        next_as_of: head.next_as_of,
+        reply: (!empty).then_some(reply),
+        out,
+    })
+}
+
+/// A refusal's `why`, as the server sent it.
+fn why(body: &str) -> Option<String> {
+    let body: Value = serde_json::from_str(body).ok()?;
+    body.get("why")?.as_str().map(str::to_string)
 }
 
 #[cfg(test)]

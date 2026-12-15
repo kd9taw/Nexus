@@ -8233,6 +8233,7 @@ impl Settings {
     /// yes to the band figures ([`OsnSettings::figures`]), whose text came later.
     pub fn count_an_earlier_osn_yes(&mut self) {
         self.osn.consented = self.osn.take_part || self.osn.show_scores;
+        self.osn.figures = false;
     }
 
     /// The one-time move to P.533, in memory: every "heuristic" moves and is due the note; "p533"
@@ -8312,8 +8313,20 @@ impl Settings {
     /// locator, and no contest, Field Day or Unassisted entry) and the operator's yes to the band
     /// figures' own text ([`OsnSettings::figures`]). The other answers only say why not.
     pub fn osn_figures(&self, contest_session: bool) -> crate::osn_figures::Gate {
-        let _ = contest_session;
-        crate::osn_figures::Gate::Off
+        use crate::osn_figures::Gate;
+        let osn = &self.osn;
+        let taking_part = osn.consented
+            && (osn.take_part || osn.show_scores)
+            && crate::osn::my_identity(&self.mycall, &self.mygrid).is_some();
+        if !taking_part {
+            Gate::Off
+        } else if !osn.figures {
+            Gate::NotInUse
+        } else if !self.osn_switches(contest_session).any() {
+            Gate::Paused
+        } else {
+            Gate::On
+        }
     }
 
     /// Is Super Check Partial EFFECTIVELY on? The operator's switch, minus Unassisted mode. A list

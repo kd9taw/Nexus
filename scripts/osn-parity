@@ -65,6 +65,11 @@ export const PARTS = [
   },
   { name: 'consent text', pin: 'fixture', paths: ['companion/ui/index.html'] },
   { name: 'shared rules crate (osn-outcome)', pin: 'crate', paths: ['crates/osn-outcome'] },
+  {
+    name: 'band-figure routes',
+    pin: 'figures',
+    paths: ['bands-now', 'reach', 'dxcc-next'].flatMap((r) => [`src/${r}.ts`, `schema/v0/${r}-reply.schema.json`]),
+  },
 ]
 
 class Usage extends Error {}

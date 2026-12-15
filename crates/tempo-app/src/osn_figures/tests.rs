@@ -97,6 +97,9 @@ fn next_at(f: &mut Figures, route: Route, from: u64) -> u64 {
 
 type Change = fn(&mut Settings);
 
+/// Draws the spread, as [`Figures::new`] takes it.
+type Draw = fn(u64) -> u64;
+
 /// Every case in which nothing may be asked, and what the boxes are told in it.
 const OFF_CASES: [(&str, Gate, bool, Change); 12] = [
     ("both switches off", Gate::Off, false, |s| {
@@ -332,11 +335,13 @@ fn a_band_without_figures_or_a_locator_past_r_asks_nothing() {
         assert_eq!(f.read(Route::Reach, band, T).phase, Phase::None);
         assert_eq!(f.next_request(T), None, "{band:?}");
     }
-    let mut f = figures(with(|s| s.mygrid = "ZZ52".into()));
-    for route in ROUTES {
-        look(&mut f, route, T);
+    for (grid, asks) in [("ZZ52", false), ("RR52", true)] {
+        let mut f = figures(with(|s| s.mygrid = grid.into()));
+        for route in ROUTES {
+            look(&mut f, route, T);
+        }
+        assert_eq!(f.next_request(T).is_some(), asks, "{grid}");
     }
-    assert_eq!(f.next_request(T), None);
 }
 
 /// A route is asked for while a box reads it, and 90 seconds after; with the notices on,
@@ -412,8 +417,8 @@ fn the_next_request_follows_next_as_of_and_no_cache_header() {
     ] {
         let body = fixture_reply(route);
         let next = body["nextAsOf"].as_u64().unwrap();
-        let (least, most): (fn(u64) -> u64, fn(u64) -> u64) = (|_| 0, |max| max);
-        for (draw, late) in [(least, 0), (most, spread)] {
+        let draws: [(Draw, u64); 2] = [(|_| 0, 0), (|max| max, spread)];
+        for (draw, late) in draws {
             let mut f = Figures::new(draw);
             f.configure(with(|_| {}));
             let reply = Reply {
@@ -891,6 +896,15 @@ fn a_gap_resets_the_rule_and_an_old_reply_is_ignored() {
     let r = f.next_request(T + 1140).unwrap();
     f.done(&r, T + 1140, ok(&body(T + 900)));
     assert_eq!(f.notices(0).len(), 1, "CONTROL: the next figures are");
+    // Nor does reading it twice arm the rule again (the hour's memory set aside).
+    let mut f = noticing(|_| {});
+    let closing = out(T, &[("JO", "20m", Some(true), Some(0.1))]);
+    for now in [T + 100, T + 960] {
+        f.given.clear();
+        let r = f.next_request(now).unwrap();
+        f.done(&r, now, ok(&closing));
+    }
+    assert_eq!(f.notices(0).len(), 1);
     // A pause, the notices switched off, and another field each start afresh.
     let resets: [Context; 3] = [
         Context::default(),
@@ -921,7 +935,7 @@ fn notices_are_grouped_by_band_and_kind() {
                 ("JO", "15m", Some(false), Some(0.9)),
                 ("PM", "20m", Some(true), Some(0.12)),
                 ("QF", "20m", Some(true), Some(0.5)),
-                ("AA", "20m", Some(false), Some(0.9)),
+                ("AA", "20m", Some(true), Some(0.1)),
             ],
         )
     };
