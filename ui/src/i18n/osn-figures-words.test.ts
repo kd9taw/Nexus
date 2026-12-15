@@ -1,0 +1,242 @@
+// THE BAND FIGURES' WORDS — what an operator reads before Nexus asks the Open Spotting Network for band
+// figures, and what the Conditions boxes say. Most of it is consent text: the English was approved word
+// for word, so it is held here word for word, and every translation must state the same three facts
+// wherever the English states them: two letters of the locator go out, no callsign does, and the
+// server's log keeps them up to seven days.
+//
+// Two of the messages (`osn.step.scores.figures`, `osn.consent.stop.settings.figures`) are the later
+// wording of strings on screen today. Until a screen asks for the figures, today's keys keep today's
+// words; the last describe holds that.
+import { describe, expect, it } from 'vitest'
+import { EN } from './en'
+import { DE } from './de'
+import { ES } from './es'
+import { FR } from './fr'
+import { IT } from './it'
+import { JA } from './ja'
+import { RU } from './ru'
+import { ZH } from './zh'
+import { ZH_HANT } from './zh-hant'
+
+type Catalog = Readonly<Record<string, unknown>>
+const OTHERS: Record<string, Catalog> = { de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT }
+const CATALOGS: Record<string, Catalog> = { en: EN, ...OTHERS }
+
+/** The consent text, as approved. A change here is a change of what the operator agrees to. */
+const CONSENT: Record<string, string> = {
+  // The page for an operator already taking part.
+  'osn.step.figures.title': 'Open Spotting Network: band figures',
+  'osn.step.figures.what':
+    'You take part in the Open Spotting Network. It now also publishes band figures, and Nexus can show them in Conditions: which bands are likely open from your area in the next hour, the DXCC entities being heard there, and where you may be heard.',
+  'osn.step.figures.heading': 'What using them sends',
+  'osn.step.figures.sends':
+    'Nexus asks the server for the figures and sends the first two letters of your locator and, for "Who may hear me", the band. No callsign goes with these requests.',
+  'osn.step.figures.when':
+    'It asks only while one of those boxes is on screen (every 15 minutes; once an hour for the entities), and every 15 minutes while opening and closing notices are on.',
+  'osn.step.figures.kept':
+    "The server's request log keeps your internet address with those two letters and the band for up to seven days.",
+  'osn.step.figures.logbook': 'Your logbook is not sent. The "New" marks beside entities are worked out on this computer.',
+  'osn.step.figures.contest': 'Nothing is asked during a contest, Field Day or an Unassisted entry.',
+  'osn.step.figures.rest': 'Everything else you share with the network stays as it is, whatever you answer here.',
+  'osn.step.figures.join': 'Use the band figures',
+  'osn.step.figures.unticked':
+    'Left unticked, nothing new is sent. You can turn them on later in Settings ▸ App ▸ Open Spotting Network.',
+  // The welcome step and Settings.
+  'osn.consent.figures':
+    'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and, while notices are on, every 15 minutes. The server\'s request log keeps your internet address with those two letters and the band for up to seven days.',
+  'osn.consent.stop.settings.figures':
+    'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent.',
+  'osn.step.scores.figures':
+    'What it gives you: beside each station on the Needed board, the station list and Band Activity, a score for the chance that calling it ends in a contact, so you can pick the stations you are likely to work. The scores are still being learned, so they appear as the network grows. It also gives you band figures in Conditions: the bands likely open from your area in the next hour, the entities heard there, and where you may be heard.',
+  'osn.settings.figures.on': 'Band figures in Conditions: in use.',
+  'osn.settings.figures.off':
+    'Band figures in Conditions: not in use. Using them sends the first two letters of your locator and a band, with no callsign.',
+  'osn.settings.figures.use': 'Use the band figures',
+  'osn.settings.figures.needsSwitch': 'Band figures need one of the two switches above to be on.',
+  'osn.settings.notices.label': 'Opening and closing notices',
+  'osn.settings.notices.hint':
+    'A short note when a band is likely to open or close within the hour to an area on your watch list. While this is on, Nexus asks for band figures every 15 minutes while it runs.',
+  'osn.settings.figures.hint':
+    'The band figures are three requests that carry no callsign. "Next hour by area" and the notices send the first two letters of your locator, at most every 15 minutes. "Entities heard here" sends the same two letters, at most once an hour. "Who may hear me" sends those two letters and the band on screen, at most every 15 minutes for each band. Each is asked only while its box is on screen, except that the notices keep the first one going while they are on. The server sees your internet address, and its request log keeps the address with the two letters and the band for up to seven days. Nothing about your logbook is sent.',
+}
+
+/** What the boxes and the notices say, as approved. */
+const ON_SCREEN: Record<string, string> = {
+  'connect.pane.osnBands.title': 'Next hour by area',
+  'connect.pane.osnDxcc.title': 'Entities heard here',
+  'connect.pane.osnReach.title': 'Who may hear me',
+  'osn.fig.source': 'Open Spotting Network · {{modes}} reports',
+  'osn.fig.off': 'Uses the Open Spotting Network, which is off on this station.',
+  'osn.fig.notInUse': 'Band figures are not in use. See Settings ▸ App ▸ Open Spotting Network.',
+  'osn.fig.paused': 'Paused during a contest. Nothing is asked.',
+  'osn.fig.asking': 'Asking the Open Spotting Network…',
+  'osn.fig.none': 'No current figures.',
+  'osn.fig.why': 'No figures: {{why}}',
+  'osn.fig.asOf': 'as of {{time}}',
+  'osn.fig.aged': 'as of {{time}}, {{minutes}} min old',
+  'osn.fig.hour': 'for the hour {{from}} to {{to}}',
+  'osn.fig.noMeasure': 'no measure',
+  'osn.fig.usual': '{{usual}} of the last {{days}} days',
+  'osn.fig.shortHistory': 'Only {{days}} days of history so far, so "usual" says little yet.',
+  'osn.fig.limits': 'From FT8 reports over a few quiet days. Not tested in a storm or a contest weekend.',
+  'osn.bands.basic': 'The chance each band is open in the next hour between your area and others, from FT8 reports.',
+  'osn.bands.openNow': 'Open now (FT8, last hour)',
+  'osn.bands.notHeard': 'Not heard in the last hour. A band nobody is on is never open.',
+  'osn.bands.next': 'Chance open next hour: {{pct}}%',
+  'osn.bands.best': 'Best band to {{area}} next hour: {{band}}',
+  'osn.bands.highest': 'Highest band heard: {{band}}',
+  'osn.bands.out': 'Out: you heard there',
+  'osn.bands.in': 'In: heard here',
+  'osn.bands.watch': 'Watch {{area}} for notices',
+  'osn.dxcc.basic': 'The DXCC entities receivers in your area are hearing, and the chance each is heard there next hour.',
+  'osn.dxcc.heading': 'Heard from {{field}}, and likely next hour ({{modes}})',
+  'osn.dxcc.heard': 'heard this hour',
+  'osn.dxcc.next': '{{pct}}% likely heard next hour',
+  'osn.dxcc.veryLikely': '99%+ likely heard next hour',
+  'osn.dxcc.caveat':
+    'Heard by receivers in your area, not by you. One wrong report can show an entity for an hour. Not a contact chance.',
+  'osn.dxcc.neededOnly': 'Needed only',
+  'osn.dxcc.local': 'Marked against your log on this computer. Nothing about your log is sent.',
+  'osn.reach.basic': 'Where receivers may report you in the next hour on the band on screen, from FT8 reports.',
+  'osn.reach.heading': 'Who may hear me on {{band}} (FT8, next hour)',
+  'osn.reach.row': '{{pct}}% ({{count}} receivers reporting)',
+  'osn.reach.few': 'few receivers',
+  'osn.reach.under1': 'under 1%',
+  'osn.reach.typical': 'For a typical station in your area. Runs high if you have not been on the air in the last day.',
+  'osn.reach.footnote':
+    'Chance that a receiver in the area reports you, if you transmit and anyone reports you. Not a contact chance.',
+  'osn.notice.opening': '{{band}} to {{areas}}: likely to open within the hour (chance {{pct}}%; closed now). FT8 reports.',
+  'osn.notice.openingMany': '{{band}}: likely to open within the hour to {{areas}}. FT8 reports.',
+  'osn.notice.closing':
+    '{{band}} to {{areas}}: likely to close within the hour (chance open {{pct}}%; open now). FT8 reports.',
+  'osn.notice.closingMany': '{{band}}: likely to close within the hour to {{areas}}. FT8 reports.',
+  'osn.notice.list': 'Notices',
+  'osn.notice.empty': 'No notices yet. Most openings and about half of closings come with no notice.',
+  'osn.notice.popups': 'Pop-up notices',
+}
+
+const APPROVED = { ...CONSENT, ...ON_SCREEN }
+const KEYS = Object.keys(APPROVED)
+
+/** Every form of an entry as one text; '' when the catalogue has no such key. */
+const text = (cat: Catalog, key: string): string => {
+  const v = cat[key]
+  return typeof v === 'string' ? v : v && typeof v === 'object' ? Object.values(v).join('\n') : ''
+}
+const holes = (s: string) => [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort()
+
+describe('the English is the approved text', () => {
+  it.each(Object.entries(APPROVED))('%s', (key, approved) => {
+    expect((EN as Catalog)[key]).toBe(approved)
+  })
+})
+
+describe('every catalogue has every message, with the English placeholders', () => {
+  for (const [lang, cat] of Object.entries(CATALOGS))
+    it(lang, () => {
+      expect(KEYS.filter((k) => text(cat, k).trim() === ''), 'missing').toEqual([])
+      const wrong = KEYS.filter((k) => {
+        const v = cat[k]
+        const forms = typeof v === 'string' ? [v] : Object.values(v as Record<string, string>)
+        return forms.some((f) => String(holes(f)) !== String(holes(APPROVED[k])))
+      })
+      expect(wrong, 'placeholders differ from the English').toEqual([])
+    })
+
+  it('no translation is the English left in place', () => {
+    for (const [lang, cat] of Object.entries(OTHERS))
+      expect(KEYS.filter((k) => text(cat, k) === APPROVED[k]), lang).toEqual([])
+  })
+})
+
+describe('the figures are never called the MUF', () => {
+  // Russian writes the acronym МПЧ.
+  const MUF = /MUF|МПЧ/i
+  it('the check finds the acronym where it is used', () => {
+    expect(text(EN, 'connect.pane.measuredMuf.title')).toMatch(MUF)
+    expect(text(RU, 'conditions.board.prop.title')).toMatch(MUF)
+  })
+  it.each(Object.entries(CATALOGS))('%s', (_lang, cat) => {
+    // Every osn.* message, so one added later is held too.
+    const keys = [...new Set([...KEYS, ...Object.keys(cat).filter((k) => k.startsWith('osn.'))])]
+    expect(keys.filter((k) => MUF.test(text(cat, k)))).toEqual([])
+  })
+})
+
+describe('the credit line is never copied into a catalogue', () => {
+  // The boxes draw the server's own `attribution`, whole. It names where the reports come from.
+  const CREDIT = /psk\s*reporter|gladstone/i
+  it('the check finds a credit line', () => {
+    expect('Data from PSK Reporter').toMatch(CREDIT)
+  })
+  it.each(Object.entries(CATALOGS))('%s', (_lang, cat) => {
+    const keys = [...new Set([...KEYS, ...Object.keys(cat).filter((k) => k.startsWith('osn.fig.'))])]
+    expect(keys.length).toBeGreaterThan(0)
+    expect(keys.filter((k) => CREDIT.test(text(cat, k)))).toEqual([])
+  })
+})
+
+describe('every translation of the consent text states what the English states', () => {
+  // Which strings state each fact is read from the approved English.
+  const stating = (re: RegExp) => Object.keys(CONSENT).filter((k) => re.test(CONSENT[k]))
+  const FACTS = {
+    letters: stating(/two letters/),
+    noCallsign: stating(/no callsign/i),
+    sevenDays: stating(/seven days/),
+  }
+  const SAYS: Record<string, Record<keyof typeof FACTS, RegExp>> = {
+    en: { letters: /two letters/, noCallsign: /no callsign/i, sevenDays: /up to seven days/ },
+    de: { letters: /(zwei|beiden) Buchstaben/, noCallsign: /(kein|ohne) Rufzeichen/i, sevenDays: /bis zu sieben Tage/ },
+    es: { letters: /dos (primeras )?letras/, noCallsign: /(sin|ningún) indicativo/i, sevenDays: /hasta siete días/ },
+    fr: { letters: /deux (premières )?lettres/, noCallsign: /(sans|aucun) indicatif/i, sevenDays: /jusqu’à sept jours/ },
+    it: { letters: /due lettere/, noCallsign: /(senza|nessun) nominativo/i, sevenDays: /fino a sette giorni/ },
+    ja: { letters: /英字2文字/, noCallsign: /コールサインは(含まれません|送信しません)/, sevenDays: /最長7日間/ },
+    ru: { letters: /две буквы|двумя буквами/, noCallsign: /без позывного|позывной (\S+ )?не /i, sevenDays: /до семи дней/ },
+    zh: { letters: /两个字母/, noCallsign: /不(带|含)呼号/, sevenDays: /最多七天/ },
+    'zh-hant': { letters: /兩個字母/, noCallsign: /不(帶|含)呼號/, sevenDays: /最多七天/ },
+  }
+
+  it('the facts are stated where the approved text states them', () => {
+    expect(FACTS).toEqual({
+      letters: [
+        'osn.step.figures.sends',
+        'osn.step.figures.kept',
+        'osn.consent.figures',
+        'osn.settings.figures.off',
+        'osn.settings.figures.hint',
+      ],
+      noCallsign: ['osn.step.figures.sends', 'osn.consent.figures', 'osn.settings.figures.off', 'osn.settings.figures.hint'],
+      sevenDays: ['osn.step.figures.kept', 'osn.consent.figures', 'osn.settings.figures.hint'],
+    })
+  })
+
+  for (const [lang, cat] of Object.entries(CATALOGS))
+    for (const fact of Object.keys(FACTS) as (keyof typeof FACTS)[])
+      it(`${lang}: ${fact}`, () => {
+        expect(FACTS[fact].filter((k) => !SAYS[lang][fact].test(text(cat, k)))).toEqual([])
+      })
+
+  // A request is described by the box that makes it, so the text must call each box what it is called.
+  const BOXES = ['connect.pane.osnBands.title', 'connect.pane.osnDxcc.title', 'connect.pane.osnReach.title']
+  it.each(Object.entries(CATALOGS))('%s: the boxes and switches go by their own names', (_lang, cat) => {
+    for (const key of Object.keys(CONSENT))
+      for (const box of BOXES)
+        if (CONSENT[key].includes(`"${ON_SCREEN[box]}"`)) expect(text(cat, key), key).toContain(text(cat, box))
+    for (const label of ['osn.settings.takePart.label', 'osn.settings.showScores.label'])
+      expect(text(cat, 'osn.consent.stop.settings.figures')).toContain(text(cat, label))
+  })
+})
+
+describe("today's screens still say what is true today", () => {
+  it.each(Object.entries(CATALOGS))('%s', (_lang, cat) => {
+    // Neither shipped string may carry the later wording while no screen asks for the figures.
+    for (const key of ['osn.step.scores', 'osn.consent.stop.settings'])
+      expect(text(cat, key), key).not.toBe(text(cat, `${key}.figures`))
+    // The later step text is today's, with one sentence added.
+    expect(text(cat, 'osn.step.scores.figures').startsWith(text(cat, 'osn.step.scores'))).toBe(true)
+  })
+  it('the English of both is unchanged', () => {
+    expect(EN['osn.step.scores']).toMatch(/so they appear as the network grows\.$/)
+    expect(EN['osn.consent.stop.settings']).toContain('asks for scores about once a minute; with both off, nothing is sent.')
+  })
+})
