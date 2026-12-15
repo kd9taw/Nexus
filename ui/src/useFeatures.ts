@@ -12,6 +12,7 @@ import {
 } from './features/state'
 import type { ProfileId } from './features/profiles'
 import { durableGet, durableSet } from './features/durableStore'
+import { mailDev as askMailDev } from './api'
 
 const STORAGE_KEY = 'nexus.features.v1'
 
@@ -66,6 +67,22 @@ export function readFeatureOn(id: FeatureId): boolean {
   }
 }
 
+// ⛔ MAIL IS HIDDEN UNTIL IT WORKS. Winlink's production server refuses client software it has not
+// registered, so the Mail screen could not work for anyone. The hook reads Mail as off for every
+// station, whatever its saved features say, and Settings offers no switch for it, unless this launch
+// was started with NEXUS_MAIL_DEV=1. The backend reads the variable once; main.tsx asks once, BEFORE
+// the first render (so a deep link or a restored view can open Mail on such a launch); the answer
+// lives in this module variable alone and is written to no store. The saved choice is left as it
+// was, so a station that had Mail on finds it on again the day it returns, and nothing here touches
+// the mailbox or the keychain.
+let mailDevOn = false
+
+/** Ask the backend whether this launch shows Mail (`NEXUS_MAIL_DEV=1`). main.tsx's boot step; no
+ *  answer (no bridge, a browser) is no. */
+export async function loadMailDev(): Promise<void> {
+  mailDevOn = (await askMailDev().catch(() => false)) === true
+}
+
 function persist(state: FeatureState): void {
   try {
     durableSet(STORAGE_KEY, JSON.stringify(state))
@@ -97,6 +114,8 @@ export interface FeaturesApi {
   dismissedReveals: string[]
   /** Permanently dismiss the reveal nudge for an achievement id. */
   dismissReveal: (achievementId: string) => void
+  /** This launch was started with `NEXUS_MAIL_DEV=1`: the only way Mail is shown (see the hook). */
+  mailDev: boolean
 }
 
 /**
@@ -158,13 +177,21 @@ export function useFeatures(): FeaturesApi {
     [],
   )
 
-  const isOn = useCallback((id: FeatureId) => state.enabled[id] !== false, [state.enabled])
+  // Mail is hidden until it works: read as off whatever the saved features say (see `loadMailDev`).
+  // Only what is READ is masked; the saved choice is left as it was.
+  const mailDev = mailDevOn
+  const enabled = useMemo(
+    () => (mailDev || !state.enabled.mail ? state.enabled : { ...state.enabled, mail: false }),
+    [state.enabled, mailDev],
+  )
+
+  const isOn = useCallback((id: FeatureId) => enabled[id] !== false, [enabled])
 
   const landing = useMemo(() => landingFor(state), [state])
 
   return {
     profile: state.profile,
-    enabled: state.enabled,
+    enabled,
     isOn,
     toggle,
     applyProfile,
@@ -173,5 +200,6 @@ export function useFeatures(): FeaturesApi {
     firstRun: firstRunRef.current ?? false,
     dismissedReveals: state.dismissedReveals,
     dismissReveal,
+    mailDev,
   }
 }
