@@ -103,7 +103,8 @@ mod tests {
     #[test]
     fn the_session_is_x11_wayland_or_unknown() {
         assert_eq!(session(os("wayland"), true, true), "Wayland");
-        assert_eq!(session(os("x11"), false, true), "X11");
+        // What is declared wins over the display on offer.
+        assert_eq!(session(os("x11"), true, true), "X11");
         // Not declared, or a word that says neither: the display on offer answers.
         assert_eq!(session(None, true, true), "Wayland");
         assert_eq!(session(os("tty"), false, true), "X11");
