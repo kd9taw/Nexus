@@ -124,15 +124,11 @@ impl Gs232b {
                 }
             }
         });
-        // A port read off a `:0` bind is free only until someone else takes it, and rotctld exits
-        // when it cannot listen: so a daemon that dies before it answers is tried on a new port.
+        // The port is free only until someone else takes it, and rotctld exits when it cannot
+        // listen: so a daemon that dies before it answers is tried on a new port.
         let (daemon, addr) = (0..5)
             .find_map(|_| {
-                let port = std::net::TcpListener::bind("127.0.0.1:0")
-                    .expect("a free port")
-                    .local_addr()
-                    .expect("its number")
-                    .port();
+                let port = tempo_app::test_ports::launch_port();
                 let mut daemon = Command::new(bin)
                     .args(args(&path, &port.to_string()))
                     .stdout(Stdio::null())

@@ -21,6 +21,7 @@
 use super::*;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use tempo_app::test_ports::launch_port;
 
 /// The radio behind the fake wfview, and what wfview was sent.
 struct Radio {
@@ -677,62 +678,37 @@ fn net_rigctl_shares_wfviews_rigctld_on_this_computer_whatever_rigctld_tcp_port_
     assert_eq!(sessions, shared);
 }
 
-/// A port nothing was listening on a moment ago, and never one an earlier call handed out. A port
-/// let go is free again, so the next `:0` bind can be given the same number: two draws for one
-/// station then put its Network Address and its rigctld TCP Port on one port, and Nexus rightly
-/// says so. A repeat stays bound while the next is drawn, so the draw moves on.
+/// A port nothing listens on and nothing else can be given, for the life of the test process: an
+/// [`unlistened_port`] that is never let go, so each call gives another port. A port let go is free
+/// again, and the next `:0` bind can be given it: two draws for one station then put its Network
+/// Address and its rigctld TCP Port on one port, which Nexus rightly says; a dial meant to find
+/// nobody reached another test's mock, which counted it. A port Nexus's own rigctld is to bind is
+/// a [`launch_port`].
 fn free_port() -> u16 {
-    static GIVEN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
-    let mut given = GIVEN.lock().unwrap();
-    let mut repeats = Vec::new();
-    loop {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        if !given.contains(&port) {
-            given.push(port);
-            return port;
-        }
-        repeats.push(listener);
-    }
-}
-
-/// A free loopback port BELOW the kernel's ephemeral range, for a port a later bind names: a rigctld
-/// TCP Port that Nexus's own rigctld will bind, or the address a wfview started later listens at. A
-/// [`free_port`] is let go, and in the seconds before that bind another test's rigctld (or mock)
-/// given the same number by a `:0` bind can be listening there: the open then shares it instead of
-/// starting its own, or the later bind fails as in use. Below the range only a bind that names
-/// the port can land (the LAN tests' `listener_below_the_ephemeral_range` makes the same choice).
-fn launch_port() -> u16 {
-    use std::hash::BuildHasher;
-    let low = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range")
-        .ok()
-        .and_then(|range| range.split_whitespace().next()?.parse().ok())
-        .unwrap_or(32_768u16);
-    let (floor, ceiling) = (20_000u16, low.min(32_768));
-    assert!(ceiling > floor, "the ephemeral range starts at {low}");
-    (0..64u8)
-        .map(|attempt| {
-            let r = std::hash::RandomState::new().hash_one(attempt);
-            floor + (r % u64::from(ceiling - floor)) as u16
-        })
-        .find(|&port| std::net::TcpListener::bind(("127.0.0.1", port)).is_ok())
-        .expect("a free port below the ephemeral range")
+    static HELD: std::sync::Mutex<Vec<socket2::Socket>> = std::sync::Mutex::new(Vec::new());
+    let (port, socket) = unlistened_port();
+    HELD.lock().unwrap().push(socket);
+    port
 }
 
 /// A loopback port with nothing listening on it that no other socket can take: bound, never
-/// listened on, so a connect to it is refused as at a free port. A port drawn by [`free_port`] is
-/// let go, and until a test binds it again any socket in the process (another test's `:0` bind,
-/// or an outgoing connection's own port) can be given it: a later bind then fails with
-/// AddrInUse, or the radio finds someone else's listener there. [`listen_on`] starts listening on
-/// this one, the same socket, so the port is never let go in between.
+/// listened on, so a connect to it is refused as at a free port. A port let go can be given to any
+/// socket in the process (another test's `:0` bind, or an outgoing connection's own port) until a
+/// test binds it again: a later bind then fails with AddrInUse, or the radio finds someone else's
+/// listener there. [`listen_on`] starts listening on this one, the same socket, so the port is
+/// never let go in between. It is a [`launch_port`]: these tests hold dozens at once, and held in
+/// the ephemeral range they would use up the ports every `:0` bind on the machine draws from.
 fn unlistened_port() -> (u16, socket2::Socket) {
     use socket2::{Domain, Socket, Type};
-    let socket = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
-    socket
-        .bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into())
-        .unwrap();
-    let port = socket.local_addr().unwrap().as_socket().unwrap().port();
-    (port, socket)
+    (0..50)
+        .find_map(|_| {
+            let port = launch_port();
+            let socket = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
+            let at = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            socket.bind(&at.into()).ok()?;
+            Some((port, socket))
+        })
+        .expect("a free port below the ephemeral range")
 }
 
 /// Start listening on a port held by [`unlistened_port`].
@@ -1654,7 +1630,7 @@ fn a_monitor_starts_its_own_rigctld_where_the_network_address_is_not_a_rigctld()
     let (_rig, daemon, _) = open_monitor(&Transport::from_profile(&net_rigctl_profile(
         1,
         &addr,
-        free_port(),
+        launch_port(),
     )));
     let taken_by = |n: usize| {
         let until = Instant::now() + Duration::from_secs(3);

@@ -806,10 +806,7 @@ fn bound_addrs(port: u16) -> Vec<String> {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_manager_binds_loopback_while_the_network_is_off_and_every_adapter_while_on() {
-    let port = {
-        let s = UdpSocket::bind("127.0.0.1:0").unwrap();
-        s.local_addr().unwrap().port()
-    };
+    let port = crate::test_ports::launch_port();
     let e = Arc::new(Mutex::new(Engine::new("K2DEF", "FN31", 0)));
     let set = |f: &dyn Fn(&mut Settings)| {
         let mut g = engine_lock(&e);

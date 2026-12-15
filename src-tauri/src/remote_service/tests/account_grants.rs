@@ -1505,7 +1505,9 @@ async fn a_computer_past_its_proofs_age_leaves_the_lan_at_the_next_list() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_computer_paired_again_with_a_code_is_removed_at_the_shack_not_on_the_web() {
     use crate::lan_client::{code, pairing, road, ComputerKey};
-    use crate::remote_service::lan::tests::{only, own_private_address, LanStore, Scratch};
+    use crate::remote_service::lan::tests::{
+        free_port, only, own_private_address, LanStore, Scratch,
+    };
     use crate::remote_service::vault::PairedStation;
     const LAN_STATION: &str = "60000000-0000-4000-8000-0000000000aa";
     const LAPTOP: &str = "10000000-0000-4000-8000-00000000000e";
@@ -1513,11 +1515,7 @@ async fn a_computer_paired_again_with_a_code_is_removed_at_the_shack_not_on_the_
         eprintln!("skipped: this box has no private IPv4 address of its own to listen on");
         return;
     };
-    let port = std::net::TcpListener::bind((address, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port(address);
     let network = tempo_stream::lan::Network::new(address, 32).unwrap();
     let cloud = fake_cloud().await;
     let vault = owned_vault(&cloud.origin, Vec::new());
