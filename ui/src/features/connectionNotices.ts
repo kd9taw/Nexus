@@ -1,5 +1,5 @@
 // The corner notices for a connection that is down: the radio not answering CAT, and a service
-// the operator switched on that will not connect. Before them the first was only the header's CAT
+// the operator switched on that will not connect or log in. Before them the first was only the header's CAT
 // mark turning red, and the second only a Now-Bar pill or a line in Settings ▸ Services ▸
 // Connections, so an operator found either mid-operation. Each is said the way the logbook's
 // launch notice is (App.tsx, `logStoreProblem`): one sticky error toast in the pop-up corner,
@@ -24,25 +24,33 @@
 //
 // WHAT CAN BE SAID, from what the UI already reads (no backend change):
 //  · CAT: `radio.catOk` — `false` is "configured but failing"; `null`/absent is "no CAT here"
-//    (VOX, no radio set up) or not known yet, and never raises anything.
-//  · RBN, the DX cluster nodes and PSK Reporter: `get_feed_health` (`FeedHealth`). `connecting`
+//    (VOX, no radio set up) or not known yet, and never raises anything. One `false` is not a
+//    fault: a radio another Nexus window drives is refused to this one with `false` and the
+//    one-window refusal as `catDetail` (radioRefusal.ts), and stays so while that window holds it.
+//    The radio is working, in that window, and the header already says where; "check that the
+//    radio is on and connected" would send the operator to the cables, so it raises nothing.
+//  · RBN and the DX cluster nodes: `get_feed_health` (`FeedHealth`). `connecting`
 //    (never had a session) and `reconnecting` (had one, now down) are the failures; a feed the
 //    station did not start reads `off`. The cluster pair also needs the operator's cluster switch
 //    on (`clusterOn`, Unassisted folded in): its RBN threads can run on after the switch goes off.
 //    A window following another window's cluster logins leaves the cluster to that window, which
 //    raises its own notice.
 //  · APRS-IS: `get_aprs_is_status`, polled here only while the operator has the feed on.
+//  PSK Reporter is NOT here, though `FeedHealth` reads it: its reception-report feed starts for any
+//  real call whatever Settings says (the PSK Reporter switch is the upload, not this feed), so a
+//  station offline by choice or behind a firewall that blocks MQTT would get an error it has no
+//  switch to answer, every launch. Its Now-Bar pill says it is down.
 //  The logging services are not here: they hold no session to fail, and each upload that fails
 //  already raises its own toast (App.tsx, `uploadTick`).
 
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts) from birth. Every key is
-// written literally. The service names RBN, PSK Reporter and APRS-IS are names, the same in every
-// language.
+// written literally. The service names RBN and APRS-IS are names, the same in every language.
 
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { dismissToast, pushToast } from '../toast'
 import { getAprsIsStatus, type AprsIsStatus } from '../api'
+import { isRadioRefusal } from '../radioRefusal'
 import type { FeedHealth, FeedStatus } from '../types'
 
 export const CAT_GRACE_MS = 20_000
@@ -53,6 +61,8 @@ const APRS_IS_POLL_MS = 30_000
 export interface ConnectionNoticeInput {
   /** `radio.catOk` from the snapshot. */
   catOk: boolean | null | undefined
+  /** `radio.catDetail`: the one-window refusal here means another Nexus window has the radio. */
+  catDetail: string | undefined
   /** The radio's model name, or '' when it is not known. */
   rigName: string
   feedHealth: FeedHealth | null
@@ -112,7 +122,7 @@ export function useConnectionNotices(p: ConnectionNoticeInput): void {
   const nodes = host ? `${t('shell.serviceNotice.clusterName')} (${host})` : t('shell.serviceNotice.clusterName')
 
   useFaultNotice(
-    p.catOk === false
+    p.catOk === false && !isRadioRefusal(p.catDetail ?? '')
       ? {
           message: p.rigName ? t('shell.catNotice.named', { rig: p.rigName }) : t('shell.catNotice.unnamed'),
           where: 'rig-control',
@@ -123,7 +133,6 @@ export function useConnectionNotices(p: ConnectionNoticeInput): void {
   )
   useFaultNotice(cluster && down(fh.cluster) ? feedFault('RBN') : null, SERVICE_SETTLE_MS, p.openSettingsAt)
   useFaultNotice(cluster && down(fh.phoneCluster) ? feedFault(nodes) : null, SERVICE_SETTLE_MS, p.openSettingsAt)
-  useFaultNotice(down(fh?.pskr) ? feedFault('PSK Reporter') : null, SERVICE_SETTLE_MS, p.openSettingsAt)
   useFaultNotice(
     p.aprsIs?.enabled && !p.aprsIs.connected ? { message: t('shell.serviceNotice.aprsIs'), where: 'aprs' } : null,
     SERVICE_SETTLE_MS,

@@ -9,6 +9,7 @@ import { dismissToast, subscribeToasts, type Toast } from '../toast'
 import { t } from '../i18n'
 import type { FeedHealth, FeedStatus } from '../types'
 import type { AprsIsStatus } from '../api'
+import { RADIO_OPEN_ELSEWHERE } from '../radioRefusal'
 import {
   CAT_GRACE_MS,
   SERVICE_SETTLE_MS,
@@ -53,6 +54,7 @@ const aprsIs = (over: Partial<AprsIsStatus> = {}): AprsIsStatus => ({
 const openSettingsAt = vi.fn()
 const input = (over: Partial<ConnectionNoticeInput> = {}): ConnectionNoticeInput => ({
   catOk: true,
+  catDetail: undefined,
   rigName: 'Icom IC-7300',
   feedHealth: health(),
   clusterOn: true,
@@ -144,6 +146,22 @@ describe('the CAT notice', () => {
     expect(cat()).toHaveLength(1)
   })
 
+  it('a radio another Nexus window drives raises nothing: it is working, in that window', () => {
+    // The one-radio-one-window claim refuses this window with `catOk: false` and the refusal as
+    // the detail, and keeps it so while the other window holds the radio. The header already says
+    // where the radio is; "check that the radio is on and connected" would send the operator to
+    // the cables for a radio that is working.
+    const h = mount(input({ catOk: false, catDetail: RADIO_OPEN_ELSEWHERE }))
+    advance(CAT_GRACE_MS * 10)
+    h.rerender(input({ catOk: false, catDetail: RADIO_OPEN_ELSEWHERE }))
+    advance(CAT_GRACE_MS * 10)
+    expect(toasts).toHaveLength(0)
+    // The control: the other window lets go, this one opens the radio, and it does not answer.
+    h.rerender(input({ catOk: false, catDetail: 'no reply from the radio' }))
+    advance(CAT_GRACE_MS)
+    expect(cat()).toHaveLength(1)
+  })
+
   it('without a rig name it still says which setting to open', () => {
     mount(input({ catOk: false, rigName: '' }))
     advance(CAT_GRACE_MS)
@@ -154,25 +172,41 @@ describe('the CAT notice', () => {
 
 describe('the service notice', () => {
   it('a settled failure says so once, naming the service and where to fix it', () => {
-    const h = mount(input({ feedHealth: health({ pskr: feed('connecting') }) }))
+    const h = mount(input({ feedHealth: health({ cluster: feed('connecting') }) }))
     advance(SERVICE_SETTLE_MS - 1)
-    expect(service('PSK Reporter')).toHaveLength(0)
+    expect(service('RBN')).toHaveLength(0)
     advance(1)
-    expect(service('PSK Reporter')).toHaveLength(1)
-    const n = service('PSK Reporter')[0]
+    expect(service('RBN')).toHaveLength(1)
+    const n = service('RBN')[0]
     expect(n.kind).toBe('error')
     expect(n.message).toContain('Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources')
     // Every 30 s poll after it: still one.
     for (let i = 0; i < 10; i++) {
-      h.rerender(input({ feedHealth: health({ pskr: feed('connecting') }) }))
+      h.rerender(input({ feedHealth: health({ cluster: feed('connecting') }) }))
       advance(30_000)
     }
-    expect(service('PSK Reporter')).toHaveLength(1)
+    expect(service('RBN')).toHaveLength(1)
     n.action?.()
     expect(openSettingsAt).toHaveBeenCalledWith('integrations-feeds')
     // It connects: the notice goes.
     h.rerender(input())
-    expect(service('PSK Reporter')).toHaveLength(0)
+    expect(service('RBN')).toHaveLength(0)
+  })
+
+  it('PSK Reporter raises nothing: its feed has no switch, so a station offline by choice would see it every launch', () => {
+    // The reception-report feed starts for any real call whatever Settings says (the PSK Reporter
+    // switch is the upload). Its Now-Bar pill says it is down; a notice would be an error nobody
+    // can act on.
+    const h = mount(input({ feedHealth: health({ pskr: feed('connecting') }) }))
+    advance(SERVICE_SETTLE_MS * 3)
+    h.rerender(input({ feedHealth: health({ pskr: feed('reconnecting') }) }))
+    advance(SERVICE_SETTLE_MS * 3)
+    expect(toasts).toHaveLength(0)
+    // The control: a feed the operator did switch on, down as long, does say it.
+    h.rerender(input({ feedHealth: health({ pskr: feed('reconnecting'), cluster: feed('reconnecting') }) }))
+    advance(SERVICE_SETTLE_MS)
+    expect(service('RBN')).toHaveLength(1)
+    expect(toasts).toHaveLength(1)
   })
 
   it('a reconnect blip raises nothing', () => {

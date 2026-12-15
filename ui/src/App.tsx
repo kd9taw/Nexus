@@ -3108,6 +3108,7 @@ function App() {
   const aprsIs = useAprsIsStatus(settings?.aprsIsEnabled === true)
   useConnectionNotices({
     catOk: snap?.radio.catOk,
+    catDetail: snap?.radio.catDetail,
     // Model 0 is no radio (its name reads "None / VOX"): the notice then says "the radio".
     rigName: settings?.rigModel ? settings.rigModelName : '',
     feedHealth,

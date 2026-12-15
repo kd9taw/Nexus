@@ -15552,7 +15552,7 @@ export const EN = {
     'Nexus could not open the logbook database. Reason: {{reason}}. Nothing is lost: this session keeps your log in log.adi, as before. The diagnostic log has the details, in Settings ▸ Services ▸ Integrations & Feeds ▸ Diagnostic log.',
   // The corner notices for a connection that is down (features/connectionNotices.ts): the radio
   // not answering CAT, and a service the operator switched on that will not connect. `{{rig}}` is
-  // the radio's model name; `{{service}}` is RBN, PSK Reporter, or the DX cluster name below with
+  // the radio's model name; `{{service}}` is RBN or the DX cluster name below with
   // the node being tried. The Settings paths name the tab and section as this language labels them.
   'shell.catNotice.named':
     '{{rig}} is not answering CAT, so Nexus cannot read or set the radio. Check that the radio is on and connected, then see Settings ▸ Radio ▸ Rig & CAT.',

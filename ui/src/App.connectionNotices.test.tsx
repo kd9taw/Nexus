@@ -13,6 +13,7 @@ import type { AppSnapshot } from './types'
 import settingsFixture from './components/__fixtures__/defaultSettings.json'
 import { CAT_GRACE_MS, SERVICE_SETTLE_MS } from './features/connectionNotices'
 import { getSettings } from './api'
+import { RADIO_OPEN_ELSEWHERE } from './radioRefusal'
 
 const base = {
   mycall: 'KD9TAW', mygrid: 'EN52', mode: 'Normal',
@@ -154,17 +155,27 @@ describe('the connection notices in the app', () => {
     expect(toasts).toHaveLength(0)
   })
 
+  it('a radio another Nexus window drives raises nothing in this one', async () => {
+    const elsewhere = { ...base, radio: { ...base.radio, catOk: false, catDetail: RADIO_OPEN_ELSEWHERE } }
+    state.snap = elsewhere
+    await openApp()
+    act(() => state.push?.(elsewhere))
+    advance(CAT_GRACE_MS * 3)
+    expect(toasts.filter((x) => x.message === catWords)).toHaveLength(0)
+  })
+
   it('a spot feed that will not connect is named, with where to fix it', async () => {
+    state.settings = { ...(state.settings as object), clusterEnabled: true }
     state.feedHealth = {
-      cluster: { enabled: false, lastEventSecs: null, state: 'off' },
+      cluster: { enabled: true, lastEventSecs: null, state: 'connecting' },
       phoneCluster: { enabled: false, lastEventSecs: null, state: 'off' },
-      pskr: { enabled: true, lastEventSecs: null, state: 'connecting' },
+      pskr: { enabled: true, lastEventSecs: null, state: 'live' },
       phoneClusterHost: null,
       phoneSpotsSeen: 0,
     }
     await openApp()
     advance(SERVICE_SETTLE_MS)
-    const words = t('shell.serviceNotice.feed', { service: 'PSK Reporter' })
+    const words = t('shell.serviceNotice.feed', { service: 'RBN' })
     await waitFor(() => expect(toasts.filter((x) => x.message === words)).toHaveLength(1))
   })
 })
