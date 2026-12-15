@@ -169,8 +169,7 @@ pub struct Heard {
 
 /// Which rule put a station on the Needed board (and so on Pounce): a short fixed name, at most
 /// [`rule::MAX_LEN`] printable characters, carried on [`Heard::rule`] and [`NeedAlert::rule`].
-/// [`NeedAlert::evidence`] says the same in words for the operator; this is for a program, the
-/// Open Spotting Network trial's band-change record.
+/// [`NeedAlert::evidence`] says the same in words for the operator; this is for a program.
 pub mod rule {
     /// The longest a rule's name may be.
     pub const MAX_LEN: usize = 24;
@@ -253,8 +252,7 @@ pub struct NeedAlert {
     pub freq_mhz: Option<f64>,
     /// Unix seconds of the most recent admitting evidence.
     pub admitted_at: Option<i64>,
-    /// Which rule put the station on the board ([`rule`]), as a short fixed name: the Open
-    /// Spotting Network trial records it with a band change made from the row. Empty only on a
+    /// Which rule put the station on the board ([`rule`]), as a short fixed name. Empty only on a
     /// row no board shows (a bare [`score`]).
     #[serde(default)]
     pub rule: String,
@@ -2468,8 +2466,7 @@ mod tests {
     }
 
     /// Each place a Needed row is made names the rule that put it there, and a ranked row carries
-    /// its record's rule (the Open Spotting Network trial's band-change record reads it). Every
-    /// name is short, printable and distinct.
+    /// its record's rule. Every name is short, printable and distinct.
     #[test]
     fn every_row_source_names_its_rule() {
         let path = |tx: &str, tx_grid: Option<&str>, rx: &str, rx_grid: &str| PathSpot {
