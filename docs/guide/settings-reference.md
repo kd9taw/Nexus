@@ -3332,7 +3332,8 @@ The [Open Spotting Network](https://openspotting.org) is an open amateur radio r
 data project. It studies propagation, spotting activity and the chance that a
 call to a station ends in a contact, from what operators share. Nexus takes part only with your
 say-so: both switches below are off as Nexus ships, and the one box on the welcome screen (shown
-once, ticked, and untickable) turns both on only if you continue with it ticked. Nothing is asked
+once, unticked) turns both on only if you tick it and continue. If you said yes in 1.26.0-beta.6,
+where the box started ticked, that yes still counts: both stay on until you turn them off here. Nothing is asked
 or sent while a contest is running, or until Nexus has your callsign and a four-character locator,
 and only FT8 and FT4 calls are recorded.
 
