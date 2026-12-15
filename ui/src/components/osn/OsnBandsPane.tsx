@@ -7,6 +7,7 @@
 //     underlined where the band is open now.
 //   · NOTHING IS INVENTED. A band the reply does not list draws nothing; `open: null` says "no measure"; a
 //     missing chance draws no chance, never 0.
+//   · A band no area lists is "no figures": never an empty table, which would read as closed.
 //   · Watched areas first, then the server's order. A display order only: nothing reads it back.
 //   · Its controls choose what is SHOWN (a band, an area) and which areas give notices. None tunes, keys or
 //     works anything.
@@ -47,6 +48,8 @@ const OPEN = '●'
 const SHUT = '○'
 const PERCENT = '%'
 const DASH = '–'
+/** A chance that rounds to 100. */
+const TOP = '99+'
 /** A band name's unit, dropped from a narrow matrix's heads (osn.css). */
 const METRES = 'm'
 
@@ -66,7 +69,7 @@ function Cell({ e }: { e: OsnBandEntry | undefined }) {
   return (
     <td>
       <span className="osn-cell" data-open={e.open === true ? '' : undefined} style={pct == null ? undefined : ({ '--osn-p': e.next } as CSSProperties)} title={words} aria-label={words} role="img">
-        {pct == null ? (e.open == null ? DASH : '') : pct <= 0 ? '<1' : pct >= 100 ? '99+' : pct}
+        {pct == null ? (e.open == null ? DASH : '') : pct <= 0 ? '<1' : pct >= 100 ? <span className="osn-three">{TOP}</span> : pct}
       </span>
     </td>
   )
@@ -177,13 +180,18 @@ export function OsnBandsPane({ ctx }: { ctx: PaneContext }) {
 
   return (
     <OsnFigures reply={reply} modes={MODE} now={now} days={days} notes={[t('osn.fig.limits')]}>
-      {area && (area.best || area.highest) && (
+      {rows.length > 0 && area && (area.best || area.highest) && (
         <p className="osn-best">
           {area.best && <span>{t('osn.bands.best', { area: areaLabel(area.field), band: area.best })}</span>}
           {area.highest && <span>{t('osn.bands.highest', { band: area.highest })}</span>}
         </p>
       )}
-      {focus ? (
+      {rows.length === 0 ? (
+        <>
+          {focus && <p className="osn-tools">{bandHead(focus)}</p>}
+          <p className="osn-note">{t('osn.fig.none')}</p>
+        </>
+      ) : focus ? (
         <table className="osn-table osn-ways">
           <thead>
             <tr>
@@ -229,7 +237,7 @@ export function OsnBandsPane({ ctx }: { ctx: PaneContext }) {
           <p className="osn-note">{t('osn.bands.basic')}</p>
         </>
       )}
-      <ul className="osn-legend">
+      {rows.length > 0 && <ul className="osn-legend">
         {!focus && <li>{t('osn.bands.out')}</li>}
         <li>
           {focus ? (
@@ -256,7 +264,7 @@ export function OsnBandsPane({ ctx }: { ctx: PaneContext }) {
             </button>
           </li>
         )}
-      </ul>
+      </ul>}
       {state?.notices && <Notices />}
     </OsnFigures>
   )

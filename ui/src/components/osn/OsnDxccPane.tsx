@@ -99,6 +99,7 @@ export function OsnDxccPane({ ctx }: { ctx: PaneContext }) {
           </button>
         )}
       </p>
+      {rows.length === 0 && <p className="osn-note">{t('osn.fig.none')}</p>}
       {!reply.measured && <p className="osn-note">{t('osn.fig.noMeasure')}</p>}
       {reply.nextWhy != null && <p className="osn-note">{reply.nextWhy}</p>}
       <ul className="osn-entities">

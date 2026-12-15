@@ -17,6 +17,10 @@
 //   · READING IS COERCION. Unknown boxes, repeats, a tab list of one, an unknown rotation and a text size
 //     outside the frame's range are dropped on load, never trusted; a record from a newer build is read as
 //     nothing and left alone.
+//   · THE BAND-FIGURE TABS COME AND GO WITH THE FIGURES, on a stock board the operator has touched as well: a
+//     change of any box stores every box of the board, so a stored tab list that is the stock one, with or
+//     without its band-figure tab, is read as the stock one of now (`boxesOf`). Any other list is the
+//     operator's and is never touched, and neither is a band-figure tab they moved or removed (`hidden`).
 //   · PER WINDOW (features/windowScope): a torn-off window opens on the main window's and keeps its own from
 //     its first change, the rule every board record follows until the board library is shared.
 import { isPaneId, PANE_IDS, ROTATE_CHOICES, type PaneId } from '../connectConfig'
@@ -48,7 +52,9 @@ export interface BoxState {
 /** One board's changes. */
 export interface BoardEdits {
   boxes: Record<string, BoxState>
-  /** The box keys closed with ✕ (⊞ Panels brings each back). */
+  /** The box keys closed with ✕ (⊞ Panels brings each back), and the band-figure panes the operator added, moved
+   *  or removed on this board (`ownFigureTabs`): where one of those stands is theirs until Reset layout. No box has
+   *  a pane's id of these as its key, and a build from before them keeps the names and does nothing with them. */
   hidden: string[]
 }
 
@@ -181,13 +187,33 @@ function without(box: BoxState | null, gone: ReadonlySet<PaneId>): BoxState | nu
 /** Every box of a board as it stands now: the operator's changes over the factory's. */
 export function boxesOf(board: Board, edits: BoardEdits | undefined): Record<string, BoxState> {
   const out: Record<string, BoxState> = {}
-  // What the operator put in a box is theirs: a band-figure tab the board gained later never takes it from them.
-  const taken = new Set(Object.values(edits?.boxes ?? {}).flatMap(boxPanes).filter((p) => OSN_PANES.includes(p)))
+  const id = stockIdOf(board.id)
+  const [off, on] = [false, true].map((inUse) => (id ? conditionsFactoryBoard(id, inUse) : board))
   for (const key of boxKeys(board)) {
-    const b = edits?.boxes[key] ?? without(factoryBox(board, key), taken)
+    const stored = edits?.boxes[key]
+    // What the operator put in a box is theirs: a band-figure tab the board gains never takes it from them.
+    const elsewhere = Object.entries(edits?.boxes ?? {}).flatMap(([k, b]) => (k === key ? [] : boxPanes(b)))
+    const theirs = new Set(OSN_PANES.filter((p) => elsewhere.includes(p) || edits?.hidden.includes(p)))
+    const now = without(factoryBox(board, key), theirs)
+    const tab = factoryBox(on, key)?.tabs?.find((p) => OSN_PANES.includes(p))
+    const stockList = stored && tab && now && !edits?.hidden.includes(tab) && [off, on].some((b) => sameList(stored, factoryBox(b, key)))
+    const b = stockList ? withList(stored, boxPanes(now)) : (stored ?? now)
     if (b) out[key] = b
   }
   return dedupe(out)
+}
+
+const sameList = (a: BoxState, b: BoxState | null) => b != null && boxPanes(a).join() === boxPanes(b).join()
+
+/** A box with another tab list, the rest of it kept; where the tab it showed is not in the list, the first is shown. */
+function withList(box: BoxState, tabs: PaneId[]): BoxState | null {
+  return coerceBox({ ...box, tabs, shown: tabs.includes(box.shown) ? box.shown : tabs[0] })
+}
+
+/** `hidden` after a change of the boxes: with every band-figure pane the change added, moved or removed. */
+export function ownFigureTabs(before: Record<string, BoxState>, after: Record<string, BoxState>, hidden: string[]): string[] {
+  const moved = OSN_PANES.filter((p) => !hidden.includes(p) && keyOf(before, p) !== keyOf(after, p))
+  return moved.length > 0 ? [...hidden, ...moved] : hidden
 }
 
 /** A box's panes in tab order; a one-pane box is `[its pane]`. */

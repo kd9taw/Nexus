@@ -72,6 +72,7 @@ import {
   boxPanes,
   hasRecord,
   loadRecord,
+  ownFigureTabs,
   removePaneTab,
   saveRecord,
   STAGE_RECORD_KEY,
@@ -213,7 +214,7 @@ export function ConditionsScreen(props: Props) {
   const boxes = useMemo(() => boxesOf(active, rec.edits[active.id]), [active, rec.edits])
   const keys = boxKeys(active)
   const shownBoard = useMemo(() => withoutKeys(active, edits.hidden), [active, edits.hidden])
-  const setBoxes = (next: Record<string, BoxState>, hidden = edits.hidden) => commit(withEdits(rec, active.id, { boxes: next, hidden }))
+  const setBoxes = (next: Record<string, BoxState>, hidden = edits.hidden) => commit(withEdits(rec, active.id, { boxes: next, hidden: ownFigureTabs(boxes, next, hidden) }))
   // THE OPERATOR'S OWN FREE BOARDS (the board library's free home, shared by every window) are listed after this
   // screen's stock boards, and one is drawn here only where it was picked for this place. Picking a stock board says
   // so to the place too, with an id that is no board of the library.

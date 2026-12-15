@@ -171,6 +171,10 @@
   .osn-matrix .osn-unit {
     display: none;
   }
+  /* Three characters are as wide as a column here: smaller, so they stand clear of the next figure. */
+  .osn-matrix .osn-three {
+    font-size: 0.78em;
+  }
 }
 @container osn (max-width: 400px) {
   .osn-matrix .osn-region {
