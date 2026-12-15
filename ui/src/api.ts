@@ -2944,8 +2944,34 @@ export function winlinkCompose(draft: {
   cc: string[]
   subject: string
   body: string
+  /** Each file's name and its bytes as standard base64. */
+  attachments?: { name: string; data: string }[]
 }): Promise<string> {
   return invoke('winlink_compose', draft)
+}
+
+/** A message's attachments, names and base64 bytes, for Forward. */
+export function winlinkAttachments(folder: string, mid: string): Promise<{ name: string; data: string }[]> {
+  return invoke('winlink_attachments', { folder, mid })
+}
+
+/** What a save wrote, and the names already in the folder that it left alone. */
+export interface WinlinkSaved {
+  dir: string
+  saved: string[]
+  exists: string[]
+}
+
+/** Saves one attachment (`index`) or all (`null`) into a folder the operator picks in the system's
+ *  folder dialog. `null` when the dialog is cancelled. Nothing is overwritten: a name already there
+ *  comes back in `exists`, for `winlinkAttachmentReplace` after the operator says yes. */
+export function winlinkAttachmentSave(folder: string, mid: string, index: number | null): Promise<WinlinkSaved | null> {
+  return invoke('winlink_attachment_save', { folder, mid, index })
+}
+
+/** Replaces the named files in the folder the last save of this message went to. */
+export function winlinkAttachmentReplace(folder: string, mid: string, names: string[]): Promise<WinlinkSaved> {
+  return invoke('winlink_attachment_replace', { folder, mid, names })
 }
 
 /** Takes a message back out of the outbox before it has gone. */

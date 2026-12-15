@@ -474,6 +474,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   uploadLotwReportByIds: 'outward',
   useSingleRadio: 'outward',
   webviewProbe: 'outward', // the window's own timings around a decode pass, to the diagnostic log
+  winlinkAttachmentReplace: 'outward', // replaces files in the folder a mail attachment save picked, after the operator said yes
+  winlinkAttachmentSave: 'outward', // saves mail attachments into a folder the operator picks; opens nothing
   winlinkCancel: 'outward', // takes a message back out of the Winlink outbox
   winlinkCompose: 'outward', // queues a message in the Winlink outbox
   winlinkConnect: 'outward', // opens a mail session to the Winlink server over the internet; keys nothing
@@ -717,6 +719,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   undoableHistoryRuns: 'read',
   updateInstallBlock: 'read',
   uploadBacklog: 'read',
+  winlinkAttachments: 'read', // a mail message's attachments, for Forward
   winlinkFolder: 'read',
   winlinkFolderMessage: 'read',
   winlinkInbox: 'read',

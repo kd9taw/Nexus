@@ -24,11 +24,20 @@
 // open list, the counts and any search are read again. Only the permanent ones ask first, with the
 // count: Delete for good, Empty Trash and removing a folder; and Delete in Unconfirmed, because that
 // mail may have been delivered. Delete anywhere else goes to Trash and asks nothing.
+//
+// ATTACHMENTS. A picked file is read into the draft here, so it survives a tier flip like the text. A
+// picture's shrink offers arrive later and attach to the file by its id; only a click on one swaps the
+// bytes. Forward reads the message's attachments from the backend into a new draft. Save hands the
+// backend an index (or all) and the folder dialog is the backend's: no path ever comes from this side.
+// A name already in the folder is replaced only after a second question.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import {
   clearWinlinkPassword,
   getCredentialsStatus,
   setWinlinkPassword,
+  winlinkAttachmentReplace,
+  winlinkAttachments,
+  winlinkAttachmentSave,
   winlinkCancel,
   winlinkCompose,
   winlinkConnect,
@@ -56,6 +65,7 @@ import { t } from '../i18n'
 import type { WinlinkFolder, WinlinkMessage, WinlinkRow, WinlinkSession } from '../types'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { useRegionCols } from '../useRegionCols'
+import { base64Len, isPicture, readFile, shrinkOffers, type ShrinkOffer } from './mail/attachFiles'
 import { MailAccountPane } from './mail/MailAccountPane'
 import { MailCompose } from './mail/MailCompose'
 import { MailFoldersPane, type Naming } from './mail/MailFoldersPane'
@@ -73,7 +83,9 @@ import {
   isUserFolder,
   OUTBOUND,
   outcomeText,
+  RADIO_WARN_KB,
   sortRows,
+  type Draft,
   type Folder,
   type SortKey,
 } from './mail/mailText'
@@ -82,6 +94,11 @@ export { composeErrorText }
 
 /** The account callsign when the operator has typed one, which may not be the station's own. */
 const CALLSIGN_KEY = 'nexus.mail.callsign'
+/** The operator's radio warning figure, kB. */
+const RADIO_WARN_KEY = 'nexus.mail.radioWarnKb'
+
+/** A shrunk picture's name: the same, as a JPEG. */
+const asJpeg = (name: string) => `${name.replace(/\.[^.]*$/, '')}.jpg`
 
 const NOTHING_SCROLLS_THE_WINDOW = { block: 'nearest' } as const
 
@@ -110,8 +127,13 @@ export function MailView() {
   const [readerError, setReaderError] = useState<string | null>(null)
 
   const [composing, setComposing] = useState(false)
-  const [draft, setDraft] = useState(EMPTY_DRAFT)
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
   const [composeError, setComposeError] = useState<string | null>(null)
+  const [attachError, setAttachError] = useState<string | null>(null)
+  const [radioWarn, setRadioWarn] = useState(() => durableGet(RADIO_WARN_KEY) ?? String(RADIO_WARN_KB))
+  const radioWarnKb = Number(radioWarn) > 0 ? Number(radioWarn) : RADIO_WARN_KB
+  const nextFileId = useRef(0)
+  const [saveNotes, setSaveNotes] = useState<string[]>([])
   const [queuedNote, setQueuedNote] = useState(false)
 
   const [callsign, setCallsign] = useState(() => durableGet(CALLSIGN_KEY) ?? '')
@@ -239,6 +261,7 @@ export function MailView() {
     const where = rowFolder(row)
     setComposing(false)
     setQueuedNote(false)
+    setSaveNotes([])
     setSelected(mid)
     setOpenFolder(where)
     setMessage(null)
@@ -452,10 +475,11 @@ export function MailView() {
     switchFolder('inbox')
   }
 
-  const startCompose = (seed = EMPTY_DRAFT) => {
+  const startCompose = (seed: Draft = EMPTY_DRAFT) => {
     setDraft(seed)
     setComposing(true)
     setComposeError(null)
+    setAttachError(null)
     setQueuedNote(false)
     showMessagePane()
   }
@@ -469,6 +493,8 @@ export function MailView() {
         cc: addresses(draft.cc),
         subject: draft.subject,
         body: draft.body,
+        attachments:
+          draft.attachments.length > 0 ? draft.attachments.map(({ name, data }) => ({ name, data })) : undefined,
       })
       setComposing(false)
       setDraft(EMPTY_DRAFT)
@@ -490,6 +516,96 @@ export function MailView() {
       // On the wire and ASCII-only, so it is not a word for the catalog.
       subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
     })
+  }
+
+  const forward = async () => {
+    if (!message) return
+    const header = (name: string) =>
+      message.headers.find(([n]) => n.toLowerCase() === name)?.[1] ?? ''
+    const subject = header('subject')
+    let files: { name: string; data: string }[]
+    try {
+      files = await winlinkAttachments(openFolder, message.mid)
+    } catch (e) {
+      setReaderError(errorText(e))
+      return
+    }
+    startCompose({
+      ...EMPTY_DRAFT,
+      // On the wire and ASCII-only, as a reply's `Re:`. The original's headers and text follow.
+      subject: /^fw:/i.test(subject) ? subject : `Fw: ${subject}`,
+      body: `\n\n${message.headers.map(([n, v]) => `${n}: ${v}`).join('\n')}\n\n${message.body}`,
+      attachments: files.map((f) => ({ id: ++nextFileId.current, name: f.name, data: f.data, size: base64Len(f.data) })),
+    })
+  }
+
+  const addFiles = async (files: File[]) => {
+    setAttachError(null)
+    for (const file of files) {
+      const id = ++nextFileId.current
+      let data: string
+      try {
+        data = await readFile(file)
+      } catch (e) {
+        setAttachError(t('mail.attach.readFailed', { name: file.name, why: errorText(e) }))
+        continue
+      }
+      setDraft((d) => ({ ...d, attachments: [...d.attachments, { id, name: file.name, data, size: file.size }] }))
+      if (isPicture(file)) {
+        void shrinkOffers(file).then(
+          (offers) => {
+            if (offers.length === 0) return
+            setDraft((d) => ({ ...d, attachments: d.attachments.map((f) => (f.id === id ? { ...f, offers } : f)) }))
+          },
+          () => {},
+        )
+      }
+    }
+  }
+
+  /** The operator's click on an offer: the picture becomes that JPEG, at the size the offer stated. */
+  const shrink = (id: number, offer: ShrinkOffer) =>
+    setDraft((d) => ({
+      ...d,
+      attachments: d.attachments.map((f) =>
+        f.id === id ? { id, name: asJpeg(f.name), data: offer.data, size: offer.size } : f,
+      ),
+    }))
+
+  const removeFile = (id: number) =>
+    setDraft((d) => ({ ...d, attachments: d.attachments.filter((f) => f.id !== id) }))
+
+  const changeRadioWarn = (text: string) => {
+    setRadioWarn(text)
+    if (Number(text) > 0) durableSet(RADIO_WARN_KEY, text)
+  }
+
+  const save = async (index: number | null) => {
+    if (!message) return
+    const where = openFolder
+    const { mid } = message
+    setSaveNotes([])
+    try {
+      const first = await winlinkAttachmentSave(where, mid, index)
+      if (!first) return
+      let saved = first.saved.length
+      let kept = 0
+      if (first.exists.length > 0) {
+        const count = first.exists.length
+        const body = t('mail.confirm.replace.body', { count, names: first.exists.join(', ') })
+        if (await ask(t('mail.confirm.replace.title'), body, t('mail.confirm.replace.yes'))) {
+          saved += (await winlinkAttachmentReplace(where, mid, first.exists)).saved.length
+        } else {
+          kept = count
+        }
+      }
+      setSaveNotes([
+        ...(saved > 0 ? [t('mail.reader.saved', { count: saved, dir: first.dir })] : []),
+        ...(kept > 0 ? [t('mail.reader.kept', { count: kept })] : []),
+      ])
+    } catch (e) {
+      setSaveNotes([t('mail.reader.saveFailed', { why: errorText(e) })])
+    }
   }
 
   const takeBack = async () => {
@@ -627,6 +743,13 @@ export function MailView() {
           composeError={composeError}
           onQueue={() => void queue()}
           onDiscard={() => setComposing(false)}
+          onAddFiles={(files) => void addFiles(files)}
+          onRemoveFile={removeFile}
+          onShrink={shrink}
+          attachError={attachError}
+          radioWarn={radioWarn}
+          radioWarnKb={radioWarnKb}
+          onRadioWarn={changeRadioWarn}
         />
       ) : (
         <MailReader
@@ -636,7 +759,10 @@ export function MailView() {
           queuedNote={queuedNote}
           sessionBusy={running || claiming}
           onReply={reply}
+          onForward={() => void forward()}
           onTakeBack={() => void takeBack()}
+          onSave={(index) => void save(index)}
+          saveNotes={saveNotes}
         />
       )}
     </MailMessagePane>

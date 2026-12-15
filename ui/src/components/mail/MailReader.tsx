@@ -1,13 +1,16 @@
-// THE MESSAGE BEING READ, in the Mail screen's Message pane: its headers, its text, the names of its
-// attachments, Reply (Inbox) and Take back (Outbox).
+// THE MESSAGE BEING READ, in the Mail screen's Message pane: its headers, its text, its attachments
+// with Save and Save all, Reply (Inbox), Forward and Take back (Outbox).
 //
-// It holds no state: MailView owns the message and both handlers.
+// Saving writes into a folder the operator picks in the system's dialog and nothing more: Nexus never
+// opens or runs an attachment, and a program file gets a line saying so.
+//
+// It holds no state: MailView owns the message, the save notes and every handler.
 //
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). The header names and values
 // of a message and its text are the message's own words.
 import { t } from '../../i18n'
 import type { WinlinkMessage } from '../../types'
-import type { Folder } from './mailText'
+import { isProgramFile, type Folder } from './mailText'
 
 export function MailReader({
   folder,
@@ -16,7 +19,10 @@ export function MailReader({
   queuedNote,
   sessionBusy,
   onReply,
+  onForward,
   onTakeBack,
+  onSave,
+  saveNotes,
 }: {
   folder: Folder
   message: WinlinkMessage | null
@@ -25,7 +31,12 @@ export function MailReader({
   /** A session is running or being claimed: the Outbox is the session's. */
   sessionBusy: boolean
   onReply: () => void
+  onForward: () => void
   onTakeBack: () => void
+  /** Saves one attachment, by its place in the message, or all of them (`null`). */
+  onSave: (index: number | null) => void
+  /** What the last save did, a sentence each. */
+  saveNotes: string[]
 }) {
   return (
     <>
@@ -37,6 +48,9 @@ export function MailReader({
                 {t('mail.reader.reply')}
               </button>
             )}
+            <button type="button" className="settings-test-btn" onClick={() => onForward()}>
+              {t('mail.reader.forward')}
+            </button>
             {folder === 'outbox' && (
               <button
                 type="button"
@@ -63,8 +77,33 @@ export function MailReader({
           </dl>
           <pre className="mail-body">{message.body}</pre>
           {message.attachments.map((a, i) => (
-            <p className="mail-note mail-session-state" key={`${i}-${a.name}`}>
-              {t('mail.reader.attachment', { name: a.name, bytes: a.len })}
+            <div key={`${i}-${a.name}`}>
+              <p className="mail-note mail-session-state">
+                {t('mail.reader.attachment', { name: a.name, bytes: a.len })}
+              </p>
+              <button
+                type="button"
+                className="settings-linkbtn"
+                aria-label={t('mail.reader.saveOne', { name: a.name })}
+                onClick={() => onSave(i)}
+              >
+                {t('mail.reader.save')}
+              </button>
+              {isProgramFile(a.name) && (
+                <p className="mail-note mail-note-warn">{t('mail.reader.programWarning', { name: a.name })}</p>
+              )}
+            </div>
+          ))}
+          {message.attachments.length > 0 && (
+            <div className="mail-actions">
+              <button type="button" className="settings-test-btn" onClick={() => onSave(null)}>
+                {t('mail.reader.saveAll')}
+              </button>
+            </div>
+          )}
+          {saveNotes.map((note, i) => (
+            <p className="mail-note mail-session-state" role="status" key={i}>
+              {note}
             </p>
           ))}
         </>
