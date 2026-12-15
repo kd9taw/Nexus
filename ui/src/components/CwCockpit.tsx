@@ -15,6 +15,7 @@ import { TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from '.
 import { useCompactChrome } from '../features/compactChrome'
 import { HeaderOverflow } from './HeaderOverflow'
 import { DraftNumberInput } from './DraftNumberInput'
+import { FilterWidthEntry } from './FilterWidthEntry'
 import { PalettePicker } from './PalettePicker'
 import { BandPicker } from './BandPicker'
 import { BandStrip } from './BandStrip'
@@ -146,6 +147,7 @@ import { subRowShown } from '../features/rigControls'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useWheelTune } from '../useWheelTune'
 import { wheelTuneOpen } from '../wheelTuningPolicy'
+import { useFilterWidth } from '../useFilterWidth'
 import { useScopePassband, useScopeTune } from '../useScopeTune'
 import { PASSBAND_LIMITS } from '../spectrum/markers'
 import { scopeSpots } from '../spectrum/scopeSpots'
@@ -714,16 +716,14 @@ export function CwCockpit({
   })
   // RX filter width (CW wants a NARROW filter — default 500 Hz, 50-Hz steps, 50–2000 Hz span).
   const filterHz = snap.radio.filterWidthHz ?? null
-  const bumpFilter = (deltaHz: number) => {
-    const base = filterHz ?? 500
-    const next = Math.min(PASSBAND_LIMITS.cw.maxHz, Math.max(PASSBAND_LIMITS.cw.minHz, base + deltaHz))
-    // Never let the clamp invert the direction — "wider" must not narrow (e.g. a stale Phone
-    // width above CW's 2 kHz cap right after switching modes, before the next `m` re-read).
-    if ((deltaHz > 0 && next <= base) || (deltaHz < 0 && next >= base)) return
-    void setFilterWidth(next)
-      .then((s) => s && onSnap?.(s))
-      .catch(() => pushToast(t('cw.filter.failed'), 'error'))
-  }
+  const filterWidth = useFilterWidth({
+    hz: filterHz,
+    defaultHz: 500,
+    limits: PASSBAND_LIMITS.cw,
+    of: `${snap.activeRadioId}|${snap.radio.rigMode}`,
+    onSnap,
+    onError: () => pushToast(t('cw.filter.failed'), 'error'),
+  })
   // Source of truth = the engine's actual keyer speed (survives navigation; the
   // old hard-coded 25 silently re-keyed at the wrong speed after a nav round-trip).
   const [wpm, setWpm] = useState(() => snap.radio.cwWpm ?? 25)
@@ -2843,17 +2843,24 @@ export function CwCockpit({
             type="button"
             className="ph-filter-step"
             disabled={!catOk}
-            onClick={() => bumpFilter(-FILTER_STEP_HZ)}
+            onClick={() => filterWidth.step(-1)}
             title={catOk ? t('cw.filter.narrower.title', { step: FILTER_STEP_HZ }) : t('cockpit.header.cat.bad.title')}
           >
             −
           </button>
-          <span className="ph-filter-val mono">{filterHz ? `${filterHz}` : '—'}</span>
+          <FilterWidthEntry
+            key={snap.activeRadioId}
+            hz={filterHz}
+            text={filterHz ? `${filterHz}` : '—'}
+            limits={PASSBAND_LIMITS.cw}
+            width={filterWidth}
+            disabled={!catOk}
+          />
           <button
             type="button"
             className="ph-filter-step"
             disabled={!catOk}
-            onClick={() => bumpFilter(FILTER_STEP_HZ)}
+            onClick={() => filterWidth.step(1)}
             title={catOk ? t('cw.filter.wider.title', { step: FILTER_STEP_HZ }) : t('cockpit.header.cat.bad.title')}
           >
             +

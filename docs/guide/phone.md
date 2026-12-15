@@ -148,7 +148,14 @@ just inside the tint's edge can still be locked. An Open licence class has no ti
 
 **Filter · DSP.** The filter's shape and width (**BW**, with **−** and **+** in 100 Hz
 steps), then the receive DSP your radio reports over CAT: NB, NR with its level, Auto
-notch, Manual notch, AGC. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
+notch, Manual notch, AGC. To type a width, click the number between **−** and **+**, type
+it in Hz (300 to 4000, or 2.4 for 2400) and press Enter. Clicking elsewhere in the window
+sends it too; Esc sends nothing. Nothing is sent while you type. The mouse wheel over the
+number changes it one step at a time. The manual notch's frequency can be typed the same
+way, from 300 to 3400 Hz. Many radios have a fixed list of widths and take the nearest one
+or the next one up, so a few seconds later the number shows the width your radio really
+took. If a press of **−** or **+** comes back to the same width, press again: each press
+then reaches further, until your radio moves to its next width. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
 attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
 slider tracks it, and your drags win while you are dragging. Both panels only ever offer

@@ -42,6 +42,14 @@
 // the check cannot fail, and the probe says so and exits 1. `WHEELTUNE_PLANT=swallow` plants the same listener on every
 // page of the run, so the whole probe must go red (the control's demonstration end to end).
 //
+// THE FILTER WIDTH AND THE NOTCH (#674), on Phone and CW in the Full layout at the floor, in all nine languages (so in
+// the longest one, whichever that is on each screen). A real click on the number between − and + opens a box in its
+// place: every button, box and slider on the page, Stop TX included, keeps its place and size to the pixel; the box
+// lies on the number, is on top, has the keyboard and shows four digits whole. Real keys type a width and Enter sends
+// it once and gives the keyboard back to the page. One wheel notch over the number is one step, once. Phone's notch
+// frequency opens and types the same way. Its control: the box put into the flow must be caught moving something.
+// WHEELTUNE_PLANT=inflow does that on every page.
+//
 // SCOPE. WHEELTUNE_VIEWS ("FT,Phone"), WHEELTUNE_LAYOUTS ("full"), WHEELTUNE_SIZES ("1920") narrow a run. A run narrowed
 // away from Phone, Full or 1920 has no control, and says so.
 //
@@ -58,7 +66,7 @@ const VIEWS = pick('WHEELTUNE_VIEWS', ALL_VIEWS, (v) => v[0])
 const LAYOUTS = pick('WHEELTUNE_LAYOUTS', ['full', 'simple'], (l) => l)
 const SIZES = pick('WHEELTUNE_SIZES', [FLOOR, FHD], (s) => String(s.w))
 const PLANT = process.env.WHEELTUNE_PLANT ?? ''
-if (PLANT && PLANT !== 'swallow') { console.error(`wheeltune: WHEELTUNE_PLANT takes "swallow", not "${PLANT}"`); process.exit(2) }
+if (PLANT && PLANT !== 'swallow' && PLANT !== 'inflow') { console.error(`wheeltune: WHEELTUNE_PLANT takes "swallow" or "inflow", not "${PLANT}"`); process.exit(2) }
 
 // The surfaces. `find` runs in the page and returns the element to wheel over (or null when this screen and layout do
 // not draw it); `step` is the Hz one notch must move. Every surface must close under every flag in GATES.
@@ -81,6 +89,8 @@ const required = (s, view, layout) => s.id.startsWith('digit') || (layout === 'f
 // subscribers so the probe can push a snapshot carrying a gate flag (`__probeRadio({ rigKeyed: true })`, `{}` restores).
 // The flag is written into the stub's own snapshot too, so a command that answers it later cannot quietly clear it.
 const stub = `
+export async function setFilterWidth(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
+export async function setNotchFreq(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
 export async function setFrequency(dialMhz: number, band: string, mode: string): Promise<any> { ((globalThis as any).__sf ??= []).push([dialMhz, band, mode]); return snapshot }
 export function subscribeSnapshot(fn: any): () => void {
   const g = globalThis as any
@@ -158,7 +168,7 @@ async function runCase(view, layout, size) {
   try {
     if (!drawn) { drewNothing = true; red(`the main dial never drew (active view ${await page.activeView()})`); return [tag, ...out] }
     active = await page.activeView()
-    if (PLANT) await page.evaluate(SWALLOW)
+    if (PLANT === 'swallow') await page.evaluate(SWALLOW)
     const present = []
     for (const s of SURFACES) {
       if (s.only && !s.only.includes(label)) continue
@@ -207,8 +217,118 @@ async function runCase(view, layout, size) {
   return [`${tag} (view ${active})${PLANT ? ` (planted: ${PLANT})` : ''}`, ...out]
 }
 
+// ── The filter width and the notch, typed ──
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
+const IN_FLOW = `(() => { const s = document.createElement('style'); s.textContent = '.hz-entry-input { position: static !important; display: block; height: 40px }'; document.head.append(s); return true })()`
+/** Every control on the page but the entry's own, by place: what may not move when the box opens. */
+const CONTROLS = `JSON.stringify([...document.querySelectorAll('button, input, select, textarea')].filter((e) => !e.closest('.hz-entry')).map((e) => { const r = e.getBoundingClientRect(); return [(e.getAttribute('aria-label') || e.textContent || e.className).trim().slice(0, 40), r.left, r.top, r.width, r.height] }).filter((c) => c[3] > 0))`
+const ENTRIES = [
+  { id: 'filter width', host: '.ph-filter-val', typed: { Phone: 1950, CW: 1250 }, step: { Phone: 2500, CW: 550 } },
+  { id: 'notch', host: '.ph-power-val:has(.hz-entry)', typed: { Phone: 1234 } },
+]
+async function key(page, k, text) {
+  const code = { key: k, code: k, windowsVirtualKeyCode: k === 'Enter' ? 13 : 0, ...(text ? { text } : {}) }
+  await page.call('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...code })
+  await page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...code })
+}
+async function click(page, at) {
+  for (const type of ['mousePressed', 'mouseReleased']) await page.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 })
+}
+/** Open one entry's box by a real click: what moved, or what is wrong with the box. */
+async function openEntry(page, host) {
+  const at = await page.evaluate(`(() => {
+    const e = [...document.querySelectorAll('${host}')].filter(${visible})[0]
+    if (!e) return null
+    e.scrollIntoView({ block: 'center' })
+    const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+    return { x, y, l: r.left, t: r.top, r: r.right, b: r.bottom, inside: e.contains(document.elementFromPoint(x, y)) }
+  })()`)
+  if (!at) return { why: 'not drawn' }
+  if (!at.inside) return { why: 'covered' }
+  await sleep(200)
+  const before = JSON.parse(await page.evaluate(CONTROLS))
+  await click(page, at)
+  await sleep(200)
+  const after = JSON.parse(await page.evaluate(CONTROLS))
+  const moved = before.length !== after.length
+    ? [`${before.length} controls became ${after.length}`]
+    : before.flatMap((b, i) => (b.slice(1).some((v, k) => Math.abs(v - after[i][k + 1]) > 0.5) ? [`${b[0]} moved from ${b.slice(1).map(Math.round)} to ${after[i].slice(1).map(Math.round)}`] : []))
+  const box = await page.evaluate(`(() => {
+    const i = document.querySelector('.hz-entry-input')
+    if (!i) return null
+    const r = i.getBoundingClientRect()
+    const was = i.value, all = i.selectionStart === 0 && i.selectionEnd === was.length
+    i.value = '4000'
+    const whole = i.scrollWidth <= i.clientWidth
+    i.value = was
+    i.select()
+    return { on: r.left >= ${at.l} - 8 && r.right <= ${at.r} + 8 && r.top >= ${at.t} - 8 && r.bottom <= ${at.b} + 8 && r.width >= 20 && r.height >= 12,
+      top: document.elementFromPoint(${at.x}, ${at.y}) === i, focus: document.activeElement === i, whole, all, at: [r.left, r.top, r.width, r.height].map(Math.round) }
+  })()`)
+  const why = !box ? 'a click opened no box' : !box.on ? `the box is not on the number: ${box.at}` : !box.top ? 'the box is covered' : !box.focus ? 'the box has not the keyboard' : !box.whole ? 'the box cuts off four digits' : !box.all ? 'the old number is not selected, so typing adds to it' : null
+  return { at, moved, why, checked: before.length }
+}
+async function runEntries([label, route], locale) {
+  const tag = `${label} filter entry ${locale} ${css(FLOOR)}`
+  const out = []
+  const red = (msg) => { reds.push(`${tag}: ${msg}`); out.push(`  RED  ${msg}`) }
+  const radio = { filterWidthHz: label === 'CW' ? 500 : 2400, manualNotch: true, notchFreqHz: 1500, nr: true, nrLevel: 0.3 }
+  const page = await app.openPage(route, FLOOR, { 'nexus-layout': 'full', 'nexus.locale': locale, 'probe.radio': JSON.stringify(radio) })
+  try {
+    await page.call('Emulation.setFocusEmulationEnabled', { enabled: true })
+    let drawn = false
+    for (let i = 0; i < 240 && !drawn; i++) {
+      await sleep(250)
+      drawn = await page.evaluate(`[...document.querySelectorAll('.ph-filter-val')].some(${visible})`).catch(() => false)
+    }
+    if (!drawn) { drewNothing = true; red('the filter width never drew'); return [tag, ...out] }
+    await sleep(800)
+    if (PLANT === 'inflow') await page.evaluate(IN_FLOW)
+    for (const e of ENTRIES) {
+      const want = e.typed[label]
+      if (!want) continue
+      const o = await openEntry(page, e.host)
+      if (o.why) { red(`${e.id}: ${o.why}`); continue }
+      if (o.moved.length) { red(`${e.id}: opening the box moved ${o.moved.length}: ${o.moved.slice(0, 3).join('; ')}`); continue }
+      await page.evaluate('globalThis.__hz = []; 1')
+      for (const d of String(want)) await key(page, d, d)
+      await sleep(100)
+      const typing = await page.evaluate('JSON.stringify(globalThis.__hz)')
+      await key(page, 'Enter', '\r')
+      await sleep(300)
+      const sent = await page.evaluate('JSON.stringify(globalThis.__hz)')
+      const left = await page.evaluate(`!document.querySelector('.hz-entry-input') && document.activeElement === document.body`)
+      if (typing !== '[]') red(`${e.id}: typing sent ${typing}`)
+      else if (sent !== `[${want}]`) red(`${e.id}: typed ${want} and Enter sent ${sent}`)
+      else if (!left) red(`${e.id}: after Enter the keyboard is still in the box`)
+      else out.push(`  ok   ${e.id}: the box opens in place (${o.checked} controls still), ${want} sent once`)
+      if (!e.step) continue
+      await page.evaluate('globalThis.__hz = []; 1')
+      // Past the slider wheel's latch and rest.
+      await sleep(500)
+      await page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: o.at.x, y: o.at.y })
+      await page.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: o.at.x, y: o.at.y, deltaX: 0, deltaY: -100 })
+      await sleep(500)
+      const rolled = JSON.parse(await page.evaluate('JSON.stringify(globalThis.__hz)'))
+      // From the stub's own width: its snapshot never changes.
+      if (rolled.length !== 1 || rolled[0] !== e.step[label]) red(`${e.id}: one wheel notch up sent ${JSON.stringify(rolled)}`)
+      else out.push(`  ok   ${e.id}: one wheel notch up is one step, sent once`)
+    }
+    if (!PLANT && locale === 'en') {
+      await page.evaluate(IN_FLOW)
+      const o = await openEntry(page, ENTRIES[0].host)
+      if (o.moved?.length) out.push(`  control (the box put into the flow): caught — ${o.moved[0]}`)
+      else red('control: a box put into the flow moved nothing this check sees — it cannot fail')
+    }
+  } finally {
+    await page.close()
+  }
+  return [tag, ...out]
+}
+
 try {
   const jobs = []
+  for (const view of VIEWS) if (['Phone', 'CW'].includes(view[0]) && LAYOUTS.includes('full') && SIZES.includes(FLOOR)) for (const l of LOCALES) jobs.push(() => runEntries(view, l))
   for (const view of VIEWS) for (const layout of LAYOUTS) for (const size of SIZES) jobs.push(() => runCase(view, layout, size))
   // Each page is its own window and browser context; three at once keep the run short without starving the frames.
   for (const out of await pool(jobs, 3)) lines.push(...out)
@@ -222,4 +342,4 @@ if (reds.length) {
   console.log(`\nwheeltune: RED — ${reds.length} check(s) failed in ${secs} s:\n${reds.map((r) => '  ' + r).join('\n')}`)
   process.exit(drewNothing ? 2 : 1)
 }
-console.log(`\nwheeltune: every wheel surface tuned one step each way and every gate held (${VIEWS.length} screens × ${LAYOUTS.length} layouts × ${SIZES.length} sizes) in ${secs} s`)
+console.log(`\nwheeltune: every wheel surface tuned one step each way, every gate held and the filter and notch boxes opened in place (${VIEWS.length} screens × ${LAYOUTS.length} layouts × ${SIZES.length} sizes) in ${secs} s`)

@@ -1,0 +1,487 @@
+// @vitest-environment jsdom
+//
+// THE FILTER WIDTH AND THE NOTCH, TYPED, WHEELED AND STEPPED (#674), on the real Phone and CW cockpits.
+//
+// `Station` below plays the station and its radio: `setFilterWidth` answers with a snapshot that shows the width asked
+// for at once (`Engine::request_filter_width`), the radio takes the last one at the next poll, 750 ms, and ROUNDS it to
+// a width it has, and a read-back up to 3 s later puts the radio's own width on the screen. The tables are Hamlib
+// 4.7.1's for the FTDX10 (`newcat_set_rx_bandwidth`: the next width UP) and Nexus's own for an Icom (the nearest one,
+// a tie up).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { PhoneCockpit } from './PhoneCockpit'
+import { CwCockpit } from './CwCockpit'
+import { haltTx, setFilterWidth, setNotchFreq, setPtt } from '../api'
+import { useEscStop } from '../useEscStop'
+import type { AppSnapshot } from '../types'
+
+vi.setConfig({ testTimeout: 15_000 })
+
+vi.mock('../api', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  const auto: Record<string, unknown> = {}
+  for (const k of Object.keys(actual)) auto[k] = typeof actual[k] === 'function' ? vi.fn(async () => ({})) : actual[k]
+  return {
+    ...auto,
+    getSettings: vi.fn(async () => ({ macros: { cwProfiles: [], activeCwProfile: 0 } })),
+    getCatCwUnprovenRigModels: vi.fn(async () => []),
+    getBandPlan: vi.fn(async () => []),
+    getLicensedBandPlan: vi.fn(async () => []),
+    askLog: vi.fn(() => new Promise(() => {})),
+    searchParks: vi.fn(async () => []),
+    cwDecode: vi.fn(async () => ({ text: '', wpm: 20, sent: [], candidates: [], state: 'listening' })),
+    readRotator: vi.fn(async () => null),
+    getSatTrackStatus: vi.fn(async () => null),
+    getSatTransponder: vi.fn(async () => null),
+    setCwKeyer: vi.fn(async () => null),
+    selectPeer: vi.fn(async () => null),
+    haltTx: vi.fn(async () => null),
+  }
+})
+vi.mock('../toast', () => ({ pushToast: vi.fn(), withErrorToast: vi.fn(async (a: () => Promise<unknown>) => a()) }))
+vi.mock('./CockpitHeader', () => ({
+  CockpitHeader: ({ children }: { children?: unknown }) => <header className="cockpit-header">{children as never}</header>,
+}))
+vi.mock('./BandStrip', () => ({ BandStrip: () => null }))
+vi.mock('./VoiceKeyer', () => ({ VoiceKeyer: () => null }))
+vi.mock('./LogEntry', () => ({ LogEntry: () => null }))
+vi.mock('./SpotDialog', () => ({ SpotDialog: () => null }))
+vi.mock('./PhoneScope', () => ({ PhoneScope: () => null }))
+
+const width = vi.mocked(setFilterWidth)
+const notch = vi.mocked(setNotchFreq)
+
+type Mode = 'phone' | 'cw'
+type Rounds = (hz: number) => number
+const up = (table: number[]): Rounds => (hz) => table.find((w) => hz <= w) ?? table[table.length - 1]
+const FTDX10_SSB = up([300, 400, 600, 850, 1100, 1200, 1500, 1650, 1800, 1950, 2100, 2200, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3000, 3200, 3500, 4000])
+const FTDX10_CW = up([50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 800, 1200, 1400, 1700, 2000, 2400, 3000])
+const ICOM_WIDTHS = [...Array.from({ length: 10 }, (_, i) => 50 + 50 * i), ...Array.from({ length: 31 }, (_, i) => 600 + 100 * i)]
+const ICOM: Rounds = (hz) => ICOM_WIDTHS.reduce((best, w) => (Math.abs(w - hz) <= Math.abs(best - hz) ? w : best))
+const ANY: Rounds = (hz) => hz
+
+function snapOf(mode: Mode, radio: Record<string, unknown>): AppSnapshot {
+  return {
+    mycall: 'KD9TAW', hunt: null, activeRadioId: 'a',
+    radio: {
+      dialMhz: mode === 'cw' ? 14.05 : 14.25, band: '20m', catOk: true, sideband: 'USB', sidebandOverride: null,
+      rigMode: mode === 'cw' ? 'CW' : 'USB', transmitting: false, txEnabled: true, txAllowed: true, qsoRecording: false,
+      rfPower: null, micGain: null, nrLevel: 0.3, agc: 'fast', nb: true, nr: true, notch: true, manualNotch: true,
+      notchFreqHz: 1500, comp: null, vox: null, filterWidthHz: mode === 'cw' ? 500 : 2400, splitTxMhz: null,
+      smeterDb: null, rxLevel: 0, phoneSegLo: null, phoneSegHi: null, operatingMode: mode, cwWpm: 22, cwKeyer: 'cat',
+      ...radio,
+    },
+    aiCw: { enabled: true, status: 'ready' },
+  } as unknown as AppSnapshot
+}
+
+/** Change what the station reports, from a test. */
+let report: (radio: Record<string, unknown>, top?: Record<string, unknown>) => void = () => {}
+let now: AppSnapshot
+
+function Station({ mode, radio }: { mode: Mode; radio: Record<string, unknown> }) {
+  const [snap, setSnap] = useState(() => snapOf(mode, radio))
+  now = snap
+  report = (r, top = {}) => {
+    now = { ...now, ...top, radio: { ...now.radio, ...r } } as AppSnapshot
+    setSnap(now)
+  }
+  // App binds Phone's Esc stop; CW binds its own.
+  useEscStop(mode === 'phone', () => void haltTx())
+  return mode === 'phone' ? (
+    <PhoneCockpit snap={snap} theme="dark" onSnap={setSnap} onConsumeWork={() => {}} pendingWork={null}
+      fieldDay={undefined} wheelSensitivity={1} spots={[]} onWorkSpot={() => {}} />
+  ) : (
+    <CwCockpit snap={snap} theme="dark" onSnap={setSnap} onWorkSpot={() => {}} spots={[]} />
+  )
+}
+
+const tick = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+async function station(mode: Mode, rounds: Rounds = ANY, radio: Record<string, unknown> = {}) {
+  width.mockImplementation(async (hz: number) => {
+    window.clearTimeout(poll)
+    poll = window.setTimeout(() => {
+      // Taken at the poll, then read back.
+      window.setTimeout(() => report({ filterWidthHz: rounds(hz) }), 3000)
+    }, 750)
+    now = { ...now, radio: { ...now.radio, filterWidthHz: hz } } as AppSnapshot
+    return now
+  })
+  render(<Station mode={mode} radio={radio} />)
+  await tick(0)
+}
+let poll = 0
+
+const shown = () => document.querySelector('.ph-filter-val')!.textContent
+const number = () => screen.getByRole('button', { name: /^Filter width/ })
+const widthBox = () => screen.getByRole('textbox', { name: 'Filter width in hertz' }) as HTMLInputElement
+const notchNumber = () => screen.getByRole('button', { name: /^Manual notch \d/ })
+const notchBox = () => screen.getByRole('textbox', { name: 'Manual notch frequency in hertz' }) as HTMLInputElement
+const type = (el: HTMLInputElement, v: string) => fireEvent.change(el, { target: { value: v } })
+const enter = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Enter', code: 'Enter' })
+const esc = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Escape', code: 'Escape' })
+const boxes = () => document.querySelectorAll('.hz-entry-input').length
+const typeWidth = async (v: string) => {
+  fireEvent.click(number())
+  type(widthBox(), v)
+  enter(widthBox())
+  await tick(0)
+}
+const press = async (which: '−' | '+') => {
+  fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.ph-filter-step')].find((b) => b.textContent === which)!)
+  await tick(0)
+}
+const asks = () => width.mock.calls.map(([hz]) => hz)
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver
+  for (const f of [width, notch, vi.mocked(haltTx), vi.mocked(setPtt)]) f.mockClear()
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+})
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe('typed and entered, the value goes to the radio once', () => {
+  it.each([['phone', '1950', 1950], ['cw', '380', 380]] as const)('%s filter width', async (mode, typed, hz) => {
+    await station(mode)
+    await typeWidth(typed)
+    expect(boxes()).toBe(0)
+    await tick(10_000)
+    expect(asks()).toEqual([hz])
+  })
+  it('Phone notch frequency', async () => {
+    await station('phone')
+    fireEvent.click(notchNumber())
+    type(notchBox(), '1234')
+    enter(notchBox())
+    await tick(20_000)
+    expect(notch.mock.calls).toEqual([[1234]])
+  })
+  it('leaving the box for something else in the window sends it, once, as the dial does', async () => {
+    await station('phone')
+    fireEvent.click(number())
+    type(widthBox(), '1800')
+    act(() => widthBox().blur())
+    await tick(0)
+    expect(asks()).toEqual([1800])
+  })
+})
+
+describe('a half-typed value is never sent', () => {
+  it.each([['Enter', enter, [1800]], ['Esc', esc, []]] as const)('the blur of the closing box sends nothing after %s', async (_name, leave, sent) => {
+    await station('phone')
+    fireEvent.click(number())
+    type(widthBox(), '1800')
+    const box = widthBox()
+    act(() => {
+      leave(box)
+      fireEvent.blur(box)
+    })
+    await tick(0)
+    expect(asks()).toEqual(sent)
+  })
+  it.each(['phone', 'cw'] as const)('%s: typing sends nothing, and Esc drops it', async (mode) => {
+    await station(mode)
+    fireEvent.click(number())
+    for (const v of ['1', '12', '120', '1200']) type(widthBox(), v)
+    await tick(5000)
+    expect(asks()).toEqual([])
+    esc(widthBox())
+    await tick(5000)
+    expect(asks()).toEqual([])
+    expect(boxes()).toBe(0)
+  })
+  it('the window losing focus sends nothing and keeps what was typed', async () => {
+    await station('phone')
+    fireEvent.click(number())
+    type(widthBox(), '18')
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    fireEvent.blur(widthBox())
+    await tick(5000)
+    expect(asks()).toEqual([])
+    expect(widthBox().value).toBe('18')
+  })
+  it('a dialog that takes the keyboard sends nothing', async () => {
+    await station('phone')
+    const dialog = document.body.appendChild(document.createElement('div'))
+    dialog.setAttribute('role', 'dialog')
+    const field = dialog.appendChild(document.createElement('input'))
+    fireEvent.click(number())
+    type(widthBox(), '18')
+    fireEvent.blur(widthBox(), { relatedTarget: field })
+    await tick(0)
+    dialog.remove()
+    expect(asks()).toEqual([])
+  })
+  it('words, nothing and zero send nothing', async () => {
+    await station('phone')
+    for (const v of ['wide', '', '0', '-300', '1 950']) await typeWidth(v)
+    expect(asks()).toEqual([])
+  })
+  it('a box left as it was opened sends nothing, though the radio was turned meanwhile', async () => {
+    await station('phone')
+    fireEvent.click(number())
+    act(() => report({ filterWidthHz: 2700 }))
+    act(() => widthBox().blur())
+    await tick(0)
+    expect(asks()).toEqual([])
+    expect(shown()).toBe('2.7k')
+  })
+  it('CAT going down, or another radio, closes the box and sends nothing', async () => {
+    await station('phone')
+    fireEvent.click(number())
+    type(widthBox(), '18')
+    act(() => report({ catOk: false }))
+    expect(boxes()).toBe(0)
+    act(() => report({ catOk: true }))
+    expect(boxes()).toBe(0)
+    fireEvent.click(number())
+    type(widthBox(), '18')
+    act(() => report({}, { activeRadioId: 'b' }))
+    await tick(1000)
+    expect(boxes()).toBe(0)
+    expect(asks()).toEqual([])
+  })
+})
+
+describe('clamped, not rounded, and then the radio’s own number', () => {
+  it.each([
+    ['phone', '1950', 1950], ['phone', '2437', 2437], ['phone', '9000', 4000], ['phone', '20', 300],
+    ['cw', '333', 333], ['cw', '9000', 2000], ['cw', '7', 50],
+    // Phone draws the width in kilohertz, so it may be typed so. A whole number is always hertz.
+    ['phone', '2.1', 2100], ['phone', '2,1', 2100], ['phone', '1.8k', 1800], ['phone', '3', 300],
+  ] as const)('%s: %s is sent as %i', async (mode, typed, hz) => {
+    await station(mode)
+    await typeWidth(typed)
+    expect(asks()).toEqual([hz])
+  })
+  it('a width the radio rounds is shown as the radio has it', async () => {
+    await station('phone', FTDX10_SSB)
+    await typeWidth('1960')
+    await tick(5000)
+    expect(asks()).toEqual([1960])
+    expect(shown()).toBe('2.1k')
+    await typeWidth('1950')
+    await tick(5000)
+    expect(shown()).toBe('1.95k')
+  })
+  it('the notch is clamped, unrounded, and shown as the radio reports it, even when that has not changed', async () => {
+    await station('phone')
+    for (const [typed, hz] of [['50', 300], ['5000', 3400], ['1234', 1234]] as const) {
+      fireEvent.click(notchNumber())
+      type(notchBox(), typed)
+      enter(notchBox())
+      await tick(0)
+      expect(notch).toHaveBeenLastCalledWith(hz)
+    }
+    act(() => report({ notchFreqHz: 1230 }))
+    expect(notchNumber().textContent).toBe('1230 Hz')
+    fireEvent.click(notchNumber())
+    type(notchBox(), '1233')
+    enter(notchBox())
+    await tick(0)
+    expect(notchNumber().textContent).toBe('1233 Hz')
+    await tick(10_000) // the radio still says 1230
+    expect(notchNumber().textContent).toBe('1230 Hz')
+  })
+})
+
+describe('the keyboard leaves the box, and Esc stops', () => {
+  const space = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ', code: 'Space' })
+  it.each([['Enter', enter], ['Esc', esc]] as const)('after %s Space is PTT again on Phone; in the box it is not', async (_name, leave) => {
+    await station('phone')
+    for (const [open, box] of [[number, widthBox], [notchNumber, notchBox]] as const) {
+      fireEvent.click(open())
+      expect(document.activeElement).toBe(box())
+      space()
+      expect(setPtt).not.toHaveBeenCalled()
+      type(box(), '1800')
+      leave(box())
+      await tick(0)
+      expect(document.activeElement).toBe(document.body)
+      space()
+      expect(setPtt).toHaveBeenLastCalledWith(true)
+      fireEvent.keyUp(window, { key: ' ', code: 'Space' })
+      await tick(0)
+      vi.mocked(setPtt).mockClear()
+    }
+  })
+  it.each(['phone', 'cw'] as const)('%s: Esc in the box reaches the stop, and every listener it reached before', async (mode) => {
+    await station(mode)
+    const heard = vi.fn()
+    window.addEventListener('keydown', heard)
+    fireEvent.click(number())
+    esc(widthBox())
+    window.removeEventListener('keydown', heard)
+    expect(haltTx).toHaveBeenCalledTimes(1)
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+  it('Enter stays in the box', async () => {
+    await station('cw')
+    const heard = vi.fn()
+    window.addEventListener('keydown', heard)
+    await typeWidth('400')
+    window.removeEventListener('keydown', heard)
+    expect(heard).not.toHaveBeenCalled()
+  })
+})
+
+describe('the wheel over the number', () => {
+  const roll = (deltaY: number) => fireEvent.wheel(number(), { deltaY })
+  it.each([['phone', 2500, 2400], ['cw', 550, 500]] as const)('%s: one notch is one step, up for wider', async (mode, wider, back) => {
+    await station(mode)
+    roll(-100)
+    await tick(120)
+    expect(asks()).toEqual([wider])
+    await tick(1000)
+    roll(100)
+    await tick(120)
+    expect(asks()).toEqual([wider, back])
+  })
+  it('a burst is one write of the last width, not one for every notch', async () => {
+    await station('phone')
+    for (let i = 0; i < 6; i++) roll(100)
+    await tick(120)
+    expect(asks()).toEqual([1800])
+  })
+  it('a long spin writes at most once in 120 ms', async () => {
+    await station('phone')
+    for (let i = 0; i < 12; i++) {
+      roll(-100)
+      await tick(30)
+    }
+    await tick(200)
+    expect(asks().length).toBeLessThanOrEqual(4)
+    expect(asks().at(-1)).toBe(3600)
+  })
+  it('does nothing with CAT down, while a width is typed, or for a radio left behind', async () => {
+    await station('phone', ANY, { catOk: false })
+    roll(100)
+    await tick(500)
+    act(() => report({ catOk: true }))
+    roll(100)
+    act(() => report({}, { activeRadioId: 'b' }))
+    await tick(500)
+    fireEvent.click(number())
+    fireEvent.wheel(widthBox(), { deltaY: 100 })
+    await tick(500)
+    expect(asks()).toEqual([])
+  })
+})
+
+describe('− and + get past a width the radio will not leave', () => {
+  /** Press, and wait for the radio's own answer, until the width changes. */
+  async function pressesToMove(which: '−' | '+') {
+    const was = shown()
+    for (let n = 1; n <= 8; n++) {
+      await press(which)
+      await tick(5000)
+      if (shown() !== was) return n
+    }
+    return Infinity
+  }
+  it('FTDX10, SSB, 2100: the second press is through, to the very next width', async () => {
+    await station('phone', FTDX10_SSB, { filterWidthHz: 2100 })
+    await press('−')
+    await tick(5000)
+    expect(shown()).toBe('2.1k') // the radio put it back
+    await press('−')
+    await tick(5000)
+    expect(shown()).toBe('1.95k')
+    expect(asks()).toEqual([2000, 1900])
+  })
+  it.each([
+    ['phone', 1950, '1.8k', 2, FTDX10_SSB], ['phone', 1800, '1.65k', 2, FTDX10_SSB], ['phone', 1100, '0.85k', 3, FTDX10_SSB],
+    ['phone', 850, '0.6k', 3, FTDX10_SSB], ['cw', 600, '500', 2, FTDX10_CW], ['cw', 800, '600', 3, FTDX10_CW],
+    ['cw', 1200, '800', 4, FTDX10_CW], ['cw', 600, '500', 2, ICOM], ['cw', 900, '800', 2, ICOM],
+  ] as const)('%s from %i: to %s, in %i presses', async (mode, from, to, presses, rounds) => {
+    await station(mode, rounds, { filterWidthHz: from })
+    expect(await pressesToMove('−')).toBe(presses)
+    expect(shown()).toBe(to)
+  })
+  it('+ gets past a gap too, on a radio that rounds down', async () => {
+    await station('phone', (hz) => (hz >= 3000 ? 3000 : 2400), { filterWidthHz: 2400 })
+    expect(await pressesToMove('+')).toBe(4)
+    expect(shown()).toBe('3.0k')
+  })
+  it('from the top to the bottom of the table, − never sticks', async () => {
+    await station('phone', FTDX10_SSB, { filterWidthHz: 4000 })
+    for (let i = 0; i < 60 && shown() !== '0.3k'; i++) expect(await pressesToMove('−')).toBeLessThanOrEqual(4)
+    expect(shown()).toBe('0.3k')
+  })
+  it('the wheel gets through as the buttons do', async () => {
+    await station('phone', FTDX10_SSB, { filterWidthHz: 2100 })
+    for (let i = 0; i < 2; i++) {
+      fireEvent.wheel(number(), { deltaY: 100 })
+      await tick(5000)
+    }
+    expect(shown()).toBe('1.95k')
+  })
+  it('quick presses add up, one step each, and after they come back the next reaches further', async () => {
+    await station('cw', FTDX10_CW, { filterWidthHz: 1200 })
+    await press('−')
+    await press('−')
+    expect(asks()).toEqual([1150, 1100])
+    await tick(5000)
+    expect(shown()).toBe('1200')
+    await press('−')
+    expect(asks()).toEqual([1150, 1100, 1000])
+  })
+  it('so do the notches of one spin', async () => {
+    await station('cw', FTDX10_CW, { filterWidthHz: 1200 })
+    fireEvent.wheel(number(), { deltaY: 100 })
+    fireEvent.wheel(number(), { deltaY: 100 })
+    await tick(6000)
+    expect(shown()).toBe('1200')
+    await press('−')
+    expect(asks()).toEqual([1100, 1000])
+  })
+  it('a radio that takes any width moves one step a press, every time', async () => {
+    await station('phone')
+    for (let i = 0; i < 3; i++) {
+      await press('−')
+      await tick(5000)
+    }
+    await press('+')
+    await tick(5000)
+    expect(asks()).toEqual([2300, 2200, 2100, 2200])
+  })
+  it('what one radio or mode did is not held against another, nor a later turn of the radio’s own knob', async () => {
+    await station('phone', FTDX10_SSB, { filterWidthHz: 2100 })
+    await press('−')
+    await tick(5000)
+    act(() => report({}, { activeRadioId: 'b' }))
+    await press('−')
+    expect(asks()).toEqual([2000, 2000])
+    cleanup()
+    width.mockClear()
+    await station('phone', ANY, { filterWidthHz: 2100 })
+    await press('−')
+    await tick(20_000)
+    act(() => report({ filterWidthHz: 2100 }))
+    await press('−')
+    expect(asks()).toEqual([2000, 2000])
+  })
+  it('sends nothing on its own after a press', async () => {
+    await station('phone', FTDX10_SSB, { filterWidthHz: 2100 })
+    await press('−')
+    await tick(60_000)
+    expect(asks()).toEqual([2000])
+  })
+  it('never moves the wrong way from a width outside the range', async () => {
+    await station('cw', ANY, { filterWidthHz: 2400 })
+    await press('+')
+    expect(asks()).toEqual([])
+    await press('−')
+    expect(asks()).toEqual([2000])
+  })
+})

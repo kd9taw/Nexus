@@ -27,7 +27,7 @@
 // scrolling under a slider being wheeled (the reason `useWheelTune` attaches its own). The event
 // also stops at the slider, so a slider inside the scope strip (the scope's G and Z) is not
 // wheel-tuning the rig underneath it at the same time.
-import { useEffect, useRef, type InputHTMLAttributes } from 'react'
+import { useEffect, useRef, type InputHTMLAttributes, type RefObject } from 'react'
 
 /** Accumulated scroll, in pixel-equivalents, per notch: `useWheelTune`'s normalisation, so a
  *  trackpad's many small events and a mouse's notches move a slider alike. */
@@ -72,12 +72,22 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'onPointerDown' | 'onPo
   onPointerUp?: () => void
 }
 
-export function WheelRange({ wheelStep, onPointerDown, onPointerUp, ...input }: Props) {
-  const ref = useRef<HTMLInputElement>(null)
-  // The listener attaches once; it reads the step and the drag's ends as they are now.
-  const live = useRef({ wheelStep, onPointerDown, onPointerUp })
-  live.current = { wheelStep, onPointerDown, onPointerUp }
-  const wheel = wheelStep != null && wheelStep > 0
+interface WheelNotches {
+  /** Asked at each event: may it take the wheel now? Refused, the page scrolls. */
+  open: () => boolean
+  /** Whole notches, scroll up positive. */
+  onNotches: (notches: number) => void
+  /** The two ends of a burst. */
+  onStart?: () => void
+  onEnd?: () => void
+}
+
+/** The wheel over `ref`'s element, in whole notches: everything the header says but the slider. Also the filter
+ *  width's number, which is no slider (#674). */
+export function useWheelNotches(ref: RefObject<HTMLElement | null>, wheel: boolean, host: WheelNotches) {
+  // The listener attaches once; it reads its host as it is now.
+  const live = useRef(host)
+  live.current = host
   useEffect(() => {
     const el = ref.current
     if (!el || !wheel) return
@@ -87,7 +97,7 @@ export function WheelRange({ wheelStep, onPointerDown, onPointerUp, ...input }: 
     const end = () => {
       rest = null
       accum = 0
-      live.current.onPointerUp?.()
+      live.current.onEnd?.()
     }
     // Bubble phase at the window: a wheel event a slider took stops there, so this sees only the
     // ones the page took.
@@ -95,26 +105,22 @@ export function WheelRange({ wheelStep, onPointerDown, onPointerUp, ...input }: 
       pageWheelAt = performance.now()
     }
     const onWheel = (e: WheelEvent) => {
-      const step = live.current.wheelStep
-      if (!step || el.disabled) return
+      if (!live.current.open()) return
       if (rest == null && performance.now() - pageWheelAt < WHEEL_LATCH_MS) return
       // The dominant axis: Shift+wheel arrives as horizontal scroll in Chromium and WebKit.
       const raw = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
       if (raw === 0) return
       e.preventDefault()
       e.stopPropagation()
-      if (rest == null) live.current.onPointerDown?.()
+      if (rest == null) live.current.onStart?.()
       else window.clearTimeout(rest)
       rest = window.setTimeout(end, WHEEL_REST_MS)
       accum += e.deltaMode === 1 ? raw * PX_PER_NOTCH : e.deltaMode === 2 ? raw * PX_PER_NOTCH * 8 : raw
       const whole = Math.trunc(accum / PX_PER_NOTCH)
       if (whole === 0) return // still short of a notch
       accum -= whole * PX_PER_NOTCH
-      const notches = Math.max(-MAX_NOTCHES_PER_EVENT, Math.min(MAX_NOTCHES_PER_EVENT, whole))
-      const from = Number(el.value)
       // Scroll up (a negative delta) moves the slider up, as it tunes the dial up.
-      const to = onGrid(el, from - notches * step)
-      if (to !== from) setLikeADrag(el, to)
+      live.current.onNotches(-Math.max(-MAX_NOTCHES_PER_EVENT, Math.min(MAX_NOTCHES_PER_EVENT, whole)))
     }
     window.addEventListener('wheel', onPageWheel, { passive: true })
     el.addEventListener('wheel', onWheel, { passive: false })
@@ -127,6 +133,22 @@ export function WheelRange({ wheelStep, onPointerDown, onPointerUp, ...input }: 
         end()
       }
     }
-  }, [wheel])
+  }, [ref, wheel])
+}
+
+export function WheelRange({ wheelStep, onPointerDown, onPointerUp, ...input }: Props) {
+  const ref = useRef<HTMLInputElement>(null)
+  useWheelNotches(ref, wheelStep != null && wheelStep > 0, {
+    open: () => !!wheelStep && !ref.current?.disabled,
+    onNotches: (notches) => {
+      const el = ref.current
+      if (!el || !wheelStep) return
+      const from = Number(el.value)
+      const to = onGrid(el, from + notches * wheelStep)
+      if (to !== from) setLikeADrag(el, to)
+    },
+    onStart: onPointerDown,
+    onEnd: onPointerUp,
+  })
   return <input ref={ref} {...input} onPointerDown={onPointerDown} onPointerUp={onPointerUp} />
 }

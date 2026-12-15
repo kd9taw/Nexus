@@ -54,7 +54,13 @@ line on the scope.
 
 **Filter · DSP.** The filter's shape and width (**BW**, with **−** and **+** in 50 Hz
 steps), then the receive DSP your radio reports over CAT: NB, NR with its level, Auto
-notch, AGC. Only what the radio reports is offered.
+notch, AGC. Only what the radio reports is offered. To type a width, click the number
+between **−** and **+**, type it in Hz (50 to 2000) and press Enter. Clicking elsewhere in
+the window sends it too; Esc sends nothing. Nothing is sent while you type. The mouse
+wheel over the number changes it one step at a time. Many radios have a fixed list of
+widths, so a few seconds later the number shows the width your radio really took. If a
+press of **−** or **+** comes back to the same width, press again: each press then reaches
+further, until your radio moves to its next width.
 
 **The band display under each VFO** is the band's CW segment while that dial is in it, so
 the CW stations have the display's whole width. The CW stations the cluster has spotted
