@@ -55413,14 +55413,21 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
     fn set_vfo(&self, vfo: &str) -> bool {
         matches!(vfo, "VFOA" | "currVFO")
     }
+    /// `s`: the split and its transmit VFO, NAMED RELATIVE TO `v`. `v` always answers VFO A
+    /// (WSJT-X reads `v` to set its `reversed_` flag, and a reversed one would send its writes to
+    /// the other VFO), so VFO A is the receive VFO in every answer here and a split transmits on
+    /// VFO B, a reversed split (VFO B selected on an Icom, transmitting on A) included. Naming the
+    /// radio's own letter there (`1 VFOA`) was tried and is wrong for Hamlib's client library: its
+    /// `rig_get_split_freq` switches to the VFO `s` names (`V VFOA`, accepted), reads `i` and
+    /// caches it under VFO A, and since `v` says VFO A is current, its next `f` returned the
+    /// TRANSMIT frequency as the dial for about a second. With VFO B named, that `V VFOB` is
+    /// refused and nothing is cached. Every frequency stays the radio's own: `i` is still where
+    /// it transmits, and `\get_vfo_info` / `\get_rig_info` follow the same naming.
     fn try_split(&self) -> Option<(bool, String)> {
         use tempo_app::engine::TxFreqVerdict;
-        let e = engine_lock(&self.engine);
-        let verdict = e.tx_freq_verdict();
+        let verdict = engine_lock(&self.engine).tx_freq_verdict();
         match verdict {
             TxFreqVerdict::Simplex(_) => Some((false, "VFOA".into())),
-            // A reversed split (VFO B selected on an Icom) transmits on VFO A.
-            TxFreqVerdict::Split(_) if e.split_transmits_on_vfo_a() => Some((true, "VFOA".into())),
             TxFreqVerdict::Split(_) => Some((true, "VFOB".into())),
             TxFreqVerdict::SplitUnverified => None,
         }
@@ -55455,9 +55462,8 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
         Some(engine_lock(&self.engine).xit_hz_effective())
     }
     /// `\get_vfo_info`: the dial is VFO A and the split's transmit side VFO B, known only while a
-    /// split stands; in a reversed split (VFO B selected on an Icom that transmits on A) the two
-    /// swap, so each VFO's row is that VFO's own frequency. SatMode is a satellite pass Nexus is
-    /// tracking.
+    /// split stands, a reversed split included: the VFOs are named relative to `v`, as `s` names
+    /// them ([`Self::try_split`] says why). SatMode is a satellite pass Nexus is tracking.
     fn vfo_info(&self, vfo: &str) -> Option<tempo_audio::rigctld_server::VfoInfo> {
         use tempo_app::engine::TxFreqVerdict;
         let e = engine_lock(&self.engine);
@@ -55467,17 +55473,12 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
             TxFreqVerdict::Split(_) => true,
             TxFreqVerdict::SplitUnverified => return None,
         };
-        let (dial_vfo, tx_vfo) = if e.split_transmits_on_vfo_a() {
-            ("VFOB", "VFOA")
-        } else {
-            ("VFOA", "VFOB")
-        };
-        let (hz, mode) = match verdict {
-            _ if vfo == "currVFO" || vfo == dial_vfo => (
+        let (hz, mode) = match (vfo, verdict) {
+            ("VFOA" | "currVFO", _) => (
                 (e.settings().dial_mhz * 1_000_000.0).round() as u64,
                 broker_mode(&e),
             ),
-            TxFreqVerdict::Split(mhz) if vfo == tx_vfo => {
+            ("VFOB", TxFreqVerdict::Split(mhz)) => {
                 ((mhz * 1_000_000.0).round() as u64, e.tx_mode_effective())
             }
             _ => return None,

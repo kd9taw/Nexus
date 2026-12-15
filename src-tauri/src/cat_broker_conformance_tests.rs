@@ -210,11 +210,13 @@ fn split_reads_are_the_transmit_gates_verdict() {
     }
 }
 
-/// A REVERSED SPLIT NAMES VFO A AS THE TRANSMITTER. With VFO B selected on an Icom that then
-/// transmits on A, the transmit gate judges VFO A's frequency, and the reads name it so: `s` says
-/// VFO A transmits, and each VFO's row carries that VFO's own frequency (B is the dial now).
+/// A REVERSED SPLIT IS NAMED RELATIVE TO `v`. With VFO B selected on an Icom that then transmits
+/// on A, `v` still answers VFO A (WSJT-X decides which VFO it writes from `v`), so every per-VFO
+/// read names the receive side VFO A and the transmit side VFO B, as in a straight split: `s` says
+/// VFO B transmits, VFO A's row is the dial and VFO B's is where the radio transmits. Only the
+/// letters differ from the radio's panel; every frequency is the radio's own.
 #[test]
-fn a_reversed_split_names_vfo_a_as_the_transmitter() {
+fn a_reversed_split_is_named_relative_to_v() {
     let shared = engine();
     let rig = EngineRig::new(shared.clone());
     {
@@ -223,38 +225,42 @@ fn a_reversed_split_names_vfo_a_as_the_transmitter() {
         // VFO B selected; the radio now receives on B (14.076) and transmits on A (14.074).
         e.observe_rig_freq_after_vfo_select(14_076_000, true);
     }
-    assert_eq!(ask(&rig, "i"), "14074000\n", "the gate judges VFO A");
-    assert_eq!(ask(&rig, "s"), "1\nVFOA\n");
+    assert_eq!(
+        ask(&rig, "i"),
+        "14074000\n",
+        "the gate judges the radio's VFO A"
+    );
+    assert_eq!(ask(&rig, "v"), "VFOA\n");
+    assert_eq!(ask(&rig, "s"), "1\nVFOB\n");
     assert_eq!(
         ask(&rig, "+s"),
-        "get_split_vfo:\nSplit: 1\nTX VFO: VFOA\nRPRT 0\n"
+        "get_split_vfo:\nSplit: 1\nTX VFO: VFOB\nRPRT 0\n"
     );
     assert_eq!(
         ask(&rig, "\\get_vfo_info VFOA"),
-        "14074000\nPKTUSB\n2700\n1\n0\n"
+        "14076000\nPKTUSB\n2700\n1\n0\n"
     );
     assert_eq!(
         ask(&rig, "\\get_vfo_info VFOB"),
-        "14076000\nPKTUSB\n2700\n1\n0\n"
+        "14074000\nPKTUSB\n2700\n1\n0\n"
     );
 }
 
-/// EVERY SPLIT READ TELLS ONE STORY, straight and reversed. From one engine state, `s` (the TX
-/// VFO), `i` (where the radio transmits), `f` (the dial), `\get_vfo_info` for each VFO and
-/// `\get_rig_info` (its TX=1 and RX=1 rows) must name the same transmitter and the same receiver.
-/// The two states hold the same two frequencies on the same two VFOs, so only where the radio
-/// transmits differs: the rig_info rows' flags must follow it. `v` answers VFOA in both, on
-/// purpose (WSJT-X decides which VFO it writes from `v`).
+/// EVERY SPLIT READ TELLS ONE STORY, straight and reversed, and names the VFOs relative to `v`.
+/// From one engine state, `s` (the TX VFO), `i` (where the radio transmits), `f` (the dial),
+/// `\get_vfo_info` for each VFO and `\get_rig_info` (its TX=1 and RX=1 rows) must name the same
+/// transmitter and the same receiver. `v` answers VFOA in both, on purpose (WSJT-X decides which
+/// VFO it writes from `v`), so the VFO `v` names is always the receiver and the other the
+/// transmitter: in a reversed split the letters are relative, the frequencies the radio's own.
 #[test]
 fn every_split_read_agrees_straight_and_reversed() {
     let tail = "Split=1 SatMode=0\nRig=NET rigctl\nApp=Hamlib\nVersion=20241103 1.1.0\nModel=2\n";
-    // (state, dial, TX freq, TX VFO, the whole \get_rig_info answer)
+    // (state, dial, TX freq, the whole \get_rig_info answer)
     let cases = [
         (
             "straight",
             "14074000",
             "14076000",
-            "VFOB",
             format!(
                 "VFO=VFOA Freq=14074000 Mode=PKTUSB Width=2700 RX=1 TX=0\n\
                  VFO=VFOB Freq=14076000 Mode=PKTUSB Width=2700 RX=0 TX=1\n\
@@ -265,15 +271,14 @@ fn every_split_read_agrees_straight_and_reversed() {
             "reversed",
             "14076000",
             "14074000",
-            "VFOA",
             format!(
-                "VFO=VFOA Freq=14074000 Mode=PKTUSB Width=2700 RX=0 TX=1\n\
-                 VFO=VFOB Freq=14076000 Mode=PKTUSB Width=2700 RX=1 TX=0\n\
-                 {tail}CRC=0x4af19b76\n\n"
+                "VFO=VFOA Freq=14076000 Mode=PKTUSB Width=2700 RX=1 TX=0\n\
+                 VFO=VFOB Freq=14074000 Mode=PKTUSB Width=2700 RX=0 TX=1\n\
+                 {tail}CRC=0x98c9287a\n\n"
             ),
         ),
     ];
-    for (state, dial, tx, tx_vfo, rig_info) in cases {
+    for (state, dial, tx, rig_info) in cases {
         let shared = engine();
         let rig = EngineRig::new(shared.clone());
         {
@@ -284,11 +289,12 @@ fn every_split_read_agrees_straight_and_reversed() {
                 e.observe_rig_freq_after_vfo_select(14_076_000, true);
             }
         }
-        let rx_vfo = if tx_vfo == "VFOA" { "VFOB" } else { "VFOA" };
+        assert_eq!(ask(&rig, "v"), "VFOA\n", "{state}: v stays VFOA");
+        // The receiver is the VFO `v` names; the transmitter is the other one.
+        let (rx_vfo, tx_vfo) = ("VFOA", "VFOB");
         assert_eq!(ask(&rig, "s"), format!("1\n{tx_vfo}\n"), "{state}: s");
         assert_eq!(ask(&rig, "i"), format!("{tx}\n"), "{state}: i");
         assert_eq!(ask(&rig, "f"), format!("{dial}\n"), "{state}: f");
-        assert_eq!(ask(&rig, "v"), "VFOA\n", "{state}: v stays VFOA");
         assert_eq!(
             ask(&rig, &format!("\\get_vfo_info {tx_vfo}")),
             format!("{tx}\nPKTUSB\n2700\n1\n0\n"),
@@ -323,6 +329,46 @@ fn every_split_read_agrees_straight_and_reversed() {
             rx_row.starts_with(&format!("VFO={rx_vfo} Freq={dial} ")),
             "{state}: {rx_row}"
         );
+    }
+}
+
+/// HAMLIB'S CLIENT NEVER CACHES THE TRANSMIT FREQUENCY AS THE DIAL. A program built on Hamlib's
+/// library (NET rigctl) reads the split frequency with `rig_get_split_freq`, which sends what is
+/// replayed here, in this order (Hamlib 4.6.5's wire trace): `s`, then `V <the TX VFO s named>`,
+/// and only if that is accepted `i` and `V VFOA` to go back. The `i` answer is cached under the
+/// VFO it switched to, and the next `f` is answered from that cache, without asking Nexus, when
+/// the cached VFO is the current one `v` names (for about a second). So the answer that matters
+/// is the `f` the program SEES, modelled here as Hamlib's cache gives it: it must be the dial,
+/// straight and reversed. It was the transmit frequency when a reversed split's `s` named VFO A.
+#[test]
+fn hamlibs_split_freq_read_never_shows_the_tx_frequency_as_the_dial() {
+    for (state, dial) in [("straight", "14074000\n"), ("reversed", "14076000\n")] {
+        let shared = engine();
+        let rig = EngineRig::new(shared.clone());
+        {
+            let mut e = engine_lock(&shared);
+            e.rig_split_applied(14_076_000);
+            if state == "reversed" {
+                e.observe_rig_freq_after_vfo_select(14_076_000, true);
+            }
+        }
+        let s = ask(&rig, "s");
+        let tx_vfo = s.lines().nth(1).unwrap_or_else(|| panic!("{state}: {s:?}"));
+        let mut cached: Option<(String, String)> = None;
+        if ask(&rig, &format!("V {tx_vfo}")) == "RPRT 0\n" {
+            cached = Some((format!("{tx_vfo}\n"), ask(&rig, "i")));
+            assert_eq!(ask(&rig, "V VFOA"), "RPRT 0\n", "{state}: back to VFO A");
+        }
+        let current = ask(&rig, "v");
+        let seen = match cached {
+            Some((vfo, hz)) if vfo == current => hz,
+            _ => ask(&rig, "f"),
+        };
+        assert_eq!(
+            seen, dial,
+            "{state}: the dial the program sees after reading the split"
+        );
+        assert_eq!(ask(&rig, "f"), dial, "{state}: f itself");
     }
 }
 

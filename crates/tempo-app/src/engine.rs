@@ -13232,12 +13232,6 @@ impl Engine {
     pub fn rit_supported(&self) -> bool {
         !crate::settings::rig_conn_is_omnirig(&self.settings.rig_conn)
     }
-    /// Does the split Nexus judges transmit on VFO A, the reversed split
-    /// ([`Self::split_tx_on_vfo_a_hz`]: VFO B selected on an Icom that then transmits on A)? True
-    /// exactly when [`Self::tx_freq_verdict`]'s `Split` is VFO A's frequency.
-    pub fn split_transmits_on_vfo_a(&self) -> bool {
-        self.tx_split_confirmed_hz.is_some() && self.split_tx_on_vfo_a_hz.is_some()
-    }
     /// Request an XIT (transmit incremental tuning) offset in Hz (0 = off).
     ///
     /// ⛔ A NO-OP ON A RADIO WITH NO XIT ([`Self::xit_supported`]): nothing is queued for the
