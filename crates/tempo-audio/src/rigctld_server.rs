@@ -1362,6 +1362,10 @@ fn word_list(words: &[&str]) -> String {
 /// "nothing known" (`Freq=0 Mode=None Width=0`). The radio is named as `\dump_state` names it
 /// (model 2, Hamlib's NET rigctl), and the program as Hamlib names a client that has not said who
 /// it is. The last line is the CRC-32 of the ones above it.
+///
+/// The RX/TX flags: simplex, VFO A does both. Under split, TX=1 goes on the VFO `s` names as
+/// the transmitter ([`RigBackend::try_split`]) and RX=1 on the other, so a reversed split (VFO B
+/// selected on an Icom, transmitting on A) flags VFO A's row as the transmit frequency.
 fn rig_info(backend: &dyn RigBackend) -> String {
     let Some(a) = backend.vfo_info("VFOA") else {
         return NOT_IMPLEMENTED.into();
@@ -1377,16 +1381,19 @@ fn rig_info(backend: &dyn RigBackend) -> String {
             m.to_string()
         }
     };
+    let reversed = a.split && matches!(backend.try_split(), Some((true, v)) if v == "VFOA");
     let body = format!(
-        "VFO=VFOA Freq={} Mode={} Width={} RX=1 TX={}\n\
-         VFO=VFOB Freq={b_hz} Mode={} Width={b_width} RX=0 TX={}\n\
+        "VFO=VFOA Freq={} Mode={} Width={} RX={} TX={}\n\
+         VFO=VFOB Freq={b_hz} Mode={} Width={b_width} RX={} TX={}\n\
          Split={} SatMode={}\nRig=NET rigctl\nApp=Hamlib\nVersion=20241103 1.1.0\nModel=2\n",
         a.hz,
         named(&a.mode),
         a.width,
-        (!a.split) as u8,
+        !reversed as u8,
+        (!a.split || reversed) as u8,
         named(&b_mode),
-        a.split as u8,
+        reversed as u8,
+        (a.split && !reversed) as u8,
         a.split as u8,
         a.sat_mode as u8,
     );
