@@ -131,6 +131,9 @@ export function MailView() {
 
   const [callsign, setCallsign] = useState(() => durableGet(CALLSIGN_KEY) ?? '')
   const [passwordStored, setPasswordStored] = useState(false)
+  // The keyring is locked or not running, so whether a password is saved cannot be told. Connect
+  // stays open then: the connect reads the keyring itself and says why it could not.
+  const [keyringLocked, setKeyringLocked] = useState(false)
   const [password, setPassword] = useState('')
   const [accountError, setAccountError] = useState<string | null>(null)
 
@@ -161,11 +164,12 @@ export function MailView() {
   }, [folder, loadFolder])
 
   // The station's callsign and whether a password is saved. The keychain never answers with the
-  // password itself; `stored` is a yes or a no.
+  // password itself; `stored` is a yes or a no, and `keyringUnavailable` says it could not tell.
   const loadAccount = useCallback(async () => {
     const creds = await getCredentialsStatus().catch(() => [])
     const row = creds.find((c) => c.id === 'winlink')
     setPasswordStored(row?.stored === true)
+    setKeyringLocked(row?.keyringUnavailable === true)
     if (row?.identity) setCallsign((now) => (now === '' ? row.identity : now))
   }, [])
 
@@ -531,7 +535,13 @@ export function MailView() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
-        <p className="mail-note">{passwordStored ? t('mail.account.saved') : t('mail.account.notSaved')}</p>
+        <p className="mail-note">
+          {passwordStored
+            ? t('mail.account.saved')
+            : keyringLocked
+              ? t('mail.account.keyringLocked')
+              : t('mail.account.notSaved')}
+        </p>
         {accountError && (
           <p className="mail-error" role="alert">
             {accountError}
@@ -565,7 +575,7 @@ export function MailView() {
             <button
               type="button"
               className="settings-test-btn"
-              disabled={claiming || !passwordStored || callsign.trim() === ''}
+              disabled={claiming || !(passwordStored || keyringLocked) || callsign.trim() === ''}
               onClick={() => void connect()}
             >
               {t('mail.session.connect')}

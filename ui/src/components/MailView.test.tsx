@@ -136,6 +136,22 @@ describe('connecting', () => {
     expect(screen.getByText(t('mail.account.notSaved'))).toBeTruthy()
   })
 
+  it('a locked keyring is not "no password saved", and Connect stays open to say why', async () => {
+    answers.get_credentials_status = [
+      { id: 'winlink', stored: false, keyringUnavailable: true, identity: 'N0CALL' },
+    ]
+    render(<MailView />)
+    await screen.findByText(t('mail.account.keyringLocked'))
+    expect(screen.queryByText(t('mail.account.notSaved'))).toBeNull()
+    const connect = button('mail.session.connect') as HTMLButtonElement
+    expect(connect.disabled).toBe(false)
+    // The backend reads the keyring at Connect and says why it could not; that reaches the screen.
+    answers.winlink_connect = new Error('the keyring could not be read (planted)')
+    fireEvent.click(connect)
+    await waitFor(() => expect(called('winlink_connect')).toHaveLength(1))
+    expect(await screen.findByText(/the keyring could not be read \(planted\)/)).toBeTruthy()
+  })
+
   it('stops reading the status when the session ends, and reloads the folder', async () => {
     let status: typeof IDLE = { ...IDLE, running: true, connected: true, loggedIn: true }
     answers.winlink_session_status = () => status

@@ -893,6 +893,8 @@ export const RU: PartialCatalog = {
   "mail.account.password": "Пароль Winlink",
   "mail.account.saved": "Пароль сохранён в связке ключей этого компьютера.",
   "mail.account.notSaved": "Пароль не сохранён.",
+  "mail.account.keyringLocked": "Системная связка ключей заблокирована или не запущена, поэтому Nexus не может проверить, сохранён ли пароль. Разблокируйте её — вводить пароль заново не нужно.",
+  "settings.connState.keyringNotUnlocked": "связка ключей не разблокирована: разблокируйте её или сохраните ключ, чтобы повторить попытку",
   "mail.account.savePassword": "Сохранить пароль",
   "mail.account.clearPassword": "Удалить пароль",
   "mail.account.saveFailed": "Не удалось сохранить пароль: {{why}}",
