@@ -529,6 +529,95 @@ fn every_retry_waits_longer_than_the_last_whatever_went_wrong() {
     }
 }
 
+/// `route`'s fixture reply, dated `as_of` and with its next set due at `next`.
+fn dated(route: Route, as_of: u64, next: u64) -> Value {
+    let mut body = fixture_reply(route);
+    body["asOf"] = json!(as_of);
+    body["nextAsOf"] = json!(next);
+    body
+}
+
+thread_local! {
+    /// What the next [`growing`] and [`shrinking`] draws start from.
+    static DRAWN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn growing(max: u64) -> u64 {
+    DRAWN.with(|d| d.replace(d.get() + 1)) * 7 % (max + 1)
+}
+
+fn shrinking(max: u64) -> u64 {
+    max - growing(max)
+}
+
+/// ⛔ The same figures again are late whatever spread is drawn: a spread larger than the one that
+/// timed the request never makes them new. Every retry waits a minute or more and longer than the
+/// last, up to 15 minutes, and switching the figures off and on does not start the count again.
+#[test]
+fn late_figures_back_off_whatever_spread_is_drawn() {
+    let doubling = [60, 120, 240, 480, 900, 900];
+    let draws: [(&str, Draw); 5] = [
+        ("none", |_| 0),
+        ("the longest", |max| max),
+        ("growing", growing),
+        ("shrinking", shrinking),
+        ("at random", random_up_to),
+    ];
+    for route in ROUTES {
+        let body = fixture_reply(route);
+        for (name, draw) in draws {
+            for shut_between in [false, true] {
+                for start in 0..20 {
+                    DRAWN.with(|d| d.set(start));
+                    // The first request is timed with no spread, so that any draw is larger.
+                    let mut f = figures(with(|_| {}));
+                    answer(&mut f, route, T + 100, ok(&body));
+                    f.spread = draw;
+                    let mut now = next_at(&mut f, route, T + 101);
+                    let waited = doubling.map(|_| {
+                        let from = now;
+                        let r = f.in_flight.clone().unwrap();
+                        f.done(&r, now, ok(&body));
+                        if shut_between {
+                            f.configure(Context::default());
+                            f.configure(with(|_| {}));
+                        }
+                        now = next_at(&mut f, route, from);
+                        now - from
+                    });
+                    assert_eq!(waited, doubling, "{route:?}, {name}, {shut_between}");
+                }
+            }
+        }
+    }
+}
+
+/// ⛔ No answer brings the next request under a minute: new figures whose own next set was due
+/// already are late too, and a server that always names a moment just ahead is asked less and less.
+#[test]
+fn no_answer_is_followed_within_a_minute() {
+    for route in ROUTES {
+        // A newer `asOf` every time, its next set due before the reply came.
+        let behind = |now: u64| ok(&dated(route, now - 100, now - 1));
+        assert_eq!(waits(route, 6, behind), [60, 120, 240, 480, 900, 900]);
+        // The same figures every time, their next set always a second away.
+        let ahead = |now: u64| ok(&dated(route, T, now + 1));
+        let settle = route.pace().settle_s + 1;
+        assert_eq!(
+            waits(route, 7, ahead),
+            [settle, 60, 120, 240, 480, 900, 900],
+            "{route:?}"
+        );
+        // CONTROL: figures on time are asked for once a period.
+        let p = route.pace().period_s;
+        let on_time = |now: u64| {
+            let as_of = (now - route.pace().settle_s) / p * p;
+            ok(&dated(route, as_of, as_of + p))
+        };
+        assert_eq!(waits(route, 4, on_time)[1..], [p, p, p]);
+    }
+}
+
 /// New figures on time end the back-off: the next failure waits a minute again. Old ones do not.
 #[test]
 fn a_success_ends_the_back_off() {
@@ -655,6 +744,117 @@ fn figures_age_at_next_as_of_and_go_at_their_limit() {
         let mut f = figures(with(|_| {}));
         answer(&mut f, route, T + too_old_s, ok(&body));
         assert_eq!(look(&mut f, route, T + too_old_s).phase, Phase::None);
+    }
+}
+
+/// A clock that runs slow cannot keep old figures up: they go 45 minutes (75) after they came,
+/// however young the clock says they are.
+#[test]
+fn figures_go_at_their_limit_after_they_came_on_a_slow_clock() {
+    for route in ROUTES {
+        let limit = route.pace().too_old_s;
+        let start = T - 86_400;
+        let mut f = figures(with(|_| {}));
+        answer(&mut f, route, start, ok(&fixture_reply(route)));
+        let phase = look(&mut f, route, start + limit - 1).phase;
+        assert_eq!(phase, Phase::Current, "CONTROL: {route:?}");
+        for after in [limit, 12 * 3600] {
+            let view = look(&mut f, route, start + after);
+            assert_eq!((view.phase, view.reply), (Phase::None, None), "{route:?}");
+        }
+        // The same figures sent again are no newer for it.
+        answer(&mut f, route, start + limit, ok(&fixture_reply(route)));
+        let phase = look(&mut f, route, start + limit + 1).phase;
+        assert_eq!(phase, Phase::None, "{route:?}: sent again");
+    }
+}
+
+/// One reply dated far ahead does not hold its place, or the notices, against the next good one.
+#[test]
+fn a_reply_dated_ahead_gives_way_to_the_next() {
+    let shut = |at: u64| out(at, &[("JO", "20m", Some(false), Some(0.9))]);
+    for ahead in [1800, 86_400, 10 * 365 * 86_400] {
+        let mut f = noticing(|_| {});
+        answer(&mut f, Route::Bands, T + 100, ok(&shut(T + ahead)));
+        let first = next_at(&mut f, Route::Bands, T + 101);
+        f.in_flight = None;
+        let at = first / 900 * 900;
+        answer(&mut f, Route::Bands, first, ok(&shut(at)));
+        let view = look(&mut f, Route::Bands, first);
+        assert_eq!(view.reply.unwrap()["asOf"], json!(at), "{ahead}");
+        // New figures, so the next are asked for at their own time.
+        let next = next_at(&mut f, Route::Bands, first + 1);
+        f.in_flight = None;
+        assert_eq!(next, at + 960, "{ahead}");
+        // The rule started afresh: the good reply was its first, and the next makes two.
+        assert!(f.notices(0).is_empty(), "{ahead}");
+        answer(&mut f, Route::Bands, next, ok(&shut(at + 900)));
+        assert_eq!(f.notices(0).len(), 1, "{ahead}");
+    }
+}
+
+/// A computer clock wrong either way, then put right: the figures come back within a period and
+/// the same reply read again never makes a second notice (the hour's memory set aside).
+#[test]
+fn a_wrong_clock_put_right_neither_repeats_a_notice_nor_loses_the_figures() {
+    for off in [
+        -30 * 86_400i64,
+        -86_400,
+        -7200,
+        -600,
+        600,
+        7200,
+        86_400,
+        30 * 86_400,
+    ] {
+        let right = T + 5 * 900 + 450;
+        let mut f = noticing(|_| {});
+        let mut given = 0;
+        let mut sent_after = Vec::new();
+        for real in (T..T + 3 * 3600).step_by(5) {
+            let now = if real < right {
+                real.checked_add_signed(off).unwrap()
+            } else {
+                real
+            };
+            look(&mut f, Route::Bands, now);
+            if let Some(r) = f.next_request(now) {
+                f.given.clear();
+                let as_of = (real - 20) / 900 * 900;
+                // Closing once, and then for ever about to: one notice, whatever is asked twice.
+                let body = out(as_of, &[("JO", "20m", Some(true), Some(0.1))]);
+                f.done(&r, now, ok(&body));
+                if real >= right {
+                    sent_after.push(real);
+                }
+            }
+            if real == right - 5 {
+                given = f.notices(0).len();
+                // Fast enough, and every reply is too old by this clock to notice from.
+                assert_eq!(given, usize::from(off < 2700), "{off}");
+            }
+            if real > right + 2 * 900 {
+                let view = look(&mut f, Route::Bands, now);
+                assert_ne!(view.phase, Phase::None, "{off} at {}", real - T);
+            }
+        }
+        assert!(sent_after.windows(2).all(|w| w[1] - w[0] >= 60), "{off}");
+        // A clock put right can skip a set, which starts the rule afresh: at most one more.
+        assert!(f.notices(0).len() <= given + 1, "{off}");
+    }
+    // The same figures on both sides of the correction are one reply.
+    for start in [T - 86_400, T + 100] {
+        let closing = out(T, &[("JO", "20m", Some(true), Some(0.1))]);
+        let mut f = noticing(|_| {});
+        answer(&mut f, Route::Bands, start, ok(&closing));
+        f.given.clear();
+        for now in [start + 980, T + 1400] {
+            look(&mut f, Route::Bands, now);
+            if let Some(r) = f.next_request(now) {
+                f.done(&r, now, ok(&closing));
+            }
+        }
+        assert_eq!(f.notices(0).len(), 1);
     }
 }
 
@@ -963,6 +1163,33 @@ fn a_gap_resets_the_rule_and_an_old_reply_is_ignored() {
         f.configure(with(|s| s.osn.notices = true));
         assert!(feed(&mut f, &body(T + 900)).is_empty());
     }
+}
+
+/// Two replies in a row both name the area and the band: one that leaves either out, or lists
+/// nothing, breaks the run. One reply counts once, however often it lists the pair.
+#[test]
+fn a_reply_that_leaves_an_area_out_breaks_the_run_and_one_counts_once() {
+    const SHUT: (Option<bool>, Option<f64>) = (Some(false), Some(0.9));
+    let with_jo = |at: u64| out(at, &[("JO", "20m", SHUT.0, SHUT.1)]);
+    let gaps = [
+        out(T + 900, &[]),
+        out(T + 900, &[("PM", "20m", SHUT.0, SHUT.1)]),
+        out(T + 900, &[("JO", "15m", SHUT.0, SHUT.1)]),
+    ];
+    for gap in gaps {
+        let mut f = noticing(|_| {});
+        feed(&mut f, &with_jo(T));
+        assert!(feed(&mut f, &gap).is_empty());
+        assert!(feed(&mut f, &with_jo(T + 1800)).is_empty(), "{gap}");
+        let made = feed(&mut f, &with_jo(T + 2700));
+        assert_eq!(made.len(), 1, "CONTROL: two in a row");
+    }
+    let twice = |at: u64| out(at, &[("JO", "20m", SHUT.0, SHUT.1); 2]);
+    let mut f = noticing(|_| {});
+    assert!(feed(&mut f, &twice(T)).is_empty(), "one reply");
+    let made = feed(&mut f, &twice(T + 900));
+    assert_eq!(made.len(), 1, "CONTROL: two replies");
+    assert_eq!(made[0].areas, ["JO"]);
 }
 
 /// One notice per band and kind, naming its areas; the chance only where it is one area's.

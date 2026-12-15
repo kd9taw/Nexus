@@ -75891,6 +75891,70 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// ⛔ The yes to the Open Spotting Network's band figures is this station's own: restoring a
+    /// backup neither gives it nor takes it away, whatever the backup says and whatever its age.
+    /// The rest of the network's settings come from the backup as before, an earlier yes to the
+    /// network included.
+    #[test]
+    fn a_restored_backup_never_changes_the_band_figures_yes() {
+        use tempo_app::osn_figures::Gate;
+        let settings = |figures: bool| {
+            let mut s = tempo_app::settings::Settings {
+                mycall: "Q0TEST".into(),
+                mygrid: "EN52".into(),
+                ..Default::default()
+            };
+            s.osn.take_part = true;
+            s.osn.consented = true;
+            s.osn.figures = figures;
+            s
+        };
+        for station in [false, true] {
+            for backup in [Some(false), Some(true), None] {
+                for with_consent in [true, false] {
+                    let engine: super::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+                        tempo_app::engine::Engine::with_settings(settings(station)),
+                    ));
+                    let mut saved = settings(backup == Some(true));
+                    saved.osn.show_scores = true;
+                    saved.osn.notices = false;
+                    saved.osn.watch_fields = Some(vec!["JO".into()]);
+                    let mut saved = serde_json::to_value(&saved).unwrap();
+                    let osn = saved["osn"].as_object_mut().unwrap();
+                    if backup.is_none() {
+                        assert!(osn.remove("figures").is_some());
+                    }
+                    if !with_consent {
+                        assert!(osn.remove("consented").is_some());
+                    }
+                    let text = serde_json::json!({
+                        "kind": "nexus-settings-backup",
+                        "schema": 1,
+                        "settings": saved,
+                    })
+                    .to_string();
+                    super::restore_settings_bundle(
+                        &engine,
+                        text,
+                        Default::default,
+                        |_| true,
+                        super::no_key_change,
+                    )
+                    .expect("restored");
+                    let case = format!("station {station}, backup {backup:?}, {with_consent}");
+                    let now = super::engine_lock(&engine).settings().clone();
+                    assert_eq!(now.osn.figures, station, "{case}");
+                    let gate = if station { Gate::On } else { Gate::NotInUse };
+                    assert_eq!(now.osn_figures(false), gate, "{case}");
+                    // CONTROL: the backup was restored, the rest of the table with it.
+                    assert!(now.osn.consented && now.osn.show_scores, "{case}");
+                    assert!(!now.osn.notices, "{case}");
+                    assert_eq!(now.osn.watch_fields, Some(vec!["JO".into()]), "{case}");
+                }
+            }
+        }
+    }
+
     /// The bundle must not carry secrets: it is written to Downloads and operators mail these
     /// to themselves. Passwords and API keys live in the OS keychain and must stay there.
     /// Serialised Settings is checked here against the field names that would be the giveaway.
