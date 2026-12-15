@@ -6110,6 +6110,8 @@ struct RadioLoop {
     /// gone — WSJT-X decodes continuously. This schedules a cheap full-tail decode every
     /// interval instead (measured 23 ms per 15 s buffer, on the decode worker, off-loop).
     early_msk_done: Option<(u64, u32)>,
+    /// What MSK144's repeating early passes have covered and what one costs ([`MskEarly`]).
+    msk_early: MskEarly,
     /// JS8 multi-speed scheduler: the last cycle index decoded per `Js8Speed::index()`, so
     /// each enabled speed fires once per ITS wall-clock cycle (the `early_msk_done` idea,
     /// one clock per speed). Reset on a tier/period rebuild.
@@ -6941,6 +6943,7 @@ impl RadioLoop {
             ft8_anchor: None,
             residual_done_slot: None,
             early_msk_done: None,
+            msk_early: MskEarly::default(),
             js8_done: [None; Js8Speed::ALL.len()],
             js8_multi_worker: DecodeWorker::spawn_with("nexus-js8-multi", run_worker_job),
             js8_multi_pending: 0,
@@ -20678,6 +20681,7 @@ impl RadioLoop {
             self.ft8_anchor = None;
             self.residual_done_slot = None;
             self.early_msk_done = None;
+            self.msk_early = MskEarly::default();
             self.js8_done = [None; Js8Speed::ALL.len()];
             self.boundary_keyed = None;
             self.js8_lead = js8_lead::Js8Lead::default();
@@ -20741,6 +20745,9 @@ impl RadioLoop {
                 WorkerOut::Done(result) => result,
             };
             self.decode_in_flight = false;
+            if result.pass() == DecodePass::Early {
+                self.msk_early.landed();
+            }
             // Companion mode: the contacts WSJT-X logged reach this loop with the decode that
             // drained the companion socket (the address WSJT-X sends everything to). They go to
             // the same import as the sink socket's, whatever becomes of the decode below.
@@ -21005,6 +21012,13 @@ impl RadioLoop {
                     // The period's audio so far, which this pass reads, must have come in during
                     // the period (#591), or as many samples as WSJT-X runs the pass at.
                     && self.rx_fresh(now, samples(elapsed_ms), samples(at))
+                    // An MSK144 pass that would still be running at the boundary is not started:
+                    // the boundary's own pass decodes that audio, after the key (`MskEarly`).
+                    && !(tier_now == Tier::Msk144
+                        && self.msk_early.would_overrun(
+                            slot_ms - elapsed_ms,
+                            eng.msk144_ftol_hz(),
+                        ))
                 {
                     self.early_done_slot = Some(slot);
                     if pass == DecodePass::Boundary {
@@ -21057,6 +21071,15 @@ impl RadioLoop {
                     // block: an early one publishes its spots there, a full one is kept for its
                     // boundary.
                     let mut job = eng.build_decode_job(frame, slot + 1, pass);
+                    // MSK144: only the audio the last pass of this period had not heard in full.
+                    if tier_now == Tier::Msk144 {
+                        job = job.with_decode_from(self.msk_early.dispatch(
+                            slot,
+                            self.rx.latest_start(n),
+                            self.rx.pushed(),
+                            eng.msk144_ftol_hz(),
+                        ));
+                    }
                     // ⭐ WSJT-X's EARLY PASS GIVES UP AT 13.4 s into the period: after every sync
                     // candidate it reads the clock and stops if it is that late
                     // (`lib/ft8_decode.f90:240-242`, `nzhsym.eq.41 .and. tseq.ge.13.4d0`; `tseq`
@@ -21183,6 +21206,7 @@ impl RadioLoop {
                     } else {
                         self.rx.frame()
                     };
+                    let msk_frame_start = (tier_now == Tier::Msk144).then(|| self.rx.frame_start());
                     // WSJT-X key-at-boundary (operator-approved 2026-07-21): when the
                     // just-ended RX slot's EARLY decode already folded (FT8/FT4 native —
                     // dispatched at 11.808 s and drained above), the
@@ -21238,6 +21262,15 @@ impl RadioLoop {
                     // Nothing about the job changes.
                     let job = eng.build_decode_job(frame, slot, DecodePass::Boundary);
                     let job = if keyed_first { job } else { job.deferred() };
+                    // MSK144: as its early passes do, only what the period's last one had not
+                    // heard in full; the frame's place in the ring was taken with it, before the
+                    // key above could clear the ring (`MskEarly::decode_from`).
+                    let job = match msk_frame_start {
+                        Some(start) => job.with_decode_from(
+                            self.msk_early.decode_from(slot.wrapping_sub(1), start),
+                        ),
+                        None => job,
+                    };
                     self.decode.dispatch(WorkerJob::Slot(Box::new(job)));
                     self.decode_in_flight = true;
                     // TX decision (when not already keyed above) deferred until this
@@ -25136,6 +25169,91 @@ fn probe_cat_or_explain(rig: &mut Rig, t: &Transport) -> (Option<bool>, String) 
              serial port, and that the CAT daemon (rigctld) could start (or a port conflict)."
                 .to_string(),
         )
+    }
+}
+
+/// MSK144's repeating early passes: what the last one covered, and what one costs.
+///
+/// WSJT-X decodes MSK144 as it arrives, one 7168-sample block every 3584 samples, each block
+/// once (`hspec.f90:91-100`). Here a pass runs every 2 s over the period so far, and it used to
+/// decode all of it again each time: a pass late in the period cost as much as the whole period,
+/// and that cost grows with F Tol, the width `msk144sync` searches (a 15 s period of band noise:
+/// 0.6 s at F Tol 50, 1.7 s at 200, 4.5 s at 500). A pass still running at the boundary holds the
+/// modem: the period's own decode is dropped and an MSK144 over, built with the same modem, keys
+/// late by however long the pass overruns. So:
+///
+/// * a pass decodes only from one block before where the last pass's audio ended
+///   ([`MskEarly::dispatch`]). Every block of the period is then decoded once with all of its
+///   audio, as WSJT-X decodes it, and a pass costs the same wherever in the period it runs;
+/// * a pass is not started when the last one's measured time says it would still be running at
+///   the boundary ([`MskEarly::would_overrun`]). The boundary's pass decodes that audio instead,
+///   after the key;
+/// * the boundary's pass decodes from the same place ([`MskEarly::decode_from`]): it used to
+///   decode the whole period again after the key (6 s at F Tol 500), so what came in after the
+///   last early pass reached the screen and the sequencer that late.
+///
+/// Places are positions in the receive ring ([`RxRing::pushed`]), which name the same sample in
+/// an early pass's frame (the period so far, at its head) and the boundary's (the ring whole).
+///
+/// Receive scheduling only: nothing here builds, times or keys an over.
+#[derive(Default)]
+struct MskEarly {
+    /// (audio slot, ring position one past the last sample the last pass dispatched in it had).
+    heard: Option<(u64, u64)>,
+    /// The pass in flight: when it was dispatched and the F Tol it runs at.
+    started: Option<(std::time::Instant, u32)>,
+    /// The last pass that landed: how long it took (ms) and its F Tol.
+    cost: Option<(f64, u32)>,
+}
+
+impl MskEarly {
+    /// `mskrtd`'s analysis block, in samples at 12 kHz (`NZ=7168`, `mskrtd.f90`).
+    const BLOCK: usize = 7168;
+
+    /// An early pass over `slot`'s period is being dispatched at F Tol `ftol_hz`, its frame's
+    /// first sample at ring position `start` and its audio ending at `end`: the sample of the
+    /// frame it decodes from ([`MskEarly::decode_from`]).
+    fn dispatch(&mut self, slot: u64, start: u64, end: u64, ftol_hz: u32) -> usize {
+        let from = self.decode_from(slot, start as i64);
+        self.heard = Some((slot, end));
+        self.started = Some((std::time::Instant::now(), ftol_hz));
+        from
+    }
+
+    /// The sample a pass over `slot`'s period decodes from ([`DecodeJob::with_decode_from`]),
+    /// its frame's first sample at ring position `start` (below zero where the frame begins with
+    /// padding, [`RxRing::frame_start`]).
+    ///
+    /// One block before where the last early pass's audio ended. A block the last pass had in
+    /// full starts more than a block before that end, and every later block starts at or after
+    /// it, so none is skipped and none that was complete is decoded twice. With no early pass in
+    /// the period yet, the whole frame.
+    fn decode_from(&self, slot: u64, start: i64) -> usize {
+        match self.heard {
+            Some((s, end)) if s == slot => {
+                usize::try_from(end as i64 - Self::BLOCK as i64 - start).unwrap_or(0)
+            }
+            _ => 0,
+        }
+    }
+
+    /// The pass in flight has landed: keep what it cost.
+    fn landed(&mut self) {
+        if let Some((at, ftol_hz)) = self.started.take() {
+            self.cost = Some((at.elapsed().as_secs_f64() * 1000.0, ftol_hz));
+        }
+    }
+
+    /// Whether a pass started now, `left_ms` before the boundary at F Tol `ftol_hz`, would still
+    /// be running there, judged by what the last pass cost: a fifth more than that plus 100 ms,
+    /// and in proportion more when F Tol has been widened since (the search is that much wider).
+    /// With no pass measured yet nothing is held back.
+    fn would_overrun(&self, left_ms: f64, ftol_hz: u32) -> bool {
+        let Some((cost_ms, cost_ftol)) = self.cost else {
+            return false;
+        };
+        let wider = (f64::from(ftol_hz) / f64::from(cost_ftol.max(1))).max(1.0);
+        cost_ms * wider * 1.2 + 100.0 >= left_ms
     }
 }
 

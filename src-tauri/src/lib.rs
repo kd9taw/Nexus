@@ -32398,6 +32398,20 @@ fn set_msk144_period(state: State<'_, SharedEngine>, secs: u16) -> Result<AppSna
     Ok(eng.snapshot())
 }
 
+/// Set MSK144's F Tol (Hz), WSJT-X's frequency tolerance: how far either side of the RX
+/// marker the decoder looks. One of 20, 50, 100, 150 … 500; anything else is 50. A narrow
+/// write like `set_msk144_period`: the next decode pass uses it, and it is saved so it
+/// survives a restart. Returns the refreshed snapshot.
+#[tauri::command(async)]
+fn set_msk144_ftol(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_msk144_ftol(hz);
+    persist_settings(eng.settings().clone(), |e| {
+        eprintln!("tempo: set_msk144_ftol save failed: {e}")
+    });
+    Ok(eng.snapshot())
+}
+
 /// Set the TX audio drive level (0.0-1.0).
 #[tauri::command(async)]
 fn set_tx_level(state: State<'_, SharedEngine>, level: f32) -> Result<AppSnapshot, String> {
@@ -59621,6 +59635,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         stop_qso_recording,
         set_tx_enabled,
         set_tx_level,
+        set_msk144_ftol,
         set_msk144_period,
         set_rx_gain,
         set_active_radio,

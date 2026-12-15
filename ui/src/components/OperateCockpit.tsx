@@ -40,7 +40,7 @@ import { setSkipTx1 as setSkipTx1Cmd } from '../api'
 import { pushToast, withErrorToast } from '../toast'
 import { SplitControl } from './SplitControl'
 import { RotorStrip } from './RotorStrip'
-import { DfField, DF_RX, DF_TX } from './DfField'
+import { DfField, DF_RX, DF_TX, FtolField, msk144RxProps } from './DfField'
 import { pointedTo } from './rotorPointAt'
 import { FastGraph } from './FastGraph'
 import { Waterfall, type WaterfallTag } from './Waterfall'
@@ -2238,8 +2238,21 @@ export function OperateCockpit({
           {/* DF readouts: type an exact audio offset and commit on Enter/blur
               (clamped to the 200–4000 Hz passband) — WSJT-X's Rx/Tx Hz spinners. */}
           <div className="cockpit-offsets" role="group" aria-label={t('operate.header.offsets.aria')}>
-            <DfField key="rx" label={DF_RX} hz={snap.radio.rxOffsetHz} onCommit={(hz) => onTune(hz, 'rx')} />
-            <DfField key="tx" label={DF_TX} hz={snap.radio.txOffsetHz} onCommit={(hz) => onTune(hz, 'tx')} />
+            <DfField
+              key="rx"
+              label={DF_RX}
+              hz={snap.radio.rxOffsetHz}
+              onCommit={(hz) => onTune(hz, 'rx')}
+              {...(tier === 'MSK144' ? msk144RxProps() : {})}
+            />
+            {/* MSK144 keys 1500 Hz whatever the Tx offset says, and WSJT-X hides its Tx box
+                there (sbFtol shown, TxFreqSpinBox hidden: mainwindow.cpp:11515): F Tol has
+                its place. */}
+            {tier === 'MSK144' ? (
+              <FtolField key="ftol" hz={snap.radio.msk144FtolHz} onSnap={onSnap} />
+            ) : (
+              <DfField key="tx" label={DF_TX} hz={snap.radio.txOffsetHz} onCommit={(hz) => onTune(hz, 'tx')} />
+            )}
           </div>
           {/* Decode button — re-run the decoder over the last period's audio (F6). */}
           <button
@@ -2387,6 +2400,8 @@ export function OperateCockpit({
                   periodS={snap.link.periodSecs || 15}
                   decodes={snap.recentDecodes?.filter((d) => d.tier === 'MSK144')}
                   theme={theme}
+                  rxHz={snap.radio.rxOffsetHz}
+                  ftolHz={snap.radio.msk144FtolHz}
                 />
               ) : (
                 <Waterfall

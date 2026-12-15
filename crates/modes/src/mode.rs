@@ -2345,6 +2345,13 @@ impl Mode for Msk144Mode {
         // start: the label is never shown, only compared.
         let secs = frame_time_ms.div_euclid(1000).rem_euclid(86_400);
         let nutc = ((secs / 3600) * 10_000 + (secs / 60 % 60) * 100 + secs % 60) as i32;
+        // ⭐ `nfa..=nfb` IS THE F TOL WINDOW HERE, not a passband. MSK144 looks for its signal
+        // F Tol either side of the receive centre and nowhere else, so the band this trait
+        // carries is `nfqso ± F Tol` (`msk144::ftol_window`), the shape WSJT-X gives a decoder
+        // that searches around the Rx frequency (`nfa = rxFreq - Ftol`, `nfb = rxFreq + Ftol`,
+        // WSJT-X 3.0.2 `widgets/mainwindow.cpp:5448-5449`). A band no F Tol control could hold,
+        // an ordinary 200..2900 passband among them, reads as WSJT-X's default 50 Hz.
+        let ftol_hz = msk144::ftol_of_window(nfa, nfb);
         msk144::decode_frame(
             iwave,
             self.period_s,
@@ -2355,6 +2362,7 @@ impl Mode for Msk144Mode {
             mycall,
             hiscall,
             nfqso,
+            ftol_hz,
         )
         .into_iter()
         .map(Into::into)

@@ -69,17 +69,20 @@ module msk144_cabi
   ! NUM_MSK144_SYMBOLS. The MSK40 shorthand form is 40 of these.
   integer, parameter :: MSK144_NN = 144
 
-  ! The fixed centre and the frequency-ERROR budget around it. Upstream pins both
-  ! spin boxes to 1500, clamps RX to 1400..1600 (mainwindow.cpp:8097-8099), and
-  ! defaults Ftol_MSK144 to 50 from the set {20,50,100,200} (mainwindow.cpp:1444,
-  ! :8113). Matches our own TX: msk144::TX_CENTRE_HZ is 1500 and gen_wave ignores
-  ! the operator's offset, because a 1000 Hz-wide signal has nowhere to move.
-  ! ⚠️ NTOL is NOT a passband — see the long note in msk144_decode_frame. If a
-  ! Settings control ever exposes it, it takes the upstream set and clamps here.
+  ! The centre and the frequency-ERROR budget around it (F Tol). On entering the
+  ! mode WSJT-X 3.0.2 sets both spin boxes to 1500, holds RX to 1400..1600
+  ! (widgets/mainwindow.cpp:11492-11495), restores Ftol_MSK144 with a default of 50
+  ! (:11487) and offers {20,50,100,150,...,500} (:11513). Matches our own TX:
+  ! msk144::TX_CENTRE_HZ is 1500 and gen_wave ignores the operator's offset,
+  ! because a 1000 Hz-wide signal has nowhere to move.
+  ! ⚠️ NTOL is NOT a passband — see the long note in msk144_decode_frame. The
+  ! operator's F Tol arrives as ntol_in and is held to MSK144_NTOL_MIN..MAX here.
   integer, parameter :: MSK144_NFQSO_HZ  = 1500
   integer, parameter :: MSK144_NFQSO_MIN = 1400
   integer, parameter :: MSK144_NFQSO_MAX = 1600
   integer, parameter :: MSK144_NTOL_HZ   = 50
+  integer, parameter :: MSK144_NTOL_MIN  = 20
+  integer, parameter :: MSK144_NTOL_MAX  = 500
 
   ! mskrtd.f90:220 format 1021 — the contract this wrapper reads back.
   character(len=*), parameter :: FMT_1021 = '(i6,i4,f5.1,i5,a4,a37)'
@@ -120,6 +123,9 @@ contains
   !   hiscall    : NUL/space-terminated callsign (may be empty)
   !   nfqso_in   : QSO/RX audio freq (Hz). Honoured only inside 1400..1600;
   !                anything else (including 0) => the mode's own 1500 Hz centre.
+  !   ntol_in    : F Tol (Hz), how far either side of nfqso to look. Honoured
+  !                only inside 20..500 (WSJT-X's own range for the mode);
+  !                anything else (including 0) => WSJT-X's default, 50.
   !   out        : caller array of msk144_decode_t (capacity max_out)
   !   max_out    : capacity of out
   !
@@ -130,12 +136,12 @@ contains
   ! ring). Classified in modem-state-manifest.toml.
   !-------------------------------------------------------------------------
   function msk144_decode_frame(iwave, ntrperiod, nutc, nfa, nfb, ndepth, &
-       mycall, hiscall, nfqso_in, out, max_out) result(ndec) &
+       mycall, hiscall, nfqso_in, ntol_in, out, max_out) result(ndec) &
        bind(C, name="msk144_decode_frame")
     integer(c_int16_t),     intent(in)  :: iwave(*)
     integer(c_int), value,  intent(in)  :: ntrperiod, nutc
     integer(c_int), value,  intent(in)  :: nfa, nfb, ndepth
-    integer(c_int), value,  intent(in)  :: nfqso_in, max_out
+    integer(c_int), value,  intent(in)  :: nfqso_in, ntol_in, max_out
     character(kind=c_char), intent(in)  :: mycall(*)
     character(kind=c_char), intent(in)  :: hiscall(*)
     type(msk144_decode_t),  intent(out) :: out(*)
@@ -174,11 +180,12 @@ contains
     ! lives at ONE fixed centre. The signal is 1000 Hz wide (tones at centre ±500)
     ! and fills a normal SSB passband, so there is nowhere to move it — which is
     ! why our own gen_wave ignores the operator's TX offset, and why upstream pins
-    ! BOTH spin boxes to 1500 and clamps the RX one to 1400..1600
-    ! (mainwindow.cpp:8097-8099). ntol is therefore a frequency-ERROR budget — rig
-    ! offset and Doppler — and upstream defaults it to 50, operator-settable from
-    ! {20,50,100,200} (mainwindow.cpp:1444, :8113). Its widest possible search is
-    ! 1200..1800.
+    ! BOTH spin boxes to 1500 and clamps the RX one to 1400..1600 (WSJT-X 3.0.2
+    ! widgets/mainwindow.cpp:11492-11495). ntol is therefore a frequency-ERROR
+    ! budget — rig offset and Doppler — and upstream defaults it to 50,
+    ! operator-settable from {20,50,100,150,...,500} (:11487, :11513), and hands it
+    ! to mskrtd unchanged (:2640-2641, hspec.f90). Its widest possible search is
+    ! 900..2100.
     !
     ! Deriving both from the caller's band instead was a category error twice
     ! over. At the default 200..2900 it gave ntol=1350, and:
@@ -192,7 +199,13 @@ contains
     ! The FST4W precedent does NOT transfer, though it is why this looks risky: a
     ! pinned ntol=20 made FST4W look dead because a BEACON sits wherever the
     ! operator put it, so the centre was genuinely unknown. Here the centre is
-    ! knowable exactly, so pinning the tolerance costs nothing.
+    ! knowable exactly, so a tolerance the operator sets is all the search needs.
+    !
+    ! F TOL IS THE OPERATOR'S (ntol_in). It was pinned at 50 here, with no control,
+    ! and a station more than about 50 Hz off (RIT left on, a rig a little off, a
+    ! test transmitter not at 1500 Hz) could not be decoded by anything the
+    ! operator did, where WSJT-X's operator widens F Tol. A value outside WSJT-X's
+    ! own 20..500 is the default 50, never a wider search.
     !
     ! nfqso_in is honoured only within upstream's clamp. An operator whose RX
     ! offset still carries an FT8 habit (1200 is typical) must not lose the mode
@@ -202,7 +215,11 @@ contains
     else
        nfqso = MSK144_NFQSO_HZ
     end if
-    ntol = MSK144_NTOL_HZ
+    if (ntol_in >= MSK144_NTOL_MIN .and. ntol_in <= MSK144_NTOL_MAX) then
+       ntol = ntol_in
+    else
+       ntol = MSK144_NTOL_HZ
+    end if
 
     ! Fixed arguments:
     !   bshmsg  .false. — MSK144 SHORTHAND (MSK40) messages off, matching WSJT-X's

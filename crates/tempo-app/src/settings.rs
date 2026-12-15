@@ -1476,6 +1476,13 @@ pub struct Settings {
     /// stack when pings are sparse.
     #[serde(default = "default_msk144_period_s")]
     pub msk144_period_s: u16,
+    /// MSK144's F Tol in Hz: how far either side of the receive centre the decoder looks for a
+    /// signal. WSJT-X's control, kept per mode as it keeps it (`Ftol_MSK144`, default 50, one of
+    /// 20, 50, 100, 150 … 500: WSJT-X 3.0.2 `widgets/mainwindow.cpp:11487`, `:11513`,
+    /// `:13026`). The FT cockpit's F Tol box is its one editor; a value it could not hold reads
+    /// as the default ([`crate::engine::Engine::msk144_ftol_hz`]).
+    #[serde(default = "default_msk144_ftol_hz")]
+    pub msk144_ftol_hz: u32,
     /// JT65 submode: 0/1/2 for A/B/C. A is the HF standard; B and C widen the tone
     /// spacing 2x and 4x, which EME operators move up to as Doppler spread grows.
     /// JT65 has one fixed 60 s period, so there is no period setting to go with it.
@@ -7371,6 +7378,11 @@ fn default_msk144_period_s() -> u16 {
     15
 }
 
+/// MSK144's F Tol at WSJT-X's default, 50 Hz. See [`Settings::msk144_ftol_hz`].
+fn default_msk144_ftol_hz() -> u32 {
+    modes::MSK144_FTOL_DEFAULT_HZ as u32
+}
+
 /// JS8Call's CQ message. See [`Settings::js8_cq_text`].
 fn default_js8_cq_text() -> String {
     ::js8::proto::macros::DEFAULT_CQ.to_string()
@@ -7567,6 +7579,7 @@ impl Default for Settings {
             beacon_rr_slots: 0,
             fst4_period_s: default_fst4_period_s(),
             msk144_period_s: default_msk144_period_s(),
+            msk144_ftol_hz: default_msk144_ftol_hz(),
             jt65_submode: 0,
             q65_submode: 0,
             js8_speed: default_js8_speed(),

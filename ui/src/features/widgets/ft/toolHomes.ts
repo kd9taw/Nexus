@@ -20,6 +20,9 @@
 //     tier pills, the dial and ⋯ Radio, at every width: the decode tools stand in the waterfall's own ⚙ sheet where
 //     the board holds a waterfall, else in the line's ⋯ Radio drawer; the station tools stand in the drawer. The
 //     clarifiers stay with the step, which the drawer holds whole ('line': in the tuning strip, never More ▾).
+//   · ON MSK144 THE WATERFALL HAS NO TITLE BAR: the Fast Graph stands in its place, whole (a graph of two periods,
+//     each a frequency picture over a power trace, has no rows to give a bar). The decode tools, which there are Rx,
+//     F Tol and Decode, then stand where they stand on a board with no waterfall: More ▾, or the drawer.
 // A tool has exactly one home at a time: what is not drawn in a home is not drawn there at all.
 import type { BoardTier } from '../../boards/boardGrid'
 
@@ -41,13 +44,17 @@ const CLARIFIER_MORE_TIERS: ReadonlySet<BoardTier> = new Set<BoardTier>(['md', '
 /** Where the station tools stand in the shell's row when it offers its slot. */
 export const SHELL_TIERS: ReadonlySet<BoardTier> = new Set<BoardTier>(['md', 'lg'])
 
+/** Whether the waterfall widget draws a title bar on this mode: not on MSK144, where it is the Fast Graph. */
+export const waterfallHasBar = (mode: string | undefined): boolean => mode !== 'MSK144'
+
 /** The homes of the radio line's two tool groups (see the header). An unknown width class is the
  *  narrowest reading: nothing is placed on a line that may not hold it. */
-export function toolHomes(frameTier: BoardTier | null, widgetsOnBoard: ReadonlySet<string>, hasShellSlot: boolean, compact = false): ToolHomes {
-  if (compact) return { decode: widgetsOnBoard.has('waterfall') ? 'waterfall' : 'drawer', station: 'drawer', clarifiers: 'line' }
+export function toolHomes(frameTier: BoardTier | null, widgetsOnBoard: ReadonlySet<string>, hasShellSlot: boolean, compact = false, waterfallBar = true): ToolHomes {
+  const inWaterfall = waterfallBar && widgetsOnBoard.has('waterfall')
+  if (compact) return { decode: inWaterfall ? 'waterfall' : 'drawer', station: 'drawer', clarifiers: 'line' }
   const wide = frameTier != null && WIDE.has(frameTier)
   return {
-    decode: wide ? 'line' : widgetsOnBoard.has('waterfall') ? 'waterfall' : 'more',
+    decode: wide ? 'line' : inWaterfall ? 'waterfall' : 'more',
     station: frameTier != null && WIDEST.has(frameTier) ? 'line' : frameTier != null && SHELL_TIERS.has(frameTier) && hasShellSlot ? 'shell' : 'more',
     clarifiers: frameTier != null && CLARIFIER_MORE_TIERS.has(frameTier) ? 'more' : 'line',
   }

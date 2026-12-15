@@ -2334,6 +2334,9 @@ export interface RadioStatus {
   atuFailed?: AtuFailed | null
   /** FT8/FT4 decode depth (1=Fast, 2=Normal, 3=Deep) — live-settable from the Operate cockpit. */
   decodeDepth: number
+  /** MSK144's F Tol, Hz: how far either side of the Rx marker the decoder searches (WSJT-X's
+   *  20 to 500, default 50). Absent from a station older than it. */
+  msk144FtolHz?: number
   /** Whether a QSO recording (audio bridge) is streaming live RX to disk. Persists across
    * nav — drives the Phone cockpit's REC badge. */
   qsoRecording: boolean

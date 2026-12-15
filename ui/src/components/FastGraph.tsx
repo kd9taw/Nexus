@@ -5,6 +5,8 @@ import { useEffect, useRef } from 'react'
 import { getFastPower } from '../api'
 import type { DecodeRow } from '../types'
 import { t } from '../i18n'
+import { bakeLut, WF_DB_SPAN } from '../waterfall'
+import { MSK144_FTOL_DEFAULT_HZ } from '../msk144'
 
 /**
  * The Fast Graph — MSK144's display, replacing the frequency waterfall while that tier is
@@ -18,6 +20,15 @@ import { t } from '../i18n'
  * current period on top and the previous period below it, so a ping that just ended stays
  * on screen a full period for reading and pouncing.
  *
+ * THE FREQUENCY PICTURE. Above each period's trace WSJT-X draws 0–3 kHz against the same time
+ * axis, 64 rows with frequency upward (`fastplot.cpp:177-186`, `drawPoint(j, 64-i)` from
+ * `hspec.f90`'s `s(0:63,jh)`; the curve follows at `:188-197`). So does this: the power trace
+ * says WHEN a ping came, the picture says WHERE, and where is what F Tol is about. A station
+ * 120 Hz off the 1500 Hz centre is not decoded at F Tol 50, and nothing but this picture shows
+ * it sitting outside the window. The receive centre (a solid line) and the two edges of the
+ * F Tol window (dashed) are drawn across it; they are this program's marks, WSJT-X draws none.
+ * Each sample brings its own column (`FastPowerSample.spec`).
+ *
  * DATA: raw 20 ms RMS samples from the rx-dsp thread (`get_fast_power`, meter bus, no engine
  * mutex — pings must keep rendering while the engine is busy with a boundary decode). The raw
  * series, not the ballistics-shaped level meter: a ping IS the fast attack the meter smooths
@@ -30,18 +41,61 @@ interface Props {
   /** Current-period decodes; each paints a tick + callsign at its T. */
   decodes?: DecodeRow[]
   theme: string
+  /** The Rx marker, Hz: the centre of the decoder's search (1400–1600 on MSK144). */
+  rxHz?: number
+  /** F Tol, Hz: the search reaches this far either side of `rxHz`. */
+  ftolHz?: number
 }
 
 /** Floor of the dB scale — a tick RMS below this draws at the baseline. ~S0 audio. */
 const DB_FLOOR = -60
 const POLL_MS = 100
+/** The picture's rows and span: WSJT-X's 64 rows over 0–3 kHz (`hspec.f90`), as the samples bring them. */
+const SPEC_BINS = 64
+const SPEC_HI_HZ = 3000
+/** The rx-dsp tick the samples come at, ms: one column of the picture each. */
+const TICK_MS = 20
+/** The picture's share of a period's panel: WSJT-X gives it 64 rows over a 30-row curve. */
+const SPEC_SHARE = 0.64
+/** What the picture shows above its floor, dB, in the samples' units (255 = `WF_DB_SPAN` dB). The
+ *  floor is the quiet level of what is on screen, so band noise is dark and a ping is bright
+ *  whatever the audio level; fixed, a quiet card drew nothing and a hot one drew a white sheet. */
+const SPEC_WINDOW = (40 / WF_DB_SPAN) * 255
+/** A dark display in both themes (DISPLAY WELLS), so one palette: the dark theme's waterfall's. */
+const LUT = bakeLut('inferno')
+/** The marks over the picture: the receive centre in the receive green, the F Tol edges paler. Thin
+ *  and faint across the picture, which at the strip's usual height has under 50 rows of screen for
+ *  3 kHz, so a line at full strength would hide the signal it marks; solid at both ends, clear of
+ *  the picture's middle, where the window is a bar as tall as F Tol reaches. */
+const CENTRE_INK = 'rgba(80,220,120,0.5)'
+const EDGE_INK = 'rgba(235,240,245,0.32)'
+const CENTRE_END = 'rgb(80,220,120)'
+const WINDOW_END = 'rgba(235,240,245,0.9)'
 
-export function FastGraph({ periodS, decodes, theme }: Props) {
+/** One period's picture: `cols` columns of `SPEC_BINS` raw levels (0..255), column by column. */
+interface Picture {
+  cols: number
+  /** `cols * SPEC_BINS`, bin 0 (0 Hz) first in each column. */
+  levels: Uint8Array
+  /** Which columns a sample has filled. */
+  filled: Uint8Array
+  any: boolean
+  /** The last column filled, so a column a late tick skipped is not left dark. */
+  last: number
+}
+const newPicture = (periodS: number): Picture => {
+  const cols = Math.max(1, Math.round((periodS * 1000) / TICK_MS))
+  return { cols, levels: new Uint8Array(cols * SPEC_BINS), filled: new Uint8Array(cols), any: false, last: -1 }
+}
+
+export function FastGraph({ periodS, decodes, theme, rxHz, ftolHz }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const periodRef = useRef(periodS)
   periodRef.current = periodS
   const decodesRef = useRef(decodes)
   decodesRef.current = decodes
+  const marksRef = useRef({ rxHz, ftolHz })
+  marksRef.current = { rxHz, ftolHz }
   /** The current frame's painter, for a repaint that no new sample asked for. */
   const redrawRef = useRef<(() => void) | null>(null)
 
@@ -55,6 +109,12 @@ export function FastGraph({ periodS, decodes, theme }: Props) {
     /** Samples of the CURRENT period and the PREVIOUS one, as (secIntoPeriod, dbNorm 0..1). */
     let cur: Array<[number, number]> = []
     let prev: Array<[number, number]> = []
+    /** The frequency pictures of the same two periods. */
+    let curPic = newPicture(periodRef.current)
+    let prevPic = newPicture(periodRef.current)
+    // The pictures are scaled onto the display from a canvas of their own size, one pixel a level.
+    const off = document.createElement('canvas')
+    const offCtx = off.getContext('2d')
     let lastSeq = 0
     let lastPeriodIndex = -1
 
@@ -80,6 +140,101 @@ export function FastGraph({ periodS, decodes, theme }: Props) {
       // TALL and a weak one draws short.
       const db = 20 * Math.log10(Math.max(rms, 1e-6))
       return Math.max(0, Math.min(1, (db - DB_FLOOR) / -DB_FLOOR))
+    }
+
+    /** A sample's column into its period's picture; a tick or two that came late is bridged. */
+    const fillColumn = (pic: Picture, secIntoPeriod: number, spec: string) => {
+      if (spec.length < SPEC_BINS * 2) return
+      const col = Math.min(pic.cols - 1, Math.floor((secIntoPeriod / periodRef.current) * pic.cols))
+      const from = pic.last >= 0 && col > pic.last && col - pic.last <= 4 ? pic.last + 1 : col
+      for (let c = from; c <= col; c++) {
+        for (let b = 0; b < SPEC_BINS; b++) pic.levels[c * SPEC_BINS + b] = parseInt(spec.substr(b * 2, 2), 16) || 0
+        pic.filled[c] = 1
+      }
+      pic.any = true
+      pic.last = col
+    }
+
+    /** The quiet level of what the pictures hold: the median of their filled columns' levels. */
+    const quietLevel = () => {
+      const hist = new Uint32Array(256)
+      let n = 0
+      for (const pic of [curPic, prevPic]) {
+        if (!pic.any) continue
+        for (let c = 0; c < pic.cols; c++) {
+          if (!pic.filled[c]) continue
+          for (let b = 0; b < SPEC_BINS; b++) hist[pic.levels[c * SPEC_BINS + b]]++
+          n += SPEC_BINS
+        }
+      }
+      let seen = 0
+      for (let v = 0; v < 256; v++) {
+        seen += hist[v]
+        if (seen * 2 >= n) return v
+      }
+      return 0
+    }
+
+    /** One period's picture into its place: frequency upward, time across, as wide as the trace. */
+    const drawPicture = (pic: Picture, y0: number, h: number, floor: number) => {
+      if (!pic.any || !offCtx || h <= 0) return
+      if (off.width !== pic.cols || off.height !== SPEC_BINS) {
+        off.width = pic.cols
+        off.height = SPEC_BINS
+      }
+      const img = offCtx.createImageData(pic.cols, SPEC_BINS)
+      const px = img.data
+      for (let c = 0; c < pic.cols; c++) {
+        if (!pic.filled[c]) continue
+        for (let b = 0; b < SPEC_BINS; b++) {
+          const v = Math.max(0, Math.min(1, (pic.levels[c * SPEC_BINS + b] - floor) / SPEC_WINDOW))
+          const l = Math.round(v * 255) * 4
+          const o = ((SPEC_BINS - 1 - b) * pic.cols + c) * 4
+          px[o] = LUT[l]
+          px[o + 1] = LUT[l + 1]
+          px[o + 2] = LUT[l + 2]
+          px[o + 3] = 255
+        }
+      }
+      offCtx.putImageData(img, 0, 0)
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(off, 0, 0, pic.cols, SPEC_BINS, 0, y0, devW, h)
+    }
+
+    /** The receive centre and the F Tol window's two edges across a picture. */
+    const drawMarks = (y0: number, h: number) => {
+      const { rxHz: rx, ftolHz: ftol } = marksRef.current
+      if (rx == null || h <= 0) return
+      const tol = ftol ?? MSK144_FTOL_DEFAULT_HZ
+      const line = (hz: number, ink: string, dash: number[]) => {
+        if (hz < 0 || hz > SPEC_HI_HZ) return
+        const y = y0 + h * (1 - hz / SPEC_HI_HZ)
+        ctx.strokeStyle = ink
+        ctx.lineWidth = Math.max(1, Math.round(devH / 400))
+        ctx.setLineDash(dash)
+        ctx.beginPath()
+        ctx.moveTo(0, y)
+        ctx.lineTo(devW, y)
+        ctx.stroke()
+      }
+      const dash = Math.max(3, Math.round(devW / 200))
+      line(rx - tol, EDGE_INK, [dash, dash])
+      line(rx + tol, EDGE_INK, [dash, dash])
+      line(rx, CENTRE_INK, [])
+      ctx.setLineDash([])
+      // At both ends: the window as a bar from Rx − F Tol to Rx + F Tol, the centre a tick through it.
+      const yOf = (hz: number) => y0 + h * (1 - Math.max(0, Math.min(SPEC_HI_HZ, hz)) / SPEC_HI_HZ)
+      const top = Math.round(yOf(rx + tol))
+      const barH = Math.max(2, Math.round(yOf(rx - tol)) - top)
+      const barW = Math.max(3, Math.round(devW / 320))
+      const tickW = barW * 3
+      const cy = Math.round(yOf(rx))
+      for (const right of [false, true]) {
+        ctx.fillStyle = WINDOW_END
+        ctx.fillRect(right ? devW - barW : 0, top, barW, barH)
+        ctx.fillStyle = CENTRE_END
+        ctx.fillRect(right ? devW - tickW : 0, cy, tickW, Math.max(1, Math.round(devH / 400)))
+      }
     }
 
     const drawPanel = (y0: number, h: number, pts: Array<[number, number]>, dim: boolean, grid: string) => {
@@ -117,8 +272,23 @@ export function FastGraph({ periodS, decodes, theme }: Props) {
       ctx.fillStyle = style.getPropertyValue('--well-bg').trim()
       ctx.fillRect(0, 0, devW, devH)
       const half = Math.floor(devH / 2)
-      drawPanel(0, half - 1, cur, false, grid)
-      drawPanel(half + 1, devH - half - 1, prev, true, grid)
+      // Each period's panel: its frequency picture over its power trace. A station that sends no
+      // spectrum (one older than the picture) keeps the whole panel for the trace.
+      const pictured = curPic.any || prevPic.any
+      const floor = pictured ? quietLevel() : 0
+      const panel = (y0: number, h: number, pts: Array<[number, number]>, pic: Picture, dim: boolean) => {
+        const specH = pictured ? Math.round(h * SPEC_SHARE) : 0
+        if (pictured) {
+          drawPicture(pic, y0, specH, floor)
+          drawMarks(y0, specH)
+          // The picture's own scale: a tick at each whole kHz, on its left edge.
+          ctx.fillStyle = grid
+          for (let hz = 1000; hz < SPEC_HI_HZ; hz += 1000) ctx.fillRect(0, Math.round(y0 + specH * (1 - hz / SPEC_HI_HZ)), Math.max(4, Math.round(devW / 150)), 1)
+        }
+        drawPanel(y0 + specH, h - specH, pts, dim, grid)
+      }
+      panel(0, half - 1, cur, curPic, false)
+      panel(half + 1, devH - half - 1, prev, prevPic, true)
       // divider
       ctx.fillStyle = grid
       ctx.fillRect(0, half - 1, devW, 1)
@@ -148,11 +318,16 @@ export function FastGraph({ periodS, decodes, theme }: Props) {
             const secIntoPeriod = (s.unixMs / 1000) % period
             const periodIndex = Math.floor(s.unixMs / 1000 / period)
             if (periodIndex !== lastPeriodIndex) {
-              if (lastPeriodIndex !== -1) prev = cur
+              if (lastPeriodIndex !== -1) {
+                prev = cur
+                prevPic = curPic
+              }
               cur = []
+              curPic = newPicture(period)
               lastPeriodIndex = periodIndex
             }
             cur.push([secIntoPeriod, norm(s.rms)])
+            if (s.spec) fillColumn(curPic, secIntoPeriod, s.spec)
           }
           draw()
         }
@@ -177,7 +352,7 @@ export function FastGraph({ periodS, decodes, theme }: Props) {
   // without this the old ground would stay up until one did.
   useEffect(() => {
     redrawRef.current?.()
-  }, [theme])
+  }, [theme, rxHz, ftolHz])
 
   return (
     <div className="fastgraph-wrap well" style={{ position: 'relative', width: '100%', height: '100%' }}>

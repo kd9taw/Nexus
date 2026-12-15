@@ -577,6 +577,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("set_mic_gain",                   RunsAtShack, "The shack's rig control."),
     ("set_mode",                       StartsTx,    "A run mode calls CQ and arms transmit."),
     ("set_monitor_gain",               RunsAtShack, "The shack's rig control."),
+    ("set_msk144_ftol",                RunsAtShack, "The shack's MSK144 frequency tolerance, a receive setting; keys nothing."),
     ("set_msk144_period",              RunsAtShack, "The shack's MSK144 period setting; keys nothing."),
     ("set_notch_freq",                 RunsAtShack, "The shack's rig control."),
     ("set_nr_level",                   RunsAtShack, "The shack's rig control."),

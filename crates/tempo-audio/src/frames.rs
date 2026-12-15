@@ -120,6 +120,17 @@ impl RxRing {
         out
     }
 
+    /// The position of [`RxRing::frame`]'s first sample now: `cap` before the newest. Below zero
+    /// while fewer than `cap` samples were ever pushed, where the frame is front padding.
+    pub fn frame_start(&self) -> i64 {
+        self.pushed as i64 - self.cap as i64
+    }
+
+    /// The position one past the newest sample.
+    pub fn pushed(&self) -> u64 {
+        self.pushed
+    }
+
     /// The position of the first sample [`RxRing::frame_latest_padded`]`(n)` takes now, for
     /// [`RxRing::frame_from`].
     pub fn latest_start(&self, n: usize) -> u64 {

@@ -21892,6 +21892,21 @@ body.pane-dragging {
   outline: none;
   border-color: var(--focus-ring);
 }
+/* MSK144's F Tol: a list in the Tx box's place, drawn as the boxes beside it are. */
+.df-field select {
+  padding: 2px var(--space-1);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.df-field select:focus {
+  outline: none;
+  border-color: var(--focus-ring);
+}
 .df-unit {
   color: var(--text-faint);
 }
