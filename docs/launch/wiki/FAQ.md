@@ -207,11 +207,12 @@ serial port and audio suggestion but must pick the rig model yourself.
 
 ### Can I share the radio with WSJT-X while running Nexus?
 
-Yes — turn on **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**.
-Nexus then listens on a configurable port (default 4532) as a rigctld-compatible TCP
+Yes — **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**
+is on by default. Nexus listens on a configurable port (default 4532) as a rigctld-compatible TCP
 server. WSJT-X or any Hamlib NET rigctl client points at `localhost:4532`, and Nexus passes
-frequency, mode and PTT through to the rig. It is off by default; turning it on while another
-program already holds the same port conflicts, so start Nexus first or change one of the ports.
+frequency, mode and PTT through to the rig, behind its own transmit guards. If another program
+already holds the port, Nexus shares on another one and shows that address there. What to set
+in each program: [Programs that share the radio](https://github.com/kd9taw/Nexus/blob/main/docs/guide/share-the-radio.md).
 
 Nexus can also ride an upstream WSJT-X or JTDX decode stream over UDP port 2237 in companion
 mode — see [interop](https://github.com/kd9taw/Nexus/blob/main/docs/interop.md).

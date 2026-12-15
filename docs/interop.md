@@ -127,13 +127,20 @@ solves the classic conflict: Nexus owns the rig, and other apps talk to the radi
 - **It is on by default** (`cat_broker`, on since 1.1.0): **Settings → Radio → Transmit limits &
   sharing → Share this radio with other programs**. It listens on `cat_broker_port`, default
   **`4532`** — Hamlib's NET rigctl default — on 127.0.0.1 only.
-- **Point your other app at it:** in WSJT-X, N1MM+, Log4OM, or anything Hamlib-based,
-  choose the **"Hamlib NET rigctl"** radio and set its address to
-  `127.0.0.1:4532`. Setting the dial or mode there retunes Nexus (and the real radio)
-  too; reading frequency reads Nexus's live state.
+- **Point your other app at it:** in WSJT-X, FreeDV, fldigi, VarAC, or anything
+  Hamlib-based, choose the **"Hamlib NET rigctl"** radio and set its address to
+  `127.0.0.1:4532` (if that port was taken, Nexus shares on another and shows it there).
+  Setting the dial there retunes Nexus (and the real radio) too; a mode request may change
+  only the sideband within the section you are in. Reading frequency reads Nexus's live state.
+  Programs that know only a COM port or OmniRig, such as N1MM+, cannot use it.
 - The broker implements the command subset a NET-rigctl client uses: get/set frequency
-  (`f`/`F`), mode (`m`/`M`), PTT (`t`/`T`), VFO (`v`/`V`), split (`s`), plus
-  `\dump_state`, `\chk_vfo`, and `\get_powerstat`.
+  (`f`/`F`), mode (`m`/`M`), PTT (`t`/`T`), plus `\dump_state`, `\chk_vfo`, and
+  `\get_powerstat`. VFO (`v`/`V`) and split (`s`) give fixed answers: VFO A, split off, and
+  a VFO change is not made. Split, RIT/XIT, levels and meters are not served, and neither is
+  Hamlib's extended reply form (a `+` before the command).
+- **Per program**, what to set and what does not work yet (including a 20-second freeze on
+  each mode change from programs built on Hamlib 4.5 or later): see
+  [Programs that share the radio](guide/share-the-radio.md).
 - **FreeDV** shares the radio this way too, and hands its logged contacts back to Nexus on
   `127.0.0.1:2239`: see the [FreeDV guide](guide/freedv.md).
 
@@ -144,18 +151,25 @@ solves the classic conflict: Nexus owns the rig, and other apps talk to the radi
 
 ### PTT arbitration — who gets to transmit
 
-The broker shares tuning freely, but **transmit is guarded.** By default Nexus owns
-TX: a foreign app on the broker **cannot key PTT**. The rule is deliberately
-conservative because two apps keying the same rig is how you end up transmitting when
-you didn't mean to.
+The broker shares tuning freely, but **transmit is guarded.** A broker client's key
+goes through the same gates as Nexus's own transmissions, because two apps keying the
+same rig is how you end up transmitting when you didn't mean to.
 
-- `cat_broker_ptt` is **off by default.** Nexus owns transmit.
-- Turn it on and a broker client may key PTT **only when Nexus itself is idle** —
-  Nexus never lets an external key-down override an in-progress Nexus transmission.
+- `cat_broker_ptt` (**Other programs may key transmit**) is **on by default**. Turn it off
+  and broker clients tune and read but never key.
+- A broker client may key PTT **only when Nexus itself is idle**, with Enable TX on, and
+  not after a band or radio change until you arm transmit again in Nexus — Nexus never
+  lets an external key-down override an in-progress Nexus transmission.
 - The other way round holds too: **while a broker client holds PTT, Nexus's own FT8/FT4
   (or other timed-mode) run sends no over.** It stays armed and transmits in its first
   period after the client lets go, so one transmitter never carries two programs'
-  signals. Stop TX in Nexus drops the client's key as well.
+  signals. Stop TX, Esc and TX Off in Nexus drop the client's key as well, and so does
+  the client disconnecting while keyed.
+- There is **no time limit** yet on a key a client holds: a program that hangs while
+  keyed stays keyed until you press Stop TX or it disconnects.
+- The per-radio **direct address** Settings shows when you have more than one radio is the
+  radio's own CAT helper, not the broker: **none of these guards apply there**, so use it to
+  tune and read, never to key.
 - This is on top of the license-class transmit lockout, which applies to every path:
   Nexus refuses to key outside your privileges regardless of who asked — the
 software guard covers every TX path, UDP-triggered included.

@@ -55179,9 +55179,9 @@ fn shared_mode_change(e: &mut Engine, mode: &str) -> Result<(), String> {
 
 /// Bridges the CAT broker (rigctld server) to Nexus's live engine: other apps read
 /// the dial/mode/PTT and can retune Nexus. CAT-sharing (freq/mode) is always on;
-/// foreign PTT is ARBITRATED (Engine::broker_ptt): allowed only behind the
-/// cat_broker_ptt opt-in, with TX enabled/legal and Nexus idle — Nexus's own key
-/// always wins, and un-key is always honored.
+/// foreign PTT is ARBITRATED (Engine::broker_ptt): allowed only while the
+/// cat_broker_ptt switch is on (it is by default), with TX enabled/legal and Nexus
+/// idle — Nexus's own key always wins, and un-key is always honored.
 #[cfg(feature = "radio")]
 struct EngineRig {
     engine: SharedEngine,
