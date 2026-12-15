@@ -166,7 +166,7 @@ const STATION_THEN_OFF: Record<string, readonly [string, string]> = {
   de: ['Außerdem sendet es deine Stationsangaben', 'Solange dies ausgeschaltet ist, wird nichts Neues'],
   es: ['También envía los datos de tu estación', 'Mientras esto esté desactivado, no se registra nada nuevo'],
   fr: ['Il envoie aussi les détails de ta station', 'Tant que ceci est désactivé, rien de nouveau'],
-  it: ['Invia anche i dati della tua stazione', 'Finché è disattivata, non viene registrato nulla di nuovo'],
+  it: ['Invia anche i dati della tua stazione', 'Finché questa opzione è disattivata, non viene registrato nulla di nuovo'],
   ja: ['また、局の設定から取得した局の情報', 'オフの間は新しい記録は作られません'],
   ru: ['Также отправляются сведения о вашей станции', 'Пока это выключено, ничего нового'],
   zh: ['它还会发送取自你电台设置的电台信息', '关闭期间不会记录任何新内容'],
