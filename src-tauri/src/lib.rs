@@ -51174,7 +51174,10 @@ impl KeyringWait {
                 self.refusal(now, leg);
             }
             Some(true) => {
+                // The key read here was given: no wait of its own begins with the spell's end.
+                let until = self.key(leg).until;
                 self.opened(now);
+                self.key(leg).until = until;
                 self.refused_then_open &= !leg;
             }
             Some(false) => {
@@ -51189,7 +51192,8 @@ impl KeyringWait {
     }
 
     /// A stored key was read at `now`: the keyring is open. A locked spell ends there, and the
-    /// contacts that waited for it are due.
+    /// contacts that waited for it are due, but for those of a key refused in it, which wait out
+    /// the minute from that refusal.
     fn opened(&mut self, now: i64) {
         // Read while Nexus had stopped asking (no read of its own does): ask again next tick, so
         // the contacts held for it are let go.
@@ -51203,6 +51207,15 @@ impl KeyringWait {
             self.until = 0;
             self.next = 0;
             self.refused_then_open = self.refused;
+            // A key refused in the spell is not read again before a minute from its refusal, which
+            // would be a second prompt within seconds, with nothing done in between
+            // ([`Self::refusal`] tells its next refusal apart as its own).
+            for i in 0..8 {
+                if self.refused & (1 << i) != 0 {
+                    let key = &mut self.keys[i];
+                    key.until = key.until.max(key.last + KEYRING_WAIT_SECS);
+                }
+            }
             self.refused = 0;
             self.nudged = false;
             self.announced = 0;
@@ -51250,6 +51263,9 @@ impl KeyringWait {
             self.answered_at = None;
             false
         } else {
+            // Its refusal's time, for the spell's end to wait out ([`Self::opened`]): a key with no
+            // wait of its own keeps no other time here.
+            key.last = now;
             self.refused(now);
             self.refused |= leg;
             true
@@ -88006,9 +88022,12 @@ mod keyring_locked_tests {
         /// corrected, or, logged in contest mode, when contest mode went off. `None` while contest
         /// mode still holds it.
         owed: Option<u8>,
-        /// Logged in contest mode and not corrected since: what contest mode keeps on disk, so a
-        /// restart does not excuse it.
+        /// Logged in contest mode: on contest mode's held list, which is kept on disk.
         contest: bool,
+        /// The services the held list's copy owes it under its call as it is now: kept on disk, so a
+        /// restart does not excuse them. A correction moves the copy to the corrected call with what
+        /// it still owes; the correction's own re-send of the rest is not kept.
+        kept: u8,
         /// The services it went to, under its call as it is now.
         sent: u8,
         /// The services it is accounted for without a send, and why: lost on quit (the CHANGELOG
@@ -88020,8 +88039,11 @@ mod keyring_locked_tests {
         tried: u8,
         /// Its corrections not undone, the latest last: each one's history entry, the contact as it
         /// was before it, the services the upload queue held it for then (only to measure the
-        /// walk's reach), and how many times contest mode had gone off by then.
-        undo: Vec<(i64, Contact, u8, usize)>,
+        /// walk's reach). A redo is one.
+        undo: Vec<(i64, Contact, u8)>,
+        /// Its undone corrections that a redo can make again, the latest undo last: that undo's
+        /// history entry, and the call the redo puts back.
+        redo: Vec<(i64, String)>,
     }
 
     /// One walk of the upload worker ([`worker_tick_on`], the real functions in the worker's
@@ -88044,8 +88066,6 @@ mod keyring_locked_tests {
         /// The network is down ([`NET_DOWN`]).
         down: bool,
         contest: bool,
-        /// How many times contest mode has gone off: each time, what it held is released.
-        releases: usize,
         /// Jump over the ticks in which nothing on the queue is due: such a tick reads nothing and
         /// sends nothing, and every act ticks at once. [`a_walk_that_skips_idle_ticks_is_the_walk_that_ticks_every_two_seconds`]
         /// holds this to the walk that ticks every 2 s.
@@ -88069,9 +88089,11 @@ mod keyring_locked_tests {
         /// for, and with the keyring no longer asked; contacts excused by a Connections line;
         /// contacts lost on quit; contest contacts still owed at a restart; key saves whose sweep
         /// ran with a contact still owed there; corrections of a contact still owed somewhere;
-        /// legs the network failed; and undone corrections with an upload the contact was waiting
-        /// for, queued before the correction, still queued under the corrected call.
-        reached: [usize; 9],
+        /// legs the network failed; undone corrections with an upload the contact was waiting
+        /// for, queued before the correction, still queued under the corrected call; redos with an
+        /// upload of the contact still queued; and corrected contest contacts still owed a service
+        /// the held list keeps at a restart.
+        reached: [usize; 11],
     }
 
     impl Walker {
@@ -88133,8 +88155,7 @@ mod keyring_locked_tests {
                 tried_seen: 0,
                 trail: Vec::new(),
                 errors: Vec::new(),
-                reached: [0; 9],
-                releases: 0,
+                reached: [0; 11],
             };
             w.keyring();
             w
@@ -88337,7 +88358,6 @@ mod keyring_locked_tests {
             }
             self.contest = on;
             if !on {
-                self.releases += 1;
                 let mask = self.on_mask();
                 for c in self.contacts.iter_mut().filter(|c| c.owed.is_none()) {
                     c.owed = Some(mask);
@@ -88351,20 +88371,26 @@ mod keyring_locked_tests {
         fn restart(&mut self) {
             use crate::remote_service::stored_log_tests::StoredLog;
             for n in 0..self.contacts.len() {
-                let contest = self.contacts[n].contest;
+                let (contest, kept) = (self.contacts[n].contest, self.contacts[n].kept);
                 let mut still = false;
+                let mut kept_still = false;
                 for k in 0..WALK.len() {
                     if !Self::waiting(&self.contacts[n], k) {
                         continue;
                     }
-                    still = true;
-                    if !contest {
+                    if contest && kept & WALK[k].0 != 0 {
+                        still = true;
+                        kept_still = true;
+                    } else {
                         self.contacts[n].excused[k] = Some("lost on quit");
                         self.reached[3] += 1;
                     }
                 }
                 if contest && still {
                     self.reached[4] += 1;
+                }
+                if kept_still && self.contacts[n].corrections > 0 {
+                    self.reached[10] += 1;
                 }
             }
             let mut calls: Vec<String> = self
@@ -88400,9 +88426,10 @@ mod keyring_locked_tests {
             assert!(back == calls, "premise: the log read back whole");
             self.gate = KeyringWait::default();
             self.flags = Flags::default();
-            // The launch reads the log back from its file, with no history to undo.
+            // The launch reads the log back from its file, with no history to undo or redo.
             for c in self.contacts.iter_mut() {
                 c.undo.clear();
+                c.redo.clear();
             }
             self.event("restart".into());
             self.then_tick();
@@ -88449,22 +88476,97 @@ mod keyring_locked_tests {
             if (0..WALK.len()).any(|k| Self::waiting(&self.contacts[n], k)) {
                 self.reached[6] += 1;
             }
+            self.contacts[n].redo.clear();
+            self.corrected(n, &to, seq, queued);
+            self.event(format!("{old} corrected to {to}"));
+        }
+
+        /// Contact `n`'s call corrected to `to` by the history entry `seq` (an edit, or a redo), with
+        /// the services `queued` for it then: owed again, as corrected, to the services switched on
+        /// now. Held by contest mode and not yet released, it stays held, under the corrected call;
+        /// released, the held list keeps under it what it still owed.
+        fn corrected(&mut self, n: usize, to: &str, seq: i64, queued: u8) {
             let on = self.on_mask();
             let was = Contact {
                 undo: Vec::new(),
+                redo: Vec::new(),
                 ..self.contacts[n].clone()
             };
+            let unsent = (0..WALK.len())
+                .filter(|&k| Self::waiting(&was, k))
+                .fold(0, |m, k| m | WALK[k].0);
             let c = &mut self.contacts[n];
-            c.undo.push((seq, was, queued, self.releases));
-            c.call = to.clone();
+            c.undo.push((seq, was, queued));
+            c.call = to.to_string();
             c.corrections += 1;
-            c.owed = Some(on);
-            c.contest = false;
+            if c.contest && c.owed.is_none() {
+                c.kept = WALK_LEGS;
+            } else {
+                c.kept &= unsent;
+                c.owed = Some(on);
+            }
             c.sent = 0;
             c.excused = [None; 6];
             c.tried = 0;
-            self.by_call.insert(to.clone(), n);
-            self.event(format!("{old} corrected to {to}"));
+            self.by_call.insert(to.to_string(), n);
+        }
+
+        /// The history entry that undid the entry `seq` of the contact `id`, the latest.
+        fn undoing(&self, id: tempo_core::logbook::RecordId, seq: i64) -> i64 {
+            (0..100)
+                .find_map(|_| {
+                    let found = tempo_app::loghistory::history_of(&self.engine, id)
+                        .expect("its history")
+                        .iter()
+                        .rev()
+                        .find(|e| e.undoes == Some(seq))
+                        .map(|e| e.seq);
+                    if found.is_none() {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    found
+                })
+                .expect("the undo in the history")
+        }
+
+        /// Contact `n`'s latest undone correction redone in the Logbook (the undo of its undo): a
+        /// correction, owed again to the services switched on now, under the call it puts back. Its
+        /// answer says it goes again with the next upload, to every service, and so it must.
+        fn redo(&mut self, n: usize) {
+            use crate::remote_service::stored_log_tests::StoredLog;
+            let Some((seq, to)) = self.contacts[n].redo.pop() else {
+                return;
+            };
+            let now = self.contacts[n].call.clone();
+            let id = self
+                .engine
+                .stored_log()
+                .iter()
+                .find(|r| r.call == now)
+                .and_then(|r| r.id)
+                .expect("premise: in the log");
+            let queued = owing(&self.engine)
+                .iter()
+                .filter(|p| p.rec.id == Some(id))
+                .fold(0, |m, p| m | p.legs);
+            let (undone, dur) = tempo_app::loghistory::undo_entry(&self.engine, seq);
+            let undone = undone.expect("premise: redone");
+            dur.wait(std::time::Duration::from_secs(60))
+                .expect("the redo written");
+            if !undone
+                .owed
+                .iter()
+                .any(|o| o.id == id && o.services.is_empty())
+            {
+                self.error(format!(
+                    "{now} redone to {to} not said to be owed to every service: {:?}",
+                    undone.owed
+                ));
+            }
+            self.reached[9] += usize::from(queued & WALK_LEGS != 0);
+            let redo = self.undoing(id, seq);
+            self.corrected(n, &to, redo, queued);
+            self.event(format!("{now} redone to {to}"));
         }
 
         /// Contact `n`'s latest correction undone in the Logbook (the desktop's undo): it is as it
@@ -88476,7 +88578,7 @@ mod keyring_locked_tests {
         /// at every one.
         fn undo(&mut self, n: usize) {
             use crate::remote_service::stored_log_tests::StoredLog;
-            let Some((seq, was, queued_before, releases)) = self.contacts[n].undo.pop() else {
+            let Some((seq, was, queued_before)) = self.contacts[n].undo.pop() else {
                 return;
             };
             let now = self.contacts[n].clone();
@@ -88497,22 +88599,31 @@ mod keyring_locked_tests {
             let undone = undone.expect("premise: undone");
             dur.wait(std::time::Duration::from_secs(60))
                 .expect("the undo written");
-            // `None`: nothing known, every service named.
+            // `None`: nothing known, every service named. Never so for a correction this session
+            // made, whose record the undo reads.
             let named: Option<Vec<&str>> = match undone.owed.iter().find(|o| o.id == id) {
                 None => Some(Vec::new()),
                 Some(o) if o.services.is_empty() => None,
                 Some(o) => Some(o.services.clone()),
             };
-            let on = self.on_mask();
+            if named.is_none() {
+                self.error(format!(
+                    "{} undone to {} as if nothing were known of its correction",
+                    now.call, was.call
+                ));
+            }
+            let mut redo = std::mem::take(&mut self.contacts[n].redo);
+            redo.push((self.undoing(id, seq), now.call.clone()));
             let mut c = Contact {
                 corrections: now.corrections,
                 undo: std::mem::take(&mut self.contacts[n].undo),
+                redo,
                 ..was.clone()
             };
-            // Contest mode is off, or went off since the correction: what it held is released, and
-            // the undo hands its services back as a release does, owed to the services on now.
-            if c.owed.is_none() && (!self.contest || self.releases != releases) {
-                c.owed = Some(on);
+            // Held when its call was corrected, and released since under the corrected call: the
+            // undo moves the held list's copy back owing what that release owed it.
+            if c.owed.is_none() {
+                c.owed = now.owed;
             }
             let mut gave_back = false;
             for (k, &(leg, _, service)) in WALK.iter().enumerate() {
@@ -88591,10 +88702,12 @@ mod keyring_locked_tests {
                             corrections: 0,
                             owed: (!self.contest).then_some(on),
                             contest: self.contest,
+                            kept: if self.contest { WALK_LEGS } else { 0 },
                             sent: 0,
                             excused: [None; 6],
                             tried: 0,
                             undo: Vec::new(),
+                            redo: Vec::new(),
                         });
                     }
                     self.note(format!("log to K{:04}", self.contacts.len()));
@@ -88752,11 +88865,37 @@ mod keyring_locked_tests {
                     };
                     if let Some(n) = n {
                         self.correct(n);
-                        // Half the time undone at once, as a slip of the keyboard is.
+                        // Half the time undone at once, as a slip of the keyboard is, and half of
+                        // those redone at once.
                         if dice.below(2) == 0 {
                             self.undo(n);
+                            if dice.below(2) == 0 {
+                                self.redo(n);
+                            }
                         }
                     }
+                    self.then_tick();
+                }
+                98 if dice.below(2) == 0 && self.contacts.iter().any(|c| !c.redo.is_empty()) => {
+                    // An undone correction redone; a contact with an upload queued, first.
+                    let redoable: Vec<usize> = (0..self.contacts.len())
+                        .filter(|&n| !self.contacts[n].redo.is_empty())
+                        .collect();
+                    let queued: Vec<usize> = {
+                        let queue = owing(&self.engine);
+                        redoable
+                            .iter()
+                            .copied()
+                            .filter(|&n| queue.iter().any(|p| p.rec.call == self.contacts[n].call))
+                            .collect()
+                    };
+                    let pick = if queued.is_empty() {
+                        &redoable
+                    } else {
+                        &queued
+                    };
+                    let n = pick[dice.below(pick.len() as u64) as usize];
+                    self.redo(n);
                     self.then_tick();
                 }
                 98 => {
@@ -88764,7 +88903,7 @@ mod keyring_locked_tests {
                     let undoable = |waited: bool| -> Vec<usize> {
                         (0..self.contacts.len())
                             .filter(|&n| {
-                                self.contacts[n].undo.last().is_some_and(|(_, was, _, _)| {
+                                self.contacts[n].undo.last().is_some_and(|(_, was, _)| {
                                     !waited || (0..WALK.len()).any(|k| Self::waiting(was, k))
                                 })
                             })
@@ -88880,9 +89019,9 @@ mod keyring_locked_tests {
 
     /// Walk `seeds` walks of `steps` steps; every failure names its seed and how it got there. What
     /// the walks reached, summed ([`Walker::reached`]).
-    fn walk(seeds: std::ops::Range<u64>, steps: usize, long: bool) -> (Vec<String>, [usize; 9]) {
+    fn walk(seeds: std::ops::Range<u64>, steps: usize, long: bool) -> (Vec<String>, [usize; 11]) {
         let mut failed = Vec::new();
-        let mut reached = [0; 9];
+        let mut reached = [0; 11];
         for seed in seeds {
             let mut dice = Dice(seed);
             let mut w = Walker::new(true);
@@ -88911,9 +89050,9 @@ mod keyring_locked_tests {
     /// the six services whose uploads spend a key (contacts logged, time passing, a service
     /// switched off or on, every service off or on, a key saved through its own command with the
     /// catch-up sweep it runs, tested, denied or allowed, the keyring locked or unlocked, contest
-    /// mode on or off, a call corrected in the Logbook and the correction undone, the network down
-    /// or up, Nexus restarted with the log and contest mode's held list read back from disk,
-    /// Connections opened): every contact is sent to each service switched on when it was logged
+    /// mode on or off, a call corrected in the Logbook and the correction undone and redone, the
+    /// network down or up, Nexus restarted with the log and contest mode's held list read back from
+    /// disk, Connections opened): every contact is sent to each service switched on when it was logged
     /// or last corrected (or when contest mode, holding it, went off) exactly once, once that
     /// service is on and its key readable, or is accounted for (lost on quit, unless contest mode
     /// kept it on disk, or named in the Connections log as dropped or given up, or named by an
@@ -88940,7 +89079,8 @@ mod keyring_locked_tests {
              contacts named as dropped or given up {}, lost on quit {}, contest contacts kept \
              over a restart {}; sweeps with a contact still owed {}, corrections of a contact \
              still owed {}, legs the network failed {}, undone corrections with a waiting \
-             upload still queued {}",
+             upload still queued {}, redos with an upload still queued {}, corrected contest \
+             contacts kept over a restart {}",
             reached[0],
             reached[1],
             reached[2],
@@ -88949,7 +89089,9 @@ mod keyring_locked_tests {
             reached[5],
             reached[6],
             reached[7],
-            reached[8]
+            reached[8],
+            reached[9],
+            reached[10]
         );
         assert!(
             failed.is_empty(),
@@ -89011,6 +89153,39 @@ mod keyring_locked_tests {
             assert!(!every.0.is_empty(), "premise: something sent (seed {seed})");
             assert!(skipped == every, "seed {seed}: the walks differ");
         }
+    }
+
+    /// ⭐ A key refused while the keyring looked locked, when another key's own read shows it open a
+    /// few seconds later (an upload of a service whose key the keyring once refused reads it on its
+    /// own, through the spell): the refused key is not read again until a minute after it was
+    /// refused, and that read's refusal is its own. Read sooner, it was a second prompt within
+    /// seconds, with nothing done in between. CONTROL: at the minute it is read.
+    #[test]
+    fn a_key_refused_in_a_spell_another_read_ends_is_not_asked_again_within_the_minute() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        let asked = std::cell::Cell::new(0usize);
+        let refuse = |_: &str| {
+            asked.set(asked.get() + 1);
+            None
+        };
+        let mut gate = KeyringWait::default();
+        assert_eq!(gate.read(NOW, legs::CLUBLOG, "c", &refuse), None);
+        assert!(gate.in_spell(), "premise: the keyring looks locked");
+        // Another key, read by its own upload four seconds on: the keyring is open.
+        gate.opened(NOW + 4);
+        assert!(!gate.in_spell(), "premise: the spell is over");
+        assert_eq!(gate.read(NOW + 16, legs::CLUBLOG, "c", &refuse), None);
+        assert_eq!(asked.get(), 1, "not asked again 16 s after its refusal");
+        assert_eq!(gate.read(NOW + 58, legs::CLUBLOG, "c", &refuse), None);
+        assert_eq!(asked.get(), 1, "nor 58 s after");
+        assert_eq!(gate.read(NOW + 60, legs::CLUBLOG, "c", &refuse), None);
+        assert_eq!(asked.get(), 2, "CONTROL: asked at the minute");
+        assert!(!gate.in_spell(), "its refusal is its own key's");
+        assert_eq!(
+            gate.keys[legs::CLUBLOG.trailing_zeros() as usize].until,
+            NOW + 60 + KEYRING_WAIT_SECS
+        );
     }
 
     /// ⭐ One key the keyring refuses while another reads fine, with only catch-up contacts owed to
