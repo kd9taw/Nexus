@@ -144,6 +144,9 @@ mod remote_service;
 /// The Stations on this network window: the Connect to my station… window, on the PC an operator
 /// works from (Windows only). The page in it reaches no command — see the module header.
 mod remote_window;
+/// What draws the window on Linux, for the diagnostic log.
+#[cfg(target_os = "linux")]
+mod render_log;
 #[cfg(test)]
 mod sat_fix_tests;
 /// "Spot me": the operator's own activation to pota.app and the DX cluster, for the desktop and
@@ -58324,9 +58327,15 @@ pub fn run() {
     // Must be set before the WebKitWebProcess is forked (it inherits this env), so this
     // is the very first thing run() does. Harmless on machines where DMABUF worked.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
-    }
+    let renderer_set_by = {
+        let found = std::env::var_os(render_log::RENDERER);
+        let marked = std::env::var_os(render_log::SET_BY_NEXUS).is_some();
+        if found.is_none() {
+            std::env::set_var(render_log::RENDERER, "1");
+            std::env::set_var(render_log::SET_BY_NEXUS, "1");
+        }
+        render_log::set_by(found.as_deref(), marked)
+    };
 
     // The AI CW decoder's matmul library probes the CPU cache by running `wmic`, with no
     // CREATE_NO_WINDOW — a command-prompt window on screen the first time CW decodes. It
@@ -58354,6 +58363,23 @@ pub fn run() {
             std::env::consts::ARCH
         ),
     );
+    #[cfg(target_os = "linux")]
+    {
+        let offered = |var: &str| std::env::var_os(var).is_some_and(|v| !v.is_empty());
+        tempo_core::applog::info(
+            "startup",
+            &render_log::line(
+                tauri::webview_version().ok().as_deref(),
+                std::env::var_os(render_log::RENDERER).as_deref(),
+                renderer_set_by,
+                render_log::session(
+                    std::env::var_os("XDG_SESSION_TYPE").as_deref(),
+                    offered("WAYLAND_DISPLAY"),
+                    offered("DISPLAY"),
+                ),
+            ),
+        );
+    }
     install_panic_logger();
     // The OpenMP runtime the FT8 decoder's threads run on (libtempo links it statically): checked
     // once, off the startup path, so a broken runtime is named in this log rather than showing

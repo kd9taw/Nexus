@@ -531,3 +531,55 @@ fn without_webview_readings_the_line_says_so() {
     p.folded();
     assert!(pass_line(&full(&rx)).contains("webview=not-probed"));
 }
+
+/// A batch of readings, each this many ms late (the moment is not what [`PageLate`] reads).
+fn late(ms: &[f64]) -> Vec<(f64, f64)> {
+    ms.iter().map(|&v| (0.0, v)).collect()
+}
+
+#[test]
+fn a_badly_late_page_is_said_once_and_not_again_inside_its_window() {
+    let mut page = PageLate::new();
+    let t0 = Instant::now();
+    let after = |s: u64| t0 + Duration::from_secs(s);
+    assert_eq!(page.note(t0, &late(&[3.0, 600.0])), None);
+    assert_eq!(page.note(after(1), &late(&[500.0])), None);
+    assert_eq!(
+        page.note(after(2), &late(&[930.4])).as_deref(),
+        Some(
+            "the window's page ran 500 ms or more late 3 times within a minute, around FT decodes \
+             (worst 930 ms)"
+        )
+    );
+    // Still late all through the quiet stretch: nothing.
+    for s in 3..302 {
+        assert_eq!(page.note(after(s), &late(&[900.0, 900.0])), None, "{s} s");
+    }
+    // Past it, and still late: once more.
+    assert_eq!(page.note(after(302), &late(&[900.0, 900.0])), None);
+    assert!(page.note(after(303), &late(&[900.0])).is_some());
+    assert_eq!(page.note(after(304), &late(&[900.0; 5])), None);
+}
+
+#[test]
+fn a_healthy_page_writes_no_late_line() {
+    let mut page = PageLate::new();
+    let t0 = Instant::now();
+    // An hour of batches: a page that keeps up, with busy redraws just under the threshold, and
+    // one long gap every two minutes (the computer slept, or the window was hidden), reported by
+    // the timer and as a long task both.
+    for i in 0..7_200u64 {
+        let now = t0 + Duration::from_millis(500 * i);
+        let batch = if i % 240 == 0 {
+            late(&[60_000.0, 60_000.0])
+        } else {
+            late(&[0.0, 4.0, 60.0, 215.0, 499.0])
+        };
+        assert_eq!(page.note(now, &batch), None, "batch {i}");
+    }
+    // Readings that are no measurement count for nothing.
+    assert_eq!(
+        page.note(t0, &late(&[f64::NAN, f64::INFINITY, -900.0])),
+        None
+    );
+}
