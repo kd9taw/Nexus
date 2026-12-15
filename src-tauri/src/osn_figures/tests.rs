@@ -275,8 +275,13 @@ fn a_wake_that_could_not_read_the_engine_asks_nothing() {
     wake_at(T);
     lock(&figures).read(Route::Bands, None, T);
     let busy = engine.lock().unwrap();
-    (T..T + 5).for_each(wake_at);
-    assert!(http.client.get().is_none() && lines(&seen).is_empty());
+    // A request made now fails here at once: what follows one waits for the engine, held above.
+    let never = Meanwhile {
+        http: Http::new(),
+        meanwhile: &|| panic!("asked while the engine was busy"),
+    };
+    (T..T + 5).for_each(|at| wake(&figures, &never, &url, &engine, &no_file(), || at));
+    assert!(never.http.client.get().is_none() && lines(&seen).is_empty());
     drop(busy);
     wake_at(T + 5);
     assert_eq!(lines(&seen).len(), 1);
