@@ -1168,6 +1168,10 @@ const MIGRATED = [
  */
 const PARTIAL = [
   'components/SettingsPanel.tsx',
+  // connHealth.ts (2026-12-13) — the words beside a Connections row's dot, shared by Settings and
+  // the setup wizard. "keyring not unlocked" is catalogued; the older state words are still
+  // written in English here and move with the rest of the Connections panel.
+  'settings/connHealth.ts',
   // CockpitTxStrip.tsx (2026-10-02) — FT's TX cluster on every operating
   // screen, the controls `CockpitHeader.tsx` was on this list for, moved and not created: the
   // TX-ENABLE LATCH and its read-only twin, TUNE, ATU and STOP TX keep their written labels and

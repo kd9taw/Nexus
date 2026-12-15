@@ -21,23 +21,28 @@
 //!   that cannot go back (taken out since, or every field it changed changed again) is left as it
 //!   is and named in the answer; the rest still go back together.
 //!
-//! **An undo never sends anything to a service.** It calls no connector and queues no upload. It
-//! does not touch an upload stamp either — except as the edit rule already does: an undo that
-//! changes a contact's callsign clears its stamps, as a corrected call does, so the contact is
-//! owed to the services under the call it now carries and goes with the next upload, and the
-//! answer names it ([`Undone::owed`]). A corrected call made by an edit is queued to the
-//! connectors at once (`requeue_if_corrected`); an undo's is not.
+//! **An undo never sends anything to a service.** It calls no connector, and queues no upload but
+//! a corrected call's. It does not touch an upload stamp either — except as the edit rule already
+//! does: an undo that changes a contact's callsign clears its stamps, as a corrected call does, so
+//! the contact is owed to the services under the call it now carries and goes with the next
+//! upload, and the answer names it ([`Undone::owed`]). A corrected call made by an edit is queued
+//! to the connectors at once (`requeue_if_corrected`); so is an undo's that no record of a
+//! correction answers (a redo, or an undo after a restart), which is a correction like any other:
+//! HRDLog.net, World Radio League, Cloudlog and N3FJP leave no stamp for a catch-up sweep to find.
 //!
 //! **The undo of a callsign correction** (operator rulings) is the one undo that puts stamps back,
 //! and it decides service by service, in the same hold of the Engine lock as the change
-//! ([`corrections_undone`]). A service the corrected call has not been sent to — its share of the
-//! correction's re-send still on the queue, untried, or never to be tried (switched off), and no
-//! stamp of it taking the call; for LoTW, no stamp and no batch running — gets back the marks the
+//! ([`corrections_undone`]). A service the corrected call has not been sent to — its upload under that
+//! call still on the queue and never started, or never to be tried (switched off), and no stamp
+//! of it taking the call; for LoTW, no stamp and no batch running — gets back the marks the
 //! correction took off (its stamp; LoTW's with `LOTW_QSL_SENT`). A service that has the corrected
-//! call, or may have, stays marked not uploaded and is named in the answer. What is queued under
-//! the call the undo replaces is taken off the queue: the log no longer holds that call. After a
-//! restart nothing is known of what was sent, and the contact stays owed to every service. No
-//! upload state is recorded that cannot be shown to be true.
+//! call, or may have, stays marked not uploaded and is named in the answer. An upload that was
+//! waiting for the contact when its call was corrected (a key, a service switched off, a retry),
+//! and waits still, goes on waiting as it waited, under the call put back, and the held list's
+//! copy goes back to the call put back; the rest queued under the call the undo replaces is taken
+//! off the queue: the log no longer holds that call. After a restart nothing is known of what was
+//! sent, and the contact is owed to every service, and queued to them. No upload state is
+//! recorded that cannot be shown to be true.
 //!
 //! **What the undo of a run leaves alone**, and names in the answer ([`Undone`]):
 //!
@@ -500,14 +505,21 @@ fn plan_undo(
 /// not been sent the call the undo replaces gets its marks back from before the correction; each
 /// that has, or may have, stays marked not uploaded, and the contact is returned with their names
 /// for the answer to say so — with none when nothing is known of the correction (after a
-/// restart), when it stays owed to every service. Returned too, with the call it carries now, is
-/// every such contact: what is queued under that call is cancelled once the undo is made.
+/// restart, or a redo), when it is owed to every service: the undo is then a correction, and is
+/// queued to every one as a correction is. Returned too is every such contact, as it was and as
+/// the undo leaves it, and whether its correction's record answered: once the undo is made, what
+/// was waiting for it before the correction goes on waiting under the call put back, and what else
+/// is queued under the call it carried is cancelled
+/// ([`crate::engine::Engine::correction_call_undone`]).
 #[allow(clippy::type_complexity)]
 fn corrections_undone(
     station: &crate::station::StationCore,
     on: u8,
     pairs: &mut [RowPair],
-) -> (Vec<(RecordId, String, String)>, Vec<Owed>) {
+) -> (
+    Vec<(RecordId, Arc<QsoRecord>, Arc<QsoRecord>, bool)>,
+    Vec<Owed>,
+) {
     let mut cancel = Vec::new();
     let mut owed = Vec::new();
     for (before, after) in pairs.iter_mut() {
@@ -518,8 +530,8 @@ fn corrections_undone(
         if a.call.trim().eq_ignore_ascii_case(b.call.trim()) {
             continue;
         }
-        cancel.push((id, b.call.clone(), a.call.clone()));
         let Some(undone) = station.correction_undone(b, a, on) else {
+            cancel.push((id, b.clone(), a.clone(), false));
             owed.push(Owed {
                 id,
                 call: a.call.clone(),
@@ -543,6 +555,7 @@ fn corrections_undone(
                 services: undone.reached,
             });
         }
+        cancel.push((id, b.clone(), a.clone(), true));
     }
     (cancel, owed)
 }
@@ -684,9 +697,8 @@ fn undo_entries(
             // What is queued under the calls it undid goes only with the change, in the same
             // hold: the upload worker never sees it in between.
             if matches!(made, Some((true, _))) {
-                for (id, left, to) in cancel {
-                    e.dxkeeper_call_undone(id, &left, &to);
-                    e.station_mut().cancel_queued_uploads(id, &left);
+                for (id, before, to, undone) in cancel {
+                    e.correction_call_undone(id, &before, &to, undone);
                 }
             }
             Ok(made.map(|(committed, duplicates)| (committed, duplicates, owed)))

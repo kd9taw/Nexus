@@ -12,8 +12,23 @@
  */
 import type { CredStatus } from '../types'
 import { displayDate } from '../features/dateFormat'
+import { t } from '../i18n'
 
-/** The seven states a connector row can be in.
+/** The twelve states a connector row can be in.
+ *  - `notAllowed` — the keyring refused this key for a whole day, so Nexus stopped asking for it
+ *                (no read, no prompt) until the operator saves or tests it, switches the
+ *                service off and on, or restarts Nexus (red)
+ *  - `notUnlocked` — the keyring stayed locked through a day of asks, so the upload worker stopped
+ *                asking it until the operator saves or tests a key, switches a service, or
+ *                restarts Nexus (red); its uploads wait in the queue
+ *  - `unreadable` — the keyring refused this one key while other keys read fine (on a Mac,
+ *                "Deny" for that item) (red); never `locked`, which the Connections log beside
+ *                it contradicts, and never `none`: the item is there
+ *  - `locked`  — the OS keyring is locked or not running, so whether a credential is stored
+ *                cannot be told, for a service the operator set up (red); never `none`, which
+ *                sends the operator to re-enter it
+ *  - `lockedQuiet` — the same, for a service with no sign of being set up outside the keyring
+ *                (grey): it may still hold a key, so never `none` either
  *  - `none`    — no credential stored; nothing has been configured (grey)
  *  - `paused`  — a session kill-switch is holding every upload back (red)
  *  - `failing` — the last thing that happened was a failure (red)
@@ -21,10 +36,20 @@ import { displayDate } from '../features/dateFormat'
  *  - `working` — an upload got through, and nothing has failed since (green)
  *  - `lookup`  — lookup-only; it never uploads, so it cannot be behind (grey)
  *  - `idle`    — stored, enabled, and never once verified (amber) */
-export type ConnState = 'none' | 'paused' | 'failing' | 'off' | 'working' | 'lookup' | 'idle'
+export type ConnState = 'notAllowed' | 'notUnlocked' | 'unreadable' | 'locked' | 'lockedQuiet' | 'none' | 'paused' | 'failing' | 'off' | 'working' | 'lookup' | 'idle'
 
 /** Which state a row is in. The ORDER is the design:
  *
+ *  0. A key Nexus stopped asking for beats everything: nothing reads it until the operator acts,
+ *     and the row says what to do. Then a keyring the upload worker stopped asking, for the same
+ *     reason: whatever the row's own read found, its uploads wait until the operator acts. After it, a keyring that cannot be read beats everything
+ *     else: nothing below can be told, and `stored` is false only because the key could not be
+ *     seen. Red for a service the operator set up;
+ *     grey for one with no sign of it outside the keyring (a red row nobody configured is noise),
+ *     but never `none` — RepeaterBook's token, Winlink's password or a key whose upload is off
+ *     may well be there, and "no credential" would send the operator to enter it again. A key
+ *     refused while others read fine is that key's own refusal, red whether set up or not: the
+ *     item it refused is there.
  *  1. No credential beats everything — there is nothing to be healthy about.
  *  2. A kill-switch beats a stale success: while it is set, nothing is being sent at all.
  *  3. A failure not OLDER than the last success beats that success. ⚠️ Not older, not newer:
@@ -43,6 +68,9 @@ export type ConnState = 'none' | 'paused' | 'failing' | 'off' | 'working' | 'loo
  *     degradation. "No news" is not good news; it is no news.
  */
 export function connState(c: CredStatus): ConnState {
+  if (c.keyNotAllowed) return 'notAllowed'
+  if (c.keyringNotAsked) return 'notUnlocked'
+  if (c.keyringUnavailable) return c.keyUnreadable ? 'unreadable' : c.configured ? 'locked' : 'lockedQuiet'
   if (!c.stored) return 'none'
   if (c.paused) return 'paused'
   if (
@@ -62,6 +90,10 @@ export function dotClass(s: ConnState): 'on' | 'bad' | 'warn' | 'off' {
   switch (s) {
     case 'working':
       return 'on'
+    case 'notAllowed':
+    case 'notUnlocked':
+    case 'unreadable':
+    case 'locked':
     case 'failing':
     case 'paused':
       return 'bad'
@@ -75,6 +107,16 @@ export function dotClass(s: ConnState): 'on' | 'bad' | 'warn' | 'off' {
 /** The words beside the dot. Plain, and each says what to DO where there is something. */
 export function stateLabel(s: ConnState): string {
   switch (s) {
+    case 'notAllowed':
+      return 'key not allowed: allow it in Settings'
+    case 'notUnlocked':
+      return t('settings.connState.keyringNotUnlocked')
+    case 'unreadable':
+      return 'key could not be read from the keyring'
+    case 'locked':
+      return 'keyring locked or not running'
+    case 'lockedQuiet':
+      return 'keyring locked'
     case 'none':
       return 'no credential'
     case 'paused':

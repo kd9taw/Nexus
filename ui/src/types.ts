@@ -4265,6 +4265,25 @@ export interface CredStatus {
   /** A secret exists in the OS keychain. Still the right answer for "you never entered
    *  this" — but on its own it is what made a revoked password read as healthy. */
   stored: boolean
+  /** The OS keyring is locked or not running, so whether a secret is stored cannot be told
+   *  (`stored` is then false). Never "no credential". Absent from an older backend. */
+  keyringUnavailable?: boolean
+  /** The keyring refused this key while another read fine in the same pass: that item's own
+   *  refusal (on a Mac, "Deny" for it), not a locked keyring. Set only with `keyringUnavailable`.
+   *  Absent from an older backend. */
+  keyUnreadable?: boolean
+  /** Nexus stopped asking the keyring for this key after a day of refusals, until the operator
+   *  saves or tests it, switches the service off and on, or restarts Nexus. Absent from an older
+   *  backend. */
+  keyNotAllowed?: boolean
+  /** The upload worker stopped asking the keyring after a day in which it stayed locked, until the
+   *  operator saves or tests a key, switches a service, or restarts Nexus. Set on the rows of the
+   *  services whose uploads wait for it. Absent from an older backend. */
+  keyringNotAsked?: boolean
+  /** The operator set this service up, as far as can be told without the keyring (a username,
+   *  email or address, or its upload switched on). A locked keyring turns only such a row red.
+   *  Always false for RepeaterBook and Winlink, which keep nothing outside the keyring. */
+  configured?: boolean
   identity: string
   /** Does this connector push QSOs outward at all? False for lookup-only (QRZ callbook,
    *  RepeaterBook), where "never uploaded" is not a fault. */

@@ -10012,6 +10012,8 @@ export const JA: PartialCatalog = {
   "mail.account.password": "Winlink パスワード",
   "mail.account.saved": "パスワードはこのコンピューターのキーチェーンに保存されています。",
   "mail.account.notSaved": "パスワードは保存されていません。",
+  "mail.account.keyringLocked": "システムのキーチェーンがロックされているか動作していないため、パスワードが保存されているかを Nexus は確認できません。ロックを解除してください。パスワードを入力し直す必要はありません。",
+  "settings.connState.keyringNotUnlocked": "キーチェーンがロック解除されていません：ロックを解除するか、キーを保存して再試行してください",
   "mail.account.savePassword": "パスワードを保存",
   "mail.account.clearPassword": "パスワードを削除",
   "mail.account.saveFailed": "パスワードを保存できませんでした: {{why}}",

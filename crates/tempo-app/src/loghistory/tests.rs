@@ -1,7 +1,8 @@
 //! The history's proofs through the engine and the real store: each path a contact changes by is
 //! recorded under its own source; an undo, a restore and a run's undo put the log back, through
 //! the same write path, so the `log.adi` mirror follows; a run's undo is all or nothing; and no
-//! undo ever queues an upload.
+//! undo queues an upload but one that corrects a call no record answers for (a redo, or after a
+//! restart), which is queued as an edit's correction is.
 
 use super::*;
 use crate::engine::with_session_rows_at_launch;
@@ -2386,6 +2387,11 @@ fn a_corrected_calls_undo_after_the_worker_took_the_resend_decides_each_service(
             taken.iter().any(|p| p.rec.call == call),
             "the worker took it"
         );
+        // Started on the services switched on, as the worker does.
+        let sends_to = crate::engine::upload_legs::on(engine_lock(&engine).settings());
+        for p in &taken {
+            engine_lock(&engine).upload_tried(&p.rec, p.legs & sends_to);
+        }
         let fixed = QsoRecord::clone(&row_of(&engine, id).unwrap());
         // QRZ took it. With everything on: Club Log failed for now (retried later, no stamp),
         // and eQSL refused it.
@@ -2551,5 +2557,518 @@ fn a_corrected_calls_undo_after_a_restart_leaves_it_owed_to_every_service() {
             ]
         ),
         "no stamp, the rest exact"
+    );
+}
+
+/// The contact `id`'s uploads waiting on the queue, as `(call, legs, attempts, due)`.
+fn waiting_uploads(engine: &Arc<Mutex<Engine>>, id: RecordId) -> Vec<(String, u8, u8, i64)> {
+    engine_lock(engine)
+        .station()
+        .pending_uploads
+        .iter()
+        .filter(|p| p.rec.id == Some(id))
+        .map(|p| (p.rec.call.clone(), p.legs, p.attempts, p.retry_after_unix))
+        .collect()
+}
+
+/// The upload worker's look at the queue with nothing due: every upload taken off and put back as
+/// it was, as the worker puts back one not yet due, and its tick over.
+fn worker_looks(engine: &Arc<Mutex<Engine>>) {
+    let mut e = engine_lock(engine);
+    for p in e.take_pending_uploads() {
+        e.requeue_upload_at(p.rec, p.legs, p.attempts, p.retry_after_unix, p.origin);
+    }
+    e.upload_tick_over();
+}
+
+/// ⛔ AN UPLOAD WAITING WHEN THE CALL IS CORRECTED, AND THE CORRECTION UNDONE. The contact waits for
+/// HRDLog.net (a key Nexus stopped asking for, a service switched off, a network retry): the
+/// correction sends it as corrected when its wait ends, so its undo gives it back as it waited,
+/// under the call the undo puts back, its tries and its wait kept, and does not say HRDLog.net
+/// may have the corrected call, which it was never sent. With the worker having looked at the
+/// queue in between (putting back what is not due) too, and with the correction's re-send sent
+/// to the others, which are named.
+#[test]
+fn a_waiting_upload_survives_a_correction_and_its_undo() {
+    use crate::engine::upload_legs as legs;
+    for attempts in [0u8, 1] {
+        for looked in [false, true] {
+            let d = Dir::new("history-call-fix-waiting");
+            let engine = shared(&d, 3);
+            toggles(&engine, true, true, true, true);
+            let id = id_at(&*engine, 1);
+            let before = QsoRecord::clone(&row_of(&engine, id).unwrap());
+            let due = crate::engine::UPLOAD_WAITS_FOR_THE_OPERATOR;
+            engine_lock(&engine).requeue_upload_at(
+                before.clone(),
+                legs::HRDLOG,
+                attempts,
+                due,
+                crate::engine::UploadOrigin::Live,
+            );
+            let call = correct_call(&engine, id, &before);
+            if looked {
+                // The re-send went to the others, and the waiting upload was put back.
+                let taken = engine_lock(&engine).take_pending_uploads();
+                let fixed = QsoRecord::clone(&row_of(&engine, id).unwrap());
+                for p in taken {
+                    if p.legs & legs::HRDLOG != 0 {
+                        engine_lock(&engine).requeue_upload_at(
+                            p.rec,
+                            p.legs,
+                            p.attempts,
+                            p.retry_after_unix,
+                            p.origin,
+                        );
+                    } else {
+                        let on = crate::engine::upload_legs::on(engine_lock(&engine).settings());
+                        engine_lock(&engine).upload_tried(&p.rec, p.legs & on);
+                    }
+                }
+                for s in [
+                    UploadService::Qrz,
+                    UploadService::Clublog,
+                    UploadService::Eqsl,
+                ] {
+                    assert!(stamp(&engine, &fixed, s, UploadOutcome::Accepted));
+                }
+                worker_looks(&engine);
+            }
+            assert_eq!(
+                waiting_uploads(&engine, id)
+                    .iter()
+                    .map(|w| &w.0)
+                    .collect::<Vec<_>>(),
+                if looked {
+                    vec![&call]
+                } else {
+                    vec![&call, &call]
+                },
+                "premise: waiting as corrected (attempts {attempts}, looked {looked})"
+            );
+            let (undone, dur) = undo_entry(&engine, correction_seq(&engine, id));
+            let undone = undone.expect("undone");
+            dur.wait(DURABLE_WAIT).unwrap();
+            assert_eq!(
+                waiting_uploads(&engine, id),
+                vec![(before.call.clone(), legs::HRDLOG, attempts, due)],
+                "still waiting, as it waited (attempts {attempts}, looked {looked})"
+            );
+            let named: Vec<&str> = undone
+                .owed
+                .iter()
+                .flat_map(|o| o.services.clone())
+                .collect();
+            assert_eq!(
+                named,
+                if looked {
+                    vec!["QRZ", "Club Log", "eQSL"]
+                } else {
+                    vec![]
+                },
+                "only what was sent the corrected call is named (attempts {attempts}, looked {looked})"
+            );
+        }
+    }
+}
+
+/// The same through two corrections undone one after the other, and through a redo and its undo:
+/// the waiting upload is never cancelled and always carries the call the contact holds; the redo
+/// is queued as a correction is, and its undo leaves only the upload that waited.
+#[test]
+fn a_waiting_upload_survives_two_corrections_their_undos_and_a_redo() {
+    use crate::engine::upload_legs as legs;
+    let d = Dir::new("history-call-fix-waiting-twice");
+    let engine = shared(&d, 3);
+    toggles(&engine, true, true, true, true);
+    let id = id_at(&*engine, 1);
+    let before = QsoRecord::clone(&row_of(&engine, id).unwrap());
+    let due = crate::engine::UPLOAD_WAITS_FOR_THE_OPERATOR;
+    engine_lock(&engine).requeue_upload_at(
+        before.clone(),
+        legs::HRDLOG,
+        1,
+        due,
+        crate::engine::UploadOrigin::Live,
+    );
+    let first = correct_call(&engine, id, &before);
+    worker_looks(&engine);
+    let fixed = QsoRecord::clone(&row_of(&engine, id).unwrap());
+    let second = correct_call(&engine, id, &fixed);
+    worker_looks(&engine);
+    let hrdlog = |engine: &Arc<Mutex<Engine>>| {
+        waiting_uploads(engine, id)
+            .into_iter()
+            .filter(|w| w.1 & legs::HRDLOG != 0)
+            .map(|w| (w.0, w.2, w.3))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hrdlog(&engine), vec![(second.clone(), 1, due)], "premise");
+    let undo_last = |engine: &Arc<Mutex<Engine>>| {
+        let h = history_of(engine, id).unwrap();
+        let (undone, dur) = undo_entry(engine, h.last().unwrap().seq);
+        undone.expect("undone");
+        dur.wait(DURABLE_WAIT).unwrap();
+    };
+    undo_last(&engine);
+    assert_eq!(
+        hrdlog(&engine),
+        vec![(first.clone(), 1, due)],
+        "second undone"
+    );
+    // The first correction, undone: what is left on the queue is the upload that waited.
+    let (undone, dur) = undo_entry(&engine, correction_seq_of(&engine, id, &first));
+    undone.expect("undone");
+    dur.wait(DURABLE_WAIT).unwrap();
+    assert_eq!(row_of(&engine, id).unwrap().call, before.call, "premise");
+    assert_eq!(
+        waiting_uploads(&engine, id),
+        vec![(before.call.clone(), legs::HRDLOG, 1, due)],
+        "first undone: only the upload that waited, as it waited"
+    );
+    undo_last(&engine);
+    assert_eq!(row_of(&engine, id).unwrap().call, first, "premise: redone");
+    assert_eq!(
+        hrdlog(&engine),
+        vec![(first.clone(), 1, due)],
+        "the redo: it goes as the call the contact holds"
+    );
+    // And the redo, a correction, is queued to every other service once under that call; DXKeeper
+    // is owed it by the copy its undo put aside, which the redo brings back.
+    assert_eq!(
+        legs_by_call(&engine, id),
+        Some(vec![(first.clone(), legs::ALL & !legs::DXKEEPER)]),
+        "the redo is queued as a correction is"
+    );
+    undo_last(&engine);
+    assert_eq!(
+        waiting_uploads(&engine, id),
+        vec![(before.call.clone(), legs::HRDLOG, 1, due)],
+        "and back"
+    );
+}
+
+/// The history entry that corrected the contact `id` to the call `to`.
+fn correction_seq_of(engine: &Arc<Mutex<Engine>>, id: RecordId, to: &str) -> i64 {
+    history_of(engine, id)
+        .unwrap()
+        .iter()
+        .rev()
+        .filter(|e| e.undoes.is_none())
+        .find(|e| {
+            e.changes()
+                .iter()
+                .any(|c| c.tag == "CALL" && c.new.as_deref() == Some(to))
+        })
+        .unwrap()
+        .seq
+}
+
+/// A corrected contact taken out while its upload waits: nothing is left queued under either call.
+#[test]
+fn a_waiting_upload_of_a_corrected_contact_goes_with_its_delete() {
+    use crate::engine::upload_legs as legs;
+    let d = Dir::new("history-call-fix-waiting-delete");
+    let engine = shared(&d, 3);
+    toggles(&engine, true, true, true, true);
+    let id = id_at(&*engine, 1);
+    let before = QsoRecord::clone(&row_of(&engine, id).unwrap());
+    engine_lock(&engine).requeue_upload_at(
+        before.clone(),
+        legs::HRDLOG,
+        0,
+        crate::engine::UPLOAD_WAITS_FOR_THE_OPERATOR,
+        crate::engine::UploadOrigin::Live,
+    );
+    correct_call(&engine, id, &before);
+    let (made, dur) = logwrite::change_ops(&engine, id, None, &[LogOp::Delete(id)], "test");
+    made.expect("read").expect("made");
+    dur.wait(DURABLE_WAIT).unwrap();
+    worker_looks(&engine);
+    assert!(waiting_uploads(&engine, id).is_empty());
+}
+
+/// A service the worker sent the corrected call to and that was switched off since is still named
+/// by the undo: switched off now does not mean never tried.
+#[test]
+fn a_corrected_calls_undo_names_a_service_sent_it_and_switched_off_since() {
+    use crate::engine::upload_legs as legs;
+    let d = Dir::new("history-call-fix-sent-then-off");
+    let engine = shared(&d, 3);
+    toggles(&engine, false, false, false, true);
+    let (id, before) = uploaded_contact(&engine);
+    correct_call(&engine, id, &before);
+    let taken = engine_lock(&engine).take_pending_uploads();
+    for p in taken {
+        engine_lock(&engine).upload_tried(&p.rec, p.legs & legs::HRDLOG);
+    }
+    toggles(&engine, false, false, false, false);
+    let (undone, dur) = undo_entry(&engine, correction_seq(&engine, id));
+    let undone = undone.expect("undone");
+    dur.wait(DURABLE_WAIT).unwrap();
+    let named: Vec<&str> = undone
+        .owed
+        .iter()
+        .flat_map(|o| o.services.clone())
+        .collect();
+    assert_eq!(named, vec!["HRDLog.net"]);
+}
+
+/// A service the worker dropped the corrected call's upload for without sending it (switched off
+/// when its turn came, or pushed off a full queue) is not named by the undo: only the one it was
+/// sent to is.
+#[test]
+fn a_corrected_calls_undo_does_not_name_a_service_whose_upload_was_dropped_unsent() {
+    use crate::engine::upload_legs as legs;
+    let d = Dir::new("history-call-fix-dropped");
+    let engine = shared(&d, 3);
+    toggles(&engine, true, true, true, true);
+    let (id, before) = uploaded_contact(&engine);
+    correct_call(&engine, id, &before);
+    let taken = engine_lock(&engine).take_pending_uploads();
+    for p in taken {
+        engine_lock(&engine).upload_tried(&p.rec, p.legs & legs::QRZ);
+    }
+    engine_lock(&engine).upload_tick_over();
+    let (undone, dur) = undo_entry(&engine, correction_seq(&engine, id));
+    let undone = undone.expect("undone");
+    dur.wait(DURABLE_WAIT).unwrap();
+    let named: Vec<&str> = undone
+        .owed
+        .iter()
+        .flat_map(|o| o.services.clone())
+        .collect();
+    assert_eq!(named, vec!["QRZ"]);
+}
+
+/// The legs queued for the contact `id`, by call: each leg in one entry at most, or `None`.
+fn legs_by_call(engine: &Arc<Mutex<Engine>>, id: RecordId) -> Option<Vec<(String, u8)>> {
+    let mut seen = 0u8;
+    let mut out: Vec<(String, u8)> = Vec::new();
+    for (call, legs, _, _) in waiting_uploads(engine, id) {
+        if seen & legs != 0 {
+            return None;
+        }
+        seen |= legs;
+        match out.iter_mut().find(|(c, _)| *c == call) {
+            Some((_, l)) => *l |= legs,
+            None => out.push((call, legs)),
+        }
+    }
+    Some(out)
+}
+
+/// ⛔ CORRECTED, CORRECTED AGAIN, THE SECOND UNDONE, THEN REDONE. The contact waits for HRDLog.net
+/// (never tried, tried once, tried five times). The redo puts the second call back, and is a
+/// correction: the upload that waited goes on waiting under that call, as it waited, and the
+/// contact is queued to every other service under it, once, as a corrected call is; the answer's
+/// "goes again with the next upload" is then true. Undone once more, the queue is as the first
+/// correction left it: the upload that waited, and that correction's re-send, under the first call.
+#[test]
+fn a_waiting_upload_survives_two_corrections_an_undo_and_a_redo() {
+    use crate::engine::upload_legs as legs;
+    for attempts in [0u8, 1, 5] {
+        let d = Dir::new("history-call-fix-ccur");
+        let engine = shared(&d, 3);
+        toggles(&engine, true, true, true, true);
+        let id = id_at(&*engine, 1);
+        let before = QsoRecord::clone(&row_of(&engine, id).unwrap());
+        let due = crate::engine::UPLOAD_WAITS_FOR_THE_OPERATOR;
+        engine_lock(&engine).requeue_upload_at(
+            before.clone(),
+            legs::HRDLOG,
+            attempts,
+            due,
+            crate::engine::UploadOrigin::Live,
+        );
+        let first = correct_call(&engine, id, &before);
+        worker_looks(&engine);
+        let fixed = QsoRecord::clone(&row_of(&engine, id).unwrap());
+        let second = correct_call(&engine, id, &fixed);
+        worker_looks(&engine);
+        let hrdlog = |engine: &Arc<Mutex<Engine>>| {
+            waiting_uploads(engine, id)
+                .into_iter()
+                .filter(|w| w.1 & legs::HRDLOG != 0)
+                .collect::<Vec<_>>()
+        };
+        let undo_last = |engine: &Arc<Mutex<Engine>>| {
+            let h = history_of(engine, id).unwrap();
+            let (undone, dur) = undo_entry(engine, h.last().unwrap().seq);
+            let undone = undone.expect("undone");
+            dur.wait(DURABLE_WAIT).unwrap();
+            undone
+        };
+        undo_last(&engine);
+        assert_eq!(
+            hrdlog(&engine),
+            vec![(first.clone(), legs::HRDLOG, attempts, due)],
+            "premise: the second undone (attempts {attempts})"
+        );
+        worker_looks(&engine);
+        let redone = undo_last(&engine);
+        assert_eq!(row_of(&engine, id).unwrap().call, second, "premise: redone");
+        assert_eq!(
+            hrdlog(&engine),
+            vec![(second.clone(), legs::HRDLOG, attempts, due)],
+            "the redo keeps the upload that waited, under the call it puts back (attempts {attempts})"
+        );
+        assert_eq!(
+            legs_by_call(&engine, id),
+            Some(vec![(second.clone(), legs::ALL)]),
+            "every service owed once, under the call the redo puts back (attempts {attempts})"
+        );
+        assert_eq!(
+            redone
+                .owed
+                .iter()
+                .map(|o| (o.call.clone(), o.services.clone()))
+                .collect::<Vec<_>>(),
+            vec![(second.clone(), vec![])],
+            "owed to every service, and queued to every one (attempts {attempts})"
+        );
+        worker_looks(&engine);
+        undo_last(&engine);
+        assert_eq!(
+            row_of(&engine, id).unwrap().call,
+            first,
+            "premise: undone again"
+        );
+        assert_eq!(
+            waiting_uploads(&engine, id),
+            vec![
+                (first.clone(), legs::HRDLOG, attempts, due),
+                (first.clone(), legs::ALL & !legs::HRDLOG, 0, 0)
+            ],
+            "back: the upload that waited, as it waited, and the first correction's re-send \
+             (attempts {attempts})"
+        );
+    }
+}
+
+/// A correction undone, redone, undone and redone again, the worker looking between: the upload
+/// that waited always carries the call the contact holds, and is never lost or doubled.
+#[test]
+fn a_waiting_upload_survives_a_correction_undone_and_redone_again_and_again() {
+    use crate::engine::upload_legs as legs;
+    let d = Dir::new("history-call-fix-cycles");
+    let engine = shared(&d, 3);
+    toggles(&engine, true, true, true, true);
+    let id = id_at(&*engine, 1);
+    let before = QsoRecord::clone(&row_of(&engine, id).unwrap());
+    let due = crate::engine::UPLOAD_WAITS_FOR_THE_OPERATOR;
+    engine_lock(&engine).requeue_upload_at(
+        before.clone(),
+        legs::HRDLOG,
+        1,
+        due,
+        crate::engine::UploadOrigin::Live,
+    );
+    correct_call(&engine, id, &before);
+    for step in 0..5 {
+        worker_looks(&engine);
+        let h = history_of(&engine, id).unwrap();
+        let (undone, dur) = undo_entry(&engine, h.last().unwrap().seq);
+        undone.expect("undone");
+        dur.wait(DURABLE_WAIT).unwrap();
+        let call = row_of(&engine, id).unwrap().call.clone();
+        let by_call = legs_by_call(&engine, id).expect("each service owed once at most");
+        assert!(
+            by_call.iter().all(|(c, _)| *c == call),
+            "step {step}: all under {call}: {by_call:?}"
+        );
+        assert_eq!(
+            waiting_uploads(&engine, id)
+                .into_iter()
+                .filter(|w| w.1 & legs::HRDLOG != 0)
+                .map(|w| (w.0, w.2, w.3))
+                .collect::<Vec<_>>(),
+            vec![(call.clone(), 1, due)],
+            "step {step}"
+        );
+    }
+}
+
+/// ⛔ A CORRECTION UNDONE WITH NOTHING KNOWN OF IT (the session that made it has ended): the undo
+/// puts the call back and is a correction to it, queued to every service once, under the call it
+/// puts back, as its answer says ("goes again with the next upload"). HRDLog.net, World Radio
+/// League, Cloudlog and N3FJP leave no stamp, so no catch-up sweep would ever send it to them.
+#[test]
+fn a_correction_undone_with_nothing_known_of_it_goes_to_every_service() {
+    use crate::engine::upload_legs as legs;
+    let d = Dir::new("history-call-fix-unknown");
+    let engine = shared(&d, 3);
+    toggles(&engine, true, true, true, true);
+    let id = id_at(&*engine, 1);
+    let before = QsoRecord::clone(&row_of(&engine, id).unwrap());
+    let call = correct_call(&engine, id, &before);
+    {
+        // What a restart loses: the queue, and the record of the correction.
+        let mut e = engine_lock(&engine);
+        let _ = e.take_pending_uploads();
+        e.upload_tick_over();
+        e.station_mut().corrections.clear();
+    }
+    let (undone, dur) = undo_entry(&engine, correction_seq_of(&engine, id, &call));
+    let undone = undone.expect("undone");
+    dur.wait(DURABLE_WAIT).unwrap();
+    assert_eq!(row_of(&engine, id).unwrap().call, before.call, "premise");
+    assert_eq!(
+        undone
+            .owed
+            .iter()
+            .map(|o| o.services.clone())
+            .collect::<Vec<_>>(),
+        vec![Vec::<&str>::new()],
+        "premise: owed to every service"
+    );
+    assert_eq!(
+        legs_by_call(&engine, id),
+        Some(vec![(before.call.clone(), legs::ALL)]),
+        "queued to every service once, under the call put back"
+    );
+}
+
+/// An undo that lands while the upload worker holds the contact's waiting upload, which it puts
+/// back unsent after the undo: it goes back under the call the undo put back, never under the
+/// corrected call the log no longer holds.
+#[test]
+fn a_waiting_upload_the_worker_holds_across_an_undo_goes_back_under_the_call_put_back() {
+    use crate::engine::upload_legs as legs;
+    let d = Dir::new("history-call-fix-in-hand");
+    let engine = shared(&d, 3);
+    toggles(&engine, true, true, true, true);
+    let id = id_at(&*engine, 1);
+    let before = QsoRecord::clone(&row_of(&engine, id).unwrap());
+    let due = crate::engine::UPLOAD_WAITS_FOR_THE_OPERATOR;
+    engine_lock(&engine).requeue_upload_at(
+        before.clone(),
+        legs::HRDLOG,
+        0,
+        due,
+        crate::engine::UploadOrigin::Live,
+    );
+    let call = correct_call(&engine, id, &before);
+    let taken = engine_lock(&engine).take_pending_uploads();
+    let (undone, dur) = undo_entry(&engine, correction_seq_of(&engine, id, &call));
+    undone.expect("undone");
+    dur.wait(DURABLE_WAIT).unwrap();
+    // The worker puts back the one not yet due, after the undo.
+    for p in taken {
+        if p.legs & legs::HRDLOG != 0 {
+            engine_lock(&engine).requeue_upload_at(
+                p.rec,
+                p.legs,
+                p.attempts,
+                p.retry_after_unix,
+                p.origin,
+            );
+        }
+    }
+    engine_lock(&engine).upload_tick_over();
+    assert_eq!(
+        waiting_uploads(&engine, id),
+        vec![(before.call.clone(), legs::HRDLOG, 0, due)],
+        "under the call the log holds"
     );
 }
