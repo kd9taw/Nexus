@@ -2724,11 +2724,17 @@ pub struct StationCore {
     /// The callsign corrections made this session, by contact, the latest last: what each took
     /// off the contact, for an undo to put back service by service ([`Self::correction_undone`]).
     /// Memory-only, like the queue whose state it is read against: after a restart an undo knows
-    /// nothing of what was sent and leaves the contact owed to every service.
+    /// nothing of what was sent, and is a correction: the contact is owed and queued to every
+    /// service.
     pub(crate) corrections: HashMap<RecordId, Vec<crate::engine::CorrectedFrom>>,
     /// What the upload worker took off the queue this tick, by contact and call: in its hands
     /// until it ends the tick ([`Self::upload_tick_over`]), sent, put back or settled by then.
     in_hand: Vec<(RecordId, String, u8)>,
+    /// The undos of a correction made while the worker held the contact's upload under the call
+    /// the undo replaced, this tick: by contact, that call and the contact as the undo left it.
+    /// What the worker puts back under that call goes as the contact is now
+    /// ([`Self::enqueue_upload`]): the log no longer holds the call it carried.
+    undone_in_hand: Vec<(RecordId, String, QsoRecord)>,
     /// LoTW batches running now (TQSL signing or sending): a contact one holds may reach LoTW
     /// before its stamp shows. See [`Self::lotw_batch_begun`].
     pub(crate) lotw_batches: u32,
@@ -3041,6 +3047,7 @@ impl StationCore {
             dropped_uploads: Vec::new(),
             corrections: HashMap::new(),
             in_hand: Vec::new(),
+            undone_in_hand: Vec::new(),
             lotw_batches: 0,
             catchup_slot_unix: 0,
             upload_note: None,
@@ -4420,12 +4427,14 @@ impl StationCore {
             .iter()
             .filter_map(|u| Some((u.rec.id?, u.rec.call.clone(), u.legs)))
             .collect();
+        self.undone_in_hand.clear();
         taken
     }
 
     /// The upload worker's tick is over: what it took is sent, back on the queue, or settled.
     pub fn upload_tick_over(&mut self) {
         self.in_hand.clear();
+        self.undone_in_hand.clear();
     }
 
     /// ★ Whether this computer uploads to the services at all: not on a Client of a shared
@@ -4474,6 +4483,14 @@ impl StationCore {
             return;
         }
         if let Some(id) = upload.rec.id {
+            // A copy the worker held while a correction of the contact was undone goes as the undo
+            // left the contact, under the call the log holds.
+            // In the order they were made: one undone after another goes as the last left it.
+            for (i, left, to) in &self.undone_in_hand {
+                if *i == id && left.trim().eq_ignore_ascii_case(upload.rec.call.trim()) {
+                    upload.rec = to.clone();
+                }
+            }
             // A copy the worker held while the contact's call was corrected goes as corrected: as
             // the correction's own entry carries it, or not at all once none is left (the
             // correction's re-send owed every service).
@@ -5494,34 +5511,28 @@ impl StationCore {
         self.corrections.get(&id).and_then(|c| c.last())
     }
 
-    /// An undo moved the contact `id` off the call `left`, onto `to` as the undo leaves it: what
-    /// was waiting for the contact before the call it undoes was made goes on waiting, under the
-    /// call the contact holds now. `undone`: the undo was of the latest correction
-    /// ([`Self::correction_undone`] answered), whose record it takes: each upload that waited for
-    /// the contact when the call was corrected and waits still goes back as it waited, on the
-    /// services it still owes. With no correction on record (a redo, or after a restart), every
-    /// upload queued under `left` waited for the contact, since only a correction queues one of
-    /// its own, and goes as `to`, as a correction sends what waits. With a record of a correction
-    /// the undo was not of, nothing can be told apart and nothing is given back. Before
+    /// The undo of the latest correction of the contact `id` ([`Self::correction_undone`] answered)
+    /// moved it off the call `left`, onto `to` as the undo leaves it, and takes that correction's
+    /// record: each upload that waited for the contact when the call was corrected, and waits
+    /// still, goes back as it waited, on the services it still owes. What the worker holds under
+    /// `left` this tick goes back as `to` when it puts it back. Before
     /// [`Self::cancel_queued_uploads`], which takes off what is left under `left`: the
-    /// correction's own re-send ([`crate::engine::Engine::correction_call_undone`]). The services
-    /// the correction took off the held list's copies, to give back to them.
+    /// correction's own re-send ([`crate::engine::Engine::correction_call_undone`]). Returned: the
+    /// held list's copies as the correction found them, for their calls to be put back.
     pub(crate) fn give_back_waiting_uploads(
         &mut self,
         id: RecordId,
         left: &str,
         to: &QsoRecord,
-        undone: bool,
     ) -> Vec<crate::engine::ContestHeld> {
         let same = |a: &str| a.trim().eq_ignore_ascii_case(left.trim());
         let mine = |p: &PendingUpload| p.rec.id == Some(id) && same(&p.rec.call);
-        if !undone {
-            if self.corrections.remove(&id).is_none() {
-                for p in self.pending_uploads.iter_mut().filter(|p| mine(p)) {
-                    p.rec = to.clone();
-                }
-            }
-            return Vec::new();
+        if self
+            .in_hand
+            .iter()
+            .any(|(i, call, _)| *i == id && same(call))
+        {
+            self.undone_in_hand.push((id, left.to_string(), to.clone()));
         }
         let Some(from) = self.corrections.get_mut(&id).and_then(|c| c.pop()) else {
             return Vec::new();
@@ -5561,8 +5572,8 @@ impl StationCore {
         }
     }
 
-    /// The services a correction of the contact `id` took off the held list's `copies` under the
-    /// old call: kept with the correction, for its undo to give back.
+    /// The held list's `copies` of the contact `id` as its latest correction found them, before it
+    /// moved them to the corrected call: kept with the correction, for its undo to move them back.
     pub(crate) fn correction_took_held(
         &mut self,
         id: RecordId,
@@ -5571,6 +5582,27 @@ impl StationCore {
         if let Some(c) = self.corrections.get_mut(&id).and_then(|c| c.last_mut()) {
             c.held.extend(copies);
         }
+    }
+
+    /// The contact `id` as an upload queued for it under `call` carries it: what the worker would
+    /// send, and hand back to the held list when it is done ([`crate::engine::Engine::contest_upload_done`]).
+    pub(crate) fn queued_rec(&self, id: RecordId, call: &str) -> Option<QsoRecord> {
+        self.pending_uploads
+            .iter()
+            .find(|p| p.rec.id == Some(id) && p.rec.call.trim().eq_ignore_ascii_case(call.trim()))
+            .map(|p| p.rec.clone())
+    }
+
+    /// Take `legs` off the contact `id`'s fresh uploads under `call` (due at once and never tried:
+    /// a correction's re-send), and drop the ones left owing nothing: another owes them.
+    pub(crate) fn unqueue_fresh(&mut self, id: RecordId, call: &str, legs: u8) {
+        let same = |a: &str| a.trim().eq_ignore_ascii_case(call.trim());
+        for p in self.pending_uploads.iter_mut().filter(|p| {
+            p.rec.id == Some(id) && same(&p.rec.call) && p.retry_after_unix == 0 && p.attempts == 0
+        }) {
+            p.legs &= !legs;
+        }
+        self.pending_uploads.retain(|p| p.legs != 0);
     }
 
     /// A LoTW batch starts: until [`Self::lotw_batch_over`], a contact it holds may reach LoTW

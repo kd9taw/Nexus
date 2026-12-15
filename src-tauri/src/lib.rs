@@ -90188,6 +90188,116 @@ mod keyring_locked_tests {
         );
     }
 
+    /// ⭐ A contact contest mode holds, its call corrected during the contest, and Nexus restarted
+    /// before contest mode goes off: the held copy on disk carries the corrected call and the
+    /// services it owes, so it goes once to each, under the corrected call, and never under the
+    /// busted one. Corrected once, and twice.
+    #[test]
+    fn a_held_contacts_correction_outlives_a_restart_before_its_release() {
+        use crate::remote_service::stored_log_tests::StoredLog;
+        use tempo_app::engine::upload_legs as legs;
+        let start = near_real_clock(0);
+        let sent = |call: &str, leg: u8| {
+            SENDS.with(|s| {
+                s.borrow()
+                    .iter()
+                    .filter(|(c, l)| c == call && *l == leg)
+                    .count()
+            })
+        };
+        let mut results = Vec::new();
+        for twice in [false, true] {
+            let dir = std::env::temp_dir()
+                .join(format!("kr15-held-restart-{}-{twice}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("contest_held_uploads.json");
+            let launch = |path: &std::path::Path| -> SharedEngine {
+                let mut e = Engine::new("W9XYZ", "EN61", 0);
+                let mut s = e.settings().clone();
+                s.hrdlog_upload = true;
+                s.wrl_upload = true;
+                e.apply_settings(s);
+                e.set_contest_held_uploads_path(path.to_path_buf());
+                e.restore_contest_held_uploads(start);
+                std::sync::Arc::new(Mutex::new(e))
+            };
+            let contest = |on: bool, e: &mut Engine| {
+                let mut s = e.settings().clone();
+                s.fd_active = on;
+                s.fd_class = "3A".into();
+                s.fd_section = "WI".into();
+                e.apply_settings(s);
+            };
+            with_thread_keyring(&[
+                (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
+            count_sends();
+            let mut engine = launch(&path);
+            {
+                let mut e = engine_lock(&engine);
+                contest(true, &mut e);
+                e.set_mode("fieldday-sp").unwrap();
+                e.log_qso(
+                    tempo_core::logbook::parse_adif(
+                        "<CALL:5>K0001<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>",
+                    )
+                    .pop()
+                    .unwrap(),
+                );
+                assert!(e.take_pending_uploads().is_empty(), "premise: held");
+            }
+            let find = |engine: &SharedEngine, call: &str| {
+                engine
+                    .stored_log()
+                    .iter()
+                    .find(|r| r.call == call)
+                    .map(|r| tempo_core::logbook::QsoRecord::clone(r))
+                    .expect("premise: logged")
+            };
+            correct(&engine, &find(&engine, "K0001"), "K9FIX");
+            let fixed = if twice {
+                correct(&engine, &find(&engine, "K9FIX"), "K9FIXX");
+                "K9FIXX"
+            } else {
+                "K9FIX"
+            };
+            // Quit before the upload worker's next tick.
+            drop(engine);
+            engine = launch(&path);
+            contest(false, &mut engine_lock(&engine));
+            let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+            let mut now = start;
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                3600,
+            );
+            results.push((
+                twice,
+                [
+                    sent("K0001", legs::HRDLOG) + sent("K9FIX", legs::HRDLOG) * usize::from(twice),
+                    sent(fixed, legs::HRDLOG),
+                    sent("K0001", legs::WRL) + sent("K9FIX", legs::WRL) * usize::from(twice),
+                    sent(fixed, legs::WRL),
+                ],
+                owing(&engine).len(),
+            ));
+            stop_sending();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert_eq!(
+            results,
+            vec![(false, [0, 1, 0, 1], 0), (true, [0, 1, 0, 1], 0)],
+            "(twice, [an earlier call to HRDLog.net, the call it holds to HRDLog.net, an earlier \
+             call to WRL, the call it holds to WRL], left)"
+        );
+    }
+
     /// ⭐ A contact contest mode held and released, waiting for a service switched off after its
     /// call was corrected: the correction's undo gives it back still waiting for that service, and
     /// a restart while the service is still off keeps it owed. It goes once the service is on,
