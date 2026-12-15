@@ -563,7 +563,7 @@ pub(crate) fn keep_the_shacks_secret_settings(
 /// settings and guards ([`keep_the_shacks_transmit_settings`]), the addresses the shack sends a
 /// stored key or password to ([`keep_the_shacks_credential_addresses`]) and the stored keys
 /// themselves ([`keep_the_shacks_secret_settings`]), and the contact port
-/// ([`keep_the_shacks_contact_port`]), and the Open Spotting Network's two switches
+/// ([`keep_the_shacks_contact_port`]), and the Open Spotting Network's settings
 /// ([`keep_the_shacks_osn`]). From the shack's own screen (`None`) the save is taken as it came.
 pub(crate) fn keep_the_shacks_settings(
     shack: &tempo_app::settings::Settings,
@@ -578,10 +578,11 @@ pub(crate) fn keep_the_shacks_settings(
     keep_the_shacks_osn(shack, save, afar);
 }
 
-/// ⛔ What a settings save from afar may not change of the Open Spotting Network: both its switches,
-/// "Take part" and "Show scores", put back as the shack has them. Taking part is the operator's
-/// consent to what the shack sends, and it is given at the shack only: a computer driving the
-/// station can neither turn it on nor change it. From the shack's own screen (`None`) the save is
+/// ⛔ What a settings save from afar may not change of the Open Spotting Network: the whole table, put
+/// back as the shack has it: its switches "Take part" and "Show scores", the consent, the band
+/// figures' own yes, their notices and the areas watched. Taking part is the operator's consent to
+/// what the shack sends, and it is given at the shack only: a computer driving the station can
+/// neither turn it on nor change it. From the shack's own screen (`None`) the save is
 /// taken as it came.
 pub(crate) fn keep_the_shacks_osn(
     shack: &tempo_app::settings::Settings,

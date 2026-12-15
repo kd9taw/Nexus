@@ -20,9 +20,11 @@
 //! - **The pace is the reply's own `nextAsOf`** ([`Pace`], one table for every wait, the retries
 //!   included). The HTTP cache headers never reach this module: a kept copy can name a wrong one.
 //!   The waits outlast the gate, so switching off and on, or a contest, never brings a request
-//!   forward.
+//!   forward. A reply no newer than the last, or whose own next set was already due, is late, and
+//!   nothing is asked again within a minute.
 //! - **Old figures are never shown as current**: past `nextAsOf` a reply is [`Phase::Aged`], and at
-//!   [`Pace::too_old_s`] it is gone. Replies are held in memory only.
+//!   [`Pace::too_old_s`] it is gone, counted from its `asOf` and from when it came, so a wrong
+//!   computer clock cannot keep it. Replies are held in memory only.
 //! - **The reply is handed on as received**, nulls and the `attribution` included. One without an
 //!   `attribution` is not used: its figures could not be credited.
 //! - **An empty list is "no figures"**, never "closed": the server's own record can have a gap.
@@ -31,6 +33,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::Mutex;
+use std::time::Instant;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -150,6 +153,13 @@ const LONGEST_WAIT_S: u64 = Route::Dxcc.pace().longest_s();
 /// `until` is still ahead, on a clock that may have been set back since.
 fn waiting(until: u64, now: u64) -> bool {
     until > now && until - now <= LONGEST_WAIT_S
+}
+
+/// Figures dated `as_of` replace those dated `last`: they are newer, or `last` is ahead of the clock
+/// and so may be a wrong date that nothing would ever be newer than. The same date never does, so a
+/// clock that runs slow does not make one reply into two.
+fn replaces(as_of: u64, last: u64, now: u64) -> bool {
+    as_of > last || (last > now && as_of != last)
 }
 
 /// What the rules need from the settings before each pass of the shell's worker. Its fields are
@@ -293,9 +303,30 @@ pub struct Notice {
     pub pct: Option<u8>,
 }
 
+/// The figures a reply brought, and when they first came.
+#[derive(Clone, Copy)]
+struct Came {
+    as_of: u64,
+    /// On the computer's clock...
+    at: u64,
+    /// ...and on one that nobody can set.
+    steady: Instant,
+}
+
+impl Came {
+    /// Not to be shown any more: `limit_s` past their `asOf`, or past their coming. The second
+    /// holds where the computer's clock is wrong. The steady clock may stand still while the
+    /// computer sleeps, so a clock known to be slow (the figures are ahead of it) counts too.
+    fn too_old(&self, limit_s: u64, now: u64, steady: Instant) -> bool {
+        now.saturating_sub(self.as_of) >= limit_s
+            || steady.saturating_duration_since(self.steady).as_secs() >= limit_s
+            || (self.as_of > now && now.saturating_sub(self.at) >= limit_s)
+    }
+}
+
 /// A reply held.
 struct Held {
-    as_of: u64,
+    came: Came,
     next_as_of: u64,
     /// `None`: a reply with nothing in it, which is no figures.
     reply: Option<Value>,
@@ -307,6 +338,8 @@ struct Asked {
     next_at: u64,
     /// The last retry's wait, an unreadable reply or old figures included; 0 after new figures.
     late_s: u64,
+    /// The newest figures this path was answered with, shown or not.
+    newest: Option<Came>,
     /// The server called the request wrong (400): it is not made again.
     refused: bool,
 }
@@ -357,6 +390,8 @@ pub struct Figures {
     ctx: Context,
     /// Draws 0 up to and including its argument ([`Pace::spread_s`]).
     spread: fn(u64) -> u64,
+    /// The steady clock ([`Came::steady`]).
+    steady: fn() -> Instant,
     /// When each route and band was last read.
     wanted: HashMap<(Route, Option<&'static str>), u64>,
     in_flight: Option<Request>,
@@ -392,6 +427,7 @@ impl Figures {
         Figures {
             ctx: Context::default(),
             spread,
+            steady: Instant::now,
             wanted: HashMap::new(),
             in_flight: None,
             held: HashMap::new(),
@@ -461,7 +497,8 @@ impl Figures {
         };
         self.wanted.insert((route, request.band), now);
         if let Some(held) = self.held.get(&request.path) {
-            if now.saturating_sub(held.as_of) < route.pace().too_old_s {
+            let limit_s = route.pace().too_old_s;
+            if !held.came.too_old(limit_s, now, (self.steady)()) {
                 if let Some(reply) = &held.reply {
                     let aged = now >= held.next_as_of;
                     return View {
@@ -493,8 +530,9 @@ impl Figures {
         if self.ctx.gate != Gate::On {
             return None;
         }
+        let (limit_s, steady) = (Route::Dxcc.pace().too_old_s, (self.steady)());
         self.held
-            .retain(|_, h| now.saturating_sub(h.as_of) < Route::Dxcc.pace().too_old_s);
+            .retain(|_, h| !h.came.too_old(limit_s, now, steady));
         self.wanted.retain(|_, at| now.abs_diff(*at) < WANTED_S);
         if self.in_flight.is_some() || waiting(self.limited_until, now) {
             return None;
@@ -618,12 +656,30 @@ impl Figures {
         let due = figures
             .next_as_of
             .saturating_add(pace.settle_s + (self.spread)(pace.spread_s));
+        let mut came = Came {
+            as_of: figures.as_of,
+            at: now,
+            steady: (self.steady)(),
+        };
         let asked = self.asked.entry(request.path.clone()).or_default();
-        if due > now {
+        let new = match asked.newest {
+            Some(last) if last.as_of == came.as_of => {
+                // The same figures again are as old as when they first came.
+                came = last;
+                false
+            }
+            Some(last) => replaces(came.as_of, last.as_of, now),
+            None => true,
+        };
+        if new {
+            asked.newest = Some(came);
+        }
+        let overdue = figures.next_as_of.saturating_add(pace.settle_s) <= now;
+        if new && !overdue {
             asked.late_s = 0;
-            asked.next_at = due.min(now + pace.longest_s());
+            asked.next_at = due.clamp(now + pace.retry_first_s, now + pace.longest_s());
         } else {
-            // The next figures were due already and these are still the old ones.
+            // Still the old figures, or new ones whose successor should be there already.
             asked.late_s = pace.retry_after(last);
             asked.next_at = now + asked.late_s;
         }
@@ -632,16 +688,16 @@ impl Figures {
         }
         if route == Route::Bands
             && self.ctx.notices
-            && now.saturating_sub(figures.as_of) < pace.too_old_s
+            && !came.too_old(pace.too_old_s, now, (self.steady)())
         {
             self.notice(now, figures.as_of, &figures.out);
         }
         let held = self.held.get(&request.path);
-        if held.is_none_or(|h| figures.as_of > h.as_of) {
+        if held.is_none_or(|h| replaces(came.as_of, h.came.as_of, now)) {
             self.held.insert(
                 request.path.clone(),
                 Held {
-                    as_of: figures.as_of,
+                    came,
                     next_as_of: figures.next_as_of,
                     reply: figures.reply,
                 },
@@ -652,9 +708,13 @@ impl Figures {
     /// The notice rule, as the network measured it; a threshold changed here leaves its figures
     /// behind. Opening: closed now, and 0.70 or more on two replies in a row. Closing: open now,
     /// and 0.15 or less. Neither is repeated until the band flips or the chance moves back past
-    /// 0.60 or 0.25. A reply that does not follow the last by exactly one period starts afresh.
+    /// 0.60 or 0.25. A reply that does not follow the last by exactly one period starts afresh, and
+    /// an area or band that a reply does not list starts its count of two again.
     fn notice(&mut self, now: u64, as_of: u64, out: &[(String, Vec<BandFigure>)]) {
-        if self.last_as_of.is_some_and(|last| as_of <= last) {
+        if self
+            .last_as_of
+            .is_some_and(|last| !replaces(as_of, last, now))
+        {
             return;
         }
         if self.last_as_of != as_of.checked_sub(Route::Bands.pace().period_s) {
@@ -663,12 +723,17 @@ impl Figures {
         self.last_as_of = Some(as_of);
         let watched: HashSet<String> = self.ctx.watched().into_iter().collect();
         self.armed.retain(|(area, _), _| watched.contains(area));
+        let mut listed: HashSet<(&str, &'static str)> = HashSet::new();
         let mut found: Vec<(NoticeKind, &'static str, String, f64)> = Vec::new();
         for (area, bands) in out.iter().filter(|(area, _)| watched.contains(area)) {
             for entry in bands {
                 let Some(band) = known_band(&entry.band) else {
                     continue;
                 };
+                // One reply counts once, even if it lists the pair twice.
+                if !listed.insert((area, band)) {
+                    continue;
+                }
                 let armed = self.armed.entry((area.clone(), band)).or_default();
                 let (Some(open), Some(next)) = (entry.open, entry.next) else {
                     armed.streak = 0;
@@ -697,6 +762,11 @@ impl Figures {
                         armed.close = true;
                     }
                 }
+            }
+        }
+        for ((area, band), armed) in &mut self.armed {
+            if !listed.contains(&(area.as_str(), *band)) {
+                armed.streak = 0;
             }
         }
         // From here notices are only left out, and the rule's state above never knows.
