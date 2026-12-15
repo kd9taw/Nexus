@@ -311,6 +311,25 @@ fn a_route_is_asked_for_once_and_only_while_it_is_read() {
     assert_eq!(lines(&seen).len(), 2, "read again: asked once");
 }
 
+/// ⛔ The gate shutting between two requests: the one that is due is not made, though a box reads its
+/// figures and the notices are on. CONTROL: open again, the same wake makes it.
+#[test]
+fn a_gate_that_shuts_stops_the_request_that_is_due() {
+    let (url, seen) = server(vec![opening(T), opening(T + 900)]);
+    let (figures, http, engine) = (Mutex::default(), Http::new(), engine(|_| {}));
+    let wake_at = |take_part: bool, at: u64| {
+        let mut s = station();
+        (s.osn.take_part, s.osn.notices) = (take_part, true);
+        *engine.lock().unwrap() = Engine::with_settings(s);
+        lock(&figures).read(Route::Bands, None, at);
+        wake(&figures, &http, &url, &engine, &no_file(), || at);
+        (lock(&figures).state().gate, lines(&seen).len())
+    };
+    assert_eq!(wake_at(true, T), (Gate::On, 1));
+    assert_eq!(wake_at(false, T + 981), (Gate::Off, 1));
+    assert_eq!(wake_at(true, T + 981), (Gate::On, 2), "CONTROL");
+}
+
 /// The real client, with `meanwhile` happening while its answer is on the way.
 struct Meanwhile<'a> {
     http: Http,
