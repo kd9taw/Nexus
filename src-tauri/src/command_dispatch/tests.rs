@@ -2298,6 +2298,81 @@ fn the_mail_commands_answer_as_they_did_before_the_move() {
 }
 
 #[test]
+fn the_mail_folder_commands_run_at_the_shack() {
+    // Folders, Trash, search and marks act on the shack's mailbox, like every other mail command,
+    // and take exactly what the screen sends.
+    let shack = shack();
+    let run = "run".to_string();
+    type Row<'a> = (&'a str, &'a [(&'a str, &'a str)], Value);
+    let mids = json!(["ABC"]);
+    let commands: [Row; 10] = [
+        ("winlink_folders", &[], json!({})),
+        (
+            "winlink_move",
+            &[
+                ("from", "String"),
+                ("to", "String"),
+                ("mids", "Vec<String>"),
+            ],
+            json!({ "from": "inbox", "to": "u-1", "mids": mids }),
+        ),
+        (
+            "winlink_delete",
+            &[("from", "String"), ("mids", "Vec<String>")],
+            json!({ "from": "inbox", "mids": mids }),
+        ),
+        (
+            "winlink_trash_purge",
+            &[("mids", "Vec<String>")],
+            json!({ "mids": mids }),
+        ),
+        ("winlink_trash_empty", &[], json!({})),
+        (
+            "winlink_mark",
+            &[
+                ("folder", "String"),
+                ("mids", "Vec<String>"),
+                ("read", "bool"),
+            ],
+            json!({ "folder": "inbox", "mids": mids, "read": false }),
+        ),
+        (
+            "winlink_folder_create",
+            &[("name", "String")],
+            json!({ "name": "Nets" }),
+        ),
+        (
+            "winlink_folder_rename",
+            &[("folder", "String"), ("name", "String")],
+            json!({ "folder": "u-1", "name": "Nets" }),
+        ),
+        (
+            "winlink_folder_remove",
+            &[("folder", "String")],
+            json!({ "folder": "u-1" }),
+        ),
+        (
+            "winlink_search",
+            &[("query", "String"), ("folder", "Option<String>")],
+            json!({ "query": "net", "folder": null }),
+        ),
+    ];
+    let registered = registered();
+    for (id, (cmd, params, args)) in commands.into_iter().enumerate() {
+        assert!(registered.contains(&cmd), "{cmd} is registered");
+        let params: Vec<(String, String)> = params
+            .iter()
+            .map(|(name, ty)| (name.to_string(), ty.to_string()))
+            .collect();
+        assert_eq!(parameters(cmd), params, "{cmd} takes what the screen sends");
+        assert_eq!(class_of(cmd), Some(Class::RunsAtShack), "{cmd}");
+        assert_eq!(route(cmd, &args), Route::Shack, "{cmd}");
+        let admission = shack.admit(&controller(), call(id as u64 + 1, cmd, args));
+        assert_eq!(kind(&admission), run, "{cmd} at the shack");
+    }
+}
+
+#[test]
 fn a_radios_icom_network_password_is_set_at_the_shack_only() {
     // Credentials are set at the shack only, as for every other service: storing and clearing
     // are each refused at both ends. A typed password is refused before it is sent.

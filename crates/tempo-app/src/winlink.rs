@@ -406,8 +406,13 @@ impl Driver {
     pub fn new(cfg: &ClientConfig, root: &Path, now: fn() -> i64) -> io::Result<Driver> {
         // ORDERING (see tempo_core::winlink::restore): the mailbox is restored BEFORE the session
         // exists, so `have` cannot be asked a question the store has not finished answering.
+        //
+        // `have` answers from every folder received mail can be filed in (the inbox, Trash and the
+        // operator's own folders), so a message moved out of the inbox is not fetched again.
+        // `received_mids` first finishes any folder action a crash left half done, so a message
+        // caught between two folders is counted where it ends up.
+        let held: BTreeSet<Vec<u8>> = tempo_core::winlink::folders::open(root).received_mids()?;
         let state = restore::restore(root)?;
-        let held: BTreeSet<Vec<u8>> = state.index.entries.iter().map(|e| e.mid.clone()).collect();
         let mut session = b2f::Session::new(cfg, b2f::Role::Client);
         session.set_have(Box::new(move |p: &Proposal| {
             // `Yes`, never `Unwanted`: fbb.rs is explicit that the two are the same wire byte and
@@ -684,6 +689,45 @@ mod tests {
             again.log().traces()
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mail_filed_out_of_the_inbox_is_not_fetched_again() {
+        // The operator moves a message to a folder of their own, or deletes it to Trash. The
+        // server offering it again must still be told "have it", or it comes down a second time,
+        // on the air on a radio link.
+        use tempo_core::winlink::folders::{self, Folder};
+        let inbound = fixture_inbound();
+        for to_trash in [false, true] {
+            let root = tmp(if to_trash {
+                "filed-trash"
+            } else {
+                "filed-folder"
+            });
+            let mut d = Driver::new(&cfg(), &root, || 1_700_000_000).unwrap();
+            d.feed(&inbound);
+            let mid = d.log().received()[0].clone();
+            let f = folders::open(&root);
+            if to_trash {
+                f.delete(&Folder::Inbox, std::slice::from_ref(&mid), 1)
+                    .unwrap();
+            } else {
+                let nets = f.create("Nets", 1).unwrap();
+                f.move_to(&Folder::Inbox, &nets, std::slice::from_ref(&mid), 1)
+                    .unwrap();
+            }
+            assert!(f.state(&Folder::Inbox).unwrap().index.entries.is_empty());
+
+            let mut again = Driver::new(&cfg(), &root, || 1_700_000_100).unwrap();
+            let sent = String::from_utf8_lossy(&again.feed(&inbound).concat()).into_owned();
+            assert!(
+                sent.contains("FS -"),
+                "filed in {}, it was fetched again: {sent:?}",
+                if to_trash { "Trash" } else { "a folder" }
+            );
+            assert!(again.log().received().is_empty());
+            let _ = std::fs::remove_dir_all(&root);
+        }
     }
 
     #[test]

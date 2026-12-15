@@ -1,9 +1,18 @@
 //! The mail commands' own tests, moved out of `lib.rs` with the commands.
 
-/// `folder` comes from the front end and becomes a path, so only the four names are a folder.
+/// `folder` comes from the front end and becomes a path, so only a folder's key is a folder: the
+/// six built-in names, or `u-` and an id of lowercase letters and digits.
 #[test]
-fn a_winlink_folder_is_one_of_four_names_and_never_a_path() {
-    for name in ["outbox", "unconfirmed", "sent", "declined"] {
+fn a_winlink_folder_is_a_folder_key_and_never_a_path() {
+    for name in [
+        "inbox",
+        "outbox",
+        "unconfirmed",
+        "sent",
+        "declined",
+        "trash",
+        "u-1a2b",
+    ] {
         assert!(super::winlink_folder_root(name).is_ok(), "{name}");
     }
     for name in [
@@ -14,9 +23,147 @@ fn a_winlink_folder_is_one_of_four_names_and_never_a_path() {
         "outbox/..",
         "sent/../..",
         "OUTBOX",
+        "folders",
+        "u-",
+        "u-../x",
+        "u-A",
+        "u-a/b",
+        ".gone-u-1",
     ] {
         assert!(super::winlink_folder_root(name).is_err(), "{name}");
     }
+}
+
+fn folder_root(name: &str) -> std::path::PathBuf {
+    let root = std::env::temp_dir().join(format!("wl-cmd-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    root
+}
+
+/// A received message, as the session stores it.
+fn receive(root: &std::path::Path, mid: &str, subject: &str) {
+    use tempo_core::winlink::{journal, mailbox, message};
+    let m = message::Message {
+        mid: mid.as_bytes().to_vec(),
+        headers: vec![
+            (b"From".to_vec(), b"W1AW".to_vec()),
+            (b"Subject".to_vec(), subject.as_bytes().to_vec()),
+        ]
+        .into_iter()
+        .collect(),
+        body: b"Body\r\n".to_vec(),
+        attachments: Vec::new(),
+    };
+    mailbox::open(root)
+        .store(&m.mid, &message::assemble_b2(&m).unwrap())
+        .unwrap();
+    journal::open(root)
+        .append(&journal::Event::Received {
+            mid: m.mid.clone(),
+            at: 100,
+        })
+        .unwrap();
+}
+
+#[test]
+fn the_folder_commands_move_mark_search_and_count() {
+    let root = folder_root("cmds");
+    receive(&root, "AAA", "Net report");
+    receive(&root, "BBB", "Other");
+    let ids = |l: &[&str]| l.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+    let counts = |key: &str| {
+        let f = super::winlink_folders_in(&root).unwrap();
+        let f = f.iter().find(|f| f.key == key).unwrap();
+        (f.total, f.unread)
+    };
+    assert_eq!(counts("inbox"), (2, 2));
+    assert_eq!(
+        super::winlink_mark_in(&root, "inbox", &ids(&["AAA"]), true, 1),
+        Ok(1)
+    );
+    assert_eq!(counts("inbox"), (2, 1));
+    let key = tempo_core::winlink::folders::open(&root)
+        .create("Nets", 1)
+        .unwrap()
+        .key();
+    assert_eq!(
+        super::winlink_move_in(&root, "inbox", &key, &ids(&["AAA"]), 2),
+        Ok(1)
+    );
+    assert_eq!(counts(&key), (1, 0));
+    let listed = super::winlink_folder_list_in(&root, &key).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        listed[0].folder, None,
+        "a folder's own list does not repeat its key"
+    );
+
+    let hits = super::winlink_search_in(&root, "net report", None).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(
+        hits[0].folder.as_deref(),
+        Some(key.as_str()),
+        "a hit names its folder"
+    );
+    assert!(super::winlink_search_in(&root, "net", Some("inbox"))
+        .unwrap()
+        .is_empty());
+
+    // Refusals come back as the token the screen translates.
+    assert_eq!(
+        super::winlink_move_in(&root, "inbox", "sent", &ids(&["BBB"]), 3),
+        Err("notATarget".to_string())
+    );
+    assert_eq!(
+        super::winlink_move_in(&root, "inbox", &key, &ids(&["../x"]), 3),
+        Err("that is not a usable Winlink message id".to_string()),
+        "a MID is checked before any path is built"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Deleting Unconfirmed mail while a session runs is refused: the session read Unconfirmed when it
+/// started and files what it read by the server's answer.
+#[test]
+fn deleting_unconfirmed_mail_is_refused_while_a_session_runs() {
+    let root = folder_root("unconfirmed");
+    let ob = tempo_core::winlink::outbox::open(&root);
+    let msg = tempo_core::winlink::compose::build(
+        &tempo_core::winlink::compose::Draft {
+            from: "N0CALL".into(),
+            to: vec!["W1AW".into()],
+            cc: Vec::new(),
+            subject: "s".into(),
+            body: "b".into(),
+        },
+        b"UNCF".to_vec(),
+        0,
+    )
+    .unwrap();
+    ob.queue(&msg, 1).unwrap();
+    ob.mark_transferring(b"UNCF", 2).unwrap();
+    let mids = vec!["UNCF".to_string()];
+
+    let slot = std::sync::Mutex::new(Some(running_feed()));
+    assert_eq!(
+        super::winlink_delete_in(&slot, &root, "unconfirmed", &mids, 3),
+        Err("sessionRunning".to_string())
+    );
+    assert!(ob.is_unconfirmed(b"UNCF"), "still there");
+    // Other folders are not the session's to hold.
+    receive(&root, "AAA", "s");
+    assert_eq!(
+        super::winlink_delete_in(&slot, &root, "inbox", &["AAA".to_string()], 3),
+        Ok(1)
+    );
+
+    let idle = std::sync::Mutex::new(None);
+    assert_eq!(
+        super::winlink_delete_in(&idle, &root, "unconfirmed", &mids, 3),
+        Ok(1)
+    );
+    assert!(!ob.is_unconfirmed(b"UNCF"));
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -404,4 +551,15 @@ fn two_concurrent_connects_cannot_both_claim_the_winlink_session() {
         "a finished session blocked the next connect"
     );
     super::winlink_release();
+}
+
+/// A session slot as `winlink_connect` leaves it while a session runs: claimed, no outcome yet.
+fn running_feed() -> super::WinlinkFeed {
+    use std::sync::{Arc, Mutex};
+    super::WinlinkFeed {
+        stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        state: Arc::new(tempo_net::wl2k::SessionState::default()),
+        log: Arc::new(Mutex::new(tempo_app::winlink::SessionLog::default())),
+        outcome: Arc::new(Mutex::new(None)),
+    }
 }

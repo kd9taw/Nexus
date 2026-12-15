@@ -92,6 +92,7 @@ fn rows(root: &Path) -> Result<Value, String> {
             parsed: e.parsed,
             arrived_unix: state.arrived.get(&e.mid).copied(),
             unread: state.unread.contains(&e.mid),
+            folder: None,
         })
         .collect();
     rows.sort_by(|a, b| b.arrived_unix.cmp(&a.arrived_unix));

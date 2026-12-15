@@ -11,10 +11,15 @@
 //! * **Whether the operator has read it.** Nothing about a blob changes when it is opened.
 //!
 //! Everything else stays derived — [`super::mailbox`]'s rule, quoted there from [`crate::store`]:
-//! *state that can be derived is not journaled, it is derived.* There are exactly two [`Event`]
-//! variants and adding a third needs an argument that one of the two rules above does not already
-//! answer. A "session outcome" or "delivery attempt" row is telemetry: unbounded in rows per
-//! message, and nothing reads it.
+//! *state that can be derived is not journaled, it is derived.* The [`Event`] variants record those
+//! two facts and nothing else: `Received` the first, and `Read` and `Unread` the second, which the
+//! operator can now set either way (a message marked unread again). Adding a variant needs an
+//! argument that one of the two rules above does not already answer. A "session outcome" or
+//! "delivery attempt" row is telemetry: unbounded in rows per message, and nothing reads it.
+//!
+//! Moving a message between folders, deleting it to Trash and the like are not facts about a
+//! message: they are where its blob is. [`super::folders`] records each such action in its own
+//! log before doing it, so a crash part way through is finished on the next start.
 //!
 //! # This is a record, not a cache — which changes what may be done to it
 //!
@@ -165,15 +170,9 @@ impl Journal {
     pub fn append(&self, ev: &Event) -> io::Result<()> {
         let _guard = lock();
         std::fs::create_dir_all(&self.root)?;
-        let mut line = serde_json::to_vec(ev)
+        let line = serde_json::to_vec(ev)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-        line.push(b'\n');
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.path())?;
-        f.write_all(&line)?;
-        f.sync_all()
+        append_line(&self.path(), line)
     }
 
     /// Replays every row in file order.
@@ -209,8 +208,8 @@ impl Journal {
     /// Three rules, and each names its reason:
     /// * the **first** `Received` per MID survives — it is the real arrival; a later one is a
     ///   duplicate from a re-store and would move the message in a newest-first list;
-    /// * the **last** `Read` per MID survives — read state is a latch, and the most recent
-    ///   statement of it is the true one;
+    /// * the **last** `Read` or `Unread` per MID survives — read state is a latch, and the most
+    ///   recent statement of it is the true one, whichever way it went;
     /// * a row whose MID is not in `live` is dropped — its blob is gone, so nothing can ever ask
     ///   about it again.
     ///
@@ -235,10 +234,9 @@ impl Journal {
                 Event::Received { mid, .. } => {
                     keep_received.entry(mid.as_slice()).or_insert(i);
                 }
-                Event::Read { mid, .. } => {
+                Event::Read { mid, .. } | Event::Unread { mid, .. } => {
                     keep_read.insert(mid.as_slice(), i);
                 }
-                Event::Unread { .. } => {}
             }
         }
         let keep: std::collections::BTreeSet<usize> = keep_received
@@ -279,6 +277,38 @@ impl Journal {
     pub fn len_bytes(&self) -> u64 {
         std::fs::metadata(self.path()).map(|m| m.len()).unwrap_or(0)
     }
+}
+
+/// Appends one NDJSON row to `path` durably: one `write_all` for the whole line, then `sync_all`.
+/// The caller holds whatever lock serialises that file. Shared with [`super::folders`]'s action
+/// log, which has the same crash rules.
+///
+/// A crash mid-append leaves a fragment with no newline. Glued onto it, this row would be half of
+/// one unparseable line and lost with the fragment, so it starts a line of its own.
+pub(super) fn append_line(path: &Path, mut line: Vec<u8>) -> io::Result<()> {
+    line.push(b'\n');
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(path)?;
+    if !ends_a_line(&mut f)? {
+        line.insert(0, b'\n');
+    }
+    f.write_all(&line)?;
+    f.sync_all()
+}
+
+/// Whether the file is empty or its last byte is a newline, i.e. the next row starts a line.
+fn ends_a_line(f: &mut std::fs::File) -> io::Result<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    if f.metadata()?.len() == 0 {
+        return Ok(true);
+    }
+    f.seek(SeekFrom::End(-1))?;
+    let mut last = [0u8; 1];
+    f.read_exact(&mut last)?;
+    Ok(last[0] == b'\n')
 }
 
 #[cfg(test)]

@@ -8,7 +8,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tempo_app::dto::{WinlinkAttachment, WinlinkMessage, WinlinkRow, WinlinkSession};
+use tempo_app::dto::{
+    WinlinkAttachment, WinlinkFolder, WinlinkMessage, WinlinkRow, WinlinkSession,
+};
+use tempo_core::winlink::folders::{self, Folder, FolderError};
 
 use crate::{
     clear_keychain_entry, conn_log, is_real_call, now_unix, shared_data_dir, LOTW_KEYCHAIN_SERVICE,
@@ -89,26 +92,49 @@ fn winlink_rows_from(state: &tempo_core::winlink::restore::MailboxState) -> Vec<
         .index
         .entries
         .iter()
-        .map(|e| WinlinkRow {
-            mid: wl_text(&e.mid),
-            from: wl_text(&e.from),
-            to: e.to.iter().map(|t| wl_text(t)).collect(),
-            subject: wl_text(&e.subject),
-            date: wl_text(&e.date),
-            body_len: e.body_len,
-            attachments: e.attachments.iter().map(|a| wl_text(a)).collect(),
-            blob_len: e.blob_len,
-            parsed: e.parsed,
-            arrived_unix: state.arrived.get(&e.mid).copied(),
-            unread: state.unread.contains(&e.mid),
+        .map(|e| {
+            winlink_row(
+                e,
+                state.arrived.get(&e.mid).copied(),
+                state.unread.contains(&e.mid),
+                None,
+            )
         })
         .collect();
+    winlink_sort_rows(&mut rows);
+    rows
+}
+
+/// The list's order, as [`winlink_rows_from`] states it.
+fn winlink_sort_rows(rows: &mut [WinlinkRow]) {
     rows.sort_by(|a, b| {
         b.arrived_unix
             .cmp(&a.arrived_unix)
             .then_with(|| a.mid.cmp(&b.mid))
     });
-    rows
+}
+
+/// One index entry as a row.
+fn winlink_row(
+    e: &tempo_core::winlink::mailbox::IndexEntry,
+    arrived_unix: Option<i64>,
+    unread: bool,
+    folder: Option<String>,
+) -> WinlinkRow {
+    WinlinkRow {
+        mid: wl_text(&e.mid),
+        from: wl_text(&e.from),
+        to: e.to.iter().map(|t| wl_text(t)).collect(),
+        subject: wl_text(&e.subject),
+        date: wl_text(&e.date),
+        body_len: e.body_len,
+        attachments: e.attachments.iter().map(|a| wl_text(a)).collect(),
+        blob_len: e.blob_len,
+        parsed: e.parsed,
+        arrived_unix,
+        unread,
+        folder,
+    }
 }
 
 /// The mailbox list, newest arrival first, with unaccountable arrivals last.
@@ -165,31 +191,235 @@ fn winlink_read_message(root: &Path, mid: &str) -> Result<WinlinkMessage, String
     })
 }
 
-/// The root of one of the folders outbound mail lives in. Anything else is refused before a path
-/// is built: `folder` comes from the front end, and this is a filesystem path.
-fn winlink_folder_root(folder: &str) -> Result<PathBuf, String> {
-    use tempo_core::winlink::outbox::{DECLINED_DIR, OUTBOX_DIR, SENT_DIR, UNCONFIRMED_DIR};
-    match folder {
-        OUTBOX_DIR | UNCONFIRMED_DIR | SENT_DIR | DECLINED_DIR => Ok(winlink_dir().join(folder)),
-        _ => Err("that is not a Winlink folder".into()),
-    }
+/// The folder a key from the front end names. Anything else is refused before a path is built:
+/// `folder` comes from the front end, and it becomes a filesystem path. `folders::Folder::parse`
+/// holds a user folder's id to lowercase letters and digits.
+fn winlink_folder(folder: &str) -> Result<Folder, String> {
+    Folder::parse(folder).ok_or_else(|| "that is not a Winlink folder".to_string())
 }
 
-/// The outbox, unconfirmed, sent or declined list, newest first, in the inbox list's own shape.
+/// The root of any folder: the inbox, the four outbound ones, Trash or one of the operator's own.
+fn winlink_folder_root(folder: &str) -> Result<PathBuf, String> {
+    Ok(folders::open(&winlink_dir()).root_of(&winlink_folder(folder)?))
+}
+
+/// Any folder's list, newest first, in the inbox list's own shape. Nothing in an outbound folder
+/// is unread.
 #[tauri::command(async)]
 pub(crate) fn winlink_folder_list(folder: String) -> Result<Vec<WinlinkRow>, String> {
-    let state = tempo_core::winlink::restore::restore(&winlink_folder_root(&folder)?)
+    winlink_folder_list_in(&winlink_dir(), &folder)
+}
+
+fn winlink_folder_list_in(root: &Path, folder: &str) -> Result<Vec<WinlinkRow>, String> {
+    let state = folders::open(root)
+        .state(&winlink_folder(folder)?)
         .map_err(|e| format!("could not read the Winlink mailbox: {e}"))?;
     Ok(winlink_rows_from(&state))
 }
 
-/// One message from the outbox, unconfirmed, sent or declined folder.
+/// One message from any folder.
 #[tauri::command(async)]
 pub(crate) fn winlink_folder_message(
     folder: String,
     mid: String,
 ) -> Result<WinlinkMessage, String> {
     winlink_read_message(&winlink_folder_root(&folder)?, &mid)
+}
+
+// ── Folders, Trash, search and marks ─────────────────────────────────────────────────────────
+//
+// Each is `tempo_core::winlink::folders`, which writes every action to its log before doing it, so
+// a crash part way is finished on the next call. A refusal comes back as one of
+// `folders::FOLDER_ERROR_TOKENS` (or `sessionRunning`), a token the screen turns into a sentence.
+
+/// A folder action's error as the screen gets it: a refusal's token, or the disk's words.
+fn winlink_folder_error(e: FolderError) -> String {
+    match e {
+        FolderError::Refused(token) => token.to_string(),
+        FolderError::Io(e) => format!("the Winlink mailbox could not be changed: {e}"),
+    }
+}
+
+/// MIDs from the front end, each held to the filename alphabet before any path is built.
+fn winlink_mids(mids: &[String]) -> Result<Vec<Vec<u8>>, String> {
+    mids.iter().map(|m| winlink_mid_bytes(m)).collect()
+}
+
+/// Whether a session is running (or being claimed) in this slot.
+fn winlink_session_running(slot: &Mutex<Option<WinlinkFeed>>) -> bool {
+    slot.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|f| {
+            f.outcome
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_none()
+        })
+}
+
+/// Every folder with its counts: the built-in ones, then the operator's by name. Also finishes any
+/// folder action a crash left half done, so the screen opens on a whole mailbox.
+#[tauri::command(async)]
+pub(crate) fn winlink_folders() -> Result<Vec<WinlinkFolder>, String> {
+    winlink_folders_in(&winlink_dir())
+}
+
+fn winlink_folders_in(root: &Path) -> Result<Vec<WinlinkFolder>, String> {
+    let list = folders::open(root)
+        .list()
+        .map_err(|e| format!("could not read the Winlink mailbox: {e}"))?;
+    Ok(list
+        .into_iter()
+        .map(|i| WinlinkFolder {
+            key: i.folder.key(),
+            name: i.name,
+            total: i.total,
+            unread: i.unread,
+        })
+        .collect())
+}
+
+/// Moves messages into the inbox or one of the operator's folders. Returns how many moved.
+#[tauri::command(async)]
+pub(crate) fn winlink_move(from: String, to: String, mids: Vec<String>) -> Result<usize, String> {
+    winlink_move_in(&winlink_dir(), &from, &to, &mids, now_unix())
+}
+
+fn winlink_move_in(
+    root: &Path,
+    from: &str,
+    to: &str,
+    mids: &[String],
+    now: i64,
+) -> Result<usize, String> {
+    let (from, to, mids) = (
+        winlink_folder(from)?,
+        winlink_folder(to)?,
+        winlink_mids(mids)?,
+    );
+    folders::open(root)
+        .move_to(&from, &to, &mids, now)
+        .map_err(winlink_folder_error)
+}
+
+/// Deletes messages to Trash. Returns how many went.
+///
+/// ⚠️ **From Unconfirmed it is refused with `sessionRunning` while a session runs**, for
+/// [`winlink_outbox_cancel`]'s reason: the session read Unconfirmed when it started, offers what it
+/// read, and files each by the server's answer, so a message deleted under it would be filed from a
+/// folder it is no longer in. The screen warns before deleting Unconfirmed mail at all (it may have
+/// been delivered); this refusal is the guard a remote client meets too.
+#[tauri::command(async)]
+pub(crate) fn winlink_delete(from: String, mids: Vec<String>) -> Result<usize, String> {
+    winlink_delete_in(&WINLINK_SESSION, &winlink_dir(), &from, &mids, now_unix())
+}
+
+fn winlink_delete_in(
+    slot: &Mutex<Option<WinlinkFeed>>,
+    root: &Path,
+    from: &str,
+    mids: &[String],
+    now: i64,
+) -> Result<usize, String> {
+    let (from, mids) = (winlink_folder(from)?, winlink_mids(mids)?);
+    if from == Folder::Unconfirmed && winlink_session_running(slot) {
+        return Err("sessionRunning".into());
+    }
+    folders::open(root)
+        .delete(&from, &mids, now)
+        .map_err(winlink_folder_error)
+}
+
+/// Deletes messages from Trash for good. The screen asks first, with the count.
+#[tauri::command(async)]
+pub(crate) fn winlink_trash_purge(mids: Vec<String>) -> Result<usize, String> {
+    let mids = winlink_mids(&mids)?;
+    folders::open(&winlink_dir())
+        .purge(&mids)
+        .map_err(winlink_folder_error)
+}
+
+/// Empties Trash for good. The screen asks first, with the count.
+#[tauri::command(async)]
+pub(crate) fn winlink_trash_empty() -> Result<usize, String> {
+    folders::open(&winlink_dir())
+        .empty_trash()
+        .map_err(winlink_folder_error)
+}
+
+/// Marks messages read or unread. Returns how many the folder held.
+#[tauri::command(async)]
+pub(crate) fn winlink_mark(folder: String, mids: Vec<String>, read: bool) -> Result<usize, String> {
+    winlink_mark_in(&winlink_dir(), &folder, &mids, read, now_unix())
+}
+
+fn winlink_mark_in(
+    root: &Path,
+    folder: &str,
+    mids: &[String],
+    read: bool,
+    now: i64,
+) -> Result<usize, String> {
+    let (folder, mids) = (winlink_folder(folder)?, winlink_mids(mids)?);
+    folders::open(root)
+        .mark(&folder, &mids, read, now)
+        .map_err(winlink_folder_error)
+}
+
+/// Makes a folder of the operator's own and returns its key.
+#[tauri::command(async)]
+pub(crate) fn winlink_folder_create(name: String) -> Result<String, String> {
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    folders::open(&winlink_dir())
+        .create(&name, seed)
+        .map(|f| f.key())
+        .map_err(winlink_folder_error)
+}
+
+/// Renames one of the operator's folders.
+#[tauri::command(async)]
+pub(crate) fn winlink_folder_rename(folder: String, name: String) -> Result<(), String> {
+    folders::open(&winlink_dir())
+        .rename(&winlink_folder(&folder)?, &name)
+        .map_err(winlink_folder_error)
+}
+
+/// Removes one of the operator's folders; its mail goes to Trash. Returns how many messages went.
+#[tauri::command(async)]
+pub(crate) fn winlink_folder_remove(folder: String) -> Result<usize, String> {
+    folders::open(&winlink_dir())
+        .remove(&winlink_folder(&folder)?, now_unix())
+        .map_err(winlink_folder_error)
+}
+
+/// Messages whose sender, recipients, subject or body contain `query`, in one folder or (with no
+/// folder) every one. Each row names its folder. Newest first.
+#[tauri::command(async)]
+pub(crate) fn winlink_search(
+    query: String,
+    folder: Option<String>,
+) -> Result<Vec<WinlinkRow>, String> {
+    winlink_search_in(&winlink_dir(), &query, folder.as_deref())
+}
+
+fn winlink_search_in(
+    root: &Path,
+    query: &str,
+    folder: Option<&str>,
+) -> Result<Vec<WinlinkRow>, String> {
+    let scope = folder.map(winlink_folder).transpose()?;
+    let found = folders::open(root)
+        .search(query, scope.as_ref())
+        .map_err(|e| format!("could not search the Winlink mailbox: {e}"))?;
+    let mut rows: Vec<WinlinkRow> = found
+        .iter()
+        .map(|h| winlink_row(&h.entry, h.arrived, h.unread, Some(h.folder.key())))
+        .collect();
+    winlink_sort_rows(&mut rows);
+    Ok(rows)
 }
 
 /// Queues a composed message in the outbox and returns its MID. Nothing crosses the network here:

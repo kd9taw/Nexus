@@ -98,7 +98,16 @@ fn folder_keys_round_trip_and_nothing_else_parses() {
     for f in all {
         assert_eq!(Folder::parse(&f.key()), Some(f.clone()), "{f:?}");
     }
-    for bad in ["", "Inbox", "u-", "u-../x", "u-A/B", "folders", "u-has space", "../trash"] {
+    for bad in [
+        "",
+        "Inbox",
+        "u-",
+        "u-../x",
+        "u-A/B",
+        "folders",
+        "u-has space",
+        "../trash",
+    ] {
         assert_eq!(Folder::parse(bad), None, "{bad:?} must not name a folder");
     }
 }
@@ -125,13 +134,21 @@ fn delete_moves_to_trash_from_every_folder_sent_included() {
         (Folder::Unconfirmed, "UNCF1"),
         (user.clone(), "INBOX2"),
     ] {
-        let before = mailbox::open(&f.root_of(&from)).read(mid.as_bytes()).unwrap();
+        let before = mailbox::open(&f.root_of(&from))
+            .read(mid.as_bytes())
+            .unwrap();
         assert_eq!(f.delete(&from, &ids(&[mid]), 300).unwrap(), 1, "{from:?}");
-        assert!(!mids(&f, &from).contains(&mid.as_bytes().to_vec()), "{from:?} still holds it");
+        assert!(
+            !mids(&f, &from).contains(&mid.as_bytes().to_vec()),
+            "{from:?} still holds it"
+        );
         let kept = mailbox::open(&f.root_of(&Folder::Trash))
             .read(mid.as_bytes())
             .unwrap();
-        assert_eq!(kept, before, "the message in Trash is the message, byte for byte");
+        assert_eq!(
+            kept, before,
+            "the message in Trash is the message, byte for byte"
+        );
     }
     assert_eq!(mids(&f, &Folder::Trash).len(), 5);
     let _ = std::fs::remove_dir_all(&root);
@@ -144,7 +161,8 @@ fn a_deleted_message_keeps_its_arrival_and_its_read_state() {
     receive(&root, "AAA", 100);
     receive(&root, "BBB", 200);
     f.mark(&Folder::Inbox, &ids(&["AAA"]), true, 250).unwrap();
-    f.delete(&Folder::Inbox, &ids(&["AAA", "BBB"]), 300).unwrap();
+    f.delete(&Folder::Inbox, &ids(&["AAA", "BBB"]), 300)
+        .unwrap();
     let trash = f.state(&Folder::Trash).unwrap();
     assert_eq!(trash.arrived.get(&b"AAA"[..]), Some(&100));
     assert_eq!(trash.arrived.get(&b"BBB"[..]), Some(&200));
@@ -160,7 +178,8 @@ fn delete_in_trash_is_refused_and_purge_is_permanent() {
     let f = open(&root);
     receive(&root, "AAA", 100);
     receive(&root, "BBB", 200);
-    f.delete(&Folder::Inbox, &ids(&["AAA", "BBB"]), 300).unwrap();
+    f.delete(&Folder::Inbox, &ids(&["AAA", "BBB"]), 300)
+        .unwrap();
     assert_eq!(
         refused(f.delete(&Folder::Trash, &ids(&["AAA"]), 400)),
         "trashIsPermanent",
@@ -168,7 +187,9 @@ fn delete_in_trash_is_refused_and_purge_is_permanent() {
     );
     assert_eq!(f.purge(&ids(&["AAA"])).unwrap(), 1);
     assert_eq!(mids(&f, &Folder::Trash), ids(&["BBB"]));
-    assert!(mailbox::open(&f.root_of(&Folder::Trash)).read(b"AAA").is_err());
+    assert!(mailbox::open(&f.root_of(&Folder::Trash))
+        .read(b"AAA")
+        .is_err());
     assert!(!f.received_mids().unwrap().contains(&b"AAA"[..]));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -180,11 +201,20 @@ fn emptying_trash_removes_everything_in_it_and_says_how_many() {
     for (i, mid) in ["AAA", "BBB", "CCC"].iter().enumerate() {
         receive(&root, mid, 100 + i as i64);
     }
-    f.delete(&Folder::Inbox, &ids(&["AAA", "BBB"]), 300).unwrap();
+    f.delete(&Folder::Inbox, &ids(&["AAA", "BBB"]), 300)
+        .unwrap();
     assert_eq!(f.empty_trash().unwrap(), 2);
     assert!(mids(&f, &Folder::Trash).is_empty());
-    assert_eq!(mids(&f, &Folder::Inbox), ids(&["CCC"]), "nothing else is touched");
-    assert_eq!(f.empty_trash().unwrap(), 0, "an empty Trash empties to nothing");
+    assert_eq!(
+        mids(&f, &Folder::Inbox),
+        ids(&["CCC"]),
+        "nothing else is touched"
+    );
+    assert_eq!(
+        f.empty_trash().unwrap(),
+        0,
+        "an empty Trash empties to nothing"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -226,7 +256,7 @@ fn a_user_folder_is_made_renamed_and_removed_and_its_mail_goes_to_trash() {
     receive(&root, "BBB", 200);
     f.move_to(&Folder::Inbox, &nets, &ids(&["AAA", "BBB"]), 300)
         .unwrap();
-    assert_eq!(f.remove(&nets).unwrap(), 2);
+    assert_eq!(f.remove(&nets, 440).unwrap(), 2);
     let list = f.list().unwrap();
     assert!(list.iter().all(|i| i.folder != nets), "gone from the list");
     assert!(!f.root_of(&nets).exists(), "gone from the disk");
@@ -251,7 +281,7 @@ fn folder_names_are_checked() {
     assert_eq!(refused(f.rename(&b, "NETS")), "folderNameTaken");
     f.rename(&a, "NETS").unwrap(); // its own name in another case is not taken
     assert_eq!(refused(f.rename(&Folder::Inbox, "x")), "noSuchFolder");
-    assert_eq!(refused(f.remove(&Folder::Trash)), "noSuchFolder");
+    assert_eq!(refused(f.remove(&Folder::Trash, 0)), "noSuchFolder");
     assert_eq!(
         refused(f.rename(&Folder::User("u-nothere".into()), "x")),
         "noSuchFolder"
@@ -324,7 +354,12 @@ fn mail_moves_only_into_the_inbox_or_a_folder_of_the_operators() {
         );
     }
     assert_eq!(
-        refused(f.move_to(&Folder::Inbox, &Folder::User("u-nothere".into()), &ids(&["AAA"]), 200)),
+        refused(f.move_to(
+            &Folder::Inbox,
+            &Folder::User("u-nothere".into()),
+            &ids(&["AAA"]),
+            200
+        )),
         "noSuchFolder"
     );
     // Unconfirmed mail is offered again next session; moving it would end that without the
@@ -362,9 +397,21 @@ fn search_matches_sender_recipient_subject_and_body_in_any_case() {
             .unwrap();
     };
     put("FROM1", "K2ABC", "N0CALL", "one", "plain");
-    put("TO0001", "W1AW", "SMTP:Net.Control@example.com", "two", "plain");
+    put(
+        "TO0001",
+        "W1AW",
+        "SMTP:Net.Control@example.com",
+        "two",
+        "plain",
+    );
     put("SUBJ01", "W1AW", "N0CALL", "Field Day plans", "plain");
-    put("BODY01", "W1AW", "N0CALL", "four", "Meet at the REPEATER at noon");
+    put(
+        "BODY01",
+        "W1AW",
+        "N0CALL",
+        "four",
+        "Meet at the REPEATER at noon",
+    );
     put("NONE01", "W1AW", "N0CALL", "five", "nothing to see");
     let hits = |q: &str, scope: Option<&Folder>| -> Vec<Vec<u8>> {
         let mut v: Vec<Vec<u8>> = f
@@ -381,19 +428,30 @@ fn search_matches_sender_recipient_subject_and_body_in_any_case() {
     assert_eq!(hits("FIELD DAY", None), ids(&["SUBJ01"]));
     assert_eq!(hits("repeater", Some(&Folder::Inbox)), ids(&["BODY01"]));
     assert_eq!(hits("no such words", None), Vec::<Vec<u8>>::new());
-    assert_eq!(hits("   ", None), Vec::<Vec<u8>>::new(), "a blank search finds nothing");
+    assert_eq!(
+        hits("   ", None),
+        Vec::<Vec<u8>>::new(),
+        "a blank search finds nothing"
+    );
 
     // One folder, or all of them.
     let nets = f.create("Nets", 1).unwrap();
     f.move_to(&Folder::Inbox, &nets, &ids(&["BODY01"]), 10)
         .unwrap();
     file_outbound(&root, "SENTRPT", Folder::Sent);
-    assert_eq!(hits("repeater", Some(&Folder::Inbox)), Vec::<Vec<u8>>::new());
+    assert_eq!(
+        hits("repeater", Some(&Folder::Inbox)),
+        Vec::<Vec<u8>>::new()
+    );
     assert_eq!(hits("repeater", Some(&nets)), ids(&["BODY01"]));
     let all = f.search("repeater", None).unwrap();
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].folder, nets, "a hit says which folder it is in");
-    assert_eq!(hits("out", None), ids(&["SENTRPT"]), "outbound folders are searched too");
+    assert_eq!(
+        hits("out", None),
+        ids(&["SENTRPT"]),
+        "outbound folders are searched too"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -469,15 +527,24 @@ fn tree(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
 
 #[test]
 fn a_mailbox_written_by_1_26_1_opens_with_nothing_lost() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/winlink-mailbox-1.26.1/mailbox");
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/winlink-mailbox-1.26.1/mailbox");
     let root = tmp("fixture-1261");
     copy_tree(&fixture, &root);
     let before = tree(&root);
-    assert_eq!(before.len(), 19, "the fixture is all there: {:?}", before.keys());
+    assert_eq!(
+        before.len(),
+        19,
+        "the fixture is all there: {:?}",
+        before.keys()
+    );
 
     let f = open(&root);
-    assert_eq!(f.recover().unwrap(), 0, "a 1.26.1 mailbox has nothing to finish");
+    assert_eq!(
+        f.recover().unwrap(),
+        0,
+        "a 1.26.1 mailbox has nothing to finish"
+    );
     let list = f.list().unwrap();
     let count = |folder: &Folder| {
         let i = info(&list, folder);
@@ -496,7 +563,10 @@ fn a_mailbox_written_by_1_26_1_opens_with_nothing_lost() {
         inbox.unread.iter().cloned().collect::<Vec<_>>(),
         ids(&["INBOXNEW0002", "INBOXNEW0003"])
     );
-    assert_eq!(inbox.arrived.get(&b"INBOXREAD001"[..]), Some(&1_790_000_100));
+    assert_eq!(
+        inbox.arrived.get(&b"INBOXREAD001"[..]),
+        Some(&1_790_000_100)
+    );
     assert_eq!(inbox.arrived.get(&b"NOJOURNAL004"[..]), None);
     let unreadable = inbox
         .index
@@ -553,7 +623,7 @@ fn unread_counts_are_right_after_each_action() {
     assert_eq!((unread(&Folder::Inbox), unread(&nets)), (1, 2));
     f.delete(&nets, &ids(&["AAA"]), 430).unwrap();
     assert_eq!((unread(&nets), unread(&Folder::Trash)), (1, 1));
-    f.remove(&nets).unwrap();
+    f.remove(&nets, 440).unwrap();
     assert_eq!(unread(&Folder::Trash), 2);
     f.purge(&ids(&["AAA"])).unwrap();
     assert_eq!(unread(&Folder::Trash), 1);
@@ -596,7 +666,10 @@ fn a_mid_moved_out_of_the_inbox_is_still_known_to_compose() {
         .unwrap();
     f.delete(&Folder::Inbox, &ids(&["BBB"]), 200).unwrap();
     let ob = outbox::open(&root);
-    assert!(ob.knows(b"AAA"), "a new message must not reuse a MID filed in a folder");
+    assert!(
+        ob.knows(b"AAA"),
+        "a new message must not reuse a MID filed in a folder"
+    );
     assert!(ob.knows(b"BBB"), "or one in Trash");
     let _ = std::fs::remove_dir_all(&root);
 }

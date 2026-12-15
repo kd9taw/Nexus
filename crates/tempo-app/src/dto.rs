@@ -5908,8 +5908,27 @@ pub struct WinlinkRow {
     /// journal row), which the UI renders as unknown. **It is never a fabricated value**: see
     /// `tempo_core::winlink::restore`.
     pub arrived_unix: Option<i64>,
-    /// Whether the message has an accountable arrival and has never been opened.
+    /// Whether the message is unread: the operator's last mark, or with none, an accountable
+    /// arrival never opened. Never true in the four outbound folders.
     pub unread: bool,
+    /// The folder's key, on a search hit across every folder; absent on a folder's own list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+/// One folder in the Mail screen's folder list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WinlinkFolder {
+    /// The key every folder command takes: a built-in folder's name, or `u-` and an id.
+    pub key: String,
+    /// The operator's name for one of their own folders; empty for a built-in one, which the
+    /// screen names in the operator's language.
+    pub name: String,
+    /// Messages in it.
+    pub total: usize,
+    /// Unread messages in it.
+    pub unread: usize,
 }
 
 /// One attachment, as the reader pane shows it. The payload is NOT carried — a Winlink message's

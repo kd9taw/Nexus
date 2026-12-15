@@ -81,7 +81,7 @@ pub struct MailboxState {
     /// MID → unix seconds this station received it. **A MID may be absent**; see the module
     /// header.
     pub arrived: BTreeMap<Vec<u8>, i64>,
-    /// MIDs with a `Received` row and no later `Read` row.
+    /// MIDs whose last `Read`/`Unread` row is `Unread`, or that have a `Received` row and neither.
     pub unread: BTreeSet<Vec<u8>>,
     /// What had to be repaired to produce this.
     pub repairs: Repairs,
@@ -113,7 +113,8 @@ pub fn restore(root: &Path) -> io::Result<MailboxState> {
 
     // 3 ── reconcile, both directions.
     let mut arrived: BTreeMap<Vec<u8>, i64> = BTreeMap::new();
-    let mut read_at: BTreeMap<Vec<u8>, i64> = BTreeMap::new();
+    // The last Read or Unread row per MID: `true` when it was a Read.
+    let mut last_mark: BTreeMap<Vec<u8>, bool> = BTreeMap::new();
     for ev in &replay.events {
         if !live.contains(ev.mid()) {
             repairs.journal_rows_without_blob += 1;
@@ -126,12 +127,14 @@ pub fn restore(root: &Path) -> io::Result<MailboxState> {
             Event::Received { mid, at } => {
                 arrived.entry(mid.clone()).or_insert(*at);
             }
-            // LAST read wins: read state is a latch, and the most recent statement is the true
-            // one.
-            Event::Read { mid, at } => {
-                read_at.insert(mid.clone(), *at);
+            // LAST mark wins: read state is a latch the operator can set either way, and the
+            // most recent statement is the true one. Same rule as `journal::compact`.
+            Event::Read { mid, .. } => {
+                last_mark.insert(mid.clone(), true);
             }
-            Event::Unread { .. } => {}
+            Event::Unread { mid, .. } => {
+                last_mark.insert(mid.clone(), false);
+            }
         }
     }
     repairs.blobs_without_journal = index
@@ -140,17 +143,25 @@ pub fn restore(root: &Path) -> io::Result<MailboxState> {
         .filter(|e| !arrived.contains_key(&e.mid))
         .count();
 
-    // Unread = has an arrival and has never been read.
+    // Unread = the operator's last mark says unread; with no mark at all, it has an arrival and
+    // has never been read. A message with no arrival is read by default (module header), but a
+    // mark the operator made is a statement, not a guess, so it counts.
     //
-    // Deliberately NOT `read_at < arrived`. A stale-read guard reads like prudence and is dead
-    // logic here: arrival is FIRST-wins, so the arrival in hand is the earliest one on file, and
+    // Deliberately NOT comparing a Read's time with the arrival. A stale-read guard reads like
+    // prudence and is dead logic here: arrival is FIRST-wins, so the arrival in hand is the
+    // earliest one on file, and
     // a `Read` row older than it would mean the operator read the message before it existed.
     // Adding the comparison left every test green under mutation, which is how it was found to
     // be unreachable rather than merely untested; an unreachable branch that looks like a safety
     // check is worse than its absence, because the next reader trusts it.
-    let unread: BTreeSet<Vec<u8>> = arrived
-        .keys()
-        .filter(|mid| !read_at.contains_key(*mid))
+    let unread: BTreeSet<Vec<u8>> = index
+        .entries
+        .iter()
+        .map(|e| &e.mid)
+        .filter(|mid| match last_mark.get(*mid) {
+            Some(read) => !read,
+            None => arrived.contains_key(*mid),
+        })
         .cloned()
         .collect();
 

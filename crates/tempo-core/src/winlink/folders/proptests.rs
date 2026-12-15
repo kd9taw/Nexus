@@ -2,12 +2,17 @@
 //! restart as either the action never begun or the action finished, and never anything in between:
 //! no message lost, none in two folders, none with its arrival or read state changed.
 //!
-//! Two mailboxes start alike. Each action runs whole on the first and with a crash after `k` disk
-//! effects on the second (`k` drawn per action, so every cut point is reached across the cases), then
-//! the second restarts: a recovery that may itself be cut short, then one that is not. The second
-//! must then match the first after the action, or match the first before it, in which case the
-//! operator does it again and it must match after. Folder ids are seeded alike on both sides, so
-//! "the same state" is plain equality.
+//! Two mailboxes start alike, and drawn actions run on both. On the first, each action runs whole
+//! under a budget it cannot exhaust, which counts its disk effects. Then, for EVERY cut point from
+//! before its first effect to before its last, a copy of the second is cut there and restarted: a
+//! recovery that may itself be cut short, then one that is not. The copy must then match the first
+//! after the action, or match it before, in which case the operator does it again and it must match
+//! after. The second then takes the action whole and the next one is drawn. Folder ids are seeded
+//! alike on both sides, so "the same state" is plain equality.
+//!
+//! Exhaustive on purpose: an earlier version drew the cut point from a fixed range, most of which lay
+//! past the end of a short action, and it let a log written after the effects through on one run in
+//! two. Every cut point of every drawn action is now tried.
 
 use super::*;
 use crate::winlink::journal::{self, Event};
@@ -199,7 +204,7 @@ fn run(f: &Folders, c: &Call) -> Result<(), FolderError> {
     match c {
         Call::Create(name, seed) => f.create(name, *seed).map(|_| ()),
         Call::Rename(u, name) => f.rename(u, name),
-        Call::Remove(u) => f.remove(u).map(|_| ()),
+        Call::Remove(u) => f.remove(u, now).map(|_| ()),
         Call::Move(from, to, mids) => f.move_to(from, to, mids, now).map(|_| ()),
         Call::Delete(from, mids) => f.delete(from, mids, now).map(|_| ()),
         Call::Purge(mids) => f.purge(mids).map(|_| ()),
@@ -227,64 +232,103 @@ fn the_injected_crash_fires_and_the_restart_finishes_the_action() {
     assert!(Folders::crashing_after(&root, 0)
         .delete(&Folder::Inbox, &all, 9_000)
         .is_err());
-    assert_eq!(snapshot(&root), before, "nothing happens before the first effect");
+    assert_eq!(
+        snapshot(&root),
+        before,
+        "nothing happens before the first effect"
+    );
     // Cut after the action is on record and one message has started moving.
     assert!(Folders::crashing_after(&root, 3)
         .delete(&Folder::Inbox, &all, 9_000)
         .is_err());
-    assert_ne!(snapshot(&root), before, "the cut action is half done on disk");
-    assert_eq!(open(&root).recover().unwrap(), 1, "the restart finishes one action");
+    // Read straight off the disk: `snapshot` lists, and listing finishes the action first.
+    let blob = |dir: &Path| dir.join(MESSAGES_DIR).join("IN0000.b2f").exists();
+    assert!(
+        blob(&root) && blob(&root.join(TRASH_DIR)),
+        "half done: in both folders"
+    );
+    assert!(root.join(ACTIONS_FILE).exists(), "and on record as begun");
+    assert_eq!(
+        open(&root).recover().unwrap(),
+        1,
+        "the restart finishes one action"
+    );
+    assert!(!root.join(ACTIONS_FILE).exists(), "and clears the record");
     let after = snapshot(&root);
     assert!(after[&Folder::Inbox.key()].1.is_empty());
     assert_eq!(after[&Folder::Trash.key()].1.len(), 3);
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_tree(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 48, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: 32, ..ProptestConfig::default() })]
 
     #[test]
     fn every_action_cut_short_at_any_point_replays_to_before_or_after(
         inbox in 1usize..6,
         read in proptest::collection::vec(any::<bool>(), 6),
-        acts in proptest::collection::vec((act(), 0usize..40, 0usize..40), 1..7),
+        acts in proptest::collection::vec((act(), 0usize..12), 1..6),
     ) {
         let whole = fresh("whole");
         let cut = fresh("cut");
+        let trial = fresh("trial");
         seed_mailbox(&whole, inbox, &read);
         seed_mailbox(&cut, inbox, &read);
         prop_assert_eq!(snapshot(&whole), snapshot(&cut));
 
-        for (n, (a, k, k2)) in acts.iter().enumerate() {
+        for (n, (a, k2)) in acts.iter().enumerate() {
             let call = resolve(&whole, a, n);
             let before = snapshot(&whole);
-            let refused_whole = run(&open(&whole), &call).is_err();
+            const BUDGET: usize = 1_000_000;
+            let counter = Folders::crashing_after(&whole, BUDGET);
+            let refused = run(&counter, &call).is_err();
+            let steps = BUDGET - counter.steps_left();
             let after = snapshot(&whole);
-            if refused_whole {
+            if refused {
                 prop_assert_eq!(&before, &after, "a refused action changed something: {:?}", call);
+                prop_assert_eq!(steps, 0, "a refused action touched the disk: {:?}", call);
                 prop_assert!(run(&open(&cut), &call).is_err(), "refused on one side only: {:?}", call);
                 continue;
             }
-            // The crash, then the restart: a recovery that may itself crash, then one that does not.
-            let crashed = run(&Folders::crashing_after(&cut, *k), &call).is_err();
-            if crashed {
-                let _ = Folders::crashing_after(&cut, *k2).recover();
-            }
-            open(&cut).recover().unwrap();
-            let now = snapshot(&cut);
-            if now != after {
-                prop_assert_eq!(
-                    &now, &before,
-                    "after a crash at step {} of {:?} the mailbox is neither before nor after", k, call
+            for k in 0..steps {
+                let _ = std::fs::remove_dir_all(&trial);
+                copy_tree(&cut, &trial);
+                prop_assert!(
+                    run(&Folders::crashing_after(&trial, k), &call).is_err(),
+                    "a cut at step {} of {} did not stop {:?}", k, steps, call
                 );
-                run(&open(&cut), &call).unwrap();
-                prop_assert_eq!(snapshot(&cut), after.clone(), "the retry of {:?}", call);
+                // The restart: a recovery cut short too, then one that is not.
+                let _ = Folders::crashing_after(&trial, *k2).recover();
+                open(&trial).recover().unwrap();
+                let now = snapshot(&trial);
+                if now != after {
+                    prop_assert_eq!(
+                        &now, &before,
+                        "after a crash at step {} of {} of {:?} the mailbox is neither before nor after",
+                        k, steps, call
+                    );
+                    run(&open(&trial), &call).unwrap();
+                    prop_assert_eq!(snapshot(&trial), after.clone(), "the retry of {:?}", call);
+                }
             }
-            if *k == 0 && before != after {
-                prop_assert!(crashed, "a crash before the first effect was not reported: {:?}", call);
-            }
+            run(&open(&cut), &call).unwrap();
+            prop_assert_eq!(snapshot(&cut), after.clone(), "{:?} whole", call);
         }
         let _ = std::fs::remove_dir_all(&whole);
         let _ = std::fs::remove_dir_all(&cut);
+        let _ = std::fs::remove_dir_all(&trial);
     }
 }
