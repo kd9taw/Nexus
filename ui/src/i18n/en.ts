@@ -17312,7 +17312,6 @@ export const EN = {
   'osn.step.what': 'The Open Spotting Network is an amateur radio research project, built from what operators decode and call on FT8 and FT4.',
   'osn.intro': 'The Open Spotting Network is an open amateur radio research and data project. It studies propagation, spotting activity and the chance that a call to a station ends in a contact, from what operators share. Nexus can take part.',
   'osn.step.join': 'Take part in the Open Spotting Network',
-  'osn.step.scores': 'What it gives you: beside each station on the Needed board, the station list and Band Activity, a score for the chance that calling it ends in a contact, so you can pick the stations you are likely to work. The scores are still being learned, so they appear as the network grows.',
   'osn.step.continue': 'Continue',
   // ⛔ What taking part sends, shown before anything is sent (shell/OsnStep.tsx OsnConsentPoints, on the step
   // and in Settings ▸ App ▸ Open Spotting Network). The network's guide requires every one of these points.
@@ -17324,7 +17323,6 @@ export const EN = {
   'osn.consent.address': 'The server sees your internet address, as any server does.',
   'osn.consent.notSent': 'Not sent: audio or your logbook. Nothing is sent during a contest.',
   'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ App ▸ Open Spotting Network.',
-  'osn.consent.stop.settings': 'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute; with both off, nothing is sent.',
   'osn.consent.full': 'Everything that is sent and kept, in full:',
   'osn.consent.removal': 'To have your records removed, write to hello@openspotting.org and name your callsign.',
   'osn.settings.legend': 'Open Spotting Network',
@@ -17356,9 +17354,7 @@ export const EN = {
   'osn.chip.title': 'Open Spotting Network score: an estimated {{pct}}% chance that a call to this station on this band ends in a contact.',
   'osn.credit.title': 'Where the Open Spotting Network’s scores come from, as its server names it.',
   // BAND FIGURES: what asking the network for them sends (consent text, approved word for word and held so
-  // by osn-figures-words.test.ts), and what the Conditions boxes and notices say. No screen draws these yet.
-  // `osn.step.scores.figures` and `osn.consent.stop.settings.figures` are the wording `osn.step.scores` and
-  // `osn.consent.stop.settings` take on once the figures can be used; today's two stay true until then.
+  // by osn-figures-words.test.ts), and what the Conditions boxes and notices say.
   'osn.step.figures.title': 'Open Spotting Network: band figures',
   'osn.step.figures.what': 'You take part in the Open Spotting Network. It now also publishes band figures, and Nexus can show them in Conditions: which bands are likely open from your area in the next hour, the DXCC entities being heard there, and where you may be heard.',
   'osn.step.figures.heading': 'What using them sends',

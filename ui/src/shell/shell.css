@@ -1050,6 +1050,12 @@
   margin: 0;
   flex: none;
 }
+/* The band figures page's last sentence, under its box in the foot: read there at every scroll position. */
+.shell-osn-unticked {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-body);
+  color: var(--text);
+}
 .shell-osn p.shell-osn-change {
   color: var(--text-dim);
 }

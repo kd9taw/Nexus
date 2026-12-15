@@ -14,9 +14,13 @@
 //     result read back from the station.
 //   · THE COUNT is a plain running total of the records the server has accepted: there is no limit.
 //   · THE CREDIT LINE IS THE REPLY'S OWN TEXT, never a copy in the code.
-//   · WHAT IS SENT IS ON SCREEN ABOVE THE SWITCHES, always open (`OsnConsentPoints`, the seven points the
-//     network's guide requires), and turning either switch on records that it was seen (`consented`):
+//   · WHAT IS SENT IS ON SCREEN ABOVE THE SWITCHES, always open (`OsnConsentPoints`, the points the
+//     network's guide requires and what the band figures ask), and turning either switch on records that it was seen (`consented`):
 //     until a screen like this one was answered, the station sends nothing whatever the switches say.
+//   · THE BAND FIGURES HAVE NO SWITCH: a line says whether they are in use, which takes one of the two
+//     switches and the operator's yes. That yes is given here by "Use the band figures", or by turning a
+//     switch on while BOTH were off (a fresh start, under the full text). A switch turned on beside the
+//     other does not give it. While they are in use, their notices can be turned off.
 //   · SET AT THE STATION ONLY: from a computer driving the station both switches are read-only and say
 //     so. Taking part is consent given at the shack, and a save from afar keeps the shack's switches.
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
@@ -95,7 +99,12 @@ export function OsnSettingsSection({ value, onChange, onOpenStation, locked = fa
     setFailed(false)
     deleteOsnUnsent().then(setView, () => setFailed(true))
   }
-  const toggle = (key: keyof OsnSwitches, label: string, hint: string) => (
+  const eitherOn = osn.takePart || osn.showScores
+  const inUse = eitherOn && osn.figures === true
+  // Turned on here, with what is sent on screen above it: the operator has seen it (consented).
+  const flip = (key: 'takePart' | 'showScores'): OsnSwitches =>
+    osn[key] ? { ...osn, [key]: false } : { ...osn, [key]: true, consented: true, ...(eitherOn ? {} : { figures: true }) }
+  const toggle = (on: boolean, next: OsnSwitches, label: string, hint: string) => (
     <div className="settings-field">
       <label className="settings-toggle">
         <span className="settings-label">{label}</span>
@@ -104,10 +113,9 @@ export function OsnSettingsSection({ value, onChange, onOpenStation, locked = fa
           data-setting="osn"
           type="button"
           role="switch"
-          aria-checked={osn[key]}
-          className={`toggle${osn[key] ? ' on' : ''}`}
-          // Turned on here, with what is sent on screen above it: the operator has seen it (consented).
-          onClick={() => onChange(osn[key] ? { ...osn, [key]: false } : { ...osn, [key]: true, consented: true })}
+          aria-checked={on}
+          className={`toggle${on ? ' on' : ''}`}
+          onClick={() => onChange(next)}
         >
           <span className="toggle-knob" />
         </button>
@@ -121,14 +129,35 @@ export function OsnSettingsSection({ value, onChange, onOpenStation, locked = fa
     <div className="settings-grid osn-settings">
       <p className="settings-hint">{t('osn.intro')}</p>
       <OsnConsentPoints on="settings" />
-      {toggle('takePart', t('osn.settings.takePart.label'), t('osn.settings.takePart.short'))}
-      {toggle('showScores', t('osn.settings.showScores.label'), t('osn.settings.showScores.short'))}
+      {toggle(osn.takePart, flip('takePart'), t('osn.settings.takePart.label'), t('osn.settings.takePart.short'))}
+      {toggle(osn.showScores, flip('showScores'), t('osn.settings.showScores.label'), t('osn.settings.showScores.short'))}
+      <div className="settings-field">
+        <span className="settings-hint">
+          {!eitherOn ? t('osn.settings.figures.needsSwitch') : inUse ? t('osn.settings.figures.on') : t('osn.settings.figures.off')}
+        </span>
+        {eitherOn && !inUse && (
+          <div>
+            <button type="button" className="settings-test-btn" data-setting="osn" disabled={locked} onClick={() => onChange({ ...osn, figures: true })}>
+              {t('osn.settings.figures.use')}
+            </button>
+          </div>
+        )}
+        {eitherOn && setAtStation}
+      </div>
+      {inUse &&
+        toggle(
+          osn.notices !== false,
+          { ...osn, notices: osn.notices === false },
+          t('osn.settings.notices.label'),
+          t('osn.settings.notices.hint'),
+        )}
       {/* Everything each switch sends and the server keeps, in full: one click away, so the section
           stays a screen long (the App tab's length is held by the settings probe). */}
       <details className="osn-details">
         <summary>{t('osn.settings.details')}</summary>
         <p className="settings-hint">{t('osn.settings.takePart.hint')}</p>
         <p className="settings-hint">{t('osn.settings.showScores.hint')}</p>
+        <p className="settings-hint">{t('osn.settings.figures.hint')}</p>
         <p className="settings-hint">{t('osn.settings.counts')}</p>
         <p className="settings-hint">{t('osn.settings.marker')}</p>
         <p className="settings-hint">{t('osn.settings.limit')}</p>

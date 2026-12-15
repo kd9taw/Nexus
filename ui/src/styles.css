@@ -1726,7 +1726,7 @@ button.nb-chip:hover {
   text-overflow: ellipsis;
 }
 /* What taking part sends (shell/OsnStep.tsx OsnConsentPoints), on the welcome's step and in Settings ▸
-   Open Spotting Network: a heading and seven plain points, always open, the whole width of its section. */
+   Open Spotting Network: a heading and its plain points, always open, the whole width of its section. */
 .osn-consent {
   grid-column: 1 / -1;
   margin-top: var(--space-2);

@@ -19,26 +19,47 @@
 //     button), nothing is turned on, and it is marked as answered. Its stored settings stay off as
 //     they ship, so an install that never sees it (a settings reset, the Remote page) is not in.
 //   · A store that cannot be read or written counts as answered: never nag.
+//
+// THE BAND FIGURES PAGE is the same for an operator ALREADY TAKING PART, whose earlier yes was given to a
+// text that did not name the figures: that yes never counts as this one. It is offered where the network
+// was agreed to, a switch is on and the figures are not in use (`askForFigures`), once per install by a
+// mark of its own, and with the step's manners above. It comes alone: not in a launch where the step was
+// answered, which named the figures itself. Its yes sets `figures` and nothing else; every other way off
+// the page changes nothing and marks it seen.
+import type { OsnSettings } from '../types'
+
 const SEEN_KEY = 'nexus.shell.osnSeen'
+const FIGURES_SEEN_KEY = 'nexus.shell.osnFiguresSeen'
 
 /** The yes: BOTH settings on, "Share how my calls end" and "Show scores" (one box covers both), and the
- *  consent the station waits for before it sends anything: this step showed what is sent. */
-export const OSN_JOIN = { osn: { takePart: true, showScores: true, consented: true } } as const
+ *  consent the station waits for before it sends anything: this step showed what is sent, the band
+ *  figures' requests included. */
+export const OSN_JOIN = { osn: { takePart: true, showScores: true, consented: true, figures: true } } as const
 
-export function readOsnSeen(): boolean {
+function readMark(key: string): boolean {
   try {
-    return localStorage.getItem(SEEN_KEY) === '1'
+    return localStorage.getItem(key) === '1'
   } catch {
     return true
   }
 }
 
-export function markOsnSeen(): void {
+function writeMark(key: string): void {
   try {
-    localStorage.setItem(SEEN_KEY, '1')
+    localStorage.setItem(key, '1')
   } catch {
     /* storage blocked: Settings still has the section */
   }
+}
+
+export const readOsnSeen = (): boolean => readMark(SEEN_KEY)
+export const markOsnSeen = (): void => writeMark(SEEN_KEY)
+export const readOsnFiguresSeen = (): boolean => readMark(FIGURES_SEEN_KEY)
+export const markOsnFiguresSeen = (): void => writeMark(FIGURES_SEEN_KEY)
+
+/** Whether the band figures page concerns this station: it takes part, and the figures are not in use. */
+export function askForFigures(osn: OsnSettings | undefined): boolean {
+  return osn?.consented === true && (osn.takePart || osn.showScores) && osn.figures !== true
 }
 
 /** A callsign and a locator of at least four characters, as the network needs them (the station's
@@ -49,7 +70,7 @@ export function osnIdentified(call: string | undefined, grid: string | undefined
   return /^[A-Z0-9/]{3,11}$/i.test(c) && /[A-Z]/i.test(c) && /\d/.test(c) && /^[A-R]{2}\d{2}/i.test(g)
 }
 
-/** Whether to show the step by itself now. `held`: something of the first run is still on screen (the
+/** Whether to show the step, or the band figures page, by itself now. `held`: something of the first run is still on screen (the
  *  setup wizard, the guide or the walk-through it opened), or Settings is open. */
 export function shouldOfferOsnStep(s: { seen: boolean; identified: boolean; contestRunning: boolean; onAir: boolean; held: boolean }): boolean {
   return !s.seen && s.identified && !s.contestRunning && !s.onAir && !s.held

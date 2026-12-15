@@ -23,7 +23,7 @@ import { GlobalBar, SectionRow, type ShellTx } from './ShellBars'
 import { SideStage } from './SideStage'
 import { Welcome, type WelcomeChange } from './Welcome'
 import { markWelcomeSeen, readWelcomeState, shouldOfferWelcome } from './welcomeRule'
-import { markOsnSeen, osnIdentified, readOsnSeen, shouldOfferOsnStep } from './osnRule'
+import { markOsnFiguresSeen, markOsnSeen, osnIdentified, readOsnFiguresSeen, readOsnSeen, shouldOfferOsnStep } from './osnRule'
 
 /** What App hands the welcome screen (Welcome.tsx): what changed on this computer at this launch, and
  *  the ways on that are App's to open. */
@@ -40,6 +40,10 @@ export interface WelcomeHere {
     /** Something of the first run is on screen (the setup wizard, its guide or walk-through), or
      *  Settings is open (Finish may open it): the step waits for it to close. */
     held: boolean
+    /** The band figures page, for an operator already taking part. `due`: it concerns this station
+     *  (`askForFigures`), null while the settings are not read yet. `onUse`: the figures on and nothing
+     *  else, called only for a Continue with the box ticked. */
+    figures?: { due: boolean | null; onUse: () => void }
   }
 }
 
@@ -79,7 +83,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // THE WELCOME SCREEN (welcomeRule.ts): by itself once, at launch, for an operator who used Nexus
   // before this layout; never over a running contest or a transmission (it waits for the next launch).
   // From Help at any time. `auto` is "opened by itself": only that one is taken away by operating.
-  const [shown, setShown] = useState<'auto' | 'help' | 'osn' | null>(null)
+  const [shown, setShown] = useState<'auto' | 'help' | 'osn' | 'figures' | null>(null)
   const [asked, setAsked] = useState(false)
   const ready = c != null
   const contestRunning = c?.mode === 'fieldDay'
@@ -92,7 +96,15 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   const [osnTried, setOsnTried] = useState(false)
   // Only on an install whose setup is done (the wizard's mark, read now: it is written when a new
   // install's wizard closes, at this very launch), so an install still being set up is never asked.
-  const osnDue = welcome?.osn != null && !osnSeen && readWelcomeState().usedBefore && osnIdentified(c?.mycall, c?.mygrid)
+  const osnReady = readWelcomeState().usedBefore && osnIdentified(c?.mycall, c?.mygrid)
+  const osnDue = welcome?.osn != null && !osnSeen && osnReady
+  // THE BAND FIGURES PAGE (osnRule.ts): for an operator who answered the step before this launch.
+  const [osnSeenBefore] = useState(osnSeen)
+  const [figuresSeen, setFiguresSeen] = useState(readOsnFiguresSeen)
+  const [figuresTried, setFiguresTried] = useState(false)
+  const figures = welcome?.osn?.figures
+  const figuresMay = figures != null && osnSeenBefore && !figuresSeen && !figuresTried && osnReady
+  const figuresDue = figuresMay && figures.due === true
   useEffect(() => {
     if (!ready || asked) return
     // Never by itself on a computer driving another station (the Remote page among them): what it
@@ -117,7 +129,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // nobody asked for must not stand over a transmission or a running contest, and the next launch
   // offers it again. Opened from Help it stays, over Stop TX until it is closed (Esc closes it).
   useEffect(() => {
-    if (!(shown === 'auto' || shown === 'osn') || !(contestRunning || onAir)) return
+    if (shown == null || shown === 'help' || !(contestRunning || onAir)) return
     setShown(null)
     if (shown === 'auto') onWelcomeClose?.('taken')
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,15 +147,30 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     setOsnPage('only')
     setShown('osn')
   }, [asked, shown, osnTried, osnDue, contestRunning, onAir, osnHeld])
+  // The band figures page, decided once the same way.
+  useEffect(() => {
+    if (!asked || shown != null || osnHeld || !figuresDue || drivesAnotherStation()) return
+    setFiguresTried(true)
+    if (!shouldOfferOsnStep({ seen: false, identified: true, contestRunning, onAir, held: false })) return
+    setShown('figures')
+  }, [asked, shown, figuresDue, contestRunning, onAir, osnHeld])
   // QUIET once the welcome is decided and nothing of it is up or still to come: the step, while it is
-  // due and not yet tried at this launch (held by the first run or Settings, it is still to come).
-  const launchQuiet = asked && shown == null && !(osnDue && !osnTried && !drivesAnotherStation())
+  // due and not yet tried at this launch (held by the first run or Settings, it is still to come), and the
+  // band figures page the same, or while the settings that decide it are unread.
+  const toCome = (osnDue && !osnTried) || (figuresMay && figures.due !== false)
+  const launchQuiet = asked && shown == null && !(toCome && !drivesAnotherStation())
   useEffect(() => {
     onLaunchQuiet?.(launchQuiet)
     // Told when it changes; the callback is App's setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launchQuiet])
   const answerOsn = (join: boolean) => {
+    if (shown === 'figures') {
+      markOsnFiguresSeen()
+      setFiguresSeen(true)
+      if (join) figures?.onUse()
+      return
+    }
     markOsnSeen()
     setOsnSeen(true)
     if (join) welcome?.osn?.onJoin()
@@ -156,8 +183,9 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   }
   const closeWelcome = () => {
     if (shown == null) return
-    // The step alone is not the welcome: closing it marks only the step (answerOsn has).
-    if (shown !== 'osn') markWelcomeSeen()
+    // The step alone, or the band figures page, is not the welcome: closing it marks only itself
+    // (answerOsn has).
+    if (shown === 'auto' || shown === 'help') markWelcomeSeen()
     setShown(null)
     if (shown === 'auto') onWelcomeClose?.('closed')
   }
@@ -185,7 +213,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
         onOpenGuide={() => c?.onOpenGuide()}
         onOpenWalk={c?.onOpenWalk}
         onOpenReport={c?.onOpenReport}
-        osn={shown == null ? null : osnPage}
+        osn={shown == null ? null : shown === 'figures' ? 'figures' : osnPage}
         onOsnAnswer={answerOsn}
       />
     </div>
