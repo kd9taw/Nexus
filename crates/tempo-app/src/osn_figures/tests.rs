@@ -1,0 +1,1170 @@
+//! The band figures' rules against a stand-in getter and a clock the test sets. The replies are
+//! `tests/fixtures/osn/figures.json`, written by hand from the published shapes.
+
+use super::*;
+use crate::settings::OsnSettings;
+use serde_json::json;
+use std::cell::RefCell;
+
+/// The `asOf` of every fixture reply: a quarter hour and a whole hour.
+const T: u64 = 1_797_300_000;
+
+fn fixture() -> Value {
+    serde_json::from_str(include_str!("../../tests/fixtures/osn/figures.json"))
+        .expect("the fixture is JSON")
+}
+
+fn key(route: Route) -> &'static str {
+    match route {
+        Route::Bands => "bands",
+        Route::Dxcc => "dxcc",
+        Route::Reach => "reach",
+    }
+}
+
+const ROUTES: [Route; 3] = [Route::Bands, Route::Dxcc, Route::Reach];
+
+fn fixture_reply(route: Route) -> Value {
+    fixture()[key(route)]["reply"].clone()
+}
+
+/// A station taking part, with the band figures' text accepted. Notices off, so that only a box
+/// asks, unless a test turns them on.
+fn station() -> Settings {
+    Settings {
+        mycall: "W9XYZ".into(),
+        mygrid: "EN52wa".into(),
+        band: "20m".into(),
+        osn: OsnSettings {
+            take_part: true,
+            show_scores: false,
+            consented: true,
+            figures: true,
+            notices: false,
+            watch_fields: None,
+        },
+        ..Default::default()
+    }
+}
+
+fn with(f: impl FnOnce(&mut Settings)) -> Context {
+    let mut s = station();
+    f(&mut s);
+    Context::from_settings(&s, false)
+}
+
+fn figures(ctx: Context) -> Figures {
+    let mut f = Figures::new(|_| 0);
+    f.configure(ctx);
+    f
+}
+
+fn look(f: &mut Figures, route: Route, now: u64) -> View {
+    f.read(route, Some("20m"), now)
+}
+
+fn ok(body: &Value) -> Result<Reply, String> {
+    status(200, &body.to_string(), None)
+}
+
+fn status(status: u16, body: &str, retry_after: Option<u64>) -> Result<Reply, String> {
+    Ok(Reply {
+        status,
+        body: body.to_string(),
+        retry_after,
+    })
+}
+
+/// Looks at the box, makes the request that is due and answers it.
+fn answer(f: &mut Figures, route: Route, now: u64, result: Result<Reply, String>) {
+    look(f, route, now);
+    let r = f.next_request(now).expect("a request is due");
+    assert_eq!(r.route, route);
+    f.done(&r, now, result);
+}
+
+/// The first second from `from` on at which a request is made, the box being looked at throughout.
+fn next_at(f: &mut Figures, route: Route, from: u64) -> u64 {
+    (from..from + 3 * 3600)
+        .find(|now| {
+            look(f, route, *now);
+            f.next_request(*now).is_some()
+        })
+        .expect("a request within three hours")
+}
+
+// ---- the gate ----
+
+type Change = fn(&mut Settings);
+
+/// Every case in which nothing may be asked, and what the boxes are told in it.
+const OFF_CASES: [(&str, Gate, bool, Change); 12] = [
+    ("both switches off", Gate::Off, false, |s| {
+        s.osn.take_part = false;
+    }),
+    ("not consented", Gate::Off, false, |s| {
+        s.osn.consented = false;
+    }),
+    ("the text not accepted", Gate::NotInUse, false, |s| {
+        s.osn.figures = false;
+    }),
+    ("not accepted, in a contest", Gate::NotInUse, true, |s| {
+        s.osn.figures = false;
+    }),
+    ("a contest session", Gate::Paused, true, |_| {}),
+    ("Field Day", Gate::Paused, false, |s| s.fd_active = true),
+    ("Unassisted", Gate::Paused, false, |s| {
+        s.unassisted_mode = true;
+    }),
+    ("no callsign", Gate::Off, false, |s| s.mycall.clear()),
+    ("no locator", Gate::Off, false, |s| s.mygrid.clear()),
+    ("a two-letter locator", Gate::Off, false, |s| {
+        s.mygrid = "EN".into();
+    }),
+    ("not a locator", Gate::Off, false, |s| {
+        s.mygrid = "5N52".into();
+    }),
+    ("a fresh install", Gate::Off, false, |s| {
+        *s = Settings::default();
+    }),
+];
+
+/// ⛔ No request is built in any off case, with every box looked at and the notices on, at any
+/// time, and nothing reaches the getter. CONTROL: the same station with nothing in the way asks
+/// for all three.
+#[test]
+fn no_request_is_built_in_any_off_case() {
+    let asked = |change: Change, contest: bool| {
+        let mut s = station();
+        s.osn.notices = true;
+        change(&mut s);
+        let mut f = figures(Context::from_settings(&s, contest));
+        let gate = f.state().gate;
+        let getter = Canned::default();
+        let m = Mutex::new(f);
+        for now in (T..T + 7200).step_by(30) {
+            for route in ROUTES {
+                let view = look(&mut lock(&m), route, now);
+                assert_eq!(view.gate, gate);
+                if gate != Gate::On {
+                    assert_eq!(
+                        (view.phase, view.reply, view.why),
+                        (Phase::None, None, None)
+                    );
+                }
+            }
+            pass(&m, &getter, "http://unused", || now);
+        }
+        f = m.into_inner().unwrap();
+        assert!(f.in_flight.is_none());
+        (gate, getter.asked.into_inner())
+    };
+    for (name, gate, contest, change) in OFF_CASES {
+        assert_eq!(asked(change, contest), (gate, vec![]), "{name}");
+    }
+    let (gate, urls) = asked(|_| {}, false);
+    assert_eq!(gate, Gate::On, "CONTROL");
+    for part in ["/v0/bands/now", "/v0/dxcc/next", "/v0/reach"] {
+        assert!(urls.iter().any(|u| u.contains(part)), "CONTROL: {part}");
+    }
+    // CONTROL: either switch is taking part.
+    let (gate, urls) = asked(
+        |s| {
+            s.osn.take_part = false;
+            s.osn.show_scores = true;
+        },
+        false,
+    );
+    assert!(gate == Gate::On && !urls.is_empty(), "CONTROL: show scores");
+}
+
+/// The gate shutting drops what is held, an answer on its way included; opening again never asks
+/// sooner than the figures change, and a held figure from before is not shown.
+#[test]
+fn the_gate_shutting_drops_everything_and_opening_it_brings_no_request_forward() {
+    for (name, _, contest, change) in OFF_CASES {
+        let shut = || {
+            let mut s = station();
+            change(&mut s);
+            Context::from_settings(&s, contest)
+        };
+        let mut f = figures(with(|_| {}));
+        answer(
+            &mut f,
+            Route::Bands,
+            T + 100,
+            ok(&fixture_reply(Route::Bands)),
+        );
+        assert_eq!(
+            look(&mut f, Route::Bands, T + 101).phase,
+            Phase::Current,
+            "CONTROL"
+        );
+        look(&mut f, Route::Reach, T + 101);
+        let flying = f.next_request(T + 101).expect("reach is due");
+        f.configure(shut());
+        f.done(&flying, T + 102, ok(&fixture_reply(Route::Reach)));
+        assert!(f.held.is_empty(), "{name}");
+        assert_eq!(look(&mut f, Route::Bands, T + 103).reply, None, "{name}");
+        f.configure(with(|_| {}));
+        for route in [Route::Bands, Route::Reach] {
+            assert_eq!(look(&mut f, route, T + 104).reply, None, "{name}");
+        }
+        assert_eq!(next_at(&mut f, Route::Bands, T + 104), T + 960, "{name}");
+    }
+}
+
+/// A file without the key reads as not accepted, whatever it says of the network, and an earlier
+/// yes to the network never sets it. A file that has it keeps it.
+#[test]
+fn an_earlier_yes_never_accepts_the_band_figures() {
+    let dir = std::env::temp_dir().join(format!("nexus-osn-figures-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
+    let load = |osn: Value| {
+        let mut v = serde_json::to_value(station()).unwrap();
+        v["osn"] = osn;
+        std::fs::write(&path, v.to_string()).unwrap();
+        Settings::load(&path)
+    };
+    // As the version before this one wrote it, and as the one before the consent screen did.
+    for osn in [
+        json!({"takePart": true, "showScores": true, "consented": true}),
+        json!({"takePart": true, "showScores": true}),
+    ] {
+        let s = load(osn);
+        assert!(s.osn_switches(false).any(), "CONTROL: the earlier yes");
+        assert!(!s.osn.figures);
+        assert!(s.osn.notices, "the notices are on once the figures are");
+        assert_eq!(s.osn.watch_fields, None);
+        assert_eq!(s.osn_figures(false), Gate::NotInUse);
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).osn_figures(false), Gate::NotInUse);
+    }
+    // No build that knew of the figures wrote a file with no consent key.
+    let s = load(json!({"takePart": true, "showScores": true, "figures": true}));
+    assert_eq!(s.osn_figures(false), Gate::NotInUse);
+    let s = load(
+        json!({"takePart": true, "showScores": false, "consented": true, "figures": true,
+               "notices": false, "watchFields": ["JO", "PM"]}),
+    );
+    assert_eq!(s.osn_figures(false), Gate::On, "CONTROL: accepted");
+    assert!(!s.osn.notices);
+    assert_eq!(
+        s.osn.watch_fields,
+        Some(vec!["JO".to_string(), "PM".to_string()])
+    );
+    s.save(&path).unwrap();
+    assert_eq!(Settings::load(&path).osn, s.osn, "kept by a save");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A wrong watch list costs its wrong entries, never the settings around it.
+#[test]
+fn a_wrong_watch_list_is_read_leniently() {
+    let read = |list: Value| {
+        let mut v = serde_json::to_value(station()).unwrap();
+        v["osn"]["watchFields"] = list;
+        let s: Settings = serde_json::from_value(v).unwrap();
+        assert!(s.osn.figures);
+        s.osn.watch_fields
+    };
+    assert_eq!(read(Value::Null), None);
+    assert_eq!(read(json!("JO")), None);
+    assert_eq!(read(json!([])), Some(vec![]), "the operator's empty list");
+    assert_eq!(
+        read(json!(["jo", "JO", "ZZ", "J", "JO52", 7, "PM"])),
+        Some(vec!["JO".to_string(), "PM".to_string()])
+    );
+}
+
+// ---- what is sent ----
+
+/// ⛔ Every request, for every band, carries the fixture's parameters and nothing else: the two
+/// letters and, for reach, a small-letter band. No callsign, no locator digit, no `offset`.
+#[test]
+fn a_request_carries_the_field_and_for_reach_the_band_and_nothing_else() {
+    let fx = fixture();
+    let names: Vec<&str> = fx["bandNames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b.as_str().unwrap())
+        .collect();
+    assert_eq!(names, BANDS);
+    let mut seen = 0;
+    for route in ROUTES {
+        for band in BANDS {
+            let mut f = figures(with(|s| s.mygrid = "en52WA".into()));
+            // A box may name the band in either case; the server takes small letters alone.
+            f.read(route, Some(&format!(" {} ", band.to_uppercase())), T);
+            let r = f.next_request(T).expect("a request");
+            let (path, query) = r.path.split_once('?').unwrap();
+            assert_eq!(path, fx[key(route)]["path"]);
+            let sent: Vec<(&str, &str)> = query
+                .split('&')
+                .map(|p| p.split_once('=').unwrap())
+                .collect();
+            let keys: Vec<&str> = sent.iter().map(|(k, _)| *k).collect();
+            assert_eq!(json!(keys), fx[key(route)]["params"]);
+            assert_eq!(sent[0].1, "EN");
+            if route == Route::Reach {
+                assert_eq!(sent[1].1, band);
+            }
+            assert!(!r.path.to_uppercase().contains("W9XYZ") && !r.path.contains("52"));
+            assert!(!r.path.contains("offset"));
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 33);
+}
+
+#[test]
+fn a_band_without_figures_or_a_locator_past_r_asks_nothing() {
+    for band in [
+        None,
+        Some(""),
+        Some("2m"),
+        Some("630m"),
+        Some("20m&offset=3"),
+    ] {
+        let mut f = figures(with(|_| {}));
+        assert_eq!(f.read(Route::Reach, band, T).phase, Phase::None);
+        assert_eq!(f.next_request(T), None, "{band:?}");
+    }
+    let mut f = figures(with(|s| s.mygrid = "ZZ52".into()));
+    for route in ROUTES {
+        look(&mut f, route, T);
+    }
+    assert_eq!(f.next_request(T), None);
+}
+
+/// A route is asked for while a box reads it, and 90 seconds after; with the notices on,
+/// `bands/now` is asked for with no box at all. Reach is asked for the band read, no other.
+#[test]
+fn only_what_is_in_use_is_asked_for() {
+    let mut f = figures(with(|_| {}));
+    assert_eq!(f.next_request(T), None, "no box, no notices");
+    for route in ROUTES {
+        look(&mut f, route, T);
+        assert_eq!(f.next_request(T + 90), None, "{route:?} 90 s later");
+        look(&mut f, route, T);
+        let r = f.next_request(T + 89).expect("CONTROL: 89 s later");
+        assert_eq!(r.route, route);
+        f.done(&r, T + 89, ok(&fixture_reply(route)));
+        assert_eq!(f.next_request(T + 89), None, "{route:?}: that route alone");
+    }
+    let mut f = figures(with(|s| s.osn.notices = true));
+    let r = f.next_request(T).expect("the notices ask");
+    assert_eq!(r.route, Route::Bands);
+    f.done(&r, T, ok(&fixture_reply(Route::Bands)));
+    assert_eq!(f.next_request(T + 1), None, "and for nothing else");
+}
+
+#[test]
+fn one_request_at_a_time_and_each_band_of_reach_keeps_its_own_reply() {
+    let mut f = figures(with(|_| {}));
+    look(&mut f, Route::Bands, T);
+    look(&mut f, Route::Reach, T);
+    let first = f.next_request(T).unwrap();
+    assert_eq!(f.next_request(T), None, "one in flight");
+    f.done(&first, T, ok(&fixture_reply(Route::Bands)));
+    let reach = f.next_request(T).unwrap();
+    f.done(&reach, T, ok(&fixture_reply(Route::Reach)));
+    // A band change asks at once for the new band, and switching back asks nothing.
+    f.read(Route::Reach, Some("15m"), T + 10);
+    let other = f.next_request(T + 10).expect("the new band");
+    assert!(other.path.ends_with("band=15m"));
+    let mut body = fixture_reply(Route::Reach);
+    body["band"] = json!("15m");
+    f.done(&other, T + 10, ok(&body));
+    assert_eq!(
+        look(&mut f, Route::Reach, T + 20).reply,
+        Some(fixture_reply(Route::Reach))
+    );
+    assert_eq!(f.read(Route::Reach, Some("15m"), T + 20).reply, Some(body));
+    assert_eq!(f.next_request(T + 20), None);
+}
+
+// ---- the pace ----
+
+#[test]
+fn the_pace_table_is_the_servers() {
+    let fx = fixture();
+    for route in ROUTES {
+        assert_eq!(json!(route.pace().period_s), fx[key(route)]["periodS"]);
+        assert_eq!(json!(route.pace().too_old_s), fx[key(route)]["goneAtS"]);
+        let r = fixture_reply(route);
+        let span = r["nextAsOf"].as_u64().unwrap() - r["asOf"].as_u64().unwrap();
+        assert_eq!(span, route.pace().period_s);
+    }
+}
+
+/// The next request follows the reply's `nextAsOf`, never sooner and not later for anything a
+/// cache says: 14400 seconds on a good reply changes nothing. (The cache header itself has no way
+/// in: a [`Reply`] has these three fields.)
+#[test]
+fn the_next_request_follows_next_as_of_and_no_cache_header() {
+    for (route, settle, spread) in [
+        (Route::Bands, 60, 20),
+        (Route::Reach, 60, 20),
+        (Route::Dxcc, 600, 60),
+    ] {
+        let body = fixture_reply(route);
+        let next = body["nextAsOf"].as_u64().unwrap();
+        let (least, most): (fn(u64) -> u64, fn(u64) -> u64) = (|_| 0, |max| max);
+        for (draw, late) in [(least, 0), (most, spread)] {
+            let mut f = Figures::new(draw);
+            f.configure(with(|_| {}));
+            let reply = Reply {
+                status: 200,
+                body: body.to_string(),
+                retry_after: Some(14_400),
+            };
+            answer(&mut f, route, T + 120, Ok(reply));
+            assert_eq!(
+                next_at(&mut f, route, T + 121),
+                next + settle + late,
+                "{route:?}"
+            );
+        }
+    }
+    let drawn: Vec<u64> = (0..200).map(|_| random_up_to(20)).collect();
+    assert!(drawn.iter().all(|d| *d <= 20), "{drawn:?}");
+    assert!(drawn.iter().any(|d| *d != drawn[0]), "drawn, not fixed");
+}
+
+/// The waits after each of `n` answers the same, each request being made as soon as it may.
+fn waits(route: Route, n: usize, answer: impl Fn(u64) -> Result<Reply, String>) -> Vec<u64> {
+    let mut f = figures(with(|_| {}));
+    let mut now = T + 1000;
+    look(&mut f, route, now);
+    let mut r = f.next_request(now).unwrap();
+    (0..n)
+        .map(|_| {
+            f.done(&r, now, answer(now));
+            let from = now;
+            now = (from..)
+                .find(|t| {
+                    look(&mut f, route, *t);
+                    f.next_request(*t).is_some_and(|next| {
+                        r = next;
+                        true
+                    })
+                })
+                .unwrap();
+            now - from
+        })
+        .collect()
+}
+
+/// 60 seconds, doubling to 15 minutes: no reply, a 503, a 429 and any other failure, and a reply
+/// whose successor was already due. A `Retry-After` on a 429 or 503 is never undercut, and is
+/// capped; on anything else it is not read.
+#[test]
+fn failures_and_late_figures_back_off_and_retry_after_is_followed() {
+    let doubling = vec![60, 120, 240, 480, 900, 900];
+    for route in ROUTES {
+        assert_eq!(waits(route, 6, |_| Err("no network".into())), doubling);
+        for code in [429, 503, 500, 404, 302] {
+            assert_eq!(
+                waits(route, 6, |_| status(code, "", None)),
+                doubling,
+                "{code}"
+            );
+        }
+        for code in [429, 503] {
+            let asked = waits(route, 6, |_| status(code, "", Some(300)));
+            assert_eq!(asked, [300, 300, 300, 480, 900, 900], "{code}");
+            assert_eq!(waits(route, 1, |_| status(code, "", Some(90_000))), [3600]);
+        }
+        assert_eq!(waits(route, 1, |_| status(500, "", Some(300))), [60]);
+        // Figures whose next set was due an hour ago.
+        let mut old = fixture_reply(route);
+        old["asOf"] = json!(T - 7200);
+        old["nextAsOf"] = json!(T - 3600);
+        assert_eq!(waits(route, 6, |_| ok(&old)), doubling, "{route:?}");
+    }
+}
+
+/// A success ends the back-off: the next failure waits a minute again, and so does the next reply
+/// that is late.
+#[test]
+fn a_success_ends_the_back_off() {
+    let mut f = figures(with(|_| {}));
+    answer(&mut f, Route::Bands, T, Err("down".into()));
+    answer(&mut f, Route::Bands, T + 60, Err("down".into()));
+    answer(
+        &mut f,
+        Route::Bands,
+        T + 180,
+        ok(&fixture_reply(Route::Bands)),
+    );
+    // Due at nextAsOf + 60; twice still the old figures, then the new ones.
+    answer(
+        &mut f,
+        Route::Bands,
+        T + 960,
+        ok(&fixture_reply(Route::Bands)),
+    );
+    answer(
+        &mut f,
+        Route::Bands,
+        T + 1020,
+        ok(&fixture_reply(Route::Bands)),
+    );
+    assert_eq!(next_at(&mut f, Route::Bands, T + 1021), T + 1140);
+    f.in_flight = None;
+    let mut newer = fixture_reply(Route::Bands);
+    newer["asOf"] = json!(T + 900);
+    newer["nextAsOf"] = json!(T + 1800);
+    answer(&mut f, Route::Bands, T + 1140, ok(&newer));
+    answer(&mut f, Route::Bands, T + 1860, ok(&newer));
+    answer(&mut f, Route::Bands, T + 1920, Err("down".into()));
+    assert_eq!(next_at(&mut f, Route::Bands, T + 1921), T + 1980);
+}
+
+/// A 429 holds all three routes; a 503 holds its own.
+#[test]
+fn a_429_holds_every_route_and_a_503_its_own() {
+    for (code, others_wait) in [(429, true), (503, false)] {
+        let mut f = figures(with(|_| {}));
+        answer(&mut f, Route::Bands, T, status(code, "", Some(600)));
+        look(&mut f, Route::Dxcc, T + 1);
+        assert_eq!(f.next_request(T + 1).is_none(), others_wait, "{code}");
+        f.in_flight = None;
+        // Switching off and on does not lift it.
+        f.configure(Context::default());
+        f.configure(with(|_| {}));
+        assert_eq!(next_at(&mut f, Route::Bands, T + 2), T + 600, "{code}");
+    }
+}
+
+/// A 400 is logged once with its reason, and that request is never made again; one that differs is.
+#[test]
+fn a_400_is_logged_once_and_not_retried_until_its_inputs_change() {
+    let mut f = figures(with(|_| {}));
+    let refusal = r#"{"why":"field: must be\na field"}"#;
+    answer(&mut f, Route::Bands, T, status(400, refusal, None));
+    for now in (T..T + 2 * 86_400).step_by(60) {
+        let view = look(&mut f, Route::Bands, now);
+        assert_eq!((view.phase, view.why), (Phase::None, None));
+        assert_eq!(f.next_request(now), None);
+    }
+    f.configure(Context::default());
+    f.configure(with(|_| {}));
+    look(&mut f, Route::Bands, T + 3 * 86_400);
+    assert_eq!(f.next_request(T + 3 * 86_400), None, "nor after off and on");
+    let log = f.take_log_lines();
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert!(log[0].ends_with("field: must bea field"), "{log:?}");
+    f.configure(with(|s| s.mygrid = "JO62".into()));
+    look(&mut f, Route::Bands, T + 3 * 86_400);
+    assert!(
+        f.next_request(T + 3 * 86_400).is_some(),
+        "CONTROL: another field"
+    );
+}
+
+/// A clock set back does not leave the figures waiting for the old time to come round again.
+#[test]
+fn a_clock_set_back_does_not_stop_the_figures() {
+    let mut f = figures(with(|_| {}));
+    answer(&mut f, Route::Bands, T, ok(&fixture_reply(Route::Bands)));
+    look(&mut f, Route::Bands, T - 86_400);
+    assert!(f.next_request(T - 86_400).is_some());
+}
+
+// ---- how old ----
+
+/// Current to `nextAsOf`, aged after it, and gone at 45 minutes (75 for the entities), whether or
+/// not a newer reply came.
+#[test]
+fn figures_age_at_next_as_of_and_go_at_their_limit() {
+    for route in ROUTES {
+        let body = fixture_reply(route);
+        let Pace {
+            period_s,
+            too_old_s,
+            ..
+        } = route.pace();
+        let mut f = figures(with(|_| {}));
+        assert_eq!(look(&mut f, route, T).phase, Phase::Asking);
+        let r = f.next_request(T).unwrap();
+        assert_eq!(look(&mut f, route, T).phase, Phase::Asking);
+        f.done(&r, T, ok(&body));
+        for (age, phase) in [
+            (0, Phase::Current),
+            (period_s - 1, Phase::Current),
+            (period_s, Phase::Aged),
+            (too_old_s - 1, Phase::Aged),
+            (too_old_s, Phase::None),
+        ] {
+            let view = look(&mut f, route, T + age);
+            assert_eq!(view.phase, phase, "{route:?} at {age}");
+            assert_eq!(view.reply.is_some(), phase != Phase::None);
+        }
+        // A reply already that old when it comes is never shown.
+        let mut f = figures(with(|_| {}));
+        answer(&mut f, route, T + too_old_s, ok(&body));
+        assert_eq!(look(&mut f, route, T + too_old_s).phase, Phase::None);
+    }
+}
+
+/// Figures stay, with their age, while newer ones cannot be had; the 503's own words show only
+/// once there is nothing else to show.
+#[test]
+fn a_503s_reason_shows_when_there_are_no_figures() {
+    let refusal = r#"{"why":"figures are being built","asOf":null}"#;
+    let mut f = figures(with(|_| {}));
+    answer(&mut f, Route::Bands, T, ok(&fixture_reply(Route::Bands)));
+    answer(
+        &mut f,
+        Route::Bands,
+        T + 960,
+        status(503, refusal, Some(60)),
+    );
+    let view = look(&mut f, Route::Bands, T + 961);
+    assert_eq!((view.phase, view.why), (Phase::Aged, None));
+    let view = look(&mut f, Route::Bands, T + 2700);
+    assert_eq!(view.phase, Phase::None);
+    assert_eq!(view.why.as_deref(), Some("figures are being built"));
+    // No network has no words of its own.
+    let mut f = figures(with(|_| {}));
+    answer(&mut f, Route::Bands, T, Err("no network".into()));
+    let view = look(&mut f, Route::Bands, T + 1);
+    assert_eq!((view.phase, view.why), (Phase::None, None));
+}
+
+// ---- what a reply means ----
+
+/// The reply goes on as received, its credit byte for byte and every null still a null.
+#[test]
+fn a_reply_is_handed_on_as_received() {
+    for route in ROUTES {
+        let sent = fixture_reply(route);
+        let mut f = figures(with(|_| {}));
+        answer(&mut f, route, T, ok(&sent));
+        let view = look(&mut f, route, T);
+        assert_eq!(view.phase, Phase::Current);
+        let got = view.reply.unwrap();
+        assert_eq!(got, sent);
+        assert_eq!(got["attribution"].as_str(), sent["attribution"].as_str());
+    }
+}
+
+/// Every null the server may send is read and passed on; none of them is a notice.
+#[test]
+fn every_null_is_an_answer() {
+    let cases: [(Route, &str, Value); 10] = [
+        (Route::Bands, "/regions/0/out/0/open", Value::Null),
+        (Route::Bands, "/regions/0/out/0/next", Value::Null),
+        (Route::Bands, "/regions/0/best", Value::Null),
+        (Route::Bands, "/regions/0/highest", Value::Null),
+        (Route::Dxcc, "/entities/0/bands/0/heard", Value::Null),
+        (Route::Dxcc, "/entities/0/bands/0/next", Value::Null),
+        (Route::Dxcc, "/entities/0/name", Value::Null),
+        (Route::Dxcc, "/nextWhy", json!("withheld by the server")),
+        (Route::Reach, "/fields/1/chance", Value::Null),
+        (Route::Reach, "/fields/1/receivers", Value::Null),
+    ];
+    for (route, at, value) in cases {
+        let mut body = fixture_reply(route);
+        *body.pointer_mut(at).unwrap() = value;
+        let mut f = figures(with(|s| s.osn.notices = true));
+        f.ctx.notices = route == Route::Bands;
+        answer(&mut f, route, T, ok(&body));
+        let view = look(&mut f, route, T);
+        assert_eq!(
+            (view.phase, view.reply),
+            (Phase::Current, Some(body)),
+            "{at}"
+        );
+        assert!(f.notices(0).is_empty(), "{at}");
+    }
+    // The hour was not measured: an answer, and no entities in it.
+    let mut body = fixture_reply(Route::Dxcc);
+    body["measured"] = json!(false);
+    body["entities"] = json!([]);
+    let mut f = figures(with(|_| {}));
+    answer(&mut f, Route::Dxcc, T, ok(&body));
+    assert_eq!(look(&mut f, Route::Dxcc, T).reply, Some(body));
+}
+
+/// An empty list is no figures, never an empty set of figures, and takes the older ones away. The
+/// next request still waits for the next figures.
+#[test]
+fn an_empty_list_is_no_figures() {
+    for (route, list) in [
+        (Route::Bands, "regions"),
+        (Route::Dxcc, "entities"),
+        (Route::Reach, "fields"),
+    ] {
+        let period = route.pace().period_s;
+        let mut f = figures(with(|_| {}));
+        answer(&mut f, route, T, ok(&fixture_reply(route)));
+        assert_eq!(look(&mut f, route, T).phase, Phase::Current, "CONTROL");
+        let mut body = fixture_reply(route);
+        body["asOf"] = json!(T + period);
+        body["nextAsOf"] = json!(T + 2 * period);
+        body[list] = json!([]);
+        let due = next_at(&mut f, route, T + 1);
+        f.in_flight = None;
+        answer(&mut f, route, due, ok(&body));
+        let view = look(&mut f, route, due);
+        assert_eq!(
+            (view.phase, view.reply, view.why),
+            (Phase::None, None, None)
+        );
+        let next = T + 2 * period + route.pace().settle_s;
+        assert_eq!(next_at(&mut f, route, due + 1), next);
+    }
+}
+
+/// A shape this build does not know is no figures: logged once, asked again only when the next
+/// figures are due, and what was held before is left to age.
+#[test]
+fn a_reply_that_cannot_be_read_is_no_figures() {
+    let bad: [(Route, &str, Value); 11] = [
+        (Route::Bands, "/v", json!(2)),
+        (Route::Dxcc, "/v", json!(2)),
+        (Route::Reach, "/v", json!(2)),
+        (Route::Bands, "/attribution", json!(" ")),
+        (Route::Bands, "/nextAsOf", json!(T)),
+        (Route::Bands, "/field", json!("JO")),
+        (Route::Reach, "/band", json!("15m")),
+        (Route::Reach, "/fields/1/chance", json!(54)),
+        (Route::Dxcc, "/entities/0/bands/0/next", json!(-0.1)),
+        (Route::Bands, "/regions/0/out/0/open", json!("yes")),
+        (Route::Dxcc, "/entities", json!({})),
+    ];
+    for (route, at, value) in bad {
+        let mut body = fixture_reply(route);
+        *body.pointer_mut(at).unwrap() = value;
+        let mut f = figures(with(|_| {}));
+        answer(&mut f, route, T, ok(&body));
+        assert_eq!(look(&mut f, route, T).phase, Phase::None, "{at}");
+        let again = next_at(&mut f, route, T + 1);
+        assert_eq!(again, T + route.pace().period_s, "{at}");
+        f.in_flight = None;
+        answer(&mut f, route, again, ok(&body));
+        assert_eq!(f.take_log_lines().len(), 1, "{at}: once");
+    }
+    let waited = waits(Route::Bands, 2, |_| status(200, "<html>", None));
+    assert_eq!(waited, [900, 900]);
+    // CONTROL: a key this build does not know is let through.
+    let mut body = fixture_reply(Route::Bands);
+    body["more"] = json!(1);
+    let mut f = figures(with(|_| {}));
+    answer(&mut f, Route::Bands, T, ok(&body));
+    assert_eq!(look(&mut f, Route::Bands, T).reply, Some(body));
+}
+
+#[test]
+fn one_log_line_per_change_of_state_and_none_names_the_station() {
+    let mut f = figures(with(|_| {}));
+    let mut now = T;
+    for result in [
+        Err("down".to_string()),
+        Err("down".to_string()),
+        status(503, "", None),
+        status(503, "", None),
+        ok(&fixture_reply(Route::Bands)),
+    ] {
+        answer(&mut f, Route::Bands, now, result);
+        now += 900;
+    }
+    let log = f.take_log_lines();
+    assert_eq!(log.len(), 3, "{log:?}");
+    assert!(log
+        .iter()
+        .all(|l| !l.contains("W9XYZ") && !l.contains("EN5")));
+    assert!(f.take_log_lines().is_empty());
+}
+
+// ---- the notices ----
+
+/// `bands/now` at `as_of` with these outbound figures, `(area, band, open, next)`.
+fn out(as_of: u64, figures: &[(&str, &str, Option<bool>, Option<f64>)]) -> Value {
+    let regions: Vec<Value> = figures
+        .iter()
+        .map(|(area, band, open, next)| {
+            let entry = json!({"band": band, "open": open, "next": next, "usual": 0, "days": 0});
+            // The inbound side always reads as a closing about to happen: it must never count.
+            let inbound = json!({"band": band, "open": true, "next": 0.01, "usual": 0, "days": 0});
+            json!({"field": area, "out": [entry], "in": [inbound], "best": null, "highest": null})
+        })
+        .collect();
+    let mut body = fixture_reply(Route::Bands);
+    body["asOf"] = json!(as_of);
+    body["nextAsOf"] = json!(as_of + 900);
+    body["regions"] = json!(regions);
+    body
+}
+
+fn noticing(change: Change) -> Figures {
+    figures(with(|s| {
+        s.osn.notices = true;
+        change(s);
+    }))
+}
+
+/// Gives the rule one reply, 100 seconds after its `asOf`, and returns the notices it made.
+fn feed(f: &mut Figures, body: &Value) -> Vec<Notice> {
+    let before = f.last_id;
+    let now = body["asOf"].as_u64().unwrap() + 100;
+    let r = f.next_request(now).expect("the notices ask");
+    f.done(&r, now, ok(body));
+    f.notices(before)
+}
+
+/// Runs JO on 20 m through `steps`, one reply every 15 minutes, and says which made a notice.
+fn run(steps: &[(Option<bool>, Option<f64>)]) -> Vec<(usize, NoticeKind)> {
+    let mut f = noticing(|_| {});
+    let mut made = Vec::new();
+    for (i, (open, next)) in steps.iter().enumerate() {
+        // The hour's memory is a rule of its own, tested below.
+        f.given.clear();
+        let body = out(T + 900 * i as u64, &[("JO", "20m", *open, *next)]);
+        made.extend(feed(&mut f, &body).into_iter().map(|n| (i, n.kind)));
+    }
+    made
+}
+
+#[test]
+fn the_notice_rules_thresholds_and_re_arming() {
+    use NoticeKind::{Closing, Opening};
+    let shut = |next: f64| (Some(false), Some(next));
+    let open = |next: f64| (Some(true), Some(next));
+    // Opening: 0.70, twice in a row.
+    assert_eq!(run(&[shut(0.70), shut(0.70)]), [(1, Opening)]);
+    assert_eq!(run(&[shut(0.70)]), []);
+    assert_eq!(run(&[shut(0.69), shut(0.69), shut(0.69)]), []);
+    assert_eq!(run(&[shut(0.9), shut(0.69), shut(0.9)]), [], "in a row");
+    // Not repeated until the chance falls under 0.60, or the band has been open.
+    assert_eq!(run(&[shut(0.9); 5]), [(1, Opening)]);
+    let dip = |to: f64| run(&[shut(0.9), shut(0.9), shut(to), shut(0.9), shut(0.9)]);
+    assert_eq!(dip(0.60), [(1, Opening)]);
+    assert_eq!(dip(0.59), [(1, Opening), (4, Opening)]);
+    assert_eq!(
+        run(&[shut(0.9), shut(0.9), open(0.9), shut(0.9), shut(0.9)]),
+        [(1, Opening), (4, Opening)]
+    );
+    // Closing: 0.15, once.
+    assert_eq!(run(&[open(0.15)]), [(0, Closing)]);
+    assert_eq!(run(&[open(0.16)]), []);
+    // Not repeated until the chance rises over 0.25, or the band has been closed.
+    assert_eq!(run(&[open(0.1); 4]), [(0, Closing)]);
+    assert_eq!(run(&[open(0.1), open(0.25), open(0.1)]), [(0, Closing)]);
+    assert_eq!(
+        run(&[open(0.1), open(0.26), open(0.1)]),
+        [(0, Closing), (2, Closing)]
+    );
+    assert_eq!(
+        run(&[open(0.1), shut(0.1), open(0.1)]),
+        [(0, Closing), (2, Closing)]
+    );
+    // A null says nothing, and breaks a run of two.
+    let (no_open, no_next) = ((None, Some(0.9)), (Some(false), None));
+    assert_eq!(run(&[shut(0.9), no_open, shut(0.9)]), []);
+    assert_eq!(run(&[shut(0.9), no_next, shut(0.9)]), []);
+    assert_eq!(run(&[(None, None), (Some(true), None)]), []);
+}
+
+/// A reply that does not follow the last by exactly 900 seconds starts afresh, and one that is not
+/// newer is not read at all.
+#[test]
+fn a_gap_resets_the_rule_and_an_old_reply_is_ignored() {
+    let body = |at: u64| out(at, &[("JO", "20m", Some(false), Some(0.9))]);
+    let mut f = noticing(|_| {});
+    assert!(feed(&mut f, &body(T)).is_empty());
+    assert!(feed(&mut f, &body(T + 1800)).is_empty(), "a missed reply");
+    assert_eq!(feed(&mut f, &body(T + 2700)).len(), 1, "CONTROL: in step");
+    let mut f = noticing(|_| {});
+    feed(&mut f, &body(T));
+    // The same figures again, when the new ones were due: not a second reply in a row.
+    for now in [T + 960, T + 1020] {
+        let r = f.next_request(now).unwrap();
+        f.done(&r, now, ok(&body(T)));
+    }
+    assert!(f.notices(0).is_empty());
+    let r = f.next_request(T + 1140).unwrap();
+    f.done(&r, T + 1140, ok(&body(T + 900)));
+    assert_eq!(f.notices(0).len(), 1, "CONTROL: the next figures are");
+    // A pause, the notices switched off, and another field each start afresh.
+    let resets: [Context; 3] = [
+        Context::default(),
+        with(|s| s.osn.notices = false),
+        with(|s| {
+            s.osn.notices = true;
+            s.mygrid = "FN42".into();
+        }),
+    ];
+    for other in resets {
+        let mut f = noticing(|_| {});
+        feed(&mut f, &body(T));
+        f.configure(other);
+        f.configure(with(|s| s.osn.notices = true));
+        assert!(feed(&mut f, &body(T + 900)).is_empty());
+    }
+}
+
+/// One notice per band and kind, naming its areas; the chance only where it is one area's.
+#[test]
+fn notices_are_grouped_by_band_and_kind() {
+    let at = |t: u64| {
+        out(
+            t,
+            &[
+                ("GG", "15m", Some(false), Some(0.8)),
+                ("JO", "20m", Some(false), Some(0.74)),
+                ("JO", "15m", Some(false), Some(0.9)),
+                ("PM", "20m", Some(true), Some(0.12)),
+                ("QF", "20m", Some(true), Some(0.5)),
+                ("AA", "20m", Some(false), Some(0.9)),
+            ],
+        )
+    };
+    let mut f = noticing(|_| {});
+    let closing = feed(&mut f, &at(T));
+    let notice = |id, at, kind, band, areas: &[&str], pct| Notice {
+        id,
+        at,
+        kind,
+        band,
+        areas: areas.iter().map(|a| a.to_string()).collect(),
+        pct,
+    };
+    assert_eq!(
+        closing,
+        [notice(
+            1,
+            T + 100,
+            NoticeKind::Closing,
+            "20m",
+            &["PM"],
+            Some(12)
+        )]
+    );
+    let opening = feed(&mut f, &at(T + 900));
+    let now = T + 1000;
+    assert_eq!(
+        opening,
+        [
+            notice(2, now, NoticeKind::Opening, "20m", &["JO"], Some(74)),
+            notice(3, now, NoticeKind::Opening, "15m", &["GG", "JO"], None),
+        ],
+        "AA is not watched"
+    );
+    assert_eq!(f.notices(0).len(), 3);
+    assert_eq!(f.notices(2), opening[1..]);
+    f.configure(Context::default());
+    assert!(f.notices(0).is_empty(), "gone with the gate");
+}
+
+/// Openings on My bands alone and closings on the radio's band alone. A notice left out changes
+/// nothing in the rule: it does not come later when the band is shown or the radio moves there.
+#[test]
+fn openings_keep_to_my_bands_and_closings_to_the_radios_band() {
+    let opens = |t: u64| out(t, &[("JO", "15m", Some(false), Some(0.9))]);
+    let closes = |t: u64| out(t, &[("JO", "15m", Some(true), Some(0.1))]);
+    for (hidden, made) in [(true, 0), (false, 1)] {
+        let mut f = noticing(|s| s.hidden_bands = vec!["15m".into()]);
+        if !hidden {
+            f = noticing(|_| {});
+        }
+        feed(&mut f, &opens(T));
+        assert_eq!(
+            feed(&mut f, &opens(T + 900)).len(),
+            made,
+            "hidden: {hidden}"
+        );
+        f.configure(with(|s| s.osn.notices = true));
+        assert!(feed(&mut f, &opens(T + 1800)).is_empty(), "nor later");
+    }
+    let mut f = noticing(|_| {});
+    assert!(feed(&mut f, &closes(T)).is_empty(), "the radio is on 20 m");
+    let on_15 = |s: &mut Settings| {
+        s.osn.notices = true;
+        s.band = "15m".into();
+    };
+    f.configure(with(on_15));
+    assert!(feed(&mut f, &closes(T + 900)).is_empty(), "nor later");
+    let mut f = figures(with(on_15));
+    assert_eq!(feed(&mut f, &closes(T)).len(), 1, "CONTROL: on 15 m");
+}
+
+/// The same notice is not given twice within an hour, across a pause, a missed reply and a
+/// restart; another kind, area or band is its own, and so is the same one an hour on.
+#[test]
+fn a_notice_is_not_repeated_within_the_hour_even_after_a_restart() {
+    let closes = |t: u64, area: &str| out(t, &[(area, "20m", Some(true), Some(0.1))]);
+    let mut f = noticing(|_| {});
+    assert_eq!(f.take_given_to_save(T), None, "nothing given");
+    assert_eq!(feed(&mut f, &closes(T, "JO")).len(), 1);
+    let saved = f.take_given_to_save(T + 100).expect("a file to write");
+    assert_eq!(f.take_given_to_save(T + 100), None, "once");
+    assert_eq!(
+        serde_json::from_str::<Value>(&saved).unwrap(),
+        json!([{"kind": "closing", "area": "JO", "band": "20m", "at": T + 100}]),
+        "areas, bands and times only"
+    );
+    // A missed reply re-arms the rule.
+    assert!(feed(&mut f, &closes(T + 1800, "JO")).is_empty());
+    let restarted = || {
+        let mut f = noticing(|_| {});
+        f.load_given(&saved);
+        f
+    };
+    assert!(feed(&mut restarted(), &closes(T + 2700, "JO")).is_empty());
+    assert_eq!(feed(&mut restarted(), &closes(T + 2700, "PM")).len(), 1);
+    assert_eq!(feed(&mut restarted(), &closes(T + 3600, "JO")).len(), 1);
+    assert_eq!(
+        feed(&mut noticing(|_| {}), &closes(T + 2700, "JO")).len(),
+        1,
+        "CONTROL: without the file"
+    );
+    // Each write keeps the last hour's alone, and a file that cannot be read is an empty one.
+    let mut f = restarted();
+    f.load_given("not json");
+    feed(&mut f, &closes(T + 4500, "PM"));
+    let saved = f.take_given_to_save(T + 4600).unwrap();
+    assert!(saved.contains("PM") && !saved.contains("JO"), "{saved}");
+}
+
+/// The default watch list is the fields of the ten DX regions' anchor points, less the operator's
+/// own; the operator's list is theirs.
+#[test]
+fn the_default_watch_list_is_the_ten_regions_anchor_fields() {
+    let source = include_str!("../../../propagation/src/pathday.rs");
+    let table = source
+        .split_once("pub const PATH_REGIONS: [PathRegion; 10] = [")
+        .and_then(|(_, rest)| rest.split_once("\n];"))
+        .expect("the regions' table")
+        .0;
+    let values = |name: &str| -> Vec<f64> {
+        table
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix(name)?.strip_suffix(',')?.parse().ok())
+            .collect()
+    };
+    let letter = |n: f64| char::from(b'A' + n as u8);
+    let fields: Vec<String> = values("lon: ")
+        .iter()
+        .zip(values("lat: "))
+        .map(|(lon, lat)| {
+            let (x, y) = ((lon + 180.0) / 20.0, (lat + 90.0) / 10.0);
+            format!("{}{}", letter(x), letter(y))
+        })
+        .collect();
+    assert_eq!(fields, DEFAULT_WATCH);
+    let state = figures(with(|s| s.mygrid = "JO62".into())).state();
+    assert!(state.watch_is_default);
+    assert_eq!(state.watch, DEFAULT_WATCH[1..], "less their own");
+    let mine = figures(with(|s| s.osn.watch_fields = Some(vec!["AA".into()]))).state();
+    assert_eq!(
+        (mine.watch, mine.watch_is_default),
+        (vec!["AA".into()], false)
+    );
+}
+
+// ---- the surface ----
+
+/// The names the screens are built on.
+#[test]
+fn the_surfaces_read_the_agreed_shapes() {
+    let mut f = noticing(|_| {});
+    assert_eq!(
+        serde_json::to_value(f.state()).unwrap(),
+        json!({"gate": "on", "field": "EN", "notices": true, "watch": DEFAULT_WATCH,
+               "watchIsDefault": true})
+    );
+    assert_eq!(
+        serde_json::to_value(look(&mut f, Route::Bands, T)).unwrap(),
+        json!({"gate": "on", "phase": "asking", "reply": null, "why": null})
+    );
+    let body = out(T, &[("JO", "20m", Some(true), Some(0.1))]);
+    let made = feed(&mut f, &body);
+    assert_eq!(
+        serde_json::to_value(made).unwrap(),
+        json!([{"id": 1, "at": T + 100, "kind": "closing", "band": "20m", "areas": ["JO"], "pct": 10}])
+    );
+    let words = |v: Vec<Value>| json!(v);
+    assert_eq!(
+        words(
+            [Gate::Off, Gate::NotInUse, Gate::Paused]
+                .map(|g| json!(g))
+                .to_vec()
+        ),
+        json!(["off", "notInUse", "paused"])
+    );
+    assert_eq!(
+        words(
+            [Phase::Current, Phase::Aged, Phase::None]
+                .map(|p| json!(p))
+                .to_vec()
+        ),
+        json!(["current", "aged", "none"])
+    );
+}
+
+/// ⛔ These figures change no band, frequency, list or transmission: the module uses nothing of
+/// Nexus but the settings, the OSN rules and itself, and the engine does not know it.
+#[test]
+fn the_module_reaches_nothing_that_tunes_or_transmits() {
+    let used = |source: &str| -> HashSet<String> {
+        source
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .flat_map(|l| l.split("crate::").skip(1))
+            .map(|rest| {
+                let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_'));
+                rest[..end.unwrap_or(rest.len())].to_string()
+            })
+            .collect()
+    };
+    let expected: HashSet<String> = ["osn", "settings"].map(String::from).into();
+    let source = include_str!("../osn_figures.rs");
+    assert_eq!(used(source), expected);
+    assert!(!source.contains("super::"));
+    let engine = include_str!("../engine.rs");
+    assert!(
+        used(engine).contains("osn"),
+        "CONTROL: the scan finds a use"
+    );
+    assert!(!engine.contains("osn_figures"));
+}
+
+// ---- one pass ----
+
+/// The server's stand-in: every address asked for, each answered with the fixture's reply.
+#[derive(Default)]
+struct Canned {
+    asked: RefCell<Vec<String>>,
+}
+
+impl Getter for Canned {
+    fn get(&self, url: &str) -> Result<Reply, String> {
+        self.asked.borrow_mut().push(url.to_string());
+        let route = match url {
+            u if u.contains("/v0/bands/now?") => Route::Bands,
+            u if u.contains("/v0/dxcc/next?") => Route::Dxcc,
+            _ => Route::Reach,
+        };
+        ok(&fixture_reply(route))
+    }
+}
+
+#[test]
+fn a_pass_asks_the_server_and_takes_its_answer() {
+    let m = Mutex::new(figures(with(|_| {})));
+    let getter = Canned::default();
+    assert!(!pass(&m, &getter, "https://test.example", || T));
+    look(&mut lock(&m), Route::Reach, T);
+    assert!(pass(&m, &getter, "https://test.example", || T));
+    assert_eq!(
+        getter.asked.into_inner(),
+        ["https://test.example/v0/reach?square=EN&band=20m"]
+    );
+    assert_eq!(look(&mut lock(&m), Route::Reach, T).phase, Phase::Current);
+}

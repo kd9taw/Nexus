@@ -589,7 +589,7 @@ pub(crate) fn keep_the_shacks_osn(
     afar: Option<&Afar>,
 ) {
     if afar.is_some() {
-        save.osn = shack.osn;
+        save.osn = shack.osn.clone();
     }
 }
 

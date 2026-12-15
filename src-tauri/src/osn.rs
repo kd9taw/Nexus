@@ -792,6 +792,7 @@ mod tests {
                 take_part,
                 show_scores,
                 consented,
+                ..Default::default()
             };
             s
         };
