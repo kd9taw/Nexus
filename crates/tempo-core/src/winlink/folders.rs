@@ -57,7 +57,21 @@
 //!
 //! One process-local lock serialises every action and every recovery, with
 //! [`super::mailbox`]'s limit: a second Nexus process on the same mailbox is not covered. Readers
-//! that list take it too, so a list never shows an action half done. A session storing received
+//! that list take it too, and finish what is on record first, so a list never shows an action half
+//! done.
+//!
+//! # An action that cannot be finished
+//!
+//! A redo can fail every time: a read-only disk, or on Windows a folder an indexer or a virus
+//! scanner holds a file open in. Then every change is refused with one sentence that says so and
+//! names the record ([`ACTIONS_FILE`]); each change tries again first, so it heals when the cause
+//! goes. Reading never waits on it: [`Folders::state`], [`Folders::list`], [`Folders::search`] and
+//! [`Folders::received_mids`] read the disk as it stands, where a message caught mid-move can be in
+//! both folders. Hiding mail, or stopping a session, over an action that only moves it would cost
+//! the operator more than seeing a message twice. A session is still told it has the message,
+//! because a move writes the destination before it removes the source.
+//!
+//! A session storing received
 //! mail into the inbox does not take it; the mailbox's own lock serialises its index writes against
 //! a move's. That a running session has the Outbox and Unconfirmed to itself is the app's guard,
 //! not this module's: it refuses those actions while a session runs, as it does a take-back.
@@ -345,9 +359,17 @@ impl Folders {
         self.recover_locked()
     }
 
-    /// A folder's state, from the disk. A folder never written to has an empty state, and reading
-    /// it creates nothing. Nothing in an outbound folder is unread.
+    /// A folder's state, from the disk, with any unfinished action finished first. A folder never
+    /// written to has an empty state, and reading it creates nothing. Nothing in an outbound folder
+    /// is unread.
     pub fn state(&self, f: &Folder) -> io::Result<MailboxState> {
+        let _g = lock();
+        self.settle_locked();
+        self.read_state(f)
+    }
+
+    /// [`Folders::state`] with [`FOLDERS_LOCK`] held and the log already settled.
+    fn read_state(&self, f: &Folder) -> io::Result<MailboxState> {
         let root = self.root_of(f);
         if !root.join(MESSAGES_DIR).is_dir() {
             return Ok(MailboxState::default());
@@ -362,14 +384,14 @@ impl Folders {
     /// Every folder with its counts: the built-in ones in order, then the operator's by name.
     pub fn list(&self) -> io::Result<Vec<FolderInfo>> {
         let _g = lock();
-        self.recover_locked()?;
+        self.settle_locked();
         let mut out = Vec::new();
         let named = Folder::BUILT_IN
             .iter()
             .map(|f| (f.clone(), String::new()))
             .chain(self.user_folders()?);
         for (folder, name) in named {
-            let state = self.state(&folder)?;
+            let state = self.read_state(&folder)?;
             out.push(FolderInfo {
                 folder,
                 name,
@@ -536,7 +558,7 @@ impl Folders {
     /// (with `None`) all of them. A blank query finds nothing.
     pub fn search(&self, query: &str, scope: Option<&Folder>) -> io::Result<Vec<Found>> {
         let _g = lock();
-        self.recover_locked()?;
+        self.settle_locked();
         let needle = query.trim().as_bytes().to_ascii_lowercase();
         if needle.is_empty() {
             return Ok(Vec::new());
@@ -557,7 +579,7 @@ impl Folders {
         };
         let mut out = Vec::new();
         for folder in folders {
-            let state = self.state(&folder)?;
+            let state = self.read_state(&folder)?;
             let mb = mailbox::open(&self.root_of(&folder));
             for e in &state.index.entries {
                 let hit = has(&e.from)
@@ -585,15 +607,22 @@ impl Folders {
     /// Every MID of received mail, wherever the operator filed it: the inbox, Trash and their own
     /// folders. A session answers the server's offers from this, so mail moved out of the inbox is
     /// not fetched again. The outbound folders are left out: they hold what this station wrote.
+    /// An action that cannot be finished does not fail it (module header).
     pub fn received_mids(&self) -> io::Result<BTreeSet<Vec<u8>>> {
         let _g = lock();
-        self.recover_locked()?;
+        self.settle_locked();
         let mut out = BTreeSet::new();
         let held = [Folder::Inbox, Folder::Trash]
             .into_iter()
             .chain(self.user_folders()?.into_iter().map(|(f, _)| f));
         for f in held {
-            out.extend(self.state(&f)?.index.entries.into_iter().map(|e| e.mid));
+            out.extend(
+                self.read_state(&f)?
+                    .index
+                    .entries
+                    .into_iter()
+                    .map(|e| e.mid),
+            );
         }
         Ok(out)
     }
@@ -658,7 +687,7 @@ impl Folders {
     /// The messages a folder holds, as an action carries them, in index order; only the named ones
     /// when `only` is given.
     fn items(&self, f: &Folder, only: Option<&[Vec<u8>]>) -> io::Result<Vec<Item>> {
-        let state = self.state(f)?;
+        let state = self.read_state(f)?;
         Ok(state
             .index
             .entries
@@ -754,8 +783,31 @@ impl Folders {
         }
     }
 
-    /// [`Folders::recover`] with [`FOLDERS_LOCK`] held.
+    /// [`Folders::recover`] with [`FOLDERS_LOCK`] held. A failure says what it is and where its
+    /// record is, because every change is refused with it until it heals (module header).
     fn recover_locked(&self) -> io::Result<usize> {
+        self.finish_pending().map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!(
+                    "an earlier Mail action could not be finished ({e}), so the folders cannot \
+                     be changed until it is; it is tried again before every change (its record \
+                     is {})",
+                    self.log_path().display()
+                ),
+            )
+        })
+    }
+
+    /// Before a read: finishes what is on record, or, when that cannot be done, leaves it for the
+    /// next change to report and reads the disk as it stands (module header). Called with
+    /// [`FOLDERS_LOCK`] held.
+    fn settle_locked(&self) {
+        let _ = self.recover_locked();
+    }
+
+    /// Redoes every `begin` with no `done`, then clears the log.
+    fn finish_pending(&self) -> io::Result<usize> {
         let (pending, _) = self.read_log()?;
         for (id, op) in &pending {
             self.redo(op)?;

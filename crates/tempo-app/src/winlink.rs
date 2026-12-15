@@ -409,9 +409,13 @@ impl Driver {
         //
         // `have` answers from every folder received mail can be filed in (the inbox, Trash and the
         // operator's own folders), so a message moved out of the inbox is not fetched again.
-        // `received_mids` first finishes any folder action a crash left half done, so a message
-        // caught between two folders is counted where it ends up.
-        let held: BTreeSet<Vec<u8>> = tempo_core::winlink::folders::open(root).received_mids()?;
+        // Any folder action a crash left half done is finished first, so a message caught between
+        // two folders is counted where it ends up. One that cannot be finished does not stop the
+        // session: `received_mids` then reads the folders as they stand (a move writes where the
+        // message goes before it removes it, so it is held either way), and the log says why.
+        let folders = tempo_core::winlink::folders::open(root);
+        let stuck = folders.recover().err();
+        let held: BTreeSet<Vec<u8>> = folders.received_mids()?;
         let state = restore::restore(root)?;
         let mut session = b2f::Session::new(cfg, b2f::Role::Client);
         session.set_have(Box::new(move |p: &Proposal| {
@@ -430,6 +434,9 @@ impl Driver {
         let outbox = outbox::open(root);
         let (pending, unreadable) = outbox.pending()?;
         let mut log = SessionLog::default();
+        if let Some(e) = stuck {
+            log.trace(format!("Mail folders: {e}"));
+        }
         if unreadable > 0 {
             log.trace(format!(
                 "{unreadable} message(s) in the outbox could not be read and were not offered"
@@ -728,6 +735,43 @@ mod tests {
             assert!(again.log().received().is_empty());
             let _ = std::fs::remove_dir_all(&root);
         }
+    }
+
+    #[test]
+    fn a_folder_action_that_cannot_be_finished_does_not_stop_a_session() {
+        // A move on record whose destination cannot be written (here its folder became a plain
+        // file; on a real station a read-only disk, or a file an indexer holds open). The session
+        // still starts, answers "have it" from the folders as they stand, and says why in its log.
+        let inbound = fixture_inbound();
+        let root = tmp("stuck-action");
+        let mut first = Driver::new(&cfg(), &root, || 1_700_000_000).unwrap();
+        first.feed(&inbound);
+        let mid = String::from_utf8(first.log().received()[0].clone()).unwrap();
+        std::fs::create_dir_all(root.join("folders")).unwrap();
+        std::fs::write(root.join("folders").join("u-1"), b"not a folder").unwrap();
+        let begin = format!(
+            r#"{{"ev":"begin","id":1,"op":{{"op":"move","from":"inbox","to":"u-1","items":[{{"mid":"{mid}","arrived":1,"unread":true}}],"at":2}}}}"#
+        );
+        std::fs::write(root.join("actions.ndjson"), format!("{begin}\n")).unwrap();
+        assert!(
+            tempo_core::winlink::folders::open(&root).recover().is_err(),
+            "the fixture is really stuck"
+        );
+
+        let mut again = Driver::new(&cfg(), &root, || 1_700_000_100)
+            .expect("an unfinished folder action stopped the session");
+        assert!(
+            again
+                .log()
+                .traces()
+                .iter()
+                .any(|t| t.contains("actions.ndjson")),
+            "the session log says what is stuck: {:?}",
+            again.log().traces()
+        );
+        let sent = String::from_utf8_lossy(&again.feed(&inbound).concat()).into_owned();
+        assert!(sent.contains("FS -"), "fetched again: {sent:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

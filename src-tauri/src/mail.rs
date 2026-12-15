@@ -152,9 +152,9 @@ fn winlink_row(
 /// on disk, because neither of them is holding a copy. Revisit only with a measurement.
 #[tauri::command(async)]
 pub(crate) fn winlink_mailbox_list() -> Result<Vec<WinlinkRow>, String> {
-    let state = tempo_core::winlink::restore::restore(&winlink_dir())
-        .map_err(|e| format!("could not read the Winlink mailbox: {e}"))?;
-    Ok(winlink_rows_from(&state))
+    // Through the folders, as every other folder's list: under their lock, with any action a crash
+    // left half done finished first, so a message is never listed in two folders.
+    winlink_folder_list_in(&winlink_dir(), "inbox")
 }
 
 /// One message, parsed for display. Errors if the MID is not filename-safe or the blob is gone.

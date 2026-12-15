@@ -674,6 +674,89 @@ fn a_mid_moved_out_of_the_inbox_is_still_known_to_compose() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+// ── Reading while an action is unfinished. ──────────────────────────────────────────────────────
+
+#[test]
+fn a_folder_list_finishes_an_action_a_crash_left_half_done() {
+    // The list commands read one folder through `state`. They take the lock and finish the action
+    // first, as the header says, so a message caught mid-move is shown once, where it ends up.
+    let root = tmp("list-recovers");
+    receive(&root, "AAA", 100);
+    assert!(Folders::crashing_after(&root, 3)
+        .delete(&Folder::Inbox, &ids(&["AAA"]), 200)
+        .is_err());
+    let blob = |dir: &Path| dir.join(MESSAGES_DIR).join("AAA.b2f").exists();
+    assert!(blob(&root) && blob(&root.join(TRASH_DIR)), "half done");
+    let f = open(&root);
+    assert!(
+        mids(&f, &Folder::Inbox).is_empty(),
+        "the inbox list shows a message the action had moved"
+    );
+    assert_eq!(mids(&f, &Folder::Trash), ids(&["AAA"]));
+    assert!(!root.join(ACTIONS_FILE).exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// An action on record that cannot be finished: a move into a folder whose directory has become a
+/// plain file, so every redo fails the same way until the file goes.
+fn stuck(root: &Path) -> (Folders, Folder) {
+    receive(root, "AAA", 100);
+    let f = open(root);
+    let nets = f.create("Nets", 1).unwrap();
+    let begin = Row::Begin {
+        id: 1,
+        op: Op::Move {
+            from: Folder::Inbox.key(),
+            to: nets.key(),
+            items: vec![Item {
+                mid: b"AAA".to_vec(),
+                arrived: Some(100),
+                unread: true,
+            }],
+            at: 200,
+        },
+    };
+    let dir = f.root_of(&nets);
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::write(&dir, b"not a folder").unwrap();
+    std::fs::write(
+        root.join(ACTIONS_FILE),
+        format!("{}\n", serde_json::to_string(&begin).unwrap()),
+    )
+    .unwrap();
+    (f, nets)
+}
+
+#[test]
+fn an_action_that_cannot_be_finished_hides_no_mail_and_says_what_is_stuck() {
+    let root = tmp("stuck");
+    let (f, nets) = stuck(&root);
+    // It is really stuck: recovery fails, and says what failed and where its record is.
+    let why = f.recover().unwrap_err().to_string();
+    assert!(
+        why.contains(ACTIONS_FILE),
+        "the failure names the record: {why}"
+    );
+    // Reading still works, from the disk as it stands: no list, count or search goes blank.
+    assert_eq!(mids(&f, &Folder::Inbox), ids(&["AAA"]));
+    assert_eq!(info(&f.list().unwrap(), &Folder::Inbox).total, 1);
+    assert_eq!(f.search("Subject", None).unwrap().len(), 1);
+    // And a session is still told the station has the message, so it is not fetched again.
+    assert!(f.received_mids().unwrap().contains(b"AAA".as_slice()));
+    // A change still waits for the action: it is refused with the same reason.
+    match f.mark(&Folder::Inbox, &ids(&["AAA"]), true, 300) {
+        Err(FolderError::Io(e)) => assert!(e.to_string().contains(ACTIONS_FILE), "{e}"),
+        other => panic!("a change ran over an unfinished action: {other:?}"),
+    }
+    // The control: once the cause goes, the next read finishes the action.
+    std::fs::remove_file(f.root_of(&nets)).unwrap();
+    std::fs::create_dir_all(f.root_of(&nets)).unwrap();
+    assert!(mids(&f, &Folder::Inbox).is_empty());
+    assert_eq!(mids(&f, &nets), ids(&["AAA"]));
+    assert!(!root.join(ACTIONS_FILE).exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 // ── 14. 2,000 messages: measured, run by hand (`--ignored --nocapture`). ─────────────────────────
 
 #[test]

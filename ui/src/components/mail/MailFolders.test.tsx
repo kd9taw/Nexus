@@ -175,6 +175,20 @@ describe('the folder list', () => {
     await waitFor(() => expect(tab(new RegExp(t('mail.folder.inbox'))).getAttribute('aria-selected')).toBe('true'))
   })
 
+  it('says why a folder could not be removed, and stays in it', async () => {
+    const why = 'the Winlink mailbox could not be changed: Access is denied.'
+    answers.winlink_folder_remove = new Error(why)
+    mount()
+    fireEvent.click(await screen.findByRole('tab', { name: /Nets/ }))
+    await screen.findByText('Subject NNN')
+    fireEvent.click(button('mail.folders.remove'))
+    const ask = await dialog()
+    fireEvent.click(within(ask).getByRole('button', { name: t('mail.folders.removeConfirm.yes') }))
+    await waitFor(() => expect(called('winlink_folder_remove')).toHaveLength(1))
+    expect((await screen.findByRole('alert')).textContent).toBe(t('mail.action.failed', { why }))
+    expect(tab(/Nets/).getAttribute('aria-selected')).toBe('true')
+  })
+
   it('offers rename and remove only on the operator’s own folders', async () => {
     mount()
     await screen.findByText('Subject AAA')
@@ -291,6 +305,24 @@ describe('deleting', () => {
     expect(ask.textContent).toContain(t('mail.confirm.empty.body', { count: 2 }))
     fireEvent.click(within(ask).getByRole('button', { name: t('mail.action.emptyTrash') }))
     await waitFor(() => expect(called('winlink_trash_empty')).toHaveLength(1))
+  })
+
+  it('says so when Empty Trash is refused on a computer driving the station', async () => {
+    // Emptying a whole folder for good stays at the station's own screen, as a log purge does: the
+    // client-mode bridge refuses it with `nexusClient:shackOnly`, and the screen must say that.
+    answers.winlink_trash_empty = () => {
+      throw 'nexusClient:shackOnly'
+    }
+    mount()
+    fireEvent.click(tab(new RegExp(t('mail.folder.trash'))))
+    await screen.findByText('Subject TTT1')
+    fireEvent.click(button('mail.action.emptyTrash'))
+    const ask = await dialog()
+    fireEvent.click(within(ask).getByRole('button', { name: t('mail.action.emptyTrash') }))
+    await waitFor(() => expect(called('winlink_trash_empty')).toHaveLength(1))
+    const why = t('client.refused.shackOnly')
+    expect((await screen.findByRole('alert')).textContent).toBe(t('mail.action.failed', { why }))
+    expect(screen.getByText('Subject TTT1')).toBeTruthy()
   })
 
   it('takes back from the Outbox, and offers neither Delete nor Move there', async () => {
