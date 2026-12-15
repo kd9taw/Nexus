@@ -736,6 +736,18 @@ pub fn handle_command(line: &str, backend: &dyn RigBackend) -> Handled {
         // over-claim. Revisit if Nexus ever learns real rig power (#214's
         // remote/WFVIEW-style control is where that would land).
         "\\get_powerstat" => Handled::Reply("1\n".into()),
+        // ⚠️ TWO LINES, and they are what lets a Hamlib client set a mode at all. Hamlib 4.5 and
+        // later ask this before every mode set (`rig_set_mode`), and its NET client
+        // (`netrigctl_get_lock_mode`, 4.6.5) reads the value line and then a second line, as real
+        // rigctld sends them: the value, then `RPRT 0`, the verb having no output flag. The
+        // one-line `RPRT -11` every unserved verb gets left that second read waiting out the
+        // client's timeout (about 20 s), and the unparsed value then read as locked, so the
+        // client returned success without ever sending `M`. Nexus has no lock, so: unlocked.
+        //
+        // `\set_lock_mode` deliberately stays the unknown verb's `RPRT -11` (not available):
+        // Nexus has no lock to set, and accepting one would make this read lie after a `1`. The
+        // NET client reads that one line without waiting (and takes it as success).
+        "\\get_lock_mode" => Handled::Reply("0\nRPRT 0\n".into()),
         "\\stop_morse" => Handled::Reply(rprt_ext(backend.stop_morse())),
         "\\stop_voice_mem" => Handled::Reply(rprt_ext(backend.stop_voice_mem())),
         "q" | "Q" => Handled::Close,
