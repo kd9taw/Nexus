@@ -274,8 +274,12 @@ Station settings (your station power, and the antenna of your active station pro
 gain and whether it turns): the network never asks you for anything Nexus already knows. Records
 carry your callsign, so they show when you were on the air and whom you called. No audio, no logbook and no exact location are sent, only FT8 and FT4
 calls are recorded, and nothing is sent while a contest is running. The server sees your internet
-address and stores only a scrambled daily marker of it with each record, and keeps its own copy of
-each score it sends you. What the network keeps, and how to have your records removed, is at
+address. It does not store the address itself: with each record it stores a scrambled marker of it,
+the same for one address on one day. For about a month, though, whoever runs the server could match
+a marker to the address it came from, and Cloudflare, which hosts the server, keeps the address in
+its request logs for up to seven days. While "Share how my calls end" is on, the server also keeps
+its own copy of each reply for eight days, then only the part for a station you called, for as long
+as that call's record. What the network keeps, and how to have your records removed, is at
 [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
 hello@openspotting.org.
 
