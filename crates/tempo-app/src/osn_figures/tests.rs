@@ -597,17 +597,20 @@ fn late_figures_back_off_whatever_spread_is_drawn() {
 #[test]
 fn no_answer_is_followed_within_a_minute() {
     for route in ROUTES {
-        // A newer `asOf` every time, its next set due before the reply came.
-        let behind = |now: u64| ok(&dated(route, now - 100, now - 1));
+        // A newer `asOf` every time, and the set after it should have been there already.
+        let settle = route.pace().settle_s;
+        let behind = |now: u64| ok(&dated(route, now - settle - 100, now - settle));
         assert_eq!(waits(route, 6, behind), [60, 120, 240, 480, 900, 900]);
         // The same figures every time, their next set always a second away.
         let ahead = |now: u64| ok(&dated(route, T, now + 1));
-        let settle = route.pace().settle_s + 1;
         assert_eq!(
             waits(route, 7, ahead),
-            [settle, 60, 120, 240, 480, 900, 900],
+            [settle + 1, 60, 120, 240, 480, 900, 900],
             "{route:?}"
         );
+        // New figures met just before the set after them should be there: a minute all the same.
+        let nearly = |now: u64| ok(&dated(route, now - settle - 100, now - settle + 1));
+        assert_eq!(waits(route, 1, nearly), [60], "{route:?}");
         // CONTROL: figures on time are asked for once a period.
         let p = route.pace().period_s;
         let on_time = |now: u64| {
@@ -769,6 +772,46 @@ fn figures_go_at_their_limit_after_they_came_on_a_slow_clock() {
     }
 }
 
+thread_local! {
+    /// How far [`steady`] has run, in seconds.
+    static RUN_S: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A steady clock the test moves.
+fn steady() -> Instant {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *START.get_or_init(Instant::now) + std::time::Duration::from_secs(RUN_S.get())
+}
+
+/// Nor can a clock set back, once or over and over: the limit is counted on a clock nobody can set,
+/// from when the figures first came, and the same ones sent again after a pause are no younger.
+#[test]
+fn a_clock_set_back_does_not_keep_old_figures() {
+    for route in ROUTES {
+        let limit = route.pace().too_old_s;
+        for back in [0, 600, 86_400] {
+            RUN_S.set(0);
+            let mut f = figures(with(|_| {}));
+            f.steady = steady;
+            answer(&mut f, route, T + 100, ok(&fixture_reply(route)));
+            let now = T + 100 - back;
+            RUN_S.set(limit - 1);
+            let phase = look(&mut f, route, now).phase;
+            assert_eq!(phase, Phase::Current, "CONTROL: {route:?} {back}");
+            RUN_S.set(limit);
+            let phase = look(&mut f, route, now).phase;
+            assert_eq!(phase, Phase::None, "{route:?} {back}");
+            f.configure(Context::default());
+            f.configure(with(|_| {}));
+            let again = next_at(&mut f, route, now);
+            let r = f.in_flight.clone().unwrap();
+            f.done(&r, again, ok(&fixture_reply(route)));
+            let phase = look(&mut f, route, now).phase;
+            assert_eq!(phase, Phase::None, "{route:?} {back}: sent again");
+        }
+    }
+}
+
 /// One reply dated far ahead does not hold its place, or the notices, against the next good one.
 #[test]
 fn a_reply_dated_ahead_gives_way_to_the_next() {
@@ -811,7 +854,7 @@ fn a_wrong_clock_put_right_neither_repeats_a_notice_nor_loses_the_figures() {
         let mut f = noticing(|_| {});
         let mut given = 0;
         let mut sent_after = Vec::new();
-        for real in (T..T + 3 * 3600).step_by(5) {
+        for real in (T + 100..T + 3 * 3600).step_by(5) {
             let now = if real < right {
                 real.checked_add_signed(off).unwrap()
             } else {
