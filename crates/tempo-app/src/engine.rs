@@ -37914,8 +37914,9 @@ contact yourself."
                     // Nothing heard yet: leave ALL state untouched (advancing
                     // last_decode_slot early would skew the parity fallback). The
                     // boundary pass redecodes the full window from scratch; MSK144's decodes
-                    // only what its last early pass had not heard in full, the rest of which
-                    // that pass covered and found empty.
+                    // only what its last early pass had not heard in full (the whole frame if
+                    // none ran), because the period's early passes decoded the rest and
+                    // anything they found is already folded.
                     return DecodeApplied::Early { n: 0 };
                 }
                 let heard: std::collections::HashSet<String> = decodes

@@ -6108,7 +6108,8 @@ struct RadioLoop {
     /// One fixed early pass per slot is right for FT8/FT4 (callers appear before the TX
     /// window opens) and wrong for meteor scatter, where a ping lands at ANY moment and is
     /// gone — WSJT-X decodes continuously. This schedules a decode every interval instead, of
-    /// only what the last one had not heard in full ([`MskEarly`]), on the decode worker, off-loop.
+    /// only what the last one had not heard in full (the first, the whole frame; [`MskEarly`]),
+    /// on the decode worker, off-loop.
     early_msk_done: Option<(u64, u32)>,
     /// What MSK144's repeating early passes have covered and what one costs ([`MskEarly`]).
     msk_early: MskEarly,
@@ -20959,7 +20960,7 @@ impl RadioLoop {
                 Tier::Ft2 => Some(2_600.0),
                 // Repeating: the next 2 s mark not yet decoded this slot. Never the 0 mark
                 // (an empty buffer); the boundary pass decodes what the last of these had not
-                // heard in full (`MskEarly::decode_from`).
+                // heard in full, or the whole frame if none ran (`MskEarly::decode_from`).
                 Tier::Msk144 => {
                     let idx = (elapsed_now / MSK_EARLY_STEP_MS).floor() as u32;
                     let done =
