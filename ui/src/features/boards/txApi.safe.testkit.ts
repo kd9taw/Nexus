@@ -44,7 +44,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'getAllRigModels', 'getAllSpots', 'getAprsHealth', 'getAprsHeard', 'getAprsIsStatus', 'getAprsStations',
   'getAprsTxNotice', 'getArrivalOutlook', 'getAssistanceJournal', 'getAudioDevices', 'getAudioScopeFrame',
   'getAurora', 'getAwardStatus', 'getAwards', 'getBandOutlook', 'getBandPlan', 'getBestTimes', 'getCallHistory',
-  'getCallHistoryStatus', 'getCallStats', 'getCatCwNoMorseRigModels', 'getCatCwUnprovenRigModels',
+  'getCallHistoryStatus', 'getCallStats', 'getCallbookLogins', 'getCatCwNoMorseRigModels', 'getCatCwUnprovenRigModels',
   'getCloudlogStations', 'getClusterNodes', 'getConfirmationDiagnostics', 'getConnectionLog', 'getContests',
   'getCredentialsStatus', 'getCtyStatus', 'getCustomAwards', 'getDataFolder', 'getDeclination', 'getDecodeRefill',
   // The shared station log: its state, and sharing turned on and off. The log only; nothing reaches the radio.

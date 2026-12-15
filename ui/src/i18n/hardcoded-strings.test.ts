@@ -911,6 +911,8 @@ const MIGRATED = [
   'features/voiceDropped.ts',
   // …and of a clock repair holding transmit — migrated from birth.
   'features/clockRepairHold.ts',
+  // …and of a radio not answering CAT or a service that will not connect — migrated from birth.
+  'features/connectionNotices.ts',
   // …and of a TX On the sign-in hold refused — migrated from birth.
   'features/txOnHeld.ts',
   // …and of an ATU press that came to nothing after the button accepted it — migrated from birth.
