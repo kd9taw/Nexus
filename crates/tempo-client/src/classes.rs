@@ -377,6 +377,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("lotw_sat_band_fixes",            RunsAtShack, "Reads which of the shack's satellite contacts went to LoTW with the wrong band."),
     ("lotw_sat_names",                 RunsAtShack, "The satellite names the shack's logbook accepts."),
     ("lotw_test_connection",           RunsAtShack, "The LoTW Test: spends the stored password at the shack on a read; answers ok or an error, never the password."),
+    ("mail_dev",                       RunsHere,    "Whether this computer was started with Mail's development switch; reads its own environment."),
     ("mark_lotw_uploaded",             RunsAtShack, "Marks contacts in the shack's logbook."),
     ("mark_qsl_card",                  RunsAtShack, "Marks one contact in the shack's logbook."),
     ("mark_qsl_card_by_id",            RunsAtShack, "Marks one contact in the shack's logbook."),

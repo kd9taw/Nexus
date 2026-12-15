@@ -7,6 +7,7 @@ import { DetachedPanel } from './DetachedPanel'
 import { redockAllStalePopouts } from './features/panelState'
 import { migrateKeyerFold } from './features/keyerFold'
 import { loadDurable, setRemoteStation } from './features/durableStore'
+import { loadMailDev } from './useFeatures'
 import { installStreamInput } from './remote-native/stream-input'
 import { initLocale, installCatalog } from './i18n'
 import { DE } from './i18n/de'
@@ -121,6 +122,9 @@ void (async () => {
   if (isTauri()) driving = (await clientStatus().catch(() => null)) !== null
   setRemoteStation(driving)
   await loadDurable()
+  // Whether this launch shows the hidden Mail screen (NEXUS_MAIL_DEV=1), before the first render
+  // resolves the view a deep link or the last session asks for. Never rejects.
+  await loadMailDev()
 })().finally(() => {
   // A streamed Remote operator's input, as DOM events in this window and nowhere else. The main
   // window only: the station sends it nowhere else. Inert until a stream is admitted at the shack.
