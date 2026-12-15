@@ -4,9 +4,8 @@
 // wherever the English states them: two letters of the locator go out, no callsign does, and the
 // server's log keeps them up to seven days.
 //
-// Two of the messages (`osn.step.scores.figures`, `osn.consent.stop.settings.figures`) are the later
-// wording of strings on screen today. Until a screen asks for the figures, today's keys keep today's
-// words; the last describe holds that.
+// Two of the messages (`osn.step.scores.figures`, `osn.consent.stop.settings.figures`) took the place of
+// wording that did not name the figures; the last describe holds that the old wording is gone.
 import { describe, expect, it } from 'vitest'
 import { EN } from './en'
 import { DE } from './de'
@@ -227,16 +226,13 @@ describe('every translation of the consent text states what the English states',
   })
 })
 
-describe("today's screens still say what is true today", () => {
+describe('the wording from before the figures is gone', () => {
+  // The welcome step and Settings now say `osn.step.scores.figures` and `osn.consent.stop.settings.figures`. The
+  // sentences they replaced said nothing about the figures, so no catalogue may keep them to be drawn again.
   it.each(Object.entries(CATALOGS))('%s', (_lang, cat) => {
-    // Neither shipped string may carry the later wording while no screen asks for the figures.
-    for (const key of ['osn.step.scores', 'osn.consent.stop.settings'])
-      expect(text(cat, key), key).not.toBe(text(cat, `${key}.figures`))
-    // The later step text is today's, with one sentence added.
-    expect(text(cat, 'osn.step.scores.figures').startsWith(text(cat, 'osn.step.scores'))).toBe(true)
-  })
-  it('the English of both is unchanged', () => {
-    expect(EN['osn.step.scores']).toMatch(/so they appear as the network grows\.$/)
-    expect(EN['osn.consent.stop.settings']).toContain('asks for scores about once a minute; with both off, nothing is sent.')
+    for (const key of ['osn.step.scores', 'osn.consent.stop.settings']) {
+      expect(text(cat, `${key}.figures`), key).not.toBe('')
+      expect(key in cat, key).toBe(false)
+    }
   })
 })

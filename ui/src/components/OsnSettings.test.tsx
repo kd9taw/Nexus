@@ -87,14 +87,14 @@ describe('Settings ▸ Open Spotting Network', () => {
     const show = sw(EN['osn.settings.showScores.label'])
     expect([take.getAttribute('aria-checked'), show.getAttribute('aria-checked')]).toEqual(['false', 'false'])
     fireEvent.click(take)
-    expect(onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: false, consented: true })
+    expect(onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: false, consented: true, figures: true })
     cleanup()
     const again = await mount({ takePart: true, showScores: false })
     fireEvent.click(sw(EN['osn.settings.showScores.label']))
     expect(again.onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: true, consented: true })
   })
 
-  it('shows the eight points of what is sent above the switches, never folded, and turning one on records that', async () => {
+  it('shows the points of what is sent above the switches, never folded, and turning one on records that', async () => {
     const { container, onChange } = await mount({ takePart: false, showScores: false })
     const block = container.querySelector('.osn-consent') as HTMLElement
     expect(block, 'the points are drawn').not.toBeNull()
@@ -105,9 +105,10 @@ describe('Settings ▸ Open Spotting Network', () => {
       EN['osn.consent.published'],
       EN['osn.consent.linkable'],
       EN['osn.consent.scores'],
+      EN['osn.consent.figures'],
       EN['osn.consent.address'],
       EN['osn.consent.notSent'],
-      EN['osn.consent.stop.settings'],
+      EN['osn.consent.stop.settings.figures'],
       EN['osn.consent.full'] + ' openspotting.org/your-data',
       EN['osn.consent.removal'],
     ])
@@ -120,7 +121,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     expect(block.compareDocumentPosition(take) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Turning a switch on here is the answer; turning it off takes nothing back.
     fireEvent.click(sw(EN['osn.settings.showScores.label']))
-    expect(onChange).toHaveBeenLastCalledWith({ takePart: false, showScores: true, consented: true })
+    expect(onChange).toHaveBeenLastCalledWith({ takePart: false, showScores: true, consented: true, figures: true })
     cleanup()
     const on = await mount({ takePart: true, showScores: true, consented: true })
     fireEvent.click(sw(EN['osn.settings.takePart.label']))
@@ -159,5 +160,77 @@ describe('Settings ▸ Open Spotting Network', () => {
     expect(container.querySelector('pre.osn-outbox')).toBeNull()
     expect(screen.getByText(EN['osn.settings.outbox.empty'])).toBeTruthy()
     expect((screen.getByRole('button', { name: EN['osn.settings.delete'] }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  describe('the band figures', () => {
+    const YES = { takePart: true, showScores: true, consented: true }
+    const use = () => screen.queryByRole('button', { name: EN['osn.settings.figures.use'] })
+    const notices = () => screen.queryByRole('switch', { name: EN['osn.settings.notices.label'] })
+
+    it('a switch turned on while both were off starts with them; one turned on beside the other does not', async () => {
+      for (const key of ['takePart', 'showScores'] as const) {
+        const { onChange } = await mount({ takePart: false, showScores: false, consented: true, figures: false })
+        fireEvent.click(sw(EN[`osn.settings.${key}.label`]))
+        expect(onChange.mock.calls[0][0].figures, key).toBe(true)
+        cleanup()
+        const other = await mount({ ...YES, [key]: false, figures: false })
+        fireEvent.click(sw(EN[`osn.settings.${key}.label`]))
+        expect(other.onChange.mock.calls).toEqual([[{ ...YES, figures: false }]])
+        cleanup()
+      }
+    })
+
+    it('turning a switch off leaves them as they are', async () => {
+      const { onChange } = await mount({ ...YES, figures: false })
+      fireEvent.click(sw(EN['osn.settings.takePart.label']))
+      expect(onChange.mock.calls).toEqual([[{ ...YES, takePart: false, figures: false }]])
+    })
+
+    it('not in use: says so and what using them sends, and the button sets them and nothing else', async () => {
+      const { onChange } = await mount(YES)
+      expect(screen.getByText(EN['osn.settings.figures.off'])).toBeTruthy()
+      expect(notices()).toBeNull()
+      fireEvent.click(use() as HTMLElement)
+      expect(onChange.mock.calls).toEqual([[{ ...YES, figures: true }]])
+    })
+
+    it('in use: says so, with no button and the notices switch, on until turned off', async () => {
+      const { onChange } = await mount({ ...YES, figures: true, watchFields: ['JO'] })
+      expect(screen.getByText(EN['osn.settings.figures.on'])).toBeTruthy()
+      expect(use()).toBeNull()
+      expect(notices()?.getAttribute('aria-checked')).toBe('true')
+      expect(screen.getByText(EN['osn.settings.notices.hint'])).toBeTruthy()
+      fireEvent.click(notices() as HTMLElement)
+      expect(onChange.mock.calls).toEqual([[{ ...YES, figures: true, watchFields: ['JO'], notices: false }]])
+      cleanup()
+      const off = await mount({ ...YES, figures: true, notices: false })
+      expect(notices()?.getAttribute('aria-checked')).toBe('false')
+      fireEvent.click(notices() as HTMLElement)
+      expect(off.onChange.mock.calls).toEqual([[{ ...YES, figures: true, notices: true }]])
+    })
+
+    it('with both switches off, says a switch is needed and offers nothing to press, whatever was chosen before', async () => {
+      await mount({ takePart: false, showScores: false, consented: true, figures: true })
+      expect(screen.getByText(EN['osn.settings.figures.needsSwitch'])).toBeTruthy()
+      expect(screen.queryByText(EN['osn.settings.figures.on'])).toBeNull()
+      expect([use(), notices()]).toEqual([null, null])
+    })
+
+    it('what they send is in the full account', async () => {
+      const { container } = await mount(YES)
+      expect(container.querySelector('.osn-details')?.textContent).toContain(EN['osn.settings.figures.hint'])
+    })
+
+    it('set at the station only: from another computer neither can be pressed', async () => {
+      render(<OsnSettingsSection value={YES} onChange={() => {}} locked setAtStation={<i>at the station</i>} />)
+      await act(async () => {})
+      expect((use() as HTMLButtonElement).disabled).toBe(true)
+      cleanup()
+      render(<OsnSettingsSection value={{ ...YES, figures: true }} onChange={() => {}} locked setAtStation={<i>at the station</i>} />)
+      await act(async () => {})
+      expect((notices() as HTMLButtonElement).disabled).toBe(true)
+      // Both switches, the figures' line and the notices each say so.
+      expect(screen.getAllByText('at the station')).toHaveLength(4)
+    })
   })
 })

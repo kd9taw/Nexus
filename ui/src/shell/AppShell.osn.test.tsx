@@ -102,7 +102,7 @@ describe('the rule (osnRule.ts)', () => {
   })
 
   it('turns BOTH settings on with a yes, and the mark is its own', () => {
-    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true } })
+    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true, figures: true } })
     expect(readOsnSeen()).toBe(false)
     markOsnSeen()
     expect(readOsnSeen()).toBe(true)
@@ -404,6 +404,7 @@ describe('the page: the value first, then what taking part sends, then the box',
     EN['osn.consent.published'],
     EN['osn.consent.linkable'],
     EN['osn.consent.scores'],
+    EN['osn.consent.figures'],
     EN['osn.consent.address'],
     EN['osn.consent.notSent'],
     EN['osn.consent.stop.step'],
@@ -411,11 +412,11 @@ describe('the page: the value first, then what taking part sends, then the box',
     EN['osn.consent.removal'],
   ]
 
-  it('says what it is, what it gives, the eight points of what it sends, then the box, in that order', () => {
+  it('says what it is, what it gives, the points of what it sends, then the box, in that order', () => {
     upgrader()
     render(shell())
     const page = (welcome() as HTMLElement).querySelector('.shell-osn') as HTMLElement
-    const words = [EN['osn.step.what'], EN['osn.step.scores'], EN['osn.consent.heading'], ...POINTS]
+    const words = [EN['osn.step.what'], EN['osn.step.scores.figures'], EN['osn.consent.heading'], ...POINTS]
     const text = page.textContent ?? ''
     const at = words.map((w) => text.indexOf(w))
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true)

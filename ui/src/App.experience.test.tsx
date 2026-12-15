@@ -119,7 +119,7 @@ vi.mock('./components/LogEntry', async (importOriginal) => ({
 }))
 
 import App from './App'
-import { markSetupWizardSeen, setExperienceLevel, setLicenseClass, setSettings } from './api'
+import { haltTx, markSetupWizardSeen, setExperienceLevel, setLicenseClass, setSettings } from './api'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -184,7 +184,7 @@ describe('the first-run experience question in the app', () => {
     expect(calls(setSettings).some(([s]) => (s as { osn?: unknown }).osn != null)).toBe(false)
     fireEvent.click(within(step).getByRole('button', { name: EN['osn.step.continue'] }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await waitFor(() => expect((calls(setSettings)[calls(setSettings).length - 1]?.[0] as { osn?: unknown }).osn).toEqual({ takePart: true, showScores: true, consented: true }))
+    await waitFor(() => expect((calls(setSettings)[calls(setSettings).length - 1]?.[0] as { osn?: unknown }).osn).toEqual({ takePart: true, showScores: true, consented: true, figures: true }))
     // Done is recorded in the settings file, its one writer.
     expect(calls(markSetupWizardSeen).length).toBe(1)
   })
@@ -231,6 +231,35 @@ describe('the first-run experience question in the app', () => {
     await new Promise((r) => setTimeout(r, 300))
     expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).toBeNull()
     expect(calls(setSettings).some(([s]) => (s as { osn?: unknown }).osn !== undefined)).toBe(false)
+  })
+
+  describe('the band figures page, for a station already taking part', () => {
+    const osn = { takePart: false, showScores: true, consented: true, notices: false, watchFields: ['JO'] }
+    const saves = () => calls(setSettings).map(([s]) => s)
+    const open = async () => {
+      settingsAnswer = { ...defaultSettings, setupWizardSeen: true, mycall: 'KD9TAW', mygrid: 'EN52', osn }
+      for (const k of ['features.wizardSeen', 'shell.welcomeSeen', 'shell.movedSeen', 'shell.lookSeen', 'shell.osnSeen']) localStorage.setItem(`nexus.${k}`, '1')
+      await mount()
+      return screen.findByRole('dialog', { name: EN['osn.step.figures.title'] })
+    }
+    it('ticked and continued saves the figures and nothing else', async () => {
+      const page = await open()
+      fireEvent.click(within(page).getByRole('checkbox'))
+      expect(saves().some((s) => (s as { osn?: { figures?: boolean } }).osn?.figures)).toBe(false)
+      const before = saves().length
+      fireEvent.click(within(page).getByRole('button', { name: EN['osn.step.continue'] }))
+      await waitFor(() => expect(saves().length).toBe(before + 1))
+      expect(saves()[before]).toEqual({ ...(settingsAnswer as object), osn: { ...osn, figures: true } })
+    })
+    it('Escape saves nothing, and still reaches the screen’s own stop', async () => {
+      const page = await open()
+      vi.mocked(haltTx).mockClear()
+      const before = saves().length
+      fireEvent.keyDown(page, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: EN['osn.step.figures.title'] })).toBeNull())
+      expect(haltTx).toHaveBeenCalled()
+      expect(saves().length).toBe(before)
+    })
   })
 
   it('skipping on a new install records the wizard as done, and answers nothing', async () => {
