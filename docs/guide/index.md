@@ -199,7 +199,7 @@ Fourteen panels tear off into their own OS window — see
   panels, keep several arrangements, tag them, and share them as files. Transmit controls
   are never part of a board.
 - **[Mail](mail.md)** — Winlink email over the internet: read, write and send,
-  with nothing keyed on your radio. Not tested against a live server yet.
+  with nothing keyed on your radio. Hidden for now; that page says why.
 - **[Repeaters](program.md)** — the radio-programming workbench: the repeaters
   around a location become a channel list, and the list becomes a CHIRP CSV.
 - **[Remote](remote.md)** — operate the station from a web browser or a second
