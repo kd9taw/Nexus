@@ -331,9 +331,17 @@ fn an_estimated_power_is_not_served_as_the_radios_watts() {
     let shared = engine();
     let rig = EngineRig::new(shared.clone());
     engine_lock(&shared).observe_rig_tx_po_estimate(40.0);
-    assert_eq!(ask(&rig, "l RFPOWER_METER_WATTS"), "RPRT -11\n", "an estimate");
+    assert_eq!(
+        ask(&rig, "l RFPOWER_METER_WATTS"),
+        "RPRT -11\n",
+        "an estimate"
+    );
     engine_lock(&shared).observe_rig_tx_meters(None, None, Some(48.5), None);
-    assert_eq!(ask(&rig, "l RFPOWER_METER_WATTS"), "48.5\n", "a measurement");
+    assert_eq!(
+        ask(&rig, "l RFPOWER_METER_WATTS"),
+        "48.5\n",
+        "a measurement"
+    );
 }
 
 /// THE S-METER IS A RECEIVE READING. On the air there is none: the last one is from before the

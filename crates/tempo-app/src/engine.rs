@@ -13226,6 +13226,18 @@ impl Engine {
         crate::settings::rig_has_xit(self.settings.rig_model)
             && !crate::settings::rig_conn_is_omnirig(&self.settings.rig_conn)
     }
+    /// Can the ACTIVE connection set RIT at all? Not through OmniRig, whose shim answers `J` with
+    /// `RPRT -11` ([`Self::xit_supported`]'s connection half), so an offset requested there never
+    /// reaches the radio and is not reported as the radio's (the CAT broker's `j`).
+    pub fn rit_supported(&self) -> bool {
+        !crate::settings::rig_conn_is_omnirig(&self.settings.rig_conn)
+    }
+    /// Does the split Nexus judges transmit on VFO A, the reversed split
+    /// ([`Self::split_tx_on_vfo_a_hz`]: VFO B selected on an Icom that then transmits on A)? True
+    /// exactly when [`Self::tx_freq_verdict`]'s `Split` is VFO A's frequency.
+    pub fn split_transmits_on_vfo_a(&self) -> bool {
+        self.tx_split_confirmed_hz.is_some() && self.split_tx_on_vfo_a_hz.is_some()
+    }
     /// Request an XIT (transmit incremental tuning) offset in Hz (0 = off).
     ///
     /// ⛔ A NO-OP ON A RADIO WITH NO XIT ([`Self::xit_supported`]): nothing is queued for the
@@ -15767,12 +15779,15 @@ impl Engine {
 
     /// The rig's SWR and forward power (watts) from the keyed-only poll, `None` with none standing
     /// (blanked at every unkey). Read-only, for the CAT broker's `l SWR` and
-    /// `l RFPOWER_METER_WATTS`; the watts may be the derived estimate the meter marks `PO≈`.
+    /// `l RFPOWER_METER_WATTS`.
     pub fn rig_tx_swr(&self) -> Option<f32> {
         self.rig_tx_swr
     }
-    pub fn rig_tx_po_w(&self) -> Option<f32> {
-        self.rig_tx_po_w
+    /// The forward watts the radio itself MEASURED, `None` while the only figure is the derived
+    /// estimate (`PO≈`, [`Self::observe_rig_tx_po_estimate`]): an estimate is never handed on as
+    /// the radio's watts, as it is never logged as the contact's power.
+    pub fn rig_tx_po_measured_w(&self) -> Option<f32> {
+        self.rig_tx_po_w.filter(|_| !self.rig_tx_po_derived)
     }
 
     /// The RIT offset Nexus commanded (Hz, 0 = off). The clarifier path is write-only: an offset

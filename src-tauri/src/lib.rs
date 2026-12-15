@@ -55415,9 +55415,12 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
     }
     fn try_split(&self) -> Option<(bool, String)> {
         use tempo_app::engine::TxFreqVerdict;
-        let verdict = engine_lock(&self.engine).tx_freq_verdict();
+        let e = engine_lock(&self.engine);
+        let verdict = e.tx_freq_verdict();
         match verdict {
             TxFreqVerdict::Simplex(_) => Some((false, "VFOA".into())),
+            // A reversed split (VFO B selected on an Icom) transmits on VFO A.
+            TxFreqVerdict::Split(_) if e.split_transmits_on_vfo_a() => Some((true, "VFOA".into())),
             TxFreqVerdict::Split(_) => Some((true, "VFOB".into())),
             TxFreqVerdict::SplitUnverified => None,
         }
@@ -55441,15 +55444,20 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
             .then(|| (e.tx_mode_effective(), 2700))
     }
     /// `j` / `z`: the clarifier offsets Nexus commanded (0 unless it set one). The path is
-    /// write-only, so an offset dialled on the radio's own knob is not known here.
+    /// write-only, so an offset dialled on the radio's own knob is not known here. RIT is not
+    /// available where the connection cannot set it (OmniRig): a request there never reached the
+    /// radio. XIT's own answer already is 0 there ([`Engine::xit_hz_effective`]).
     fn rit_hz(&self) -> Option<i32> {
-        Some(engine_lock(&self.engine).rit_hz())
+        let e = engine_lock(&self.engine);
+        e.rit_supported().then(|| e.rit_hz())
     }
     fn xit_hz(&self) -> Option<i32> {
         Some(engine_lock(&self.engine).xit_hz_effective())
     }
-    /// `\get_vfo_info`: VFO A is the dial; VFO B is the split's transmit side, known only while a
-    /// split stands. SatMode is a satellite pass Nexus is tracking.
+    /// `\get_vfo_info`: the dial is VFO A and the split's transmit side VFO B, known only while a
+    /// split stands; in a reversed split (VFO B selected on an Icom that transmits on A) the two
+    /// swap, so each VFO's row is that VFO's own frequency. SatMode is a satellite pass Nexus is
+    /// tracking.
     fn vfo_info(&self, vfo: &str) -> Option<tempo_audio::rigctld_server::VfoInfo> {
         use tempo_app::engine::TxFreqVerdict;
         let e = engine_lock(&self.engine);
@@ -55459,12 +55467,17 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
             TxFreqVerdict::Split(_) => true,
             TxFreqVerdict::SplitUnverified => return None,
         };
-        let (hz, mode) = match (vfo, verdict) {
-            ("VFOA" | "currVFO", _) => (
+        let (dial_vfo, tx_vfo) = if e.split_transmits_on_vfo_a() {
+            ("VFOB", "VFOA")
+        } else {
+            ("VFOA", "VFOB")
+        };
+        let (hz, mode) = match verdict {
+            _ if vfo == "currVFO" || vfo == dial_vfo => (
                 (e.settings().dial_mhz * 1_000_000.0).round() as u64,
                 broker_mode(&e),
             ),
-            ("VFOB", TxFreqVerdict::Split(mhz)) => {
+            TxFreqVerdict::Split(mhz) if vfo == tx_vfo => {
                 ((mhz * 1_000_000.0).round() as u64, e.tx_mode_effective())
             }
             _ => return None,
@@ -55490,18 +55503,22 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
     }
     /// The meters, READ-ONLY (operator 2026-12-14: "Yes, read-only"): the S-meter, and the SWR and
     /// forward watts the radio loop reads while keyed. No level is settable through the broker.
+    /// Each is the radio's own reading or not available (`RPRT -11`, which WSJT-X shows as 0):
+    /// the S-meter is a receive reading, so there is none on the air (the last one is from before
+    /// the key), and the watts are the radio's measurement, never Nexus's `PO≈` estimate.
     fn readable_levels(&self) -> &'static [&'static str] {
         &["SWR", "STRENGTH", "RFPOWER_METER_WATTS"]
     }
     fn level(&self, name: &str) -> Option<String> {
         let e = engine_lock(&self.engine);
         match name {
+            "STRENGTH" if e.on_air() => None,
             "STRENGTH" => e.rig_smeter_db().map(|db| db.to_string()),
             "SWR" => e
                 .rig_tx_swr()
                 .and_then(|v| tempo_audio::rigctld_server::hamlib_float(f64::from(v))),
             "RFPOWER_METER_WATTS" => e
-                .rig_tx_po_w()
+                .rig_tx_po_measured_w()
                 .and_then(|v| tempo_audio::rigctld_server::hamlib_float(f64::from(v))),
             _ => None,
         }
