@@ -25,6 +25,8 @@
 // tab a section currently sits on, so moving a section between tabs is a one-word data edit
 // that breaks no link. Rename an id only with a matching entry in `SECTION_ALIASES`.
 
+import { mailShown } from '../features/mailDev'
+
 /** A tab of Settings. Labels stay short: they are a list down the panel's side. */
 export type SettingsTabId =
   | 'station'
@@ -977,7 +979,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'features',
     label: 'Features',
     tab: 'app',
-    groups: groups('features', 'Core — always on', 'Operate', 'DX & Awards', 'Propagation', 'POTA/SOTA', 'System'),
+    // System holds only Mail's switch, so it goes while Mail is hidden (features/mailDev).
+    get groups() {
+      return groups('features', 'Core — always on', 'Operate', 'DX & Awards', 'Propagation', 'POTA/SOTA', ...(mailShown() ? ['System'] : []))
+    },
     // Not 'contest mode': the switch is on the Contesting tab (`field-day`) and the Contest
     // screen only, so a search for it lands there.
     keywords: ['sections', 'enable', 'disable', 'turn off', 'hide', 'profile', 'goal',

@@ -136,7 +136,10 @@ describe('the manual covers what the app ships', () => {
     // prevent it. So the generated file is verified here against the imported module: the
     // generator stays convenient, and this is what makes it trustworthy.
     const shipped = JSON.parse(readFileSync(`${docsDir}shipped.json`, 'utf8'))
+    // A section the registry marks `hidden` (Mail, for now) is one no station can open, so it is
+    // not shipped and the generator leaves it out; the next test holds that half down.
     const fromModule = sectionFeatures()
+      .filter((f) => !f.hidden)
       .map((f) => `${f.id}=${f.label}`)
       .sort()
     const fromFile = shipped.sections
@@ -154,6 +157,24 @@ describe('the manual covers what the app ships', () => {
     ).toEqual(fromModule)
     expect(shipped.tiers, 'shipped.json lost its tier list').toContain('FT8')
     expect(shipped.platforms, 'shipped.json lost macOS again').toContain('macOS')
+  })
+
+  it('docs/shipped.json leaves out every section the app hides from every station', () => {
+    // The website would otherwise list a screen nobody can open. The generator reads the
+    // `hidden` marker as text; this reads the imported module, so a marker it misses goes red.
+    const listed = new Set<string>(
+      JSON.parse(readFileSync(`${docsDir}shipped.json`, 'utf8')).sections.map((s: { id: string }) => s.id),
+    )
+    const hidden = sectionFeatures()
+      .filter((f) => f.hidden)
+      .map((f) => f.id)
+    // The control: Mail is hidden today. When it comes back this line changes with it, rather
+    // than the assertion below passing over an empty list.
+    expect(hidden, 'the sections the registry marks hidden').toEqual(['mail'])
+    expect(
+      hidden.filter((id) => listed.has(id)),
+      'docs/shipped.json lists a section the app hides — run: node scripts/gen-shipped.mjs',
+    ).toEqual([])
   })
 
   it('every platform we publish an installer for is named in install.md', () => {

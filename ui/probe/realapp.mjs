@@ -38,6 +38,9 @@ export async function startApp(tag, { stub = '', switches = [] } = {}) {
   // APRS screen crashes on the generated default.
   stubSrc += '\n' + (await readFile(join(UI, 'probe', 'aprsmap-api.ts'), 'utf8'))
   stubSrc += "\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\nexport async function getVoiceMessages(): Promise<any> { return [] }\n"
+  // A launch with NEXUS_MAIL_DEV=1, the only one that shows the hidden Mail screen (src/useFeatures.ts), so the
+  // probes that visit Mail (the shell's row of Stop TX) still reach it.
+  stubSrc += '\nexport async function mailDev(): Promise<any> { return true }\n'
   // Satellites and Awards, which crash on the generated default and on waterfalls-api.ts's partial Journey: the hosted
   // page's captured Satellites answer (the birds and passes over its own grid), and a fresh log's whole Journey (level
   // 1, nothing climbed yet), so both screens draw.
