@@ -260,15 +260,16 @@ Network below if you take part.
 
 The [Open Spotting Network](https://openspotting.org) is an open amateur
 radio research and data project. It studies propagation, spotting activity and
-the chance that a call to a station ends in a contact. Nexus can take part, and **taking part is on by default from the welcome screen**:
-Nexus shows one box, "Take part in the Open Spotting
-Network", ticked, and both of its settings go on only if you continue with it ticked. Untick it to
-say no. Nothing is turned on before you continue, and an install that never shows that screen
-(a settings reset, the Remote page) stays out.
+the chance that a call to a station ends in a contact. Nexus can take part, and **it is off until you turn it on**:
+the welcome screen shows one box, "Take part in the Open Spotting
+Network", unticked, and both of its settings go on only if you tick it and continue. Left
+unticked, nothing is turned on and nothing is sent. You can also turn it on later in
+**Settings ▸ App ▸ Open Spotting Network**. If you said yes in 1.26.0-beta.6, where the box
+started ticked, that yes still counts: it stays on until you turn it off there.
 
 While it is on, about once a minute Nexus sends the network's server your callsign, your
-four-character locator, your band and mode, and the callsigns you are decoding, and gets back a
-score for those stations. Each time you call a station at least twice, it also sends one record:
+four-character locator, your band and mode, and the callsigns you are decoding with how strongly
+each is heard, and gets back a score for those stations. Each time you call a station at least twice, it also sends one record:
 whom you called and when, how strongly you were decoding them, how many times you transmitted, and
 whether a contact was made and logged. It also sends your station details, taken from your
 Station settings (your station power, and the antenna of your active station profile with its
@@ -279,6 +280,14 @@ address and stores only a scrambled daily marker of it with each record, and kee
 each score it sends you. What the network keeps, and how to have your records removed, is at
 [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
 hello@openspotting.org.
+
+After each test of the score, every call made between the start of the tested version and the
+test is published without your callsign: a number in its place (the same for all your calls in
+that test), the hour, band and mode, the score, the signal report, whether a contact was made, and
+the callsign of the station you called. Published calls cannot be taken back. Someone who compares
+these calls with public reception reports, or the station you called, may be able to tell which
+number is you, and so see all your calls in that test. This is more likely while few operators
+take part.
 
 To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸ App ▸ Open Spotting Network**:
 "Share how my calls end" and "Show scores" are separate

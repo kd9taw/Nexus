@@ -3407,13 +3407,14 @@ The [Open Spotting Network](https://openspotting.org) is an open amateur radio r
 data project. It studies propagation, spotting activity and the chance that a
 call to a station ends in a contact, from what operators share. Nexus takes part only with your
 say-so: both switches below are off as Nexus ships, and the one box on the welcome screen (shown
-once, ticked, and untickable) turns both on only if you continue with it ticked. Nothing is asked
+once, unticked) turns both on only if you tick it and continue. If you said yes in 1.26.0-beta.6,
+where the box started ticked, that yes still counts: both stay on until you turn them off here. Nothing is asked
 or sent while a contest is running, or until Nexus has your callsign and a four-character locator,
 and only FT8 and FT4 calls are recorded.
 
 - **Share how my calls end** — about once a minute Nexus asks the server for scores, sending your
-  callsign, four-character locator, band and mode and the callsigns you are decoding, and the
-  server keeps its own copy of each reply. Each time you call a station at least twice, Nexus
+  callsign, four-character locator, band and mode and the callsigns you are decoding with how
+  strongly each is heard, and the server keeps its own copy of each reply. Each time you call a station at least twice, Nexus
   writes one record and sends it later: whom you called and when, the band and mode, your
   four-character locator, how strongly you last decoded them, how many times you transmitted, who
   started the contact, the score you had for them and whether you could see it, whether a contact
@@ -3431,6 +3432,13 @@ and only FT8 and FT4 calls are recorded.
   What the network keeps, and how to have your records removed, is at
   [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
   hello@openspotting.org.
+- **Published after a test**: after each test of the score, every call made between the start of the tested version and the
+  test is published without your callsign: a number in its place (the same for all your calls in
+  that test), the hour, band and mode, the score, the signal report, whether a contact was made, and
+  the callsign of the station you called. Published calls cannot be taken back. Someone who compares
+  these calls with public reception reports, or the station you called, may be able to tell which
+  number is you, and so see all your calls in that test. This is more likely while few operators
+  take part.
 - **Last activity**, **Records sent** — what happened last, its time in UTC and on your own clock
   (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server; trying again in
   10 minutes"; a lost connection is never a dialog), and how many records the server has accepted.
