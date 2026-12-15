@@ -507,8 +507,10 @@ export const FEATURES: FeatureDef[] = [
     dependsOn: [],
     intents: [],
     view: 'mail',
-    // Global (no workspace). Off until an operator turns it on: it has not yet run against a live
-    // Winlink server, and that is the gate this flag is for.
+    // Global (no workspace). Off until an operator turns it on, and HIDDEN from every station for now:
+    // Winlink's production server refuses client software it has not registered, so the features
+    // hook (useFeatures) reads Mail as off and Settings offers no switch for it, unless this launch
+    // was started with NEXUS_MAIL_DEV=1.
     defaultOff: true,
     oneLineKey: 'features.mail.oneLine',
   }),

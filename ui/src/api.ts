@@ -2804,6 +2804,14 @@ export async function syncQrz(): Promise<LotwSyncResult> {
   return invoke<LotwSyncResult>('sync_qrz')
 }
 
+/** Whether this launch shows the Mail screen: Nexus was started with `NEXUS_MAIL_DEV=1`. Mail is
+ *  hidden from every station until Winlink's production server accepts this client software; the
+ *  variable keeps the screen reachable on a development build. The backend reads it once; the
+ *  answer is held in memory and never saved. */
+export function mailDev(): Promise<boolean> {
+  return invoke('mail_dev')
+}
+
 /** Winlink mail: the inbox list, newest arrival first. */
 export function winlinkInbox(): Promise<import('./types').WinlinkRow[]> {
   return invoke('winlink_mailbox_list')

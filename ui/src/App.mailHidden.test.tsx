@@ -6,8 +6,8 @@
 //     link does not open it, and Networks keeps its greyed place in the bar (the place it had before
 //     Mail existed), never a lit area with nothing in it;
 //   · the saved choice is left exactly as it was, and no mailbox or keychain command runs at launch;
-//   · `NEXUS_MAIL_DEV=1` at launch (the backend's `mail_dev`) brings the screen back as before. It is
-//     asked once, and its answer is written to no store.
+//   · `NEXUS_MAIL_DEV=1` at launch (the backend's `mail_dev`) brings the screen back as before, deep
+//     link included. It is asked once, at boot, and its answer is written to no store.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 
@@ -38,6 +38,7 @@ vi.mock('./components/MapView', () => ({ MapView: () => <div data-testid="map" /
 
 import * as api from './api'
 import App from './App'
+import { loadMailDev } from './useFeatures'
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -65,6 +66,8 @@ const networks = () => document.querySelector<HTMLElement>('.shell-area[data-are
 async function launchOnMail(): Promise<void> {
   localStorage.setItem('nexus.workspace', 'dx')
   window.location.hash = '#mail'
+  // main.tsx's boot step, before the first render.
+  await loadMailDev()
   render(<App />)
   await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
   // The flag's answer and every effect it starts.

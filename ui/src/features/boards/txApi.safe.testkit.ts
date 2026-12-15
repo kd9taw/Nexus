@@ -71,7 +71,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'jttyDecodeAgain', 'jttyLogPromptAnswer', 'jttyLogPromptRelease', 'jttySetBand', 'jttySetRx', 'jttySetSerial',
   'keysToConfirm', 'leaveDecoderScreen', 'listCustomContests', 'listUnusableCustomContests',
   'logActivations', 'logCurrentQso', 'logOperators', 'logPathGrades', 'logQso', 'logbookSaveChoice', 'lookupPark',
-  'lookupParkLive', 'lotwFixSatBands', 'lotwSatBandFixes', 'lotwSatNames', 'lotwTestConnection', 'markLotwUploaded',
+  'lookupParkLive', 'lotwFixSatBands', 'lotwSatBandFixes', 'lotwSatNames', 'lotwTestConnection', 'mailDev', 'markLotwUploaded',
   'markQslCardById', 'markQslSentById', 'markSetupWizardSeen', 'mergeLogDuplicates', 'n3fjpTestConnection',
   'noteActivationExported', 'notifyErase', 'openDownloadPage', 'openDxpedPage', 'openExternalUrl',
   'openLanStationsWindow', 'openPanelWindow', 'openQrzPage', 'openQslLabels', 'osNotify', 'osnAntennaKind', 'osnBandClick', 'parkStateReview',

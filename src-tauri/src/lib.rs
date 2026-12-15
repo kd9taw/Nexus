@@ -60745,6 +60745,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         cat_trace,
         cat_trace_status,
         all_txt_location,
+        mail_dev,
         winlink_mailbox_list,
         winlink_message,
         winlink_folder_list,
@@ -61721,6 +61722,44 @@ fn remote_service_for(
 // or touches the transmit path: the transport underneath is TCP to `server.winlink.org:8772`,
 // and none of the programme's TX-safety invariants is exercised by any line below.
 // ═════════════════════════════════════════════════════════════════════════════════════════════
+
+/// Whether this launch shows the Mail screen: `NEXUS_MAIL_DEV=1` in the environment Nexus was
+/// started with. Mail is hidden from every station because Winlink's production server refuses
+/// client software it has not registered, so the screen could not work; the variable keeps it
+/// reachable on a development build. Read once, at the first ask, and held in memory only: it is
+/// never a setting and is saved nowhere. Hiding the screen unregisters nothing: every mailbox
+/// command below still answers, and the mailbox and the keychain entry are left as they are.
+#[tauri::command]
+fn mail_dev() -> bool {
+    static MAIL_DEV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *MAIL_DEV.get_or_init(|| mail_dev_from(std::env::var("NEXUS_MAIL_DEV").ok().as_deref()))
+}
+
+/// `NEXUS_MAIL_DEV`'s value to the switch: exactly `1` (spaces trimmed) turns it on.
+fn mail_dev_from(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
+#[cfg(test)]
+mod mail_dev_tests {
+    use super::mail_dev_from;
+
+    #[test]
+    fn only_a_one_shows_mail() {
+        assert!(mail_dev_from(Some("1")));
+        assert!(mail_dev_from(Some(" 1\n")));
+        for off in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("true"),
+            Some("yes"),
+            Some("11"),
+        ] {
+            assert!(!mail_dev_from(off), "{off:?} showed Mail");
+        }
+    }
+}
 
 /// The Winlink mailbox root: `<shared data dir>/winlink`.
 ///
