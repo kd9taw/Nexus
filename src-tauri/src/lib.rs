@@ -40883,6 +40883,10 @@ fn conn_log_standing(connector: &'static str, level: &'static str, message: impl
 
 /// `connector` has no standing line any more.
 fn conn_log_standing_ends(connector: &'static str) {
+    #[cfg(test)]
+    if conn_lines_kept_here() {
+        return;
+    }
     CONN_LOG
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -40891,22 +40895,39 @@ fn conn_log_standing_ends(connector: &'static str) {
 
 // The Connections log lines this test thread wrote since it began keeping them (`Some`), as
 // `(connector, level, message)`: the ring is the whole process's, and tests run side by side.
+// While it keeps them they go here alone, never into the ring: the ring holds 200 lines, other
+// tests write a line there and read it back, and a thread writing thousands would push theirs out.
 #[cfg(test)]
 type ConnSeen = Option<Vec<(String, String, String)>>;
 #[cfg(test)]
 thread_local! {
     static CONN_SEEN: std::cell::RefCell<ConnSeen> = const { std::cell::RefCell::new(None) };
+    /// The lines this test thread put in the process-wide ring.
+    static CONN_RING_PUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether this test thread keeps its own Connections lines ([`ConnSeen`]): then it neither adds
+/// to the process-wide ring nor takes a standing line out of it.
+#[cfg(test)]
+fn conn_lines_kept_here() -> bool {
+    CONN_SEEN.with(|s| s.borrow().is_some())
 }
 
 fn conn_log_event(connector: &'static str, level: &'static str, message: String, standing: bool) {
     #[cfg(test)]
-    CONN_SEEN.with(|s| {
-        if let Some(seen) = s.borrow_mut().as_mut() {
+    if CONN_SEEN.with(|s| match s.borrow_mut().as_mut() {
+        Some(seen) => {
             seen.push((connector.to_string(), level.to_string(), message.clone()));
+            true
         }
-    });
+        None => false,
+    }) {
+        return;
+    }
     let message = EphemeralText::new(message);
     eprintln!("conn[{connector}/{level}]");
+    #[cfg(test)]
+    CONN_RING_PUSHES.with(|n| n.set(n.get() + 1));
     let mut log = CONN_LOG.lock().unwrap_or_else(|e| e.into_inner());
     log.push_back(ConnEvent {
         ts_unix: now_unix(),
@@ -85741,7 +85762,7 @@ mod keyring_locked_tests {
     }
 
     /// Set this thread's keyring to `keys` (user, `None` locked or `Some(key)`; a user not named
-    /// has no entry), clearing the reads.
+    /// has no entry), clearing the reads, and keep the thread's Connections lines ([`conn_lines`]).
     fn with_thread_keyring(keys: &[(&str, Option<&'static str>)]) {
         static INSTALLED: std::sync::Once = std::sync::Once::new();
         INSTALLED.call_once(|| {
@@ -85753,6 +85774,11 @@ mod keyring_locked_tests {
             *k.borrow_mut() = Some(keys.iter().map(|&(u, h)| (u.to_string(), h)).collect())
         });
         THREAD_KEYRING_READS.with(|r| r.borrow_mut().clear());
+        // The thread keeps its Connections lines from here on, out of the process's ring
+        // ([`ConnSeen`]): these tests write thousands.
+        CONN_SEEN.with(|s| {
+            s.borrow_mut().get_or_insert_with(Vec::new);
+        });
     }
 
     fn thread_keyring_reads() -> Vec<String> {
@@ -89680,6 +89706,99 @@ mod keyring_locked_tests {
             legs::ALL,
             "every service still owed the corrected call: {calls:?}"
         );
+    }
+
+    /// ⭐ These tests keep their Connections lines to themselves. The ring is the whole process's
+    /// and holds 200 lines; other tests (TCI's, a Stop TX one among them) write a line there and
+    /// read it back, and the thousands written here pushed theirs out when a loaded run stretched
+    /// them. CONTROL: the lines were written, and this thread kept them.
+    #[test]
+    fn the_keyring_tests_keep_their_connections_lines_off_the_process_ring() {
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        {
+            let mut e = engine_lock(&engine);
+            let mut s = e.settings().clone();
+            s.hrdlog_upload = true;
+            s.wrl_upload = true;
+            e.apply_settings(s);
+        }
+        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, None)]);
+        count_sends();
+        CONN_RING_PUSHES.with(|n| n.set(0));
+        log_contact(&engine, 1);
+        let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+        let mut now = near_real_clock(0);
+        ticks(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, true, true),
+            &mut now,
+            600,
+        );
+        let pushed = CONN_RING_PUSHES.with(std::cell::Cell::get);
+        let kept = conn_lines().len();
+        stop_sending();
+        let _ = engine_lock(&engine).take_pending_uploads();
+        assert_eq!(pushed, 0, "lines put in the process-wide Connections ring");
+        assert!(
+            kept > 0,
+            "CONTROL: the waiting uploads wrote Connections lines"
+        );
+    }
+
+    /// ⭐ What the release note says: the uploads wait out a refused key's minute, and opening
+    /// Settings, the Mail screen or the setup wizard (which show whether each key is saved,
+    /// through [`credentials_status`]) still reads every key, the one refused seconds ago included.
+    /// A change that has those screens skip a key in its minute must change the note with it.
+    /// CONTROL: the uploads themselves did not read it again.
+    #[test]
+    fn opening_settings_or_the_mail_screen_reads_a_key_inside_its_minute() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        {
+            let mut e = engine_lock(&engine);
+            let mut s = e.settings().clone();
+            s.hrdlog_upload = true;
+            s.wrl_upload = true;
+            e.apply_settings(s);
+        }
+        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, None)]);
+        send_what_reads();
+        log_contact(&engine, 1);
+        let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+        worker_tick(&engine, &mut gate, &flags, (false, true, true), false, NOW);
+        assert!(gate.in_spell(), "premise: locked");
+        let (refused, other) = if gate.refused == legs::HRDLOG {
+            (HRDLOG_KEYCHAIN_USER, WRL_KEYCHAIN_USER)
+        } else {
+            (WRL_KEYCHAIN_USER, HRDLOG_KEYCHAIN_USER)
+        };
+        // The Deny: the keyring opens, and that one key is still refused.
+        set_thread_keyring(&[(refused, None), (other, Some(FAKE_KEY))]);
+        let before = reads_of(refused);
+        let mut now = NOW + 2;
+        while now < NOW + 50 {
+            worker_tick(&engine, &mut gate, &flags, (false, true, true), false, now);
+            now += 2;
+        }
+        let by_the_uploads = reads_of(refused) - before;
+        let _ = credentials_status(
+            &engine,
+            &LogTallies::default(),
+            &keychain_has,
+            flags.keys.load(std::sync::atomic::Ordering::Relaxed),
+            flags.keyring.load(std::sync::atomic::Ordering::Relaxed),
+        );
+        let by_the_screen = reads_of(refused) - before - by_the_uploads;
+        stop_sending();
+        let _ = engine_lock(&engine).take_pending_uploads();
+        assert_eq!(
+            by_the_uploads, 0,
+            "CONTROL: the uploads waited out its minute"
+        );
+        assert_eq!(by_the_screen, 1, "the screen's status read the refused key");
     }
 
     /// The Connections log lines of this thread, as `(service, level, message)`.
