@@ -12,6 +12,7 @@ import {
 } from './features/state'
 import type { ProfileId } from './features/profiles'
 import { durableGet, durableSet } from './features/durableStore'
+import { mailShown } from './features/mailDev'
 
 const STORAGE_KEY = 'nexus.features.v1'
 
@@ -66,6 +67,14 @@ export function readFeatureOn(id: FeatureId): boolean {
   }
 }
 
+/** A goal profile rebuilds the whole enabled-set from its bundle, and Mail is in none, so while Mail
+ * is hidden (features/mailDev) a switch would save it off where the operator cannot see the switch
+ * flip. Carry the saved choice over unchanged instead; with NEXUS_MAIL_DEV=1 the bundle decides. */
+function keepHiddenMail(prev: FeatureState, next: FeatureState): FeatureState {
+  if (mailShown() || next.enabled.mail === prev.enabled.mail) return next
+  return { ...next, enabled: { ...next.enabled, mail: prev.enabled.mail } }
+}
+
 function persist(state: FeatureState): void {
   try {
     durableSet(STORAGE_KEY, JSON.stringify(state))
@@ -97,6 +106,8 @@ export interface FeaturesApi {
   dismissedReveals: string[]
   /** Permanently dismiss the reveal nudge for an achievement id. */
   dismissReveal: (achievementId: string) => void
+  /** This launch was started with `NEXUS_MAIL_DEV=1`: the only way Mail is shown (features/mailDev). */
+  mailDev: boolean
 }
 
 /**
@@ -133,7 +144,7 @@ export function useFeatures(): FeaturesApi {
   const applyProfile = useCallback(
     // Preserve prior reveal dismissals across a profile switch.
     (id: ProfileId) => setState((s) => {
-      const next = applyProfileState(id, s.dismissedReveals)
+      const next = keepHiddenMail(s, applyProfileState(id, s.dismissedReveals))
       persist(next)
       return next
     }),
@@ -142,7 +153,7 @@ export function useFeatures(): FeaturesApi {
 
   const applyProfiles = useCallback(
     (ids: ProfileId[], extraOn: FeatureId[] = []) => setState((s) => {
-      const next = applyProfilesState(ids, s.dismissedReveals, extraOn)
+      const next = keepHiddenMail(s, applyProfilesState(ids, s.dismissedReveals, extraOn))
       persist(next)
       return next
     }),
@@ -158,13 +169,22 @@ export function useFeatures(): FeaturesApi {
     [],
   )
 
-  const isOn = useCallback((id: FeatureId) => state.enabled[id] !== false, [state.enabled])
+  // Mail is hidden until it works (features/mailDev): read as off whatever the saved features say.
+  // Only what is READ is masked; the saved choice is left as it was, so a station that had Mail on
+  // finds it on again the day it returns.
+  const mailDev = mailShown()
+  const enabled = useMemo(
+    () => (mailDev || !state.enabled.mail ? state.enabled : { ...state.enabled, mail: false }),
+    [state.enabled, mailDev],
+  )
+
+  const isOn = useCallback((id: FeatureId) => enabled[id] !== false, [enabled])
 
   const landing = useMemo(() => landingFor(state), [state])
 
   return {
     profile: state.profile,
-    enabled: state.enabled,
+    enabled,
     isOn,
     toggle,
     applyProfile,
@@ -173,5 +193,6 @@ export function useFeatures(): FeaturesApi {
     firstRun: firstRunRef.current ?? false,
     dismissedReveals: state.dismissedReveals,
     dismissReveal,
+    mailDev,
   }
 }
