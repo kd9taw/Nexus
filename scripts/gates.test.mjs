@@ -56,8 +56,8 @@ function summaryOf(out) {
 }
 
 // The summary line, not the per-job banners — they use the same words. Takes the whole run (gates()), so a run that
-// printed no summary line fails with its exit code and what it printed: that has been seen intermittently with exit 0,
-// mechanism unknown, and the failure is the only record of it.
+// printed no summary line fails with its exit code and what it printed. Seen intermittently with exit 0 until the
+// script was made to wait for its output to be read before exiting (the slow-reader tests at the end of this file).
 const gateCount = (r) => {
   const m = r.out.match(/(\d+) gate\(s\); \d+ cannot run here/);
   assert.ok(m, `no gate summary line in the run (exit ${r.code})\n--- stdout ---\n${r.stdout}\n--- stderr ---\n${r.stderr}`);
@@ -1254,4 +1254,122 @@ test('a run leaves no step-script directory behind: green, red, or stopped by a 
     assert.equal(code, 128 + os.constants.signals[signal], `${signal}: the run must exit as a shell reports that signal`);
     assert.deepEqual(left(), [], `${signal}: the run left its step-script directory behind`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Every way out delivers the whole output. A pipe is written asynchronously, so
+// an exit that does not wait for the reader drops whatever the pipe had no room
+// for, and still reports its code: `--list` came out with its end missing and
+// exit 0, now and then, on a busy machine. Here the reader is slow on purpose and
+// the output is far larger than any pipe, so a script that does not wait is cut
+// every time.
+// ---------------------------------------------------------------------------
+
+const FLOOD = 12_000; // lines of ~100 bytes: over 1 MB, where a pipe holds well under 300 KB
+const floodGate = (after) =>
+  MINIMAL.replace(
+    '        run: echo alpha-ran\n',
+    `        run: |\n          seq -f 'flood-%06.0f ${'x'.repeat(86)}' 1 ${FLOOD}\n          ${after.join('\n          ')}\n`
+  );
+
+// Run the script and read nothing until it has either exited or had a second
+// and a half since its first output. `started` runs at that first output.
+async function slowlyRead(args, { extraEnv = {}, started = () => {} } = {}) {
+  const child = spawn(GATES, args, { cwd: ROOT, env: { ...env, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const closed = new Promise((resolve) => child.once('close', resolve));
+  const streams = [child.stdout, child.stderr];
+  const got = [[], []];
+  // Read one chunk, then stop. The listener stays on, so nothing is lost here: what is missing
+  // at the end was never written.
+  const first = streams.map(
+    (s, i) =>
+      new Promise((resolve) => {
+        s.on('data', (chunk) => got[i].push(chunk));
+        s.once('data', () => resolve(s.pause()));
+      })
+  );
+  await Promise.race([exited, ...first]);
+  await started(child);
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 1500))]);
+  for (const s of streams) s.resume();
+  const code = await closed;
+  const [stdout, stderr] = got.map((chunks) => Buffer.concat(chunks).toString());
+  return { code, stdout, stderr };
+}
+const floodLines = (text) => (text.match(/^flood-\d{6} x+$/gm) || []).length;
+
+const longList = () => {
+  const steps = Array.from({ length: FLOOD }, (_, i) => `          echo line-${i} ${'x'.repeat(80)}`).join('\n');
+  return scratch('slow-list.yml', MINIMAL.replace('        run: echo alpha-ran\n', `        run: |\n${steps}\n`));
+};
+
+test('a slow reader gets all of --list, and exit 0', async () => {
+  const r = await slowlyRead(['--list', '--workflow', longList()]);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout.slice(-200), /\d+ gate\(s\); \d+ cannot run here \(see --list --unrunnable\)\.\n$/, 'the end of --list is missing');
+  assert.ok(r.stdout.length > 1_000_000, `the list is too small to overfill a pipe: ${r.stdout.length} bytes`);
+});
+
+test('a slow reader gets all of a run, with each exit code unchanged', async () => {
+  const mac = '  beta:\n    runs-on: macos-latest\n    steps:\n      - name: mac gate\n        run: echo never\n';
+  for (const [name, text, want] of [
+    ['green', floodGate(['exit 0']), 0],
+    ['red', floodGate(['exit 7']), 1],
+    ['partial', floodGate(['exit 0']) + mac, 3],
+  ]) {
+    const r = await slowlyRead(['--workflow', scratch(`slow-${name}.yml`, text)]);
+    assert.equal(r.code, want, `${name}: wrong exit code\n${r.stderr}`);
+    assert.equal(floodLines(r.stdout), FLOOD, `${name}: the gate's own output was cut`);
+    assert.match(r.stdout.slice(-500), /\nsummary: \/\S+\n$/, `${name}: the end of the run is missing`);
+  }
+});
+
+test('a slow reader gets all of a usage error, and exit 2', async () => {
+  // The error names every job the workflow has, so many jobs make it long.
+  const jobs = Array.from({ length: 6000 }, (_, i) => `  job-${i}-${'x'.repeat(180)}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ${i}\n`);
+  const file = scratch('slow-usage.yml', `name: scratch\non: [push]\njobs:\n${jobs.join('')}`);
+  const r = await slowlyRead(['--job', 'no-such-job', '--workflow', file]);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr.slice(-300), /job-5999-x+\n$/, 'the end of the error is missing');
+  assert.ok(r.stderr.length > 1_000_000, `the error is too small to overfill a pipe: ${r.stderr.length} bytes`);
+});
+
+test('a slow reader gets what a run printed before it crashed, and exit 1', async () => {
+  // The second gate's log cannot be opened: the first one removed the directory.
+  const box = path.join(tmp, 'slow-crash-logs');
+  const file = scratch('slow-crash.yml', `${floodGate([`rm -r '${box}'`])}      - name: second gate\n        run: echo never\n`);
+  const r = await slowlyRead(['--workflow', file], { extraEnv: { GATES_LOG_DIR: box } });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /ENOENT/, 'the crash did not say why');
+  assert.equal(floodLines(r.stdout), FLOOD, "the first gate's output was cut");
+  assert.match(r.stdout, /=== RUN {3}alpha :: second gate/, 'the last thing printed before the crash is missing');
+});
+
+test('a slow reader gets what a run printed before a signal, and nothing runs after it', async () => {
+  const mark = path.join(tmp, 'slow-signal-flooded');
+  const file = scratch('slow-signal.yml', `${floodGate([`touch '${mark}'`, 'sleep 60'])}      - name: second gate\n        run: echo never\n`);
+  const r = await slowlyRead(['--workflow', file], {
+    started: async (child) => {
+      const deadline = Date.now() + 30_000;
+      while (!fs.existsSync(mark)) {
+        assert.ok(Date.now() < deadline, 'the step never finished printing');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      process.kill(-child.pid, 'SIGTERM');
+    },
+  });
+  assert.equal(r.code, 128 + os.constants.signals.SIGTERM);
+  assert.equal(floodLines(r.stdout), FLOOD, 'the output before the signal was cut');
+  assert.doesNotMatch(r.stdout, /second gate/, 'the run went on to the next gate after the signal');
+});
+
+test('a reader that goes away does not hang the script or change its exit code', async () => {
+  const child = spawn(GATES, ['--list', '--workflow', longList()], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'ignore'] });
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+  await new Promise((resolve) => child.stdout.once('readable', resolve));
+  child.stdout.destroy();
+  const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
+  assert.deepEqual(await exited, { code: 0, signal: null });
+  clearTimeout(timer);
 });
