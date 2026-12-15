@@ -54,8 +54,10 @@ Then, in every program below, the same three choices:
   your programs to upper sideband for data. A request for another kind of mode (CW while you
   are in Phone, say) is refused; pick the section in Nexus instead.
 - **Key the radio**, behind every guard in section 3.
-- **Not served:** split, RIT and XIT, the radio's meters (S-meter, power, SWR), the power
-  setting, VFO B, and CW text. A program asking for them gets "not implemented".
+- **VFO and split get fixed answers.** Nexus always reports VFO A and split off. A program
+  that switches to VFO B is told it worked, and nothing changes on the radio.
+- **Not served:** setting split, RIT and XIT, the radio's meters (S-meter, power, SWR), the
+  power setting, and CW text. A program asking for them gets "not implemented".
 
 ## 3. What Nexus refuses, and why
 
@@ -69,6 +71,8 @@ A program's key goes through the same guards as your own transmissions. Nexus re
   single-sideband voice, so there Nexus does not let other programs key at all;
 - while **something else is transmitting**: Nexus's own over, Tune, your microphone, the voice
   keyer, CW, RTTY or a picture. One transmitter, one owner;
+- while Nexus is **repairing the clock**, or a **newly signed-in Remote device** is waiting for
+  your approval;
 - **after a band or radio change**, until you arm transmit again in Nexus (section 5).
 
 The other way round holds too: while a program holds the key, Nexus's own FT8/FT4 run sends no
@@ -103,7 +107,7 @@ them.
 - **Programs that ask in Hamlib's extended form** (a `+` before each command, as CQRLOG does)
   get "not implemented" for everything. Put a rigctld of their own in between (see CQRLOG
   below).
-- **Split, RIT, meters and power** are not served (section 2).
+- **Setting split, RIT, meters and power** are not served (section 2).
 - **No time limit on a program's key.** A program that hangs while keyed keeps the radio keyed
   until you press Stop TX or it disconnects. Keep each program's own transmit time-out on.
 - **A program may retune while you transmit.** Within the band the dial moves under the key; to
@@ -111,9 +115,9 @@ them.
 - **After a band or radio change a program's key is refused until you arm transmit again in
   Nexus**, even when that program asked for the band. In Phone, CW, RTTY and the other
   keyboard sections, TX stays on through a band change and still refuses the program, so turn
-  TX off and on again. Elsewhere (Digital among them) TX goes off with the band change, so
-  turn it on again. The connection log
-  says "the band or radio changed since this client last keyed".
+  TX off and on again; the connection log says "the band or radio changed since this client
+  last keyed". Elsewhere (Digital among them) TX goes off with the band change, so the log says
+  that Enable TX is off; turn it on again.
 - **No list of connected programs.** The connection log notes each program connecting and
   disconnecting.
 - **Programs that know only a COM port or OmniRig** (N1MM Logger+, Ham Radio Deluxe, DXLab
