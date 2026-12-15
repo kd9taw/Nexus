@@ -1805,13 +1805,13 @@ operators and communities who provide them:
   operator asks to size, download or update a street map, never at startup. Its map data
   **IS redistributed** — see *Redistributed OpenStreetMap data (street maps)* below.
 - **The Open Spotting Network server** (`api.openspotting.org`, an open amateur radio research
-  and data project, <https://openspotting.org>; its code is Apache-2.0, and what it publishes,
-  the scores, is CC BY 4.0) — station scores, and the call records an operator who takes part
-  sends. Nexus contacts it only while one of its two settings
-  is on (both off as shipped; the welcome screen's step turns them on only on the operator's
-  Continue with its box ticked), never during a contest. The scores carry the server's own
-  attribution of the data they are built from (PSK Reporter), which Nexus shows as given; none
-  of its data is redistributed with the app.
+  and data project, <https://openspotting.org>; its code is Apache-2.0; the live figures are
+  used under its terms, https://openspotting.org/terms, which ask for the credit to be shown as
+  given) — station scores, and the call records an operator who takes part sends. Nexus contacts
+  it only while one of its two settings is on (both off as shipped; the welcome screen's step
+  turns them on only on the operator's Continue with its box ticked), never during a contest.
+  The scores carry the server's own attribution of the data they are built from (PSK Reporter),
+  which Nexus shows as given; none of its data is redistributed with the app.
 
 ---
 
