@@ -1385,7 +1385,7 @@ fn a_monitor_and_a_remote_selection_start_nothing_where_nothing_answers() {
         let (rig, daemon, ok) = open(&Transport::from_profile(&net_rigctl_profile(
             1,
             &empty,
-            free_port(),
+            launch_port(),
         )));
         (daemon.is_none(), ok, rig.has_control())
     };
@@ -1417,7 +1417,7 @@ fn a_monitor_never_takes_nexuss_own_cat_broker_for_a_radio() {
     };
     s.ensure_radio_profiles();
     s.radios
-        .push(net_rigctl_profile(1, &broker.addr, free_port()));
+        .push(net_rigctl_profile(1, &broker.addr, launch_port()));
     let (_, want) = monitor_want(&s, None, None);
     let t = &want.iter().find(|(id, _)| *id == 1).unwrap().1;
     let (mut rig, daemon, ok) = open_monitor(t);

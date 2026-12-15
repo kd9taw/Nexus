@@ -29750,23 +29750,39 @@ mod point_at_call_tests {
     /// hands back each line it was sent. A `\dump_state` answered that way declares nothing, so
     /// the position is asked (an elevation there would be kept, #639); a `p` answered that way
     /// reports none, so the point goes out as the plain `P <az> 0` line an azimuth move has always
-    /// sent.
+    /// sent. A fourth command is handed back like the others and hung up on, which fails a point
+    /// still waiting for its answer.
+    ///
+    /// Only a rotctld command counts (a one-character name, or a long one after a backslash).
+    /// Another test dialling a port it let go can reach this one: its WebSocket handshake or logger
+    /// line, or its silence, is neither counted nor answered, and holds up nobody.
     #[cfg(feature = "radio")]
     fn rotctld() -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let l = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
         let addr = l.local_addr().expect("its address").to_string();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            for conn in l.incoming().take(3) {
+            let heard = std::sync::Arc::new(AtomicUsize::new(0));
+            for conn in l.incoming() {
                 let Ok(mut sock) = conn else { break };
-                let mut line = String::new();
-                let Ok(read) = sock.try_clone() else { break };
-                if BufReader::new(read).read_line(&mut line).is_err() {
-                    break;
-                }
-                let _ = tx.send(line.trim().to_string());
-                let _ = sock.write_all(b"RPRT 0\n");
+                let (tx, heard) = (tx.clone(), heard.clone());
+                std::thread::spawn(move || {
+                    let mut line = String::new();
+                    if BufReader::new(&sock).read_line(&mut line).is_err() {
+                        return;
+                    }
+                    let line = line.trim();
+                    let name = line.split(' ').next().unwrap_or_default();
+                    if name.len() != 1 && !name.starts_with('\\') {
+                        return;
+                    }
+                    let _ = tx.send(line.to_string());
+                    if heard.fetch_add(1, Ordering::SeqCst) < 3 {
+                        let _ = sock.write_all(b"RPRT 0\n");
+                    }
+                });
             }
         });
         (addr, rx)
