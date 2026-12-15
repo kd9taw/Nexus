@@ -477,8 +477,18 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   winlinkCancel: 'outward', // takes a message back out of the Winlink outbox
   winlinkCompose: 'outward', // queues a message in the Winlink outbox
   winlinkConnect: 'outward', // opens a mail session to the Winlink server over the internet; keys nothing
+  winlinkDelete: 'outward', // moves mail to the Winlink Trash
   winlinkDisconnect: 'outward', // ends the Winlink mail session
+  winlinkFolderCreate: 'outward', // makes a mail folder of the operator's own
+  winlinkFolderRemove: 'outward', // removes one of the operator's mail folders; its mail goes to Trash
+  winlinkFolderRename: 'outward', // renames one of the operator's mail folders
+  winlinkFolders: 'outward', // lists the mail folders, first finishing any folder action a crash cut short
+  winlinkMark: 'outward', // marks mail read or unread
   winlinkMarkRead: 'outward', // records a received message as read
+  winlinkMove: 'outward', // moves mail between folders
+  winlinkSearch: 'outward', // searches the mail, first finishing any folder action a crash cut short
+  winlinkTrashEmpty: 'outward', // empties the Winlink Trash for good
+  winlinkTrashPurge: 'outward', // deletes mail from the Winlink Trash for good
   wrlPushQso: 'outward',
 
   // ── read ────────────────────────────────────────────────────────────────────────────────────────────
