@@ -13099,6 +13099,7 @@ export const EN = {
   'operate.strip.atu.switchOut': 'Switch tuner out',
   'operate.strip.atu.menu.aria': 'ATU options',
   'operate.strip.holdTx.label': 'Hold Tx',
+  'operate.strip.holdTx.on.label': 'Hold Tx ON',
   'operate.strip.holdTx.title':
     'Hold Tx Freq: keep your TX offset where you put it when you double-click a station to work them. Off, your TX moves onto theirs (WSJT-X\'s behaviour). A plain waterfall click never moves TX either way.',
 
@@ -16706,6 +16707,7 @@ export const EN = {
   'topbar.recording.title': 'Recording this QSO to a WAV — click to stop',
   'topbar.txControls.aria': 'Transmit controls',
   'topbar.holdTx.label': 'Hold Tx',
+  'topbar.holdTx.on.label': 'Hold Tx ON',
   'topbar.holdTx.title':
     'Hold Tx Freq: keep your TX offset where you put it when you double-click a station to work them. Off, your TX moves onto theirs (WSJT-X\'s behaviour). A plain waterfall click never moves TX either way.',
   'strip.tune.noTuner.title': 'No tuner reported by this radio: this screen keys no tuning carrier.',

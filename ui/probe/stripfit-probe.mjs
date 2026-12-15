@@ -24,12 +24,15 @@
 //      strip in seven languages, and in Chinese they stay on the first, whole, at 19 px.
 //   2. STOP TX AND TUNE ARE ON SCREEN AND TOPMOST at their centre, with the screen at the top of its scroll, at the
 //      floor and under it (1366×768 at 175 %, a 780×438 window, where the strip takes more than one line).
+//   3. TEMPO'S HOLD TX, the one strip here that draws it, says "Hold Tx" off and "Hold Tx ON" on in one box: at the floor,
+//      in every language, its box, Stop TX's and Tune's are the same with it on and off.
 // NOT COVERED: FT's, Phone's, CW's and APRS's strips; the alarm's words and the strip's
 // height through an alarm (alarmcell); every scroll position (digishell, stopvisible).
 // A screen whose meters cell is missing, or holds no bars, at a size of check 1 is red, not skipped.
 // THE CONTROLS, run every time: JS8's meters cell held 200 px wide at 1366×768 must read as cut and as bars under
 // TRACK_MIN (check 1); JS8's meters cell taken away at 1366×768 must read as red (check 1); and a box planted over the
-// strip at 1366×768 must read as covering Stop TX (check 2). If any is not caught, the check cannot fail and the probe
+// strip at 1366×768 must read as covering Stop TX (check 2); and Tempo's
+// Hold Tx with only the face shown taking room must change its width (check 3). If any is not caught, the check cannot fail and the probe
 // says so instead of passing.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew its strip
@@ -48,6 +51,15 @@ const REACH_ONLY = [BELOW_FLOOR]
 const METERS_PLANT = '.board-frame[data-frame="js8"] .cockpit-txstrip-meters { flex: none !important; min-width: 0 !important; width: 200px !important }'
 const GONE_PLANT = '.board-frame[data-frame="js8"] .cockpit-txstrip-meters { display: none !important }'
 const COVER_PLANT = '.board-frame[data-frame="js8"] .cockpit-txstrip::after { content: ""; position: fixed; inset: 0; z-index: 2147483647 }'
+
+const ONE_FACE = '.cockpit-txstrip .txstrip-face:not([data-shown]) { display: none !important }'
+const HOLD = `(() => {
+  const strip = [...document.querySelectorAll('main.board-frame[data-frame="tempo"] .cockpit-txstrip')].find((e) => e.getBoundingClientRect().width > 0)
+  const b = strip?.querySelector('.op-btn.hold')
+  if (!b || !document.documentElement.getAttribute('data-viewport')) return null
+  const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10) }
+  return { words: b.querySelector('[data-shown]')?.textContent ?? b.textContent, boxes: [b, ...strip.querySelectorAll('.op-btn.stop, .op-btn.tune')].map(box) }
+})()`
 
 const MEASURE = (frame) => `(() => {
   const shell = document.querySelector('main.board-frame[data-frame="${frame}"]')
@@ -127,7 +139,30 @@ try {
     if (!r.length) console.log(`ok   ${where} (${m.tier})${fit ? `, strip ${m.over} px over, meters ${m.meters ? `${m.meters.over} px over, shortest bar ${m.meters.track} px` : 'none'}` : ''}, Stop TX and Tune reachable`)
   })
   await pool(jobs, 4)
+  // CHECK 3: Hold Tx on and off.
+  const holdTx = async (loc, on, css = null) => {
+    const page = await app.openPage('chat', FLOOR, { 'probe.radio': JSON.stringify({ rfPower: 0.5, txLevel: 0.5, atu: true, holdTxFreq: on }), 'nexus.locale': loc })
+    try {
+      const m = await app.settle(page, HOLD, 260)
+      if (!m || !css) return m
+      await page.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+      return await app.settle(page, HOLD)
+    } finally { await page.close() }
+  }
+  const holdMoved = (a, b) => a.boxes.length !== 3 || a.boxes.some((box, i) => box.some((v, j) => Math.abs(v - b.boxes[i][j]) > 0.5))
+  await pool(LOCALES.map((loc) => async () => {
+    const where = `Tempo's Hold Tx at ${FLOOR.name} in ${loc}`
+    const [a, b] = [await holdTx(loc, false), await holdTx(loc, true)]
+    if (!a || !b) { drew = false; console.log(`NEVER DREW  ${where}`); return }
+    const same = a.words === b.words, moved = holdMoved(a, b)
+    if (same) red(`${where}: it shows ${JSON.stringify(a.words)} on and off`)
+    if (moved) red(`${where}: Hold Tx, Stop TX or Tune moved with it: ${JSON.stringify(a.boxes)} off, ${JSON.stringify(b.boxes)} on`)
+    if (!same && !moved) console.log(`ok   ${where}: ${a.boxes[0][2]} px as ${JSON.stringify(a.words)} and as ${JSON.stringify(b.words)}`)
+  }), 4)
   // THE CONTROLS.
+  const [h0, h1] = [await holdTx('en', false, ONE_FACE), await holdTx('en', true, ONE_FACE)]
+  if (h0 && h1 && holdMoved(h0, h1)) console.log(`stripfit-probe: CONTROL — Tempo's Hold Tx with only the face shown taking room went ${h0.boxes[0][2]} → ${h1.boxes[0][2]} px (caught)`)
+  else red(`CONTROL FAILED — Tempo's Hold Tx with only the face shown taking room read as still (${JSON.stringify([h0, h1])}); check 3 cannot fail`)
   const mc = await measure('js8', 'js8', FLOOR, 'en', METERS_PLANT)
   if (mc && reds('control', mc, true, true).some((l) => l.includes('meters are cut'))) console.log(`stripfit-probe: CONTROL — JS8's meters cell planted 200 px wide at ${FLOOR.name} read as cut (caught)`)
   else red(`CONTROL FAILED — JS8's meters cell planted 200 px wide at ${FLOOR.name} passed check 1 (${JSON.stringify(mc?.meters)}); the check cannot fail`)
@@ -141,5 +176,5 @@ try {
   else red(`CONTROL FAILED — a box planted over JS8's strip at ${FLOOR.name} left Stop TX reading as reachable; check 2 cannot fail`)
 } finally { await app.stop() }
 if (!drew) { console.log('stripfit-probe: a screen never drew its strip'); process.exit(2) }
-if (code === 0) console.log(`stripfit-probe: PASS — ${SCREENS.map(([n]) => n).join(', ')} in all ${LOCALES.length} languages: from the comfort floor up (${FIT.map((s) => s.name).join(', ')}) each strip holds its cells and its meters whole, every bar of ${Object.entries(TRACK_HELD).map(([n, t]) => `${n} (${t.join('/')})`).join(', ')} at least ${TRACK_MIN} px; Stop TX and Tune on screen and topmost there and at ${REACH_ONLY.map((s) => s.name).join(', ')}; all four controls caught. Not covered: FT, Phone, CW, APRS`)
+if (code === 0) console.log(`stripfit-probe: PASS — ${SCREENS.map(([n]) => n).join(', ')} in all ${LOCALES.length} languages: from the comfort floor up (${FIT.map((s) => s.name).join(', ')}) each strip holds its cells and its meters whole, every bar of ${Object.entries(TRACK_HELD).map(([n, t]) => `${n} (${t.join('/')})`).join(', ')} at least ${TRACK_MIN} px; Stop TX and Tune on screen and topmost there and at ${REACH_ONLY.map((s) => s.name).join(', ')}; Tempo's Hold Tx one width on and off; all five controls caught. Not covered: FT, Phone, CW, APRS`)
 process.exit(code)
