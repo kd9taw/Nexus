@@ -25191,7 +25191,8 @@ fn settings_bundle(
 /// from before JS8 heartbeat networking chooses it as an upgraded file does too, or a restored
 /// heartbeat user would lose the HB button. A backup from before the Open Spotting Network consent
 /// screen counts an earlier yes as an upgraded file does (an operator ruling: an earlier yes counts,
-/// in a backup as in a settings file). The exact licence class is read back as the settings file
+/// in a backup as in a settings file); its band figures' yes is the station's own, which
+/// [`restore_settings_bundle`] puts back. The exact licence class is read back as the settings file
 /// reads it (`Settings::take_exact_license_class`).
 fn settings_from_bundle(
     settings_json: serde_json::Value,
@@ -25477,6 +25478,9 @@ fn restore_settings_bundle(
     keep_the_stations_profile_keys(&mut v, &station_ui);
     let mut settings = settings_from_bundle(v.get("settings").cloned().unwrap_or_default())?;
     keep_the_stations_power_caps(&mut settings, &own);
+    // ⛔ The yes to the Open Spotting Network's band figures is given on this station's own screen
+    // alone, beside the words that say what is sent: no backup gives it, and none takes it away.
+    settings.osn.figures = own.osn.figures;
     // Where uploads start is kept beside the log, never in the settings, so a restore leaves it as
     // it is. A backup an earlier build of that change wrote may carry one in its settings: it
     // fills a service that has none beside the log, once the restore has gone through.
