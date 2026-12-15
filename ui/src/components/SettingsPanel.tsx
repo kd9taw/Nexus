@@ -331,7 +331,7 @@ import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, star
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { ThisComputerAudio, useDriving } from './ThisComputerAudio'
-import { changedSince, mergeListEdit, patchRadio, patchSettings } from '../settings/patch'
+import { changedSince, mergeKeyEdits, mergeListEdit, patchRadio, patchSettings } from '../settings/patch'
 // The SSTV default-mode picker's rows. A pure module — importing them from SstvView would drag
 // the cockpit's canvas/waterfall/api surface into every SettingsPanel test's `../api` mock.
 import { FSK_ID_SECONDS_LABEL, SSTV_TX_MODES, TX_MODE_GROUPS } from '../sstvModes'
@@ -3772,6 +3772,8 @@ export function SettingsPanel({
   // stops on the JS8 "never acknowledge" list. The form's edit of it goes over the list as it is now
   // (`mergeListEdit`), so a station the rule added since Settings opened is never written away.
   //
+  // The Open Spotting Network's settings the same way (`mergeKeyEdits`): only those the form changed.
+  //
   // While the form shows a radio other than the one in use, its baseline holds THAT radio's fields
   // (`showRadio`), and a station-wide payload holds the radio in use's copy (`withActiveRadioConfig`).
   // Every field where the two radios differ would read as a change and put the copy back over the
@@ -3797,6 +3799,7 @@ export function SettingsPanel({
       if ('js8HbAckDeny' in sent) {
         sent.js8HbAckDeny = mergeListEdit(savedRef.current?.js8HbAckDeny ?? [], payload.js8HbAckDeny ?? [], live.js8HbAckDeny ?? [])
       }
+      if (sent.osn) sent.osn = mergeKeyEdits(savedRef.current?.osn, sent.osn, live.osn)
       return sent
     })
   }
@@ -5997,6 +6000,7 @@ export function SettingsPanel({
               locked={locked('osn')}
               setAtStation={setAtStation('osn')}
               value={form.osn}
+              saved={savedRef.current?.osn}
               onChange={(osn) => {
                 markDirty()
                 setForm((prev) => (prev ? { ...prev, osn } : prev))

@@ -11,13 +11,16 @@
 //   · ONLY ON AN INSTALL WHOSE SETUP IS DONE (the setup wizard's own mark, which the welcome reads as
 //     "used before"), AND ONCE NEXUS HAS A CALLSIGN AND A LOCATOR of at least four characters: the
 //     network uses both, and asking before the operator has given them would ask about nothing.
-//   · NEVER OVER OPERATING, as the welcome: not while a contest is running, not while the station is
+//   · NEVER OVER OPERATING, as the welcome: not while the station counts as paused for a contest (contest
+//     mode on, a session running or an Unassisted entry, the rule the station pauses the network by), not while the station is
 //     transmitting, and never by itself on a computer driving another station (the Remote page among
 //     them). Taken away by operating that begins, it is unmarked and waits for the next launch.
 //   · NOTHING IS TURNED ON UNTIL THE OPERATOR TICKS ITS BOX AND CONTINUES: the box opens unticked
 //     (opt-in, an operator ruling of 2026-12-06), and only a tick and Continue turns both settings on. Continued with the box unticked, or closed any other way (Escape, the close
 //     button), nothing is turned on, and it is marked as answered. Its stored settings stay off as
 //     they ship, so an install that never sees it (a settings reset, the Remote page) is not in.
+//   · A YES IS AN ANSWER ONLY ONCE IT IS SAVED: where the save fails, the step is unmarked and offered again
+//     at the next launch.
 //   · A store that cannot be read or written counts as answered: never nag.
 //
 // THE BAND FIGURES PAGE is the same for an operator ALREADY TAKING PART, whose earlier yes was given to a
@@ -71,7 +74,8 @@ export function osnIdentified(call: string | undefined, grid: string | undefined
 }
 
 /** Whether to show the step, or the band figures page, by itself now. `held`: something of the first run is still on screen (the
- *  setup wizard, the guide or the walk-through it opened), or Settings is open. */
+ *  setup wizard, the guide or the walk-through it opened), or Settings is open. `contestRunning`: the station
+ *  counts as paused for a contest. */
 export function shouldOfferOsnStep(s: { seen: boolean; identified: boolean; contestRunning: boolean; onAir: boolean; held: boolean }): boolean {
   return !s.seen && s.identified && !s.contestRunning && !s.onAir && !s.held
 }

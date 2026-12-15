@@ -1743,6 +1743,12 @@ button.nb-chip:hover {
 .osn-consent li + li {
   margin-top: var(--space-1);
 }
+/* Settings ▸ Open Spotting Network: the points and the switches under them, never split over two columns
+   (the card itself may be, `data-tall`): no switch is on screen with what it sends left in another column. */
+.osn-choice {
+  grid-column: 1 / -1;
+  break-inside: avoid;
+}
 /* Settings ▸ Open Spotting Network: the outbox, the file as it is, in a box of its own that scrolls. */
 .osn-details > summary {
   cursor: pointer;

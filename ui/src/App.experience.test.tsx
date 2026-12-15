@@ -267,7 +267,7 @@ describe('the first-run experience question in the app', () => {
         settingsAnswer = { ...defaultSettings, setupWizardSeen: true, mycall: 'KD9TAW', mygrid: 'EN52', osn, ...over }
         for (const k of ['features.wizardSeen', 'shell.welcomeSeen', 'shell.movedSeen', 'shell.lookSeen']) localStorage.setItem(`nexus.${k}`, '1')
         if (seen) localStorage.setItem('nexus.shell.osnSeen', seen)
-        await mount('#awards')
+        await mount()
         await new Promise((r) => setTimeout(r, 300))
         expect(screen.queryByRole('dialog', { name: EN['osn.step.figures.title'] })).toBeNull()
         expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).toBeNull()

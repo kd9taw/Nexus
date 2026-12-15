@@ -35,15 +35,18 @@ export interface WelcomeHere {
   onChooseLayout: () => void
   /** The Open Spotting Network step (osnRule.ts). Absent: the step is never shown here. */
   osn?: {
-    /** Both settings on: called only for a Continue with the box ticked. */
-    onJoin: () => void
+    /** Both settings on: called only for a Continue with the box ticked; answers whether it was saved. */
+    onJoin: () => Promise<boolean>
     /** Something of the first run is on screen (the setup wizard, its guide or walk-through), or
      *  Settings is open (Finish may open it): the step waits for it to close. */
     held: boolean
+    /** The settings pause the network for a contest: contest mode on or an Unassisted entry, its session
+     *  entered or not. Null while they are not read yet: nothing is offered then. */
+    paused: boolean | null
     /** The band figures page, for an operator already taking part. `due`: it concerns this station
      *  (`askForFigures`), null while the settings are not read yet. `onUse`: the figures on and nothing
-     *  else, called only for a Continue with the box ticked. */
-    figures?: { due: boolean | null; onUse: () => void }
+     *  else, called only for a Continue with the box ticked; answers whether it was saved. */
+    figures?: { due: boolean | null; onUse: () => Promise<boolean> }
   }
 }
 
@@ -98,6 +101,10 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // install's wizard closes, at this very launch), so an install still being set up is never asked.
   const osnReady = readWelcomeState().usedBefore && osnIdentified(c?.mycall, c?.mygrid)
   const osnDue = welcome?.osn != null && !osnSeen && osnReady
+  // Neither the step nor the band figures page opens, or stays open, while the station counts as paused
+  // for a contest; null while that is not known yet.
+  const osnPaused = contestRunning || (welcome?.osn?.paused ?? null)
+  const osnLeads = osnDue && osnPaused === false
   // THE BAND FIGURES PAGE (osnRule.ts): for an operator who answered the step before this launch.
   const [osnSeenBefore] = useState(osnSeen)
   const [figuresSeen, setFiguresSeen] = useState(readOsnFiguresSeen)
@@ -114,26 +121,35 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     // An install that has seen it is shown it again only for a UI scale reset still to be told: wait
     // until that is known (the display may still be answering).
     if (!drives && state.seen && state.usedBefore && scaleResetPending == null) return
+    // The step leads the welcome only where no contest pauses it: wait until that is known.
+    if (!drives && osnDue && osnPaused == null) return
     setAsked(true)
     const open = !drives && shouldOfferWelcome({ ...state, resetPending: scaleResetPending === true, contestRunning, onAir })
     if (open) {
-      setOsnPage(osnDue ? 'first' : null)
+      setOsnPage(osnLeads ? 'first' : null)
       if (osnDue) setOsnTried(true)
       setShown('auto')
     }
     onWelcomeDecided?.(open)
     // `onWelcomeDecided` is told once, with the launch's decision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, asked, contestRunning, onAir, scaleResetPending])
+  }, [ready, asked, contestRunning, onAir, scaleResetPending, osnPaused])
   // Operating that begins while the welcome stands by itself takes it away at once, unmarked: a dialog
   // nobody asked for must not stand over a transmission or a running contest, and the next launch
   // offers it again. Opened from Help it stays, over Stop TX until it is closed (Esc closes it).
+  // The step alone and the band figures page go the same way for a contest that is not entered yet.
   useEffect(() => {
-    if (shown == null || shown === 'help' || !(contestRunning || onAir)) return
+    const osnAlone = shown === 'osn' || shown === 'figures'
+    if (shown == null || shown === 'help' || !(contestRunning || onAir || (osnAlone && osnPaused !== false))) return
     setShown(null)
     if (shown === 'auto') onWelcomeClose?.('taken')
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, contestRunning, onAir])
+  }, [shown, contestRunning, onAir, osnPaused])
+  // Inside a welcome that stays (opened from Help, or the contest not entered yet) the step's page alone
+  // goes, unanswered.
+  useEffect(() => {
+    if (osnPage === 'first' && osnPaused !== false) setOsnPage(null)
+  }, [osnPage, osnPaused])
   // The step on its own: once the welcome is decided and nothing is open, for an install that has not
   // answered it (one that saw the welcome in a 1.26 beta, or a new one once its first run is done).
   // DECIDED ONCE, as the welcome is: at the first moment it is due, operating (a contest running, the
@@ -141,19 +157,19 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // is the gap between two overs of a contact.
   const osnHeld = welcome?.osn?.held === true
   useEffect(() => {
-    if (!asked || shown != null || osnTried || osnHeld || !osnDue || drivesAnotherStation()) return
+    if (!asked || shown != null || osnTried || osnHeld || !osnDue || osnPaused == null || drivesAnotherStation()) return
     setOsnTried(true)
-    if (!shouldOfferOsnStep({ seen: false, identified: true, contestRunning, onAir, held: false })) return
+    if (!shouldOfferOsnStep({ seen: false, identified: true, contestRunning: osnPaused, onAir, held: false })) return
     setOsnPage('only')
     setShown('osn')
-  }, [asked, shown, osnTried, osnDue, contestRunning, onAir, osnHeld])
+  }, [asked, shown, osnTried, osnDue, osnPaused, onAir, osnHeld])
   // The band figures page, decided once the same way.
   useEffect(() => {
-    if (!asked || shown != null || osnHeld || !figuresDue || drivesAnotherStation()) return
+    if (!asked || shown != null || osnHeld || !figuresDue || osnPaused == null || drivesAnotherStation()) return
     setFiguresTried(true)
-    if (!shouldOfferOsnStep({ seen: false, identified: true, contestRunning, onAir, held: false })) return
+    if (!shouldOfferOsnStep({ seen: false, identified: true, contestRunning: osnPaused, onAir, held: false })) return
     setShown('figures')
-  }, [asked, shown, figuresDue, contestRunning, onAir, osnHeld])
+  }, [asked, shown, figuresDue, osnPaused, onAir, osnHeld])
   // QUIET once the welcome is decided and nothing of it is up or still to come: the step, while it is
   // due and not yet tried at this launch (held by the first run or Settings, it is still to come), and the
   // band figures page the same, or while the settings that decide it are unread.
@@ -164,21 +180,28 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     // Told when it changes; the callback is App's setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launchQuiet])
+  // A no is an answer at once. A yes (Continue with the box ticked) is one only once its save succeeded:
+  // a failed save, which App reports, leaves the page to be offered at the next launch, not again at this one.
   const answerOsn = (join: boolean) => {
-    if (shown === 'figures') {
-      markOsnFiguresSeen()
-      setFiguresSeen(true)
-      if (join) figures?.onUse()
-      return
+    const onFigures = shown === 'figures'
+    const answered = () => {
+      if (onFigures) {
+        markOsnFiguresSeen()
+        setFiguresSeen(true)
+      } else {
+        markOsnSeen()
+        setOsnSeen(true)
+      }
     }
-    markOsnSeen()
-    setOsnSeen(true)
-    if (join) welcome?.osn?.onJoin()
+    if (!join) return answered()
+    setOsnTried(true)
+    const save = onFigures ? figures?.onUse() : welcome?.osn?.onJoin()
+    void save?.then((saved) => saved && answered())
   }
-  /** Help ▸ Welcome: the step leads it too while the step is still unanswered. */
+  /** Help ▸ Welcome: the step leads it too while the step is still unanswered and no contest pauses it. */
   const openFromHelp = () => {
     if (shown != null) return
-    setOsnPage(osnDue ? 'first' : null)
+    setOsnPage(osnLeads ? 'first' : null)
     setShown('help')
   }
   const closeWelcome = () => {
