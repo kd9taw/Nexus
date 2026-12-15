@@ -266,8 +266,8 @@ unticked, nothing is turned on and nothing is sent. You can also turn it on late
 started ticked, that yes still counts: it stays on until you turn it off there.
 
 While it is on, about once a minute Nexus sends the network's server your callsign, your
-four-character locator, your band and mode, and the callsigns you are decoding, and gets back a
-score for those stations. Each time you call a station at least twice, it also sends one record:
+four-character locator, your band and mode, and the callsigns you are decoding with how strongly
+each is heard, and gets back a score for those stations. Each time you call a station at least twice, it also sends one record:
 whom you called and when, how strongly you were decoding them, how many times you transmitted, and
 whether a contact was made and logged. It also sends your station details, taken from your
 Station settings (your station power, and the antenna of your active station profile with its
@@ -278,6 +278,14 @@ address and stores only a scrambled daily marker of it with each record, and kee
 each score it sends you. What the network keeps, and how to have your records removed, is at
 [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
 hello@openspotting.org.
+
+After each test of the score, every call made between the start of the tested version and the
+test is published without your callsign: a number in its place (the same for all your calls in
+that test), the hour, band and mode, the score, the signal report, whether a contact was made, and
+the callsign of the station you called. Published calls cannot be taken back. Someone who compares
+these calls with public reception reports, or the station you called, may be able to tell which
+number is you, and so see all your calls in that test. This is more likely while few operators
+take part.
 
 To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸ App ▸ Open Spotting Network**:
 "Share how my calls end" and "Show scores" are separate
