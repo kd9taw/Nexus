@@ -67,7 +67,7 @@ async function launchOnMail(): Promise<void> {
   localStorage.setItem('nexus.workspace', 'dx')
   window.location.hash = '#mail'
   // main.tsx's boot step, before the first render.
-  await loadMailDev()
+  await loadMailDev(api.mailDev)
   render(<App />)
   await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
   // The flag's answer and every effect it starts.
