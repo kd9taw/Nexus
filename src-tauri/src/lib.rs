@@ -50550,6 +50550,7 @@ fn send_queued_upload(
     // done with that service, as for any service switched off. What was already waiting when it
     // went off waits on for it ([`keys_allowed_again`]).
     let key_waits = keyring.keys_waiting(now_unix, services & !keyring_legs_off(&on));
+    let mut in_its_minute = 0;
     // The keyring is asked only in a locked spell: otherwise each upload's own read is the only
     // read of its key. QRZ Logbook's key is the one its upload will pick: the profiles the
     // contact was logged under first (#503).
@@ -50570,7 +50571,10 @@ fn send_queued_upload(
             &qrz_users,
             last,
             skip,
-            &mut |leg, user| keyring.answer(now_unix, leg, user, probe),
+            &mut |leg, user| {
+                in_its_minute |= keyring.keys_waiting(now_unix, leg);
+                keyring.answer(now_unix, leg, user, probe)
+            },
         )
     } else {
         0
@@ -50578,15 +50582,14 @@ fn send_queued_upload(
     if keyring_waits != 0 {
         keyring.announce(keyring_waits);
         let held = keyring_waits | key_waits;
+        // Held by a key not read because it waits out the minute from its refusal in this spell
+        // (a key read elsewhere ended the spell's wait early): the ask is made again when that
+        // minute is over, not every tick until then, each one reading the keys before it.
+        // (With none, `free_at` is the spell's own wait, which no leg's time comes before.)
+        let due = keyring.free_at(held).max(keyring.free_at(in_its_minute));
         engine_lock_result(engine)
             .unwrap_or_else(|e| e.into_inner())
-            .requeue_upload_at(
-                rec.clone(),
-                held,
-                p.attempts,
-                keyring.free_at(held),
-                p.origin,
-            );
+            .requeue_upload_at(rec.clone(), held, p.attempts, due, p.origin);
     } else if p.origin == tempo_app::engine::UploadOrigin::CatchUp
         && keyring.released_at == Some(now_unix)
         && p.retry_after_unix == keyring.released_from
@@ -51174,10 +51177,7 @@ impl KeyringWait {
                 self.refusal(now, leg);
             }
             Some(true) => {
-                // The key read here was given: no wait of its own begins with the spell's end.
-                let until = self.key(leg).until;
                 self.opened(now);
-                self.key(leg).until = until;
                 self.refused_then_open &= !leg;
             }
             Some(false) => {
@@ -51193,7 +51193,7 @@ impl KeyringWait {
 
     /// A stored key was read at `now`: the keyring is open. A locked spell ends there, and the
     /// contacts that waited for it are due, but for those of a key refused in it, which wait out
-    /// the minute from that refusal.
+    /// the minute from that refusal ([`Self::refusal`]).
     fn opened(&mut self, now: i64) {
         // Read while Nexus had stopped asking (no read of its own does): ask again next tick, so
         // the contacts held for it are let go.
@@ -51207,15 +51207,6 @@ impl KeyringWait {
             self.until = 0;
             self.next = 0;
             self.refused_then_open = self.refused;
-            // A key refused in the spell is not read again before a minute from its refusal, which
-            // would be a second prompt within seconds, with nothing done in between
-            // ([`Self::refusal`] tells its next refusal apart as its own).
-            for i in 0..8 {
-                if self.refused & (1 << i) != 0 {
-                    let key = &mut self.keys[i];
-                    key.until = key.until.max(key.last + KEYRING_WAIT_SECS);
-                }
-            }
             self.refused = 0;
             self.nudged = false;
             self.announced = 0;
@@ -51263,9 +51254,13 @@ impl KeyringWait {
             self.answered_at = None;
             false
         } else {
-            // Its refusal's time, for the spell's end to wait out ([`Self::opened`]): a key with no
-            // wait of its own keeps no other time here.
+            // Not read again before a minute from its refusal, whatever ends the spell's wait (a
+            // key read elsewhere in the app, or another key's read on this very trip): read
+            // sooner, it is a second prompt within seconds, with nothing done in between. Its
+            // refusal's time is kept, for the next to be told apart as its own once a key read
+            // shows the keyring open.
             key.last = now;
+            key.until = key.until.max(now + KEYRING_WAIT_SECS);
             self.refused(now);
             self.refused |= leg;
             true
@@ -85673,8 +85668,9 @@ mod keyring_locked_tests {
         assert!(KEYRING_KEY_READ.load(std::sync::atomic::Ordering::Relaxed));
         THREAD_KEYRING.with(|k| *k.borrow_mut() = None);
         // A spell that ends starts the next one with its nudge unspent.
-        let _ = gate.read(gate.until, wrl, "a", &|_| Some(true));
-        let _ = gate.answer(gate.until + 2, wrl, "a", &locked);
+        let opened = gate.until;
+        let _ = gate.read(opened, wrl, "a", &|_| Some(true));
+        let _ = gate.answer(opened + 2, wrl, "a", &locked);
         let start = gate.until;
         assert_eq!(gate.nudge(start - 30), Some(start));
         assert_eq!(gate.until, start - 30);
@@ -88837,10 +88833,18 @@ mod keyring_locked_tests {
                     self.then_tick();
                 }
                 85 => self.restart(),
-                86..=87 => {
+                86 => {
                     // Settings ▸ Connections opened: it reads every key it may.
                     self.read_elsewhere |= (0..WALK.len()).any(|k| self.readable(k));
                     self.event("Connections opened".into());
+                    self.then_tick();
+                }
+                87 => {
+                    // A callbook lookup (or Mail, or a service the walk does not upload to): a key
+                    // read elsewhere, none of the walk's. Nothing done to any upload's key, so a
+                    // key refused just before is not to be asked again within its minute.
+                    self.read_elsewhere |= !self.locked;
+                    self.note("callbook lookup".into());
                     self.then_tick();
                 }
                 88..=90 => {
@@ -89052,16 +89056,16 @@ mod keyring_locked_tests {
     /// catch-up sweep it runs, tested, denied or allowed, the keyring locked or unlocked, contest
     /// mode on or off, a call corrected in the Logbook and the correction undone and redone, the
     /// network down or up, Nexus restarted with the log and contest mode's held list read back from
-    /// disk, Connections opened): every contact is sent to each service switched on when it was logged
-    /// or last corrected (or when contest mode, holding it, went off) exactly once, once that
-    /// service is on and its key readable, or is accounted for (lost on quit, unless contest mode
-    /// kept it on disk, or named in the Connections log as dropped or given up, or named by an
-    /// undo of a correction as maybe holding the corrected call, as it must be once sent it);
-    /// none is sent to a service anywhere else more than once, to a service switched off, or
-    /// under a call it no longer has; an undo names no service it was waiting for that was never
-    /// sent the corrected call; and no
-    /// key is refused sooner than a minute after its last refusal, or more than a day of asks
-    /// allows, with nothing done in between. What each contact is owed is the walk's own account
+    /// disk, Connections opened, a key read elsewhere by a callbook lookup): every contact is sent
+    /// to each service switched on when it was logged or last corrected (or when contest mode,
+    /// holding it, went off) exactly once, once that service is on and its key readable, or is
+    /// accounted for (lost on quit, unless contest mode kept it on disk, or named in the
+    /// Connections log as dropped or given up, or named by an undo of a correction as maybe
+    /// holding the corrected call, as it must be once sent it); none is sent to a service anywhere
+    /// else more than once, to a service switched off, or under a call it no longer has; an undo
+    /// names no service it was waiting for that was never sent the corrected call; and no key is
+    /// refused sooner than a minute after its last refusal, or more than a day of asks allows, with
+    /// nothing done in between. What each contact is owed is the walk's own account
     /// ([`Contact`]), never the product's.
     ///
     /// Each walk is seeded and the same on every run: eight walks of 3000 steps, a quarter in each
@@ -89185,6 +89189,121 @@ mod keyring_locked_tests {
         assert_eq!(
             gate.keys[legs::CLUBLOG.trailing_zeros() as usize].until,
             NOW + 60 + KEYRING_WAIT_SECS
+        );
+    }
+
+    /// ⭐ A key refused while the keyring looked locked, when a key read elsewhere in the app (a
+    /// callbook lookup, Mail, another service's Test) ends the spell's wait ten seconds on: the
+    /// refused key is not read again until a minute after its refusal. Two shapes: the next ask
+    /// reads another upload's key first, which shows the keyring open (the refused key was once
+    /// read again in that same trip, its keys' waits having been looked at before the ask); and
+    /// the refused key's service is the only one on, so the ask has no other key to read (it was
+    /// read again at once). Either way a Deny was followed by a second prompt seconds later.
+    /// CONTROL: at the minute it is read.
+    #[test]
+    fn a_key_refused_in_a_spell_is_not_asked_again_within_the_minute_after_a_read_elsewhere() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        for other_on in [true, false] {
+            let engine: SharedEngine =
+                std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+            let on = (false, true, other_on);
+            with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None), (WRL_KEYCHAIN_USER, None)]);
+            send_what_reads();
+            log_contact(&engine, 1);
+            let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+            worker_tick(&engine, &mut gate, &flags, on, false, NOW);
+            assert!(gate.in_spell(), "premise: locked ({other_on})");
+            let (refused, other) = if gate.refused == legs::HRDLOG {
+                (HRDLOG_KEYCHAIN_USER, WRL_KEYCHAIN_USER)
+            } else {
+                assert_eq!(gate.refused, legs::WRL, "premise");
+                (WRL_KEYCHAIN_USER, HRDLOG_KEYCHAIN_USER)
+            };
+            // The keyring is open, and the refused key is still refused: a Deny.
+            set_thread_keyring(&[(refused, None), (other, Some(FAKE_KEY))]);
+            let asked = reads_of(refused);
+            assert_eq!(asked, 1, "premise: asked once ({other_on})");
+            worker_tick(&engine, &mut gate, &flags, on, true, NOW + 10);
+            let mut now = NOW + 12;
+            while now < NOW + 58 {
+                worker_tick(&engine, &mut gate, &flags, on, false, now);
+                now += 2;
+            }
+            let within = reads_of(refused);
+            while now < NOW + 70 {
+                worker_tick(&engine, &mut gate, &flags, on, false, now);
+                now += 2;
+            }
+            let after = reads_of(refused);
+            let other_sent = reads_of(other);
+            stop_sending();
+            let _ = engine_lock(&engine).take_pending_uploads();
+            assert_eq!(
+                within, asked,
+                "not asked again within the minute ({other_on})"
+            );
+            assert!(after > asked, "CONTROL: asked at the minute ({other_on})");
+            assert_eq!(
+                other_sent > 0,
+                other_on,
+                "the other service's key read, and only when it is on"
+            );
+        }
+    }
+
+    /// ⭐ The same minute, with the other service's key missing from the keyring: the ask reads the
+    /// missing key, which settles nothing, then comes to the refused key, which waits out its
+    /// minute, and holds the contacts to the minute's end. Not to the tick: an ask each tick
+    /// would read the missing key every two seconds (on Linux, a round trip to the keyring daemon
+    /// each). CONTROL: the refused key is still not read within its minute.
+    #[test]
+    fn a_key_waiting_out_its_minute_does_not_make_the_ask_read_another_every_tick() {
+        use tempo_app::engine::upload_legs as legs;
+        const NOW: i64 = 1_792_324_800;
+        let engine: SharedEngine = std::sync::Arc::new(Mutex::new(Engine::new("W9XYZ", "EN61", 0)));
+        // HRDLog.net's key refused, World Radio League's stored nowhere.
+        with_thread_keyring(&[(HRDLOG_KEYCHAIN_USER, None)]);
+        send_what_reads();
+        let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+        log_contact(&engine, 1);
+        let mut now = NOW;
+        while !gate.in_spell() && now < NOW + 10 {
+            worker_tick(&engine, &mut gate, &flags, (false, true, true), false, now);
+            now += 2;
+        }
+        assert_eq!(
+            gate.refused,
+            legs::HRDLOG,
+            "premise: locked, at HRDLog.net's key"
+        );
+        let refused_at = now - 2;
+        let (hrdlog, wrl) = (reads_of(HRDLOG_KEYCHAIN_USER), reads_of(WRL_KEYCHAIN_USER));
+        log_contact(&engine, 2);
+        worker_tick(
+            &engine,
+            &mut gate,
+            &flags,
+            (false, true, true),
+            true,
+            refused_at + 10,
+        );
+        now = refused_at + 12;
+        while now < refused_at + 58 {
+            worker_tick(&engine, &mut gate, &flags, (false, true, true), false, now);
+            now += 2;
+        }
+        let missing_reads = reads_of(WRL_KEYCHAIN_USER) - wrl;
+        let refused_reads = reads_of(HRDLOG_KEYCHAIN_USER) - hrdlog;
+        stop_sending();
+        let _ = engine_lock(&engine).take_pending_uploads();
+        assert!(
+            missing_reads <= 2,
+            "the missing key read {missing_reads} times in the minute"
+        );
+        assert_eq!(
+            refused_reads, 0,
+            "CONTROL: the refused key not read in its minute"
         );
     }
 
@@ -90470,6 +90589,132 @@ mod keyring_locked_tests {
             vec![(false, [0, 1, 0, 1], 0), (true, [0, 1, 0, 1], 0)],
             "(twice, [an earlier call to HRDLog.net, the call it holds to HRDLog.net, an earlier \
              call to WRL, the call it holds to WRL], left)"
+        );
+    }
+
+    /// ⭐ A contact contest mode held and released when contest mode went off, its call corrected
+    /// while the upload worker has its catch-up upload in hand: the corrected call still reaches
+    /// every service in this session, once. The worker then sends the old call ("sent") or puts
+    /// the upload back untried ("put back"). Sent, the corrected call once reached the services
+    /// other than DXKeeper only at the next launch: the correction's re-send had given up the legs
+    /// the moved held copy owed, as for a copy not yet released, which goes at its release; a
+    /// released one goes only through the queue. CONTROL: "put back".
+    #[test]
+    fn a_released_held_contacts_correction_while_its_upload_is_in_hand_still_goes() {
+        use crate::remote_service::stored_log_tests::StoredLog;
+        use tempo_app::engine::upload_legs as legs;
+        let start = near_real_clock(0);
+        let sent = |call: &str, leg: u8| {
+            SENDS.with(|s| {
+                s.borrow()
+                    .iter()
+                    .filter(|(c, l)| c == call && *l == leg)
+                    .count()
+            })
+        };
+        let mut results = Vec::new();
+        for how in ["sent", "put back"] {
+            let dir = std::env::temp_dir().join(format!(
+                "kr16-held-in-hand-{}-{}",
+                std::process::id(),
+                how.len()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut e = Engine::new("W9XYZ", "EN61", 0);
+            let mut s = e.settings().clone();
+            s.hrdlog_upload = true;
+            s.wrl_upload = true;
+            e.apply_settings(s);
+            e.set_contest_held_uploads_path(dir.join("contest_held_uploads.json"));
+            e.restore_contest_held_uploads(start);
+            let engine: SharedEngine = std::sync::Arc::new(Mutex::new(e));
+            let contest = |on: bool, e: &mut Engine| {
+                let mut s = e.settings().clone();
+                s.fd_active = on;
+                s.fd_class = "3A".into();
+                s.fd_section = "WI".into();
+                e.apply_settings(s);
+            };
+            with_thread_keyring(&[
+                (HRDLOG_KEYCHAIN_USER, Some(FAKE_KEY)),
+                (WRL_KEYCHAIN_USER, Some(FAKE_KEY)),
+            ]);
+            count_sends();
+            {
+                let mut e = engine_lock(&engine);
+                contest(true, &mut e);
+                e.set_mode("fieldday-sp").unwrap();
+                e.log_qso(
+                    tempo_core::logbook::parse_adif(
+                        "<CALL:5>K0001<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW<EOR>",
+                    )
+                    .pop()
+                    .unwrap(),
+                );
+                assert!(e.take_pending_uploads().is_empty(), "premise: held");
+                contest(false, &mut e);
+            }
+            // The worker takes the queue: the released contact's upload is in its hands.
+            let taken = engine_lock(&engine).take_pending_uploads();
+            assert!(
+                taken
+                    .iter()
+                    .any(|p| p.rec.call == "K0001" && p.legs & legs::HRDLOG != 0),
+                "premise: released"
+            );
+            let row = engine
+                .stored_log()
+                .iter()
+                .find(|r| r.call == "K0001")
+                .map(|r| tempo_core::logbook::QsoRecord::clone(r))
+                .expect("premise: logged");
+            correct(&engine, &row, "K9FIX");
+            {
+                let mut e = engine_lock(&engine);
+                for p in &taken {
+                    if how == "sent" {
+                        e.contest_upload_done(&p.rec, p.legs);
+                    } else {
+                        e.requeue_upload_at(
+                            p.rec.clone(),
+                            p.legs,
+                            p.attempts,
+                            p.retry_after_unix.max(start + 30),
+                            p.origin,
+                        );
+                    }
+                }
+                e.upload_tick_over();
+            }
+            let (mut gate, flags) = (KeyringWait::default(), Flags::default());
+            let mut now = start;
+            ticks(
+                &engine,
+                &mut gate,
+                &flags,
+                (false, true, true),
+                &mut now,
+                3600,
+            );
+            results.push((
+                how,
+                [
+                    sent("K0001", legs::HRDLOG),
+                    sent("K9FIX", legs::HRDLOG),
+                    sent("K0001", legs::WRL),
+                    sent("K9FIX", legs::WRL),
+                ],
+                owing(&engine).len(),
+            ));
+            stop_sending();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert_eq!(
+            results,
+            vec![("sent", [0, 1, 0, 1], 0), ("put back", [0, 1, 0, 1], 0)],
+            "(how, [old call to HRDLog.net, corrected to HRDLog.net, old call to WRL, corrected \
+             to WRL], left)"
         );
     }
 

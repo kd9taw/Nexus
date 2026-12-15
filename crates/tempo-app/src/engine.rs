@@ -21105,9 +21105,13 @@ impl Engine {
     /// services what they owe, under the call it has now, as the upload queue carries it: kept on
     /// disk, so a restart before contest mode goes off sends the corrected call, and the busted
     /// one never. The correction's re-send ([`StationCore::requeue_if_corrected`]) does not owe
-    /// them too. DXKeeper's leg stays with the old call, as a correction accepts both of
-    /// DXKeeper's copies. The copies as they were are kept with the correction, for its undo to
-    /// move back ([`Self::correction_call_undone`]).
+    /// what a copy not yet released owes too: that goes at its release. A released copy goes only
+    /// through the queue, and its queued upload may be in the worker's hands, out of the
+    /// correction's reach: sent under the old call, it would leave the moved copy owing with
+    /// nothing queued to send it until the next launch. So the re-send keeps those legs, and the
+    /// queue's one upload per leg keeps them from going twice. DXKeeper's leg stays with the old
+    /// call, as a correction accepts both of DXKeeper's copies. The copies as they were are kept
+    /// with the correction, for its undo to move back ([`Self::correction_call_undone`]).
     fn correct_held_copies(&mut self, row: &QsoRecord) {
         let Some(id) = row.id else {
             return;
@@ -21124,7 +21128,9 @@ impl Engine {
             .contest_held_uploads
             .iter()
             .filter(|h| {
-                h.rec.id == Some(id) && h.rec.call.trim().eq_ignore_ascii_case(row.call.trim())
+                !h.released
+                    && h.rec.id == Some(id)
+                    && h.rec.call.trim().eq_ignore_ascii_case(row.call.trim())
             })
             .fold(0, |m, h| m | h.owed);
         self.station.unqueue_fresh(id, &row.call, legs);
