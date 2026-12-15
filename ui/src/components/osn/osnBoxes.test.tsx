@@ -196,6 +196,17 @@ describe('Next hour by area', () => {
     expect([...on80.container.querySelectorAll('.osn-field')].map((f) => f.textContent)).toEqual(['JO'])
   })
 
+  it('with a band focused that no area lists: no figures, never an empty table, and the focus can be dropped', async () => {
+    const toggleFocusBand = vi.fn()
+    const { container } = await draw('osnBands', osnStation(), { focusBand: '6m', toggleFocusBand })
+    expect(container.textContent).toContain('No current figures.')
+    expect(container.querySelector('tbody')).toBeNull()
+    expect(container.textContent).not.toMatch(/Not heard|Open now/)
+    expect(container.querySelector('.pane-credit')!.textContent, 'control: the reply is drawn').toBe(CREDIT)
+    fireEvent.click(screen.getByRole('button', { name: '6m' }))
+    expect(toggleFocusBand.mock.calls).toEqual([['6m']])
+  })
+
   it('says the best and the highest band for the area picked, and nothing where the server has none', async () => {
     const { container } = await draw('osnBands', osnStation())
     expect(container.querySelector('.osn-best')!.textContent).toBe('Best band to Europe (JO) next hour: 40mHighest band heard: 40m')
@@ -299,6 +310,18 @@ describe('Entities heard here', () => {
       ['999', 'heard this hour', '1 of the last 4 days'],
     ])
     for (const k of ['osn.dxcc.caveat', 'osn.dxcc.local'] as const) expect(container.textContent).toContain(EN[k])
+  })
+
+  it('with a band focused that no entity lists: no figures, never a blank list, and the focus can be dropped', async () => {
+    const toggleFocusBand = vi.fn()
+    const { container } = await draw('osnDxcc', osnStation(), { focusBand: '6m', toggleFocusBand })
+    expect(container.textContent).toContain('No current figures.')
+    expect(container.querySelectorAll('.osn-entities li')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: /^6m/ }))
+    expect(toggleFocusBand.mock.calls).toEqual([['6m']])
+    cleanup()
+    const listed = await draw('osnDxcc', osnStation(), { focusBand: '20m' })
+    expect(listed.container.textContent, 'control: a band with entities says nothing of the kind').not.toContain('No current figures.')
   })
 
   it('no measure is said, and a withheld forecast shows the server’s reason and no chance', async () => {

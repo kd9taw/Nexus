@@ -22,8 +22,11 @@
 //       and holds no transmit control, Esc with it open halts exactly once, and the board added holds no sender.
 //   (h) IN ITS WINDOW EVERY PANEL DRAWS WHAT IT DRAWS ON CONDITIONS: a board of the four display panels and the clock
 //       is measured panel by panel (elements and canvases) in both places; none is an empty box in the window.
+//   (j) THE BAND FIGURES' MATRIX on the stock DX chase board ("Next hour by area", made-up figures, three characters
+//       in every cell of a row): each figure stands clear of the next one and inside its own cell.
 //
-// THE CONTROL, run every time: a sender's row planted into the palette's list must be caught by (c).
+// THE CONTROLS, run every time: a sender's row planted into the palette's list must be caught by (c), and figures set
+// half as large again by (j).
 //
 // exit: 0 every check held · 1 a red, or the control not caught · 2 the screen never drew
 import { createServer } from 'vite'
@@ -142,6 +145,15 @@ async function openPage(size) {
   }
   return { ok, evaluate, call, click, key, menuItem, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
+
+// (j)'s reading: the gap between each figure's drawn text and the next one's in its row, and how far any text runs past
+// its own cell, in CSS px.
+const FIGURES = `(() => { const rows = [...document.querySelectorAll('.osn-matrix tbody tr')].map((tr) => [...tr.querySelectorAll('.osn-cell')].map((c) => { const r = document.createRange(); r.selectNodeContents(c); const t = r.getBoundingClientRect(), b = c.getBoundingClientRect(); return { s: c.textContent, l: t.left, r: t.right, past: Math.max(b.left - t.left, t.right - b.right) } })); let gap = Infinity, at = ''; for (const row of rows) for (let i = 1; i < row.length; i++) { const g = row[i].l - row[i - 1].r; if (g < gap) { gap = g; at = row[i - 1].s + ' ' + row[i].s } } const all = rows.flat(); return { cells: all.length, three: all.filter((c) => c.s.length === 3).length, gap: Math.round(gap * 10) / 10, at, past: Math.round(Math.max(...all.map((c) => c.past)) * 10) / 10 } })()`
+/** The least clear space between two figures, in CSS px: less reads as one number. */
+const FIGURE_GAP = 2
+const figureFault = (m) => (m.gap < FIGURE_GAP ? `"${m.at}" stand ${m.gap} px apart` : m.past > 0 ? `a figure runs ${m.past} px past its cell` : null)
+let figureRows = 0
+let figureControl = null
 
 const FRAME = `document.querySelector('.conditions-screen .board-frame')`
 const t0 = Date.now()
@@ -345,6 +357,47 @@ for (const size of SIZES) {
         if (process.env.FREEBOARD_SHOTS) { const shot = await p.call('Page.captureScreenshot', { format: 'png' }); await writeFile(join(process.env.FREEBOARD_SHOTS, `boardwindow-displays-${size.w}x${size.h}.png`), Buffer.from(shot.data, 'base64')) }
       }
     }
+    // (j)
+    {
+      await p.call('Page.navigate', { url: `${origin}/?figures#connect` })
+      let up = false
+      for (let i = 0; i < 160 && !up; i++) { await sleep(250); up = await p.evaluate(`!!document.querySelector('.conditions-boards .conditions-board')`).catch(() => false) }
+      await sleep(1500)
+      await p.evaluate(`document.querySelector('.conditions-boards .conditions-board').click(); 1`)
+      const m = await p.evaluate(`(async () => {
+        const f = await import('/src/features/osnFigures.ts'), feeds = await import('/src/features/connectFeeds.ts'), { t } = await import('/src/i18n/index.ts')
+        const asOf = Math.floor(Date.now() / 1000) - 60
+        const out = (next) => f.OSN_BANDS.map((band, i) => ({ band, open: true, next: next[i % next.length], usual: 3, days: 4 }))
+        const region = (field, next) => ({ field, out: out(next), in: [], best: null, highest: null })
+        const bands = { v: 1, asOf, nextAsOf: asOf + 900, field: 'EN', attribution: 'made up', regions: [region('JO', [1]), region('FK', [1, 0.96]), region('PM', [0, 1])] }
+        const none = async () => ({ gate: 'on', phase: 'none', reply: null, why: null })
+        f.setOsnFiguresSource({ state: async () => ({ gate: 'on', field: 'EN', notices: false, watch: [], watchIsDefault: true }), bands: async () => ({ gate: 'on', phase: 'current', reply: bands, why: null }), dxcc: none, reach: none, notices: async () => [], setWatch: async () => {} })
+        await feeds.refreshFeed(f.OSN_STATE)
+        const title = t('connect.pane.osnBands.title')
+        for (let i = 0; i < 40; i++) {
+          await new Promise((r) => setTimeout(r, 150))
+          const tab = [...document.querySelectorAll('.pane-tab')].find((e) => e.textContent.trim() === title)
+          if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click()
+          if (document.querySelector('.osn-matrix tbody .osn-cell')) break
+        }
+        await document.fonts.ready
+        await new Promise((r) => setTimeout(r, 300))
+        return document.querySelector('.osn-matrix tbody .osn-cell') ? ${FIGURES} : null
+      })()`)
+      if (!m || m.three < 11) red(`${at}: the case is vacuous: the band figures' matrix is not drawn with three-character figures (${JSON.stringify(m)})`)
+      else {
+        figureRows++
+        console.log(`${at}: band figures: ${m.cells} cells, ${m.three} of three characters, the closest two ("${m.at}") ${m.gap} px apart, text ${m.past} px past its cell`)
+        const fault = figureFault(m)
+        if (fault) red(`${at}: in the band figures' matrix ${fault}`)
+        if (figureControl == null) {
+          const big = await p.evaluate(`(async () => { const s = document.createElement('style'); s.textContent = '.osn-matrix .osn-cell { font-size: 1.5em !important }'; document.head.appendChild(s); await new Promise((r) => setTimeout(r, 200)); const m = ${FIGURES}; s.remove(); return m })()`)
+          figureControl = figureFault(big) != null
+          console.log(`CONTROL — the figures set half as large again: ${figureControl ? 'caught' : 'NOT caught'}`)
+        }
+      }
+      if (process.env.FREEBOARD_SHOTS) { const shot = await p.call('Page.captureScreenshot', { format: 'png' }); await writeFile(join(process.env.FREEBOARD_SHOTS, `figures-${size.w}x${size.h}.png`), Buffer.from(shot.data, 'base64')) }
+    }
     console.log(`${at}: own free board made, edited (${listed.length} panels offered, ${bad.length ? `${bad.length} FORBIDDEN` : 'none forbidden'}), "${row.widget}" added, stock board back`)
   } finally {
     await p.close()
@@ -363,7 +416,9 @@ if (rows > 0 && drawnRows === 0) { reds.push('the case is vacuous: no panel was 
 if (rows > 0 && importRows === 0) { reds.push('the case is vacuous: no board file was imported'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && escRows === 0) { reds.push('the case is vacuous: Esc was never pressed in a keyed board window'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && windowRows === 0) { reds.push('the case is vacuous: no board was drawn in a window of its own'); console.log('RED ' + reds.at(-1)) }
+if (rows > 0 && figureRows === 0) { reds.push('the case is vacuous: the band figures were never measured'); console.log('RED ' + reds.at(-1)) }
+if (figureControl !== true) console.log('CONTROL FAILED: band figures set half as large again were not caught: the figures check cannot fail')
 if (control !== true) console.log('CONTROL FAILED: a sender planted in the palette was not caught: the no-sender check cannot fail')
-if (reds.length || control !== true) { console.log(`freeboard: RED — ${reds.length} reds`); process.exit(1) }
-console.log('freeboard: PASS — a free board of the operator’s own is made, shown in a bare free frame, edited in Conditions’ own bar, offered no sender and no cockpit’s panel, keeps what is added, and Esc still halts')
+if (reds.length || control !== true || figureControl !== true) { console.log(`freeboard: RED — ${reds.length} reds`); process.exit(1) }
+console.log('freeboard: PASS — a free board of the operator’s own is made, shown in a bare free frame, edited in Conditions’ own bar, offered no sender and no cockpit’s panel, keeps what is added, Esc still halts, and the band figures stand clear of each other')
 process.exit(0)

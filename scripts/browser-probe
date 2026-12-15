@@ -419,8 +419,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         a new blank board is shown in a bare free frame (no transmit strip, no dock, no head, no
                         transmit control); it is edited in Conditions' own bar; its palette offers no sender and
                         no cockpit's own panel (read against the registry); a panel added stays after Done; Esc
-                        in the palette halts once; the screen's stock board is one click away again. A sender
-                        planted in the palette must be caught (control)
+                        in the palette halts once; the screen's stock board is one click away again. The band
+                        figures' matrix on it keeps its figures clear of each other. A sender planted in
+                        the palette, and figures set too large, must be caught (controls)
                         (ui/probe/freeboard-probe.mjs; it builds nothing)
   --desktop freestage   the side stage's free board beside FT and RTTY at 3440×1440, and Conditions at 780×438
                         and 1366×768: on the air the stage's Boards menu and its editor change nothing and cover
