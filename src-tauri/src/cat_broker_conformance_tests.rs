@@ -101,8 +101,23 @@ fn fixtures() -> Vec<(String, String)> {
 #[test]
 fn recorded_client_sessions_replay_byte_for_byte() {
     let all = fixtures();
-    // The positive control on the suite itself: an empty or misnamed folder must not pass.
-    assert!(all.len() >= 7, "only {} sessions found", all.len());
+    // The positive control on the suite itself: every recorded session is here, by name, and no
+    // other. A count alone let a deleted session pass; a session added must be named here too.
+    let names: Vec<&str> = all.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "cqrlog-poll-from-source.session",
+            "freedv-via-hamlib-4.6.5.session",
+            "hamlib-4.6.5-chained-rigctld.session",
+            "hamlib-4.6.5-rigctl-meters.session",
+            "hamlib-4.6.5-rigctl-mode-set.session",
+            "hamlib-4.6.5-rigctl-reads.session",
+            "varac-long-forms-from-record.session",
+            "wsjtx-3.0.2-startup-via-hamlib-4.6.5.session",
+        ],
+        "the recorded sessions"
+    );
     for (name, text) in all {
         let steps = session(&text);
         assert!(!steps.is_empty(), "{name}: no requests");
@@ -195,6 +210,59 @@ fn split_reads_are_the_transmit_gates_verdict() {
     }
 }
 
+/// A REVERSED SPLIT NAMES VFO A AS THE TRANSMITTER. With VFO B selected on an Icom that then
+/// transmits on A, the transmit gate judges VFO A's frequency, and the reads name it so: `s` says
+/// VFO A transmits, and each VFO's row carries that VFO's own frequency (B is the dial now).
+#[test]
+fn a_reversed_split_names_vfo_a_as_the_transmitter() {
+    let shared = engine();
+    let rig = EngineRig::new(shared.clone());
+    {
+        let mut e = engine_lock(&shared);
+        e.rig_split_applied(14_076_000);
+        // VFO B selected; the radio now receives on B (14.076) and transmits on A (14.074).
+        e.observe_rig_freq_after_vfo_select(14_076_000, true);
+    }
+    assert_eq!(ask(&rig, "i"), "14074000\n", "the gate judges VFO A");
+    assert_eq!(ask(&rig, "s"), "1\nVFOA\n");
+    assert_eq!(
+        ask(&rig, "+s"),
+        "get_split_vfo:\nSplit: 1\nTX VFO: VFOA\nRPRT 0\n"
+    );
+    assert_eq!(
+        ask(&rig, "\\get_vfo_info VFOA"),
+        "14074000\nPKTUSB\n2700\n1\n0\n"
+    );
+    assert_eq!(
+        ask(&rig, "\\get_vfo_info VFOB"),
+        "14076000\nPKTUSB\n2700\n1\n0\n"
+    );
+}
+
+/// RIT IS ANSWERED ONLY WHERE THE CONNECTION CAN SET IT, the guard XIT has: through OmniRig's
+/// shim, which refuses `J`, a requested offset never reached the radio, so `j` is not available.
+#[test]
+fn rit_is_not_answered_where_the_connection_refuses_it() {
+    let shared = engine();
+    let rig = EngineRig::new(shared.clone());
+    engine_lock(&shared).request_rit(150);
+    assert_eq!(ask(&rig, "j"), "150\n", "a connection that sets RIT");
+
+    let omnirig = Arc::new(std::sync::Mutex::new(
+        tempo_app::engine::Engine::with_settings(Settings {
+            operating_mode: OperatingMode::Digital,
+            band: "20m".into(),
+            dial_mhz: 14.074,
+            sideband: "USB".into(),
+            rig_conn: "omnirig".into(),
+            ..Settings::default()
+        }),
+    ));
+    let rig = EngineRig::new(omnirig.clone());
+    engine_lock(&omnirig).request_rit(150);
+    assert_eq!(ask(&rig, "j"), "RPRT -11\n", "OmniRig refuses J");
+}
+
 /// P3: `V` takes VFO A only, and says no to anything else; the lists say what is there.
 #[test]
 fn vfo_b_is_refused_and_the_lists_say_what_the_broker_takes() {
@@ -253,6 +321,33 @@ fn meters_read_the_engines_readings_and_nothing_else() {
             "{set}: the broker sets no level"
         );
     }
+}
+
+/// THE WATTS ARE THE RADIO'S MEASUREMENT. Nexus's own estimate (the meter's `PO≈`, from a radio
+/// that reports only a share of its meter) is not served as the radio's watts: another program
+/// would show or log it as measured. With only an estimate the level is not available.
+#[test]
+fn an_estimated_power_is_not_served_as_the_radios_watts() {
+    let shared = engine();
+    let rig = EngineRig::new(shared.clone());
+    engine_lock(&shared).observe_rig_tx_po_estimate(40.0);
+    assert_eq!(ask(&rig, "l RFPOWER_METER_WATTS"), "RPRT -11\n", "an estimate");
+    engine_lock(&shared).observe_rig_tx_meters(None, None, Some(48.5), None);
+    assert_eq!(ask(&rig, "l RFPOWER_METER_WATTS"), "48.5\n", "a measurement");
+}
+
+/// THE S-METER IS A RECEIVE READING. On the air there is none: the last one is from before the
+/// key, so `l STRENGTH` is not available until the radio receives again.
+#[test]
+fn the_s_meter_is_not_available_on_the_air() {
+    let shared = engine();
+    let rig = EngineRig::new(shared.clone());
+    engine_lock(&shared).observe_rig_smeter(-12);
+    assert_eq!(ask(&rig, "l STRENGTH"), "-12\n", "receiving");
+    engine_lock(&shared).observe_rig_ptt(true);
+    assert_eq!(ask(&rig, "l STRENGTH"), "RPRT -11\n", "keyed");
+    engine_lock(&shared).observe_rig_ptt(false);
+    assert_eq!(ask(&rig, "l STRENGTH"), "-12\n", "receiving again");
 }
 
 /// P8 AT THE ENGINE: every read this phase serves leaves the station where it was: the dial, the
