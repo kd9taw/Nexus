@@ -113,36 +113,34 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.osn-matrix {
+.osn-table {
   table-layout: fixed;
 }
 .osn-matrix :is(td, thead th + th) {
-  width: 2.9em;
   text-align: center;
 }
+/* The area column; the bands share the rest. */
 .osn-matrix thead th:first-child {
-  min-width: 3.6em;
+  width: 36%;
 }
 .osn-cell {
-  position: relative;
   display: block;
   min-height: 1.5em;
   line-height: 1.5;
+  letter-spacing: -0.03em;
   border-radius: 3px;
   color: var(--text);
   background: color-mix(in srgb, var(--state-good) calc(var(--osn-p, 0) * 45%), transparent);
 }
-/* Open now: a dot in the cell's corner, clear of the digits. */
-.osn-cell[data-open]::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--state-good);
-  box-shadow: 0 0 0 1px var(--panel);
+/* Open now: a line under the chance, clear of the digits. */
+.osn-cell[data-open] {
+  box-shadow: inset 0 -2px 0 var(--state-good);
+}
+.osn-cell.osn-key {
+  display: inline-block;
+  width: 1.6em;
+  min-height: 0.9em;
+  margin-right: var(--space-1);
 }
 .osn-mark {
   color: var(--text-dim);
@@ -153,21 +151,33 @@
 .osn-ways .osn-area {
   flex-wrap: wrap;
 }
+.osn-ways thead th:first-child {
+  width: 38%;
+}
+.osn-ways :is(th, td) {
+  padding-right: var(--space-2);
+}
 .osn-way {
-  display: block;
+  display: flex;
+  gap: var(--space-1);
   white-space: nowrap;
 }
 .osn-usual {
   display: block;
 }
-/* A box too narrow for a region's name beside eleven bands shows the field code, and the bands without their unit; the
-   hovers have both. */
-@container osn (max-width: 480px) {
-  .osn-matrix :is(td, thead th + th) {
-    width: 1.95em;
-  }
-  .osn-matrix :is(.osn-region, .osn-unit) {
+/* Under eleven "160m" heads' width the heads drop their unit, and in a box too narrow for a region's name as well the
+   row shows the field code alone; the hovers have both. */
+@container osn (max-width: 560px) {
+  .osn-matrix .osn-unit {
     display: none;
+  }
+}
+@container osn (max-width: 400px) {
+  .osn-matrix .osn-region {
+    display: none;
+  }
+  .osn-matrix thead th:first-child {
+    width: 3.9em;
   }
 }
 
@@ -219,11 +229,11 @@
   background: linear-gradient(to right, var(--state-good) calc(var(--osn-p) * 100%), var(--border-soft) 0);
 }
 .osn-figures,
-.osn-bandchips {
+.osn-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px var(--space-2);
+  gap: var(--space-1) var(--space-2);
   font-size: var(--fs-micro);
 }
 .osn-entities .osn-name {

@@ -3,8 +3,8 @@
 //
 // What it guarantees:
 //   · With a band focused (the Conditions boxes' one band focus): a row per far area for that band, both
-//     directions. With none: areas down, bands across, each cell the OUTBOUND chance, shaded by it, with a
-//     dot where the band is open now.
+//     directions. With none: areas down, bands across, each cell the OUTBOUND chance, shaded by it, and
+//     underlined where the band is open now.
 //   · NOTHING IS INVENTED. A band the reply does not list draws nothing; `open: null` says "no measure"; a
 //     missing chance draws no chance, never 0.
 //   · Watched areas first, then the server's order. A display order only: nothing reads it back.
@@ -204,7 +204,6 @@ export function OsnBandsPane({ ctx }: { ctx: PaneContext }) {
         </table>
       ) : (
         <>
-          <p className="osn-note">{t('osn.bands.basic')}</p>
           <table className="osn-table osn-matrix" aria-label={t('osn.bands.out')}>
             <thead>
               <tr>
@@ -227,24 +226,29 @@ export function OsnBandsPane({ ctx }: { ctx: PaneContext }) {
               ))}
             </tbody>
           </table>
+          <p className="osn-note">{t('osn.bands.basic')}</p>
         </>
       )}
       <ul className="osn-legend">
         {!focus && <li>{t('osn.bands.out')}</li>}
         <li>
-          <span className="osn-mark" data-open="" aria-hidden="true">
-            {OPEN}
-          </span>{' '}
+          {focus ? (
+            <span className="osn-mark" data-open="" aria-hidden="true">
+              {OPEN}{' '}
+            </span>
+          ) : (
+            <span className="osn-cell osn-key" data-open="" aria-hidden="true" />
+          )}
           {t('osn.bands.openNow')}
         </li>
-        <li>
-          {focus && (
+        {focus && (
+          <li>
             <span className="osn-mark" aria-hidden="true">
               {SHUT}{' '}
             </span>
-          )}
-          {focus && t('osn.bands.notHeard')}
-        </li>
+            {t('osn.bands.notHeard')}
+          </li>
+        )}
         {state && !state.watchIsDefault && (
           <li>
             <button type="button" className="osn-reset" onClick={() => void save(null)}>
