@@ -9,8 +9,17 @@
 //! a different message from the one on their screen. [`ComposeError`] names the field, and the
 //! operator decides what to type instead.
 //!
-//! Attachments and forms are not composed here. [`super::message`] already carries attachments;
-//! this module only has no way to ask for one yet.
+//! **Attachments** ride along as they were picked: any file, any bytes. Their names go into a
+//! `File:` header, so a name is held to what [`super::attachments::clean_name`] leaves unchanged
+//! and to printable ASCII, and refused otherwise, for the same reason as the text: the name the
+//! operator sees is the name that goes.
+//!
+//! **Size.** The server's limit on a message is reported as [`REPORTED_SERVER_LIMIT`] bytes and has
+//! not been measured. Until it is, [`MEASURED_SERVER_LIMIT`] is `None` and nothing is refused for
+//! size here (the screen warns at the reported figure); once a live capture measures it, a message
+//! over it is refused with [`ComposeError::TooLarge`] rather than queued to be turned away.
+//!
+//! Forms are not composed here.
 //!
 //! ⚠️ **Unproven against a live CMS:** the `SMTP:` address form, whether `Mbo:` is what a client
 //! should send, and whether the CMS really holds a client to ASCII. See the header of
@@ -18,12 +27,18 @@
 
 use md5::{Digest, Md5};
 
-use super::message::Message;
+use super::message::{Attachment, Message};
 
 /// The longest `Subject:` the B2F document allows.
 pub const MAX_SUBJECT: usize = 128;
 /// The length of a MID this station generates, which is the document's maximum.
 pub const MID_LEN: usize = 12;
+/// The server's limit on one message, in bytes, as reported. **Unverified**: nobody here has
+/// measured it.
+pub const REPORTED_SERVER_LIMIT: usize = 120_000;
+/// The server's limit once a live capture has measured it. `None` until then, and while it is
+/// `None` no message is refused for its size.
+pub const MEASURED_SERVER_LIMIT: Option<usize> = None;
 
 /// What the operator typed. The sender is the account the session will log in with.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,6 +53,8 @@ pub struct Draft {
     pub subject: String,
     /// The body, with whatever line endings the text box produced.
     pub body: String,
+    /// The files picked, in order, as their names and bytes.
+    pub attachments: Vec<Attachment>,
 }
 
 /// Why a draft cannot be sent. [`ComposeError::token`] is what crosses to the UI, which owns the
@@ -60,6 +77,11 @@ pub enum ComposeError {
     NoBody,
     /// The body has a character outside ASCII.
     BodyNotAscii,
+    /// An attachment's name is empty, not printable ASCII, or would not survive being saved as a
+    /// file name unchanged (a path, a reserved device name).
+    AttachmentName,
+    /// The whole message is over the server's measured limit.
+    TooLarge,
 }
 
 impl ComposeError {
@@ -74,12 +96,14 @@ impl ComposeError {
             ComposeError::SubjectNotAscii => "subjectNotAscii",
             ComposeError::NoBody => "noBody",
             ComposeError::BodyNotAscii => "bodyNotAscii",
+            ComposeError::AttachmentName => "attachmentName",
+            ComposeError::TooLarge => "tooLarge",
         }
     }
 }
 
 /// Every [`ComposeError::token`], so the UI's table can be checked against them.
-pub const COMPOSE_ERROR_TOKENS: [&str; 8] = [
+pub const COMPOSE_ERROR_TOKENS: [&str; 10] = [
     "badFrom",
     "noRecipient",
     "badAddress",
@@ -88,6 +112,8 @@ pub const COMPOSE_ERROR_TOKENS: [&str; 8] = [
     "subjectNotAscii",
     "noBody",
     "bodyNotAscii",
+    "attachmentName",
+    "tooLarge",
 ];
 
 /// A callsign or tactical address: letters, digits, `-` and `/`, starting with a letter or digit.
@@ -147,6 +173,22 @@ pub fn new_mid(from: &str, unix_nanos: u128, attempt: u32) -> Vec<u8> {
         .collect()
 }
 
+/// Refuses a message of `len` bytes over the server's limit, when that limit has been measured.
+pub fn check_size(len: usize, measured: Option<usize>) -> Result<(), ComposeError> {
+    match measured {
+        Some(limit) if len > limit => Err(ComposeError::TooLarge),
+        _ => Ok(()),
+    }
+}
+
+/// A name that goes into a `File:` header as typed and is saved under the same name at the other
+/// end: printable ASCII, and unchanged by [`super::attachments::clean_name`].
+fn attachment_name_ok(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name.iter().all(|b| (0x20..0x7f).contains(b))
+        && super::attachments::clean_name(name).as_bytes() == name
+}
+
 /// Builds the message, or says which field stops it.
 pub fn build(draft: &Draft, mid: Vec<u8>, now_unix: i64) -> Result<Message, ComposeError> {
     let from = draft.from.trim().to_ascii_uppercase();
@@ -186,6 +228,9 @@ pub fn build(draft: &Draft, mid: Vec<u8>, now_unix: i64) -> Result<Message, Comp
     if !draft.body.is_ascii() {
         return Err(ComposeError::BodyNotAscii);
     }
+    if !draft.attachments.iter().all(|a| attachment_name_ok(&a.name)) {
+        return Err(ComposeError::AttachmentName);
+    }
     let body = draft
         .body
         .replace("\r\n", "\n")
@@ -201,12 +246,18 @@ pub fn build(draft: &Draft, mid: Vec<u8>, now_unix: i64) -> Result<Message, Comp
     headers.extend(cc.into_iter().map(|a| (b"Cc".to_vec(), a.into_bytes())));
     headers.push((b"Subject".to_vec(), subject.as_bytes().to_vec()));
     headers.push((b"Mbo".to_vec(), from.into_bytes()));
-    Ok(Message {
+    let msg = Message {
         mid,
         headers: headers.into_iter().collect(),
         body: body.into_bytes(),
-        attachments: Vec::new(),
-    })
+        attachments: draft.attachments.clone(),
+    };
+    // The size the server would see. A message that cannot be assembled at all is refused by the
+    // outbox, as before; every field that could stop it here has been checked above.
+    if let Ok(wire) = super::message::assemble_b2(&msg) {
+        check_size(wire.len(), MEASURED_SERVER_LIMIT)?;
+    }
+    Ok(msg)
 }
 
 #[cfg(test)]
@@ -221,6 +272,14 @@ mod tests {
             cc: Vec::new(),
             subject: "Hello".into(),
             body: "line one\nline two".into(),
+            attachments: Vec::new(),
+        }
+    }
+
+    fn file(name: &str, data: &[u8]) -> Attachment {
+        Attachment {
+            name: name.as_bytes().to_vec(),
+            data: data.to_vec(),
         }
     }
 
@@ -298,7 +357,7 @@ mod tests {
 
     #[test]
     fn each_field_that_stops_a_draft_is_named() {
-        let cases: [(Draft, ComposeError); 8] = [
+        let cases: [(Draft, ComposeError); 9] = [
             (
                 Draft {
                     from: " ".into(),
@@ -355,6 +414,13 @@ mod tests {
                 },
                 ComposeError::BodyNotAscii,
             ),
+            (
+                Draft {
+                    attachments: vec![file("../x.txt", b"x")],
+                    ..draft()
+                },
+                ComposeError::AttachmentName,
+            ),
         ];
         for (d, want) in cases {
             assert_eq!(build(&d, b"M".to_vec(), 0), Err(want));
@@ -377,5 +443,63 @@ mod tests {
         assert_ne!(mid, new_mid("N0CALL", 123, 1));
         assert_ne!(mid, new_mid("N0CALL", 124, 0));
         assert_ne!(mid, new_mid("W1AW", 123, 0));
+    }
+
+    #[test]
+    fn attachments_go_with_the_message_byte_for_byte() {
+        let all: Vec<u8> = (0..=255u8).collect();
+        let d = Draft {
+            attachments: vec![file("photo 1.jpg", &all), file("notes.txt", b"\r\n")],
+            ..draft()
+        };
+        let msg = build(&d, b"ABCDEF123456".to_vec(), 0).unwrap();
+        assert_eq!(msg.attachments, d.attachments);
+        let wire = assemble_b2(&msg).unwrap();
+        assert_eq!(parse_b2(&wire).unwrap().attachments, d.attachments);
+    }
+
+    #[test]
+    fn an_attachment_name_that_would_change_on_saving_is_refused() {
+        for name in [
+            "",
+            "../x.txt",
+            "a/b.txt",
+            "a\\b.txt",
+            "CON",
+            "nul.txt",
+            "x\n.txt",
+            "caf\u{e9}.jpg",
+            "trailing.",
+            ".hidden",
+        ] {
+            let d = Draft {
+                attachments: vec![file(name, b"x")],
+                ..draft()
+            };
+            assert_eq!(
+                build(&d, b"M".to_vec(), 0),
+                Err(ComposeError::AttachmentName),
+                "{name:?}"
+            );
+        }
+        let d = Draft {
+            attachments: vec![file("ICS 213 (1).xml", b"x")],
+            ..draft()
+        };
+        assert!(build(&d, b"M".to_vec(), 0).is_ok());
+    }
+
+    #[test]
+    fn over_a_measured_limit_is_refused_and_an_unmeasured_one_refuses_nothing() {
+        assert_eq!(check_size(1_000, Some(999)), Err(ComposeError::TooLarge));
+        assert_eq!(check_size(999, Some(999)), Ok(()));
+        assert_eq!(check_size(10_000_000, None), Ok(()));
+        // Until a capture measures it, a message well over the reported figure still queues.
+        assert_eq!(MEASURED_SERVER_LIMIT, None);
+        let d = Draft {
+            attachments: vec![file("big.bin", &vec![7u8; REPORTED_SERVER_LIMIT * 2])],
+            ..draft()
+        };
+        assert!(build(&d, b"M".to_vec(), 0).is_ok());
     }
 }

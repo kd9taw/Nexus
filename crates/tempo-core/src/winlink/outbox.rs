@@ -211,6 +211,7 @@ mod tests {
                 cc: Vec::new(),
                 subject: "s".into(),
                 body: "b".into(),
+                attachments: Vec::new(),
             },
             mid.to_vec(),
             0,

@@ -135,6 +135,7 @@ fn deleting_unconfirmed_mail_is_refused_while_a_session_runs() {
             cc: Vec::new(),
             subject: "s".into(),
             body: "b".into(),
+            attachments: Vec::new(),
         },
         b"UNCF".to_vec(),
         0,
@@ -176,6 +177,7 @@ fn composing_queues_in_the_outbox_and_a_refusal_is_a_token_the_ui_can_translate(
         cc: Vec::new(),
         subject: "Hi".into(),
         body: "Hello".into(),
+        attachments: Vec::new(),
     };
     let mid = super::winlink_compose_at(&root, draft.clone(), 1_700_000_000, 7).unwrap();
     let outbox = tempo_core::winlink::outbox::open(&root);
@@ -224,6 +226,7 @@ fn a_message_cannot_be_taken_back_while_a_session_runs() {
         cc: Vec::new(),
         subject: subject.into(),
         body: "x".into(),
+        attachments: Vec::new(),
     };
     let outbox = tempo_core::winlink::outbox::open(&root);
     let msg = tempo_core::winlink::compose::build(
@@ -562,4 +565,183 @@ fn running_feed() -> super::WinlinkFeed {
         log: Arc::new(Mutex::new(tempo_app::winlink::SessionLog::default())),
         outcome: Arc::new(Mutex::new(None)),
     }
+}
+
+// ── Attachments ───────────────────────────────────────────────────────────────────────────────
+
+fn attach_root(name: &str) -> std::path::PathBuf {
+    let root = std::env::temp_dir().join(format!("wl-attach-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+/// Every file under `dir`, recursively.
+fn files_under(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+fn holds(dir: &std::path::Path, marker: &[u8]) -> bool {
+    files_under(dir).iter().any(|p| {
+        std::fs::read(p)
+            .map(|b| b.windows(marker.len()).any(|w| w == marker))
+            .unwrap_or(false)
+    })
+}
+
+fn file(name: &str, data: &[u8]) -> super::MailFile {
+    super::MailFile {
+        name: name.into(),
+        data: crate::b64_encode(data),
+    }
+}
+
+fn draft_with(files: Vec<super::MailFile>) -> tempo_core::winlink::compose::Draft {
+    tempo_core::winlink::compose::Draft {
+        from: "N0CALL".into(),
+        to: vec!["W1AW".into()],
+        cc: Vec::new(),
+        subject: "Pictures".into(),
+        body: "See attached".into(),
+        attachments: super::winlink_attachments_from(files).unwrap(),
+    }
+}
+
+/// Stores a received message whose attachments carry whatever names a sender chose.
+fn receive_files(root: &std::path::Path, mid: &[u8], names: &[&[u8]]) {
+    use tempo_core::winlink::message::{assemble_b2, Attachment};
+    let mut msg = tempo_core::winlink::compose::build(&draft_with(Vec::new()), mid.to_vec(), 0)
+        .unwrap();
+    msg.attachments = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| Attachment {
+            name: n.to_vec(),
+            data: format!("payload {i}").into_bytes(),
+        })
+        .collect();
+    tempo_core::winlink::mailbox::open(root)
+        .store(mid, &assemble_b2(&msg).unwrap())
+        .unwrap();
+}
+
+#[test]
+fn attachments_are_queued_with_the_message_and_taking_it_back_releases_them() {
+    let root = attach_root("takeback");
+    let marker = b"MARKER-7f3a-not-anywhere-else";
+    let mut data = vec![0u8, 255, 13, 10];
+    data.extend_from_slice(marker);
+    let draft = draft_with(vec![file("photo.jpg", &data), file("notes.txt", b"hi")]);
+    let mid = super::winlink_compose_at(&root, draft, 1_700_000_000, 7).unwrap();
+
+    let (pending, _) = tempo_core::winlink::outbox::open(&root).pending().unwrap();
+    assert_eq!(pending.len(), 1);
+    let names: Vec<&[u8]> = pending[0].attachments.iter().map(|a| &a.name[..]).collect();
+    assert_eq!(names, [&b"photo.jpg"[..], b"notes.txt"]);
+    assert_eq!(pending[0].attachments[0].data, data);
+    assert!(holds(&root, marker), "control: the attachment is on disk");
+
+    let idle = std::sync::Mutex::new(None);
+    super::winlink_outbox_cancel_in(&idle, &root, &mid).unwrap();
+    assert!(
+        !holds(&root, marker),
+        "taken back, yet its attachment is still on disk"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn attachment_data_that_is_not_base64_is_refused() {
+    let bad = super::MailFile {
+        name: "a.bin".into(),
+        data: "not base64!".into(),
+    };
+    assert!(super::winlink_attachments_from(vec![bad]).is_err());
+}
+
+#[test]
+fn forward_reads_a_message_attachments_byte_for_byte() {
+    let root = attach_root("forward");
+    receive_files(&root, b"FWD1", &[b"a.txt", b"pic.jpg"]);
+    let got = super::winlink_attachments_in(&root, "FWD1").unwrap();
+    assert_eq!(got, vec![file("a.txt", b"payload 0"), file("pic.jpg", b"payload 1")]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_save_writes_cleaned_names_one_or_all_and_only_inside_the_chosen_folder() {
+    let root = attach_root("save");
+    receive_files(
+        &root,
+        b"EVIL",
+        &[b"../../escape.sh", b"CON", b"/etc/passwd", b"ok.txt", b"ok.txt"],
+    );
+    let all = super::winlink_save_files(&root, "EVIL", None).unwrap();
+    let names: Vec<&str> = all.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["escape.sh", "_CON", "passwd", "ok.txt", "ok-5.txt"]);
+    let one = super::winlink_save_files(&root, "EVIL", Some(3)).unwrap();
+    assert_eq!(one, vec![("ok.txt".to_string(), b"payload 3".to_vec())]);
+    assert!(super::winlink_save_files(&root, "EVIL", Some(9)).is_err());
+
+    let base = attach_root("save-dest");
+    let dir = base.join("chosen");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("ok.txt"), b"mine").unwrap();
+    let first = super::winlink_save_into(&dir, &all, None).unwrap();
+    assert_eq!(first.exists, ["ok.txt"]);
+    assert_eq!(std::fs::read(dir.join("ok.txt")).unwrap(), b"mine");
+    for p in files_under(&base) {
+        assert_eq!(p.parent(), Some(dir.as_path()), "{}", p.display());
+    }
+    assert_eq!(files_under(&base).len(), 5);
+
+    // A replace writes exactly what the operator agreed to, and nothing it did not list.
+    std::fs::write(dir.join("passwd"), b"also mine").unwrap();
+    let again = super::winlink_save_into(&dir, &all, Some(&["ok.txt".to_string()])).unwrap();
+    assert_eq!(again.saved, ["ok.txt"]);
+    assert_eq!(std::fs::read(dir.join("ok.txt")).unwrap(), b"payload 3");
+    assert_eq!(std::fs::read(dir.join("passwd")).unwrap(), b"also mine");
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Nothing the Mail screen saves is opened or run: the attachment commands reach no opener, no
+/// shell and no process. Control: the same scan finds the opener in `reveal_in_downloads`.
+#[test]
+fn the_attachment_commands_open_and_run_nothing() {
+    let src = include_str!("../mail.rs");
+    let start = src
+        .find("// ── Attachments ──")
+        .expect("the section banner");
+    let end = start + src[start..].find("/// Takes a message back").unwrap();
+    let section = &src[start..end];
+    let forbidden = [
+        "opener",
+        "open_on_host",
+        "Command::new",
+        "open_path",
+        "open_url",
+        "set_permissions",
+    ];
+    for word in forbidden {
+        assert!(!section.contains(word), "{word} in the attachment commands");
+    }
+    let lib = include_str!("../lib.rs");
+    let reveal = &lib[lib.find("fn reveal_in_downloads").unwrap()..][..1200];
+    assert!(
+        forbidden.iter().any(|w| reveal.contains(w)),
+        "control: the scan must find an opener where one is"
+    );
 }

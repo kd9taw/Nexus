@@ -11,6 +11,7 @@
 //! transports. The transports (CMS telnet, ARDOP) are `tempo-net`'s; nothing here can key a radio,
 //! open a port, or read a clock.
 
+pub mod attachments;
 pub mod b2f;
 pub mod compose;
 pub mod fbb;

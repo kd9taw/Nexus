@@ -2243,6 +2243,7 @@ fn the_mail_commands_answer_as_they_did_before_the_move() {
                 ("cc", "Vec<String>"),
                 ("subject", "String"),
                 ("body", "String"),
+                ("attachments", "Option<Vec<MailFile>>"),
             ],
             json!({ "callsign": "N0CALL", "to": ["W1AW"], "cc": [], "subject": "s", "body": "b" }),
             run.clone(),
@@ -2369,6 +2370,42 @@ fn the_mail_folder_commands_run_at_the_shack() {
         assert_eq!(route(cmd, &args), Route::Shack, "{cmd}");
         let admission = shack.admit(&controller(), call(id as u64 + 1, cmd, args));
         assert_eq!(kind(&admission), run, "{cmd} at the shack");
+    }
+}
+
+#[test]
+fn the_mail_attachment_commands_are_classed_for_remote() {
+    // Reading a message's attachments (for Forward) is the shack's mailbox, like any mail command.
+    // Saving them opens a folder dialog on the shack's own screen and writes files there, so a
+    // Remote is refused both, at both ends.
+    let shack = shack();
+    let args = json!({ "folder": "inbox", "mid": "ABC" });
+    let registered = registered();
+    assert!(registered.contains(&"winlink_attachments"));
+    assert_eq!(
+        parameters("winlink_attachments"),
+        vec![
+            ("folder".to_string(), "String".to_string()),
+            ("mid".to_string(), "String".to_string())
+        ]
+    );
+    assert_eq!(class_of("winlink_attachments"), Some(Class::RunsAtShack));
+    assert_eq!(route("winlink_attachments", &args), Route::Shack);
+    let admission = shack.admit(&controller(), call(1, "winlink_attachments", args.clone()));
+    assert_eq!(kind(&admission), "run");
+    for (id, name) in ["winlink_attachment_save", "winlink_attachment_replace"]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(registered.contains(&name), "{name} is registered");
+        assert_eq!(class_of(name), Some(Class::RefusedHere), "{name}");
+        assert_eq!(
+            route(name, &args),
+            Route::Refused(Refusal::ShackOnly),
+            "{name} is never sent"
+        );
+        let admission = shack.admit(&controller(), call(id as u64 + 2, name, args.clone()));
+        assert_eq!(kind(&admission), "refused shackOnly", "{name} at the shack");
     }
 }
 

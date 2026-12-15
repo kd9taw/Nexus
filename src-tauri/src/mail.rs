@@ -427,6 +427,9 @@ fn winlink_search_in(
 ///
 /// An `Err` that is one of `tempo_core::winlink::compose::COMPOSE_ERROR_TOKENS` is a token the UI
 /// turns into a sentence; `outboxWrite` is a disk that refused it.
+///
+/// `attachments` are the picked files as names and base64 bytes; a client that sends none (an older
+/// Remote page) queues plain text as before.
 #[tauri::command(async)]
 pub(crate) fn winlink_compose(
     callsign: String,
@@ -434,6 +437,7 @@ pub(crate) fn winlink_compose(
     cc: Vec<String>,
     subject: String,
     body: String,
+    attachments: Option<Vec<MailFile>>,
 ) -> Result<String, String> {
     winlink_compose_at(
         &winlink_dir(),
@@ -443,6 +447,7 @@ pub(crate) fn winlink_compose(
             cc,
             subject,
             body,
+            attachments: winlink_attachments_from(attachments.unwrap_or_default())?,
         },
         now_unix(),
         std::time::SystemTime::now()
@@ -469,6 +474,163 @@ fn winlink_compose_at(
     let msg = compose::build(&draft, mid, now).map_err(|e| e.token().to_string())?;
     outbox.queue(&msg, now).map_err(|_| "outboxWrite")?;
     Ok(wl_text(&msg.mid))
+}
+
+// ── Attachments ─────────────────────────────────────────────────────────────────────────────
+//
+// Out: the screen reads each picked file and sends its bytes with the draft, and they go into the
+// message blob itself, so taking a queued message back removes them with it. In: a received
+// attachment is only ever the bytes that arrived in its message, read from the mailbox here and
+// written where the operator picked. Nothing here opens, runs or fetches anything.
+
+/// One attachment crossing the command boundary: its name and its bytes as standard base64.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MailFile {
+    pub name: String,
+    pub data: String,
+}
+
+/// The files from the screen as the message's attachments.
+fn winlink_attachments_from(
+    files: Vec<MailFile>,
+) -> Result<Vec<tempo_core::winlink::message::Attachment>, String> {
+    files
+        .into_iter()
+        .map(|f| {
+            Ok(tempo_core::winlink::message::Attachment {
+                data: crate::b64_decode(&f.data)
+                    .map_err(|e| format!("attachment {:?} did not arrive whole: {e}", f.name))?,
+                name: f.name.into_bytes(),
+            })
+        })
+        .collect()
+}
+
+/// A message's attachments from the mailbox at `root`, under the names a save would give them.
+fn winlink_message_files(root: &Path, mid: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mid = winlink_mid_bytes(mid)?;
+    let blob = tempo_core::winlink::mailbox::open(root)
+        .read(&mid)
+        .map_err(|e| format!("could not read that message: {e}"))?;
+    let msg = tempo_core::winlink::message::parse_b2(&blob)
+        .map_err(|e| format!("that message is on disk but is not readable B2: {e:?}"))?;
+    let raw: Vec<&[u8]> = msg.attachments.iter().map(|a| &a.name[..]).collect();
+    let names = tempo_core::winlink::attachments::save_names(&raw);
+    Ok(names
+        .into_iter()
+        .zip(msg.attachments)
+        .map(|(n, a)| (n, a.data))
+        .collect())
+}
+
+/// A message's attachments, for Forward: each one's name and bytes, from the copy on disk.
+#[tauri::command(async)]
+pub(crate) fn winlink_attachments(folder: String, mid: String) -> Result<Vec<MailFile>, String> {
+    winlink_attachments_in(&winlink_folder_root(&folder)?, &mid)
+}
+
+fn winlink_attachments_in(root: &Path, mid: &str) -> Result<Vec<MailFile>, String> {
+    Ok(winlink_message_files(root, mid)?
+        .into_iter()
+        .map(|(name, data)| MailFile {
+            name,
+            data: crate::b64_encode(&data),
+        })
+        .collect())
+}
+
+/// What a save did: the folder, the names written, and the names already there and left alone.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WinlinkSaved {
+    pub dir: String,
+    pub saved: Vec<String>,
+    pub exists: Vec<String>,
+}
+
+/// The attachments a save writes, under the names it writes them as: one (`index`) or all.
+fn winlink_save_files(
+    root: &Path,
+    mid: &str,
+    index: Option<usize>,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut files = winlink_message_files(root, mid)?;
+    match index {
+        None => Ok(files),
+        Some(i) if i < files.len() => Ok(vec![files.swap_remove(i)]),
+        Some(_) => Err("that message has no such attachment".into()),
+    }
+}
+
+/// The folder the last save went to, and the message it was for. A replace writes only there, so a
+/// path never comes back from the screen.
+static WINLINK_SAVE_DIR: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
+
+/// Saves one attachment (`index`) or all of a message's into a folder the operator picks in the
+/// system's folder dialog. `None` when the dialog is cancelled, which writes nothing. A name already
+/// in that folder is not written: it comes back in `exists`, and the screen asks before
+/// [`winlink_attachment_replace`]. The callback form of the dialog, for the reason
+/// `pick_data_folder` gives; driven from Rust, so the webview needs no dialog permission.
+#[tauri::command(async)]
+pub(crate) async fn winlink_attachment_save(
+    app: tauri::AppHandle,
+    folder: String,
+    mid: String,
+    index: Option<usize>,
+) -> Result<Option<WinlinkSaved>, String> {
+    use tauri::Manager;
+    use tauri_plugin_dialog::DialogExt;
+    let files = winlink_save_files(&winlink_folder_root(&folder)?, &mid, index)?;
+    let mut dialog = app.dialog().file();
+    if let Ok(dir) = app.path().download_dir().or_else(|_| app.path().home_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    dialog.pick_folder(move |picked| {
+        let _ = tx.send(picked);
+    });
+    let Some(dir) = rx.await.ok().flatten().and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    *WINLINK_SAVE_DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some((mid, dir.clone()));
+    winlink_save_into(&dir, &files, None).map(Some)
+}
+
+/// Replaces the named files in the folder the last save of this message went to, after the
+/// operator said yes. Only names that save reported are written.
+#[tauri::command(async)]
+pub(crate) fn winlink_attachment_replace(
+    folder: String,
+    mid: String,
+    names: Vec<String>,
+) -> Result<WinlinkSaved, String> {
+    let dir = match &*WINLINK_SAVE_DIR.lock().unwrap_or_else(|e| e.into_inner()) {
+        Some((saved_mid, dir)) if *saved_mid == mid => dir.clone(),
+        _ => return Err("pick a folder first".into()),
+    };
+    let files = winlink_save_files(&winlink_folder_root(&folder)?, &mid, None)?;
+    winlink_save_into(&dir, &files, Some(&names))
+}
+
+/// Writes `files` into `dir`: every one not already there, or with `replace`, exactly those named.
+fn winlink_save_into(
+    dir: &Path,
+    files: &[(String, Vec<u8>)],
+    replace: Option<&[String]>,
+) -> Result<WinlinkSaved, String> {
+    let pick: Vec<(String, &[u8])> = files
+        .iter()
+        .filter(|(n, _)| replace.is_none_or(|names| names.contains(n)))
+        .map(|(n, d)| (n.clone(), &d[..]))
+        .collect();
+    let done = tempo_core::winlink::attachments::save_into(dir, &pick, replace.is_some())
+        .map_err(|e| format!("could not save into {}: {e}", dir.display()))?;
+    Ok(WinlinkSaved {
+        dir: dir.display().to_string(),
+        saved: done.saved,
+        exists: done.exists,
+    })
 }
 
 /// Takes a message back out of the outbox before it has gone.

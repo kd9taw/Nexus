@@ -39,6 +39,7 @@ fn draft(subject: &str) -> Draft {
         cc: Vec::new(),
         subject: subject.into(),
         body: "Testing one two three.\n73".into(),
+        attachments: Vec::new(),
     }
 }
 
@@ -242,6 +243,95 @@ fn mail_crosses_both_ways_and_lands_in_the_right_folders() {
     );
     assert_eq!(mids(&root.join(SENT_DIR)), ["OUTMID000001"]);
     assert_eq!(mids(&root), ["INMID0000001"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Attachments cross both ways unchanged: what the operator attached reaches the server byte for
+/// byte, what the server sends is filed byte for byte, and the copy under Sent is the same again.
+#[test]
+fn attachments_cross_both_ways_byte_for_byte() {
+    use tempo_core::winlink::mailbox;
+    use tempo_core::winlink::message::Attachment;
+    let root = tmp("attach");
+    // Every byte value, and a run that does not compress, so neither LZHUF nor the framing can
+    // smooth anything over.
+    let mut noise = Vec::with_capacity(30_000);
+    let mut x = 0x2545_f491_u32;
+    for _ in 0..30_000 {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        noise.push(x as u8);
+    }
+    let files = vec![
+        Attachment {
+            name: b"photo 1.jpg".to_vec(),
+            data: noise,
+        },
+        Attachment {
+            name: b"all-bytes.bin".to_vec(),
+            data: (0..=255u8).cycle().take(1_000).collect(),
+        },
+    ];
+    let outgoing = build(
+        &Draft {
+            attachments: files.clone(),
+            ..draft("Pictures going out")
+        },
+        b"OUTMID000002".to_vec(),
+        1_700_000_000,
+    )
+    .unwrap();
+    outbox::open(&root).queue(&outgoing, 1_700_000_000).unwrap();
+    let incoming = build(
+        &Draft {
+            attachments: files.iter().rev().cloned().collect(),
+            ..draft("Pictures coming in")
+        },
+        b"INMID0000002".to_vec(),
+        0,
+    )
+    .unwrap();
+
+    let inbound = incoming.clone();
+    let (outcome, seen, log) = session(&root, move |peer| {
+        let block = peer.accept_login();
+        let lines = Peer::proposals(&block);
+        assert_eq!(lines.len(), 1, "{block:?}");
+        peer.say(b"FS +\r");
+        let got = peer.read_transfer(&lines[0]);
+
+        let (answer, image) = peer.offer(&inbound);
+        assert_eq!(answer, b"FS +");
+        let mut soh = vec![0x01u8, 0];
+        soh.extend_from_slice(b"Pictures coming in\x000\x00");
+        soh[1] = (soh.len() - 2) as u8;
+        peer.say(&soh);
+        for block in image.chunks(250) {
+            peer.say(&[0x02, block.len() as u8]);
+            peer.say(block);
+        }
+        let sum = image.iter().fold(0u8, |a, b| a.wrapping_add(*b));
+        peer.say(&[0x04, 0u8.wrapping_sub(sum)]);
+        assert_eq!(peer.line(), b"FF");
+        peer.say(b"FQ\r");
+        got
+    });
+
+    assert_eq!(outcome, Outcome::Complete, "traces: {:?}", log.traces());
+    assert_eq!((log.sent(), log.stored()), (1, 1));
+    assert_eq!(seen.attachments, files, "what the server received");
+    let filed = |dir: &Path, mid: &[u8]| {
+        parse_b2(&mailbox::open(dir).read(mid).unwrap())
+            .unwrap()
+            .attachments
+    };
+    assert_eq!(filed(&root.join(SENT_DIR), b"OUTMID000002"), files, "Sent");
+    assert_eq!(
+        filed(&root, b"INMID0000002"),
+        incoming.attachments,
+        "Inbox"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

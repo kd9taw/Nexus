@@ -275,6 +275,7 @@ fn command(world: &Arc<World>, cmd: &str, args: &Value) -> Result<Value, String>
                 cc: list(args, "cc"),
                 subject: arg(args, "subject").to_string(),
                 body: arg(args, "body").to_string(),
+                attachments: Vec::new(),
             };
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -476,6 +477,7 @@ fn main() {
             cc: Vec::new(),
             subject: "Welcome to the bench".into(),
             body: "A test message from the mock server.\nIt never saw a real network.\n73".into(),
+            attachments: Vec::new(),
         },
         b"INCOMING0001".to_vec(),
         now(),
