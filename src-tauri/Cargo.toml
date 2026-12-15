@@ -126,7 +126,9 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring"]
 # reqwest's native-tls feature would also move EVERY reqwest client onto the OS TLS stack; the
 # one connection that needs that stack (HRDLog.net) uses the native-tls crate directly, and
 # scripts/check-reqwest-rustls-only.sh fails CI if reqwest ever gains the feature.
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json"] }
+# `gzip`: the band figures' replies come compressed (`src/osn_figures.rs`). NOT A NEW PACKAGE: the
+# propagation crate already turns it on in this tree, and the Cargo.lock does not change.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json", "gzip"] }
 # The application/domain logic. Built by the M3 UI task (#2). This shell only
 # locks its AppState behind a Mutex and forwards commands to it.
 tempo-app = { path = "../crates/tempo-app" }

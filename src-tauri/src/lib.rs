@@ -60699,6 +60699,9 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
     // The Open Spotting Network trial's worker. Both of its settings are off by default, and off
     // it makes no request at all: no socket, no DNS lookup (`osn`).
     osn::spawn(d.engine.clone());
+    // Its band figures for Conditions: asked for only once the operator has accepted the text that
+    // says what asking sends, and then only what is in use (`osn_figures`).
+    osn_figures::spawn(d.engine.clone());
     // Nexus's needed spots for a TCI or Flex radio's own panadapter: read from the Needed board's
     // list while the radio in use has its "Spots on the SDR panadapter" on (`tci_spots`), or its
     // Flex spots switch (`flex_spots`).
@@ -60982,6 +60985,11 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         osn::osn_delete_unsent,
         osn::osn_antenna_kind,
         osn::osn_station_preview,
+        osn_figures::osn_figures_state,
+        osn_figures::osn_bands,
+        osn_figures::osn_dxcc,
+        osn_figures::osn_reach,
+        osn_figures::osn_notices,
         remote_service::get_remote_station_status,
         get_stream_watched,
         remote_service::remote_station_action,

@@ -10,6 +10,8 @@
 //!   answer about the operator's consent is never used in place of the present one.
 //! - **Nothing waits for a request.** The engine is let go before it starts, and the figures' own
 //!   lock is free while it runs, so a screen's read never waits on the network.
+//! - **The settings are read again when an answer is in** ([`ReadAgain`]): the gate may have shut
+//!   while the request was on its way, and then the answer is dropped.
 //! - **Off means silent.** The HTTP client is built on the first request, so until the operator has
 //!   accepted the text about these requests no socket is opened and no name is looked up.
 //! - **The screens never reach the server.** They read what this computer holds, which is also what
@@ -24,7 +26,7 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use tempo_app::engine::{engine_try_lock, Engine};
+use tempo_app::engine::{engine_lock, engine_try_lock, Engine};
 use tempo_app::osn::{server_url, Reply, REQUEST_TIMEOUT_S};
 use tempo_app::osn_figures::{
     lock, pass, Context, Figures, FiguresState, Getter, Notice, Route, View, GIVEN_NAME,
@@ -71,8 +73,31 @@ impl Http {
 
 impl Getter for Http {
     fn get(&self, url: &str) -> Result<Reply, String> {
-        let _ = (self.client()?, url);
-        Err("not built yet".into())
+        let resp = self.client()?.get(url).send().map_err(|e| e.to_string())?;
+        let status = resp.status().as_u16();
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| retry_after_s(v, now()))
+            .filter(|_| matches!(status, 429 | 503));
+        // The cap counts the bytes after unpacking, so a small reply that unpacks to a huge one is
+        // given up at the cap.
+        let body = match propagation::live::body::read_capped(
+            resp,
+            REPLY_CAP,
+            "Open Spotting Network server",
+        ) {
+            Ok(body) => body,
+            Err(e) if status == 200 => return Err(e),
+            // What a refusal says stands without its body.
+            Err(_) => String::new(),
+        };
+        Ok(Reply {
+            status,
+            body,
+            retry_after,
+        })
     }
 }
 
@@ -81,17 +106,65 @@ fn context(eng: &Engine) -> Context {
     Context::from_settings(eng.settings(), eng.in_field_day())
 }
 
-/// One wake of the worker. `read` is `None` when the engine was busy: nothing is asked then. The
-/// file of notices given is `given`.
+/// [`context`], or `None` when the engine is busy. The engine is let go before this returns.
+fn read(engine: &SharedEngine) -> Option<Context> {
+    match engine_try_lock(engine) {
+        Ok(eng) => Some(context(&eng)),
+        Err(std::sync::TryLockError::Poisoned(p)) => Some(context(&p.into_inner())),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
+}
+
+/// `getter`, with the settings read again once the answer is in and before the rules take it: a
+/// request can be on its way for [`REQUEST_TIMEOUT_S`], and ⛔ an answer that comes after the gate
+/// shut is dropped. This read waits for the engine rather than skip; the thread holds nothing then.
+struct ReadAgain<'a> {
+    getter: &'a dyn Getter,
+    figures: &'a Mutex<Figures>,
+    engine: &'a SharedEngine,
+}
+
+impl Getter for ReadAgain<'_> {
+    fn get(&self, url: &str) -> Result<Reply, String> {
+        let reply = self.getter.get(url);
+        let ctx = context(&engine_lock(self.engine));
+        lock(self.figures).configure(ctx);
+        reply
+    }
+}
+
+/// One wake of the worker. Nothing is asked when the engine was busy. The file of notices given is
+/// `given`.
 fn wake(
     figures: &Mutex<Figures>,
     getter: &dyn Getter,
     server: &str,
-    read: Option<Context>,
+    engine: &SharedEngine,
     given: &Path,
     now: impl Fn() -> u64,
 ) {
-    let _ = (figures, getter, server, read, given, now);
+    let Some(ctx) = read(engine) else {
+        return;
+    };
+    lock(figures).configure(ctx);
+    let getter = ReadAgain {
+        getter,
+        figures,
+        engine,
+    };
+    pass(figures, &getter, server, &now);
+    let (save, lines) = {
+        let mut f = lock(figures);
+        (f.take_given_to_save(now()), f.take_log_lines())
+    };
+    for line in lines {
+        tempo_core::applog::info("osn", &line);
+    }
+    if let Some(text) = save {
+        if let Err(e) = crate::fd_rules_feed::write_atomic(given, text.as_bytes()) {
+            tempo_core::applog::warn("osn", &format!("{GIVEN_NAME} could not be written ({e})"));
+        }
+    }
 }
 
 /// The notices given before this run, so a restart repeats none. No file is none given.
@@ -113,12 +186,7 @@ pub fn spawn(engine: SharedEngine) {
                 let (http, server) = (Http::new(), server_url());
                 loop {
                     std::thread::sleep(EVERY);
-                    let read = match engine_try_lock(&engine) {
-                        Ok(eng) => Some(context(&eng)),
-                        Err(std::sync::TryLockError::Poisoned(p)) => Some(context(&p.into_inner())),
-                        Err(std::sync::TryLockError::WouldBlock) => None,
-                    };
-                    wake(shared(), &http, &server, read, &given, now);
+                    wake(shared(), &http, &server, &engine, &given, now);
                 }
             });
         // Nexus opens without the band figures rather than not at all.

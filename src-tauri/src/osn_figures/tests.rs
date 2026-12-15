@@ -151,11 +151,20 @@ fn station() -> Settings {
     }
 }
 
-/// [`station`] with one thing changed, as the worker reads it from the engine.
-fn ctx(change: impl Fn(&mut Settings)) -> Option<Context> {
+/// [`station`]'s engine, with one thing changed.
+fn engine(change: impl Fn(&mut Settings)) -> SharedEngine {
     let mut s = station();
     change(&mut s);
-    Some(context(&Engine::with_settings(s)))
+    Arc::new(Mutex::new(Engine::with_settings(s)))
+}
+
+/// Figures with 15 m to JO closed and likely open: two in a row give a notice.
+fn opening(as_of: u64) -> Vec<u8> {
+    let mut reply = fixture("bands");
+    reply["asOf"] = json!(as_of);
+    reply["nextAsOf"] = json!(as_of + 900);
+    reply["regions"][0]["out"][1]["next"] = json!(0.8);
+    ok(&reply)
 }
 
 fn no_file() -> std::path::PathBuf {
@@ -165,9 +174,10 @@ fn no_file() -> std::path::PathBuf {
 /// A box reads `route`, and the worker wakes, at `at`.
 fn look(figures: &Mutex<Figures>, http: &Http, url: &str, route: Route, at: u64) -> View {
     let band = (route == Route::Reach).then_some("20m");
-    lock(figures).configure(ctx(|_| {}).unwrap());
+    let engine = engine(|_| {});
+    lock(figures).configure(read(&engine).unwrap());
     lock(figures).read(route, band, at);
-    wake(figures, http, url, ctx(|_| {}), &no_file(), || at);
+    wake(figures, http, url, &engine, &no_file(), || at);
     let view = lock(figures).read(route, band, at);
     view
 }
@@ -228,24 +238,31 @@ fn nothing_is_asked_and_no_client_is_made_while_the_gate_is_down() {
         ("no locator", |s| s.mygrid.clear()),
         ("two letters of locator", |s| s.mygrid = "EN".into()),
     ];
-    let asked = |change: Change| {
+    let asked = |change: Change, contest: bool| {
         let (url, seen) = server(vec![ok(&fixture("bands"))]);
         let (figures, http) = (Mutex::default(), Http::new());
+        let engine = engine(|s| {
+            s.osn.notices = true;
+            (s.fd_class, s.fd_section) = ("3A".into(), "WI".into());
+            change(s);
+        });
+        if contest {
+            let mut eng = engine.lock().unwrap();
+            eng.set_mode("fieldday-sp").unwrap();
+            assert!(!eng.settings().fd_active, "the session alone");
+        }
         for at in T..T + 10 {
-            let read = ctx(|s| {
-                s.osn.notices = true;
-                change(s);
-            });
-            wake(&figures, &http, &url, read, &no_file(), || at);
+            wake(&figures, &http, &url, &engine, &no_file(), || at);
             let view = lock(&figures).read(Route::Bands, None, at);
             assert!(view.gate == Gate::On || view.reply.is_none());
         }
         (http.client.get().is_some(), lines(&seen).len())
     };
     for (what, change) in down {
-        assert_eq!(asked(change), (false, 0), "{what}");
+        assert_eq!(asked(change, false), (false, 0), "{what}");
     }
-    assert_eq!(asked(|_| {}), (true, 1), "CONTROL: in use");
+    assert_eq!(asked(|_| {}, true), (false, 0), "a contest session");
+    assert_eq!(asked(|_| {}, false), (true, 1), "CONTROL: in use");
 }
 
 /// ⛔ A wake that finds the engine busy asks nothing, though a request is due and the last wake had
@@ -253,14 +270,15 @@ fn nothing_is_asked_and_no_client_is_made_while_the_gate_is_down() {
 #[test]
 fn a_wake_that_could_not_read_the_engine_asks_nothing() {
     let (url, seen) = server(vec![ok(&fixture("bands"))]);
-    let (figures, http) = (Mutex::default(), Http::new());
-    wake(&figures, &http, &url, ctx(|_| {}), &no_file(), || T);
+    let (figures, http, engine) = (Mutex::default(), Http::new(), engine(|_| {}));
+    let wake_at = |at| wake(&figures, &http, &url, &engine, &no_file(), || at);
+    wake_at(T);
     lock(&figures).read(Route::Bands, None, T);
-    for at in T..T + 5 {
-        wake(&figures, &http, &url, None, &no_file(), || at);
-    }
+    let busy = engine.lock().unwrap();
+    (T..T + 5).for_each(wake_at);
     assert!(http.client.get().is_none() && lines(&seen).is_empty());
-    wake(&figures, &http, &url, ctx(|_| {}), &no_file(), || T + 5);
+    drop(busy);
+    wake_at(T + 5);
     assert_eq!(lines(&seen).len(), 1);
 }
 
@@ -272,8 +290,8 @@ fn a_route_is_asked_for_once_and_only_while_it_is_read() {
     newer["asOf"] = json!(T + 3600);
     newer["nextAsOf"] = json!(T + 4500);
     let (url, seen) = server(vec![ok(&fixture("bands")), ok(&newer)]);
-    let (figures, http) = (Mutex::default(), Http::new());
-    let wake_at = |at| wake(&figures, &http, &url, ctx(|_| {}), &no_file(), || at);
+    let (figures, http, engine) = (Mutex::default(), Http::new(), engine(|_| {}));
+    let wake_at = |at| wake(&figures, &http, &url, &engine, &no_file(), || at);
     wake_at(T);
     assert!(lines(&seen).is_empty(), "nobody read it");
     lock(&figures).read(Route::Bands, None, T);
@@ -286,6 +304,63 @@ fn a_route_is_asked_for_once_and_only_while_it_is_read() {
     assert_eq!(view.phase, Phase::None, "an hour old is not shown");
     (T + 3600..T + 3660).for_each(wake_at);
     assert_eq!(lines(&seen).len(), 2, "read again: asked once");
+}
+
+/// The real client, with `meanwhile` happening while its answer is on the way.
+struct Meanwhile<'a> {
+    http: Http,
+    meanwhile: &'a dyn Fn(),
+}
+
+impl Getter for Meanwhile<'_> {
+    fn get(&self, url: &str) -> Result<Reply, String> {
+        let reply = self.http.get(url);
+        (self.meanwhile)();
+        reply
+    }
+}
+
+/// ⛔ The gate shutting while an answer is on the way: that answer is dropped, not shown, gives no
+/// notice and writes no file, and nothing more is asked. CONTROL: left open, all of it happens.
+#[test]
+fn an_answer_that_comes_after_the_gate_shut_is_dropped() {
+    type Change = fn(&mut Settings);
+    let shut: [(&str, Change, Gate); 3] = [
+        ("both switches off", |s| s.osn.take_part = false, Gate::Off),
+        ("a contest", |s| s.fd_active = true, Gate::Paused),
+        ("CONTROL", |_| {}, Gate::On),
+    ];
+    for (n, (what, change, gate)) in shut.into_iter().enumerate() {
+        let dir =
+            std::env::temp_dir().join(format!("nexus-osn-figures-late-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let given = dir.join(GIVEN_NAME);
+        let on = gate == Gate::On;
+        let (url, seen) = server(vec![opening(T), opening(T + 900), opening(T + 1800)]);
+        let (figures, shared_engine) = (Mutex::default(), engine(|s| s.osn.notices = true));
+        wake(&figures, &Http::new(), &url, &shared_engine, &given, || T);
+        assert_eq!(lines(&seen).len(), 1, "{what}");
+        let turn = || {
+            let mut s = shared_engine.lock().unwrap().settings().clone();
+            change(&mut s);
+            *shared_engine.lock().unwrap() = Engine::with_settings(s);
+        };
+        let getter = Meanwhile {
+            http: Http::new(),
+            meanwhile: &turn,
+        };
+        let at = T + 981;
+        wake(&figures, &getter, &url, &shared_engine, &given, || at);
+        assert_eq!(lines(&seen).len(), 2, "{what}: it was on its way");
+        let view = lock(&figures).read(Route::Bands, None, at);
+        assert_eq!((view.gate, view.reply.is_some()), (gate, on), "{what}");
+        assert_eq!(lock(&figures).notices(0).len(), usize::from(on), "{what}");
+        assert_eq!(given.exists(), on, "{what}");
+        let later = T + 1881;
+        wake(&figures, &getter, &url, &shared_engine, &given, || later);
+        assert_eq!(lines(&seen).len(), if on { 3 } else { 2 }, "{what}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 // ---- what comes back ----
@@ -381,6 +456,33 @@ fn a_refusal_keeps_its_retry_after_and_its_words() {
     assert_eq!(view.why.as_deref(), Some("figures are being built"));
 }
 
+/// A 429's `Retry-After` is waited out, by every route: the limit is the station's. CONTROL: the
+/// request goes when it has passed.
+#[test]
+fn after_a_429_nothing_is_asked_until_its_retry_after_has_passed() {
+    let (url, seen) = server(vec![
+        http(429, "retry-after: 1800\r\n", b""),
+        ok(&fixture("bands")),
+    ]);
+    let (figures, http, engine) = (Mutex::default(), Http::new(), engine(|_| {}));
+    let wake_at = |at| {
+        lock(&figures).read(Route::Bands, None, at);
+        lock(&figures).read(Route::Dxcc, None, at);
+        lock(&figures).read(Route::Reach, Some("20m"), at);
+        wake(&figures, &http, &url, &engine, &no_file(), || at);
+    };
+    wake_at(T);
+    wake_at(T);
+    assert_eq!(lines(&seen).len(), 1, "asked, and refused");
+    (T + 1..T + 1800)
+        .step_by(7)
+        .chain([T + 1799])
+        .for_each(wake_at);
+    assert_eq!(lines(&seen).len(), 1, "waited out");
+    wake_at(T + 1800);
+    assert_eq!(lines(&seen).len(), 2, "CONTROL");
+}
+
 /// The server's caching headers change nothing: a reply marked to be kept for hours is asked for
 /// again when its next figures are due, by a real request.
 #[test]
@@ -411,16 +513,12 @@ fn a_reply_marked_to_be_kept_is_asked_for_again_on_time() {
 fn a_hanging_server_holds_neither_the_engine_nor_the_figures() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let mut s = station();
-    s.osn.notices = true;
-    let engine = Arc::new(Mutex::new(Engine::with_settings(s)));
+    let engine = engine(|s| s.osn.notices = true);
     let figures = Arc::new(Mutex::new(Figures::default()));
     let worker = {
         let (engine, figures) = (engine.clone(), figures.clone());
         std::thread::spawn(move || {
-            let read = engine_try_lock(&engine).ok().map(|eng| context(&eng));
-            assert!(read.is_some());
-            wake(&figures, &Http::new(), &url, read, &no_file(), || T);
+            wake(&figures, &Http::new(), &url, &engine, &no_file(), || T);
         })
     };
     // The request is on its way, and stays there while `held` is.
@@ -454,23 +552,15 @@ fn a_restart_does_not_repeat_a_notice() {
     let dir = std::env::temp_dir().join(format!("nexus-osn-figures-given-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let given = dir.join(GIVEN_NAME);
-    // 15 m to JO: closed, and likely open on two replies in a row.
-    let opening = |as_of: u64| {
-        let mut reply = fixture("bands");
-        reply["asOf"] = json!(as_of);
-        reply["nextAsOf"] = json!(as_of + 900);
-        reply["regions"][0]["out"][1]["next"] = json!(0.8);
-        ok(&reply)
-    };
     let run = |start: u64, given: &Path| {
         let (url, seen) = server(vec![opening(start), opening(start + 900)]);
         let (figures, http) = (Mutex::default(), Http::new());
         load_given(&figures, given);
+        let engine = engine(|s| s.osn.notices = true);
         let clock = Cell::new(start);
         for at in [start, start + 981] {
             clock.set(at);
-            let read = ctx(|s| s.osn.notices = true);
-            wake(&figures, &http, &url, read, given, || clock.get());
+            wake(&figures, &http, &url, &engine, given, || clock.get());
         }
         assert_eq!(lines(&seen).len(), 2);
         let notices = lock(&figures).notices(0);
@@ -494,10 +584,12 @@ fn a_restart_does_not_repeat_a_notice() {
 
 // ---- the commands ----
 
-/// The five commands through Tauri's own IPC, by the names and arguments the screens use, on a
-/// computer whose worker never ran (one that drives another station): off, and nothing held.
+/// The five commands through Tauri's own IPC, by the names and arguments the screens use. Where no
+/// worker ran (a computer that drives another station) they answer "off" and hold nothing; where
+/// one did, each answers with its own route's figures and keeps that route asked for. The shared
+/// figures are put back off.
 #[test]
-fn the_commands_answer_off_where_no_worker_runs() {
+fn each_command_reads_its_own_figures_and_off_where_no_worker_runs() {
     let app = tauri::test::mock_builder()
         .invoke_handler(tauri::generate_handler![
             osn_figures_state,
@@ -512,16 +604,56 @@ fn the_commands_answer_off_where_no_worker_runs() {
         .build()
         .expect("the main window");
     let ask = |cmd, args| crate::client_mode::tests::ask(&window, cmd, args).unwrap();
-    let off = json!({"gate":"off","phase":"none","reply":null,"why":null});
-    assert_eq!(ask("osn_bands", json!({})), off);
-    assert_eq!(ask("osn_dxcc", json!({})), off);
-    assert_eq!(ask("osn_reach", json!({"band":"20m"})), off);
+    let figures = || {
+        [
+            ask("osn_bands", json!({})),
+            ask("osn_dxcc", json!({})),
+            ask("osn_reach", json!({"band":"20m"})),
+        ]
+    };
+    let no_reply = |gate, phase| json!({"gate":gate,"phase":phase,"reply":null,"why":null});
+    for view in figures() {
+        assert_eq!(view, no_reply("off", "none"));
+    }
     assert_eq!(ask("osn_notices", json!({"after":0})), json!([]));
     let state = ask("osn_figures_state", json!({}));
-    assert_eq!(state["gate"], "off");
-    assert_eq!(state["field"], Value::Null);
-    assert_eq!(state["watchIsDefault"], true);
-    assert_eq!(state["watch"].as_array().unwrap().len(), 10);
+    assert_eq!(
+        (&state["gate"], &state["field"]),
+        (&json!("off"), &json!(null))
+    );
+
+    // In use, with the server's newest figures two seconds old.
+    let replies = ["bands", "dxcc", "reach"].map(|route| {
+        let mut reply = fixture(route);
+        let period = reply["nextAsOf"].as_u64().unwrap() - T;
+        reply["asOf"] = json!(now() - 2);
+        reply["nextAsOf"] = json!(now() - 2 + period);
+        reply
+    });
+    let (url, seen) = server(replies.iter().map(ok).collect());
+    let (client, engine) = (Http::new(), engine(|_| {}));
+    let wake_now = || wake(shared(), &client, &url, &engine, &no_file(), now);
+    wake_now();
+    for view in figures() {
+        assert_eq!(view, no_reply("on", "asking"));
+    }
+    (0..4).for_each(|_| wake_now());
+    let (views, state) = (figures(), ask("osn_figures_state", json!({})));
+    lock(shared()).configure(Context::default());
+    for (view, reply) in views.iter().zip(&replies) {
+        assert_eq!(
+            view,
+            &json!({"gate":"on","phase":"current","reply":reply,"why":null})
+        );
+    }
+    assert_eq!(lines(&seen).len(), 3, "each was read, so each was asked");
+    assert_eq!(
+        state,
+        json!({
+            "gate":"on","field":"EN","notices":false,"watchIsDefault":true,
+            "watch":["JO","PM","QF","RH","GG","KI","FK","LL","ML","GC"]
+        })
+    );
 }
 
 /// ⛔ A computer driving another station runs them itself, where they answer "off", and the station
