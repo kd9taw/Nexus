@@ -233,6 +233,45 @@ describe('a save of the form keeps what changed elsewhere since Settings opened'
   })
 })
 
+describe('Settings ▸ App ▸ Open Spotting Network saves its own edits and no more', () => {
+  const YES = { takePart: true, showScores: true, consented: true, figures: true, notices: true, watchFields: ['JO'] }
+  const osnSwitch = async (name: string) => {
+    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    return screen.findByRole('switch', { name })
+  }
+
+  it('a watch list changed elsewhere stays, and only the notices switch moves', async () => {
+    openOn({ osn: YES })
+    await loaded()
+    changedElsewhere({ osn: { ...YES, watchFields: ['JO', 'PM'] } })
+    fireEvent.click(await osnSwitch('Opening and closing notices'))
+    await save()
+    expect(station.osn).toEqual({ ...YES, watchFields: ['JO', 'PM'], notices: false })
+  })
+
+  it('and when the form goes whole, the network’s settings still do not', async () => {
+    openOn({ osn: YES })
+    await loaded()
+    changedElsewhere({ ...IC7300, activeRadio: 1, osn: { ...YES, watchFields: ['PM'] } })
+    await turnOnQrzUpload()
+    await save()
+    expect(station.osn).toEqual({ ...YES, watchFields: ['PM'] })
+  })
+
+  it('a switch turned off and on before Save does not bring the band figures with it', async () => {
+    const notNow = { takePart: false, showScores: true, consented: true, figures: false }
+    openOn({ osn: notNow })
+    await loaded()
+    const scores = await osnSwitch('Show scores')
+    fireEvent.click(scores)
+    fireEvent.click(scores)
+    expect(screen.getByRole('switch', { name: 'Show scores' }).getAttribute('aria-checked')).toBe('true')
+    await turnOnQrzUpload()
+    await save()
+    expect(station.osn).toEqual(notNow)
+  })
+})
+
 describe('what the operator changed in the form is what is saved', () => {
   it('over a change made elsewhere to the same field', async () => {
     // Three different values, so the save can be told apart from both the form's load and the

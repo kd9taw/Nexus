@@ -9,7 +9,7 @@
 // This mounts the REAL AppShell with the chrome slice it reads staged per case, as AppShell.osn.test.tsx
 // does; `onUse` stands for App's save (App.experience.test.tsx holds what that save writes).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { EN } from '../i18n'
 import { OSN_JOIN, askForFigures, markOsnFiguresSeen, readOsnFiguresSeen } from './osnRule'
 
@@ -38,16 +38,17 @@ vi.mock('./SideStage', () => ({ SideStage: () => null }))
 import { AppShell } from './AppShell'
 
 const SEEN = 'nexus.shell.osnFiguresSeen'
-const use = vi.fn()
-const join = vi.fn()
+const use = vi.fn(async () => true)
+const join = vi.fn(async () => true)
 const quiet = vi.fn()
 let due: boolean | null = true
 let held = false
+let paused: boolean | null = false
 const shell = () => (
   <AppShell
     tx={{} as never}
     onLaunchQuiet={quiet}
-    welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held, figures: { due, onUse: use } } }}
+    welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held, paused, figures: { due, onUse: use } } }}
   >
     <div />
   </AppShell>
@@ -69,6 +70,7 @@ beforeEach(() => {
   chrome = QUIET
   remote = false
   held = false
+  paused = false
   due = true
   for (const f of [use, join, quiet]) f.mockClear()
 })
@@ -146,11 +148,33 @@ describe('the page', () => {
     expect(localStorage.getItem(SEEN)).toBe('1')
   })
 
-  it('ticked and continued is the one yes, given once', () => {
+  it('a yes whose save fails is not an answer: it is asked again at the next launch, not at this one', async () => {
+    use.mockResolvedValueOnce(false)
+    const { rerender } = render(shell())
+    fireEvent.click(box())
+    await act(async () => go())
+    expect(use).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(SEEN)).toBeNull()
+    rerender(shell())
+    expect(page()).toBeNull()
+    expect(lastQuiet()).toBe(true)
+    relaunch()
+    expect(page()).not.toBeNull()
+    // Saved this time, and marked only once it is.
+    let kept: (ok: boolean) => void = () => {}
+    use.mockImplementationOnce(() => new Promise((r) => (kept = r)))
+    fireEvent.click(box())
+    go()
+    expect(localStorage.getItem(SEEN), 'not before the save').toBeNull()
+    await act(async () => kept(true))
+    expect(localStorage.getItem(SEEN)).toBe('1')
+  })
+
+  it('ticked and continued is the one yes, given once', async () => {
     render(shell())
     fireEvent.click(box())
     expect(use).not.toHaveBeenCalled()
-    go()
+    await act(async () => go())
     expect(use).toHaveBeenCalledTimes(1)
     expect(join).not.toHaveBeenCalled()
     expect(page()).toBeNull()
@@ -203,6 +227,28 @@ describe('when it is not offered', () => {
     const { rerender } = render(shell())
     fireEvent.click(box())
     chrome = busy
+    rerender(shell())
+    expect(page()).toBeNull()
+    expect(use).not.toHaveBeenCalled()
+    expect(localStorage.getItem(SEEN)).toBeNull()
+  })
+
+  it('not while the station counts as paused for a contest, entered or not: it waits for the next launch, unmarked', () => {
+    paused = true
+    const { rerender } = render(shell())
+    expect(page()).toBeNull()
+    expect(lastQuiet()).toBe(true)
+    paused = false
+    rerender(shell())
+    expect(page(), 'not later in the same launch').toBeNull()
+    expect(localStorage.getItem(SEEN)).toBeNull()
+    relaunch()
+    expect(page(), 'the next launch').not.toBeNull()
+  })
+  it('taken away at once, unanswered, when the station becomes paused for a contest', () => {
+    const { rerender } = render(shell())
+    fireEvent.click(box())
+    paused = true
     rerender(shell())
     expect(page()).toBeNull()
     expect(use).not.toHaveBeenCalled()

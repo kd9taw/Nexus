@@ -53,11 +53,12 @@ const WIZARD = 'nexus.features.wizardSeen'
 const WELCOME = 'nexus.shell.welcomeSeen'
 const OSN = 'nexus.shell.osnSeen'
 
-const join = vi.fn()
+const join = vi.fn(async () => true)
 const quiet = vi.fn()
 let held = false
+let paused: boolean | null = false
 const shell = () => (
-  <AppShell tx={{} as never} onLaunchQuiet={quiet} welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held } }}>
+  <AppShell tx={{} as never} onLaunchQuiet={quiet} welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held, paused } }}>
     <div />
   </AppShell>
 )
@@ -83,6 +84,7 @@ beforeEach(() => {
   chrome = QUIET
   remote = false
   held = false
+  paused = false
   join.mockClear()
   quiet.mockClear()
 })
@@ -111,7 +113,7 @@ describe('the rule (osnRule.ts)', () => {
 })
 
 describe('inside the welcome, for an operator updating from 1.25', () => {
-  it('is the first page, unticked, and nothing is turned on until the box is ticked and Continue pressed; then the rest of the welcome follows', () => {
+  it('is the first page, unticked, and nothing is turned on until the box is ticked and Continue pressed; then the rest of the welcome follows', async () => {
     upgrader()
     render(shell())
     expect(welcome()).not.toBeNull()
@@ -122,7 +124,7 @@ describe('inside the welcome, for an operator updating from 1.25', () => {
     fireEvent.click(box())
     expect(box().checked).toBe(true)
     expect(join).not.toHaveBeenCalled()
-    press(EN['osn.step.continue'])
+    await act(async () => press(EN['osn.step.continue']))
     expect(join).toHaveBeenCalledTimes(1)
     expect(readOsnSeen()).toBe(true)
     // The rest of the welcome, as it was.
@@ -204,7 +206,7 @@ describe('inside the welcome, for an operator updating from 1.25', () => {
 })
 
 describe('on its own, for an install that already closed the welcome in a 1.26 beta', () => {
-  it('opens once by itself without the rest of the welcome, unticked, and Continue with the box ticked is the yes', () => {
+  it('opens once by itself without the rest of the welcome, unticked, and Continue with the box ticked is the yes', async () => {
     betaUser()
     render(shell())
     expect(alone()).not.toBeNull()
@@ -213,13 +215,26 @@ describe('on its own, for an install that already closed the welcome in a 1.26 b
     expect(box().checked).toBe(false)
     fireEvent.click(box())
     expect(join).not.toHaveBeenCalled()
-    press(EN['osn.step.continue'])
+    await act(async () => press(EN['osn.step.continue']))
     expect(join).toHaveBeenCalledTimes(1)
     expect(alone()).toBeNull()
     // Answered: never again, and the welcome is not brought back either.
     relaunch()
     expect(alone()).toBeNull()
     expect(welcome()).toBeNull()
+  })
+
+  it('a yes whose save fails is not an answer: it is asked again at the next launch, not at this one', async () => {
+    join.mockResolvedValueOnce(false)
+    betaUser()
+    render(shell())
+    fireEvent.click(box())
+    await act(async () => press(EN['osn.step.continue']))
+    expect(join).toHaveBeenCalledTimes(1)
+    expect(readOsnSeen()).toBe(false)
+    expect(alone()).toBeNull()
+    relaunch()
+    expect(alone()).not.toBeNull()
   })
 
   it('a ticked box is not a yes here either: Escape turns nothing on, and the step does not come back', () => {
@@ -356,6 +371,90 @@ describe('never over operating, never on another computer', () => {
     expect(welcome()).toBeNull()
     expect(readOsnSeen()).toBe(false)
     expect(join).not.toHaveBeenCalled()
+  })
+
+  describe('while the station counts as paused for a contest, entered or not', () => {
+    it('is not shown alone, nor later in the same launch; the next one offers it', () => {
+      betaUser()
+      paused = true
+      const { rerender } = render(shell())
+      expect(alone()).toBeNull()
+      paused = false
+      rerender(shell())
+      expect(alone()).toBeNull()
+      expect(readOsnSeen()).toBe(false)
+      relaunch()
+      expect(alone()).not.toBeNull()
+    })
+
+    it('is not shown while the settings that say so are unread', () => {
+      for (const who of [betaUser, upgrader]) {
+        localStorage.clear()
+        who()
+        paused = null
+        const { rerender } = relaunch()
+        expect(screen.queryByRole('checkbox')).toBeNull()
+        expect(quiet).not.toHaveBeenCalledWith(true)
+        paused = false
+        rerender(shell())
+        expect(box().checked).toBe(false)
+      }
+    })
+
+    it('does not lead the welcome, which opens without it', () => {
+      upgrader()
+      paused = true
+      render(shell())
+      expect(welcome()).not.toBeNull()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      press(EN['frame.welcome.start'])
+      expect(alone()).toBeNull()
+      expect(readOsnSeen()).toBe(false)
+    })
+
+    it('is taken away unanswered when it begins: the step alone, and its page in the welcome, whose rest stays', () => {
+      betaUser()
+      const { rerender } = render(shell())
+      fireEvent.click(box())
+      paused = true
+      rerender(shell())
+      expect(alone()).toBeNull()
+      localStorage.clear()
+      upgrader()
+      paused = false
+      const again = relaunch()
+      fireEvent.click(box())
+      paused = true
+      again.rerender(shell())
+      expect(welcome()).not.toBeNull()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      press(EN['frame.welcome.start'])
+      expect(readOsnSeen()).toBe(false)
+      expect(join).not.toHaveBeenCalled()
+    })
+
+    it.each([['paused', QUIET, true], ['a contest running', { ...QUIET, mode: 'fieldDay' }, false]] as const)('Help opens the welcome without it: %s', (_name, c, p) => {
+      betaUser()
+      chrome = c
+      paused = p
+      const { rerender } = render(shell())
+      press('help-welcome')
+      expect(welcome()).not.toBeNull()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      // And opened before it began: the page goes, the welcome the operator asked for stays.
+      chrome = QUIET
+      paused = false
+      press(EN['frame.welcome.start'])
+      rerender(shell())
+      press('help-welcome')
+      expect(box()).toBeTruthy()
+      chrome = c
+      paused = p
+      rerender(shell())
+      expect(welcome()).not.toBeNull()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      expect(readOsnSeen()).toBe(false)
+    })
   })
 
   it('never by itself on a computer driving another station', () => {

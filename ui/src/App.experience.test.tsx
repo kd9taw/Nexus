@@ -119,6 +119,7 @@ vi.mock('./components/LogEntry', async (importOriginal) => ({
 }))
 
 import App from './App'
+import { withErrorToast } from './toast'
 import { haltTx, markSetupWizardSeen, setExperienceLevel, setLicenseClass, setSettings } from './api'
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -250,6 +251,28 @@ describe('the first-run experience question in the app', () => {
       fireEvent.click(within(page).getByRole('button', { name: EN['osn.step.continue'] }))
       await waitFor(() => expect(saves().length).toBe(before + 1))
       expect(saves()[before]).toEqual({ ...(settingsAnswer as object), osn: { ...osn, figures: true } })
+    })
+    it('a save that fails leaves it unanswered, so the next launch asks again', async () => {
+      const page = await open()
+      fireEvent.click(within(page).getByRole('checkbox'))
+      vi.mocked(withErrorToast).mockImplementationOnce(async () => null)
+      fireEvent.click(within(page).getByRole('button', { name: EN['osn.step.continue'] }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: EN['osn.step.figures.title'] })).toBeNull())
+      await new Promise((r) => setTimeout(r, 50))
+      expect(localStorage.getItem('nexus.shell.osnFiguresSeen')).toBeNull()
+    })
+    it.each([['contest mode on, its session not entered', { fdActive: true }], ['an Unassisted entry', { unassistedMode: true }]])('not asked with %s, nor is the step', async (_name, over) => {
+      for (const seen of ['1', null]) {
+        localStorage.clear()
+        settingsAnswer = { ...defaultSettings, setupWizardSeen: true, mycall: 'KD9TAW', mygrid: 'EN52', osn, ...over }
+        for (const k of ['features.wizardSeen', 'shell.welcomeSeen', 'shell.movedSeen', 'shell.lookSeen']) localStorage.setItem(`nexus.${k}`, '1')
+        if (seen) localStorage.setItem('nexus.shell.osnSeen', seen)
+        await mount('#awards')
+        await new Promise((r) => setTimeout(r, 300))
+        expect(screen.queryByRole('dialog', { name: EN['osn.step.figures.title'] })).toBeNull()
+        expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).toBeNull()
+        cleanup()
+      }
     })
     it('Escape saves nothing, and still reaches the screen’s own stop', async () => {
       const page = await open()

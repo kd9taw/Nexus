@@ -31,7 +31,7 @@ const CONSENT: Record<string, string> = {
   'osn.step.figures.sends':
     'Nexus asks the server for the figures and sends the first two letters of your locator and, for "Who may hear me", the band. No callsign goes with these requests.',
   'osn.step.figures.when':
-    'It asks only while one of those boxes is on screen (every 15 minutes; once an hour for the entities), and every 15 minutes while opening and closing notices are on.',
+    'It asks only while one of those boxes is on screen (about every 15 minutes; once an hour for the entities), and about every 15 minutes while opening and closing notices are on.',
   'osn.step.figures.kept':
     "The server's request log keeps your internet address with those two letters and the band for up to seven days.",
   'osn.step.figures.logbook': 'Your logbook is not sent. The "New" marks beside entities are worked out on this computer.',
@@ -42,7 +42,7 @@ const CONSENT: Record<string, string> = {
     'Left unticked, nothing new is sent. You can turn them on later in Settings ▸ App ▸ Open Spotting Network.',
   // The welcome step and Settings.
   'osn.consent.figures':
-    'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and, while notices are on, every 15 minutes. The server\'s request log keeps your internet address with those two letters and the band for up to seven days.',
+    'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and, while notices are on, about every 15 minutes. The server\'s request log keeps your internet address with those two letters and the band for up to seven days.',
   'osn.consent.stop.settings.figures':
     'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent.',
   'osn.step.scores.figures':
@@ -56,7 +56,7 @@ const CONSENT: Record<string, string> = {
   'osn.settings.notices.hint':
     'A short note when a band is likely to open or close within the hour to an area on your watch list. While this is on, Nexus asks for band figures every 15 minutes while it runs.',
   'osn.settings.figures.hint':
-    'The band figures are three requests that carry no callsign. "Next hour by area" and the notices send the first two letters of your locator, at most every 15 minutes. "Entities heard here" sends the same two letters, at most once an hour. "Who may hear me" sends those two letters and the band on screen, at most every 15 minutes for each band. Each is asked only while its box is on screen, except that the notices keep the first one going while they are on. The server sees your internet address, and its request log keeps the address with the two letters and the band for up to seven days. Nothing about your logbook is sent.',
+    'The band figures are three requests that carry no callsign. "Next hour by area" and the notices send the first two letters of your locator, about every 15 minutes. "Entities heard here" sends the same two letters, about once an hour. "Who may hear me" sends those two letters and the band on screen, about every 15 minutes for each band. If an answer fails or is late, Nexus asks again sooner, after a minute at first and then less often. Each is asked only while its box is on screen, except that the notices keep the first one going while they are on. The server sees your internet address, and its request log keeps the address with the two letters and the band for up to seven days. Nothing about your logbook is sent.',
 }
 
 /** What the boxes and the notices say, as approved. */
@@ -84,7 +84,7 @@ const ON_SCREEN: Record<string, string> = {
   'osn.bands.next': 'Chance open next hour: {{pct}}%',
   'osn.bands.best': 'Best band to {{area}} next hour: {{band}}',
   'osn.bands.highest': 'Highest band heard: {{band}}',
-  'osn.bands.out': 'Out: you heard there',
+  'osn.bands.out': 'Out: your area heard there',
   'osn.bands.in': 'In: heard here',
   'osn.bands.watch': 'Watch {{area}} for notices',
   'osn.dxcc.basic': 'The DXCC entities receivers in your area are hearing, and the chance each is heard there next hour.',
@@ -214,6 +214,30 @@ describe('every translation of the consent text states what the English states',
       it(`${lang}: ${fact}`, () => {
         expect(FACTS[fact].filter((k) => !SAYS[lang][fact].test(text(cat, k)))).toEqual([])
       })
+
+  // How often it asks is "about", every time it is said: an ask may follow the last one sooner.
+  const PACE: Record<string, RegExp> = {
+    en: /about every 15 minutes/g,
+    de: /etwa alle 15 Minuten/g,
+    es: /aproximadamente cada 15 minutos/g,
+    fr: /environ toutes les 15 minutes/g,
+    it: /circa ogni 15 minuti/g,
+    ja: /約15分(ごと|おき)/g,
+    ru: /примерно (каждые|раз в) 15 минут/g,
+    zh: /大约每 15 分钟/g,
+    'zh-hant': /大約每 15 分鐘/g,
+  }
+  it.each(Object.entries(CATALOGS))('%s: every 15 minutes is "about", each time, and a late answer is asked for again sooner', (lang, cat) => {
+    const SOONER: Record<string, RegExp> = {
+      en: /asks again sooner/, de: /früher noch einmal/, es: /vuelve a preguntar antes/, fr: /redemande plus tôt/, it: /chiede di nuovo prima/,
+      ja: /それより早く/, ru: /запрашивает снова раньше/, zh: /提前再次请求/, 'zh-hant': /提前再次請求/,
+    }
+    for (const [key, times] of [['osn.step.figures.when', 2], ['osn.consent.figures', 1], ['osn.settings.figures.hint', 2]] as const) {
+      expect(text(cat, key).match(PACE[lang]) ?? [], key).toHaveLength(times)
+      expect(text(cat, key).match(/15/g) ?? [], key).toHaveLength(times)
+    }
+    expect(text(cat, 'osn.settings.figures.hint')).toMatch(SOONER[lang])
+  })
 
   // A request is described by the box that makes it, so the text must call each box what it is called.
   const BOXES = ['connect.pane.osnBands.title', 'connect.pane.osnDxcc.title', 'connect.pane.osnReach.title']
