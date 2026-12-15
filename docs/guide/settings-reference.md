@@ -3339,7 +3339,8 @@ and only FT8 and FT4 calls are recorded.
 
 - **Share how my calls end** — about once a minute Nexus asks the server for scores, sending your
   callsign, four-character locator, band and mode and the callsigns you are decoding with how
-  strongly each is heard, and the server keeps its own copy of each reply. Each time you call a station at least twice, Nexus
+  strongly each is heard, and the server keeps its own copy of each reply for eight days, then only
+  the part for a station you called, for as long as that call's record. Each time you call a station at least twice, Nexus
   writes one record and sends it later: whom you called and when, the band and mode, your
   four-character locator, how strongly you last decoded them, how many times you transmitted, who
   started the contact, the score you had for them and whether you could see it, whether a contact
@@ -3351,9 +3352,14 @@ and only FT8 and FT4 calls are recorded.
   each one is on, with the data's credit line under the list. The scores are still being learned,
   so for now most stations show none; the server also withholds about half of the scores it has,
   so that calls with and without a score can be compared, and a withheld score looks exactly like
-  no score. A chip never sorts, filters, alerts or picks a station.
-- **The server** sees your internet address, as any server does, and stores with each record only
-  a scrambled marker of it that is the same for one address on one day.
+  no score. A chip never sorts, filters, alerts or picks a station. If only this switch is on, the
+  server keeps no copy of its replies, only a scrambled marker of your address for up to an hour, to
+  limit how often one address can ask, and Cloudflare's request logs.
+- **The server** sees your internet address, as any server does. It does not store the address
+  itself: with each record it stores a scrambled marker of it, the same for one address on one day.
+  For about a month, though, whoever runs the server could match a marker to the address it came
+  from. Cloudflare, which hosts the server, also keeps the address in its request logs for up to
+  seven days.
   What the network keeps, and how to have your records removed, is at
   [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
   hello@openspotting.org.
@@ -3368,7 +3374,9 @@ and only FT8 and FT4 calls are recorded.
   (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server; trying again in
   10 minutes"; a lost connection is never a dialog), and how many records the server has accepted.
 - **Waiting to be sent** — the outbox file, `osn-outbox.jsonl` in Nexus's data folder, shown
-  exactly as it is: what you see is what is posted. **Delete unsent records** removes it.
+  exactly as it is: what you see is what is posted. **Delete unsent records** removes it. With **Share how my calls
+  end** off, nothing new is recorded, and records already waiting stay until you delete them; turn it
+  on again and those no more than six days old are sent.
 - **Station details sent** — what is sent about your station, read-only, exactly as it would be
   sent. It comes from your Station settings, with a link there: the network never asks you for
   your callsign, locator or anything else Nexus already knows.
