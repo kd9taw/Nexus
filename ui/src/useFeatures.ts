@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { FeatureId, View } from './features/registry'
+import { FEATURES, type FeatureId, type View } from './features/registry'
 import {
   applyProfile as applyProfileState,
   applyProfiles as applyProfilesState,
@@ -74,6 +74,10 @@ function keepHiddenMail(prev: FeatureState, next: FeatureState): FeatureState {
   if (mailShown() || next.enabled.mail === prev.enabled.mail) return next
   return { ...next, enabled: { ...next.enabled, mail: prev.enabled.mail } }
 }
+
+/** The features the registry marks `hidden`: the same marker gen-shipped reads to leave them out of
+ *  docs/shipped.json, so the screen the app hides and the list the website reads cannot disagree. */
+const HIDDEN: FeatureId[] = FEATURES.filter((f) => f.hidden).map((f) => f.id)
 
 function persist(state: FeatureState): void {
   try {
@@ -169,14 +173,16 @@ export function useFeatures(): FeaturesApi {
     [],
   )
 
-  // Mail is hidden until it works (features/mailDev): read as off whatever the saved features say.
-  // Only what is READ is masked; the saved choice is left as it was, so a station that had Mail on
-  // finds it on again the day it returns.
+  // A feature the registry marks `hidden` (Mail, hidden until it works: features/mailDev) reads as
+  // off whatever the saved features say. Only what is READ is masked; the saved choice is left as it
+  // was, so a station that had Mail on finds it on again the day it returns.
   const mailDev = mailShown()
-  const enabled = useMemo(
-    () => (mailDev || !state.enabled.mail ? state.enabled : { ...state.enabled, mail: false }),
-    [state.enabled, mailDev],
-  )
+  const enabled = useMemo(() => {
+    if (mailDev || !HIDDEN.some((id) => state.enabled[id])) return state.enabled
+    const out = { ...state.enabled }
+    for (const id of HIDDEN) out[id] = false
+    return out
+  }, [state.enabled, mailDev])
 
   const isOn = useCallback((id: FeatureId) => enabled[id] !== false, [enabled])
 

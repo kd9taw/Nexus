@@ -92,6 +92,11 @@ export interface FeatureDef {
    * defaults off for new AND upgrading users — only the explicit Settings ▸
    * Features toggle turns it on. For features staged behind an external gate. */
   defaultOff?: boolean
+  /** Hidden from every station: the features hook (useFeatures) reads it as off whatever is saved,
+   * Settings ▸ Features offers no switch for it, and scripts/gen-shipped.mjs leaves it out of
+   * docs/shipped.json, the list the website checks its features page against. The one way to show
+   * it is a launch with NEXUS_MAIL_DEV=1 (features/mailDev). */
+  hidden?: boolean
   /** One-line "why you'd want it", shown in Settings + the wizard. */
   oneLine: string
 }
@@ -512,6 +517,7 @@ export const FEATURES: FeatureDef[] = [
     // hook (useFeatures) reads Mail as off and Settings offers no switch for it, unless this launch
     // was started with NEXUS_MAIL_DEV=1.
     defaultOff: true,
+    hidden: true,
     oneLineKey: 'features.mail.oneLine',
   }),
   {
