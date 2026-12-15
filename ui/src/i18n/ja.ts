@@ -9410,6 +9410,8 @@ export const JA: PartialCatalog = {
   "cw.scope.span.aria": "音声スコープのスパン",
   "cw.scope.span.filter.label": "フィルター",
   "cw.scope.span.filter.title": "無線機のフィルター幅を自局のCWピッチ中心に表示 — ゼロイン用の表示",
+  "cw.scope.span.pitch.label": "ピッチ",
+  "cw.scope.span.pitch.title": "自局のCWピッチ中心に {{lo}}–{{hi}} Hz — フィルターより広く、隣の信号も見える表示",
   "cw.scope.span.std.label": "Std",
   "cw.scope.span.std.title": "通常のウォーターフォール表示: 受信音声 {{lo}}–{{hi}} Hz",
   "cw.scope.span.full.label": "全体",

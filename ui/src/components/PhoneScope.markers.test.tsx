@@ -13,6 +13,7 @@ import { t } from '../i18n'
 import type { SpectrumScene } from '../spectrum'
 import { useScopePassband } from '../useScopeTune'
 import { PASSBAND_LIMITS } from '../spectrum/markers'
+import { cwAudioView } from '../waterfall'
 
 // One row the test can swap: a native RF panadapter (14.150–14.250 MHz, 512 bins, a carrier just
 // above 14.2020 MHz) or a soundcard audio row (0–4000 Hz).
@@ -188,6 +189,35 @@ describe('the receiver marker', () => {
     scope({ subReceiver: { dialHz: DIAL + 1000, sideband: 'USB', widthHz: 2400 }, carrierCentered: true, viewLoHz: 0, viewHiHz: 2400 })
     await draw()
     expect(painted.some((p) => p.includes(SUB_INK))).toBe(false)
+  })
+})
+
+describe('the CW Pitch view (the CW cockpit default)', () => {
+  // The window the CW cockpit hands the scope on Pitch (its own rule is pinned in waterfall.span.test.ts).
+  const pitchView = (p: number) => {
+    const w = cwAudioView('pitch', p, 500)
+    return { viewLoHz: w.loHz, viewHiHz: w.hiHz }
+  }
+  const HAIR = 'rgba(255, 255, 255, 0.55)'
+  it.each([400, 600, 800])('at a %i Hz pitch: the filter edges round the pitch, and the hairline mid-screen', async (pitch) => {
+    ROW.rf = false
+    const v = pitchView(pitch)
+    const xf = (hz: number) => ((hz - v.viewLoHz) / (v.viewHiHz - v.viewLoHz)) * 800
+    const x = (hz: number) => Math.round(xf(hz))
+    const { rerender } = scope({ sideband: 'CW', cockpit: 'cw', pitchHz: pitch, markerHz: pitch, cwPitchRefDial: true, passbandHz: 500, filterWidthHz: 500, ...v })
+    await draw()
+    // The 500 Hz filter, centred on the pitch: its box and both edges, inside the window.
+    expect(painted).toContain(`fill ${MAIN_FILL} ${x(pitch - 250)} ${Math.round(xf(pitch + 250) - xf(pitch - 250))}`)
+    expect(painted).toContain(`line ${GRAB} ${x(pitch - 250)}`)
+    expect(painted).toContain(`line ${GRAB} ${x(pitch + 250)}`)
+    expect(x(pitch - 250)).toBeGreaterThan(0)
+    expect(x(pitch + 250)).toBeLessThan(800)
+    // The pitch hairline, at the middle of the 800 px picture.
+    expect(painted).toContain(`line ${HAIR} 400`)
+    // Control: no marker handed, no hairline there.
+    rerender({ markerHz: null })
+    await draw()
+    expect(painted).not.toContain(`line ${HAIR} 400`)
   })
 })
 

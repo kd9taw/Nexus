@@ -18013,6 +18013,16 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   letter-spacing: 0;
   color: var(--text-faint);
 }
+/* CW's filter-limit note, in the scope's toolbar strip (a wrapping row). It is the one item there
+   that can give way, so it yields rather than wrapping the strip: placed on the line at a small
+   basis, it grows back to its own one-line width where there is room and wraps its own text where
+   there is not. At its natural width it pushed the strip onto a second row at 1366×768 once the
+   CW span chips were four, and that row's height came out of the scope's picture. */
+.ph-scope-note {
+  flex: 1 1 12em;
+  min-width: 0;
+  max-width: max-content;
+}
 .ph-scope-head-label {
   font-size: calc(10px * var(--text-scale));
   font-weight: 600;
