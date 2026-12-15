@@ -129,8 +129,20 @@ describe('what the Open Spotting Network keeps, in every language', () => {
       // The clause on what outlives the eight days is the consent point's own, so the two cannot part.
       expect(take).toContain(AFTER[lang])
       expect(say('osn.consent.scores')).toContain(AFTER[lang])
+      // Russian joins how long to the clause with a dash in one string and a comma in the other, so it is looked for by itself.
+      if (lang === 'ru') for (const text of [take, say('osn.consent.scores')]) expect(text).toContain('столько же, сколько хранится запись этого вызова')
       expect(take).toMatch(w.nothingNew)
       expect(take).toMatch(w.sixDays)
+    })
+
+    it('names the station details with the rest that is sent, just before what happens while it is off', () => {
+      const [station, off] = STATION_THEN_OFF[lang]
+      const take = say('osn.settings.takePart.hint')
+      const from = take.indexOf(station)
+      expect(from, station).toBeGreaterThan(0)
+      // The sentence after the station details is the switched-off one, and nothing about them follows it.
+      expect(take.slice(from).split(/[.。]\s*/)[1]).toContain(off)
+      expect(take.lastIndexOf(station)).toBe(from)
     })
   })
 })
@@ -146,4 +158,17 @@ const AFTER: Record<string, string> = {
   ru: 'только часть, относящуюся к станции, которую вы вызывали',
   zh: '只保留与你呼叫过的电台有关的部分，保留时间与该次呼叫的记录相同',
   'zh-hant': '只保留與你呼叫過的電台有關的部分，保留時間與該次呼叫的記錄相同',
+}
+
+/** How the station details sentence begins, and how the switched-off one does, in each language. */
+const STATION_THEN_OFF: Record<string, readonly [string, string]> = {
+  en: ['It also sends your station details', 'While this is off, nothing new'],
+  de: ['Außerdem sendet es deine Stationsangaben', 'Solange dies ausgeschaltet ist, wird nichts Neues'],
+  es: ['También envía los datos de tu estación', 'Mientras esto esté desactivado, no se registra nada nuevo'],
+  fr: ['Il envoie aussi les détails de ta station', 'Tant que ceci est désactivé, rien de nouveau'],
+  it: ['Invia anche i dati della tua stazione', 'Finché è disattivata, non viene registrato nulla di nuovo'],
+  ja: ['また、局の設定から取得した局の情報', 'オフの間は新しい記録は作られません'],
+  ru: ['Также отправляются сведения о вашей станции', 'Пока это выключено, ничего нового'],
+  zh: ['它还会发送取自你电台设置的电台信息', '关闭期间不会记录任何新内容'],
+  'zh-hant': ['它還會傳送取自你電台設定的電台資訊', '關閉期間不會記錄任何新內容'],
 }
