@@ -1,0 +1,407 @@
+//! The mail commands' own tests, moved out of `lib.rs` with the commands.
+
+/// `folder` comes from the front end and becomes a path, so only the four names are a folder.
+#[test]
+fn a_winlink_folder_is_one_of_four_names_and_never_a_path() {
+    for name in ["outbox", "unconfirmed", "sent", "declined"] {
+        assert!(super::winlink_folder_root(name).is_ok(), "{name}");
+    }
+    for name in [
+        "",
+        "messages",
+        "..",
+        "../outbox",
+        "outbox/..",
+        "sent/../..",
+        "OUTBOX",
+    ] {
+        assert!(super::winlink_folder_root(name).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn composing_queues_in_the_outbox_and_a_refusal_is_a_token_the_ui_can_translate() {
+    let root = std::env::temp_dir().join(format!("wl-compose-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let draft = tempo_core::winlink::compose::Draft {
+        from: "N0CALL".into(),
+        to: vec!["W1AW".into()],
+        cc: Vec::new(),
+        subject: "Hi".into(),
+        body: "Hello".into(),
+    };
+    let mid = super::winlink_compose_at(&root, draft.clone(), 1_700_000_000, 7).unwrap();
+    let outbox = tempo_core::winlink::outbox::open(&root);
+    let (pending, _) = outbox.pending().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].mid, mid.as_bytes());
+
+    // The same instant again must not overwrite the first message.
+    let second = super::winlink_compose_at(&root, draft.clone(), 1_700_000_000, 7).unwrap();
+    assert_ne!(second, mid);
+    assert_eq!(outbox.pending().unwrap().0.len(), 2);
+
+    let refused = tempo_core::winlink::compose::Draft {
+        body: "caf\u{e9}".into(),
+        ..draft
+    };
+    assert_eq!(
+        super::winlink_compose_at(&root, refused, 0, 8),
+        Err("bodyNotAscii".to_string())
+    );
+    assert_eq!(
+        outbox.pending().unwrap().0.len(),
+        2,
+        "a refused draft is not queued"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Taking a message back while a session runs must be refused, because the session already
+/// read the outbox when it started and will offer the message anyway. Allowed, the mail
+/// crosses and then lands in no folder at all: not Sent, not Unconfirmed, only one failed line
+/// in the log. Once the session has ended, taking back works again.
+#[test]
+fn a_message_cannot_be_taken_back_while_a_session_runs() {
+    use std::sync::{Arc, Mutex};
+    use tempo_core::winlink::outbox::{DECLINED_DIR, OUTBOX_DIR, SENT_DIR, UNCONFIRMED_DIR};
+    use tempo_net::wl2k::ByteSession;
+
+    let root = std::env::temp_dir().join(format!("wl-cancel-race-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let now = || 1_700_000_000;
+    let draft = |subject: &str| tempo_core::winlink::compose::Draft {
+        from: "N0CALL".into(),
+        to: vec!["W1AW".into()],
+        cc: Vec::new(),
+        subject: subject.into(),
+        body: "x".into(),
+    };
+    let outbox = tempo_core::winlink::outbox::open(&root);
+    let msg = tempo_core::winlink::compose::build(
+        &draft("take me back"),
+        b"CANCELME0001".to_vec(),
+        now(),
+    )
+    .unwrap();
+    outbox.queue(&msg, now()).unwrap();
+
+    // A running session, as `winlink_connect` leaves the slot: claimed, no outcome yet.
+    let outcome = Arc::new(Mutex::new(None));
+    let slot = Mutex::new(Some(super::WinlinkFeed {
+        stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        state: Arc::new(tempo_net::wl2k::SessionState::default()),
+        log: Arc::new(Mutex::new(tempo_app::winlink::SessionLog::default())),
+        outcome: outcome.clone(),
+    }));
+    let mut d = tempo_app::winlink::Driver::new(
+        &tempo_core::winlink::ClientConfig {
+            callsign: "N0CALL".into(),
+            password: "pw".into(),
+        },
+        &root,
+        now,
+    )
+    .unwrap();
+
+    assert_eq!(
+        super::winlink_outbox_cancel_in(&slot, &root, "CANCELME0001"),
+        Err("sessionRunning".to_string()),
+        "Take back went through while a session that had read the outbox was running"
+    );
+
+    let mut wire = Vec::new();
+    for chunk in [
+        &b"[WL2K-5.0-B2FWIHJM$]\r;PQ: 41913235\r"[..],
+        b"FS +\r",
+        b"FF\r",
+    ] {
+        for c in d.feed(chunk) {
+            wire.extend(c);
+        }
+    }
+    let text = String::from_utf8_lossy(&wire);
+    let crossed = text.contains("CANCELME0001") || text.contains("take me back");
+    let anywhere = [OUTBOX_DIR, UNCONFIRMED_DIR, SENT_DIR, DECLINED_DIR]
+        .iter()
+        .any(|f| {
+            tempo_core::winlink::restore::restore(&root.join(f))
+                .map(|s| !s.index.entries.is_empty())
+                .unwrap_or(false)
+        });
+    assert!(
+        !crossed || anywhere,
+        "a message crossed and no folder records it (failed: {:?})",
+        d.log().failed()
+    );
+
+    // The session has ended: taking back reaches the outbox again.
+    let later =
+        tempo_core::winlink::compose::build(&draft("later"), b"CANCELME0002".to_vec(), now())
+            .unwrap();
+    outbox.queue(&later, now()).unwrap();
+    *outcome.lock().unwrap() = Some("complete".to_string());
+    assert_eq!(
+        super::winlink_outbox_cancel_in(&slot, &root, "CANCELME0002"),
+        Ok(())
+    );
+    assert!(!outbox.knows(b"CANCELME0002"));
+    // And with no session at all.
+    outbox.queue(&later, now()).unwrap();
+    assert_eq!(
+        super::winlink_outbox_cancel_in(&Mutex::new(None), &root, "CANCELME0002"),
+        Ok(())
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A capture holds mail, so nothing is written unless the operator asked.
+#[test]
+fn no_capture_file_is_opened_unless_one_was_asked_for() {
+    assert!(super::winlink_capture_tap(None).is_none());
+    let path = std::env::temp_dir().join(format!("wl-capture-{}.trace", std::process::id()));
+    let tap = super::winlink_capture_tap(Some(path.clone().into()));
+    assert!(tap.is_some());
+    drop(tap);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with('#'), "the provenance is a comment: {text}");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A MID from the front end is a FILENAME fragment, so the traversal shapes are refused at
+/// the boundary the front end actually reaches -- before any path is built.
+///
+/// `mailbox::mid_stem` refuses these too; this asserts it here anyway, because a later
+/// refactor that routed around the mailbox would otherwise hand an unvalidated fragment to
+/// the filesystem. Same class as `sstv_delete_image`'s gallery-directory check, and the same
+/// reason that check exists.
+#[test]
+fn a_winlink_mid_that_is_not_filename_safe_is_refused_before_any_path_is_built() {
+    for hostile in [
+        "..",
+        "../../etc/passwd",
+        "a/b",
+        "a\\b",
+        "a.b",
+        "",
+        "with space",
+        "\u{2026}",
+    ] {
+        assert!(
+            super::winlink_mid_bytes(hostile).is_err(),
+            "{hostile:?} was accepted as a Winlink MID"
+        );
+    }
+    // Over the 64-byte ceiling.
+    assert!(super::winlink_mid_bytes(&"A".repeat(65)).is_err());
+}
+
+/// THE POSITIVE CONTROL for the guard above. Without it, "refuses `..`" could just as well
+/// be "refuses everything", and the commands would be dead with the suite still green.
+#[test]
+fn a_real_winlink_mid_is_accepted() {
+    for ok in ["ABCDEFGHIJKL", "A", "a-b_C9", &"Z".repeat(64)] {
+        assert_eq!(
+            super::winlink_mid_bytes(ok).ok(),
+            Some(ok.as_bytes().to_vec()),
+            "{ok:?} should be a usable MID"
+        );
+    }
+}
+
+/// An error string must not echo the MID back: it is remote-influenced input, and an error
+/// ends up in logs and toasts. `mailbox::mid_stem` has the same rule for the same reason.
+#[test]
+fn refusing_a_mid_does_not_echo_it() {
+    let hostile = "../../SENTINEL_STRING";
+    let err = super::winlink_mid_bytes(hostile).unwrap_err();
+    assert!(
+        !err.contains("SENTINEL"),
+        "the refusal echoed remote input: {err}"
+    );
+}
+
+/// The list sorts newest arrival first, with unaccountable arrivals LAST and ties broken by
+/// MID -- stated once in `winlink_rows_from` and pinned here, because "None last" is the half
+/// a natural `Option` ordering gets backwards (`None < Some` in Rust's derived order).
+#[test]
+fn the_mailbox_list_sorts_newest_first_with_unknown_arrivals_last() {
+    use tempo_core::winlink::mailbox::{Index, IndexEntry};
+    let entry = |mid: &[u8]| IndexEntry {
+        mid: mid.to_vec(),
+        date: Vec::new(),
+        from: Vec::new(),
+        to: Vec::new(),
+        subject: Vec::new(),
+        body_len: 0,
+        attachments: Vec::new(),
+        blob_len: 0,
+        parsed: true,
+    };
+    let state = tempo_core::winlink::restore::MailboxState {
+        index: Index {
+            entries: vec![entry(b"AAA"), entry(b"BBB"), entry(b"CCC"), entry(b"DDD")],
+        },
+        arrived: [
+            (b"AAA".to_vec(), 100i64),
+            (b"BBB".to_vec(), 300),
+            (b"DDD".to_vec(), 300),
+        ]
+        .into_iter()
+        .collect(),
+        unread: [b"BBB".to_vec()].into_iter().collect(),
+        repairs: Default::default(),
+    };
+    let rows = super::winlink_rows_from(&state);
+    let order: Vec<&str> = rows.iter().map(|r| r.mid.as_str()).collect();
+    assert_eq!(
+        order,
+        vec!["BBB", "DDD", "AAA", "CCC"],
+        "newest first, ties by MID ascending, unknown arrival last"
+    );
+    assert_eq!(rows[0].arrived_unix, Some(300));
+    assert!(rows[0].unread);
+    assert_eq!(rows[3].arrived_unix, None, "CCC has no accountable arrival");
+    assert!(!rows[3].unread);
+}
+
+/// Every outcome the transport can return renders as one of the DTO's declared tokens.
+///
+/// The vocabulary is what the UI switches on; a token this map produced but the vocabulary
+/// did not name would be a silent dead branch on the TS side. Exhaustive by construction:
+/// `Outcome` is matched without a wildcard in `winlink_outcome_token`, so a new variant is a
+/// compile error there, and this checks the values agree.
+#[test]
+fn every_winlink_outcome_renders_as_a_declared_token() {
+    use tempo_net::wl2k::Outcome;
+    let all = [
+        Outcome::Complete,
+        Outcome::Stopped,
+        Outcome::PeerClosed,
+        Outcome::Io("connection refused".into()),
+    ];
+    let tokens: Vec<&str> = all.iter().map(super::winlink_outcome_token).collect();
+    assert_eq!(
+        tokens,
+        tempo_app::dto::WINLINK_OUTCOMES.to_vec(),
+        "the outcome map and the declared vocabulary disagree"
+    );
+    // And the Io variant's own prose is NOT smuggled into the token.
+    assert_eq!(
+        super::winlink_outcome_token(&Outcome::Io("connection refused".into())),
+        "io"
+    );
+}
+
+/// A session refuses a callsign that is not one, before anything reaches the keychain or a
+/// socket, so a mistyped field is a message rather than a failed login against a public
+/// service.
+///
+/// Exercised through `winlink_callsign` and NOT through `winlink_connect`: on a machine with
+/// a stored Winlink password, the command would get past this check and open a real socket to
+/// the CMS. That is why the check is a separate function.
+#[test]
+fn a_winlink_session_refuses_something_that_is_not_a_callsign() {
+    for bad in ["", "   ", "ABC", "12345", "not a call", "N0CALL!"] {
+        assert!(
+            super::winlink_callsign(bad).is_err(),
+            "{bad:?} was accepted as a callsign"
+        );
+    }
+    let err = super::winlink_callsign("ABC").unwrap_err();
+    assert!(
+        err.contains("callsign"),
+        "the refusal should name the field: {err}"
+    );
+}
+
+/// THE POSITIVE CONTROL for the guard above. Without it, "refuses ABC" could just as well be
+/// "refuses everything", and Winlink would be unusable with the suite still green.
+#[test]
+fn a_real_callsign_is_accepted_and_upper_cased() {
+    assert_eq!(super::winlink_callsign(" kd9taw ").as_deref(), Ok("KD9TAW"));
+    assert_eq!(super::winlink_callsign("N0CALL").as_deref(), Ok("N0CALL"));
+    // Upper-casing is not cosmetic: it is what goes into `;FW:`, the SID and the identity
+    // line, and the CMS matches the account on it.
+    assert_eq!(super::winlink_callsign("w1aw/4").as_deref(), Ok("W1AW/4"));
+}
+
+/// Two concurrent connects must not both get the session slot.
+///
+/// Exercised through `winlink_claim` and NOT through `winlink_connect`, for the reason that
+/// function's doc gives: on a machine with a stored password, calling the command would open
+/// a real socket to the public CMS. What the race costs is exactly that, twice — two live
+/// sessions to Winlink's own servers under one callsign, and the loser's stop `Arc`
+/// overwritten so `winlink_disconnect` can no longer reach it.
+///
+/// Eight threads on a barrier, so they are inside the window together rather than one after
+/// another. With the check and the claim in separate critical sections this fails; the count
+/// it reports is how many sockets that shape would have opened.
+///
+/// ⚠️ **The release half is the same test, not a second one.** `WINLINK_SESSION` is one
+/// process-global slot and `cargo test` runs test functions in parallel, so two tests that
+/// both take it would flake against each other rather than against the code.
+#[test]
+fn two_concurrent_connects_cannot_both_claim_the_winlink_session() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Barrier, Mutex};
+
+    fn make(outcome: Option<String>) -> super::WinlinkFeed {
+        super::WinlinkFeed {
+            stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            state: Arc::new(tempo_net::wl2k::SessionState::default()),
+            log: Arc::new(Mutex::new(tempo_app::winlink::SessionLog::default())),
+            // `None` is what "still running" means to the claim.
+            outcome: Arc::new(Mutex::new(outcome)),
+        }
+    }
+    let feed = || make(None);
+
+    super::winlink_release();
+    let threads = 8;
+    let gate = Arc::new(Barrier::new(threads));
+    let claimed = Arc::new(AtomicUsize::new(0));
+    let mut handles = Vec::new();
+    for _ in 0..threads {
+        let (gate, claimed) = (gate.clone(), claimed.clone());
+        handles.push(std::thread::spawn(move || {
+            gate.wait();
+            if super::winlink_claim(feed()).is_ok() {
+                claimed.fetch_add(1, Ordering::SeqCst);
+            }
+        }));
+    }
+    for h in handles {
+        h.join().expect("claim thread");
+    }
+    let n = claimed.load(Ordering::SeqCst);
+    super::winlink_release();
+    assert_eq!(
+        n, 1,
+        "{n} of {threads} concurrent connects took the session slot — that is {n} sockets to \
+         the public CMS, and all but the last unreachable by winlink_disconnect"
+    );
+
+    // The other direction, so the guard is not "refuses everything": the slot comes back when
+    // a claim never became a session, and a finished session does not block the next connect.
+    assert!(super::winlink_claim(make(None)).is_ok());
+    assert!(
+        super::winlink_claim(make(None)).is_err(),
+        "a running session must refuse a second connect"
+    );
+    // What `winlink_connect` does when the keychain read or the mailbox open fails.
+    super::winlink_release();
+    assert!(
+        super::winlink_claim(make(None)).is_ok(),
+        "a claim that never became a session left the slot stuck"
+    );
+    // And a session that has ended leaves its feed for the status pane without blocking.
+    super::winlink_release();
+    assert!(super::winlink_claim(make(Some("complete".into()))).is_ok());
+    assert!(
+        super::winlink_claim(make(None)).is_ok(),
+        "a finished session blocked the next connect"
+    );
+    super::winlink_release();
+}

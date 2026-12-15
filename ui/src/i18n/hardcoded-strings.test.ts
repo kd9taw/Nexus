@@ -92,6 +92,14 @@ const MIGRATED = [
   'lan/ConnectEntry.tsx',
   // The Mail screen — born migrated.
   'components/MailView.tsx',
+  // …and its panes, split out of it whole: they were migrated as part of it.
+  'components/mail/mailText.ts',
+  'components/mail/MailFoldersPane.tsx',
+  'components/mail/MailMessagePane.tsx',
+  'components/mail/MailCompose.tsx',
+  'components/mail/MailReader.tsx',
+  'components/mail/MailAccountPane.tsx',
+  'components/mail/MailSessionPane.tsx',
   'components/SettingsStation.tsx',
   'components/StationProfiles.tsx',
   // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.

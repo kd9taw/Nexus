@@ -14,7 +14,9 @@
 // running and stops when it ends.
 //
 // All state lives here rather than in the panes, because a tier flip moves a pane to another column
-// and React remounts it there: half-typed mail must survive that.
+// and React remounts it there: half-typed mail must survive that. So each pane is a component of its
+// own in `./mail/` that holds no state (Folders, Message with its Compose and Reader, Account,
+// Session), and this file owns every value, every handler and the region's columns.
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   clearWinlinkPassword,
@@ -36,85 +38,20 @@ import { t } from '../i18n'
 import type { WinlinkMessage, WinlinkRow, WinlinkSession } from '../types'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { useRegionCols } from '../useRegionCols'
-import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
+import { MailAccountPane } from './mail/MailAccountPane'
+import { MailCompose } from './mail/MailCompose'
+import { MailFoldersPane } from './mail/MailFoldersPane'
+import { MailMessagePane } from './mail/MailMessagePane'
+import { MailReader } from './mail/MailReader'
+import { MailSessionPane } from './mail/MailSessionPane'
+import { addresses, composeErrorText, EMPTY_DRAFT, errorText, outcomeText, type Folder } from './mail/mailText'
 
-type Folder = 'inbox' | 'outbox' | 'unconfirmed' | 'sent' | 'declined'
-
-const FOLDERS: Folder[] = ['inbox', 'outbox', 'unconfirmed', 'sent', 'declined']
-
-function folderLabel(folder: Folder): string {
-  switch (folder) {
-    case 'inbox':
-      return t('mail.folder.inbox')
-    case 'outbox':
-      return t('mail.folder.outbox')
-    case 'unconfirmed':
-      return t('mail.folder.unconfirmed')
-    case 'sent':
-      return t('mail.folder.sent')
-    case 'declined':
-      return t('mail.folder.declined')
-  }
-}
-
-/** The sentence for a rejection from `winlink_compose`. MailView.test.tsx holds the cases to
- *  `COMPOSE_ERROR_TOKENS` in compose.rs. Anything else is a failure with its own words. */
-export function composeErrorText(why: string): string {
-  switch (why) {
-    case 'badFrom':
-      return t('mail.compose.error.badFrom')
-    case 'noRecipient':
-      return t('mail.compose.error.noRecipient')
-    case 'badAddress':
-      return t('mail.compose.error.badAddress')
-    case 'noSubject':
-      return t('mail.compose.error.noSubject')
-    case 'longSubject':
-      return t('mail.compose.error.longSubject')
-    case 'subjectNotAscii':
-      return t('mail.compose.error.subjectNotAscii')
-    case 'noBody':
-      return t('mail.compose.error.noBody')
-    case 'bodyNotAscii':
-      return t('mail.compose.error.bodyNotAscii')
-    case 'outboxWrite':
-      return t('mail.compose.error.outboxWrite')
-    default:
-      return t('mail.compose.error.other', { why })
-  }
-}
-
-function outcomeText(outcome: NonNullable<WinlinkSession['outcome']>): string {
-  switch (outcome) {
-    case 'complete':
-      return t('mail.session.outcome.complete')
-    case 'stopped':
-      return t('mail.session.outcome.stopped')
-    case 'peerClosed':
-      return t('mail.session.outcome.peerClosed')
-    case 'io':
-      return t('mail.session.outcome.io')
-  }
-}
+export { composeErrorText }
 
 /** The account callsign when the operator has typed one, which may not be the station's own. */
 const CALLSIGN_KEY = 'nexus.mail.callsign'
 
 const NOTHING_SCROLLS_THE_WINDOW = { block: 'nearest' } as const
-
-const EMPTY_DRAFT = { to: '', cc: '', subject: '', body: '' }
-
-/** A comma-separated box as the list the command takes. */
-function addresses(text: string): string[] {
-  return text
-    .split(',')
-    .map((a) => a.trim())
-    .filter((a) => a !== '')
-}
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
-}
 
 export function MailView() {
   const [folder, setFolder] = useState<Folder>('inbox')
@@ -332,280 +269,69 @@ export function MailView() {
   }
 
   const foldersPane = (
-    <CockpitPaneFrame key="folders" title={t('mail.pane.folders')} paneId="folders">
-      <div className="mail-tabs" role="tablist" aria-label={t('mail.folder.aria')}>
-        {FOLDERS.map((f) => (
-          <button
-            key={f}
-            type="button"
-            role="tab"
-            aria-selected={folder === f}
-            className="settings-test-btn mail-tab"
-            onClick={() => switchFolder(f)}
-          >
-            {folderLabel(f)}
-          </button>
-        ))}
-        <button type="button" className="settings-test-btn" onClick={() => startCompose()}>
-          {t('mail.compose.new')}
-        </button>
-      </div>
-      <div className="mail-rows">
-        {folder === 'unconfirmed' && <p className="mail-note">{t('mail.folder.unconfirmedHint')}</p>}
-        {folder === 'declined' && <p className="mail-note">{t('mail.folder.declinedHint')}</p>}
-        {listError && (
-          <p className="mail-error" role="alert">
-            {t('mail.folder.loadFailed', { why: listError })}
-          </p>
-        )}
-        {!listError && rows.length === 0 && <p className="mail-note">{t('mail.folder.empty')}</p>}
-        {rows.map((r) => (
-          <button
-            key={r.mid}
-            type="button"
-            className="mail-row"
-            aria-current={selected === r.mid}
-            data-unread={folder === 'inbox' && r.unread}
-            onClick={() => void open(r.mid)}
-          >
-            <span className="mail-row-subject">
-              {r.parsed ? r.subject || t('mail.row.noSubject') : t('mail.row.unreadable')}
-            </span>
-            <span className="mail-row-meta">
-              {folder === 'inbox' ? r.from : r.to.join(', ')} · {r.date}
-              {folder === 'inbox' && r.unread ? ` · ${t('mail.row.unread')}` : ''}
-            </span>
-          </button>
-        ))}
-      </div>
-    </CockpitPaneFrame>
-  )
-
-  const composeForm = (
-    <form
-      className="mail-form mail-compose"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void queue()
-      }}
-    >
-      <label>
-        {t('mail.compose.to')}
-        <input
-          className="settings-input"
-          value={draft.to}
-          onChange={(e) => setDraft({ ...draft, to: e.target.value })}
-        />
-      </label>
-      <label>
-        {t('mail.compose.cc')}
-        <input
-          className="settings-input"
-          value={draft.cc}
-          onChange={(e) => setDraft({ ...draft, cc: e.target.value })}
-        />
-      </label>
-      <p className="mail-note">{t('mail.compose.addressHint')}</p>
-      <label>
-        {t('mail.compose.subject')}
-        <input
-          className="settings-input"
-          value={draft.subject}
-          onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
-        />
-      </label>
-      <label className="mail-compose-body">
-        {t('mail.compose.body')}
-        <textarea
-          className="settings-input"
-          value={draft.body}
-          onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-        />
-      </label>
-      {composeError && (
-        <p className="mail-error" role="alert">
-          {composeError}
-        </p>
-      )}
-      <div className="mail-actions">
-        <button type="submit" className="settings-test-btn">
-          {t('mail.compose.queue')}
-        </button>
-        <button type="button" className="settings-linkbtn" onClick={() => setComposing(false)}>
-          {t('mail.compose.discard')}
-        </button>
-        <span className="mail-note">
-          {t('mail.compose.size', { bytes: new TextEncoder().encode(draft.body).length })}
-        </span>
-      </div>
-    </form>
-  )
-
-  const reader = (
-    <>
-      {message && (
-        <>
-          <div className="mail-tabs">
-            {folder === 'inbox' && (
-              <button type="button" className="settings-test-btn" onClick={reply}>
-                {t('mail.reader.reply')}
-              </button>
-            )}
-            {folder === 'outbox' && (
-              <button
-                type="button"
-                className="settings-test-btn"
-                disabled={running || claiming}
-                onClick={() => void takeBack()}
-              >
-                {t('mail.reader.cancel')}
-              </button>
-            )}
-          </div>
-          {/* A running session read the outbox when it started and sends what it read, so taking a
-              message back now would not stop it going. The backend refuses it too. */}
-          {folder === 'outbox' && (running || claiming) && (
-            <p className="mail-note mail-session-state">{t('mail.reader.cancelWhileSession')}</p>
-          )}
-          <dl className="mail-headers">
-            {message.headers.map(([name, value], i) => (
-              <div key={`${name}-${i}`} className="mail-header-row">
-                <dt>{name}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-          <pre className="mail-body">{message.body}</pre>
-          {message.attachments.map((a, i) => (
-            <p className="mail-note mail-session-state" key={`${i}-${a.name}`}>
-              {t('mail.reader.attachment', { name: a.name, bytes: a.len })}
-            </p>
-          ))}
-        </>
-      )}
-      {readerError && (
-        <p className="mail-error mail-session-state" role="alert">
-          {t('mail.reader.loadFailed', { why: readerError })}
-        </p>
-      )}
-      {!message && !readerError && (
-        <p className="mail-note mail-session-state">
-          {queuedNote ? t('mail.compose.queued') : t('mail.reader.empty')}
-        </p>
-      )}
-    </>
+    <MailFoldersPane
+      key="folders"
+      folder={folder}
+      rows={rows}
+      listError={listError}
+      selected={selected}
+      onFolder={switchFolder}
+      onNew={() => startCompose()}
+      onOpen={(mid) => void open(mid)}
+    />
   )
 
   const messagePane = (
-    <CockpitPaneFrame key="message" title={t('mail.pane.message')} paneId="message" weight={2} paneRef={messageFrame}>
-      {composing ? composeForm : reader}
-    </CockpitPaneFrame>
+    <MailMessagePane key="message" paneRef={messageFrame}>
+      {composing ? (
+        <MailCompose
+          draft={draft}
+          onDraft={setDraft}
+          composeError={composeError}
+          onQueue={() => void queue()}
+          onDiscard={() => setComposing(false)}
+        />
+      ) : (
+        <MailReader
+          folder={folder}
+          message={message}
+          readerError={readerError}
+          queuedNote={queuedNote}
+          sessionBusy={running || claiming}
+          onReply={reply}
+          onTakeBack={() => void takeBack()}
+        />
+      )}
+    </MailMessagePane>
   )
 
   const accountPane = (
-    <CockpitPaneFrame key="account" title={t('mail.pane.account')} paneId="account" fit="content">
-      <form
-        className="mail-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (password !== '') void savePassword()
-        }}
-      >
-        <label>
-          {t('mail.account.callsign')}
-          <input
-            className="settings-input mono"
-            value={callsign}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => changeCallsign(e.target.value.toUpperCase())}
-          />
-        </label>
-        <label>
-          {t('mail.account.password')}
-          <input
-            className="settings-input"
-            type="password"
-            value={password}
-            autoComplete="new-password"
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <p className="mail-note">{passwordStored ? t('mail.account.saved') : t('mail.account.notSaved')}</p>
-        {accountError && (
-          <p className="mail-error" role="alert">
-            {accountError}
-          </p>
-        )}
-        <div className="mail-actions">
-          <button type="submit" className="settings-test-btn" disabled={password === ''}>
-            {t('mail.account.savePassword')}
-          </button>
-          {passwordStored && (
-            <button type="button" className="settings-linkbtn danger" onClick={() => void removePassword()}>
-              {t('mail.account.clearPassword')}
-            </button>
-          )}
-        </div>
-        <p className="mail-note">{t('mail.account.newAccount')}</p>
-      </form>
-    </CockpitPaneFrame>
+    <MailAccountPane
+      key="account"
+      callsign={callsign}
+      onCallsign={changeCallsign}
+      password={password}
+      onPassword={setPassword}
+      passwordStored={passwordStored}
+      accountError={accountError}
+      onSavePassword={() => void savePassword()}
+      onClearPassword={() => void removePassword()}
+    />
   )
 
   const sessionPane = (
-    <CockpitPaneFrame key="session" title={t('mail.pane.session')} paneId="session">
-      <div className="mail-session">
-      <div className="mail-form">
-        <div className="mail-actions">
-          {running ? (
-            <button type="button" className="settings-test-btn" onClick={() => void winlinkDisconnect()}>
-              {t('mail.session.disconnect')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="settings-test-btn"
-              disabled={claiming || !passwordStored || callsign.trim() === ''}
-              onClick={() => void connect()}
-            >
-              {t('mail.session.connect')}
-            </button>
-          )}
-        </div>
-        <p className="mail-note" role="status">
-          {sessionLine()}
-        </p>
-        {connectError && (
-          <p className="mail-error" role="alert">
-            {connectError}
-          </p>
-        )}
-        {(session?.unconfirmed ?? 0) > 0 && session?.running === false && (
-          <p className="mail-note mail-note-warn" role="status">
-            {t('mail.session.unconfirmedNote')}
-          </p>
-        )}
-        {session?.failed && (
-          <p className="mail-error" role="alert">
-            {session.failed}
-          </p>
-        )}
-        {session && (session.loggedIn || session.outcome != null) && (
-          <p className="mail-note">
-            {t('mail.session.counts', {
-              received: session.received.length,
-              sent: session.sent,
-              declined: session.declined,
-            })}{' '}
-            · {t('mail.session.bytes', { in: session.bytesIn, out: session.bytesOut })}
-          </p>
-        )}
-      </div>
-      <pre className="mail-log" ref={logPin.ref} aria-label={t('mail.session.log')} tabIndex={0}>
-        {(session?.traces ?? []).join('\n')}
-      </pre>
-      </div>
-    </CockpitPaneFrame>
+    <MailSessionPane
+      key="session"
+      session={session}
+      running={running}
+      claiming={claiming}
+      canConnect={passwordStored && callsign.trim() !== ''}
+      statusLine={sessionLine()}
+      connectError={connectError}
+      logRef={logPin.ref}
+      onConnect={() => void connect()}
+      onDisconnect={() => void winlinkDisconnect()}
+    />
   )
 
   // Three tracks on a wide region and two below that. A narrow region is ONE column, not the same two

@@ -1,0 +1,690 @@
+//! The Mail screen's commands: the Winlink mailbox, the internet session, and the account
+//! password's keychain entry. Moved out of `lib.rs` whole and unchanged; the screen's other half is
+//! `ui/src/components/MailView.tsx` and its panes.
+//!
+//! Every command here is registered in `lib.rs`'s `generate_handler!` as `mail::<name>`, and each
+//! has its row in `tempo_client::classes`. Nothing here keys a radio, opens an audio device or
+//! touches the transmit path (the two banners below say so for each half).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tempo_app::dto::{WinlinkAttachment, WinlinkMessage, WinlinkRow, WinlinkSession};
+
+use crate::{
+    clear_keychain_entry, conn_log, is_real_call, now_unix, shared_data_dir, LOTW_KEYCHAIN_SERVICE,
+    WINLINK_KEYCHAIN_USER,
+};
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+// Winlink — the mailbox commands.
+//
+// The read side of the Winlink internet path. Nothing here keys a radio, opens an audio device
+// or touches the transmit path: the transport underneath is TCP to `server.winlink.org:8772`,
+// and none of the programme's TX-safety invariants is exercised by any line below.
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+
+/// The Winlink mailbox root: `<shared data dir>/winlink`.
+///
+/// Beside `log.adi` in [`shared_data_dir`] rather than in the per-profile config dir, for the
+/// logbook's reason: mail is the operator's data, not this instance's settings, and a second
+/// profile must see the same mailbox. `NEXUS_DATA_DIR` therefore relocates it too.
+///
+/// ⚠️ `mailbox.rs`'s concurrency note applies: its lock is PROCESS-local, so two Nexus instances
+/// on one `NEXUS_DATA_DIR` can still lose an index row. That is already true of the logbook and
+/// is not this batch's to fix — but nothing here adds a second instance path, and no lock file is
+/// taken (a crash leaves one held, which is worse than the race).
+fn winlink_dir() -> PathBuf {
+    shared_data_dir().join("winlink")
+}
+
+/// Validates a MID arriving from the front end and returns its bytes.
+///
+/// The front end sends a `String`; the store keys on bytes and uses the MID as a **filename**.
+/// So this enforces the same alphabet `mailbox::mid_stem` does — ASCII alphanumerics, `-`, `_`,
+/// 1..=64 bytes — before any path is built. That makes the String→bytes round trip exact by
+/// construction (no lossy conversion can survive it) and it refuses `..` and `/` at the boundary
+/// the front end actually reaches, which is the class of check `sstv_delete_image`'s
+/// gallery-directory guard exists for.
+///
+/// The mailbox refuses these too. This is deliberate belt and braces: a later refactor that
+/// routed around the mailbox would otherwise hand an unvalidated path fragment to the
+/// filesystem.
+fn winlink_mid_bytes(mid: &str) -> Result<Vec<u8>, String> {
+    let bytes = mid.as_bytes();
+    let ok = !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_');
+    if !ok {
+        // The offending MID is NOT echoed: it is remote-influenced input and an error string
+        // ends up in logs and toasts. Same rule as `mailbox::mid_stem`.
+        return Err("that is not a usable Winlink message id".into());
+    }
+    Ok(bytes.to_vec())
+}
+
+/// Bytes → `String` for display. **Lossy on purpose** — see the DTO section's note in
+/// `tempo_app::dto`: this is the display boundary, nothing here goes back toward the wire, and a
+/// replacement character in a subject beats refusing to list a message that is on disk.
+fn wl_text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// Builds the mailbox list from a restored state.
+///
+/// Sorting, stated once so it is not re-invented per call site: **descending by `arrivedUnix`,
+/// with `None` LAST, ties broken by MID ascending.** `None` last because an arrival this station
+/// cannot account for is not "oldest" and not "newest" — it is unknown, and putting it at the end
+/// says that without inventing a timestamp to say it with.
+///
+/// The one-line comparison is enough, and that was MEASURED rather than reasoned: `None < Some`
+/// in `Option`'s derived order, so reversing the operands to sort descending already sends every
+/// `None` to the back. An explicit four-arm `match` was written first, on the assumption that the
+/// derived order got this backwards; mutating it away left the test green, which is what showed
+/// the assumption false. The test below still pins the behaviour, because a later change to
+/// ascending order would silently move the unknowns to the front.
+fn winlink_rows_from(state: &tempo_core::winlink::restore::MailboxState) -> Vec<WinlinkRow> {
+    let mut rows: Vec<WinlinkRow> = state
+        .index
+        .entries
+        .iter()
+        .map(|e| WinlinkRow {
+            mid: wl_text(&e.mid),
+            from: wl_text(&e.from),
+            to: e.to.iter().map(|t| wl_text(t)).collect(),
+            subject: wl_text(&e.subject),
+            date: wl_text(&e.date),
+            body_len: e.body_len,
+            attachments: e.attachments.iter().map(|a| wl_text(a)).collect(),
+            blob_len: e.blob_len,
+            parsed: e.parsed,
+            arrived_unix: state.arrived.get(&e.mid).copied(),
+            unread: state.unread.contains(&e.mid),
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        b.arrived_unix
+            .cmp(&a.arrived_unix)
+            .then_with(|| a.mid.cmp(&b.mid))
+    });
+    rows
+}
+
+/// The mailbox list, newest arrival first, with unaccountable arrivals last.
+///
+/// ⚠️ **`(async)` here is correct-for-I/O, NOT gate-enforced, and that was measured.** The
+/// `no_engine_locking_command_runs_on_the_ui_thread` scan finds a bare `#[tauri::command]` whose
+/// body mentions `State<'_, SharedEngine>` or `engine_lock`; none of the five Winlink mailbox
+/// commands touches the engine, so making this one bare leaves that test GREEN — checked. The
+/// attribute is still required: every one of them reads a directory and parses JSON, and on
+/// Windows a bare command runs on the UI thread, so a slow disk would stall the whole window.
+///
+/// Runs the full ordered restore on every call rather than caching state in the engine. That is a
+/// directory read and a JSON parse over a mailbox measured in hundreds of messages, and it buys
+/// the property that matters here: the pane and the session task can never disagree about what is
+/// on disk, because neither of them is holding a copy. Revisit only with a measurement.
+#[tauri::command(async)]
+pub(crate) fn winlink_mailbox_list() -> Result<Vec<WinlinkRow>, String> {
+    let state = tempo_core::winlink::restore::restore(&winlink_dir())
+        .map_err(|e| format!("could not read the Winlink mailbox: {e}"))?;
+    Ok(winlink_rows_from(&state))
+}
+
+/// One message, parsed for display. Errors if the MID is not filename-safe or the blob is gone.
+#[tauri::command(async)]
+pub(crate) fn winlink_message(mid: String) -> Result<WinlinkMessage, String> {
+    winlink_read_message(&winlink_dir(), &mid)
+}
+
+/// One message from the mailbox rooted at `root`, parsed for display.
+fn winlink_read_message(root: &Path, mid: &str) -> Result<WinlinkMessage, String> {
+    let mid = winlink_mid_bytes(mid)?;
+    let mb = tempo_core::winlink::mailbox::open(root);
+    let blob = mb
+        .read(&mid)
+        .map_err(|e| format!("could not read that message: {e}"))?;
+    let msg = tempo_core::winlink::message::parse_b2(&blob)
+        .map_err(|e| format!("that message is on disk but is not readable B2: {e:?}"))?;
+    Ok(WinlinkMessage {
+        mid: wl_text(&msg.mid),
+        headers: msg
+            .headers
+            .iter()
+            .map(|(n, v)| (wl_text(n), wl_text(v)))
+            .collect(),
+        body: wl_text(&msg.body),
+        attachments: msg
+            .attachments
+            .iter()
+            .map(|a| WinlinkAttachment {
+                name: wl_text(&a.name),
+                len: a.data.len(),
+            })
+            .collect(),
+    })
+}
+
+/// The root of one of the folders outbound mail lives in. Anything else is refused before a path
+/// is built: `folder` comes from the front end, and this is a filesystem path.
+fn winlink_folder_root(folder: &str) -> Result<PathBuf, String> {
+    use tempo_core::winlink::outbox::{DECLINED_DIR, OUTBOX_DIR, SENT_DIR, UNCONFIRMED_DIR};
+    match folder {
+        OUTBOX_DIR | UNCONFIRMED_DIR | SENT_DIR | DECLINED_DIR => Ok(winlink_dir().join(folder)),
+        _ => Err("that is not a Winlink folder".into()),
+    }
+}
+
+/// The outbox, unconfirmed, sent or declined list, newest first, in the inbox list's own shape.
+#[tauri::command(async)]
+pub(crate) fn winlink_folder_list(folder: String) -> Result<Vec<WinlinkRow>, String> {
+    let state = tempo_core::winlink::restore::restore(&winlink_folder_root(&folder)?)
+        .map_err(|e| format!("could not read the Winlink mailbox: {e}"))?;
+    Ok(winlink_rows_from(&state))
+}
+
+/// One message from the outbox, unconfirmed, sent or declined folder.
+#[tauri::command(async)]
+pub(crate) fn winlink_folder_message(
+    folder: String,
+    mid: String,
+) -> Result<WinlinkMessage, String> {
+    winlink_read_message(&winlink_folder_root(&folder)?, &mid)
+}
+
+/// Queues a composed message in the outbox and returns its MID. Nothing crosses the network here:
+/// the message goes when the operator next connects.
+///
+/// An `Err` that is one of `tempo_core::winlink::compose::COMPOSE_ERROR_TOKENS` is a token the UI
+/// turns into a sentence; `outboxWrite` is a disk that refused it.
+#[tauri::command(async)]
+pub(crate) fn winlink_compose(
+    callsign: String,
+    to: Vec<String>,
+    cc: Vec<String>,
+    subject: String,
+    body: String,
+) -> Result<String, String> {
+    winlink_compose_at(
+        &winlink_dir(),
+        tempo_core::winlink::compose::Draft {
+            from: callsign,
+            to,
+            cc,
+            subject,
+            body,
+        },
+        now_unix(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    )
+}
+
+/// [`winlink_compose`] with its folder and clock in hand, so a test uses neither the operator's
+/// mailbox nor the time.
+fn winlink_compose_at(
+    root: &Path,
+    draft: tempo_core::winlink::compose::Draft,
+    now: i64,
+    nanos: u128,
+) -> Result<String, String> {
+    use tempo_core::winlink::compose;
+    let outbox = tempo_core::winlink::outbox::open(root);
+    // A collision needs two 48-bit hashes to meet; a handful of tries is more than it can ask for.
+    let mid = (0..8)
+        .map(|attempt| compose::new_mid(draft.from.trim(), nanos, attempt))
+        .find(|mid| !outbox.knows(mid))
+        .ok_or("outboxWrite")?;
+    let msg = compose::build(&draft, mid, now).map_err(|e| e.token().to_string())?;
+    outbox.queue(&msg, now).map_err(|_| "outboxWrite")?;
+    Ok(wl_text(&msg.mid))
+}
+
+/// Takes a message back out of the outbox before it has gone.
+///
+/// ⚠️ **Refused with the token `sessionRunning` while a session runs.** The session read the
+/// outbox when it started and offers what it read, so a message taken back mid-session still
+/// crosses, and then lands in no folder, because the blob its bookkeeping would move is gone. The
+/// UI also withholds the button while a session runs, but this refusal is the real guard: a remote
+/// client reaches this command without that button.
+#[tauri::command(async)]
+pub(crate) fn winlink_outbox_cancel(mid: String) -> Result<(), String> {
+    winlink_outbox_cancel_in(&WINLINK_SESSION, &winlink_dir(), &mid)
+}
+
+/// [`winlink_outbox_cancel`] with its session slot and folder in hand, so a test uses neither the
+/// process-global slot nor the operator's mailbox.
+///
+/// The slot stays locked across the check and the removal, for the reason [`winlink_claim`] gives:
+/// a connect that claimed the slot between the two would read the outbox with the message still in
+/// it. Held this way, a connect waits until the message is gone, and its session never sees it.
+fn winlink_outbox_cancel_in(
+    slot: &Mutex<Option<WinlinkFeed>>,
+    root: &Path,
+    mid: &str,
+) -> Result<(), String> {
+    let mid = winlink_mid_bytes(mid)?;
+    let slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(f) = slot.as_ref() {
+        if f.outcome
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+        {
+            return Err("sessionRunning".into());
+        }
+    }
+    tempo_core::winlink::outbox::open(root)
+        .cancel(&mid)
+        .map_err(|e| format!("could not take that message back: {e}"))
+}
+
+/// Re-derives `index.json` from the blobs and returns the fresh list. The recovery path the
+/// mailbox module is designed around, surfaced as a button.
+#[tauri::command(async)]
+pub(crate) fn winlink_mailbox_rebuild() -> Result<Vec<WinlinkRow>, String> {
+    let root = winlink_dir();
+    tempo_core::winlink::mailbox::open(&root)
+        .rebuild_index()
+        .map_err(|e| format!("could not rebuild the Winlink index: {e}"))?;
+    let state = tempo_core::winlink::restore::restore(&root)
+        .map_err(|e| format!("could not read the Winlink mailbox: {e}"))?;
+    Ok(winlink_rows_from(&state))
+}
+
+/// Records that the operator has read this message. Appends one journal row; idempotent in
+/// effect (a second row supersedes the first, and compaction keeps the last).
+#[tauri::command(async)]
+pub(crate) fn winlink_mark_read(mid: String) -> Result<(), String> {
+    let mid = winlink_mid_bytes(&mid)?;
+    tempo_core::winlink::journal::open(&winlink_dir())
+        .append(&tempo_core::winlink::journal::Event::Read {
+            mid,
+            at: now_unix(),
+        })
+        .map_err(|e| format!("could not record that as read: {e}"))
+}
+
+/// The mailbox folder, for a Settings "Reveal" button. Matches `all_txt_location`'s shape.
+#[tauri::command(async)]
+pub(crate) fn winlink_mailbox_location() -> Result<String, String> {
+    Ok(winlink_dir().to_string_lossy().into_owned())
+}
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+// Winlink — the session, and the account credential.
+//
+// Still the internet path: TCP to `server.winlink.org:8772`. Nothing below keys a radio, opens
+// an audio device, or touches the transmit path, and `winlink_disconnect` is a CLEAN TEARDOWN,
+// not a stop control — there is no transmitter here to stop. It must never be added to any
+// cockpit's `stopControls`.
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+
+/// The running Winlink session, if any.
+///
+/// One at a time, and a second `winlink_connect` **refuses rather than replaces**. That is the
+/// opposite of `APRS_IS_FEED`, correctly: replacing a telemetry feed costs a few seconds of
+/// spots, while replacing a mail session drops a socket mid-transfer with mail still outstanding
+/// on the CMS. The operator disconnects first.
+struct WinlinkFeed {
+    /// Set to end the session. The pump observes it within one read timeout (2 s) even on a
+    /// silent socket, which is what `the_stop_flag_ends_a_session_parked_in_read` proves.
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    /// Live byte counters and connection flags, written by the socket thread.
+    state: Arc<tempo_net::wl2k::SessionState>,
+    /// Mirrored out of the driver after every chunk, so the status pane sees traces while the
+    /// session runs rather than only when it ends.
+    log: Arc<Mutex<tempo_app::winlink::SessionLog>>,
+    /// How it ended, as one of `dto::WINLINK_OUTCOMES`. `None` while it is still running.
+    outcome: Arc<Mutex<Option<String>>>,
+}
+
+static WINLINK_SESSION: Mutex<Option<WinlinkFeed>> = Mutex::new(None);
+
+/// The Winlink account password's keychain entry.
+///
+/// Same service as every other connector, its own user slug — the pattern LoTW, QRZ, eQSL,
+/// ClubLog, HRDLog, Cloudlog, WRL and RepeaterBook already ship. Write-only from the UI's point
+/// of view: [`set_winlink_password`] stores it, [`winlink_connect`] reads it, and nothing ever
+/// hands it back to the front end.
+fn winlink_keychain() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(LOTW_KEYCHAIN_SERVICE, WINLINK_KEYCHAIN_USER)
+        .map_err(|e| format!("keychain unavailable: {e}"))
+}
+
+/// Store (or, if `password` is empty, clear) the Winlink account password in the OS keychain.
+/// Write-only: the password is never read back to the UI.
+#[tauri::command(async)]
+pub(crate) fn set_winlink_password(password: String) -> Result<(), String> {
+    let entry = winlink_keychain()?;
+    if password.is_empty() {
+        clear_keychain_entry(&entry)?;
+        conn_log("Winlink", "info", "password cleared from the OS keychain");
+        return Ok(());
+    }
+    entry
+        .set_password(&password)
+        .map_err(|e| format!("couldn't save to the system keychain: {e}"))?;
+    conn_log("Winlink", "ok", "password saved to the OS keychain");
+    Ok(())
+}
+
+/// Remove the stored Winlink password from the OS keychain (idempotent).
+#[tauri::command(async)]
+pub(crate) fn clear_winlink_password() -> Result<(), String> {
+    let r = clear_keychain_entry(&winlink_keychain()?);
+    if r.is_ok() {
+        conn_log("Winlink", "info", "password cleared from the OS keychain");
+    }
+    r
+}
+
+/// Mirrors the driver's log into a shared slot after every chunk.
+///
+/// The driver owns its [`tempo_app::winlink::SessionLog`] by value and lives on the socket
+/// thread, so without this the status pane would see nothing until the session ended — which is
+/// precisely when an operator has stopped needing to watch it.
+///
+/// ⚠️ **The mirror appends; it must never assign.** This runs once per chunk off the socket, so
+/// `*slot = log.clone()` is O(n²) in the number of chunks — measured at 63 s of CPU for 16 MiB of
+/// banner text a CMS is allowed to send, which is a denial of service in the status pane's own
+/// bookkeeping. `mirror_into` copies the delta and carries the measurements; see its doc for why
+/// the destination's own length is a sound cursor.
+struct LiveDriver {
+    /// The real driver: owns the B2F session and the mailbox.
+    inner: tempo_app::winlink::Driver,
+    /// Where the status command reads from.
+    log: Arc<Mutex<tempo_app::winlink::SessionLog>>,
+}
+
+impl tempo_net::wl2k::ByteSession for LiveDriver {
+    fn feed(&mut self, chunk: &[u8]) -> Vec<Vec<u8>> {
+        let out = self.inner.feed(chunk);
+        self.inner
+            .log()
+            .mirror_into(&mut self.log.lock().unwrap_or_else(|e| e.into_inner()));
+        out
+    }
+    fn wants_close(&self) -> bool {
+        self.inner.wants_close()
+    }
+}
+
+/// Renders an [`tempo_net::wl2k::Outcome`] as one of `dto::WINLINK_OUTCOMES`.
+///
+/// A token the UI switches on, never prose to render — `AMP_REASONS`' rule. ⚠️ The `Io` variant's
+/// own string is deliberately **dropped** here rather than concatenated into the token: it is an
+/// `io::Error` rendering and belongs in the traces, not in a value a `switch` compares.
+fn winlink_outcome_token(o: &tempo_net::wl2k::Outcome) -> &'static str {
+    match o {
+        tempo_net::wl2k::Outcome::Complete => "complete",
+        tempo_net::wl2k::Outcome::Stopped => "stopped",
+        tempo_net::wl2k::Outcome::PeerClosed => "peerClosed",
+        tempo_net::wl2k::Outcome::Io(_) => "io",
+    }
+}
+
+/// Normalises and checks the callsign a session will identify with.
+///
+/// Split out of [`winlink_connect`] so it can be tested without calling that command — which, on
+/// a machine that HAS a stored Winlink password, would get past the check and open a real socket
+/// to the public CMS. A unit test must never be able to do that, and the only reliable way to
+/// guarantee it is to give the test something else to call.
+///
+/// Upper-cased because that is what goes into `;FW:`, the SID and the identity line, and the CMS
+/// refuses an unknown callsign.
+fn winlink_callsign(raw: &str) -> Result<String, String> {
+    let call = raw.trim().to_ascii_uppercase();
+    if !is_real_call(&call) {
+        return Err("enter your callsign before connecting to Winlink".into());
+    }
+    Ok(call)
+}
+
+/// Takes the one session slot, or reports that a session is already running.
+///
+/// ⚠️ **The check and the claim are one critical section, and that is the whole point of this
+/// function existing.** Testing the slot, dropping the lock, and filling it in later is a
+/// check-then-act race whose effect is *remote*: two `winlink_connect` calls both find the slot
+/// free, both open a socket to Winlink's own public CMS under one callsign, and the loser's stop
+/// `Arc` is overwritten — so [`winlink_disconnect`] cannot stop the session it can no longer
+/// name, and the operator has no control that reaches it. That is not a local bookkeeping bug and
+/// no amount of "the UI only has one button" makes it one: a Tauri command is reachable from any
+/// front-end code path, and `(async)` puts every call on its own thread.
+///
+/// The feed is built by the caller *before* this is called, so nothing fallible and nothing slow
+/// happens under the lock — the keychain read and the socket come after the claim, and a caller
+/// that fails there must [`winlink_release`] what it took.
+fn winlink_claim(feed: WinlinkFeed) -> Result<(), String> {
+    let mut slot = WINLINK_SESSION.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(f) = slot.as_ref() {
+        // A finished session leaves its feed in place so the status pane keeps its last outcome;
+        // only an unfinished one is a session still running.
+        if f.outcome
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+        {
+            return Err("a Winlink session is already running — disconnect it first".into());
+        }
+    }
+    *slot = Some(feed);
+    Ok(())
+}
+
+/// Gives the session slot back after a claim that never became a session.
+///
+/// Safe to clear outright rather than checking whose claim it is: while our claim sits there with
+/// no outcome, [`winlink_claim`] refuses everyone, so the slot cannot have become someone else's.
+fn winlink_release() {
+    *WINLINK_SESSION.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Open one Winlink session to the CMS over telnet.
+///
+/// `password` is the operator's Winlink account password. An **empty** string means "use the one
+/// in the OS keychain" (see [`set_winlink_password`]); anything else is used for this session
+/// only and is not stored. Either way the value is moved into a `ClientConfig` — which derives
+/// neither `Debug` nor `Serialize`, both pinned by tests in `tempo_core::winlink` — and is used
+/// exactly once, by `secure::pr_response`, to answer the CMS's `;PQ:` challenge.
+///
+/// ⚠️ **The password hygiene rules, and they are rules:** it never crosses the telnet pre-login
+/// (that prompt takes a fixed public doorway token, not this); it never reaches `conn_log`,
+/// `applog`, an `eprintln!` or an error string; the capture tap starts recording only after the
+/// pre-login and redacts the `;PR:` digest by default; and [`WinlinkSession`] has no field it
+/// could travel in, pinned by `the_session_dto_cannot_carry_a_password`. **No error message in
+/// this function may echo an argument** — an `io::Error` cannot contain the password, and nothing
+/// here may add a `format!` that could.
+#[tauri::command(async)]
+pub(crate) fn winlink_connect(callsign: String, password: String) -> Result<(), String> {
+    let call = winlink_callsign(&callsign)?;
+
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let state = Arc::new(tempo_net::wl2k::SessionState::default());
+    let log = Arc::new(Mutex::new(tempo_app::winlink::SessionLog::default()));
+    let outcome: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+
+    // CLAIM FIRST, and everything that can fail after it. The slot is what makes this station one
+    // Winlink client rather than several, so it is taken before the keychain read, the mailbox
+    // restore and the socket — see `winlink_claim` for what two concurrent callers cost when the
+    // check and the claim are separate. Every `?` below this line must give the claim back.
+    winlink_claim(WinlinkFeed {
+        stop: stop.clone(),
+        state: state.clone(),
+        log: log.clone(),
+        outcome: outcome.clone(),
+    })?;
+    let started = winlink_start(&call, password, &stop, &state, &log, &outcome);
+    if let Err(e) = started {
+        winlink_release();
+        return Err(e);
+    }
+    conn_log("Winlink", "info", "connecting to the CMS over telnet");
+    Ok(())
+}
+
+/// Reads the credential, opens the mailbox and puts the session on its own thread.
+///
+/// Split out of [`winlink_connect`] so the claim it runs under has exactly one release path: this
+/// returns `Err` and the caller gives the slot back, rather than four early returns each having
+/// to remember to.
+///
+/// ⚠️ The password hygiene rules are [`winlink_connect`]'s and they apply here — this is where the
+/// value actually lives. **No error message in this function may echo an argument.**
+fn winlink_start(
+    call: &str,
+    password: String,
+    stop: &Arc<std::sync::atomic::AtomicBool>,
+    state: &Arc<tempo_net::wl2k::SessionState>,
+    log: &Arc<Mutex<tempo_app::winlink::SessionLog>>,
+    outcome: &Arc<Mutex<Option<String>>>,
+) -> Result<(), String> {
+    // Empty means "the stored one". The keychain error is reported without ever rendering what it
+    // was looking for.
+    let password = if password.is_empty() {
+        winlink_keychain()?.get_password().map_err(|_| {
+            "no Winlink password is saved — enter one in Settings, or type it to connect once"
+                .to_string()
+        })?
+    } else {
+        password
+    };
+
+    let cfg = tempo_core::winlink::ClientConfig {
+        callsign: call.to_string(),
+        // MOVED, never cloned, and this is its last mention by name.
+        password,
+    };
+    let driver = tempo_app::winlink::Driver::new(&cfg, &winlink_dir(), now_unix)
+        .map_err(|e| format!("could not open the Winlink mailbox: {e}"))?;
+
+    let (t_stop, t_state, t_log, t_outcome) =
+        (stop.clone(), state.clone(), log.clone(), outcome.clone());
+    std::thread::Builder::new()
+        .name("winlink".into())
+        .spawn(move || {
+            let mut sess = LiveDriver {
+                inner: driver,
+                log: t_log.clone(),
+            };
+            let mut capture = winlink_capture_tap(std::env::var_os(WINLINK_CAPTURE_ENV));
+            let result = tempo_net::wl2k::run(
+                tempo_net::wl2k::CMS_HOST,
+                tempo_net::wl2k::CMS_PORT,
+                tempo_net::wl2k::Login::new(&cfg.callsign, tempo_net::wl2k::CMS_TELNET_PASSWORD),
+                &mut sess,
+                &t_stop,
+                &t_state,
+                // No capture tap by default: a capture is a diagnostic an operator asks for, and
+                // writing session bytes to disk unasked is the wrong default.
+                capture.as_mut().map(|t| t as &mut dyn tempo_net::wl2k::Tap),
+            );
+            sess.inner
+                .log()
+                .mirror_into(&mut t_log.lock().unwrap_or_else(|e| e.into_inner()));
+            let token = winlink_outcome_token(&result);
+            if let tempo_net::wl2k::Outcome::Io(why) = &result {
+                // The socket's own words go in the traces, where prose belongs.
+                t_log
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .trace(format!("connection ended: {why}"));
+            }
+            conn_log("Winlink", if token == "io" { "err" } else { "ok" }, {
+                // `stored()`, not `received().len()`: the MID list is bounded and the count is
+                // not, so this stays true about mail on disk even for a session whose log filled.
+                let stored = t_log.lock().unwrap_or_else(|e| e.into_inner()).stored();
+                let log = t_log.lock().unwrap_or_else(|e| e.into_inner());
+                format!(
+                    "session ended ({token}); {stored} message(s) stored, {} sent, {} declined, \
+                     {} unconfirmed",
+                    log.sent(),
+                    log.declined(),
+                    log.unconfirmed()
+                )
+            });
+            *t_outcome.lock().unwrap_or_else(|e| e.into_inner()) = Some(token.to_string());
+        })
+        .map_err(|e| format!("could not start the Winlink session thread: {e}"))?;
+    Ok(())
+}
+
+/// Names the file one session's bytes are captured to. Unset, nothing is written.
+///
+/// An environment variable and not a setting: a capture is something an operator does on purpose to
+/// settle a wire question, and it holds their mail. `TraceTap` records only from the B2F handover
+/// and redacts the `;PR:` response, and those two rules are what make the file possible to share.
+const WINLINK_CAPTURE_ENV: &str = "NEXUS_WINLINK_CAPTURE";
+
+/// The capture tap the operator asked for, if any. A capture that cannot be opened is reported and
+/// the session goes on: the session is their mail, the capture a diagnostic.
+fn winlink_capture_tap(path: Option<std::ffi::OsString>) -> Option<tempo_net::wl2k::TraceTap> {
+    let path = PathBuf::from(path?);
+    let header = format!(
+        "# Nexus Winlink capture, B2F implementation {}. ;PR: is redacted. Holds message text.\n",
+        String::from_utf8_lossy(tempo_core::winlink::b2f::SID_VERSION)
+    );
+    match tempo_net::wl2k::TraceTap::create(&path, &header) {
+        Ok(tap) => Some(tap),
+        Err(e) => {
+            conn_log(
+                "Winlink",
+                "err",
+                format!("could not open the capture file: {e}"),
+            );
+            None
+        }
+    }
+}
+
+/// Live state of the running session, or the last one's outcome.
+#[tauri::command(async)]
+pub(crate) fn winlink_session_status() -> Result<WinlinkSession, String> {
+    let slot = WINLINK_SESSION.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(f) = slot.as_ref() else {
+        return Ok(WinlinkSession::default());
+    };
+    let log = f.log.lock().unwrap_or_else(|e| e.into_inner());
+    let outcome = f.outcome.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    Ok(WinlinkSession {
+        running: outcome.is_none(),
+        connected: f.state.connected.load(std::sync::atomic::Ordering::Relaxed),
+        logged_in: f.state.logged_in.load(std::sync::atomic::Ordering::Relaxed),
+        bytes_in: f.state.bytes_in.load(std::sync::atomic::Ordering::Relaxed),
+        bytes_out: f.state.bytes_out.load(std::sync::atomic::Ordering::Relaxed),
+        last_byte_unix: f
+            .state
+            .last_byte_unix
+            .load(std::sync::atomic::Ordering::Relaxed),
+        received: log
+            .received()
+            .iter()
+            .map(|m| String::from_utf8_lossy(m).into_owned())
+            .collect(),
+        sent: log.sent(),
+        declined: log.declined(),
+        unconfirmed: log.unconfirmed(),
+        traces: log.traces().to_vec(),
+        outcome,
+        failed: log.failed().map(str::to_owned),
+    })
+}
+
+/// End the session cleanly. Sets the stop flag and returns; the pump observes it within one read
+/// timeout.
+///
+/// ⚠️ It does **not** join the thread: a Tauri command that blocks for two seconds is a frozen
+/// button. And it is **a clean teardown, NOT a stop control** — there is no transmitter here.
+#[tauri::command(async)]
+pub(crate) fn winlink_disconnect() -> Result<(), String> {
+    let slot = WINLINK_SESSION.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(f) = slot.as_ref() {
+        f.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        conn_log("Winlink", "info", "disconnecting");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

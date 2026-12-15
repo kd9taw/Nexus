@@ -1934,7 +1934,7 @@ fn the_licence_class_is_set_at_the_shack_only() {
 /// takes it and a station read does not.
 #[test]
 fn the_lane_writes_afar_into_exactly_the_calls_whose_handler_takes_it() {
-    let lib = include_str!("../lib.rs");
+    let lib = &command_sources();
     let mut read = 0;
     for cmd in crate::command_classes::registered() {
         if !lib.contains(&format!("fn {cmd}(")) {
@@ -2200,6 +2200,100 @@ fn a_winlink_password_typed_here_is_refused_at_both_ends() {
         );
         let admission = shack.admit(&controller(), call(id as u64 + 2, "winlink_connect", typed));
         assert_eq!(kind(&admission), refused(Refusal::TypedPassword));
+    }
+}
+
+/// The fourteen mail commands answer the dispatcher by name exactly as they did before they moved
+/// out of `lib.rs` into `mail`: each is registered, keeps its class, takes the arguments the Mail
+/// screen sends by the names it sends them, routes where it did, and the shack admits it or refuses
+/// it as before. A command that dropped out of the handler list, or a renamed argument, would leave
+/// the screen's call unanswered with every other test here still green.
+#[test]
+fn the_mail_commands_answer_as_they_did_before_the_move() {
+    let shack = shack();
+    let run = "run".to_string();
+    let shack_only = refused(Refusal::ShackOnly);
+    // (command, its parameters as (json key, Rust type), arguments, the shack's admission)
+    type Row<'a> = (&'a str, &'a [(&'a str, &'a str)], Value, String);
+    let mail: [Row; 14] = [
+        ("winlink_mailbox_list", &[], json!({}), run.clone()),
+        (
+            "winlink_message",
+            &[("mid", "String")],
+            json!({ "mid": "ABC" }),
+            run.clone(),
+        ),
+        (
+            "winlink_folder_list",
+            &[("folder", "String")],
+            json!({ "folder": "sent" }),
+            run.clone(),
+        ),
+        (
+            "winlink_folder_message",
+            &[("folder", "String"), ("mid", "String")],
+            json!({ "folder": "sent", "mid": "ABC" }),
+            run.clone(),
+        ),
+        (
+            "winlink_compose",
+            &[
+                ("callsign", "String"),
+                ("to", "Vec<String>"),
+                ("cc", "Vec<String>"),
+                ("subject", "String"),
+                ("body", "String"),
+            ],
+            json!({ "callsign": "N0CALL", "to": ["W1AW"], "cc": [], "subject": "s", "body": "b" }),
+            run.clone(),
+        ),
+        (
+            "winlink_outbox_cancel",
+            &[("mid", "String")],
+            json!({ "mid": "ABC" }),
+            run.clone(),
+        ),
+        ("winlink_mailbox_rebuild", &[], json!({}), run.clone()),
+        (
+            "winlink_mark_read",
+            &[("mid", "String")],
+            json!({ "mid": "ABC" }),
+            run.clone(),
+        ),
+        ("winlink_mailbox_location", &[], json!({}), run.clone()),
+        (
+            "winlink_connect",
+            &[("callsign", "String"), ("password", "String")],
+            json!({ "callsign": "N0CALL", "password": "" }),
+            run.clone(),
+        ),
+        ("winlink_session_status", &[], json!({}), run.clone()),
+        ("winlink_disconnect", &[], json!({}), run.clone()),
+        (
+            "set_winlink_password",
+            &[("password", "String")],
+            json!({ "password": "not-a-real-one" }),
+            shack_only.clone(),
+        ),
+        ("clear_winlink_password", &[], json!({}), shack_only.clone()),
+    ];
+    let registered = registered();
+    for (id, (cmd, params, args, admitted)) in mail.into_iter().enumerate() {
+        assert!(registered.contains(&cmd), "{cmd} is registered");
+        let params: Vec<(String, String)> = params
+            .iter()
+            .map(|(name, ty)| (name.to_string(), ty.to_string()))
+            .collect();
+        assert_eq!(parameters(cmd), params, "{cmd} takes what the screen sends");
+        let (class, way) = if admitted == run {
+            (Class::RunsAtShack, Route::Shack)
+        } else {
+            (Class::RefusedHere, Route::Refused(Refusal::ShackOnly))
+        };
+        assert_eq!(class_of(cmd), Some(class), "{cmd}");
+        assert_eq!(route(cmd, &args), way, "{cmd}");
+        let admission = shack.admit(&controller(), call(id as u64 + 1, cmd, args));
+        assert_eq!(kind(&admission), admitted, "{cmd} at the shack");
     }
 }
 
@@ -2901,12 +2995,18 @@ fn every_refusal_has_its_own_code() {
 
 // --- The tables, held to what they describe ------------------------------------------------------
 
+/// The files that declare registered commands' signatures: `lib.rs`, and `mail.rs`, whose commands
+/// moved out of it whole.
+fn command_sources() -> String {
+    [include_str!("../lib.rs"), include_str!("../mail.rs")].concat()
+}
+
 /// The parameters the screen gives a command, as `(json key, Rust type)`, read from its
-/// `#[tauri::command]` signature in `lib.rs`. Managed state, the app handle and the window are
-/// Tauri's to supply and are left out. A key is the parameter's name in camelCase, as Tauri reads
-/// it, or as written under `rename_all = "snake_case"`.
+/// `#[tauri::command]` signature in `lib.rs` or `mail.rs`. Managed state, the app handle and the
+/// window are Tauri's to supply and are left out. A key is the parameter's name in camelCase, as
+/// Tauri reads it, or as written under `rename_all = "snake_case"`.
 fn parameters(cmd: &str) -> Vec<(String, String)> {
-    let lib = include_str!("../lib.rs");
+    let lib = &command_sources();
     let needle = format!("fn {cmd}(");
     let (start, attribute) = lib
         .match_indices(&needle)
