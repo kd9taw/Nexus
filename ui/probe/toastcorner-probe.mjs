@@ -27,13 +27,17 @@
 // the sequencer's Abort is a stop control in a dock row outside the keep row, so folded it scrolls with the panes.
 // On the folded pages the check runs at every scroll position of the shell for every stop control (`data-stop-control`)
 // and the keep row; the notice once stood over Abort at the end of the scroll.
+// THE CAT NOTICE (#666): FT and Phone at the floor (1366×768), the radio configured and not answering CAT from the
+// launch (`catOk: false`), the default corner. Nothing is pushed by the probe: the page waits for the app's own notice
+// (features/connectionNotices.ts, raised after its 20 s grace), then check 1 holds for it — it covers neither Stop TX nor
+// any other transmit control. PROBE_SHOTS=<dir> also saves each page, dark and light, there.
 // THE CONTROL, at one page: Phone, the floor, bottom left, one toast, with the column forced back to the bare
 // corner (16 px, no height cap). The probe must see the toast over PTT; if it does not, the check cannot
 // fail and the probe says so instead of passing.
 //
 // exit: 0 every page clear · 1 a red, or a control that could not fail · 2 a page never drew
 import { createServer } from 'vite'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -52,7 +56,7 @@ const BURSTS = (process.env.PROBE_BURSTS ?? '9').split(',').map(Number)
 // The pinned zooms the UI offers at its ends (65 % and 175 %), on the two screens whose dock a bottom
 // corner meets (Phone's PTT, CW's Send): the column's room is window px divided by the zoom, and a wrong
 // division is exactly a toast on PTT at 65 %. PROBE_SET=base, =zoom or =switch runs one part (a loaded
-// box's foreground budget); =fold runs the folded-dock pages alone. Unset, all four.
+// box's foreground budget); =fold runs the folded-dock pages alone; =notice the CAT notice's. Unset, all five.
 // The app's own 175 % now stops at the comfort-floor ceiling (useScale.ts `scaleCeiling`: 100 % on 1366×768 and
 // 900×600, 125 % on 1920×1080), so those rows are drawn at their EFFECTIVE windows at the app's 100 %: 1366×768 at 175 %
 // is 780×438 (sm), 1920×1080 at 175 % is 1097×617, and 900×600 at 175 % is 514×342 — the row that keeps the xs layout
@@ -78,6 +82,12 @@ const BIG_MESSAGE =
   'The radio stopped answering CAT on COM7 at 9600 baud. Nexus tried the other speeds and the second port and got no reply, so the dial and the band shown here may be stale until it answers again.'
 const BIG_LABEL = 'Open the radio setup and test CAT again →'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+// The CAT notice's words as the app says them for the stub's radio, checked against the en catalogue so the two cannot drift.
+const CAT_WORDS = 'is not answering CAT'
+if (!(await readFile(join(UI, 'src', 'i18n', 'en.ts'), 'utf8')).includes(`'{{rig}} ${CAT_WORDS},`)) {
+  console.error(`toastcorner-probe: shell.catNotice.named no longer says "${CAT_WORDS}"`)
+  process.exit(1)
+}
 
 // The transmit surfaces, as features/txSurfaces.ts names them (read from the source, so the two cannot drift).
 const surfacesSrc = await readFile(join(UI, 'src', 'features', 'txSurfaces.ts'), 'utf8')
@@ -202,7 +212,7 @@ const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { js8: true, jtty: true, rtty: true, psk: true, sstv: true } })
 
-async function run(screen, size, corner, n, control, scale = 'auto', then = null, big = false, rtty = null) {
+async function run(screen, size, corner, n, control, scale = 'auto', then = null, big = false, rtty = null, cat = null) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -226,16 +236,17 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
     const store = {
       'nexus.workspace': 'dx',
       'nexus.features.v1': FEATURES,
-      'tempo-theme': 'dark',
+      'tempo-theme': cat?.theme ?? 'dark',
       'nexus.features.wizardSeen': '1',
       // …and has read the "what moved" guide: no dialog over the screens under test.
       'nexus.shell.movedSeen': '1',
       'nexus.shell.lookSeen': '1',
       // …and has answered the Open Spotting Network step.
       'nexus.shell.osnSeen': '1',
-      'probe.settings': JSON.stringify({ popupCorner: corner }),
+      'probe.settings': JSON.stringify({ popupCorner: corner, ...(cat ? { rigModel: 3073, rigModelName: 'Icom IC-7300' } : {}) }),
       'nexus-ui-scale-mode': scale,
       ...(rtty ? { 'probe.rtty': JSON.stringify(rtty) } : {}),
+      ...(cat ? { 'probe.catDown': '1' } : {}),
     }
     await evaluate(`localStorage.clear(); ${Object.entries(store).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
     await call('Page.navigate', { url: `${origin}/#${screen}` })
@@ -245,6 +256,16 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
     // laid out); a page that never folds is measured anyway, and says so.
     if (big) await until(`[...document.querySelectorAll('.cockpit-txdock-keep[data-fold="on"]')].some((e) => e.getClientRects().length > 0)`, 60)
     await sleep(1200)
+    // The CAT notice: the app's own, raised once its grace has run (up to 40 s here).
+    if (cat) {
+      const said = await until(`[...document.querySelectorAll('.ui-toast')].some((e) => e.textContent.includes(${JSON.stringify(CAT_WORDS)}))`, 200)
+      if (!said) return { error: 'the CAT notice never appeared' }
+      await sleep(600)
+      if (cat.shots) {
+        const shot = await call('Page.captureScreenshot', { format: 'png' })
+        await writeFile(join(cat.shots, `cat-notice-${screen}-${size.name.replace(/[^\w.-]+/g, '_')}-${cat.theme}.png`), Buffer.from(shot.data, 'base64'))
+      }
+    }
     return await evaluate(MEASURE(n, control, then, big))
   } finally {
     await browser.call('Target.closeTarget', { targetId }).catch(() => {})
@@ -316,6 +337,27 @@ try {
         if (faults.length) red++
         console.log(`${faults.length ? 'RED ' : 'ok  '} ${at}: column ${m.column}, ${m.shown} toast(s) shown, ${m.controls} TX controls, ${m.positions} scroll positions${rtty ? `, Abort on screen at ${m.abortSeen}` : ''}${faults.length ? '\n     ' + faults.join('\n     ') : ''}`)
       }
+  if (SET === 'all' || SET === 'notice') {
+    const shots = process.env.PROBE_SHOTS ?? null
+    for (const screen of ['operate', 'phone'])
+      for (const theme of shots ? ['dark', 'light'] : ['dark']) {
+        const at = `${screen} ${LAPTOP.name} bottom-right, the CAT notice (${theme})`
+        const m = await run(screen, LAPTOP, 'bottom-right', 0, false, 'auto', null, false, null, { theme, shots })
+        if (m.error) {
+          undrawn++
+          console.log(`NOT DRAWN ${at}: ${m.error}`)
+          continue
+        }
+        const faults = []
+        if (m.shown !== 1) faults.push(`${m.shown} toast(s) shown, not the one notice`)
+        if (!m.inside) faults.push(`the column is not inside the window (${m.column})`)
+        if (m.clipped) faults.push(`the notice ${m.clipped[0]} px tall is clipped by a ${m.clipped[1]} px column`)
+        if (m.controls === 0) faults.push('no transmit control found on the page (the probe would see nothing)')
+        for (const c of m.covered) faults.push(`the notice covers ${c}`)
+        if (faults.length) red++
+        console.log(`${faults.length ? 'RED ' : 'ok  '} ${at}: column ${m.column}, ${m.shown} toast(s) shown, ${m.controls} TX controls${faults.length ? '\n     ' + faults.join('\n     ') : ''}`)
+      }
+  }
   const c = await run('phone', SIZES[0], 'bottom-left', 1, true)
   if (c.error || c.covered.length === 0) {
     red++

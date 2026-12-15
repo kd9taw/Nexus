@@ -4292,6 +4292,17 @@ export interface CredStatus {
   paused: boolean
 }
 
+/** Why a callbook's last answer was not a working lookup (`LookupFailureKind` in src-tauri). Only
+ *  `loginRefused` is a sign-in the callbook turned down; the other two are a sign-in that worked. */
+export type LookupFailureKind = 'loginRefused' | 'freeAccountOnly' | 'noRecord'
+
+/** `get_callbook_logins`: per callbook, the kind of its last failed answer this session, or null
+ *  (a working lookup, or none yet). Two kinds and nothing else — no credential, no wording. */
+export interface CallbookLogins {
+  qrzFailureKind: LookupFailureKind | null
+  hamqthFailureKind: LookupFailureKind | null
+}
+
 /** Why a DX-cluster node is not working — a code from the backend's node pool. */
 export type ClusterNodeFailure = 'unreachable' | 'noGreeting' | 'noPrompt' | 'droppedAfterLogin'
 

@@ -272,6 +272,12 @@ export async function getCredentialsStatus(): Promise<import('./types').CredStat
   return invoke('get_credentials_status')
 }
 
+/** Whether QRZ and HamQTH would let Nexus sign in: the kind of each one's last failed answer,
+ *  never a credential. Session-only; a cheap read, polled by the corner notice. */
+export async function getCallbookLogins(): Promise<import('./types').CallbookLogins> {
+  return invoke('get_callbook_logins')
+}
+
 export function getRemoteStationStatus(): Promise<RemoteStationStatus> { return invoke('get_remote_station_status') }
 /** Whether a stream watches this station's screen now; `remote-stream-watched` tells each change. */
 export function getStreamWatched(): Promise<boolean> { return invoke('get_stream_watched') }

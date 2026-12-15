@@ -41017,6 +41017,95 @@ fn qrz_xml_stamp(r: &Result<QrzOutcome, QrzFailure>) -> (bool, ConnDetail) {
     }
 }
 
+/// Why a callbook's last answer was not a working lookup, as a KIND and nothing more — what the
+/// UI's corner notice reads to tell a sign-in the callbook turned down from the two answers that
+/// look like one on the Connections row and are not: QRZ's free-account record and a lookup with
+/// no record. Only `LoginRefused` raises the notice.
+///
+/// ⛔ A kind is all it is. No password, key, session id or the callbook's own words reach it: each
+/// arm is set from which branch a lookup took, never from text in the answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+enum LookupFailureKind {
+    /// The callbook would not let Nexus sign in: QRZ turned the username/password down, refused
+    /// service to the account, or would not accept a key it had just issued; HamQTH answered a
+    /// sign-in with no session, or would not accept an id it had just issued.
+    LoginRefused,
+    /// QRZ answered with only the fields a free account gets (see [`qrz_xml_stamp`]). The sign-in
+    /// worked.
+    FreeAccountOnly,
+    /// The callbook answered on a live session with no record. The sign-in worked.
+    NoRecord,
+}
+
+/// Which callbook a [`LookupFailureKind`] is about.
+#[derive(Clone, Copy)]
+enum Callbook {
+    Qrz,
+    HamQth,
+}
+
+/// The callbooks' sign-in status, as `get_callbook_logins` hands it to the UI: for each of QRZ and
+/// HamQTH, the [`LookupFailureKind`] of its last answer, or `None` when that answer was a working
+/// lookup or none has been given this session.
+///
+/// ⛔ CARRIES TWO KINDS AND NOTHING ELSE — no credential, no username, no session token, no
+/// callbook wording. It goes to the UI and to a Remote client.
+///
+/// Session-only, like the session keys it describes: a launch starts at `None` and the first
+/// lookup says. An answer that never came (the network down, a body that was not the callbook's)
+/// says nothing about the sign-in and leaves the kind before it standing, so a refusal is not
+/// forgotten because the next try timed out. A later answer on a live session (a record, a free
+/// account's record, no record) is a sign-in that worked, and it ends a refusal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CallbookLogins {
+    qrz_failure_kind: Option<LookupFailureKind>,
+    hamqth_failure_kind: Option<LookupFailureKind>,
+}
+
+static CALLBOOK_LOGINS: Mutex<CallbookLogins> = Mutex::new(CallbookLogins {
+    qrz_failure_kind: None,
+    hamqth_failure_kind: None,
+});
+
+fn callbook_logins() -> CallbookLogins {
+    *CALLBOOK_LOGINS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Record what one callbook answer says about its sign-in: `None` when it says nothing (the
+/// callbook was not reached), else the kind it leaves, `Some(None)` for a working lookup.
+fn note_callbook_answer(book: Callbook, answer: Option<Option<LookupFailureKind>>) {
+    let Some(kind) = answer else { return };
+    let mut g = CALLBOOK_LOGINS.lock().unwrap_or_else(|e| e.into_inner());
+    match book {
+        Callbook::Qrz => g.qrz_failure_kind = kind,
+        Callbook::HamQth => g.hamqth_failure_kind = kind,
+    }
+}
+
+/// What one QRZ lookup says about the callbook sign-in, for [`note_callbook_answer`]. Reads the
+/// same outcome [`qrz_xml_stamp`] does, and only which arm it is.
+fn qrz_failure_kind(r: &Result<QrzOutcome, QrzFailure>) -> Option<Option<LookupFailureKind>> {
+    match r {
+        Ok(QrzOutcome::Found(_, e)) if e.is_proven() => Some(None),
+        Ok(QrzOutcome::Found(_, _)) => Some(Some(LookupFailureKind::FreeAccountOnly)),
+        Ok(QrzOutcome::NoRecord(_)) => Some(Some(LookupFailureKind::NoRecord)),
+        // A key QRZ had just issued, refused (see `qrz_lookup_attempt`).
+        Ok(QrzOutcome::NeedLogin) => Some(Some(LookupFailureKind::LoginRefused)),
+        Err(f) if f.login_refused => Some(Some(LookupFailureKind::LoginRefused)),
+        // QRZ was never reached: nothing learned about the sign-in.
+        Err(_) => None,
+    }
+}
+
+/// The callbooks' sign-in status, for the corner notice that a callbook would not let Nexus sign
+/// in. A kind per callbook and nothing else — see [`CallbookLogins`].
+#[tauri::command]
+fn get_callbook_logins() -> CallbookLogins {
+    callbook_logins()
+}
+
 /// What one HRDLog upload says about the connector's health, as [`note_conn_health`]'s
 /// `(ok, detail)` pair.
 ///
@@ -45811,6 +45900,9 @@ struct QrzFailure {
     /// QRZ refused service to the account ([`tempo_core::qrz::QrzSession::refuses_service`]):
     /// not to be asked again for a day.
     refused: bool,
+    /// QRZ answered and would not let Nexus sign in: the credentials turned down, or service
+    /// refused to the account. False when QRZ was never reached. Read by [`qrz_failure_kind`].
+    login_refused: bool,
 }
 
 impl QrzFailure {
@@ -45825,6 +45917,7 @@ impl QrzFailure {
             ),
             message: ScreenReason::new(message),
             refused: false,
+            login_refused: false,
         }
     }
 
@@ -45839,6 +45932,7 @@ impl QrzFailure {
             ),
             message: ScreenReason::new(message),
             refused: true,
+            login_refused: true,
         }
     }
 
@@ -45853,6 +45947,7 @@ impl QrzFailure {
             ),
             message: ScreenReason::new(message),
             refused: false,
+            login_refused: true,
         }
     }
 }
@@ -45979,11 +46074,15 @@ fn qrz_login(fetch: QrzFetch<'_>, username: &str, password: &str) -> Result<Stri
 
 /// One HamQTH lookup with an existing session id (no login). The HamQTH mirror of
 /// [`qrz_try_lookup`]. Network only; holds no lock; errors redacted by the transport.
-fn hamqth_try_lookup(session_id: &str, callsign: &str) -> Result<QrzOutcome, String> {
+fn hamqth_try_lookup(
+    fetch: HamQthFetch<'_>,
+    session_id: &str,
+    callsign: &str,
+) -> Result<QrzOutcome, String> {
     let url =
         tempo_core::hamqth::build_lookup_url(session_id, callsign, tempo_core::hamqth::HAMQTH_PRG);
     callbook_update::note_counted_request();
-    let body = propagation::live::hamqth::fetch(&url)?;
+    let body = fetch(&url)?;
     if !tempo_core::hamqth::is_hamqth_xml(&body) {
         return Err("HamQTH returned an unexpected response.".to_string());
     }
@@ -46003,18 +46102,25 @@ fn hamqth_try_lookup(session_id: &str, callsign: &str) -> Result<QrzOutcome, Str
 /// Log in to HamQTH and return a fresh session id. The HamQTH mirror of [`qrz_login`];
 /// the URL carries the password but is local (dropped here); errors redacted by the
 /// transport. On a login response with no id, HamQTH's `<error>` says why.
-fn hamqth_login(username: &str, password: &str) -> Result<String, String> {
+fn hamqth_login(fetch: HamQthFetch<'_>, username: &str, password: &str) -> Result<String, String> {
     // A request like any lookup: the Logbook's update counts it against its daily cap.
     callbook_update::note_login();
     let url = tempo_core::hamqth::build_login_url(&tempo_core::hamqth::HamQthLogin {
         username: username.to_string(),
         password: password.to_string(),
     });
-    let body = propagation::live::hamqth::fetch(&url)?;
+    let body = fetch(&url)?;
     if !tempo_core::hamqth::is_hamqth_xml(&body) {
         return Err("HamQTH returned an unexpected response — check your credentials.".to_string());
     }
     let session = tempo_core::hamqth::parse_session(&body);
+    if session.session_id.is_none() {
+        // HamQTH answered and issued no session: the sign-in was turned down.
+        note_callbook_answer(
+            Callbook::HamQth,
+            Some(Some(LookupFailureKind::LoginRefused)),
+        );
+    }
     session.session_id.ok_or_else(|| {
         // HamQTH's <error> on a bad login (e.g. "Wrong user name or password")
         // carries no secret — surface it; else a generic message.
@@ -46024,6 +46130,9 @@ fn hamqth_login(username: &str, password: &str) -> Result<String, String> {
             .unwrap_or_else(|| "HamQTH login failed — check your username/password.".to_string())
     })
 }
+
+/// How a HamQTH request reaches HamQTH: the HTTPS transport, or a test's script.
+type HamQthFetch<'a> = &'a (dyn Fn(&str) -> Result<String, String> + Sync);
 
 /// One complete QRZ lookup pass: try the cached session key, and on expiry log in
 /// **once** and retry (bounded — never loops). Network runs without any lock held.
@@ -46083,34 +46192,55 @@ fn qrz_lookup_attempt(
 /// [`hamqth_try_lookup`] reads none of HamQTH's wording and claims no entitlement from it —
 /// every hit it returns carries an unproven [`QrzEntitlement`], because no row depends on the
 /// answer.
+///
+/// What it does record is whether HamQTH let Nexus sign in ([`CallbookLogins`]), from which
+/// branch the pass took and never from HamQTH's words: a sign-in answered with no session, or a
+/// fresh id refused, is `LoginRefused`; an answer on a live session ends one.
 fn hamqth_lookup_attempt(
     call: &str,
     username: &str,
     password: &str,
     hamqth_session: &SharedHamQthSession,
+    fetch: HamQthFetch<'_>,
 ) -> Result<Option<tempo_app::dto::QrzLookupDto>, String> {
     // 1) Try the cached session id, if any.
     let cached = hamqth_session.0.lock().ok().and_then(|g| g.clone());
     if let Some(id) = cached {
-        match hamqth_try_lookup(&id, call)? {
-            QrzOutcome::Found(dto, _) => return Ok(Some(*dto)),
+        match hamqth_try_lookup(fetch, &id, call)? {
+            QrzOutcome::Found(dto, _) => {
+                note_callbook_answer(Callbook::HamQth, Some(None));
+                return Ok(Some(*dto));
+            }
             // No record on a live session — don't re-login, and don't call it a hit.
-            QrzOutcome::NoRecord(_) => return Ok(None),
+            QrzOutcome::NoRecord(_) => {
+                note_callbook_answer(Callbook::HamQth, Some(Some(LookupFailureKind::NoRecord)));
+                return Ok(None);
+            }
             QrzOutcome::NeedLogin => {} // fall through to a single re-login
         }
     }
     // 2) Log in once, cache the new session id, retry the lookup once (bounded).
-    let id = hamqth_login(username, password)?;
+    let id = hamqth_login(fetch, username, password)?;
     if let Ok(mut g) = hamqth_session.0.lock() {
         *g = Some(id.clone());
     }
-    match hamqth_try_lookup(&id, call)? {
-        QrzOutcome::Found(dto, _) => Ok(Some(*dto)),
-        QrzOutcome::NoRecord(_) => Ok(None),
+    match hamqth_try_lookup(fetch, &id, call)? {
+        QrzOutcome::Found(dto, _) => {
+            note_callbook_answer(Callbook::HamQth, Some(None));
+            Ok(Some(*dto))
+        }
+        QrzOutcome::NoRecord(_) => {
+            note_callbook_answer(Callbook::HamQth, Some(Some(LookupFailureKind::NoRecord)));
+            Ok(None)
+        }
         // A fresh id still reporting expiry is anomalous — give up. The Logbook's update stops on
         // it: the cached id stays the refused one, so each call after would sign in again.
         QrzOutcome::NeedLogin => {
             callbook_update::note_hamqth_refused();
+            note_callbook_answer(
+                Callbook::HamQth,
+                Some(Some(LookupFailureKind::LoginRefused)),
+            );
             Ok(None)
         }
     }
@@ -46305,6 +46435,8 @@ async fn callbook_lookup_live(
                 // works, and it was never recorded — see `qrz_xml_stamp` for what counts.
                 let (ok, detail) = qrz_xml_stamp(&attempt);
                 note_conn_health("qrz-xml", ok, detail);
+                // And whether QRZ let Nexus sign in, for the corner notice.
+                note_callbook_answer(Callbook::Qrz, qrz_failure_kind(&attempt));
                 // QRZ's own sentence, read once and dropped: the connection log is in
                 // memory for this session only, and `conn-health.json` is not allowed to
                 // hold a service's words at all (see `note_conn_health`). Without this the
@@ -46359,7 +46491,13 @@ async fn callbook_lookup_live(
                         SharedHamQthSession(hamqth_session.0.clone()),
                     );
                     tauri::async_runtime::spawn_blocking(move || {
-                        hamqth_lookup_attempt(&cand, &user, &password, &session)
+                        hamqth_lookup_attempt(
+                            &cand,
+                            &user,
+                            &password,
+                            &session,
+                            &propagation::live::hamqth::fetch,
+                        )
                     })
                     .await
                     .map_err(|e| e.to_string())?
@@ -59579,6 +59717,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         contest_lists::get_call_history,
         contest_lists::clear_call_history,
         get_credentials_status,
+        get_callbook_logins,
         send_cw,
         send_cw_armed,
         set_cw_peer_info,
@@ -65636,6 +65775,137 @@ mod tests {
         assert!(
             conn_health_from_json(&conn_health_to_json(&junk)).is_empty(),
             "control: an unknown id must be dropped, or the check above proves nothing"
+        );
+    }
+
+    /// The corner notice that a callbook would not let Nexus sign in reads the KIND of QRZ's last
+    /// answer, and it must tell a refused sign-in from the two answers the Connections row also
+    /// paints red but which are a sign-in that worked: a free account's record and no record.
+    /// Driven through `qrz_lookup_attempt` with QRZ's bytes, because the kind is read off which
+    /// branch the attempt took.
+    #[test]
+    fn a_refused_qrz_sign_in_is_told_apart_from_a_free_account_and_no_record() {
+        use super::{
+            qrz_failure_kind, qrz_lookup_attempt, LookupFailureKind, QrzFailure, QrzOutcome,
+        };
+        use std::sync::{Arc, Mutex};
+        use tempo_core::qrz::fixtures;
+        // QRZ's answer to a sign-in it turns down: an `<Error>` and no `<Key>`.
+        const LOGIN_BAD: &str = "<QRZDatabase version=\"1.34\"><Session>\
+<Error>Username/password incorrect</Error></Session></QRZDatabase>";
+        const SERVICE_REFUSED: &str = "<QRZDatabase version=\"1.34\"><Session>\
+<Error>Connection refused</Error></Session></QRZDatabase>";
+        // One lookup from a fresh session: `login` answers the sign-in, `lookup` the lookup.
+        let attempt = |login: &'static str, lookup: &'static str| {
+            let fetch = move |url: &str| -> Result<String, String> {
+                Ok(if url.contains("password=") {
+                    login
+                } else {
+                    lookup
+                }
+                .to_string())
+            };
+            qrz_lookup_attempt("W1AW", "user", "pw", &Arc::new(Mutex::new(None)), &fetch)
+        };
+        let refused = Some(Some(LookupFailureKind::LoginRefused));
+        assert_eq!(
+            qrz_failure_kind(&attempt(LOGIN_BAD, fixtures::LOOKUP_FULL)),
+            refused,
+            "the username/password turned down"
+        );
+        assert_eq!(
+            qrz_failure_kind(&attempt(SERVICE_REFUSED, fixtures::LOOKUP_FULL)),
+            refused,
+            "service refused to the account"
+        );
+        assert_eq!(
+            qrz_failure_kind(&attempt(fixtures::LOGIN_OK, fixtures::EXPIRED)),
+            refused,
+            "a key QRZ had just issued, refused"
+        );
+        // The two that must never raise the notice: the sign-in worked.
+        assert_eq!(
+            qrz_failure_kind(&attempt(fixtures::LOGIN_OK, fixtures::LOOKUP_FREE)),
+            Some(Some(LookupFailureKind::FreeAccountOnly))
+        );
+        assert_eq!(
+            qrz_failure_kind(&attempt(fixtures::LOGIN_OK, fixtures::NOT_FOUND)),
+            Some(Some(LookupFailureKind::NoRecord))
+        );
+        // A subscriber's record: nothing wrong.
+        assert_eq!(
+            qrz_failure_kind(&attempt(fixtures::LOGIN_OK, fixtures::LOOKUP_FULL)),
+            Some(None)
+        );
+        // QRZ never reached says nothing about the sign-in, so the kind before it stands.
+        assert_eq!(
+            qrz_failure_kind(&Err(QrzFailure::unreachable("timed out".into()))),
+            None
+        );
+        assert_eq!(
+            qrz_failure_kind(&Ok(QrzOutcome::NoRecord(String::new()))),
+            Some(Some(LookupFailureKind::NoRecord))
+        );
+    }
+
+    /// HamQTH's half of the same status, through `hamqth_lookup_attempt` with HamQTH's bytes, and
+    /// the episode: a refused sign-in stands through a try that never reached HamQTH, and a later
+    /// sign-in that works ends it.
+    #[test]
+    fn a_refused_hamqth_sign_in_stands_until_a_sign_in_works() {
+        use super::{
+            callbook_logins, hamqth_lookup_attempt, LookupFailureKind, SharedHamQthSession,
+        };
+        const LOGIN_BAD: &str = "<?xml version=\"1.0\"?><HamQTH version=\"2.7\">\
+<session><error>Wrong user name or password</error></session></HamQTH>";
+        const NOT_FOUND: &str = "<HamQTH version=\"2.7\">\
+<session><error>Callsign not found</error></session></HamQTH>";
+        const LOOKUP: &str = "<HamQTH version=\"2.7\"><search><callsign>ok7an</callsign>\
+<nick>Petr</nick><grid>JO70gg</grid></search></HamQTH>";
+        // A placeholder session id, already held, so a lookup needs no sign-in.
+        let held = || {
+            SharedHamQthSession(std::sync::Arc::new(std::sync::Mutex::new(Some(
+                "placeholder".into(),
+            ))))
+        };
+        let fresh = SharedHamQthSession::default;
+        let answers =
+            |body: &'static str| move |_: &str| -> Result<String, String> { Ok(body.into()) };
+        let kind = || callbook_logins().hamqth_failure_kind;
+
+        let _ = hamqth_lookup_attempt("OK7AN", "user", "pw", &fresh(), &answers(LOGIN_BAD));
+        assert_eq!(kind(), Some(LookupFailureKind::LoginRefused));
+        // The network down: nothing learned, the refusal stands.
+        let down = |_: &str| -> Result<String, String> { Err("timed out".into()) };
+        let _ = hamqth_lookup_attempt("OK7AN", "user", "pw", &fresh(), &down);
+        assert_eq!(kind(), Some(LookupFailureKind::LoginRefused));
+        // No record on a live session: the sign-in works, and that is not a refusal.
+        let _ = hamqth_lookup_attempt("OK7AN", "user", "pw", &held(), &answers(NOT_FOUND));
+        assert_eq!(kind(), Some(LookupFailureKind::NoRecord));
+        let _ = hamqth_lookup_attempt("OK7AN", "user", "pw", &held(), &answers(LOOKUP));
+        assert_eq!(kind(), None);
+    }
+
+    /// What `get_callbook_logins` sends: two kinds, by these names, and nothing else.
+    #[test]
+    fn the_callbook_login_status_carries_two_kinds_and_nothing_else() {
+        use super::{CallbookLogins, LookupFailureKind};
+        let v = serde_json::to_value(CallbookLogins {
+            qrz_failure_kind: Some(LookupFailureKind::LoginRefused),
+            hamqth_failure_kind: Some(LookupFailureKind::FreeAccountOnly),
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({ "qrzFailureKind": "loginRefused", "hamqthFailureKind": "freeAccountOnly" })
+        );
+        assert_eq!(
+            serde_json::to_value(CallbookLogins::default()).unwrap(),
+            serde_json::json!({ "qrzFailureKind": null, "hamqthFailureKind": null })
+        );
+        assert_eq!(
+            serde_json::to_value(LookupFailureKind::NoRecord).unwrap(),
+            serde_json::json!("noRecord")
         );
     }
 

@@ -15560,6 +15560,30 @@ export const EN = {
     'Nexus did not open the logbook database because your data folder is on a network drive, where a database can be damaged by the way file locking works across a network. Nothing is lost: this session keeps your log in log.adi, as before. To use the database, move the data folder to a drive inside this computer in Settings ▸ App ▸ Data & log folder.',
   'shell.logStore.failed':
     'Nexus could not open the logbook database. Reason: {{reason}}. Nothing is lost: this session keeps your log in log.adi, as before. The diagnostic log has the details, in Settings ▸ Services ▸ Integrations & Feeds ▸ Diagnostic log.',
+  // The corner notices for a connection that is down (features/connectionNotices.ts): the radio
+  // not answering CAT, and a service the operator switched on that will not connect. `{{rig}}` is
+  // the radio's model name; `{{service}}` is RBN or the DX cluster name below with
+  // the node being tried. The Settings paths name the tab and section as this language labels them.
+  'shell.catNotice.named':
+    '{{rig}} is not answering CAT, so Nexus cannot read or set the radio. Check that the radio is on and connected, then see Settings ▸ Radio ▸ Rig & CAT.',
+  'shell.catNotice.unnamed':
+    'The radio is not answering CAT, so Nexus cannot read or set it. Check that the radio is on and connected, then see Settings ▸ Radio ▸ Rig & CAT.',
+  'shell.serviceNotice.feed':
+    '{{service}} is not connecting, so its spots are missing. Check the internet connection, then see Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.',
+  'shell.serviceNotice.clusterName':
+    'DX cluster',
+  'shell.serviceNotice.aprsIs':
+    'APRS-IS is not connecting, so stations heard over the internet are missing. Check the internet connection, then see Settings ▸ APRS.',
+  // A callbook that would not let Nexus sign in (features/connectionNotices.ts): a wrong username
+  // or password, QRZ refusing service to the account, or a callbook rejecting a session it had
+  // just issued. Never said for a free or lapsed QRZ subscription (QRZ still signs it in and
+  // answers with the free record) or a lookup with no record; those are a sign-in that worked.
+  'shell.callbookNotice.qrz':
+    'QRZ would not let Nexus sign in, so callsign lookups are not using it. Check the QRZ username and password, and that the XML subscription is current, in Settings ▸ Logbook ▸ Callbook lookups.',
+  'shell.callbookNotice.hamqth':
+    'HamQTH would not let Nexus sign in, so callsign lookups are not using it. Check the HamQTH username and password in Settings ▸ Logbook ▸ Callbook lookups.',
+  'shell.notice.openSettings':
+    'Open Settings',
   // A file Nexus could not read at launch and KEPT rather than save over (features/keptFiles.ts):
   // a torn journal, or one a newer Nexus wrote. `{{path}}` is the file's full path on the
   // operator's computer, a token. One sentence per store says what the file held; `other` is a

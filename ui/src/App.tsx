@@ -256,6 +256,7 @@ import { pcMicLane } from './features/pcMic'
 import { voiceDroppedLane } from './features/voiceDropped'
 import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
+import { useAprsIsStatus, useCallbookLogins, useConnectionNotices } from './features/connectionNotices'
 import { heldLine, txOnHeldLane } from './features/txOnHeld'
 import { drivesAnotherStation } from './features/durableStore'
 import { boardWindowNamesNow } from './features/widgets/boardHost'
@@ -3100,6 +3101,23 @@ function App() {
     },
     [],
   )
+
+  // The radio not answering CAT, at launch or mid-session, a service the operator switched on that
+  // will not connect, and a callbook that will not let Nexus sign in: one sticky corner notice per episode, naming it and where to fix it, as
+  // the logbook's launch notice is (features/connectionNotices.ts).
+  const aprsIs = useAprsIsStatus(settings?.aprsIsEnabled === true)
+  const callbookLogins = useCallbookLogins()
+  useConnectionNotices({
+    catOk: snap?.radio.catOk,
+    catDetail: snap?.radio.catDetail,
+    // Model 0 is no radio (its name reads "None / VOX"): the notice then says "the radio".
+    rigName: settings?.rigModel ? settings.rigModelName : '',
+    feedHealth,
+    clusterOn: settings?.clusterEnabled === true && !settings.unassistedMode,
+    aprsIs,
+    callbookLogins,
+    openSettingsAt,
+  })
 
   // When the JTDX-style FT8 decoder steps its preset down: one line saying why.
   useFt8StepDownNotice(snap)
