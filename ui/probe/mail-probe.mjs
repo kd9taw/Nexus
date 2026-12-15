@@ -7,6 +7,9 @@
 // THE CONTROL, run every time: the same page with a box laid over the session button, which must come
 // back NOT on screen with everything else still on screen.
 //
+// THE LONG FOLDER: 2,000 messages at the floor size, timed to the painted frame (drawn, re-sorted,
+// every row selected, one row ticked). Red over LONG_FOLDER_MS for any of them.
+//
 // MAIL_BACKEND=<url> MAIL_SHOTS=<dir> walks the real flow instead, against
 // crates/tempo-app/examples/mail_harness.rs, and writes a screenshot of each step to look at.
 //
@@ -29,7 +32,9 @@ const SIZES = [
   { size: BELOW_FLOOR, zoom: 0.65 },
   { size: FLOOR, zoom: 1.75 },
 ]
-const STATES = ['read', 'running', 'dropped']
+const STATES = ['read', 'running', 'dropped', 'picked']
+// Generous on purpose: the point is "still usable", and a loaded build machine is slower than a desk.
+const LONG_FOLDER_MS = 2000
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-mail-probe-'))
@@ -226,6 +231,26 @@ try {
     if (!c || connect || !Object.values(rest).every(Boolean)) {
       console.error('mail-probe: CONTROL FAILED — a covered part came back on screen, or an uncovered one did not')
       code = code || 1
+    }
+    {
+      const { targetId, call } = await open(FLOOR, 'state=many')
+      let ready = false
+      for (let i = 0; i < 200 && !ready; i++) {
+        await sleep(150)
+        const r = await call('Runtime.evaluate', { expression: `document.querySelectorAll('.mail-row').length >= 2000`, returnByValue: true })
+        ready = r.result?.value === true
+      }
+      const r = ready
+        ? await call('Runtime.evaluate', { expression: '__mailTiming()', returnByValue: true, awaitPromise: true })
+        : null
+      await browser.call('Target.closeTarget', { targetId })
+      const m = r && !r.exceptionDetails ? r.result.value : null
+      console.log(`mail-probe: LONG FOLDER at ${FLOOR.name}: ${JSON.stringify(m)}`)
+      const times = m ? [m.drawnMs, m.sortedMs, m.selectAllMs, m.oneTickMs] : []
+      if (!m || m.rows !== 2000 || times.some((x) => x === null || x > LONG_FOLDER_MS)) {
+        console.error(`mail-probe: RED — 2,000 messages did not draw, or an action took over ${LONG_FOLDER_MS} ms`)
+        code = code || 1
+      }
     }
     if (code === 0) console.log('mail-probe: PASS — every part reachable at every size, and the control fails as it must')
   }

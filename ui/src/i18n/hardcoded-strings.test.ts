@@ -95,6 +95,7 @@ const MIGRATED = [
   // …and its panes, split out of it whole: they were migrated as part of it.
   'components/mail/mailText.ts',
   'components/mail/MailFoldersPane.tsx',
+  'components/mail/MailListBar.tsx',
   'components/mail/MailMessagePane.tsx',
   'components/mail/MailCompose.tsx',
   'components/mail/MailReader.tsx',

@@ -2865,8 +2865,8 @@ export function winlinkInbox(): Promise<import('./types').WinlinkRow[]> {
   return invoke('winlink_mailbox_list')
 }
 
-/** Winlink mail: the outbox, unconfirmed, sent or declined list. */
-export function winlinkFolder(folder: 'outbox' | 'unconfirmed' | 'sent' | 'declined'): Promise<import('./types').WinlinkRow[]> {
+/** Winlink mail: any folder's list, by its key (a built-in folder's name, or `u-` and an id). */
+export function winlinkFolder(folder: string): Promise<import('./types').WinlinkRow[]> {
   return invoke('winlink_folder_list', { folder })
 }
 
@@ -2875,12 +2875,60 @@ export function winlinkMessage(mid: string): Promise<import('./types').WinlinkMe
   return invoke('winlink_message', { mid })
 }
 
-/** Winlink mail: one message from the outbox, unconfirmed, sent or declined folder. */
-export function winlinkFolderMessage(
-  folder: 'outbox' | 'unconfirmed' | 'sent' | 'declined',
-  mid: string,
-): Promise<import('./types').WinlinkMessage> {
+/** Winlink mail: one message from any folder. */
+export function winlinkFolderMessage(folder: string, mid: string): Promise<import('./types').WinlinkMessage> {
   return invoke('winlink_folder_message', { folder, mid })
+}
+
+/** Winlink mail: every folder with its counts. Also finishes any folder action a crash cut short. */
+export function winlinkFolders(): Promise<import('./types').WinlinkFolder[]> {
+  return invoke('winlink_folders')
+}
+
+/** Moves messages into the inbox or one of the operator's folders. A rejection is a token
+ *  (`folders.rs`' FOLDER_ERROR_TOKENS). */
+export function winlinkMove(from: string, to: string, mids: string[]): Promise<number> {
+  return invoke('winlink_move', { from, to, mids })
+}
+
+/** Deletes messages to Trash. */
+export function winlinkDelete(from: string, mids: string[]): Promise<number> {
+  return invoke('winlink_delete', { from, mids })
+}
+
+/** Deletes messages from Trash for good. Ask first. */
+export function winlinkTrashPurge(mids: string[]): Promise<number> {
+  return invoke('winlink_trash_purge', { mids })
+}
+
+/** Empties Trash for good. Ask first. */
+export function winlinkTrashEmpty(): Promise<number> {
+  return invoke('winlink_trash_empty')
+}
+
+/** Marks messages read or unread. */
+export function winlinkMark(folder: string, mids: string[], read: boolean): Promise<number> {
+  return invoke('winlink_mark', { folder, mids, read })
+}
+
+/** Makes a folder of the operator's own and returns its key. */
+export function winlinkFolderCreate(name: string): Promise<string> {
+  return invoke('winlink_folder_create', { name })
+}
+
+/** Renames one of the operator's folders. */
+export function winlinkFolderRename(folder: string, name: string): Promise<void> {
+  return invoke('winlink_folder_rename', { folder, name })
+}
+
+/** Removes one of the operator's folders; its mail goes to Trash. */
+export function winlinkFolderRemove(folder: string): Promise<number> {
+  return invoke('winlink_folder_remove', { folder })
+}
+
+/** Searches sender, recipients, subject and text, in one folder or (null) all of them. */
+export function winlinkSearch(query: string, folder: string | null): Promise<import('./types').WinlinkRow[]> {
+  return invoke('winlink_search', { query, folder })
 }
 
 /** Records that a received message has been opened. */

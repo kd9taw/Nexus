@@ -15,9 +15,16 @@
 //
 // All state lives here rather than in the panes, because a tier flip moves a pane to another column
 // and React remounts it there: half-typed mail must survive that. So each pane is a component of its
-// own in `./mail/` that holds no state (Folders, Message with its Compose and Reader, Account,
-// Session), and this file owns every value, every handler and the region's columns.
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
+// own in `./mail/` that holds no state (Folders with its list bar, Message with its Compose and
+// Reader, Account, Session), and this file owns every value, every handler and the region's columns.
+//
+// FOLDERS, TRASH, SEARCH AND THE SELECTION. Every action on mail (move, delete, delete for good, empty
+// Trash, mark read or unread, a folder made, renamed or removed) is one backend call that the backend
+// writes to its action log before doing, so a crash cannot leave it half done. After each one the
+// open list, the counts and any search are read again. Only the permanent ones ask first, with the
+// count: Delete for good, Empty Trash and removing a folder; and Delete in Unconfirmed, because that
+// mail may have been delivered. Delete anywhere else goes to Trash and asks nothing.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import {
   clearWinlinkPassword,
   getCredentialsStatus,
@@ -25,26 +32,51 @@ import {
   winlinkCancel,
   winlinkCompose,
   winlinkConnect,
+  winlinkDelete,
   winlinkDisconnect,
   winlinkFolder,
+  winlinkFolderCreate,
   winlinkFolderMessage,
+  winlinkFolderRemove,
+  winlinkFolderRename,
+  winlinkFolders,
   winlinkInbox,
+  winlinkMark,
   winlinkMarkRead,
   winlinkMessage,
+  winlinkMove,
+  winlinkSearch,
   winlinkSessionStatus,
+  winlinkTrashEmpty,
+  winlinkTrashPurge,
 } from '../api'
+import { confirmDialog } from '../confirm'
 import { durableGet, durableRemove, durableSet } from '../features/durableStore'
 import { t } from '../i18n'
-import type { WinlinkMessage, WinlinkRow, WinlinkSession } from '../types'
+import type { WinlinkFolder, WinlinkMessage, WinlinkRow, WinlinkSession } from '../types'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { useRegionCols } from '../useRegionCols'
 import { MailAccountPane } from './mail/MailAccountPane'
 import { MailCompose } from './mail/MailCompose'
-import { MailFoldersPane } from './mail/MailFoldersPane'
+import { MailFoldersPane, type Naming } from './mail/MailFoldersPane'
+import { MailListBar } from './mail/MailListBar'
 import { MailMessagePane } from './mail/MailMessagePane'
 import { MailReader } from './mail/MailReader'
 import { MailSessionPane } from './mail/MailSessionPane'
-import { addresses, composeErrorText, EMPTY_DRAFT, errorText, outcomeText, type Folder } from './mail/mailText'
+import {
+  addresses,
+  composeErrorText,
+  EMPTY_DRAFT,
+  errorText,
+  folderErrorText,
+  folderLabel,
+  isUserFolder,
+  OUTBOUND,
+  outcomeText,
+  sortRows,
+  type Folder,
+  type SortKey,
+} from './mail/mailText'
 
 export { composeErrorText }
 
@@ -58,7 +90,23 @@ export function MailView() {
   const [rows, setRows] = useState<WinlinkRow[]>([])
   const [listError, setListError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  /** The folder of the message being read: a search across every folder can open one elsewhere. */
+  const [openFolder, setOpenFolder] = useState<Folder>('inbox')
   const [message, setMessage] = useState<WinlinkMessage | null>(null)
+
+  const [folders, setFolders] = useState<WinlinkFolder[]>([])
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [anchor, setAnchor] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [everywhere, setEverywhere] = useState(false)
+  const [found, setFound] = useState<WinlinkRow[] | null>(null)
+  const [searchNonce, setSearchNonce] = useState(0)
+  const [sortKey, setSortKey] = useState<SortKey>('date')
+  const [desc, setDesc] = useState(true)
+  const [moveTo, setMoveTo] = useState<Folder>('inbox')
+  const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [naming, setNaming] = useState<Naming | null>(null)
   const [readerError, setReaderError] = useState<string | null>(null)
 
   const [composing, setComposing] = useState(false)
@@ -93,9 +141,47 @@ export function MailView() {
     }
   }, [])
 
+  // The folder list and its counts. Without them the built-in tabs still show, uncounted.
+  const loadFolders = useCallback(async () => {
+    const list = await winlinkFolders().catch(() => null)
+    setFolders(Array.isArray(list) ? list : [])
+  }, [])
+
   useEffect(() => {
     void loadFolder(folder)
   }, [folder, loadFolder])
+
+  useEffect(() => {
+    void loadFolders()
+  }, [loadFolders])
+
+  // Search, a moment after the typing stops: the open folder, or every folder with the tick.
+  useEffect(() => {
+    const q = query.trim()
+    if (q === '') {
+      setFound(null)
+      return
+    }
+    let live = true
+    const timer = window.setTimeout(() => {
+      winlinkSearch(q, everywhere ? null : folder).then(
+        (hits) => {
+          if (!live) return
+          setFound(hits)
+          setListError(null)
+        },
+        (e) => {
+          if (!live) return
+          setFound([])
+          setListError(errorText(e))
+        },
+      )
+    }, 250)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [query, everywhere, folder, searchNonce])
 
   // The station's callsign and whether a password is saved. The keychain never answers with the
   // password itself; `stored` is a yes or a no.
@@ -127,7 +213,10 @@ export function MailView() {
         .then((s) => {
           if (!live) return
           setSession(s)
-          if (!s.running) void loadFolder(folderRef.current)
+          if (!s.running) {
+            void loadFolder(folderRef.current)
+            void loadFolders()
+          }
         })
         .catch(() => {})
     }
@@ -137,20 +226,33 @@ export function MailView() {
       live = false
       window.clearInterval(timer)
     }
-  }, [running, loadFolder])
+  }, [running, loadFolder, loadFolders])
 
-  const open = async (mid: string) => {
+  const rowFolder = useCallback((r: WinlinkRow): Folder => r.folder ?? folder, [folder])
+  const shown = useMemo(
+    () => sortRows(found ?? rows, sortKey, desc, (r) => OUTBOUND.has(rowFolder(r))),
+    [found, rows, sortKey, desc, rowFolder],
+  )
+
+  const open = async (row: WinlinkRow) => {
+    const { mid } = row
+    const where = rowFolder(row)
     setComposing(false)
     setQueuedNote(false)
     setSelected(mid)
+    setOpenFolder(where)
     setMessage(null)
     setReaderError(null)
     showMessagePane()
     try {
-      setMessage(folder === 'inbox' ? await winlinkMessage(mid) : await winlinkFolderMessage(folder, mid))
-      if (folder === 'inbox' && rows.find((r) => r.mid === mid)?.unread) {
-        await winlinkMarkRead(mid)
-        setRows((now) => now.map((r) => (r.mid === mid ? { ...r, unread: false } : r)))
+      setMessage(where === 'inbox' ? await winlinkMessage(mid) : await winlinkFolderMessage(where, mid))
+      if (row.unread && !OUTBOUND.has(where)) {
+        if (where === 'inbox') await winlinkMarkRead(mid)
+        else await winlinkMark(where, [mid], true)
+        const seen = (list: WinlinkRow[]) => list.map((r) => (r.mid === mid ? { ...r, unread: false } : r))
+        setRows(seen)
+        setFound((now) => (now ? seen(now) : now))
+        void loadFolders()
       }
     } catch (e) {
       setReaderError(errorText(e))
@@ -163,6 +265,191 @@ export function MailView() {
     setSelected(null)
     setMessage(null)
     setReaderError(null)
+    setPicked(new Set())
+    setAnchor(null)
+    setActionError(null)
+    setNaming(null)
+  }
+
+  // ── the selection ─────────────────────────────────────────────────────────────────────────────
+  /** Every row from the last one picked to this one, in the order shown. */
+  const range = (to: string): string[] => {
+    const at = (mid: string | null) => shown.findIndex((r) => r.mid === mid)
+    const [a, b] = [at(anchor), at(to)]
+    if (a < 0 || b < 0) return [to]
+    return shown.slice(Math.min(a, b), Math.max(a, b) + 1).map((r) => r.mid)
+  }
+
+  const tickRow = (row: WinlinkRow, shift: boolean) => {
+    if (shift && anchor) {
+      setPicked((now) => new Set([...now, ...range(row.mid)]))
+      return
+    }
+    setPicked((now) => {
+      const next = new Set(now)
+      if (next.has(row.mid)) next.delete(row.mid)
+      else next.add(row.mid)
+      return next
+    })
+    setAnchor(row.mid)
+  }
+
+  const clickRow = (row: WinlinkRow, how: { shift: boolean; toggle: boolean }) => {
+    if (how.shift && anchor) {
+      setPicked(new Set(range(row.mid)))
+      return
+    }
+    if (how.toggle) {
+      tickRow(row, false)
+      return
+    }
+    // Opening is not selecting: the reader has its own Take back, and a bar that repeated it for the
+    // open message would put two of the same button on screen.
+    setPicked(new Set())
+    setAnchor(row.mid)
+    void open(row)
+  }
+
+  const pickedRows = shown.filter((r) => picked.has(r.mid))
+  const sources = new Set(pickedRows.map(rowFolder))
+  const only = (f: Folder) => sources.size > 0 && [...sources].every((s) => s === f)
+  // The Outbox is left only by Take back, and Unconfirmed only by Delete (after a warning): neither
+  // may be filed elsewhere. Trash is left by Move (back out) or Delete for good.
+  const actions = {
+    move: !sources.has('outbox') && !sources.has('unconfirmed'),
+    delete: !sources.has('outbox') && !sources.has('trash'),
+    takeBack: only('outbox'),
+    purge: only('trash'),
+    mark: [...sources].every((s) => !OUTBOUND.has(s)),
+  }
+  const targets = ['inbox', ...folders.filter((f) => isUserFolder(f.key)).map((f) => f.key)]
+    .filter((k) => !only(k))
+    .map((key) => ({ key, label: folderLabel(key, folders) }))
+  const target = targets.some((x) => x.key === moveTo) ? moveTo : (targets[0]?.key ?? 'inbox')
+
+  /** The selection by the folder each row is in: a search across every folder can mix them. */
+  const groups = (): [Folder, string[]][] => {
+    const by = new Map<Folder, string[]>()
+    for (const r of pickedRows) by.set(rowFolder(r), [...(by.get(rowFolder(r)) ?? []), r.mid])
+    return [...by]
+  }
+
+  const refresh = () => {
+    void loadFolder(folder)
+    void loadFolders()
+    setSearchNonce((n) => n + 1)
+  }
+
+  /** Runs one action, then reads everything again. A message that left its folder closes. */
+  const act = async (work: () => Promise<unknown>, gone: string[] = []) => {
+    setBusy(true)
+    setActionError(null)
+    try {
+      await work()
+      if (selected && gone.includes(selected)) {
+        setSelected(null)
+        setMessage(null)
+      }
+      setPicked(new Set())
+      setAnchor(null)
+    } catch (e) {
+      const why = errorText(e)
+      // A session the screen had not seen yet holds this mail: read its status to show it.
+      if (why === 'sessionRunning') void winlinkSessionStatus().then(setSession, () => {})
+      setActionError(folderErrorText(why))
+    } finally {
+      setBusy(false)
+      refresh()
+    }
+  }
+
+  const ask = (title: string, body: string, yes: string) =>
+    confirmDialog({ title, body, confirmLabel: yes, cancelLabel: t('mail.confirm.keep'), danger: true })
+
+  const moveSelection = () => {
+    const work = groups().filter(([from]) => from !== target)
+    void act(
+      async () => {
+        for (const [from, mids] of work) await winlinkMove(from, target, mids)
+      },
+      work.flatMap(([, mids]) => mids),
+    )
+  }
+
+  const deleteSelection = async () => {
+    const work = groups()
+    const unconfirmed = pickedRows.filter((r) => rowFolder(r) === 'unconfirmed').length
+    if (unconfirmed > 0) {
+      const title = t('mail.confirm.unconfirmed.title')
+      const body = t('mail.confirm.unconfirmed.body', { count: unconfirmed })
+      if (!(await ask(title, body, t('mail.confirm.unconfirmed.yes')))) return
+    }
+    void act(
+      async () => {
+        for (const [from, mids] of work) await winlinkDelete(from, mids)
+      },
+      work.flatMap(([, mids]) => mids),
+    )
+  }
+
+  const purgeSelection = async () => {
+    const mids = pickedRows.map((r) => r.mid)
+    const body = t('mail.confirm.purge.body', { count: mids.length })
+    if (!(await ask(t('mail.confirm.purge.title'), body, t('mail.action.deleteForever')))) return
+    void act(() => winlinkTrashPurge(mids), mids)
+  }
+
+  const emptyTrash = async () => {
+    const count = folders.find((f) => f.key === 'trash')?.total ?? rows.length
+    const body = t('mail.confirm.empty.body', { count })
+    if (!(await ask(t('mail.confirm.empty.title'), body, t('mail.action.emptyTrash')))) return
+    void act(
+      () => winlinkTrashEmpty(),
+      rows.map((r) => r.mid),
+    )
+  }
+
+  const takeBackSelection = () => {
+    const mids = pickedRows.map((r) => r.mid)
+    void act(async () => {
+      for (const mid of mids) await winlinkCancel(mid)
+    }, mids)
+  }
+
+  const markSelection = (read: boolean) => {
+    const work = groups()
+    void act(async () => {
+      for (const [where, mids] of work) await winlinkMark(where, mids, read)
+    })
+  }
+
+  // ── the operator's own folders ────────────────────────────────────────────────────────────────
+  const startNaming = (mode: Naming['mode']) =>
+    setNaming({ mode, name: mode === 'rename' ? folderLabel(folder, folders) : '', error: null })
+
+  const saveNaming = async () => {
+    if (!naming) return
+    setBusy(true)
+    try {
+      if (naming.mode === 'create') await winlinkFolderCreate(naming.name)
+      else await winlinkFolderRename(folder, naming.name)
+      setNaming(null)
+    } catch (e) {
+      setNaming({ ...naming, error: folderErrorText(errorText(e)) })
+    } finally {
+      setBusy(false)
+      void loadFolders()
+    }
+  }
+
+  const removeFolder = async () => {
+    const count = folders.find((f) => f.key === folder)?.total ?? rows.length
+    const title = t('mail.folders.removeConfirm.title', { name: folderLabel(folder, folders) })
+    const body = t('mail.folders.removeConfirm.body', { count })
+    if (!(await ask(title, body, t('mail.folders.removeConfirm.yes')))) return
+    const gone = folder
+    await act(() => winlinkFolderRemove(gone))
+    switchFolder('inbox')
   }
 
   const startCompose = (seed = EMPTY_DRAFT) => {
@@ -212,6 +499,7 @@ export function MailView() {
       setSelected(null)
       setMessage(null)
       void loadFolder('outbox')
+      void loadFolders()
     } catch (e) {
       // A session the UI had not seen yet (another window, a remote client) holds the outbox.
       // Reading its status brings the disabled button and the reason with it.
@@ -268,16 +556,65 @@ export function MailView() {
     return t('mail.session.idle')
   }
 
+  const listBar = (
+    <>
+      <MailListBar
+        query={query}
+        onQuery={setQuery}
+        everywhere={everywhere}
+        onEverywhere={setEverywhere}
+        sortKey={sortKey}
+        onSortKey={setSortKey}
+        desc={desc}
+        onDesc={setDesc}
+        outbound={OUTBOUND.has(folder) && !(everywhere && found)}
+        shown={shown.length}
+        picked={pickedRows.length}
+        onPickAll={(all) => setPicked(new Set(all ? shown.map((r) => r.mid) : []))}
+        actions={actions}
+        targets={targets}
+        moveTo={target}
+        onMoveTo={setMoveTo}
+        busy={busy}
+        sessionBusy={running || claiming}
+        onMove={moveSelection}
+        onDelete={() => void deleteSelection()}
+        onTakeBack={takeBackSelection}
+        onPurge={() => void purgeSelection()}
+        onMark={markSelection}
+      />
+      {actionError && (
+        <p className="mail-error mail-tabs" role="alert">
+          {actionError}
+        </p>
+      )}
+    </>
+  )
+
   const foldersPane = (
     <MailFoldersPane
       key="folders"
       folder={folder}
-      rows={rows}
+      folders={folders}
+      rows={shown}
       listError={listError}
+      searching={found !== null}
+      everywhere={everywhere}
       selected={selected}
+      picked={picked}
+      bar={listBar}
+      naming={naming}
+      busy={busy}
       onFolder={switchFolder}
       onNew={() => startCompose()}
-      onOpen={(mid) => void open(mid)}
+      onRow={clickRow}
+      onTick={tickRow}
+      onStartNaming={startNaming}
+      onNaming={(name) => setNaming((now) => (now ? { ...now, name, error: null } : now))}
+      onSaveNaming={() => void saveNaming()}
+      onCancelNaming={() => setNaming(null)}
+      onRemoveFolder={() => void removeFolder()}
+      onEmptyTrash={() => void emptyTrash()}
     />
   )
 
@@ -293,7 +630,7 @@ export function MailView() {
         />
       ) : (
         <MailReader
-          folder={folder}
+          folder={openFolder}
           message={message}
           readerError={readerError}
           queuedNote={queuedNote}

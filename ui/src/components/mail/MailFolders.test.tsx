@@ -70,6 +70,7 @@ const INBOX = [row('AAA', { unread: true }), row('BBB', { unread: true }), row('
 const TRASH = [row('TTT1'), row('TTT2')]
 
 const called = (cmd: string) => invoked.filter((i) => i.cmd === cmd)
+const last = <T,>(xs: T[]): T => xs[xs.length - 1]
 const button = (key: Parameters<typeof t>[0]) => screen.getByRole('button', { name: t(key) })
 const tab = (name: string | RegExp) => screen.getByRole('tab', { name })
 const tick = (mid: string) =>
@@ -202,7 +203,7 @@ describe('selecting', () => {
     expect(screen.getByText(t('mail.select.count', { count: 3 }))).toBeTruthy()
     fireEvent.click(rowButton('BBB'), { ctrlKey: true })
     expect(screen.getByText(t('mail.select.count', { count: 2 }))).toBeTruthy()
-    // A plain click opens one message and makes it the whole selection.
+    // Ctrl and shift select; neither opens a message.
     expect(called('winlink_message')).toHaveLength(0)
     fireEvent.change(screen.getByLabelText(t('mail.action.moveTo')), { target: { value: 'u-1' } })
     fireEvent.click(button('mail.action.move'))
@@ -211,14 +212,14 @@ describe('selecting', () => {
     await waitFor(() => expect(called('winlink_folders').length).toBeGreaterThan(1))
   })
 
-  it('select all takes every row shown, and a plain click is a selection of one', async () => {
+  it('select all takes every row shown, and a plain click opens one message and clears the ticks', async () => {
     mount()
     await screen.findByText('Subject AAA')
     fireEvent.click(screen.getByRole('checkbox', { name: t('mail.select.all') }))
     expect(screen.getByText(t('mail.select.count', { count: 3 }))).toBeTruthy()
     fireEvent.click(rowButton('BBB'))
-    expect(screen.getByText(t('mail.select.count', { count: 1 }))).toBeTruthy()
     await screen.findByText('inbox text')
+    expect(screen.queryByRole('toolbar', { name: t('mail.select.aria') })).toBeNull()
   })
 
   it('marks a selection unread and read', async () => {
@@ -344,16 +345,16 @@ describe('searching', () => {
     await screen.findByText('Subject AAA')
     fireEvent.change(screen.getByLabelText(t('mail.search.label')), { target: { value: 'net' } })
     await waitFor(() => expect(called('winlink_search').length).toBeGreaterThan(0))
-    expect(called('winlink_search').at(-1)!.args).toEqual({ query: 'net', folder: 'inbox' })
+    expect(last(called('winlink_search')).args).toEqual({ query: 'net', folder: 'inbox' })
     await waitFor(() => expect(screen.queryByText('Subject BBB')).toBeNull())
 
     fireEvent.click(screen.getByRole('checkbox', { name: t('mail.search.allFolders') }))
-    await waitFor(() => expect(called('winlink_search').at(-1)!.args).toEqual({ query: 'net', folder: null }))
+    await waitFor(() => expect(last(called('winlink_search')).args).toEqual({ query: 'net', folder: null }))
     expect(await screen.findByText('Subject NNN')).toBeTruthy()
     expect(screen.getByText(new RegExp(t('mail.row.inFolder', { folder: 'Nets' })))).toBeTruthy()
     fireEvent.click(rowButton('NNN'))
     await screen.findByText('folder text')
-    expect(called('winlink_folder_message').at(-1)!.args).toEqual({ folder: 'u-1', mid: 'NNN' })
+    expect(last(called('winlink_folder_message')).args).toEqual({ folder: 'u-1', mid: 'NNN' })
     // Unread in a folder of the operator's: marked read where it is.
     await waitFor(() => expect(called('winlink_mark')).toHaveLength(1))
     expect(called('winlink_mark')[0].args).toEqual({ folder: 'u-1', mids: ['NNN'], read: true })
@@ -387,7 +388,7 @@ describe('sorting', () => {
     expect(mids(sortRows(rows, 'size', false, outbound))).toEqual(['M2', 'M4', 'M1', 'M3'])
     expect(mids(sortRows(rows, 'size', true, outbound))).toEqual(['M1', 'M3', 'M4', 'M2'])
     // An arrival that cannot be accounted for is last both ways: it is unknown, not oldest.
-    expect(sortRows(rows, 'date', false, outbound).at(-1)!.mid).toBe('M2')
+    expect(last(sortRows(rows, 'date', false, outbound)).mid).toBe('M2')
   })
 
   it('sorts outbound mail by its recipient', () => {
@@ -417,13 +418,19 @@ describe('a long folder', () => {
     mount()
     await screen.findByText('Subject M000000')
     const shown = performance.now() - t0
+    // Found before the clock starts: a by-label or by-role query over 2,000 rows takes seconds in
+    // jsdom on its own, and would be measured instead of the screen.
+    const sort = document.querySelector('.mail-listbar select') as HTMLSelectElement
+    const all = document.querySelector('.mail-listbar input[type=checkbox][aria-label]') as HTMLInputElement
+    expect(sort.getAttribute('aria-label')).toBe(t('mail.sort.label'))
+    expect(all.getAttribute('aria-label')).toBe(t('mail.select.all'))
     const t1 = performance.now()
-    fireEvent.change(screen.getByLabelText(t('mail.sort.label')), { target: { value: 'subject' } })
+    fireEvent.change(sort, { target: { value: 'subject' } })
     const sorted = performance.now() - t1
     const t2 = performance.now()
-    fireEvent.click(screen.getByRole('checkbox', { name: t('mail.select.all') }))
-    expect(screen.getByText(t('mail.select.count', { count: 2000 }))).toBeTruthy()
+    fireEvent.click(all)
     const selected = performance.now() - t2
+    expect(screen.getByText(t('mail.select.count', { count: 2000 }))).toBeTruthy()
     console.info(`2,000 messages in jsdom: shown ${shown.toFixed(0)} ms, sorted ${sorted.toFixed(0)} ms, all selected ${selected.toFixed(0)} ms`)
     expect(document.querySelectorAll('.mail-row')).toHaveLength(2000)
     expect(sorted).toBeLessThan(5000)
