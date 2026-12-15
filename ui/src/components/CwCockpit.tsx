@@ -2858,6 +2858,7 @@ export function CwCockpit({
             limits={PASSBAND_LIMITS.cw}
             width={filterWidth}
             disabled={!catOk}
+            deadTitle={t('cockpit.header.cat.bad.title')}
           />
           <button
             type="button"

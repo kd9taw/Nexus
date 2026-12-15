@@ -15,9 +15,11 @@ interface Props {
   width: FilterWidth
   disabled: boolean
   describedBy?: string
+  /** Why the width cannot be set, in place of how to set it. */
+  deadTitle?: string
 }
 
-export function FilterWidthEntry({ hz, text, drawnInKhz, limits, width, disabled, describedBy }: Props) {
+export function FilterWidthEntry({ hz, text, drawnInKhz, limits, width, disabled, describedBy, deadTitle }: Props) {
   const ref = useRef<HTMLSpanElement>(null)
   useWheelNotches(ref, true, {
     // Not while a width is being typed: the box would hold one number and the radio another.
@@ -36,7 +38,7 @@ export function FilterWidthEntry({ hz, text, drawnInKhz, limits, width, disabled
         drawnInKhz={drawnInKhz}
         label={t('cockpit.filterWidth.entry.aria')}
         openLabel={t('cockpit.filterWidth.entry.open', { value: text })}
-        title={t('cockpit.filterWidth.entry.title')}
+        title={(disabled ? deadTitle : undefined) ?? t('cockpit.filterWidth.entry.title')}
         describedBy={describedBy}
       />
     </span>

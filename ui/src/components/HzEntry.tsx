@@ -42,6 +42,7 @@ interface Props {
   label: string
   /** The number's name as a button: it holds the number itself. */
   openLabel: string
+  /** The number's tooltip: how to type it, or why it cannot be typed now. */
   title: string
   describedBy?: string
 }
@@ -84,7 +85,7 @@ export function HzEntry({ hz, text, minHz, maxHz, onCommit, disabled = false, dr
         disabled={disabled}
         aria-label={openLabel}
         aria-describedby={describedBy}
-        title={disabled ? undefined : title}
+        title={title}
         onClick={open}
       >
         {text}

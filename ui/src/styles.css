@@ -12691,9 +12691,6 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: inherit;
   cursor: text;
 }
-.hz-entry-btn:disabled {
-  cursor: default;
-}
 .hz-entry-btn::after {
   content: '';
   position: absolute;
@@ -12774,7 +12771,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    (`.op-btn:disabled`), no pointer, and no hover (BW's hover rule above skips it). */
 .ph-split-toggle:disabled,
 .ph-split-step:disabled,
-.ph-filter-step:disabled {
+.ph-filter-step:disabled,
+.hz-entry-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
