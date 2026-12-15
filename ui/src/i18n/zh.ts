@@ -7368,6 +7368,8 @@ export const ZH: PartialCatalog = {
   "cw.scope.span.aria": "音频频谱跨度",
   "cw.scope.span.filter.label": "滤波器",
   "cw.scope.span.filter.title": "电台滤波器，以你的 CW 音调为中心 — 用于零拍的视图",
+  "cw.scope.span.pitch.label": "音调",
+  "cw.scope.span.pitch.title": "以你的 CW 音调为中心，{{lo}}–{{hi}} Hz — 比滤波器更宽，旁边的信号也能看到",
   "cw.scope.span.std.label": "Std",
   "cw.scope.span.std.title": "常规瀑布图视图：{{lo}}–{{hi}} Hz 接收音频",
   "cw.scope.span.full.label": "全部",

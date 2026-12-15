@@ -8660,6 +8660,8 @@ export const DE: PartialCatalog = {
   "cw.scope.span.aria": "Spanne des Audio-Scopes",
   "cw.scope.span.filter.label": "Filter",
   "cw.scope.span.filter.title": "Das Filter Ihres Funkgeräts, mittig auf Ihrer CW-Tonhöhe — die Ansicht zum Abstimmen auf Schwebungsnull",
+  "cw.scope.span.pitch.label": "Tonhöhe",
+  "cw.scope.span.pitch.title": "Mittig auf Ihrer CW-Tonhöhe, {{lo}}–{{hi}} Hz — breiter als Ihr Filter, damit auch die Signale daneben zu sehen sind",
   "cw.scope.span.std.label": "Std",
   "cw.scope.span.std.title": "Die übliche Wasserfall-Ansicht: {{lo}}–{{hi}} Hz Empfangsaudio",
   "cw.scope.span.full.label": "Voll",

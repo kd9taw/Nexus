@@ -7900,6 +7900,8 @@ export const RU: PartialCatalog = {
   "cw.scope.span.aria": "Ширина звукового обзора",
   "cw.scope.span.filter.label": "Фильтр",
   "cw.scope.span.filter.title": "Фильтр трансивера с центром на вашем тоне CW — вид для настройки на нулевые биения",
+  "cw.scope.span.pitch.label": "Тон",
+  "cw.scope.span.pitch.title": "С центром на вашем тоне CW, {{lo}}–{{hi}} Hz — шире фильтра, чтобы были видны и соседние сигналы",
   "cw.scope.span.std.label": "Std",
   "cw.scope.span.std.title": "Обычный вид водопада: {{lo}}–{{hi}} Hz звука приёмника",
   "cw.scope.span.full.label": "Полный",

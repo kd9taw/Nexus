@@ -14672,6 +14672,8 @@ export const EN = {
   'cw.scope.span.aria': 'Audio scope span',
   'cw.scope.span.filter.label': 'Filter',
   'cw.scope.span.filter.title': "Your radio's filter, centered on your CW pitch — the view for zero-beating",
+  'cw.scope.span.pitch.label': 'Pitch',
+  'cw.scope.span.pitch.title': 'Centered on your CW pitch, {{lo}}–{{hi}} Hz — wider than your filter, so the signals beside it show too',
   'cw.scope.span.std.label': 'Std',
   'cw.scope.span.std.title': 'The usual waterfall view: {{lo}}–{{hi}} Hz of receive audio',
   'cw.scope.span.full.label': 'Full',

@@ -169,7 +169,7 @@ import { ScopeViewChips } from './ScopeViewChips'
 import { useEffectiveHeightAtLeast } from '../useViewport'
 import { useRegionCols } from '../useRegionCols'
 import { usePinnedScroll } from '../usePinnedScroll'
-import { coerceCwAudioSpan, cwAudioView, cwScopeSideSign, CW_AUDIO_SPANS, isRfScopeSource, TRACE_HOLD_MS, NO_NATIVE_SCOPE_REASON, WF_F_MAX, WF_F_MIN, WF_STD_HI, type CwAudioSpan } from '../waterfall'
+import { coerceCwAudioSpan, cwAudioView, cwPitchView, cwScopeSideSign, CW_AUDIO_SPANS, isRfScopeSource, TRACE_HOLD_MS, NO_NATIVE_SCOPE_REASON, WF_F_MAX, WF_F_MIN, WF_STD_HI, type CwAudioSpan } from '../waterfall'
 import { t } from '../i18n'
 import { catDetailText } from '../features/catDetail'
 import { showWhenDriving } from '../features/drivingRefusal'
@@ -1357,18 +1357,21 @@ export function CwCockpit({
   useEffect(() => setPitch(pitchHz), [pitchHz])
   // The audio scope window follows the pitch, so the signal being zero-beat is mid-screen
   // whatever pitch the operator runs (it used to be a fixed 300–1100, centered on 600 only).
-  // That is the Filter chip, and the default; Std and Full show the band as the waterfalls do.
+  // Filter frames the rig's filter round it and Pitch, the default, a wider window round it; Std
+  // and Full show the band as the waterfalls do.
   const [audioSpan, setAudioSpan] = useState<CwAudioSpan>(() => coerceCwAudioSpan(surfaceGet(CW_SCOPE_SPAN_KEY)))
   const cwView = cwAudioView(audioSpan, pitch, filterHz)
-  // The audio view's span: Filter (round the pitch, the default), or the waterfalls' Std and Full
-  // views. Display only: the click maps through whichever window is shown. They stand at the start of
+  // The Pitch chip's tooltip names the window it would show at the pitch now.
+  const cwPitchWin = cwPitchView(pitch)
+  // The audio view's span: Filter (the rig's filter round the pitch), Pitch (wider, round the pitch,
+  // the default), or the waterfalls' Std and Full views. Display only: the click maps through whichever window is shown. They stand at the start of
   // the scope's own toolbar strip: a row of their own took its height out of the picture, which sits at
   // the panel's floor at 1024x768. Hidden on a native RF row only, where an audio span means nothing. A
   // radio with its own scope whose rows are the sound card's (an FT-710 without its SCU-LAN10 link)
   // draws audio like any other radio, so the operator can widen it there too.
   // In Both the audio view stands under the radio's scope, and its chips go with it.
   const audioShown = !nativeRf || stacked
-  // The audio is what came through the RADIO's filter, so in Std and Full, where the window is wider
+  // The audio is what came through the RADIO's filter, so in Pitch, Std and Full, where the window is wider
   // than that filter, the rest of the window is the filter's stopband and can never show a signal.
   // Say so, or a 500 Hz filter reads as a scope that will not zoom out. Never in Filter: that view
   // frames the filter by design, and saying so there would be noise.
@@ -1393,9 +1396,11 @@ export function CwCockpit({
             title={
               id === 'filter'
                 ? t('cw.scope.span.filter.title')
-                : id === 'std'
-                  ? t('cw.scope.span.std.title', { lo: WF_F_MIN, hi: WF_STD_HI })
-                  : t('cw.scope.span.full.title', { lo: WF_F_MIN, hi: WF_F_MAX })
+                : id === 'pitch'
+                  ? t('cw.scope.span.pitch.title', { lo: cwPitchWin.loHz, hi: cwPitchWin.hiHz })
+                  : id === 'std'
+                    ? t('cw.scope.span.std.title', { lo: WF_F_MIN, hi: WF_STD_HI })
+                    : t('cw.scope.span.full.title', { lo: WF_F_MIN, hi: WF_F_MAX })
             }
             onClick={() => {
               setAudioSpan(id)
@@ -1404,9 +1409,11 @@ export function CwCockpit({
           >
             {id === 'filter'
               ? t('cw.scope.span.filter.label')
-              : id === 'std'
-                ? t('cw.scope.span.std.label')
-                : t('cw.scope.span.full.label')}
+              : id === 'pitch'
+                ? t('cw.scope.span.pitch.label')
+                : id === 'std'
+                  ? t('cw.scope.span.std.label')
+                  : t('cw.scope.span.full.label')}
           </button>
         ))}
       </div>
@@ -2961,7 +2968,7 @@ export function CwCockpit({
             title={
               nativeRf
                 ? t('cw.scope.nativeRf.title')
-                : audioSpan === 'filter'
+                : audioSpan === 'filter' || audioSpan === 'pitch'
                   ? t('cw.scope.audio.title', { lo: cwView.loHz, hi: cwView.hiHz })
                   // Std and Full are not centred on the pitch, so the title says what they are.
                   : audioSpan === 'std'
@@ -3123,9 +3130,10 @@ export function CwCockpit({
             </CockpitPaneFrame>
           </div>
         ) : (
-        // CW-narrow view — 800 Hz CENTERED ON THE PITCH (cwScopeWindow) — unless a native RF
-        // scope is streaming, in which case we show the real RF spectrum around the dial. The
-        // dashed hairline is YOUR pitch, and it now sits mid-screen where a rig puts it. The
+        // The audio view at the operator's span (cwAudioView: Filter and Pitch are CENTERED ON THE
+        // PITCH, Std and Full are the waterfalls' views) — unless a native RF scope is streaming, in
+        // which case we show the real RF spectrum around the dial. The dashed hairline is YOUR pitch,
+        // and on Filter and Pitch it sits mid-screen where a rig puts it. The
         // Audio view reads the audio only and the RF view the radio's scope only (`singleFeed`), so
         // neither gives way to the other; the feed is fixed for a scope's life, so the key remounts
         // it when the view changes.

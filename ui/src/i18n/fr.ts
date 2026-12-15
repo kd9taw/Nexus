@@ -2010,6 +2010,8 @@ export const FR: PartialCatalog = {
   "cw.scope.span.aria": "Largeur du scope audio",
   "cw.scope.span.filter.label": "Filtre",
   "cw.scope.span.filter.title": "Le filtre de votre radio, centré sur votre hauteur CW — la vue pour obtenir le battement nul",
+  "cw.scope.span.pitch.label": "Hauteur",
+  "cw.scope.span.pitch.title": "Centré sur votre hauteur CW, {{lo}}–{{hi}} Hz — plus large que votre filtre, pour voir aussi les signaux voisins",
   "cw.scope.span.std.label": "Std",
   "cw.scope.span.std.title": "La vue habituelle de la cascade : {{lo}}–{{hi}} Hz d'audio reçu",
   "cw.scope.span.full.label": "Complet",

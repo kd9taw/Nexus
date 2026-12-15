@@ -7544,6 +7544,8 @@ export const IT: PartialCatalog = {
   "cw.scope.span.aria": "Ampiezza scope audio",
   "cw.scope.span.filter.label": "Filtro",
   "cw.scope.span.filter.title": "Il filtro della tua radio, centrato sul tuo tono CW: la vista per il battimento zero",
+  "cw.scope.span.pitch.label": "Tono",
+  "cw.scope.span.pitch.title": "Centrato sul tuo tono CW, {{lo}}–{{hi}} Hz: più largo del filtro, per vedere anche i segnali accanto",
   "cw.scope.span.std.label": "Std",
   "cw.scope.span.std.title": "La consueta vista waterfall: {{lo}}–{{hi}} Hz di audio ricevuto",
   "cw.scope.span.full.label": "Intero",
