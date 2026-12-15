@@ -38,7 +38,7 @@ vi.mock('./components/MapView', () => ({ MapView: () => <div data-testid="map" /
 
 import * as api from './api'
 import App from './App'
-import { loadMailDev } from './useFeatures'
+import { loadMailDev } from './features/mailDev'
 
 vi.setConfig({ testTimeout: 30_000 })
 
