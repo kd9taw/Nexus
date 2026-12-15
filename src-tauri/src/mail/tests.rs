@@ -622,8 +622,8 @@ fn draft_with(files: Vec<super::MailFile>) -> tempo_core::winlink::compose::Draf
 /// Stores a received message whose attachments carry whatever names a sender chose.
 fn receive_files(root: &std::path::Path, mid: &[u8], names: &[&[u8]]) {
     use tempo_core::winlink::message::{assemble_b2, Attachment};
-    let mut msg = tempo_core::winlink::compose::build(&draft_with(Vec::new()), mid.to_vec(), 0)
-        .unwrap();
+    let mut msg =
+        tempo_core::winlink::compose::build(&draft_with(Vec::new()), mid.to_vec(), 0).unwrap();
     msg.attachments = names
         .iter()
         .enumerate()
@@ -676,7 +676,10 @@ fn forward_reads_a_message_attachments_byte_for_byte() {
     let root = attach_root("forward");
     receive_files(&root, b"FWD1", &[b"a.txt", b"pic.jpg"]);
     let got = super::winlink_attachments_in(&root, "FWD1").unwrap();
-    assert_eq!(got, vec![file("a.txt", b"payload 0"), file("pic.jpg", b"payload 1")]);
+    assert_eq!(
+        got,
+        vec![file("a.txt", b"payload 0"), file("pic.jpg", b"payload 1")]
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -686,7 +689,13 @@ fn a_save_writes_cleaned_names_one_or_all_and_only_inside_the_chosen_folder() {
     receive_files(
         &root,
         b"EVIL",
-        &[b"../../escape.sh", b"CON", b"/etc/passwd", b"ok.txt", b"ok.txt"],
+        &[
+            b"../../escape.sh",
+            b"CON",
+            b"/etc/passwd",
+            b"ok.txt",
+            b"ok.txt",
+        ],
     );
     let all = super::winlink_save_files(&root, "EVIL", None).unwrap();
     let names: Vec<&str> = all.iter().map(|(n, _)| n.as_str()).collect();

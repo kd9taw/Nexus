@@ -228,7 +228,11 @@ pub fn build(draft: &Draft, mid: Vec<u8>, now_unix: i64) -> Result<Message, Comp
     if !draft.body.is_ascii() {
         return Err(ComposeError::BodyNotAscii);
     }
-    if !draft.attachments.iter().all(|a| attachment_name_ok(&a.name)) {
+    if !draft
+        .attachments
+        .iter()
+        .all(|a| attachment_name_ok(&a.name))
+    {
         return Err(ComposeError::AttachmentName);
     }
     let body = draft

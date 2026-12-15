@@ -65,7 +65,8 @@ fn clean_at(raw: &[u8], n: usize) -> String {
 
 /// No leading dots or spaces (a hidden file, or `..`), no trailing ones (Windows drops them).
 fn trim_ends(s: &str) -> &str {
-    s.trim_start_matches(['.', ' ']).trim_end_matches(['.', ' '])
+    s.trim_start_matches(['.', ' '])
+        .trim_end_matches(['.', ' '])
 }
 
 /// A Windows device name, with or without an extension, in any case.
@@ -201,7 +202,10 @@ pub fn save_into(dir: &Path, files: &[(String, &[u8])], replace: bool) -> io::Re
 fn replace_file(dir: &Path, name: &str, data: &[u8]) -> io::Result<()> {
     let mut attempt = 0u32;
     let (tmp, mut f) = loop {
-        let tmp = dir.join(format!(".{name}.nexus-part-{}-{attempt}", std::process::id()));
+        let tmp = dir.join(format!(
+            ".{name}.nexus-part-{}-{attempt}",
+            std::process::id()
+        ));
         match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -286,12 +290,7 @@ mod tests {
             (b"bad\xffbyte.bin", "bad\u{fffd}byte.bin"),
         ];
         for (raw, want) in cases {
-            assert_eq!(
-                clean_name(raw),
-                *want,
-                "{:?}",
-                String::from_utf8_lossy(raw)
-            );
+            assert_eq!(clean_name(raw), *want, "{:?}", String::from_utf8_lossy(raw));
         }
         let long = format!("{}.jpeg", "x".repeat(400));
         let cut = clean_name(long.as_bytes());
@@ -321,7 +320,13 @@ mod tests {
         let names = save_names(&[b"a.txt", b"../a.txt", b"A.TXT", b"", b""]);
         assert_eq!(
             names,
-            ["a.txt", "a-2.txt", "A-3.TXT", "attachment-4", "attachment-5"]
+            [
+                "a.txt",
+                "a-2.txt",
+                "A-3.TXT",
+                "attachment-4",
+                "attachment-5"
+            ]
         );
     }
 
@@ -429,7 +434,10 @@ mod tests {
         save_into(&dir, &files, false).unwrap();
         save_into(&dir, &files, true).unwrap();
         for (name, _) in &files {
-            let mode = std::fs::metadata(dir.join(name)).unwrap().permissions().mode();
+            let mode = std::fs::metadata(dir.join(name))
+                .unwrap()
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o111, 0, "{name}: {mode:o}");
         }
         let _ = std::fs::remove_dir_all(&dir);

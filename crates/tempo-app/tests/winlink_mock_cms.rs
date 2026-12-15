@@ -327,11 +327,7 @@ fn attachments_cross_both_ways_byte_for_byte() {
             .attachments
     };
     assert_eq!(filed(&root.join(SENT_DIR), b"OUTMID000002"), files, "Sent");
-    assert_eq!(
-        filed(&root, b"INMID0000002"),
-        incoming.attachments,
-        "Inbox"
-    );
+    assert_eq!(filed(&root, b"INMID0000002"), incoming.attachments, "Inbox");
     let _ = std::fs::remove_dir_all(&root);
 }
 
