@@ -11579,7 +11579,7 @@ export const FR: PartialCatalog = {
   "osn.consent.scores": "Environ une fois par minute, Nexus envoie aussi ton indicatif, ton locator à quatre caractères, ta bande et ton mode, et les indicatifs que ta radio décode avec la force à laquelle chacun est reçu, pour demander des scores. Le serveur les garde avec sa copie de chaque réponse pendant huit jours ; ensuite, seulement la partie concernant une station que tu as appelée, aussi longtemps que l’enregistrement de cet appel.",
   "osn.consent.address": "Le serveur voit ton adresse internet, comme tout serveur.",
   "osn.consent.notSent": "Non envoyé : l’audio ou ton journal. Rien n’est envoyé pendant un concours.",
-  "osn.consent.stop.step": "Pour participer, coche la case ; sans coche, rien n’est envoyé. Pour arrêter plus tard, désactive « Partager l’issue de mes appels » et « Afficher les scores » dans Réglages ▸ App ▸ Open Spotting Network.",
+  "osn.consent.stop.step": "Pour participer, coche la case ; sans coche, rien n’est envoyé. Pour arrêter plus tard, désactive « Partager l’issue de mes appels » et « Afficher les scores » dans Réglages ▸ Appli ▸ Open Spotting Network.",
   "osn.consent.stop.settings": "Pour arrêter, désactive les deux interrupteurs ci-dessous, « Partager l’issue de mes appels » et « Afficher les scores ». Tant que l’un d’eux est activé, Nexus demande des scores environ une fois par minute ; quand les deux sont désactivés, rien n’est envoyé.",
   "osn.consent.full": "Tout ce qui est envoyé et conservé, en entier :",
   "osn.consent.removal": "Pour faire supprimer tes enregistrements, écris à hello@openspotting.org en indiquant ton indicatif.",

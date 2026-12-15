@@ -409,22 +409,10 @@ fn outcome_lines_carry_exactly_the_servers_fields() {
     o.on_logged(1100, "K1ABC", "20m", "FT8");
     let lines = o.tick(1110);
     assert_eq!(lines.len(), 1);
-    // A band change, from the shared library directly (its hook is the engine's).
-    let mut tr = ::osn_outcome::Tracker::new("W9XYZ", "EN52", "nexus/1.2.3");
-    tr.on_band_click(1000, "JA1ZZZ", "17m", "FT8", "needed", "nearRx", None);
-    let qsy: Vec<String> = tr
-        .tick(1900)
-        .iter()
-        .map(|r| serde_json::to_string(r).unwrap())
-        .collect();
-    assert_eq!(qsy.len(), 1);
-    let mut seen = Vec::new();
-    for line in lines.iter().chain(&qsy) {
-        let (kind, want, got) = server.record_keys(line);
-        assert_eq!(got, want, "{kind}: {line}");
-        seen.push(kind);
-    }
-    assert_eq!(seen, ["call", "qsy"]);
+    // The server also takes band-change records (`qsyKeys`); Nexus sends none.
+    let (kind, want, got) = server.record_keys(&lines[0]);
+    assert_eq!(kind, "call");
+    assert_eq!(got, want, "{}", lines[0]);
 }
 
 #[test]
