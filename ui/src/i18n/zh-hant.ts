@@ -11535,7 +11535,7 @@ export const ZH_HANT: PartialCatalog = {
   "osn.consent.scores": "Nexus 還會大約每分鐘傳送一次你的呼號、四位網格定位、波段和模式，以及你的電台正在解碼的呼號和每個呼號的接收強度，用於請求評分。伺服器會將這些內容與每次回覆的副本一起保留八天；此後，只保留與你呼叫過的電台有關的部分，保留時間與該次呼叫的記錄相同。",
   "osn.consent.address": "與任何伺服器一樣，伺服器能看到你的網路位址。",
   "osn.consent.notSent": "不傳送：音訊或你的日誌簿。比賽期間不傳送任何內容。",
-  "osn.consent.stop.step": "如要參與，請勾選此框；不勾選則不傳送任何內容。日後如要停止，請在 設定 ▸ App ▸ Open Spotting Network 中關閉「分享我的呼叫結果」和「顯示評分」。",
+  "osn.consent.stop.step": "如要參與，請勾選此框；不勾選則不傳送任何內容。日後如要停止，請在 設定 ▸ 應用 ▸ Open Spotting Network 中關閉「分享我的呼叫結果」和「顯示評分」。",
   "osn.consent.stop.settings": "如要停止，請關閉下方的兩個開關：「分享我的呼叫結果」和「顯示評分」。只要其中任一開啟，Nexus 就會大約每分鐘請求一次評分；兩者都關閉時，不傳送任何內容。",
   "osn.consent.full": "傳送和保留的全部內容，完整說明：",
   "osn.consent.removal": "如需刪除你的紀錄，請寫信至 hello@openspotting.org 並註明你的呼號。",
