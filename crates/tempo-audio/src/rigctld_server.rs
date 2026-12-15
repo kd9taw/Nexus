@@ -290,7 +290,70 @@ pub trait RigBackend: Send + Sync {
     fn caps(&self) -> Option<crate::baud_ladder::RigCaps> {
         None
     }
+    // ---- program-control reads (the CAT broker's; every default answers as before) ----
+    //
+    // ⛔ READS ONLY. Nothing below sets, keys or tunes: a backend answers from what it already
+    // knows, and `None` is `RPRT -11` (Hamlib's "not available"), never a guess.
+    /// The split as `s` answers it: on/off and the TX VFO. The default is [`Self::split`] and
+    /// [`Self::split_vfo`], the answer every backend has always given; `None` says the backend
+    /// cannot tell right now (`RPRT -11`).
+    fn try_split(&self) -> Option<(bool, String)> {
+        Some((self.split(), self.split_vfo()))
+    }
+    /// The RIT offset in Hz (`j`). The default `None` is not available (`RPRT -11`).
+    fn rit_hz(&self) -> Option<i32> {
+        None
+    }
+    /// The XIT offset in Hz (`z`). The default `None` is not available (`RPRT -11`).
+    fn xit_hz(&self) -> Option<i32> {
+        None
+    }
+    /// One VFO's dial, mode, width, split and satellite flag (`\get_vfo_info VFO`, and the two
+    /// rows of `\get_rig_info`). The default `None` is not available (`RPRT -11`), and so is a VFO
+    /// the backend cannot describe.
+    fn vfo_info(&self, _vfo: &str) -> Option<VfoInfo> {
+        None
+    }
+    /// The VFOs this radio has (`\get_vfo_list`). `None` (the default) is not available.
+    fn vfo_list(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+    /// The VFOs `V` accepts (`V ?`). `None` (the default) keeps `V ?` the write it always was.
+    fn settable_vfos(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+    /// The mode words `M` understands (`M ?`), space-separated in Hamlib's order. `None` (the
+    /// default) keeps `M ?` the write it always was.
+    fn mode_names(&self) -> Option<&'static str> {
+        None
+    }
+    /// The levels [`Self::level`] answers, by Hamlib name, as `l ?` lists them and as the
+    /// `\dump_state` has_get_level mask declares them ([`LEVEL_BITS`] names the bits Nexus knows).
+    /// Empty (the default) keeps the mask `0x0` and `l ?` as it was.
+    fn readable_levels(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
+
+/// One VFO as `\get_vfo_info` reports it ([`RigBackend::vfo_info`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VfoInfo {
+    pub hz: u64,
+    pub mode: String,
+    pub width: u32,
+    pub split: bool,
+    pub sat_mode: bool,
+}
+
+/// The Hamlib level bits ([`RigBackend::readable_levels`]) a backend here may declare, in Hamlib's
+/// bit order, which is the order `l ?` lists them in. From Hamlib 4.6.5's `rig.h`
+/// (`RIG_LEVEL_SWR` is bit 28, `RIG_LEVEL_STRENGTH` 30, `RIG_LEVEL_RFPOWER_METER_WATTS` 39). A
+/// name not here declares nothing.
+pub const LEVEL_BITS: &[(&str, u32)] = &[
+    ("SWR", 28),
+    ("STRENGTH", 30),
+    ("RFPOWER_METER_WATTS", 39),
+];
 
 /// The classic protocol-0 `\dump_state` capability dump. Wide HF–UHF ranges, all
 /// modes, so a NET-rigctl client (WSJT-X) accepts the rig and lets you set any
@@ -898,6 +961,47 @@ pub fn handle_command(line: &str, backend: &dyn RigBackend) -> Handled {
             Handled::Reply(reply)
         }
     }
+}
+
+/// What one request line did ([`handle_line`]).
+pub struct LineOutcome {
+    /// The bytes to write back, for every command on the line in turn.
+    pub reply: String,
+    /// The line asked to quit (`q`): write `reply`, then close.
+    pub close: bool,
+    /// The key state the LAST `T` on the line asked for, for the drop fail-safe.
+    pub ptt_set: Option<bool>,
+}
+
+/// Handle one request line the way rigctld reads it: each command on it in turn, and each in the
+/// extended-response shape when it carries Hamlib's prefix. A line holding one plain command is
+/// [`handle_command`] exactly.
+pub fn handle_line(line: &str, backend: &dyn RigBackend) -> LineOutcome {
+    let (reply, close) = match handle_command(line, backend) {
+        Handled::Reply(r) => (r, false),
+        Handled::Close => (String::new(), true),
+    };
+    LineOutcome {
+        reply,
+        close,
+        ptt_set: parse_ptt_set(line),
+    }
+}
+
+/// CRC-32 (the zlib/IEEE polynomial), the checksum Hamlib puts on `\get_rig_info`'s last line.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
 }
 
 /// Detect a rigctld PTT-set request — `T <n>` in either spelling, via THE canonicaliser
@@ -3055,3 +3159,7 @@ mod browser_smuggling_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "rigctld_server_ext_tests.rs"]
+mod ext_tests;
