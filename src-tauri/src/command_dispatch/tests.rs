@@ -2300,12 +2300,12 @@ fn the_mail_commands_answer_as_they_did_before_the_move() {
 #[test]
 fn the_mail_folder_commands_run_at_the_shack() {
     // Folders, Trash, search and marks act on the shack's mailbox, like every other mail command,
-    // and take exactly what the screen sends.
+    // and take exactly what the screen sends. Empty Trash is the one left out: see below.
     let shack = shack();
     let run = "run".to_string();
     type Row<'a> = (&'a str, &'a [(&'a str, &'a str)], Value);
     let mids = json!(["ABC"]);
-    let commands: [Row; 10] = [
+    let commands: [Row; 9] = [
         ("winlink_folders", &[], json!({})),
         (
             "winlink_move",
@@ -2326,7 +2326,6 @@ fn the_mail_folder_commands_run_at_the_shack() {
             &[("mids", "Vec<String>")],
             json!({ "mids": mids }),
         ),
-        ("winlink_trash_empty", &[], json!({})),
         (
             "winlink_mark",
             &[
@@ -2370,6 +2369,36 @@ fn the_mail_folder_commands_run_at_the_shack() {
         let admission = shack.admit(&controller(), call(id as u64 + 1, cmd, args));
         assert_eq!(kind(&admission), run, "{cmd} at the shack");
     }
+}
+
+#[test]
+fn a_remotes_empty_trash_is_refused_at_both_ends() {
+    // Emptying the whole Trash deletes every message in it for good, so it stays at the shack's own
+    // screen, as a logbook purge and a contest log's clear do. Deleting chosen messages from Trash
+    // for good still runs from afar, as deleting chosen SSTV pictures does.
+    let shack = shack();
+    assert_eq!(
+        class_of("winlink_trash_empty"),
+        Some(Class::RefusedHere),
+        "Empty Trash"
+    );
+    assert_eq!(
+        route("winlink_trash_empty", &json!({})),
+        Route::Refused(Refusal::ShackOnly),
+        "it is never sent"
+    );
+    let admission = shack.admit(&controller(), call(1, "winlink_trash_empty", json!({})));
+    assert_eq!(
+        kind(&admission),
+        refused(Refusal::ShackOnly),
+        "at the shack"
+    );
+    // The control: the same controller is admitted for the chosen-message purge.
+    let control = shack.admit(
+        &controller(),
+        call(2, "winlink_trash_purge", json!({ "mids": ["ABC"] })),
+    );
+    assert_eq!(kind(&control), "run");
 }
 
 #[test]

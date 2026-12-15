@@ -726,7 +726,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("winlink_outbox_cancel",          RunsAtShack, "Takes a message back out of the shack's Winlink outbox."),
     ("winlink_search",                 RunsAtShack, "Searches the shack's Winlink mailbox."),
     ("winlink_session_status",         RunsAtShack, "The shack's Winlink session."),
-    ("winlink_trash_empty",            RunsAtShack, "Empties the shack's Winlink Trash for good."),
+    ("winlink_trash_empty",            RefusedHere, "Empties the shack's Winlink Trash for good; a whole-folder removal stays at the shack."),
     ("winlink_trash_purge",            RunsAtShack, "Deletes messages from the shack's Winlink Trash for good."),
     ("work_spot",                      RunsAtShack, "QSY to a spot with its mode and split; keys nothing."),
     ("work_spot_recall",               RunsAtShack, "Tunes the shack's rig to a saved memory and enters its section; keys nothing, arms nothing."),
