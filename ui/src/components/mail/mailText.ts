@@ -81,3 +81,11 @@ export function addresses(text: string): string[] {
 export function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
+
+// STUBS: the folders step's tests come first.
+export function folderErrorText(why: string): string {
+  return t('mail.action.failed' as never, { why })
+}
+export function sortRows<R>(rows: R[], _key: string, _desc: boolean, _outbound: (r: R) => boolean): R[] {
+  return rows
+}
