@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tempo_app::dto::{
-    WinlinkAttachment, WinlinkFolder, WinlinkMessage, WinlinkRow, WinlinkSession,
+    winlink_attachment_list, WinlinkFolder, WinlinkMessage, WinlinkRow, WinlinkSession,
 };
 use tempo_core::winlink::folders::{self, Folder, FolderError};
 
@@ -128,7 +128,12 @@ fn winlink_row(
         subject: wl_text(&e.subject),
         date: wl_text(&e.date),
         body_len: e.body_len,
-        attachments: e.attachments.iter().map(|a| wl_text(a)).collect(),
+        attachments: e
+            .attachments
+            .iter()
+            .take(tempo_core::winlink::attachments::MAX_ATTACHMENTS)
+            .map(|a| wl_text(a))
+            .collect(),
         blob_len: e.blob_len,
         parsed: e.parsed,
         arrived_unix,
@@ -180,14 +185,8 @@ fn winlink_read_message(root: &Path, mid: &str) -> Result<WinlinkMessage, String
             .map(|(n, v)| (wl_text(n), wl_text(v)))
             .collect(),
         body: wl_text(&msg.body),
-        attachments: msg
-            .attachments
-            .iter()
-            .map(|a| WinlinkAttachment {
-                name: wl_text(&a.name),
-                len: a.data.len(),
-            })
-            .collect(),
+        attachments: winlink_attachment_list(&msg),
+        attachments_total: msg.attachments.len(),
     })
 }
 
@@ -507,7 +506,8 @@ fn winlink_attachments_from(
         .collect()
 }
 
-/// A message's attachments from the mailbox at `root`, under the names a save would give them.
+/// A message's attachments from the mailbox at `root`, under the names the reader shows and a save
+/// writes: the first `MAX_ATTACHMENTS` of them, as the reader lists.
 fn winlink_message_files(root: &Path, mid: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mid = winlink_mid_bytes(mid)?;
     let blob = tempo_core::winlink::mailbox::open(root)
@@ -520,7 +520,7 @@ fn winlink_message_files(root: &Path, mid: &str) -> Result<Vec<(String, Vec<u8>)
     Ok(names
         .into_iter()
         .zip(msg.attachments)
-        .map(|(n, a)| (n, a.data))
+        .map(|(n, a)| (n.name, a.data))
         .collect())
 }
 
@@ -540,13 +540,16 @@ fn winlink_attachments_in(root: &Path, mid: &str) -> Result<Vec<MailFile>, Strin
         .collect())
 }
 
-/// What a save did: the folder, the names written, and the names already there and left alone.
+/// What a save did: the folder, the names written, the names already there and left alone, and the
+/// names that could not be written with the reason for the first.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WinlinkSaved {
     pub dir: String,
     pub saved: Vec<String>,
     pub exists: Vec<String>,
+    pub failed: Vec<String>,
+    pub why: Option<String>,
 }
 
 /// The attachments a save writes, under the names it writes them as: one (`index`) or all.
@@ -630,6 +633,8 @@ fn winlink_save_into(
         dir: dir.display().to_string(),
         saved: done.saved,
         exists: done.exists,
+        failed: done.failed,
+        why: done.why,
     })
 }
 

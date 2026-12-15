@@ -726,6 +726,103 @@ fn a_save_writes_cleaned_names_one_or_all_and_only_inside_the_chosen_folder() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// The name on the screen is the name on the disk, and the program line is judged on that name.
+#[test]
+fn the_reader_shows_and_judges_the_name_a_save_writes() {
+    let root = attach_root("shown");
+    let cut = format!("{}.exe{}", "a".repeat(116), "b".repeat(60));
+    receive_files(
+        &root,
+        b"NAMES",
+        &[
+            b"run.e\x01xe",
+            "photo\u{202e}gpj.exe".as_bytes(),
+            cut.as_bytes(),
+            b"../notes.txt",
+            b"notes.txt",
+            "COM\u{b9}".as_bytes(),
+        ],
+    );
+    let shown = super::winlink_read_message(&root, "NAMES").unwrap();
+    assert_eq!(shown.attachments_total, 6);
+    let saved = super::winlink_save_files(&root, "NAMES", None).unwrap();
+    let on_disk: Vec<&str> = saved.iter().map(|(n, _)| n.as_str()).collect();
+    let on_screen: Vec<&str> = shown.attachments.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(on_screen, on_disk);
+    assert_eq!(on_screen[..2], ["run.exe", "photogpj.exe"]);
+    assert_eq!(on_screen[3..], ["notes.txt", "notes-5.txt", "_COM\u{b9}"]);
+    let programs: Vec<bool> = shown.attachments.iter().map(|a| a.program).collect();
+    assert_eq!(programs, [true, true, false, false, false, false]);
+    assert!(!on_screen[2].ends_with(".exe"), "{}", on_screen[2]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_message_packed_with_attachments_lists_and_saves_only_the_first_of_them() {
+    use tempo_core::winlink::attachments::MAX_ATTACHMENTS;
+    let root = attach_root("flood");
+    let names = vec![&b"a.txt"[..]; MAX_ATTACHMENTS + 50];
+    receive_files(&root, b"FLOOD", &names);
+    let shown = super::winlink_read_message(&root, "FLOOD").unwrap();
+    assert_eq!(shown.attachments.len(), MAX_ATTACHMENTS);
+    assert_eq!(shown.attachments_total, MAX_ATTACHMENTS + 50);
+    let saved = super::winlink_save_files(&root, "FLOOD", None).unwrap();
+    assert_eq!(saved.len(), MAX_ATTACHMENTS);
+    assert!(super::winlink_save_files(&root, "FLOOD", Some(MAX_ATTACHMENTS)).is_err());
+    let rows = super::winlink_folder_list_in(&root, "inbox").unwrap();
+    assert_eq!(rows[0].attachments.len(), MAX_ATTACHMENTS);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// One file that cannot be written is named, and the files that were saved are too. Here a folder
+/// already stands under the name, which no file can replace.
+#[test]
+fn a_save_that_fails_part_way_says_which_files_were_saved() {
+    let dir = attach_root("part");
+    std::fs::create_dir_all(dir.join("b.txt")).unwrap();
+    let files: Vec<(String, Vec<u8>)> = ["a.txt", "b.txt", "c.txt"]
+        .map(|n| (n.to_string(), n.as_bytes().to_vec()))
+        .to_vec();
+    let names: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
+    let done = super::winlink_save_into(&dir, &files, Some(&names)).unwrap();
+    assert_eq!(done.saved, ["a.txt", "c.txt"]);
+    assert_eq!(done.failed, ["b.txt"]);
+    assert!(done.why.is_some());
+    assert_eq!(files_under(&dir).len(), 2, "no part of b.txt is left");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A replace writes only into the folder the last save of THIS message went to. Any other message is
+/// refused before its attachments are read, and nothing in that folder changes.
+#[test]
+fn a_replace_is_refused_for_any_message_but_the_last_one_saved() {
+    let root = super::winlink_dir();
+    receive_files(&root, b"LAST1", &[b"a.txt"]);
+    receive_files(&root, b"OTHER1", &[b"a.txt"]);
+    let dir = attach_root("replace-check");
+    std::fs::write(dir.join("a.txt"), b"mine").unwrap();
+    let slot = || {
+        super::WINLINK_SAVE_DIR
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    };
+    let replace = |mid: &str| {
+        super::winlink_attachment_replace("inbox".into(), mid.into(), vec!["a.txt".into()])
+    };
+
+    *slot() = None;
+    assert_eq!(replace("LAST1"), Err("pick a folder first".to_string()));
+    *slot() = Some(("LAST1".into(), dir.clone()));
+    assert_eq!(replace("OTHER1"), Err("pick a folder first".to_string()));
+    assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"mine");
+
+    // Control: the message that was saved does replace, so the refusals above are the check's.
+    assert_eq!(replace("LAST1").unwrap().saved, ["a.txt"]);
+    assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"payload 0");
+    *slot() = None;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Nothing the Mail screen saves is opened or run: the attachment commands reach no opener, no
 /// shell and no process. Control: the same scan finds the opener in `reveal_in_downloads`.
 #[test]

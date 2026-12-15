@@ -17,7 +17,8 @@
 //! **Size.** The server's limit on a message is reported as [`REPORTED_SERVER_LIMIT`] bytes and has
 //! not been measured. Until it is, [`MEASURED_SERVER_LIMIT`] is `None` and nothing is refused for
 //! size here (the screen warns at the reported figure); once a live capture measures it, a message
-//! over it is refused with [`ComposeError::TooLarge`] rather than queued to be turned away.
+//! over it is refused with [`ComposeError::TooLarge`] rather than queued to be turned away. Files
+//! over [`MAX_FILES_BYTES`] together are refused whatever the server's limit is.
 //!
 //! Forms are not composed here.
 //!
@@ -39,6 +40,17 @@ pub const REPORTED_SERVER_LIMIT: usize = 120_000;
 /// The server's limit once a live capture has measured it. `None` until then, and while it is
 /// `None` no message is refused for its size.
 pub const MEASURED_SERVER_LIMIT: Option<usize> = None;
+
+/// The most bytes the files on one message may come to, together.
+///
+/// Nexus itself accepts no message over [`MAX_PROPOSAL_U_SIZE`](super::b2f::MAX_PROPOSAL_U_SIZE)
+/// (8 MiB before compression), so files past that could never reach another Nexus station, and every
+/// session would read and compress them again for nothing. This is that limit in a round figure the
+/// screen can state, leaving about 388 kB for the text, the headers and the file names. The limit
+/// before compression is the one used because the size after it is not known until the file has been
+/// read, and because an original photo of several megabytes must still be taken in to be made smaller.
+pub const MAX_FILES_BYTES: usize = 8_000_000;
+const _: () = assert!(MAX_FILES_BYTES < super::b2f::MAX_PROPOSAL_U_SIZE as usize);
 
 /// What the operator typed. The sender is the account the session will log in with.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -82,6 +94,8 @@ pub enum ComposeError {
     AttachmentName,
     /// The whole message is over the server's measured limit.
     TooLarge,
+    /// The files come to more than [`MAX_FILES_BYTES`].
+    FilesTooLarge,
 }
 
 impl ComposeError {
@@ -98,12 +112,13 @@ impl ComposeError {
             ComposeError::BodyNotAscii => "bodyNotAscii",
             ComposeError::AttachmentName => "attachmentName",
             ComposeError::TooLarge => "tooLarge",
+            ComposeError::FilesTooLarge => "filesTooLarge",
         }
     }
 }
 
 /// Every [`ComposeError::token`], so the UI's table can be checked against them.
-pub const COMPOSE_ERROR_TOKENS: [&str; 10] = [
+pub const COMPOSE_ERROR_TOKENS: [&str; 11] = [
     "badFrom",
     "noRecipient",
     "badAddress",
@@ -114,6 +129,7 @@ pub const COMPOSE_ERROR_TOKENS: [&str; 10] = [
     "bodyNotAscii",
     "attachmentName",
     "tooLarge",
+    "filesTooLarge",
 ];
 
 /// A callsign or tactical address: letters, digits, `-` and `/`, starting with a letter or digit.
@@ -234,6 +250,15 @@ pub fn build(draft: &Draft, mid: Vec<u8>, now_unix: i64) -> Result<Message, Comp
         .all(|a| attachment_name_ok(&a.name))
     {
         return Err(ComposeError::AttachmentName);
+    }
+    if draft
+        .attachments
+        .iter()
+        .map(|a| a.data.len())
+        .sum::<usize>()
+        > MAX_FILES_BYTES
+    {
+        return Err(ComposeError::FilesTooLarge);
     }
     let body = draft
         .body
@@ -471,6 +496,7 @@ mod tests {
             "a\\b.txt",
             "CON",
             "nul.txt",
+            "CONIN$",
             "x\n.txt",
             "caf\u{e9}.jpg",
             "trailing.",
@@ -491,6 +517,24 @@ mod tests {
             ..draft()
         };
         assert!(build(&d, b"M".to_vec(), 0).is_ok());
+    }
+
+    #[test]
+    fn files_over_the_ceiling_together_are_refused_and_at_it_they_fit_what_nexus_accepts() {
+        let with = |len: usize| Draft {
+            attachments: vec![
+                file("a.bin", &vec![7u8; MAX_FILES_BYTES / 2]),
+                file("b.bin", &vec![7u8; len - MAX_FILES_BYTES / 2]),
+            ],
+            ..draft()
+        };
+        let msg = build(&with(MAX_FILES_BYTES), b"M".to_vec(), 0).unwrap();
+        let wire = assemble_b2(&msg).unwrap().len();
+        assert!(wire < crate::winlink::b2f::MAX_PROPOSAL_U_SIZE as usize);
+        assert_eq!(
+            build(&with(MAX_FILES_BYTES + 1), b"M".to_vec(), 0),
+            Err(ComposeError::FilesTooLarge)
+        );
     }
 
     #[test]

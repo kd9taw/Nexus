@@ -5936,10 +5936,13 @@ pub struct WinlinkFolder {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WinlinkAttachment {
-    /// The filename from the `File:` header.
+    /// The name a save writes it under (`tempo_core::winlink::attachments::save_names`), not the one
+    /// in the `File:` header: what the operator reads is what they get.
     pub name: String,
     /// The payload's length in bytes.
     pub len: usize,
+    /// Its type can run a program when opened, judged where the name is decided.
+    pub program: bool,
 }
 
 /// One message, parsed for display.
@@ -5952,8 +5955,27 @@ pub struct WinlinkMessage {
     pub headers: Vec<(String, String)>,
     /// The readable body. Always plain text on the wire; lossily decoded for display.
     pub body: String,
-    /// The attachments, names and sizes only.
+    /// The attachments, names and sizes only: the ones a save would write, so at most
+    /// `tempo_core::winlink::attachments::MAX_ATTACHMENTS`.
     pub attachments: Vec<WinlinkAttachment>,
+    /// How many the message holds, which is more than are listed when it is past that limit.
+    pub attachments_total: usize,
+}
+
+/// A message's attachments as the reader lists them: each one's name is the one a save uses.
+pub fn winlink_attachment_list(
+    msg: &tempo_core::winlink::message::Message,
+) -> Vec<WinlinkAttachment> {
+    let raw: Vec<&[u8]> = msg.attachments.iter().map(|a| &a.name[..]).collect();
+    tempo_core::winlink::attachments::save_names(&raw)
+        .into_iter()
+        .zip(&msg.attachments)
+        .map(|(n, a)| WinlinkAttachment {
+            name: n.name,
+            len: a.data.len(),
+            program: n.program,
+        })
+        .collect()
 }
 
 /// Live state of the Winlink session, for the status chip.

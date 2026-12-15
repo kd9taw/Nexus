@@ -27,7 +27,9 @@
 //
 // ATTACHMENTS. A picked file is read into the draft here, so it survives a tier flip like the text. A
 // picture's shrink offers arrive later and attach to the file by its id; only a click on one swaps the
-// bytes. Forward reads the message's attachments from the backend into a new draft. Save hands the
+// bytes. A read belongs to the draft it was picked for: one that ends after another message was started
+// is dropped, and Queue waits while one is running. A file is turned away by its size before it is read.
+// Forward reads the message's attachments from the backend into a new draft. Save hands the
 // backend an index (or all) and the folder dialog is the backend's: no path ever comes from this side.
 // A name already in the folder is replaced only after a second question.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
@@ -65,7 +67,7 @@ import { t } from '../i18n'
 import type { WinlinkFolder, WinlinkMessage, WinlinkRow, WinlinkSession } from '../types'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { useRegionCols } from '../useRegionCols'
-import { base64Len, isPicture, readFile, shrinkOffers, type ShrinkOffer } from './mail/attachFiles'
+import { base64Len, base64ToBytes, hasLocation, isPicture, readFile, shrinkOffers, type ShrinkOffer } from './mail/attachFiles'
 import { MailAccountPane } from './mail/MailAccountPane'
 import { MailCompose } from './mail/MailCompose'
 import { MailFoldersPane, type Naming } from './mail/MailFoldersPane'
@@ -81,6 +83,8 @@ import {
   folderErrorText,
   folderLabel,
   isUserFolder,
+  MAX_FILES_BYTES,
+  MAX_FILES_MB,
   OUTBOUND,
   outcomeText,
   RADIO_WARN_KB,
@@ -129,7 +133,11 @@ export function MailView() {
   const [composing, setComposing] = useState(false)
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
   const [composeError, setComposeError] = useState<string | null>(null)
-  const [attachError, setAttachError] = useState<string | null>(null)
+  const [attachErrors, setAttachErrors] = useState<string[]>([])
+  /** Counts the drafts started, so what was begun for one draft can tell it is still the open one. */
+  const openDraft = useRef(0)
+  const [reading, setReading] = useState(false)
+  const [queueing, setQueueing] = useState(false)
   const [radioWarn, setRadioWarn] = useState(() => durableGet(RADIO_WARN_KEY) ?? String(RADIO_WARN_KB))
   const radioWarnKb = Number(radioWarn) > 0 ? Number(radioWarn) : RADIO_WARN_KB
   const nextFileId = useRef(0)
@@ -479,16 +487,21 @@ export function MailView() {
   }
 
   const startCompose = (seed: Draft = EMPTY_DRAFT) => {
+    openDraft.current += 1
+    setReading(false)
     setDraft(seed)
     setComposing(true)
     setComposeError(null)
-    setAttachError(null)
+    setAttachErrors([])
     setQueuedNote(false)
     showMessagePane()
   }
 
   const queue = async () => {
+    if (reading || queueing) return
+    const mine = openDraft.current
     setComposeError(null)
+    setQueueing(true)
     try {
       await winlinkCompose({
         callsign,
@@ -499,12 +512,16 @@ export function MailView() {
         attachments:
           draft.attachments.length > 0 ? draft.attachments.map(({ name, data }) => ({ name, data })) : undefined,
       })
-      setComposing(false)
-      setDraft(EMPTY_DRAFT)
-      setQueuedNote(true)
+      if (openDraft.current === mine) {
+        setComposing(false)
+        setDraft(EMPTY_DRAFT)
+        setQueuedNote(true)
+      }
       if (folder === 'outbox') void loadFolder('outbox')
     } catch (e) {
       setComposeError(composeErrorText(errorText(e)))
+    } finally {
+      setQueueing(false)
     }
   }
 
@@ -526,6 +543,7 @@ export function MailView() {
     const header = (name: string) =>
       message.headers.find(([n]) => n.toLowerCase() === name)?.[1] ?? ''
     const subject = header('subject')
+    const mine = openDraft.current
     let files: { name: string; data: string }[]
     try {
       files = await winlinkAttachments(openFolder, message.mid)
@@ -533,27 +551,55 @@ export function MailView() {
       setReaderError(errorText(e))
       return
     }
+    // A message started while the files were being read is not replaced by this one.
+    if (openDraft.current !== mine) return
     startCompose({
       ...EMPTY_DRAFT,
       // On the wire and ASCII-only, as a reply's `Re:`. The original's headers and text follow.
       subject: /^fw:/i.test(subject) ? subject : `Fw: ${subject}`,
       body: `\n\n${message.headers.map(([n, v]) => `${n}: ${v}`).join('\n')}\n\n${message.body}`,
-      attachments: files.map((f) => ({ id: ++nextFileId.current, name: f.name, data: f.data, size: base64Len(f.data) })),
+      attachments: files.map((f) => ({
+        id: ++nextFileId.current,
+        name: f.name,
+        data: f.data,
+        size: base64Len(f.data),
+        location: hasLocation(base64ToBytes(f.data)),
+      })),
     })
+    if (message.attachmentsTotal > files.length) {
+      setAttachErrors([t('mail.reader.tooMany', { total: message.attachmentsTotal, shown: files.length })])
+    }
   }
 
   const addFiles = async (files: File[]) => {
-    setAttachError(null)
+    const mine = openDraft.current
+    // By size alone, before anything is read: a file that does not fit never reaches memory.
+    let room = MAX_FILES_BYTES - draft.attachments.reduce((sum, f) => sum + f.size, 0)
+    const fit: File[] = []
+    const tooBig: string[] = []
     for (const file of files) {
-      const id = ++nextFileId.current
-      let data: string
-      try {
-        data = await readFile(file)
-      } catch (e) {
-        setAttachError(t('mail.attach.readFailed', { name: file.name, why: errorText(e) }))
+      if (file.size > room) {
+        tooBig.push(file.name)
         continue
       }
-      setDraft((d) => ({ ...d, attachments: [...d.attachments, { id, name: file.name, data, size: file.size }] }))
+      room -= file.size
+      fit.push(file)
+    }
+    setAttachErrors(
+      tooBig.length > 0 ? [t('mail.attach.tooBig', { names: tooBig.join(', '), limit: MAX_FILES_MB })] : [],
+    )
+    if (fit.length === 0) return
+    setReading(true)
+    for (const file of fit) {
+      const id = ++nextFileId.current
+      const read = await readFile(file).catch((e: unknown) => ({ why: errorText(e) }))
+      if (openDraft.current !== mine) return
+      if ('why' in read) {
+        const line = t('mail.attach.readFailed', { name: file.name, why: read.why })
+        setAttachErrors((now) => [...now, line])
+        continue
+      }
+      setDraft((d) => ({ ...d, attachments: [...d.attachments, { id, name: file.name, size: file.size, ...read }] }))
       if (isPicture(file)) {
         void shrinkOffers(file).then(
           (offers) => {
@@ -564,6 +610,7 @@ export function MailView() {
         )
       }
     }
+    setReading(false)
   }
 
   /** The operator's click on an offer: the picture becomes that JPEG, at the size the offer stated. */
@@ -591,19 +638,36 @@ export function MailView() {
     try {
       const first = await winlinkAttachmentSave(where, mid, index)
       if (!first) return
-      let saved = first.saved.length
+      const saved = [...first.saved]
+      const failed = [...first.failed]
+      let why = first.why
       let kept = 0
       if (first.exists.length > 0) {
         const count = first.exists.length
         const body = t('mail.confirm.replace.body', { count, names: first.exists.join(', ') })
         if (await ask(t('mail.confirm.replace.title'), body, t('mail.confirm.replace.yes'))) {
-          saved += (await winlinkAttachmentReplace(where, mid, first.exists)).saved.length
+          // A replace that fails outright still leaves the files the first step saved to be named.
+          const again = await winlinkAttachmentReplace(where, mid, first.exists).catch((e: unknown) => ({
+            saved: [],
+            failed: first.exists,
+            why: errorText(e),
+          }))
+          saved.push(...again.saved)
+          failed.push(...again.failed)
+          why ??= again.why
         } else {
           kept = count
         }
       }
       setSaveNotes([
-        ...(saved > 0 ? [t('mail.reader.saved', { count: saved, dir: first.dir })] : []),
+        ...(failed.length > 0 ? [t('mail.reader.notSaved', { names: failed.join(', '), why: why ?? '' })] : []),
+        ...(saved.length > 0
+          ? [
+              failed.length > 0
+                ? t('mail.reader.savedNames', { names: saved.join(', '), dir: first.dir })
+                : t('mail.reader.saved', { count: saved.length, dir: first.dir }),
+            ]
+          : []),
         ...(kept > 0 ? [t('mail.reader.kept', { count: kept })] : []),
       ])
     } catch (e) {
@@ -749,7 +813,9 @@ export function MailView() {
           onAddFiles={(files) => void addFiles(files)}
           onRemoveFile={removeFile}
           onShrink={shrink}
-          attachError={attachError}
+          attachErrors={attachErrors}
+          reading={reading}
+          queueing={queueing}
           radioWarn={radioWarn}
           radioWarnKb={radioWarnKb}
           onRadioWarn={changeRadioWarn}

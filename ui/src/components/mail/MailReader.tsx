@@ -2,7 +2,8 @@
 // with Save and Save all, Reply (Inbox), Forward and Take back (Outbox).
 //
 // Saving writes into a folder the operator picks in the system's dialog and nothing more: Nexus never
-// opens or runs an attachment, and a program file gets a line saying so.
+// opens or runs an attachment, and a file that can run a program gets a line saying so. Each name here
+// is the one the save writes, and the backend judged it: nothing about a name is decided on this side.
 //
 // It holds no state: MailView owns the message, the save notes and every handler.
 //
@@ -10,7 +11,7 @@
 // of a message and its text are the message's own words.
 import { t } from '../../i18n'
 import type { WinlinkMessage } from '../../types'
-import { isProgramFile, type Folder } from './mailText'
+import type { Folder } from './mailText'
 
 export function MailReader({
   folder,
@@ -89,11 +90,16 @@ export function MailReader({
               >
                 {t('mail.reader.save')}
               </button>
-              {isProgramFile(a.name) && (
+              {a.program && (
                 <p className="mail-note mail-note-warn">{t('mail.reader.programWarning', { name: a.name })}</p>
               )}
             </div>
           ))}
+          {message.attachmentsTotal > message.attachments.length && (
+            <p className="mail-note mail-note-warn mail-session-state">
+              {t('mail.reader.tooMany', { total: message.attachmentsTotal, shown: message.attachments.length })}
+            </p>
+          )}
           {message.attachments.length > 0 && (
             <div className="mail-actions">
               <button type="button" className="settings-test-btn" onClick={() => onSave(null)}>

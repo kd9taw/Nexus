@@ -5,14 +5,21 @@
 //!
 //! - no path parts: only what follows the last `/` or `\` is kept, so `../../x` and `C:\x` are `x`;
 //! - no control characters, and none of the characters Windows refuses in a name (`<>:"|?*`);
+//! - no characters that turn the reading direction or show as nothing, so the name on the screen
+//!   reads as the name it is;
 //! - no leading dots (a `..` is nothing at all) and no trailing dots or spaces, which Windows drops;
-//! - no reserved device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`, `LPT0`-`LPT9`, with or
-//!   without an extension, in any case), which gets a `_` in front;
-//! - at most [`MAX_NAME`] bytes, keeping the extension;
+//! - no reserved device name (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, and `COM` or `LPT`
+//!   with a digit or a superscript 1, 2 or 3, with or without an extension, in any case), which gets
+//!   a `_` in front;
+//! - at most [`MAX_NAME`] bytes, keeping the extension, and never gaining one from the cut;
 //! - and when nothing is left, `attachment-<n>`.
 //!
 //! Two attachments of one message that clean to the same name are told apart (`a-2.txt`), so one
 //! save never writes over its own first file.
+//!
+//! **[`save_names`] is the one place that decides a name.** The screen shows what it gives, the save
+//! writes what it gives, and whether a file can run a program when opened ([`SaveName::program`]) is
+//! judged here on that same name. It stops at [`MAX_ATTACHMENTS`], so nothing lists or saves more.
 //!
 //! **Nothing is written outside the chosen folder.** [`save_into`] refuses a name that is not
 //! already clean, joins it to the folder, and checks the result's parent is the folder. A new file
@@ -24,17 +31,140 @@
 //! **Nothing here opens or runs what it saved**, and a saved file gets the ordinary permissions a
 //! new file gets: never an executable bit.
 
+use std::collections::HashSet;
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::Path;
 
 /// The longest name a save writes, in bytes.
 pub const MAX_NAME: usize = 120;
 
+/// The most attachments of one message that are named, and so listed, saved or forwarded. A sender
+/// can pack hundreds of thousands of empty ones into a message small enough to accept; a real one
+/// has a handful.
+pub const MAX_ATTACHMENTS: usize = 100;
+
 /// The longest extension kept whole when a long name is cut, in bytes (with its dot).
 const MAX_EXT: usize = 16;
 
 /// Characters Windows refuses in a file name, beyond the control characters.
 const REFUSED: &[char] = &['<', '>', ':', '"', '|', '?', '*'];
+
+/// File types that can run a program when opened, lower case: programs and scripts, shortcuts,
+/// installers, disk images, and documents that carry macros.
+const PROGRAM_TYPES: &[&str] = &[
+    // Windows programs, scripts and settings files.
+    "exe",
+    "com",
+    "bat",
+    "cmd",
+    "scr",
+    "pif",
+    "cpl",
+    "hta",
+    "reg",
+    "inf",
+    "ps1",
+    "psm1",
+    "vb",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "wsc",
+    "sct",
+    "msc",
+    "chm",
+    "jar",
+    "jnlp",
+    "gadget",
+    "xll",
+    // Windows shortcuts.
+    "lnk",
+    "url",
+    "scf",
+    "appref-ms",
+    "library-ms",
+    "search-ms",
+    "settingcontent-ms",
+    // Windows installers.
+    "msi",
+    "msp",
+    "mst",
+    "msix",
+    "msixbundle",
+    "appx",
+    "appxbundle",
+    "appinstaller",
+    // macOS and Linux.
+    "sh",
+    "bash",
+    "zsh",
+    "csh",
+    "ksh",
+    "fish",
+    "command",
+    "tool",
+    "app",
+    "workflow",
+    "scpt",
+    "applescript",
+    "terminal",
+    "webloc",
+    "pkg",
+    "mpkg",
+    "deb",
+    "rpm",
+    "appimage",
+    "run",
+    "apk",
+    "desktop",
+    "py",
+    "pyw",
+    "pl",
+    "rb",
+    // Disk images, which open as a folder of files that carry no warning of their own.
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
+    "dmg",
+    // Office documents with macros.
+    "docm",
+    "dotm",
+    "xlsm",
+    "xltm",
+    "xlsb",
+    "xlam",
+    "pptm",
+    "potm",
+    "ppsm",
+    "ppam",
+    "sldm",
+];
+
+/// Whether a file of this name can run a program when opened, by its type.
+fn is_program(name: &str) -> bool {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => {
+            let ext = name[dot + 1..].to_ascii_lowercase();
+            PROGRAM_TYPES.contains(&ext.as_str())
+        }
+        _ => false,
+    }
+}
+
+/// A character that changes the reading direction or takes no room on the screen. Kept in a name, it
+/// makes `photo<U+202E>gpj.exe` read as `photoexe.jpg`.
+fn is_unseen(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+        | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+}
 
 /// The cleaned file name for one attachment's raw name.
 pub fn clean_name(raw: &[u8]) -> String {
@@ -43,24 +173,29 @@ pub fn clean_name(raw: &[u8]) -> String {
 
 /// [`clean_name`], with `n` in the name used when nothing is left.
 fn clean_at(raw: &[u8], n: usize) -> String {
+    let name = fit(&clean_whole(raw), MAX_NAME);
+    if name.is_empty() {
+        format!("attachment-{n}")
+    } else {
+        name
+    }
+}
+
+/// The cleaned name before it is cut to length. Empty when nothing is left.
+fn clean_whole(raw: &[u8]) -> String {
     let text = String::from_utf8_lossy(raw);
     // Only the last path part: nothing before a separator can name a folder.
     let last = text.rsplit(['/', '\\']).next().unwrap_or("");
     let kept: String = last
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !is_unseen(*c))
         .map(|c| if REFUSED.contains(&c) { '_' } else { c })
         .collect();
     let mut name = trim_ends(&kept).to_string();
     if is_reserved(&name) {
         name.insert(0, '_');
     }
-    let name = fit(&name, MAX_NAME);
-    if name.is_empty() {
-        format!("attachment-{n}")
-    } else {
-        name
-    }
+    name
 }
 
 /// No leading dots or spaces (a hidden file, or `..`), no trailing ones (Windows drops them).
@@ -74,13 +209,17 @@ fn is_reserved(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ');
     let upper = stem.to_ascii_uppercase();
     match upper.as_str() {
-        "CON" | "PRN" | "AUX" | "NUL" => true,
-        _ => {
-            let b = upper.as_bytes();
-            b.len() == 4
-                && (upper.starts_with("COM") || upper.starts_with("LPT"))
-                && b[3].is_ascii_digit()
-        }
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
+        _ => upper
+            .strip_prefix("COM")
+            .or_else(|| upper.strip_prefix("LPT"))
+            .is_some_and(|port| {
+                let mut port = port.chars();
+                matches!(
+                    (port.next(), port.next()),
+                    (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+                )
+            }),
     }
 }
 
@@ -93,7 +232,8 @@ fn split_ext(name: &str) -> (&str, &str) {
 }
 
 /// `name` cut to at most `max` bytes on a character boundary, keeping its extension, and with no
-/// trailing dot or space left by the cut.
+/// trailing dot or space left by the cut. A name with no extension to keep is not given one by the
+/// cut: the dot that would start it becomes a `_`.
 fn fit(name: &str, max: usize) -> String {
     if name.len() <= max {
         return name.to_string();
@@ -104,7 +244,14 @@ fn fit(name: &str, max: usize) -> String {
     while !stem.is_char_boundary(cut) {
         cut -= 1;
     }
-    let stem = stem[..cut].trim_end_matches(['.', ' ']);
+    let mut stem = stem[..cut].trim_end_matches(['.', ' ']).to_string();
+    if ext.is_empty() {
+        let made = split_ext(&stem).1.len();
+        if made > 0 {
+            let dot = stem.len() - made;
+            stem.replace_range(dot..=dot, "_");
+        }
+    }
     if stem.is_empty() {
         String::new()
     } else {
@@ -112,49 +259,88 @@ fn fit(name: &str, max: usize) -> String {
     }
 }
 
-/// The cleaned names of a message's attachments, in order, none the same as another. A name that
-/// cleans to one already taken (in any case, as Windows compares them) gets `-<its position>`.
-pub fn save_names(raw: &[&[u8]]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::with_capacity(raw.len());
-    let taken = |out: &[String], name: &str| out.iter().any(|o| o.eq_ignore_ascii_case(name));
+/// The name one attachment is shown and saved under, and what opening it could do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveName {
+    /// The file name.
+    pub name: String,
+    /// Its type can run a program when opened. Judged on the sender's whole name as well as on the
+    /// name after the cut, so a cut cannot hide a type either.
+    pub program: bool,
+}
+
+/// The names of a message's attachments, in order, none the same as another: the first
+/// [`MAX_ATTACHMENTS`] of them, and no more. A name that cleans to one already taken (in any case,
+/// as Windows compares them) gets `-<its position>`.
+pub fn save_names(raw: &[&[u8]]) -> Vec<SaveName> {
+    let raw = &raw[..raw.len().min(MAX_ATTACHMENTS)];
+    let mut taken: HashSet<String> = HashSet::with_capacity(raw.len());
+    let mut out = Vec::with_capacity(raw.len());
     for (i, r) in raw.iter().enumerate() {
-        let name = clean_at(r, i + 1);
-        if !taken(&out, &name) {
-            out.push(name);
-            continue;
-        }
-        let mut k = i + 1;
-        let unique = loop {
-            let (stem, ext) = split_ext(&name);
-            let suffix = format!("-{k}");
-            let stem = fit(stem, MAX_NAME.saturating_sub(ext.len() + suffix.len()));
-            let next = format!("{stem}{suffix}{ext}");
-            if !taken(&out, &next) {
-                break next;
-            }
-            k += raw.len();
-        };
-        out.push(unique);
+        let name = unique_name(clean_at(r, i + 1), i + 1, raw.len(), &taken);
+        taken.insert(name.to_ascii_lowercase());
+        let program = is_program(&clean_whole(r)) || is_program(&name);
+        out.push(SaveName { name, program });
     }
     out
 }
 
-/// What one save did: the names written, and the names left alone because a file of that name was
-/// already in the folder.
+/// `name`, or when it is taken, `name` with `-<k>` before its extension, `k` going up by `step`.
+fn unique_name(name: String, mut k: usize, step: usize, taken: &HashSet<String>) -> String {
+    if !taken.contains(&name.to_ascii_lowercase()) {
+        return name;
+    }
+    let (stem, ext) = split_ext(&name);
+    loop {
+        let suffix = format!("-{k}");
+        let room = MAX_NAME.saturating_sub(ext.len() + suffix.len());
+        let next = format!("{}{suffix}{ext}", fit(stem, room));
+        if !taken.contains(&next.to_ascii_lowercase()) {
+            return next;
+        }
+        k += step;
+    }
+}
+
+/// What one save did with each name: written, left alone because a file of that name was already in
+/// the folder, or failed.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Saved {
     /// Written.
     pub saved: Vec<String>,
     /// Already there, and not written.
     pub exists: Vec<String>,
+    /// Not written, because the disk or the system refused. Nothing of these files is left behind.
+    pub failed: Vec<String>,
+    /// Why the first of `failed` failed, in the system's words.
+    pub why: Option<String>,
 }
 
 /// Writes each `(name, bytes)` into `dir`. Without `replace`, a name already in `dir` is listed in
 /// [`Saved::exists`] and not written; with it, the file of that name is replaced.
 ///
+/// One file that cannot be written does not stop the others: it is listed in [`Saved::failed`], and
+/// the part of it that was written is removed.
+///
 /// Each name must already be clean ([`clean_name`] gives it back unchanged); anything else is
 /// refused with [`io::ErrorKind::InvalidInput`] before a path is built.
 pub fn save_into(dir: &Path, files: &[(String, &[u8])], replace: bool) -> io::Result<Saved> {
+    save_with(dir, files, replace, &|f, data| {
+        f.write_all(data)?;
+        f.sync_all()
+    })
+}
+
+/// Puts one file's bytes on the disk.
+type WriteAll<'a> = &'a dyn Fn(&mut File, &[u8]) -> io::Result<()>;
+
+/// [`save_into`] with its write in hand, so a test can make one fail part way.
+fn save_with(
+    dir: &Path,
+    files: &[(String, &[u8])],
+    replace: bool,
+    write: WriteAll,
+) -> io::Result<Saved> {
     for (name, _) in files {
         if name.is_empty() || clean_name(name.as_bytes()) != *name {
             return Err(io::Error::new(
@@ -173,56 +359,63 @@ pub fn save_into(dir: &Path, files: &[(String, &[u8])], replace: bool) -> io::Re
                 format!("{name:?} would leave the folder"),
             ));
         }
-        if replace {
-            replace_file(dir, name, data)?;
-            out.saved.push(name.clone());
-            continue;
-        }
-        // `create_new` fails on anything already under the name, a link included, without
-        // following it.
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(mut f) => {
-                f.write_all(data)?;
-                f.sync_all()?;
-                out.saved.push(name.clone());
+        let done = if replace {
+            replace_file(dir, name, data, write)
+        } else {
+            new_file(&path, data, write)
+        };
+        match done {
+            Ok(()) => out.saved.push(name.clone()),
+            Err(e) if !replace && e.kind() == io::ErrorKind::AlreadyExists => {
+                out.exists.push(name.clone());
             }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => out.exists.push(name.clone()),
-            Err(e) => return Err(e),
+            Err(e) => {
+                out.failed.push(name.clone());
+                out.why.get_or_insert_with(|| e.to_string());
+            }
         }
     }
     Ok(out)
 }
 
+/// Opens a file that must not be there yet. `create_new` fails on anything already under the name, a
+/// link included, without following it.
+fn create_new(path: &Path) -> io::Result<File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+}
+
+/// Writes a new file, and removes it again if the write fails part way.
+fn new_file(path: &Path, data: &[u8], write: WriteAll) -> io::Result<()> {
+    let mut f = create_new(path)?;
+    let written = write(&mut f, data);
+    drop(f);
+    if written.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    written
+}
+
 /// Writes a fresh file beside `name` and renames it over the name, so a link there is replaced,
 /// never written through.
-fn replace_file(dir: &Path, name: &str, data: &[u8]) -> io::Result<()> {
+fn replace_file(dir: &Path, name: &str, data: &[u8], write: WriteAll) -> io::Result<()> {
     let mut attempt = 0u32;
     let (tmp, mut f) = loop {
         let tmp = dir.join(format!(
             ".{name}.nexus-part-{}-{attempt}",
             std::process::id()
         ));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
-        {
+        match create_new(&tmp) {
             Ok(f) => break (tmp, f),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < 100 => attempt += 1,
             Err(e) => return Err(e),
         }
     };
-    let written = f
-        .write_all(data)
-        .and_then(|()| f.sync_all())
-        .and_then(|()| {
-            drop(f);
-            std::fs::rename(&tmp, dir.join(name))
-        });
+    let written = write(&mut f, data);
+    drop(f);
+    let written = written.and_then(|()| std::fs::rename(&tmp, dir.join(name)));
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -258,6 +451,10 @@ mod tests {
         out
     }
 
+    fn plain(names: &[SaveName]) -> Vec<String> {
+        names.iter().map(|n| n.name.clone()).collect()
+    }
+
     #[test]
     fn a_name_is_cleaned_of_paths_control_characters_and_reserved_names() {
         let cases: &[(&[u8], &str)] = &[
@@ -286,6 +483,27 @@ mod tests {
             (b"lpt9", "_lpt9"),
             (b"COM10.txt", "COM10.txt"),
             (b"CONSOLE.txt", "CONSOLE.txt"),
+            // The superscript digits and the console's own two names, which Windows reserves too.
+            ("COM\u{b9}".as_bytes(), "_COM\u{b9}"),
+            ("com\u{b2}.txt".as_bytes(), "_com\u{b2}.txt"),
+            ("Com\u{b3}.a.b".as_bytes(), "_Com\u{b3}.a.b"),
+            ("LPT\u{b9}.log".as_bytes(), "_LPT\u{b9}.log"),
+            ("lpt\u{b2}".as_bytes(), "_lpt\u{b2}"),
+            ("LPT\u{b3}".as_bytes(), "_LPT\u{b3}"),
+            ("COM\u{2074}".as_bytes(), "COM\u{2074}"),
+            (b"CONIN$", "_CONIN$"),
+            (b"conout$.txt", "_conout$.txt"),
+            (b"CONIN", "CONIN"),
+            // Characters that turn the reading direction or take no room on the screen.
+            ("photo\u{202e}gpj.exe".as_bytes(), "photogpj.exe"),
+            ("a\u{2066}b\u{2069}\u{200f}.txt".as_bytes(), "ab.txt"),
+            (
+                "\u{feff}r\u{200b}un\u{200d}.ex\u{2060}e".as_bytes(),
+                "run.exe",
+            ),
+            ("soft\u{ad}hyphen\u{2028}.txt".as_bytes(), "softhyphen.txt"),
+            ("C\u{200b}ON".as_bytes(), "_CON"),
+            ("\u{202e}.hidden".as_bytes(), "hidden"),
             (b"caf\xc3\xa9.jpg", "caf\u{e9}.jpg"),
             (b"bad\xffbyte.bin", "bad\u{fffd}byte.bin"),
         ];
@@ -319,7 +537,7 @@ mod tests {
     fn two_attachments_that_clean_alike_are_told_apart() {
         let names = save_names(&[b"a.txt", b"../a.txt", b"A.TXT", b"", b""]);
         assert_eq!(
-            names,
+            plain(&names),
             [
                 "a.txt",
                 "a-2.txt",
@@ -328,6 +546,116 @@ mod tests {
                 "attachment-5"
             ]
         );
+    }
+
+    /// What the screen is told about one attachment, by the name the sender gave it.
+    fn judged(raw: &str) -> (String, bool) {
+        let [SaveName { name, program }] = &save_names(&[raw.as_bytes()])[..] else {
+            panic!("one name in, one out");
+        };
+        (name.clone(), *program)
+    }
+
+    #[test]
+    fn a_program_is_known_by_the_name_it_is_saved_under() {
+        for raw in [
+            "run.exe\u{1}",
+            "run.e\u{1}xe",
+            "run.ex\u{200b}e",
+            "run.exe. . ",
+            "x/run.EXE",
+        ] {
+            let (name, program) = judged(raw);
+            assert!(name.eq_ignore_ascii_case("run.exe"), "{raw:?}: {name}");
+            assert!(program, "{raw:?}");
+        }
+        assert_eq!(
+            judged("photo\u{202e}gpj.exe"),
+            ("photogpj.exe".into(), true)
+        );
+        for ext in [
+            "com", "BAT", "cmd", "msi", "ps1", "sh", "jar", "vbs", "scr", "lnk", "url", "desktop",
+            "scf", "inf", "msix", "chm", "iso", "docm", "xlsm", "pptm", "dmg",
+        ] {
+            assert!(judged(&format!("a.{ext}")).1, "{ext}");
+        }
+        for plain in [
+            "a.txt",
+            "b.jpg",
+            "c.pdf",
+            "exe",
+            ".exe",
+            "notes.exe.txt",
+            "form.xml",
+            "d.docx",
+            "e.xlsx",
+        ] {
+            assert!(!judged(plain).1, "{plain}");
+        }
+    }
+
+    #[test]
+    fn the_cut_to_length_neither_makes_a_program_nor_hides_one() {
+        // Cut at 120 bytes, this would end in `.exe`.
+        let made = format!("{}.exe{}", "a".repeat(116), "b".repeat(60));
+        assert_eq!(judged(&made), (format!("{}_exe", "a".repeat(116)), false));
+        // A type longer than the cut keeps goes, and the file is still called a program.
+        let hidden = format!("{}.settingcontent-ms", "a".repeat(200));
+        let (name, program) = judged(&hidden);
+        assert!(name.len() <= MAX_NAME && program, "{name}");
+        // An ordinary long name keeps its type through the cut.
+        let (name, program) = judged(&format!("{}.exe", "a".repeat(200)));
+        assert!(name.ends_with(".exe") && program, "{name}");
+        for (raw, (name, _)) in [&made, &hidden].map(|r| (r, judged(r))) {
+            assert_eq!(clean_name(name.as_bytes()), name, "{raw}: not clean");
+        }
+    }
+
+    #[test]
+    fn names_stop_at_the_limit_and_a_flood_of_them_is_quick() {
+        let flood: Vec<&[u8]> = vec![b"a.txt"; 600_000];
+        let t0 = std::time::Instant::now();
+        let names = save_names(&flood);
+        assert_eq!(names.len(), MAX_ATTACHMENTS);
+        assert!(t0.elapsed().as_secs() < 5, "{:?}", t0.elapsed());
+        let unlike: HashSet<String> = plain(&names).into_iter().collect();
+        assert_eq!(unlike.len(), MAX_ATTACHMENTS);
+    }
+
+    /// Writes half of `bad`, then fails as a full disk does; everything else is written whole.
+    fn half_of(bad: &'static [u8]) -> impl Fn(&mut File, &[u8]) -> io::Result<()> {
+        move |f, data| {
+            if data != bad {
+                return f.write_all(data);
+            }
+            f.write_all(&data[..data.len() / 2])?;
+            Err(io::Error::other("the disk is full"))
+        }
+    }
+
+    #[test]
+    fn a_write_that_fails_leaves_no_part_of_the_file_and_says_what_was_saved() {
+        let dir = tmp("partial");
+        let files = [
+            ("a.txt".to_string(), &b"first"[..]),
+            ("b.txt".to_string(), &b"broken"[..]),
+            ("c.txt".to_string(), &b"third"[..]),
+        ];
+        let done = save_with(&dir, &files, false, &half_of(b"broken")).unwrap();
+        assert_eq!(done.saved, ["a.txt", "c.txt"]);
+        assert_eq!(done.failed, ["b.txt"]);
+        assert_eq!(done.why.as_deref(), Some("the disk is full"));
+        assert!(done.exists.is_empty());
+        assert_eq!(tree(&dir), ["a.txt", "c.txt"]);
+
+        // A replace that fails leaves the file that was there.
+        std::fs::write(dir.join("b.txt"), b"mine").unwrap();
+        let done = save_with(&dir, &files, true, &half_of(b"broken")).unwrap();
+        assert_eq!(done.saved, ["a.txt", "c.txt"]);
+        assert_eq!(done.failed, ["b.txt"]);
+        assert_eq!(std::fs::read(dir.join("b.txt")).unwrap(), b"mine");
+        assert_eq!(tree(&dir), ["a.txt", "b.txt", "c.txt"], "no temporary file");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -345,7 +673,7 @@ mod tests {
             b"..",
             b"ok\x00.txt",
         ];
-        let names = save_names(&raws);
+        let names = plain(&save_names(&raws));
         let files: Vec<(String, &[u8])> = names.iter().map(|n| (n.clone(), &b"x"[..])).collect();
         let saved = save_into(&dir, &files, false).unwrap();
         assert_eq!(saved.saved.len(), raws.len());

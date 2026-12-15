@@ -134,6 +134,8 @@ export function composeErrorText(why: string): string {
       return t('mail.compose.error.attachmentName')
     case 'tooLarge':
       return t('mail.compose.error.tooLarge')
+    case 'filesTooLarge':
+      return t('mail.compose.error.filesTooLarge', { limit: MAX_FILES_MB })
     case 'outboxWrite':
       return t('mail.compose.error.outboxWrite')
     default:
@@ -163,6 +165,8 @@ export interface DraftFile {
   data: string
   size: number
   offers?: ShrinkOffer[]
+  /** A photo whose bytes say where it was taken. */
+  location?: boolean
 }
 
 export interface Draft {
@@ -187,6 +191,11 @@ export const INTERNET_BYTES_PER_SEC = 10_000
 /** The Winlink server's reported limit on one message, in bytes. Unmeasured: above it the screen warns
  *  and still queues (compose.rs REPORTED_SERVER_LIMIT, MEASURED_SERVER_LIMIT). */
 export const REPORTED_SERVER_LIMIT = 120_000
+/** The most bytes the files on one message may come to, together: compose.rs MAX_FILES_BYTES, which says
+ *  why. Checked here before a file is read, and there again before the message is queued. */
+export const MAX_FILES_BYTES = 8_000_000
+/** The same, as the screen states it. */
+export const MAX_FILES_MB = MAX_FILES_BYTES / 1_000_000
 /** The radio warning's default figure, kB; the operator can change it. */
 export const RADIO_WARN_KB = 30
 
@@ -202,22 +211,6 @@ export function durationText(bytes: number, perSec: number): string {
     ? t('mail.attach.seconds', { count: secs })
     : t('mail.attach.minutes', { count: Math.ceil(secs / 60) })
 }
-
-/** A file type that runs when opened: Nexus never opens one, and says so under it. */
-export function isProgramFile(name: string): boolean {
-  // Windows drops trailing dots and spaces, so `run.exe. ` saves as `run.exe`.
-  const kept = name.replace(/[. ]+$/, '')
-  const dot = kept.lastIndexOf('.')
-  return dot > 0 && PROGRAM_TYPES.has(kept.slice(dot + 1).toLowerCase())
-}
-
-const PROGRAM_TYPES: ReadonlySet<string> = new Set([
-  // Windows
-  'exe', 'com', 'bat', 'cmd', 'msi', 'msp', 'scr', 'pif', 'cpl', 'hta', 'lnk', 'reg', 'ps1', 'psm1',
-  'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'msc', 'jar',
-  // macOS and Linux
-  'sh', 'bash', 'command', 'app', 'dmg', 'pkg', 'deb', 'rpm', 'appimage', 'run', 'apk', 'py', 'pl',
-])
 
 /** A comma-separated box as the list the command takes. */
 export function addresses(text: string): string[] {

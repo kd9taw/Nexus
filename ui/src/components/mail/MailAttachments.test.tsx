@@ -6,6 +6,8 @@
 // What the bytes do past the command boundary (the outbox, the save folder, cleaned names) is held in
 // src-tauri/src/mail/tests.rs and crates/tempo-core/src/winlink/attachments.rs; the real canvas shrink in
 // real Chrome is held by ui/probe/mail-probe.mjs.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ConfirmHost } from '../../confirm'
@@ -13,11 +15,14 @@ import { __resetDurableForTest } from '../../features/durableStore'
 import { t } from '../../i18n'
 import type { WinlinkRow } from '../../types'
 import { MailView } from '../MailView'
+import { bytesToBase64, hasLocation } from './attachFiles'
+import { BARE_JPEG, withExif, withXmpPosition } from './gpsJpeg.testkit'
 import {
   composeErrorText,
   durationText,
   INTERNET_BYTES_PER_SEC,
-  isProgramFile,
+  MAX_FILES_BYTES,
+  MAX_FILES_MB,
   RADIO_BYTES_PER_SEC,
   RADIO_WARN_KB,
   REPORTED_SERVER_LIMIT,
@@ -134,9 +139,10 @@ beforeEach(() => {
       ],
       body: 'All well here.',
       attachments: [
-        { name: 'report.txt', len: 5 },
-        { name: 'setup.exe', len: 2 },
+        { name: 'report.txt', len: 5, program: false },
+        { name: 'setup.exe', len: 2, program: true },
       ],
+      attachmentsTotal: 2,
     },
     winlink_attachments: [
       { name: 'report.txt', data: 'aGVsbG8=' },
@@ -150,6 +156,15 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('attaching files to a message', () => {
+  it('picks files with its own button, and keeps the system’s file box and its words off the screen', async () => {
+    await compose()
+    const box = screen.getByLabelText(t('mail.attach.add'), { selector: 'input' }) as HTMLInputElement
+    expect(box.hidden).toBe(true)
+    const opened = vi.spyOn(box, 'click')
+    fireEvent.click(button('mail.attach.add'))
+    expect(opened).toHaveBeenCalledTimes(1)
+  })
+
   it('shows each file’s size and time by radio and by internet, and the whole message’s', async () => {
     await compose()
     attach(zeros(200_000, 'log.bin'), zeros(5, 'notes.txt', 'text/plain'))
@@ -176,6 +191,162 @@ describe('attaching files to a message', () => {
   it('says why the backend refused an attachment’s name or the message’s size', () => {
     expect(composeErrorText('attachmentName')).toBe(t('mail.compose.error.attachmentName'))
     expect(composeErrorText('tooLarge')).toBe(t('mail.compose.error.tooLarge'))
+  })
+})
+
+describe('the size of the files', () => {
+  /** A file that says it is `size` bytes, and records any attempt to read it. */
+  const claims = (size: number, name: string) => {
+    const file = zeros(1, name)
+    const read = vi.fn(async () => new ArrayBuffer(1))
+    Object.defineProperty(file, 'size', { value: size })
+    Object.defineProperty(file, 'arrayBuffer', { value: read })
+    return { file, read }
+  }
+  const tooBig = (names: string) => t('mail.attach.tooBig', { names, limit: MAX_FILES_MB })
+
+  it('turns a file over the ceiling away without reading it, and says the ceiling', async () => {
+    await compose()
+    const video = claims(MAX_FILES_BYTES + 1, 'video.mp4')
+    attach(video.file, zeros(5, 'notes.txt'))
+    expect(await screen.findByText(tooBig('video.mp4'))).toBeTruthy()
+    expect(await screen.findByText(t('mail.attach.row', { name: 'notes.txt', ...costs(5) }))).toBeTruthy()
+    expect(video.read).not.toHaveBeenCalled()
+    expect(tooBig('video.mp4')).toContain('8')
+  })
+
+  it('takes files up to the ceiling together, counting those already attached', async () => {
+    await compose()
+    const [a, b, c] = [claims(MAX_FILES_BYTES - 10, 'a.bin'), claims(11, 'b.bin'), claims(10, 'c.bin')]
+    attach(a.file)
+    await screen.findByText(t('mail.attach.row', { name: 'a.bin', ...costs(MAX_FILES_BYTES - 10) }))
+    attach(b.file, c.file)
+    expect(await screen.findByText(t('mail.attach.row', { name: 'c.bin', ...costs(10) }))).toBeTruthy()
+    expect(screen.getByText(tooBig('b.bin'))).toBeTruthy()
+    expect(b.read).not.toHaveBeenCalled()
+  })
+
+  it('is the ceiling the backend holds a message to', () => {
+    const rust = readFileSync(resolve(__dirname, '../../../../crates/tempo-core/src/winlink/compose.rs'), 'utf8')
+    const figure = /pub const MAX_FILES_BYTES: usize = ([\d_]+);/.exec(rust)![1]
+    expect(Number(figure.replace(/_/g, ''))).toBe(MAX_FILES_BYTES)
+    expect(composeErrorText('filesTooLarge')).toBe(t('mail.compose.error.filesTooLarge', { limit: MAX_FILES_MB }))
+  })
+})
+
+describe('a file still being read', () => {
+  /** A file whose read ends when the test says so. */
+  const slow = (name: string) => {
+    const file = zeros(3, name)
+    let end!: (b: ArrayBuffer) => void
+    const read = new Promise<ArrayBuffer>((r) => (end = r))
+    Object.defineProperty(file, 'arrayBuffer', { value: () => read })
+    return { file, end: () => end(new Uint8Array(3).buffer) }
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 20))
+
+  it('never lands in another message than the one it was picked for', async () => {
+    await compose()
+    const s = slow('private.bin')
+    attach(s.file)
+    await screen.findByText(t('mail.attach.reading'))
+    fireEvent.click(button('mail.compose.discard'))
+    fireEvent.click(button('mail.compose.new'))
+    // The new message is not held up by the old one's read.
+    expect(screen.queryByText(t('mail.attach.reading'))).toBeNull()
+    s.end()
+    await settle()
+    expect(screen.queryByText(/private\.bin/)).toBeNull()
+    expect((button('mail.compose.queue') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('holds Queue until it is in the message', async () => {
+    await compose()
+    const s = slow('late.bin')
+    attach(s.file)
+    await screen.findByText(t('mail.attach.reading'))
+    const queue = button('mail.compose.queue') as HTMLButtonElement
+    expect(queue.disabled).toBe(true)
+    fireEvent.submit(queue.form!)
+    await settle()
+    expect(called('winlink_compose')).toHaveLength(0)
+    s.end()
+    await waitFor(() => expect(queue.disabled).toBe(false))
+    fireEvent.click(queue)
+    await waitFor(() => expect(called('winlink_compose')).toHaveLength(1))
+    expect(composed()?.attachments).toEqual([{ name: 'late.bin', data: 'AAAA' }])
+  })
+
+  it('does not hold Queue when the read fails, and says why', async () => {
+    await compose()
+    const file = zeros(3, 'gone.bin')
+    Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.reject(new Error('it moved')) })
+    attach(file)
+    expect(await screen.findByText(t('mail.attach.readFailed', { name: 'gone.bin', why: 'it moved' }))).toBeTruthy()
+    await waitFor(() => expect((button('mail.compose.queue') as HTMLButtonElement).disabled).toBe(false))
+  })
+
+  it('cannot be picked while the message is on its way into the Outbox', async () => {
+    let queued!: (mid: string) => void
+    answers.winlink_compose = () => new Promise<string>((r) => (queued = r))
+    await compose()
+    fireEvent.click(button('mail.compose.queue'))
+    await waitFor(() => expect(called('winlink_compose')).toHaveLength(1))
+    expect((button('mail.attach.add') as HTMLButtonElement).disabled).toBe(true)
+    expect((button('mail.compose.queue') as HTMLButtonElement).disabled).toBe(true)
+    // A message started meanwhile is not closed when the first one lands.
+    fireEvent.click(button('mail.compose.new'))
+    queued('NEWMID')
+    await settle()
+    expect(screen.getByLabelText(t('mail.compose.to'))).toBeTruthy()
+  })
+})
+
+describe('where a photo was taken', () => {
+  const photo = (bytes: Uint8Array<ArrayBuffer>, name = 'shack.jpg') => new File([bytes], name, { type: 'image/jpeg' })
+
+  it('is found in the EXIF block or the XMP text, in either byte order, and nowhere else', () => {
+    expect(hasLocation(withExif(BARE_JPEG, 'position', true))).toBe(true)
+    expect(hasLocation(withExif(BARE_JPEG, 'position', false))).toBe(true)
+    expect(hasLocation(withXmpPosition(BARE_JPEG))).toBe(true)
+    expect(hasLocation(withExif(BARE_JPEG, 'empty'))).toBe(false)
+    expect(hasLocation(withExif(BARE_JPEG, 'none'))).toBe(false)
+    expect(hasLocation(BARE_JPEG)).toBe(false)
+    expect(hasLocation(new TextEncoder().encode('GPSLatitude in a text file'))).toBe(false)
+    // Cut anywhere, it is an answer and never an error.
+    const whole = withExif(BARE_JPEG, 'position')
+    for (let n = 0; n < whole.length; n++) expect(typeof hasLocation(whole.subarray(0, n)), String(n)).toBe('boolean')
+  })
+
+  it('is said under the original, and no longer once a smaller size replaces it', async () => {
+    offers.list = [{ side: 640, data: 'RUZHSA==', size: 4 }]
+    await compose()
+    attach(photo(withExif(BARE_JPEG, 'position')))
+    expect(await screen.findByText(t('mail.attach.location'))).toBeTruthy()
+    fireEvent.click(button('mail.attach.shrinkTo', { side: 640, size: sizeText(4) }))
+    await waitFor(() => expect(screen.queryByText(t('mail.attach.location'))).toBeNull())
+    expect(screen.queryByText(t('mail.attach.locationOnly'))).toBeNull()
+  })
+
+  it('is not said of a photo without it, and offers no smaller size where there is none', async () => {
+    await compose()
+    attach(photo(withExif(BARE_JPEG, 'none'), 'plain.jpg'))
+    await screen.findByText(/plain\.jpg/)
+    expect(screen.queryByText(t('mail.attach.locationOnly'))).toBeNull()
+    expect(screen.queryByText(t('mail.attach.location'))).toBeNull()
+    attach(photo(withExif(BARE_JPEG, 'position'), 'small.jpg'))
+    expect(await screen.findByText(t('mail.attach.locationOnly'))).toBeTruthy()
+    expect(screen.queryByText(t('mail.attach.location'))).toBeNull()
+  })
+
+  it('is said of a photo being forwarded', async () => {
+    const bytes = withExif(BARE_JPEG, 'position')
+    answers.winlink_attachments = [{ name: 'shack.jpg', data: bytesToBase64(bytes) }]
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /Subject AAA/ }))
+    await screen.findByText('All well here.')
+    fireEvent.click(button('mail.reader.forward'))
+    expect(await screen.findByText(t('mail.attach.locationOnly'))).toBeTruthy()
   })
 })
 
@@ -258,7 +429,7 @@ describe('saving what arrived', () => {
   }
 
   it('saves one or all into a folder the operator picks, and opens nothing', async () => {
-    answers.winlink_attachment_save = { dir: '/home/op/Downloads', saved: ['report.txt'], exists: [] }
+    answers.winlink_attachment_save = { dir: '/home/op/Downloads', saved: ['report.txt'], exists: [], failed: [], why: null }
     await read()
     fireEvent.click(button('mail.reader.saveOne', { name: 'report.txt' }))
     await waitFor(() => expect(called('winlink_attachment_save')).toHaveLength(1))
@@ -269,6 +440,8 @@ describe('saving what arrived', () => {
       dir: '/home/op/Downloads',
       saved: ['report.txt', 'setup.exe'],
       exists: [],
+      failed: [],
+      why: null,
     }
     fireEvent.click(button('mail.reader.saveAll'))
     await waitFor(() => expect(called('winlink_attachment_save')).toHaveLength(2))
@@ -290,8 +463,8 @@ describe('saving what arrived', () => {
   })
 
   it('asks before replacing a file already in the folder, and replaces only on yes', async () => {
-    answers.winlink_attachment_save = { dir: '/d', saved: ['report.txt'], exists: ['setup.exe'] }
-    answers.winlink_attachment_replace = { dir: '/d', saved: ['setup.exe'], exists: [] }
+    answers.winlink_attachment_save = { dir: '/d', saved: ['report.txt'], exists: ['setup.exe'], failed: [], why: null }
+    answers.winlink_attachment_replace = { dir: '/d', saved: ['setup.exe'], exists: [], failed: [], why: null }
     await read()
 
     fireEvent.click(button('mail.reader.saveAll'))
@@ -309,17 +482,50 @@ describe('saving what arrived', () => {
     expect(await screen.findByText(t('mail.reader.saved', { count: 2, dir: '/d' }))).toBeTruthy()
   })
 
+  it('says which files were saved and which were not, when some could not be written', async () => {
+    answers.winlink_attachment_save = {
+      dir: '/d', saved: ['a.txt', 'c.txt'], exists: ['e.txt'], failed: ['b.txt'], why: 'the disk is full',
+    }
+    answers.winlink_attachment_replace = new Error('the disk went away')
+    await read()
+    fireEvent.click(button('mail.reader.saveAll'))
+    fireEvent.click(within(await dialog()).getByRole('button', { name: t('mail.confirm.replace.yes') }))
+    expect(await screen.findByText(t('mail.reader.savedNames', { names: 'a.txt, c.txt', dir: '/d' }))).toBeTruthy()
+    expect(
+      screen.getByText(t('mail.reader.notSaved', { names: 'b.txt, e.txt', why: 'the disk is full' })),
+    ).toBeTruthy()
+  })
+
+  it('says so when the message holds more attachments than are listed, and again when it is forwarded', async () => {
+    const message = answers.winlink_message as Record<string, unknown>
+    answers.winlink_message = { ...message, attachmentsTotal: 600_000 }
+    await read()
+    const line = t('mail.reader.tooMany', { total: 600_000, shown: 2 })
+    expect(screen.getByText(line)).toBeTruthy()
+    fireEvent.click(button('mail.reader.forward'))
+    await screen.findByLabelText(t('mail.compose.to'))
+    expect(screen.getByText(line)).toBeTruthy()
+
+    cleanup()
+    answers.winlink_message = message
+    await read()
+    expect(screen.queryByText(t('mail.reader.tooMany', { total: 2, shown: 2 }))).toBeNull()
+  })
+
   it('puts a warning line under a program file and none under a plain one', async () => {
     await read()
     expect(screen.getByText(t('mail.reader.programWarning', { name: 'setup.exe' }))).toBeTruthy()
     expect(screen.queryByText(t('mail.reader.programWarning', { name: 'report.txt' }))).toBeNull()
   })
 
-  it('knows a program file by its type, in any case', () => {
-    for (const name of ['a.exe', 'B.BAT', 'x.cmd', 'y.msi', 'z.ps1', 'run.sh', 'm.jar', 'v.vbs', 's.scr', 'k.lnk'])
-      expect(isProgramFile(name), name).toBe(true)
-    for (const name of ['a.txt', 'b.jpg', 'c.pdf', 'exe', 'notes.exe.txt', 'form.xml'])
-      expect(isProgramFile(name), name).toBe(false)
+  it('takes the backend’s word for what is a program, whatever the name looks like', async () => {
+    answers.winlink_message = {
+      ...(answers.winlink_message as object),
+      attachments: [{ name: 'odd.txt', len: 1, program: true }],
+      attachmentsTotal: 1,
+    }
+    await read()
+    expect(screen.getByText(t('mail.reader.programWarning', { name: 'odd.txt' }))).toBeTruthy()
   })
 })
 

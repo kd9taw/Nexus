@@ -2955,11 +2955,14 @@ export function winlinkAttachments(folder: string, mid: string): Promise<{ name:
   return invoke('winlink_attachments', { folder, mid })
 }
 
-/** What a save wrote, and the names already in the folder that it left alone. */
+/** What a save wrote, the names already in the folder that it left alone, and the names it could not
+ *  write with the system's reason for the first. */
 export interface WinlinkSaved {
   dir: string
   saved: string[]
   exists: string[]
+  failed: string[]
+  why: string | null
 }
 
 /** Saves one attachment (`index`) or all (`null`) into a folder the operator picks in the system's

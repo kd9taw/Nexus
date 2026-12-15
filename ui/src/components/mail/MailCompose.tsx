@@ -9,7 +9,9 @@
 // ATTACHMENTS. Each file shows its size and its time by radio and by internet, and so does the whole
 // message. A picture gets an offer of smaller sizes, each with the size it would be; nothing is
 // shrunk until one is clicked. Two warnings, neither a refusal: over the server's reported (unmeasured)
-// limit, and over the operator's own radio figure.
+// limit, and over the operator's own radio figure. A photo that says where it was taken gets a line saying
+// so. The system's own file box is kept off the screen: its words are the browser's, in its language.
+import { useRef } from 'react'
 import { t } from '../../i18n'
 import type { ShrinkOffer } from './attachFiles'
 import {
@@ -34,7 +36,9 @@ export function MailCompose({
   onAddFiles,
   onRemoveFile,
   onShrink,
-  attachError,
+  attachErrors,
+  reading,
+  queueing,
   radioWarn,
   radioWarnKb,
   onRadioWarn,
@@ -47,12 +51,17 @@ export function MailCompose({
   onAddFiles: (files: File[]) => void
   onRemoveFile: (id: number) => void
   onShrink: (id: number, offer: ShrinkOffer) => void
-  attachError: string | null
+  attachErrors: string[]
+  /** A picked file is still being read: Queue waits for it. */
+  reading: boolean
+  /** The message is on its way into the Outbox, as it stood when Queue was pressed. */
+  queueing: boolean
   /** The radio figure as typed, and the kB it stands for (the default while it is not a number). */
   radioWarn: string
   radioWarnKb: number
   onRadioWarn: (text: string) => void
 }) {
+  const fileBox = useRef<HTMLInputElement>(null)
   const bodyBytes = new TextEncoder().encode(draft.body).length
   const total = bodyBytes + draft.attachments.reduce((sum, f) => sum + f.size, 0)
   return (
@@ -96,11 +105,21 @@ export function MailCompose({
           onChange={(e) => onDraft({ ...draft, body: e.target.value })}
         />
       </label>
-      <label>
-        {t('mail.attach.add')}
+      <div className="mail-actions">
+        <button
+          type="button"
+          className="settings-test-btn"
+          disabled={reading || queueing}
+          onClick={() => fileBox.current?.click()}
+        >
+          {t('mail.attach.add')}
+        </button>
         <input
+          ref={fileBox}
           type="file"
           multiple
+          hidden
+          aria-label={t('mail.attach.add')}
           onChange={(e) => {
             const files = [...(e.target.files ?? [])]
             // The same file picked again is a new pick, so the box is emptied after each one.
@@ -108,7 +127,7 @@ export function MailCompose({
             if (files.length > 0) onAddFiles(files)
           }}
         />
-      </label>
+      </div>
       {draft.attachments.map((f) => (
         <div key={f.id}>
           <span className="mail-note">
@@ -123,22 +142,32 @@ export function MailCompose({
             {t('mail.attach.removeShort')}
           </button>
           {f.offers && f.offers.length > 0 && (
-            <p className="mail-note">
-              <span>{t('mail.attach.shrinkOffer')}</span>{' '}
+            <div className="mail-note mail-actions">
+              <span>{t('mail.attach.shrinkOffer')}</span>
               {f.offers.map((o) => (
                 <button key={o.side} type="button" className="settings-linkbtn" onClick={() => onShrink(f.id, o)}>
                   {t('mail.attach.shrinkTo', { side: o.side, size: sizeText(o.size) })}
                 </button>
               ))}
+            </div>
+          )}
+          {f.location && (
+            <p className="mail-note mail-note-warn">
+              {f.offers && f.offers.length > 0 ? t('mail.attach.location') : t('mail.attach.locationOnly')}
             </p>
           )}
         </div>
       ))}
-      {attachError && (
-        <p className="mail-error" role="alert">
-          {attachError}
+      {reading && (
+        <p className="mail-note" role="status">
+          {t('mail.attach.reading')}
         </p>
       )}
+      {attachErrors.map((why, i) => (
+        <p className="mail-error" role="alert" key={i}>
+          {why}
+        </p>
+      ))}
       {draft.attachments.length > 0 && (
         <>
           <p className="mail-note">
@@ -173,7 +202,7 @@ export function MailCompose({
         </p>
       )}
       <div className="mail-actions">
-        <button type="submit" className="settings-test-btn">
+        <button type="submit" className="settings-test-btn" disabled={reading || queueing}>
           {t('mail.compose.queue')}
         </button>
         <button type="button" className="settings-linkbtn" onClick={() => onDiscard()}>

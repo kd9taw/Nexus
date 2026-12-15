@@ -4246,7 +4246,10 @@ export interface WinlinkMessage {
   mid: string
   headers: [string, string][]
   body: string
-  attachments: { name: string; len: number }[]
+  /** Each under the name a save writes, and whether its type can run a program when opened. At most the
+   *  first hundred: `attachmentsTotal` says how many the message holds. */
+  attachments: { name: string; len: number; program: boolean }[]
+  attachmentsTotal: number
 }
 
 /** The mail session (`WinlinkSession` in dto.rs). */

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tempo_app::dto::{WinlinkAttachment, WinlinkMessage, WinlinkRow, WinlinkSession};
+use tempo_app::dto::{winlink_attachment_list, WinlinkMessage, WinlinkRow, WinlinkSession};
 use tempo_app::winlink::{Driver, SessionLog};
 use tempo_core::winlink::compose::{self, Draft};
 use tempo_core::winlink::fbb::{self, Frame, Framer};
@@ -112,14 +112,8 @@ fn read_message(root: &Path, mid: &str) -> Result<Value, String> {
             .map(|(n, v)| (text(n), text(v)))
             .collect(),
         body: text(&msg.body),
-        attachments: msg
-            .attachments
-            .iter()
-            .map(|a| WinlinkAttachment {
-                name: text(&a.name),
-                len: a.data.len()
-            })
-            .collect(),
+        attachments: winlink_attachment_list(&msg),
+        attachments_total: msg.attachments.len(),
     }))
 }
 
