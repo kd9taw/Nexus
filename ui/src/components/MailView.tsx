@@ -340,8 +340,9 @@ export function MailView() {
     setSearchNonce((n) => n + 1)
   }
 
-  /** Runs one action, then reads everything again. A message that left its folder closes. */
-  const act = async (work: () => Promise<unknown>, gone: string[] = []) => {
+  /** Runs one action, then reads everything again. A message that left its folder closes. Says
+   *  whether the action was done; when it was not, the reason is on screen. */
+  const act = async (work: () => Promise<unknown>, gone: string[] = []): Promise<boolean> => {
     setBusy(true)
     setActionError(null)
     try {
@@ -352,11 +353,13 @@ export function MailView() {
       }
       setPicked(new Set())
       setAnchor(null)
+      return true
     } catch (e) {
       const why = errorText(e)
       // A session the screen had not seen yet holds this mail: read its status to show it.
       if (why === 'sessionRunning') void winlinkSessionStatus().then(setSession, () => {})
       setActionError(folderErrorText(why))
+      return false
     } finally {
       setBusy(false)
       refresh()
@@ -448,8 +451,8 @@ export function MailView() {
     const body = t('mail.folders.removeConfirm.body', { count })
     if (!(await ask(title, body, t('mail.folders.removeConfirm.yes')))) return
     const gone = folder
-    await act(() => winlinkFolderRemove(gone))
-    switchFolder('inbox')
+    // Only a folder that is gone leaves the screen: switching clears the reason a removal failed.
+    if (await act(() => winlinkFolderRemove(gone))) switchFolder('inbox')
   }
 
   const startCompose = (seed = EMPTY_DRAFT) => {
