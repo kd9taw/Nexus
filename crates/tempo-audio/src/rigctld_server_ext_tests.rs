@@ -492,11 +492,44 @@ fn unknown_lines_and_single_plain_commands_answer_as_before() {
 fn reads_reach_no_setter_and_a_prefixed_write_reaches_only_its_own() {
     let b = Dummyish::default();
     for line in [
-        "s", "+s", "i", "+i", "x", "+x", "j", "+j", "z", "+z", "l STRENGTH", "+l SWR",
-        "l RFPOWER_METER_WATTS", "l ?", "+l ?", "M ?", "+M ?", "V ?", ";V ?", "\\get_vfo_list",
-        "+\\get_vfo_list", "\\get_vfo_info VFOA", "+\\get_vfo_info VFOB", "\\get_rig_info",
-        "+\\get_rig_info", "\\dump_state", "+\\dump_state", "+\\chk_vfo", "+\\get_lock_mode",
-        "+t", "+v", "+f", "+m", "f m v", "+f +m +v", ";f;m", "\\get_dcd", "+\\get_dcd",
+        "s",
+        "+s",
+        "i",
+        "+i",
+        "x",
+        "+x",
+        "j",
+        "+j",
+        "z",
+        "+z",
+        "l STRENGTH",
+        "+l SWR",
+        "l RFPOWER_METER_WATTS",
+        "l ?",
+        "+l ?",
+        "M ?",
+        "+M ?",
+        "V ?",
+        ";V ?",
+        "\\get_vfo_list",
+        "+\\get_vfo_list",
+        "\\get_vfo_info VFOA",
+        "+\\get_vfo_info VFOB",
+        "\\get_rig_info",
+        "+\\get_rig_info",
+        "\\dump_state",
+        "+\\dump_state",
+        "+\\chk_vfo",
+        "+\\get_lock_mode",
+        "+t",
+        "+v",
+        "+f",
+        "+m",
+        "f m v",
+        "+f +m +v",
+        ";f;m",
+        "\\get_dcd",
+        "+\\get_dcd",
     ] {
         let _ = answer(line, &b);
         assert!(b.writes().is_empty(), "{line:?} wrote {:?}", b.writes());
@@ -538,4 +571,26 @@ fn dump_state_declares_exactly_the_levels_read() {
         },
         DUMP_STATE
     );
+}
+
+/// Float levels print as rigctld prints them, C's `%g`: the dummy's `0.328125` and `32.8125`, a
+/// meter's f32 reading without its binary tail, and the exponent form at the edges.
+#[test]
+fn float_levels_print_as_rigctld_prints_them() {
+    for (v, want) in [
+        (0.328125, "0.328125"),
+        (32.8125, "32.8125"),
+        (0.0, "0"),
+        (f64::from(1.2f32), "1.2"),
+        (f64::from(1.53f32), "1.53"),
+        (100.0, "100"),
+        (99.99999, "100"),
+        (1234567.0, "1.23457e+06"),
+        (0.00001234, "1.234e-05"),
+        (0.0001, "0.0001"),
+    ] {
+        assert_eq!(hamlib_float(v).as_deref(), Some(want), "{v}");
+    }
+    assert_eq!(hamlib_float(f64::NAN), None);
+    assert_eq!(hamlib_float(f64::INFINITY), None);
 }

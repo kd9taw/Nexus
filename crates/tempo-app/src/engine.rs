@@ -15759,6 +15759,28 @@ impl Engine {
         self.rig_smeter_db = Some(db);
     }
 
+    /// The rig's last S-meter reading (dB relative to S9), `None` with none standing. Read-only,
+    /// for the CAT broker's `l STRENGTH`.
+    pub fn rig_smeter_db(&self) -> Option<i32> {
+        self.rig_smeter_db
+    }
+
+    /// The rig's SWR and forward power (watts) from the keyed-only poll, `None` with none standing
+    /// (blanked at every unkey). Read-only, for the CAT broker's `l SWR` and
+    /// `l RFPOWER_METER_WATTS`; the watts may be the derived estimate the meter marks `PO≈`.
+    pub fn rig_tx_swr(&self) -> Option<f32> {
+        self.rig_tx_swr
+    }
+    pub fn rig_tx_po_w(&self) -> Option<f32> {
+        self.rig_tx_po_w
+    }
+
+    /// The RIT offset Nexus commanded (Hz, 0 = off). The clarifier path is write-only: an offset
+    /// dialled on the radio's own knob is not here.
+    pub fn rit_hz(&self) -> i32 {
+        self.rit_hz
+    }
+
     /// Adopt the rig's read-back mode (Hamlib name) for DISPLAY ONLY — the cockpit uses it
     /// to flag when the operator's mode knob disagrees with the commanded mode. Never touches
     /// the canonical commanded sideband.
@@ -33423,7 +33445,7 @@ contact yourself."
     /// from another model on the same profile (a Settings change is not a handoff, so nothing
     /// cleared it), and the radio cannot move its transmitter by it. The licence gate and the
     /// snapshot read this one answer.
-    fn xit_hz_effective(&self) -> i32 {
+    pub fn xit_hz_effective(&self) -> i32 {
         if self.xit_supported() {
             self.xit_hz
         } else {
@@ -33509,7 +33531,7 @@ contact yourself."
     ///      quietly reverts to the dial.
     ///   3. The rig says split and neither of the above can say where → refuse.
     ///   4. Otherwise simplex, and the dial is the emission.
-    pub(crate) fn tx_freq_verdict(&self) -> TxFreqVerdict {
+    pub fn tx_freq_verdict(&self) -> TxFreqVerdict {
         if let Some(hz) = self.tx_split_confirmed_hz {
             // Reversed (VFO B selected on an Icom that transmits on A then): VFO A transmits.
             let hz = self.split_tx_on_vfo_a_hz.unwrap_or(hz);
@@ -33631,7 +33653,7 @@ contact yourself."
     /// while the dial listens USB, so judging the dial's word there would put the passband on the
     /// wrong side of the uplink carrier. Everywhere else it is the dial's word,
     /// [`Self::rig_mode_effective`].
-    fn tx_mode_effective(&self) -> String {
+    pub fn tx_mode_effective(&self) -> String {
         self.tx_split_confirmed_hz
             .and_then(|hz| self.sat_tx_mode_for_split(hz))
             .unwrap_or_else(|| self.rig_mode_effective())
