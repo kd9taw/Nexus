@@ -1398,6 +1398,29 @@ pub(crate) mod tests {
         assert_eq!(reply("\\warble", &b), "RPRT -11\n");
     }
 
+    /// Hamlib 4.5 and later ask `\get_lock_mode` before every mode set, and its NET client
+    /// (`netrigctl_get_lock_mode`) reads TWO lines: the value, then rigctld's `RPRT 0`. A
+    /// one-line `RPRT -11` left it waiting out its timeout for the second line (about 20 s), and
+    /// the unparsed value then read as "locked", so the mode was never sent. Real rigctld
+    /// answers `0\nRPRT 0\n` while unlocked; Nexus has no lock to report, so that is the answer.
+    /// `\set_lock_mode` is refused as not available, one line, which the NET client reads
+    /// without waiting, and it changes nothing: the next read still says unlocked.
+    #[test]
+    fn hamlibs_lock_mode_probe_reads_unlocked_and_a_lock_request_changes_nothing() {
+        let b = MockRig::default();
+        assert_eq!(reply("\\get_lock_mode", &b), "0\nRPRT 0\n");
+        for req in ["\\set_lock_mode 1", "\\set_lock_mode 0"] {
+            assert_eq!(reply(req, &b), "RPRT -11\n", "{req}");
+            assert_eq!(reply("\\get_lock_mode", &b), "0\nRPRT 0\n", "after {req}");
+        }
+        assert_eq!(*b.freq.lock().unwrap(), 14_074_000);
+        assert_eq!(*b.mode.lock().unwrap(), ("USB".to_string(), 2700));
+        assert!(!*b.ptt.lock().unwrap());
+        // Unknown verbs, and Hamlib verbs the broker does not serve, answer as before.
+        assert_eq!(reply("\\warble", &b), "RPRT -11\n");
+        assert_eq!(reply("\\get_vfo_info VFOA", &b), "RPRT -11\n");
+    }
+
     /// `M` answers a backend that cannot tell a refusal from a silence exactly as it always has:
     /// `set_mode`'s `true` is `RPRT 0` and its `false` `RPRT -1` (the CAT broker that WSJT-X talks
     /// to is such a backend). A backend that can tell answers a silence `RPRT -5`, and a mode-less

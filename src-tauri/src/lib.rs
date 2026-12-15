@@ -64153,6 +64153,74 @@ mod tests {
         }
     }
 
+    /// ⭐ A HAMLIB 4.6 CLIENT'S MODE SET THROUGH THE CAT BROKER LANDS, WITH NO WAIT. The lines a
+    /// `rigctl -m 2 ... M USB 0` (Hamlib 4.6.5) sends, in its order: the open (power, VFO probe,
+    /// dump, VFO, dial), then before the mode set its power check and `\get_lock_mode`, read the
+    /// way its NET client reads it: the value line, then a second line. A broker that answers
+    /// one line leaves that second read waiting out the client's timeout, and a value that is not
+    /// a number reads as "locked", so the client never sends `M`. Then `M USB 0` and its
+    /// read-back, which must show the engine took the change (the dial starts in LSB).
+    #[cfg(feature = "radio")]
+    #[test]
+    fn a_hamlib_4_6_mode_set_through_the_cat_broker_lands_without_waiting() {
+        use std::io::{BufRead, BufReader, Write};
+        use tempo_app::settings::{OperatingMode, Settings};
+        let shared: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+            tempo_app::engine::Engine::with_settings(Settings {
+                operating_mode: OperatingMode::Phone,
+                band: "20m".into(),
+                dial_mhz: 14.200,
+                sideband: "LSB".into(),
+                ..Settings::default()
+            }),
+        ));
+        let backend: std::sync::Arc<dyn tempo_audio::rigctld_server::RigBackend> =
+            std::sync::Arc::new(super::EngineRig::new(shared.clone()));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || tempo_audio::rigctld_server::serve(listener, backend));
+        let mut client = std::net::TcpStream::connect(addr).unwrap();
+        // Far under Hamlib's own wait: a reply that is not coming fails here, not after 20 s.
+        client
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        let mut reader = BufReader::new(client.try_clone().unwrap());
+        let mut line = |what: &str| {
+            let mut s = String::new();
+            match reader.read_line(&mut s) {
+                Ok(n) if n > 0 => s,
+                r => panic!("{what}: no line from the broker ({r:?}); a Hamlib client waits here"),
+            }
+        };
+        let started = std::time::Instant::now();
+        client
+            .write_all(b"\\get_powerstat\n\\chk_vfo\n\\dump_state\nv\nf\n\\get_powerstat\n")
+            .unwrap();
+        // The open's replies end with the dial and the second power check.
+        let mut open = String::new();
+        while !open.ends_with("\n14200000\n1\n") {
+            open.push_str(&line("the open"));
+        }
+        client.write_all(b"\\get_lock_mode\n").unwrap();
+        // Both lines are read before either is judged, as the client reads them.
+        let value = line("\\get_lock_mode, the value");
+        let second = line("\\get_lock_mode, the second line");
+        assert_eq!(value, "0\n", "the lock read must be a number, and unlocked");
+        assert_eq!(second, "RPRT 0\n");
+        client.write_all(b"M USB 0\n").unwrap();
+        assert_eq!(line("M USB 0"), "RPRT 0\n");
+        client.write_all(b"m\n").unwrap();
+        assert_eq!(line("m, the mode"), "USB\n");
+        assert_eq!(line("m, the passband"), "2700\n");
+        client.write_all(b"q\n").unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "the whole session took {:?}",
+            started.elapsed()
+        );
+        assert_eq!(engine_lock(&shared).rig_mode_effective(), "USB");
+    }
+
     /// ⛔ A CAT broker client's key from 28.3 to 28.5 MHz for a Technician: refused whatever the
     /// radio reads back, plain USB too, and the connection log says why in the rule's own words.
     /// CONTROL: a General's key there in PKTUSB is granted.
