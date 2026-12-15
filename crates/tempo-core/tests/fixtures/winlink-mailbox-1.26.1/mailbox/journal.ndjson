@@ -1,0 +1,4 @@
+{"ev":"received","mid":"INBOXREAD001","at":1790000100}
+{"ev":"received","mid":"INBOXNEW0002","at":1790000200}
+{"ev":"received","mid":"INBOXNEW0003","at":1790000300}
+{"ev":"read","mid":"INBOXREAD001","at":1790000400}

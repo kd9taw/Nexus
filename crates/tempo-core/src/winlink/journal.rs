@@ -94,8 +94,17 @@ pub enum Event {
         /// Unix seconds.
         at: i64,
     },
-    /// The operator opened the message at `at` (unix seconds).
+    /// The operator opened the message, or marked it read, at `at` (unix seconds).
     Read {
+        /// The message identifier, encoded exactly as the index encodes it.
+        #[serde(with = "super::mailbox::byte_str")]
+        mid: Vec<u8>,
+        /// Unix seconds.
+        at: i64,
+    },
+    /// The operator marked the message unread at `at` (unix seconds). The other half of the read
+    /// latch: of a MID's `Read` and `Unread` rows, the last one in the file is the true one.
+    Unread {
         /// The message identifier, encoded exactly as the index encodes it.
         #[serde(with = "super::mailbox::byte_str")]
         mid: Vec<u8>,
@@ -108,7 +117,9 @@ impl Event {
     /// The MID this event is about, whichever variant it is.
     pub fn mid(&self) -> &[u8] {
         match self {
-            Event::Received { mid, .. } | Event::Read { mid, .. } => mid,
+            Event::Received { mid, .. } | Event::Read { mid, .. } | Event::Unread { mid, .. } => {
+                mid
+            }
         }
     }
 }
@@ -227,6 +238,7 @@ impl Journal {
                 Event::Read { mid, .. } => {
                     keep_read.insert(mid.as_slice(), i);
                 }
+                Event::Unread { .. } => {}
             }
         }
         let keep: std::collections::BTreeSet<usize> = keep_received
@@ -399,6 +411,68 @@ mod tests {
                 },
             ],
             "compaction keeps the FIRST arrival (the real one) and the LAST read"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_row_appended_after_a_torn_line_is_not_glued_to_it() {
+        // A crash mid-append leaves a fragment with no newline. The NEXT append, after the restart,
+        // must start a line of its own: glued onto the fragment it would be one unparseable line,
+        // and the row the restart was writing would be lost too.
+        let root = tmp("glued");
+        let j = open(&root);
+        let path = root.join(JOURNAL_FILE);
+        std::fs::write(&path, b"{\"ev\":\"received\",\"mid\":\"AA").unwrap();
+        j.append(&Event::Received {
+            mid: b"BBB2".to_vec(),
+            at: 200,
+        })
+        .unwrap();
+        let r = j.replay().unwrap();
+        assert_eq!(r.skipped, 1, "the fragment is still counted");
+        assert_eq!(
+            r.events,
+            vec![Event::Received {
+                mid: b"BBB2".to_vec(),
+                at: 200
+            }],
+            "the row written after the crash must survive"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compaction_keeps_the_last_read_or_unread_row_whichever_it_is() {
+        let root = tmp("compact-unread");
+        let j = open(&root);
+        let mid = b"AAA1".to_vec();
+        j.append(&Event::Received {
+            mid: mid.clone(),
+            at: 10,
+        })
+        .unwrap();
+        j.append(&Event::Read {
+            mid: mid.clone(),
+            at: 20,
+        })
+        .unwrap();
+        j.append(&Event::Unread {
+            mid: mid.clone(),
+            at: 30,
+        })
+        .unwrap();
+        assert_eq!(j.compact(std::slice::from_ref(&mid)).unwrap(), 1);
+        assert_eq!(
+            j.replay().unwrap().events,
+            vec![
+                Event::Received {
+                    mid: mid.clone(),
+                    at: 10
+                },
+                Event::Unread { mid, at: 30 },
+            ],
+            "the read latch is one fact: its last statement survives, Read or Unread"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

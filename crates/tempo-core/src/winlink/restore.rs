@@ -131,6 +131,7 @@ pub fn restore(root: &Path) -> io::Result<MailboxState> {
             Event::Read { mid, at } => {
                 read_at.insert(mid.clone(), *at);
             }
+            Event::Unread { .. } => {}
         }
     }
     repairs.blobs_without_journal = index
@@ -307,6 +308,60 @@ mod tests {
         let st = restore(&root).unwrap();
         assert_eq!(st.repairs.journal_lines_skipped, 1);
         assert_eq!(st.arrived.get(b"AAA1".as_slice()), Some(&7));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn marking_unread_is_undone_by_reading_again_and_the_last_mark_wins() {
+        let root = tmp("unread");
+        let mb = mailbox::open(&root);
+        let j = journal::open(&root);
+        mb.store(b"AAA1", &blob(b"AAA1", "a")).unwrap();
+        j.append(&Event::Received {
+            mid: b"AAA1".to_vec(),
+            at: 10,
+        })
+        .unwrap();
+        j.append(&Event::Read {
+            mid: b"AAA1".to_vec(),
+            at: 20,
+        })
+        .unwrap();
+        assert!(restore(&root).unwrap().unread.is_empty());
+        j.append(&Event::Unread {
+            mid: b"AAA1".to_vec(),
+            at: 30,
+        })
+        .unwrap();
+        assert!(
+            restore(&root).unwrap().unread.contains(&b"AAA1"[..]),
+            "marked unread after it was read"
+        );
+        j.append(&Event::Read {
+            mid: b"AAA1".to_vec(),
+            at: 40,
+        })
+        .unwrap();
+        assert!(restore(&root).unwrap().unread.is_empty(), "read again");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_message_with_no_arrival_can_still_be_marked_unread() {
+        // Read by default (module header), but the operator's own mark is a statement, not a guess.
+        let root = tmp("unread-noarrival");
+        mailbox::open(&root)
+            .store(b"AAA1", &blob(b"AAA1", "a"))
+            .unwrap();
+        journal::open(&root)
+            .append(&Event::Unread {
+                mid: b"AAA1".to_vec(),
+                at: 30,
+            })
+            .unwrap();
+        let state = restore(&root).unwrap();
+        assert!(state.unread.contains(&b"AAA1"[..]));
+        assert!(state.arrived.is_empty(), "no arrival is invented for it");
         let _ = std::fs::remove_dir_all(&root);
     }
 
