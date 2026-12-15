@@ -4,6 +4,11 @@
 // Vite config and asserts that the folders, a message row, the account form, the session button and
 // the log can each be brought on screen, and that the screen never scrolls sideways.
 //
+// With a message open, the attachments' Save, Save all and their warning lines are among those; with one being
+// written, the attach button, each smaller size of an attached photo, the line about where it was taken, Queue
+// and Discard. The smaller sizes must stand at least OFFER_GAP px apart, and the system's own file box, whose
+// words are the browser's, must not be on screen.
+//
 // THE CONTROL, run every time: the same page with a box laid over the session button, which must come
 // back NOT on screen with everything else still on screen.
 //
@@ -12,7 +17,8 @@
 //
 // THE PICTURE SHRINK, on the real canvas: a 2000×1500 picture is offered at 1024, 640 and 320 px and a
 // 500×400 one at 320 only; each offer is a JPEG whose longest side is the one offered and whose byte
-// count is exactly the size the offer states; something that is not a picture is offered nothing.
+// count is exactly the size the offer states; something that is not a picture is offered nothing. A photo that
+// carries where it was taken is seen to, and no smaller size of it does.
 // Its control: the same check, given an offer whose stated size is one byte off, must call it wrong.
 //
 // MAIL_BACKEND=<url> MAIL_SHOTS=<dir> walks the real flow instead, against
@@ -37,14 +43,16 @@ const SIZES = [
   { size: BELOW_FLOOR, zoom: 0.65 },
   { size: FLOOR, zoom: 1.75 },
 ]
-const STATES = ['read', 'running', 'dropped', 'picked']
+const STATES = ['read', 'running', 'dropped', 'picked', 'open', 'compose']
+const OFFER_GAP = 4
 // Generous on purpose: the point is "still usable", and a loaded build machine is slower than a desk.
 const LONG_FOLDER_MS = 2000
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // Run in the page: the real shrink on real canvases. Each offer is decoded again to read its size.
 const SHRINK_CHECK = `(async () => {
-  const { shrinkOffers, base64Len } = await import('/src/components/mail/attachFiles.ts')
+  const { shrinkOffers, base64Len, base64ToBytes, hasLocation } = await import('/src/components/mail/attachFiles.ts')
+  const { withExif } = await import('/src/components/mail/gpsJpeg.testkit.ts')
   const picture = (w, h) => {
     const c = document.createElement('canvas')
     c.width = w
@@ -67,7 +75,16 @@ const SHRINK_CHECK = `(async () => {
   const notPicture = (await shrinkOffers(new Blob(['not a picture'], { type: 'image/png' }))).length
   const [first] = await shrinkOffers(await picture(2000, 1500))
   const control = first ? await check([{ ...first, size: first.size + 1 }]) : []
-  return { big, small, notPicture, control }
+  const drawn = await createImageBitmap(await picture(2000, 1500))
+  const c = document.createElement('canvas')
+  c.width = 2000
+  c.height = 1500
+  c.getContext('2d').drawImage(drawn, 0, 0)
+  const jpeg = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.9))
+  const phone = withExif(new Uint8Array(await jpeg.arrayBuffer()), 'position')
+  const smaller = await shrinkOffers(new Blob([phone], { type: 'image/jpeg' }))
+  const location = { original: hasLocation(phone), smaller: smaller.map((o) => hasLocation(base64ToBytes(o.data))) }
+  return { big, small, notPicture, control, location }
 })()`
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-mail-probe-'))
@@ -255,6 +272,9 @@ try {
         } else if (!Object.values(m.seen).every(Boolean) || m.sideways) {
           console.error(`mail-probe: RED at ${size.name} zoom ${zoom} (${state}) — a part cannot be reached, or the screen scrolls sideways`)
           code = code || 1
+        } else if (state === 'compose' && (m.systemFileBox || (m.offerGap !== null && m.offerGap < OFFER_GAP))) {
+          console.error(`mail-probe: RED at ${size.name} zoom ${zoom} — the smaller sizes run together, or the system's file box is on screen`)
+          code = code || 1
         }
       }
     }
@@ -295,6 +315,10 @@ try {
       const sides = (list) => list.map((o) => o.side).join(',')
       if (!m || sides(m.big) !== '1024,640,320' || sides(m.small) !== '320' || ![...m.big, ...m.small].every(ok) || m.notPicture !== 0) {
         console.error('mail-probe: RED — a picture shrink is not the size it states, or the offers are wrong')
+        code = code || 1
+      }
+      if (!m || !m.location.original || m.location.smaller.length !== 3 || m.location.smaller.some(Boolean)) {
+        console.error('mail-probe: RED — the original photo was not seen to carry where it was taken, or a smaller size carries it')
         code = code || 1
       }
       if (!m || m.control.length !== 1 || ok(m.control[0])) {
