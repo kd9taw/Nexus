@@ -10033,6 +10033,8 @@ export const FR: PartialCatalog = {
   "shell.serviceNotice.feed": "{{service}} ne se connecte pas, donc ses spots manquent. Vérifiez la connexion internet, puis voyez Réglages ▸ Services ▸ Intégrations et flux ▸ Sources de spots.",
   "shell.serviceNotice.clusterName": "Cluster DX",
   "shell.serviceNotice.aprsIs": "APRS-IS ne se connecte pas, donc les stations entendues par internet manquent. Vérifiez la connexion internet, puis voyez Réglages ▸ APRS.",
+  "shell.callbookNotice.qrz": "QRZ refuse la connexion de Nexus, donc les recherches d’indicatifs ne l’utilisent pas. Vérifiez l’identifiant et le mot de passe QRZ, et que l’abonnement XML est à jour, dans Réglages ▸ Journal ▸ Recherches dans l’annuaire.",
+  "shell.callbookNotice.hamqth": "HamQTH refuse la connexion de Nexus, donc les recherches d’indicatifs ne l’utilisent pas. Vérifiez l’identifiant et le mot de passe HamQTH dans Réglages ▸ Journal ▸ Recherches dans l’annuaire.",
   "shell.notice.openSettings": "Ouvrir les Réglages",
   "shell.keptFile.pendingQso": "Nexus n'a pas pu lire le fichier des QSO qui attendaient dans la fenêtre « Enregistrer ce QSO ? » : il a donc conservé ce fichier, intact, sous {{path}}. Rien n'a été supprimé.",
   "shell.keptFile.contestHeldUploads": "Nexus n'a pas pu lire la liste des contacts qui attendent la fin du mode concours pour être envoyés à QRZ, Club Log et aux autres : il a donc conservé ce fichier, intact, sous {{path}}. Les contacts sont dans votre journal. Rien n'a été supprimé.",

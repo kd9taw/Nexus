@@ -702,6 +702,8 @@ export const IT: PartialCatalog = {
   "shell.serviceNotice.feed": "{{service}} non si connette, quindi mancano i suoi spot. Controlla la connessione a internet, poi vedi Impostazioni ▸ Servizi ▸ Integrazioni e fonti ▸ Fonti di spot.",
   "shell.serviceNotice.clusterName": "DX cluster",
   "shell.serviceNotice.aprsIs": "APRS-IS non si connette, quindi mancano le stazioni ascoltate via internet. Controlla la connessione a internet, poi vedi Impostazioni ▸ APRS.",
+  "shell.callbookNotice.qrz": "QRZ non consente a Nexus di accedere, quindi le ricerche dei nominativi non lo usano. Controlla nome utente e password di QRZ, e che l’abbonamento XML sia attivo, in Impostazioni ▸ Log ▸ Ricerche nel callbook.",
+  "shell.callbookNotice.hamqth": "HamQTH non consente a Nexus di accedere, quindi le ricerche dei nominativi non lo usano. Controlla nome utente e password di HamQTH in Impostazioni ▸ Log ▸ Ricerche nel callbook.",
   "shell.notice.openSettings": "Apri Impostazioni",
   "shell.keptFile.pendingQso": "Nexus non è riuscito a leggere il file dei QSO che erano in attesa nel popup «Registrare questo QSO?», quindi ha conservato quel file, intatto, in {{path}}. Non è stato eliminato nulla.",
   "shell.keptFile.contestHeldUploads": "Nexus non è riuscito a leggere la lista dei collegamenti in attesa della fine della modalità contest prima di essere caricati su QRZ, Club Log e gli altri, quindi ha conservato quel file, intatto, in {{path}}. I collegamenti sono nel tuo Log. Non è stato eliminato nulla.",

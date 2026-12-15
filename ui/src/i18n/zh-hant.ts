@@ -623,6 +623,8 @@ export const ZH_HANT: PartialCatalog = {
   "shell.serviceNotice.feed": "{{service}} 無法連線，因此缺少它的報點。請檢查網際網路連線，然後查看 設定 ▸ 服務 ▸ 整合與推送 ▸ 報點來源。",
   "shell.serviceNotice.clusterName": "DX 叢集",
   "shell.serviceNotice.aprsIs": "APRS-IS 無法連線，因此缺少經網際網路收到的電台。請檢查網際網路連線，然後查看 設定 ▸ APRS。",
+  "shell.callbookNotice.qrz": "QRZ 不允許 Nexus 登入，因此呼號查詢沒有使用它。請在「設定 ▸ 日誌 ▸ 呼號簿查詢」中檢查 QRZ 使用者名稱和密碼，以及 XML 訂閱是否有效。",
+  "shell.callbookNotice.hamqth": "HamQTH 不允許 Nexus 登入，因此呼號查詢沒有使用它。請在「設定 ▸ 日誌 ▸ 呼號簿查詢」中檢查 HamQTH 使用者名稱和密碼。",
   "shell.notice.openSettings": "開啟設定",
   "shell.keptFile.pendingQso": "Nexus 無法讀取等待在「是否記錄此 QSO？」彈窗中的 QSO 檔案，因此將該檔案原樣保留在 {{path}}。未刪除任何內容。",
   "shell.keptFile.contestHeldUploads": "Nexus 無法讀取等待比賽模式結束後才上傳到 QRZ、Club Log 及其他平台的通聯清單，因此將該檔案原樣保留在 {{path}}。通聯已在你的日誌簿中。未刪除任何內容。",

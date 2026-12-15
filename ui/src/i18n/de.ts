@@ -9982,6 +9982,8 @@ export const DE: PartialCatalog = {
   "shell.serviceNotice.feed": "{{service}} verbindet sich nicht, daher fehlen seine Spots. Prüfe die Internetverbindung und sieh dann unter Einstellungen ▸ Dienste ▸ Integrationen & Feeds ▸ Spot-Quellen nach.",
   "shell.serviceNotice.clusterName": "DX-Cluster",
   "shell.serviceNotice.aprsIs": "APRS-IS verbindet sich nicht, daher fehlen die über das Internet gehörten Stationen. Prüfe die Internetverbindung und sieh dann unter Einstellungen ▸ APRS nach.",
+  "shell.callbookNotice.qrz": "QRZ lässt Nexus sich nicht anmelden, daher nutzen die Rufzeichenabfragen QRZ nicht. Prüfe den QRZ-Benutzernamen und das Passwort und ob das XML-Abo aktuell ist, unter Einstellungen ▸ Logbuch ▸ Callbook-Abfragen.",
+  "shell.callbookNotice.hamqth": "HamQTH lässt Nexus sich nicht anmelden, daher nutzen die Rufzeichenabfragen HamQTH nicht. Prüfe den HamQTH-Benutzernamen und das Passwort unter Einstellungen ▸ Logbuch ▸ Callbook-Abfragen.",
   "shell.notice.openSettings": "Einstellungen öffnen",
   "shell.keptFile.pendingQso": "Nexus konnte die Datei mit den QSOs, die im Fenster „Dieses QSO loggen?“ warteten, nicht lesen. Die Datei ist unverändert unter {{path}} aufbewahrt. Es wurde nichts gelöscht.",
   "shell.keptFile.contestHeldUploads": "Nexus konnte die Liste der Kontakte nicht lesen, die bis zum Ende des Contest-Modus auf den Upload zu QRZ, Club Log und den anderen Diensten warten. Die Datei ist unverändert unter {{path}} aufbewahrt. Die Kontakte stehen in Ihrem Logbuch. Es wurde nichts gelöscht.",

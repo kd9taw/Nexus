@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   push: null as null | ((s: unknown) => void),
   settings: null as unknown,
   feedHealth: null as unknown,
+  callbookLogins: null as unknown,
 }))
 
 vi.mock('./api', async (importOriginal) => {
@@ -72,6 +73,7 @@ vi.mock('./api', async (importOriginal) => {
     getNeedAlerts: vi.fn(async () => []),
     getPropagation: vi.fn(async () => null),
     getFeedHealth: vi.fn(async () => state.feedHealth),
+    getCallbookLogins: vi.fn(async () => state.callbookLogins),
     getXrayNow: vi.fn(async () => null),
     getDxpedWindows: vi.fn(async () => []),
     getSatSchedule: vi.fn(async () => []),
@@ -105,6 +107,7 @@ beforeEach(() => {
   state.push = null
   state.settings = { ...settingsFixture, rigModel: 3073, rigModelName: 'Icom IC-7300', clusterEnabled: false, unassistedMode: false }
   state.feedHealth = null
+  state.callbookLogins = { qrzFailureKind: null, hamqthFailureKind: null }
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
   unsubscribe = subscribeToasts((now) => {
     toasts = now
@@ -176,6 +179,14 @@ describe('the connection notices in the app', () => {
     await openApp()
     advance(SERVICE_SETTLE_MS)
     const words = t('shell.serviceNotice.feed', { service: 'RBN' })
+    await waitFor(() => expect(toasts.filter((x) => x.message === words)).toHaveLength(1))
+  })
+
+  it('QRZ turning the callbook sign-in down is named, with where to fix it', async () => {
+    state.callbookLogins = { qrzFailureKind: 'loginRefused', hamqthFailureKind: null }
+    await openApp()
+    advance(0)
+    const words = t('shell.callbookNotice.qrz')
     await waitFor(() => expect(toasts.filter((x) => x.message === words)).toHaveLength(1))
   })
 })

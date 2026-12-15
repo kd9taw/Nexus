@@ -559,6 +559,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getOsnView: 'read',
   getContests: 'read',
   getCredentialsStatus: 'read',
+  getCallbookLogins: 'read',
   getCtyStatus: 'read',
   getCustomAwards: 'read',
   getDataFolder: 'read',

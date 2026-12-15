@@ -15564,6 +15564,13 @@ export const EN = {
     'DX cluster',
   'shell.serviceNotice.aprsIs':
     'APRS-IS is not connecting, so stations heard over the internet are missing. Check the internet connection, then see Settings ▸ APRS.',
+  // A callbook that would not let Nexus sign in (features/connectionNotices.ts): the username or
+  // password turned down, or for QRZ a subscription that is not current. Never said for a free
+  // account's record or a lookup with no record; those are a sign-in that worked.
+  'shell.callbookNotice.qrz':
+    'QRZ would not let Nexus sign in, so callsign lookups are not using it. Check the QRZ username and password, and that the XML subscription is current, in Settings ▸ Logbook ▸ Callbook lookups.',
+  'shell.callbookNotice.hamqth':
+    'HamQTH would not let Nexus sign in, so callsign lookups are not using it. Check the HamQTH username and password in Settings ▸ Logbook ▸ Callbook lookups.',
   'shell.notice.openSettings':
     'Open Settings',
   // A file Nexus could not read at launch and KEPT rather than save over (features/keptFiles.ts):

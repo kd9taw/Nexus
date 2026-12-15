@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act, cleanup } from '@testing-library/react'
 import { dismissToast, subscribeToasts, type Toast } from '../toast'
 import { t } from '../i18n'
-import type { FeedHealth, FeedStatus } from '../types'
+import type { CallbookLogins, FeedHealth, FeedStatus } from '../types'
 import type { AprsIsStatus } from '../api'
 import { RADIO_OPEN_ELSEWHERE } from '../radioRefusal'
 import {
@@ -59,6 +59,7 @@ const input = (over: Partial<ConnectionNoticeInput> = {}): ConnectionNoticeInput
   feedHealth: health(),
   clusterOn: true,
   aprsIs: null,
+  callbookLogins: null,
   openSettingsAt,
   ...over,
 })
@@ -262,5 +263,72 @@ describe('the service notice', () => {
     expect(n?.message).toContain('Settings ▸ APRS')
     n?.action?.()
     expect(openSettingsAt).toHaveBeenCalledWith('aprs')
+  })
+})
+
+describe('the callbook sign-in notice', () => {
+  const logins = (over: Partial<CallbookLogins> = {}): CallbookLogins => ({
+    qrzFailureKind: null,
+    hamqthFailureKind: null,
+    ...over,
+  })
+  const qrz = () => toasts.filter((x) => x.message === t('shell.callbookNotice.qrz'))
+  const hamqth = () => toasts.filter((x) => x.message === t('shell.callbookNotice.hamqth'))
+
+  it('QRZ turning the sign-in down says so once, naming QRZ and where to fix it, gone when a sign-in works', () => {
+    const refused = input({ callbookLogins: logins({ qrzFailureKind: 'loginRefused' }) })
+    const h = mount(refused)
+    advance(0)
+    expect(qrz()).toHaveLength(1)
+    const n = qrz()[0]
+    expect(n.kind).toBe('error')
+    expect(n.message).toContain('QRZ')
+    expect(n.message).toContain('Settings ▸ Logbook ▸ Callbook lookups')
+    // Every poll after it: still one.
+    for (let i = 0; i < 10; i++) {
+      h.rerender(input({ callbookLogins: logins({ qrzFailureKind: 'loginRefused' }) }))
+      advance(30_000)
+    }
+    expect(qrz()).toHaveLength(1)
+    n.action?.()
+    expect(openSettingsAt).toHaveBeenCalledWith('callbook')
+    // A later lookup signs in (here: no record, which is a sign-in that worked): the notice goes.
+    h.rerender(input({ callbookLogins: logins({ qrzFailureKind: 'noRecord' }) }))
+    expect(qrz()).toHaveLength(0)
+    // Turned down again: a new episode, a new notice.
+    h.rerender(refused)
+    advance(0)
+    expect(qrz()).toHaveLength(1)
+  })
+
+  it('HamQTH turning the sign-in down names HamQTH', () => {
+    mount(input({ callbookLogins: logins({ hamqthFailureKind: 'loginRefused' }) }))
+    advance(0)
+    expect(hamqth()).toHaveLength(1)
+    expect(hamqth()[0].message).toContain('HamQTH')
+    expect(hamqth()[0].message).toContain('Settings ▸ Logbook ▸ Callbook lookups')
+    expect(qrz()).toHaveLength(0)
+  })
+
+  it("a free account's record raises nothing: the sign-in worked", () => {
+    const h = mount(input({ callbookLogins: logins({ qrzFailureKind: 'freeAccountOnly', hamqthFailureKind: 'freeAccountOnly' }) }))
+    advance(SERVICE_SETTLE_MS * 3)
+    h.rerender(input({ callbookLogins: logins({ qrzFailureKind: 'freeAccountOnly', hamqthFailureKind: 'freeAccountOnly' }) }))
+    advance(SERVICE_SETTLE_MS)
+    expect(toasts).toHaveLength(0)
+    // The control: the same hook handed a refusal does say it.
+    h.rerender(input({ callbookLogins: logins({ qrzFailureKind: 'loginRefused' }) }))
+    advance(0)
+    expect(qrz()).toHaveLength(1)
+  })
+
+  it('a lookup with no record raises nothing: the sign-in worked', () => {
+    const h = mount(input({ callbookLogins: logins({ qrzFailureKind: 'noRecord', hamqthFailureKind: 'noRecord' }) }))
+    advance(SERVICE_SETTLE_MS * 3)
+    expect(toasts).toHaveLength(0)
+    // The control.
+    h.rerender(input({ callbookLogins: logins({ hamqthFailureKind: 'loginRefused' }) }))
+    advance(0)
+    expect(hamqth()).toHaveLength(1)
   })
 })

@@ -9897,6 +9897,8 @@ export const JA: PartialCatalog = {
   "shell.serviceNotice.feed": "{{service}}に接続できないため、そのスポットが届いていません。インターネット接続を確認し、設定 ▸ サービス ▸ 連携とフィード ▸ スポットソース を見てください。",
   "shell.serviceNotice.clusterName": "DXクラスター",
   "shell.serviceNotice.aprsIs": "APRS-ISに接続できないため、インターネット経由の局が表示されません。インターネット接続を確認し、設定 ▸ APRS を見てください。",
+  "shell.callbookNotice.qrz": "QRZにサインインできないため、コールサイン検索でQRZが使われていません。設定 ▸ ログブック ▸ コールブック検索で、QRZのユーザー名とパスワード、XMLサブスクリプションが有効かを確認してください。",
+  "shell.callbookNotice.hamqth": "HamQTHにサインインできないため、コールサイン検索でHamQTHが使われていません。設定 ▸ ログブック ▸ コールブック検索で、HamQTHのユーザー名とパスワードを確認してください。",
   "shell.notice.openSettings": "設定を開く",
   "shell.keptFile.pendingQso": "「この交信を記録しますか？」で確認を待っていたQSOのファイルを読み込めなかったため、そのファイルを変更せずに{{path}}として残しました。削除されたものはありません。",
   "shell.keptFile.contestHeldUploads": "コンテストモードの終了後にQRZ、Club Logなどへアップロードされるのを待っている交信の一覧を読み込めなかったため、そのファイルを変更せずに{{path}}として残しました。交信はログブックにあります。削除されたものはありません。",

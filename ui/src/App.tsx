@@ -256,7 +256,7 @@ import { pcMicLane } from './features/pcMic'
 import { voiceDroppedLane } from './features/voiceDropped'
 import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
-import { useAprsIsStatus, useConnectionNotices } from './features/connectionNotices'
+import { useAprsIsStatus, useCallbookLogins, useConnectionNotices } from './features/connectionNotices'
 import { heldLine, txOnHeldLane } from './features/txOnHeld'
 import { drivesAnotherStation } from './features/durableStore'
 import { boardWindowNamesNow } from './features/widgets/boardHost'
@@ -3102,10 +3102,11 @@ function App() {
     [],
   )
 
-  // The radio not answering CAT, at launch or mid-session, and a service the operator switched on
-  // that will not connect: one sticky corner notice per episode, naming it and where to fix it, as
+  // The radio not answering CAT, at launch or mid-session, a service the operator switched on that
+  // will not connect, and a callbook that will not let Nexus sign in: one sticky corner notice per episode, naming it and where to fix it, as
   // the logbook's launch notice is (features/connectionNotices.ts).
   const aprsIs = useAprsIsStatus(settings?.aprsIsEnabled === true)
+  const callbookLogins = useCallbookLogins()
   useConnectionNotices({
     catOk: snap?.radio.catOk,
     catDetail: snap?.radio.catDetail,
@@ -3114,6 +3115,7 @@ function App() {
     feedHealth,
     clusterOn: settings?.clusterEnabled === true && !settings.unassistedMode,
     aprsIs,
+    callbookLogins,
     openSettingsAt,
   })
 

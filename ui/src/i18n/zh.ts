@@ -621,6 +621,8 @@ export const ZH: PartialCatalog = {
   "shell.serviceNotice.feed": "{{service}} 无法连接，因此缺少它的报点。请检查互联网连接，然后查看 设置 ▸ 服务 ▸ 集成与推送 ▸ 报点来源。",
   "shell.serviceNotice.clusterName": "DX 集群",
   "shell.serviceNotice.aprsIs": "APRS-IS 无法连接，因此缺少经互联网收到的电台。请检查互联网连接，然后查看 设置 ▸ APRS。",
+  "shell.callbookNotice.qrz": "QRZ 不允许 Nexus 登录，因此呼号查询没有使用它。请在“设置 ▸ 日志 ▸ 呼号簿查询”中检查 QRZ 用户名和密码，以及 XML 订阅是否有效。",
+  "shell.callbookNotice.hamqth": "HamQTH 不允许 Nexus 登录，因此呼号查询没有使用它。请在“设置 ▸ 日志 ▸ 呼号簿查询”中检查 HamQTH 用户名和密码。",
   "shell.notice.openSettings": "打开设置",
   "shell.keptFile.pendingQso": "Nexus 无法读取等待在“是否记录此 QSO？”弹窗中的 QSO 文件，因此将该文件原样保留在 {{path}}。未删除任何内容。",
   "shell.keptFile.contestHeldUploads": "Nexus 无法读取等待比赛模式结束后才上传到 QRZ、Club Log 及其他平台的通联清单，因此将该文件原样保留在 {{path}}。通联已在你的日志簿中。未删除任何内容。",
