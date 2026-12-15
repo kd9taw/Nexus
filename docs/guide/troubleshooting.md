@@ -534,13 +534,18 @@ are matched automatically.
 
 ### Port is "in use" / COM conflict with WSJT-X
 
-Nexus starts rigctld itself and holds the COM port. To share the radio with WSJT-X or N1MM+:
+Nexus starts rigctld itself and holds the COM port. To share the radio with WSJT-X or another
+Hamlib program:
 
-1. Turn on **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**
-   (off by default, port `4532` by default).
+1. Check that **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**
+   is on (on by default, port `4532` by default).
 2. Point WSJT-X at `localhost:4532` as a NET rigctl rig (Hamlib model 2). The broker handles
-   `f/F`, `m/M`, `t/T`, `v/V`, `s`, `\dump_state`, `\chk_vfo`, `\get_powerstat`.
+   `f/F`, `m/M`, `t/T`, `\dump_state`, `\chk_vfo`, `\get_powerstat`; `v/V` and `s` give fixed
+   answers (VFO A, split off).
 3. Hamlib commands beyond that subset return `RPRT -11` (not implemented).
+
+A program that knows only a COM port, such as N1MM+, cannot share the radio this way. Per-program
+settings, and what does not work yet: [Programs that share the radio](share-the-radio.md).
 
 ### No decodes on TempoFast or TempoDeep
 

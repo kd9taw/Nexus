@@ -215,6 +215,7 @@ Fourteen panels tear off into their own OS window — see
 - **[Troubleshooting](troubleshooting.md)** — the problems that come up: install, CAT, audio, no decodes, TX, feeds.
 - **[FAQ](faq.md)** — short answers to the questions new and experienced operators ask most.
 - **[FreeDV beside Nexus](freedv.md)** — run FreeDV's own app beside Nexus: it shares the radio, and its contacts land in your log.
+- **[Programs that share the radio](share-the-radio.md)** — what to set in WSJT-X, JS8Call, fldigi, VarAC, CQRLOG, Log4OM, gpredict and SDR++ so they use the radio through Nexus, and what does not work yet.
 
 ### Community
 - **[Videos](videos.md)** — videos about Nexus made by other operators; each link opens

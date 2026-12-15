@@ -166,4 +166,5 @@ FreeDV's 20 m centre. Check before sending an image there.
 ## Related
 
 - [Interop](../interop.md#the-cat-broker--sharing-one-radio): the CAT broker and the other programs that share the radio.
+- [Programs that share the radio](share-the-radio.md): the other programs, one recipe each, and what does not work yet.
 - [Phone (SSB)](phone.md): the Phone screen.

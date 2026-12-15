@@ -30,7 +30,8 @@
 //!   program's own key and Tune; `tune:0,false` ends Tune whoever started it; `cw_macros_stop`
 //!   ends CW from any origin.
 //! - **The dial and the mode go through the CAT broker's own rules** (`shared_retune`,
-//!   `shared_mode_change` in `lib.rs`): refused while anything is on the air, and the dial
+//!   `shared_mode_change` in `lib.rs`), after two refusals of TCI's own that the broker does not
+//!   have: refused while anything is on the air (`Engine::tci_retune_refusal`), and the dial
 //!   for 200 ms after a change no program made (the spec's §3.5: the radio program's own change
 //!   holds the parameter that long).
 //! - **Power only down**, through `set_rf_power`, so the operator's ceiling still holds.
