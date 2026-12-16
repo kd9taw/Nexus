@@ -9642,7 +9642,8 @@ export const ES: PartialCatalog = {
   "settings.performance.motion.reduce": "Reducir",
   "settings.performance.motion.hint": "Reducir apaga las animaciones y los fundidos, lo que también ayuda a un ordenador lento. Las alertas siguen apareciendo; solo dejan de parpadear. «Como el ordenador» sigue el ajuste de reducir el movimiento de tu sistema.",
   "settings.performance.graphicsCard.label": "Usar la tarjeta gráfica para dibujar la ventana",
-  "settings.performance.graphicsCard.hint": "Se aplica la próxima vez que se inicie Nexus. Actívalo si Nexus va lento en este ordenador: al escribir, cada letra tarda un segundo o así, y los clics y el desplazamiento responden tarde. Si después la ventana aparece en blanco, inicia Nexus una vez desde un terminal con {{command}} y desactiva esto.",
+  // The hint below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.hint": "Se aplica la próxima vez que se inicie Nexus. Actívalo si Nexus va lento en este ordenador: al escribir, cada letra tarda un segundo o así, y los clics y el desplazamiento responden tarde. Si después la ventana aparece en blanco, ciérrala, inicia Nexus una vez desde un terminal con {{command}} (para la AppImage, su ruta en lugar de Nexus) y desactiva esto.",
   // The note below: MACHINE TRANSLATION, for a native speaker to check.
   "settings.performance.graphicsCard.operatorSet": "WEBKIT_DISABLE_DMABUF_RENDERER está definida donde se inició Nexus, así que decide este inicio; esta casilla se aplica a los inicios sin ella.",
   "settings.performance.graphicsCard.failed": "No se pudo guardar la opción de la tarjeta gráfica.",

@@ -11829,7 +11829,7 @@ export const EN = {
   'settings.performance.graphicsCard.label':
     'Use the graphics card to draw the window',
   'settings.performance.graphicsCard.hint':
-    'Takes effect the next time Nexus starts. Turn it on if Nexus is slow on this computer: typing that lags a second or so per letter, clicks and scrolling that answer late. If the window then comes up blank, start Nexus once from a terminal with {{command}} and turn this off.',
+    'Takes effect the next time Nexus starts. Turn it on if Nexus is slow on this computer: typing that lags a second or so per letter, clicks and scrolling that answer late. If the window then comes up blank, close it, start Nexus once from a terminal with {{command}} (for the AppImage, its path instead of Nexus) and turn this off.',
   'settings.performance.graphicsCard.operatorSet':
     'WEBKIT_DISABLE_DMABUF_RENDERER is set where Nexus was started, so it decides this start; this box applies to starts without it.',
   'settings.performance.graphicsCard.failed':

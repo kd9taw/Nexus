@@ -432,8 +432,9 @@ crawls: every typed letter lags, and clicks and scrolling answer late. Tick
 **Settings ▸ App ▸ Performance ▸ Use the graphics card to draw the window**, then close
 Nexus and start it again: the choice is read as Nexus starts.
 
-If the window then comes up blank, start Nexus once from a terminal this way, which
-draws as before for that start, and untick the box (it is saved for the starts after):
+If the window then comes up blank, close it first (while it is still open, a second start
+opens nothing), then start Nexus once from a terminal this way, which draws as before for
+that start, and untick the box (it is saved for the starts after):
 
 ```
 WEBKIT_DISABLE_DMABUF_RENDERER=1 Nexus

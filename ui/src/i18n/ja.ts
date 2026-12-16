@@ -7303,7 +7303,8 @@ export const JA: PartialCatalog = {
   "settings.performance.motion.reduce": "減らす",
   "settings.performance.motion.hint": "減らすにするとアニメーションとフェードを止め、遅いコンピューターの負担も軽くなります。アラートは表示されますが、点滅しなくなります。「コンピューターに従う」はシステムの動きを減らす設定に従います。",
   "settings.performance.graphicsCard.label": "グラフィックカードでウィンドウを描画する",
-  "settings.performance.graphicsCard.hint": "次に Nexus を起動したときから有効になります。このコンピューターで Nexus が遅いとき（1 文字打つごとに 1 秒ほど遅れる、クリックやスクロールの反応が遅い）にオンにしてください。その後ウィンドウが真っ白になる場合は、ターミナルから {{command}} で一度 Nexus を起動し、これをオフにしてください。",
+  // The hint below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.hint": "次に Nexus を起動したときから有効になります。このコンピューターで Nexus が遅いとき（1 文字打つごとに 1 秒ほど遅れる、クリックやスクロールの反応が遅い）にオンにしてください。その後ウィンドウが真っ白になる場合は、そのウィンドウを閉じてから、ターミナルから {{command}} で一度 Nexus を起動し（AppImage の場合は Nexus の代わりにそのパスを指定）、これをオフにしてください。",
   // The note below: MACHINE TRANSLATION, for a native speaker to check.
   "settings.performance.graphicsCard.operatorSet": "Nexus を起動した環境で WEBKIT_DISABLE_DMABUF_RENDERER が設定されているため、今回の起動はそれで決まります。このチェックは、それが設定されていない起動に適用されます。",
   "settings.performance.graphicsCard.failed": "グラフィックカードの設定を保存できませんでした。",

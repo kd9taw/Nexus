@@ -9,6 +9,14 @@ import { render, cleanup, screen, fireEvent, waitFor, within } from '@testing-li
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { EN } from '../i18n'
+import { DE } from '../i18n/de'
+import { ES } from '../i18n/es'
+import { FR } from '../i18n/fr'
+import { IT } from '../i18n/it'
+import { JA } from '../i18n/ja'
+import { RU } from '../i18n/ru'
+import { ZH } from '../i18n/zh'
+import { ZH_HANT } from '../i18n/zh-hant'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -117,6 +125,18 @@ describe('Use the graphics card to draw the window (#670)', () => {
     expect(within(s).getByText(hint)).not.toBeNull()
     expect(EN['settings.performance.graphicsCard.hint']).toMatch(/next time Nexus starts/)
     expect(EN['settings.performance.graphicsCard.hint']).toMatch(/slow/)
+    // The way back from a blank window: close it first (a second start while it runs opens nothing),
+    // and the AppImage is started by its own path, not by `Nexus`.
+    expect(EN['settings.performance.graphicsCard.hint']).toMatch(/blank, close it, start Nexus/)
+    expect(EN['settings.performance.graphicsCard.hint']).toMatch(/for the AppImage, its path instead of Nexus/)
+  })
+
+  it('every language names the AppImage in the way back from a blank window', () => {
+    for (const cat of [DE, ES, FR, IT, JA, RU, ZH, ZH_HANT]) {
+      const hint = cat['settings.performance.graphicsCard.hint']
+      expect(hint).toContain('{{command}}')
+      expect(hint).toContain('AppImage')
+    }
   })
 
   it('ticking it saves the choice, and unticking saves it off', async () => {
