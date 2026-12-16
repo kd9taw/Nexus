@@ -137,30 +137,20 @@ pub(super) fn seen_at(s: &FlexScene, since: Instant, want: &str) -> Option<Insta
 /// many 24 kHz frames each carried. Only from the ports Nexus's sessions named (`client udpport`):
 /// the simulator listens on an ephemeral port, and a datagram another process on the machine still
 /// aims at that port lands in its log as well (seen once under load, with no VITA class, which
-/// every packet Nexus sends carries).
+/// every packet Nexus sends carries). Nexus's audio from any other socket fails the read
+/// ([`FlexScene::dax_tx`]).
 pub(super) fn dax_in(s: &FlexScene, since: Instant) -> Vec<(Instant, usize)> {
-    let log = s.log();
-    let nexus: Vec<u16> = log
-        .iter()
-        .filter_map(|(_, e)| match e {
-            SimEvent::Command { text, .. } => text.strip_prefix("client udpport ")?.parse().ok(),
-            _ => None,
-        })
-        .collect();
-    assert!(!nexus.is_empty(), "premise: Nexus named its UDP port");
-    log.into_iter()
+    s.dax_tx()
+        .into_iter()
         .filter(|(at, _)| *at >= since)
-        .filter_map(|(at, e)| match e {
-            SimEvent::UdpIn { bytes, from } if bytes.len() > 1 && nexus.contains(&from.port()) => {
-                let v = tempo_net::flexvita::parse_vita(&bytes).expect("a VITA-49 packet");
-                let stereo = tempo_net::flex::streams::decode_dax_audio(
-                    v.packet_class.expect("a class"),
-                    v.payload,
-                )
-                .expect("whole float32 stereo frames");
-                Some((at, stereo.len() / 2))
-            }
-            _ => None,
+        .map(|(at, bytes)| {
+            let v = tempo_net::flexvita::parse_vita(&bytes).expect("a VITA-49 packet");
+            let stereo = tempo_net::flex::streams::decode_dax_audio(
+                v.packet_class.expect("a class"),
+                v.payload,
+            )
+            .expect("whole float32 stereo frames");
+            (at, stereo.len() / 2)
         })
         .collect()
 }

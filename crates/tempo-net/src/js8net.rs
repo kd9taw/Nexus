@@ -223,6 +223,7 @@ impl Default for SpotClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::tests::recv_ours;
 
     fn by() -> By {
         By {
@@ -308,8 +309,11 @@ mod tests {
         ];
         assert_eq!(c.send(&batch).unwrap(), 2);
         let mut buf = [0u8; 2048];
-        for want in &batch {
-            let (n, _) = listener.recv_from(&mut buf).unwrap();
+        // The first record tells the client's socket from any other sender's; the rest is all it sent.
+        let first = batch[0].as_bytes();
+        let (_, client) = recv_ours(&listener, &mut buf, |_, d| d == first).unwrap();
+        for want in &batch[1..] {
+            let (n, _) = recv_ours(&listener, &mut buf, |from, _| from == client).unwrap();
             assert_eq!(&buf[..n], want.as_bytes());
         }
         assert_eq!(c.send(&[]).unwrap(), 0, "an empty batch sends nothing");

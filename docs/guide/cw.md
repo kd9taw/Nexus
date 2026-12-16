@@ -66,6 +66,12 @@ time. Many radios have a fixed list of widths, so a few seconds later the number
 width your radio really took. If a press of **−** or **+** comes back to the same width,
 press again: each press then reaches further, until your radio moves. That can take up to
 five presses, and a press may pass over a width your radio has; type that width to get it.
+BW's **−**, **+** and the number between them are
+greyed out on the soundcard keyer, and the mouse wheel over the number does nothing: that
+keyer runs the radio in a DATA mode, and that filter is the one FT8 uses, so Nexus does not
+change it. To set a CW filter width, pick the CAT keyer in the **Keyer** menu. They are
+greyed out too while the radio itself reports DATA; turn DATA off on the radio. Hover one
+and it says which.
 
 **The band display under each VFO** is the band's CW segment while that dial is in it, so
 the CW stations have the display's whole width. The CW stations the cluster has spotted
@@ -82,8 +88,9 @@ radio's panadapter, the audio view, or the panadapter with the audio under it.
 
 Where the radio reports its filter width, the scope also shades the CW filter around your
 pitch; drag either edge to set the width, in the BW buttons' 50 Hz steps from 50 to
-2000 Hz. It is not offered on the soundcard keyer, which puts the rig in a DATA mode. On a
-radio with a second receiver that Nexus can read, a cyan **SUB** line marks it on the
+2000 Hz. It is not offered on the soundcard keyer, which puts the rig in a DATA mode, nor
+while the radio reports one. On a radio with a second receiver that Nexus can read, a cyan
+**SUB** line marks it on the
 radio's own scope when it is in view; it is only a mark, and a click on it tunes nothing.
 Tab to the scope and ← and → tune (Shift for bigger steps), Enter zero-beats the signal in
 the passband, [ and ] narrow and widen the filter, and ↑ and ↓ scroll back while paused.

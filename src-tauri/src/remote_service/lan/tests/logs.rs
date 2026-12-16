@@ -664,6 +664,22 @@ async fn the_clients_road_finds_home_at_its_new_address() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Once the listener holds no connection from `address`. Here one listener plays both the other
+/// station and the pinned one, and every road comes from this box's one address, so they all meet
+/// one gate and its two places per address: a refused connection holds its place until the shack
+/// reads the close, which under load comes after the road's next dial. Waited for, the next
+/// refusal or welcome is the pin's, never the gate's.
+async fn let_go(lan: &Lan, address: std::net::Ipv4Addr) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while lan.open_from(address.into()) > 0 {
+        assert!(
+            Instant::now() < deadline,
+            "a connection from here stayed open"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// ★ HOSTILE: another station at the remembered address, and an advert that names the pinned key's
 /// tag but leads to that other station: both refused by the pin. Nothing is remembered.
 /// CONTROL: the same road, pinned to the station actually there, is welcomed.
@@ -719,6 +735,7 @@ async fn another_station_at_the_address_or_behind_a_forged_advert_is_refused_by_
         ),
     ];
     for (case, r, find) in cases {
+        let_go(&lan, address).await;
         let remember = remember.clone();
         let out = tokio::task::spawn_blocking(move || {
             let mut road = crate::lan_client::log_road::LogRoad::new(r, find, remember).unwrap();
@@ -733,6 +750,7 @@ async fn another_station_at_the_address_or_behind_a_forged_advert_is_refused_by_
         "an address remembered for another station"
     );
     // CONTROL: pinned to the station that is there, through the same advert, it is welcomed.
+    let_go(&lan, address).await;
     let r = record(&s.public_key, vec![elsewhere.to_string()]);
     let find = found_as(&s.public_key, at);
     let out = tokio::task::spawn_blocking(move || {

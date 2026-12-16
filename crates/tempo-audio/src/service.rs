@@ -14517,17 +14517,20 @@ impl RadioLoop {
                                         .then(|| eng.take_passband_request())
                                         .flatten()
                                 };
-                                match (width_req, native) {
-                                    (None, _) => {}
+                                let data = width_refused_by_data_mode(&self.last_mode, mode);
+                                match (width_req, native, data) {
+                                    (None, _, _) => {}
                                     // The native daemon: `1A 03` on Main, clamped to the radio's
                                     // table by construction; the answer is the width it now has.
-                                    (Some(hz), Some(d)) => {
+                                    (Some(hz), Some(d), data) => {
                                         use crate::civ::broker::FilterWidthRefusal as Refusal;
                                         // ⛔ NEVER WITH A DATA MODE COMMANDED (FT8, and the
-                                        // soundcard CW keyer's PKTUSB): that filter is the one FT8
-                                        // decodes through, and the FT8 arm on this daemon never
-                                        // sets a width, so nothing would ever put it back.
-                                        let set = if mode_is_data(&self.last_mode) {
+                                        // soundcard CW keyer's PKTUSB) OR REPORTED (DATA pressed
+                                        // on the radio): that filter is the one FT8 decodes
+                                        // through, and the FT8 arm on this daemon never sets a
+                                        // width, so nothing would ever put it back. The daemon
+                                        // checks its own reading as well; this does not lean on it.
+                                        let set = if data.is_some() {
                                             Err(Refusal::DataMode)
                                         } else {
                                             d.set_filter_width(hz)
@@ -14588,26 +14591,26 @@ impl RadioLoop {
                                             }
                                         }
                                     }
-                                    // ⛔ NOR HERE, for a width asked for outside DATA: the mode it
-                                    // was asked in has not reached the radio (FT8 to Phone, the
-                                    // `M USB` unanswered), so it would land on FT8's filter. One
-                                    // asked for IN a DATA mode (the CW screen's BW with the
-                                    // soundcard keyer) is meant for it and goes out.
-                                    (Some(hz), None)
-                                        if mode_is_data(&self.last_mode)
-                                            && !mode_is_data(&width_context.mode) =>
-                                    {
+                                    // ⛔ NOR HERE, while a DATA mode is commanded or the radio
+                                    // reports one: the mode a width was asked in has not reached
+                                    // the radio (FT8 to Phone, the `M USB` unanswered), or the
+                                    // radio left it (DATA pressed on the radio), and the write
+                                    // below names the mode `m` read, so it would land on FT8's
+                                    // filter. Nor one asked for IN a DATA mode (the CW screen's BW
+                                    // with the soundcard keyer, PKTUSB): it would set that same
+                                    // filter, and FT8 picked later decodes through it, as the
+                                    // native daemon above has always refused.
+                                    (Some(hz), None, Some(data)) => {
                                         self.width_unanswered = None;
                                         tempo_core::applog::info(
                                             "cat",
                                             &format!(
                                                 "a {hz} Hz filter width was not set: the radio is \
-                                                 still in {}",
-                                                self.last_mode
+                                                 in {data}"
                                             ),
                                         );
                                     }
-                                    (Some(hz), None) => match rig.set_passband(mode, hz) {
+                                    (Some(hz), None, None) => match rig.set_passband(mode, hz) {
                                         Ok(()) => {
                                             self.width_unanswered = None;
                                             let mut eng = engine_lock(engine);
@@ -23963,13 +23966,11 @@ impl Transport {
     }
 }
 
-/// Is `md` a DATA/PKT mode (PKTUSB/PKTLSB, DATA-U/DATA-L)? The Icom tune path skips its
-/// temporary DATA-mode flip for these — an FT8 operator is already in DATA-U and must stay
-/// there through tune (else the release turns DATA off and strands the rig in plain USB).
-fn mode_is_data(md: &str) -> bool {
-    let m = md.trim().to_ascii_uppercase();
-    m.starts_with("PKT") || m.starts_with("DATA")
-}
+// Is `md` a DATA/PKT mode (PKTUSB/PKTLSB, DATA-U/DATA-L)? One classifier, the engine's, which
+// the filter width rule (`width_refused_by_data_mode`) also uses. The Icom tune path skips its
+// temporary DATA-mode flip for these — an FT8 operator is already in DATA-U and must stay
+// there through tune (else the release turns DATA off and strands the rig in plain USB).
+use tempo_app::engine::{mode_is_data, width_refused_by_data_mode};
 
 /// Is the mode Nexus commanded one whose over is a CONTINUOUS carrier for its whole length?
 ///
@@ -26598,6 +26599,104 @@ mod tests {
         e
     }
 
+    /// The next datagram on `listener` that one of `senders` sent, within its read timeout. Its port
+    /// is one the system picked, and another test may still be sending to whoever held it before: a
+    /// datagram from anywhere else is not the one under test.
+    fn recv_ours(
+        listener: &std::net::UdpSocket,
+        senders: &[std::net::SocketAddr],
+        buf: &mut [u8],
+    ) -> std::io::Result<usize> {
+        recv_where(listener, buf, |from, _| senders.contains(&from))
+    }
+
+    /// The next datagram on `listener` that `ours` knows, within its read timeout; each read waits
+    /// only for what is left of it, so strangers never stretch it.
+    fn recv_where(
+        listener: &std::net::UdpSocket,
+        buf: &mut [u8],
+        ours: impl Fn(std::net::SocketAddr, &[u8]) -> bool,
+    ) -> std::io::Result<usize> {
+        let Some(wait) = listener.read_timeout()? else {
+            // No timeout: the read blocks until ours comes.
+            loop {
+                let (n, from) = listener.recv_from(buf)?;
+                if ours(from, &buf[..n]) {
+                    return Ok(n);
+                }
+            }
+        };
+        let until = Instant::now() + wait;
+        let got = loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break Err(std::io::ErrorKind::TimedOut.into());
+            }
+            listener.set_read_timeout(Some(left))?;
+            match listener.recv_from(buf) {
+                Ok((n, from)) if ours(from, &buf[..n]) => break Ok(n),
+                Ok(_) => {}
+                Err(e) => break Err(e),
+            }
+        };
+        listener.set_read_timeout(Some(wait))?;
+        got
+    }
+
+    /// [`recv_ours`], from this WSJT-X server.
+    fn recv_sink(
+        listener: &std::net::UdpSocket,
+        server: &WsjtxServer,
+        buf: &mut [u8],
+    ) -> std::io::Result<usize> {
+        recv_ours(listener, &[server.local_addr()?], buf)
+    }
+
+    /// A WSJT-X sender id of this test's own, the same on every call from its thread: no other
+    /// test sends under it, so a datagram carrying it is this test's, whichever socket it came
+    /// from. A window under it is not the station's base window, so a request it must act on is
+    /// addressed to it by this id.
+    fn run_id() -> String {
+        thread_local! {
+            static ID: String = format!(
+                "{} {:016x}",
+                tempo_net::APP_ID,
+                std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0)
+            );
+        }
+        ID.with(String::clone)
+    }
+
+    /// The next datagram on `listener` that one of `senders` sent, or that goes under `id` (the
+    /// sender id in a WSJT-X header) from any socket at all. For a read that counts what arrived,
+    /// or must find nothing: the product's datagram sent from some other socket still counts, and
+    /// turns it red, where a stranger's does not.
+    fn recv_ours_or_under(
+        listener: &std::net::UdpSocket,
+        senders: &[std::net::SocketAddr],
+        id: &str,
+        buf: &mut [u8],
+    ) -> std::io::Result<usize> {
+        recv_where(listener, buf, |from, d| {
+            if senders.contains(&from) {
+                return true;
+            }
+            let mut r = tempo_net::qds::QdsReader::new(d);
+            let _header = (r.read_u32(), r.read_u32(), r.read_u32());
+            r.read_utf8().flatten().as_deref() == Some(id)
+        })
+    }
+
+    /// [`recv_ours_or_under`], from this WSJT-X server sending under `id`.
+    fn recv_sink_or_under(
+        listener: &std::net::UdpSocket,
+        server: &WsjtxServer,
+        id: &str,
+        buf: &mut [u8],
+    ) -> std::io::Result<usize> {
+        recv_ours_or_under(listener, &[server.local_addr()?], id, buf)
+    }
+
     /// One Status datagram through a real WSJT-X server socket, read back field by field in
     /// `NetworkMessage.hpp`'s order.
     fn wsjtx_status_on_the_wire(status: &WsjtxStatusOwned) -> Vec<String> {
@@ -26612,7 +26711,7 @@ mod tests {
         .unwrap();
         server.send_status(&status.as_status()).unwrap();
         let mut buf = [0u8; 4096];
-        let (n, _) = listener.recv_from(&mut buf).expect("the Status datagram");
+        let n = recv_sink(&listener, &server, &mut buf).expect("the Status datagram");
         wsjtx_status_fields(&buf[..n])
     }
 
@@ -26799,15 +26898,17 @@ mod tests {
         listener
             .set_read_timeout(Some(std::time::Duration::from_millis(300)))
             .unwrap();
+        let id = run_id();
         let server = WsjtxServer::new(
             "127.0.0.1:0".parse().unwrap(),
             listener.local_addr().unwrap(),
         )
-        .unwrap();
+        .unwrap()
+        .with_id(id.clone());
         let statuses = || {
             let mut got = Vec::new();
             let mut buf = [0u8; 4096];
-            while let Ok((n, _)) = listener.recv_from(&mut buf) {
+            while let Ok(n) = recv_sink_or_under(&listener, &server, &id, &mut buf) {
                 let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
                 r.read_u32();
                 r.read_u32();
@@ -26881,11 +26982,13 @@ mod tests {
         listener
             .set_read_timeout(Some(std::time::Duration::from_millis(300)))
             .unwrap();
+        let id = run_id();
         let server = WsjtxServer::new(
             "127.0.0.1:0".parse().unwrap(),
             listener.local_addr().unwrap(),
         )
-        .unwrap();
+        .unwrap()
+        .with_id(id.clone());
         let to = server.local_addr().unwrap();
         let replay = |id: &str| {
             let mut w = tempo_net::qds::QdsWriter::new();
@@ -26898,7 +27001,7 @@ mod tests {
         let decodes = || {
             let mut n = 0;
             let mut buf = [0u8; 4096];
-            while let Ok((len, _)) = listener.recv_from(&mut buf) {
+            while let Ok(len) = recv_sink_or_under(&listener, &server, &id, &mut buf) {
                 let mut r = tempo_net::qds::QdsReader::new(&buf[..len]);
                 r.read_u32();
                 r.read_u32();
@@ -27004,7 +27107,7 @@ mod tests {
         }
         let mut last = None;
         let mut buf = [0u8; 4096];
-        while let Ok((n, _)) = listener.recv_from(&mut buf) {
+        while let Ok(n) = recv_sink(&listener, &server, &mut buf) {
             let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
             r.read_u32();
             r.read_u32();
@@ -27063,16 +27166,13 @@ mod tests {
         send_logged_contact(&server, &qso, "<CALL:4>W1AW<MODE:3>FT8<EOR>\n");
 
         let mut buf = [0u8; 4096];
-        let (n, _) = listener
-            .recv_from(&mut buf)
-            .expect("the QSOLogged datagram");
+        let n = recv_sink(&listener, &server, &mut buf).expect("the QSOLogged datagram");
         assert_eq!(
             &buf[..n],
             tempo_net::wsjtx::encode_qso_logged(tempo_net::server::APP_ID, &qso).as_slice(),
             "QSOLogged goes first and is byte-identical to what was sent before"
         );
-        let (n, _) = listener
-            .recv_from(&mut buf)
+        let n = recv_sink(&listener, &server, &mut buf)
             .expect("a LoggedADIF datagram must follow the QSOLogged one");
         match tempo_net::wsjtx::parse_inbound(&buf[..n]) {
             Some(WsjtxInbound::LoggedAdif { adif, .. }) => {
@@ -27132,7 +27232,7 @@ mod tests {
             .unwrap();
         let mut buf = [0u8; 4096];
         let qso = loop {
-            let (n, _) = listener.recv_from(&mut buf).expect("a QSOLogged datagram");
+            let n = recv_sink(&listener, &server, &mut buf).expect("a QSOLogged datagram");
             if let Some(WsjtxInbound::QsoLogged { qso, .. }) =
                 tempo_net::wsjtx::parse_inbound(&buf[..n])
             {
@@ -27159,11 +27259,13 @@ mod tests {
         listener
             .set_read_timeout(Some(std::time::Duration::from_millis(300)))
             .unwrap();
+        let id = run_id();
         let server = WsjtxServer::new(
             "127.0.0.1:0".parse().unwrap(),
             listener.local_addr().unwrap(),
         )
-        .unwrap();
+        .unwrap()
+        .with_id(id.clone());
         let sinks = Sinks {
             wsjtx: Some(&server),
             psk: None,
@@ -27198,7 +27300,7 @@ mod tests {
             .unwrap();
         let mut powers = Vec::new();
         let mut buf = [0u8; 4096];
-        while let Ok((n, _)) = listener.recv_from(&mut buf) {
+        while let Ok(n) = recv_sink_or_under(&listener, &server, &id, &mut buf) {
             if let Some(WsjtxInbound::QsoLogged { qso, .. }) =
                 tempo_net::wsjtx::parse_inbound(&buf[..n])
             {
@@ -27225,11 +27327,11 @@ mod tests {
             .set_read_timeout(Some(std::time::Duration::from_secs(2)))
             .unwrap();
         let addr = listener.local_addr().unwrap().to_string();
-        let _server = build_wsjtx_server(true, &addr, "1.21.0", tempo_net::APP_ID)
+        let server = build_wsjtx_server(true, &addr, "1.21.0", tempo_net::APP_ID)
             .unwrap()
             .expect("a bound emitter");
         let mut buf = [0u8; 512];
-        let (n, _) = listener.recv_from(&mut buf).unwrap();
+        let n = recv_sink(&listener, &server, &mut buf).unwrap();
         let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
         assert_eq!(r.read_u32(), Some(0xADBC_CBDA), "magic");
         r.read_u32().expect("schema");
@@ -27252,7 +27354,8 @@ mod tests {
             .set_read_timeout(Some(std::time::Duration::from_millis(300)))
             .unwrap();
         let addr = listener.local_addr().unwrap().to_string();
-        let server = build_wsjtx_server(true, &addr, "1.21.0", tempo_net::APP_ID)
+        let id = run_id();
+        let server = build_wsjtx_server(true, &addr, "1.21.0", &id)
             .unwrap()
             .expect("a bound emitter");
         let built = Instant::now();
@@ -27260,7 +27363,7 @@ mod tests {
         let mut buf = [0u8; 512];
         let mut heartbeats = || {
             let mut n = 0;
-            while let Ok((len, _)) = listener.recv_from(&mut buf) {
+            while let Ok(len) = recv_sink_or_under(&listener, &server, &id, &mut buf) {
                 let mut r = tempo_net::qds::QdsReader::new(&buf[..len]);
                 assert_eq!(r.read_u32(), Some(0xADBC_CBDA), "magic");
                 r.read_u32().expect("schema");
@@ -27301,10 +27404,14 @@ mod tests {
                 .unwrap();
             l
         };
+        // Where each sink the pass built sends from: a retired one's Close counts too. So does
+        // anything under this run's id, from any other socket.
+        let sinks = std::cell::RefCell::new(Vec::new());
+        let id = run_id();
         let count = |l: &std::net::UdpSocket| {
             let mut buf = [0u8; 512];
             let mut n = 0;
-            while l.recv_from(&mut buf).is_ok() {
+            while recv_ours_or_under(l, &sinks.borrow(), &id, &mut buf).is_ok() {
                 n += 1;
             }
             n
@@ -27324,14 +27431,17 @@ mod tests {
             hot_apply_wsjtx(
                 s,
                 "1.21.0",
-                tempo_net::APP_ID,
+                &id,
                 None,
                 t0 + Duration::from_millis(ms),
                 &mut wsjtx,
                 &mut applied,
                 &mut pulse,
                 &mut health,
-            )
+            );
+            sinks
+                .borrow_mut()
+                .extend(wsjtx.as_ref().map(|w| w.local_addr().unwrap()));
         };
         pass(&s, 0);
         assert_eq!(count(&first), 1, "built, with its opening Heartbeat");
@@ -27361,11 +27471,15 @@ mod tests {
                 .unwrap();
             l
         };
+        // Where each sink the pass built sends from: a retired one's Close counts too. So does
+        // anything under this run's id, from any other socket.
+        let sinks = std::cell::RefCell::new(Vec::new());
+        let id = &format!("{} - IC-7300", run_id());
         // Each datagram's (type, id), in the order it arrived.
         let heard = |l: &std::net::UdpSocket| {
             let mut buf = [0u8; 512];
             let mut got = Vec::new();
-            while let Ok((n, _)) = l.recv_from(&mut buf) {
+            while let Ok(n) = recv_ours_or_under(l, &sinks.borrow(), id, &mut buf) {
                 let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
                 r.read_u32().expect("magic");
                 r.read_u32().expect("schema");
@@ -27376,7 +27490,6 @@ mod tests {
         };
         const HEARTBEAT: u32 = 0;
         const CLOSE: u32 = 6;
-        let id = "Nexus - IC-7300";
         let (first, second) = (bind(), bind());
         let mut s = tempo_app::settings::Settings {
             wsjtx_udp: true,
@@ -27399,7 +27512,10 @@ mod tests {
                 &mut applied,
                 &mut pulse,
                 &mut health,
-            )
+            );
+            sinks
+                .borrow_mut()
+                .extend(wsjtx.as_ref().map(|w| w.local_addr().unwrap()));
         };
         pass(&s);
         assert_eq!(heard(&first), [(HEARTBEAT, id.to_string())]);
