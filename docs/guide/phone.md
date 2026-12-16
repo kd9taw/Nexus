@@ -176,6 +176,9 @@ moves the passband 300 Hz down, and 0 centres it again. The range is your radio'
 **−**, **+** and number are greyed out there, as BW's are), and a
 shift you asked for just before changing mode, band or radio is dropped rather than sent
 there. The radio keeps the shift until you change it, so put it back to 0 when you are done.
+While it is not 0 the FT8 screen says so in its note line ("IF shift +600 Hz"), because a
+radio may use the same shift in its data mode. A shift your radio does not take goes back off
+the screen at once.
 The filter picture moves with it. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
 attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the

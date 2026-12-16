@@ -179,6 +179,14 @@ describe('a radio that declared a shift', () => {
     }
     expect(asks()).toEqual([])
   })
+
+  it('in a DATA mode, its − and + and number say why, as BW’s do', async () => {
+    await station({ rigMode: 'PKTUSB' })
+    for (const el of [down(), up(), number()]) expect(el.title, el.outerHTML).toMatch(/^No shift here: the radio is in DATA/)
+    cleanup()
+    await station()
+    for (const el of [down(), up(), number()]) expect(el.title, el.outerHTML).not.toMatch(/DATA/)
+  })
 })
 
 describe('a radio that declared no shift', () => {

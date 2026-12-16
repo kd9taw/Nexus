@@ -2122,7 +2122,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // while the radio is in a DATA mode, where the station sends no shift: that filter is FT8's.
   const shiftRange = snap.radio.ifShiftRange ?? null
   const shiftHz = snap.radio.ifShiftHz ?? null
-  const shiftDead = dead('SHIFT') || shiftRange == null || rigMode.startsWith('PKT')
+  const shiftDead = dead('SHIFT') || shiftRange == null || bwInData
   const sendShift = (hz: number) => {
     if (shiftRange == null) return
     void setIfShift(Math.min(shiftRange.maxHz, Math.max(shiftRange.minHz, Math.round(hz))))
@@ -2649,7 +2649,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   className="ph-filter-step"
                   aria-label={t('phone.shift.down.aria')}
                   onClick={() => stepShift(-1)}
-                  title={t('phone.shift.down.title', { step: shiftRange?.stepHz ?? 0 })}
+                  title={bwInData ? t('phone.shift.data.title') : t('phone.shift.down.title', { step: shiftRange?.stepHz ?? 0 })}
                 >
                   −
                 </button>
@@ -2666,7 +2666,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                     disabled={shiftDead}
                     label={t('phone.shift.aria')}
                     openLabel={t('phone.shift.entry.open', { value: shiftText })}
-                    title={t('phone.shift.entry.title')}
+                    title={bwInData ? t('phone.shift.data.title') : t('phone.shift.entry.title')}
                     describedBy={describedBy('rx')}
                   />
                 </span>
@@ -2676,7 +2676,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   className="ph-filter-step"
                   aria-label={t('phone.shift.up.aria')}
                   onClick={() => stepShift(1)}
-                  title={t('phone.shift.up.title', { step: shiftRange?.stepHz ?? 0 })}
+                  title={bwInData ? t('phone.shift.data.title') : t('phone.shift.up.title', { step: shiftRange?.stepHz ?? 0 })}
                 >
                   +
                 </button>

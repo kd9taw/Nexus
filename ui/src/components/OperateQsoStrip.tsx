@@ -862,6 +862,11 @@ export function OperateQsoStrip({
   const onAir = radio ? isOnAir(radio) : false
   const filterHz = radio?.filterWidthHz ?? null
   const narrowFilter = filterHz != null && filterHz > 0 && filterHz < NARROW_FILTER_HZ
+  // A SHIFT LEFT ON FROM THE PHONE SCREEN (#674). The radio keeps it, and the station never sends one in a DATA
+  // mode, so it never puts it back either: if the radio applies it in DATA too, FT8 hears through a moved filter.
+  // The station reads it on every screen; a note says so while it is not 0. Read only: nothing here sends a shift.
+  const ifShiftHz = radio?.ifShiftHz ?? 0
+  const ifShiftText = `${ifShiftHz > 0 ? '+' : '−'}${Math.abs(ifShiftHz)}`
 
   // Flash the window ONCE, on the snapshot that brings the trip, so an operator in another
   // program learns the call stopped. Seeded with the value at mount: a trip already standing
@@ -886,7 +891,7 @@ export function OperateQsoStrip({
   const catOff = radio && !radio.txEnabled ? catSaysTxOff(radio.catDetail) : null
 
   // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · TX refusal · watchdog stop ·
-  // tune note · CAT says TX is off · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
+  // tune note · CAT says TX is off · rig-mode mismatch · narrow filter · IF shift · SuperFox / Hound · contest advisories ·
   // contest chip.
   const notes: StripNote[] = []
   for (const a of alarms ?? []) notes.push({ key: `alarm-${a.id}`, level: 'alarm', text: alarmWords(a), alarmId: a.id })
@@ -919,6 +924,14 @@ export function OperateQsoStrip({
       level: 'caution',
       text: t('operate.strip.narrowFilter.label', { hz: filterHz }),
       title: t('operate.strip.narrowFilter.title', { hz: filterHz }),
+    })
+  }
+  if (ifShiftHz !== 0) {
+    notes.push({
+      key: 'ifshift',
+      level: 'info',
+      text: t('operate.strip.ifShift.label', { hz: ifShiftText }),
+      title: t('operate.strip.ifShift.title', { hz: ifShiftText }),
     })
   }
   // SuperFox, said BEFORE the call: the DXpedition calendar knows which operations announced it, and this build has
