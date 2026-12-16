@@ -396,3 +396,54 @@ fn a_split_on_omnirig_failed_after_it_went_out_is_off_before_the_ptt_keys() {
     run(&mut s, 200);
     assert!(*s.mock.ptt.lock().unwrap(), "{}", s.told().0);
 }
+
+/// ⛔ …AND THE SPLIT OFF BEHIND IT IS NOT DROPPED AND ANSWERED DONE. The same failed split on, with
+/// OmniRig's poll still reading split off: OmniRig would drop the split off the loop sends at once
+/// against that poll and report it done, leaving the radio keying VFO B. The shim holds it as after
+/// a split on taken, so transmit is held; once OmniRig reads the radio the owed split off lands
+/// and the PTT keys in simplex.
+#[test]
+fn a_split_on_omnirig_failed_with_its_poll_behind_never_keys_in_split() {
+    let mut s = OmniScene::new();
+    *s.mock.split_on_fails.lock().unwrap() = true;
+    *s.mock.split_polled.lock().unwrap() = Some(false);
+    let run = |s: &mut OmniScene, ms: u64| {
+        let end = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < end {
+            s.step();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut st = e.settings().clone();
+        st.license_class = tempo_app::settings::LicenseClass::Extra;
+        e.apply_settings(st);
+        e.set_frequency(14.250, "20m", "USB");
+        e.set_tx_enabled(true);
+    }
+    run(&mut s, 400);
+    s.engine.lock().unwrap().request_split(Some(14.255));
+    run(&mut s, 400);
+    s.engine.lock().unwrap().set_ptt(true);
+    run(&mut s, 200);
+    let keyed = *s.mock.ptt.lock().unwrap();
+    let split = *s.mock.split.lock().unwrap();
+    s.engine.lock().unwrap().set_ptt(false);
+    run(&mut s, 200);
+    assert!(
+        !(keyed && split),
+        "keyed with the radio in split (VFO B): {:?}",
+        s.mock.calls.lock().unwrap()
+    );
+    // OmniRig reads the radio: the owed split off lands and the key is simplex.
+    *s.mock.split_polled.lock().unwrap() = None;
+    run(&mut s, 2_500);
+    assert!(
+        !*s.mock.split.lock().unwrap(),
+        "split off reached the radio"
+    );
+    s.engine.lock().unwrap().set_ptt(true);
+    run(&mut s, 200);
+    assert!(*s.mock.ptt.lock().unwrap(), "{}", s.told().0);
+}
