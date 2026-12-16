@@ -2576,15 +2576,10 @@ fn route_for(d: &FlexDaemon, browser_voice: bool, ms: u64) {
 }
 
 /// The DAX TX datagrams the daemon sent the radio (the registration byte left out), with when
-/// they arrived.
+/// they arrived: a stranger's datagram on the simulator's port is left out, and the daemon's
+/// audio from a socket it never named fails the read ([`Simulator::dax_tx_in`]).
 fn dax_tx_packets(sim: &Simulator) -> Vec<(Duration, Vec<u8>)> {
-    sim.log()
-        .into_iter()
-        .filter_map(|l| match l.event {
-            SimEvent::UdpIn { bytes, .. } if bytes.len() > 1 => Some((l.at, bytes)),
-            _ => None,
-        })
-        .collect()
+    sim.dax_tx_in()
 }
 
 /// The left channel of each DAX TX packet, in order, after checking the packet whole.
