@@ -907,10 +907,12 @@ function TxCluster({ radio, tier, tx }: { radio: RadioStatus; tier: Tier; tx: Sh
         type="button"
         className={`op-btn hold${radio.holdTxFreq ? ' on' : ''}`}
         aria-pressed={radio.holdTxFreq}
+        // Named by the plain label in both states: the pressed state says the rest.
+        aria-label={t('topbar.holdTx.label')}
         onClick={() => tx.onSetHoldTxFreq(!radio.holdTxFreq)}
         title={t('topbar.holdTx.title')}
       >
-        {t('topbar.holdTx.label')}
+        {radio.holdTxFreq ? t('topbar.holdTx.on.label') : t('topbar.holdTx.label')}
       </button>
     </div>
   )
