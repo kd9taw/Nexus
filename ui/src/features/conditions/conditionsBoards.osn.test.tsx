@@ -201,6 +201,15 @@ describe('a stock board the operator has touched', () => {
     expect(s.osn()).toEqual(ALL_THREE)
   })
 
+  it('a tab the operator removed stays removed where its box is no longer in the record, too', () => {
+    const { getout: _gone, ...others } = asShipped('dx', true)
+    const edits: BoardEdits = { boxes: others, hidden: ['osnReach'] }
+    expect(osnTabs('dx', { ...edits, hidden: [] }).getout, 'control: not removed, it is there').toEqual(['getout', 'osnReach', 'greyline'])
+    const boxes = boxesOf(conditionsFactoryBoard('dx', true), edits)
+    expect(boxPanes(boxes.getout)).toEqual(['getout', 'greyline'])
+    expect(Object.keys(osnTabs('dx', edits)), 'the other two are left alone').toEqual(['activityMatrix', 'pathRegions'])
+  })
+
   it('a tab list the operator changed is never touched, in use or not', () => {
     const own: BoxState = { shown: 'bandTiles', tabs: ['activity', 'bandTiles'] }
     const ownOn: BoxState = { shown: 'osnReach', tabs: ['getout', 'osnReach', 'clock'] }
