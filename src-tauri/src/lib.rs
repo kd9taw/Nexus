@@ -5743,21 +5743,64 @@ struct GraphicsCardInfo {
     operator_set: bool,
 }
 
-/// Read the graphics card choice for Settings.
+#[cfg(not(target_os = "linux"))]
+impl GraphicsCardInfo {
+    /// Windows and macOS: the graphics card draws the window already, and there is no box.
+    const OFF_LINUX: GraphicsCardInfo = GraphicsCardInfo {
+        on: false,
+        operator_set: false,
+    };
+}
+
+/// Why a save is refused off Linux, where the choice does not exist.
+#[cfg(not(target_os = "linux"))]
+const GRAPHICS_CARD_LINUX_ONLY: &str = "The graphics card choice is for Linux only.";
+
+/// Read the graphics card choice for Settings. Registered on every platform; off Linux it is off.
 #[tauri::command(async)]
 fn get_use_graphics_card() -> GraphicsCardInfo {
-    let found = std::env::var_os(render_log::RENDERER);
-    let mark = std::env::var_os(render_log::SET_BY_NEXUS);
-    GraphicsCardInfo {
-        on: render_log::graphics_card_in(&config_dir_for(None)),
-        operator_set: render_log::set_by(found.as_deref(), mark.as_deref()) == "the operator",
+    #[cfg(target_os = "linux")]
+    {
+        let found = std::env::var_os(render_log::RENDERER);
+        let mark = std::env::var_os(render_log::SET_BY_NEXUS);
+        GraphicsCardInfo {
+            on: render_log::graphics_card_in(&config_dir_for(None)),
+            operator_set: render_log::set_by(found.as_deref(), mark.as_deref()) == "the operator",
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        GraphicsCardInfo::OFF_LINUX
     }
 }
 
-/// Save the graphics card choice; `run()` reads it at the next start.
+/// Save the graphics card choice; `run()` reads it at the next start. Registered on every
+/// platform; off Linux it refuses and saves nothing.
 #[tauri::command(async)]
 fn set_use_graphics_card(on: bool) -> Result<(), String> {
-    render_log::write_graphics_card_in(&config_dir_for(None), on)
+    #[cfg(target_os = "linux")]
+    {
+        render_log::write_graphics_card_in(&config_dir_for(None), on)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = on;
+        Err(GRAPHICS_CARD_LINUX_ONLY.into())
+    }
+}
+
+#[cfg(all(test, not(target_os = "linux")))]
+mod graphics_card_off_linux_tests {
+    #[test]
+    fn off_linux_the_choice_is_off_and_a_save_is_refused() {
+        let info = super::get_use_graphics_card();
+        assert!(!info.on && !info.operator_set);
+        assert_eq!(
+            super::set_use_graphics_card(true),
+            Err(super::GRAPHICS_CARD_LINUX_ONLY.to_string())
+        );
+        assert!(super::set_use_graphics_card(false).is_err());
+    }
 }
 
 /// Choose the data folder (#289). `copy` carries the log and data across, verified, first.

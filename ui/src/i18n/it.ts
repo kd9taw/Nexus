@@ -3777,7 +3777,8 @@ export const IT: PartialCatalog = {
   "settings.performance.motion.hint": "Riduci disattiva animazioni e dissolvenze, il che aiuta anche un computer lento a stare al passo. Gli avvisi vengono comunque mostrati; smettono solo di pulsare. Segui il computer usa l'impostazione di riduzione del movimento del tuo sistema.",
   "settings.performance.graphicsCard.label": "Usa la scheda grafica per disegnare la finestra",
   "settings.performance.graphicsCard.hint": "Ha effetto al prossimo avvio di Nexus. Attivalo se Nexus è lento su questo computer: digitazione in ritardo di circa un secondo per lettera, clic e scorrimento che rispondono tardi. Se poi la finestra resta vuota, avvia Nexus una volta da un terminale con {{command}} e disattiva questa opzione.",
-  "settings.performance.graphicsCard.operatorSet": "WEBKIT_DISABLE_DMABUF_RENDERER è impostata dove è stato avviato Nexus e prevale su questa casella.",
+  // The note below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.operatorSet": "WEBKIT_DISABLE_DMABUF_RENDERER è impostata dove è stato avviato Nexus, quindi decide questo avvio; questa casella vale per gli avvii senza di essa.",
   "settings.performance.graphicsCard.failed": "Impossibile salvare la scelta della scheda grafica.",
   "remote.lan.role.log": "Registra qui",
   "remote.lan.role.operate": "Gestisce questa stazione",

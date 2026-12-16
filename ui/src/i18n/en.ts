@@ -11831,7 +11831,7 @@ export const EN = {
   'settings.performance.graphicsCard.hint':
     'Takes effect the next time Nexus starts. Turn it on if Nexus is slow on this computer: typing that lags a second or so per letter, clicks and scrolling that answer late. If the window then comes up blank, start Nexus once from a terminal with {{command}} and turn this off.',
   'settings.performance.graphicsCard.operatorSet':
-    'WEBKIT_DISABLE_DMABUF_RENDERER is set where Nexus was started, and it wins over this box.',
+    'WEBKIT_DISABLE_DMABUF_RENDERER is set where Nexus was started, so it decides this start; this box applies to starts without it.',
   'settings.performance.graphicsCard.failed':
     'Could not save the graphics card choice.',
   'remote.lan.role.log': 'Logs here',

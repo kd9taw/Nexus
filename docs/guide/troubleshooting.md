@@ -433,14 +433,26 @@ crawls: every typed letter lags, and clicks and scrolling answer late. Tick
 Nexus and start it again: the choice is read as Nexus starts.
 
 If the window then comes up blank, start Nexus once from a terminal this way, which
-draws as before for that start, and untick the box:
+draws as before for that start, and untick the box (it is saved for the starts after):
 
 ```
 WEBKIT_DISABLE_DMABUF_RENDERER=1 Nexus
 ```
 
-A `WEBKIT_DISABLE_DMABUF_RENDERER` you set yourself always wins over the box: `0` draws
-with the graphics card, `1` with the processor.
+That is for Nexus installed from the `.deb`. For the AppImage, give the AppImage's own
+path instead of `Nexus`, for example:
+
+```
+WEBKIT_DISABLE_DMABUF_RENDERER=1 ~/Downloads/Nexus_<version>_amd64.AppImage
+```
+
+The other way back, without opening Nexus at all: close it and delete the file that holds
+the choice, `~/.config/tempo/graphics-card.json` (`$XDG_CONFIG_HOME/tempo/graphics-card.json`
+if you set `XDG_CONFIG_HOME`). With no file the box is off, and Nexus draws as before.
+
+A `WEBKIT_DISABLE_DMABUF_RENDERER` you set yourself always wins over the box for that
+start: `0` draws with the graphics card, `1` with the processor. The box stays clickable
+then, and applies to the starts without the variable.
 
 ---
 

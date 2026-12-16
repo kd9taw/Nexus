@@ -140,13 +140,22 @@ describe('Use the graphics card to draw the window (#670)', () => {
     await waitFor(() => expect(box.checked).toBe(true))
   })
 
-  it('says so, and takes no click, when the variable set where Nexus started wins over it', async () => {
-    api.get('getUseGraphicsCard').mockImplementation(() => Promise.resolve({ on: false, operatorSet: true }))
+  // The variable decides this start only; the box is saved for starts without it. So it stays
+  // clickable: that is how a blank window started with the variable is turned off for good, and how
+  // an operator who set the variable by hand moves the choice into Settings.
+  it('says the variable decides this start, and still saves a click for starts without it', async () => {
+    api.get('getUseGraphicsCard').mockImplementation(() => Promise.resolve({ on: true, operatorSet: true }))
     open()
     const s = await performance()
     expect(await within(s).findByText(EN['settings.performance.graphicsCard.operatorSet'])).not.toBeNull()
+    expect(EN['settings.performance.graphicsCard.operatorSet']).toMatch(/decides this start/)
+    expect(EN['settings.performance.graphicsCard.operatorSet']).toMatch(/starts without it/)
     const box = within(s).getByRole('checkbox', { name: LABEL }) as HTMLInputElement
-    expect(box.disabled).toBe(true)
+    await waitFor(() => expect(box.checked).toBe(true))
+    expect(box.disabled).toBe(false)
+    fireEvent.click(box)
+    await waitFor(() => expect(api.get('setUseGraphicsCard')).toHaveBeenLastCalledWith(false))
+    await waitFor(() => expect(box.checked).toBe(false))
   })
 
   it('is not offered on Windows or macOS', async () => {
