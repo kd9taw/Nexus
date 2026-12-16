@@ -699,3 +699,54 @@ fn a_split_off_omnirig_fails_after_its_budget_settles_by_the_loops_resend() {
     assert_eq!(later, [14_200_000]);
     assert!(!s.mock.radio().split);
 }
+
+/// ⛔ A SPLIT OFF KEPT DURING AN OVER AT THE RADIO'S MICROPHONE, THAT OMNIRIG FAILS AFTER IT, KEYS
+/// NOTHING ON VFO B. SPLIT +5 taken; the operator keys the radio's own microphone, and before the
+/// loop's PTT poll sees it presses SPLIT off. The shim keeps the split off and answers yes, so the
+/// screen shows simplex. After the key up OmniRig fails it, and the radio stays in split. PTT is
+/// refused, saying the radio may still be in split; split turned off at the radio ends it, and the
+/// key goes out on the screen's dial. The control: the kept split off goes out, and PTT keys simplex.
+#[test]
+fn a_split_off_kept_during_a_microphone_over_that_omnirig_fails_keys_nothing_on_vfo_b() {
+    for fail in [false, true] {
+        let mut s = scene("phone", 50);
+        ask(&s, Some(14.205));
+        run(&mut s, 800);
+        assert_eq!(shown(&s), (Some(14.205), None), "scene: split taken");
+        s.mock.change(None, |v| v.keyed = true);
+        std::thread::sleep(Duration::from_millis(70));
+        ask(&s, None);
+        s.step();
+        std::thread::sleep(Duration::from_millis(100));
+        if fail {
+            s.mock
+                .fail_split
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        s.mock.change(None, |v| v.keyed = false);
+        run(&mut s, 1_500);
+        assert_eq!(shown(&s), (None, None), "fail {fail}: scene: simplex shown");
+        assert_eq!(s.mock.radio().split, fail, "fail {fail}: scene");
+        ptt(&mut s, true);
+        run(&mut s, 400);
+        let keyed = s.mock.keyed_on.lock().unwrap().clone();
+        let line = ptt_line(&s).unwrap_or_default();
+        ptt(&mut s, false);
+        run(&mut s, 100);
+        if !fail {
+            assert_eq!(keyed, [14_200_000], "line {line:?}");
+            continue;
+        }
+        assert!(keyed.is_empty(), "screen simplex, keyed {keyed:?}");
+        assert!(left_on_line(&line), "{line:?}");
+        s.mock.change(None, |v| v.split = false);
+        run(&mut s, 1_000);
+        ptt(&mut s, true);
+        run(&mut s, 400);
+        let keyed = s.mock.keyed_on.lock().unwrap().clone();
+        let line = ptt_line(&s);
+        ptt(&mut s, false);
+        run(&mut s, 100);
+        assert_eq!(keyed, [14_200_000], "line {line:?}");
+    }
+}

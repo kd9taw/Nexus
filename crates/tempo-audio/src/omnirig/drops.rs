@@ -1356,3 +1356,114 @@ fn only_the_errors_of_a_server_that_has_gone_say_omnirig_ended() {
         assert!(!server_gone(code), "{code:08X}");
     }
 }
+
+/// ⛔ A SPLIT ON ANSWERED TOO LATE WHILE OMNIRIG HAS NOT READ THE SPLIT KEEPS A STALE OFF FROM
+/// PROVING A SPLIT OFF. The split on runs past its budget (answered no) and reaches the radio after;
+/// it is noted as still on its way. OmniRig's first reading of the split is then the off from before
+/// it. The split off after that is never answered yes with the radio left in split, and no key goes
+/// out on VFO B. The same with OmniRig reading off when the split on went out (the control arm).
+#[test]
+fn a_split_on_answered_too_late_while_omnirig_has_not_read_the_split_keeps_a_stale_off_from_proving_a_split_off(
+) {
+    for unread in [false, true] {
+        let m = DropOmni::polled_every(50, 0);
+        let (b, _w) = m.backend();
+        std::thread::sleep(Duration::from_millis(100));
+        m.stop_polling(); // OmniRig's copy: split off, from before the split on
+        m.split_unread.store(unread, Ordering::Relaxed);
+        *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(200);
+        assert_ne!(
+            reply("S 1 VFOB", &b),
+            OK,
+            "unread {unread}: scene: answered no"
+        );
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(
+            m.radio().split,
+            "unread {unread}: scene: the late split on reached the radio"
+        );
+        assert!(
+            locked(&b.sent).tx_dial_unknown,
+            "unread {unread}: scene: marked unknown"
+        );
+        m.split_unread.store(false, Ordering::Relaxed); // its first reading: the stale off
+        let off = reply("S 0 VFOA", &b);
+        std::thread::sleep(Duration::from_millis(200));
+        let key = reply("T 1", &b);
+        assert_eq!(reply("T 0", &b), OK, "an unkey always goes");
+        let split = m.radio().split;
+        let on = m.keyed_on.lock().unwrap().clone();
+        assert!(
+            !(off == OK && split),
+            "unread {unread}: the split off answered {off:?} with the radio in split; keyed on {on:?}"
+        );
+        assert!(
+            on.iter().all(|&hz| hz == 14_074_000),
+            "unread {unread}: {key:?}: keyed on {on:?}"
+        );
+    }
+}
+
+/// ⛔ A SPLIT OFF KEPT DURING A KEY ON ANOTHER LINE THAT THEN DOES NOT GO OUT KEYS NOTHING ON VFO B.
+/// The radio is keyed where the shim does not own the line (its microphone, a paddle, another
+/// program's PTT); a split off asked for meanwhile is kept and answered yes. After the key up it is
+/// sent, and OmniRig fails it, or the radio is briefly off line. The radio stays in split while the
+/// asker believes simplex, so where it transmits is unknown: the next key is refused, and a split off
+/// answered yes ends that. The control: the kept split off goes out, and the key goes out simplex.
+#[test]
+fn a_split_off_kept_during_a_key_elsewhere_that_does_not_go_out_keys_nothing_on_vfo_b() {
+    for how in ["goes out", "fails", "offline"] {
+        let mem: Arc<Mutex<Sent>> = Arc::default();
+        let m = DropOmni::polled_every(50, 0);
+        let d = daemon_remembering(&m, &mem);
+        let b = d.backend.as_ref();
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(press(b, 14_205_000), "{how}: scene: split +5 taken");
+        std::thread::sleep(Duration::from_millis(300));
+        m.change(None, |v| v.keyed = true); // the radio's own microphone
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(
+            reply("S 0 VFOA", b),
+            OK,
+            "{how}: scene: kept and answered yes"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        match how {
+            "fails" => m.fail_split.store(true, Ordering::Relaxed),
+            "offline" => m.offline.store(true, Ordering::Relaxed),
+            _ => {}
+        }
+        m.change(None, |v| v.keyed = false); // key up at the microphone
+        std::thread::sleep(Duration::from_millis(800)); // the kept split off is sent
+        m.offline.store(false, Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(locked(&b.held).is_none(), "{how}: scene: still kept");
+        let split = m.radio().split;
+        let key = reply("T 1", b);
+        assert_eq!(reply("T 0", b), OK, "an unkey always goes");
+        let on = m.keyed_on.lock().unwrap().clone();
+        if how == "goes out" {
+            assert!(!split, "{how}: the kept split off did not go out");
+            assert_eq!(on, [14_074_000], "{how}: {key:?}");
+            continue;
+        }
+        assert!(split, "{how}: scene: the split off never reached the radio");
+        assert!(
+            on.is_empty(),
+            "{how}: {key:?}: keyed on {on:?} (VFO B) with the asker told split off"
+        );
+        assert_eq!(
+            reply("S 0 VFOA", b),
+            OK,
+            "{how}: a split off asked for again"
+        );
+        assert!(!m.radio().split, "{how}");
+        assert_eq!(
+            reply("T 1", b),
+            OK,
+            "{how}: split off answered yes, still refused"
+        );
+        assert_eq!(reply("T 0", b), OK);
+        assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000], "{how}");
+    }
+}

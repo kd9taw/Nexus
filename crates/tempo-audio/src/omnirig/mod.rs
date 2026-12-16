@@ -794,7 +794,8 @@ struct Sent {
     pair_at: Option<Instant>,
     /// ⛔ A split write was refused with split still on at the radio, so VFO B may be anywhere and
     /// whoever asked believes the split was not set; or a split on went out and was answered no, or
-    /// too late for the asker to be sure of ([`Go::lost`]). No key until a pair is taken, a split off
+    /// too late for the asker to be sure of ([`Go::lost`]); or a split off kept during a transmission
+    /// did not go out ([`OmniBackend::send_held_split`]). No key until a pair is taken, a split off
     /// is answered yes, OmniRig reads the radio on the pair asked for again
     /// ([`OmniBackend::write_split_dial`]), or reads it with split off after the last split write
     /// ([`OmniBackend::split_reads_off`]).
@@ -1513,7 +1514,8 @@ impl OmniBackend {
     }
 
     /// Send the split change [`Self::hold_split`] kept, once the radio has stopped transmitting. One
-    /// that does not go out is said in the log, as any refused split write is; it is not kept on.
+    /// that does not go out is said in the log, as any refused split write is; it is not kept on. A
+    /// split off that does not go out leaves where the radio transmits unknown.
     fn send_held_split(&self) {
         if locked(&self.held).is_none() || self.transmitting() {
             return;
@@ -1524,11 +1526,20 @@ impl OmniBackend {
             return;
         };
         let go = Go::new(false);
-        let _ = match change {
+        let result = match change {
             HeldSplit::Off => self.write_split(false, &go),
             HeldSplit::On => self.write_split(true, &go),
             HeldSplit::Dial(hz) => self.write_split_dial(hz, &go),
         };
+        // ⛔ A KEPT SPLIT OFF THAT DID NOT GO OUT LEAVES THE TRANSMIT DIAL UNKNOWN: its asker was
+        // answered yes, and the radio may still be in split, on a VFO B nobody now believes in. No
+        // key until a split off is answered yes or OmniRig reads split off ([`Self::set_ptt`]). A
+        // kept split on that did not go out leaves the radio where its asker believes it is not:
+        // `write_split` marks that where the last split write was on, and where it was off the radio
+        // is simplex, and the radio loop sends its pair again before its own keys.
+        if result.is_err() && change == HeldSplit::Off {
+            locked(&self.sent).tx_dial_unknown = true;
+        }
         let mut held = locked(&self.held);
         if *held == Some(change) {
             *held = None;
