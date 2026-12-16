@@ -294,3 +294,82 @@ fn rtty_afsk_follows_the_sideband_setting_through_omnirig() {
         assert_eq!(*s.mock.mode.lock().unwrap(), Some(want), "AFSK on {side}");
     }
 }
+
+/// Split Operation Fake It on the digital screen with the radio in split, through the shim in front
+/// of the mock whose rig file reads `readable`. OmniRig's split is unread (`unread`) or read on/off
+/// (`split`). Tune: every key and split call that reached OmniRig.
+fn fake_it_tune(s: &mut OmniScene, readable: i32, split: bool, unread: bool) -> Vec<String> {
+    *s.mock.vfo_params.lock().unwrap() = Some(crate::omnirig::VfoParams {
+        vfo: None,
+        readable: Some(readable),
+        writeable: None,
+    });
+    *s.mock.split.lock().unwrap() = split;
+    *s.mock.split_unread.lock().unwrap() = unread;
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut st = e.settings().clone();
+        st.license_class = tempo_app::settings::LicenseClass::Extra;
+        st.split_mode = tempo_app::settings::SplitMode::FakeIt;
+        e.apply_settings(st);
+        e.set_operating_mode("digital", false);
+        e.set_frequency(14.074, "20m", "USB");
+        e.set_tx_enabled(true);
+    }
+    let go = |s: &mut OmniScene, ms: u64| {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < until {
+            s.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    go(s, 600);
+    s.mock.calls.lock().unwrap().clear();
+    s.engine.lock().unwrap().set_tune(true);
+    go(s, 600);
+    s.engine.lock().unwrap().set_tune(false);
+    go(s, 300);
+    s.mock
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.starts_with("set_ptt") || c.contains("split"))
+        .cloned()
+        .collect()
+}
+
+/// ⛔ FAKE IT NEVER KEYS ON VFO B WHILE OMNIRIG HAS NOT READ THE SPLIT. A freshly started OmniRig
+/// holds the radio's split as unknown until it answers the status command that carries it, and
+/// the shim answered that as off: with the radio in split, Tune (and an FT over, through the same
+/// gate) went out on VFO B. Once OmniRig reads the split off, Fake It keys as before.
+#[test]
+fn fake_it_does_not_key_while_omnirig_has_not_read_the_split() {
+    use crate::omnirig::param::{PM_FREQA, PM_SPLITOFF, PM_SPLITON};
+    let mut s = OmniScene::new();
+    let reads_split = PM_FREQA | PM_SPLITON | PM_SPLITOFF;
+    let keys = fake_it_tune(&mut s, reads_split, true, true);
+    assert!(
+        !keys.iter().any(|c| c == "set_ptt true"),
+        "Tune keyed with the radio in split and OmniRig's split unread: {keys:?}"
+    );
+    // The operator takes the radio out of split and OmniRig reads it off: Tune keys.
+    let keys = fake_it_tune(&mut s, reads_split, false, false);
+    assert!(
+        keys.iter().any(|c| c == "set_ptt true"),
+        "Tune refused after OmniRig read the split off: {keys:?}"
+    );
+}
+
+/// A rig file that cannot read split never fills OmniRig's split, so it answers off as before
+/// and Fake It keys: nothing changes for those radios.
+#[test]
+fn fake_it_keys_as_before_where_the_rig_file_cannot_read_split() {
+    use crate::omnirig::param::{PM_FREQA, PM_VFOAB};
+    let mut s = OmniScene::new();
+    let keys = fake_it_tune(&mut s, PM_FREQA | PM_VFOAB, false, true);
+    assert!(
+        keys.iter().any(|c| c == "set_ptt true"),
+        "Tune refused on a rig file without split status: {keys:?}"
+    );
+}
