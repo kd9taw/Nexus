@@ -5949,7 +5949,11 @@ export function SettingsPanel({
                 Contesting tab only, so it has no row here — and a category with no row left
                 (Contesting) shows no group. */}
             {FEATURE_CATEGORY_ORDER.map((cat) => {
-              const inCat = FEATURES.filter((f) => f.category === cat && !f.core && f.id !== 'fieldDay')
+              // A `hidden` feature (Mail, hidden until it works: useFeatures) has no switch either,
+              // unless this launch was started with NEXUS_MAIL_DEV=1.
+              const inCat = FEATURES.filter(
+                (f) => f.category === cat && !f.core && f.id !== 'fieldDay' && (!f.hidden || features.mailDev),
+              )
               if (inCat.length === 0) return null
               return (
                 <div className="settings-featgroup" key={cat}>

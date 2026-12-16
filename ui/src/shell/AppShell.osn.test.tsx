@@ -548,7 +548,7 @@ describe('the page: the value first, then what taking part sends, then the box',
 
   it('says how long the server keeps the score requests, and what it keeps after that', () => {
     expect(EN['osn.consent.scores']).toMatch(
-      /The server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record\.$/,
+      /While “Share how my calls end” is on, the server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record\.$/,
     )
   })
 

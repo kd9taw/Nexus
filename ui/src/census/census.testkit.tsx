@@ -328,6 +328,9 @@ async function mount(job: Job): Promise<void> {
   let left: readonly { id: number }[] = []
   toast.subscribeToasts((l) => (left = l))()
   for (const { id } of left) toast.dismissToast(id)
+  // main.tsx's boot step, on a launch with NEXUS_MAIL_DEV=1 (the boot answers'): Mail is hidden from
+  // every other launch, and the census counts its controls as that launch shows them.
+  await (await import('../features/mailDev')).loadMailDev((await import('../api')).mailDev)
   const App = (await import('../App')).default
   render(<App />)
   for (let i = 0; i < 100 && document.querySelector('.app.loading'); i++) await settle(1)
