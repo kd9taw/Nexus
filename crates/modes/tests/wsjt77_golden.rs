@@ -952,3 +952,143 @@ fn the_cq_chips_words_pack_to_the_hand_worked_n28() {
         );
     }
 }
+
+/// ⭐ READ BACK WITHOUT THE MODEM, THE VENDORED UNPACKER'S TEXT, FRAME FOR FRAME. Call CQ and the Tx
+/// rows read their message back as a receiving station decodes it (`modes::wsjt77::read_back`), and
+/// that read no longer waits for a decode holding the modem. It may only skip the vendored
+/// unpacker where it prints exactly what that prints, so wherever the Rust reader answers, the
+/// vendored `unpack77` runs on the same 77 bits and the two must agree: every message of the
+/// corpora above, every message Nexus composes, the bad ones, and arbitrary frames of every type
+/// from a fixed-seed generator. Where the reader declines (a hashed call, a frame it has no use
+/// for), the vendored unpacker reads the frame, so nothing there is compared.
+#[test]
+fn the_read_back_without_the_modem_is_the_vendored_unpackers_text() {
+    use modes::wsjt77::{message_bits, pack};
+    let vendored = |bits: &[u8; 77]| tempo_fast::unpack77(&bits.map(|b| b as i8));
+    let (mut answered, mut declined) = (0usize, 0usize);
+    let mut same = |bits: &[u8; 77], what: &str| match pack::read_back(bits) {
+        Ok(text) => {
+            assert_eq!(text, vendored(bits), "{what}: read back differently");
+            answered += 1;
+        }
+        Err(pack::Vendored) => declined += 1,
+    };
+    let mut texts = typed_corpus();
+    texts.extend(nexus_corpus());
+    texts.extend(BAD.iter().map(|t| t.to_string()));
+    for text in &texts {
+        if let Some(bits) = message_bits(text) {
+            same(&bits, text);
+        }
+    }
+    let mut rng = Rng(0x0BAC_0F77);
+    for i in 0..200_000 {
+        let mut bits = [0u8; 77];
+        for b in bits.iter_mut() {
+            *b = (rng.next() & 1) as u8;
+        }
+        // Every frame type as often as any other: the last six bits are n3 and i3.
+        let kind = rng.below(64);
+        for (k, b) in bits[71..].iter_mut().enumerate() {
+            *b = ((kind >> (5 - k)) & 1) as u8;
+        }
+        same(&bits, &format!("arbitrary frame {i}"));
+    }
+    assert!(
+        answered > 150_000 && declined > 0,
+        "the reader answered {answered} frames and declined {declined}"
+    );
+    // What Call CQ and the Tx rows send is read without the modem, and reads back as sent.
+    for text in [
+        "CQ KD9TAW EN52",
+        "CQ DX KD9TAW EN52",
+        "CQ POTA KD9TAW EN52",
+        "CQ 145 KD9TAW EN52",
+        "CQ KD9TAW/R EN52",
+        "CQ PJ4/KD9TAW",
+        "W9XYZ KD9TAW EN52",
+        "W9XYZ KD9TAW -12",
+        "W9XYZ KD9TAW R-12",
+        "W9XYZ KD9TAW R+05",
+        "W9XYZ KD9TAW RRR",
+        "W9XYZ KD9TAW RR73",
+        "W9XYZ KD9TAW 73",
+        "W9XYZ KD9TAW R EN52",
+        "G4ABC/P PA3XYZ/P IO91",
+        "W9XYZ KD9TAW 2A WI",
+        "W9XYZ KD9TAW R 12B EMA",
+        "TU; W9XYZ KD9TAW 579 MA",
+        "W9XYZ KD9TAW R 559 0013",
+        "TNX 73 GL",
+        "123456789ABCDEF012",
+    ] {
+        let bits = message_bits(text).expect(text);
+        assert_eq!(
+            pack::read_back(&bits),
+            Ok(vendored(&bits)),
+            "{text}: not read without the modem, or read differently"
+        );
+        assert!(vendored(&bits).is_some(), "{text}: premise, it reads back");
+    }
+}
+
+/// ⭐ EVERY TOKEN CALL READS BACK AS THE VENDORED UNPACKER PRINTS IT. A call field of 1002 or less is
+/// a token (DE, QRZ, CQ, `CQ_nnn`, `CQ_` and up to four letters), and arbitrary frames almost never
+/// draw one (about four in a million per field), so the read-back's `CQ_` rewrite is pinned here
+/// frame by frame: every call value from 0 to 1003 in each call field of a type 1 and a type 2
+/// frame, with and without its /R or /P bit, beside a grid, a blank report, RRR, RR73, 73 and a
+/// signal report, plain and with R. 1003 is `CQ_` with four blank letters, which the vendored
+/// unpacker prints as "CQ" followed by ONE blank.
+#[test]
+fn every_token_call_reads_back_as_the_vendored_unpacker_prints_it() {
+    use modes::wsjt77::{message_bits, pack};
+    const MAXGRID4: u32 = 32400;
+    let vendored = |bits: &[u8; 77]| tempo_fast::unpack77(&bits.map(|b| b as i8));
+    let set = |bits: &mut [u8; 77], from: usize, width: usize, n: u32| {
+        for k in 0..width {
+            bits[from + k] = ((n >> (width - 1 - k)) & 1) as u8;
+        }
+    };
+    let base = message_bits("W9XYZ KD9TAW EN52").expect("premise: a type 1 frame");
+    let (mut answered, mut compared) = (0usize, 0usize);
+    for field in [0usize, 29] {
+        for n28 in 0..=1003u32 {
+            for i3 in [1u32, 2] {
+                for ip in [0u8, 1] {
+                    for (igrid4, ir) in [
+                        (0, 0),
+                        (11_752, 0),
+                        (11_752, 1),
+                        (MAXGRID4 + 1, 0),
+                        (MAXGRID4 + 2, 0),
+                        (MAXGRID4 + 3, 0),
+                        (MAXGRID4 + 4, 0),
+                        (MAXGRID4 + 35 - 12 + 101, 0),
+                        (MAXGRID4 + 35 - 12 + 101, 1),
+                    ] {
+                        let mut bits = base;
+                        set(&mut bits, field, 28, n28);
+                        bits[field + 28] = ip;
+                        bits[58] = ir;
+                        set(&mut bits, 59, 15, igrid4);
+                        set(&mut bits, 74, 3, i3);
+                        if let Ok(text) = pack::read_back(&bits) {
+                            assert_eq!(
+                                text,
+                                vendored(&bits),
+                                "call field at bit {field} = {n28}, i3={i3}, p={ip}, \
+                                 igrid4={igrid4}, r={ir}: read back differently"
+                            );
+                            answered += usize::from(text.is_some());
+                            compared += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        compared == 2 * 1004 * 2 * 2 * 9 && answered > 10_000,
+        "compared {compared} frames, {answered} read back to a message"
+    );
+}

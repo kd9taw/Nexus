@@ -4420,6 +4420,32 @@ pub fn press_station_stop_tx() {
     }
 }
 
+/// What a filter width was asked for: the radio, the section and the mode Nexus commands there.
+/// A width still waiting when any of them has changed is dropped
+/// ([`Engine::drop_stale_passband_request`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassbandContext {
+    pub radio: u32,
+    pub section: crate::settings::OperatingMode,
+    /// The mode word ([`Engine::rig_mode_effective`]).
+    pub mode: String,
+}
+
+/// Is `md` a DATA submode (PKTUSB/PKTLSB, DATA-U/DATA-L)?
+pub fn mode_is_data(md: &str) -> bool {
+    let m = md.trim().to_ascii_uppercase();
+    m.starts_with("PKT") || m.starts_with("DATA")
+}
+
+/// ⛔ NO FILTER WIDTH IN A DATA MODE, commanded (FT8, and the CW screen's soundcard keyer, which
+/// runs the radio in PKTUSB) or reported (DATA pressed on the radio, a mode write not taken): a
+/// DATA mode's filter is the one FT8 decodes through, and nothing would put it back. The one rule
+/// for every width path, the radio loop's and Remote's alike. The DATA mode that refuses the
+/// width, the reported one first; `None` when a width may go out.
+pub fn width_refused_by_data_mode<'a>(commanded: &'a str, reported: &'a str) -> Option<&'a str> {
+    [reported, commanded].into_iter().find(|m| mode_is_data(m))
+}
+
 pub struct Engine {
     pub app: AppState,
     settings: Settings,
@@ -5830,8 +5856,9 @@ pub struct Engine {
     /// The last dial (MHz) the radio REFUSED, for the UI to explain itself. Set by the radio loop
     /// when it gives up on an out-of-range frequency; cleared by any accepted QSY.
     rig_refused_dial_mhz: Option<f64>,
-    /// Pending RX filter-width set (Hz) from the UI; the loop drains + applies it via set_mode.
-    pending_passband: Option<u32>,
+    /// Pending RX filter-width set (Hz) from the UI, with what it was asked for; the loop drains +
+    /// applies it via set_mode.
+    pending_passband: Option<(u32, PassbandContext)>,
     /// Pending native-scope control one-shots from the UI (native Icom CI-V only): span in Hz
     /// (± half-width), reference level in tenths of a dB, and center(false)/fixed(true) mode. The
     /// radio loop drains each and calls the CivDaemon while not keyed.
@@ -16572,13 +16599,53 @@ impl Engine {
     /// (rather than all reading the same stale value), and the loop's next read reconciles it.
     pub fn request_filter_width(&mut self, hz: u32) {
         self.remote_actuation.revoke();
-        self.pending_passband = Some(hz);
+        self.pending_passband = Some((hz, self.passband_context()));
         self.rig_passband = Some(hz);
+    }
+
+    /// The radio, section and mode a filter width asked for now is meant for.
+    pub fn passband_context(&self) -> PassbandContext {
+        PassbandContext {
+            radio: self.settings.active_radio,
+            section: self.settings.operating_mode,
+            mode: self.rig_mode_effective(),
+        }
+    }
+
+    /// ⛔ A WAITING FILTER WIDTH DOES NOT OUTLIVE THE MODE IT WAS ASKED IN. The radio sets a width
+    /// in the mode it is in when the write arrives, so one asked for on Phone and still waiting
+    /// when FT8 was picked narrowed the filter FT8 decodes through, and nothing put it back.
+    /// Dropped, not kept: going back does not send it late. The radio loop asks this every tick,
+    /// and [`Self::take_passband_request`] asks it again.
+    pub fn drop_stale_passband_request(&mut self) {
+        let now = self.passband_context();
+        if let Some((hz, asked)) = self.pending_passband.take_if(|(_, asked)| *asked != now) {
+            self.rig_passband = None; // it was the width asked for, not one the radio has
+            tempo_core::applog::info(
+                "cat",
+                &format!(
+                    "a {hz} Hz filter width asked for in {:?} ({}) was not sent: the radio or its \
+                     mode changed first",
+                    asked.section, asked.mode
+                ),
+            );
+        }
     }
 
     /// Drain a pending filter-width request for the radio loop.
     pub fn take_passband_request(&mut self) -> Option<u32> {
-        self.pending_passband.take()
+        self.drop_stale_passband_request();
+        self.pending_passband.take().map(|(hz, _)| hz)
+    }
+
+    /// Put back a width the radio did not answer, for the loop's next try: still meant for what it
+    /// was `asked` for, which may have changed during the write, and never over a newer one.
+    pub fn requeue_filter_width(&mut self, hz: u32, asked: &PassbandContext) {
+        self.remote_actuation.revoke();
+        if self.pending_passband.is_none() {
+            self.pending_passband = Some((hz, asked.clone()));
+            self.rig_passband = Some(hz);
+        }
     }
 
     /// Is a filter width waiting for the radio loop? Asked without draining, so the loop can
@@ -34730,8 +34797,11 @@ contact yourself."
         ) {
             return Some(text.to_string());
         }
-        let bits = modes::wsjt77::message_bits(text)?.map(|b| b as i8);
-        let on_air = tempo_fast::unpack77(&bits)?.trim().to_string();
+        // ⛔ Read without the modem: Call CQ and the Tx rows hold the Engine lock here, which the
+        // radio loop needs to key and to unkey, and a decode holds the modem for its whole length.
+        // Waiting for it here held Stop TX and the next over until that decode ended.
+        let bits = modes::wsjt77::message_bits(text)?;
+        let on_air = modes::wsjt77::read_back(&bits)?.trim().to_string();
         if on_air.is_empty() {
             return None;
         }
@@ -92766,6 +92836,76 @@ mod decode_in_flight_tests {
             let mut e = ft8();
             setup(&mut e);
             let (held, _) = during_a_decode(&mut e, *act);
+            if held >= NO_WAIT {
+                waited.push(format!("{what}: {held:?}"));
+            }
+        }
+        assert!(
+            waited.is_empty(),
+            "held the Engine lock while a decode ran: {waited:#?}"
+        );
+    }
+
+    /// Call CQ, the Tx6 row and the Tx1-Tx4 rows read their message back as a receiver decodes it
+    /// before they queue it. That read took the modem, under the Engine lock, so a press made
+    /// while a decode ran held the radio loop (and Stop TX behind it) until the decode ended.
+    /// WSJT-X's decoder is another process: a Tx button there never waits for it. None waits here,
+    /// and each still does what it did: it is accepted, and queues the over it names.
+    #[test]
+    fn call_cq_and_the_tx_rows_never_wait_for_the_decode() {
+        type Step = fn(&mut Engine) -> Result<(), String>;
+        let rows: &[(&str, Step, &str)] = &[
+            (
+                "Call CQ with the Tx6 row's text",
+                |e| e.start_running_as_typed("CQ KD9TAW EN52"),
+                "CQ KD9TAW EN52",
+            ),
+            (
+                "Call CQ with a directed CQ in the Tx6 row",
+                |e| e.start_cq_as_typed("CQ DX KD9TAW EN52"),
+                "CQ DX KD9TAW EN52",
+            ),
+            (
+                "Tx 6 rewritten during a run",
+                |e| {
+                    e.start_cq(None)?;
+                    e.rewrite_cq("CQ POTA KD9TAW EN52")
+                },
+                "CQ POTA KD9TAW EN52",
+            ),
+            (
+                "Tx 1",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW EN52"),
+                "W9XYZ KD9TAW EN52",
+            ),
+            (
+                "Tx 2",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW -12"),
+                "W9XYZ KD9TAW -12",
+            ),
+            (
+                "Tx 3",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW R-12"),
+                "W9XYZ KD9TAW R-12",
+            ),
+            (
+                "Tx 4",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW RR73"),
+                "W9XYZ KD9TAW RR73",
+            ),
+        ];
+        let mut waited = Vec::new();
+        for (what, act, queued) in rows {
+            let mut e = ft8();
+            e.ingest_decodes_for_test(&[dec_snr("CQ W9XYZ EN61", -5)], 3);
+            let mut answer = Ok(());
+            let (held, _) = during_a_decode(&mut e, |e| answer = act(e));
+            assert_eq!(answer, Ok(()), "{what}: premise, the press is accepted");
+            let pending = match &e.mode {
+                Mode::Qso { station, .. } => station.pending.as_ref().map(Msg::to_text),
+                _ => None,
+            };
+            assert_eq!(pending.as_deref(), Some(*queued), "{what}: the over queued");
             if held >= NO_WAIT {
                 waited.push(format!("{what}: {held:?}"));
             }

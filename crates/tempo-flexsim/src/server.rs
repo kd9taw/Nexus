@@ -326,6 +326,76 @@ impl Simulator {
             .collect()
     }
 
+    /// The DAX transmit datagrams the radio's clients sent, each with when it arrived: every
+    /// datagram longer than the 1-byte registration that came from a port a client named with
+    /// `client udpport`.
+    ///
+    /// The UDP port is an ephemeral one on loopback, so a datagram another process still aims at
+    /// that number (a socket of another test that held it before, or reused it since) lands in the
+    /// log too. It comes from a port no client named and is left out: counted, it would stand in
+    /// for audio a client never sent. A client's own audio cannot be lost the same way. A VITA
+    /// packet under a DAX transmit stream this radio granted (the reply to `stream create
+    /// type=dax_tx`) that arrives from any other port panics, so a read that must find no audio
+    /// still fails when audio leaks out of a second socket.
+    pub fn dax_tx_in(&self) -> Vec<(Duration, Vec<u8>)> {
+        let log = self.log();
+        let mut ports = Vec::new();
+        let mut creates = Vec::new();
+        let mut streams = Vec::new();
+        for l in &log {
+            match &l.event {
+                Event::Command { conn, seq, text } => {
+                    if let Some(port) = text
+                        .strip_prefix("client udpport ")
+                        .and_then(|p| p.trim().parse::<u16>().ok())
+                    {
+                        ports.push(port);
+                    }
+                    if text == "stream create type=dax_tx" {
+                        creates.push((*conn, *seq));
+                    }
+                }
+                // The grant: `R<seq>|0|0x<stream id>`, on the connection that asked.
+                Event::Sent { conn, line } => {
+                    let mut f = line.splitn(3, '|');
+                    let (Some(r), Some(code), Some(id)) = (f.next(), f.next(), f.next()) else {
+                        continue;
+                    };
+                    let asked = r
+                        .strip_prefix('R')
+                        .and_then(|seq| seq.parse::<u32>().ok())
+                        .is_some_and(|seq| creates.contains(&(*conn, seq)));
+                    let id = id
+                        .strip_prefix("0x")
+                        .and_then(|h| u32::from_str_radix(h.trim(), 16).ok());
+                    if let (true, true, Some(id)) = (asked, line::is_success(code), id) {
+                        streams.push(id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        log.into_iter()
+            .filter_map(|l| match l.event {
+                Event::UdpIn { from, bytes } if bytes.len() > 1 => {
+                    if ports.contains(&from.port()) {
+                        return Some((l.at, bytes));
+                    }
+                    if let Some(h) = vita::header(&bytes).filter(|h| streams.contains(&h.stream_id))
+                    {
+                        panic!(
+                            "DAX transmit audio under the granted stream 0x{:08X} came from {from}, \
+                             a port no client named (named: {ports:?})",
+                            h.stream_id
+                        );
+                    }
+                    None
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Wait until `done` holds for the log, or `timeout` passes. Returns whether it held.
     pub fn wait_for(&self, timeout: Duration, mut done: impl FnMut(&[Logged]) -> bool) -> bool {
         let deadline = Instant::now() + timeout;

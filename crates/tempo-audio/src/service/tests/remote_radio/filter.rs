@@ -59,3 +59,57 @@ fn remote_filter_uses_the_actual_radio_owner_without_replaying_or_overriding_a_f
     assert_eq!(e.take_passband_request(), None);
     assert!(!e.tx_enabled());
 }
+
+/// A Remote width with the radio in DATA (pressed on the radio while Nexus is on Phone, or the
+/// CW screen's soundcard keyer, which runs the radio in PKTUSB) is refused, and nothing reaches
+/// the radio over the next cycles: that filter is the one FT8 decodes through, and the radio
+/// loop's own width path refuses the same. The LSB test above is the control.
+#[test]
+fn a_remote_width_is_not_written_while_the_radio_is_in_a_data_mode() {
+    for (section, soundcard) in [
+        (tempo_app::settings::OperatingMode::Phone, false),
+        (tempo_app::settings::OperatingMode::Cw, true),
+    ] {
+        let peer = filtering_peer(14_074_000, "PKTUSB", 2400, |_, _, _| None);
+        let mut s = Station::configured(&peer, |settings| {
+            settings.operating_mode = section;
+            settings.ensure_radio_profiles();
+        });
+        if soundcard {
+            engine_lock(&s.engine).set_cw_keyer("soundcard", 600.0);
+        }
+        engine_lock(&s.engine).settings().save(&s.path).unwrap();
+        s.read_now();
+        let read = s.state.remote_read(&s.engine).unwrap();
+        let queued = {
+            let mut e = engine_lock(&s.engine);
+            e.observe_rig_passband(Some(2400));
+            e.remote_observe_mode(Some(&read), Some("PKTUSB"));
+            let connection = e
+                .remote_monitor_observation()
+                .radio
+                .readings
+                .cat
+                .unwrap()
+                .connection_generation;
+            let section = if soundcard { "cw" } else { "phone" };
+            e.queue_remote_filter_width(
+                section,
+                2400,
+                500,
+                connection,
+                s.authority.permit(unexpired_deadline()).unwrap(),
+            )
+            .map(|_| ())
+        };
+        assert_eq!(queued, Err(Reason::UnsupportedAction), "{section:?}");
+        for _ in 0..3 {
+            s.step();
+        }
+        let widths: Vec<String> = writes(&peer)
+            .into_iter()
+            .filter(|w| w.starts_with("M ") && !w.ends_with(" -1"))
+            .collect();
+        assert!(widths.is_empty(), "{section:?}: {widths:?}");
+    }
+}

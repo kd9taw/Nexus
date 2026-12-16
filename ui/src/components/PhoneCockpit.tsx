@@ -2098,8 +2098,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         .then((s) => s && onSnap?.(s))
         .catch((error) => pushToast(String(error), 'error')),
   }
+  // …AND BW'S − AND + AND THE TYPED NUMBER BETWEEN THEM UNDER THE SAME CONDITION: Nexus sets no
+  // width while the radio reports a DATA mode, so there they are drawn dead and say why. The
+  // number's dead state also stops its wheel and closes an open box.
+  const bwInData = rigMode.startsWith('PKT')
   const passbandEditable =
-    !dead('BW') && (filterHz ?? 0) > 0 && !rigMode.startsWith('PKT')
+    !dead('BW') && (filterHz ?? 0) > 0 && !bwInData
   const onScopePassband = useScopePassband({
     enabled: passbandEditable && !snap.radio.txBusyReason && !snap.radio.transmitting && snap.radio.rigKeyed !== true,
     limits: PASSBAND_LIMITS.phone,
@@ -2572,12 +2576,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             <div className="ph-chain-item" data-chain="BW">
               <div className="ph-filter" title={t('phone.filter.title')}>
                 <span className="ph-filter-lbl">{BW}</span>
-                <button disabled={dead('BW')}
+                <button disabled={dead('BW') || bwInData}
                   aria-describedby={describedBy('rx')}
                   type="button"
                   className="ph-filter-step"
                   onClick={() => filterWidth.step(-1)}
-                  title={t('phone.filter.narrower.title', { step: FILTER_STEP_HZ })}
+                  title={bwInData ? t('phone.filter.data.title') : t('phone.filter.narrower.title', { step: FILTER_STEP_HZ })}
                 >
                   −
                 </button>
@@ -2589,15 +2593,16 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   drawnInKhz
                   limits={PASSBAND_LIMITS.phone}
                   width={filterWidth}
-                  disabled={dead('BW')}
+                  disabled={dead('BW') || bwInData}
+                  deadTitle={bwInData ? t('phone.filter.data.title') : undefined}
                   describedBy={describedBy('rx')}
                 />
-                <button disabled={dead('BW')}
+                <button disabled={dead('BW') || bwInData}
                   aria-describedby={describedBy('rx')}
                   type="button"
                   className="ph-filter-step"
                   onClick={() => filterWidth.step(1)}
-                  title={t('phone.filter.wider.title', { step: FILTER_STEP_HZ })}
+                  title={bwInData ? t('phone.filter.data.title') : t('phone.filter.wider.title', { step: FILTER_STEP_HZ })}
                 >
                   +
                 </button>

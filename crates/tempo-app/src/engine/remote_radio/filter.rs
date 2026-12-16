@@ -57,6 +57,12 @@ impl Engine {
         }
         self.validate_remote_filter_width(expected, hz)?;
         let mode = self.remote_filter_mode(connection)?;
+        // The radio loop's own rule (`width_refused_by_data_mode`): never in a DATA mode, the one
+        // Nexus commands or the one the radio reports. `Rig::remote_filter_width` asks again
+        // when the write runs.
+        if crate::engine::width_refused_by_data_mode(&self.rig_mode_effective(), &mode).is_some() {
+            return Err(Reason::UnsupportedAction);
+        }
         self.queue_remote_target(
             Target {
                 hz: self.settings.dial_hz(),

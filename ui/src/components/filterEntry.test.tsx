@@ -295,6 +295,8 @@ describe.each(BOXES)('%s, the %s typed and not entered', (mode, _what, open, box
     await typed()
     act(() => report({ rigMode: 'PKTUSB' }))
     await dropped()
+    // Out of DATA again before reopening: in DATA the width box is dead (the test below).
+    act(() => report({ rigMode: mode === 'cw' ? 'CW' : 'USB' }))
     fireEvent.click(open())
     type(box(), String(hz))
     act(() => report({ band: '40m' }))
@@ -500,6 +502,35 @@ describe('the wheel over the number', () => {
     fireEvent.click(number())
     fireEvent.wheel(widthBox(), { deltaY: 100 })
     await tick(500)
+    expect(asks()).toEqual([])
+  })
+})
+
+// WHERE − AND + ARE DEAD, SO IS THE NUMBER: in a DATA mode (DATA on the radio, or CW's soundcard
+// keyer, which runs the radio in one) Nexus sets no width, since that filter is FT8's. The number is
+// a way to set one too, so it is dead as well: the wheel over it asks for nothing, and a box open
+// when it goes dead closes without sending.
+const DEAD = [
+  ['phone', 'the radio in DATA', { rigMode: 'PKTUSB' }],
+  ['cw', 'the radio in DATA', { rigMode: 'PKTUSB' }],
+  ['cw', 'the soundcard keyer', { cwKeyer: 'soundcard' }],
+] as const
+describe.each(DEAD)('%s with %s, the number', (mode, _why, dead) => {
+  it('the wheel over it asks for no width', async () => {
+    await station(mode, ANY, dead)
+    fireEvent.wheel(number(), { deltaY: 100 })
+    fireEvent.wheel(number(), { deltaY: -100 })
+    await tick(2000)
+    expect(asks()).toEqual([])
+  })
+  it('a box open when it goes dead closes and sends nothing', async () => {
+    await station(mode)
+    fireEvent.click(number())
+    type(widthBox(), mode === 'cw' ? '380' : '1950')
+    act(() => report(dead))
+    await tick(0)
+    expect(boxes()).toBe(0)
+    await tick(10_000)
     expect(asks()).toEqual([])
   })
 })
