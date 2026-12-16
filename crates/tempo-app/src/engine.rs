@@ -5862,6 +5862,9 @@ pub struct Engine {
     /// The rig's IF SHIFT in signed Hz: the last reading, or the shift just asked for until the
     /// radio's own answer replaces it. `None` = unknown.
     rig_if_shift_hz: Option<i32>,
+    /// The rig's IF shift as it last REPORTED it, never one asked for: what the screen goes back
+    /// to when a shift is not taken. `None` = never read.
+    rig_if_shift_read: Option<i32>,
     /// The IF shift range and step the radio declared (`\dump_caps`). `None` = this radio offers
     /// no shift on this link: no control, and nothing is sent.
     rig_if_shift_range: Option<crate::dto::IfShiftRange>,
@@ -8826,6 +8829,7 @@ impl Engine {
             rig_passband: None,
             pending_passband: None,
             rig_if_shift_hz: None,
+            rig_if_shift_read: None,
             rig_if_shift_range: None,
             pending_if_shift: None,
             pending_scope_span: None,
@@ -16680,6 +16684,7 @@ impl Engine {
     pub fn observe_rig_if_shift_range(&mut self, range: Option<crate::dto::IfShiftRange>) {
         if range.is_none() {
             self.rig_if_shift_hz = None;
+            self.rig_if_shift_read = None;
             self.pending_if_shift = None;
         }
         self.rig_if_shift_range = range;
@@ -16688,6 +16693,7 @@ impl Engine {
     /// Adopt the radio's IF shift reading. Not while a shift waits to be sent: that reading is
     /// from before it, and would put the old number back on the screen until the write lands.
     pub fn observe_rig_if_shift(&mut self, hz: i32) {
+        self.rig_if_shift_read = Some(hz);
         if self.pending_if_shift.is_none() {
             self.rig_if_shift_hz = Some(hz);
         }
@@ -16705,6 +16711,16 @@ impl Engine {
         self.pending_if_shift = Some((hz, self.passband_context()));
         self.rig_if_shift_hz = Some(hz);
         true
+    }
+
+    /// The radio loop did not send the shift it drained, or the radio did not take it: the number
+    /// asked for leaves the screen, and the radio's last reading stands in its place (unknown on
+    /// a radio that never answered one — it may never answer, so nothing would correct the asked
+    /// number). Not over a newer shift asked for meanwhile.
+    pub fn if_shift_not_taken(&mut self) {
+        if self.pending_if_shift.is_none() {
+            self.rig_if_shift_hz = self.rig_if_shift_read;
+        }
     }
 
     /// Drain a pending IF shift for the radio loop, with what it was asked for. One whose radio,

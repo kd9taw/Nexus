@@ -22,8 +22,9 @@ fn phone_engine() -> Arc<Mutex<Engine>> {
 }
 
 /// The radio: keeps the dial, the mode and the shift it is given, as a radio does. Its shift moves
-/// in 20 Hz steps and stays inside ±1200, as the FT-710's does. `refuse` names a line prefix it
-/// answers `RPRT -5` to (Hamlib's "the rig did not answer"), keeping what it had.
+/// in 20 Hz steps and stays inside ±1200, as the FT-710's does. `refuse` names the line prefixes
+/// (`|` between them) it answers `RPRT -5` to (Hamlib's "the rig did not answer"), keeping what
+/// it had.
 struct Radio {
     log: Arc<Mutex<Vec<String>>>,
     addr: String,
@@ -72,7 +73,9 @@ fn radio(caps: &'static str, mode: &'static str, refuse: Option<&'static str>) -
                 log2.lock().unwrap().push(l.clone());
                 let mut p = l.split_whitespace();
                 let reply = match (p.next(), p.next(), p.next()) {
-                    _ if refuse.is_some_and(|r| l.starts_with(r)) => "RPRT -5\n".to_string(),
+                    _ if refuse.is_some_and(|r| r.split('|').any(|r| l.starts_with(r))) => {
+                        "RPRT -5\n".to_string()
+                    }
                     (Some("\\dump_caps"), _, _) => caps.to_string(),
                     (Some("f"), _, _) => format!("{dial}\n"),
                     (Some("t"), _, _) => {
@@ -377,4 +380,71 @@ fn no_shift_is_written_while_keyed() {
         !e.if_shift_request_pending()
     });
     assert_eq!(shift_writes(&radio, from), vec!["L IF 200".to_string()]);
+}
+
+/// ⛔ A SHIFT THE RADIO DID NOT TAKE IS NOT LEFT ON THE SCREEN. The number asked for is shown at
+/// once, and only the radio's answer may stand in its place: when the write is refused, the
+/// screen goes back to the radio's last reading at once — and, on a radio that declares a shift
+/// but never answers its read (so no reading will ever correct it), to unknown, never to the
+/// number it refused.
+#[test]
+fn a_refused_shift_does_not_stay_on_the_screen() {
+    // Reads answered, the write refused: back to the radio's own 0 as the write fails.
+    let radio_reads = radio(DECLARES, "USB", Some("L IF"));
+    let engine = phone_engine();
+    let (mut state, mut rig, mut t) = connected(&radio_reads, &engine);
+    assert_eq!(shown(&engine).0, Some(0), "premise: the radio's reading");
+    let from = radio_reads.log.lock().unwrap().len();
+    engine.lock().unwrap().request_if_shift(300);
+    assert!(steps_until(
+        &engine,
+        &mut state,
+        &mut rig,
+        12,
+        &mut t,
+        |e| { !e.if_shift_request_pending() }
+    ));
+    assert_eq!(
+        shift_writes(&radio_reads, from),
+        vec!["L IF 300".to_string()],
+        "premise: the write went out"
+    );
+    assert_eq!(
+        shown(&engine).0,
+        Some(0),
+        "the tick that took the refusal; on the wire {:?}",
+        radio_reads.shift_lines(from)
+    );
+
+    // Neither the read nor the write answered (a radio that declares the level but has none).
+    let silent = radio(DECLARES, "USB", Some("l IF|L IF"));
+    let engine = phone_engine();
+    let (mut state, mut rig, mut t) = connected(&silent, &engine);
+    assert_eq!(
+        shown(&engine),
+        (None, Some(FT710)),
+        "premise: declared, never read"
+    );
+    let from = silent.log.lock().unwrap().len();
+    engine.lock().unwrap().request_if_shift(300);
+    assert!(steps_until(
+        &engine,
+        &mut state,
+        &mut rig,
+        12,
+        &mut t,
+        |e| { !e.if_shift_request_pending() }
+    ));
+    steps(&engine, &mut state, &mut rig, 6, &mut t);
+    assert_eq!(
+        shift_writes(&silent, from),
+        vec!["L IF 300".to_string()],
+        "premise: the write went out"
+    );
+    assert_eq!(
+        shown(&engine).0,
+        None,
+        "on the wire {:?}",
+        silent.shift_lines(from)
+    );
 }

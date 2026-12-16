@@ -14666,19 +14666,17 @@ impl RadioLoop {
                                         .flatten()
                                 };
                                 if let Some((hz, asked)) = shift_req {
-                                    // ⛔ NEVER IN A DATA MODE — asked in one, or the radio still
-                                    // in one because the change out of it has not landed. FT8
-                                    // decodes through that filter and nothing on its screen shows
-                                    // a shift. And never to a radio that declared none.
+                                    // ⛔ NEVER IN A DATA MODE, by the width's own rule
+                                    // (`width_refused_by_data_mode`): commanded now or when it was
+                                    // asked, or the radio still in one because the change out of
+                                    // it has not landed. FT8 decodes through that filter. And
+                                    // never to a radio that declared none.
+                                    let data = width_refused_by_data_mode(&self.last_mode, mode)
+                                        .or_else(|| width_refused_by_data_mode(&asked.mode, mode));
                                     let refused = if self.if_shift_caps.is_none() {
                                         Some("the radio has no IF shift on this link".to_string())
-                                    } else if mode_is_data(&asked.mode)
-                                        || mode_is_data(mode)
-                                        || mode_is_data(&self.last_mode)
-                                    {
-                                        Some(format!("the radio is in {mode}"))
                                     } else {
-                                        None
+                                        data.map(|d| format!("{d} is a DATA mode"))
                                     };
                                     let note = match refused {
                                         Some(why) => Some(why),
@@ -14687,13 +14685,16 @@ impl RadioLoop {
                                             .err()
                                             .map(|e| format!("the radio did not take it ({e})")),
                                     };
-                                    // Not sent, or not taken: dropped, and the next reading puts
-                                    // the radio's own shift back on the screen.
+                                    // Not sent, or not taken: dropped, and the number asked for
+                                    // leaves the screen at once — the radio's last reading stands
+                                    // in its place, or unknown on a radio whose reads have never
+                                    // answered, so nothing would ever correct it.
                                     if let Some(why) = note {
                                         tempo_core::applog::info(
                                             "cat",
                                             &format!("an IF shift of {hz} Hz was not set: {why}"),
                                         );
+                                        engine_lock(engine).if_shift_not_taken();
                                     }
                                 }
                             }
