@@ -334,6 +334,13 @@ describe('the guide says what the band figures send, in the approved words', () 
       expect(ref, key).toContain(`**${text(EN, key)}**`)
     for (const key of ['osn.settings.figures.hint', 'osn.settings.notices.hint']) expect(ref, key).toContain(text(EN, key))
   })
+  // The welcome screen's one box joins with the band figures in use (shell/osnRule OSN_JOIN), notices on, so each
+  // page that describes that box says so right after it.
+  const WELCOME_TICK = 'The same tick also starts the band figures in Conditions, with their opening and closing notices.'
+  it.each(Object.keys(PAGES))("%s says the welcome screen's tick also starts the band figures", (name) => {
+    expect(PAGES[name]).toMatch(/tick it and continue\. The same tick also starts the band figures/)
+    expect(PAGES[name]).toContain(WELCOME_TICK)
+  })
   it.each(Object.keys(PAGES))('%s mentions no records of clicks or of band changes', (name) => {
     expect(PAGES[name]).not.toMatch(/\bclick|band[- ]change/i)
   })
