@@ -884,6 +884,68 @@ fn a_clock_set_back_does_not_keep_old_figures() {
     }
 }
 
+/// A computer that slept, its steady clock standing still meanwhile: figures past their limit are
+/// gone on waking, and they are asked for again once the minute has been counted awake, however long
+/// the rest of the wait was.
+#[test]
+fn a_wait_ends_by_the_computers_clock_after_a_sleep() {
+    for route in ROUTES {
+        RUN_S.set(0);
+        let mut f = figures(with(|_| {}));
+        f.steady = steady;
+        answer(&mut f, route, T + 100, ok(&fixture_reply(route)));
+        let wake = T + 100 + 8 * 3600;
+        for (run, asks) in [(5, false), (59, false), (60, true)] {
+            RUN_S.set(run);
+            let phase = look(&mut f, route, wake + run).phase;
+            assert_eq!(phase, Phase::None, "{route:?}: gone on waking");
+            let asked = f.next_request(wake + run).is_some();
+            assert_eq!(asked, asks, "{route:?}, {run} s awake");
+        }
+    }
+}
+
+/// The same on a clock a day slow, which makes the figures look young: they are gone on waking, and
+/// the same ones sent again are no younger.
+#[test]
+fn a_slow_clock_does_not_keep_old_figures_over_a_sleep() {
+    for route in ROUTES {
+        RUN_S.set(0);
+        let mut f = figures(with(|_| {}));
+        f.steady = steady;
+        let start = T - 86_400;
+        answer(&mut f, route, start, ok(&fixture_reply(route)));
+        let wake = start + 8 * 3600;
+        RUN_S.set(100);
+        let phase = look(&mut f, route, wake).phase;
+        assert_eq!(phase, Phase::None, "{route:?}: gone on waking");
+        answer(&mut f, route, wake, ok(&fixture_reply(route)));
+        let phase = look(&mut f, route, wake + 1).phase;
+        assert_eq!(phase, Phase::None, "{route:?}: sent again");
+    }
+}
+
+/// On a clock ten days slow every reply's next set looks days off, and still each set is asked for:
+/// no good answer puts the next request off for longer than a period and its margins.
+#[test]
+fn a_clock_days_slow_does_not_hold_the_next_request_for_days() {
+    for route in ROUTES {
+        let period = route.pace().period_s;
+        let mut f = figures(with(|_| {}));
+        let mut asked = 0;
+        for real in T + 700..T + 700 + 6 * 3600 {
+            let now = real - 10 * 86_400;
+            look(&mut f, route, now);
+            if let Some(r) = f.next_request(now) {
+                asked += 1;
+                let as_of = (real - 20) / period * period;
+                f.done(&r, now, ok(&dated(route, as_of, as_of + period)));
+            }
+        }
+        assert!(asked >= 5, "{route:?}: {asked} in six hours");
+    }
+}
+
 /// A reply whose date or next set cannot be right is never called current, however long it is held,
 /// and the figures after it come when they would have come after a good one. A computer clock up to
 /// five minutes slow still sees good figures as current.
