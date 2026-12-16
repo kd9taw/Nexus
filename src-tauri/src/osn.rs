@@ -10,6 +10,9 @@
 //! - **"nexus-osn-upload"** wakes every [`EVERY`] and sends a batch of the outbox when one is
 //!   due ([`tempo_app::osn_outbox::upload_pass`]), then the station details when they are
 //!   ([`tempo_app::osn::station_pass`]): built from the operator's own Settings, never asked for.
+//!   Then, while sending what the radio decodes is on, the heard batches waiting in their own
+//!   outbox ([`tempo_app::osn_heard::heard_upload_pass`]); the records thread writes them there
+//!   ([`tempo_app::osn_heard::heard_tick_pass`]).
 //!
 //! **Never on the engine thread or the UI thread, and nothing waits for a request.** The engine
 //! is read with `engine_try_lock`: a busy engine costs this pass, never a wait. The client's own lock is
@@ -34,6 +37,7 @@ use tempo_app::osn::{
     lock, score_pass, server_url, station_pass, Context, Osn, OsnShared, Poster, Reply,
     StationFacts, REQUEST_TIMEOUT_S,
 };
+use tempo_app::osn_heard::{heard_tick_pass, heard_upload_pass, HeardOutbox};
 use tempo_app::osn_outbox::{tick_pass, upload_pass, Outbox};
 use tempo_app::osn_outcome::TICK_S;
 
@@ -81,6 +85,12 @@ pub fn shared() -> &'static OsnShared {
 pub fn outbox() -> &'static Arc<Outbox> {
     static OUTBOX: OnceLock<Arc<Outbox>> = OnceLock::new();
     OUTBOX.get_or_init(|| Arc::new(Outbox::new(&crate::shared_data_dir())))
+}
+
+/// The heard outbox, one per process, beside the outcome outbox and never in it.
+pub fn heard_outbox() -> &'static Arc<HeardOutbox> {
+    static OUTBOX: OnceLock<Arc<HeardOutbox>> = OnceLock::new();
+    OUTBOX.get_or_init(|| Arc::new(HeardOutbox::new(&crate::shared_data_dir())))
 }
 
 /// The real POST, through the reqwest client Nexus already uses. Built on first use, so a run
@@ -186,6 +196,8 @@ pub fn spawn(engine: SharedEngine) {
         // The engine's hooks report to the same client (engine, then client: the lock order).
         engine_lock(&engine).set_osn(shared().clone());
         let outbox = outbox().clone();
+        let heard = heard_outbox().clone();
+        let heard_up = heard.clone();
         let server = server_url();
         let (o, s) = (outbox.clone(), server.clone());
         let records = std::thread::Builder::new()
@@ -201,6 +213,7 @@ pub fn spawn(engine: SharedEngine) {
                         Err(std::sync::TryLockError::WouldBlock) => None,
                     };
                     records_pass(shared(), &o, &http, &s, read, pass, now);
+                    heard_tick_pass(shared(), &heard, now());
                     pass += 1;
                 }
             });
@@ -214,6 +227,7 @@ pub fn spawn(engine: SharedEngine) {
                     std::thread::sleep(EVERY);
                     upload_pass(shared(), &outbox, &http, &server, now);
                     station_pass(shared(), &http, &server, now);
+                    heard_upload_pass(shared(), &heard_up, &http, &server, now);
                     log_changes(shared());
                 }
             });
@@ -1001,5 +1015,99 @@ mod tests {
         let conf_version = conf["version"].as_str().expect("a version");
         assert_eq!(app_version(), conf_version);
         assert_eq!(user_agent(), tempo_app::osn_outcome::app_name(conf_version));
+    }
+
+    /// The client sending what the radio decodes, with one period of it decoded through.
+    fn heard_client(t: u64) -> Mutex<Osn> {
+        let mut o = Osn::new("9.9.9");
+        o.configure(Context {
+            switches: Switches {
+                take_part: true,
+                show_scores: false,
+                heard: true,
+            },
+            ..ctx(true, false)
+        });
+        let d = tempo_core::modes::Decode {
+            message: "CQ K1ABC FN42".into(),
+            sync: 1.0,
+            snr: -10,
+            dt: 0.2,
+            freq: 1234.0,
+            nap: 0,
+            qual: 1.0,
+            rv: None,
+            raw: None,
+            unchecked: false,
+            mode: None,
+        };
+        o.on_heard(2 * t, "20m", 14_074_000, "FT8", &[d]);
+        o.on_heard_done(2 * t, "20m", 14_074_000, "FT8");
+        Mutex::new(o)
+    }
+
+    /// Through the real HTTP client: the batch the records thread wrote goes to /v0/heard as the
+    /// file holds it, with the user agent and nothing else identifying, and a 200 removes it.
+    #[test]
+    fn heard_batches_go_byte_for_byte_and_a_200_removes_them() {
+        let t = 1_800_000_000;
+        let osn = heard_client(t);
+        let outbox = HeardOutbox::new(&dir("heard"));
+        heard_tick_pass(&osn, &outbox, t + 60);
+        let file = outbox.contents();
+        assert!(file.contains(r#""src":"Nexus 9.9.9""#), "{file}");
+        let (url, seen) = server(vec![(200, r#"{"accepted":1,"refused":[]}"#)]);
+        heard_upload_pass(&osn, &outbox, &Http::new(), &url, || t + 60);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[0].line, "POST /v0/heard HTTP/1.1");
+        assert_eq!(
+            seen[0].body,
+            tempo_app::osn_heard::body(&[file.trim_end().to_string()])
+        );
+        assert!(seen[0]
+            .headers
+            .iter()
+            .any(|(k, v)| k == "user-agent" && *v == user_agent()));
+        assert!(outbox.is_empty());
+    }
+
+    /// A server that accepts and never answers: the heard post ends at the whole-request limit,
+    /// keeps its batch, and while it hangs the client's lock is free, so the decode fold's hook
+    /// never waits on it.
+    #[test]
+    fn a_hanging_server_holds_no_heard_hook_and_keeps_the_batch() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let _hold = std::thread::spawn(move || {
+            let held: Vec<_> = listener.incoming().take(1).collect();
+            std::thread::sleep(Duration::from_secs(60));
+            drop(held);
+        });
+        let t = 1_800_000_000;
+        let osn = Arc::new(heard_client(t));
+        let outbox = Arc::new(HeardOutbox::new(&dir("heard-hang")));
+        heard_tick_pass(&osn, &outbox, t + 60);
+        let worker = {
+            let (osn, outbox) = (osn.clone(), outbox.clone());
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                heard_upload_pass(&osn, &outbox, &Http::new(), &url, || t + 60);
+                started.elapsed()
+            })
+        };
+        std::thread::sleep(Duration::from_millis(500));
+        let hook = Instant::now();
+        lock(&osn).on_heard_done(2 * (t + 15), "20m", 14_074_000, "FT8");
+        assert!(
+            hook.elapsed() < Duration::from_millis(100),
+            "the hook did not wait"
+        );
+        let took = worker.join().unwrap();
+        assert!(
+            took >= Duration::from_secs(REQUEST_TIMEOUT_S - 1)
+                && took < Duration::from_secs(REQUEST_TIMEOUT_S + 5),
+            "{took:?}"
+        );
+        assert_eq!(outbox.contents().lines().count(), 1, "kept for later");
     }
 }
