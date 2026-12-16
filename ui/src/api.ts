@@ -3848,6 +3848,12 @@ export async function setFilterWidth(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_filter_width', { hz })
 }
 
+/** Set the rig's IF shift (signed Hz), held to the range the radio declared; the radio loop applies it at its next
+ * mode read, never in a DATA mode. */
+export async function setIfShift(hz: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_if_shift', { hz })
+}
+
 /** Set the native Icom scope SPAN — the rig's real panadapter ± half-width in Hz. */
 export async function setScopeSpan(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_scope_span', { hz })

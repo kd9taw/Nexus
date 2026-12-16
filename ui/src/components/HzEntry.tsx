@@ -81,9 +81,11 @@ interface Props {
   /** The number's tooltip: how to type it, or why it cannot be typed now. */
   title: string
   describedBy?: string
+  /** A value that may be zero or below (the IF shift): "-300", "−300" and "0" are numbers to send. */
+  signed?: boolean
 }
 
-export function HzEntry({ hz, text, minHz, maxHz, onCommit, disabled = false, drawnInKhz = false, label, openLabel, title, describedBy }: Props) {
+export function HzEntry({ hz, text, minHz, maxHz, onCommit, disabled = false, drawnInKhz = false, label, openLabel, title, describedBy, signed = false }: Props) {
   // null = closed. `seed` is what the box opened with.
   const [draft, setDraft] = useState<string | null>(null)
   const seed = useRef('')
@@ -110,8 +112,8 @@ export function HzEntry({ hz, text, minHz, maxHz, onCommit, disabled = false, dr
     closed.current = true
     setDraft(null)
     if (!send || disabled || draft == null || draft.trim() === seed.current) return
-    const typed = parseTypedHz(draft, drawnInKhz)
-    if (!Number.isFinite(typed) || typed <= 0) return
+    const typed = parseTypedHz(signed ? draft.replace('−', '-') : draft, drawnInKhz)
+    if (!Number.isFinite(typed) || (!signed && typed <= 0)) return
     const next = Math.min(maxHz, Math.max(minHz, Math.round(typed)))
     if (next !== hz) onCommit(next)
   }
