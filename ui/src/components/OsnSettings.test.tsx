@@ -271,6 +271,12 @@ describe('Settings ▸ Open Spotting Network', () => {
       flip('showScores')
       save()
       expect(form).toEqual({ ...USED, showScores: true, figures: false })
+      cleanup()
+      // Not before the Save either, where the saved yes still stands.
+      await edit(USED)
+      fireEvent.click(stop() as HTMLElement)
+      flip('showScores')
+      expect(form).toEqual({ ...USED, showScores: true, figures: false })
     })
 
     it('both switches off ends the yes; either one turned on later gives it again', async () => {
@@ -346,12 +352,14 @@ describe('Settings ▸ Open Spotting Network', () => {
           let stored = state
           let touched = false
           let given = false // since the last Save: the button, or a switch turned on where both were off as saved
+          let stopped = false // the last answer was Stop, and a switch has been on ever since
           const save = () => {
             const seen = container.textContent!.includes(EN['osn.settings.figures.on'])
             const now = form
             if (touched) {
               expect(now?.figures === true, `${where}: the yes stored is the one on screen`).toBe(seen)
               if (now?.figures) expect(given || (isOn(stored) && stored?.figures), `${where}: the yes was given`).toBeTruthy()
+              if (stopped) expect(now?.figures === true, `${where}: stopped is stopped`).toBe(false)
               if (now?.consented && !stored?.consented) expect(isOn(now), `${where}: consent comes with a switch on`).toBe(true)
             }
             fireEvent.click(button('save the form')!)
@@ -367,9 +375,11 @@ describe('Settings ▸ Open Spotting Network', () => {
               const either = start ?? button(EN['osn.settings.figures.stop'])
               if (!either) continue
               if (start) given = true
+              stopped = !start
               fireEvent.click(either)
               touched = true
             } else {
+              if (!isOn(form)) stopped = false
               fireEvent.click(press === 'takePart' ? take : show)
               if (!isOn(stored) && isOn(form)) given = true
               touched = true
