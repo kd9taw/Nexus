@@ -232,7 +232,7 @@ const ENTRIES = [
   { id: 'filter width', host: '.ph-filter-val', typed: { Phone: 1950, CW: 1250 }, step: { Phone: 2500, CW: 550 } },
   { id: 'notch', host: '.ph-power-val:has(.hz-entry)', typed: { Phone: 1234 } },
   // The IF shift (#674): signed, so a minus is typed too. Drawn because the radio below declares a shift.
-  { id: 'IF shift', host: '[data-chain="SHIFT"] .hz-entry', typed: { Phone: -300 } },
+  { id: 'IF shift', host: '[data-chain="SHIFT"] .ph-filter-val', typed: { Phone: -300 } },
 ]
 /** A radio that declares an IF shift, as an FTDX10 does on Hamlib: Phone draws its row. */
 const SHIFT_RADIO = { ifShiftHz: 0, ifShiftRange: { minHz: -1200, maxHz: 1200, stepHz: 20 } }
