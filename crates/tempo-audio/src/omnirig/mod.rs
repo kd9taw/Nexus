@@ -593,6 +593,23 @@ pub(crate) const NO_DIAL_COMMAND: &str =
 /// The params a rig file may read split from: the split itself, or a VFO pair that says it.
 const SPLIT_PARAMS: i32 = param::PM_SPLITON | param::PM_VFOAB | param::PM_VFOBA;
 
+/// ⛔ OMNIRIG'S `Split` AS READ: on for `PM_SPLITON`, off for `PM_SPLITOFF`, and anything else no
+/// answer, as [`OmniRigClient::mode`] answers `None` for `PM_UNKNOWN`. OmniRig sets `Split` only
+/// from a rig file's `pmSplitOn`/`pmSplitOff` status flags (`RigCmds.pas`, `RigObj.pas`), so a
+/// newly started OmniRig.exe holds an unread one until the status command that carries it is
+/// answered, after it has gone online. Read as off, it let a radio still in split key on VFO B
+/// ([`OmniBackend::split_reads_off`]).
+#[cfg(any(windows, test))]
+pub(crate) fn split_from_param(v: i32) -> Result<bool, OmniError> {
+    match v {
+        param::PM_SPLITON => Ok(true),
+        param::PM_SPLITOFF => Ok(false),
+        _ => Err(OmniError::Com(
+            "OmniRig has not read the radio's split yet".into(),
+        )),
+    }
+}
+
 /// ⛔ CAN THIS RIG FILE PUT THE RADIO IN SPLIT ON A TX FREQUENCY, AND TAKE IT OUT AGAIN? OmniRig's
 /// `SetSplitMode` (`AutoRig.pas`) tries five ways to set both dials, writes only those the rig file
 /// has commands for, and returns success having written neither dial when it has none. Keyed on
@@ -933,6 +950,7 @@ pub trait OmniRigClient {
     fn set_mode(&self, m: OmniMode) -> Result<(), OmniError>;
     fn ptt(&self) -> Result<bool, OmniError>;
     fn set_ptt(&self, on: bool) -> Result<(), OmniError>;
+    /// `Err` also for a split OmniRig has not read yet ([`split_from_param`]): never "off".
     fn split(&self) -> Result<bool, OmniError>;
     fn set_split(&self, on: bool) -> Result<(), OmniError>;
     /// OmniRig's `SetSplitMode(RxFreq, TxFreq)`: both dials and split on, the way the rig file does
@@ -1519,25 +1537,47 @@ impl OmniBackend {
     /// that reads split, and that reading cannot be one from before the last split write. That is the
     /// judgment a split off is sent on ([`Written::may_drop`]): a split on that may not have been read
     /// yet keeps a reading of off from proving anything, until OmniRig has read the radio in it.
-    /// With no split write remembered (a new OmniRig.exe, whose copy may not have read the radio yet,
-    /// reads an unknown split as off) nothing is proved.
+    ///
+    /// Nothing is proved:
+    /// * with no split write remembered (a new OmniRig.exe that Nexus saw start, whose copy may not
+    ///   have read the radio yet);
+    /// * by a split OmniRig has not read ([`split_from_param`]), nor from a rig file whose status
+    ///   flags never set OmniRig's `Split` (`pmSplitOn`/`pmSplitOff`: one that reads split only
+    ///   as a VFO pair leaves it unread for good);
+    /// * when the last split write was a split off OmniRig already read off as it went out, and
+    ///   that was never answered yes (one answered yes has ended the unknown split): a reading of
+    ///   off is then the one it was sent against, however old;
+    /// * when a split write was noted while the split was being read (another program on the port):
+    ///   the reading is judged against a record that no longer stands, and the next key judges
+    ///   afresh.
     fn split_reads_off(&self) -> bool {
         let Some(split) = locked(&self.sent).split.clone() else {
             return false;
         };
+        if !split.last && split.read_already {
+            return false;
+        }
+        let at = split.at;
         let off = self
             .link
             .call(move |c| {
                 let reads = c
                     .vfo_params()
                     .and_then(|p| p.readable)
-                    .is_some_and(|r| r & SPLIT_PARAMS != 0);
+                    .is_some_and(|r| r & (param::PM_SPLITON | param::PM_SPLITOFF) != 0);
                 let read = c.split().ok();
                 Ok(reads && read == Some(false) && !Written::may_drop(&Some(split), false, read))
             })
             .unwrap_or(false);
+        let off = off && {
+            let mut sent = locked(&self.sent);
+            let unchanged = sent.split.as_ref().is_some_and(|w| w.at == at);
+            if unchanged {
+                sent.tx_dial_unknown = false;
+            }
+            unchanged
+        };
         if off {
-            locked(&self.sent).tx_dial_unknown = false;
             tempo_core::applog::info(
                 "cat",
                 "the radio reads split off: where it transmits is known again",

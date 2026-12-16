@@ -41,6 +41,12 @@ pub struct DropOmni {
     /// OmniRig fails the next split write, after [`Self::slow_write`] and before it reaches the
     /// radio.
     pub fail_split: AtomicBool,
+    /// OmniRig has not read the radio's split: a newly started OmniRig.exe, before the status
+    /// command that carries it is answered. Its `Split` is then neither on nor off.
+    pub split_unread: AtomicBool,
+    /// Run once at the next split read, on OmniRig's thread, before it answers: what happens
+    /// between a read being asked for and answered.
+    pub at_split_read: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl DropOmni {
@@ -71,6 +77,8 @@ impl DropOmni {
             slow_params: Mutex::default(),
             slow_write: Mutex::default(),
             fail_split: AtomicBool::new(false),
+            split_unread: AtomicBool::new(false),
+            at_split_read: Mutex::default(),
         })
     }
 
@@ -187,8 +195,19 @@ impl OmniRigClient for Arc<DropOmni> {
         }
         Ok(())
     }
+    /// OmniRig's `Split` value, read as the COM client reads it ([`split_from_param`]).
     fn split(&self) -> Result<bool, OmniError> {
-        Ok(self.polled().split)
+        let hook = self.at_split_read.lock().unwrap().take();
+        if let Some(f) = hook {
+            f();
+        }
+        split_from_param(if self.split_unread.load(Ordering::Relaxed) {
+            param::PM_UNKNOWN
+        } else if self.polled().split {
+            param::PM_SPLITON
+        } else {
+            param::PM_SPLITOFF
+        })
     }
     fn set_split(&self, on: bool) -> Result<(), OmniError> {
         std::thread::sleep(std::mem::take(&mut *self.slow_write.lock().unwrap()));
@@ -1069,6 +1088,171 @@ fn a_split_given_up_on_then_turned_off_at_the_radio_keys_simplex_once_omnirig_re
     assert_eq!(reply("T 0", b), OK);
     assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000]);
     assert!(!locked(&b.sent).tx_dial_unknown);
+}
+
+/// OmniRig's `Split` is on or off only when it says so; anything else (`PM_UNKNOWN`: not read yet)
+/// is no answer, never "off".
+#[test]
+fn omnirigs_split_reads_off_only_when_it_says_off() {
+    assert_eq!(split_from_param(param::PM_SPLITON).ok(), Some(true));
+    assert_eq!(split_from_param(param::PM_SPLITOFF).ok(), Some(false));
+    for v in [0, param::PM_UNKNOWN, param::PM_SPLITON | param::PM_SPLITOFF] {
+        assert!(split_from_param(v).is_err(), "{v:#x} read as an answer");
+    }
+}
+
+/// The daemon as the radio loop starts it, on a slot memory the test holds.
+fn daemon_remembering(m: &Arc<DropOmni>, mem: &Arc<Mutex<Sent>>) -> OmniDaemon {
+    let client = m.clone();
+    OmniDaemon::start_remembering(
+        Box::new(move || Ok(Box::new(client) as Box<dyn OmniRigClient>)),
+        RigSlot::Rig1,
+        0,
+        mem.clone(),
+    )
+    .unwrap()
+}
+
+/// A split on that went out and was answered no, read by OmniRig: the radio in split on VFO B
+/// (7 MHz), its transmit dial unknown, the key refused.
+fn split_given_up_on(m: &Arc<DropOmni>, b: &OmniBackend) {
+    std::thread::sleep(Duration::from_millis(100));
+    *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(300);
+    assert_ne!(reply("S 1 VFOB", b), OK, "scene: answered no");
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(m.radio().split && locked(&b.sent).tx_dial_unknown, "scene");
+    assert_ne!(reply("T 1", b), OK, "scene: refused");
+    assert_eq!(reply("T 0", b), OK);
+}
+
+/// ⛔ A NEW OMNIRIG.EXE THAT HAS NOT READ THE SPLIT YET KEYS NOTHING ON VFO B. Restarted while Nexus
+/// had no connection open (Test CAT, a settings change, a CAT recovery), no status read saw the old
+/// one go, so what was sent to it still stands. The new one's `Split` is not read yet: that is no
+/// reading of off. Once it reads the radio in split, still refused; split turned off at the radio
+/// and read so, the key goes out on the receive dial.
+#[test]
+fn a_new_omnirig_that_has_not_read_the_split_keys_nothing_on_vfo_b() {
+    let mem: Arc<Mutex<Sent>> = Arc::default();
+    let m = DropOmni::polled_every(50, 0);
+    {
+        let d = daemon_remembering(&m, &mem);
+        split_given_up_on(&m, d.backend.as_ref());
+    }
+    m.split_unread.store(true, Ordering::Relaxed);
+    let d = daemon_remembering(&m, &mem);
+    let b = d.backend.as_ref();
+    let key = reply("T 1", b);
+    assert_eq!(reply("T 0", b), OK, "an unkey always goes");
+    let on = m.keyed_on.lock().unwrap().clone();
+    assert!(
+        on.is_empty(),
+        "{key:?}: keyed on {on:?}, the radio in split"
+    );
+    m.split_unread.store(false, Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_ne!(reply("T 1", b), OK, "the radio reads in split");
+    assert_eq!(reply("T 0", b), OK);
+    m.change(None, |v| v.split = false);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(reply("T 1", b), OK, "a simplex radio refused");
+    assert_eq!(reply("T 0", b), OK);
+    assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000]);
+}
+
+/// ⛔ A RIG FILE THAT READS SPLIT ONLY AS A VFO PAIR PROVES NO SPLIT OFF: OmniRig sets its `Split`
+/// only from the `pmSplitOn`/`pmSplitOff` status flags, so with neither in the rig file its `Split`
+/// is never the radio's, whatever it answers. Split turned off at the radio keys nothing.
+#[test]
+fn a_rig_file_that_reads_split_only_as_a_vfo_pair_proves_no_split_off() {
+    let mem: Arc<Mutex<Sent>> = Arc::default();
+    let m = DropOmni::polled_every(50, 0);
+    m.params.lock().unwrap().readable = ft1000mp()
+        .readable
+        .map(|r| r & !(param::PM_SPLITON | param::PM_SPLITOFF));
+    let d = daemon_remembering(&m, &mem);
+    let b = d.backend.as_ref();
+    split_given_up_on(&m, b);
+    m.change(None, |v| v.split = false);
+    std::thread::sleep(Duration::from_millis(300));
+    let key = reply("T 1", b);
+    assert_eq!(reply("T 0", b), OK);
+    assert_ne!(key, OK, "a reading of off proved the split off");
+    assert!(locked(&mem).tx_dial_unknown, "the mark was cleared");
+}
+
+/// ⛔ A SPLIT WRITE THAT LANDS WHILE A KEY READS THE SPLIT KEEPS ITS MARK. Split turned off at the
+/// radio and read so would let the key go; between the key taking its record and OmniRig answering
+/// the read, another program on the port sends split on, which runs past its budget, reaches the
+/// radio and is noted unknown. OmniRig's answer is still the off from before it: the key is
+/// refused.
+#[test]
+fn a_split_write_noted_while_a_key_reads_the_split_keeps_its_mark() {
+    let mem: Arc<Mutex<Sent>> = Arc::default();
+    let m = DropOmni::polled_every(50, 0);
+    let d = daemon_remembering(&m, &mem);
+    let b = d.backend.as_ref();
+    split_given_up_on(&m, b);
+    m.change(None, |v| v.split = false);
+    std::thread::sleep(Duration::from_millis(300));
+    m.stop_polling(); // OmniRig reads split off, and no more
+    let (radio, memory) = (m.clone(), mem.clone());
+    *m.at_split_read.lock().unwrap() = Some(Box::new(move || {
+        // What the shim does for a split on that went out and ran past its budget.
+        radio.change(Some("split true".into()), |v| v.split = true);
+        let mut sent = locked(&memory);
+        Written::note(&mut sent.split, true, Some(false));
+        sent.tx_dial_unknown = true;
+    }));
+    let key = reply("T 1", b);
+    assert_eq!(reply("T 0", b), OK);
+    assert!(
+        m.at_split_read.lock().unwrap().is_none(),
+        "scene: the read ran"
+    );
+    assert!(m.radio().split, "scene: split on at the radio");
+    let on = m.keyed_on.lock().unwrap().clone();
+    assert!(
+        on.is_empty(),
+        "{key:?}: keyed on {on:?}, the radio in split"
+    );
+    assert!(locked(&mem).tx_dial_unknown, "the mark was cleared");
+}
+
+/// ⛔ A SPLIT OFF OMNIRIG FAILS LATE, WHILE ITS POLL IS STALLED, KEYS NOTHING. The split on before
+/// it went out unanswered with OmniRig reading split off, and OmniRig has read nothing since; half
+/// a minute on, the split off runs past its budget and OmniRig fails it. OmniRig's off is the one
+/// it had when the split off went out, so it proves nothing. The same with the poll running
+/// (OmniRig reads the radio in split).
+#[test]
+fn a_split_off_omnirig_fails_late_with_its_poll_stalled_keys_nothing() {
+    for stalled in [true, false] {
+        let m = DropOmni::polled_every(50, 0);
+        let (b, _w) = m.backend();
+        std::thread::sleep(Duration::from_millis(100));
+        if stalled {
+            m.stop_polling();
+        }
+        *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(300);
+        assert_ne!(reply("S 1 VFOB", &b), OK, "stalled {stalled}: scene");
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(m.radio().split && locked(&b.sent).tx_dial_unknown, "scene");
+        age(&b, DROP_WINDOW);
+        *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(300);
+        m.fail_split.store(true, Ordering::Relaxed);
+        assert_ne!(reply("S 0 VFOA", &b), OK, "stalled {stalled}: scene");
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(
+            m.radio().split,
+            "scene: the split off never reached the radio"
+        );
+        let key = reply("T 1", &b);
+        assert_eq!(reply("T 0", &b), OK, "an unkey always goes");
+        let on = m.keyed_on.lock().unwrap().clone();
+        assert!(
+            on.is_empty(),
+            "stalled {stalled}: {key:?}: keyed on {on:?}, the radio in split"
+        );
+    }
 }
 
 /// ⭐ ONLY OMNIRIG.EXE ENDING FORGETS ITS COPY. A COM failure with the server still running (it turned
