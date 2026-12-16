@@ -16,7 +16,9 @@
 //   · THE SAVED SETTINGS LOWER THE GATE AT ONCE (`noteOsnSettings`). Stopped, both switches off, or a contest
 //     begun, a box stops showing figures and stops reading them as soon as this window has the saved settings,
 //     without waiting for the station's next answer. They never raise it: only the station says "on", so a
-//     computer driving a station, whose station answers "off" here, never shows a figure or a tab.
+//     computer driving a station, whose station answers "off" here, never shows a figure or a tab. There a box's
+//     line comes from the station's saved settings instead (`useOsnHeldGate`), so it never calls the network off
+//     where the station takes part.
 //
 // The station's commands are installed by the app's entry (main.tsx, `features/osnStation`), so this module and
 // the boxes never reach the settings seam; until then, and in the tests, `NO_STATION` answers "off".
@@ -28,6 +30,7 @@ import { useSyncExternalStore } from 'react'
 import { getDxccEntities } from '../api'
 import type { DxccEntityOption, Settings } from '../types'
 import { utcClock } from './zoneTime'
+import { drivesAnotherStation } from './durableStore'
 
 /** The bands the network has figures for, in wavelength order. */
 export const OSN_BANDS = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m'] as const
@@ -184,6 +187,8 @@ const lower = (a: OsnGate, b: OsnGate | null): OsnGate => (b != null && RANK[b] 
 
 /** What this window's saved settings say against the band figures, or null for nothing (see the header). */
 let held: OsnGate | null = null
+/** Whether this window has the saved settings yet. */
+let known = false
 const gateListeners = new Set<() => void>()
 
 /** The settings as saved, and whether a contest session runs (the station pauses for one, as for the two switches):
@@ -200,14 +205,17 @@ export function noteOsnSettings(settings: Settings | null, contestSession: boole
           : settings.fdActive || settings.unassistedMode === true || contestSession
             ? 'paused'
             : null
-  if (next === held) return
+  const moved = next !== held
+  if (!moved && known === (settings != null)) return
   held = next
+  known = settings != null
   for (const l of [...gateListeners]) l()
   // Down needs no answer (a box held back reads nothing). Up, the station is read again now and once it has taken it.
-  if (next == null) refreshOsnFeeds()
+  if (moved && next == null) refreshOsnFeeds()
 }
 ;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => {
   held = null
+  known = false
 })
 
 /** What the saved settings in this window hold against the figures now (null: nothing). */
@@ -221,11 +229,13 @@ export function useOsnSettingsGate(): OsnGate | null {
   )
 }
 
-/** What holds a box's figures back now: the saved settings, or, where the station says less (a computer driving a
- *  station, whose own answer is "off"), the station's word. Null: nothing, and the box reads the station. */
+/** What holds a box's figures back now: the saved settings, or, where the station says less, the station's word.
+ *  Null: nothing, and the box reads the station. A computer driving a station answers "off" itself whatever the
+ *  station does, so there only the station's saved settings count (`figuresOf` draws its "off" as such). */
 export function useOsnHeldGate(): OsnGate | null {
   const saved = useOsnSettingsGate()
   const station = useFeed(OSN_STATE).value?.gate
+  if (drivesAnotherStation()) return saved ?? 'off'
   return saved == null ? null : lower(station ?? saved, saved)
 }
 
@@ -259,7 +269,8 @@ export function figuresOf<R extends OsnReplyBase>(
   saved: OsnGate | null = null,
 ): OsnView<R> {
   const gate = saved ?? answer?.gate
-  if (gate === 'off') return { line: t('osn.fig.off') }
+  // On a computer driving a station whose saved settings hold nothing back, "off" is this computer's own answer.
+  if (gate === 'off') return { line: drivesAnotherStation() && known && held == null ? t('osn.fig.driving') : t('osn.fig.off') }
   if (gate === 'notInUse') return { line: t('osn.fig.notInUse') }
   if (gate === 'paused') return { line: t('osn.fig.paused') }
   if (!answer) return { line: null }

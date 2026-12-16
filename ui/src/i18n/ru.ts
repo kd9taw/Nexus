@@ -11606,6 +11606,8 @@ export const RU: PartialCatalog = {
   "connect.pane.osnReach.title": "Кто может меня услышать",
   "osn.fig.source": "Open Spotting Network · рапорты {{modes}}",
   "osn.fig.off": "Использует Open Spotting Network, которая на этой станции выключена.",
+  // A computer driving a station: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.fig.driving": "Данные по диапазонам показываются на экране самой станции.",
   "osn.fig.notInUse": "Данные по диапазонам не используются. См. Настройки ▸ Приложение ▸ Open Spotting Network.",
   "osn.fig.paused": "Приостановлено на время контеста. Ничего не запрашивается.",
   "osn.fig.asking": "Запрос к Open Spotting Network…",

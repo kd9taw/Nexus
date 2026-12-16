@@ -11633,6 +11633,8 @@ export const DE: PartialCatalog = {
   "connect.pane.osnReach.title": "Wer mich hören könnte",
   "osn.fig.source": "Open Spotting Network · {{modes}}-Meldungen",
   "osn.fig.off": "Nutzt das Open Spotting Network, das an dieser Station ausgeschaltet ist.",
+  // A computer driving a station: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.fig.driving": "Banddaten werden auf dem eigenen Bildschirm der Station angezeigt.",
   "osn.fig.notInUse": "Banddaten sind nicht in Gebrauch. Siehe Einstellungen ▸ App ▸ Open Spotting Network.",
   "osn.fig.paused": "Während eines Contests angehalten. Es wird nichts abgefragt.",
   "osn.fig.asking": "Das Open Spotting Network wird abgefragt…",

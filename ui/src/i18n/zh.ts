@@ -11597,6 +11597,8 @@ export const ZH: PartialCatalog = {
   "connect.pane.osnReach.title": "谁可能听到我",
   "osn.fig.source": "Open Spotting Network · {{modes}} 报告",
   "osn.fig.off": "使用 Open Spotting Network，它在本台处于关闭状态。",
+  // A computer driving a station: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.fig.driving": "波段数据显示在电台本机的屏幕上。",
   "osn.fig.notInUse": "未使用波段数据。请参阅 设置 ▸ 应用 ▸ Open Spotting Network。",
   "osn.fig.paused": "比赛期间暂停。不请求任何内容。",
   "osn.fig.asking": "正在请求 Open Spotting Network……",

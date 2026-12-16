@@ -32,6 +32,7 @@ import type { PaneContext } from '../connect/paneContext'
 import type { PaneId } from '../../features/connectConfig'
 import { noteOsnSettings, OSN_BANDS_NOW, OSN_DXCC, OSN_REACH, OSN_POPUPS_KEY, osnPopupsOn, setOsnFiguresSource, useOsnFiguresInUse, type OsnAnswer, type OsnFiguresSource } from '../../features/osnFigures'
 import { refreshFeed, refreshKeyedFeed } from '../../features/connectFeeds'
+import { setRemoteStation } from '../../features/durableStore'
 import type { Settings } from '../../types'
 import { installCatalog, setLocale } from '../../i18n'
 import { EN } from '../../i18n/en'
@@ -181,6 +182,38 @@ describe('the saved settings lower the gate at once', () => {
     await act(async () => noteOsnSettings(saved(IN_USE, { fdActive: true }), false))
     expect(screen.getByTestId('inuse').textContent, 'nor in a contest there').toBe('false')
     expect(line(container), 'and its box says what the station says').toBe(EN['osn.fig.off'])
+  })
+
+  // A computer driving a station runs the five reads itself, where nothing is ever asked: its own answer is always
+  // "off". So there the line comes from the station's saved settings, which this computer shows, and never says the
+  // network is off where the station takes part.
+  it.each(BOXES)("%s on a computer driving a station says what the station's settings say", async (pane) => {
+    const off = osnStation({
+      state: async () => stateOf({ gate: 'off' }),
+      bands: async () => ({ gate: 'off', phase: 'none', reply: null, why: null }),
+      dxcc: async () => ({ gate: 'off', phase: 'none', reply: null, why: null }),
+      reach: async () => ({ gate: 'off', phase: 'none', reply: null, why: null }),
+    })
+    try {
+      setRemoteStation(true)
+      await act(async () => noteOsnSettings(saved(), false))
+      const { container } = await draw(pane, off)
+      expect(line(container), 'the station uses them').toBe(EN['osn.fig.driving'])
+      expect(container.querySelector(FRAME), 'and no figures here').toBeNull()
+      await act(async () => noteOsnSettings(saved({ ...IN_USE, figures: false }), false))
+      expect(line(container), 'the station does not use them').toBe(EN['osn.fig.notInUse'])
+      await act(async () => noteOsnSettings(saved(IN_USE, { fdActive: true }), false))
+      expect(line(container), 'the station is in a contest').toBe(EN['osn.fig.paused'])
+      await act(async () => noteOsnSettings(saved({ ...IN_USE, takePart: false }), false))
+      expect(line(container), 'CONTROL: the station takes no part').toBe(EN['osn.fig.off'])
+      cleanup()
+      setRemoteStation(false)
+      await act(async () => noteOsnSettings(saved(), false))
+      const at = await draw(pane, off)
+      expect(line(at.container), 'CONTROL: at the station, its own "off" is the truth').toBe(EN['osn.fig.off'])
+    } finally {
+      setRemoteStation(false)
+    }
   })
 
   it('turned on again, the station is asked again at once, not at the next poll', async () => {

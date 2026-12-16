@@ -17391,6 +17391,8 @@ export const EN = {
   'connect.pane.osnReach.title': 'Who may hear me',
   'osn.fig.source': 'Open Spotting Network · {{modes}} reports',
   'osn.fig.off': 'Uses the Open Spotting Network, which is off on this station.',
+  // A computer driving a station whose own settings use the band figures: they are drawn there, not here.
+  'osn.fig.driving': "Band figures are shown on the station's own screen.",
   'osn.fig.notInUse': 'Band figures are not in use. See Settings ▸ App ▸ Open Spotting Network.',
   'osn.fig.paused': 'Paused during a contest. Nothing is asked.',
   'osn.fig.asking': 'Asking the Open Spotting Network…',

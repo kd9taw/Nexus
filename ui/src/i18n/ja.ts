@@ -11626,6 +11626,8 @@ export const JA: PartialCatalog = {
   "connect.pane.osnReach.title": "自局が聞こえそうな場所",
   "osn.fig.source": "Open Spotting Network · {{modes}} レポート",
   "osn.fig.off": "Open Spotting Network を使いますが、この局ではオフになっています。",
+  // A computer driving a station: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.fig.driving": "バンドデータは局側の画面に表示されます。",
   "osn.fig.notInUse": "バンドデータは使用していません。設定 ▸ アプリ ▸ Open Spotting Network をご覧ください。",
   "osn.fig.paused": "コンテスト中は一時停止しています。何も問い合わせません。",
   "osn.fig.asking": "Open Spotting Network に問い合わせています…",
