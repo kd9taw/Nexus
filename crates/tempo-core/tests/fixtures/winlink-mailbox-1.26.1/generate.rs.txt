@@ -1,0 +1,80 @@
+//! Writes a Winlink mailbox with the v1.26.1 mailbox, journal and outbox code, unchanged.
+#![allow(dead_code)]
+mod winlink {
+    pub mod journal;
+    pub mod mailbox;
+    pub mod message;
+    pub mod outbox;
+    pub mod restore;
+}
+use winlink::journal::{self, Event};
+use winlink::mailbox;
+use winlink::message::{assemble_b2, Attachment, Message};
+use winlink::outbox;
+
+fn msg(mid: &str, from: &str, to: &str, subject: &str, body: &str, att: bool) -> Message {
+    Message {
+        mid: mid.as_bytes().to_vec(),
+        headers: vec![
+            (b"Date".to_vec(), b"2026/12/01 12:00".to_vec()),
+            (b"From".to_vec(), from.as_bytes().to_vec()),
+            (b"To".to_vec(), to.as_bytes().to_vec()),
+            (b"Subject".to_vec(), subject.as_bytes().to_vec()),
+        ]
+        .into_iter()
+        .collect(),
+        body: body.as_bytes().to_vec(),
+        attachments: if att {
+            vec![Attachment {
+                name: b"note.txt".to_vec(),
+                data: b"attached\r\n".to_vec(),
+            }]
+        } else {
+            Vec::new()
+        },
+    }
+}
+
+fn receive(root: &std::path::Path, m: &Message, at: i64) {
+    // What the 1.26.1 session driver does for each received message: store, then journal.
+    mailbox::open(root)
+        .store(&m.mid, &assemble_b2(m).unwrap())
+        .unwrap();
+    journal::open(root)
+        .append(&Event::Received {
+            mid: m.mid.clone(),
+            at,
+        })
+        .unwrap();
+}
+
+fn main() {
+    let root = std::path::PathBuf::from(std::env::args().nth(1).expect("out dir"));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    receive(&root, &msg("INBOXREAD001", "W1AW", "N0CALL", "Read already", "First line.\r\nSecond.\r\n", false), 1_790_000_100);
+    receive(&root, &msg("INBOXNEW0002", "K2ABC", "N0CALL", "Not yet read", "Unread body text\r\n", true), 1_790_000_200);
+    receive(&root, &msg("INBOXNEW0003", "SMTP:someone@example.com", "N0CALL", "Also unread", "Another body\r\n", false), 1_790_000_300);
+    journal::open(&root)
+        .append(&Event::Read {
+            mid: b"INBOXREAD001".to_vec(),
+            at: 1_790_000_400,
+        })
+        .unwrap();
+    // A blob with no journal row: its arrival cannot be accounted for.
+    let lone = msg("NOJOURNAL004", "W9XYZ", "N0CALL", "No arrival time", "Lone\r\n", false);
+    mailbox::open(&root)
+        .store(&lone.mid, &assemble_b2(&lone).unwrap())
+        .unwrap();
+    // A blob that is not a message: still listed.
+    mailbox::open(&root).store(b"UNREADABLE05", b"not a B2 message").unwrap();
+
+    let ob = outbox::open(&root);
+    ob.queue(&msg("OUTQUEUED006", "N0CALL", "W1AW", "Waiting to go", "Queued\r\n", false), 1_790_000_500).unwrap();
+    ob.queue(&msg("OUTUNCONF007", "N0CALL", "W1AW", "May have crossed", "Crossing\r\n", false), 1_790_000_600).unwrap();
+    ob.mark_transferring(b"OUTUNCONF007", 1_790_000_700).unwrap();
+    ob.queue(&msg("OUTSENT00008", "N0CALL", "K2ABC", "Delivered", "Sent body\r\n", true), 1_790_000_800).unwrap();
+    ob.mark_sent(b"OUTSENT00008", 1_790_000_900).unwrap();
+    ob.queue(&msg("OUTDECL00009", "N0CALL", "K2ABC", "Refused", "Declined body\r\n", false), 1_790_001_000).unwrap();
+    ob.mark_declined(b"OUTDECL00009", 1_790_001_100).unwrap();
+}

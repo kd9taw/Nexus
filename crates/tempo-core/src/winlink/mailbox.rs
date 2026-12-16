@@ -543,8 +543,9 @@ pub(super) mod byte_str {
     }
 }
 
-/// [`byte_str`] for a list field ([`IndexEntry::to`], [`IndexEntry::attachments`]).
-mod byte_str_list {
+/// [`byte_str`] for a list field ([`IndexEntry::to`], [`IndexEntry::attachments`]). `pub(super)`
+/// for [`super::folders`]' action log, for [`byte_str`]'s reason.
+pub(super) mod byte_str_list {
     use serde::{Deserialize, Deserializer, Serializer};
 
     pub fn serialize<S: Serializer>(items: &[Vec<u8>], ser: S) -> Result<S::Ok, S::Error> {

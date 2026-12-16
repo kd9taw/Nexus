@@ -4224,7 +4224,20 @@ export interface WinlinkRow {
   parsed: boolean
   /** When it reached this folder here, or null when that cannot be accounted for. */
   arrivedUnix: number | null
+  /** Never true in the outbound folders. */
   unread: boolean
+  /** The folder's key, on a search hit across every folder. */
+  folder?: string
+}
+
+/** One folder in the Mail screen's folder list (`WinlinkFolder` in dto.rs). */
+export interface WinlinkFolder {
+  /** A built-in folder's name, or `u-` and an id for one of the operator's own. */
+  key: string
+  /** The operator's name for their own folder; empty for a built-in one. */
+  name: string
+  total: number
+  unread: number
 }
 
 /** One message for the reader (`WinlinkMessage` in dto.rs). */
@@ -4232,7 +4245,10 @@ export interface WinlinkMessage {
   mid: string
   headers: [string, string][]
   body: string
-  attachments: { name: string; len: number }[]
+  /** Each under the name a save writes, and whether its type can run a program when opened. At most the
+   *  first hundred: `attachmentsTotal` says how many the message holds. */
+  attachments: { name: string; len: number; program: boolean }[]
+  attachmentsTotal: number
 }
 
 /** The mail session (`WinlinkSession` in dto.rs). */

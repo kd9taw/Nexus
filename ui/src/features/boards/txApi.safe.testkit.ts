@@ -116,4 +116,10 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'clearWinlinkPassword', 'setWinlinkPassword', 'winlinkCancel', 'winlinkCompose', 'winlinkConnect',
   'winlinkDisconnect', 'winlinkFolder', 'winlinkFolderMessage', 'winlinkInbox', 'winlinkMarkRead', 'winlinkMessage',
   'winlinkSessionStatus',
+  // The mailbox's folders: files on this computer (move, delete to Trash, empty it, mark, search, the
+  // operator's own folders). Nothing here opens a session or reaches a device.
+  'winlinkDelete', 'winlinkFolderCreate', 'winlinkFolderRemove', 'winlinkFolderRename', 'winlinkFolders',
+  'winlinkMark', 'winlinkMove', 'winlinkSearch', 'winlinkTrashEmpty', 'winlinkTrashPurge',
+  // Attachments: read from the mailbox for Forward, or written into a folder the operator picked.
+  'winlinkAttachmentReplace', 'winlinkAttachments', 'winlinkAttachmentSave',
 ]

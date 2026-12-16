@@ -37205,6 +37205,57 @@ td.aw-cc {
   font-weight: 400;
   overflow-wrap: anywhere;
 }
+.mail-tab-count {
+  color: var(--accent);
+  font-weight: 700;
+}
+.mail-listbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-2) var(--space-2);
+}
+.mail-listbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.mail-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1 1 12em;
+  min-width: 0;
+}
+.mail-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mail-sort,
+.mail-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.mail-row-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+.mail-row-line .mail-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-bottom: 0;
+}
+.mail-row-tick {
+  flex: 0 0 auto;
+  margin: var(--space-2) 0 0 var(--space-1);
+}
+.mail-row-line[data-picked='true'] {
+  background: var(--bg-elev);
+}
 .mail-form {
   display: flex;
   flex-direction: column;
