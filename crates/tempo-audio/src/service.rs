@@ -5183,11 +5183,22 @@ const PTT_FAKE_IT_SPLIT_REMEMBERED: (AudioErrorKind, &str) = (
      read it now — turn SPLIT off on the radio, then check the CAT connection or press Test CAT.",
 );
 
-/// The PTT line for a key Fake It refused for the radio's split: on as the radio reports it now, or
-/// only as last seen.
-fn ptt_fake_it_split(split: &FakeItSplit) -> (AudioErrorKind, &'static str) {
+/// …and the PTT line when the ON is only OmniRig's split not read yet
+/// ([`crate::omnirig::OmniDaemon::split_unread`]): the radio may well be simplex, and the refusal
+/// ends by itself once OmniRig has read it.
+const PTT_FAKE_IT_SPLIT_UNREAD: (AudioErrorKind, &str) = (
+    AudioErrorKind::Ptt,
+    "Not keyed: Split Operation is Fake It and OmniRig has not read the radio's split yet — try \
+     again in a moment.",
+);
+
+/// The PTT line for a key Fake It refused for the radio's split: on as the radio reports it now,
+/// only as last seen, or only because OmniRig has not read it yet (`omni_unread`).
+fn ptt_fake_it_split(split: &FakeItSplit, omni_unread: bool) -> (AudioErrorKind, &'static str) {
     if split.on_only_remembered() {
         PTT_FAKE_IT_SPLIT_REMEMBERED
+    } else if omni_unread {
+        PTT_FAKE_IT_SPLIT_UNREAD
     } else {
         PTT_FAKE_IT_SPLIT_ON
     }
@@ -9821,6 +9832,16 @@ impl RadioLoop {
             || !same_named_band(self.rig_split_dial, s.dial_hz())
     }
 
+    /// The PTT line for a key Fake It refused for the radio's split ([`ptt_fake_it_split`]).
+    fn ptt_fake_it_split(&self) -> (AudioErrorKind, &'static str) {
+        let omni_unread = self
+            .rigctld_proc
+            .as_ref()
+            .and_then(CatDaemon::omni)
+            .is_some_and(crate::omnirig::OmniDaemon::split_unread);
+        ptt_fake_it_split(&self.fake_it_split, omni_unread)
+    }
+
     /// ⛔ A KEY THAT IS NOT A SLOT OVER NEVER GOES OUT OF VFO B ON THE LAST OVER'S TX DIAL.
     ///
     /// Split Operation = Rig holds split between overs, and VFO B keeps the last over's TX dial: the
@@ -9869,7 +9890,7 @@ impl RadioLoop {
                 "tx",
                 &format!("{what} not keyed: {FAKE_IT_SPLIT_READS_ON} (dropped)"),
             );
-            self.report_ptt_as(engine, Some(ptt_fake_it_split(&self.fake_it_split)));
+            self.report_ptt_as(engine, Some(self.ptt_fake_it_split()));
             return Err(FAKE_IT_SPLIT_READS_ON.into());
         }
         if rig.keyed {
@@ -9909,7 +9930,7 @@ impl RadioLoop {
         if let Err(why) = &ready {
             if why == FAKE_IT_SPLIT_READS_ON {
                 tempo_core::applog::info("tx", &format!("{what} not keyed: {why} (dropped)"));
-                self.report_ptt_as(engine, Some(ptt_fake_it_split(&self.fake_it_split)));
+                self.report_ptt_as(engine, Some(self.ptt_fake_it_split()));
             } else {
                 tempo_core::applog::info(
                     "tx",

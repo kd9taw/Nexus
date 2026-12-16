@@ -361,6 +361,38 @@ fn fake_it_does_not_key_while_omnirig_has_not_read_the_split() {
     );
 }
 
+/// A Tune Fake It refused while OmniRig has not read the split SAYS THAT, not that the radio's
+/// SPLIT is on: the radio may well be simplex, and the refusal ends by itself once OmniRig reads it.
+/// A split OmniRig has read on still gets the line that says to turn SPLIT off.
+#[test]
+fn a_tune_refused_while_omnirig_has_not_read_the_split_says_so() {
+    use crate::omnirig::param::{PM_FREQA, PM_SPLITOFF, PM_SPLITON};
+    let mut s = OmniScene::new();
+    let reads_split = PM_FREQA | PM_SPLITON | PM_SPLITOFF;
+    let banner = |s: &OmniScene| {
+        s.engine
+            .lock()
+            .unwrap()
+            .snapshot()
+            .radio
+            .audio_error
+            .unwrap_or_default()
+    };
+    let keys = fake_it_tune(&mut s, reads_split, false, true);
+    assert!(!keys.iter().any(|c| c == "set_ptt true"), "{keys:?}");
+    let line = banner(&s);
+    assert!(
+        line.contains("OmniRig has not read the radio's split yet"),
+        "unread: {line:?}"
+    );
+    assert!(!line.contains("SPLIT is on"), "unread: {line:?}");
+    // Read on: the radio's SPLIT is on, and the line says so.
+    let keys = fake_it_tune(&mut s, reads_split, true, false);
+    assert!(!keys.iter().any(|c| c == "set_ptt true"), "{keys:?}");
+    let line = banner(&s);
+    assert!(line.contains("SPLIT is on"), "read on: {line:?}");
+}
+
 /// A rig file that cannot read split never fills OmniRig's split, so it answers off as before
 /// and Fake It keys: nothing changes for those radios.
 #[test]
