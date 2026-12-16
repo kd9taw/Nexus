@@ -272,6 +272,42 @@ describe('Settings ▸ App ▸ Open Spotting Network saves its own edits and no 
   })
 })
 
+describe('the yes to the band figures, through the real Settings', () => {
+  const YES = { takePart: true, showScores: true, consented: true, figures: true, notices: true, watchFields: ['JO'] }
+  const osnSwitch = (name: string) => screen.getByRole('switch', { name })
+  const openApp = async (osn: Settings['osn']) => {
+    openOn({ osn })
+    await loaded()
+    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    await screen.findByRole('switch', { name: 'Show scores' })
+  }
+
+  it('a switch tried and turned off again before Save stores no consent and no yes', async () => {
+    const never = { takePart: false, showScores: false, consented: false, figures: false, notices: true, watchFields: null }
+    await openApp(never)
+    fireEvent.click(osnSwitch('Share how my calls end'))
+    fireEvent.click(osnSwitch('Share how my calls end'))
+    await turnOnQrzUpload()
+    await save()
+    expect(station.osn).toEqual(never)
+  })
+
+  it('"Stop using the band figures" and Save stops them and nothing else', async () => {
+    await openApp(YES)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop using the band figures' }))
+    await save()
+    expect(station.osn).toEqual({ ...YES, figures: false })
+  })
+
+  it('both switches off and Save ends the yes', async () => {
+    await openApp(YES)
+    fireEvent.click(osnSwitch('Share how my calls end'))
+    fireEvent.click(osnSwitch('Show scores'))
+    await save()
+    expect(station.osn).toEqual({ ...YES, takePart: false, showScores: false, figures: false })
+  })
+})
+
 describe('what the operator changed in the form is what is saved', () => {
   it('over a change made elsewhere to the same field', async () => {
     // Three different values, so the save can be told apart from both the form's load and the

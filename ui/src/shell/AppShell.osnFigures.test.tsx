@@ -42,13 +42,14 @@ const use = vi.fn(async () => true)
 const join = vi.fn(async () => true)
 const quiet = vi.fn()
 let due: boolean | null = true
+let used = false
 let held = false
 let paused: boolean | null = false
 const shell = () => (
   <AppShell
     tx={{} as never}
     onLaunchQuiet={quiet}
-    welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held, paused, figures: { due, onUse: use } } }}
+    welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held, paused, figures: { due, used, onUse: use } } }}
   >
     <div />
   </AppShell>
@@ -72,6 +73,7 @@ beforeEach(() => {
   held = false
   paused = false
   due = true
+  used = false
   for (const f of [use, join, quiet]) f.mockClear()
 })
 afterEach(cleanup)
@@ -184,6 +186,24 @@ describe('the page', () => {
 })
 
 describe('when it is not offered', () => {
+  it('not once the figures were in use: whoever stops them has had the question', () => {
+    due = false
+    used = true
+    const { rerender } = render(shell())
+    due = true
+    used = false
+    rerender(shell())
+    expect(page()).toBeNull()
+    relaunch()
+    expect(page()).toBeNull()
+  })
+  it('a computer driving another station keeps no mark of that station’s use', () => {
+    remote = true
+    due = false
+    used = true
+    render(shell())
+    expect(localStorage.getItem(SEEN)).toBeNull()
+  })
   it('not to a station it does not concern, nor one that has seen it, nor without a callsign and locator', () => {
     due = false
     render(shell())

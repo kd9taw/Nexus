@@ -31,32 +31,35 @@ const CONSENT: Record<string, string> = {
   'osn.step.figures.sends':
     'Nexus asks the server for the figures and sends the first two letters of your locator and, for "Who may hear me", the band. No callsign goes with these requests.',
   'osn.step.figures.when':
-    'It asks only while one of those boxes is on screen (about every 15 minutes; once an hour for the entities), and about every 15 minutes while opening and closing notices are on.',
+    'It asks while one of those boxes is on screen and for up to a minute and a half after (about every 15 minutes for each band; about once an hour for the entities), and about every 15 minutes while opening and closing notices are on. After a failed or late answer it asks sooner.',
   'osn.step.figures.kept':
-    "The server's request log keeps your internet address with those two letters and the band for up to seven days.",
+    'Cloudflare, which hosts the server, keeps your internet address in its request logs with those two letters and, for "Who may hear me", the band, for up to seven days.',
   'osn.step.figures.logbook': 'Your logbook is not sent. The "New" marks beside entities are worked out on this computer.',
   'osn.step.figures.contest': 'Nothing is asked during a contest, Field Day or an Unassisted entry.',
   'osn.step.figures.rest': 'Everything else you share with the network stays as it is, whatever you answer here.',
   'osn.step.figures.join': 'Use the band figures',
   'osn.step.figures.unticked':
-    'Left unticked, nothing new is sent. You can turn them on later in Settings ▸ App ▸ Open Spotting Network.',
+    'Left unticked, nothing new is sent. In Settings ▸ App ▸ Open Spotting Network you can turn them on later, or stop them with “Stop using the band figures”.',
   // The welcome step and Settings.
   'osn.consent.figures':
-    'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and, while notices are on, about every 15 minutes. The server\'s request log keeps your internet address with those two letters and the band for up to seven days.',
+    'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and for up to a minute and a half after, and about every 15 minutes while notices are on; sooner after a failed or late answer. Cloudflare, which hosts the server, keeps your internet address in its request logs with those two letters and, for "Who may hear me", the band, for up to seven days.',
   'osn.consent.stop.settings.figures':
-    'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent.',
+    'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures” and save.',
+  'osn.consent.stop.step':
+    'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ App ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there and save.',
   'osn.step.scores.figures':
     'What it gives you: beside each station on the Needed board, the station list and Band Activity, a score for the chance that calling it ends in a contact, so you can pick the stations you are likely to work. The scores are still being learned, so they appear as the network grows. It also gives you band figures in Conditions: the bands likely open from your area in the next hour, the entities heard there, and where you may be heard.',
   'osn.settings.figures.on': 'Band figures in Conditions: in use.',
   'osn.settings.figures.off':
-    'Band figures in Conditions: not in use. Using them sends the first two letters of your locator and a band, with no callsign.',
+    'Band figures in Conditions: not in use. Using them sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign.',
   'osn.settings.figures.use': 'Use the band figures',
+  'osn.settings.figures.stop': 'Stop using the band figures',
   'osn.settings.figures.needsSwitch': 'Band figures need one of the two switches above to be on.',
   'osn.settings.notices.label': 'Opening and closing notices',
   'osn.settings.notices.hint':
-    'A short note when a band is likely to open or close within the hour to an area on your watch list. While this is on, Nexus asks for band figures about every 15 minutes while it runs.',
+    'A short note when a band is likely to open or close within the hour to an area on your watch list. While this is on, Nexus asks for band figures about every 15 minutes while it runs, except during a contest; sooner after a failed or late answer.',
   'osn.settings.figures.hint':
-    'The band figures are three requests that carry no callsign. "Next hour by area" and the notices send the first two letters of your locator, about every 15 minutes. "Entities heard here" sends the same two letters, about once an hour. "Who may hear me" sends those two letters and the band on screen, about every 15 minutes for each band. If an answer fails or is late, Nexus asks again sooner, after a minute at first and then less often. Each is asked only while its box is on screen, except that the notices keep the first one going while they are on. The server sees your internet address, and its request log keeps the address with the two letters and the band for up to seven days. Nothing about your logbook is sent.',
+    'The band figures are three requests that carry no callsign. "Next hour by area" and the notices send the first two letters of your locator, about every 15 minutes. "Entities heard here" sends the same two letters, about once an hour. "Who may hear me" sends those two letters and the band on screen, about every 15 minutes for each band. If an answer fails or is late, Nexus usually asks again sooner, after a minute at first and then less often; if the server asks for a longer wait, Nexus waits. Each is asked while its box is on screen and for up to a minute and a half after; the notices keep the first one going while they are on. The server sees your internet address. Cloudflare, which hosts the server, keeps the address in its request logs with the two letters and, for "Who may hear me", the band, for up to seven days. Nothing about your logbook is sent.',
 }
 
 /** What the boxes and the notices say, as approved. */
@@ -229,8 +232,8 @@ describe('every translation of the consent text states what the English states',
   }
   it.each(Object.entries(CATALOGS))('%s: every 15 minutes is "about", each time, and a late answer is asked for again sooner', (lang, cat) => {
     const SOONER: Record<string, RegExp> = {
-      en: /asks again sooner/, de: /früher noch einmal/, es: /vuelve a preguntar antes/, fr: /redemande plus tôt/, it: /chiede di nuovo prima/,
-      ja: /それより早く/, ru: /запрашивает снова раньше/, zh: /提前再次请求/, 'zh-hant': /提前再次請求/,
+      en: /usually asks again sooner/, de: /meist früher noch einmal/, es: /suele volver a preguntar antes/, fr: /redemande en général plus tôt/, it: /di solito chiede di nuovo prima/,
+      ja: /通常それより早く/, ru: /обычно запрашивает снова раньше/, zh: /通常会提前再次请求/, 'zh-hant': /通常會提前再次請求/,
     }
     for (const [key, times] of [['osn.step.figures.when', 2], ['osn.consent.figures', 1], ['osn.settings.figures.hint', 2], ['osn.settings.notices.hint', 1]] as const) {
       expect(text(cat, key).match(PACE[lang]) ?? [], key).toHaveLength(times)
@@ -246,7 +249,43 @@ describe('every translation of the consent text states what the English states',
       for (const box of BOXES)
         if (CONSENT[key].includes(`"${ON_SCREEN[box]}"`)) expect(text(cat, key), key).toContain(text(cat, box))
     for (const label of ['osn.settings.takePart.label', 'osn.settings.showScores.label'])
-      expect(text(cat, 'osn.consent.stop.settings.figures')).toContain(text(cat, label))
+      for (const key of ['osn.consent.stop.settings.figures', 'osn.consent.stop.step']) expect(text(cat, key), key).toContain(text(cat, label))
+    // Every sentence on how to stop names the button that stops the figures alone.
+    for (const key of ['osn.consent.stop.settings.figures', 'osn.consent.stop.step', 'osn.step.figures.unticked'])
+      expect(text(cat, key), key).toContain(text(cat, 'osn.settings.figures.stop'))
+  })
+
+  // What the station does, as its own rules have it: a box read keeps its figures asked for 90 seconds more, the
+  // entities are asked for about once an hour, only "Who may hear me" sends a band, and the address is kept by the
+  // server's host, not by the server (which `osn.settings.marker`, in the same section, says stores none).
+  const HOW: Record<string, { after: RegExp; hourly: RegExp; longer: RegExp; contest: RegExp; serverLog: RegExp; band: RegExp }> = {
+    en: { after: /up to a minute and a half after/, hourly: /about once an hour/, longer: /asks for a longer wait, Nexus waits/, contest: /except during a contest; sooner after/, serverLog: /server's request log|its request log keeps/, band: /letters and the band for|and a band/ },
+    de: { after: /bis zu anderthalb Minuten danach/, hourly: /etwa einmal pro Stunde/, longer: /längere Wartezeit, wartet Nexus/, contest: /außer während eines Contests; .* früher/, serverLog: /Anfrageprotokoll(?!en)/, band: /Buchstaben und dem Band|und ein Band/ },
+    es: { after: /hasta un minuto y medio después/, hourly: /aproximadamente una vez por hora/, longer: /espera más larga, Nexus espera/, contest: /salvo durante un concurso; antes/, serverLog: /registro de peticiones/, band: /letras y la banda durante|y una banda/ },
+    fr: { after: /jusqu’à une minute et demie après/, hourly: /environ une fois par heure/, longer: /attente plus longue, Nexus attend/, contest: /sauf pendant un concours ; plus tôt/, serverLog: /journal des requêtes/, band: /lettres et la bande jusqu|et une bande/ },
+    it: { after: /fino a un minuto e mezzo dopo/, hourly: /circa una volta all’ora/, longer: /attesa più lunga, Nexus attende/, contest: /tranne durante un contest; prima/, serverLog: /registro delle richieste/, band: /lettere e la banda fino|e una banda/ },
+    ja: { after: /その後最長1分半/, hourly: /約1時間(に1回|おき)/, longer: /より長い待ち時間を求めた場合/, contest: /コンテスト中を除き.*早く/, serverLog: /問い合わせ記録/, band: /2文字とバンドと/ },
+    ru: { after: /до полутора минут после этого/, hourly: /примерно раз в час/, longer: /подождать дольше, Nexus ждёт/, contest: /кроме времени контеста; .* раньше/, serverLog: /Журнал запросов|журнал запросов/, band: /буквами и диапазоном|локатора и диапазон,/ },
+    zh: { after: /之后最多一分半钟内/, hourly: /大约每小时一次/, longer: /要求等待更久，Nexus 会照办/, contest: /比赛期间除外；.*提前/, serverLog: /服务器的请求日志|能看到你的网络地址，其请求日志/, band: /字母和波段一起|和一个波段/ },
+    'zh-hant': { after: /之後最多一分半鐘內/, hourly: /大約每小時一次/, longer: /要求等待更久，Nexus 會照辦/, contest: /比賽期間除外；.*提前/, serverLog: /請求日誌/, band: /字母和波段一起|和一個波段/ },
+  }
+  it.each(Object.entries(CATALOGS))('%s: says how long, how often, who keeps the address and what sends a band', (lang, cat) => {
+    const w = HOW[lang]
+    for (const key of ['osn.step.figures.when', 'osn.consent.figures', 'osn.settings.figures.hint']) expect(text(cat, key), key).toMatch(w.after)
+    for (const key of ['osn.step.figures.when', 'osn.settings.figures.hint']) expect(text(cat, key), key).toMatch(w.hourly)
+    expect(text(cat, 'osn.settings.figures.hint')).toMatch(w.longer)
+    expect(text(cat, 'osn.settings.notices.hint')).toMatch(w.contest)
+    for (const key of ['osn.step.figures.kept', 'osn.consent.figures', 'osn.settings.figures.hint']) expect(text(cat, key), key).toContain('Cloudflare')
+    for (const key of Object.keys(cat).filter((k) => k.startsWith('osn.'))) {
+      expect(text(cat, key), key).not.toMatch(w.serverLog)
+      expect(text(cat, key), key).not.toMatch(w.band)
+    }
+    // Wherever a text says a band is sent, it says which box sends it.
+    for (const key of ['osn.step.figures.sends', 'osn.step.figures.kept', 'osn.consent.figures', 'osn.settings.figures.off', 'osn.settings.figures.hint'])
+      expect(text(cat, key), key).toContain(text(cat, 'connect.pane.osnReach.title'))
+  })
+  it('nothing mentions records of clicks or of band changes', () => {
+    for (const key of Object.keys(EN).filter((k) => k.startsWith('osn.'))) expect(text(EN, key), key).not.toMatch(/\bclick|band[- ]change/i)
   })
 })
 

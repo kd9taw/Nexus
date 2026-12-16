@@ -166,6 +166,7 @@ describe('Settings ▸ Open Spotting Network', () => {
   describe('the band figures', () => {
     const YES = { takePart: true, showScores: true, consented: true }
     const use = () => screen.queryByRole('button', { name: EN['osn.settings.figures.use'] })
+    const stop = () => screen.queryByRole('button', { name: EN['osn.settings.figures.stop'] })
     const notices = () => screen.queryByRole('switch', { name: EN['osn.settings.notices.label'] })
 
     it('a switch turned on while both were off starts with them; one turned on beside the other does not', async () => {
@@ -257,7 +258,129 @@ describe('Settings ▸ Open Spotting Network', () => {
       expect(onChange.mock.calls).toEqual([[{ ...YES, figures: true }]])
     })
 
-    it('in use: says so, with no button and the notices switch, on until turned off', async () => {
+    it('in use: the button stops them and nothing else, and the second switch does not start them again', async () => {
+      const USED = { ...YES, showScores: false, figures: true, notices: false, watchFields: ['JO'] }
+      await edit(USED)
+      expect(use()).toBeNull()
+      fireEvent.click(stop() as HTMLElement)
+      expect(form).toEqual({ ...USED, figures: false })
+      expect(screen.getByText(EN['osn.settings.figures.off'])).toBeTruthy()
+      expect([stop(), notices()]).toEqual([null, null])
+      const save = () => fireEvent.click(screen.getByRole('button', { name: 'save the form' }))
+      save()
+      flip('showScores')
+      save()
+      expect(form).toEqual({ ...USED, showScores: true, figures: false })
+    })
+
+    it('both switches off ends the yes; either one turned on later gives it again', async () => {
+      for (const key of ['takePart', 'showScores'] as const) {
+        await edit({ ...YES, figures: true })
+        flip('takePart')
+        expect(form?.figures, 'one is still on').toBe(true)
+        flip('showScores')
+        expect(form).toEqual({ takePart: false, showScores: false, consented: true, figures: false })
+        fireEvent.click(screen.getByRole('button', { name: 'save the form' }))
+        flip(key)
+        expect(form).toEqual({ takePart: false, showScores: false, consented: true, figures: true, [key]: true })
+        cleanup()
+      }
+    })
+
+    it('after "Use" and after "Stop" the keyboard is on the button that undoes it', async () => {
+      await edit(YES)
+      const first = use() as HTMLElement
+      first.focus()
+      fireEvent.click(first)
+      expect(document.activeElement).toBe(stop())
+      fireEvent.click(stop() as HTMLElement)
+      expect(document.activeElement).toBe(use())
+    })
+
+    it('the second click of a double click is not a second answer', async () => {
+      for (const figures of [false, true]) {
+        await edit({ ...YES, figures })
+        fireEvent.click((figures ? stop() : use()) as HTMLElement, { detail: 1 })
+        fireEvent.click((figures ? use() : stop()) as HTMLElement, { detail: 2 })
+        expect(form?.figures).toBe(!figures)
+        cleanup()
+      }
+    })
+
+    // EVERY SAVED STATE, EVERY ORDER of up to four presses of what is on screen (the two switches, the figures'
+    // button, Save), then Save.
+    const b = [false, true]
+    const STATES: (OsnSettings | undefined)[] = [
+      undefined,
+      ...b.flatMap((takePart) => b.flatMap((showScores) => b.flatMap((consented) => [undefined, false, true].map((figures) => ({ takePart, showScores, consented, ...(figures === undefined ? {} : { figures }) }))))),
+    ]
+    const PRESS = ['takePart', 'showScores', 'figures', 'save'] as const
+    const orders = (n: number): (typeof PRESS)[number][][] => (n === 0 ? [[]] : [[], ...orders(n - 1).flatMap((o) => PRESS.map((k) => [k, ...o]))])
+    const ORDERS = [...new Map(orders(4).map((o) => [o.join(), o])).values()]
+    const isOn = (o: OsnSettings | undefined) => o?.consented === true && (o.takePart || o.showScores)
+
+    it('on and off again, then Save, leaves the saved table as it was; off and on again keeps a saved yes', async () => {
+      for (const state of STATES)
+        for (const key of ['takePart', 'showScores'] as const) {
+          render(<Form stored={state as OsnSettings} />)
+          flip(key)
+          flip(key)
+          const was = JSON.stringify(state)
+          // One thing may differ: a yes left over from before with no switch on ends.
+          const want = !isOn(state) && state?.figures ? { ...state, figures: false } : (state ?? { takePart: false, showScores: false })
+          expect(JSON.parse(JSON.stringify(form)), `${key} twice on ${was}`).toEqual(JSON.parse(JSON.stringify(want)))
+          cleanup()
+        }
+    })
+
+    it('no order of presses stores a yes that is not on screen as in use, nor one that was not given', () => {
+      let saves = 0
+      let yes = 0
+      for (const state of STATES)
+        for (const order of ORDERS) {
+          render(<Form stored={state as OsnSettings} />)
+          const where = `${order.join(', ')} on ${JSON.stringify(state)}`
+          let stored = state
+          let touched = false
+          let given = false // since the last Save: the button, or a switch turned on where both were off as saved
+          const save = () => {
+            const seen = screen.queryByText(EN['osn.settings.figures.on']) !== null
+            const now = form
+            if (touched) {
+              expect(now?.figures === true, `${where}: the yes stored is the one on screen`).toBe(seen)
+              if (now?.figures) expect(given || (isOn(stored) && stored?.figures), `${where}: the yes was given`).toBeTruthy()
+              if (now?.consented && !stored?.consented) expect(isOn(now), `${where}: consent comes with a switch on`).toBe(true)
+            }
+            fireEvent.click(screen.getByRole('button', { name: 'save the form' }))
+            stored = now
+            touched = given = false
+            saves++
+            if (now?.figures) yes++
+          }
+          for (const press of order) {
+            if (press === 'save') save()
+            else if (press === 'figures') {
+              const button = use() ?? stop()
+              if (!button) continue
+              if (use()) given = true
+              fireEvent.click(button)
+              touched = true
+            } else {
+              flip(press)
+              if (!isOn(stored) && isOn(form)) given = true
+              touched = true
+            }
+          }
+          save()
+          cleanup()
+        }
+      // It looked at something: every order was saved, some with the yes and some without.
+      expect(saves).toBeGreaterThan(STATES.length * ORDERS.length)
+      expect(yes).toBeGreaterThan(0)
+      expect(yes).toBeLessThan(saves)
+    }, 120_000)
+
+    it('in use: says so, with the button that stops them and the notices switch, on until turned off', async () => {
       const { onChange } = await mount({ ...YES, figures: true, watchFields: ['JO'] })
       expect(screen.getByText(EN['osn.settings.figures.on'])).toBeTruthy()
       expect(use()).toBeNull()

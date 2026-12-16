@@ -8,7 +8,7 @@
 // there was no settings file), so an existing station whose WebView storage was wiped is never shown
 // the wizard either. Re-run from Settings, the wizard keeps the screens on now.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, waitFor, fireEvent, screen, within } from '@testing-library/react'
+import { act, render, cleanup, waitFor, fireEvent, screen, within } from '@testing-library/react'
 import type { AppSnapshot } from './types'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 import { EN } from './i18n'
@@ -119,6 +119,7 @@ vi.mock('./components/LogEntry', async (importOriginal) => ({
 }))
 
 import App from './App'
+import { CONTEST_SETUP_SAVED_EVENT } from './components/ContestSetupWizard'
 import { withErrorToast } from './toast'
 import { haltTx, markSetupWizardSeen, setExperienceLevel, setLicenseClass, setSettings } from './api'
 
@@ -273,6 +274,43 @@ describe('the first-run experience question in the app', () => {
         expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).toBeNull()
         cleanup()
       }
+    })
+    it('its yes changes nothing where the station left the network meanwhile', async () => {
+      const page = await open()
+      fireEvent.click(within(page).getByRole('checkbox'))
+      const left = { ...osn, showScores: false }
+      settingsAnswer = { ...(settingsAnswer as object), osn: left } as typeof settingsAnswer
+      fireEvent.click(within(page).getByRole('button', { name: EN['osn.step.continue'] }))
+      await waitFor(() => expect(localStorage.getItem('nexus.shell.osnFiguresSeen')).toBe('1'))
+      expect(saves().map((s) => (s as { osn?: unknown }).osn).filter((o) => JSON.stringify(o) !== JSON.stringify(left) && o !== undefined)).toEqual([])
+    })
+    it('the step’s own yes keeps the watch list and the notices as they were', async () => {
+      const before = { takePart: false, showScores: false, consented: false, notices: false, watchFields: ['JO'] }
+      settingsAnswer = { ...defaultSettings, setupWizardSeen: true, mycall: 'KD9TAW', mygrid: 'EN52', osn: before }
+      for (const k of ['features.wizardSeen', 'shell.welcomeSeen', 'shell.movedSeen', 'shell.lookSeen']) localStorage.setItem(`nexus.${k}`, '1')
+      await mount()
+      const step = await screen.findByRole('dialog', { name: EN['osn.step.title'] })
+      fireEvent.click(within(step).getByRole('checkbox'))
+      fireEvent.click(within(step).getByRole('button', { name: EN['osn.step.continue'] }))
+      await waitFor(() => expect((saves()[saves().length - 1] as { osn?: unknown } | undefined)?.osn).toEqual({ takePart: true, showScores: true, consented: true, figures: true, notices: false, watchFields: ['JO'] }))
+    })
+    it('once they were in use, stopping them in Settings does not bring it, at this launch or the next', async () => {
+      const used = { ...osn, figures: true }
+      settingsAnswer = { ...defaultSettings, setupWizardSeen: true, mycall: 'KD9TAW', mygrid: 'EN52', osn: used }
+      for (const k of ['features.wizardSeen', 'shell.welcomeSeen', 'shell.movedSeen', 'shell.lookSeen', 'shell.osnSeen']) localStorage.setItem(`nexus.${k}`, '1')
+      await mount()
+      const quiet = async () => {
+        await new Promise((r) => setTimeout(r, 300))
+        expect(screen.queryByRole('dialog', { name: EN['osn.step.figures.title'] })).toBeNull()
+      }
+      await quiet()
+      settingsAnswer = { ...(settingsAnswer as object), osn: { ...used, figures: false } } as typeof settingsAnswer
+      // A save made in this window: App reads the settings again.
+      await act(async () => void window.dispatchEvent(new Event(CONTEST_SETUP_SAVED_EVENT)))
+      await quiet()
+      cleanup()
+      await mount()
+      await quiet()
     })
     it('Escape saves nothing, and still reaches the screen’s own stop', async () => {
       const page = await open()
