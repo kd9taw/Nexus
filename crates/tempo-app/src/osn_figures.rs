@@ -20,11 +20,13 @@
 //! - **The pace is the reply's own `nextAsOf`** ([`Pace`], one table for every wait, the retries
 //!   included). The HTTP cache headers never reach this module: a kept copy can name a wrong one.
 //!   The waits outlast the gate, so switching off and on, or a contest, never brings a request
-//!   forward. A reply no newer than the last, or whose own next set was already due, is late, and
-//!   nothing is asked again within a minute.
+//!   forward. A reply no newer than the last, or whose own next set was already due, is late. The
+//!   minute before anything is asked again, and a server's own hold, are counted on a clock nobody
+//!   can set ([`Wait`]).
 //! - **Old figures are never shown as current**: past `nextAsOf` a reply is [`Phase::Aged`], and at
 //!   [`Pace::too_old_s`] it is gone, counted from its `asOf` and from when it came, so a wrong
-//!   computer clock cannot keep it. Replies are held in memory only.
+//!   computer clock cannot keep it. One whose dates cannot be right is aged from the start
+//!   ([`Came::doubtful`]). Replies are held in memory only.
 //! - **The reply is handed on as received**, nulls and the `attribution` included. One without an
 //!   `attribution` is not used: its figures could not be credited.
 //! - **An empty list is "no figures"**, never "closed": the server's own record can have a gap.
@@ -147,12 +149,42 @@ impl Pace {
     }
 }
 
-/// No wait set here is longer, so a longer one means the computer's clock was set back.
-const LONGEST_WAIT_S: u64 = Route::Dxcc.pace().longest_s();
+/// A reply dated further ahead of the computer's clock than this has a wrong date, or the clock is
+/// wrong. A clock that nobody sets takes months to drift five minutes, and a wrong date inside them
+/// can pass for current no longer than that, a third of the shortest period.
+const AHEAD_S: u64 = 300;
 
-/// `until` is still ahead, on a clock that may have been set back since.
-fn waiting(until: u64, now: u64) -> bool {
-    until > now && until - now <= LONGEST_WAIT_S
+/// A wait before the next request.
+#[derive(Clone, Copy)]
+struct Wait {
+    /// When it was set, on a clock that nobody can set...
+    from: Instant,
+    /// ...on which it lasts at least this long, whatever the computer's clock does...
+    least_s: u64,
+    /// ...and at most this long.
+    wait_s: u64,
+    /// Between the two it ends at this time on the computer's clock, which runs on while the
+    /// computer sleeps.
+    until: u64,
+}
+
+impl Wait {
+    /// `wait_s` from now: never under the first retry's, nor under what the server asked for.
+    fn new(route: Route, wait_s: u64, held_s: u64, now: u64, from: Instant) -> Self {
+        let least_s = route.pace().retry_first_s.max(held_s);
+        let wait_s = wait_s.max(least_s);
+        Wait {
+            from,
+            least_s,
+            wait_s,
+            until: now + wait_s,
+        }
+    }
+
+    fn over(&self, now: u64, steady: Instant) -> bool {
+        let run = steady.saturating_duration_since(self.from).as_secs();
+        run >= self.least_s && (now >= self.until || run >= self.wait_s)
+    }
 }
 
 /// Figures dated `as_of` replace those dated `last`: they are newer, or `last` is ahead of the clock
@@ -255,7 +287,8 @@ pub enum Phase {
     /// The first request has not been answered yet.
     Asking,
     Current,
-    /// Past `nextAsOf` with nothing newer: shown only with their age.
+    /// Past `nextAsOf` with nothing newer, or with dates that cannot be right: shown only with
+    /// their age.
     Aged,
     None,
 }
@@ -307,6 +340,10 @@ pub struct Notice {
 #[derive(Clone, Copy)]
 struct Came {
     as_of: u64,
+    next_as_of: u64,
+    /// Dated ahead of the computer's clock when they came, or their next set more than a period
+    /// off: nobody can tell how old they are.
+    doubtful: bool,
     /// On the computer's clock...
     at: u64,
     /// ...and on one that nobody can set.
@@ -322,12 +359,30 @@ impl Came {
             || steady.saturating_duration_since(self.steady).as_secs() >= limit_s
             || (self.as_of > now && now.saturating_sub(self.at) >= limit_s)
     }
+
+    fn current(&self, now: u64) -> bool {
+        !self.doubtful && !ahead(self.as_of, now) && now < self.next_as_of
+    }
+
+    /// These figures take the place of `last`: newer ones do ([`replaces`]), and any others do when
+    /// `last` is doubtful. The same set again only does when its next time has been put right.
+    fn replaces(&self, last: &Came, now: u64) -> bool {
+        if self.as_of == last.as_of {
+            last.doubtful && !self.doubtful && self.next_as_of != last.next_as_of
+        } else {
+            last.doubtful || replaces(self.as_of, last.as_of, now)
+        }
+    }
+}
+
+/// Dated further ahead of the computer's clock than a slow clock explains.
+fn ahead(as_of: u64, now: u64) -> bool {
+    as_of > now.saturating_add(AHEAD_S)
 }
 
 /// A reply held.
 struct Held {
     came: Came,
-    next_as_of: u64,
     /// `None`: a reply with nothing in it, which is no figures.
     reply: Option<Value>,
 }
@@ -335,7 +390,7 @@ struct Held {
 /// When a request may go again. Kept while the gate is shut, and keyed by the path.
 #[derive(Default)]
 struct Asked {
-    next_at: u64,
+    wait: Option<Wait>,
     /// The last retry's wait, an unreadable reply or old figures included; 0 after new figures.
     late_s: u64,
     /// The newest figures this path was answered with, shown or not.
@@ -346,8 +401,7 @@ struct Asked {
 
 /// A route that is failing.
 struct Down {
-    wait_s: u64,
-    until: u64,
+    wait: Wait,
     why: Option<String>,
 }
 
@@ -390,8 +444,9 @@ pub struct Figures {
     ctx: Context,
     /// Draws 0 up to and including its argument ([`Pace::spread_s`]).
     spread: fn(u64) -> u64,
-    /// The steady clock ([`Came::steady`]).
-    steady: fn() -> Instant,
+    /// The steady clock ([`Came::steady`]). It is handed the computer's time, which only a test's
+    /// clock reads.
+    steady: fn(u64) -> Instant,
     /// When each route and band was last read.
     wanted: HashMap<(Route, Option<&'static str>), u64>,
     in_flight: Option<Request>,
@@ -399,7 +454,7 @@ pub struct Figures {
     asked: HashMap<String, Asked>,
     down: HashMap<Route, Down>,
     /// A 429 holds all three back: the limit is on the station, not on a route.
-    limited_until: u64,
+    limited: Option<Wait>,
     links: HashMap<Route, Link>,
     log: Vec<String>,
     /// The `asOf` of the last reply the notice rule used.
@@ -422,18 +477,25 @@ fn random_up_to(max: u64) -> u64 {
     RandomState::new().hash_one(0u8) % (max + 1)
 }
 
+/// A steady clock that runs with the time a test passes ([`Figures::steady_in_step`]).
+#[cfg(any(test, feature = "test-util"))]
+fn in_step(now: u64) -> Instant {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *START.get_or_init(Instant::now) + std::time::Duration::from_secs(now)
+}
+
 impl Figures {
     fn new(spread: fn(u64) -> u64) -> Self {
         Figures {
             ctx: Context::default(),
             spread,
-            steady: Instant::now,
+            steady: |_| Instant::now(),
             wanted: HashMap::new(),
             in_flight: None,
             held: HashMap::new(),
             asked: HashMap::new(),
             down: HashMap::new(),
-            limited_until: 0,
+            limited: None,
             links: HashMap::new(),
             log: Vec::new(),
             last_as_of: None,
@@ -445,10 +507,19 @@ impl Figures {
         }
     }
 
+    /// For tests alone, another crate's included: they move the time by the `now` they pass, and
+    /// this makes the steady clock run with it, so that a wait can end without being sat through.
+    /// The waits themselves are unchanged. No shipped build has it: `test-util` is a
+    /// dev-dependency's feature.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn steady_in_step(&mut self) {
+        self.steady = in_step;
+    }
+
     /// What the settings say now. Call it before [`Self::next_request`] in every pass.
     pub fn configure(&mut self, ctx: Context) {
         if ctx.gate != Gate::On {
-            // The waits (`asked`, `down`, `limited_until`) and the notices given in the last hour
+            // The waits (`asked`, `down`, `limited`) and the notices given in the last hour
             // stay: neither a pause nor a switch brings a request forward or repeats a notice.
             self.wanted.clear();
             self.held.clear();
@@ -496,13 +567,14 @@ impl Figures {
             return none;
         };
         self.wanted.insert((route, request.band), now);
+        let steady = (self.steady)(now);
         if let Some(held) = self.held.get(&request.path) {
             let limit_s = route.pace().too_old_s;
-            if !held.came.too_old(limit_s, now, (self.steady)()) {
+            if !held.came.too_old(limit_s, now, steady) {
                 if let Some(reply) = &held.reply {
-                    let aged = now >= held.next_as_of;
+                    let current = held.came.current(now);
                     return View {
-                        phase: if aged { Phase::Aged } else { Phase::Current },
+                        phase: if current { Phase::Current } else { Phase::Aged },
                         reply: Some(reply.clone()),
                         ..none
                     };
@@ -515,7 +587,7 @@ impl Figures {
                 ..none
             };
         }
-        if self.asked.contains_key(&request.path) || waiting(self.limited_until, now) {
+        if self.asked.contains_key(&request.path) || self.limited(now, steady) {
             return none;
         }
         View {
@@ -524,17 +596,21 @@ impl Figures {
         }
     }
 
+    fn limited(&self, now: u64, steady: Instant) -> bool {
+        self.limited.is_some_and(|w| !w.over(now, steady))
+    }
+
     /// The request to make now, if any: one at a time, each answered to [`Self::done`].
     pub fn next_request(&mut self, now: u64) -> Option<Request> {
         // ⛔ The gate, before anything else.
         if self.ctx.gate != Gate::On {
             return None;
         }
-        let (limit_s, steady) = (Route::Dxcc.pace().too_old_s, (self.steady)());
+        let (limit_s, steady) = (Route::Dxcc.pace().too_old_s, (self.steady)(now));
         self.held
             .retain(|_, h| !h.came.too_old(limit_s, now, steady));
         self.wanted.retain(|_, at| now.abs_diff(*at) < WANTED_S);
-        if self.in_flight.is_some() || waiting(self.limited_until, now) {
+        if self.in_flight.is_some() || self.limited(now, steady) {
             return None;
         }
         let mut routes = Vec::new();
@@ -555,8 +631,9 @@ impl Figures {
             .find(|r| {
                 let asked = self.asked.get(&r.path);
                 let down = self.down.get(&r.route);
-                !asked.is_some_and(|a| a.refused || waiting(a.next_at, now))
-                    && !down.is_some_and(|d| waiting(d.until, now))
+                let waiting = |w: Wait| !w.over(now, steady);
+                !asked.is_some_and(|a| a.refused || a.wait.is_some_and(waiting))
+                    && !down.is_some_and(|d| waiting(d.wait))
             })?;
         self.in_flight = Some(due.clone());
         Some(due)
@@ -569,6 +646,7 @@ impl Figures {
         }
         self.in_flight = None;
         let route = request.route;
+        let steady = (self.steady)(now);
         let reply = match result {
             Ok(reply) => reply,
             Err(_) => return self.failed(request, now, 0, None, Link::Unreachable),
@@ -580,7 +658,7 @@ impl Figures {
                     // Asking again sooner would not change the shape of the answer.
                     self.down.remove(&route);
                     let asked = self.asked.entry(request.path.clone()).or_default();
-                    asked.next_at = now + route.pace().period_s;
+                    asked.wait = Some(Wait::new(route, route.pace().period_s, 0, now, steady));
                     asked.late_s = route.pace().retry_longest_s;
                     self.set_link(route, Link::Unreadable);
                 }
@@ -607,7 +685,7 @@ impl Figures {
                 let why = (status == 503).then(|| why(&reply.body)).flatten();
                 self.failed(request, now, held, why, Link::Status(status));
                 if status == 429 {
-                    self.limited_until = self.down[&route].until;
+                    self.limited = Some(self.down[&route].wait);
                 }
             }
         }
@@ -623,18 +701,9 @@ impl Figures {
         link: Link,
     ) {
         let route = request.route;
-        let wait_s = route
-            .pace()
-            .retry_after(self.last_wait(request))
-            .max(held_s);
-        self.down.insert(
-            route,
-            Down {
-                wait_s,
-                until: now + wait_s,
-                why,
-            },
-        );
+        let wait_s = route.pace().retry_after(self.last_wait(request));
+        let wait = Wait::new(route, wait_s, held_s, now, (self.steady)(now));
+        self.down.insert(route, Down { wait, why });
         self.asked.entry(request.path.clone()).or_default();
         self.set_link(route, link);
     }
@@ -642,7 +711,7 @@ impl Figures {
     /// The wait before this retry, whatever it was for: a failure and old figures in turn lengthen
     /// the wait as two failures do.
     fn last_wait(&self, request: &Request) -> u64 {
-        let down = self.down.get(&request.route).map_or(0, |d| d.wait_s);
+        let down = self.down.get(&request.route).map_or(0, |d| d.wait.wait_s);
         let late = self.asked.get(&request.path).map_or(0, |a| a.late_s);
         down.max(late)
     }
@@ -653,52 +722,69 @@ impl Figures {
         let last = self.last_wait(request);
         self.down.remove(&route);
         self.set_link(route, Link::Ok);
-        let due = figures
-            .next_as_of
-            .saturating_add(pace.settle_s + (self.spread)(pace.spread_s));
+        let steady = (self.steady)(now);
+        let dated_ahead = ahead(figures.as_of, now);
+        let latest = figures.as_of.saturating_add(pace.period_s);
         let mut came = Came {
             as_of: figures.as_of,
+            next_as_of: figures.next_as_of,
+            doubtful: dated_ahead || figures.next_as_of > latest,
             at: now,
-            steady: (self.steady)(),
+            steady,
         };
         let asked = self.asked.entry(request.path.clone()).or_default();
-        let new = match asked.newest {
-            Some(last) if last.as_of == came.as_of => {
-                // The same figures again are as old as when they first came.
-                came = last;
-                false
-            }
-            Some(last) => replaces(came.as_of, last.as_of, now),
-            None => true,
+        // The next set is never more than a period after this one. After a date ahead of the clock
+        // it is looked for at the next whole period, which is when the server makes them; but only
+        // once: if the next date is ahead too it is the clock that is slow, its whole periods are
+        // the wrong moments, and keeping to the replies' own times brings the two into step.
+        let next = if dated_ahead && !asked.newest.is_some_and(|last| last.doubtful) {
+            (now / pace.period_s + 1) * pace.period_s
+        } else {
+            figures.next_as_of.min(latest)
         };
+        let new = asked.newest.is_none_or(|last| came.replaces(&last, now));
+        if let Some(last) = asked.newest.filter(|last| last.as_of == came.as_of) {
+            // The same figures again are as old as when they first came, and no less doubtful.
+            came.at = last.at;
+            came.steady = last.steady;
+            came.doubtful |= last.doubtful && !new;
+        }
         if new {
             asked.newest = Some(came);
         }
-        let overdue = figures.next_as_of.saturating_add(pace.settle_s) <= now;
-        if new && !overdue {
+        let settled = next.saturating_add(pace.settle_s);
+        let wait_s = if new && settled > now {
             asked.late_s = 0;
-            asked.next_at = due.clamp(now + pace.retry_first_s, now + pace.longest_s());
+            (settled.saturating_add((self.spread)(pace.spread_s)) - now).min(pace.longest_s())
         } else {
             // Still the old figures, or new ones whose successor should be there already.
             asked.late_s = pace.retry_after(last);
-            asked.next_at = now + asked.late_s;
-        }
+            asked.late_s
+        };
+        asked.wait = Some(Wait::new(route, wait_s, 0, now, steady));
         if self.ctx.gate != Gate::On || self.ctx.field.as_deref() != Some(&request.field) {
             return;
         }
+        // A notice says "within the hour" and carries no age, so it comes from figures whose next
+        // set is not overdue, and never from doubtful ones. Others have no part in the rule.
+        let overdue = now > settled.saturating_add(pace.spread_s);
         if route == Route::Bands
             && self.ctx.notices
-            && !came.too_old(pace.too_old_s, now, (self.steady)())
+            && !came.doubtful
+            && !overdue
+            && !came.too_old(pace.too_old_s, now, steady)
         {
             self.notice(now, figures.as_of, &figures.out);
         }
+        // Doubtful figures do not take the place of good ones that are still current.
         let held = self.held.get(&request.path);
-        if held.is_none_or(|h| replaces(came.as_of, h.came.as_of, now)) {
+        if held
+            .is_none_or(|h| came.replaces(&h.came, now) && !(came.doubtful && h.came.current(now)))
+        {
             self.held.insert(
                 request.path.clone(),
                 Held {
                     came,
-                    next_as_of: figures.next_as_of,
                     reply: figures.reply,
                 },
             );
