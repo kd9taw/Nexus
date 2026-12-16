@@ -32,6 +32,7 @@ fn ctx(call: &str, grid: &str, take_part: bool, selected: Option<&str>) -> Conte
         switches: Switches {
             take_part,
             show_scores: false,
+            heard: false,
         },
         call: call.into(),
         grid: grid.into(),

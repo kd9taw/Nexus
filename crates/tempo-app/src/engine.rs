@@ -246,6 +246,10 @@ mod ft4_jtdx_tests;
 mod jtdx_calls_tests;
 #[cfg(test)]
 mod jtdx_custom_tests;
+/// What the radio decodes, period by period, as the trial's heard record is told it: each decode
+/// once, a period decoded through with nothing in it, and nothing waiting on it.
+#[cfg(test)]
+mod osn_heard_tests;
 /// Each radio's own keying lines, keyers, devices, ports and power caps.
 #[cfg(test)]
 mod per_radio_station_tests;
@@ -37342,10 +37346,18 @@ contact yourself."
         // only). It counts as sent from this point: a later PTT refusal, a dropped late key or Stop
         // TX can mean it never aired. Nothing about the over changes.
         if let (Some(osn), TxWaveform::Native { text, .. }) = (&self.osn, &plan.waveform) {
-            crate::osn::lock(osn).on_keyed(
+            let mut osn = crate::osn::lock(osn);
+            osn.on_keyed(
                 crate::alltxt::period_start_unix(plan.slot, self.active_slot_secs()),
                 text,
                 &self.settings.band,
+                self.app.tier().label(),
+            );
+            let (halves, dial) = self.osn_period();
+            osn.on_heard_tx(
+                plan.slot * halves,
+                &self.settings.band,
+                dial,
                 self.app.tier().label(),
             );
         }
@@ -38181,6 +38193,17 @@ contact yourself."
                     decodes
                 };
                 let n = self.fold_decodes(Some(&frame), decodes, slot, continues);
+                // The full pass of the period is folded: the trial may now say what it held,
+                // nothing included.
+                if let Some(osn) = &self.osn {
+                    let (halves, dial) = self.osn_period();
+                    crate::osn::lock(osn).on_heard_done(
+                        slot.saturating_sub(1) * halves,
+                        &self.settings.band,
+                        dial,
+                        self.app.tier().label(),
+                    );
+                }
                 DecodeApplied::Boundary { n, slot, frame }
             }
             DecodePass::Early => {
@@ -38587,6 +38610,15 @@ contact yourself."
         self.fold_decodes(Some(frame), decodes, slot, false)
     }
 
+    /// The active mode's period in half seconds and the dial in Hz, as the trial's heard record
+    /// stamps a period: a period index times the first is its start in half seconds since 1970.
+    fn osn_period(&self) -> (u64, u64) {
+        (
+            (self.active_slot_secs() * 2.0).round() as u64,
+            (self.settings.dial_mhz * 1e6).round().max(0.0) as u64,
+        )
+    }
+
     /// [`Engine::process_decodes`] for a fold that may have no audio — a decode streamed from a
     /// running pass ([`Engine::apply_streamed_decode`]) — and that may `continue` the pass already
     /// on screen: its decodes then join `last_decodes` instead of replacing them.
@@ -38739,6 +38771,15 @@ contact yourself."
             for d in &decodes {
                 osn.on_decoded(t, &d.message, d.snr, &self.settings.band, mode);
             }
+            // The same period, to the half second, for what the radio decoded: copied, no I/O.
+            let (halves, dial) = self.osn_period();
+            osn.on_heard(
+                slot.saturating_sub(1) * halves,
+                &self.settings.band,
+                dial,
+                mode,
+                &decodes,
+            );
         }
         // JS8: parse the typed words behind these rows into the message layer (activity
         // rows, heard table, inbox). Text consumers above already had their turn.

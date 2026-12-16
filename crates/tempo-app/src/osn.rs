@@ -439,6 +439,8 @@ pub fn call_refusals(body: &str) -> Vec<Option<u64>> {
 pub struct Switches {
     pub take_part: bool,
     pub show_scores: bool,
+    /// Send what the radio decodes ([`crate::osn_heard`]): only ever on while taking part.
+    pub heard: bool,
 }
 
 impl Switches {
@@ -682,6 +684,15 @@ pub struct Osn {
     /// The moment the status line names ("Last sent 14:02 UTC"), so a screen can say it in both
     /// clocks; `None` while the line names no time.
     line_at: Option<u64>,
+    /// What the radio decodes, period by period, only while sending it is on, made for one
+    /// callsign and locator ([`crate::osn_heard`]).
+    heard_builder: Option<(crate::osn_heard::HeardBuilder, (String, String))>,
+    /// `src` on every heard batch: Nexus, the program that decoded it.
+    heard_src: String,
+    next_heard_upload_at: u64,
+    heard_upload_in_flight: bool,
+    /// Until when a 429 holds heard posts back; switching off does not clear it.
+    heard_held_until: u64,
 }
 
 impl Osn {
@@ -716,6 +727,11 @@ impl Osn {
             logged_link: Link::Idle,
             line: String::new(),
             line_at: None,
+            heard_builder: None,
+            heard_src: crate::osn_heard::src_name(version),
+            next_heard_upload_at: 0,
+            heard_upload_in_flight: false,
+            heard_held_until: 0,
         }
     }
 
@@ -772,6 +788,26 @@ impl Osn {
                 }
             }
             _ => self.outcomes = None,
+        }
+        // What the radio decodes is kept only while sending it is on, which folds in taking part
+        // and every case above that forces the trial off.
+        match (&me, ctx.switches.heard && ctx.switches.take_part) {
+            (Some(me), true) => {
+                if self
+                    .heard_builder
+                    .as_ref()
+                    .is_none_or(|(_, made_for)| made_for != me)
+                {
+                    let b = crate::osn_heard::HeardBuilder::new(
+                        &me.0,
+                        &me.1,
+                        &self.app,
+                        &self.heard_src,
+                    );
+                    self.heard_builder = Some((b, me.clone()));
+                }
+            }
+            _ => self.heard_builder = None,
         }
         if !ctx.switches.any() {
             self.heard.clear();
@@ -842,6 +878,37 @@ impl Osn {
         }
         if let Some((outcomes, _)) = self.outcomes.as_mut() {
             outcomes.on_decoded(t, text, snr, band, mode);
+        }
+    }
+
+    /// The radio decoded `decodes` in the period that starts at `t_half` (half seconds since
+    /// 1970), on `band` at `dial_hz` in `mode`. Only copied into memory, and only while sending
+    /// what the radio decodes is on.
+    pub fn on_heard(
+        &mut self,
+        t_half: u64,
+        band: &str,
+        dial_hz: u64,
+        mode: &str,
+        decodes: &[modes::Decode],
+    ) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.decoded(t_half, band, dial_hz, mode, decodes);
+        }
+    }
+
+    /// The decoder's full pass of the period that starts at `t_half` was folded: nothing more
+    /// will be decoded in it.
+    pub fn on_heard_done(&mut self, t_half: u64, band: &str, dial_hz: u64, mode: &str) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.finished(t_half, band, dial_hz, mode);
+        }
+    }
+
+    /// An over was handed to the radio for the period that starts at `t_half`.
+    pub fn on_heard_tx(&mut self, t_half: u64, band: &str, dial_hz: u64, mode: &str) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.transmitted(t_half, band, dial_hz, mode);
         }
     }
 
@@ -1257,6 +1324,60 @@ impl Osn {
         }
     }
 
+    // ---- heard ----
+
+    /// The heard batches due at `now`, each as one outbox line. Empty while sending them is off.
+    pub fn heard_tick(&mut self, now: u64) -> Vec<String> {
+        let Some((b, _)) = self.heard_builder.as_mut() else {
+            return Vec::new();
+        };
+        b.tick(now)
+            .iter()
+            .map(|b| serde_json::to_string(b).expect("a batch is plain data"))
+            .collect()
+    }
+
+    /// Whether to post heard batches at `now`: sending them is on, none in flight, the last post
+    /// at least [`crate::osn_heard::SEND_EVERY_S`] ago (after a failure [`UPLOAD_EVERY_S`]), and
+    /// no 429 holding them. `true` starts one.
+    pub fn begin_heard_upload(&mut self, now: u64) -> bool {
+        let on = self.ctx.switches.heard && self.ctx.switches.take_part;
+        if !on
+            || self.heard_upload_in_flight
+            || now < self.next_heard_upload_at.max(self.heard_held_until)
+        {
+            return false;
+        }
+        self.heard_upload_in_flight = true;
+        self.next_heard_upload_at = now + crate::osn_heard::SEND_EVERY_S;
+        true
+    }
+
+    /// The heard post begun earlier ended at `now` with `sent`. A 429 holds the next until its
+    /// `Retry-After` has passed, even if sending was switched off meanwhile; anything kept waits
+    /// [`UPLOAD_EVERY_S`] at least.
+    pub fn heard_upload_done(&mut self, now: u64, sent: &Sent) {
+        self.heard_upload_in_flight = false;
+        match *sent {
+            Sent::Kept {
+                status,
+                retry_after,
+            } => {
+                let hold = held_for(status, retry_after, now);
+                self.heard_held_until = self.heard_held_until.max(now.saturating_add(hold));
+                self.next_heard_upload_at = self
+                    .next_heard_upload_at
+                    .max(now.saturating_add(UPLOAD_EVERY_S.max(hold)));
+            }
+            Sent::Unreachable => {
+                self.next_heard_upload_at = self
+                    .next_heard_upload_at
+                    .max(now.saturating_add(UPLOAD_EVERY_S));
+            }
+            Sent::Nothing | Sent::Accepted { .. } | Sent::Malformed { .. } => {}
+        }
+    }
+
     // ---- station details ----
 
     /// The station details to post at `now`, if they are due: taking part, none in flight, the last attempt at least [`UPLOAD_EVERY_S`] ago, no 429 holding them, and details that
@@ -1541,6 +1662,7 @@ pub(crate) mod tests {
             switches: Switches {
                 take_part,
                 show_scores,
+                heard: false,
             },
             call: "W9XYZ".into(),
             grid: "EN52wa".into(),
@@ -1588,7 +1710,7 @@ pub(crate) mod tests {
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(
             json["osn"],
-            serde_json::json!({"takePart": false, "showScores": false, "consented": false})
+            serde_json::json!({"takePart": false, "showScores": false, "consented": false, "sendHeard": false})
         );
     }
 
@@ -1628,6 +1750,7 @@ pub(crate) mod tests {
             take_part: true,
             show_scores: true,
             consented: true,
+            send_heard: true,
         };
         f(&mut s);
         s.osn_switches(contest_session)
@@ -1640,6 +1763,7 @@ pub(crate) mod tests {
         let both = Switches {
             take_part: true,
             show_scores: true,
+            heard: true,
         };
         assert_eq!(
             effective(|_| {}, false),
@@ -1678,9 +1802,40 @@ pub(crate) mod tests {
             effective(|s| s.osn.show_scores = false, false),
             Switches {
                 take_part: true,
-                show_scores: false
+                show_scores: false,
+                heard: true,
             }
         );
+    }
+
+    /// Sending what the radio decodes is its own yes, and only ever with taking part: the yes
+    /// alone sends nothing, and taking part alone sends no decodes. Every case that pauses the
+    /// trial pauses it too (the test above).
+    #[test]
+    fn what_the_radio_decodes_needs_taking_part_and_its_own_yes() {
+        assert!(
+            !effective(|s| s.osn.send_heard = false, false).heard,
+            "no yes"
+        );
+        assert!(
+            !effective(|s| s.osn.take_part = false, false).heard,
+            "not taking part"
+        );
+        assert!(
+            effective(|s| s.osn.take_part = false, false).show_scores,
+            "CONTROL: the rest is unchanged"
+        );
+        let old: crate::settings::OsnSettings =
+            serde_json::from_str(r#"{"takePart":true,"showScores":true,"consented":true}"#)
+                .unwrap();
+        assert!(!old.send_heard, "a file from before it reads off");
+        assert!(
+            !crate::settings::OsnSettings::default().send_heard,
+            "off by default"
+        );
+        let on: crate::settings::OsnSettings =
+            serde_json::from_str(r#"{"sendHeard":true}"#).unwrap();
+        assert!(on.send_heard, "the wire key is osn.sendHeard");
     }
 
     #[test]

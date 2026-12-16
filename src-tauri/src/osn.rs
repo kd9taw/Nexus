@@ -446,6 +446,7 @@ mod tests {
             switches: Switches {
                 take_part,
                 show_scores,
+                heard: false,
             },
             call: "Q0TEST".into(),
             grid: "EN52wa".into(),
@@ -792,6 +793,7 @@ mod tests {
                 take_part,
                 show_scores,
                 consented,
+                send_heard: false,
             };
             s
         };
@@ -881,6 +883,7 @@ mod tests {
             switches: Switches {
                 take_part: true,
                 show_scores: false,
+                heard: false,
             },
             call: s.mycall.clone(),
             grid: s.mygrid.clone(),

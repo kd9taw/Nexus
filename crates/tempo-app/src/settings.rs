@@ -4889,6 +4889,10 @@ pub struct OsnSettings {
     /// an import or a profile that carries them on sends nothing before the operator has seen
     /// what is sent.
     pub consented: bool,
+    /// "Share what my radio decodes": while taking part, send every FT8 and FT4 message the radio
+    /// decodes, period by period ([`crate::osn_heard`]). Its own yes, off by default, and off in a
+    /// file from before it.
+    pub send_heard: bool,
 }
 
 /// The JTDX-style decoder's knobs, as Custom keeps them ([`modes::JtdxKnobs`], with serde).
@@ -8237,7 +8241,7 @@ impl Settings {
     }
 
     /// The Open Spotting Network trial's switches EFFECTIVELY on ([`crate::osn::Switches`]): the
-    /// operator's two, PAUSED while any contest runs, assisted or unassisted, Field Day included
+    /// operator's three (sending what the radio decodes only ever with taking part), PAUSED while any contest runs, assisted or unassisted, Field Day included
     /// (the owner's ruling, stricter than dropping PSK Reporter evidence in Unassisted alone): no
     /// score request and no record then. A contest runs while contest mode is engaged
     /// ([`Self::fd_active`]), while a contest session is running (`contest_session`, the
@@ -8253,6 +8257,7 @@ impl Settings {
         crate::osn::Switches {
             take_part: allowed && self.osn.take_part,
             show_scores: allowed && self.osn.show_scores,
+            heard: allowed && self.osn.take_part && self.osn.send_heard,
         }
     }
 
@@ -16396,6 +16401,7 @@ mod tests {
                     take_part,
                     show_scores,
                     consented: false,
+                    send_heard: false,
                 },
                 ..Settings::default()
             };
@@ -16416,6 +16422,7 @@ mod tests {
         let both = Switches {
             take_part: true,
             show_scores: true,
+            heard: false,
         };
         let off = Switches::default();
         // An old install with its switches on: consented on load, and it keeps sending.
@@ -16428,7 +16435,8 @@ mod tests {
             Settings::load(&path).osn_switches(false),
             Switches {
                 take_part: false,
-                show_scores: true
+                show_scores: true,
+                heard: false,
             },
             "either switch on is a yes"
         );

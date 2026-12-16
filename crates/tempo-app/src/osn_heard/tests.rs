@@ -1,0 +1,850 @@
+//! The heard record's rules ([`super`]), with a fake poster: no test reaches the server.
+
+use super::*;
+use crate::osn::tests::{ctx, osn, Mock};
+use crate::osn::{Context, Switches};
+use serde_json::{json, Value};
+
+/// An FT8 period start, in seconds (a multiple of 15).
+const T0: u64 = 1_800_000_000;
+const DIAL: u64 = 14_074_000;
+const APP: &str = "nexus/1.2.3";
+const SRC: &str = "Nexus 1.2.3";
+
+fn h(t: u64) -> u64 {
+    2 * t
+}
+
+fn dec(msg: &str, snr: i32, dt: f32, freq: f32) -> modes::Decode {
+    modes::Decode {
+        message: msg.into(),
+        sync: 1.0,
+        snr,
+        dt,
+        freq,
+        nap: 0,
+        qual: 1.0,
+        rv: None,
+        raw: None,
+        unchecked: false,
+        mode: None,
+    }
+}
+
+fn builder() -> HeardBuilder {
+    HeardBuilder::new("W9XYZ", "EN52", APP, SRC)
+}
+
+fn values(batches: &[HeardBatch]) -> Vec<Value> {
+    batches
+        .iter()
+        .map(|b| serde_json::to_value(b).unwrap())
+        .collect()
+}
+
+/// The client with taking part as `take_part` and sending what the radio decodes as `heard`.
+fn client(take_part: bool, heard: bool) -> Osn {
+    let mut o = osn(take_part, false);
+    o.configure(Context {
+        switches: Switches {
+            take_part,
+            show_scores: false,
+            heard,
+        },
+        ..ctx(take_part, false)
+    });
+    o
+}
+
+/// A period decoded through with one message, one decoded with nothing, one transmitted in.
+fn feed(o: &mut Osn) {
+    o.on_heard(
+        h(T0),
+        "20m",
+        DIAL,
+        "FT8",
+        &[dec("CQ K1ABC FN42", -10, 0.2, 1234.0)],
+    );
+    o.on_heard_done(h(T0), "20m", DIAL, "FT8");
+    o.on_heard_done(h(T0 + 15), "20m", DIAL, "FT8");
+    o.on_heard_tx(h(T0 + 30), "20m", DIAL, "FT8");
+}
+
+fn dir(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("nexus-osn-heard-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+// ---- promise 1: nothing is built or sent unless taking part and the heard yes are both on ----
+
+#[test]
+fn nothing_is_built_or_sent_without_taking_part_and_the_heard_yes() {
+    for (take_part, heard) in [(false, false), (true, false), (false, true)] {
+        let mut o = client(take_part, heard);
+        feed(&mut o);
+        for now in [T0 + 60, T0 + 120, T0 + 3600] {
+            assert!(o.heard_tick(now).is_empty(), "{take_part} {heard}: built");
+            assert!(!o.begin_heard_upload(now), "{take_part} {heard}: sent");
+        }
+        let outbox = HeardOutbox::new(&dir(&format!("off-{take_part}-{heard}")));
+        outbox.append(&["{\"v\":1}".to_string()]).unwrap();
+        let m = Mutex::new(o);
+        let mock = Mock::default();
+        heard_tick_pass(&m, &outbox, T0 + 60);
+        heard_upload_pass(&m, &outbox, &mock, "http://mock", || T0 + 60);
+        assert!(
+            mock.asked.borrow().is_empty(),
+            "{take_part} {heard}: posted"
+        );
+        assert_eq!(outbox.contents(), "{\"v\":1}\n", "nothing written");
+    }
+    // CONTROL: both on, the same periods are built and posted.
+    let mut o = client(true, true);
+    feed(&mut o);
+    assert_eq!(o.heard_tick(T0 + 60).len(), 1);
+}
+
+/// Every case that pauses the trial pauses this too: any contest, Field Day, an Unassisted entry,
+/// no consent, no identity, a callsign the network does not take. Read through the settings as
+/// the shell reads them.
+#[test]
+fn every_pause_of_the_trial_builds_and_sends_nothing() {
+    let on = |f: &dyn Fn(&mut crate::settings::Settings), contest: bool| {
+        let mut s = crate::settings::Settings {
+            mycall: "W9XYZ".into(),
+            mygrid: "EN52".into(),
+            ..Default::default()
+        };
+        s.osn.take_part = true;
+        s.osn.consented = true;
+        s.osn.send_heard = true;
+        f(&mut s);
+        let mut o = Osn::new("1.2.3");
+        o.configure(Context {
+            switches: s.osn_switches(contest),
+            call: s.mycall.clone(),
+            grid: s.mygrid.clone(),
+            ..ctx(true, false)
+        });
+        feed(&mut o);
+        !o.heard_tick(T0 + 60).is_empty() || o.begin_heard_upload(T0 + 60)
+    };
+    assert!(on(&|_| {}, false), "CONTROL: nothing forbids it");
+    assert!(!on(&|_| {}, true), "a contest or Field Day session");
+    assert!(!on(&|s| s.fd_active = true, false), "contest mode");
+    assert!(!on(&|s| s.unassisted_mode = true, false), "Unassisted");
+    assert!(!on(&|s| s.osn.consented = false, false), "no consent");
+    assert!(!on(&|s| s.osn.send_heard = false, false), "no heard yes");
+    assert!(!on(&|s| s.osn.take_part = false, false), "not taking part");
+    assert!(!on(&|s| s.mygrid = "EN5".into(), false), "no locator");
+    assert!(
+        !on(&|s| s.mycall = "W9XYZ1".into(), false),
+        "not an amateur callsign"
+    );
+}
+
+/// Switching off forgets what was held: nothing decoded while on is sent after it comes back.
+#[test]
+fn switching_off_forgets_what_was_held() {
+    let mut o = client(true, true);
+    feed(&mut o);
+    o.configure(ctx(true, false));
+    o.configure(Context {
+        switches: Switches {
+            take_part: true,
+            show_scores: false,
+            heard: true,
+        },
+        ..ctx(true, false)
+    });
+    assert!(o.heard_tick(T0 + 60).is_empty());
+}
+
+// ---- promise 2: records match the schema exactly ----
+
+/// The request schema, as the OSN repository publishes it (its `$id` names the file).
+const SCHEMA: &str = include_str!("../../tests/fixtures/osn/heard-request.schema.json");
+/// The schema's `src` today: the server takes only these two programs. OSN is being asked to take
+/// `Nexus` there; until it does, the tests check against a stand-in that takes it too.
+const SRC_TODAY: &str = "^(WSJT-X|JTDX)( [!-~]{1,20})?$";
+const SRC_STAND_IN: &str = "^(WSJT-X|JTDX|Nexus)( [!-~]{1,20})?$";
+
+fn schema(stand_in: bool) -> Value {
+    let text = if stand_in {
+        assert_eq!(
+            SCHEMA.matches(SRC_TODAY).count(),
+            1,
+            "the src pattern moved"
+        );
+        SCHEMA.replace(SRC_TODAY, SRC_STAND_IN)
+    } else {
+        SCHEMA.to_string()
+    };
+    serde_json::from_str(&text).unwrap()
+}
+
+/// `request` against the schema: the first thing wrong, if any.
+fn check(root: &Value, request: &Value) -> Result<(), String> {
+    validate(root, root, request, "")
+}
+
+/// A small JSON Schema (2020-12) reader, for exactly the keywords this schema uses. Any keyword it
+/// does not know fails the test rather than passing unread.
+fn validate(root: &Value, s: &Value, v: &Value, at: &str) -> Result<(), String> {
+    let s = s.as_object().expect("a schema is an object");
+    for (k, want) in s {
+        let fail = |why: String| Err(format!("{at}: {k}: {why}"));
+        match k.as_str() {
+            "$schema" | "$id" | "title" | "description" | "$defs" | "then" => {}
+            "$ref" => {
+                let path = want.as_str().unwrap().strip_prefix("#/").unwrap();
+                let target = path.split('/').fold(root, |n, p| &n[p]);
+                assert!(!target.is_null(), "no {path}");
+                validate(root, target, v, at)?;
+            }
+            "type" => {
+                let types: Vec<&str> = match want {
+                    Value::String(t) => vec![t.as_str()],
+                    Value::Array(a) => a.iter().map(|t| t.as_str().unwrap()).collect(),
+                    _ => panic!("type"),
+                };
+                if !types.iter().any(|t| type_is(t, v)) {
+                    return fail(format!("{v} is not {types:?}"));
+                }
+            }
+            "const" if v != want => return fail(format!("{v} is not {want}")),
+            "const" => {}
+            "enum" if !want.as_array().unwrap().contains(v) => {
+                return fail(format!("{v} not in {want}"))
+            }
+            "enum" => {}
+            "pattern" => {
+                if let Some(t) = v.as_str() {
+                    if !pattern(want.as_str().unwrap(), t) {
+                        return fail(format!("{t:?} does not match"));
+                    }
+                }
+            }
+            "minLength" | "maxLength" => {
+                if let Some(t) = v.as_str() {
+                    let n = t.chars().count() as u64;
+                    let limit = want.as_u64().unwrap();
+                    if (k == "minLength" && n < limit) || (k == "maxLength" && n > limit) {
+                        return fail(format!("{n} characters"));
+                    }
+                }
+            }
+            "minimum" | "maximum" => {
+                if let Some(n) = v.as_f64() {
+                    let limit = want.as_f64().unwrap();
+                    if (k == "minimum" && n < limit) || (k == "maximum" && n > limit) {
+                        return fail(format!("{n}"));
+                    }
+                }
+            }
+            "multipleOf" => {
+                if let Some(n) = v.as_f64() {
+                    let q = n / want.as_f64().unwrap();
+                    if (q - q.round()).abs() > 1e-9 {
+                        return fail(format!("{n}"));
+                    }
+                }
+            }
+            "minItems" | "maxItems" => {
+                if let Some(a) = v.as_array() {
+                    let limit = want.as_u64().unwrap() as usize;
+                    if (k == "minItems" && a.len() < limit) || (k == "maxItems" && a.len() > limit)
+                    {
+                        return fail(format!("{} items", a.len()));
+                    }
+                }
+            }
+            "items" => {
+                for (i, item) in v.as_array().into_iter().flatten().enumerate() {
+                    validate(root, want, item, &format!("{at}[{i}]"))?;
+                }
+            }
+            "required" => {
+                if let Some(o) = v.as_object() {
+                    for r in want.as_array().unwrap() {
+                        if !o.contains_key(r.as_str().unwrap()) {
+                            return fail(format!("{r} missing"));
+                        }
+                    }
+                }
+            }
+            "properties" => {
+                if let Some(o) = v.as_object() {
+                    for (name, sub) in want.as_object().unwrap() {
+                        if let Some(x) = o.get(name) {
+                            validate(root, sub, x, &format!("{at}.{name}"))?;
+                        }
+                    }
+                }
+            }
+            "additionalProperties" => {
+                assert_eq!(want, &Value::Bool(false));
+                if let Some(o) = v.as_object() {
+                    let known = s["properties"].as_object().unwrap();
+                    if let Some(extra) = o.keys().find(|x| !known.contains_key(*x)) {
+                        return fail(format!("{extra} is not allowed"));
+                    }
+                }
+            }
+            "oneOf" => {
+                let passing = want
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|sub| validate(root, sub, v, at).is_ok())
+                    .count();
+                if passing != 1 {
+                    return fail(format!("{passing} of oneOf passed"));
+                }
+            }
+            "if" => {
+                if validate(root, want, v, at).is_ok() {
+                    validate(root, &s["then"], v, at)?;
+                }
+            }
+            other => panic!("a keyword this reader does not know: {other}"),
+        }
+    }
+    Ok(())
+}
+
+fn type_is(t: &str, v: &Value) -> bool {
+    match t {
+        "object" => v.is_object(),
+        "array" => v.is_array(),
+        "string" => v.is_string(),
+        "boolean" => v.is_boolean(),
+        "null" => v.is_null(),
+        "number" => v.is_number(),
+        "integer" => v.is_i64() || v.is_u64() || v.as_f64().is_some_and(|f| f.fract() == 0.0),
+        _ => panic!("type {t}"),
+    }
+}
+
+/// The schema's patterns, each read by hand: any other pattern fails the test.
+fn pattern(p: &str, t: &str) -> bool {
+    let printable = |c: char| (' '..='~').contains(&c);
+    match p {
+        "^[ -~]+$" => !t.is_empty() && t.chars().all(printable),
+        "^[A-Ra-r]{2}\\d{2}$" => {
+            let b = t.as_bytes();
+            b.len() == 4
+                && b[..2].iter().all(|c| (b'A'..=b'R').contains(&c.to_ascii_uppercase()))
+                && b[2..].iter().all(u8::is_ascii_digit)
+        }
+        SRC_TODAY | SRC_STAND_IN => {
+            let names: &[&str] = if p == SRC_TODAY {
+                &["WSJT-X", "JTDX"]
+            } else {
+                &["WSJT-X", "JTDX", "Nexus"]
+            };
+            let (name, version) = t.split_once(' ').map_or((t, None), |(n, v)| (n, Some(v)));
+            names.contains(&name)
+                && version.is_none_or(|v| {
+                    (1..=20).contains(&v.len()) && v.chars().all(|c| ('!'..='~').contains(&c))
+                })
+        }
+        // The callsign: 3 to 11 of A-Z 0-9 /, with one part between slashes shaped as an amateur
+        // callsign: not two digits first, no run of six digits, a digit second, third or fourth,
+        // and a letter last.
+        "^(?=[A-Z0-9/]{3,11}$)(?:[A-Z0-9]*/)*(?![0-9]{2})(?![A-Z0-9]*[0-9]{6})[A-Z0-9]{1,3}[0-9][A-Z0-9]*[A-Z](?:/[A-Z0-9]*)*$" => {
+            (3..=11).contains(&t.len())
+                && t.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'/')
+                && t.split('/').any(|part| {
+                    let b = part.as_bytes();
+                    b.len() >= 3
+                        && !(b[0].is_ascii_digit() && b[1].is_ascii_digit())
+                        && !part
+                            .as_bytes()
+                            .windows(6)
+                            .any(|w| w.iter().all(u8::is_ascii_digit))
+                        && (1..=3).any(|i| i < b.len() - 1 && b[i].is_ascii_digit())
+                        && b[b.len() - 1].is_ascii_uppercase()
+                })
+        }
+        other => panic!("a pattern this reader does not know: {other}"),
+    }
+}
+
+/// Batches of every shape Nexus builds: FT8 with plain, a-priori and low-confidence decodes, an
+/// empty period and a transmitting one; FT4 on a half-second start; two bands at once.
+fn every_shape() -> Vec<HeardBatch> {
+    let mut b = builder();
+    let mut ap = dec("W9XYZ K1ABC -12", -18, -0.04, 800.0);
+    ap.nap = 2;
+    let mut lowq = dec("K1ABC W9XYZ R-05", -22, 1.26, 2100.4);
+    lowq.qual = 0.1;
+    b.decoded(
+        h(T0),
+        "20m",
+        DIAL,
+        "FT8",
+        &[dec("CQ K1ABC FN42", -10, 0.2, 1234.0), ap, lowq],
+    );
+    b.finished(h(T0), "20m", DIAL, "FT8");
+    b.finished(h(T0 + 15), "20m", DIAL, "FT8");
+    b.transmitted(h(T0 + 30), "20m", DIAL, "FT8");
+    // FT4: the period index 240_000_001 starts at T0 + 7.5 s.
+    let ft4 = 240_000_001 * 15;
+    b.decoded(
+        ft4,
+        "20m",
+        14_080_000,
+        "FT4",
+        &[dec("CQ DL1AAA JO62", 3, 0.0, 600.0)],
+    );
+    b.finished(ft4, "20m", 14_080_000, "FT4");
+    b.decoded(
+        h(T0),
+        "40m",
+        7_074_000,
+        "FT8",
+        &[dec("CQ JA1XYZ PM95", -24, -4.9, 2900.0)],
+    );
+    b.finished(h(T0), "40m", 7_074_000, "FT8");
+    b.tick(T0 + 60)
+}
+
+#[test]
+fn every_batch_built_matches_the_schema() {
+    let batches = every_shape();
+    assert_eq!(batches.len(), 3, "one batch per band, mode and dial");
+    let request = json!({ "batches": values(&batches) });
+    check(&schema(true), &request).unwrap();
+    // The bytes posted are the outbox lines; they read back as the same request.
+    let lines: Vec<String> = batches
+        .iter()
+        .map(|b| serde_json::to_string(b).unwrap())
+        .collect();
+    let posted: Value = serde_json::from_str(&body(&lines)).unwrap();
+    assert_eq!(posted, request);
+    // The FT4 period starts on the half second, as the schema wants.
+    let ft4 = batches.iter().find(|b| b.mode == "FT4").unwrap();
+    assert_eq!(
+        serde_json::to_value(ft4).unwrap()["slots"][0]["t"],
+        json!(1_800_000_007.5)
+    );
+}
+
+/// The reader is shown to refuse: the schema as it stands today refuses Nexus as `src` (OSN must
+/// change it first), and each kind of mistake is refused by the stand-in too.
+#[test]
+fn the_schema_reader_refuses_what_the_schema_refuses() {
+    let good = values(&every_shape());
+    let today = check(&schema(false), &json!({ "batches": good }));
+    assert!(
+        today.unwrap_err().contains("src"),
+        "today's schema takes WSJT-X or JTDX only"
+    );
+    let stand_in = schema(true);
+    let ft8 = good
+        .iter()
+        .find(|b| b["band"] == "20m" && b["mode"] == "FT8")
+        .unwrap();
+    let broken = |f: &dyn Fn(&mut Value)| {
+        let mut b = ft8.clone();
+        f(&mut b);
+        check(&stand_in, &json!({ "batches": [b] }))
+    };
+    assert!(broken(&|_| {}).is_ok(), "CONTROL");
+    let mistakes: [(&str, &dyn Fn(&mut Value)); 11] = [
+        ("tx with dec", &|b| b["slots"][2]["dec"] = json!([])),
+        ("dec false-marked", &|b| {
+            b["slots"][0]["dec"][0]["ap"] = json!(false)
+        }),
+        ("off the FT8 grid", &|b| b["slots"][0]["t"] = json!(T0 + 7)),
+        ("a dial outside its band", &|b| b["dial"] = json!(7_074_000)),
+        ("a six-character locator", &|b| b["me"] = json!("EN52wa")),
+        ("an unknown key", &|b| b["extra"] = json!(1)),
+        ("snr out of range", &|b| {
+            b["slots"][0]["dec"][0]["snr"] = json!(-41)
+        }),
+        ("a long message", &|b| {
+            b["slots"][0]["dec"][0]["msg"] = json!("X".repeat(41))
+        }),
+        ("tx false", &|b| b["slots"][1]["tx"] = json!(false)),
+        ("no slots", &|b| b["slots"] = json!([])),
+        ("not a callsign", &|b| b["call"] = json!("SWL")),
+    ];
+    for (what, f) in mistakes {
+        assert!(broken(f).is_err(), "{what} passed");
+    }
+}
+
+// ---- promise 3: an empty period and a transmitting period ----
+
+#[test]
+fn an_empty_period_and_a_transmitting_one_are_as_the_schema_says() {
+    let mut b = builder();
+    b.decoded(
+        h(T0),
+        "20m",
+        DIAL,
+        "FT8",
+        &[dec("CQ K1ABC FN42", -10, 0.24, 1234.4)],
+    );
+    b.finished(h(T0), "20m", DIAL, "FT8");
+    b.finished(h(T0 + 15), "20m", DIAL, "FT8");
+    // Transmitting, and the decoder also ran over the period: only that it transmitted is said.
+    b.transmitted(h(T0 + 30), "20m", DIAL, "FT8");
+    b.decoded(
+        h(T0 + 30),
+        "20m",
+        DIAL,
+        "FT8",
+        &[dec("W9XYZ K1ABC -10", 9, 0.0, 1500.0)],
+    );
+    b.finished(h(T0 + 30), "20m", DIAL, "FT8");
+    // Decoded from, but never decoded through (a band change cut it): unknown, so absent.
+    b.decoded(
+        h(T0 + 45),
+        "20m",
+        DIAL,
+        "FT8",
+        &[dec("CQ G4AAA IO91", -3, 0.1, 900.0)],
+    );
+    let out = values(&b.tick(T0 + 75));
+    assert_eq!(
+        out,
+        vec![json!({
+            "v": 1, "kind": "heard", "call": "W9XYZ", "me": "EN52", "app": APP, "src": SRC,
+            "band": "20m", "dial": DIAL, "mode": "FT8",
+            "slots": [
+                {"t": T0, "dec": [{"df": 1234, "snr": -10, "dt": 0.2, "msg": "CQ K1ABC FN42"}]},
+                {"t": T0 + 15, "dec": []},
+                {"t": T0 + 30, "tx": true},
+            ]
+        })]
+    );
+    // Each period goes once: later evidence about a sent one is not sent again.
+    b.decoded(
+        h(T0),
+        "20m",
+        DIAL,
+        "FT8",
+        &[dec("CQ JA1XYZ PM95", -20, 0.0, 300.0)],
+    );
+    b.finished(h(T0), "20m", DIAL, "FT8");
+    assert!(b.tick(T0 + 135).is_empty());
+}
+
+#[test]
+fn a_period_not_yet_ended_waits_and_batches_come_once_a_minute() {
+    let mut b = builder();
+    b.transmitted(h(T0), "20m", DIAL, "FT8");
+    assert!(b.tick(T0 + 14).is_empty(), "the over has not ended");
+    assert!(
+        b.tick(T0 + 15).is_empty(),
+        "a minute has not passed since the last tick"
+    );
+    assert_eq!(b.tick(T0 + 14 + SEND_EVERY_S).len(), 1);
+}
+
+#[test]
+fn unchecked_unfit_and_past_the_cap_are_left_out() {
+    let mut b = builder();
+    let mut unchecked = dec("W9XYZ K1ABC FN42", -20, 0.0, 700.0);
+    unchecked.unchecked = true;
+    let mut many: Vec<modes::Decode> = (0..160)
+        .map(|i| {
+            dec(
+                &format!("CQ K{i}AB FN42"),
+                -30 + (i % 50) as i32,
+                0.0,
+                200.0 + i as f32,
+            )
+        })
+        .collect();
+    many.push(unchecked);
+    many.push(dec("CQ TOOFAR", 0, 0.0, 6500.0));
+    many.push(dec("", 0, 0.0, 500.0));
+    b.decoded(h(T0), "20m", DIAL, "FT8", &many);
+    b.finished(h(T0), "20m", DIAL, "FT8");
+    let out = values(&b.tick(T0 + 60));
+    let got = out[0]["slots"][0]["dec"].as_array().unwrap();
+    assert_eq!(got.len(), MAX_DECODES);
+    // The ten weakest: the four at -30 dB, the four at -29, two of the four at -28.
+    assert!(
+        got.iter().all(|d| d["snr"].as_i64().unwrap() >= -28),
+        "the weakest went"
+    );
+    assert_eq!(got.iter().filter(|d| d["snr"] == -28).count(), 2);
+    assert!(
+        !out[0].to_string().contains("W9XYZ K1ABC"),
+        "never an unchecked decode"
+    );
+    assert_eq!(b.unfit(), 2);
+}
+
+#[test]
+fn only_ft8_and_ft4_on_a_band_the_server_names() {
+    let mut b = builder();
+    for (band, dial, mode) in [
+        ("20m", DIAL, "JS8"),
+        ("630m", 474_200, "FT8"),
+        ("20m", 7_074_000, "FT8"),
+        ("", DIAL, "FT8"),
+    ] {
+        b.decoded(
+            h(T0),
+            band,
+            dial,
+            mode,
+            &[dec("CQ K1ABC FN42", -10, 0.0, 1000.0)],
+        );
+        b.finished(h(T0), band, dial, mode);
+    }
+    assert!(b.tick(T0 + 60).is_empty());
+}
+
+// ---- promise 4: its own outbox, bounded, surviving a restart, and the reply rules ----
+
+fn heard_line(t: u64) -> String {
+    format!(
+        r#"{{"v":1,"kind":"heard","call":"W9XYZ","me":"EN52","app":"{APP}","src":"{SRC}","band":"20m","dial":{DIAL},"mode":"FT8","slots":[{{"t":{t},"dec":[]}}]}}"#
+    )
+}
+
+#[test]
+fn its_own_file_never_the_outcome_outbox() {
+    let d = dir("own");
+    let outcomes = crate::osn_outbox::Outbox::new(&d);
+    outcomes
+        .append(&["{\"kind\":\"call\"}".to_string()])
+        .unwrap();
+    let heard = HeardOutbox::new(&d);
+    heard.append(&[heard_line(T0)]).unwrap();
+    assert_ne!(FILE_NAME, crate::osn_outbox::FILE_NAME);
+    assert_eq!(outcomes.contents(), "{\"kind\":\"call\"}\n", "untouched");
+    assert_eq!(heard.contents(), format!("{}\n", heard_line(T0)));
+    let m = Mutex::new(client(true, true));
+    let mock = Mock::answering(vec![crate::osn::tests::ok(
+        r#"{"accepted":1,"refused":[]}"#,
+    )]);
+    heard_upload_pass(&m, &heard, &mock, "http://mock", || T0 + 60);
+    assert_eq!(mock.asked.borrow()[0].0, "http://mock/v0/heard");
+    assert_eq!(
+        outcomes.contents(),
+        "{\"kind\":\"call\"}\n",
+        "still untouched"
+    );
+}
+
+#[test]
+fn at_most_2000_batches_the_oldest_dropped_and_old_ones_pruned() {
+    let o = HeardOutbox::new(&dir("cap"));
+    let lines: Vec<String> = (0..2010).map(|i| heard_line(T0 + 15 * i)).collect();
+    o.append(&lines[..1999]).unwrap();
+    o.append(&lines[1999..]).unwrap();
+    let text = o.contents();
+    assert_eq!(text.lines().count(), MAX_BATCHES);
+    assert_eq!(text.lines().next(), Some(lines[10].as_str()));
+    let o = HeardOutbox::new(&dir("prune"));
+    o.append(&[lines[10].clone(), "not json".to_string(), lines[11].clone()])
+        .unwrap();
+    let now = T0 + 15 * 10 + MAX_AGE_S;
+    o.prune(now).unwrap();
+    let kept = o.contents();
+    assert_eq!(
+        kept.lines().next(),
+        Some(lines[10].as_str()),
+        "on the edge: kept"
+    );
+    o.prune(now + 1).unwrap();
+    assert_eq!(
+        o.contents().lines().next(),
+        Some(lines[11].as_str()),
+        "past it: gone"
+    );
+    assert!(!o.contents().contains("not json"));
+}
+
+#[test]
+fn it_survives_a_restart() {
+    let d = dir("restart");
+    HeardOutbox::new(&d)
+        .append(&[heard_line(T0), heard_line(T0 + 15)])
+        .unwrap();
+    let again = HeardOutbox::new(&d);
+    let m = Mutex::new(client(true, true));
+    let mock = Mock::answering(vec![crate::osn::tests::ok(
+        r#"{"accepted":2,"refused":[]}"#,
+    )]);
+    heard_upload_pass(&m, &again, &mock, "http://mock", || T0 + 60);
+    assert_eq!(
+        mock.asked.borrow()[0].1,
+        body(&[heard_line(T0), heard_line(T0 + 15)])
+    );
+    assert!(again.is_empty());
+}
+
+fn reply(status: u16, body: &str, retry_after: Option<u64>) -> Result<Reply, String> {
+    Ok(Reply {
+        status,
+        body: body.into(),
+        retry_after,
+    })
+}
+
+#[test]
+fn every_row_of_the_reply_table() {
+    let lines = [heard_line(T0), heard_line(T0 + 15)];
+    for (answer, removed) in [
+        (
+            reply(
+                200,
+                r#"{"accepted":1,"refused":[{"i":1,"why":"dial: no"}]}"#,
+                None,
+            ),
+            true,
+        ),
+        (reply(400, r#"{"why":"not JSON"}"#, None), true),
+        (reply(413, "", None), true),
+        (reply(500, "", None), false),
+        (reply(503, r#"{"why":"not collecting"}"#, None), false),
+        (reply(404, "", None), false),
+        (reply(422, "", None), false),
+        (reply(429, "", Some(60)), false),
+        (Err("connection refused".to_string()), false),
+    ] {
+        let o = HeardOutbox::new(&dir("table"));
+        o.append(&lines).unwrap();
+        let what = format!("{answer:?}");
+        let m = Mutex::new(client(true, true));
+        let mock = Mock::answering(vec![answer]);
+        heard_upload_pass(&m, &o, &mock, "http://mock", || T0 + 60);
+        assert_eq!(mock.asked.borrow().len(), 1, "{what}");
+        assert_eq!(o.is_empty(), removed, "{what}");
+        if !removed {
+            assert_eq!(
+                o.contents().lines().count(),
+                2,
+                "{what}: the whole batch kept"
+            );
+        }
+    }
+}
+
+/// A 429 keeps only the batches it held back for a limit and sends nothing before its
+/// `Retry-After`; a failure waits five minutes; a success a minute.
+#[test]
+fn a_429_holds_and_a_failure_waits() {
+    let o = HeardOutbox::new(&dir("429"));
+    o.append(&[heard_line(T0), heard_line(T0 + 15), heard_line(T0 + 30)])
+        .unwrap();
+    let m = Mutex::new(client(true, true));
+    let limited =
+        r#"{"accepted":1,"refused":[{"i":1,"why":"limit: 90 an hour"},{"i":2,"why":"dial: no"}]}"#;
+    let mock = Mock::answering(vec![
+        reply(429, limited, Some(1200)),
+        Err("timed out".into()),
+        crate::osn::tests::ok(r#"{"accepted":1,"refused":[]}"#),
+    ]);
+    let start = T0 + 60;
+    for now in start..start + 1200 {
+        heard_upload_pass(&m, &o, &mock, "http://mock", || now);
+    }
+    assert_eq!(mock.asked.borrow().len(), 1, "held for the Retry-After");
+    assert_eq!(
+        o.contents(),
+        format!("{}\n", heard_line(T0 + 15)),
+        "only the limited one kept"
+    );
+    heard_upload_pass(&m, &o, &mock, "http://mock", || start + 1200);
+    assert_eq!(mock.asked.borrow().len(), 2, "sent again once it passed");
+    for now in start + 1200..start + 1200 + UPLOAD_EVERY {
+        heard_upload_pass(&m, &o, &mock, "http://mock", || now);
+    }
+    assert_eq!(mock.asked.borrow().len(), 2, "no reply: five minutes");
+    heard_upload_pass(&m, &o, &mock, "http://mock", || start + 1200 + UPLOAD_EVERY);
+    assert_eq!(mock.asked.borrow().len(), 3);
+    assert!(o.is_empty());
+    // Switching off does not shorten a 429's hold.
+    let mut c = client(true, true);
+    c.heard_upload_done(
+        T0,
+        &Sent::Kept {
+            status: 429,
+            retry_after: Some(900),
+        },
+    );
+    c.configure(ctx(true, false));
+    c.configure(Context {
+        switches: Switches {
+            take_part: true,
+            show_scores: false,
+            heard: true,
+        },
+        ..ctx(true, false)
+    });
+    assert!(!c.begin_heard_upload(T0 + 899));
+    assert!(c.begin_heard_upload(T0 + 900));
+}
+const UPLOAD_EVERY: u64 = crate::osn::UPLOAD_EVERY_S;
+
+#[test]
+fn fifteen_batches_a_request_under_the_body_cap() {
+    let o = HeardOutbox::new(&dir("per"));
+    let lines: Vec<String> = (0..20).map(|i| heard_line(T0 + 15 * i)).collect();
+    o.append(&lines).unwrap();
+    assert_eq!(o.batch(), lines[..PER_REQUEST].to_vec());
+    let big = |t: u64| {
+        heard_line(t).replace(
+            "\"dec\":[]",
+            &format!("\"dec\":[],\"pad\":\"{}\"", "x".repeat(25_000)),
+        )
+    };
+    let o = HeardOutbox::new(&dir("body"));
+    o.append(&[big(T0), big(T0 + 15), big(T0 + 30)]).unwrap();
+    assert_eq!(o.batch().len(), 2, "under {MAX_BODY} bytes");
+}
+
+// ---- promise 5: nothing waits for it ----
+
+/// The hooks only copy into memory: with sending on, a fold of a full period of decodes into the
+/// client takes no file and no request. A server that never answers holds no lock the hooks need
+/// (the shell's test with the real HTTP client shows the same with its 20 s limit).
+#[test]
+fn the_hooks_never_wait_for_a_post() {
+    struct Hangs(std::sync::mpsc::Receiver<()>);
+    impl Poster for Hangs {
+        fn post_json(&self, _: &str, _: &str) -> Result<Reply, String> {
+            let _ = self.0.recv_timeout(std::time::Duration::from_secs(10));
+            Err("timed out".into())
+        }
+    }
+    let o = HeardOutbox::new(&dir("hang"));
+    o.append(&[heard_line(T0)]).unwrap();
+    let m = std::sync::Arc::new(Mutex::new(client(true, true)));
+    let (release, wait) = std::sync::mpsc::channel();
+    let worker = {
+        let m = m.clone();
+        std::thread::spawn(move || {
+            heard_upload_pass(&m, &o, &Hangs(wait), "http://mock", || T0 + 60)
+        })
+    };
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    let decodes: Vec<modes::Decode> = (0..150)
+        .map(|i| dec(&format!("CQ K{i}AB FN42"), -10, 0.0, 200.0 + i as f32))
+        .collect();
+    lock(&m).on_heard(h(T0 + 60), "20m", DIAL, "FT8", &decodes);
+    lock(&m).on_heard_done(h(T0 + 60), "20m", DIAL, "FT8");
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(100),
+        "the hooks waited"
+    );
+    assert!(
+        !lock(&m).begin_heard_upload(T0 + 200),
+        "one post in flight at most"
+    );
+    release.send(()).unwrap();
+    worker.join().unwrap();
+}

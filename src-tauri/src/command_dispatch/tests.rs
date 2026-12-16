@@ -1475,6 +1475,7 @@ fn a_save_from_afar_keeps_the_shacks_osn_switches() {
                 take_part: shack_take,
                 show_scores: shack_show,
                 consented: shack_take,
+                send_heard: shack_take,
             },
             ..Default::default()
         };
@@ -1483,6 +1484,9 @@ fn a_save_from_afar_keeps_the_shacks_osn_switches() {
                 take_part,
                 show_scores,
                 consented: !shack_take,
+                // Sending what the radio decodes is the shack's yes too: a save from afar can
+                // neither turn it on nor off.
+                send_heard: !shack_take,
             };
             let mut save = shack.clone();
             save.osn = asked;

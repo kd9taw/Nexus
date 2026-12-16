@@ -94,6 +94,7 @@ fn play(case: &Value) -> Result<(), String> {
         switches: Switches {
             take_part: true,
             show_scores: true,
+            heard: false,
         },
         call: text(me, "call").to_string(),
         grid: text(me, "locator").to_string(),

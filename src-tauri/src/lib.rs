@@ -75917,6 +75917,7 @@ mod tests {
         let on = tempo_app::osn::Switches {
             take_part: true,
             show_scores: true,
+            heard: false,
         };
         let off = tempo_app::osn::Switches::default();
         let both = |switch: bool, saved: Option<bool>| {
