@@ -113,3 +113,39 @@ fn remote_filter_refuses_unavailable_changed_and_out_of_native_range_widths() {
     s.engine.observe_rig_passband(Some(2400));
     assert!(queue(&mut s, 2400, 2300).is_err());
 }
+
+/// A Remote width is never queued while the radio reports a DATA mode (DATA pressed on the
+/// radio while Nexus is on Phone or CW) or while Nexus commands one (the CW screen's soundcard
+/// keyer runs the radio in PKTUSB): that filter is the one FT8 decodes through. The same rule
+/// as the radio loop's own width path. USB and CW are the controls.
+#[test]
+fn remote_filter_refuses_a_width_while_a_data_mode_is_reported_or_commanded() {
+    for (mode, soundcard, reported, refused) in [
+        (OperatingMode::Phone, false, "PKTUSB", true),
+        (OperatingMode::Phone, false, "DATA-U", true),
+        (OperatingMode::Phone, false, "USB", false),
+        (OperatingMode::Cw, false, "PKTUSB", true),
+        // The soundcard keyer commands PKTUSB, even while the radio still reads CW.
+        (OperatingMode::Cw, true, "CW", true),
+        (OperatingMode::Cw, false, "CW", false),
+    ] {
+        let mut s = Station::new(mode);
+        if soundcard {
+            s.engine.set_cw_keyer("soundcard", 600.0);
+        }
+        s.sample(14_074_000, reported);
+        s.engine.observe_rig_passband(Some(2400));
+        let queued = queue(&mut s, 2400, 500);
+        let case = format!("{mode:?} soundcard={soundcard} radio={reported}");
+        if refused {
+            assert!(
+                matches!(queued, Err(Reason::UnsupportedAction)),
+                "{case}: {:?}",
+                queued.map(|_| ())
+            );
+            assert!(s.engine.take_remote_radio().is_none(), "{case}");
+        } else {
+            assert!(queued.is_ok(), "{case}: {:?}", queued.map(|_| ()));
+        }
+    }
+}

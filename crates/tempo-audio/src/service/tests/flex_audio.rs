@@ -655,28 +655,31 @@ fn times_sent(s: &FlexScene, text: &str) -> usize {
     s.log().iter().filter(|(_, e)| command(e, text)).count()
 }
 
-/// ⭐ A WIDTH THE FLEX DOES NOT ANSWER IS SENT THREE TIMES, THEN GIVEN UP, AS A DIAL IS. The radio
-/// answers everything but the filter. The width goes out three times, the request is dropped, and
-/// the operator is told the radio did not answer and keeps its 3 kHz DATA filter. It went out once
-/// and was dropped without a word: the client answered the silence as a refusal.
+/// ⛔ NO WIDTH GOES TO A FLEX IN A DATA MODE. The simulated FLEX-6400 sits in DIGU (PKTUSB), the
+/// filter FT8 decodes through: a width asked for there is not sent, the request is dropped, not
+/// re-queued, and nothing more goes out. This test used to drive the three-tries give-up of a
+/// width the Flex does not answer, in DIGU; the simulator reports no mode change, so that scene
+/// has no mode left in which a width is written. The give-up's count and words are held by the
+/// Hamlib and native tests (`filter_width.rs`), and the Flex client's "no reply, not refused" by
+/// the mode and dial tests above and below, which go through the same request path.
 #[test]
-fn a_width_the_flex_does_not_answer_is_sent_three_times_then_given_up() {
+fn no_width_goes_to_a_flex_in_a_data_mode() {
     let mut s = flex_not_answering("filt 0 0 2400");
     s.engine.lock().unwrap().request_filter_width(2400);
     let deadline = Instant::now() + Duration::from_secs(10);
     while s.engine.lock().unwrap().passband_request_pending() && Instant::now() < deadline {
         s.run(100);
     }
-    s.run(1_500); // nothing more goes out after the give-up
+    s.run(1_500);
     let pending = s.engine.lock().unwrap().passband_request_pending();
+    let filts = s
+        .log()
+        .iter()
+        .filter(|(_, e)| format!("{e:?}").contains("filt "))
+        .count();
     assert_eq!(
-        (times_sent(&s, "filt 0 0 2400"), pending, cat_status(&s).1),
-        (
-            3,
-            false,
-            "2400 Hz filter width not sent — no reply from the rig after 3 tries; still 3000 Hz"
-                .to_string(),
-        )
+        (times_sent(&s, "filt 0 0 2400"), filts, pending),
+        (0, 0, false)
     );
 }
 
