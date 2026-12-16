@@ -80,7 +80,11 @@ impl Http {
 
 impl Getter for Http {
     fn get(&self, url: &str) -> Result<Reply, String> {
-        let resp = self.client()?.get(url).send().map_err(|e| e.to_string())?;
+        // The limit set on the request, not only on the client: the client's starts afresh at each
+        // read of the body, so a server that trickles its reply would hold the request for as long
+        // as it liked. The request's own counts from the start to the last byte.
+        let request = self.client()?.get(url).timeout(self.limit);
+        let resp = request.send().map_err(|e| e.to_string())?;
         let status = resp.status().as_u16();
         let retry_after = resp
             .headers()
