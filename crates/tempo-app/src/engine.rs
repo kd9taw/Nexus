@@ -37346,6 +37346,7 @@ contact yourself."
         // only). It counts as sent from this point: a later PTT refusal, a dropped late key or Stop
         // TX can mean it never aired. Nothing about the over changes.
         if let (Some(osn), TxWaveform::Native { text, .. }) = (&self.osn, &plan.waveform) {
+            let over = self.osn_heard_over(text);
             let mut osn = crate::osn::lock(osn);
             osn.on_keyed(
                 crate::alltxt::period_start_unix(plan.slot, self.active_slot_secs()),
@@ -37353,13 +37354,16 @@ contact yourself."
                 &self.settings.band,
                 self.app.tier().label(),
             );
-            let (halves, dial) = self.osn_period();
-            osn.on_heard_tx(
-                plan.slot * halves,
-                &self.settings.band,
-                dial,
-                self.app.tier().label(),
-            );
+            if let Some(over) = over {
+                let (halves, dial) = self.osn_period();
+                osn.on_heard_tx(
+                    plan.slot * halves,
+                    &self.settings.band,
+                    dial,
+                    self.app.tier().label(),
+                    over,
+                );
+            }
         }
         self.tx_message = wsjtx_msgsent(plan.tier, &plan.waveform);
         vec![wave]
@@ -38194,8 +38198,8 @@ contact yourself."
                 };
                 let n = self.fold_decodes(Some(&frame), decodes, slot, continues);
                 // The full pass of the period is folded: the trial may now say what it held,
-                // nothing included.
-                if let Some(osn) = &self.osn {
+                // nothing included. Only Nexus's own decoder's (`osn_heard_decoder`).
+                if let Some(osn) = self.osn.as_ref().filter(|_| self.osn_heard_decoder()) {
                     let (halves, dial) = self.osn_period();
                     crate::osn::lock(osn).on_heard_done(
                         slot.saturating_sub(1) * halves,
@@ -38610,6 +38614,32 @@ contact yourself."
         self.fold_decodes(Some(frame), decodes, slot, false)
     }
 
+    /// Whether the decodes are Nexus's own, the decoder every heard batch names (`src`). Decodes a
+    /// WSJT-X or JTDX beside it sends over UDP are that program's: while they are the source,
+    /// the heard record is told nothing, its overs included.
+    fn osn_heard_decoder(&self) -> bool {
+        self.source_kind == SourceKind::Native
+    }
+
+    /// What the heard record is told of an over handed to the radio with `text`, or `None` while
+    /// it is told nothing ([`Self::osn_heard_decoder`]). The audio offset is the TX offset as the
+    /// operator set it, not the tone Split Operation moves it to. The power is the level the radio
+    /// last reported as set, as watts of the active radio's rating, else Settings ▸ Station
+    /// power; a reading under the radio's own declared floor is no reading.
+    fn osn_heard_over(&self, text: &str) -> Option<crate::osn_heard::TxFacts> {
+        self.osn_heard_decoder().then(|| crate::osn_heard::TxFacts {
+            msg: Some(text.to_string()),
+            df: Some(self.tx_offset_hz),
+            power: crate::osn_heard::TxPower::of_station(
+                self.rig_rf_power
+                    .filter(|_| !self.rig_rf_power_is_below_its_own_floor())
+                    .map(|l| if l <= ZERO_RF_POWER { 0.0 } else { l }),
+                self.active_rated_watts(),
+                self.settings.station_power_w,
+            ),
+        })
+    }
+
     /// The active mode's period in half seconds and the dial in Hz, as the trial's heard record
     /// stamps a period: a period index times the first is its start in half seconds since 1970.
     fn osn_period(&self) -> (u64, u64) {
@@ -38772,14 +38802,16 @@ contact yourself."
                 osn.on_decoded(t, &d.message, d.snr, &self.settings.band, mode);
             }
             // The same period, to the half second, for what the radio decoded: copied, no I/O.
-            let (halves, dial) = self.osn_period();
-            osn.on_heard(
-                slot.saturating_sub(1) * halves,
-                &self.settings.band,
-                dial,
-                mode,
-                &decodes,
-            );
+            if self.osn_heard_decoder() {
+                let (halves, dial) = self.osn_period();
+                osn.on_heard(
+                    slot.saturating_sub(1) * halves,
+                    &self.settings.band,
+                    dial,
+                    mode,
+                    &decodes,
+                );
+            }
         }
         // JS8: parse the typed words behind these rows into the message layer (activity
         // rows, heard table, inbox). Text consumers above already had their turn.

@@ -12,14 +12,20 @@
 //!   kept in memory and nothing is posted ([`crate::osn::Osn::configure`]).
 //! - **A period is claimed only with evidence.** A listening period goes once the decoder's full
 //!   pass of it was folded ([`HeardBuilder::finished`]): `dec` holds what it decoded, an empty
-//!   list when it found nothing. A period the operator transmitted in goes as `tx: true`, and
-//!   nothing of what was sent. A period the decoder never finished (a band or mode change cut it)
-//!   is left out, which the format reads as unknown.
+//!   list when it found nothing. A period the operator transmitted in goes as `tx: true`, with
+//!   what Nexus knows of the over ([`tx_slot`]): its audio offset as the operator set it, the
+//!   power it went out at and where that figure came from, and the message itself only once the
+//!   OSN owner has said it may go ([`SEND_TRANSMITTED_MESSAGE`]). A period the decoder never
+//!   finished (a band or mode change cut it) is left out, which the format reads as unknown.
+//! - **Only what Nexus decoded.** Decodes a WSJT-X or JTDX beside it sends over UDP are that
+//!   program's, and every batch names Nexus as the decoder: the engine tells nothing while its
+//!   decodes come from another program.
 //! - **Only what an error check accepted.** A decode no error check accepted
 //!   ([`modes::Decode::unchecked`]) is never reported automatically anywhere in Nexus, and is left
-//!   out here too. A decode outside a range the server checks is left out and counted; the period
+//!   out here too. `ap` and `lowq` are WSJT-X's own marks: `lowq` only where WSJT-X prints its `?`,
+//!   on a decode made with a-priori information whose quality is under 0.17. A decode outside a range the server checks is left out and counted; the period
 //!   still counts as decoded. Past [`MAX_DECODES`] in one period the weakest are left out: the
-//!   server refuses a whole batch over it.
+//!   server refuses a whole batch over it (it would take the first 150; the strongest are kept).
 //! - **Its own outbox.** `osn-heard.jsonl` beside the outcome outbox, never in it: at a batch a
 //!   minute it would push the outcome records out. At most [`MAX_BATCHES`] lines (the oldest go
 //!   first), none older than [`MAX_AGE_S`], posted [`PER_REQUEST`] at a time under [`MAX_BODY`]
@@ -58,6 +64,15 @@ pub const AHEAD_S: u64 = 600;
 const KEEP_S: u64 = 600;
 /// A period with decodes whose full pass was never folded is forgotten this long after it began.
 const HOLD_S: u64 = 300;
+
+/// Whether a transmitting period says the message that went out (`msg`). **Off until the OSN
+/// owner decides:** an over may carry a six-character locator (free text, or a VHF contest
+/// exchange) where everything else the trial sends holds four. The rest of what is known of the
+/// over (its audio offset and power) goes either way.
+pub const SEND_TRANSMITTED_MESSAGE: bool = false;
+
+/// The power the server takes on a transmitting period, watts.
+const POWER_W: std::ops::RangeInclusive<f64> = 0.01..=2000.0;
 
 /// The outbox, in the data folder beside the outcome outbox.
 pub const FILE_NAME: &str = "osn-heard.jsonl";
@@ -128,7 +143,7 @@ pub struct HeardDecode {
     /// Decoded with a-priori information (the decode list's `a` mark).
     #[serde(skip_serializing_if = "is_false")]
     pub ap: bool,
-    /// Low confidence (the decode list's `?` mark).
+    /// Low confidence, as WSJT-X marks it with `?`.
     #[serde(skip_serializing_if = "is_false")]
     pub lowq: bool,
 }
@@ -159,8 +174,9 @@ impl HeardDecode {
             dt: d.dt,
             msg: msg.to_string(),
             ap: d.nap > 0,
-            // The decode list's own rule for its `?` mark.
-            lowq: d.qual < 0.17,
+            // WSJT-X's `?`: set only on a decode made with a-priori information, quality under
+            // 0.17 (WSJT-X 3.0.2 `lib/decoder.f90`, inside `if(nap.ne.0)`).
+            lowq: d.nap > 0 && d.qual < 0.17,
         };
         (d.freq >= 0.0
             && h.df <= 6000
@@ -189,9 +205,106 @@ pub struct HeardSlot {
     /// What was decoded; empty: listening, and nothing heard. Absent on a transmitting period.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dec: Option<Vec<HeardDecode>>,
-    /// The operator was transmitting in the period. Nothing of what was sent is kept.
+    /// The operator was transmitting in the period.
     #[serde(skip_serializing_if = "is_false")]
     pub tx: bool,
+    /// The one message transmitted, as Nexus printed it: only with `tx`, and only while
+    /// [`SEND_TRANSMITTED_MESSAGE`] lets it go.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub msg: Option<String>,
+    /// The over's audio offset, Hz, as the operator set it: only with `tx`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub df: Option<u32>,
+    /// The power the over went out at, watts: only with `tx`, and always with `power_src`.
+    #[serde(rename = "powerW", skip_serializing_if = "Option::is_none")]
+    pub power_w: Option<f64>,
+    #[serde(rename = "powerSrc", skip_serializing_if = "Option::is_none")]
+    pub power_src: Option<PowerSrc>,
+}
+
+/// Where a transmitting period's power figure came from.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PowerSrc {
+    /// The level the radio reports it is set to (read over CAT) as watts of its rated output:
+    /// neither a measured output nor counting an amplifier.
+    Radio,
+    /// Settings ▸ Station power, the figure the operator typed.
+    Typed,
+}
+
+/// The power an over went out at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TxPower {
+    pub watts: f64,
+    pub src: PowerSrc,
+}
+
+impl TxPower {
+    /// The power from what Nexus holds as an over is handed to the radio: `radio_level`, the level
+    /// the radio last reported it is set to (0 to 1 of its output; `None` when it reports none),
+    /// `rated_w`, the radio's rated output, and `typed_w`, Settings ▸ Station power. The radio's
+    /// figure first; the typed one only when the radio reports nothing. A radio that reports zero
+    /// gives no figure at all: what it put on the air is not known.
+    pub fn of_station(
+        radio_level: Option<f32>,
+        rated_w: u32,
+        typed_w: Option<f64>,
+    ) -> Option<Self> {
+        match radio_level.filter(|l| l.is_finite()) {
+            Some(l) if l <= 0.0 => None,
+            Some(l) => Some(TxPower {
+                watts: (f64::from(l) * f64::from(rated_w) * 100.0).round() / 100.0,
+                src: PowerSrc::Radio,
+            }),
+            None => typed_w.map(|watts| TxPower {
+                watts,
+                src: PowerSrc::Typed,
+            }),
+        }
+    }
+}
+
+/// What Nexus knows of one over it handed to the radio; each `None` where it does not.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TxFacts {
+    /// The message, as Nexus printed it.
+    pub msg: Option<String>,
+    /// The audio offset as the operator set it, Hz: never the tone Split Operation moved it to.
+    pub df: Option<f32>,
+    pub power: Option<TxPower>,
+}
+
+/// The transmitting period that starts at `t_half`, from every over handed to the radio in it:
+/// `tx: true`, and what is known of the over, each field left out where it is not known or the
+/// server would refuse it. More than one message in the period: no `msg` and no `df`. Overs at
+/// different powers: no power. `msg` only when `send_msg` ([`SEND_TRANSMITTED_MESSAGE`]).
+pub fn tx_slot(t_half: u64, overs: &[TxFacts], send_msg: bool) -> HeardSlot {
+    let first = overs.first().cloned().unwrap_or_default();
+    let one_message = overs.iter().all(|o| o.msg == first.msg && o.df == first.df);
+    let one_power = overs.iter().all(|o| o.power == first.power);
+    let msg = first.msg.map(|m| m.trim().to_string()).filter(|m| {
+        send_msg
+            && one_message
+            && (1..=40).contains(&m.len())
+            && m.bytes().all(|b| (0x20..=0x7e).contains(&b))
+    });
+    let df = first
+        .df
+        .filter(|f| one_message && f.is_finite() && (0.0..=6000.0).contains(&f.round()))
+        .map(|f| f.round() as u32);
+    let power = first
+        .power
+        .filter(|p| one_power && p.watts.is_finite() && POWER_W.contains(&p.watts));
+    HeardSlot {
+        t_half,
+        dec: None,
+        tx: true,
+        msg,
+        df,
+        power_w: power.map(|p| p.watts),
+        power_src: power.map(|p| p.src),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -217,7 +330,8 @@ type Key = (&'static str, &'static str, u64);
 #[derive(Default)]
 struct Slot {
     dec: Vec<HeardDecode>,
-    tx: bool,
+    /// Each different over handed to the radio in the period; empty: not transmitting.
+    tx: Vec<TxFacts>,
     /// The decoder's full pass of the period was folded.
     done: bool,
     sent: bool,
@@ -296,10 +410,19 @@ impl HeardBuilder {
         }
     }
 
-    /// The operator transmitted in the period that starts at `t_half`.
-    pub fn transmitted(&mut self, t_half: u64, band: &str, dial_hz: u64, mode: &str) {
+    /// The operator transmitted `over` in the period that starts at `t_half`.
+    pub fn transmitted(
+        &mut self,
+        t_half: u64,
+        band: &str,
+        dial_hz: u64,
+        mode: &str,
+        over: TxFacts,
+    ) {
         if let Some(slot) = self.slot(t_half, band, dial_hz, mode) {
-            slot.tx = true;
+            if !slot.tx.contains(&over) {
+                slot.tx.push(over);
+            }
         }
     }
 
@@ -324,14 +447,21 @@ impl HeardBuilder {
             let mut due = Vec::new();
             for (&h, s) in slots
                 .iter_mut()
-                .filter(|(&h, s)| !s.sent && (s.done || s.tx) && h + period <= 2 * now)
+                .filter(|(&h, s)| !s.sent && (s.done || !s.tx.is_empty()) && h + period <= 2 * now)
             {
                 s.sent = true;
-                let dec = (!s.tx).then(|| strongest(std::mem::take(&mut s.dec)));
-                due.push(HeardSlot {
-                    t_half: h,
-                    dec,
-                    tx: s.tx,
+                due.push(if s.tx.is_empty() {
+                    HeardSlot {
+                        t_half: h,
+                        dec: Some(strongest(std::mem::take(&mut s.dec))),
+                        tx: false,
+                        msg: None,
+                        df: None,
+                        power_w: None,
+                        power_src: None,
+                    }
+                } else {
+                    tx_slot(h, &s.tx, SEND_TRANSMITTED_MESSAGE)
                 });
             }
             slots.retain(|&h, s| {
@@ -339,7 +469,7 @@ impl HeardBuilder {
                 if s.sent {
                     age < 2 * KEEP_S
                 } else {
-                    age < 2 * HOLD_S || s.done || s.tx
+                    age < 2 * HOLD_S || s.done || !s.tx.is_empty()
                 }
             });
             for batch in due.chunks(MAX_SLOTS) {

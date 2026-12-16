@@ -905,10 +905,17 @@ impl Osn {
         }
     }
 
-    /// An over was handed to the radio for the period that starts at `t_half`.
-    pub fn on_heard_tx(&mut self, t_half: u64, band: &str, dial_hz: u64, mode: &str) {
+    /// `over` was handed to the radio for the period that starts at `t_half`.
+    pub fn on_heard_tx(
+        &mut self,
+        t_half: u64,
+        band: &str,
+        dial_hz: u64,
+        mode: &str,
+        over: crate::osn_heard::TxFacts,
+    ) {
         if let Some((b, _)) = self.heard_builder.as_mut() {
-            b.transmitted(t_half, band, dial_hz, mode);
+            b.transmitted(t_half, band, dial_hz, mode, over);
         }
     }
 

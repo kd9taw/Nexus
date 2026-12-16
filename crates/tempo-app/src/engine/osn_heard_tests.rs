@@ -152,6 +152,93 @@ fn a_period_cut_by_a_band_change_is_left_out() {
     assert!(batches(&osn, T0 + 120).is_empty());
 }
 
+/// Decodes a WSJT-X or JTDX running beside Nexus sends over UDP are that program's, not Nexus's,
+/// and every batch names Nexus as the program that decoded it: they are not told.
+#[test]
+fn a_companion_programs_decodes_are_not_told() {
+    let (mut e, osn) = station(true);
+    e.settings.companion_addr = "127.0.0.1:0".into();
+    e.set_source(SourceKind::Companion).unwrap();
+    let full = result(&e, vec![decode(A, -5, 1500.0)], DecodePass::Boundary, SLOT);
+    e.apply_decode_result(full);
+    key_a_cq(&mut e);
+    assert!(
+        batches(&osn, T0 + 120).is_empty(),
+        "a companion's decodes, or an over"
+    );
+    // CONTROL: back on Nexus's own decoder, the next period is told.
+    e.set_source(SourceKind::Native).unwrap();
+    let full = result(
+        &e,
+        vec![decode(B, -5, 900.0)],
+        DecodePass::Boundary,
+        SLOT + 1,
+    );
+    e.apply_decode_result(full);
+    let out = batches(&osn, T0 + 180);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(
+        out[0]["slots"],
+        json!([{"t": T0 + 15, "dec": [{"df": 900, "snr": -5, "dt": 0.1, "msg": B}]}])
+    );
+}
+
+/// Key one CQ in the period that starts at `T0` (period index `T0 / 15`).
+fn key_a_cq(e: &mut Engine) -> TxPlan {
+    e.set_tx_enabled(true);
+    e.broadcast("CQ KD9TAW EN52");
+    let plan = e.plan_tx(T0 / 15).expect("the CQ");
+    let wave = plan.waveform.build();
+    assert!(!e.commit_tx(&plan, wave, T0 / 15).is_empty(), "keyed");
+    plan
+}
+
+/// An over is told with its audio offset as the operator set it, not the tone Split Operation
+/// moved it to, and the power the radio reports as set, as watts of the radio's rating.
+#[test]
+fn an_over_is_told_with_its_offset_as_set_and_the_radios_power() {
+    let (mut e, osn) = station(true);
+    e.settings.split_mode = crate::settings::SplitMode::Rig;
+    e.set_tx_offset(2600.0);
+    e.observe_rig_power(0.25);
+    let plan = key_a_cq(&mut e);
+    assert!(
+        matches!(plan.waveform, TxWaveform::Native { f0, .. } if f0 == 1600.0),
+        "premise: Split Operation moved the tone"
+    );
+    let out = batches(&osn, T0 + 60);
+    assert_eq!(
+        out[0]["slots"],
+        json!([{"t": T0, "tx": true, "df": 2600, "powerW": 25.0, "powerSrc": "radio"}])
+    );
+}
+
+/// No reading from the radio: Settings ▸ Station power, said as typed. A radio reporting zero: no
+/// power at all.
+#[test]
+fn without_the_radios_reading_the_typed_power_and_at_zero_none() {
+    let (mut e, osn) = station(true);
+    e.settings.station_power_w = Some(40.0);
+    key_a_cq(&mut e);
+    let out = batches(&osn, T0 + 60);
+    assert_eq!(
+        (
+            &out[0]["slots"][0]["powerW"],
+            &out[0]["slots"][0]["powerSrc"]
+        ),
+        (&json!(40.0), &json!("typed"))
+    );
+    let (mut e, osn) = station(true);
+    e.settings.station_power_w = Some(40.0);
+    e.observe_rig_power(0.0);
+    key_a_cq(&mut e);
+    let out = batches(&osn, T0 + 60);
+    assert_eq!(
+        out[0]["slots"],
+        json!([{"t": T0, "tx": true, "df": e.tx_offset_hz().round() as u32}])
+    );
+}
+
 #[test]
 fn with_sending_off_nothing_is_told() {
     let (mut e, osn) = station(false);

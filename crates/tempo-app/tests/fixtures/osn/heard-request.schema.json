@@ -65,9 +65,9 @@
           "pattern": "^[ -~]+$"
         },
         "src": {
-          "description": "The decoding program, WSJT-X or JTDX, with its version after a space when known.",
+          "description": "The decoding program, WSJT-X, JTDX or Nexus, with its version after a space when known.",
           "type": "string",
-          "pattern": "^(WSJT-X|JTDX)( [!-~]{1,20})?$"
+          "pattern": "^(WSJT-X|JTDX|Nexus)( [!-~]{1,20})?$"
         },
         "band": {
           "description": "The band, named as the PSK Reporter feed names it.",
@@ -316,7 +316,7 @@
       }
     },
     "slot": {
-      "description": "One slot: what was decoded in it (dec, an empty list when the program decoded and found nothing) or that this station was transmitting in it (tx: true, and nothing about what was sent). A slot the program was not decoding in is left out; an empty slot inferred from a short gap in a file, not seen decoding, carries inf: true.",
+      "description": "One slot: what was decoded in it (dec, an empty list when the program decoded and found nothing) or that this station was transmitting in it (tx: true, with what was sent when the program gives it: msg, df, and powerW with powerSrc; each may be left out). A tune or carrier transmission is tx: true with no msg. When more than one message went out in the slot (as in Fox mode), msg and df are left out. A slot is sent again only exactly as first sent: one that differs in any field is stored a second time. A slot the program was not decoding in is left out; an empty slot inferred from a short gap in a file, not seen decoding, carries inf: true.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -353,7 +353,41 @@
         "inf": {
           "description": "true on an empty slot inferred from a gap of 2 minutes or less between decoded slots in a file, where no decoding was seen; only with dec: [] and no tx. Left out otherwise: false and null are refused.",
           "const": true
+        },
+        "msg": {
+          "description": "Only with tx: true. The one message this station transmitted in the slot, as the program printed it; 1 to 40 printable ASCII characters. Left out for a tune or carrier (WSJT-X keeps showing its last message during Tune), when more than one message went out in the slot (as in Fox mode), and when not known: null is refused.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[ -~]+$"
+        },
+        "df": {
+          "description": "Only with tx: true. The audio offset of the message this station transmitted, Hz, from the batch's dial as the program shows it (as for a decode), not the tone the radio sent after split or fake-it moved it. Left out when more than one message went out in the slot, and when not known: null is refused.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6000
+        },
+        "powerW": {
+          "description": "Only with tx: true, and only with powerSrc. Transmit power in watts, 0.01 to 2000, as in station-request.schema.json. Left out when not known, and when the radio reports 0: null is refused.",
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 2000
+        },
+        "powerSrc": {
+          "description": "Only with powerW. radio: the power the radio reports as set (for example read over CAT), not a measured output and not counting an external amplifier. typed: the power the operator had entered when the slot was sent.",
+          "enum": [
+            "radio",
+            "typed"
+          ]
         }
+      },
+      "dependentRequired": {
+        "powerW": [
+          "powerSrc"
+        ],
+        "powerSrc": [
+          "powerW"
+        ]
       },
       "oneOf": [
         {
@@ -378,6 +412,18 @@
               "type": "array"
             },
             "tx": {
+              "type": "null"
+            },
+            "msg": {
+              "type": "null"
+            },
+            "df": {
+              "type": "null"
+            },
+            "powerW": {
+              "type": "null"
+            },
+            "powerSrc": {
               "type": "null"
             }
           }

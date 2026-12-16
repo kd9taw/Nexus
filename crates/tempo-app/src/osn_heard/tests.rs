@@ -31,6 +31,18 @@ fn dec(msg: &str, snr: i32, dt: f32, freq: f32) -> modes::Decode {
     }
 }
 
+/// An over as the engine tells it: a CQ at 1523.6 Hz, at the 50 W the radio reports as set.
+fn over() -> TxFacts {
+    TxFacts {
+        msg: Some("CQ W9XYZ EN52".into()),
+        df: Some(1523.6),
+        power: Some(TxPower {
+            watts: 50.0,
+            src: PowerSrc::Radio,
+        }),
+    }
+}
+
 fn builder() -> HeardBuilder {
     HeardBuilder::new("W9XYZ", "EN52", APP, SRC)
 }
@@ -67,7 +79,7 @@ fn feed(o: &mut Osn) {
     );
     o.on_heard_done(h(T0), "20m", DIAL, "FT8");
     o.on_heard_done(h(T0 + 15), "20m", DIAL, "FT8");
-    o.on_heard_tx(h(T0 + 30), "20m", DIAL, "FT8");
+    o.on_heard_tx(h(T0 + 30), "20m", DIAL, "FT8", TxFacts::default());
 }
 
 fn dir(tag: &str) -> PathBuf {
@@ -164,25 +176,20 @@ fn switching_off_forgets_what_was_held() {
 
 // ---- promise 2: records match the schema exactly ----
 
-/// The request schema, as the OSN repository publishes it (its `$id` names the file).
+/// The request schema, byte for byte as the OSN repository publishes it (its `$id` names the
+/// file), with two changes not yet on the server: `src` may be Nexus, and a transmitting period may
+/// say what was sent, its audio offset and its power. The tests hold Nexus to that schema.
 const SCHEMA: &str = include_str!("../../tests/fixtures/osn/heard-request.schema.json");
-/// The schema's `src` today: the server takes only these two programs. OSN is being asked to take
-/// `Nexus` there; until it does, the tests check against a stand-in that takes it too.
-const SRC_TODAY: &str = "^(WSJT-X|JTDX)( [!-~]{1,20})?$";
-const SRC_STAND_IN: &str = "^(WSJT-X|JTDX|Nexus)( [!-~]{1,20})?$";
+/// The schema's `src`: the decoding program, Nexus among them.
+const SRC_PATTERN: &str = "^(WSJT-X|JTDX|Nexus)( [!-~]{1,20})?$";
 
-fn schema(stand_in: bool) -> Value {
-    let text = if stand_in {
-        assert_eq!(
-            SCHEMA.matches(SRC_TODAY).count(),
-            1,
-            "the src pattern moved"
-        );
-        SCHEMA.replace(SRC_TODAY, SRC_STAND_IN)
-    } else {
-        SCHEMA.to_string()
-    };
-    serde_json::from_str(&text).unwrap()
+fn schema() -> Value {
+    assert_eq!(
+        SCHEMA.matches(SRC_PATTERN).count(),
+        1,
+        "the src pattern moved"
+    );
+    serde_json::from_str(SCHEMA).unwrap()
 }
 
 /// A change made to a good batch.
@@ -201,6 +208,17 @@ fn validate(root: &Value, s: &Value, v: &Value, at: &str) -> Result<(), String> 
         let fail = |why: String| Err(format!("{at}: {k}: {why}"));
         match k.as_str() {
             "$schema" | "$id" | "title" | "description" | "$defs" | "then" => {}
+            "dependentRequired" => {
+                if let Some(o) = v.as_object() {
+                    for (name, needs) in want.as_object().unwrap() {
+                        for n in needs.as_array().unwrap() {
+                            if o.contains_key(name) && !o.contains_key(n.as_str().unwrap()) {
+                                return fail(format!("{name} without {n}"));
+                            }
+                        }
+                    }
+                }
+            }
             "$ref" => {
                 let path = want.as_str().unwrap().strip_prefix("#/").unwrap();
                 let target = path.split('/').fold(root, |n, p| &n[p]);
@@ -342,14 +360,9 @@ fn pattern(p: &str, t: &str) -> bool {
                 && b[..2].iter().all(|c| (b'A'..=b'R').contains(&c.to_ascii_uppercase()))
                 && b[2..].iter().all(u8::is_ascii_digit)
         }
-        SRC_TODAY | SRC_STAND_IN => {
-            let names: &[&str] = if p == SRC_TODAY {
-                &["WSJT-X", "JTDX"]
-            } else {
-                &["WSJT-X", "JTDX", "Nexus"]
-            };
+        SRC_PATTERN => {
             let (name, version) = t.split_once(' ').map_or((t, None), |(n, v)| (n, Some(v)));
-            names.contains(&name)
+            ["WSJT-X", "JTDX", "Nexus"].contains(&name)
                 && version.is_none_or(|v| {
                     (1..=20).contains(&v.len()) && v.chars().all(|c| ('!'..='~').contains(&c))
                 })
@@ -383,6 +396,7 @@ fn every_shape() -> Vec<HeardBatch> {
     let mut ap = dec("W9XYZ K1ABC -12", -18, -0.04, 800.0);
     ap.nap = 2;
     let mut lowq = dec("K1ABC W9XYZ R-05", -22, 1.26, 2100.4);
+    lowq.nap = 1;
     lowq.qual = 0.1;
     b.decoded(
         h(T0),
@@ -393,7 +407,7 @@ fn every_shape() -> Vec<HeardBatch> {
     );
     b.finished(h(T0), "20m", DIAL, "FT8");
     b.finished(h(T0 + 15), "20m", DIAL, "FT8");
-    b.transmitted(h(T0 + 30), "20m", DIAL, "FT8");
+    b.transmitted(h(T0 + 30), "20m", DIAL, "FT8", over());
     // FT4: the period index 240_000_001 starts at T0 + 7.5 s.
     let ft4 = 240_000_001 * 15;
     b.decoded(
@@ -420,7 +434,17 @@ fn every_batch_built_matches_the_schema() {
     let batches = every_shape();
     assert_eq!(batches.len(), 3, "one batch per band, mode and dial");
     let request = json!({ "batches": values(&batches) });
-    check(&schema(true), &request).unwrap();
+    check(&schema(), &request).unwrap();
+    // With the message the owner has not yet let go, the transmitting period still fits.
+    let mut with_msg = request.clone();
+    let ft8 = &mut with_msg["batches"][1];
+    assert_eq!(
+        ft8["slots"][2]["tx"], true,
+        "premise: the transmitting period"
+    );
+    ft8["slots"][2] = serde_json::to_value(tx_slot(h(T0 + 30), &[over()], true)).unwrap();
+    assert_eq!(ft8["slots"][2]["msg"], "CQ W9XYZ EN52");
+    check(&schema(), &with_msg).unwrap();
     // The bytes posted are the outbox lines; they read back as the same request.
     let lines: Vec<String> = batches
         .iter()
@@ -436,17 +460,12 @@ fn every_batch_built_matches_the_schema() {
     );
 }
 
-/// The reader is shown to refuse: the schema as it stands today refuses Nexus as `src` (OSN must
-/// change it first), and each kind of mistake is refused by the stand-in too.
+/// The reader is shown to refuse: each kind of mistake is refused, the program names the schema
+/// does not take among them.
 #[test]
 fn the_schema_reader_refuses_what_the_schema_refuses() {
     let good = values(&every_shape());
-    let today = check(&schema(false), &json!({ "batches": good }));
-    assert!(
-        today.unwrap_err().contains("src"),
-        "today's schema takes WSJT-X or JTDX only"
-    );
-    let stand_in = schema(true);
+    let stand_in = schema();
     let ft8 = good
         .iter()
         .find(|b| b["band"] == "20m" && b["mode"] == "FT8")
@@ -457,7 +476,30 @@ fn the_schema_reader_refuses_what_the_schema_refuses() {
         check(&stand_in, &json!({ "batches": [b] }))
     };
     assert!(broken(&|_| {}).is_ok(), "CONTROL");
-    let mistakes: [(&str, &Edit); 11] = [
+    let mistakes: [(&str, &Edit); 20] = [
+        ("a message on a listening period", &|b| {
+            b["slots"][1]["msg"] = json!("CQ W9XYZ EN52")
+        }),
+        ("power without its source", &|b| {
+            b["slots"][2].as_object_mut().unwrap().remove("powerSrc");
+        }),
+        ("a source without power", &|b| {
+            b["slots"][2].as_object_mut().unwrap().remove("powerW");
+        }),
+        ("a measured power", &|b| {
+            b["slots"][2]["powerSrc"] = json!("measured")
+        }),
+        ("an offset said as null", &|b| {
+            b["slots"][2]["df"] = Value::Null
+        }),
+        ("an offset past 6000 Hz", &|b| {
+            b["slots"][2]["df"] = json!(6001)
+        }),
+        ("another program", &|b| b["src"] = json!("MSHV 2.7")),
+        ("nexus in small letters", &|b| {
+            b["src"] = json!("nexus 1.2.3")
+        }),
+        ("Nexus and a bare space", &|b| b["src"] = json!("Nexus ")),
         ("tx with dec", &|b| b["slots"][2]["dec"] = json!([])),
         ("dec false-marked", &|b| {
             b["slots"][0]["dec"][0]["ap"] = json!(false)
@@ -496,7 +538,7 @@ fn an_empty_period_and_a_transmitting_one_are_as_the_schema_says() {
     b.finished(h(T0), "20m", DIAL, "FT8");
     b.finished(h(T0 + 15), "20m", DIAL, "FT8");
     // Transmitting, and the decoder also ran over the period: only that it transmitted is said.
-    b.transmitted(h(T0 + 30), "20m", DIAL, "FT8");
+    b.transmitted(h(T0 + 30), "20m", DIAL, "FT8", TxFacts::default());
     b.decoded(
         h(T0 + 30),
         "20m",
@@ -541,7 +583,7 @@ fn an_empty_period_and_a_transmitting_one_are_as_the_schema_says() {
 #[test]
 fn a_period_not_yet_ended_waits_and_batches_come_once_a_minute() {
     let mut b = builder();
-    b.transmitted(h(T0), "20m", DIAL, "FT8");
+    b.transmitted(h(T0), "20m", DIAL, "FT8", TxFacts::default());
     assert!(b.tick(T0 + 14).is_empty(), "the over has not ended");
     assert!(
         b.tick(T0 + 15).is_empty(),
@@ -586,6 +628,27 @@ fn unchecked_unfit_and_past_the_cap_are_left_out() {
     assert_eq!(b.unfit(), 2);
 }
 
+/// `lowq` only where WSJT-X prints its `?`: a decode made with a-priori information whose quality
+/// is under 0.17 (WSJT-X 3.0.2 `lib/decoder.f90` sets the `?` only inside `if(nap.ne.0)`). A
+/// low-quality decode made without a-priori information carries no mark there, and none here.
+#[test]
+fn low_confidence_is_marked_only_where_wsjtx_marks_it() {
+    let sent = |nap: i32, qual: f32| {
+        let mut d = dec("CQ K1ABC FN42", -10, 0.0, 1000.0);
+        d.nap = nap;
+        d.qual = qual;
+        serde_json::to_value(HeardDecode::from_decode(&d).unwrap()).unwrap()
+    };
+    let plain = json!({"df": 1000, "snr": -10, "dt": 0.0, "msg": "CQ K1ABC FN42"});
+    assert_eq!(sent(0, 1.0), plain, "CONTROL: a plain decode");
+    assert_eq!(sent(0, 0.1), plain, "no a-priori information: no mark");
+    let mut ap = plain.clone();
+    ap["ap"] = json!(true);
+    assert_eq!(sent(2, 0.5), ap, "a-priori, confident");
+    ap["lowq"] = json!(true);
+    assert_eq!(sent(2, 0.1), ap, "a-priori and under 0.17");
+}
+
 #[test]
 fn only_ft8_and_ft4_on_a_band_the_server_names() {
     let mut b = builder();
@@ -605,6 +668,188 @@ fn only_ft8_and_ft4_on_a_band_the_server_names() {
         b.finished(h(T0), band, dial, mode);
     }
     assert!(b.tick(T0 + 60).is_empty());
+}
+
+// ---- a transmitting period: what is known of the over ----
+
+/// A transmitting period says its audio offset as the operator set it (to the whole hertz) and the
+/// power with where it came from; the message stays home while the owner has not said it may go.
+#[test]
+fn a_transmitting_period_says_its_offset_and_power_and_not_yet_its_message() {
+    let mut b = builder();
+    b.transmitted(h(T0), "20m", DIAL, "FT8", over());
+    let out = values(&b.tick(T0 + 60));
+    assert_eq!(
+        out[0]["slots"],
+        json!([{"t": T0, "tx": true, "df": 1524, "powerW": 50.0, "powerSrc": "radio"}])
+    );
+}
+
+/// The message is built and goes only when it is let go; everything else is the same either way.
+#[test]
+fn the_message_goes_only_once_it_is_let_go() {
+    let on = serde_json::to_value(tx_slot(h(T0), &[over()], true)).unwrap();
+    let off = serde_json::to_value(tx_slot(h(T0), &[over()], false)).unwrap();
+    assert_eq!(
+        on,
+        json!({"t": T0, "tx": true, "msg": "CQ W9XYZ EN52", "df": 1524, "powerW": 50.0, "powerSrc": "radio"})
+    );
+    let mut without = on.clone();
+    without.as_object_mut().unwrap().remove("msg");
+    assert_eq!(off, without);
+}
+
+/// More than one message in a period: neither message nor offset, as the format asks; the power
+/// stays when every over had the same. Overs at different powers: no power. The same over handed
+/// over twice is one message.
+#[test]
+fn more_than_one_message_in_a_period_says_neither_message_nor_offset() {
+    let other = TxFacts {
+        msg: Some("K1ABC W9XYZ -10".into()),
+        ..over()
+    };
+    let two = serde_json::to_value(tx_slot(h(T0), &[over(), other], true)).unwrap();
+    assert_eq!(
+        two,
+        json!({"t": T0, "tx": true, "powerW": 50.0, "powerSrc": "radio"})
+    );
+    let moved = TxFacts {
+        df: Some(2000.0),
+        ..over()
+    };
+    let two = serde_json::to_value(tx_slot(h(T0), &[over(), moved], true)).unwrap();
+    assert!(two.get("msg").is_none() && two.get("df").is_none(), "{two}");
+    let louder = TxFacts {
+        power: Some(TxPower {
+            watts: 100.0,
+            src: PowerSrc::Radio,
+        }),
+        ..over()
+    };
+    let two = serde_json::to_value(tx_slot(h(T0), &[over(), louder], true)).unwrap();
+    assert_eq!(
+        two,
+        json!({"t": T0, "tx": true, "msg": "CQ W9XYZ EN52", "df": 1524})
+    );
+    // Through the builder: the same over twice is one.
+    let mut b = builder();
+    b.transmitted(h(T0), "20m", DIAL, "FT8", over());
+    b.transmitted(h(T0), "20m", DIAL, "FT8", over());
+    let out = values(&b.tick(T0 + 60));
+    assert_eq!(out[0]["slots"][0]["df"], 1524, "one over, its offset kept");
+    // And two different ones lose the offset.
+    let mut b = builder();
+    b.transmitted(h(T0), "20m", DIAL, "FT8", over());
+    b.transmitted(
+        h(T0),
+        "20m",
+        DIAL,
+        "FT8",
+        TxFacts {
+            msg: Some("K1ABC W9XYZ -10".into()),
+            ..over()
+        },
+    );
+    let out = values(&b.tick(T0 + 60));
+    assert!(out[0]["slots"][0].get("df").is_none(), "{}", out[0]);
+}
+
+/// A value the server would refuse is left out, never bent and never null: a long or non-ASCII
+/// message, an offset outside 0 to 6000 Hz, a power outside 0.01 to 2000 W (both power fields go
+/// together). An over with nothing known is `tx: true` alone.
+#[test]
+fn what_the_server_would_refuse_is_left_out() {
+    let sent = |f: TxFacts| serde_json::to_value(tx_slot(h(T0), &[f], true)).unwrap();
+    let bare = json!({"t": T0, "tx": true});
+    assert_eq!(sent(TxFacts::default()), bare, "nothing known");
+    for msg in ["X".repeat(41), "CQ DL1ÄBC".into(), "   ".into()] {
+        assert!(
+            sent(TxFacts {
+                msg: Some(msg.clone()),
+                ..over()
+            })
+            .get("msg")
+            .is_none(),
+            "{msg:?}"
+        );
+    }
+    for df in [6001.0, -3.0, f32::NAN] {
+        assert!(
+            sent(TxFacts {
+                df: Some(df),
+                ..over()
+            })
+            .get("df")
+            .is_none(),
+            "{df}"
+        );
+    }
+    assert_eq!(
+        sent(TxFacts {
+            df: Some(0.2),
+            ..over()
+        })["df"],
+        0,
+        "CONTROL: the lowest offset"
+    );
+    for watts in [0.001, 2000.5, f64::NAN] {
+        let v = sent(TxFacts {
+            power: Some(TxPower {
+                watts,
+                src: PowerSrc::Typed,
+            }),
+            ..over()
+        });
+        assert!(
+            v.get("powerW").is_none() && v.get("powerSrc").is_none(),
+            "{watts}"
+        );
+    }
+    let v = sent(TxFacts {
+        power: Some(TxPower {
+            watts: 0.01,
+            src: PowerSrc::Typed,
+        }),
+        ..over()
+    });
+    assert_eq!(
+        (&v["powerW"], &v["powerSrc"]),
+        (&json!(0.01), &json!("typed")),
+        "CONTROL: the lowest power"
+    );
+}
+
+/// Where the power comes from: the level the radio reports as set, as watts of its rating; the
+/// typed Station power only when the radio reports nothing; a radio reporting zero gives none.
+#[test]
+fn the_power_and_where_it_came_from() {
+    let radio = |watts| {
+        Some(TxPower {
+            watts,
+            src: PowerSrc::Radio,
+        })
+    };
+    assert_eq!(TxPower::of_station(Some(0.5), 100, Some(25.0)), radio(50.0));
+    assert_eq!(TxPower::of_station(Some(0.333), 10, None), radio(3.33));
+    assert_eq!(
+        TxPower::of_station(None, 100, Some(25.0)),
+        Some(TxPower {
+            watts: 25.0,
+            src: PowerSrc::Typed
+        }),
+        "the radio reports nothing"
+    );
+    assert_eq!(
+        TxPower::of_station(Some(f32::NAN), 100, Some(25.0)).map(|p| p.src),
+        Some(PowerSrc::Typed),
+        "a reading that is no number is none"
+    );
+    assert_eq!(
+        TxPower::of_station(Some(0.0), 100, Some(25.0)),
+        None,
+        "zero"
+    );
+    assert_eq!(TxPower::of_station(None, 100, None), None, "nothing known");
 }
 
 // ---- promise 4: its own outbox, bounded, surviving a restart, and the reply rules ----
