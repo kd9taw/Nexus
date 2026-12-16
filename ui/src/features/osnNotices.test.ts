@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
 // THE NOTICES AS POP-UPS (osnNotices.ts): one quiet pop-up per new notice, none with either pop-up switch off,
-// none for a band Nexus's own opening detector already has, nothing old at the first read, and nothing read while
-// the notices are not wanted.
+// no opening notice for a band Nexus's own opening detector already has (a closing one still pops up), nothing old
+// at the first read, and nothing read while the notices are not wanted.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolve } from 'node:path'
 
@@ -108,13 +108,32 @@ describe('a notice becomes one quiet pop-up', () => {
     expect(pushed.map((p) => p[0])).toEqual([noticeWords(notice(2))])
   })
 
-  it('none for a band the opening detector has open or alerted within its cooldown; CONTROL: another band pops up', async () => {
+  it('no OPENING notice for a band the opening detector has open or alerted within its cooldown; CONTROL: another band pops up', async () => {
     const list = { now: [] as OsnNotice[] }
     station(list)
     await watching(saved(), ['15m'])
-    list.now = [notice(1, '15m'), notice(2, '20m'), notice(3, '15m', 'closing')]
+    list.now = [notice(1, '15m'), notice(2, '20m')]
     await next()
     expect(pushed.map((p) => p[0])).toEqual([noticeWords(notice(2, '20m'))])
+  })
+
+  it('a CLOSING notice pops up even while the detector has its band open, and still follows both pop-up switches', async () => {
+    const list = { now: [] as OsnNotice[] }
+    station(list)
+    await watching(saved(), ['15m'])
+    list.now = [notice(1, '15m', 'closing')]
+    await next()
+    expect(pushed.map((p) => p[0]), 'the detector does not hold a closing back').toEqual([noticeWords(notice(1, '15m', 'closing'))])
+    setOsnPopups(false)
+    list.now = [notice(1, '15m', 'closing'), notice(2, '15m', 'closing')]
+    await next()
+    expect(pushed, "CONTROL: the box's \"Pop-up notices\" off still holds it back").toHaveLength(1)
+    setOsnPopups(true)
+    for (const t of all) dismissToast(t.id)
+    setPopupNotifications(false)
+    list.now = [notice(1, '15m', 'closing'), notice(2, '15m', 'closing'), notice(3, '15m', 'closing')]
+    await next()
+    expect(shown, "CONTROL: the app's pop-up setting off still holds it back").toEqual([])
   })
 })
 
