@@ -22,7 +22,8 @@ use windows::core::{Interface, BSTR, GUID, PCWSTR, VARIANT};
 use windows::Win32::Foundation::{CO_E_CLASSSTRING, REGDB_E_CLASSNOTREG};
 use windows::Win32::System::Com::{
     CLSIDFromProgID, CoCreateInstance, CoInitializeEx, CoUninitialize, IDispatch, CLSCTX_ALL,
-    COINIT_APARTMENTTHREADED, DISPATCH_PROPERTYGET, DISPATCH_PROPERTYPUT, DISPPARAMS,
+    COINIT_APARTMENTTHREADED, DISPATCH_METHOD, DISPATCH_PROPERTYGET, DISPATCH_PROPERTYPUT,
+    DISPPARAMS,
 };
 use windows::Win32::System::Ole::DISPID_PROPERTYPUT;
 use windows::Win32::System::Variant::{VARENUM, VT_DISPATCH};
@@ -70,6 +71,9 @@ struct RigIds {
     mode: i32,
     tx: i32,
     split: i32,
+    /// `SetSplitMode(RxFreq, TxFreq)`. Optional: without it a split TX dial is refused and the rest
+    /// works as before.
+    set_split_mode: Option<i32>,
 }
 
 /// A live OmniRig connection for one rig slot.
@@ -173,6 +177,31 @@ fn put_prop_i32(disp: &IDispatch, id: i32, value: i32, what: &str) -> Result<(),
     Ok(())
 }
 
+/// Call a method taking two `i32`s. `args` is in `Invoke`'s order, LAST argument first.
+fn call_method_2(disp: &IDispatch, id: i32, args: [i32; 2], what: &str) -> Result<(), OmniError> {
+    let mut args = args.map(VARIANT::from);
+    let params = DISPPARAMS {
+        rgvarg: args.as_mut_ptr(),
+        rgdispidNamedArgs: std::ptr::null_mut(),
+        cArgs: args.len() as u32,
+        cNamedArgs: 0,
+    };
+    // SAFETY: `args` outlives the call and stays owned by us (both are by-value i32 VARIANTs).
+    unsafe {
+        disp.Invoke(
+            id,
+            &GUID::zeroed(),
+            LOCALE_USER_DEFAULT,
+            DISPATCH_METHOD,
+            &params,
+            None,
+            None,
+            None,
+        )
+    }
+    .map_err(|e| com_err(&format!("setting {what}"), &e))
+}
+
 /// Read an `i32` out of a VARIANT, naming what was being read if it is the wrong type.
 fn as_i32(v: &VARIANT, what: &str) -> Result<i32, OmniError> {
     i32::try_from(v).map_err(|e| {
@@ -271,6 +300,7 @@ impl OmniRigCom {
             mode: dispid(&rig, "Mode")?,
             tx: dispid(&rig, "Tx")?,
             split: dispid(&rig, "Split")?,
+            set_split_mode: dispid(&rig, "SetSplitMode").ok(),
         };
         Ok(OmniRigCom {
             _server: server,
@@ -427,5 +457,15 @@ impl OmniRigClient for OmniRigCom {
             param::PM_SPLITOFF
         };
         put_prop_i32(&self.rig, self.ids.split, v, "split")
+    }
+
+    /// As WSJT-X 3.0.2 (`Transceiver/OmniRigTransceiver.cpp:776`).
+    fn set_split_mode(&self, rx_hz: u64, tx_hz: u64) -> Result<(), OmniError> {
+        let id = self
+            .ids
+            .set_split_mode
+            .ok_or_else(|| OmniError::Com("OmniRig has no SetSplitMode here".into()))?;
+        let args = super::split_mode_args(rx_hz, tx_hz)?;
+        call_method_2(&self.rig, id, args, "the split frequencies")
     }
 }

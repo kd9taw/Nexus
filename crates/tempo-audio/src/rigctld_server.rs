@@ -243,7 +243,7 @@ pub trait RigBackend: Send + Sync {
         None
     }
     /// The split dial as `I` relays it, told apart as [`Self::try_set_level`] is. The default is
-    /// [`Self::set_split_freq`]; the native CI-V daemon overrides it.
+    /// [`Self::set_split_freq`]; the native CI-V daemon and the OmniRig shim override it.
     fn try_set_split_freq(&self, hz: u64) -> Option<Result<(), SetFault>> {
         self.set_split_freq(hz).map(refused_unless)
     }
