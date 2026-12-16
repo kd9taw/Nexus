@@ -32,7 +32,7 @@ import {
   OSN_STATE,
   osnPopupsOn,
   useOsnFeed,
-  useOsnSettingsGate,
+  useOsnHeldGate,
   osnTime,
   REGION_OF_FIELD,
   saveOsnWatch,
@@ -136,7 +136,7 @@ function Notices() {
 export function OsnBandsPane({ ctx }: { ctx: PaneContext }) {
   const now = useNowUnix(30_000)
   const state = useFeed(OSN_STATE).value
-  const saved = useOsnSettingsGate()
+  const saved = useOsnHeldGate()
   const view = figuresOf(useOsnFeed(OSN_BANDS_NOW), now, OSN_MAX_AGE.bands, (r) => Array.isArray(r.regions), saved)
   const [picked, setPicked] = useState<string | null>(null)
   if (!view.reply) return <OsnLine>{view.line ?? t('osn.bands.basic')}</OsnLine>

@@ -30,8 +30,8 @@ vi.mock('../../api', async (importOriginal) => {
 import { PaneBody } from '../connect/PaneFrame'
 import type { PaneContext } from '../connect/paneContext'
 import type { PaneId } from '../../features/connectConfig'
-import { noteOsnSettings, OSN_BANDS_NOW, OSN_POPUPS_KEY, osnPopupsOn, setOsnFiguresSource, useOsnFiguresInUse, type OsnAnswer, type OsnFiguresSource } from '../../features/osnFigures'
-import { refreshFeed } from '../../features/connectFeeds'
+import { noteOsnSettings, OSN_BANDS_NOW, OSN_DXCC, OSN_REACH, OSN_POPUPS_KEY, osnPopupsOn, setOsnFiguresSource, useOsnFiguresInUse, type OsnAnswer, type OsnFiguresSource } from '../../features/osnFigures'
+import { refreshFeed, refreshKeyedFeed } from '../../features/connectFeeds'
 import type { Settings } from '../../types'
 import { installCatalog, setLocale } from '../../i18n'
 import { EN } from '../../i18n/en'
@@ -150,13 +150,13 @@ describe('the saved settings lower the gate at once', () => {
       await act(async () => noteOsnSettings(saved(), false))
       const { container } = await draw(pane, station)
       expect(container.querySelector('.pane-credit'), 'CONTROL: in use, the figures').not.toBeNull()
+      // The station still answers with figures: from the change on, the box asks it nothing.
+      const reads = () => station.asked.filter(([k]) => k === ROUTE[pane]).length
+      const before = reads()
       await act(async () => noteOsnSettings(settings, session))
       expect(line(container)).toBe(words)
       expect(container.querySelector(FRAME)).toBeNull()
-      // The station still answers with figures: what it is asked from here on is nothing of the box's.
-      const reads = () => station.asked.filter(([k]) => k === ROUTE[pane]).length
-      const before = reads()
-      if (pane === 'osnBands') await act(async () => void (await refreshFeed(OSN_BANDS_NOW)))
+      await act(async () => void (await Promise.all([refreshFeed(OSN_BANDS_NOW), refreshFeed(OSN_DXCC), refreshKeyedFeed(OSN_REACH, '20m')])))
       expect(reads(), 'no read while held back').toBe(before)
     })
 
@@ -178,6 +178,9 @@ describe('the saved settings lower the gate at once', () => {
     const { container } = await draw('osnBands', osnStation({ state: async () => stateOf({ gate: 'off' }), bands: async () => ({ gate: 'off', phase: 'none', reply: null, why: null }) }))
     expect(screen.getByTestId('inuse').textContent).toBe('false')
     expect(line(container)).toBe(EN['osn.fig.off'])
+    await act(async () => noteOsnSettings(saved(IN_USE, { fdActive: true }), false))
+    expect(screen.getByTestId('inuse').textContent, 'nor in a contest there').toBe('false')
+    expect(line(container), 'and its box says what the station says').toBe(EN['osn.fig.off'])
   })
 
   it('turned on again, the station is asked again at once, not at the next poll', async () => {
@@ -349,7 +352,8 @@ describe('Who may hear me', () => {
     const asked = async (over: Partial<PaneContext>) => {
       const s = osnStation()
       const { container, unmount } = await draw('osnReach', s, over)
-      const out = { asked: s.asked, line: line(container) }
+      // Each box also reads whether the figures are in use there, which asks the network nothing.
+      const out = { asked: s.asked.filter(([k]) => k !== 'state'), line: line(container) }
       unmount()
       return out
     }
@@ -428,7 +432,7 @@ describe('Entities heard here', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Needed only' }))
     await act(async () => {})
     expect(log.asked.length, 'control: the log was asked').toBeGreaterThan(0)
-    expect(station.asked, 'the entities are asked for with nothing at all').toEqual([['dxcc']])
+    expect(station.asked.filter(([k]) => k !== 'state'), 'the entities are asked for with nothing at all').toEqual([['dxcc']])
   })
 })
 

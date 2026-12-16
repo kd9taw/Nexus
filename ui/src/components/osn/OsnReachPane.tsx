@@ -13,7 +13,7 @@ import type { CSSProperties } from 'react'
 import { t } from '../../i18n'
 import { useKeyedFeed } from '../../features/connectFeeds'
 import { useNowUnix } from '../../features/conditions/useSatPlan'
-import { areaLabel, areaPath, chanceWords, figuresOf, isOsnBand, OSN_MAX_AGE, OSN_REACH, useOsnSettingsGate, type OsnReachField } from '../../features/osnFigures'
+import { areaLabel, areaPath, chanceWords, figuresOf, isOsnBand, OSN_MAX_AGE, OSN_REACH, useOsnHeldGate, type OsnReachField } from '../../features/osnFigures'
 import type { PaneContext } from '../connect/paneContext'
 import { OsnFigures, OsnLine } from './OsnBox'
 
@@ -33,7 +33,7 @@ export function OsnReachPane({ ctx }: { ctx: PaneContext }) {
   const now = useNowUnix(30_000)
   const band = ctx.focusBand ?? ctx.rigBand ?? null
   const asked = isOsnBand(band) ? band : null
-  const saved = useOsnSettingsGate()
+  const saved = useOsnHeldGate()
   const answer = useKeyedFeed(OSN_REACH, asked, saved == null).value
   if (band && !asked && saved == null) return <OsnLine>{t('osn.fig.none')}</OsnLine>
   // The reply's own band: an answer for another band is not this one's.

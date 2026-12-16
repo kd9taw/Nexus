@@ -203,8 +203,8 @@ export function noteOsnSettings(settings: Settings | null, contestSession: boole
   if (next === held) return
   held = next
   for (const l of [...gateListeners]) l()
-  // Up or down, the boxes read the station again: down at once, and up as soon as the station has taken it.
-  refreshOsnFeeds()
+  // Down needs no answer (a box held back reads nothing). Up, the station is read again now and once it has taken it.
+  if (next == null) refreshOsnFeeds()
 }
 ;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => {
   held = null
@@ -219,6 +219,14 @@ export function useOsnSettingsGate(): OsnGate | null {
     },
     () => held,
   )
+}
+
+/** What holds a box's figures back now: the saved settings, or, where the station says less (a computer driving a
+ *  station, whose own answer is "off"), the station's word. Null: nothing, and the box reads the station. */
+export function useOsnHeldGate(): OsnGate | null {
+  const saved = useOsnSettingsGate()
+  const station = useFeed(OSN_STATE).value?.gate
+  return saved == null ? null : lower(station ?? saved, saved)
 }
 
 /** A band-figure feed while a box shows it, and nothing read while the saved settings hold the figures back. */
@@ -246,10 +254,11 @@ export function figuresOf<R extends OsnReplyBase>(
   now: number,
   maxAge: number,
   wellFormed: (reply: R) => boolean,
-  /** What the saved settings hold against the figures (`useOsnSettingsGate`): the lower of it and the station's. */
+  /** What the saved settings hold against the figures (`useOsnSettingsGate`): it stands for the station's
+   *  answer, which a box held back does not read (`useOsnFeed`). */
   saved: OsnGate | null = null,
 ): OsnView<R> {
-  const gate = answer ? lower(answer.gate, saved) : saved
+  const gate = saved ?? answer?.gate
   if (gate === 'off') return { line: t('osn.fig.off') }
   if (gate === 'notInUse') return { line: t('osn.fig.notInUse') }
   if (gate === 'paused') return { line: t('osn.fig.paused') }
