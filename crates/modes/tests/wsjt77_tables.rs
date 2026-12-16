@@ -121,3 +121,37 @@ fn a_hashed_call_sent_with_no_decode_running_is_in_the_table_for_the_next_reader
         "control: a call never sent does not"
     );
 }
+
+/// ⭐ A FRAME READ BACK WHILE A DECODE HOLDS THE MODEM STILL WRITES WHAT THE VENDORED UNPACKER WROTE.
+/// Call CQ reads its message back without the modem (`modes::wsjt77::read_back`); the vendored
+/// unpacker, which stores the call a CQ in full names in the table the decoder reads, runs on the
+/// frame once the modem is free. So a reply to that call's hash, decoded after, resolves, as it did
+/// when the read waited. The control call, never read, comes back as `<...>`.
+#[test]
+fn a_cq_read_back_during_a_decode_is_in_the_table_for_the_next_decode() {
+    let (go, decode) = a_decode_holding_the_modem();
+    // Packed by the Rust encoder, which writes no table.
+    let bits = modes::wsjt77::message_bits("CQ ZK3/W9QZR").unwrap();
+    let (done, finished) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(modes::wsjt77::read_back(&bits));
+    });
+    let text = finished.recv_timeout(Duration::from_secs(5));
+    let _ = go.send(());
+    decode.join().unwrap();
+    assert_eq!(
+        text.expect("the read back waited for the decode holding the modem")
+            .as_deref(),
+        Some("CQ ZK3/W9QZR")
+    );
+    assert_eq!(
+        decode_reply("<ZK3/W9QZR> K1ABC -10"),
+        ["<ZK3/W9QZR> K1ABC -10"],
+        "a reply to the hash of the call read back"
+    );
+    assert_eq!(
+        decode_reply("<ZK3/W9QZS> K1ABC -10"),
+        ["<...> K1ABC -10"],
+        "control: a reply to the hash of a call never read"
+    );
+}
