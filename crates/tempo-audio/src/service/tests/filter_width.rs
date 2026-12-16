@@ -1074,3 +1074,57 @@ fn a_width_is_not_written_while_the_radio_reports_a_data_mode_on_the_native_daem
     ));
     assert_eq!(width_writes(&regs, from), vec![0x09], "500 Hz is code 09");
 }
+
+/// …AND WHEN THE RADIO NEVER SAYS SO: DATA pressed at the radio with no `1A 06` push, so the
+/// daemon still reports USB (it learns DATA from a push only). The width write reads the radio's
+/// own DATA state first (`26 00`, never the cache), so no `1A 03` goes out to the DATA filter.
+/// CONTROL: DATA off at the radio, and the same width is written.
+#[test]
+fn a_width_is_not_written_while_the_radio_is_in_data_without_saying_so_on_the_native_daemon() {
+    for model in [
+        crate::civ::commands::IcomModel::Ic7300,
+        crate::civ::commands::IcomModel::Ic9700,
+    ] {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        let d = CivDaemon::start_with_io(Box::new(radio), 0xA2, 0, 1, Some(model)).unwrap();
+        let mut rig = Rig::rigctld(&format!("127.0.0.1:{}", d.local_addr().port()));
+        let engine = phone_engine(3081);
+        let mut state = loop_state_for(&engine);
+        state.rigctld_proc = Some(CatDaemon::Native(d));
+        let mut t = 0.0;
+        steps(&engine, &mut state, &mut rig, 2, &mut t);
+        regs.lock().unwrap().data_mode = true;
+        steps(&engine, &mut state, &mut rig, 4, &mut t);
+        assert_eq!(
+            engine.lock().unwrap().snapshot().radio.rig_mode.as_deref(),
+            Some("USB"),
+            "premise ({model:?}): no push, so the daemon still reports USB"
+        );
+        let from = regs.lock().unwrap().log.len();
+        engine.lock().unwrap().request_filter_width(500);
+        assert!(
+            steps_until(&engine, &mut state, &mut rig, 16, &mut t, |e| !e
+                .passband_request_pending()),
+            "the request is drained, not re-queued"
+        );
+        assert_eq!(width_writes(&regs, from), Vec::<u8>::new(), "{model:?}");
+
+        regs.lock().unwrap().data_mode = false;
+        let from = regs.lock().unwrap().log.len();
+        engine.lock().unwrap().request_filter_width(500);
+        assert!(steps_until(
+            &engine,
+            &mut state,
+            &mut rig,
+            16,
+            &mut t,
+            |e| !e.passband_request_pending()
+        ));
+        assert_eq!(
+            width_writes(&regs, from),
+            vec![0x09],
+            "{model:?}: 500 Hz is code 09"
+        );
+    }
+}

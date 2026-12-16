@@ -1734,17 +1734,35 @@ impl CivBackend {
     /// the read could not name ([`FilterWidthRefusal::NotSettable`]), nor in a mode `m` names
     /// as DATA ([`FilterWidthRefusal::DataMode`]).
     ///
-    /// ⚠️ DATA IS NOT READ HERE (`1A 06`), deliberately: the engine folds every reply into its
-    /// state cache, so one read would turn `m`'s `USB` into `PKTUSB` from then on — and the
-    /// band-change re-assert compares that name against the commanded mode, which is FT8's arm.
-    /// The radio loop is what refuses a width while it has a DATA mode commanded (the filter
-    /// FT8 decodes through, and the soundcard CW keyer's); this only adds the cache's own word.
+    /// ⚠️ DATA IS NOT READ HERE WITH `1A 06`, deliberately (it is read with `26 00`, below): the
+    /// engine folds every `1A 06` reply into its state cache, so one read would turn `m`'s `USB`
+    /// into `PKTUSB` from then on — and the band-change re-assert compares that name against the
+    /// commanded mode, which is FT8's arm. The radio loop is what refuses a width while it has a
+    /// DATA mode commanded (the filter FT8 decodes through, and the soundcard CW keyer's); this
+    /// adds the cache's word and the radio's own, read fresh.
     fn set_filter_width_hz(&self, hz: u32) -> Result<u32, FilterWidthRefusal> {
         if hz == 0 {
             return Err(FilterWidthRefusal::NotSettable);
         }
         let (mode, _) = self.mode();
         if mode.to_ascii_uppercase().starts_with("PKT") {
+            return Err(FilterWidthRefusal::DataMode);
+        }
+        // ⛔ …NOR WHILE THE RADIO ITSELF IS IN DATA, read NOW with one `26 00`
+        // ([`Self::main_mode_now`], never the cache): DATA pressed at the radio sends no `1A 06`
+        // that anything here solicits, so `m` above still says USB, and the width would land on
+        // the DATA filter FT8 decodes through. `26` replies are not folded into the cache, so
+        // the read changes no reported mode. A radio without that read, or one that does not
+        // answer it, is written to as before.
+        let data_now = {
+            let mut g = self.band();
+            if self.ensure_main(&mut g) {
+                self.main_mode_now()
+            } else {
+                None
+            }
+        };
+        if data_now.is_some_and(|(_, data, _)| data != 0) {
             return Err(FilterWidthRefusal::DataMode);
         }
         let table = commands::FilterWidthTable::for_mode_name(&mode)
