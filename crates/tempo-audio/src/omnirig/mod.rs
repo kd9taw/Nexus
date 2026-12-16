@@ -767,8 +767,9 @@ struct Sent {
     /// ⛔ A split write was refused with split still on at the radio, so VFO B may be anywhere and
     /// whoever asked believes the split was not set; or a split on went out and was answered no, or
     /// too late for the asker to be sure of ([`Go::lost`]). No key until a pair is taken, a split off
-    /// goes out (answered or not), or OmniRig reads the radio on the pair asked for again
-    /// ([`OmniBackend::write_split_dial`]).
+    /// is answered yes, OmniRig reads the radio on the pair asked for again
+    /// ([`OmniBackend::write_split_dial`]), or reads it with split off after the last split write
+    /// ([`OmniBackend::split_reads_off`]).
     tx_dial_unknown: bool,
     /// OmniRig had the radio off line: its readings are from before that.
     was_offline: bool,
@@ -1360,9 +1361,10 @@ impl OmniBackend {
                 Ok(Some(read))
             })
         });
-        // ⭐ A SPLIT OFF THAT WENT OUT MARKS NOTHING, answered in time or not: with split off, VFO B
-        // does not transmit, and a radio left in split transmits where whoever asked believed. The
-        // radio loop holds its own keys for a split off it has no answer to, and sends it again.
+        // ⭐ A SPLIT OFF ANSWERED YES ENDS AN UNKNOWN SPLIT, in time or not: with split off, VFO B does
+        // not transmit, and a radio left in split transmits where whoever asked believed. One answered
+        // no ends nothing (below). The radio loop holds its own keys for a split off it has no answer
+        // to, and sends it again.
         match result {
             Ok(read) => {
                 let lost = go.lost(true);
@@ -1389,9 +1391,12 @@ impl OmniBackend {
                 if let Some(read) = went {
                     let mut sent = locked(&self.sent);
                     Written::note(&mut sent.split, on, read);
+                    // ⛔ A split off still on its way ends no unknown split: OmniRig may yet fail it,
+                    // and the radio stay in split on a VFO B nobody asked for, where a key from any
+                    // program on the port would go out. Noted, it lets the radio loop's resend go
+                    // out unheld, and that one answered yes ends it.
                     if !on {
                         sent.pair = None;
-                        sent.tx_dial_unknown = false;
                     }
                 }
                 if on {
@@ -1507,6 +1512,38 @@ impl OmniBackend {
         let mut sent = locked(&self.sent);
         sent.pair = None;
         sent.tx_dial_unknown |= lost || sent.split.as_ref().is_some_and(|s| s.last);
+    }
+
+    /// ⭐ SPLIT TURNED OFF AT THE RADIO ENDS A SPLIT WHOSE TRANSMIT DIAL IS UNKNOWN
+    /// ([`Sent::tx_dial_unknown`], cleared here when true): OmniRig reads split off, from a rig file
+    /// that reads split, and that reading cannot be one from before the last split write. That is the
+    /// judgment a split off is sent on ([`Written::may_drop`]): a split on that may not have been read
+    /// yet keeps a reading of off from proving anything, until OmniRig has read the radio in it.
+    /// With no split write remembered (a new OmniRig.exe, whose copy may not have read the radio yet,
+    /// reads an unknown split as off) nothing is proved.
+    fn split_reads_off(&self) -> bool {
+        let Some(split) = locked(&self.sent).split.clone() else {
+            return false;
+        };
+        let off = self
+            .link
+            .call(move |c| {
+                let reads = c
+                    .vfo_params()
+                    .and_then(|p| p.readable)
+                    .is_some_and(|r| r & SPLIT_PARAMS != 0);
+                let read = c.split().ok();
+                Ok(reads && read == Some(false) && !Written::may_drop(&Some(split), false, read))
+            })
+            .unwrap_or(false);
+        if off {
+            locked(&self.sent).tx_dial_unknown = false;
+            tempo_core::applog::info(
+                "cat",
+                "the radio reads split off: where it transmits is known again",
+            );
+        }
+        off
     }
 
     /// Whether OmniRig's own readings show the radio in the split last sent, on this TX dial: there
@@ -1801,8 +1838,9 @@ impl RigBackend for OmniBackend {
             return false;
         }
         // ⛔ Nor a key while split is on at the radio and the transmit dial last asked for was
-        // refused: it would go out of wherever VFO B was left.
-        if on && locked(&self.sent).tx_dial_unknown {
+        // refused: it would go out of wherever VFO B was left. Split turned off at the radio since,
+        // and read so by OmniRig, ends that.
+        if on && locked(&self.sent).tx_dial_unknown && !self.split_reads_off() {
             tempo_core::applog::info(
                 "cat",
                 "not keyed: the radio is in split and did not take its last transmit frequency",

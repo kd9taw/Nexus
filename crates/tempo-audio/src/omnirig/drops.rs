@@ -38,6 +38,9 @@ pub struct DropOmni {
     /// split write before it reaches the radio: a slow or wedged COM server.
     pub slow_params: Mutex<Duration>,
     pub slow_write: Mutex<Duration>,
+    /// OmniRig fails the next split write, after [`Self::slow_write`] and before it reaches the
+    /// radio.
+    pub fail_split: AtomicBool,
 }
 
 impl DropOmni {
@@ -67,6 +70,7 @@ impl DropOmni {
             keyed_on: Mutex::default(),
             slow_params: Mutex::default(),
             slow_write: Mutex::default(),
+            fail_split: AtomicBool::new(false),
         })
     }
 
@@ -188,6 +192,9 @@ impl OmniRigClient for Arc<DropOmni> {
     }
     fn set_split(&self, on: bool) -> Result<(), OmniError> {
         std::thread::sleep(std::mem::take(&mut *self.slow_write.lock().unwrap()));
+        if self.fail_split.swap(false, Ordering::Relaxed) {
+            return Err(OmniError::Com("the split write failed".into()));
+        }
         let bit = if on {
             param::PM_SPLITON
         } else {
@@ -939,11 +946,13 @@ fn a_split_on_answered_no_after_it_went_out_is_never_undone_by_a_split_off_omnir
     }
 }
 
-/// ⭐ A SPLIT OFF THAT WENT OUT AND WAS ANSWERED NO ENDS A SPLIT WHOSE TRANSMIT DIAL WAS UNKNOWN: with
-/// split off, VFO B does not transmit, so a simplex radio is never refused for it. The split on before
-/// it was answered no after going out, or yes too late; either way the radio was in split when the
-/// split off went out. It used to be refused until a split write was taken again, and every one of
-/// those was held behind the split on noted before it, for up to half a minute.
+/// ⭐ A SPLIT OFF THAT WENT OUT AND WAS ANSWERED NO LETS THE NEXT ONE END A SPLIT WHOSE TRANSMIT DIAL
+/// WAS UNKNOWN: with split off, VFO B does not transmit, so a simplex radio is refused only until the
+/// radio loop's resend is answered. The split on before it was answered no after going out, or yes too
+/// late; either way the radio was in split when the split off went out. The resend used to be held
+/// behind the split on noted before it, for up to half a minute. The split off answered no ends
+/// nothing by itself: OmniRig may yet fail it
+/// (`a_split_off_omnirig_fails_after_its_budget_keys_nothing_until_one_is_taken`).
 #[test]
 fn a_split_off_that_went_out_unanswered_ends_an_unknown_split() {
     for first in ["answered no", "answered yes too late"] {
@@ -977,12 +986,89 @@ fn a_split_off_that_went_out_unanswered_ends_an_unknown_split() {
         assert!(locked(&b.sent).tx_dial_unknown, "{first}: scene, marked");
         *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(200);
         assert_ne!(reply("S 0 VFOA", &b), OK, "{first}: scene, answered no");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!m.radio().split, "{first}: scene, the split off went out");
+        // The radio loop sends a split off it has no answer to again; that one is not held.
+        assert_eq!(reply("S 0 VFOA", &b), OK, "{first}: the resend");
         let key = reply("T 1", &b);
         assert_eq!(reply("T 0", &b), OK);
-        assert!(!m.radio().split, "{first}: scene, the split off went out");
         assert_eq!(key, OK, "{first}: a simplex radio refused");
         assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000], "{first}");
     }
+}
+
+/// ⭐ A SPLIT OFF THAT WENT OUT, RAN PAST ITS BUDGET AND THAT OMNIRIG THEN FAILED, ENDS NOTHING: the
+/// radio may still be in split on a VFO B nobody asked for, so no key is taken from any program on the
+/// port until a split off is answered yes. The radio loop sends one again every 2 s by itself.
+#[test]
+fn a_split_off_omnirig_fails_after_its_budget_keys_nothing_until_one_is_taken() {
+    let m = DropOmni::polled_every(50, 0);
+    let (b, _w) = m.backend();
+    std::thread::sleep(Duration::from_millis(100));
+    *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(300);
+    assert_ne!(reply("S 1 VFOB", &b), OK, "scene: answered no");
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(m.radio().split && locked(&b.sent).tx_dial_unknown, "scene");
+    *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(300);
+    m.fail_split.store(true, Ordering::Relaxed);
+    assert_ne!(reply("S 0 VFOA", &b), OK, "scene: answered no");
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(
+        m.radio().split,
+        "scene: the split off never reached the radio"
+    );
+    let key = reply("T 1", &b);
+    assert_eq!(reply("T 0", &b), OK, "an unkey always goes");
+    let on = m.keyed_on.lock().unwrap().clone();
+    assert!(
+        on.is_empty(),
+        "{key:?}: keyed on {on:?}, the radio in split"
+    );
+    // The split off sent again is taken: simplex, and the key goes out on the receive dial.
+    assert_eq!(reply("S 0 VFOA", &b), OK, "the resend");
+    assert!(!m.radio().split);
+    assert_eq!(reply("T 1", &b), OK);
+    assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000]);
+    assert_eq!(reply("T 0", &b), OK);
+}
+
+/// ⭐ A SPLIT GIVEN UP ON, THEN TURNED OFF AT THE RADIO, KEYS SIMPLEX: the PTT line offers that way out,
+/// so it must work. It counts only once OmniRig has read the radio in the split and then off: a reading
+/// of off that may still be from before the split on (OmniRig has not read the radio since) is no
+/// proof, and keys nothing, however long it lasts.
+#[test]
+fn a_split_given_up_on_then_turned_off_at_the_radio_keys_simplex_once_omnirig_reads_it() {
+    let m = DropOmni::polled_every(50, 0);
+    let d = daemon_on(&m, RigSlot::Rig1);
+    let b = d.backend.as_ref();
+    std::thread::sleep(Duration::from_millis(100));
+    m.stop_polling(); // OmniRig reads split off and no more
+    *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(300);
+    assert_ne!(reply("S 1 VFOB", b), OK, "scene: answered no");
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(m.radio().split && locked(&b.sent).tx_dial_unknown, "scene");
+    for wait in [0, 1_000] {
+        std::thread::sleep(Duration::from_millis(wait));
+        let key = reply("T 1", b);
+        assert_eq!(reply("T 0", b), OK);
+        assert_ne!(
+            key, OK,
+            "a reading from before the split on, after {wait} ms"
+        );
+    }
+    // OmniRig reads the radio in split: still refused.
+    m.poll_again(50);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_ne!(reply("T 1", b), OK, "the radio reads in split");
+    assert_eq!(reply("T 0", b), OK);
+    assert!(m.keyed_on.lock().unwrap().is_empty(), "keyed in split");
+    // Split off at the front panel, read by OmniRig: the key goes out on the receive dial.
+    m.change(None, |v| v.split = false);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(reply("T 1", b), OK, "a simplex radio refused");
+    assert_eq!(reply("T 0", b), OK);
+    assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000]);
+    assert!(!locked(&b.sent).tx_dial_unknown);
 }
 
 /// ⭐ ONLY OMNIRIG.EXE ENDING FORGETS ITS COPY. A COM failure with the server still running (it turned

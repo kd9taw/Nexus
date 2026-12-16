@@ -633,3 +633,69 @@ fn split_on_and_off_inside_one_poll_while_omnirig_is_slow_keys_where_the_screen_
         s.mock.radio()
     );
 }
+
+/// ⭐ A SPLIT THE LOOP GAVE UP ON, TURNED OFF AT THE RADIO: the PTT line's "turn split off at the radio"
+/// is a way out. The key is refused with that line; split off on the front panel; the next PTT keys on
+/// the screen's dial, with no press of SPLIT in Nexus.
+#[test]
+fn a_split_the_loop_gave_up_on_turned_off_at_the_radio_keys_where_the_screen_says() {
+    let mut s = scene("phone", 50);
+    *s.mock.slow_write.lock().unwrap() = Duration::from_millis(1_800);
+    ask(&s, Some(14.205));
+    s.step();
+    until(&mut s, "the split given up", |s| shown(s) == (None, None));
+    run(&mut s, 1_000);
+    ptt(&mut s, true);
+    run(&mut s, 300);
+    let line = ptt_line(&s).unwrap_or_default();
+    ptt(&mut s, false);
+    run(&mut s, 200);
+    assert!(s.mock.keyed_on.lock().unwrap().is_empty(), "scene: keyed");
+    assert!(
+        left_on_line(&line) && line.contains("turn split off at the radio"),
+        "scene: {line:?}"
+    );
+    assert!(s.mock.radio().split, "scene: the split went out");
+    s.mock.change(None, |v| v.split = false);
+    run(&mut s, 1_000);
+    ptt(&mut s, true);
+    run(&mut s, 400);
+    let keyed = s.mock.keyed_on.lock().unwrap().clone();
+    let line = ptt_line(&s);
+    ptt(&mut s, false);
+    run(&mut s, 100);
+    assert_eq!(keyed, [14_200_000], "line {line:?}");
+}
+
+/// A split off whose call ran past the budget and that OmniRig then failed: the radio stays in split.
+/// The loop keys nothing while it has no split off answered, sends it again by itself, and once that
+/// one is taken the key goes out on the screen's dial.
+#[test]
+fn a_split_off_omnirig_fails_after_its_budget_settles_by_the_loops_resend() {
+    let mut s = scene("phone", 50);
+    ask(&s, Some(14.205));
+    run(&mut s, 800);
+    assert_eq!(shown(&s), (Some(14.205), None), "scene: split taken");
+    assert!(s.mock.radio().split, "scene");
+    *s.mock.slow_write.lock().unwrap() = Duration::from_millis(1_800);
+    s.mock
+        .fail_split
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    ask(&s, None);
+    s.step();
+    run(&mut s, 300);
+    assert!(s.mock.radio().split, "scene: the split off failed");
+    ptt(&mut s, true);
+    run(&mut s, 400);
+    let first = s.mock.keyed_on.lock().unwrap().clone();
+    ptt(&mut s, false);
+    run(&mut s, 3_000);
+    ptt(&mut s, true);
+    run(&mut s, 400);
+    let later = s.mock.keyed_on.lock().unwrap().clone();
+    ptt(&mut s, false);
+    run(&mut s, 100);
+    assert!(first.is_empty(), "keyed in split: {first:?}");
+    assert_eq!(later, [14_200_000]);
+    assert!(!s.mock.radio().split);
+}
