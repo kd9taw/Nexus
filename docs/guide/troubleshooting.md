@@ -424,6 +424,26 @@ them before assuming something's broken:
 
 ---
 
+### Linux: typing and clicks are slow (a second or so per letter)
+
+On Linux Nexus normally has the processor draw its window, because drawing with the
+graphics card made many laptops crawl. On some computers it is the processor's way that
+crawls: every typed letter lags, and clicks and scrolling answer late. Tick
+**Settings ▸ App ▸ Performance ▸ Use the graphics card to draw the window**, then close
+Nexus and start it again: the choice is read as Nexus starts.
+
+If the window then comes up blank, start Nexus once from a terminal this way, which
+draws as before for that start, and untick the box:
+
+```
+WEBKIT_DISABLE_DMABUF_RENDERER=1 Nexus
+```
+
+A `WEBKIT_DISABLE_DMABUF_RENDERER` you set yourself always wins over the box: `0` draws
+with the graphics card, `1` with the processor.
+
+---
+
 ## UI — themes and scaling
 
 - **Three theme choices** live in Settings ▸ Appearance ▸ Theme: **Dark**,

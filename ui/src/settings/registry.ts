@@ -995,12 +995,14 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'client mode'],
   },
   {
-    // Motion: animations and fades, and the switch for a slow computer.
+    // Motion: animations and fades, and the switch for a slow computer. On Linux, the graphics card
+    // choice too (#670).
     id: 'performance',
     label: 'Performance',
     tab: 'app',
     keywords: ['motion', 'reduce motion', 'reduced motion', 'animation', 'animations', 'fade',
-      'slow computer', 'raspberry pi', 'battery', 'cpu', 'smooth'],
+      'slow computer', 'raspberry pi', 'battery', 'cpu', 'smooth', 'graphics card', 'gpu',
+      'hardware acceleration', 'slow typing', 'lag', 'webkit', 'linux'],
   },
   // Backup and Restore previously sat under Radio -> "Transmit limits & sharing", which is why
   // no one found them: backing up a whole station has nothing to do with transmit limits. The

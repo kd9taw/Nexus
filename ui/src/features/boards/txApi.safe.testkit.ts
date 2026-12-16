@@ -46,7 +46,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'getAurora', 'getAwardStatus', 'getAwards', 'getBandOutlook', 'getBandPlan', 'getBestTimes', 'getCallHistory',
   'getCallHistoryStatus', 'getCallStats', 'getCallbookLogins', 'getCatCwNoMorseRigModels', 'getCatCwUnprovenRigModels',
   'getCloudlogStations', 'getClusterNodes', 'getConfirmationDiagnostics', 'getConnectionLog', 'getContests',
-  'getCredentialsStatus', 'getCtyStatus', 'getCustomAwards', 'getDataFolder', 'getDeclination', 'getDecodeRefill',
+  'getCredentialsStatus', 'getCtyStatus', 'getCustomAwards', 'getDataFolder', 'getUseGraphicsCard', 'getDeclination', 'getDecodeRefill',
   // The shared station log: its state, and sharing turned on and off. The log only; nothing reaches the radio.
   'logToStation', 'sharedLogNotTaken', 'sharedLogOverview', 'shareStationLog', 'stopLoggingToHome', 'stopSharingStationLog',
   'getDisplayMetrics', 'getDxccChart', 'getDxccEntities', 'getDxccEntityContinents', 'getDxccEntityLocations',
@@ -95,7 +95,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'setCustomAwards', 'setCwPeerInfo', 'setCwRstSent', 'setDataFolder',
   'setDecodeDepth', 'setDefaultRadio', 'setDxBox', 'setDxccById', 'setEqslPassword', 'setExperienceLevel',
   'setFdOperator', 'setFilterWidth', 'setFlexPanRef', 'setFlexPanSpan', 'setFrequency', 'setHamqthPassword',
-  'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIotaListEnabled', 'setLaunchAtLogin', 'setLogFormGrid',
+  'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIotaListEnabled', 'setLaunchAtLogin', 'setUseGraphicsCard', 'setLogFormGrid',
   'setLogbookColumns', 'setLogbookFilters', 'setLotwPassword', 'setMode', 'setMonitorGain', 
   'setNotchFreq', 'setNrLevel', 'setOperatingMode', 'setPegLock', 'setPounceSpotterFilter', 'setPreampDb',
   'setQrzPassword', 'setRadioBands', 'setRadioEnabled', 'setRadioSwitchPolicy', 'setRepeaterbookToken', 'setRfGain',
