@@ -461,7 +461,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         nothing and the flag is named; a planted listener swallowing the wheel must be caught
                         (control). On Phone and CW at 1366×768 in all nine languages, the filter width and the notch
                         open a box in their place that moves no other control, send a typed value once on Enter, and
-                        the width takes one step per wheel notch; a box put into the flow must be caught (control)
+                        the width takes one step per wheel notch; a box put into the flow must be caught (control).
+                        A number typed and not entered is dropped by a click on the FT tab and by a press on every
+                        control of the cockpit, and sent once by a click on a plain part of it and by Tab
                         (ui/probe/wheeltune-probe.mjs; it builds nothing)
   --desktop scopehead   the scope's title row on Phone and CW in the real app, with a radio's own scope (CI-V) and
                         the audio scope, at 1366×768, 1920×1080, 2560×1440 and 3840×2160 at 100-200 %: no two of

@@ -1248,11 +1248,13 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     ) : (
       <strong />
     )
+  // What a width or a notch is for: one being typed is dropped when this changes under it.
+  const filterOf = `${snap.activeRadioId}|${snap.radio.rigMode}|${snap.radio.band}`
   const filterWidth = useFilterWidth({
     hz: filterHz,
     defaultHz: 2400,
     limits: PASSBAND_LIMITS.phone,
-    of: `${snap.activeRadioId}|${snap.radio.rigMode}|${snap.radio.band}`,
+    of: filterOf,
     onSnap,
     onError: () => pushToast(t('phone.filter.failed'), 'error'),
   })
@@ -2580,7 +2582,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   −
                 </button>
                 <FilterWidthEntry
-                  key={snap.activeRadioId}
+                  key={filterOf}
                   hz={filterHz}
                   // Two decimals where one would hide part of the width: 1950 is 1.95k.
                   text={filterHz ? `${(filterHz / 1000).toFixed(filterHz % 100 === 0 ? 1 : 2)}k` : '—'}
@@ -2731,7 +2733,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 />
                 <span className="ph-power-val">
                   <HzEntry
-                    key={snap.activeRadioId}
+                    key={filterOf}
                     hz={shownNotch}
                     text={dead('NOTCHF') ? '—' : `${shownNotch} ${HZ}`}
                     minHz={NOTCH_HZ.min}

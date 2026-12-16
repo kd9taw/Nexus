@@ -716,11 +716,13 @@ export function CwCockpit({
   })
   // RX filter width (CW wants a NARROW filter — default 500 Hz, 50-Hz steps, 50–2000 Hz span).
   const filterHz = snap.radio.filterWidthHz ?? null
+  // What a width or a notch is for: one being typed is dropped when this changes under it.
+  const filterOf = `${snap.activeRadioId}|${snap.radio.rigMode}|${snap.radio.band}`
   const filterWidth = useFilterWidth({
     hz: filterHz,
     defaultHz: 500,
     limits: PASSBAND_LIMITS.cw,
-    of: `${snap.activeRadioId}|${snap.radio.rigMode}|${snap.radio.band}`,
+    of: filterOf,
     onSnap,
     onError: () => pushToast(t('cw.filter.failed'), 'error'),
   })
@@ -2852,7 +2854,7 @@ export function CwCockpit({
             −
           </button>
           <FilterWidthEntry
-            key={snap.activeRadioId}
+            key={filterOf}
             hz={filterHz}
             text={filterHz ? `${filterHz}` : '—'}
             limits={PASSBAND_LIMITS.cw}

@@ -179,13 +179,126 @@ describe('typed and entered, the value goes to the radio once', () => {
     await tick(20_000)
     expect(notch.mock.calls).toEqual([[1234]])
   })
-  it('leaving the box for something else in the window sends it, once, as the dial does', async () => {
-    await station('phone')
-    fireEvent.click(number())
-    type(widthBox(), '1800')
-    act(() => widthBox().blur())
+})
+
+/** A press on `el`, as a browser does it: the press, the blur, then the click. `takesFocus` false is a Mac's button. */
+const pressOn = (el: Element, takesFocus = false) =>
+  act(() => {
+    fireEvent.pointerDown(el)
+    const box = document.querySelector('.hz-entry-input')
+    if (box) fireEvent.blur(box, { relatedTarget: takesFocus ? el : null })
+    fireEvent.click(el)
+  })
+
+const BOXES = [
+  ['phone', 'width', number, widthBox, width, 500],
+  ['cw', 'width', number, widthBox, width, 380],
+  ['phone', 'notch', notchNumber, notchBox, notch, 900],
+] as const
+
+describe.each(BOXES)('%s, the %s typed and not entered', (mode, _what, open, box, sent, hz) => {
+  const typed = async () => {
+    await station(mode)
+    fireEvent.click(open())
+    type(box(), String(hz))
+  }
+  const dropped = async () => {
+    await tick(20_000)
+    expect(sent.mock.calls).toEqual([])
+    expect(boxes()).toBe(0)
+  }
+  it.each([false, true])('a press outside the cockpit drops it (the button takes the focus: %s)', async (takesFocus) => {
+    await typed()
+    const tab = document.body.appendChild(document.createElement('button'))
+    pressOn(tab, takesFocus)
+    tab.remove()
+    await dropped()
+  })
+  it('a press on anything in the cockpit that acts drops it', async () => {
+    await typed()
+    const pressed = ['onClick', 'onDoubleClick', 'onMouseDown', 'onPointerDown', 'onChange']
+    const acting = () =>
+      [...document.querySelectorAll('main *')].filter((el) => {
+        const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'))
+        const props = key ? (el as unknown as Record<string, Record<string, unknown>>)[key] : {}
+        return pressed.some((h) => typeof props[h] === 'function') && !el.matches('.hz-entry *, input:not([type]), input[type="text"], input[type="number"], textarea')
+      })
+    const count = acting().length
+    expect(count).toBeGreaterThan(8)
+    for (let i = 0; i < count; i++) {
+      if (boxes() === 0) fireEvent.click(open())
+      type(box(), String(hz))
+      const el = acting()[i]
+      // Not bubbling: the control itself is not worked, so each is pressed on the same screen.
+      act(() => void fireEvent(el, new MouseEvent('pointerdown', { bubbles: false })))
+      expect(boxes(), el.outerHTML.slice(0, 120)).toBe(0)
+    }
+    await dropped()
+  })
+  it.each(['spots', 'needed', 'bandActivity', 'box1', 'one added later'])('a press on a plain row of the pane "%s" drops it', async (pane) => {
+    await typed()
+    const frame = document.querySelector('main')!.appendChild(document.createElement('section'))
+    frame.dataset.pane = pane
+    const row = frame.appendChild(document.createElement('div'))
+    pressOn(row)
+    frame.remove()
+    await dropped()
+  })
+  it('a press on a plain part of the cockpit sends it, once', async () => {
+    await typed()
+    pressOn(document.querySelector('.ph-filter-lbl')!)
     await tick(0)
-    expect(asks()).toEqual([1800])
+    expect(sent.mock.calls).toEqual([[hz]])
+    expect(boxes()).toBe(0)
+  })
+  it('Tab to the next control sends it, once; Ctrl+Tab does not', async () => {
+    await typed()
+    fireEvent.keyDown(box(), { key: 'Tab', code: 'Tab' })
+    fireEvent.blur(box(), { relatedTarget: document.querySelector('.ph-filter-step') })
+    await tick(0)
+    expect(sent.mock.calls).toEqual([[hz]])
+    fireEvent.click(open())
+    type(box(), '700')
+    fireEvent.keyDown(box(), { key: 'Tab', code: 'Tab', ctrlKey: true })
+    fireEvent.blur(box())
+    await tick(0)
+    expect(sent.mock.calls).toEqual([[hz]])
+  })
+  it('a press in another box to type in sends it', async () => {
+    await typed()
+    const field = document.querySelector('main')!.appendChild(document.createElement('input'))
+    pressOn(field, true)
+    field.remove()
+    await tick(0)
+    expect(sent.mock.calls).toEqual([[hz]])
+  })
+  it('the box going by itself sends nothing: hidden, focus moved, or the screen gone', async () => {
+    await typed()
+    act(() => box().blur())
+    await dropped()
+    fireEvent.click(open())
+    type(box(), String(hz))
+    cleanup()
+    await tick(20_000)
+    expect(sent.mock.calls).toEqual([])
+  })
+  it('a press that left the box open does not make a later blur send', async () => {
+    await typed()
+    act(() => {
+      fireEvent.pointerDown(document.querySelector('.ph-filter-lbl')!)
+      fireEvent.click(document.querySelector('.ph-filter-lbl')!)
+    })
+    act(() => box().blur())
+    await dropped()
+  })
+  it('the mode or the band changing under the box drops it', async () => {
+    await typed()
+    act(() => report({ rigMode: 'PKTUSB' }))
+    await dropped()
+    fireEvent.click(open())
+    type(box(), String(hz))
+    act(() => report({ band: '40m' }))
+    await dropped()
   })
 })
 
@@ -244,7 +357,7 @@ describe('a half-typed value is never sent', () => {
     await station('phone')
     fireEvent.click(number())
     act(() => report({ filterWidthHz: 2700 }))
-    act(() => widthBox().blur())
+    pressOn(document.querySelector('.ph-filter-lbl')!)
     await tick(0)
     expect(asks()).toEqual([])
     expect(shown()).toBe('2.7k')
@@ -270,8 +383,8 @@ describe('clamped, not rounded, and then the radio’s own number', () => {
   it.each([
     ['phone', '1950', 1950], ['phone', '2437', 2437], ['phone', '9000', 4000], ['phone', '20', 300],
     ['cw', '333', 333], ['cw', '9000', 2000], ['cw', '7', 50],
-    // Phone draws the width in kilohertz, so it may be typed so. A whole number is always hertz.
-    ['phone', '2.1', 2100], ['phone', '2,1', 2100], ['phone', '1.8k', 1800], ['phone', '3', 300],
+    // Phone draws the width in kilohertz, so it may be typed so. With no decimal mark and no k it is hertz.
+    ['phone', '3.0', 3000], ['phone', '3k', 3000], ['phone', '2.1', 2100], ['phone', '2,1', 2100], ['phone', '1.8k', 1800], ['phone', '3', 300],
   ] as const)('%s: %s is sent as %i', async (mode, typed, hz) => {
     await station(mode)
     await typeWidth(typed)
@@ -415,11 +528,17 @@ describe('− and + get past a width the radio will not leave', () => {
   it.each([
     ['phone', 1950, '1.8k', 2, FTDX10_SSB], ['phone', 1800, '1.65k', 2, FTDX10_SSB], ['phone', 1100, '0.85k', 3, FTDX10_SSB],
     ['phone', 850, '0.6k', 3, FTDX10_SSB], ['cw', 600, '500', 2, FTDX10_CW], ['cw', 800, '600', 3, FTDX10_CW],
-    ['cw', 1200, '800', 4, FTDX10_CW], ['cw', 600, '500', 2, ICOM], ['cw', 900, '800', 2, ICOM],
+    ['cw', 1200, '800', 5, FTDX10_CW], ['cw', 600, '500', 2, ICOM], ['cw', 900, '800', 2, ICOM],
   ] as const)('%s from %i: to %s, in %i presses', async (mode, from, to, presses, rounds) => {
     await station(mode, rounds, { filterWidthHz: from })
     expect(await pressesToMove('−')).toBe(presses)
     expect(shown()).toBe(to)
+  })
+  it('the FT-991A in CW comes down from 800 to 500, its usual CW width', async () => {
+    await station('cw', FT991_CW, { filterWidthHz: 800 })
+    expect(await pressesToMove('−')).toBe(4)
+    expect(asks()).toEqual([750, 700, 600, 500])
+    expect(shown()).toBe('500')
   })
   it('+ gets past a gap too, on a radio that rounds down', async () => {
     await station('phone', (hz) => (hz >= 3000 ? 3000 : 2400), { filterWidthHz: 2400 })
@@ -434,9 +553,9 @@ describe('− and + get past a width the radio will not leave', () => {
   it.each([
     ['FT-991A SSB', 'phone', FT991_SSB, 3200, '0.4k'], ['FT-991A CW', 'cw', FT991_CW, 2000, '50'],
     ['FTDX10 CW', 'cw', FTDX10_CW, 2000, '50'], ['IC-9700 SSB', 'phone', ICOM, 3600, '0.3k'], ['IC-9700 CW', 'cw', ICOM, 2000, '50'],
-  ] as const)('%s: − goes all the way down, four presses at most for each width', async (_name, mode, rounds, top, bottom) => {
+  ] as const)('%s: − goes all the way down, five presses at most for each width', async (_name, mode, rounds, top, bottom) => {
     await station(mode, rounds, { filterWidthHz: top })
-    for (let i = 0; i < 60 && shown() !== bottom; i++) expect(await pressesToMove('−')).toBeLessThanOrEqual(4)
+    for (let i = 0; i < 60 && shown() !== bottom; i++) expect(await pressesToMove('−')).toBeLessThanOrEqual(5)
     expect(shown()).toBe(bottom)
   })
   it('quick presses add up, one step each, and after they come back the next reaches further', async () => {
@@ -539,13 +658,19 @@ describe('− and + get past a width the radio will not leave', () => {
     await press('−')
     expect(asks()).toEqual([1150, 1150, 1150])
   })
-  it('one step again after a drag of the scope’s edge', async () => {
-    await stuckOnce()
-    act(() => dragEdge!(1050))
-    await tick(250)
-    await putBack()
+  it.each([
+    ['phone', FTDX10_SSB, 2100, '2.1k', 1800, 2000], ['cw', FTDX10_CW, 1200, '1200', 1050, 1150],
+  ] as const)('%s: one step again after a drag of the scope’s edge', async (mode, rounds, from, stuck, dragged, next) => {
+    await station(mode, rounds, { filterWidthHz: from })
     await press('−')
-    expect(asks()).toEqual([1150, 1050, 1150])
+    await tick(5000)
+    expect(shown()).toBe(stuck)
+    act(() => dragEdge!(dragged))
+    await tick(250)
+    act(() => report({ filterWidthHz: from }))
+    await tick(1250)
+    await press('−')
+    expect(asks()).toEqual([next, dragged, next])
   })
   it.each([
     ['mode', { rigMode: 'CWR' }, {}, { rigMode: 'CW' }, {}],

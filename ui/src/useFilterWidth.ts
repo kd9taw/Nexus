@@ -5,9 +5,11 @@
 // next one up. Asked for 2000 from 2100, such a radio with nothing between 1950 and 2100 stays at 2100. The station
 // shows the 2000 at once and the radio's own 2100 a few seconds later, so a button that always steps from the number
 // shown asks for 2000 for ever and looks dead. So when the radio has put the width back, the next press the same way
-// reaches TWICE as far as the one that failed: 1, 2, 4, then 8 steps. No table, no brand: only what was asked and what
-// the radio then reported. A width that moved, the other direction, a typed width, the wheel, the scope's edge, and
-// another radio, mode or band each start again at one step.
+// reaches further than the one that failed: 1, 2, 4, 6, then 8 steps. It may pass over a width; typing that width
+// gets it. (The 6 is for a radio with 500 and 800 in CW and nothing between: 4 steps down from 800 is not enough and 8
+// passes over 500.) No table, no brand: only what was asked and what the radio then reported. A width that moved, the
+// other direction, a typed width, the wheel, the scope's edge, and another radio, mode or band each start again at one
+// step.
 //
 // ⚠️ THE OLD WIDTH ON THE SCREEN IS NOT YET AN ANSWER. The radio loop reads the mode and width, and only THEN writes
 // the width that waits, so for as long as that write takes the station shows the radio's old width before it shows the
@@ -27,6 +29,10 @@ export const WHEEL_FLUSH_MS = 120
 export const ANSWER_MS = 1000
 /** A radio that does not take a width has put its own back by now: its width is read about every 3 s. */
 export const TAKEN_MS = 8000
+
+/** How far to reach, in steps, after a reach of `n` that the radio put back. Doubling again past 8, so a radio with few
+ *  widths is not stuck. */
+const further = (n: number) => (n >= 4 && n < 8 ? n + 2 : 2 * n)
 
 /** The last width asked for, and what is known of its answer. */
 interface Asked {
@@ -120,7 +126,7 @@ export function useFilterWidth(opts: Opts): FilterWidth {
         wheeled ||= last.wheel
       } else if (last && isBack(last, hz)) {
         // The radio put it back: reach past the gap.
-        if (!wheel && !last.wheel && last.dir === dir) reach = Math.max(reach, 2 * (last.to - base) * dir)
+        if (!wheel && !last.wheel && last.dir === dir) reach = Math.max(reach, further(((last.to - base) * dir) / limits.stepHz) * limits.stepHz)
       } else if (last && hz === last.to && last.takenAt != null && now - last.takenAt < TAKEN_MS) {
         // On the screen, but the radio may still put it back.
         from = last.from

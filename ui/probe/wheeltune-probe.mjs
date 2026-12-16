@@ -50,6 +50,11 @@
 // frequency opens and types the same way. Its control: the box put into the flow must be caught moving something.
 // WHEELTUNE_PLANT=inflow does that on every page.
 //
+// LEAVING THE BOX, on Phone and CW in English: with a number typed and not entered, a real click on the FT tab goes to FT
+// and sends NOTHING (the width would land in the FT8 filter). A real click on a plain part of the cockpit, and a real
+// Tab, send it once. And every element on the screen that has a press handler of its own drops it: they are found from
+// the handlers React holds, not from a list here, and each gets a press that reaches only the box's own listener.
+//
 // SCOPE. WHEELTUNE_VIEWS ("FT,Phone"), WHEELTUNE_LAYOUTS ("full"), WHEELTUNE_SIZES ("1920") narrow a run. A run narrowed
 // away from Phone, Full or 1920 has no control, and says so.
 //
@@ -326,8 +331,114 @@ async function runEntries([label, route], locale) {
   return [tag, ...out]
 }
 
+/** Everything in the cockpit with a press handler, aside from text boxes, the entries themselves and the bare canvas
+ *  under the panes (its handlers are for arranging). */
+// The other screens stay on the page, hidden, each in its own `main`.
+const ACTING = `[...[...document.querySelectorAll('main')].find((m) => m.querySelector('.hz-entry')).querySelectorAll('*')].filter((e) => {
+  const k = Object.keys(e).find((n) => n.startsWith('__reactProps$')), p = k ? e[k] : {}
+  return ['onClick', 'onDoubleClick', 'onMouseDown', 'onPointerDown', 'onChange'].some((h) => typeof p[h] === 'function')
+    && !e.matches('.hz-entry *, input:not([type]), input[type="text"], input[type="search"], input[type="number"], textarea') && !e.querySelector('.hz-entry') && !e.matches('.board-canvas')
+})`
+async function runLeave([label, route]) {
+  const tag = `${label} leaving a filter box ${css(FHD)}`
+  const out = []
+  const red = (msg) => { reds.push(`${tag}: ${msg}`); out.push(`  RED  ${msg}`) }
+  const radio = { filterWidthHz: label === 'CW' ? 500 : 2400, manualNotch: true, notchFreqHz: 1500, nr: true, nrLevel: 0.3 }
+  const page = await app.openPage(route, FHD, { 'nexus-layout': 'full', 'probe.radio': JSON.stringify(radio) })
+  const sent = () => page.evaluate('JSON.stringify(globalThis.__hz)')
+  const isOpen = () => page.evaluate(`!!document.querySelector('.hz-entry-input')`)
+  const point = (find) => page.evaluate(`(() => { const e = ${find}; if (!e) return null; const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; const hit = document.elementFromPoint(x, y); return { x, y, inside: !!hit && e.contains(hit) } })()`)
+  try {
+    await page.call('Emulation.setFocusEmulationEnabled', { enabled: true })
+    const drawn = `[...document.querySelectorAll('.ph-filter-val')].some(${visible})`
+    const ready = async () => {
+      for (let i = 0; i < 240; i++) { await sleep(250); if (await page.evaluate(drawn).catch(() => false)) { await sleep(800); return true } }
+      return false
+    }
+    if (!(await ready())) { drewNothing = true; red('the filter width never drew'); return [tag, ...out] }
+    for (const e of ENTRIES) {
+      const hz = e.typed[label]
+      if (!hz) continue
+      const typeIt = async (hz) => {
+        const o = await openEntry(page, e.host)
+        if (o.why) { red(`${e.id}: ${o.why}`); return false }
+        await page.evaluate('globalThis.__hz = []; 1')
+        for (const d of String(hz)) await key(page, d, d)
+        return true
+      }
+      const expectSent = async (how, want, hz) => {
+        await sleep(400)
+        const got = await sent()
+        if (got !== want) red(`${e.id}: ${hz} typed, then ${how}: sent ${got}, want ${want}`)
+        else if (await isOpen()) red(`${e.id}: ${hz} typed, then ${how}: the box is still open`)
+        else out.push(`  ok   ${e.id}: ${hz} typed, then ${how}: sent ${got}`)
+      }
+      if (await typeIt(hz)) {
+        const at = await point(`[...document.querySelectorAll('.ph-filter-lbl')].filter(${visible})[0]`)
+        if (!at?.inside) red(`${e.id}: no plain part to press`)
+        else { await click(page, at); await expectSent('a click on a plain part of the cockpit', `[${hz}]`, hz) }
+      }
+      // Another number: the notch now stands at the first one, which is not sent twice.
+      if (await typeIt(hz + 10)) {
+        for (const type of ['rawKeyDown', 'keyUp']) await page.call('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        await expectSent('Tab', `[${hz + 10}]`, hz + 10)
+      }
+      if (await typeIt(hz)) {
+        // In runs of 40: one command to the browser may take 10 s.
+        const n = await page.evaluate(`${ACTING}.length`)
+        const r = { n, kept: [], kinds: {} }
+        for (let from = 0; from < n; from += 40) {
+          const seen = JSON.parse(await page.evaluate(`(async () => {
+            const wait = () => new Promise((r) => setTimeout(r, 30))
+            const seen = []
+            for (let i = ${from}; i < ${Math.min(n, from + 40)}; i++) {
+              if (!document.querySelector('.hz-entry-input')) { document.querySelector('${e.host} .hz-entry-btn').click(); await wait() }
+              const el = ${ACTING}[i]
+              if (!el || !document.querySelector('.hz-entry-input')) { seen.push(['number ' + i + ' could not be pressed', true]); continue }
+              const pane = el.closest('[data-pane],[data-widget]')
+              const where = pane ? pane.dataset.pane ?? pane.dataset.widget : el.closest('.cockpit-txstrip') ? 'TX strip' : el.closest('.radio-dock, .cockpit-txdock') ? 'dock' : 'frame'
+              el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: false }))
+              await wait()
+              seen.push([where + ': ' + el.tagName.toLowerCase() + '.' + String(el.className?.baseVal ?? el.className).split(' ')[0], !!document.querySelector('.hz-entry-input')])
+            }
+            return JSON.stringify(seen)
+          })()`))
+          for (const [name, open] of seen) {
+            r.kinds[name] = (r.kinds[name] ?? 0) + 1
+            if (open && !r.kept.includes(name)) r.kept.push(name)
+          }
+        }
+        const got = await sent()
+        if (r.n < 30) red(`${e.id}: only ${r.n} controls found; the search for them is broken`)
+        else if (r.kept.length) red(`${e.id}: a press on these does not drop it: ${r.kept.join(', ')}`)
+        else if (got !== '[]') red(`${e.id}: pressing the controls sent ${got}`)
+        else out.push(`  ok   ${e.id}: a press on any of ${r.n} controls drops it: ${Object.entries(r.kinds).map(([k, n]) => `${k} ${n}`).join(', ')}`)
+        if (await isOpen()) await key(page, 'Escape')
+      }
+      if (await typeIt(hz)) {
+        const tab = (text) => point(`[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === '${text}' && !b.closest('main')).filter(${visible})[0]`)
+        const at = await tab('FT')
+        if (!at?.inside) { red('the FT tab is not there to click'); continue }
+        await click(page, at)
+        await sleep(1200)
+        const view = await page.activeView()
+        if (view !== 'operate') red(`a click on the FT tab shows ${view}`)
+        await expectSent('a click on the FT tab', '[]', hz)
+        const back = await tab(label)
+        if (!back?.inside) { red(`the ${label} tab is not there to click`); break }
+        await click(page, back)
+        if (!(await ready())) { red(`${label} did not come back`); break }
+      }
+    }
+  } finally {
+    await page.close()
+  }
+  return [tag, ...out]
+}
+
 try {
   const jobs = []
+  for (const view of VIEWS) if (['Phone', 'CW'].includes(view[0]) && LAYOUTS.includes('full') && SIZES.includes(FHD)) jobs.push(() => runLeave(view))
   for (const view of VIEWS) if (['Phone', 'CW'].includes(view[0]) && LAYOUTS.includes('full') && SIZES.includes(FLOOR)) for (const l of LOCALES) jobs.push(() => runEntries(view, l))
   for (const view of VIEWS) for (const layout of LAYOUTS) for (const size of SIZES) jobs.push(() => runCase(view, layout, size))
   // Each page is its own window and browser context; three at once keep the run short without starving the frames.
