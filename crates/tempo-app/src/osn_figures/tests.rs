@@ -53,8 +53,15 @@ fn with(f: impl FnOnce(&mut Settings)) -> Context {
     Context::from_settings(&s, false)
 }
 
+/// A steady clock that runs with the test's own: no jump, no sleep.
+fn in_step(now: u64) -> Instant {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *START.get_or_init(Instant::now) + std::time::Duration::from_secs(now)
+}
+
 fn figures(ctx: Context) -> Figures {
     let mut f = Figures::new(|_| 0);
+    f.steady = in_step;
     f.configure(ctx);
     f
 }
@@ -419,8 +426,8 @@ fn the_next_request_follows_next_as_of_and_no_cache_header() {
         let next = body["nextAsOf"].as_u64().unwrap();
         let draws: [(Draw, u64); 2] = [(|_| 0, 0), (|max| max, spread)];
         for (draw, late) in draws {
-            let mut f = Figures::new(draw);
-            f.configure(with(|_| {}));
+            let mut f = figures(with(|_| {}));
+            f.spread = draw;
             let reply = Reply {
                 status: 200,
                 body: body.to_string(),
@@ -705,13 +712,84 @@ fn a_400_is_logged_once_and_not_retried_until_its_inputs_change() {
     );
 }
 
-/// A clock set back does not leave the figures waiting for the old time to come round again.
-#[test]
-fn a_clock_set_back_does_not_stop_the_figures() {
+/// The real seconds from an answer to the next request on its path, the box being looked at all the
+/// while. The answer comes at `T + 100`; from each `(second, offset)` on, the computer's clock is
+/// that far from the right time, and the steady clock runs on.
+fn wait_through(route: Route, result: Result<Reply, String>, clock: &[(u64, i64)]) -> u64 {
+    RUN_S.set(0);
     let mut f = figures(with(|_| {}));
-    answer(&mut f, Route::Bands, T, ok(&fixture_reply(Route::Bands)));
-    look(&mut f, Route::Bands, T - 86_400);
-    assert!(f.next_request(T - 86_400).is_some());
+    f.steady = steady;
+    answer(&mut f, route, T + 100, result);
+    (1..100)
+        .chain((100..4 * 3600).step_by(10))
+        .find(|run| {
+            RUN_S.set(*run);
+            let off = clock.iter().rev().find(|(from, _)| run >= from);
+            let now = (T + 100 + run).checked_add_signed(off.map_or(0, |o| o.1));
+            look(&mut f, route, now.unwrap());
+            f.next_request(now.unwrap()).is_some()
+        })
+        .expect("a request within four hours")
+}
+
+/// ⛔ After any answer its path rests for 60 real seconds, and for all of a 429's or a 503's
+/// `Retry-After`, whatever the computer's clock does meanwhile: forward or back, a little or a lot,
+/// once or over and over. Nor does a jump make any wait longer than it was.
+#[test]
+fn no_jump_of_the_clock_brings_a_request_forward_or_holds_it_for_hours() {
+    let mut clocks: Vec<Vec<(u64, i64)>> = Vec::new();
+    for size in [20, 61, 600, 3000, 3600, 5000, 86_400, 30 * 86_400] {
+        for jump in [size, -size] {
+            clocks.push(vec![(5, jump)]);
+            clocks.push(vec![(5, jump), (10, 0)]);
+            clocks.push(vec![(5, jump), (30, -jump), (70, jump), (400, 2 * jump)]);
+            clocks.push((1..200).map(|k| (k * 7, jump * k as i64)).collect());
+        }
+    }
+    type Answer = fn(Route) -> Result<Reply, String>;
+    let answers: [(&str, u64, Answer); 10] = [
+        ("figures", 60, |r| ok(&fixture_reply(r))),
+        ("old figures", 60, |r| ok(&dated(r, T - 7200, T - 3600))),
+        ("unreadable", 60, |_| status(200, "<html>", None)),
+        ("no reply", 60, |_| Err("no network".into())),
+        ("500", 60, |_| status(500, "", None)),
+        ("503", 60, |_| status(503, "", None)),
+        ("503, a short hold", 60, |_| status(503, "", Some(5))),
+        ("503, held", 700, |_| status(503, "", Some(700))),
+        ("429", 60, |_| status(429, "", None)),
+        ("429, held", 3600, |_| status(429, "", Some(3600))),
+    ];
+    for route in ROUTES {
+        for (what, least, answer) in answers {
+            let still = wait_through(route, answer(route), &[]);
+            assert!(still >= least, "CONTROL: {route:?}, {what}: {still}");
+            for clock in &clocks {
+                let waited = wait_through(route, answer(route), clock);
+                let jumps = &clock[..clock.len().min(4)];
+                assert!(waited >= least, "{route:?}, {what}, {jumps:?}: {waited}");
+                assert!(waited <= still, "{route:?}, {what}, {jumps:?}: {waited}");
+            }
+        }
+    }
+}
+
+/// A 429's hold is on every path, and it too is kept in full through a jump and a switch off and on.
+#[test]
+fn a_429s_hold_on_the_other_paths_outlasts_a_jump_of_the_clock() {
+    for jump in [86_400i64, 5000, -5000, -86_400] {
+        RUN_S.set(0);
+        let mut f = figures(with(|_| {}));
+        f.steady = steady;
+        answer(&mut f, Route::Bands, T, status(429, "", Some(3600)));
+        f.configure(Context::default());
+        f.configure(with(|_| {}));
+        for (run, asks) in [(5, false), (3599, false), (3600, true)] {
+            RUN_S.set(run);
+            let now = (T + run).checked_add_signed(jump).unwrap();
+            look(&mut f, Route::Dxcc, now);
+            assert_eq!(f.next_request(now).is_some(), asks, "{jump} at {run}");
+        }
+    }
 }
 
 // ---- how old ----
@@ -750,8 +828,8 @@ fn figures_age_at_next_as_of_and_go_at_their_limit() {
     }
 }
 
-/// A clock that runs slow cannot keep old figures up: they go 45 minutes (75) after they came,
-/// however young the clock says they are.
+/// A clock a day slow cannot keep old figures up: they go 45 minutes (75) after they came, however
+/// young the clock says they are, and until then nobody can tell their age.
 #[test]
 fn figures_go_at_their_limit_after_they_came_on_a_slow_clock() {
     for route in ROUTES {
@@ -760,7 +838,7 @@ fn figures_go_at_their_limit_after_they_came_on_a_slow_clock() {
         let mut f = figures(with(|_| {}));
         answer(&mut f, route, start, ok(&fixture_reply(route)));
         let phase = look(&mut f, route, start + limit - 1).phase;
-        assert_eq!(phase, Phase::Current, "CONTROL: {route:?}");
+        assert_eq!(phase, Phase::Aged, "CONTROL: {route:?}");
         for after in [limit, 12 * 3600] {
             let view = look(&mut f, route, start + after);
             assert_eq!((view.phase, view.reply), (Phase::None, None), "{route:?}");
@@ -778,9 +856,8 @@ thread_local! {
 }
 
 /// A steady clock the test moves.
-fn steady() -> Instant {
-    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    *START.get_or_init(Instant::now) + std::time::Duration::from_secs(RUN_S.get())
+fn steady(_: u64) -> Instant {
+    in_step(RUN_S.get())
 }
 
 /// Nor can a clock set back, once or over and over: the limit is counted on a clock nobody can set,
@@ -797,18 +874,127 @@ fn a_clock_set_back_does_not_keep_old_figures() {
             let now = T + 100 - back;
             RUN_S.set(limit - 1);
             let phase = look(&mut f, route, now).phase;
-            assert_eq!(phase, Phase::Current, "CONTROL: {route:?} {back}");
+            assert_ne!(phase, Phase::None, "CONTROL: {route:?} {back}");
             RUN_S.set(limit);
             let phase = look(&mut f, route, now).phase;
             assert_eq!(phase, Phase::None, "{route:?} {back}");
             f.configure(Context::default());
             f.configure(with(|_| {}));
-            let again = next_at(&mut f, route, now);
-            let r = f.in_flight.clone().unwrap();
-            f.done(&r, again, ok(&fixture_reply(route)));
+            RUN_S.set(limit + 3600);
+            answer(&mut f, route, now, ok(&fixture_reply(route)));
             let phase = look(&mut f, route, now).phase;
             assert_eq!(phase, Phase::None, "{route:?} {back}: sent again");
         }
+    }
+}
+
+/// A reply whose date or next set cannot be right is never called current, however long it is held,
+/// and the figures after it come when they would have come after a good one. A computer clock up to
+/// five minutes slow still sees good figures as current.
+#[test]
+fn a_reply_with_a_wrong_date_is_aged_and_delays_nothing() {
+    for route in ROUTES {
+        let p = route.pace().period_s;
+        // Asked for in the middle of a period, so that a whole period's wait would show.
+        let came = T + p / 2;
+        let next = T + p + route.pace().settle_s;
+        let wrong = [
+            ("301 s ahead", came + 301, came + 301 + p),
+            ("600 s ahead", came + 600, came + 600 + p),
+            ("1000 s ahead", came + 1000, came + 1000 + p),
+            ("a day ahead", T + 86_400, T + 86_400 + p),
+            ("ten years ahead", T + 315_360_000, T + 315_360_000 + p),
+            ("the end of time", u64::MAX - 1, u64::MAX),
+            ("a next set one second late", T, T + p + 1),
+            ("a next set far off", T, T + 9_000_000),
+        ];
+        for (what, as_of, next_as_of) in wrong {
+            let mut f = figures(with(|_| {}));
+            answer(&mut f, route, came, ok(&dated(route, as_of, next_as_of)));
+            for now in came..next {
+                let view = look(&mut f, route, now);
+                assert_eq!(view.phase, Phase::Aged, "{route:?}, {what}");
+                assert!(view.reply.is_some());
+            }
+            assert_eq!(next_at(&mut f, route, came + 1), next, "{route:?}, {what}");
+            f.in_flight = None;
+            // The same again is no better, though the clock has come nearer to its date.
+            answer(&mut f, route, next, ok(&dated(route, as_of, next_as_of)));
+            assert_eq!(look(&mut f, route, next).phase, Phase::Aged, "{what}");
+            let again = next_at(&mut f, route, next + 1);
+            f.in_flight = None;
+            answer(&mut f, route, again, ok(&dated(route, T + p, T + 2 * p)));
+            let view = look(&mut f, route, again);
+            assert_eq!(view.phase, Phase::Current, "{route:?}, {what}");
+            assert_eq!(view.reply.unwrap()["asOf"], json!(T + p), "{what}");
+            // Nor does a wrong one then take the good one's place.
+            let later = next_at(&mut f, route, again + 1);
+            assert_eq!(later, next + p, "{route:?}, {what}");
+        }
+        // The same set with its next time put right is good.
+        let mut f = figures(with(|_| {}));
+        answer(&mut f, route, T + 100, ok(&dated(route, T, T + p + 1)));
+        let r = request(route, "EN", Some("20m")).unwrap();
+        f.in_flight = Some(r.clone());
+        f.done(&r, T + 200, ok(&dated(route, T, T + p)));
+        assert_eq!(look(&mut f, route, T + 200).phase, Phase::Current);
+        // And a wrong one does not take the place of good figures that are still current.
+        f.in_flight = Some(r.clone());
+        f.done(&r, T + 300, ok(&dated(route, T + 86_400, T + 86_400 + p)));
+        let view = look(&mut f, route, T + 301);
+        assert_eq!(view.phase, Phase::Current, "{route:?}");
+        assert_eq!(view.reply.unwrap()["asOf"], json!(T), "{route:?}");
+        // CONTROL: a clock up to five minutes slow, good figures fresh from the server.
+        for slow in [0, 30, 120, 300] {
+            let mut f = figures(with(|_| {}));
+            answer(&mut f, route, T - slow, ok(&fixture_reply(route)));
+            let phase = look(&mut f, route, T - slow).phase;
+            assert_eq!(phase, Phase::Current, "{route:?}, {slow} s slow");
+        }
+    }
+}
+
+/// No notice, opening or closing, comes from figures whose next set is overdue by more than the
+/// settle and the longest spread, nor from a reply whose age its own dates leave unknown.
+#[test]
+fn no_notice_comes_from_figures_whose_next_set_is_overdue() {
+    let closing = |at: u64| out(at, &[("JO", "20m", Some(true), Some(0.1))]);
+    let opening = |at: u64| out(at, &[("JO", "20m", Some(false), Some(0.9))]);
+    for (age, made) in [
+        (20, 1),
+        (900, 1),
+        (980, 1),
+        (981, 0),
+        (1000, 0),
+        (1800, 0),
+        (2600, 0),
+        (2699, 0),
+    ] {
+        let mut f = noticing(|_| {});
+        answer(&mut f, Route::Bands, T + age, ok(&closing(T)));
+        assert_eq!(f.notices(0).len(), made, "closing, {age} s old");
+        // The second of two in a row is the one that is old.
+        let mut f = noticing(|_| {});
+        answer(&mut f, Route::Bands, T + 20, ok(&opening(T)));
+        let now = T + 900 + age.max(60);
+        answer(&mut f, Route::Bands, now, ok(&opening(T + 900)));
+        assert_eq!(f.notices(0).len(), made, "opening, {age} s old");
+        if made == 0 {
+            // It has no part in the rule: the next on time is the first of a new run.
+            let next = T + 900 * (now - T).div_ceil(900);
+            for (k, made) in [(1, 0), (2, 1)] {
+                let at = next + 900 * k;
+                answer(&mut f, Route::Bands, at + 60, ok(&opening(at)));
+                assert_eq!(f.notices(0).len(), made, "{age}: {k} after");
+            }
+        }
+    }
+    for (as_of, next) in [(T + 1000, T + 1900), (T - 1800, T + 9_000_000)] {
+        let mut body = closing(as_of);
+        body["nextAsOf"] = json!(next);
+        let mut f = noticing(|_| {});
+        answer(&mut f, Route::Bands, T + 100, ok(&body));
+        assert!(f.notices(0).is_empty(), "{as_of} to {next}");
     }
 }
 
@@ -852,9 +1038,11 @@ fn a_wrong_clock_put_right_neither_repeats_a_notice_nor_loses_the_figures() {
     ] {
         let right = T + 5 * 900 + 450;
         let mut f = noticing(|_| {});
+        f.steady = steady;
         let mut given = 0;
         let mut sent_after = Vec::new();
         for real in (T + 100..T + 3 * 3600).step_by(5) {
+            RUN_S.set(real - T);
             let now = if real < right {
                 real.checked_add_signed(off).unwrap()
             } else {
@@ -873,8 +1061,8 @@ fn a_wrong_clock_put_right_neither_repeats_a_notice_nor_loses_the_figures() {
             }
             if real == right - 5 {
                 given = f.notices(0).len();
-                // Fast enough, and every reply is too old by this clock to notice from.
-                assert_eq!(given, usize::from(off < 2700), "{off}");
+                // Further off, and by this clock every reply is dated ahead or overdue.
+                assert_eq!(given, usize::from(off.abs() == 600), "{off}");
             }
             if real > right + 2 * 900 {
                 let view = look(&mut f, Route::Bands, now);

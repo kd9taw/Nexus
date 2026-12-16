@@ -390,8 +390,9 @@ pub struct Figures {
     ctx: Context,
     /// Draws 0 up to and including its argument ([`Pace::spread_s`]).
     spread: fn(u64) -> u64,
-    /// The steady clock ([`Came::steady`]).
-    steady: fn() -> Instant,
+    /// The steady clock ([`Came::steady`]). It is handed the computer's time, which only a test's
+    /// clock reads.
+    steady: fn(u64) -> Instant,
     /// When each route and band was last read.
     wanted: HashMap<(Route, Option<&'static str>), u64>,
     in_flight: Option<Request>,
@@ -427,7 +428,7 @@ impl Figures {
         Figures {
             ctx: Context::default(),
             spread,
-            steady: Instant::now,
+            steady: |_| Instant::now(),
             wanted: HashMap::new(),
             in_flight: None,
             held: HashMap::new(),
@@ -498,7 +499,7 @@ impl Figures {
         self.wanted.insert((route, request.band), now);
         if let Some(held) = self.held.get(&request.path) {
             let limit_s = route.pace().too_old_s;
-            if !held.came.too_old(limit_s, now, (self.steady)()) {
+            if !held.came.too_old(limit_s, now, (self.steady)(now)) {
                 if let Some(reply) = &held.reply {
                     let aged = now >= held.next_as_of;
                     return View {
@@ -530,7 +531,7 @@ impl Figures {
         if self.ctx.gate != Gate::On {
             return None;
         }
-        let (limit_s, steady) = (Route::Dxcc.pace().too_old_s, (self.steady)());
+        let (limit_s, steady) = (Route::Dxcc.pace().too_old_s, (self.steady)(now));
         self.held
             .retain(|_, h| !h.came.too_old(limit_s, now, steady));
         self.wanted.retain(|_, at| now.abs_diff(*at) < WANTED_S);
@@ -659,7 +660,7 @@ impl Figures {
         let mut came = Came {
             as_of: figures.as_of,
             at: now,
-            steady: (self.steady)(),
+            steady: (self.steady)(now),
         };
         let asked = self.asked.entry(request.path.clone()).or_default();
         let new = match asked.newest {
@@ -688,7 +689,7 @@ impl Figures {
         }
         if route == Route::Bands
             && self.ctx.notices
-            && !came.too_old(pace.too_old_s, now, (self.steady)())
+            && !came.too_old(pace.too_old_s, now, (self.steady)(now))
         {
             self.notice(now, figures.as_of, &figures.out);
         }
