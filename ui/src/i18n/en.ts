@@ -11826,6 +11826,14 @@ export const EN = {
   'settings.performance.motion.reduce': 'Reduce',
   'settings.performance.motion.hint':
     'Reduce turns off the animations and fades, which also helps a slow computer keep up. Alerts still show; they just stop pulsing. Follow the computer uses your system’s own reduce-motion setting.',
+  'settings.performance.graphicsCard.label':
+    'Use the graphics card to draw the window',
+  'settings.performance.graphicsCard.hint':
+    'Takes effect the next time Nexus starts. Turn it on if Nexus is slow on this computer: typing that lags a second or so per letter, clicks and scrolling that answer late. If the window then comes up blank, start Nexus once from a terminal with {{command}} and turn this off.',
+  'settings.performance.graphicsCard.operatorSet':
+    'WEBKIT_DISABLE_DMABUF_RENDERER is set where Nexus was started, and it wins over this box.',
+  'settings.performance.graphicsCard.failed':
+    'Could not save the graphics card choice.',
   'remote.lan.role.log': 'Logs here',
   'remote.lan.role.operate': 'Operates this station',
   'remote.lan.role.both': 'Logs here and operates this station',

@@ -5733,6 +5733,33 @@ fn get_data_folder() -> DataFolderInfo {
     }
 }
 
+/// Settings ▸ App ▸ Performance ▸ "Use the graphics card to draw the window" (#670), Linux only.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphicsCardInfo {
+    /// The saved choice, for the next start.
+    on: bool,
+    /// The variable was set where this Nexus started, so it wins over the box.
+    operator_set: bool,
+}
+
+/// Read the graphics card choice for Settings.
+#[tauri::command(async)]
+fn get_use_graphics_card() -> GraphicsCardInfo {
+    let found = std::env::var_os(render_log::RENDERER);
+    let mark = std::env::var_os(render_log::SET_BY_NEXUS);
+    GraphicsCardInfo {
+        on: render_log::graphics_card_in(&config_dir_for(None)),
+        operator_set: render_log::set_by(found.as_deref(), mark.as_deref()) == "the operator",
+    }
+}
+
+/// Save the graphics card choice; `run()` reads it at the next start.
+#[tauri::command(async)]
+fn set_use_graphics_card(on: bool) -> Result<(), String> {
+    render_log::write_graphics_card_in(&config_dir_for(None), on)
+}
+
 /// Choose the data folder (#289). `copy` carries the log and data across, verified, first.
 /// Takes effect at the next launch — see `shared_data_dir`.
 ///
@@ -58330,16 +58357,21 @@ pub fn run() {
     // makes EVERY webview paint (clicks, scroll, hover) crawl — the "super slow on a
     // laptop, fine on a desktop dGPU" reports. Disabling it forces the reliable path.
     // Must be set before the WebKitWebProcess is forked (it inherits this env), so this
-    // is the very first thing run() does. Harmless on machines where DMABUF worked.
+    // is the very first thing run() does. On some computers it is this path that crawls
+    // (#670), so Settings ▸ App ▸ Performance can turn the renderer back on from the next
+    // start (`render_log::renderer_to_set`); a value set in the environment wins over both.
     #[cfg(target_os = "linux")]
     let renderer_set_by = {
         let found = std::env::var_os(render_log::RENDERER);
-        let marked = std::env::var_os(render_log::SET_BY_NEXUS).is_some();
-        if found.is_none() {
-            std::env::set_var(render_log::RENDERER, "1");
-            std::env::set_var(render_log::SET_BY_NEXUS, "1");
+        let mark = std::env::var_os(render_log::SET_BY_NEXUS);
+        let graphics_card = render_log::graphics_card_in(&config_dir_for(None));
+        if let Some(v) =
+            render_log::renderer_to_set(found.as_deref(), mark.as_deref(), graphics_card)
+        {
+            std::env::set_var(render_log::RENDERER, v);
+            std::env::set_var(render_log::SET_BY_NEXUS, v);
         }
-        render_log::set_by(found.as_deref(), marked)
+        render_log::set_by(found.as_deref(), mark.as_deref())
     };
 
     // The AI CW decoder's matmul library probes the CPU cache by running `wmic`, with no
@@ -61072,6 +61104,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         shack_files::shack_file_save,
         shack_files::shack_gallery_image,
         get_data_folder,
+        get_use_graphics_card,
         shared_log_overview,
         shared_log_not_taken,
         log_to_station,
@@ -61414,6 +61447,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         retire_wanted_calls,
         set_watch_list,
         set_launch_at_login,
+        set_use_graphics_card,
         answer_remote_autostart_offer,
         set_fd_operator,
         call_station,
