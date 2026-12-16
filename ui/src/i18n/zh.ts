@@ -7613,6 +7613,7 @@ export const ZH: PartialCatalog = {
   "phone.split.lower.title": "发射降低 {{step}} kHz",
   "phone.split.higher.title": "发射提高 {{step}} kHz",
   "phone.split.offset.title": "发射相对接收频率的偏移（kHz）",
+  "phone.split.waiting.title": "尚未写入电台：此异频更改会在电台停止发射后发送。",
   "phone.split.setFailed": "无法设置异频",
   "phone.split.clearFailed": "无法取消异频",
   "phone.noCat.label": "⚠ 无电台控制",

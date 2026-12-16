@@ -1,0 +1,489 @@
+//! A stand-in for OmniRig that DROPS WRITES AS ITS SOURCE DOES (`CustRig.pas`, `AutoRig.pas`), and
+//! the split writes against it (#676). `MockOmni` takes every write; OmniRig skips a `FreqA`,
+//! `FreqB` or split write equal to what it last polled, and says it was done.
+use super::tests::{age, ft1000mp, reply};
+use super::*;
+
+/// The radio, or OmniRig's polled copy of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Vfos {
+    pub a: u64,
+    pub b: u64,
+    pub split: bool,
+    pub keyed: bool,
+}
+
+pub struct DropOmni {
+    /// The radio's states, each with when it took it.
+    states: Mutex<Vec<(Instant, Vfos)>>,
+    /// OmniRig's poll: how often, and how long the radio takes to answer. `None` = it never comes.
+    poll: Mutex<Option<(Duration, Duration)>>,
+    /// The copy a stopped poll left ([`Self::stop_polling`]).
+    stuck: Mutex<Vfos>,
+    start: Instant,
+    pub params: Mutex<VfoParams>,
+    /// A radio whose one `Freq` follows the transmitter.
+    pub freq_follows_tx: AtomicBool,
+    pub offline: AtomicBool,
+    /// What reached the radio, in order.
+    pub radio_log: Mutex<Vec<String>>,
+    /// Where the radio transmitted at each key.
+    pub keyed_on: Mutex<Vec<u64>>,
+}
+
+impl DropOmni {
+    /// Receiving on 14.074 MHz, VFO B on 40 m, polled every `poll_ms` and answered `answer_ms` later.
+    pub fn polled_every(poll_ms: u64, answer_ms: u64) -> Arc<Self> {
+        let now = Vfos {
+            a: 14_074_000,
+            b: 7_000_000,
+            split: false,
+            keyed: false,
+        };
+        let start = Instant::now();
+        Arc::new(DropOmni {
+            states: Mutex::new(vec![(start, now)]),
+            poll: Mutex::new(Some((
+                Duration::from_millis(poll_ms),
+                Duration::from_millis(answer_ms),
+            ))),
+            stuck: Mutex::new(now),
+            start,
+            params: Mutex::new(ft1000mp()),
+            freq_follows_tx: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
+            radio_log: Mutex::default(),
+            keyed_on: Mutex::default(),
+        })
+    }
+
+    /// As OmniRig reads the radio now, and not again until [`Self::poll_again`].
+    pub fn stop_polling(&self) {
+        *self.stuck.lock().unwrap() = self.radio();
+        *self.poll.lock().unwrap() = None;
+    }
+
+    pub fn poll_again(&self, poll_ms: u64) {
+        *self.poll.lock().unwrap() =
+            Some((Duration::from_millis(poll_ms), Duration::from_millis(0)));
+    }
+
+    pub fn radio(&self) -> Vfos {
+        self.states.lock().unwrap().last().unwrap().1
+    }
+
+    fn polled(&self) -> Vfos {
+        let Some((every, answer)) = *self.poll.lock().unwrap() else {
+            return *self.stuck.lock().unwrap();
+        };
+        let states = self.states.lock().unwrap();
+        let since = self.start.elapsed().saturating_sub(answer);
+        let polls = since.as_millis() / every.as_millis();
+        let asked = self.start + every * polls as u32;
+        states
+            .iter()
+            .rfind(|(at, _)| *at <= asked)
+            .unwrap_or(&states[0])
+            .1
+    }
+
+    /// Change the radio, at its own front panel (`None`) or by a write that reached it.
+    pub fn change(&self, wrote: Option<String>, f: impl FnOnce(&mut Vfos)) {
+        let mut states = self.states.lock().unwrap();
+        let mut now = states.last().unwrap().1;
+        f(&mut now);
+        states.push((Instant::now(), now));
+        if let Some(wrote) = wrote {
+            self.radio_log.lock().unwrap().push(wrote);
+        }
+    }
+
+    fn writes(&self, bit: i32) -> bool {
+        self.params
+            .lock()
+            .unwrap()
+            .writeable
+            .is_some_and(|w| w & bit == bit)
+    }
+
+    pub(crate) fn backend(self: &Arc<Self>) -> (OmniBackend, OmniWorker) {
+        let m = self.clone();
+        let (link, w) =
+            OmniWorker::start(Box::new(move || Ok(Box::new(m) as Box<dyn OmniRigClient>))).unwrap();
+        (
+            OmniBackend::new(link, RigSlot::Rig1, Arc::new(AtomicBool::new(false))),
+            w,
+        )
+    }
+}
+
+impl OmniRigClient for Arc<DropOmni> {
+    fn status(&self) -> Result<(OmniStatus, String), OmniError> {
+        let st = if self.offline.load(Ordering::Relaxed) {
+            OmniStatus::NotResponding
+        } else {
+            OmniStatus::Online
+        };
+        Ok((st, String::new()))
+    }
+    fn freq_hz(&self) -> Result<u64, OmniError> {
+        let p = self.polled();
+        let follows = self.freq_follows_tx.load(Ordering::Relaxed);
+        Ok(if follows && p.keyed && p.split {
+            p.b
+        } else {
+            p.a
+        })
+    }
+    fn set_freq_hz(&self, hz: u64) -> Result<(), OmniError> {
+        // `SetFreq` is never skipped; `SetFreqA` is (`CustRig.pas`).
+        if self.writes(param::PM_FREQ) || self.polled().a != hz {
+            self.change(Some(format!("A {hz}")), |v| v.a = hz);
+        }
+        Ok(())
+    }
+    fn mode(&self) -> Result<Option<OmniMode>, OmniError> {
+        Ok(Some(OmniMode::SsbU))
+    }
+    fn set_mode(&self, _: OmniMode) -> Result<(), OmniError> {
+        Ok(())
+    }
+    fn ptt(&self) -> Result<bool, OmniError> {
+        Ok(self.polled().keyed)
+    }
+    fn set_ptt(&self, on: bool) -> Result<(), OmniError> {
+        self.change(Some(format!("key {on}")), |v| v.keyed = on);
+        if on {
+            let v = self.radio();
+            let hz = if v.split { v.b } else { v.a };
+            self.keyed_on.lock().unwrap().push(hz);
+        }
+        Ok(())
+    }
+    fn split(&self) -> Result<bool, OmniError> {
+        Ok(self.polled().split)
+    }
+    fn set_split(&self, on: bool) -> Result<(), OmniError> {
+        let bit = if on {
+            param::PM_SPLITON
+        } else {
+            param::PM_SPLITOFF
+        };
+        if self.writes(bit) && self.polled().split != on {
+            self.change(Some(format!("split {on}")), |v| v.split = on);
+        }
+        Ok(())
+    }
+    fn set_split_mode(&self, rx_hz: u64, tx_hz: u64) -> Result<(), OmniError> {
+        use param::*;
+        let p = self.polled();
+        let pair = self.writes(PM_FREQA | PM_FREQB | PM_VFOAB);
+        let by_freq = self.writes(PM_FREQ | PM_VFOEQUAL)
+            || self.writes(PM_VFOB | PM_FREQ | PM_VFOA)
+            || self.writes(PM_FREQ | PM_VFOSWAP);
+        if pair {
+            self.change(Some("split true".into()), |v| v.split = true);
+        }
+        let a = if pair || !by_freq { Some(p.a) } else { None };
+        let b = if pair || !by_freq { Some(p.b) } else { None };
+        if a != Some(rx_hz) {
+            self.change(Some(format!("A {rx_hz}")), |v| v.a = rx_hz);
+        }
+        if b != Some(tx_hz) {
+            self.change(Some(format!("B {tx_hz}")), |v| v.b = tx_hz);
+        }
+        self.set_split(true)
+    }
+    fn vfo_dials(&self) -> (Option<u64>, Option<u64>) {
+        let p = self.polled();
+        (Some(p.a), Some(p.b))
+    }
+    fn vfo_params(&self) -> Option<VfoParams> {
+        Some(*self.params.lock().unwrap())
+    }
+}
+
+const OK: &str = "RPRT 0\n";
+
+/// The Phone and CW screens' split on a TX dial, as the radio loop sends it: `S 1`, then `I`.
+fn press(b: &OmniBackend, tx: u64) -> bool {
+    reply("S 1 VFOB", b) == OK && reply(&format!("I {tx}"), b) == OK
+}
+
+/// ⭐ +5, +10, +5 AGAIN, QUICKLY, THEN PTT: the key goes out on +5, or not at all. OmniRig drops the
+/// last +5 while it still reads the first. It is held for the reading, and refused when that never
+/// comes: then nothing keys until the split is settled.
+#[test]
+fn a_split_stepped_up_and_back_keys_the_dial_it_was_answered_for_or_nothing() {
+    for (what, poll, kept) in [
+        ("the usual poll", Some((500, 60)), true),
+        ("a fast poll", Some((100, 20)), true),
+        ("no poll", None, false),
+    ] {
+        let (every, answer) = poll.unwrap_or((100, 0));
+        let m = DropOmni::polled_every(every, answer);
+        let (b, _w) = m.backend();
+        assert!(press(&b, 14_205_000), "{what}: +5");
+        std::thread::sleep(Duration::from_millis(every + answer + 50));
+        if poll.is_none() {
+            m.stop_polling();
+        }
+        assert!(press(&b, 14_210_000), "{what}: +10");
+        assert_eq!(press(&b, 14_205_000), kept, "{what}: back to +5");
+        assert_eq!(reply("T 1", &b) == OK, kept, "{what}: keyed");
+        let on = m.keyed_on.lock().unwrap().clone();
+        assert!(on.iter().all(|&hz| hz == 14_205_000), "{what}: {on:?}");
+        assert_eq!(reply("T 0", &b), OK, "{what}: an unkey always goes");
+        if !kept {
+            // Split off settles it, and a key is simplex on the receive dial.
+            assert_eq!(reply("S 0 VFOA", &b), OK);
+            assert_eq!(reply("T 1", &b), OK);
+            assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000]);
+        }
+    }
+}
+
+/// The receive dial, on a rig file that writes VFO A by its own command: up and back inside a poll
+/// ends on the dial that was answered as done, and one OmniRig would drop for good is refused.
+#[test]
+fn a_dial_stepped_up_and_back_ends_where_it_was_answered() {
+    let m = DropOmni::polled_every(500, 60);
+    let (b, _w) = m.backend();
+    for hz in [14_076_000, 14_074_000, 14_076_000] {
+        assert_eq!(reply(&format!("F {hz}"), &b), OK);
+        assert_eq!(m.radio().a, hz);
+    }
+    std::thread::sleep(Duration::from_millis(600));
+    m.stop_polling();
+    assert_eq!(reply("F 14074000", &b), OK);
+    assert_eq!(reply("F 14076000", &b), "RPRT -1\n");
+    assert!(b.dial_refusal().unwrap().contains("not read"));
+    // With the general dial command OmniRig skips nothing, so nothing waits.
+    let m = DropOmni::polled_every(500, 60);
+    m.params.lock().unwrap().writeable = Some(param::PM_FREQ);
+    m.stop_polling();
+    let (b, _w) = m.backend();
+    let asked = Instant::now();
+    for hz in [14_076_000, 14_074_000] {
+        assert_eq!(reply(&format!("F {hz}"), &b), OK);
+        assert_eq!(m.radio().a, hz);
+    }
+    assert!(asked.elapsed() < Duration::from_secs(1));
+}
+
+/// ⭐ OMNIRIG'S POLL MAY BE AS SLOW AS 2000 ms, AND THE ANSWER COMES LATER STILL. A write that long
+/// after the one before it, the reading still old, is not answered as done.
+#[test]
+fn a_reading_two_seconds_behind_is_still_behind() {
+    let behind = Duration::from_millis(2_100);
+    // Split off, then on.
+    let m = DropOmni::polled_every(100, 0);
+    let (b, _w) = m.backend();
+    assert!(press(&b, 14_075_000));
+    std::thread::sleep(Duration::from_millis(150));
+    m.stop_polling();
+    assert_eq!(reply("S 0 VFOA", &b), OK);
+    age(&b, behind);
+    assert!(!press(&b, 14_075_000), "split on, dropped");
+    // Split on, then off.
+    let m = DropOmni::polled_every(100, 0);
+    m.stop_polling();
+    let (b, _w) = m.backend();
+    assert!(press(&b, 14_075_000));
+    age(&b, behind);
+    assert_ne!(reply("S 0 VFOA", &b), OK, "split off, dropped");
+    assert!(m.radio().split);
+    // The transmit dial, up and back.
+    let m = DropOmni::polled_every(100, 0);
+    let (b, _w) = m.backend();
+    assert!(press(&b, 14_075_000));
+    std::thread::sleep(Duration::from_millis(150));
+    m.stop_polling();
+    assert!(press(&b, 14_076_000));
+    age(&b, behind);
+    assert!(!press(&b, 14_075_000), "the transmit dial, dropped");
+    // The receive dial after an over, on a radio whose one reading follows the transmitter.
+    let m = DropOmni::polled_every(100, 0);
+    m.freq_follows_tx.store(true, Ordering::Relaxed);
+    let (b, _w) = m.backend();
+    assert!(press(&b, 14_075_000));
+    *locked(&b.last_tx) = Some(Instant::now());
+    assert_eq!(reply("T 1", &b), OK);
+    std::thread::sleep(Duration::from_millis(150));
+    m.stop_polling();
+    assert_eq!(reply("T 0", &b), OK);
+    age(&b, behind);
+    assert_eq!(reply("f", &b), "14074000\n", "the transmit dial, read");
+}
+
+/// The radio went off line and came back: the reading is from before that, however long it was.
+#[test]
+fn a_reading_from_before_the_radio_went_off_line_is_still_behind() {
+    let m = DropOmni::polled_every(100, 0);
+    let (b, _w) = m.backend();
+    assert!(press(&b, 14_075_000));
+    std::thread::sleep(Duration::from_millis(150));
+    m.stop_polling();
+    assert!(press(&b, 14_076_000));
+    m.offline.store(true, Ordering::Relaxed);
+    assert_eq!(reply("f", &b), "0\n");
+    age(&b, Duration::from_secs(60));
+    m.offline.store(false, Ordering::Relaxed);
+    assert!(!press(&b, 14_075_000));
+}
+
+/// ⭐ A SPLIT CHANGE ASKED FOR WHILE THE RADIO TRANSMITS GOES OUT WHEN IT STOPS, as another program on
+/// the port asks for it: split on, off and the transmit dial, only the last one, keyed through the
+/// shim, on another line, or at the radio. It is answered as done and nothing moves meanwhile. An
+/// unkey never waits for it, and no key goes ahead of it.
+#[test]
+fn a_split_change_during_a_transmission_goes_out_when_it_ends() {
+    for keyed_by in ["the shim", "another line", "the radio"] {
+        for (standing, asked, after) in [
+            (true, vec!["I 14210000", "I 14215000"], (14_215_000, true)),
+            (true, vec!["S 0 VFOA"], (14_205_000, false)),
+            (false, vec!["S 1 VFOB", "I 14210000"], (14_210_000, true)),
+            (false, vec!["I 14210000", "S 1 VFOB"], (14_210_000, true)),
+            (true, vec!["S 0 VFOA", "I 14210000"], (14_210_000, true)),
+            (true, vec!["I 14210000", "S 0 VFOA"], (14_205_000, false)),
+        ] {
+            let what = format!("{keyed_by}: {asked:?}");
+            let m = DropOmni::polled_every(50, 0);
+            let (b, _w) = m.backend();
+            assert!(press(&b, 14_205_000));
+            std::thread::sleep(Duration::from_millis(100));
+            if !standing {
+                assert_eq!(reply("S 0 VFOA", &b), OK);
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            match keyed_by {
+                "the shim" => assert_eq!(reply("T 1", &b), OK),
+                "another line" => b.on_air.store(true, Ordering::Relaxed),
+                _ => m.change(None, |v| v.keyed = true),
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            let before = m.radio();
+            for line in &asked {
+                assert_eq!(reply(line, &b), OK, "{what}");
+            }
+            b.send_held_split();
+            assert_eq!(m.radio(), before, "{what}: sent during the transmission");
+            let up = Instant::now();
+            assert_eq!(reply("T 0", &b), OK, "{what}");
+            assert!(up.elapsed() < Duration::from_millis(500), "{what}: waited");
+            b.on_air.store(false, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(100));
+            assert_ne!(reply("T 1", &b), OK, "{what}: keyed ahead of it");
+            b.send_held_split();
+            let v = m.radio();
+            assert_eq!((v.b, v.split), after, "{what}");
+            assert_eq!(reply("T 1", &b), OK, "{what}: keyed after it");
+            let tx = if after.1 { after.0 } else { 14_074_000 };
+            assert_eq!(m.keyed_on.lock().unwrap().last(), Some(&tx), "{what}");
+        }
+    }
+}
+
+/// What cannot be done is refused when it is asked for, transmitting or not: a radio off line, and
+/// split on a rig file that has no way to it. One asked for after the key went up replaces the one
+/// kept, and the daemon sends the kept one by itself.
+#[test]
+fn a_split_change_during_a_transmission_is_refused_where_it_cannot_be_done() {
+    let m = DropOmni::polled_every(50, 0);
+    let (b, _w) = m.backend();
+    assert_eq!(reply("T 1", &b), OK);
+    m.offline.store(true, Ordering::Relaxed);
+    assert_ne!(reply("I 14210000", &b), OK);
+    m.offline.store(false, Ordering::Relaxed);
+    m.params.lock().unwrap().writeable = Some(param::PM_FREQA);
+    for line in ["S 1 VFOB", "I 14210000"] {
+        assert_ne!(reply(line, &b), OK, "{line}");
+    }
+    *m.params.lock().unwrap() = ft1000mp();
+    assert_eq!(reply("I 14210000", &b), OK);
+    assert_eq!(reply("T 0", &b), OK);
+    assert!(press(&b, 14_205_000));
+    b.send_held_split();
+    assert_eq!(m.radio().b, 14_205_000);
+
+    let m = DropOmni::polled_every(50, 0);
+    let client = m.clone();
+    let d = OmniDaemon::start_with(
+        Box::new(move || Ok(Box::new(client) as Box<dyn OmniRigClient>)),
+        RigSlot::Rig1,
+        0,
+    )
+    .unwrap();
+    assert_eq!(reply("T 1", d.backend.as_ref()), OK);
+    assert_eq!(reply("I 14210000", d.backend.as_ref()), OK);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!m.radio().split);
+    assert_eq!(reply("T 0", d.backend.as_ref()), OK);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(m.radio().split && m.radio().b == 14_210_000);
+}
+
+/// ⛔ NOTHING WAITS IN FRONT OF AN UNKEY. With a key down, here or on another line, a split write is
+/// answered at once; and one already waiting on OmniRig's reading gives up when a key goes down, and
+/// never holds up an unkey.
+#[test]
+fn no_write_is_held_while_a_key_is_down_and_an_unkey_never_waits() {
+    let held = || {
+        let m = DropOmni::polled_every(100, 0);
+        let (b, w) = m.backend();
+        assert!(press(&b, 14_205_000));
+        std::thread::sleep(Duration::from_millis(150));
+        m.stop_polling();
+        assert!(press(&b, 14_210_000));
+        (m, Arc::new(b), w)
+    };
+    let soon = Duration::from_millis(1_000);
+    for line in ["this shim", "another line"] {
+        let (_m, b, _w) = held();
+        if line == "this shim" {
+            assert_eq!(reply("T 1", b.as_ref()), OK);
+        } else {
+            b.on_air.store(true, Ordering::Relaxed);
+        }
+        let asked = Instant::now();
+        assert_eq!(reply("I 14205000", b.as_ref()), OK, "{line}");
+        assert!(asked.elapsed() < soon, "{line}: held");
+    }
+    let (m, b, _w) = held();
+    let writer = {
+        let b = b.clone();
+        std::thread::spawn(move || (reply("I 14205000", b.as_ref()), Instant::now()))
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    let asked = Instant::now();
+    assert_eq!(reply("T 0", b.as_ref()), OK);
+    assert!(asked.elapsed() < soon, "the unkey waited");
+    assert_eq!(reply("T 1", b.as_ref()), OK);
+    let (answer, done) = writer.join().unwrap();
+    assert_ne!(answer, OK);
+    assert!(done.saturating_duration_since(asked) < soon, "still held");
+    assert_eq!(*m.keyed_on.lock().unwrap(), [14_210_000]);
+}
+
+/// Asked again for the dial the radio already reads on, the shim writes nothing, so a key after it
+/// goes at once and RIT stays on. A VFO B moved at the radio is put back first.
+#[test]
+fn the_split_dial_asked_for_again_is_written_only_when_the_radio_is_not_on_it() {
+    let m = DropOmni::polled_every(50, 0);
+    let (b, _w) = m.backend();
+    assert!(press(&b, 14_205_000));
+    std::thread::sleep(Duration::from_millis(100));
+    m.radio_log.lock().unwrap().clear();
+    assert_eq!(reply("I 14205000", &b), OK);
+    assert!(m.radio_log.lock().unwrap().is_empty());
+    for change in [(|v: &mut Vfos| v.b = 14_250_000) as fn(&mut Vfos), |v| {
+        v.split = false
+    }] {
+        m.change(None, change);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(reply("I 14205000", &b), OK);
+        let v = m.radio();
+        assert_eq!((v.a, v.b, v.split), (14_074_000, 14_205_000, true));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}

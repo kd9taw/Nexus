@@ -427,6 +427,18 @@ impl OmniRigClient for OmniRigCom {
         Ok(self.get_i32(self.ids.split, "the split state")? == param::PM_SPLITON)
     }
 
+    fn vfo_dials(&self) -> (Option<u64>, Option<u64>) {
+        let dial = |id, what| {
+            self.read_opt(id, what)
+                .filter(|&hz| hz > 0)
+                .map(|hz| hz as u64)
+        };
+        (
+            dial(self.ids.freq_a, "VFO A's frequency"),
+            dial(self.ids.freq_b, "VFO B's frequency"),
+        )
+    }
+
     fn vfo_params(&self) -> Option<super::VfoParams> {
         Some(super::VfoParams {
             vfo: self.read_opt(self.ids.vfo, "the VFO selection"),

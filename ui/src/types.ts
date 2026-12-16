@@ -2366,6 +2366,9 @@ export interface RadioStatus {
   /** Rig split TX dial (MHz) when a pile-up spot configured split; null/absent =
    * simplex. Drives the SPLIT badge. */
   splitTxMhz?: number | null
+  /** A split change the radio does not have yet: asked for while it transmits, and sent when it stops
+   *  (`txMhz` null = split off). `splitTxMhz` is then still the split the radio has. Absent otherwise. */
+  splitWaiting?: { txMhz: number | null } | null
   /** The radio's VFO B with split OFF, as the radio reports it: display only, never a TX frequency
    *  (that is `splitTxMhz`). Absent until there is something to say. `unreadable`: Nexus cannot read
    *  it on this radio; `splitOff`: the radio itself has just said it transmits on VFO A. */

@@ -4269,6 +4269,95 @@ mod tests {
         (addr, worker)
     }
 
+    /// The shim over OmniRig's stand-in that drops writes as OmniRig does, and a link to it as
+    /// `open_cat` makes one.
+    fn dropping_omnirig(
+        poll_ms: u64,
+    ) -> (
+        std::sync::Arc<crate::omnirig::drops::DropOmni>,
+        Rig,
+        crate::omnirig::OmniWorker,
+    ) {
+        let omni = crate::omnirig::drops::DropOmni::polled_every(poll_ms, 20);
+        let (b, worker) = omni.backend();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let served: std::sync::Arc<dyn crate::rigctld_server::RigBackend> = std::sync::Arc::new(b);
+        std::thread::spawn(move || crate::rigctld_server::serve(listener, served));
+        let mut rig = Rig::rigctld_split_off(&addr);
+        rig.set_writes_held(true);
+        (omni, rig, worker)
+    }
+
+    /// ⭐ OVER, TUNE, OVER IN FT8 THROUGH OMNIRIG: each key is on the frequency the over was for, or
+    /// there is none. The tune puts VFO B on the receive dial, and the next over
+    /// asks for the dial OmniRig may still show from the first.
+    #[test]
+    fn over_tune_over_through_omnirig_keys_each_on_its_own_frequency_or_not_at_all() {
+        for poll_ms in [100, 500, 2_000, 0] {
+            let (omni, mut rig, _w) = dropping_omnirig(poll_ms.max(100));
+            let none = std::sync::Arc::default();
+            let over = |rig: &mut Rig, tx_hz: f32, want: u64, polled: bool| {
+                let before = omni.keyed_on.lock().unwrap().len();
+                let (act, _, eng, _) = over_through(rig_split_cq_at(tx_hz), rig, &none);
+                let keyed = omni.keyed_on.lock().unwrap()[before..].to_vec();
+                assert!(
+                    keyed == [want] || (!polled && keyed.is_empty() && !act.tx_this_slot),
+                    "poll {poll_ms}: {want}: {keyed:?}"
+                );
+                // A reading that never comes is a radio that did not take the dial: TX goes off
+                // and the operator is told, as for any other.
+                let told = eng.snapshot().radio.slot_key_refused.is_some();
+                assert_eq!(
+                    (eng.tx_enabled(), told),
+                    (polled, !polled),
+                    "poll {poll_ms}"
+                );
+            };
+            over(&mut rig, 750.0, 14_073_000, true);
+            std::thread::sleep(std::time::Duration::from_millis(poll_ms + 30));
+            if poll_ms == 0 {
+                omni.stop_polling();
+            }
+            rig.set_split_freq(14_074_000).unwrap();
+            over(&mut rig, 750.0, 14_073_000, poll_ms != 0);
+        }
+    }
+
+    /// ⭐ SPLIT LET GO, THEN AN OVER, INSIDE OMNIRIG'S POLL: the over is keyed right or refused with
+    /// TX still on, and one a poll later is keyed with nothing done about it.
+    #[test]
+    fn an_over_right_after_split_off_through_omnirig_is_right_or_refused_and_the_next_one_keys() {
+        for poll_ms in [500, 2_000] {
+            let (omni, mut rig, _w) = dropping_omnirig(poll_ms);
+            let none = std::sync::Arc::default();
+            let (_, _, eng, _) = over_through(rig_split_cq_at(750.0), &mut rig, &none);
+            assert!(eng.tx_enabled());
+            let off = rig.set_split(false, "VFOA").is_ok();
+            assert_eq!(
+                off,
+                !omni.radio().split,
+                "poll {poll_ms}: split off answered wrong"
+            );
+            let before = omni.keyed_on.lock().unwrap().len();
+            let (act, _, eng, _) = over_through(rig_split_cq_at(750.0), &mut rig, &none);
+            let keyed = omni.keyed_on.lock().unwrap()[before..].to_vec();
+            assert!(
+                keyed.iter().all(|&hz| hz == 14_073_000),
+                "poll {poll_ms}: {keyed:?}"
+            );
+            assert_eq!(act.tx_this_slot, !keyed.is_empty(), "poll {poll_ms}");
+            assert!(eng.tx_enabled(), "poll {poll_ms}: TX switched off");
+            std::thread::sleep(std::time::Duration::from_millis(poll_ms + 50));
+            let (act, _, eng, _) = over_through(rig_split_cq_at(750.0), &mut rig, &none);
+            assert!(
+                act.tx_this_slot && eng.tx_enabled(),
+                "poll {poll_ms}: not back"
+            );
+            assert_eq!(omni.keyed_on.lock().unwrap().last(), Some(&14_073_000));
+        }
+    }
+
     /// ⭐ #676: RIG SPLIT ON OMNIRIG KEYS WITH BOTH DIALS SENT, AND NEVER WHEN THEY DID NOT GO OUT.
     #[test]
     fn rig_split_keys_through_omnirig_once_it_took_both_dials_and_never_otherwise() {

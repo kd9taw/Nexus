@@ -402,6 +402,7 @@ impl AppState {
                 cw_keyer: "cat".to_string(),
                 cw_wpm: 25,
                 split_tx_mhz: None,
+                split_waiting: None,
                 vfo_b: None,
                 audio_error: None,
                 audio_error_kind: None,

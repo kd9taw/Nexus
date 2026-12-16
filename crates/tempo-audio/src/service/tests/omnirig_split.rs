@@ -1,0 +1,457 @@
+//! SPLIT ON AN OMNIRIG RADIO, through the real `RadioLoop::step` and Nexus's OmniRig shim, in front of
+//! a stand-in that drops writes as OmniRig does (`crate::omnirig::drops::DropOmni`). The radio must
+//! never be keyed anywhere but on the frequency Nexus shows and judged (#676).
+use super::omnirig_coverage::OmniScene;
+use super::*;
+use crate::omnirig::drops::DropOmni;
+use tempo_app::settings::{CwKeyerBackend, LicenseClass, SatVfoMap};
+
+type Scene = OmniScene<DropOmni>;
+
+/// `section` on 14.200 (CW 14.040), TX on, polled every `poll_ms`.
+fn scene(section: &str, poll_ms: u64) -> Scene {
+    let mut s = OmniScene::over(DropOmni::polled_every(poll_ms, 20));
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut st = e.settings().clone();
+        st.license_class = LicenseClass::Extra;
+        st.cw_keyer = CwKeyerBackend::Soundcard;
+        e.apply_settings(st);
+        e.set_operating_mode(section, false);
+        let dial = if section == "cw" { 14.040 } else { 14.200 };
+        e.set_frequency(dial, "20m", "USB");
+        e.set_tx_enabled(true);
+    }
+    run(&mut s, 400);
+    s.mock.radio_log.lock().unwrap().clear();
+    s.mock.keyed_on.lock().unwrap().clear();
+    s
+}
+
+fn run(s: &mut Scene, ms: u64) {
+    let until = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < until {
+        s.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn until(s: &mut Scene, what: &str, mut done: impl FnMut(&mut Scene) -> bool) {
+    let give_up = Instant::now() + Duration::from_secs(9);
+    while !done(s) {
+        assert!(Instant::now() < give_up, "never: {what}");
+        s.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn ask(s: &Scene, tx: Option<f64>) {
+    s.engine.lock().unwrap().request_operator_split(tx).unwrap();
+}
+
+/// The split on screen, and the one marked as not on the radio yet.
+fn shown(s: &Scene) -> (Option<f64>, Option<Option<f64>>) {
+    let r = s.engine.lock().unwrap().snapshot().radio;
+    let hz = |mhz: f64| (mhz * 1e6).round() / 1e6;
+    (
+        r.split_tx_mhz.map(hz),
+        r.split_waiting.map(|w| w.tx_mhz.map(hz)),
+    )
+}
+
+/// Where the radio transmits when it is keyed now.
+fn on_air(s: &Scene) -> u64 {
+    let v = s.mock.radio();
+    if v.split {
+        v.b
+    } else {
+        v.a
+    }
+}
+
+fn ptt(s: &mut Scene, on: bool) {
+    s.engine.lock().unwrap().set_ptt(on);
+}
+
+/// ⭐ +, −, + INSIDE OMNIRIG'S POLL, THEN PTT: keyed where the screen says, whatever the poll.
+#[test]
+fn a_split_stepped_quickly_on_the_phone_screen_keys_where_the_screen_says() {
+    for poll_ms in [100, 500, 2_000] {
+        let mut s = scene("phone", poll_ms);
+        for tx in [14.205, 14.210, 14.205] {
+            ask(&s, Some(tx));
+            s.step();
+        }
+        ptt(&mut s, true);
+        until(&mut s, "a key or a refusal", |s| {
+            !s.mock.keyed_on.lock().unwrap().is_empty() || s.state.manual_ptt_refused
+        });
+        let keyed = s.mock.keyed_on.lock().unwrap().clone();
+        if poll_ms < 2_000 {
+            assert_eq!(
+                (keyed, shown(&s).0),
+                (vec![14_205_000], Some(14.205)),
+                "{poll_ms}"
+            );
+        } else {
+            assert!(keyed.iter().all(|&hz| hz == 14_205_000), "{keyed:?}");
+        }
+        ptt(&mut s, false);
+        until(&mut s, "the unkey", |s| {
+            !s.state.manual_ptt_applied && !s.rig.keyed
+        });
+    }
+}
+
+/// ⭐ VFO B MOVED, OR SPLIT TURNED OFF, AT THE RADIO SINCE THE SPLIT WAS SET: it is put back before the
+/// key on Phone, on CW and for a tune carrier, as a slot over puts its own pair back.
+#[test]
+fn a_split_changed_at_the_radio_is_put_back_before_the_key() {
+    for (section, key) in [("phone", "ptt"), ("phone", "tune"), ("cw", "cw")] {
+        for off in [false, true] {
+            let mut s = scene(section, 100);
+            let tx = if section == "cw" { 14.045 } else { 14.205 };
+            ask(&s, Some(tx));
+            run(&mut s, 300);
+            s.mock.change(None, |v| {
+                if off {
+                    v.split = false
+                } else {
+                    v.b = 14_250_000
+                }
+            });
+            std::thread::sleep(Duration::from_millis(150));
+            {
+                let mut e = s.engine.lock().unwrap();
+                match key {
+                    "ptt" => e.set_ptt(true),
+                    "tune" => e.set_tune(true),
+                    _ => e.send_cw("TEST"),
+                }
+            }
+            until(&mut s, "the key", |s| {
+                !s.mock.keyed_on.lock().unwrap().is_empty()
+            });
+            let hz = (tx * 1e6_f64).round() as u64;
+            assert_eq!(*s.mock.keyed_on.lock().unwrap(), [hz], "{key}, off {off}");
+            s.engine.lock().unwrap().halt_tx();
+            run(&mut s, 50);
+        }
+    }
+}
+
+/// ⭐ SPLIT ON THEN OFF INSIDE THE POLL, AND OMNIRIG DROPPING THE OFF, IS OVER BY ITSELF: no key while
+/// the radio may still be in split, then simplex, with TX still on and no band change.
+#[test]
+fn a_split_off_omnirig_dropped_is_sent_again_and_transmit_comes_back() {
+    let mut s = scene("phone", 100);
+    s.mock.stop_polling();
+    ask(&s, Some(14.205));
+    run(&mut s, 50);
+    ask(&s, None);
+    run(&mut s, 200);
+    assert!(s.mock.radio().split, "scene: the off was dropped");
+    ptt(&mut s, true);
+    run(&mut s, 200);
+    assert!(s.mock.keyed_on.lock().unwrap().is_empty(), "keyed on VFO B");
+    ptt(&mut s, false);
+    s.mock.poll_again(100);
+    until(&mut s, "split off at the radio", |s| !s.mock.radio().split);
+    assert!(s.engine.lock().unwrap().tx_enabled());
+    run(&mut s, 200);
+    ptt(&mut s, true);
+    until(&mut s, "the key", |s| {
+        !s.mock.keyed_on.lock().unwrap().is_empty()
+    });
+    assert_eq!(*s.mock.keyed_on.lock().unwrap(), [14_200_000]);
+}
+
+/// ⭐ A SPLIT CHANGE ASKED FOR WHILE THE RADIO TRANSMITS GOES OUT WHEN IT STOPS, whoever asked: the
+/// SPLIT button on and off, + and −, a spot, a satellite's uplink steps. Only the last one goes.
+/// Until then the radio does not move, the screen shows the split it has and marks the one that
+/// waits; and the next key is on the new one.
+#[test]
+fn a_split_change_during_a_transmission_waits_for_it_to_end() {
+    type Ask = fn(&mut Engine, u64);
+    let cases: [(&str, bool, Ask, Option<f64>); 5] = [
+        (
+            "SPLIT on",
+            false,
+            |e, n| {
+                if n == 0 {
+                    e.request_operator_split(Some(14.205)).unwrap()
+                }
+            },
+            Some(14.205),
+        ),
+        (
+            "SPLIT off",
+            true,
+            |e, n| {
+                if n == 0 {
+                    e.request_operator_split(None).unwrap()
+                }
+            },
+            None,
+        ),
+        (
+            "+ and -",
+            true,
+            |e, n| {
+                let tx = [14.206, 14.207, 14.206, 14.208][n as usize];
+                e.request_operator_split(Some(tx)).unwrap()
+            },
+            Some(14.208),
+        ),
+        (
+            "a spot",
+            true,
+            |e, n| {
+                if n == 0 {
+                    e.work_spot_split("phone", 14.200, "20m", Some(10.0))
+                }
+            },
+            Some(14.210),
+        ),
+        (
+            "another program's split, through the engine",
+            true,
+            |e, n| e.request_split(Some(14.211 + n as f64 / 1e3)),
+            Some(14.214),
+        ),
+    ];
+    for (what, standing, ask_now, last) in cases {
+        let mut s = scene("phone", 100);
+        if standing {
+            ask(&s, Some(14.205));
+            run(&mut s, 300);
+        }
+        ptt(&mut s, true);
+        until(&mut s, "the first key", |s| {
+            s.mock.keyed_on.lock().unwrap().len() == 1
+        });
+        let before = s.mock.radio();
+        for n in 0..4 {
+            ask_now(&mut s.engine.lock().unwrap(), n);
+            run(&mut s, 80);
+            assert_eq!(s.mock.radio(), before, "{what}: moved during the over");
+        }
+        let (shown_tx, waiting) = shown(&s);
+        assert_eq!(waiting, Some(last), "{what}: not marked as waiting");
+        if what != "a spot" {
+            assert_eq!(
+                shown_tx,
+                standing.then_some(14.205),
+                "{what}: shown as taken"
+            );
+        }
+        assert!(s.rig.keyed, "{what}: the over was cut");
+        s.mock.radio_log.lock().unwrap().clear();
+        ptt(&mut s, false);
+        s.step();
+        ptt(&mut s, true);
+        until(&mut s, "the next key", |s| {
+            s.mock.keyed_on.lock().unwrap().len() == 2
+        });
+        let want = last.map_or(14_200_000, |tx| (tx * 1e6).round() as u64);
+        assert_eq!(s.mock.keyed_on.lock().unwrap()[1], want, "{what}");
+        assert_eq!(shown(&s), (last, None), "{what}");
+        let dials: Vec<String> = s.mock.radio_log.lock().unwrap().clone();
+        assert!(
+            dials
+                .iter()
+                .all(|l| !l.starts_with("B ") || *l == format!("B {want}")),
+            "{what}: more than the last one went out: {dials:?}"
+        );
+    }
+}
+
+/// The same under every kind of transmission: a tune carrier, a CW message (its word gaps included)
+/// and the radio's own microphone.
+#[test]
+fn a_split_change_waits_for_every_kind_of_transmission() {
+    for kind in ["tune", "cw", "mic"] {
+        let cw = kind == "cw";
+        let mut s = scene(if cw { "cw" } else { "phone" }, 100);
+        let (first, then) = if cw {
+            (14.045, 14.047)
+        } else {
+            (14.205, 14.207)
+        };
+        ask(&s, Some(first));
+        run(&mut s, 300);
+        match kind {
+            "tune" => s.engine.lock().unwrap().set_tune(true),
+            "cw" => s.engine.lock().unwrap().send_cw("E E E E"),
+            _ => s.mock.change(None, |v| v.keyed = true),
+        }
+        until(&mut s, "on the air", |s| s.mock.radio().keyed);
+        if kind == "mic" {
+            until(&mut s, "the radio's key is seen", |s| s.state.rig_keyed);
+        }
+        ask(&s, Some(then));
+        let (was, will) = (
+            (first * 1e6_f64).round() as u64,
+            (then * 1e6_f64).round() as u64,
+        );
+        if cw {
+            until(&mut s, "the message sent", |s| {
+                !s.engine.lock().unwrap().cw_sending()
+            });
+            let keyed = s.mock.keyed_on.lock().unwrap().clone();
+            assert!(
+                keyed.iter().all(|&hz| hz == was),
+                "a word on another frequency: {keyed:?}"
+            );
+        } else {
+            run(&mut s, 400);
+            assert_eq!(on_air(&s), was, "{kind}: moved during it");
+            match kind {
+                "tune" => s.engine.lock().unwrap().set_tune(false),
+                _ => s.mock.change(None, |v| v.keyed = false),
+            }
+        }
+        until(&mut s, "the change goes out", |s| on_air(s) == will);
+        assert!(!s.mock.radio().keyed, "{kind}");
+        assert_eq!(shown(&s), (Some(then), None), "{kind}");
+    }
+}
+
+/// A satellite's uplink steps, on the one uplink VFO an OmniRig radio has (VFO B).
+#[test]
+fn a_satellites_uplink_steps_wait_for_the_over_to_end() {
+    let mut s = OmniScene::over(DropOmni::polled_every(100, 0));
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut st = e.settings().clone();
+        st.license_class = LicenseClass::Extra;
+        e.apply_settings(st);
+        e.set_tx_enabled(true);
+        e.confirm_sat_uplink(None, Some(SatVfoMap::ADownBUp));
+        let tp = tempo_core::doppler::Transponder {
+            uplink_centre_hz: 145_965_000,
+            downlink_centre_hz: 435_640_000,
+            invert: true,
+            half_width_hz: 30_000,
+        };
+        e.set_sat_transponder(Some(("RS-44|linear".into(), 0, tp)));
+        e.sat_tune_nominal(tempo_core::doppler::DownlinkClass::Usb, 1_000_000);
+    }
+    run(&mut s, 400);
+    ptt(&mut s, true);
+    until(&mut s, "the first key", |s| {
+        s.mock.keyed_on.lock().unwrap().len() == 1
+    });
+    let before = s.mock.radio().b;
+    for n in 1..=3u64 {
+        s.engine
+            .lock()
+            .unwrap()
+            .sat_doppler_tick(-5.0 + n as f64, 1_005_000 + n * 15_000, true);
+        run(&mut s, 80);
+        assert_eq!(s.mock.radio().b, before, "the uplink moved during the over");
+    }
+    let last = shown(&s).1.expect("a step waits").expect("split on");
+    ptt(&mut s, false);
+    let want = (last * 1e6).round() as u64;
+    assert_ne!(want, before);
+    until(&mut s, "the last step goes out", |s| {
+        s.mock.radio().b == want
+    });
+    assert!(!s.mock.radio_log.lock().unwrap().iter().any(|l| {
+        l.strip_prefix("B ")
+            .is_some_and(|hz| hz != want.to_string() && hz != before.to_string())
+    }));
+}
+
+/// ⭐ ANOTHER PROGRAM ON THE SHARED PORT is answered `RPRT 0` and its change waits the same way, while
+/// Nexus transmits; Nexus's next over is not keyed ahead of it.
+#[test]
+fn another_programs_split_on_the_shared_port_waits_for_the_over_to_end() {
+    use std::io::{BufRead, BufReader, Write};
+    let mut s = scene("phone", 100);
+    let port = s
+        .state
+        .rigctld_proc
+        .as_ref()
+        .and_then(CatDaemon::omni)
+        .unwrap()
+        .local_addr();
+    let mut other = BufReader::new(std::net::TcpStream::connect(port).unwrap());
+    let mut say = |line: &str| {
+        other
+            .get_mut()
+            .write_all(format!("{line}\n").as_bytes())
+            .unwrap();
+        let mut answer = String::new();
+        other.read_line(&mut answer).unwrap();
+        answer
+    };
+    ptt(&mut s, true);
+    until(&mut s, "the key", |s| {
+        s.mock.keyed_on.lock().unwrap().len() == 1
+    });
+    run(&mut s, 50);
+    for line in ["S 1 VFOB", "I 14206000", "I 14207000"] {
+        assert_eq!(say(line), "RPRT 0\n");
+    }
+    run(&mut s, 200);
+    assert!(!s.mock.radio().split);
+    assert_eq!(say("s"), "0\n", "it reads what the radio has");
+    ptt(&mut s, false);
+    until(&mut s, "its change goes out", |s| {
+        s.mock.radio().split && s.mock.radio().b == 14_207_000
+    });
+    assert!(!s.mock.radio().keyed);
+    assert!(!s
+        .mock
+        .radio_log
+        .lock()
+        .unwrap()
+        .contains(&"B 14206000".to_string()));
+}
+
+/// The delay the split asked for again puts in front of a Phone key: nothing is written when OmniRig
+/// already reads the radio on it.
+#[test]
+fn a_phone_key_waits_for_no_split_write_when_the_radio_reads_on_it() {
+    let mut s = scene("phone", 100);
+    let press = |s: &mut Scene| {
+        s.mock.radio_log.lock().unwrap().clear();
+        let n = s.mock.keyed_on.lock().unwrap().len();
+        let at = Instant::now();
+        ptt(s, true);
+        until(s, "the key", |s| s.mock.keyed_on.lock().unwrap().len() > n);
+        let took = at.elapsed();
+        let log = s.mock.radio_log.lock().unwrap().clone();
+        ptt(s, false);
+        run(s, 300);
+        (took, log)
+    };
+    let simplex = press(&mut s).0;
+    ask(&s, Some(14.205));
+    run(&mut s, 300);
+    let (split, log) = press(&mut s);
+    eprintln!("PTT to the key at OmniRig: simplex {simplex:?}, split {split:?}");
+    assert_eq!(log, ["key true"]);
+}
+
+/// ⭐ A SPOT WORKED IN SPLIT ON ANOTHER FREQUENCY, and OmniRig still showing the old dial: that reading is
+/// not the operator's knob, so the radio stays on the spot, in split.
+#[test]
+fn a_spot_worked_in_split_is_not_undone_by_omnirigs_old_dial() {
+    let mut s = scene("phone", 1_000);
+    s.engine
+        .lock()
+        .unwrap()
+        .work_spot_split("phone", 14.250, "20m", Some(5.0));
+    run(&mut s, 2_500);
+    let v = s.mock.radio();
+    assert_eq!((v.a, v.b, v.split), (14_250_000, 14_255_000, true));
+    assert_eq!(shown(&s), (Some(14.255), None));
+    ptt(&mut s, true);
+    until(&mut s, "the key", |s| {
+        !s.mock.keyed_on.lock().unwrap().is_empty()
+    });
+    assert_eq!(*s.mock.keyed_on.lock().unwrap(), [14_255_000]);
+}

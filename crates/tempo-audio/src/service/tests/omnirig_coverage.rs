@@ -84,17 +84,27 @@ fn an_omnirig_radios_range_is_unknown_to_the_engine() {
 }
 
 /// The radio loop on Nexus's OmniRig shim in front of `mock`, settled: its range probed, ten ticks more.
-struct OmniScene {
-    engine: Arc<Mutex<Engine>>,
-    state: RadioLoop,
-    rig: Rig,
-    backend: MockBackend,
-    mock: Arc<MockOmni>,
+pub(super) struct OmniScene<M = MockOmni> {
+    pub engine: Arc<Mutex<Engine>>,
+    pub state: RadioLoop,
+    pub rig: Rig,
+    pub backend: MockBackend,
+    pub mock: Arc<M>,
     rebuilt: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl OmniScene {
     fn new() -> OmniScene {
+        OmniScene::over(Arc::new(MockOmni::online()))
+    }
+}
+
+impl<M> OmniScene<M>
+where
+    M: Send + Sync + 'static,
+    Arc<M>: OmniRigClient,
+{
+    pub fn over(mock: Arc<M>) -> OmniScene<M> {
         let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
         let settings = {
             let mut e = engine.lock().unwrap();
@@ -106,7 +116,6 @@ impl OmniScene {
             e.set_frequency(14.074, "20m", "USB");
             e.settings().clone()
         };
-        let mock = Arc::new(MockOmni::online());
         let m = mock.clone();
         let daemon = OmniDaemon::start_with(
             Box::new(move || Ok(Box::new(m) as Box<dyn OmniRigClient>)),
@@ -114,7 +123,8 @@ impl OmniScene {
             0,
         )
         .unwrap();
-        let rig = Rig::rigctld(&format!("127.0.0.1:{}", daemon.local_addr().port()));
+        let mut rig = Rig::rigctld(&format!("127.0.0.1:{}", daemon.local_addr().port()));
+        rig.set_writes_held(true); // as `open_cat` sets it on an OmniRig link
         let cfg = RadioConfig {
             rig_model: settings.rig_model,
             ..RadioConfig::default()
@@ -145,7 +155,7 @@ impl OmniScene {
         s
     }
 
-    fn step(&mut self) {
+    pub fn step(&mut self) {
         let sinks = no_sinks();
         let mut station = StationSinks::new();
         let mut reopen_audio = mock_reopen_audio();

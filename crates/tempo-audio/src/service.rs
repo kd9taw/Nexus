@@ -4123,6 +4123,7 @@ fn open_read_only(
                     || t.is_slow_serial_link(),
             );
             rig.set_network_chain(network); // a key-down waits the network window
+            rig.set_writes_held(t.is_omnirig());
             let ok = probe_cat(&mut rig, t).ok;
             (rig, Some(proc), ok)
         }
@@ -5153,6 +5154,19 @@ const PTT_SUB_STRANDED: (AudioErrorKind, &str) = (
     AudioErrorKind::Ptt,
     "Not keyed: Nexus could not put the radio back on its Main band after reading the Sub — select \
      Main on the radio, or check the CAT link.",
+);
+
+/// How long after one CW word has ended the next of the same message may start (ms), for a split
+/// change that waits for the message to end.
+const CW_WORD_GAP_MS: f64 = 1_000.0;
+
+/// Why a key is refused when OmniRig did not take the split again before it
+/// (`RadioLoop::omnirig_split_before_key`), and its PTT line.
+const OMNIRIG_SPLIT_NOT_TAKEN: &str = "OmniRig did not take the split transmit frequency";
+const PTT_OMNIRIG_SPLIT: (AudioErrorKind, &str) = (
+    AudioErrorKind::Ptt,
+    "Not keyed: OmniRig did not take the split transmit frequency, so the radio may be on another \
+     one — try again in a moment, or turn SPLIT off.",
 );
 
 /// The PTT line for a key that is not a slot over, refused because Split Operation could not put
@@ -6195,6 +6209,9 @@ struct RadioLoop {
     /// When an owed split release ([`Rig::split_release_pending`]) may be sent again (loop ms);
     /// `None` until the first quiet tick after it was refused.
     rig_split_release_at: Option<f64>,
+    /// When a split off an OmniRig radio did not confirm is sent again (loop ms), `None` while none
+    /// is owed ([`Engine::split_off_unconfirmed`]).
+    split_off_retry_at: Option<f64>,
     /// The engine's dial (Hz) the last tick saw, so a change of it is noticed whenever it comes
     /// (`Self::preset_rig_split_due`). `0` until the first tick.
     split_preset_seen_dial: u64,
@@ -6322,6 +6339,11 @@ struct RadioLoop {
     split_inferred_keyed: bool,
     /// The split write the engine is waiting to hand this loop, mirrored with the flag above.
     split_write_pending: bool,
+    /// A split change waits for the radio to stop transmitting (OmniRig only,
+    /// `Engine::hold_split_changes`), as of the top of this tick; and whether the transmission is a CW
+    /// message of Nexus's own, whose next word still goes out first.
+    split_waits: bool,
+    split_waits_for_cw: bool,
     /// ⛔ A dial, mode or split write is held from a radio keyed at its own mic
     /// (`radio_keyed_at_the_radio`), so the radio is not where the engine (and the licence
     /// gate) believe it is: `may_key` refuses every key of Nexus's own until it has taken them.
@@ -6966,6 +6988,7 @@ impl RadioLoop {
             audio_rig_split: false,
             rig_split_dial: 0,
             rig_split_release_at: None,
+            split_off_retry_at: None,
             split_preset_seen_dial: 0,
             split_preset_moved_at: 0.0,
             split_preset: None,
@@ -6989,6 +7012,8 @@ impl RadioLoop {
             sat_inferred_keyed: false,
             split_inferred_keyed: false,
             split_write_pending: false,
+            split_waits: false,
+            split_waits_for_cw: false,
             retune_held: false,
             hold_line: None,
             split_written_unread: None,
@@ -9787,7 +9812,18 @@ impl RadioLoop {
             && !self.cat_hold_active
             && !self.switch_unhanded
             && !self.retune_held
+            && !self.split_waits_for_a_key_up()
             && self.split_written_unread.is_none()
+    }
+
+    /// A split change kept during a transmission that has just ended: it goes to the radio on the next
+    /// tick, ahead of any new key. The transmission it waits for is never cut short by it.
+    fn split_waits_for_a_key_up(&self) -> bool {
+        self.split_waits
+            && !(self.holds_tx()
+                || self.tuning_keyed
+                || self.voice_until_ms.is_some()
+                || self.split_waits_for_cw)
     }
 
     /// The monotonic clock the microphone's timing is measured on (see `mono_origin`).
@@ -9906,8 +9942,12 @@ impl RadioLoop {
         } else {
             self.ready_held_rig_split(engine, rig)
         };
+        let ready = ready.and_then(|()| self.omnirig_split_before_key(engine, rig));
         if let Err(why) = &ready {
-            if why == FAKE_IT_SPLIT_READS_ON {
+            if why == OMNIRIG_SPLIT_NOT_TAKEN {
+                tempo_core::applog::info("tx", &format!("{what} not keyed: {why} (dropped)"));
+                self.report_ptt_as(engine, Some(PTT_OMNIRIG_SPLIT));
+            } else if why == FAKE_IT_SPLIT_READS_ON {
                 tempo_core::applog::info("tx", &format!("{what} not keyed: {why} (dropped)"));
                 self.report_ptt_as(engine, Some(ptt_fake_it_split(&self.fake_it_split)));
             } else {
@@ -9922,6 +9962,40 @@ impl RadioLoop {
             }
         }
         ready
+    }
+
+    /// ⛔ THE SPLIT SET ON THE PHONE OR CW SCREEN, OR FROM A SPOT, IS ASKED FOR AGAIN BEFORE EVERY KEY
+    /// ON AN OMNIRIG RADIO, on the TX dial the radio acknowledged and the licence gate judges, as a
+    /// slot over asks for its own. OmniRig's "done" is only that it queued the write. Where OmniRig
+    /// already reads the radio on it, nothing is written and the key goes at once; otherwise the
+    /// pair goes out ahead of the key. A refusal, or a Stop TX meanwhile, keys nothing. WSJT-X 3.0.2
+    /// sends the pair before every key (`Transceiver/TransceiverBase.cpp:167`).
+    fn omnirig_split_before_key(
+        &self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &mut Rig,
+    ) -> Result<(), String> {
+        if !self.applied.is_omnirig() || !rig.has_control() {
+            return Ok(());
+        }
+        let (tx_hz, stop) = {
+            let eng = engine_lock(engine);
+            // Asked for since this tick began: it goes out on the next one, before any key.
+            if eng.split_request_pending() {
+                return Err(OMNIRIG_SPLIT_NOT_TAKEN.to_string());
+            }
+            (eng.split_tx_acknowledged_hz(), eng.stop_tx_handle())
+        };
+        let Some(tx_hz) = tx_hz else {
+            return Ok(());
+        };
+        let stops = stop.presses();
+        rig.set_split_freq(tx_hz)
+            .map_err(|_| OMNIRIG_SPLIT_NOT_TAKEN.to_string())?;
+        if stop.presses() != stops {
+            return Err("Stop TX was pressed during the split writes".to_string());
+        }
+        Ok(())
     }
 
     /// [`Self::split_ready_for_a_non_slot_key`] for a Rig split this loop holds: let go of a hold
@@ -11733,7 +11807,9 @@ impl RadioLoop {
             //    freezing it mid-over is precisely what `TxPolicy::Continuous` exists to
             //    prevent: on a linear bird you must keep correcting the uplink WHILE you
             //    talk, or you drift off the transponder in front of everyone. So the policy
-            //    is untouched; only the register that lies while keyed is withheld.
+            //    is untouched; only the register that lies while keyed is withheld. (An OmniRig
+            //    radio is the exception: there every split change waits for the key to go up,
+            //    `Engine::hold_split_changes`.)
             //
             // ⚠️ AND THE KEYED TEST IS `operator_keyed`, NOT `rig_keyed`. The
             // polled flag alone is up to a poll interval stale, and the capture
@@ -11794,11 +11870,28 @@ impl RadioLoop {
                 // answering from this tick's truth.
                 self.sat_inferred_keyed = eng.sat_inferred_keyed();
                 self.split_inferred_keyed = eng.split_inferred_keyed();
-                self.split_write_pending = eng.split_request_pending();
                 #[cfg(test)]
                 {
                     self.sat_inferred_keyed |= self.test_sat_inferred_keyed;
                 }
+                // ⭐ ON AN OMNIRIG RADIO A SPLIT CHANGE WAITS FOR THE KEY TO GO UP (operator decision):
+                // every one, whoever asked, a satellite's uplink steps included. OmniRig may drop one
+                // written now and say it was done. Only the last one asked for is sent, on the first
+                // tick after. A CW message is one transmission, the gaps between its words included.
+                self.split_waits_for_cw = self.applied.is_omnirig()
+                    && eng.cw_sending()
+                    && now < self.cw_keying_until + CW_WORD_GAP_MS;
+                let hold_split = self.applied.is_omnirig()
+                    && (rig.keyed
+                        || self.holds_tx()
+                        || self.tuning_keyed
+                        || self.voice_until_ms.is_some()
+                        || now < self.cw_keying_until
+                        || self.split_waits_for_cw
+                        || self.operator_keyed());
+                eng.hold_split_changes(hold_split);
+                self.split_write_pending = eng.split_request_pending();
+                self.split_waits = hold_split && self.split_write_pending;
                 self.sat_pass_engaged = eng.sat_pass_engaged();
                 // For the PTT method line only (`ptt_diag`).
                 self.ptt_diag.share = (eng.cat_share_port(), eng.settings().cat_broker_ptt);
@@ -11822,6 +11915,20 @@ impl RadioLoop {
                 // CAT's wait. The radio's own report (`operator_keyed`) is left out on purpose: a
                 // dead link can leave it stale, and Test CAT is the button for a dead link.
                 let keyed = self.holds_tx() || self.tuning_keyed || now < self.cw_keying_until;
+                // ⭐ A SPLIT OFF OMNIRIG DID NOT TAKE IS SENT AGAIN. It drops one sent before its
+                // poll has read the split just turned on, the shim refuses it, and transmit is then
+                // held until a write settles it: until a QSY, when nothing else sent one.
+                if !(self.applied.is_omnirig() && eng.split_off_unconfirmed()) {
+                    self.split_off_retry_at = None;
+                } else if self.cat_ok != Some(false) {
+                    let at = *self
+                        .split_off_retry_at
+                        .get_or_insert(now + RIG_SPLIT_RELEASE_RETRY_MS);
+                    if now >= at {
+                        self.split_off_retry_at = None;
+                        eng.retry_split_off();
+                    }
+                }
                 (
                     want,
                     eng.settings().dial_hz(),
@@ -11843,7 +11950,7 @@ impl RadioLoop {
                     },
                     // Split is a retune-class command — same mid-TX guard, same
                     // leave-it-pending semantics when keyed.
-                    if can_retune && !self.radio_keyed_at_the_radio() {
+                    if can_retune && !hold_split && !self.radio_keyed_at_the_radio() {
                         eng.take_split_request()
                     } else {
                         None
@@ -11881,7 +11988,7 @@ impl RadioLoop {
             // dial push waits on it (`can_push_dial`), and a key of Nexus's in that window went
             // out on the old dial with the licence gate judging the new one.
             let retune_held = (self.radio_keyed_at_the_radio() || self.operator_keyed())
-                && (self.split_write_pending
+                && ((self.split_write_pending && !self.split_waits_for_cw)
                     || (dial != 0 && dial != self.last_dial)
                     || (!md.trim().is_empty() && md != self.last_mode));
             self.retune_held = retune_held;
@@ -13317,12 +13424,13 @@ impl RadioLoop {
             // gate, so this is the whole of its per-tick work: tell the broker whether Nexus is
             // on the air, so a reconnect of our own Rig cannot unkey an over in flight.
             if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::omni) {
-                d.set_tx_intent(
-                    rig.keyed
-                        || self.tx_until_ms.is_some()
-                        || self.tuning_keyed
-                        || self.manual_ptt_applied,
-                );
+                let on = rig.keyed
+                    || self.tx_until_ms.is_some()
+                    || self.tuning_keyed
+                    || self.manual_ptt_applied;
+                d.set_tx_intent(on);
+                // And whether a key is down, a CW keyer's included, so it holds no write now.
+                d.set_on_air(on || now < self.cw_keying_until);
             }
             // Nexus's own Flex client carries the same fail-safe (it reuses `serve_connection`).
             if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::flex) {
@@ -18390,10 +18498,12 @@ impl RadioLoop {
         // Manual PTT (live phone) + RF power — applied via the rig on change. Only the
         // Phone section drives these (the FT8 TX path is idle there), so no PTT clash.
         {
-            let (ptt, power) = {
+            let (ptt, power, split_first) = {
                 let mut eng = engine_lock(engine);
                 let ptt = eng.manual_ptt();
-                (ptt, eng.rf_power_to_command())
+                // A split asked for since this tick began goes out first: the press waits a tick.
+                let split_first = self.applied.is_omnirig() && eng.split_request_pending();
+                (ptt, eng.rf_power_to_command(), split_first)
             };
             // A KEY is refused while the loop doesn't own the operator's radio
             // ([`Self::may_key`]) — during a deferred switch `rig` is the OUTGOING radio, and
@@ -18401,7 +18511,7 @@ impl RadioLoop {
             // successful key with nothing on the wire. `manual_ptt_applied` stays false, so a
             // held mic keys FOR REAL on the first tick the loop owns the right rig. An UNKEY
             // is never gated — it must always reach the radio.
-            if ptt != self.manual_ptt_applied && (!ptt || self.may_key()) {
+            if ptt != self.manual_ptt_applied && (!ptt || (self.may_key() && !split_first)) {
                 let mut split_ready = Ok(());
                 if ptt {
                     // ⛔ Never out of VFO B on the last over's TX dial. A press refused for it is a
@@ -24836,6 +24946,7 @@ fn open_cat(
                     || t.is_slow_serial_link(),
             ); // network chains + the native daemon + the TCI client (a write waits for the SDR program's report) + slow serial links (Xiegu / vintage Kenwood / any rig ≤ 19200 baud) get the long deadline
             rig.set_network_chain(network); // a key-down waits the network window
+            rig.set_writes_held(t.is_omnirig());
             rig.set_unkey_retried(unkey_retried_by(Some(&proc)));
             rig.set_tx_gate(tx_gate_of(Some(&proc)));
             let mut probe = finish_cat_open(&mut rig, t);
@@ -25298,6 +25409,7 @@ mod tests {
     mod meter_deadline;
     mod msk144_live;
     mod omnirig_coverage;
+    mod omnirig_split;
     mod pc_mic;
     mod po_derived;
     mod psk63_keying;
