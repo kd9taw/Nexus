@@ -95,7 +95,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'setCustomAwards', 'setCwPeerInfo', 'setCwRstSent', 'setDataFolder',
   'setDecodeDepth', 'setDefaultRadio', 'setDxBox', 'setDxccById', 'setEqslPassword', 'setExperienceLevel',
   'setFdOperator', 'setFdRulesAutoCheck', 'setFilterWidth', 'setFlexPanRef', 'setFlexPanSpan', 'setFrequency', 'setHamqthPassword',
-  'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIotaListEnabled', 'setLaunchAtLogin', 'setLogFormGrid',
+  'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIfShift', 'setIotaListEnabled', 'setLaunchAtLogin', 'setLogFormGrid',
   'setLogbookColumns', 'setLogbookFilters', 'setLotwPassword', 'setMode', 'setMonitorGain', 'setMsk144Ftol',
   'setNotchFreq', 'setNrLevel', 'setOperatingMode', 'setPegLock', 'setPounceSpotterFilter', 'setPreampDb',
   'setQrzPassword', 'setRadioBands', 'setRadioEnabled', 'setRadioSwitchPolicy', 'setRepeaterbookToken', 'setRfGain',

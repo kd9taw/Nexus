@@ -2648,20 +2648,23 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 >
                   −
                 </button>
-                <HzEntry
-                  key={filterOf}
-                  hz={shiftHz}
-                  text={shiftText}
-                  minHz={shiftRange?.minHz ?? 0}
-                  maxHz={shiftRange?.maxHz ?? 0}
-                  signed
-                  onCommit={sendShift}
-                  disabled={shiftDead}
-                  label={t('phone.shift.aria')}
-                  openLabel={t('phone.shift.entry.open', { value: shiftText })}
-                  title={t('phone.shift.entry.title')}
-                  describedBy={describedBy('rx')}
-                />
+                {/* The width's cell, so the box and the number's click target stand on this cell alone. */}
+                <span className="ph-filter-val mono">
+                  <HzEntry
+                    key={filterOf}
+                    hz={shiftHz}
+                    text={shiftText}
+                    minHz={shiftRange?.minHz ?? 0}
+                    maxHz={shiftRange?.maxHz ?? 0}
+                    signed
+                    onCommit={sendShift}
+                    disabled={shiftDead}
+                    label={t('phone.shift.aria')}
+                    openLabel={t('phone.shift.entry.open', { value: shiftText })}
+                    title={t('phone.shift.entry.title')}
+                    describedBy={describedBy('rx')}
+                  />
+                </span>
                 <button disabled={shiftDead}
                   aria-describedby={describedBy('rx')}
                   type="button"

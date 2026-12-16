@@ -114,6 +114,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setFlexPanRef: 'hardware',
   setFlexPanSpan: 'hardware',
   setFrequency: 'hardware',
+  setIfShift: 'hardware',
   setMicGain: 'hardware',
   setMode: 'hardware',
   setMonitorGain: 'hardware',
