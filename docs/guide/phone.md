@@ -152,9 +152,10 @@ notch, Manual notch, AGC. To type a width, click the number between **−** and 
 it in Hz (300 to 4000) and press Enter. You can also type kHz with a decimal point or a k:
 3.0 and 3k are both 3000 Hz. A plain whole number is always Hz, so 3 means 3 Hz and gives
 you the narrowest width, 300. Pressing Tab sends what you typed too, and so does clicking an
-empty part of this screen or another box you type in. Clicking anything else, such as a tab,
-a menu, a button, a spot or the scope, drops what you typed, and so does Esc, so going to
-FT8 with a width half entered does not narrow the FT8 filter. Nothing is sent while you type.
+empty spot beside the filter controls or another box you type in. Clicking a tab, a menu, a
+button, a spot or the scope drops what you typed, and so does Esc, so going to FT8 with a
+width half entered does not narrow the FT8 filter. A click anywhere else may drop it too, so
+press Enter to be sure. Nothing is sent while you type.
 The mouse wheel over the number changes it one step at a time. The manual notch's frequency
 can be typed the same way, in Hz only, from 300 to 3400. Many radios have a fixed list of widths and take the nearest one
 or the next one up, so a few seconds later the number shows the width your radio really

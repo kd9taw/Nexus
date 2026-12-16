@@ -56,9 +56,11 @@ line on the scope.
 steps), then the receive DSP your radio reports over CAT: NB, NR with its level, Auto
 notch, AGC. Only what the radio reports is offered. To type a width, click the number
 between **−** and **+**, type it in Hz (50 to 2000) and press Enter. Pressing Tab sends it
-too, and so does clicking an empty part of this screen or another box you type in. Clicking
-anything else, such as a tab, a menu, a button, a spot or the scope, drops what you typed,
-and so does Esc, so going to FT8 with a width half entered does not narrow the FT8 filter.
+too, and so does clicking an empty spot beside the filter controls or another box you type
+in. Clicking a tab, a menu, a button, a spot or the scope drops what you typed, and so does
+Esc, so going to FT8 with a width half entered does not narrow the FT8 filter. A click
+anywhere else may drop it too, so press Enter to be sure. The width here is always in Hz:
+1.5 does not mean 1.5 kHz, it gives you the narrowest width.
 Nothing is sent while you type. The mouse wheel over the number changes it one step at a
 time. Many radios have a fixed list of widths, so a few seconds later the number shows the
 width your radio really took. If a press of **−** or **+** comes back to the same width,
