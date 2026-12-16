@@ -108,8 +108,10 @@ fn decode_sent_in(section: &str) -> bool {
     logger
         .set_read_timeout(Some(std::time::Duration::from_millis(400)))
         .unwrap();
-    let server =
-        WsjtxServer::new("127.0.0.1:0".parse().unwrap(), logger.local_addr().unwrap()).unwrap();
+    let id = run_id();
+    let server = WsjtxServer::new("127.0.0.1:0".parse().unwrap(), logger.local_addr().unwrap())
+        .unwrap()
+        .with_id(id.clone());
     let sinks = Sinks {
         wsjtx: Some(&server),
         psk: None,
@@ -133,7 +135,7 @@ fn decode_sent_in(section: &str) -> bool {
         14_074_000,
     );
     let mut buf = [0u8; 4096];
-    while let Ok(n) = recv_sink(&logger, &server, &mut buf) {
+    while let Ok(n) = recv_sink_or_under(&logger, &server, &id, &mut buf) {
         let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
         let (_magic, _schema, kind) = (r.read_u32(), r.read_u32(), r.read_u32());
         if kind == Some(tempo_net::wsjtx::msg_type::DECODE) {

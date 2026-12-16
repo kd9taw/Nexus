@@ -742,17 +742,47 @@ mod tests {
     /// tool's port is one the system picked, and a socket elsewhere may still be sending to whoever
     /// held it before.
     fn datagram(s: &UdpSocket, station: SocketAddr) -> Option<Value> {
-        let until = Instant::now() + s.read_timeout().unwrap().expect("a read timeout");
+        datagram_or_answer(s, station, &[])
+    }
+
+    /// [`datagram`], or an answer to one of `ids` from any socket at all. For a read that must
+    /// find nothing, or nothing before a sentinel: the station's answer sent from some other socket
+    /// still counts, and turns it red, where a stranger's datagram does not. Each read waits only
+    /// for what is left of the timeout, so strangers never stretch it.
+    fn datagram_or_answer(s: &UdpSocket, station: SocketAddr, ids: &[i64]) -> Option<Value> {
+        let wait = s.read_timeout().unwrap().expect("a read timeout");
+        let until = Instant::now() + wait;
         let mut buf = [0u8; 65_536];
-        loop {
-            let (n, from) = s.recv_from(&mut buf).ok()?;
+        let got = loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break None;
+            }
+            s.set_read_timeout(Some(left)).unwrap();
+            let Ok((n, from)) = s.recv_from(&mut buf) else {
+                break None;
+            };
             if from == station {
-                return Some(serde_json::from_slice(&buf[..n]).expect("a JSON datagram"));
+                break Some(serde_json::from_slice(&buf[..n]).expect("a JSON datagram"));
             }
-            if Instant::now() >= until {
-                return None;
+            let answer = serde_json::from_slice::<Value>(&buf[..n]).ok().filter(|d| {
+                d["params"]["_ID"]
+                    .as_i64()
+                    .is_some_and(|i| ids.contains(&i))
+            });
+            if answer.is_some() {
+                break answer;
             }
-        }
+        };
+        s.set_read_timeout(Some(wait)).unwrap();
+        got
+    }
+
+    /// The first of a run of request ids of this test's own: no other test asks under them, so an
+    /// answer carrying one is this test's, whichever socket it came from.
+    fn run_ids() -> i64 {
+        let random = std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0);
+        1_000_000_000 + (random % (1 << 31)) as i64
     }
 
     /// Where the station's UDP side sends from.
@@ -1021,21 +1051,32 @@ mod tests {
         kinds.sort();
         assert_eq!(kinds, ["PING", "RIG.FREQ", "STATION.STATUS"]);
         let ask = |text: &[u8]| tool.send_to(text, station).unwrap();
+        // Ids no other test asks under: an answer to one, from any socket, is this test's.
+        let id = run_ids();
         // Refused, malformed, past the cap: nothing; then a read, answered with its own id.
-        ask(br#"{"params":{"_ID":5},"type":"TX.SEND_MESSAGE","value":"W1AW SNR?"}"#);
-        ask(b"{\"params\":{\"_ID\":6");
-        let mut big = br#"{"params":{"_ID":7,"PAD":""#.to_vec();
+        ask(format!(
+            r#"{{"params":{{"_ID":{}}},"type":"TX.SEND_MESSAGE","value":"W1AW SNR?"}}"#,
+            id + 5
+        )
+        .as_bytes());
+        ask(format!(r#"{{"params":{{"_ID":{}"#, id + 6).as_bytes());
+        let mut big = format!(r#"{{"params":{{"_ID":{},"PAD":""#, id + 7).into_bytes();
         big.extend(std::iter::repeat_n(b'A', MAX_REQUEST_BYTES));
         big.extend(br#""},"type":"STATION.GET_CALLSIGN","value":""}"#);
         ask(&big);
-        ask(br#"{"params":{"_ID":8},"type":"STATION.GET_CALLSIGN","value":""}"#);
-        let d = datagram(&tool, station).expect("the read's answer");
+        ask(format!(
+            r#"{{"params":{{"_ID":{}}},"type":"STATION.GET_CALLSIGN","value":""}}"#,
+            id + 8
+        )
+        .as_bytes());
+        let d = datagram_or_answer(&tool, station, &[id + 5, id + 6, id + 7, id + 8])
+            .expect("the read's answer");
         assert_eq!(
             (&d["type"], &d["value"], &d["params"]["_ID"]),
             (
                 &Value::from("STATION.CALLSIGN"),
                 &Value::from("KD9TAW"),
-                &Value::from(8)
+                &Value::from(id + 8)
             )
         );
         // From this computer's network address instead of 127.0.0.1: dropped.
@@ -1043,15 +1084,25 @@ mod tests {
             let outside = UdpSocket::bind((ip, 0)).unwrap();
             if outside
                 .send_to(
-                    br#"{"params":{"_ID":9},"type":"STATION.GET_CALLSIGN","value":""}"#,
+                    format!(
+                        r#"{{"params":{{"_ID":{}}},"type":"STATION.GET_CALLSIGN","value":""}}"#,
+                        id + 9
+                    )
+                    .as_bytes(),
                     station,
                 )
                 .is_ok()
             {
-                ask(br#"{"params":{"_ID":10},"type":"STATION.GET_GRID","value":""}"#);
-                let d = datagram(&tool, station).expect("the sentinel's answer");
+                ask(format!(
+                    r#"{{"params":{{"_ID":{}}},"type":"STATION.GET_GRID","value":""}}"#,
+                    id + 10
+                )
+                .as_bytes());
+                let d = datagram_or_answer(&tool, station, &[id + 9, id + 10])
+                    .expect("the sentinel's answer");
                 assert_eq!(
-                    d["params"]["_ID"], 10,
+                    d["params"]["_ID"],
+                    id + 10,
                     "a datagram from {ip} was answered: {d}"
                 );
             }
@@ -1175,13 +1226,23 @@ mod tests {
         kinds.sort();
         assert_eq!(kinds, ["PING", "RIG.FREQ", "STATION.STATUS"]);
         let ask = |text: &[u8]| tool.send_to(text, station).unwrap();
-        ask(br#"{"params":{"_ID":5},"type":"STATION.GET_CALLSIGN","value":""}"#);
-        ask(br#"{"params":{"_ID":6},"type":"RIG.GET_FREQ","value":""}"#);
+        // Ids no other test asks under: an answer to one, from any socket, is this test's.
+        let id = run_ids();
+        ask(format!(
+            r#"{{"params":{{"_ID":{}}},"type":"STATION.GET_CALLSIGN","value":""}}"#,
+            id + 5
+        )
+        .as_bytes());
+        ask(format!(
+            r#"{{"params":{{"_ID":{}}},"type":"RIG.GET_FREQ","value":""}}"#,
+            id + 6
+        )
+        .as_bytes());
         ask(b"{not json");
         tool.set_read_timeout(Some(Duration::from_millis(800)))
             .unwrap();
         assert!(
-            datagram(&tool, station).is_none(),
+            datagram_or_answer(&tool, station, &[id + 5, id + 6]).is_none(),
             "a datagram was answered"
         );
         tool.set_read_timeout(Some(WAIT)).unwrap();
@@ -1252,13 +1313,14 @@ mod tests {
         hub.send_udp("one");
         hub.send_udp("one");
         hub.send_udp("two");
-        // Only the station's own, as in `datagram`.
+        // The station's own, as in `datagram`, and what it sent from any other socket: no stranger
+        // sends these words.
         let station = udp_address(&hub);
         let until = Instant::now() + Duration::from_secs(1);
         let mut got = Vec::new();
         let mut buf = [0u8; 16];
         while let Ok((n, from)) = tool.recv_from(&mut buf) {
-            if from == station {
+            if from == station || [&b"one"[..], b"two"].contains(&&buf[..n]) {
                 got.push(String::from_utf8_lossy(&buf[..n]).to_string());
             }
             if Instant::now() >= until {

@@ -9,11 +9,16 @@
 
 use super::*;
 
-/// Every `QSOLogged` and `LoggedADIF` datagram `listener` receives from `server`, in arrival order.
-fn logged_datagrams(listener: &std::net::UdpSocket, server: &WsjtxServer) -> Vec<WsjtxInbound> {
+/// Every `QSOLogged` and `LoggedADIF` datagram `listener` receives from `server`, or under `id` from
+/// any socket, in arrival order.
+fn logged_datagrams(
+    listener: &std::net::UdpSocket,
+    server: &WsjtxServer,
+    id: &str,
+) -> Vec<WsjtxInbound> {
     let mut out = Vec::new();
     let mut buf = [0u8; 8192];
-    while let Ok(n) = recv_sink(listener, server, &mut buf) {
+    while let Ok(n) = recv_sink_or_under(listener, server, id, &mut buf) {
         match tempo_net::wsjtx::parse_inbound(&buf[..n]) {
             Some(m @ WsjtxInbound::QsoLogged { .. })
             | Some(m @ WsjtxInbound::LoggedAdif { .. }) => out.push(m),
@@ -30,11 +35,13 @@ fn sent_for(contest: &str, log: impl FnOnce(&mut Engine)) -> Vec<WsjtxInbound> {
     listener
         .set_read_timeout(Some(std::time::Duration::from_millis(500)))
         .unwrap();
+    let id = run_id();
     let server = WsjtxServer::new(
         "127.0.0.1:0".parse().unwrap(),
         listener.local_addr().unwrap(),
     )
-    .unwrap();
+    .unwrap()
+    .with_id(id.clone());
     let engine = Arc::new(Mutex::new(Engine::new("K1ABC", "FN42", 0)));
     {
         let mut eng = engine.lock().unwrap();
@@ -81,7 +88,7 @@ fn sent_for(contest: &str, log: impl FnOnce(&mut Engine)) -> Vec<WsjtxInbound> {
             )
             .unwrap();
     }
-    logged_datagrams(&listener, &server)
+    logged_datagrams(&listener, &server, &id)
 }
 
 /// ⭐ An ARRL Field Day contact: the frequency on the air, the operator at the key, the power, the

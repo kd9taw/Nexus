@@ -374,6 +374,9 @@ pub(crate) mod tests {
     /// The next datagram on `listener` that `ours` knows, and who sent it, within the listener's read
     /// timeout. Its port is one the system picked, and another test may still be sending to whoever
     /// held it before: anything else is not the datagram under test.
+    ///
+    /// A read that must find NOTHING has `ours` know a datagram by its content as well as by its
+    /// sender, so the product's datagram sent from some other socket still turns it red.
     pub(crate) fn recv_ours(
         listener: &UdpSocket,
         buf: &mut [u8],
@@ -381,15 +384,37 @@ pub(crate) mod tests {
     ) -> io::Result<(usize, SocketAddr)> {
         let wait = listener.read_timeout()?.expect("a read timeout");
         let until = std::time::Instant::now() + wait;
-        loop {
-            let (n, from) = listener.recv_from(buf)?;
-            if ours(from, &buf[..n]) {
-                return Ok((n, from));
+        let got = loop {
+            // Each read waits only for what is left, so strangers never stretch the timeout.
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                break Err(io::ErrorKind::TimedOut.into());
             }
-            if std::time::Instant::now() >= until {
-                return Err(io::ErrorKind::TimedOut.into());
+            listener.set_read_timeout(Some(left))?;
+            match listener.recv_from(buf) {
+                Ok((n, from)) if ours(from, &buf[..n]) => break Ok((n, from)),
+                Ok(_) => {}
+                Err(e) => break Err(e),
             }
-        }
+        };
+        listener.set_read_timeout(Some(wait))?;
+        got
+    }
+
+    /// A sender id of this run's own: no other test sends under it, so a datagram carrying it is
+    /// this test's, whichever socket it came from.
+    pub(crate) fn run_id() -> String {
+        format!(
+            "{APP_ID} {:016x}",
+            std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0)
+        )
+    }
+
+    /// Whether a WSJT-X datagram goes under `id`, the sender id in its header.
+    pub(crate) fn sent_under(datagram: &[u8], id: &str) -> bool {
+        let mut r = crate::qds::QdsReader::new(datagram);
+        let _header = (r.read_u32(), r.read_u32(), r.read_u32());
+        r.read_utf8().flatten().as_deref() == Some(id)
     }
 
     /// [`recv_ours`], from `server`.
@@ -463,7 +488,10 @@ pub(crate) mod tests {
         }
         let ta = a.local_addr().unwrap();
         let tb = b.local_addr().unwrap();
-        let server = WsjtxServer::new_multi(loopback(0), vec![ta, tb]).unwrap();
+        let id = run_id();
+        let server = WsjtxServer::new_multi(loopback(0), vec![ta, tb])
+            .unwrap()
+            .with_id(id.clone());
         let qso = QsoLogged {
             time_off: 1_700_000_100,
             dx_call: "W1AW",
@@ -497,10 +525,14 @@ pub(crate) mod tests {
             }
         }
         // ⭐ CONTROL: a socket that is NOT a target hears nothing — the send is targeted,
-        // not a broadcast to everything on the host.
+        // not a broadcast to everything on the host. Ours is what the server sent, or what goes
+        // under this run's id from any other socket.
+        let sender = server.local_addr().unwrap();
         let mut buf = [0u8; 4096];
         assert!(
-            recv_from_server(&bystander, &server, &mut buf).is_err(),
+            recv_ours(&bystander, &mut buf, |from, d| from == sender
+                || sent_under(d, &id))
+            .is_err(),
             "a non-target socket received the datagram — the send is not confined to its targets"
         );
     }
