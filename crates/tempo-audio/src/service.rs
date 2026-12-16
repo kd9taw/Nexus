@@ -5211,11 +5211,22 @@ const PTT_FAKE_IT_SPLIT_REMEMBERED: (AudioErrorKind, &str) = (
      read it now — turn SPLIT off on the radio, then check the CAT connection or press Test CAT.",
 );
 
-/// The PTT line for a key Fake It refused for the radio's split: on as the radio reports it now, or
-/// only as last seen.
-fn ptt_fake_it_split(split: &FakeItSplit) -> (AudioErrorKind, &'static str) {
+/// …and the PTT line when the ON is only OmniRig's split not read yet
+/// ([`crate::omnirig::OmniDaemon::split_unread`]): the radio may well be simplex, and the refusal
+/// ends by itself once OmniRig has read it.
+const PTT_FAKE_IT_SPLIT_UNREAD: (AudioErrorKind, &str) = (
+    AudioErrorKind::Ptt,
+    "Not keyed: Split Operation is Fake It and OmniRig has not read the radio's split yet — try \
+     again in a moment.",
+);
+
+/// The PTT line for a key Fake It refused for the radio's split: on as the radio reports it now,
+/// only as last seen, or only because OmniRig has not read it yet (`omni_unread`).
+fn ptt_fake_it_split(split: &FakeItSplit, omni_unread: bool) -> (AudioErrorKind, &'static str) {
     if split.on_only_remembered() {
         PTT_FAKE_IT_SPLIT_REMEMBERED
+    } else if omni_unread {
+        PTT_FAKE_IT_SPLIT_UNREAD
     } else {
         PTT_FAKE_IT_SPLIT_ON
     }
@@ -8857,6 +8868,21 @@ impl RadioLoop {
         }
     }
 
+    /// A slot key Fake It just refused for a split read ON ([`Engine::halt_tx_for_refused_split`]):
+    /// if that ON was OmniRig's answer for a split it has not read yet
+    /// ([`crate::omnirig::OmniDaemon::split_unread`]), the refusal on screen says so, as the Tune
+    /// line does ([`Self::ptt_fake_it_split`]). Anything else: nothing.
+    fn explain_split_unread(&self, eng: &mut Engine) {
+        if self
+            .rigctld_proc
+            .as_ref()
+            .and_then(CatDaemon::omni)
+            .is_some_and(crate::omnirig::OmniDaemon::split_unread)
+        {
+            eng.explain_split_unread();
+        }
+    }
+
     /// Put the watch for a late key ([`KEY_WATCH`]) past the ATU tune-up Nexus is about to start,
     /// taking over one the rig has yet to hand over: the radio keys itself for the tune-up, at
     /// Nexus's own asking, which the watch must never take for a key Nexus let go of
@@ -9930,6 +9956,16 @@ impl RadioLoop {
             || !same_named_band(self.rig_split_dial, s.dial_hz())
     }
 
+    /// The PTT line for a key Fake It refused for the radio's split ([`ptt_fake_it_split`]).
+    fn ptt_fake_it_split(&self) -> (AudioErrorKind, &'static str) {
+        let omni_unread = self
+            .rigctld_proc
+            .as_ref()
+            .and_then(CatDaemon::omni)
+            .is_some_and(crate::omnirig::OmniDaemon::split_unread);
+        ptt_fake_it_split(&self.fake_it_split, omni_unread)
+    }
+
     /// ⛔ A KEY THAT IS NOT A SLOT OVER NEVER GOES OUT OF VFO B ON THE LAST OVER'S TX DIAL.
     ///
     /// Split Operation = Rig holds split between overs, and VFO B keeps the last over's TX dial: the
@@ -9978,7 +10014,7 @@ impl RadioLoop {
                 "tx",
                 &format!("{what} not keyed: {FAKE_IT_SPLIT_READS_ON} (dropped)"),
             );
-            self.report_ptt_as(engine, Some(ptt_fake_it_split(&self.fake_it_split)));
+            self.report_ptt_as(engine, Some(self.ptt_fake_it_split()));
             return Err(FAKE_IT_SPLIT_READS_ON.into());
         }
         if rig.keyed {
@@ -10018,7 +10054,7 @@ impl RadioLoop {
         if let Err(why) = &ready {
             if why == FAKE_IT_SPLIT_READS_ON {
                 tempo_core::applog::info("tx", &format!("{what} not keyed: {why} (dropped)"));
-                self.report_ptt_as(engine, Some(ptt_fake_it_split(&self.fake_it_split)));
+                self.report_ptt_as(engine, Some(self.ptt_fake_it_split()));
             } else {
                 tempo_core::applog::info(
                     "tx",
@@ -20664,6 +20700,7 @@ impl RadioLoop {
                                 split.split_reads_on,
                                 split.split_on_remembered,
                             );
+                            self.explain_split_unread(&mut eng);
                         }
                         // A key the radio refuses plays nothing here and halts TX, as at the
                         // boundary (`slot::slot_key_failure`). Nexus's own audio, as there. A Stop
@@ -21778,6 +21815,8 @@ impl RadioLoop {
         let asked = Instant::now();
         // A slot over is Nexus's own audio: never the SDR program's microphone on TCI.
         self.mark_tci_nexus_key(true);
+        // TX on going in and off coming out: a halt in this phase, so a refusal on screen is its.
+        let armed = eng.tx_enabled();
         let action = crate::slot::slot_tx_phase_since(
             eng,
             rig,
@@ -21794,6 +21833,9 @@ impl RadioLoop {
         );
         self.mark_tci_nexus_key(false);
         self.explain_flex_refusal(eng, asked);
+        if armed && !eng.tx_enabled() {
+            self.explain_split_unread(eng);
+        }
         if let Some(t) = action.tx_until_ms {
             self.tx_until_ms = Some(t);
             // A SLOT over: TX Off must let this one finish (see `slot_tx_until_ms`).

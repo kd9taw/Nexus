@@ -7468,6 +7468,9 @@ export interface SlotKeyRefused {
   /** With splitReadsOn: that ON is only remembered (Nexus could not read the split for this
    *  over), so the lane points at the CAT connection too. Absent otherwise. */
   splitOnRemembered?: boolean
+  /** With splitReadsOn: that ON is OmniRig's answer for a split it has not read yet, so the radio
+   *  may well be simplex and the lane says OmniRig has not read it. Absent otherwise. */
+  splitUnread?: boolean
 }
 
 /** Why Nexus's own Flex client kept a slot over's key off the air (mirror of the Rust

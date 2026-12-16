@@ -15305,6 +15305,11 @@ export const EN = {
   // radio, so the advice adds the CAT connection and Test CAT to turning SPLIT off.
   'shell.lane.slotKeyRefused.splitRemembered':
     'Nexus did not key the radio at {{time}} UTC: Split operation is Fake It, which transmits from one VFO, and the radio\'s SPLIT was last seen on. Nexus cannot read it now, so nothing was sent and TX was turned off. Turn SPLIT off on the radio, then check the CAT connection or press Test CAT, then turn TX on again.',
+  // …and the same refusal when that ON is OmniRig's answer for a split it has not read yet (a
+  // freshly started OmniRig, before the status command that carries it): the radio may well be
+  // simplex, so the advice is to give OmniRig a moment, never to turn SPLIT off.
+  'shell.lane.slotKeyRefused.splitUnread':
+    'Nexus did not key the radio at {{time}} UTC: Split operation is Fake It, which transmits from one VFO, and OmniRig has not read the radio\'s split yet. Nothing was sent and TX was turned off. Give OmniRig a moment to read it, then turn TX on again.',
   // The radio did not accept the unkey that ended a slot over: the station halted TX the same way,
   // keeps sending the unkey until the radio takes it, and the lane keeps this until TX is turned on
   // again. `{{why}}` is the radio's own answer, as data.
