@@ -14642,6 +14642,8 @@ export const EN = {
   'cw.filter.narrower.title': 'Narrower (−{{step}} Hz)',
   'cw.filter.wider.title': 'Wider (+{{step}} Hz)',
   'cw.filter.failed': 'Could not set filter width',
+  'cw.filter.soundcard.title': 'No width here: the soundcard keyer runs the radio in a DATA mode, and that filter is the one FT8 uses. To set a CW filter width, pick the CAT keyer in the Keyer menu.',
+  'cw.filter.data.title': 'No width here: the radio is in DATA, and that filter is the one FT8 uses. Turn DATA off on the radio to set a CW filter width.',
   // `{{call}}` is a callsign, `{{bearing}}` a heading in degrees and `{{error}}` the engine's
   // own words — all three arrive invariant.
   'cw.rotator.pointed': 'Rotator → {{call}}: {{bearing}}° ({{to}})',
@@ -15108,6 +15110,7 @@ export const EN = {
   'phone.filter.narrower.title': 'Narrower (−{{step}} Hz)',
   'phone.filter.wider.title': 'Wider (+{{step}} Hz)',
   'phone.filter.failed': 'Could not set filter width',
+  'phone.filter.data.title': 'No width here: the radio is in DATA, and that filter is the one FT8 uses. Turn DATA off on the radio to set a Phone filter width.',
   'phone.record.start.aria': 'Record QSO audio',
   'phone.record.stop.aria': 'Stop recording this QSO',
   'phone.record.off.title': 'Record the received audio to a WAV in the recordings folder',

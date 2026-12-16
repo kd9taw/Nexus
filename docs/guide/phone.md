@@ -148,7 +148,9 @@ just inside the tint's edge can still be locked. An Open licence class has no ti
 
 **Filter · DSP.** The filter's shape and width (**BW**, with **−** and **+** in 100 Hz
 steps), then the receive DSP your radio reports over CAT: NB, NR with its level, Auto
-notch, Manual notch, AGC. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
+notch, Manual notch, AGC. BW's buttons are greyed out while the radio reports a DATA
+mode (DATA pressed on the radio): that filter is the one FT8 uses, so Nexus does not change
+it. Turn DATA off on the radio to set a Phone filter width. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
 attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
 slider tracks it, and your drags win while you are dragging. Both panels only ever offer

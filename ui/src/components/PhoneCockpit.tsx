@@ -2077,8 +2077,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         .then((s) => s && onSnap?.(s))
         .catch((error) => pushToast(String(error), 'error')),
   }
+  // …AND THE BW BUTTONS UNDER THE SAME CONDITION: Nexus sets no width while the radio reports a
+  // DATA mode, so there they are drawn dead and say why.
+  const bwInData = rigMode.startsWith('PKT')
   const passbandEditable =
-    !dead('BW') && (filterHz ?? 0) > 0 && !rigMode.startsWith('PKT')
+    !dead('BW') && (filterHz ?? 0) > 0 && !bwInData
   const onScopePassband = useScopePassband({
     enabled: passbandEditable && !snap.radio.txBusyReason && !snap.radio.transmitting && snap.radio.rigKeyed !== true,
     limits: PASSBAND_LIMITS.phone,
@@ -2548,24 +2551,24 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             <div className="ph-chain-item" data-chain="BW">
               <div className="ph-filter" title={t('phone.filter.title')}>
                 <span className="ph-filter-lbl">{BW}</span>
-                <button disabled={dead('BW')}
+                <button disabled={dead('BW') || bwInData}
                   aria-describedby={describedBy('rx')}
                   type="button"
                   className="ph-filter-step"
                   onClick={() => bumpFilter(-FILTER_STEP_HZ)}
-                  title={t('phone.filter.narrower.title', { step: FILTER_STEP_HZ })}
+                  title={bwInData ? t('phone.filter.data.title') : t('phone.filter.narrower.title', { step: FILTER_STEP_HZ })}
                 >
                   −
                 </button>
                 <span className="ph-filter-val mono">
                   {filterHz ? `${(filterHz / 1000).toFixed(1)}k` : '—'}
                 </span>
-                <button disabled={dead('BW')}
+                <button disabled={dead('BW') || bwInData}
                   aria-describedby={describedBy('rx')}
                   type="button"
                   className="ph-filter-step"
                   onClick={() => bumpFilter(FILTER_STEP_HZ)}
-                  title={t('phone.filter.wider.title', { step: FILTER_STEP_HZ })}
+                  title={bwInData ? t('phone.filter.data.title') : t('phone.filter.wider.title', { step: FILTER_STEP_HZ })}
                 >
                   +
                 </button>
