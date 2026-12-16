@@ -435,7 +435,7 @@ fn every_batch_built_matches_the_schema() {
     assert_eq!(batches.len(), 3, "one batch per band, mode and dial");
     let request = json!({ "batches": values(&batches) });
     check(&schema(), &request).unwrap();
-    // With the message the owner has not yet let go, the transmitting period still fits.
+    // With the message (its locator at four characters), the transmitting period still fits.
     let mut with_msg = request.clone();
     let ft8 = &mut with_msg["batches"][1];
     assert_eq!(
@@ -672,16 +672,16 @@ fn only_ft8_and_ft4_on_a_band_the_server_names() {
 
 // ---- a transmitting period: what is known of the over ----
 
-/// A transmitting period says its audio offset as the operator set it (to the whole hertz) and the
-/// power with where it came from; the message stays home while the owner has not said it may go.
+/// A transmitting period says the message that went out, its audio offset as the operator set it
+/// (to the whole hertz) and the power with where it came from.
 #[test]
-fn a_transmitting_period_says_its_offset_and_power_and_not_yet_its_message() {
+fn a_transmitting_period_says_its_message_offset_and_power() {
     let mut b = builder();
     b.transmitted(h(T0), "20m", DIAL, "FT8", over());
     let out = values(&b.tick(T0 + 60));
     assert_eq!(
         out[0]["slots"],
-        json!([{"t": T0, "tx": true, "df": 1524, "powerW": 50.0, "powerSrc": "radio"}])
+        json!([{"t": T0, "tx": true, "msg": "CQ W9XYZ EN52", "df": 1524, "powerW": 50.0, "powerSrc": "radio"}])
     );
 }
 
@@ -1245,4 +1245,96 @@ fn the_hooks_never_wait_for_a_post() {
     );
     release.send(()).unwrap();
     worker.join().unwrap();
+}
+
+// ---- the transmitted message: a locator goes at four characters ----
+
+/// The message an over carried is sent (the operator's call), with every locator in it cut to its
+/// first four characters, as the network's own rule for a transmitted message has it: a six-, eight-
+/// or ten-character locator anywhere in the message, in any case, goes as its square, and nothing
+/// else in the message changes. A four-character locator, a callsign, a report and anything that
+/// only looks like a locator stay as they were.
+#[test]
+fn a_locator_in_the_message_goes_at_four_characters() {
+    for (sent, want) in [
+        // The operator's example, and a locator in each position.
+        ("Q0TEST Q2DX JO22OI", "Q0TEST Q2DX JO22"),
+        ("JO22OI Q0TEST Q2DX", "JO22 Q0TEST Q2DX"),
+        ("Q0TEST JO22OI Q2DX", "Q0TEST JO22 Q2DX"),
+        ("JO22OI", "JO22"),
+        // Any case, kept as typed.
+        ("q0test q2dx jo22oi", "q0test q2dx jo22"),
+        ("Q0TEST Q2DX Jo22oI", "Q0TEST Q2DX Jo22"),
+        // Eight and ten characters go to four as well.
+        ("Q0TEST Q2DX JO22OI45", "Q0TEST Q2DX JO22"),
+        ("QTH jo22oi45ab", "QTH jo22"),
+        // Two in one message; one bounded by punctuation, not spaces.
+        ("FN31PR JO22OI", "FN31 JO22"),
+        ("QTH:JO22OI.", "QTH:JO22."),
+        ("K1ABC/FN31PR", "K1ABC/FN31"),
+        // A contest exchange with a six-character locator.
+        (
+            "PA3XYZ/P G4ABC/P R 570007 IO91NP",
+            "PA3XYZ/P G4ABC/P R 570007 IO91",
+        ),
+        // Unchanged: four characters, callsigns, reports, and what is not a locator.
+        ("CQ W9XYZ EN52", "CQ W9XYZ EN52"),
+        ("K1ABC W9XYZ RR73", "K1ABC W9XYZ RR73"),
+        ("K1ABC W9XYZ R-15", "K1ABC W9XYZ R-15"),
+        ("CQ DX W9XYZ/R EN52", "CQ DX W9XYZ/R EN52"),
+        ("QTH JO22OIX", "QTH JO22OIX"),
+        ("QTH JO22OI4", "QTH JO22OI4"),
+        ("QTH JO22OI45A", "QTH JO22OI45A"),
+        ("QTH JO22OIAB", "QTH JO22OIAB"),
+        ("QTH SA22OI", "QTH SA22OI"),
+        ("QTH JO22YZ", "QTH JO22YZ"),
+        ("QTH JO2OIX", "QTH JO2OIX"),
+        ("TNX 73 GL", "TNX 73 GL"),
+    ] {
+        assert_eq!(locators_at_four(sent), want, "{sent:?}");
+        let slot = serde_json::to_value(tx_slot(
+            h(T0),
+            &[TxFacts {
+                msg: Some(sent.into()),
+                ..over()
+            }],
+            SEND_TRANSMITTED_MESSAGE,
+        ))
+        .unwrap();
+        // Nothing but the message's locators changes: the period, the offset and the power.
+        assert_eq!(
+            slot,
+            json!({"t": T0, "tx": true, "msg": want, "df": 1524, "powerW": 50.0, "powerSrc": "radio"}),
+            "{sent:?}"
+        );
+    }
+}
+
+/// The message goes, as the operator decided, with its locator at four characters, through the
+/// builder to the bytes posted, and the batch still matches the schema.
+#[test]
+fn the_message_goes_with_its_locator_at_four_and_matches_the_schema() {
+    let mut b = builder();
+    b.transmitted(
+        h(T0),
+        "20m",
+        DIAL,
+        "FT8",
+        TxFacts {
+            msg: Some("Q0TEST Q2DX JO22OI".into()),
+            ..over()
+        },
+    );
+    let batches = b.tick(T0 + 60);
+    let lines: Vec<String> = batches
+        .iter()
+        .map(|b| serde_json::to_string(b).unwrap())
+        .collect();
+    assert!(
+        lines.iter().all(|l| !l.contains("JO22OI")),
+        "the six characters never go: {lines:?}"
+    );
+    let posted: Value = serde_json::from_str(&body(&lines)).unwrap();
+    assert_eq!(posted["batches"][0]["slots"][0]["msg"], "Q0TEST Q2DX JO22");
+    check(&schema(), &posted).unwrap();
 }

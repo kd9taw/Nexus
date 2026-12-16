@@ -14,11 +14,11 @@
 //!   pass of it was folded ([`HeardBuilder::finished`]): `dec` holds what it decoded, an empty
 //!   list when it found nothing. A period the operator transmitted in goes as `tx: true`, with
 //!   what Nexus knows of the over ([`tx_slot`]): its audio offset as the operator set it, the
-//!   power it went out at and where that figure came from, and the message itself only once the
-//!   OSN owner has said it may go ([`SEND_TRANSMITTED_MESSAGE`]); a tune carrier, Nexus's or the
-//!   radio's tuner's, makes a transmitting period with nothing known of the over. A period the
-//!   decoder never finished (a band or mode change cut it) is left out, which the format reads as
-//!   unknown, and so is one whose audio was received while the dial moved, or whose evidence
+//!   power it went out at and where that figure came from, and the message itself with every
+//!   locator in it cut to four characters ([`SEND_TRANSMITTED_MESSAGE`]); a tune carrier, Nexus's
+//!   or the radio's tuner's, makes a transmitting period with nothing known of the over. A period
+//!   the decoder never finished (a band or mode change cut it) is left out, which the format reads
+//!   as unknown, and so is one whose audio was received while the dial moved, or whose evidence
 //!   disagrees on the dial: every period goes at the dial it was received on, or not at all.
 //! - **Only what Nexus decoded.** Decodes a WSJT-X or JTDX beside it sends over UDP are that
 //!   program's, and every batch names Nexus as the decoder: the engine tells nothing while its
@@ -68,11 +68,12 @@ const KEEP_S: u64 = 600;
 /// A period with decodes whose full pass was never folded is forgotten this long after it began.
 const HOLD_S: u64 = 300;
 
-/// Whether a transmitting period says the message that went out (`msg`). **Off until the OSN
-/// owner decides:** an over may carry a six-character locator (free text, or a VHF contest
-/// exchange) where everything else the trial sends holds four. The rest of what is known of the
-/// over (its audio offset and power) goes either way.
-pub const SEND_TRANSMITTED_MESSAGE: bool = false;
+/// Whether a transmitting period says the message that went out (`msg`). **On, the operator's
+/// call:** an over may carry a six-character locator (free text, or a VHF contest exchange) where
+/// everything else the trial sends holds four, so every locator in it goes at four characters
+/// ([`locators_at_four`]), as the network's own rule for a transmitted message has it. The rest of
+/// what is known of the over (its audio offset and power) goes either way.
+pub const SEND_TRANSMITTED_MESSAGE: bool = true;
 
 /// The power the server takes on a transmitting period, watts.
 const POWER_W: std::ops::RangeInclusive<f64> = 0.01..=2000.0;
@@ -210,8 +211,8 @@ pub struct HeardSlot {
     /// The operator was transmitting in the period.
     #[serde(skip_serializing_if = "is_false")]
     pub tx: bool,
-    /// The one message transmitted, as Nexus printed it: only with `tx`, and only while
-    /// [`SEND_TRANSMITTED_MESSAGE`] lets it go.
+    /// The one message transmitted, as Nexus printed it with its locators at four characters:
+    /// only with `tx`, and only while [`SEND_TRANSMITTED_MESSAGE`] lets it go.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub msg: Option<String>,
     /// The over's audio offset, Hz, as the operator set it: only with `tx`.
@@ -287,12 +288,13 @@ pub struct TxFacts {
 /// The transmitting period that starts at `t_half`, from every over handed to the radio in it:
 /// `tx: true`, and what is known of the over, each field left out where it is not known or the
 /// server would refuse it. More than one message in the period: no `msg` and no `df`. Overs at
-/// different powers: no power. `msg` only when `send_msg` ([`SEND_TRANSMITTED_MESSAGE`]).
+/// different powers: no power. `msg` only when `send_msg` ([`SEND_TRANSMITTED_MESSAGE`]), every
+/// locator in it at four characters ([`locators_at_four`]).
 pub fn tx_slot(t_half: u64, overs: &[TxFacts], send_msg: bool) -> HeardSlot {
     let first = overs.first().cloned().unwrap_or_default();
     let one_message = overs.iter().all(|o| o.msg == first.msg && o.df == first.df);
     let one_power = overs.iter().all(|o| o.power == first.power);
-    let msg = first.msg.map(|m| m.trim().to_string()).filter(|m| {
+    let msg = first.msg.map(|m| locators_at_four(m.trim())).filter(|m| {
         send_msg
             && one_message
             && (1..=40).contains(&m.len())
@@ -314,6 +316,51 @@ pub fn tx_slot(t_half: u64, overs: &[TxFacts], send_msg: bool) -> HeardSlot {
         power_w: power.map(|p| p.watts),
         power_src: power.map(|p| p.src),
     }
+}
+
+/// `msg` with every Maidenhead locator finer than a square cut to its first four characters, the
+/// precision of everything else the trial sends (the network's own rule for a transmitted
+/// message). A locator is a run of letters and digits, bounded by anything else, that reads as
+/// one of six, eight or ten characters ([`is_fine_locator`]); its case is kept, and nothing else
+/// in the message changes. A callsign shaped like one is cut too: a lost character, never a
+/// finer position than four characters.
+fn locators_at_four(msg: &str) -> String {
+    let mut out = String::with_capacity(msg.len());
+    let mut rest = msg;
+    while let Some(c) = rest.chars().next() {
+        let run = rest.len()
+            - rest
+                .trim_start_matches(|c: char| c.is_ascii_alphanumeric())
+                .len();
+        if run == 0 {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        } else {
+            let word = &rest[..run];
+            out.push_str(if is_fine_locator(word) {
+                &word[..4]
+            } else {
+                word
+            });
+            rest = &rest[run..];
+        }
+    }
+    out
+}
+
+/// A locator of six, eight or ten characters, in any case: field letters A to R, square digits,
+/// subsquare letters A to X, extended-square digits, then letters A to X again.
+fn is_fine_locator(word: &str) -> bool {
+    let b = word.as_bytes();
+    matches!(b.len(), 6 | 8 | 10)
+        && b.iter().enumerate().all(|(i, c)| {
+            let c = c.to_ascii_uppercase();
+            match i {
+                0 | 1 => (b'A'..=b'R').contains(&c),
+                2 | 3 | 6 | 7 => c.is_ascii_digit(),
+                _ => (b'A'..=b'X').contains(&c),
+            }
+        })
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
