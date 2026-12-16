@@ -77,6 +77,9 @@ struct Scene {
     radio: Arc<Mutex<Radio>>,
     /// The radio's rigctld: what a rebuilt link (after Test CAT's hold) opens again.
     addr: String,
+    /// Every open of the link fails, as with the wrong port or the radio off: the loop is handed
+    /// a rig with no CAT link, as `open_rig`'s failure arms hand it ([`Scene::link_fails`]).
+    link_down: bool,
     now: f64,
 }
 
@@ -126,6 +129,7 @@ impl Scene {
             rig: Rig::rigctld(&addr),
             radio,
             addr,
+            link_down: false,
             now: 1_000.0,
         };
         s.run(5);
@@ -136,9 +140,12 @@ impl Scene {
     /// `ticks` ticks, 200 ms of the loop's clock apart.
     fn run(&mut self, ticks: usize) {
         for _ in 0..ticks {
-            let addr = self.addr.clone();
+            let (addr, link_down) = (self.addr.clone(), self.link_down);
             let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
             let mut rr = move |_t: &Transport, _coexist: bool| -> RigOpen {
+                if link_down {
+                    return (Rig::vox(), None, CatProbe::status(Some(false), "no answer"));
+                }
                 (Rig::rigctld(&addr), None, CatProbe::status(None, ""))
             };
             let mut backend = MockBackend::new();
@@ -157,6 +164,28 @@ impl Scene {
                 .unwrap();
             self.now += 200.0;
         }
+    }
+
+    /// The CAT link goes, and will not open again until [`Self::link_returns`]: the loop runs a rig
+    /// with no CAT link, while the radio is still keyed by VOX or a keying line.
+    fn link_fails(&mut self) {
+        self.link_down = true;
+        self.rig = Rig::vox();
+        self.state.cat_ok = Some(false);
+    }
+
+    /// The link opens again on the loop's next reopen.
+    fn link_returns(&mut self) {
+        self.link_down = false;
+    }
+
+    fn qsy(&mut self, mhz: f64) {
+        self.engine.lock().unwrap().set_frequency(mhz, "20m", "USB");
+        self.run(10);
+    }
+
+    fn tx_allowed(&self) -> bool {
+        self.engine.lock().unwrap().tx_allowed()
     }
 
     fn split_to(&mut self, mhz: f64) {
@@ -503,7 +532,10 @@ fn a_split_off_written_to_a_rig_with_no_cat_link_is_not_confirmed() {
     assert!(s.engine.lock().unwrap().tx_allowed(), "premise");
     let mut stand_in = Rig::vox();
     let note = s.state.write_split_off(&s.engine, &mut stand_in);
-    assert!(note.is_some_and(|n| n.contains("did not confirm split OFF")));
+    assert!(
+        note.as_deref().is_some_and(|n| n.contains(NO_LINK)),
+        "{note:?}"
+    );
     assert!(!s.engine.lock().unwrap().tx_allowed());
 }
 
@@ -571,4 +603,119 @@ fn a_press_refused_under_a_key_during_the_hold_keeps_the_split_off_owed() {
     s.radio.lock().unwrap().keyed = false;
     s.run(30);
     assert!(!s.in_split(), "sent again: {:?}", s.wire());
+}
+
+/// What the operator reads when transmit is held for want of a CAT link.
+const NO_LINK: &str = "CAT is not connected";
+
+/// ⛔ A SPLIT NEXUS NEVER SENT TO THE RADIO HOLDS NOTHING. CAT is configured but its link never
+/// opened (wrong port, the radio off at start), and the radio is keyed by VOX or a keying line. An
+/// "UP" spot, then the next spot, a second QSY, SPLIT on and off: nothing reached the radio, whose
+/// split is then the operator's own, so transmit is never held, as with no CAT at all.
+#[test]
+fn a_split_never_sent_to_the_radio_holds_nothing_when_its_link_never_opened() {
+    let mut s = Scene::new("phone", |_| {});
+    s.link_fails();
+    s.run(5);
+    assert!(s.tx_allowed(), "premise");
+    s.split_to(14.255);
+    s.run(5);
+    for mhz in [14.230, 14.240] {
+        s.qsy(mhz);
+        assert!(s.tx_allowed(), "after a QSY to {mhz}: {}", s.told());
+    }
+    s.split_to(14.245);
+    s.run(3);
+    s.engine.lock().unwrap().request_split(None);
+    s.run(10);
+    assert!(s.tx_allowed(), "after SPLIT on and off: {}", s.told());
+    s.run(100);
+    assert!(s.tx_allowed(), "{}", s.told());
+    assert!(!s.told().contains("split OFF"), "{}", s.told());
+    assert!(
+        s.wire().is_empty(),
+        "premise: nothing reached the radio: {:?}",
+        s.wire()
+    );
+}
+
+/// ⛔ …BUT A SPLIT THE RADIO TOOK BEFORE ITS LINK WENT STILL HOLDS, and is said as what it is. The
+/// QSY's split off cannot reach the radio, which may still be in split: transmit is held, and the
+/// line says CAT is not connected, never "change frequency", which does nothing then (a second
+/// QSY, and SPLIT on and off, are tried). The way out: once the link is back the split off goes
+/// to the radio by itself, and the hold ends when the radio takes it.
+#[test]
+fn a_split_the_radio_took_before_its_link_failed_holds_until_cat_is_back() {
+    let mut s = Scene::new("phone", |_| {});
+    s.split_to(14.255);
+    s.run(3);
+    assert!(s.in_split() && s.tx_allowed(), "premise: {:?}", s.wire());
+    s.link_fails();
+    s.run(5);
+    for mhz in [14.230, 14.240] {
+        s.qsy(mhz);
+        let told = s.told();
+        assert!(!s.tx_allowed(), "held after a QSY to {mhz}: {told}");
+        assert!(
+            told.contains(NO_LINK) && !told.contains("change frequency"),
+            "{told}"
+        );
+    }
+    s.split_to(14.245);
+    s.run(3);
+    s.engine.lock().unwrap().request_split(None);
+    s.run(10);
+    let told = s.told();
+    assert!(!s.tx_allowed(), "held after SPLIT on and off: {told}");
+    assert!(told.contains(NO_LINK), "{told}");
+    s.ptt(true);
+    s.ptt(false);
+    assert_eq!(s.keys(), [0u64; 0], "{:?}", s.wire());
+    assert!(s.in_split(), "premise: nothing reached the radio meanwhile");
+    s.link_returns();
+    for _ in 0..600 {
+        s.run(1);
+        if !s.in_split() {
+            break;
+        }
+    }
+    assert!(
+        !s.in_split(),
+        "sent to the radio once its link is back: {:?}",
+        s.wire()
+    );
+    s.run(5);
+    assert!(s.tx_allowed(), "{}", s.told());
+    s.ptt(true);
+    let radio = s.radio.lock().unwrap();
+    assert_eq!(radio.keys, [radio.vfo_a], "{:?}", radio.wire);
+}
+
+/// ⛔ TEST CAT'S HOLD ALWAYS HOLDS: a split off written while Test CAT has the port reached only the
+/// stand-in. Transmit is held, the line says CAT is not connected, and after the hold the split
+/// off goes to the radio, which ends the hold once the radio takes it.
+#[test]
+fn a_split_off_during_a_test_cat_hold_holds_until_the_radio_takes_it() {
+    let mut s = Scene::new("phone", |_| {});
+    through_a_test_cat_hold(
+        &mut s,
+        5,
+        |s| {
+            let note = s.state.write_split_off(&s.engine, &mut s.rig);
+            assert!(
+                note.as_deref().is_some_and(|n| n.contains(NO_LINK)),
+                "{note:?}"
+            );
+        },
+        |s| assert!(!s.tx_allowed(), "held: {}", s.told()),
+    );
+    s.run(15);
+    assert!(
+        s.wire().iter().any(|l| l == "S 0 VFOA"),
+        "sent to the radio: {:?}",
+        s.wire()
+    );
+    assert!(s.tx_allowed(), "{}", s.told());
+    s.ptt(true);
+    assert_eq!(s.keys(), [DIAL], "{:?}", s.wire());
 }

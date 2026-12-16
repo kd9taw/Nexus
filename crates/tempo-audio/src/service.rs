@@ -70,6 +70,22 @@ const REFUSED_SPLIT_STILL_ON: &str =
 const REFUSED_SAT_UPLINK: &str = "The radio did not take the satellite uplink and may be in split \
      on another frequency, so transmit is held until it takes one. Pick the transponder again, or \
      change frequency to leave the pass.";
+/// The same where the split off cannot reach the radio: no CAT link, from a link that failed to
+/// open or Test CAT holding the port (`RadioLoop::write_split_off`). Changing frequency cannot
+/// send it then; the loop sends it once the link is back.
+const SPLIT_OFF_NO_CAT_LINK: &str = "CAT is not connected, so Nexus cannot turn split OFF and the \
+     radio may still be in split: transmit is held until CAT connects again and the radio takes \
+     split OFF. Check the CAT settings and press Test CAT, and turn SPLIT off on the radio if it \
+     is on.";
+/// The hold's line while a split off is owed ([`RadioLoop::refused_split_off_at`]): the refused
+/// split's, or, with no CAT link to send it on, [`SPLIT_OFF_NO_CAT_LINK`].
+fn owed_split_off_line(rig: &Rig) -> &'static str {
+    if rig.has_control() {
+        REFUSED_SPLIT_STILL_ON
+    } else {
+        SPLIT_OFF_NO_CAT_LINK
+    }
+}
 const SPLIT_KEYED_OUTSIDE_PRIVILEGES: &str =
     "Split not set while transmitting: that transmit frequency is outside your license \
      privileges.";
@@ -6204,7 +6220,8 @@ struct RadioLoop {
     /// The RX dial (Hz) when Rig split was turned on: a band change lets go of it.
     rig_split_dial: u64,
     /// When (loop ms) the split off a refused split left unconfirmed is sent again
-    /// ([`Self::settle_refused_split`]); `None` = none owed.
+    /// ([`Self::settle_refused_split`]), or one that found no CAT link to go on
+    /// ([`Self::write_split_off`]); `None` = none owed.
     refused_split_off_at: Option<f64>,
     /// When an owed split release ([`Rig::split_release_pending`]) may be sent again (loop ms);
     /// `None` until the first quiet tick after it was refused.
@@ -7270,12 +7287,25 @@ impl RadioLoop {
         self.operator_split_mode_owed = None;
         // ⛔ A RIG WITH NO CAT LINK CONFIRMS NOTHING, where the radio has one configured: Test
         // CAT's hold and a link that failed to open put in a rig that answers every write and
-        // sends none. The radio may still be in split, so the split is unknown, as for a refused
-        // `S 0` (`Self::rig_split_release_due` refuses such a rig the same way).
+        // sends none. Where a split Nexus wrote may still stand on this radio (one it took, one
+        // already unknown, a split off still owed), or Test CAT has the port, the split is
+        // unknown, as for a refused `S 0` (`Self::rig_split_release_due` refuses such a rig the
+        // same way), and the split off is owed to the link once it is back.
+        //
+        // A split Nexus never got to this radio holds nothing: the radio's split is then the
+        // operator's own, as with no CAT at all, and the write below is simplex, as before.
         if !rig.has_control() && self.applied.cat_available() {
-            engine_lock(engine).rig_split_unknown();
-            self.last_split_mode = None;
-            return Some(SPLIT_OFF_UNCONFIRMED.to_string());
+            let mut eng = engine_lock(engine);
+            if self.cat_hold_active
+                || self.refused_split_off_at.is_some()
+                || eng.split_unknown()
+                || eng.standing_split().is_some()
+            {
+                eng.rig_split_unknown();
+                self.last_split_mode = None;
+                self.refused_split_off_at.get_or_insert(0.0);
+                return Some(SPLIT_OFF_NO_CAT_LINK.to_string());
+            }
         }
         // Back to simplex — TX returns to the main/RX VFO, which
         // carries its own mode again. A split that rode the SUB
@@ -16075,7 +16105,7 @@ impl RadioLoop {
                                 Some(_) if off_owed => {
                                     self.refused_split_off_at =
                                         Some(now + RIG_SPLIT_RELEASE_RETRY_MS);
-                                    Some(REFUSED_SPLIT_STILL_ON.to_string())
+                                    Some(owed_split_off_line(rig).to_string())
                                 }
                                 // The hold's line comes down with the hold.
                                 None if off_owed => Some(
@@ -16103,7 +16133,7 @@ impl RadioLoop {
                                 REFUSED_SAT_UPLINK
                             } else {
                                 self.refused_split_off_at = Some(now + RIG_SPLIT_RELEASE_RETRY_MS);
-                                REFUSED_SPLIT_STILL_ON
+                                owed_split_off_line(rig)
                             };
                             retune_note = Some(match nexus_refused {
                                 Some(reason) => format!("{reason} {hold}"),
