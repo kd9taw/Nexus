@@ -46,7 +46,7 @@ const CONSENT: Record<string, string> = {
   'osn.consent.figures':
     'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and for up to a minute and a half after, and about every 15 minutes while notices are on; sooner after a failed or late answer. Cloudflare, which hosts the server, keeps your internet address in its request logs with those two letters and, for "Who may hear me", the band, for up to seven days.',
   // Where the consent page and Settings describe the notices: a yes starts them.
-  'osn.consent.notices': 'Opening and closing notices start on when you say yes to the band figures.',
+  'osn.consent.notices': 'Opening and closing notices start on the first time you say yes to the band figures.',
   'osn.consent.stop.settings.figures':
     'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures” and save.',
   'osn.consent.stop.step':

@@ -3469,7 +3469,8 @@ and only FT8 and FT4 calls are recorded.
   switches above to be on.
 - **Opening and closing notices** — A short note when a band is likely to open or close within the
   hour to an area on your watch list. While this is on, Nexus asks for band figures about every 15
-  minutes while it runs, except during a contest; sooner after a failed or late answer.
+  minutes while it runs, except during a contest; sooner after a failed or late answer. Opening and
+  closing notices start on the first time you say yes to the band figures.
 - **Last activity**, **Records sent** — what happened last, its time in UTC and on your own clock
   (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server; trying again in
   10 minutes"; a lost connection is never a dialog), and how many records the server has accepted.

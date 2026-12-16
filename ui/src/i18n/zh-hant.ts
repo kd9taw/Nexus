@@ -11588,7 +11588,7 @@ export const ZH_HANT: PartialCatalog = {
   "osn.step.figures.unticked": "不勾選則不傳送任何新內容。日後可在 設定 ▸ 應用 ▸ Open Spotting Network 中開啟，或用「停止使用波段資料」停止。",
   "osn.consent.figures": "為了「傳播」中的波段資料，Nexus 會向伺服器請求，並傳送你網格定位的前兩個字母；對於「誰可能聽到我」，還會傳送波段；不帶呼號。當其中一個框顯示在螢幕上時以及之後最多一分半鐘內會請求；通知開啟期間，大約每 15 分鐘請求一次；請求失敗或回覆延遲後會提前請求。託管該伺服器的 Cloudflare 會在其請求記錄檔中保留你的網路位址以及這兩個字母，對於「誰可能聽到我」還會保留波段，最多七天。",
   // A yes starts the notices: MACHINE TRANSLATION, for a native speaker to check.
-  "osn.consent.notices": "你同意使用波段資料後，開通和關閉通知即為開啟狀態。",
+  "osn.consent.notices": "你第一次同意使用波段資料時，開通和關閉通知即為開啟狀態。",
   "osn.consent.stop.settings.figures": "如要停止，請關閉下方的兩個開關：「分享我的呼叫結果」和「顯示評分」。只要其中任一開啟，Nexus 就會大約每分鐘請求一次評分，如果你使用波段資料，也會請求波段資料；兩者都關閉時，不傳送任何內容。如只想停止波段資料，請按「停止使用波段資料」並儲存。",
   "osn.step.scores.figures": "你能得到什麼：在 Needed 面板、電台清單和 Band Activity 中，每個電台旁會顯示一個評分，即呼叫它最終完成通聯的機率，幫你挑選較可能通聯的電台。評分仍在學習中，會隨著網路的壯大逐漸出現。它還會在「傳播」中提供波段資料：未來一小時從你所在地區可能開通的波段、那裡聽到的實體，以及你可能在哪裡被聽到。",
   "osn.settings.figures.on": "「傳播」中的波段資料：使用中。",
