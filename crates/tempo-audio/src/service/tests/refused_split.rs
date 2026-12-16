@@ -672,6 +672,9 @@ fn a_split_the_radio_took_before_its_link_failed_holds_until_cat_is_back() {
     s.ptt(false);
     assert_eq!(s.keys(), [0u64; 0], "{:?}", s.wire());
     assert!(s.in_split(), "premise: nothing reached the radio meanwhile");
+    // The radio's dial where Nexus last put it, so that no dial read differing from Nexus's (a
+    // QSY at the radio's knob, which sends split off as well) is what ends the hold.
+    s.radio.lock().unwrap().vfo_a = 14_240_000;
     s.link_returns();
     for _ in 0..600 {
         s.run(1);
