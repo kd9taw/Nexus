@@ -4036,6 +4036,12 @@ export const RU: PartialCatalog = {
   "settings.performance.motion.system": "Как в системе",
   "settings.performance.motion.reduce": "Уменьшить",
   "settings.performance.motion.hint": "«Уменьшить» отключает анимации и плавные переходы, что также помогает медленному компьютеру не отставать. Оповещения по-прежнему показываются, но перестают пульсировать. «Как в системе» использует системную настройку уменьшения движения.",
+  "settings.performance.graphicsCard.label": "Рисовать окно видеокартой",
+  // The hint below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.hint": "Действует со следующего запуска Nexus. Включите, если Nexus на этом компьютере работает медленно: при наборе каждая буква запаздывает примерно на секунду, щелчки и прокрутка отвечают с задержкой. Если после этого окно окажется пустым, закройте его, один раз запустите Nexus из терминала командой {{command}} (для AppImage — путь к нему вместо Nexus) и выключите этот параметр.",
+  // The note below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.operatorSet": "WEBKIT_DISABLE_DMABUF_RENDERER задана там, где запущен Nexus, поэтому этот запуск определяет она; этот флажок действует при запусках без неё.",
+  "settings.performance.graphicsCard.failed": "Не удалось сохранить выбор видеокарты.",
   "remote.lan.role.log": "Ведёт журнал здесь",
   "remote.lan.role.operate": "Управляет этой станцией",
   "remote.lan.role.both": "Ведёт журнал здесь и управляет этой станцией",

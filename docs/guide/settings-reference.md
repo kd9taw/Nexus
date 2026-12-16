@@ -3517,6 +3517,12 @@ the message goes to the station's slot. Nexus opens the microphone only while so
   laptop in the field) keep up. Alerts still appear; they just stop pulsing.
   Follow the computer uses your system's own reduce-motion setting. Remembered per
   computer.
+- **Use the graphics card to draw the window** (Linux only) — off unless you tick
+  it. Nexus normally has the processor draw its window on Linux, because the graphics
+  card's way made many laptops crawl. On some computers it is the other way round, and
+  typing lags a second or so per letter: tick this there. It takes effect the next time
+  Nexus starts, and holds for every Nexus window on this computer. A
+  `WEBKIT_DISABLE_DMABUF_RENDERER` you set yourself where Nexus starts wins over it.
 
 ### Data & log folder
 

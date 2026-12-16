@@ -3841,6 +3841,12 @@ export const ZH: PartialCatalog = {
   "settings.performance.motion.system": "跟随电脑",
   "settings.performance.motion.reduce": "减少",
   "settings.performance.motion.hint": "减少会关闭动画与淡入淡出，这也有助于慢速电脑跟上。提醒仍会显示；只是停止脉动。跟随电脑使用你系统自身的减少动态设置。",
+  "settings.performance.graphicsCard.label": "使用显卡绘制窗口",
+  // The hint below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.hint": "下次启动 Nexus 时生效。如果 Nexus 在这台电脑上很慢（每输入一个字母要等一秒左右，点击和滚动反应迟缓），请勾选。如果之后窗口变成空白，请先关闭它，再从终端用 {{command}} 启动一次 Nexus（AppImage 请用其路径代替 Nexus），然后取消勾选。",
+  // The note below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.operatorSet": "启动 Nexus 的环境中设置了 WEBKIT_DISABLE_DMABUF_RENDERER，因此本次启动由它决定；此复选框适用于未设置它的启动。",
+  "settings.performance.graphicsCard.failed": "无法保存显卡选项。",
   "remote.lan.role.log": "在此记录",
   "remote.lan.role.operate": "操作此电台",
   "remote.lan.role.both": "在此记录并操作此电台",

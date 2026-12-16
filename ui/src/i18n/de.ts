@@ -2217,6 +2217,12 @@ export const DE: PartialCatalog = {
   "settings.performance.motion.system": "Wie der Computer",
   "settings.performance.motion.reduce": "Reduzieren",
   "settings.performance.motion.hint": "Reduzieren schaltet Animationen und Überblendungen ab, was auch einem langsamen Computer hilft. Warnungen erscheinen weiterhin, sie pulsieren nur nicht mehr. „Wie der Computer“ folgt der Einstellung Ihres Systems, Bewegungen zu reduzieren.",
+  "settings.performance.graphicsCard.label": "Das Fenster mit der Grafikkarte zeichnen",
+  // The hint below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.hint": "Wirkt ab dem nächsten Start von Nexus. Schalte es ein, wenn Nexus auf diesem Computer langsam ist: Tippen, das pro Buchstabe etwa eine Sekunde hinterherhinkt, Klicks und Scrollen, die spät reagieren. Bleibt das Fenster danach leer, schließe es, starte Nexus einmal aus einem Terminal mit {{command}} (beim AppImage dessen Pfad statt Nexus) und schalte dies wieder aus.",
+  // The note below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.operatorSet": "WEBKIT_DISABLE_DMABUF_RENDERER ist dort gesetzt, wo Nexus gestartet wurde, und entscheidet daher diesen Start; dieses Kästchen gilt für Starts ohne die Variable.",
+  "settings.performance.graphicsCard.failed": "Die Grafikkarten-Einstellung konnte nicht gespeichert werden.",
   "settings.workspace.language.label": "Sprache",
   "settings.workspace.language.hint": "Die Sprache, in der Nexus schreibt. Frequenzen, Rapporte, Rufzeichen, Locator, Band- und Modusnamen werden nie übersetzt oder umformatiert — eine Frequenzanzeige liest sich in jeder Sprache gleich.",
   "settings.workspace.theme.label": "Design",

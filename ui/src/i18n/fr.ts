@@ -9733,6 +9733,12 @@ export const FR: PartialCatalog = {
   "settings.performance.motion.system": "Comme l’ordinateur",
   "settings.performance.motion.reduce": "Réduire",
   "settings.performance.motion.hint": "Réduire coupe les animations et les fondus, ce qui aide aussi un ordinateur lent. Les alertes s’affichent toujours ; elles cessent seulement de clignoter. « Comme l’ordinateur » suit le réglage de réduction des animations de votre système.",
+  "settings.performance.graphicsCard.label": "Utiliser la carte graphique pour dessiner la fenêtre",
+  // The hint below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.hint": "Prend effet au prochain démarrage de Nexus. Activez-le si Nexus est lent sur cet ordinateur : une seconde environ par lettre tapée, des clics et un défilement qui répondent tard. Si la fenêtre reste ensuite blanche, fermez-la, démarrez Nexus une fois depuis un terminal avec {{command}} (pour l’AppImage, son chemin au lieu de Nexus) et désactivez ceci.",
+  // The note below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.operatorSet": "WEBKIT_DISABLE_DMABUF_RENDERER est défini là où Nexus a été lancé, il décide donc de ce démarrage ; cette case s’applique aux démarrages sans lui.",
+  "settings.performance.graphicsCard.failed": "Impossible d’enregistrer le choix de la carte graphique.",
   "settings.workspace.panes.hint": "Rétablir les largeurs par défaut des panneaux gauche et droit.",
   "settings.workspace.panes.label": "Tailles des panneaux",
   "settings.workspace.panes.reset": "Réinitialiser les tailles",

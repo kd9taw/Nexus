@@ -3512,6 +3512,17 @@ export async function getDataFolder(): Promise<import('./types').DataFolderInfo>
   return invoke<import('./types').DataFolderInfo>('get_data_folder')
 }
 
+/** Settings ▸ App ▸ Performance ▸ "Use the graphics card to draw the window" (#670), Linux only:
+ *  the saved choice, and whether the variable set where Nexus started wins over it. */
+export async function getUseGraphicsCard(): Promise<{ on: boolean; operatorSet: boolean }> {
+  return invoke<{ on: boolean; operatorSet: boolean }>('get_use_graphics_card')
+}
+
+/** Save the graphics card choice. It applies at the next start. */
+export async function setUseGraphicsCard(on: boolean): Promise<void> {
+  await invoke('set_use_graphics_card', { on })
+}
+
 /** Choose the data + log folder. `copy` carries the log and data across, verified, first; the
  *  original is never moved or deleted, and the choice applies at the next launch. */
 export async function setDataFolder(path: string, copy: boolean): Promise<import('./types').DataCopyReport> {

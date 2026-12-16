@@ -375,6 +375,7 @@ import { rr73Refused } from './tx4Final'
 import { displayLocalDateTime, displayUtcDay } from '../features/dateFormat'
 import { SCALE_DIGITS_STEPS, asScaleDigitsPct } from '../features/scaleDigits'
 import { SettingsDateFormat } from './SettingsDateFormat'
+import { SettingsGraphicsCard } from './SettingsGraphicsCard'
 
 /** The call a running contest entry is operated under, when saving `form` over `saved` would
  *  change the station's call (`mycall`) while the entry runs (the live snapshot, `fieldDay`) and
@@ -6085,6 +6086,10 @@ export function SettingsPanel({
                 </div>
                 <span className="settings-hint">{t('settings.performance.motion.hint')}</span>
               </div>
+              {/* #670: how the window is drawn, from the next start. Linux's desktop app only:
+                  Windows and macOS draw with the graphics card already, and a browser has no
+                  start of its own to change. */}
+              {IS_LINUX && isTauri() && <SettingsGraphicsCard />}
             </div>
           </fieldset>
           )}
