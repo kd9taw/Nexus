@@ -38782,7 +38782,32 @@ contact yourself."
                 self.rated_watts_entered(),
                 self.settings.station_power_w,
             ),
+            calls: self.osn_heard_calls(),
         })
+    }
+
+    /// The calls an over handed to the radio now is known to carry, which the heard record never
+    /// cuts as locators: the station's own (as set, and as the sequencer signs), and the one it
+    /// works (the sequencer's partner, the partner still owed one late answer, the DX Call box).
+    fn osn_heard_calls(&self) -> Vec<String> {
+        let (own, partner) = match &self.mode {
+            Mode::Qso { station, .. } => (Some(station.mycall.clone()), station.dxcall.clone()),
+            Mode::FieldDay { station, .. } => {
+                (Some(station.call().to_string()), station.dxcall.clone())
+            }
+            Mode::Chat => (None, None),
+        };
+        [
+            Some(self.settings.mycall.clone()),
+            own,
+            partner,
+            self.recent_partner.as_ref().map(|p| p.call.clone()),
+            Some(self.dx_box.0.clone()),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|c| !c.trim().is_empty())
+        .collect()
     }
 
     /// The active radio's rated output where the operator entered it: `None` while it is the

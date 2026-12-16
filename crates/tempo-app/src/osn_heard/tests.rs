@@ -40,6 +40,7 @@ fn over() -> TxFacts {
             watts: 50.0,
             src: PowerSrc::Radio,
         }),
+        calls: vec!["W9XYZ".into()],
     }
 }
 
@@ -1291,7 +1292,7 @@ fn a_locator_in_the_message_goes_at_four_characters() {
         ("QTH JO2OIX", "QTH JO2OIX"),
         ("TNX 73 GL", "TNX 73 GL"),
     ] {
-        assert_eq!(locators_at_four(sent), want, "{sent:?}");
+        assert_eq!(locators_at_four(sent, &[]), want, "{sent:?}");
         let slot = serde_json::to_value(tx_slot(
             h(T0),
             &[TxFacts {
@@ -1307,6 +1308,110 @@ fn a_locator_in_the_message_goes_at_four_characters() {
             json!({"t": T0, "tx": true, "msg": want, "df": 1524, "powerW": 50.0, "powerSrc": "radio"}),
             "{sent:?}"
         );
+    }
+}
+
+/// `msg` as it goes in a transmitting period, from an over known to carry `calls`.
+fn sent_as(msg: &str, calls: &[&str]) -> String {
+    tx_slot(
+        h(T0),
+        &[TxFacts {
+            msg: Some(msg.into()),
+            calls: calls.iter().map(|c| c.to_string()).collect(),
+            ..over()
+        }],
+        SEND_TRANSMITTED_MESSAGE,
+    )
+    .msg
+    .expect("the message goes")
+}
+
+/// A callsign shaped like a six-character locator is a callsign, never cut: the station's own
+/// call and the one it works, whole or as the base call around a `/`, and a call in FT8's hashed
+/// brackets, which hold nothing but a call. Every other locator in the message is still cut, a
+/// third party's call of that shape included (it carries no position either way).
+#[test]
+fn a_callsign_shaped_like_a_locator_is_never_cut() {
+    for (sent, calls, want) in [
+        // The station's own call.
+        ("CQ RP80AB KO85", &["RP80AB"][..], "CQ RP80AB KO85"),
+        ("CQ RP80AB KO85", &["rp80ab"][..], "CQ RP80AB KO85"),
+        (
+            "PA38MW/LH K1ABC -10",
+            &["PA38MW/LH", "K1ABC"][..],
+            "PA38MW/LH K1ABC -10",
+        ),
+        // The call being worked.
+        (
+            "W9XYZ RA27AA KO85",
+            &["W9XYZ", "RA27AA"][..],
+            "W9XYZ RA27AA KO85",
+        ),
+        (
+            "RP67KE K1ABC -12",
+            &["K1ABC", "RP67KE"][..],
+            "RP67KE K1ABC -12",
+        ),
+        (
+            "RP67KE/P K1ABC R-12",
+            &["K1ABC", "RP67KE/P"][..],
+            "RP67KE/P K1ABC R-12",
+        ),
+        // Inside FT8's hashed brackets, known or not.
+        ("<GB22GD> W9XYZ RR73", &["W9XYZ"][..], "<GB22GD> W9XYZ RR73"),
+        ("<RP80AB/P> W9XYZ 73", &["W9XYZ"][..], "<RP80AB/P> W9XYZ 73"),
+        ("W9XYZ <GB22GD> -05", &["W9XYZ"][..], "W9XYZ <GB22GD> -05"),
+        // Still cut: a locator beside a known call, free text, a contest exchange, a bracket
+        // that never closes, and a call that is neither the station's nor its partner's.
+        ("RP80AB QTH KO85AB", &["RP80AB"][..], "RP80AB QTH KO85"),
+        ("QTH JO22OI", &["W9XYZ"][..], "QTH JO22"),
+        ("QTH JO22OI", &["RP80AB", "RA27AA"][..], "QTH JO22"),
+        (
+            "PA3XYZ/P G4ABC/P R 570007 IO91NP",
+            &["G4ABC/P", "PA3XYZ/P"][..],
+            "PA3XYZ/P G4ABC/P R 570007 IO91",
+        ),
+        (
+            "Q0TEST Q2DX JO22OI",
+            &["Q2DX", "Q0TEST"][..],
+            "Q0TEST Q2DX JO22",
+        ),
+        ("QTH <JO22OI", &["W9XYZ"][..], "QTH <JO22"),
+        ("TNX RA27AA", &["W9XYZ"][..], "TNX RA27"),
+    ] {
+        assert_eq!(sent_as(sent, calls), want, "{sent:?} from {calls:?}");
+    }
+}
+
+/// Every exact call of a locator's shape in the country file Nexus ships (special-event and
+/// other calls the prefix rules cannot place), as the station's own call, as the call being
+/// worked and in hashed brackets: never cut. Each is cut with no call known, so the sweep is
+/// a sweep of calls the cut would otherwise take.
+#[test]
+fn no_call_of_a_locators_shape_in_the_country_file_is_cut() {
+    let cty = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../propagation/data/cty.dat"),
+    )
+    .expect("the country file");
+    let calls: Vec<&str> = cty
+        .split([',', ';', '\n', ' '])
+        .filter_map(|e| e.trim().strip_prefix('='))
+        .map(|e| &e[..e.find(['(', '[', '<', '{', '~']).unwrap_or(e.len())])
+        .filter(|c| is_fine_locator(&tempo_core::message::base_call(c)))
+        .collect();
+    assert!(calls.len() > 400, "premise: {} such calls", calls.len());
+    for call in calls {
+        let own = format!("CQ {call} KO85");
+        assert_ne!(
+            sent_as(&own, &[]),
+            own,
+            "premise: {call} is cut with no call known"
+        );
+        assert_eq!(sent_as(&own, &[call]), own, "own call");
+        let dx = format!("{call} W9XYZ -12");
+        assert_eq!(sent_as(&dx, &["W9XYZ", call]), dx, "the call worked");
+        let hashed = format!("<{call}> W9XYZ RR73");
+        assert_eq!(sent_as(&hashed, &["W9XYZ"]), hashed, "hashed");
     }
 }
 

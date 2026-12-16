@@ -15,7 +15,8 @@
 //!   list when it found nothing. A period the operator transmitted in goes as `tx: true`, with
 //!   what Nexus knows of the over ([`tx_slot`]): its audio offset as the operator set it, the
 //!   power it went out at and where that figure came from, and the message itself with every
-//!   locator in it cut to four characters ([`SEND_TRANSMITTED_MESSAGE`]); a tune carrier, Nexus's
+//!   locator in it cut to four characters, never a callsign of a locator's shape
+//!   ([`SEND_TRANSMITTED_MESSAGE`]); a tune carrier, Nexus's
 //!   or the radio's tuner's, makes a transmitting period with nothing known of the over. A period
 //!   the decoder never finished (a band or mode change cut it) is left out, which the format reads
 //!   as unknown, and so is one whose audio was received while the dial moved, or whose evidence
@@ -283,6 +284,10 @@ pub struct TxFacts {
     /// The audio offset as the operator set it, Hz: never the tone Split Operation moved it to.
     pub df: Option<f32>,
     pub power: Option<TxPower>,
+    /// The calls the over is known to carry: the station's own and the one it works. A run of the
+    /// message that is one of them, whole or as its base call around a `/`, is a callsign and is
+    /// never cut as a locator ([`locators_at_four`]).
+    pub calls: Vec<String>,
 }
 
 /// The transmitting period that starts at `t_half`, from every over handed to the radio in it:
@@ -294,12 +299,15 @@ pub fn tx_slot(t_half: u64, overs: &[TxFacts], send_msg: bool) -> HeardSlot {
     let first = overs.first().cloned().unwrap_or_default();
     let one_message = overs.iter().all(|o| o.msg == first.msg && o.df == first.df);
     let one_power = overs.iter().all(|o| o.power == first.power);
-    let msg = first.msg.map(|m| locators_at_four(m.trim())).filter(|m| {
-        send_msg
-            && one_message
-            && (1..=40).contains(&m.len())
-            && m.bytes().all(|b| (0x20..=0x7e).contains(&b))
-    });
+    let msg = first
+        .msg
+        .map(|m| locators_at_four(m.trim(), &first.calls))
+        .filter(|m| {
+            send_msg
+                && one_message
+                && (1..=40).contains(&m.len())
+                && m.bytes().all(|b| (0x20..=0x7e).contains(&b))
+        });
     let df = first
         .df
         .filter(|f| one_message && f.is_finite() && (0.0..=6000.0).contains(&f.round()))
@@ -322,9 +330,19 @@ pub fn tx_slot(t_half: u64, overs: &[TxFacts], send_msg: bool) -> HeardSlot {
 /// precision of everything else the trial sends (the network's own rule for a transmitted
 /// message). A locator is a run of letters and digits, bounded by anything else, that reads as
 /// one of six, eight or ten characters ([`is_fine_locator`]); its case is kept, and nothing else
-/// in the message changes. A callsign shaped like one is cut too: a lost character, never a
-/// finer position than four characters.
-fn locators_at_four(msg: &str) -> String {
+/// in the message changes.
+///
+/// A callsign is never cut, though special-event calls (RP80AB, GB22GD) have exactly a six-character
+/// locator's shape, and cutting one would lose two characters and name a station that does not
+/// exist: a run that is one of `calls` (the over's own and worked calls, whole or as the base call
+/// around a `/`) stays whole, and so does everything inside FT8's hashed brackets `<...>`, which
+/// hold nothing but a call (free text has no `<`). Which word a message parser calls a sender is
+/// never asked: a locator in free text ("QTH JO22OI") is cut whatever a parser makes of it.
+fn locators_at_four(msg: &str, calls: &[String]) -> String {
+    let calls: Vec<String> = calls
+        .iter()
+        .map(|c| tempo_core::message::base_call(c))
+        .collect();
     let mut out = String::with_capacity(msg.len());
     let mut rest = msg;
     while let Some(c) = rest.chars().next() {
@@ -332,12 +350,16 @@ fn locators_at_four(msg: &str) -> String {
             - rest
                 .trim_start_matches(|c: char| c.is_ascii_alphanumeric())
                 .len();
-        if run == 0 {
+        if let Some(end) = rest.strip_prefix('<').and_then(|r| r.find('>')) {
+            out.push_str(&rest[..end + 2]);
+            rest = &rest[end + 2..];
+        } else if run == 0 {
             out.push(c);
             rest = &rest[c.len_utf8()..];
         } else {
             let word = &rest[..run];
-            out.push_str(if is_fine_locator(word) {
+            let call = calls.iter().any(|k| k.eq_ignore_ascii_case(word));
+            out.push_str(if is_fine_locator(word) && !call {
                 &word[..4]
             } else {
                 word

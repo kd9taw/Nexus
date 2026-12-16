@@ -14,7 +14,12 @@ const T0: u64 = 1_800_000_000;
 const SLOT: u64 = T0 / 15 + 1;
 
 fn station(heard: bool) -> (Engine, OsnShared) {
-    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    station_as(heard, "KD9TAW", "EN52")
+}
+
+/// [`station`], under the call `call` at the locator `grid`.
+fn station_as(heard: bool, call: &str, grid: &str) -> (Engine, OsnShared) {
+    let mut e = Engine::new(call, grid, 0);
     e.set_tier(Tier::Ft8);
     e.set_frequency(14.074, "20m", "USB");
     // The radio loop starts each period's capture here; this one starts at 14.074.
@@ -26,8 +31,8 @@ fn station(heard: bool) -> (Engine, OsnShared) {
             show_scores: false,
             heard,
         },
-        call: "KD9TAW".into(),
-        grid: "EN52".into(),
+        call: call.into(),
+        grid: grid.into(),
         band: Some("20m".into()),
         mode: "FT8".into(),
         ..Context::default()
@@ -241,6 +246,77 @@ fn an_over_is_told_with_its_offset_as_set_and_the_radios_power() {
         out[0]["slots"],
         json!([{"t": T0, "tx": true, "msg": over_text(&plan), "df": 2600, "powerW": 12.5, "powerSrc": "radio"}])
     );
+}
+
+/// The calls of an over go whole even when shaped like a six-character locator, as special-event
+/// calls are: the station's own and the one it works, as the sequencer holds them, in the open or
+/// in FT8's hashed brackets.
+#[test]
+fn the_calls_of_an_over_go_whole_even_shaped_like_a_locator() {
+    type Start = fn(&mut Engine);
+    let cq: Start = |e| e.start_cq(None).expect("the CQ");
+    let call: Start = |e| e.call_station("RA27AA");
+    for (own, start, shaped) in [
+        ("RP80AB", cq, &["RP80AB"][..]),
+        ("KD9TAW", call, &["RA27AA"][..]),
+        ("RP80AB", call, &["RP80AB", "RA27AA"][..]),
+    ] {
+        let (mut e, osn) = station_as(true, own, "KO85");
+        e.set_license_class("extra");
+        e.set_tx_enabled(true);
+        start(&mut e);
+        let (slot, text) = (T0 / 15..T0 / 15 + 2)
+            .find_map(|slot| {
+                let plan = e.plan_tx(slot)?;
+                let text = over_text(&plan);
+                let wave = plan.waveform.build();
+                (!e.commit_tx(&plan, wave, slot).is_empty()).then_some((slot, text))
+            })
+            .expect("an over keyed");
+        assert!(
+            shaped.iter().all(|c| text.contains(c)),
+            "premise: {shaped:?} in the over {text:?}"
+        );
+        let out = batches(&osn, slot * 15 + 60);
+        assert_eq!(out[0]["slots"][0]["t"], json!(slot * 15), "{out:?}");
+        assert_eq!(out[0]["slots"][0]["msg"], json!(text), "{own} {out:?}");
+    }
+}
+
+/// A standard station closing to a special-event call of a locator's shape sends that call whole
+/// (`RA27AA <KD9TAW> 73`, as WSJT-X does): the call the sequencer works goes whole too.
+#[test]
+fn the_call_worked_goes_whole_in_the_closing_over() {
+    let (mut e, osn) = station_as(true, "KD9TAW", "EN52");
+    e.set_license_class("extra");
+    e.set_tx_enabled(true);
+    e.call_station("RA27AA");
+    let mut keyed = Vec::new();
+    for slot in T0 / 15..T0 / 15 + 8 {
+        if let Some(plan) = e.plan_tx(slot) {
+            let text = over_text(&plan);
+            let wave = plan.waveform.build();
+            assert!(!e.commit_tx(&plan, wave, slot).is_empty(), "keyed {text:?}");
+            keyed.push((slot, text));
+        } else {
+            let reply = match keyed.len() {
+                1 => "KD9TAW <RA27AA> -10",
+                _ => "KD9TAW <RA27AA> RR73",
+            };
+            e.ingest_decodes_for_test(&[decode(reply, -10, 1500.0)], slot);
+        }
+    }
+    let (slot, text) = keyed
+        .iter()
+        .find(|(_, t)| t.starts_with("RA27AA "))
+        .unwrap_or_else(|| panic!("premise: the call goes whole in a closing over, {keyed:?}"));
+    let out = batches(&osn, slot * 15 + 60);
+    let sent = out
+        .iter()
+        .flat_map(|b| b["slots"].as_array().unwrap().iter())
+        .find(|s| s["t"] == json!(slot * 15))
+        .unwrap_or_else(|| panic!("the over's period, {out:?}"));
+    assert_eq!(sent["msg"], json!(text), "{out:?}");
 }
 
 /// A rating nobody entered (every radio starts at 100 W) is no figure for this radio: the radio's
