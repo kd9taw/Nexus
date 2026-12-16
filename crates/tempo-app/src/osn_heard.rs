@@ -334,14 +334,18 @@ pub fn tx_slot(t_half: u64, overs: &[TxFacts], send_msg: bool) -> HeardSlot {
 ///
 /// A callsign is never cut, though special-event calls (RP80AB, GB22GD) have exactly a six-character
 /// locator's shape, and cutting one would lose two characters and name a station that does not
-/// exist: a run that is one of `calls` (the over's own and worked calls, whole or as the base call
-/// around a `/`) stays whole, and so does everything inside FT8's hashed brackets `<...>`, which
-/// hold nothing but a call (free text has no `<`). Which word a message parser calls a sender is
-/// never asked: a locator in free text ("QTH JO22OI") is cut whatever a parser makes of it.
+/// exist: a run that is one of `calls` (the over's own and worked calls, whole, as the base call,
+/// or as any part between `/`s) stays whole, and so does everything inside FT8's hashed brackets
+/// `<...>`, which hold nothing but a call (free text has no `<`). Which word a message parser
+/// calls a sender is never asked: a locator in free text ("QTH JO22OI") is cut whatever a parser makes of it.
 fn locators_at_four(msg: &str, calls: &[String]) -> String {
     let calls: Vec<String> = calls
         .iter()
-        .map(|c| tempo_core::message::base_call(c))
+        .flat_map(|c| {
+            c.split('/')
+                .map(str::to_string)
+                .chain([tempo_core::message::base_call(c)])
+        })
         .collect();
     let mut out = String::with_capacity(msg.len());
     let mut rest = msg;

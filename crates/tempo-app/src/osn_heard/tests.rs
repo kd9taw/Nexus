@@ -1357,6 +1357,13 @@ fn a_callsign_shaped_like_a_locator_is_never_cut() {
             &["K1ABC", "RP67KE/P"][..],
             "RP67KE/P K1ABC R-12",
         ),
+        // Every segment of a known compound call, not only its base call.
+        ("CQ RP80AB/VP2E", &["RP80AB/VP2E"][..], "CQ RP80AB/VP2E"),
+        (
+            "CQ AB12CD/RA27AA",
+            &["AB12CD/RA27AA"][..],
+            "CQ AB12CD/RA27AA",
+        ),
         // Inside FT8's hashed brackets, known or not.
         ("<GB22GD> W9XYZ RR73", &["W9XYZ"][..], "<GB22GD> W9XYZ RR73"),
         ("<RP80AB/P> W9XYZ 73", &["W9XYZ"][..], "<RP80AB/P> W9XYZ 73"),

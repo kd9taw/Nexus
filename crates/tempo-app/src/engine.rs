@@ -37474,7 +37474,14 @@ contact yourself."
         // only). It counts as sent from this point: a later PTT refusal, a dropped late key or Stop
         // TX can mean it never aired. Nothing about the over changes.
         if let (Some(osn), TxWaveform::Native { text, .. }) = (&self.osn, &plan.waveform) {
-            let over = self.osn_heard_over(text);
+            let late = match &plan.counted {
+                Some(FtOverCount {
+                    step: CountedStep::Owed(m),
+                    ..
+                }) => Some(m),
+                _ => None,
+            };
+            let over = self.osn_heard_over(text, late);
             let carriers =
                 osn_take_carriers(&mut self.osn_carriers, &mut self.osn_carriers_dropped);
             let mut osn = crate::osn::lock(osn);
@@ -38769,8 +38776,9 @@ contact yourself."
     /// by the active radio (a reading under the radio's own declared floor, or one taken before a
     /// switch to another radio, is no reading), the active radio's rating
     /// only where the operator entered one ([`Self::rated_watts_entered`]), and Settings ▸
-    /// Station power.
-    fn osn_heard_over(&self, text: &str) -> Option<crate::osn_heard::TxFacts> {
+    /// Station power. `late` is the late answer this over is, when it is one
+    /// ([`CountedStep::Owed`]): its calls go whole too.
+    fn osn_heard_over(&self, text: &str, late: Option<&Msg>) -> Option<crate::osn_heard::TxFacts> {
         self.osn_heard_decoder().then(|| crate::osn_heard::TxFacts {
             msg: Some(text.to_string()),
             df: Some(self.tx_offset_hz),
@@ -38782,14 +38790,17 @@ contact yourself."
                 self.rated_watts_entered(),
                 self.settings.station_power_w,
             ),
-            calls: self.osn_heard_calls(),
+            calls: self.osn_heard_calls(late),
         })
     }
 
     /// The calls an over handed to the radio now is known to carry, which the heard record never
     /// cuts as locators: the station's own (as set, and as the sequencer signs), and the one it
-    /// works (the sequencer's partner, the partner still owed one late answer, the DX Call box).
-    fn osn_heard_calls(&self) -> Vec<String> {
+    /// works (the sequencer's partner, the DX Call box). A late answer owed to a partner the run
+    /// has already left (`late`) names that partner, whom neither the sequencer nor the box may
+    /// still hold (the plan that spends it lets the partner go, and the box may be emptied after
+    /// logging): its calls are taken from the message itself.
+    fn osn_heard_calls(&self, late: Option<&Msg>) -> Vec<String> {
         let (own, partner) = match &self.mode {
             Mode::Qso { station, .. } => (Some(station.mycall.clone()), station.dxcall.clone()),
             Mode::FieldDay { station, .. } => {
@@ -38801,11 +38812,16 @@ contact yourself."
             Some(self.settings.mycall.clone()),
             own,
             partner,
-            self.recent_partner.as_ref().map(|p| p.call.clone()),
             Some(self.dx_box.0.clone()),
         ]
         .into_iter()
         .flatten()
+        .chain(
+            late.into_iter()
+                .flat_map(|m| [m.addressee(), m.sender()])
+                .flatten()
+                .map(str::to_string),
+        )
         .filter(|c| !c.trim().is_empty())
         .collect()
     }

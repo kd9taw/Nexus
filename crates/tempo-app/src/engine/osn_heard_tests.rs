@@ -319,6 +319,66 @@ fn the_call_worked_goes_whole_in_the_closing_over() {
     assert_eq!(sent["msg"], json!(text), "{out:?}");
 }
 
+/// The one late answer owed to a partner the run has already left ("RA27AA <KD9TAW> RR73", sent
+/// again when RA27AA repeats its roger after the contact is logged) names that partner whole,
+/// whatever the DX Call box holds by then: empty, or emptied after logging as "Clear DX call and
+/// grid after logging" does. The sequencer has moved on to its CQ, so the partner comes from the
+/// over being sent, not from the sequencer or the box.
+#[test]
+fn the_late_answer_to_a_partner_left_goes_whole_with_the_dx_box_empty() {
+    for clear_after_log in [false, true] {
+        let (mut e, osn) = station_as(true, "KD9TAW", "EN52");
+        e.set_license_class("extra");
+        e.set_tx_enabled(true);
+        e.set_mode("qso-run").unwrap();
+        let s = T0 / 15;
+        let mut keyed = Vec::new();
+        for slot in s..s + 12 {
+            if let Some(plan) = e.plan_tx(slot) {
+                let text = over_text(&plan);
+                let wave = plan.waveform.build();
+                if !e.commit_tx(&plan, wave, slot).is_empty() {
+                    keyed.push((slot, text));
+                }
+                continue;
+            }
+            let d = match slot - s {
+                1 => vec![decode("KD9TAW <RA27AA>", -8, 1500.0)],
+                3 | 7 => vec![decode("KD9TAW <RA27AA> R-09", -8, 1500.0)],
+                _ => vec![],
+            };
+            if clear_after_log {
+                // The box follows the contact, and is emptied once it is logged and gone.
+                let dx = e.snapshot().qso.and_then(|q| q.dxcall);
+                e.set_dx_box(dx.as_deref().unwrap_or(""), "");
+            }
+            e.ingest_decodes_for_test(&d, slot);
+        }
+        let rr73: Vec<_> = keyed
+            .iter()
+            .filter(|(_, t)| t == "RA27AA <KD9TAW> RR73")
+            .collect();
+        assert_eq!(
+            rr73.len(),
+            2,
+            "premise: the RR73 and the late one, {keyed:?}"
+        );
+        let out = batches(&osn, (s + 14) * 15 + 60);
+        for (slot, text) in keyed {
+            let sent = out
+                .iter()
+                .flat_map(|b| b["slots"].as_array().unwrap().iter())
+                .find(|x| x["t"] == json!(slot * 15))
+                .unwrap_or_else(|| panic!("the over's period, {out:?}"));
+            assert_eq!(
+                sent["msg"],
+                json!(text),
+                "clear after log {clear_after_log}: {out:?}"
+            );
+        }
+    }
+}
+
 /// A rating nobody entered (every radio starts at 100 W) is no figure for this radio: the radio's
 /// level is not turned into watts with it. The typed Station power is said instead, as typed, and
 /// with none typed no power at all. A radio reporting zero still gives none.
