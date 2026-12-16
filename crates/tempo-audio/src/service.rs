@@ -14480,11 +14480,12 @@ impl RadioLoop {
                                         .then(|| eng.take_passband_request())
                                         .flatten()
                                 };
-                                match (width_req, native) {
-                                    (None, _) => {}
+                                let data = width_refused_by_data_mode(&self.last_mode, mode);
+                                match (width_req, native, data) {
+                                    (None, _, _) => {}
                                     // The native daemon: `1A 03` on Main, clamped to the radio's
                                     // table by construction; the answer is the width it now has.
-                                    (Some(hz), Some(d)) => {
+                                    (Some(hz), Some(d), data) => {
                                         use crate::civ::broker::FilterWidthRefusal as Refusal;
                                         // ⛔ NEVER WITH A DATA MODE COMMANDED (FT8, and the
                                         // soundcard CW keyer's PKTUSB) OR REPORTED (DATA pressed
@@ -14492,9 +14493,7 @@ impl RadioLoop {
                                         // through, and the FT8 arm on this daemon never sets a
                                         // width, so nothing would ever put it back. The daemon
                                         // checks its own reading as well; this does not lean on it.
-                                        let set = if mode_is_data(&self.last_mode)
-                                            || mode_is_data(mode)
-                                        {
+                                        let set = if data.is_some() {
                                             Err(Refusal::DataMode)
                                         } else {
                                             d.set_filter_width(hz)
@@ -14564,15 +14563,8 @@ impl RadioLoop {
                                     // with the soundcard keyer, PKTUSB): it would set that same
                                     // filter, and FT8 picked later decodes through it, as the
                                     // native daemon above has always refused.
-                                    (Some(hz), None)
-                                        if mode_is_data(&self.last_mode) || mode_is_data(mode) =>
-                                    {
+                                    (Some(hz), None, Some(data)) => {
                                         self.width_unanswered = None;
-                                        let data = if mode_is_data(mode) {
-                                            mode
-                                        } else {
-                                            &self.last_mode
-                                        };
                                         tempo_core::applog::info(
                                             "cat",
                                             &format!(
@@ -14581,7 +14573,7 @@ impl RadioLoop {
                                             ),
                                         );
                                     }
-                                    (Some(hz), None) => match rig.set_passband(mode, hz) {
+                                    (Some(hz), None, None) => match rig.set_passband(mode, hz) {
                                         Ok(()) => {
                                             self.width_unanswered = None;
                                             let mut eng = engine_lock(engine);
@@ -23895,13 +23887,11 @@ impl Transport {
     }
 }
 
-/// Is `md` a DATA/PKT mode (PKTUSB/PKTLSB, DATA-U/DATA-L)? The Icom tune path skips its
-/// temporary DATA-mode flip for these — an FT8 operator is already in DATA-U and must stay
-/// there through tune (else the release turns DATA off and strands the rig in plain USB).
-fn mode_is_data(md: &str) -> bool {
-    let m = md.trim().to_ascii_uppercase();
-    m.starts_with("PKT") || m.starts_with("DATA")
-}
+// Is `md` a DATA/PKT mode (PKTUSB/PKTLSB, DATA-U/DATA-L)? One classifier, the engine's, which
+// the filter width rule (`width_refused_by_data_mode`) also uses. The Icom tune path skips its
+// temporary DATA-mode flip for these — an FT8 operator is already in DATA-U and must stay
+// there through tune (else the release turns DATA off and strands the rig in plain USB).
+use tempo_app::engine::{mode_is_data, width_refused_by_data_mode};
 
 /// Is the mode Nexus commanded one whose over is a CONTINUOUS carrier for its whole length?
 ///

@@ -102,3 +102,31 @@ fn remote_filter_tcp_checks_native_takeover_after_the_blocking_width_read() {
         .is_ok());
     assert_eq!(writes(&peer), vec!["M CW 550"]);
 }
+
+/// The write itself refuses a width in a DATA mode, whatever the queue let through: the mode it
+/// reads at the moment of the write is the one the width would land in, and a DATA filter is
+/// FT8's. USB is the control.
+#[test]
+fn remote_filter_tcp_refuses_a_width_when_the_radio_reads_a_data_mode() {
+    for (mode, refused) in [("PKTUSB", true), ("PKTLSB", true), ("USB", false)] {
+        let peer = filtering_peer(14_074_000, mode, 2400, |_, _, _| None);
+        let mut rig = Rig::rigctld(&peer.address);
+        let (permission, completion) = permission(&Revocation::default(), &Revocation::default());
+        let result = rig
+            .remote_filter_width(
+                Position::new(14_074_000, mode).unwrap(),
+                2400,
+                500,
+                &permission,
+            )
+            .map(|_| ());
+        if refused {
+            assert_eq!(result, Err(Reason::UnsupportedAction), "{mode}");
+            assert!(writes(&peer).is_empty(), "{mode}");
+            assert!(!matches!(completion.outcome(), Outcome::Applied { .. }));
+        } else {
+            assert_eq!(result, Ok(()), "{mode}");
+            assert_eq!(writes(&peer), vec![format!("M {mode} 500")]);
+        }
+    }
+}

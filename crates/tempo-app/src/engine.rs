@@ -4431,6 +4431,21 @@ pub struct PassbandContext {
     pub mode: String,
 }
 
+/// Is `md` a DATA submode (PKTUSB/PKTLSB, DATA-U/DATA-L)?
+pub fn mode_is_data(md: &str) -> bool {
+    let m = md.trim().to_ascii_uppercase();
+    m.starts_with("PKT") || m.starts_with("DATA")
+}
+
+/// ⛔ NO FILTER WIDTH IN A DATA MODE, commanded (FT8, and the CW screen's soundcard keyer, which
+/// runs the radio in PKTUSB) or reported (DATA pressed on the radio, a mode write not taken): a
+/// DATA mode's filter is the one FT8 decodes through, and nothing would put it back. The one rule
+/// for every width path, the radio loop's and Remote's alike. The DATA mode that refuses the
+/// width, the reported one first; `None` when a width may go out.
+pub fn width_refused_by_data_mode<'a>(commanded: &'a str, reported: &'a str) -> Option<&'a str> {
+    [reported, commanded].into_iter().find(|m| mode_is_data(m))
+}
+
 pub struct Engine {
     pub app: AppState,
     settings: Settings,
