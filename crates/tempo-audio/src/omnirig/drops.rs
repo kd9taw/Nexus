@@ -29,6 +29,10 @@ pub struct DropOmni {
     pub radio_log: Mutex<Vec<String>>,
     /// Where the radio transmitted at each key.
     pub keyed_on: Mutex<Vec<u64>>,
+    /// How long OmniRig takes over the rig file's params, the first thing a write asks, and over a
+    /// split write before it reaches the radio: a slow or wedged COM server.
+    pub slow_params: Mutex<Duration>,
+    pub slow_write: Mutex<Duration>,
 }
 
 impl DropOmni {
@@ -54,6 +58,8 @@ impl DropOmni {
             offline: AtomicBool::new(false),
             radio_log: Mutex::default(),
             keyed_on: Mutex::default(),
+            slow_params: Mutex::default(),
+            slow_write: Mutex::default(),
         })
     }
 
@@ -164,6 +170,7 @@ impl OmniRigClient for Arc<DropOmni> {
         Ok(self.polled().split)
     }
     fn set_split(&self, on: bool) -> Result<(), OmniError> {
+        std::thread::sleep(std::mem::take(&mut *self.slow_write.lock().unwrap()));
         let bit = if on {
             param::PM_SPLITON
         } else {
@@ -176,6 +183,7 @@ impl OmniRigClient for Arc<DropOmni> {
     }
     fn set_split_mode(&self, rx_hz: u64, tx_hz: u64) -> Result<(), OmniError> {
         use param::*;
+        std::thread::sleep(std::mem::take(&mut *self.slow_write.lock().unwrap()));
         let p = self.polled();
         let pair = self.writes(PM_FREQA | PM_FREQB | PM_VFOAB);
         let by_freq = self.writes(PM_FREQ | PM_VFOEQUAL)
@@ -199,6 +207,7 @@ impl OmniRigClient for Arc<DropOmni> {
         (Some(p.a), Some(p.b))
     }
     fn vfo_params(&self) -> Option<VfoParams> {
+        std::thread::sleep(*self.slow_params.lock().unwrap());
         Some(*self.params.lock().unwrap())
     }
 }
@@ -510,5 +519,185 @@ fn the_split_dial_asked_for_again_is_written_only_when_the_radio_is_not_on_it() 
         let v = m.radio();
         assert_eq!((v.a, v.b, v.split), (14_074_000, 14_205_000, true));
         std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The daemon on `slot`, started as the radio loop starts it on every (re)connect.
+fn daemon_on(m: &Arc<DropOmni>, slot: RigSlot) -> OmniDaemon {
+    let client = m.clone();
+    OmniDaemon::start_on_slot(
+        Box::new(move || Ok(Box::new(client) as Box<dyn OmniRigClient>)),
+        slot,
+        0,
+    )
+    .unwrap()
+}
+
+/// ⭐ A RECONNECT INSIDE ONE OMNIRIG POLL. OmniRig's polled copy of the radio outlives Nexus's
+/// connection to it (Test CAT, a settings change, a CAT recovery), so what was sent to the slot
+/// before must still count: +5 read by the poll, +10 sent, a new connection, +5 again is held for
+/// the reading, and no key goes out on +10 with the screen on +5.
+#[test]
+fn a_reconnect_inside_one_poll_keeps_what_omnirig_may_drop() {
+    let m = DropOmni::polled_every(500, 60);
+    {
+        let d = daemon_on(&m, RigSlot::Rig2);
+        assert!(press(&d.backend, 14_205_000));
+        std::thread::sleep(Duration::from_millis(700));
+        m.stop_polling(); // OmniRig reads +5 and no more
+        assert!(press(&d.backend, 14_210_000));
+    }
+    let d = daemon_on(&m, RigSlot::Rig2);
+    let answered = press(&d.backend, 14_205_000);
+    let key = reply("T 1", d.backend.as_ref());
+    let on = m.keyed_on.lock().unwrap().clone();
+    assert!(
+        !answered || on.iter().all(|&hz| hz == 14_205_000),
+        "answered done for 14205000, keyed on {on:?}"
+    );
+    assert!(
+        key != OK || on == [14_205_000] || (!answered && on == [14_210_000]),
+        "{on:?}"
+    );
+    // One memory per OmniRig slot: the other slot is another radio.
+    assert!(Arc::ptr_eq(
+        &slot_memory(RigSlot::Rig2),
+        &slot_memory(RigSlot::Rig2)
+    ));
+    assert!(!Arc::ptr_eq(
+        &slot_memory(RigSlot::Rig1),
+        &slot_memory(RigSlot::Rig2)
+    ));
+}
+
+/// Where a key after a split TX dial asked for at `asked` goes out: on the dial the asker believes,
+/// which is `asked_hz` only when the answer was `RPRT 0` within the radio loop's deadline, else the
+/// one before (`before_hz`), or not at all.
+fn keys_where_believed(
+    m: &DropOmni,
+    b: &OmniBackend,
+    answer: (String, Instant),
+    asked: Instant,
+    (asked_hz, before_hz): (u64, u64),
+) {
+    let (answer, at) = answer;
+    let in_time = at.duration_since(asked) < ANSWER_BY;
+    let believed = if answer == OK && in_time {
+        asked_hz
+    } else {
+        before_hz
+    };
+    let key = reply("T 1", b);
+    let on = m.keyed_on.lock().unwrap().clone();
+    assert!(
+        key != OK || on.last() == Some(&believed),
+        "answered {answer:?} after {:?}, keyed on {on:?}, believed {believed}",
+        at.duration_since(asked)
+    );
+    let _ = reply("T 0", b);
+}
+
+/// ⭐ A WRITE THE RADIO LOOP HAS GIVEN UP ON NEVER GOES OUT AFTERWARDS. It waits 2.5 s for these
+/// answers; a write that reaches the radio later moves it while Nexus believes it did not.
+/// (1) Queued behind another program's held write, then held itself: refused at its own deadline.
+#[test]
+fn a_write_queued_and_held_past_the_loops_deadline_is_never_sent() {
+    let m = DropOmni::polled_every(100, 0);
+    let (b, _w) = m.backend();
+    let b = Arc::new(b);
+    assert!(press(&b, 14_205_000));
+    std::thread::sleep(Duration::from_millis(150));
+    m.stop_polling();
+    assert!(press(&b, 14_210_000));
+    // Another program on the port steps back to +5, which OmniRig would drop: held.
+    let other = {
+        let b = b.clone();
+        std::thread::spawn(move || reply("I 14205000", b.as_ref()))
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    // Nexus asks the same while that one waits, and OmniRig reads the radio again only later.
+    let poll = {
+        let m = m.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(2_900));
+            m.poll_again(50);
+        })
+    };
+    let asked = Instant::now();
+    let answer = reply("I 14205000", b.as_ref());
+    let at = Instant::now();
+    let _ = other.join();
+    poll.join().unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let late = m
+        .states
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(when, _)| *when > asked + ANSWER_BY)
+        .count();
+    assert_eq!(
+        late, 0,
+        "the radio moved after the loop gave up (answered {answer:?})"
+    );
+    keys_where_believed(&m, &b, (answer, at), asked, (14_205_000, 14_210_000));
+}
+
+/// (2) OmniRig too slow to answer within the call budget: the asker hears no, and the write the COM
+/// thread still had queued is not sent after that.
+#[test]
+fn a_write_whose_call_ran_out_of_time_is_not_sent_later() {
+    let m = DropOmni::polled_every(50, 0);
+    let (b, _w) = m.backend();
+    *m.slow_params.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(300);
+    let asked = Instant::now();
+    let answer = reply("I 14205000", &b);
+    let at = Instant::now();
+    *m.slow_params.lock().unwrap() = Duration::ZERO;
+    std::thread::sleep(Duration::from_millis(600));
+    assert_ne!(answer, OK);
+    assert_eq!(m.radio().b, 7_000_000, "sent after the answer said no");
+    keys_where_believed(&m, &b, (answer, at), asked, (14_205_000, 14_074_000));
+}
+
+/// (3) The write went out, but its answer did not come in time: a COM call that hangs past the call
+/// budget, or a held write sent just in time whose answer comes past the loop's deadline. No key
+/// until a split write settles where the radio transmits.
+#[test]
+fn a_split_write_that_went_out_unanswered_keys_nothing_until_settled() {
+    for case in ["a call past its budget", "an answer past the deadline"] {
+        let m = DropOmni::polled_every(50, 0);
+        let (b, _w) = m.backend();
+        let before = if case == "a call past its budget" {
+            *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(300);
+            14_074_000
+        } else {
+            assert!(press(&b, 14_205_000));
+            std::thread::sleep(Duration::from_millis(100));
+            m.stop_polling();
+            assert!(press(&b, 14_210_000));
+            *m.slow_write.lock().unwrap() = Duration::from_millis(700);
+            let m = m.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(1_900));
+                m.poll_again(20);
+            });
+            14_210_000
+        };
+        let asked = Instant::now();
+        let answer = reply("I 14205000", &b);
+        let at = Instant::now();
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(m.radio().b, 14_205_000, "{case}: the write did go out");
+        keys_where_believed(&m, &b, (answer, at), asked, (14_205_000, before));
+        // Settled by a split write taken in time.
+        assert!(press(&b, 14_205_000), "{case}");
+        assert_eq!(reply("T 1", &b), OK, "{case}");
+        assert_eq!(
+            m.keyed_on.lock().unwrap().last(),
+            Some(&14_205_000),
+            "{case}"
+        );
+        let _ = reply("T 0", &b);
     }
 }
