@@ -77,13 +77,14 @@ const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How long after split on a split off is refused while OmniRig's polled copy of the radio still
-/// reads split off: a poll and the radio's answer to it, with room to spare.
+/// reads split off: OmniRig's slowest poll (its settings accept at most 2000 ms) and the
+/// radio's answer to it, with room to spare.
 ///
 /// ⛔ A TIME BOUND, NOT A READING. OmniRig gives no way to see that it dropped a write, so from
-/// here on a split off is sent and OmniRig's answer believed. A poll still behind by then (a long
-/// poll interval set in OmniRig, or a radio that dropped out and came back) drops the split off
-/// unseen, it is answered as done, and the radio is left in split for the next key. That limit is
-/// accepted and stated in the release note; a longer bound would narrow it, never close it.
+/// here on a split off is sent and OmniRig's answer believed. A poll still behind by then (a radio
+/// that dropped out and came back just as split went on) drops the split off unseen, it is
+/// answered as done, and the radio is left in split for the next key. That limit is accepted and
+/// stated in the release note; a longer bound would narrow it, never close it.
 const SPLIT_POLL_SETTLE: Duration = Duration::from_secs(5);
 
 /// OmniRig's `RigParamX` bit values, verbatim from `OmniRig_TLB.pas`. They are a BITMASK,
