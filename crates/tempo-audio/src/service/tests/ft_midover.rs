@@ -97,7 +97,7 @@ impl Logger {
     pub(super) fn told_on_the_air(&self) -> Vec<String> {
         let mut told: Vec<String> = Vec::new();
         let mut buf = [0u8; 4096];
-        while let Ok((n, _)) = self.socket.recv_from(&mut buf) {
+        while let Ok(n) = recv_sink(&self.socket, &self.server, &mut buf) {
             let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
             r.read_u32();
             r.read_u32();

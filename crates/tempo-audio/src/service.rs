@@ -26483,6 +26483,35 @@ mod tests {
         e
     }
 
+    /// The next datagram on `listener` that one of `senders` sent, within its read timeout. Its port
+    /// is one the system picked, and another test may still be sending to whoever held it before: a
+    /// datagram from anywhere else is not the one under test.
+    fn recv_ours(
+        listener: &std::net::UdpSocket,
+        senders: &[std::net::SocketAddr],
+        buf: &mut [u8],
+    ) -> std::io::Result<usize> {
+        let until = listener.read_timeout()?.map(|wait| Instant::now() + wait);
+        loop {
+            let (n, from) = listener.recv_from(buf)?;
+            if senders.contains(&from) {
+                return Ok(n);
+            }
+            if until.is_some_and(|until| Instant::now() >= until) {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+        }
+    }
+
+    /// [`recv_ours`], from this WSJT-X server.
+    fn recv_sink(
+        listener: &std::net::UdpSocket,
+        server: &WsjtxServer,
+        buf: &mut [u8],
+    ) -> std::io::Result<usize> {
+        recv_ours(listener, &[server.local_addr()?], buf)
+    }
+
     /// One Status datagram through a real WSJT-X server socket, read back field by field in
     /// `NetworkMessage.hpp`'s order.
     fn wsjtx_status_on_the_wire(status: &WsjtxStatusOwned) -> Vec<String> {
@@ -26497,7 +26526,7 @@ mod tests {
         .unwrap();
         server.send_status(&status.as_status()).unwrap();
         let mut buf = [0u8; 4096];
-        let (n, _) = listener.recv_from(&mut buf).expect("the Status datagram");
+        let n = recv_sink(&listener, &server, &mut buf).expect("the Status datagram");
         wsjtx_status_fields(&buf[..n])
     }
 
@@ -26692,7 +26721,7 @@ mod tests {
         let statuses = || {
             let mut got = Vec::new();
             let mut buf = [0u8; 4096];
-            while let Ok((n, _)) = listener.recv_from(&mut buf) {
+            while let Ok(n) = recv_sink(&listener, &server, &mut buf) {
                 let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
                 r.read_u32();
                 r.read_u32();
@@ -26783,7 +26812,7 @@ mod tests {
         let decodes = || {
             let mut n = 0;
             let mut buf = [0u8; 4096];
-            while let Ok((len, _)) = listener.recv_from(&mut buf) {
+            while let Ok(len) = recv_sink(&listener, &server, &mut buf) {
                 let mut r = tempo_net::qds::QdsReader::new(&buf[..len]);
                 r.read_u32();
                 r.read_u32();
@@ -26889,7 +26918,7 @@ mod tests {
         }
         let mut last = None;
         let mut buf = [0u8; 4096];
-        while let Ok((n, _)) = listener.recv_from(&mut buf) {
+        while let Ok(n) = recv_sink(&listener, &server, &mut buf) {
             let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
             r.read_u32();
             r.read_u32();
@@ -26948,16 +26977,13 @@ mod tests {
         send_logged_contact(&server, &qso, "<CALL:4>W1AW<MODE:3>FT8<EOR>\n");
 
         let mut buf = [0u8; 4096];
-        let (n, _) = listener
-            .recv_from(&mut buf)
-            .expect("the QSOLogged datagram");
+        let n = recv_sink(&listener, &server, &mut buf).expect("the QSOLogged datagram");
         assert_eq!(
             &buf[..n],
             tempo_net::wsjtx::encode_qso_logged(tempo_net::server::APP_ID, &qso).as_slice(),
             "QSOLogged goes first and is byte-identical to what was sent before"
         );
-        let (n, _) = listener
-            .recv_from(&mut buf)
+        let n = recv_sink(&listener, &server, &mut buf)
             .expect("a LoggedADIF datagram must follow the QSOLogged one");
         match tempo_net::wsjtx::parse_inbound(&buf[..n]) {
             Some(WsjtxInbound::LoggedAdif { adif, .. }) => {
@@ -27017,7 +27043,7 @@ mod tests {
             .unwrap();
         let mut buf = [0u8; 4096];
         let qso = loop {
-            let (n, _) = listener.recv_from(&mut buf).expect("a QSOLogged datagram");
+            let n = recv_sink(&listener, &server, &mut buf).expect("a QSOLogged datagram");
             if let Some(WsjtxInbound::QsoLogged { qso, .. }) =
                 tempo_net::wsjtx::parse_inbound(&buf[..n])
             {
@@ -27083,7 +27109,7 @@ mod tests {
             .unwrap();
         let mut powers = Vec::new();
         let mut buf = [0u8; 4096];
-        while let Ok((n, _)) = listener.recv_from(&mut buf) {
+        while let Ok(n) = recv_sink(&listener, &server, &mut buf) {
             if let Some(WsjtxInbound::QsoLogged { qso, .. }) =
                 tempo_net::wsjtx::parse_inbound(&buf[..n])
             {
@@ -27110,11 +27136,11 @@ mod tests {
             .set_read_timeout(Some(std::time::Duration::from_secs(2)))
             .unwrap();
         let addr = listener.local_addr().unwrap().to_string();
-        let _server = build_wsjtx_server(true, &addr, "1.21.0", tempo_net::APP_ID)
+        let server = build_wsjtx_server(true, &addr, "1.21.0", tempo_net::APP_ID)
             .unwrap()
             .expect("a bound emitter");
         let mut buf = [0u8; 512];
-        let (n, _) = listener.recv_from(&mut buf).unwrap();
+        let n = recv_sink(&listener, &server, &mut buf).unwrap();
         let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
         assert_eq!(r.read_u32(), Some(0xADBC_CBDA), "magic");
         r.read_u32().expect("schema");
@@ -27145,7 +27171,7 @@ mod tests {
         let mut buf = [0u8; 512];
         let mut heartbeats = || {
             let mut n = 0;
-            while let Ok((len, _)) = listener.recv_from(&mut buf) {
+            while let Ok(len) = recv_sink(&listener, &server, &mut buf) {
                 let mut r = tempo_net::qds::QdsReader::new(&buf[..len]);
                 assert_eq!(r.read_u32(), Some(0xADBC_CBDA), "magic");
                 r.read_u32().expect("schema");
@@ -27186,10 +27212,12 @@ mod tests {
                 .unwrap();
             l
         };
+        // Where each sink the pass built sends from: a retired one's Close counts too.
+        let sinks = std::cell::RefCell::new(Vec::new());
         let count = |l: &std::net::UdpSocket| {
             let mut buf = [0u8; 512];
             let mut n = 0;
-            while l.recv_from(&mut buf).is_ok() {
+            while recv_ours(l, &sinks.borrow(), &mut buf).is_ok() {
                 n += 1;
             }
             n
@@ -27216,7 +27244,10 @@ mod tests {
                 &mut applied,
                 &mut pulse,
                 &mut health,
-            )
+            );
+            sinks
+                .borrow_mut()
+                .extend(wsjtx.as_ref().map(|w| w.local_addr().unwrap()));
         };
         pass(&s, 0);
         assert_eq!(count(&first), 1, "built, with its opening Heartbeat");
@@ -27246,11 +27277,13 @@ mod tests {
                 .unwrap();
             l
         };
+        // Where each sink the pass built sends from: a retired one's Close counts too.
+        let sinks = std::cell::RefCell::new(Vec::new());
         // Each datagram's (type, id), in the order it arrived.
         let heard = |l: &std::net::UdpSocket| {
             let mut buf = [0u8; 512];
             let mut got = Vec::new();
-            while let Ok((n, _)) = l.recv_from(&mut buf) {
+            while let Ok(n) = recv_ours(l, &sinks.borrow(), &mut buf) {
                 let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
                 r.read_u32().expect("magic");
                 r.read_u32().expect("schema");
@@ -27284,7 +27317,10 @@ mod tests {
                 &mut applied,
                 &mut pulse,
                 &mut health,
-            )
+            );
+            sinks
+                .borrow_mut()
+                .extend(wsjtx.as_ref().map(|w| w.local_addr().unwrap()));
         };
         pass(&s);
         assert_eq!(heard(&first), [(HEARTBEAT, id.to_string())]);

@@ -738,13 +738,29 @@ mod tests {
         false
     }
 
-    fn datagram(s: &UdpSocket) -> Option<(Value, SocketAddr)> {
+    /// The station's next datagram to `s`, within its read timeout. Only the station's own: the
+    /// tool's port is one the system picked, and a socket elsewhere may still be sending to whoever
+    /// held it before.
+    fn datagram(s: &UdpSocket, station: SocketAddr) -> Option<Value> {
+        let until = Instant::now() + s.read_timeout().unwrap().expect("a read timeout");
         let mut buf = [0u8; 65_536];
-        let (n, from) = s.recv_from(&mut buf).ok()?;
-        Some((
-            serde_json::from_slice(&buf[..n]).expect("a JSON datagram"),
-            from,
-        ))
+        loop {
+            let (n, from) = s.recv_from(&mut buf).ok()?;
+            if from == station {
+                return Some(serde_json::from_slice(&buf[..n]).expect("a JSON datagram"));
+            }
+            if Instant::now() >= until {
+                return None;
+            }
+        }
+    }
+
+    /// Where the station's UDP side sends from.
+    fn udp_address(hub: &Hub) -> SocketAddr {
+        let udp = hub.udp.lock().unwrap();
+        udp.as_ref()
+            .map(|u| u.socket.local_addr().unwrap())
+            .expect("the UDP side is on")
     }
 
     /// The listener is on 127.0.0.1 whatever port it is given: reachable there, refused at this
@@ -990,11 +1006,10 @@ mod tests {
         let mut m = Manager::new(Arc::new(Hub::default()), "9.9.9");
         m.tick(&engine);
         let mut kinds = Vec::new();
-        let mut station = None;
+        let station = udp_address(&m.hub);
+        assert!(station.ip().is_loopback(), "{station}");
         while kinds.len() < 3 {
-            let (d, from) = datagram(&tool).expect("the first datagrams");
-            assert!(from.ip().is_loopback(), "{from}");
-            station = Some(from);
+            let d = datagram(&tool, station).expect("the first datagrams");
             if d["type"] == "PING" {
                 assert_eq!(
                     (&d["params"]["NAME"], &d["params"]["VERSION"]),
@@ -1005,7 +1020,6 @@ mod tests {
         }
         kinds.sort();
         assert_eq!(kinds, ["PING", "RIG.FREQ", "STATION.STATUS"]);
-        let station = station.unwrap();
         let ask = |text: &[u8]| tool.send_to(text, station).unwrap();
         // Refused, malformed, past the cap: nothing; then a read, answered with its own id.
         ask(br#"{"params":{"_ID":5},"type":"TX.SEND_MESSAGE","value":"W1AW SNR?"}"#);
@@ -1015,7 +1029,7 @@ mod tests {
         big.extend(br#""},"type":"STATION.GET_CALLSIGN","value":""}"#);
         ask(&big);
         ask(br#"{"params":{"_ID":8},"type":"STATION.GET_CALLSIGN","value":""}"#);
-        let (d, _) = datagram(&tool).expect("the read's answer");
+        let d = datagram(&tool, station).expect("the read's answer");
         assert_eq!(
             (&d["type"], &d["value"], &d["params"]["_ID"]),
             (
@@ -1035,7 +1049,7 @@ mod tests {
                 .is_ok()
             {
                 ask(br#"{"params":{"_ID":10},"type":"STATION.GET_GRID","value":""}"#);
-                let (d, _) = datagram(&tool).expect("the sentinel's answer");
+                let d = datagram(&tool, station).expect("the sentinel's answer");
                 assert_eq!(
                     d["params"]["_ID"], 10,
                     "a datagram from {ip} was answered: {d}"
@@ -1044,7 +1058,7 @@ mod tests {
         }
         // A read with no id is answered with a fresh one, a string, as JS8Call's UDP answer has.
         ask(br#"{"type":"STATION.GET_GRID"}"#);
-        let (d, _) = datagram(&tool).unwrap();
+        let d = datagram(&tool, station).unwrap();
         assert!(d["params"]["_ID"].is_string(), "{d}");
         m.stop_all();
     }
@@ -1123,9 +1137,10 @@ mod tests {
             ),
             "{heard}"
         );
+        let station = udp_address(&m.hub);
         let mut types = Vec::new();
         let datagram_seen = loop {
-            let (d, _) = datagram(&tool).expect("the station's datagrams");
+            let d = datagram(&tool, station).expect("the station's datagrams");
             types.push(d["type"].clone());
             if d["type"] == "LOG.QSO" || types.len() > 8 {
                 break d;
@@ -1152,27 +1167,28 @@ mod tests {
         let mut m = Manager::new(Arc::new(Hub::default()), "test");
         m.tick(&engine);
         let mut kinds = Vec::new();
-        let mut station = None;
+        let station = udp_address(&m.hub);
         while kinds.len() < 3 {
-            let (d, from) = datagram(&tool).expect("the first datagrams");
-            station = Some(from);
+            let d = datagram(&tool, station).expect("the first datagrams");
             kinds.push(d["type"].as_str().unwrap().to_string());
         }
         kinds.sort();
         assert_eq!(kinds, ["PING", "RIG.FREQ", "STATION.STATUS"]);
-        let station = station.unwrap();
         let ask = |text: &[u8]| tool.send_to(text, station).unwrap();
         ask(br#"{"params":{"_ID":5},"type":"STATION.GET_CALLSIGN","value":""}"#);
         ask(br#"{"params":{"_ID":6},"type":"RIG.GET_FREQ","value":""}"#);
         ask(b"{not json");
         tool.set_read_timeout(Some(Duration::from_millis(800)))
             .unwrap();
-        assert!(datagram(&tool).is_none(), "a datagram was answered");
+        assert!(
+            datagram(&tool, station).is_none(),
+            "a datagram was answered"
+        );
         tool.set_read_timeout(Some(WAIT)).unwrap();
         // A TCP program's read is answered there and goes out as a datagram too.
         let mut p = Program::connect(port);
         p.sentinel(8);
-        let (d, _) = datagram(&tool).expect("the TCP answer as a datagram");
+        let d = datagram(&tool, station).expect("the TCP answer as a datagram");
         assert_eq!(
             (&d["type"], &d["params"]["_ID"]),
             (&Value::from("STATION.CALLSIGN"), &Value::from(8))
@@ -1181,14 +1197,14 @@ mod tests {
         m.tick(&engine);
         let mut heard = Vec::new();
         while heard.len() < 3 {
-            let (d, _) = datagram(&tool).expect("what was heard");
+            let d = datagram(&tool, station).expect("what was heard");
             heard.push(d["type"].as_str().unwrap().to_string());
         }
         assert_eq!(heard, ["RX.ACTIVITY", "RX.DIRECTED", "RX.SPOT"]);
         set(&engine, |s| s.js8_api_udp_accept = true);
         m.tick(&engine);
         ask(br#"{"params":{"_ID":9},"type":"STATION.GET_CALLSIGN","value":""}"#);
-        let (d, _) = datagram(&tool).expect("answered once accepted");
+        let d = datagram(&tool, station).expect("answered once accepted");
         assert_eq!(
             (&d["type"], &d["params"]["_ID"]),
             (&Value::from("STATION.CALLSIGN"), &Value::from(9))
@@ -1236,10 +1252,18 @@ mod tests {
         hub.send_udp("one");
         hub.send_udp("one");
         hub.send_udp("two");
+        // Only the station's own, as in `datagram`.
+        let station = udp_address(&hub);
+        let until = Instant::now() + Duration::from_secs(1);
         let mut got = Vec::new();
         let mut buf = [0u8; 16];
-        while let Ok(n) = tool.recv(&mut buf) {
-            got.push(String::from_utf8_lossy(&buf[..n]).to_string());
+        while let Ok((n, from)) = tool.recv_from(&mut buf) {
+            if from == station {
+                got.push(String::from_utf8_lossy(&buf[..n]).to_string());
+            }
+            if Instant::now() >= until {
+                break;
+            }
         }
         assert_eq!(got, ["one", "two"]);
     }
@@ -1254,28 +1278,8 @@ mod tests {
         let hub = Arc::new(Hub::default());
         let mut m = Manager::new(hub.clone(), "test");
         m.tick(&engine);
-        // Only the station's own datagrams: the tool's port is one the system picked, and a socket
-        // elsewhere in the process may still be sending to whoever held it before.
-        let station = hub
-            .udp
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|u| u.socket.local_addr().unwrap())
-            .expect("the UDP side is on");
-        let from_station = || {
-            let until = Instant::now() + WAIT;
-            let mut buf = [0u8; 65_536];
-            while Instant::now() < until {
-                let (n, from) = tool.recv_from(&mut buf).ok()?;
-                if from == station {
-                    return Some(
-                        serde_json::from_slice::<Value>(&buf[..n]).expect("a JSON datagram"),
-                    );
-                }
-            }
-            None
-        };
+        let station = udp_address(&hub);
+        let from_station = || datagram(&tool, station);
         let mut p = Program::connect(port);
         p.sentinel(1);
         while from_station().is_some_and(|d| d["type"] != "STATION.CALLSIGN") {}

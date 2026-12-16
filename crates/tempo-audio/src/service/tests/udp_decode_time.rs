@@ -61,10 +61,10 @@ fn consumer() -> (std::net::UdpSocket, WsjtxServer) {
     (listener, server)
 }
 
-/// The next datagram the consumer receives.
-fn received(listener: &std::net::UdpSocket) -> Vec<u8> {
+/// The next datagram the consumer receives from `server`.
+fn received(listener: &std::net::UdpSocket, server: &WsjtxServer) -> Vec<u8> {
     let mut buf = [0u8; 4096];
-    let (n, _) = listener.recv_from(&mut buf).expect("a datagram");
+    let n = recv_sink(listener, server, &mut buf).expect("a datagram");
     buf[..n].to_vec()
 }
 
@@ -91,7 +91,7 @@ fn a_decode_goes_out_stamped_with_its_period_start_whenever_it_is_sent() {
             now,
             14_074_000,
         );
-        let (new, time, message) = decode_on_the_wire(&received(&listener));
+        let (new, time, message) = decode_on_the_wire(&received(&listener, &server));
         assert_eq!(message, "CQ W1AW FN31");
         assert_eq!(
             (new, time),
@@ -163,7 +163,7 @@ fn a_replay_sends_the_period_start() {
         )
         .unwrap();
     // The loop also sends a Status; read until the replayed Decode.
-    let decode = std::iter::repeat_with(|| received(&listener))
+    let decode = std::iter::repeat_with(|| received(&listener, &server))
         .take(16)
         .find(|d| d.get(8..12) == Some(&tempo_net::wsjtx::msg_type::DECODE.to_be_bytes()[..]))
         .expect("the replayed Decode");
@@ -263,10 +263,9 @@ fn decodes_after(engine: Engine, ticks: &[&[Vec<u8>]]) -> Vec<(bool, u32, String
         .unwrap();
     let mut buf = [0u8; 4096];
     std::iter::from_fn(|| {
-        listener
-            .recv_from(&mut buf)
+        recv_sink(&listener, &server, &mut buf)
             .ok()
-            .map(|(n, _)| buf[..n].to_vec())
+            .map(|n| buf[..n].to_vec())
     })
     .filter(|d| d.get(8..12) == Some(&tempo_net::wsjtx::msg_type::DECODE.to_be_bytes()[..]))
     .map(|d| decode_on_the_wire(&d))

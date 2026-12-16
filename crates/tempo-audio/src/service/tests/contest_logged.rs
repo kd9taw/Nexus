@@ -9,11 +9,11 @@
 
 use super::*;
 
-/// Every `QSOLogged` and `LoggedADIF` datagram `listener` receives, in arrival order.
-fn logged_datagrams(listener: &std::net::UdpSocket) -> Vec<WsjtxInbound> {
+/// Every `QSOLogged` and `LoggedADIF` datagram `listener` receives from `server`, in arrival order.
+fn logged_datagrams(listener: &std::net::UdpSocket, server: &WsjtxServer) -> Vec<WsjtxInbound> {
     let mut out = Vec::new();
     let mut buf = [0u8; 8192];
-    while let Ok((n, _)) = listener.recv_from(&mut buf) {
+    while let Ok(n) = recv_sink(listener, server, &mut buf) {
         match tempo_net::wsjtx::parse_inbound(&buf[..n]) {
             Some(m @ WsjtxInbound::QsoLogged { .. })
             | Some(m @ WsjtxInbound::LoggedAdif { .. }) => out.push(m),
@@ -81,7 +81,7 @@ fn sent_for(contest: &str, log: impl FnOnce(&mut Engine)) -> Vec<WsjtxInbound> {
             )
             .unwrap();
     }
-    logged_datagrams(&listener)
+    logged_datagrams(&listener, &server)
 }
 
 /// ⭐ An ARRL Field Day contact: the frequency on the air, the operator at the key, the power, the

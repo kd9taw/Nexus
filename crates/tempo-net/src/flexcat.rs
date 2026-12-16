@@ -689,7 +689,7 @@ mod tests {
         let srv = TcpListener::bind("127.0.0.1:0").expect("bind a local stand-in radio");
         let addr = srv.local_addr().expect("addr");
         let cat = FlexCat::connect_addr(addr, Duration::from_secs(2)).expect("connect");
-        let (mut peer, _) = srv.accept().expect("accept");
+        let mut peer = accept_ours(&srv, &cat);
 
         // Positive control that the reader thread is alive and this is a real connection: a line
         // written by the "radio" arrives parsed.
@@ -734,6 +734,18 @@ mod tests {
         );
     }
 
+    /// The radio's end of `cat`'s connection. The port is one the system picked, and another test may
+    /// still be dialling whoever held it before: anyone else is turned away.
+    fn accept_ours(srv: &std::net::TcpListener, cat: &FlexCat) -> TcpStream {
+        let ours = cat.stream.local_addr().expect("its address");
+        loop {
+            let (peer, from) = srv.accept().expect("accept");
+            if from == ours {
+                return peer;
+            }
+        }
+    }
+
     /// A connected session against a local stand-in radio: the accepted peer socket (write to it
     /// as the radio) + the client. The listener is dropped — the accepted connection outlives it.
     fn local_session() -> (TcpStream, FlexCat) {
@@ -741,7 +753,7 @@ mod tests {
         let srv = TcpListener::bind("127.0.0.1:0").expect("bind a local stand-in radio");
         let addr = srv.local_addr().expect("addr");
         let cat = FlexCat::connect_addr(addr, Duration::from_secs(2)).expect("connect");
-        let (peer, _) = srv.accept().expect("accept");
+        let peer = accept_ours(&srv, &cat);
         (peer, cat)
     }
 
