@@ -27780,6 +27780,10 @@ fn reconcile_rotctld(
         if let Some(line) = external_rotctld_note(owner.external.as_deref(), external.as_deref()) {
             tempo_core::applog::info("rotator", &line);
         }
+        // What was said at either address may be another rotator's now: ask again.
+        for addr in [&owner.external, &external].into_iter().flatten() {
+            tempo_audio::rotator::forget_controller(addr);
+        }
         owner.external = external;
     }
     let params = (
@@ -27853,6 +27857,9 @@ fn reconcile_rotctld(
                             &diag,
                         );
                         conn_log("Rotator", "info", screen);
+                        // A new rotctld on the address is asked afresh, never answered with what
+                        // the one it replaces, or another program that held the port, said.
+                        tempo_audio::rotator::forget_controller(&format!("127.0.0.1:{}", params.3));
                         *slot = Some((proc, params));
                         owner.failing = None;
                         RotctldSync::Started
@@ -28836,6 +28843,198 @@ mod rotctld_supervisor_tests {
         );
         assert!(tempo_audio::rotator::read_position(&addr).is_ok());
         assert_eq!(controller.accepted(), 3);
+    }
+
+    /// A rotctld-compatible server, one command per connection as Nexus sends them: `p` and every
+    /// move are answered, and `\dump_state` with a GS-232B's declaration while `declaring` holds.
+    /// After that it is a controller that is not Hamlib and never answers that question (#639),
+    /// holding it open until the client gives up. Counts the `\dump_state`s it is asked, and
+    /// stops listening when dropped.
+    struct FakeRotctld {
+        declaring: Arc<std::sync::atomic::AtomicBool>,
+        dumps: Arc<std::sync::atomic::AtomicUsize>,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl FakeRotctld {
+        fn on(l: TcpListener, declaring: bool) -> FakeRotctld {
+            use std::io::{BufRead, Write};
+            use std::sync::atomic::Ordering::SeqCst;
+            let me = FakeRotctld {
+                declaring: Arc::new(std::sync::atomic::AtomicBool::new(declaring)),
+                dumps: Arc::default(),
+                stop: Arc::default(),
+            };
+            let (declaring, dumps, stop) =
+                (me.declaring.clone(), me.dumps.clone(), me.stop.clone());
+            // A new server: nothing another test's server said on this port number is its.
+            tempo_audio::rotator::forget_controller(
+                &l.local_addr().expect("its address").to_string(),
+            );
+            l.set_nonblocking(true).expect("non-blocking accept");
+            std::thread::spawn(move || {
+                while !stop.load(SeqCst) {
+                    let Ok((s, _)) = l.accept() else {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        continue;
+                    };
+                    let (declaring, dumps) = (declaring.clone(), dumps.clone());
+                    std::thread::spawn(move || {
+                        let _ = s.set_nonblocking(false);
+                        let mut reader = std::io::BufReader::new(&s);
+                        let mut line = String::new();
+                        let _ = reader.read_line(&mut line);
+                        let reply = match line.trim_end() {
+                            "\\dump_state" => {
+                                dumps.fetch_add(1, SeqCst);
+                                if declaring.load(SeqCst) {
+                                    "1\n603\nmin_az=-180.000000\nmax_az=450.000000\n\
+                                     min_el=0.000000\nmax_el=180.000000\nsouth_zero=0\n\
+                                     rot_type=AzEl\ndone\n"
+                                } else {
+                                    ""
+                                }
+                            }
+                            "p" => "123.000000\n45.000000\n",
+                            _ => "RPRT 0\n",
+                        };
+                        let _ = (&s).write_all(reply.as_bytes());
+                        // Open until the client hangs up: silence must meet its deadline.
+                        let _ = reader.read_line(&mut line);
+                    });
+                }
+            });
+            me
+        }
+
+        fn dumps(&self) -> usize {
+            self.dumps.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl Drop for FakeRotctld {
+        fn drop(&mut self) {
+            self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// No daemon is wanted in these settings.
+    fn no_spawn(_: u32, _: &str, _: u32, _: u16) -> std::io::Result<RotDaemon> {
+        panic!("no integrated rotctld is wanted here")
+    }
+
+    #[test]
+    fn an_external_rotator_set_up_again_in_settings_is_asked_again() {
+        // A Hamlib rotctld declares a GS-232B's az/el ranges. The operator takes it out of
+        // Settings and later sets up another controller on the same address, one that is not
+        // Hamlib and never answers `\dump_state`. Remembering the old declaration cost every
+        // poll the whole 3 s deadline again and assumed the old rotator's axes.
+        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let addr = l.local_addr().expect("its address").to_string();
+        let server = FakeRotctld::on(l, true);
+        let mut st = station(0, 0);
+        st.rotator_host = addr.clone();
+        let mut owner = owner();
+        assert_eq!(
+            reconcile_rotctld(&mut owner, &st, no_spawn),
+            RotctldSync::Idle
+        );
+        let declared = tempo_audio::rotator::declared_limits(&addr)
+            .expect("an answer")
+            .expect("a declaration");
+        assert_eq!(declared.model, 603);
+
+        assert_eq!(
+            reconcile_rotctld(&mut owner, &station(0, 0), no_spawn),
+            RotctldSync::Idle
+        );
+        server
+            .declaring
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            reconcile_rotctld(&mut owner, &st, no_spawn),
+            RotctldSync::Idle
+        );
+
+        let e = tempo_audio::rotator::declared_limits(&addr)
+            .expect_err("the new controller declares nothing, and nothing is assumed of it");
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}");
+        // …and that is remembered: the next poll does not wait again.
+        let started = std::time::Instant::now();
+        assert!(tempo_audio::rotator::declared_limits(&addr).is_err());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "waited {:?}",
+            started.elapsed()
+        );
+        assert_eq!(server.dumps(), 2, "asked once of each controller");
+    }
+
+    #[test]
+    fn a_rotctld_started_where_another_server_answered_is_asked_again() {
+        if !rotctld_here() {
+            return;
+        }
+        // Another program holds the integrated rotctld's port and never answers `\dump_state`,
+        // so Nexus's own rotctld cannot start, and the polls meanwhile learn that this address
+        // declares nothing. When the program goes, Nexus's rotctld comes up on the port: what
+        // it declares is asked at once, not five minutes later.
+        let held = TcpListener::bind(("127.0.0.1", launch_port())).expect("a loopback port");
+        let port = held.local_addr().expect("its port").port();
+        let addr = format!("127.0.0.1:{port}");
+        let st = station(port, 1);
+        let server = FakeRotctld::on(held, false);
+        let mut owner = owner();
+        let spawn = spawn_rotator_daemon;
+        assert_eq!(
+            reconcile_rotctld(&mut owner, &st, spawn),
+            RotctldSync::StartFailed { reported: true }
+        );
+        let e = tempo_audio::rotator::declared_limits(&addr).expect_err("nothing declared");
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}");
+
+        drop(server);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(
+            rotctld_tick(&mut owner, &st, spawn),
+            Some(RotctldSync::Started)
+        );
+        let declared = tempo_audio::rotator::declared_limits(&addr)
+            .expect("Nexus's own rotctld answers")
+            .expect("and declares its rotator");
+        assert_eq!(declared.model, 1, "the dummy rotator");
+    }
+
+    #[test]
+    fn a_save_that_changes_no_rotator_keeps_what_it_said() {
+        // A controller that never answers `\dump_state` is asked once; saves, radio switches and
+        // supervisor ticks that leave the rotator as it was must not make every poll wait again.
+        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let addr = l.local_addr().expect("its address").to_string();
+        let server = FakeRotctld::on(l, false);
+        let mut st = station(0, 0);
+        st.rotator_host = addr.clone();
+        let mut owner = owner();
+        assert_eq!(
+            reconcile_rotctld(&mut owner, &st, no_spawn),
+            RotctldSync::Idle
+        );
+        assert!(tempo_audio::rotator::declared_limits(&addr).is_err());
+        for _ in 0..3 {
+            assert_eq!(
+                reconcile_rotctld(&mut owner, &st, no_spawn),
+                RotctldSync::Idle
+            );
+            assert_eq!(rotctld_tick(&mut owner, &st, no_spawn), None);
+        }
+        let started = std::time::Instant::now();
+        assert!(tempo_audio::rotator::declared_limits(&addr).is_err());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "waited {:?}",
+            started.elapsed()
+        );
+        assert_eq!(server.dumps(), 1, "asked once");
     }
 }
 /// What an operator is told when a rotator command reaches no rotctld at all, in place of the
@@ -30192,6 +30391,8 @@ mod rotator_poll_tests {
         use std::io::{BufRead, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
         let addr = l.local_addr().expect("its address").to_string();
+        // A new server: nothing another test's server said on this port number is its.
+        tempo_audio::rotator::forget_controller(&addr);
         let seen = Arc::new(Seen::default());
         let (queue, work) = std::sync::mpsc::channel::<(String, std::net::TcpStream)>();
         let worker_seen = seen.clone();

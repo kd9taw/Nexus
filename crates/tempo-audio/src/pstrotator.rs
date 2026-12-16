@@ -723,6 +723,8 @@ mod tests {
                 Ok(link) => link,
                 Err(_) => continue,
             };
+            // A new server: nothing another test's server said on this port number is its.
+            rotator::forget_controller(&addr(&link));
             let (tx, heard) = mpsc::channel();
             let el = el.clone();
             // The link sends from its reply socket (`bind_replies`): only that is the link. The
