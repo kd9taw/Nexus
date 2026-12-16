@@ -2184,6 +2184,7 @@ fn discover_on(beacon_port: u16, secs: u64) -> std::io::Result<Vec<BeaconInfo>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::tests::recv_ours;
     use std::sync::Mutex;
 
     /// The most rows a laptop's list holds in these tests, as the app's own cap does.
@@ -5458,6 +5459,7 @@ mod tests {
         let port = first.local_addr().unwrap().port();
         let second = UdpSocket::bind(("127.0.0.2", port)).unwrap();
         let sender = beacon_socket().unwrap();
+        let beacon = sender.local_addr().unwrap().port();
         let line = beacon_line("ILQP rehearsal", "W9XYZ", 42073);
         send_beacon_to(
             &sender,
@@ -5468,7 +5470,8 @@ mod tests {
         for rx in [&first, &second] {
             rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
             let mut buf = [0u8; 512];
-            let (n, _) = rx.recv_from(&mut buf).expect("a beacon arrived");
+            let (n, _) =
+                recv_ours(rx, &mut buf, |from, _| from.port() == beacon).expect("a beacon arrived");
             assert_eq!(
                 parse_beacon(&buf[..n]),
                 Some(("ILQP rehearsal".into(), "W9XYZ".into(), 42073))

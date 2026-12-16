@@ -330,8 +330,24 @@ async fn pair() -> (tokio::net::TcpStream, tokio::net::TcpStream) {
     let computer = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
         .await
         .unwrap();
-    let (station, _) = listener.accept().await.unwrap();
+    let station = accept_ours(&listener, &computer).await;
     (station, computer)
+}
+
+/// The station's end of `computer`'s connection. The port is one the system picked, and another test
+/// may still be dialling whoever held it before, so the first caller is not always ours: anyone else
+/// is turned away.
+async fn accept_ours(
+    listener: &tokio::net::TcpListener,
+    computer: &tokio::net::TcpStream,
+) -> tokio::net::TcpStream {
+    let ours = computer.local_addr().unwrap();
+    loop {
+        let (station, from) = listener.accept().await.unwrap();
+        if from == ours {
+            return station;
+        }
+    }
 }
 
 /// TLS with `key`, pinning `station`, then the upgrade: the computer's side of a connection.
