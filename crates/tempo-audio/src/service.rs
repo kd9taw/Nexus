@@ -8747,6 +8747,21 @@ impl RadioLoop {
         }
     }
 
+    /// A slot key Fake It just refused for a split read ON ([`Engine::halt_tx_for_refused_split`]):
+    /// if that ON was OmniRig's answer for a split it has not read yet
+    /// ([`crate::omnirig::OmniDaemon::split_unread`]), the refusal on screen says so, as the Tune
+    /// line does ([`Self::ptt_fake_it_split`]). Anything else: nothing.
+    fn explain_split_unread(&self, eng: &mut Engine) {
+        if self
+            .rigctld_proc
+            .as_ref()
+            .and_then(CatDaemon::omni)
+            .is_some_and(crate::omnirig::OmniDaemon::split_unread)
+        {
+            eng.explain_split_unread();
+        }
+    }
+
     /// Put the watch for a late key ([`KEY_WATCH`]) past the ATU tune-up Nexus is about to start,
     /// taking over one the rig has yet to hand over: the radio keys itself for the tune-up, at
     /// Nexus's own asking, which the watch must never take for a key Nexus let go of
@@ -20479,6 +20494,7 @@ impl RadioLoop {
                                 split.split_reads_on,
                                 split.split_on_remembered,
                             );
+                            self.explain_split_unread(&mut eng);
                         }
                         // A key the radio refuses plays nothing here and halts TX, as at the
                         // boundary (`slot::slot_key_failure`). Nexus's own audio, as there. A Stop
@@ -21551,6 +21567,8 @@ impl RadioLoop {
         let asked = Instant::now();
         // A slot over is Nexus's own audio: never the SDR program's microphone on TCI.
         self.mark_tci_nexus_key(true);
+        // TX on going in and off coming out: a halt in this phase, so a refusal on screen is its.
+        let armed = eng.tx_enabled();
         let action = crate::slot::slot_tx_phase(
             eng,
             rig,
@@ -21566,6 +21584,9 @@ impl RadioLoop {
         );
         self.mark_tci_nexus_key(false);
         self.explain_flex_refusal(eng, asked);
+        if armed && !eng.tx_enabled() {
+            self.explain_split_unread(eng);
+        }
         if let Some(t) = action.tx_until_ms {
             self.tx_until_ms = Some(t);
             // A SLOT over: TX Off must let this one finish (see `slot_tx_until_ms`).
