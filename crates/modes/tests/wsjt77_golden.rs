@@ -952,3 +952,82 @@ fn the_cq_chips_words_pack_to_the_hand_worked_n28() {
         );
     }
 }
+
+/// ⭐ READ BACK WITHOUT THE MODEM, THE VENDORED UNPACKER'S TEXT, FRAME FOR FRAME. Call CQ and the Tx
+/// rows read their message back as a receiving station decodes it (`modes::wsjt77::read_back`), and
+/// that read no longer waits for a decode holding the modem. It may only skip the vendored
+/// unpacker where it prints exactly what that prints, so wherever the Rust reader answers, the
+/// vendored `unpack77` runs on the same 77 bits and the two must agree: every message of the
+/// corpora above, every message Nexus composes, the bad ones, and arbitrary frames of every type
+/// from a fixed-seed generator. Where the reader declines (a hashed call, a frame it has no use
+/// for), the vendored unpacker reads the frame, so nothing there is compared.
+#[test]
+fn the_read_back_without_the_modem_is_the_vendored_unpackers_text() {
+    use modes::wsjt77::{message_bits, pack};
+    let vendored = |bits: &[u8; 77]| tempo_fast::unpack77(&bits.map(|b| b as i8));
+    let (mut answered, mut declined) = (0usize, 0usize);
+    let mut same = |bits: &[u8; 77], what: &str| match pack::read_back(bits) {
+        Ok(text) => {
+            assert_eq!(text, vendored(bits), "{what}: read back differently");
+            answered += 1;
+        }
+        Err(pack::Vendored) => declined += 1,
+    };
+    let mut texts = typed_corpus();
+    texts.extend(nexus_corpus());
+    texts.extend(BAD.iter().map(|t| t.to_string()));
+    for text in &texts {
+        if let Some(bits) = message_bits(text) {
+            same(&bits, text);
+        }
+    }
+    let mut rng = Rng(0x0BAC_0F77);
+    for i in 0..200_000 {
+        let mut bits = [0u8; 77];
+        for b in bits.iter_mut() {
+            *b = (rng.next() & 1) as u8;
+        }
+        // Every frame type as often as any other: the last six bits are n3 and i3.
+        let kind = rng.below(64);
+        for (k, b) in bits[71..].iter_mut().enumerate() {
+            *b = ((kind >> (5 - k)) & 1) as u8;
+        }
+        same(&bits, &format!("arbitrary frame {i}"));
+    }
+    assert!(
+        answered > 150_000 && declined > 0,
+        "the reader answered {answered} frames and declined {declined}"
+    );
+    // What Call CQ and the Tx rows send is read without the modem, and reads back as sent.
+    for text in [
+        "CQ KD9TAW EN52",
+        "CQ DX KD9TAW EN52",
+        "CQ POTA KD9TAW EN52",
+        "CQ 145 KD9TAW EN52",
+        "CQ KD9TAW/R EN52",
+        "CQ PJ4/KD9TAW",
+        "W9XYZ KD9TAW EN52",
+        "W9XYZ KD9TAW -12",
+        "W9XYZ KD9TAW R-12",
+        "W9XYZ KD9TAW R+05",
+        "W9XYZ KD9TAW RRR",
+        "W9XYZ KD9TAW RR73",
+        "W9XYZ KD9TAW 73",
+        "W9XYZ KD9TAW R EN52",
+        "G4ABC/P PA3XYZ/P IO91",
+        "W9XYZ KD9TAW 2A WI",
+        "W9XYZ KD9TAW R 12B EMA",
+        "TU; W9XYZ KD9TAW 579 MA",
+        "W9XYZ KD9TAW R 559 0013",
+        "TNX 73 GL",
+        "123456789ABCDEF012",
+    ] {
+        let bits = message_bits(text).expect(text);
+        assert_eq!(
+            pack::read_back(&bits),
+            Ok(vendored(&bits)),
+            "{text}: not read without the modem, or read differently"
+        );
+        assert!(vendored(&bits).is_some(), "{text}: premise, it reads back");
+    }
+}

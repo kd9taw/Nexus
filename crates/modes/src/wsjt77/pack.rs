@@ -1,14 +1,14 @@
 //! `pack77` from `lib/77bit/packjt77.f90` (the copy vendored in `libtempo/vendor/wsjtx`), ported
 //! statement by statement, and the part of `unpack77` that decides whether `genft8` / `genft4`
-//! call a message bad.
+//! call a message bad. Apart from that, the received side of `unpack77` that prints a frame whose
+//! text needs no callsign table ([`read_back`]), for reading back what a station sends.
 //!
 //! WHAT "THE SAME" MEANS HERE. `genft8` and `genft4` read the 77 characters `pack77` writes, `0`
 //! and `1` and, where a field was too wide for its format, gfortran's asterisks, and refuse the
 //! message when that read fails or when `unpack77` (transmit side, `nrx = 0`) rejects it. This file
 //! returns those 77 characters and that verdict, and nothing else (plus [`chkcall_ok`], one
-//! routine's verdict on one word, for reading decoded text): the text `unpack77` would print
-//! is never needed, and the callsign tables `pack77` writes are written by the vendored encoder
-//! itself (see the module above).
+//! routine's verdict on one word, for reading decoded text, and [`read_back`]): the callsign
+//! tables `pack77` writes are written by the vendored encoder itself (see the module above).
 //!
 //! WHERE THE FORTRAN IS NOT A FUNCTION OF THE TEXT, this port does not guess: it answers
 //! [`Vendored`], and the caller encodes that message with the vendored encoder, lock and all, as
@@ -1411,6 +1411,194 @@ pub fn pack(msg37: &[u8; 37]) -> R<Option<[u8; 77]>> {
     } else {
         None
     })
+}
+
+// ---- The received side of unpack77, for reading a message back ---------------------------------
+
+/// `write(crpt, '(i3.2)') n`: at least two digits, right-adjusted in three places, asterisks where
+/// it does not fit.
+fn i3_2(n: i64) -> [u8; 3] {
+    let digits = format!("{:02}", n.unsigned_abs());
+    let s = if n < 0 { format!("-{digits}") } else { digits };
+    if s.len() > 3 {
+        return *b"***";
+    }
+    adjustr(&assign::<3>(s.as_bytes()))
+}
+
+/// What `unpack77(c77, 1, msg, success)` prints for the 77 message bits `msg` (one bit a byte), as
+/// `tempo_fast::unpack77` hands it back: trimmed, and `None` where it fails or prints nothing. That
+/// is the received side (`nrx = 1`), as a station on the air decodes the frame.
+///
+/// Only where that text is a function of the bits. A hashed call is printed from the table the
+/// decoder writes, so a frame that carries one is [`Vendored`], and so are the frames a station
+/// reading back what it sends has no use for here (DXpedition, WSPR, EU VHF, and a type 4 frame
+/// that is not a CQ). The tables `unpack77` WRITES as it reads (its recent calls, the hashed
+/// sender, this station's own call) are not written here: the caller owes them to the vendored
+/// unpacker (`tempo_fast::unpack77_later`).
+pub fn read_back(msg: &[u8; 77]) -> R<Option<String>> {
+    const NSEC: i64 = 86;
+    const NUSCAN: i64 = 171;
+    let c77 = msg.map(|b| b + b'0');
+    let n3 = bits(&c77, 72, 74);
+    let i3 = bits(&c77, 75, 77);
+    let ledger = Ledger::default();
+    // `call unpack28(n28, c13, ok)`: the call as `trim(c13)` prints it, and the flag.
+    let call = |n28: i64| -> R<(Vec<u8>, bool)> {
+        let (c13, ok) = unpack28(n28, &ledger)?;
+        Ok((c13[..len_trim(&c13)].to_vec(), ok))
+    };
+    let join = |parts: &[&[u8]]| -> Vec<u8> { parts.concat() };
+    let (msg, ok): (Vec<u8>, bool) = match (i3, n3) {
+        (0, 0) => {
+            // `unpacktext77`: the 71 bits, 13 base-42 digits, the last one first.
+            const C: &[u8; 42] = b" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./?";
+            let mut n = c77[..71]
+                .iter()
+                .fold(0u128, |n, &c| (n << 1) | u128::from(c == b'1'));
+            let mut c13 = [b' '; 13];
+            for ch in c13.iter_mut().rev() {
+                *ch = C[(n % 42) as usize];
+                n /= 42;
+            }
+            let lead = c13.iter().position(|&c| c != b' ').unwrap_or(13);
+            // A blank text is a failure.
+            (c13[lead..].to_vec(), lead < 13)
+        }
+        (0, 2) => (Vec::new(), false),
+        (0, 3) | (0, 4) => {
+            let (n28a, n28b) = (bits(&c77, 1, 28), bits(&c77, 29, 56));
+            let (ir, intx, nclass) = (bits(&c77, 57, 57), bits(&c77, 58, 61), bits(&c77, 62, 64));
+            let isec = bits(&c77, 65, 71);
+            let (call_1, ok_1) = call(n28a)?;
+            let (call_2, ok_2) = call(n28b)?;
+            let ok = (1..=NSEC).contains(&isec) && ok_1 && n28a > 2 && ok_2 && n28b > 2;
+            let csec: &[u8] = CSEC[(isec.clamp(1, NSEC) - 1) as usize];
+            let ntx = intx + 1 + if n3 == 4 { 16 } else { 0 };
+            let mut cntx = [b' '; 3];
+            cntx[..2].copy_from_slice(format!("{ntx:>2}").as_bytes());
+            cntx[2] = b'A' + nclass as u8;
+            let msg = match (ir, ntx < 10) {
+                (0, true) => join(&[&call_1, b" ", &call_2, &cntx, b" ", csec]),
+                (_, true) => join(&[&call_1, b" ", &call_2, b" R", &cntx, b" ", csec]),
+                (0, false) => join(&[&call_1, b" ", &call_2, b" ", &cntx, b" ", csec]),
+                (_, false) => join(&[&call_1, b" ", &call_2, b" R ", &cntx, b" ", csec]),
+            };
+            (msg, ok)
+        }
+        (0, 5) => {
+            // `3z6.6`, its leading zeros blanked.
+            let ntel = [bits(&c77, 1, 23), bits(&c77, 24, 47), bits(&c77, 48, 71)];
+            let hex = ntel.map(|n| format!("{n:06X}")).concat();
+            (hex.trim_start_matches('0').as_bytes().to_vec(), true)
+        }
+        (0, 1) | (0, 6) => return Err(Vendored),
+        (0, _) => (Vec::new(), false),
+        (1, _) | (2, _) => {
+            let (n28a, ipa) = (bits(&c77, 1, 28), bits(&c77, 29, 29));
+            let (n28b, ipb) = (bits(&c77, 30, 57), bits(&c77, 58, 58));
+            let (ir, igrid4) = (bits(&c77, 59, 59), bits(&c77, 60, 74));
+            let (mut call_1, ok_1) = call(n28a)?;
+            let (mut call_2, ok_2) = call(n28b)?;
+            let mut ok = ok_1 && ok_2;
+            if call_1.starts_with(b"CQ_") {
+                call_1[2] = b' ';
+            }
+            // `call_N(i:i+1) = '/R'` at its first blank, for a call of three characters or more.
+            for (c, ip) in [(&mut call_1, ipa), (&mut call_2, ipb)] {
+                let i = index(c, b' ');
+                let first = if i == 0 { c.len() } else { i - 1 };
+                if index(c, b'<') == 0 && first >= 3 && ip == 1 {
+                    c.truncate(first);
+                    c.extend_from_slice(if i3 == 1 { b"/R" } else { b"/P" });
+                }
+            }
+            let mut msg = join(&[&call_1, b" ", &call_2]);
+            if igrid4 <= MAXGRID4 {
+                ok &= to_grid4_ok(igrid4);
+                let grid4 = [
+                    b'A' + (igrid4 / 1800) as u8,
+                    b'A' + (igrid4 % 1800 / 100) as u8,
+                    b'0' + (igrid4 % 100 / 10) as u8,
+                    b'0' + (igrid4 % 10) as u8,
+                ];
+                if ok {
+                    msg.extend_from_slice(if ir == 1 { b" R " } else { b" " });
+                    msg.extend_from_slice(&grid4);
+                }
+                ok &= !(msg.starts_with(b"CQ ") && ir == 1);
+            } else {
+                let irpt = igrid4 - MAXGRID4;
+                match irpt {
+                    1 => {}
+                    2 => msg.extend_from_slice(b" RRR"),
+                    3 => msg.extend_from_slice(b" RR73"),
+                    4 => msg.extend_from_slice(b" 73"),
+                    _ => {
+                        let isnr = if irpt - 35 > 50 {
+                            irpt - 35 - 101
+                        } else {
+                            irpt - 35
+                        };
+                        let mut crpt = i3_2(isnr);
+                        if crpt[0] == b' ' {
+                            crpt[0] = b'+';
+                        }
+                        msg.extend_from_slice(if ir == 1 { b" R" } else { b" " });
+                        msg.extend_from_slice(&crpt);
+                    }
+                }
+                ok &= !(msg.starts_with(b"CQ ") && irpt >= 2);
+            }
+            (msg, ok)
+        }
+        (3, _) => {
+            let itu = bits(&c77, 1, 1);
+            let (n28a, n28b) = (bits(&c77, 2, 29), bits(&c77, 30, 57));
+            let (ir, irpt, nexch) = (bits(&c77, 58, 58), bits(&c77, 59, 61), bits(&c77, 62, 74));
+            let (call_1, ok_1) = call(n28a)?;
+            let (call_2, ok_2) = call(n28b)?;
+            let crpt = [b'5', b'0' + (irpt + 2) as u8, b'9'];
+            let tu: &[u8] = if itu == 1 { b"TU; " } else { b"" };
+            let r: &[u8] = if ir == 1 { b" R " } else { b" " };
+            let exch: Option<Vec<u8>> = if (8001..=8000 + NUSCAN).contains(&nexch) {
+                Some(CMULT[(nexch - 8001) as usize].to_vec())
+            } else if (1..=7999).contains(&nexch) {
+                Some(format!("{nexch:04}").into_bytes())
+            } else {
+                None
+            };
+            let msg = exch.map_or_else(Vec::new, |exch| {
+                join(&[tu, &call_1, b" ", &call_2, r, &crpt, b" ", &exch])
+            });
+            (msg, ok_1 && ok_2)
+        }
+        (4, _) => {
+            // Only a CQ with its call sent in full prints no hashed call.
+            let (iflip, icq) = (bits(&c77, 71, 71), bits(&c77, 74, 74));
+            if icq != 1 || iflip != 0 {
+                return Err(Vendored);
+            }
+            const C: &[u8; 38] = b" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
+            let mut n58 = bits(&c77, 13, 70);
+            let mut c11 = [b' '; 11];
+            for ch in c11.iter_mut().rev() {
+                *ch = C[(n58 % 38) as usize];
+                n58 /= 38;
+            }
+            let lead = c11.iter().position(|&c| c != b' ').unwrap_or(11);
+            (join(&[b"CQ ", &c11[lead..]]), true)
+        }
+        (5, _) => return Err(Vendored),
+        _ => (Vec::new(), false),
+    };
+    // `msg` is a `character*37`; a CQ to a hashed call is a failure whatever printed it.
+    let msg = &msg[..msg.len().min(37)];
+    let msg = &msg[..len_trim(msg)];
+    if !ok || msg.starts_with(b"CQ <") || msg.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(String::from_utf8_lossy(msg).into_owned()))
 }
 
 #[cfg(test)]

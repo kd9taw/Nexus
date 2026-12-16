@@ -1045,6 +1045,222 @@ fn an_over_changed_after_the_early_pass_keys_on_time_while_a_decode_holds_the_mo
     }
 }
 
+// ── A press made while a decode runs holds nothing up ─────────────────────────────────────────────
+// Call CQ, the Tx6 row and the Tx1-Tx4 rows read their message back as a receiver decodes it, under
+// the Engine lock, and that read took the modem: a press made while a decode ran held the Engine
+// lock until the decode ended, and the radio loop, which needs that lock to key and to unkey, with
+// it. Stop TX then took as long as the decode had left, and an over chosen in the last moments
+// before its slot keyed late. WSJT-X's decoder is another process: a Tx button only selects the
+// message, and Stop clears the go-ahead at once.
+
+/// A press, as its command makes it: on its own thread, under the Engine lock.
+type Press = fn(&mut Engine) -> Result<(), String>;
+
+/// Make `press` on another thread, holding the Engine lock while it runs, as the command does.
+fn press_on_its_own_thread(
+    engine: &Arc<Mutex<Engine>>,
+    press: Press,
+) -> std::thread::JoinHandle<Result<(), String>> {
+    let engine = Arc::clone(engine);
+    std::thread::spawn(move || press(&mut engine.lock().unwrap()))
+}
+
+/// ⭐ STOP TX UNKEYS AT ONCE RIGHT AFTER CALL CQ OR A TX BUTTON PRESSED WHILE A DECODE RUNS. This
+/// station's CQ is on the air; a decode holds the modem for 1.5 s; the operator presses Call CQ or a
+/// Tx row, then Stop TX 50 ms later, as the Stop TX command does it (the stop counted without the
+/// lock, then the halt under it). PTT drops within tens of milliseconds, as with no press before it
+/// (the control). It used to drop only once the decode let go of the modem, about 1.45 s later.
+#[test]
+fn stop_tx_right_after_call_cq_or_a_tx_button_pressed_during_a_decode_unkeys_at_once() {
+    let presses: [(&str, Option<Press>); 7] = [
+        ("no press (control)", None),
+        (
+            "Call CQ with the Tx6 row's text",
+            Some(|e| e.start_running_as_typed("CQ KD9TAW EN52")),
+        ),
+        (
+            "Tx 1",
+            Some(|e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW EN52")),
+        ),
+        (
+            "Tx 2",
+            Some(|e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW -12")),
+        ),
+        (
+            "Tx 3",
+            Some(|e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW R-12")),
+        ),
+        (
+            "Tx 4",
+            Some(|e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW RR73")),
+        ),
+        (
+            "Tx 6 rewritten during the run",
+            Some(|e| e.rewrite_cq("CQ DX KD9TAW EN52")),
+        ),
+    ];
+    let mut late = Vec::new();
+    for (what, press) in presses {
+        // On the real clock, as the Stop TX it times: steered 100 ms into this station's own
+        // slot, where Call CQ keys at once, with the rig's own reads held off (each is a CAT round
+        // trip that would land in the ticks timed here).
+        let mut s = Over::new(Tier::Ft8);
+        steer_into_the_odd_slot(&mut s, -14_900.0);
+        let later = now_unix_ms() + 120_000.0;
+        s.state.last_rig_poll = later;
+        s.state.last_freq_poll = later;
+        s.state.last_smeter_poll = later;
+        s.state.last_ptt_poll = later;
+        s.call_cq();
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < Duration::from_millis(1_000) {
+            s.tick_now();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            (s.sent("T 1"), s.sent("T 0")),
+            (1, 0),
+            "{what}: premise, this station's CQ is on the air"
+        );
+        // Taken now: once the press runs, the lock is the press's.
+        let stop = s.engine.lock().unwrap().stop_tx_handle();
+        let (go, decode) = a_decode_holding_the_modem(Duration::from_millis(1_500));
+        let presser = press.map(|press| press_on_its_own_thread(&s.engine, press));
+        std::thread::sleep(Duration::from_millis(50));
+        let unkeys = s.sent("T 0");
+        let engine = Arc::clone(&s.engine);
+        let pressed = std::time::Instant::now();
+        let halt = std::thread::spawn(move || {
+            stop.press();
+            engine.lock().unwrap().halt_tx();
+        });
+        while s.sent("T 0") == unkeys && pressed.elapsed() < Duration::from_secs(5) {
+            s.tick_now();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let unkeyed = pressed.elapsed();
+        halt.join().unwrap();
+        let _ = go.send(());
+        decode.join().unwrap();
+        if let Some(presser) = presser {
+            assert_eq!(
+                presser.join().unwrap(),
+                Ok(()),
+                "{what}: premise, the press is accepted"
+            );
+        }
+        assert_eq!(s.sent("T 0"), unkeys + 1, "{what}: Stop TX never unkeyed");
+        eprintln!("{what}: unkeyed {} ms after Stop TX", unkeyed.as_millis());
+        if unkeyed >= Duration::from_millis(200) {
+            late.push(format!("{what}: {unkeyed:?}"));
+        }
+    }
+    assert!(
+        late.is_empty(),
+        "Stop TX waited for the decode behind a press: {late:#?}"
+    );
+}
+
+/// ⭐ AN OVER CHOSEN WHILE A DECODE RUNS KEYS ON TIME. In the other station's period, 300 ms before
+/// this station's slot, a decode holds the modem (it lets go after 1.5 s at most) and the operator
+/// presses Call CQ with the Tx6 row's text, or rewrites Tx 6 during a run. The boundary keys the
+/// over before the decode lets go, a few milliseconds into the slot, as an over chosen with no
+/// decode running keys. It used to key only once the decode let go: the press held the Engine
+/// lock, and the boundary's tick waited for it.
+#[test]
+fn an_over_chosen_while_a_decode_runs_keys_on_time_at_its_boundary() {
+    let presses: [(&str, bool, Press); 2] = [
+        ("Call CQ with the Tx6 row's text", false, |e| {
+            e.start_running_as_typed("CQ KD9TAW EN52")
+        }),
+        ("Tx 6 rewritten during the run", true, |e| {
+            e.rewrite_cq("CQ DX KD9TAW EN52")
+        }),
+    ];
+    for (what, running, press) in presses {
+        let mut s = Over::new(Tier::Ft8);
+        let boundary = steer_into_the_odd_slot(&mut s, 11_700.0);
+        if running {
+            s.call_cq();
+        }
+        let slot = (boundary / 15_000.0) as u64;
+        // Setting up waits on the one modem lock behind every other test's decodes; only the
+        // boundary is given 10 s, once the stand-in decode holds the modem.
+        let give_up = std::cell::Cell::new(std::time::Instant::now() + Duration::from_secs(50));
+        // Until the boundary's own tick the clock is held after the early pass (`held`).
+        let tick_until = |s: &mut Over, done: &dyn Fn(&Over) -> bool, why: &str, held: bool| loop {
+            if held {
+                hold_after_the_early_pass(s, boundary);
+            }
+            let ended = s.tick_now();
+            if done(s) {
+                break ended;
+            }
+            assert!(std::time::Instant::now() < give_up.get(), "{what}: {why}");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        s.tick_now(); // the odd slot's boundary, with nothing captured yet: no decode, no key
+
+        // The period up to the early pass, which reads it once it is in (#591).
+        for _ in 0..600 {
+            s.backend.queue_capture(vec![0.0; 240]);
+        }
+        tick_until(&mut s, &|s| s.state.decode_in_flight, "no early pass", true);
+        tick_until(
+            &mut s,
+            &|s| !s.state.decode_in_flight,
+            "the early decode never came back",
+            true,
+        );
+        // A decode still running, holding the modem, and the press 300 ms before the slot.
+        let (go, decode) = a_decode_holding_the_modem(Duration::from_millis(1_500));
+        give_up.set(std::time::Instant::now() + Duration::from_secs(10));
+        s.state.decode_in_flight = true;
+        steer_to_before(&mut s, boundary, 300.0);
+        // The rig's own reads held off past the boundary, as in the scenes above.
+        let later = boundary + 60_000.0;
+        s.state.last_rig_poll = later;
+        s.state.last_freq_poll = later;
+        s.state.last_smeter_poll = later;
+        s.state.last_ptt_poll = later;
+        let presser = press_on_its_own_thread(&s.engine, press);
+        let keyed_tick_ended = tick_until(
+            &mut s,
+            &|s| s.state.last_slot == Some(slot),
+            "no boundary",
+            false,
+        );
+        let _ = go.send(());
+        let decode_let_go = decode.join().unwrap();
+        assert_eq!(
+            presser.join().unwrap(),
+            Ok(()),
+            "{what}: premise, the press is accepted"
+        );
+        assert_eq!(s.sent("T 1"), 1, "{what}: the boundary did not key");
+        let offset = s.state.clock_offset_ms as f64;
+        let key_wall = s.key_at.lock().unwrap().expect("the key's time");
+        eprintln!(
+            "{what}: keyed {:.0} ms into the slot",
+            key_wall - offset - boundary
+        );
+        assert!(
+            keyed_tick_ended < decode_let_go,
+            "{what}: the key waited for the decode to let go of the modem"
+        );
+        assert!(
+            key_wall - offset - boundary < 300.0,
+            "{what}: keyed {:.0} ms into the slot",
+            key_wall - offset - boundary
+        );
+        assert_eq!(
+            s.state.tx_until_ms,
+            Some(boundary + 13_840.0),
+            "{what}: the over's end moved"
+        );
+    }
+}
+
 /// THE LATE START DECIDES ON THE CLOCK AT ITS DECISION, NOT ON ITS TICK'S, as WSJT-X decides on a
 /// clock it has just read. A tick that read its clock 2 s before it reached the CQ (CAT earlier in
 /// the tick) finds the slot 11.5 s in: it keys nothing, though its own clock said 9.5 s. At 10.5 s it
