@@ -408,6 +408,8 @@ const SHARED = [
   // window hides — two surfaces disagreeing about what is on the band.
   'nexus.decodes.countryExclude',
   'nexus.decodes.countryExclude.paused',
+  // #680: hide a hidden country's stations even when they are new to you. Same ruling.
+  'nexus.decodes.countryExclude.hideNeeded',
   'nexus.cw.tuneStep',
   'nexus.cwAssist',
   'nexus.dev.xray',

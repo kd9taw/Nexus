@@ -152,3 +152,29 @@ describe('the roster says what it is hiding', () => {
     expect(screen.queryByTestId('or-hidden')).toBeNull()
   })
 })
+
+describe('the opt-in "hide them even when they are new to you" tick (#680)', () => {
+  const needs = (tags: NeedTag[]) => ({
+    needAlertsByCall: new Map([['DL1ABC', [alert('DL1ABC', tags)]]]),
+    band: '20m',
+    feedMode: 'FT8' as const,
+  })
+
+  it('ticked, the roster hides a new band slot and a new entity from a hidden country too', () => {
+    excludeGermany()
+    localStorage.setItem('nexus.decodes.countryExclude.hideNeeded', '1')
+    mount(needs(['NewBand']))
+    expect(showsCall('DL1ABC')).toBe(false)
+    cleanup()
+    mount(needs(['NewEntity']))
+    expect(showsCall('DL1ABC')).toBe(false)
+    expect(showsCall('F5XYZ')).toBe(true)
+  })
+
+  it('ticked, still keeps the station we are working', () => {
+    excludeGermany()
+    localStorage.setItem('nexus.decodes.countryExclude.hideNeeded', '1')
+    mount({ ...needs(['NewBand']), selectedCall: 'DL1ABC' })
+    expect(showsCall('DL1ABC')).toBe(true)
+  })
+})

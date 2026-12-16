@@ -15,7 +15,10 @@
 //   - a station we are IN A QSO WITH is never hidden mid-exchange;
 //   - a message addressed to us (or our own TX) is never hidden — someone calling US
 //     outranks any view filter;
-//   - NEEDED OUTRANKS EXCLUDED: a new entity or a new band slot still surfaces.
+//   - NEEDED OUTRANKS EXCLUDED: a new entity or a new band slot still surfaces — unless the
+//     operator has ticked "hide them even when they're new" (#680), which drops this one
+//     protection and only this one. With a young log most of a continent is still new on most
+//     bands, so without it hiding Europe hid almost nothing.
 //
 // ## Why the identity is the entity NAME
 //
@@ -198,12 +201,17 @@ const same = (a: string | null | undefined, b: string | null | undefined): boole
  *
  * `hidden` is the resolved ENTITY set from [`excludedEntities`]. A row with no resolved
  * entity is never hidden: absence is not a match, and guessing from the callsign text is
- * exactly the second resolver this filter must not grow.
+ * exactly the second resolver this filter must not grow. `hideNeeded` is the operator's opt-in
+ * (#680): a needed row from a hidden country is hidden too. The other protections stand.
  */
-export function isHiddenByCountry(row: CountryRow, hidden: ReadonlySet<string>): boolean {
+export function isHiddenByCountry(
+  row: CountryRow,
+  hidden: ReadonlySet<string>,
+  hideNeeded = false,
+): boolean {
   if (hidden.size === 0 || !row.entity) return false
   if (row.addressedToMe) return false
-  if (row.needed) return false
+  if (row.needed && !hideNeeded) return false
   if (same(row.call, row.qsoPartner)) return false
   return hidden.has(row.entity)
 }
@@ -229,6 +237,11 @@ export interface CountryExcludeState {
   continents: ReadonlySet<string>
   /** Tick or untick one whole continent. */
   toggleContinent: (code: string) => void
+  /** Hide a needed row (new entity, new band slot) from a hidden country too (#680). Off by
+   *  default: needed outranks excluded. */
+  hideNeeded: boolean
+  /** Switch that opt-in. */
+  setHideNeeded: (on: boolean) => void
 }
 
 /** Whole continents hidden (#229, pa0kgb: hide-by-country does not scale to a continent). Stored
@@ -337,6 +350,28 @@ function saveExcludedEntityNames(names: Iterable<string>): void {
   window.dispatchEvent(new Event(COUNTRY_EXCLUDE_EVENT))
 }
 
+/** The opt-in "hide them even when they're new to you" (#680). SHARED beside the paused flag, on
+ *  the same ruling: a standing statement about how this operator chases. Anything but '1' is off,
+ *  so an unreadable value keeps the protection, the direction every ambiguity here resolves. */
+export const COUNTRY_EXCLUDE_HIDE_NEEDED_KEY = 'nexus.decodes.countryExclude.hideNeeded'
+
+function loadCountryExcludeHideNeeded(): boolean {
+  try {
+    return window.localStorage.getItem(COUNTRY_EXCLUDE_HIDE_NEEDED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function saveCountryExcludeHideNeeded(on: boolean): void {
+  try {
+    window.localStorage.setItem(COUNTRY_EXCLUDE_HIDE_NEEDED_KEY, on ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+  window.dispatchEvent(new Event(COUNTRY_EXCLUDE_EVENT))
+}
+
 function loadCountryExcludePaused(): boolean {
   try {
     return window.localStorage.getItem(COUNTRY_EXCLUDE_PAUSED_KEY) === '1'
@@ -358,6 +393,7 @@ export function useCountryExclude(): CountryExcludeState {
   const [keys, setKeys] = useState<ReadonlySet<string>>(loadCountryExclude)
   const [entities, setEntitiesState] = useState<ReadonlySet<string>>(loadExcludedEntityNames)
   const [paused, setPausedState] = useState<boolean>(loadCountryExcludePaused)
+  const [hideNeeded, setHideNeededState] = useState<boolean>(loadCountryExcludeHideNeeded)
   const [continents, setContinentsState] = useState<ReadonlySet<string>>(loadExcludedContinents)
   // `null` until a continent is ticked and the table arrives; an empty answer stays `null`, so a
   // later tick asks again rather than hiding nothing forever.
@@ -379,12 +415,14 @@ export function useCountryExclude(): CountryExcludeState {
       setKeys(loadCountryExclude())
       setEntitiesState(loadExcludedEntityNames())
       setPausedState(loadCountryExcludePaused())
+      setHideNeededState(loadCountryExcludeHideNeeded())
       setContinentsState(loadExcludedContinents())
     }
     const onStorage = (e: StorageEvent) => {
       if (
         e.key === COUNTRY_EXCLUDE_KEY ||
         e.key === COUNTRY_EXCLUDE_PAUSED_KEY ||
+        e.key === COUNTRY_EXCLUDE_HIDE_NEEDED_KEY ||
         e.key === COUNTRY_EXCLUDE_ENTITIES_KEY ||
         e.key === COUNTRY_EXCLUDE_CONTINENTS_KEY
       )
@@ -425,6 +463,7 @@ export function useCountryExclude(): CountryExcludeState {
     saveExcludedContinents([])
   }, [])
   const setPaused = useCallback((p: boolean) => saveCountryExcludePaused(p), [])
+  const setHideNeeded = useCallback((on: boolean) => saveCountryExcludeHideNeeded(on), [])
 
   // Paused → hide NOTHING while keeping the ticks (they resume on unpause). Otherwise the
   // resolved set is the curated keys' entities PLUS the arbitrarily-picked entity names PLUS
@@ -449,5 +488,7 @@ export function useCountryExclude(): CountryExcludeState {
     clear,
     paused,
     setPaused,
+    hideNeeded,
+    setHideNeeded,
   }
 }

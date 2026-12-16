@@ -24916,7 +24916,7 @@ button.cq-skiptx1.on {
   cursor: pointer;
   transition: var(--transition);
 }
-.od-chip:hover {
+.od-chip:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--text);
 }
@@ -24926,6 +24926,13 @@ button.cq-skiptx1.on {
   color: var(--sel-ink);
   font-weight: 600;
   box-shadow: var(--sel-mark);
+}
+/* A chip that does nothing here (−B4 under the B4 chip, #680) reads as idle: dimmed, not
+   hittable, and its tooltip says where it applies. */
+.od-chip:disabled,
+.od-b4-scope:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 /* Which worked stations −B4 hides (#409) — a chip-sized picker beside it, the Spots pane's
    `.sp-worked-window` shape. The `select` base rule owns the arrow. */

@@ -5070,6 +5070,10 @@ export const EN = {
   'hideCountries.search.placeholder': 'search all entities…',
   'hideCountries.note':
     'A view filter only — decoding, logging and alerts are untouched. Stations calling you, the one you are working, and new entities or band slots still show.',
+  // #680: the opt-in in the picker, and the note shown while it is ticked.
+  'hideCountries.hideNeeded': "Hide them even when they're new to you",
+  'hideCountries.note.hideNeeded':
+    'A view filter only — decoding, logging and alerts are untouched. Stations calling you and the one you are working still show; the rest of a hidden country is hidden even when new to you (a new entity or band slot).',
   // The count is of COUNTRIES ticked, never of rows that vanished.
   'hideCountries.hidden': {
     one: '{{count}} country hidden',
@@ -13222,7 +13226,7 @@ export const EN = {
   'operate.decodes.hideB4.title':
     'Hide stations you have already worked (B4) from whichever filter is active — CQ-only minus B4, and friends',
   'operate.decodes.hideB4.title.idle':
-    'The B4 chip shows worked stations — the hide switch is idle there',
+    '−B4 applies outside B4: the B4 chip shows the stations you have worked, so −B4 does nothing there',
   'operate.decodes.hideB4.title.band':
     'Hide stations you have already worked on this band (B4) from whichever filter is active. A station worked only on another band stays. The menu beside −B4 in Band Activity sets this.',
   // #409: the menu beside −B4. B4 is the log shorthand for "worked before" and stays as it is.

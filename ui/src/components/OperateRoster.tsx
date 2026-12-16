@@ -334,6 +334,7 @@ export function OperateRoster({
             needed: hasOverridingNeed(x.needAll),
           },
           countries.hidden,
+          countries.hideNeeded,
         ),
     )
     // #386 — the distance cap, on the distance the Dist column prints (our grid to theirs). A
@@ -461,6 +462,7 @@ export function OperateRoster({
     ignoredCalls,
     workingCall,
     countries.hidden,
+    countries.hideNeeded,
     selectedCall,
   ])
 

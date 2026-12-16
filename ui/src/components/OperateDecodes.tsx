@@ -425,8 +425,10 @@ export function OperateDecodes({
   const hideB4Chip = (
     <button
       type="button"
-      className={`od-chip od-b4${hideB4 ? ' active' : ''}`}
-      aria-pressed={hideB4}
+      // #680: idle under B4, so not lit or pressed there either; the setting itself is kept and
+      // comes back when B4 is left.
+      className={`od-chip od-b4${hideB4 && filter !== 'b4' ? ' active' : ''}`}
+      aria-pressed={hideB4 && filter !== 'b4'}
       disabled={filter === 'b4'}
       onClick={() => pickHideB4(!hideB4)}
       // The tooltip names the band scope, which the Rx Frequency pane applies with no menu of its own.
@@ -584,10 +586,12 @@ export function OperateDecodes({
                   qsoPartner: selectedCall,
                   addressedToMe: d.directedToMe || Boolean(d.mine),
                   // NEEDED OUTRANKS EXCLUDED, on the engine's own flags — a new entity or a new
-                  // band slot still surfaces from a country the operator has switched off.
+                  // band slot still surfaces from a country the operator has switched off,
+                  // unless they ticked "hide them even when they're new" (#680).
                   needed: Boolean(d.newDxcc || d.newBand),
                 },
                 hiddenEntities,
+                countries.hideNeeded,
               ),
           )
           // #618 — hide, or keep only, CQ DX from my own entity or continent. Display only; my own
@@ -600,7 +604,7 @@ export function OperateDecodes({
     [
       hist, histVersion, filter, rxOffsetHz, hideB4, hideB4Scope, hideBlocked, ignores,
       partnerCall, hideConfirmed, hideCalls.entries, hideCalls.scoped, band, hiddenEntities, selectedCall, sort,
-      cqDxMode, cqDxHome,
+      cqDxMode, cqDxHome, countries.hideNeeded,
     ],
   )
   // The search ANDs with all of the above and is applied last, so `kept` is exactly what the box
@@ -1027,7 +1031,7 @@ export function OperateDecodes({
             >
               {t('operate.decodes.newestTop.label')}
             </button>
-            <CountryExcludePicker keys={countries.keys} onToggle={countries.toggle} paused={countries.paused} onPauseChange={countries.setPaused} entities={countries.entities} onToggleEntity={countries.toggleEntity} continents={countries.continents} onToggleContinent={countries.toggleContinent} />
+            <CountryExcludePicker keys={countries.keys} onToggle={countries.toggle} paused={countries.paused} onPauseChange={countries.setPaused} entities={countries.entities} onToggleEntity={countries.toggleEntity} continents={countries.continents} onToggleContinent={countries.toggleContinent} hideNeeded={countries.hideNeeded} onHideNeededChange={countries.setHideNeeded} />
             <HideCallsPicker />
             <label className="od-sort">
               <span className="od-sort-label">{t('operate.decodes.sort.label')}</span>
