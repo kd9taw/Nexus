@@ -725,6 +725,10 @@ fn steer_into_the_odd_slot(over: &mut Over, phase_ms: f64) -> f64 {
 /// Move the steered clock to `before_ms` short of `boundary`, within the same slot.
 fn steer_to_before(over: &mut Over, boundary: f64, before_ms: f64) {
     let offset = (now_unix_ms() - (boundary - before_ms)).round() as i64;
+    assert!(
+        offset.abs() <= tempo_app::clocksync::MAX_STEER_MS,
+        "the scene waited too long: the engine steers by no more than a minute ({offset} ms)"
+    );
     over.engine
         .lock()
         .unwrap()
@@ -782,6 +786,17 @@ impl Over {
     }
 }
 
+/// How long a busy scene's setting up may take: its early decode coming back, and its stand-in for a
+/// slow decode getting the modem. Both queue for the one modem lock behind every other test's
+/// decodes, for 10 s and more in a full run, and nothing about the key is measured in them. Under
+/// the minute the engine steers its clock by (`MAX_STEER_MS`, a transmit guard): the scene steers
+/// back all it waits, and past that the boundary never comes ([`steer_to_before`] says so).
+const SCENE_SETUP: Duration = Duration::from_secs(50);
+
+/// How long the boundary itself may take to come, counted only once the stand-in decode holds the
+/// modem. The scene steers it 30 ms ahead, so a wait here is the radio loop's own.
+const BOUNDARY_WAIT: Duration = Duration::from_secs(10);
+
 /// A decode in flight: it holds the modem until told to let go, or `hold` passes. Returns the
 /// way to tell it, and the thread, which returns when it let go.
 fn a_decode_holding_the_modem(
@@ -834,7 +849,7 @@ fn a_busy_decoder_does_not_delay_the_key_of_the_over_built_before_it() {
         s.cq();
         let boundary = steer_into_the_odd_slot(&mut s, 11_700.0);
         let slot = (boundary / 15_000.0) as u64;
-        let give_up = std::time::Instant::now() + Duration::from_secs(10);
+        let give_up = std::cell::Cell::new(std::time::Instant::now() + SCENE_SETUP);
         // Until the boundary's own tick the clock is held after the early pass (`held`).
         let tick_until = |s: &mut Over, done: &dyn Fn(&Over) -> bool, why: &str, held: bool| loop {
             if held {
@@ -844,7 +859,7 @@ fn a_busy_decoder_does_not_delay_the_key_of_the_over_built_before_it() {
             if done(s) {
                 break ended;
             }
-            assert!(std::time::Instant::now() < give_up, "{what}: {why}");
+            assert!(std::time::Instant::now() < give_up.get(), "{what}: {why}");
             std::thread::sleep(Duration::from_millis(5));
         };
         s.tick_now(); // the odd slot's boundary, with nothing captured yet: no decode, no key
@@ -877,6 +892,7 @@ fn a_busy_decoder_does_not_delay_the_key_of_the_over_built_before_it() {
         }
         // A decode still running at the boundary, holding the modem.
         let (go, decode) = a_decode_holding_the_modem(Duration::from_millis(500));
+        give_up.set(std::time::Instant::now() + BOUNDARY_WAIT);
         s.state.decode_in_flight = true;
         steer_to_before(&mut s, boundary, 30.0);
         // The rig's own reads (health, dial, S-meter, its PTT) are held off past the boundary: the
@@ -957,7 +973,7 @@ fn an_over_changed_after_the_early_pass_keys_on_time_while_a_decode_holds_the_mo
             }
             let boundary = steer_into_the_odd_slot(&mut s, early_at);
             let slot = (boundary / period) as u64;
-            let give_up = std::time::Instant::now() + Duration::from_secs(10);
+            let give_up = std::cell::Cell::new(std::time::Instant::now() + SCENE_SETUP);
             // Until the boundary's own tick the clock is held after the early pass (`held`).
             let tick_until = |s: &mut Over, done: &dyn Fn(&Over) -> bool, why: &str, held: bool| loop {
                 if held {
@@ -967,7 +983,7 @@ fn an_over_changed_after_the_early_pass_keys_on_time_while_a_decode_holds_the_mo
                 if done(s) {
                     break ended;
                 }
-                assert!(std::time::Instant::now() < give_up, "{what}: {why}");
+                assert!(std::time::Instant::now() < give_up.get(), "{what}: {why}");
                 std::thread::sleep(Duration::from_millis(5));
             };
             s.tick_now(); // the odd slot's boundary, with nothing captured yet: no decode, no key
@@ -1002,6 +1018,7 @@ fn an_over_changed_after_the_early_pass_keys_on_time_while_a_decode_holds_the_mo
             let want = over.build();
             // A decode still running at the boundary, holding the modem.
             let (go, decode) = a_decode_holding_the_modem(Duration::from_millis(500));
+            give_up.set(std::time::Instant::now() + BOUNDARY_WAIT);
             s.state.decode_in_flight = true;
             steer_to_before(&mut s, boundary, 30.0);
             // The rig's own reads held off past the boundary, as in the scene above.

@@ -39840,9 +39840,13 @@ mod tests {
         let played_after_key = backend.played.len();
 
         // Let the straggler decode drain (real worker thread). Its drain must be
-        // housekeeping ONLY — the played sample count must not grow.
+        // housekeeping ONLY — the played sample count must not grow. It decodes when it gets the
+        // modem, which every test in this process shares, so the wait is a generous deadline. The
+        // loop's clock moves 1 ms a try, 6 s at most in that time: still inside slot 2.
         let mut drained = false;
-        for i in 0..500 {
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let mut now = 30_040.0;
+        while std::time::Instant::now() < give_up {
             std::thread::sleep(std::time::Duration::from_millis(20));
             state
                 .step(
@@ -39850,12 +39854,13 @@ mod tests {
                     &mut backend,
                     &mut rig,
                     &sinks,
-                    30_040.0 + f64::from(i),
+                    now,
                     &mut ra,
                     &mut rr,
                     &mut station,
                 )
                 .unwrap();
+            now += 1.0;
             if !state.decode_in_flight {
                 drained = true;
                 break;
@@ -40634,10 +40639,12 @@ mod tests {
 
         // STEAL the worker's result before any step can drain it — this emulates a
         // 16-19 s decode: the channel stays empty across the next boundary, and the
-        // result arrives (is re-injected) only after it.
+        // result arrives (is re-injected) only after it. It decodes when it gets the modem,
+        // which every test in this process shares, so the wait is a generous deadline.
         let stolen = {
             let mut got = None;
-            for _ in 0..500 {
+            let give_up = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while std::time::Instant::now() < give_up {
                 if let Some(WorkerOut::Done(r)) = state.decode.try_recv() {
                     got = Some(r);
                     break;
