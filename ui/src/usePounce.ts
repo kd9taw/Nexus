@@ -40,7 +40,7 @@ export interface PounceAlert {
   atUnix: number
   /** The mode the station was heard in, where the spot named one; `mode` is its class. */
   exactMode?: string | null
-  /** Which rule put the station on the board it fired from (the trial's band-change record). */
+  /** Which rule put the station on the board it fired from. */
   rule?: string
 }
 

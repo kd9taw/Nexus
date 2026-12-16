@@ -277,8 +277,6 @@ describe('the Spots box works a spot exactly as the Spots screen does', () => {
     const fromBoard = await workSpotRow('K1CW', false)
     expect(theWork(fromBox.calls)).toEqual([
       ['selectPeer', ['K1CW']],
-      // The Open Spotting Network trial is told of the band change; it tunes and keys nothing.
-      ['osnBandClick', ['K1CW', '20m', 'CW', 'spots', 'cluster']],
       ['workSpot', ['cw', 14.025, '20m', 'K1CW', undefined]],
     ])
     // The whole window, the cockpit it opens included (App re-asserts that cockpit's rig mode on
@@ -293,8 +291,6 @@ describe('the Spots box works a spot exactly as the Spots screen does', () => {
     const fromBoard = await workSpotRow('JA1FT', false)
     expect(theWork(fromBox.calls)).toEqual([
       ['selectPeer', ['JA1FT']],
-      // The Open Spotting Network trial is told of the band change; it tunes and keys nothing.
-      ['osnBandClick', ['JA1FT', '17m', 'FT4', 'spots', 'cluster']],
       ['workSpot', ['digital', 18.104, '17m', 'JA1FT', 'FT4']],
     ])
     expect(writes(fromBox.calls)).toEqual(writes(fromBoard.calls))
@@ -307,8 +303,6 @@ describe('the Spots box works a spot exactly as the Spots screen does', () => {
     expect(writes(fromBox.calls)).toEqual(writes(fromBoard.calls))
     expect(theWork(fromBox.calls)).toEqual([
       ['selectPeer', ['VK9LOCK']],
-      // The Open Spotting Network trial is told of the band change; it tunes and keys nothing.
-      ['osnBandClick', ['VK9LOCK', '20m', 'CW', 'spots', 'cluster']],
       ['workSpot', ['cw', 14.02, '20m', 'VK9LOCK', undefined]],
     ])
   }, BUDGET)
@@ -376,8 +370,6 @@ describe('the Needed box works a need exactly as the Needed screen does', () => 
       const fromBoard = await workNeedRow(false)
       expect(theWork(fromBox.calls)).toEqual([
         ['selectPeer', ['K1CW']],
-        // The Open Spotting Network trial is told of the band change; it tunes and keys nothing.
-        ['osnBandClick', ['K1CW', '20m', 'CW', 'needed', '']],
         ['workSpot', ['cw', 14.025, '20m', 'K1CW', undefined]],
       ])
       expect(writes(fromBox.calls), 'the box asked for exactly what the board asks for').toEqual(writes(fromBoard.calls))

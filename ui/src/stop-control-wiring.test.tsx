@@ -72,6 +72,8 @@ import { resolve } from 'node:path'
 import { EN } from './i18n'
 import type { AppSnapshot } from './types'
 import App from './App'
+import { loadMailDev } from './features/mailDev'
+import { mailDev } from './api'
 import { installStreamInput } from './remote-native/stream-input'
 import { allFeatureIds, featureById, sectionFeatures, type View } from './features/registry'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
@@ -317,6 +319,9 @@ function respond(cmd: string, args?: Record<string, unknown>): unknown {
   // catch-all's `{}` would read as driving a remote station, asked every half second.
   if (cmd === 'client_status') return null
   if (cmd === 'get_credentials_status' || cmd === 'winlink_mailbox_list') return []
+  // Mail is hidden from every station unless Nexus was started with NEXUS_MAIL_DEV=1: these launches
+  // are, so the Mail screen's stop is still swept.
+  if (cmd === 'mail_dev') return true
   return {}
 }
 
@@ -369,6 +374,8 @@ afterEach(() => {
 async function mountOn(view: string, area: 'dx' | 'msg' = 'dx'): Promise<void> {
   localStorage.setItem('nexus.workspace', area)
   window.location.hash = `#${view}`
+  // main.tsx's boot step: these launches carry NEXUS_MAIL_DEV=1 (the bridge answers `mail_dev`).
+  if (view === 'mail') await loadMailDev(mailDev)
   render(<App />)
   await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull(), { timeout: 10_000 })
 }

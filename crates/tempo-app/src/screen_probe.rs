@@ -40,7 +40,8 @@
 //!    timer's lateness and each long task, timed around the pass by the slot clock and sent in
 //!    batches, so a reading lands in its segment by its own moment, late or not. It sees what the
 //!    native probes cannot: the decode list and the waterfall starving the page's script. Absent
-//!    while the window is hidden (`webview=not-probed`).
+//!    while the window is hidden (`webview=not-probed`). A page that is badly late says so on an
+//!    ordinary line of its own ([`PageLate`]).
 //!
 //! Window `Moved` / `Resized` events ([`note_window_event`]) are counted per segment, so a drag
 //! test's log says which segment the operator was dragging in.
@@ -59,7 +60,8 @@
 //! is decoding: nothing at all then. While armed it wakes every 100 ms for one CPU reading; within a
 //! pass's segments every 10 ms, with a main-thread post every 50 ms. A pass is at most a few hundred
 //! samples, reduced once when BASE closes. Per pass one `decode-load` line at the DEBUG tier ("Extra
-//! detail in the diagnostic log"); every [`SUMMARY_EVERY`] one INFO summary line.
+//! detail in the diagnostic log"); every [`SUMMARY_EVERY`] one INFO summary line. While the page is
+//! badly late, one INFO `page-late` line at most every [`PAGE_LATE_QUIET`].
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -943,10 +945,83 @@ pub fn note_window_event() {
     }
 }
 
+/// A reading this late, ms, is a page the operator feels as stuck.
+///
+/// What is measured is how long past its moment a 100 ms timer ran (or how long one task held the
+/// page), so a page that keeps up reads a few ms, and one busy redraw some tens. Measured with the
+/// processor painting the page, a keystroke took up to about 215 ms to show on a healthy computer
+/// and 800 ms on a starved one. Half a second is clear of the first and well inside the second.
+const PAGE_LATE_MS: f64 = 500.0;
+/// This many such readings within [`PAGE_LATE_WITHIN`] make the line. One alone proves nothing: the
+/// first timer after the computer slept, or after the window was hidden, reads as late as the
+/// whole gap, and a single stall can be reported twice (by the timer and as a long task).
+const PAGE_LATE_COUNT: usize = 3;
+const PAGE_LATE_WITHIN: Duration = Duration::from_secs(60);
+/// After a line, nothing more for this long.
+const PAGE_LATE_QUIET: Duration = Duration::from_secs(5 * 60);
+
+/// Says, rarely, that the page itself has been badly late. Fed by the webview's readings, so it
+/// knows only what they cover: a visible window, around an FT mode's full passes.
+struct PageLate {
+    /// The late readings of the last [`PAGE_LATE_WITHIN`]: when each came, and how late it was.
+    recent: Vec<(Instant, f64)>,
+    said: Option<Instant>,
+}
+
+impl PageLate {
+    const fn new() -> Self {
+        Self {
+            recent: Vec::new(),
+            said: None,
+        }
+    }
+
+    /// Take a batch that arrived at `now`; the line, when it is time for one.
+    fn note(&mut self, now: Instant, readings: &[(f64, f64)]) -> Option<String> {
+        if self
+            .said
+            .is_some_and(|t| now.duration_since(t) < PAGE_LATE_QUIET)
+        {
+            return None;
+        }
+        self.recent
+            .retain(|(t, _)| now.duration_since(*t) < PAGE_LATE_WITHIN);
+        self.recent.extend(
+            readings
+                .iter()
+                .filter(|(_, ms)| ms.is_finite() && *ms >= PAGE_LATE_MS)
+                .map(|&(_, ms)| (now, ms)),
+        );
+        if self.recent.len() < PAGE_LATE_COUNT {
+            return None;
+        }
+        let worst = self.recent.iter().fold(0.0_f64, |a, (_, ms)| a.max(*ms));
+        let line = format!(
+            "the window's page ran {PAGE_LATE_MS:.0} ms or more late {} times within a minute, \
+             around FT decodes (worst {worst:.0} ms)",
+            self.recent.len()
+        );
+        self.recent.clear();
+        self.said = Some(now);
+        Some(line)
+    }
+}
+
 /// The webview's readings, as (milliseconds since the Unix epoch, ms late or long), batched: a
 /// 100 ms timer's lateness and each long task. Placed by their own moments into the pass being
 /// followed; any outside it are dropped.
+///
+/// Whether the page is badly late is judged first, on every batch: that line must not depend on a
+/// pass being followed.
 pub fn note_webview(readings: &[(f64, f64)]) {
+    static PAGE: Mutex<PageLate> = Mutex::new(PageLate::new());
+    let late = PAGE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .note(Instant::now(), readings);
+    if let Some(line) = late {
+        tempo_core::applog::info("page-late", &line);
+    }
     let Some(p) = GLOBAL_IF_STARTED.get() else {
         return;
     };

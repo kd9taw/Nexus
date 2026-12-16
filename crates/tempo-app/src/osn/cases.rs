@@ -1,7 +1,9 @@
 //! The Open Spotting Network's worked cases (`examples/v0/cases/` of its repository), played
 //! through Nexus's own use of the shared library: the engine's hooks on [`Osn`] with the texts the
 //! engine hands them, Nexus's score replies, and the records [`Osn::tick`] keeps. Every program
-//! taking part must give exactly the records each case expects; this holds Nexus to them.
+//! taking part must give exactly the records each case expects; this holds Nexus to them, but for
+//! the band-change records (`qsy`), which Nexus does not make: it must give none where a case
+//! expects one.
 //!
 //! The cases are read from the library's own checkout at the commit `tempo-app`'s `Cargo.toml`
 //! pins, which cargo fetched to build it, so they always belong to the rules Nexus links and are
@@ -10,13 +12,13 @@
 //! How each event reaches Nexus: `tx` is an over handed to the radio addressed to the station
 //! (`Osn::on_keyed`), `cq` a CQ over, `decode` a decode from the station (addressed to the
 //! operator or a CQ), `signOff` a decoded RR73 addressed to the operator (in Nexus that is a
-//! decode too), `logged` a log entry, `bandClick` a band change from a list, and `scoreReply` a
-//! successful score reply through `Osn::score_request` and `Osn::score_done`: one request for each
-//! band and mode the case transmits on, naming every station it transmits to there, since Nexus
-//! keeps a call record only with a request on its band and mode that named the station (the
-//! guide's pairing rule; a case's `scoreReply` names neither). A case's score at a
-//! transmission or click is the score Nexus holds for that station then; it is put in the held
-//! scores as a reply would leave it. The case's `app` is replaced with Nexus's own.
+//! decode too), `logged` a log entry, `bandClick` nothing (Nexus does not report one), and
+//! `scoreReply` a successful score reply through `Osn::score_request` and `Osn::score_done`: one
+//! request for each band and mode the case transmits on, naming every station it transmits to
+//! there, since Nexus keeps a call record only with a request on its band and mode that named the
+//! station (the guide's pairing rule; a case's `scoreReply` names neither). A case's score at a
+//! transmission is the score Nexus holds for that station then; it is put in the held scores as a
+//! reply would leave it. The case's `app` is replaced with Nexus's own.
 
 use super::*;
 use serde_json::Value;
@@ -145,11 +147,7 @@ fn play(case: &Value) -> Result<(), String> {
                 o.on_decoded(t, &format!("{my} {from} RR73"), -10, band, mode);
             }
             "logged" => o.on_logged(t, text(e, "call"), band, mode),
-            "bandClick" => {
-                let call = text(e, "call");
-                hold(&mut o, e, t, call, band, mode);
-                o.on_band_click(t, call, band, mode, text(e, "surface"), text(e, "rule"));
-            }
+            "bandClick" => {}
             "scoreReply" => {
                 for ((band, mode), calls) in &calls_on {
                     // Each station decoded here a moment ago, so the request names it; Q9ZZ too, so
@@ -195,6 +193,7 @@ fn play(case: &Value) -> Result<(), String> {
                     .map(|l| serde_json::from_str(l).unwrap())
                     .collect();
                 let mut want = e["expect"].as_array().expect("expect").clone();
+                want.retain(|r| r["kind"] != "qsy");
                 for r in &mut want {
                     r["app"] = Value::String(o.app.clone());
                 }
@@ -212,9 +211,10 @@ fn play(case: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// All 25 cases of the pinned commit give exactly the records they expect, played through Nexus.
+/// All 25 cases of the pinned commit give exactly the call records they expect, and no others,
+/// played through Nexus.
 #[test]
-fn every_worked_case_gives_exactly_its_records_through_nexus() {
+fn every_worked_case_gives_exactly_its_call_records_through_nexus() {
     let dir = cases_dir();
     let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap()
