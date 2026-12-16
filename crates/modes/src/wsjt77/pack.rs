@@ -1501,8 +1501,11 @@ pub fn read_back(msg: &[u8; 77]) -> R<Option<String>> {
             let (mut call_1, ok_1) = call(n28a)?;
             let (mut call_2, ok_2) = call(n28b)?;
             let mut ok = ok_1 && ok_2;
+            // The Fortran call is blank-padded and trimmed again where it prints, so `CQ_` alone
+            // (n28 = 1003) prints as "CQ", not "CQ" and a trailing blank.
             if call_1.starts_with(b"CQ_") {
                 call_1[2] = b' ';
+                call_1.truncate(len_trim(&call_1));
             }
             // `call_N(i:i+1) = '/R'` at its first blank, for a call of three characters or more.
             for (c, ip) in [(&mut call_1, ipa), (&mut call_2, ipb)] {
