@@ -5161,7 +5161,8 @@ const PTT_SUB_STRANDED: (AudioErrorKind, &str) = (
 const CW_WORD_GAP_MS: f64 = 1_000.0;
 
 /// Why a key is refused when OmniRig did not take the split again before it
-/// (`RadioLoop::omnirig_split_before_key`), and its PTT line.
+/// (`RadioLoop::omnirig_split_before_key`), and its PTT line, also when the shim itself refused the
+/// key for a split it has no answer to (`RadioLoop::omnirig_split_unknown`).
 const OMNIRIG_SPLIT_NOT_TAKEN: &str = "OmniRig did not take the split transmit frequency";
 const PTT_OMNIRIG_SPLIT: (AudioErrorKind, &str) = (
     AudioErrorKind::Ptt,
@@ -8719,6 +8720,10 @@ impl RadioLoop {
             self.report_ptt_as(engine, Some(PTT_SUB_STRANDED));
             return;
         }
+        if failed && self.omnirig_split_unknown() {
+            self.report_ptt_as(engine, Some(PTT_OMNIRIG_SPLIT));
+            return;
+        }
         self.report_ptt_as(
             engine,
             failed.then_some((
@@ -8726,6 +8731,16 @@ impl RadioLoop {
                 "The rig didn't accept PTT — check your PTT method and CAT/port.",
             )),
         );
+    }
+
+    /// Whether Nexus's OmniRig shim refuses a key because the radio may be in a split whose transmit
+    /// frequency is unknown (`OmniDaemon::split_unknown`): a refused key then gets the split's line
+    /// ([`PTT_OMNIRIG_SPLIT`]), never the PTT method's.
+    fn omnirig_split_unknown(&self) -> bool {
+        self.rigctld_proc
+            .as_ref()
+            .and_then(CatDaemon::omni)
+            .is_some_and(crate::omnirig::OmniDaemon::split_unknown)
     }
 
     /// [`Self::report_ptt`] for what came of a key: a key with no answer in time
@@ -18581,6 +18596,8 @@ impl RadioLoop {
                     // same connection (`Rig::command_lines`).
                     if split_ready.is_err() {
                         // Its own line, said where it was refused.
+                    } else if ptt_failed && self.omnirig_split_unknown() {
+                        self.report_ptt_as(engine, Some(PTT_OMNIRIG_SPLIT));
                     } else if keyed.as_ref().is_err_and(crate::rig::no_answer_in_time) {
                         self.report_ptt_as(engine, Some(PTT_UNCONFIRMED));
                     } else if let (Err(e), None) = (&keyed, &mic_not_back) {

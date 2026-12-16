@@ -488,3 +488,98 @@ fn a_spot_worked_in_split_is_not_undone_by_omnirigs_old_dial() {
     });
     assert_eq!(*s.mock.keyed_on.lock().unwrap(), [14_255_000]);
 }
+
+/// The PTT line on screen.
+fn ptt_line(s: &Scene) -> Option<String> {
+    s.engine.lock().unwrap().snapshot().radio.audio_error
+}
+
+/// ⭐ A SPLIT THE RADIO LOOP GAVE UP ON, THOUGH IT WENT OUT: OmniRig answered no after sending it (its
+/// call ran past the budget), or answered past the loop's 2.5 s. The screen shows simplex and the radio
+/// may transmit on VFO B. Nothing is keyed, and the PTT line says it is the split, never "check your PTT
+/// method". Split off ends it.
+#[test]
+fn a_split_the_loop_gave_up_on_keys_nothing_and_says_it_is_the_split() {
+    for case in [
+        "answered no after it went out",
+        "answered past the loop's deadline",
+    ] {
+        let mut s = scene("phone", 50);
+        if case == "answered no after it went out" {
+            *s.mock.slow_write.lock().unwrap() = Duration::from_millis(1_800);
+            ask(&s, Some(14.205));
+            s.step();
+        } else {
+            ask(&s, Some(14.205));
+            run(&mut s, 300);
+            s.mock.stop_polling(); // OmniRig reads +5 and no more
+            ask(&s, Some(14.210));
+            s.step();
+            // +5 again: held for OmniRig's reading, which comes at 1.9 s, then slow to write.
+            *s.mock.slow_write.lock().unwrap() = Duration::from_millis(700);
+            let m = s.mock.clone();
+            let poll = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(1_900));
+                m.poll_again(20);
+            });
+            ask(&s, Some(14.205));
+            s.step();
+            poll.join().unwrap();
+        }
+        until(&mut s, "the split given up", |s| shown(s) == (None, None));
+        std::thread::sleep(Duration::from_millis(800));
+        assert!(s.mock.radio().split, "{case}: scene, the split went out");
+        run(&mut s, 100);
+        ptt(&mut s, true);
+        run(&mut s, 300);
+        assert!(s.mock.keyed_on.lock().unwrap().is_empty(), "{case}: keyed");
+        let line = ptt_line(&s).unwrap_or_default();
+        assert!(
+            line.contains("OmniRig did not take the split transmit frequency"),
+            "{case}: {line:?}"
+        );
+        ptt(&mut s, false);
+        run(&mut s, 100);
+        ask(&s, None);
+        run(&mut s, 500);
+        ptt(&mut s, true);
+        until(&mut s, "the key", |s| {
+            !s.mock.keyed_on.lock().unwrap().is_empty()
+        });
+        assert_eq!(*s.mock.keyed_on.lock().unwrap(), [14_200_000], "{case}");
+        ptt(&mut s, false);
+        run(&mut s, 100);
+    }
+}
+
+/// A split off OmniRig answered past the loop's 2.5 s: the loop sends it again by itself, and once that
+/// one is taken the key goes out, simplex.
+#[test]
+fn a_split_off_the_loop_gave_up_on_settles_by_itself() {
+    let mut s = scene("phone", 50);
+    s.mock.stop_polling(); // OmniRig reads split off and no more
+    ask(&s, Some(14.205));
+    run(&mut s, 300);
+    *s.mock.slow_write.lock().unwrap() = Duration::from_millis(700);
+    let m = s.mock.clone();
+    let poll = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1_900));
+        m.poll_again(20);
+    });
+    let asked = Instant::now();
+    ask(&s, None);
+    s.step();
+    poll.join().unwrap();
+    assert!(
+        asked.elapsed() >= Duration::from_millis(2_500),
+        "scene: given up"
+    );
+    // The loop's own hold on a split off it has no answer to, and its one resend after 2 s.
+    run(&mut s, 3_000);
+    ptt(&mut s, true);
+    until(&mut s, "the key", |s| {
+        !s.mock.keyed_on.lock().unwrap().is_empty()
+    });
+    assert_eq!(*s.mock.keyed_on.lock().unwrap(), [14_200_000]);
+    assert!(!s.mock.radio().split);
+}

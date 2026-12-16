@@ -112,11 +112,22 @@ const HOLD: Duration = Duration::from_millis(2_200);
 /// ([`crate::rig::Rig::set_writes_held`]). After it, the write is taken as not done.
 const ANSWER_BY: Duration = Duration::from_millis(crate::rig::SLOW_LINK_DEADLINE_MS);
 
+/// How much sooner than [`ANSWER_BY`] an answer is taken as one the radio loop may not have had
+/// ([`Go::lost`]). The loop's 2.5 s starts at its own write, and it never stops waiting sooner: it
+/// looks at its deadline after each 500 ms socket read, so it gives up when the first read ends past
+/// 2.5 s, which is 2.5 s and a few ms, and 3.0 s at most. The shim's clock starts later, when it reads
+/// the line, and stops before the answer is written back: the loopback hop and two thread wake-ups,
+/// well under a millisecond on an idle machine, a few of Windows' 15.6 ms scheduler ticks under load.
+/// 100 ms covers that six times over, and stays above [`HOLD`] (2.2 s). So an answer given before
+/// 2.4 s is always the loop's; one given from 2.4 s on may not be, and is taken as not.
+const ANSWER_MARGIN: Duration = Duration::from_millis(100);
+
 /// ⭐ WHAT NEXUS SENT TO AN OMNIRIG SLOT OUTLIVES ITS CONNECTION TO IT, as OmniRig's polled copy of the
 /// radio does. A reconnect (Test CAT, a settings change, a CAT recovery) started with nothing sent, so
 /// inside one poll a step back to the earlier split TX dial was answered as done while OmniRig dropped
 /// it against its old reading, and the key went out on the later one. One per slot, for the whole
-/// process: the slot is OmniRig's, whichever connection writes to it.
+/// process: the slot is OmniRig's, whichever connection writes to it. ⛔ It ends with OmniRig.exe
+/// itself, as that copy does ([`Sent::server_lost`]): a new OmniRig reads the radio afresh.
 fn slot_memory(slot: RigSlot) -> Arc<Mutex<Sent>> {
     static SLOTS: Mutex<[Option<Arc<Mutex<Sent>>>; 2]> = Mutex::new([None, None]);
     let i = match slot {
@@ -739,13 +750,30 @@ struct Sent {
     /// When the pair last went out.
     pair_at: Option<Instant>,
     /// ⛔ A split write was refused with split still on at the radio, so VFO B may be anywhere and
-    /// whoever asked believes the split was not set. No key until a pair or a split off is taken.
+    /// whoever asked believes the split was not set; or a split on went out and was answered no, or
+    /// too late for the asker to be sure of ([`Go::lost`]). No key until a pair or a split off is
+    /// taken, or OmniRig reads the radio on the pair asked for again ([`OmniBackend::write_split_dial`]).
     tx_dial_unknown: bool,
     /// OmniRig had the radio off line: its readings are from before that.
     was_offline: bool,
+    /// OmniRig's server failed the last status read itself, as COM does once OmniRig.exe has ended
+    /// ([`OmniBackend::status`]). Its polled copy, which the readings here are kept against, went
+    /// with it, so the next connection starts without them ([`Sent::server_restarted`]).
+    server_lost: bool,
 }
 
 impl Sent {
+    /// A new OmniRig.exe reads the radio afresh: nothing sent to the old one may stand in for a reading
+    /// (a dial it lost in its queue would be shown as the radio's). What the radio itself may be doing
+    /// stays: a split whose transmit dial is unknown, and the pair that is sent again before a key.
+    fn server_restarted(&mut self) {
+        *self = Sent {
+            pair: self.pair,
+            tx_dial_unknown: self.tx_dial_unknown,
+            ..Sent::default()
+        };
+    }
+
     /// The radio is back on line: every reading has yet to be refreshed, however long ago the last
     /// write was.
     fn back_online(&mut self) {
@@ -849,7 +877,7 @@ impl Go {
 
     /// The request is over, answered `yes` or no; nothing of it is sent after this. Whether the radio
     /// may now have a write the asker believes it does not: one answered no although it went out, or
-    /// answered past [`ANSWER_BY`].
+    /// answered too near or past [`ANSWER_BY`] ([`ANSWER_MARGIN`]).
     fn lost(&self, yes: bool) -> bool {
         let sent = self
             .state
@@ -861,7 +889,7 @@ impl Go {
             )
             .err()
             == Some(Self::SENT);
-        sent && self.answered && (!yes || self.asked.elapsed() >= ANSWER_BY)
+        sent && self.answered && (!yes || self.asked.elapsed() >= ANSWER_BY - ANSWER_MARGIN)
     }
 }
 
@@ -1296,15 +1324,20 @@ impl OmniBackend {
                 Ok(Some(read))
             })
         });
+        // ⭐ A SPLIT OFF THAT WENT OUT MARKS NOTHING, answered in time or not: with split off, VFO B
+        // does not transmit, and a radio left in split transmits where whoever asked believed. The
+        // radio loop holds its own keys for a split off it has no answer to, and sends it again.
         match result {
             Ok(read) => {
+                let lost = go.lost(true);
                 let mut sent = locked(&self.sent);
                 Written::note(&mut sent.split, on, read);
-                if !on {
+                if on {
+                    sent.tx_dial_unknown |= lost;
+                } else {
                     sent.pair = None;
                     sent.tx_dial_unknown = false;
                 }
-                sent.tx_dial_unknown |= go.lost(true);
                 Ok(())
             }
             Err(e) => {
@@ -1313,8 +1346,10 @@ impl OmniBackend {
                     tempo_core::applog::info("cat", &format!("split {what}: {e}"));
                 }
                 let lost = go.lost(false);
-                if on || lost {
+                if on {
                     self.split_refused(lost);
+                } else if lost {
+                    locked(&self.sent).pair = None;
                 }
                 Err(e.fault())
             }
@@ -1324,6 +1359,10 @@ impl OmniBackend {
     /// The split TX dial itself ([`RigBackend::try_set_split_freq`]).
     fn write_split_dial(&self, hz: u64, go: &Go) -> Result<(), SetFault> {
         if self.split_reads_as_sent(hz) {
+            // ⭐ The radio reads in this split on this dial, which the asker now believes: where it
+            // transmits is known again. The radio loop sends this before every Phone or CW key, so
+            // a split write answered too late for it to be sure of ends here, at the next key.
+            locked(&self.sent).tx_dial_unknown = false;
             return Ok(());
         }
         self.send_split_pair(hz, go)
@@ -1508,7 +1547,7 @@ impl OmniBackend {
     /// radio" failure this project keeps paying for.
     pub fn require_online(&self) -> Result<(), OmniError> {
         let slot = self.slot;
-        let (st, text) = self.link.call(|c| c.status())?;
+        let (st, text) = self.status()?;
         if st.online() {
             return Ok(());
         }
@@ -1521,13 +1560,22 @@ impl OmniBackend {
         Err(OmniError::RigOffline(text))
     }
 
+    /// OmniRig's status for this slot, noting in the slot's memory whether OmniRig's server itself
+    /// failed the read ([`Sent::server_lost`]). A call that ran out of its budget, or a link already
+    /// stopped, says nothing either way about OmniRig.exe and changes nothing.
+    fn status(&self) -> Result<(OmniStatus, String), OmniError> {
+        let read = self.link.call(|c| Ok(c.status()))?;
+        locked(&self.sent).server_lost = read.is_err();
+        read
+    }
+
     /// [`Self::require_online`] for a dial, mode or split write, as the rigctld answer it becomes.
     /// OmniRig saying the rig is not responding is the radio not answering (`RPRT -5`), which the
     /// radio loop words and counts as silence; every other "no" (not configured, switched off in
     /// OmniRig, its port held by another program, a status read that failed) stays the refusal
     /// it always was (`RPRT -1`). Either way nothing is written.
     fn write_gate(&self) -> Result<(), SetFault> {
-        let fault = match self.link.call(|c| c.status()) {
+        let fault = match self.status() {
             Ok((st, _)) if st.online() => {
                 locked(&self.sent).back_online();
                 return Ok(());
@@ -1810,8 +1858,10 @@ pub struct OmniDaemon {
 
 impl OmniDaemon {
     /// Start against a caller-supplied COM client factory. The factory runs on the worker
-    /// thread — this is the seam the Linux tests drive with a mock.
-    pub fn start_with(
+    /// thread — this is the seam the Linux tests drive with a mock. Tests only: it starts with a
+    /// memory of its own ([`slot_memory`] is the production one, through [`Self::start_on_slot`]).
+    #[cfg(test)]
+    pub(crate) fn start_with(
         factory: Box<dyn FnOnce() -> Result<Box<dyn OmniRigClient>, OmniError> + Send>,
         slot: RigSlot,
         tcp_port: u16,
@@ -1826,6 +1876,13 @@ impl OmniDaemon {
         tcp_port: u16,
         sent: Arc<Mutex<Sent>>,
     ) -> std::io::Result<OmniDaemon> {
+        // OmniRig.exe ended under the connection before: a new one reads the radio afresh.
+        {
+            let mut sent = locked(&sent);
+            if sent.server_lost {
+                sent.server_restarted();
+            }
+        }
         let (link, worker) = OmniWorker::start(factory).map_err(std::io::Error::from)?;
         let listener = std::net::TcpListener::bind(("127.0.0.1", tcp_port))?;
         let local_addr = listener.local_addr()?;
@@ -1927,6 +1984,13 @@ impl OmniDaemon {
     /// Why the last dial write was refused, in OmniRig's words (#161); `None` once one takes.
     pub fn dial_refusal(&self) -> Option<String> {
         self.backend.dial_refusal()
+    }
+
+    /// Whether a key is refused because the radio may be in a split whose transmit dial is unknown
+    /// ([`Sent::tx_dial_unknown`]), so the PTT line can say it is the split. The rigctld answer only
+    /// says `RPRT -1`.
+    pub fn split_unknown(&self) -> bool {
+        locked(&self.backend.sent).tx_dial_unknown
     }
 
     /// OmniRig's own status sentence for this slot — what the CAT pill shows when the shim is

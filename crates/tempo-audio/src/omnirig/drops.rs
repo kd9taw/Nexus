@@ -25,6 +25,9 @@ pub struct DropOmni {
     /// A radio whose one `Freq` follows the transmitter.
     pub freq_follows_tx: AtomicBool,
     pub offline: AtomicBool,
+    /// OmniRig.exe has gone: the object answers every call with an error, as COM does once its
+    /// server process is no more.
+    pub gone: AtomicBool,
     /// What reached the radio, in order.
     pub radio_log: Mutex<Vec<String>>,
     /// Where the radio transmitted at each key.
@@ -56,6 +59,7 @@ impl DropOmni {
             params: Mutex::new(ft1000mp()),
             freq_follows_tx: AtomicBool::new(false),
             offline: AtomicBool::new(false),
+            gone: AtomicBool::new(false),
             radio_log: Mutex::default(),
             keyed_on: Mutex::default(),
             slow_params: Mutex::default(),
@@ -125,6 +129,9 @@ impl DropOmni {
 
 impl OmniRigClient for Arc<DropOmni> {
     fn status(&self) -> Result<(OmniStatus, String), OmniError> {
+        if self.gone.load(Ordering::Relaxed) {
+            return Err(OmniError::Com("the RPC server is unavailable".into()));
+        }
         let st = if self.offline.load(Ordering::Relaxed) {
             OmniStatus::NotResponding
         } else {
@@ -724,4 +731,164 @@ fn a_split_write_that_went_out_unanswered_keys_nothing_until_settled() {
         );
         let _ = reply("T 0", &b);
     }
+}
+
+/// Held behind a reading that has not caught up, let go at 1.9 s and slow over the write itself: a
+/// split write whose answer comes past what the radio loop waits for. The radio has split on, VFO B on
+/// +5, before it is asked; `line` is then sent and answered late.
+fn answered_late(line: &str) -> (Arc<DropOmni>, OmniBackend, OmniWorker, String, Duration) {
+    let m = DropOmni::polled_every(50, 0);
+    let (b, w) = m.backend();
+    if line.starts_with('S') {
+        std::thread::sleep(Duration::from_millis(60));
+        m.stop_polling(); // OmniRig reads split off and no more
+        assert!(press(&b, 14_205_000));
+    } else {
+        assert!(press(&b, 14_205_000));
+        std::thread::sleep(Duration::from_millis(100));
+        m.stop_polling(); // …reads +5 and no more
+        assert!(press(&b, 14_210_000));
+    }
+    *m.slow_write.lock().unwrap() = Duration::from_millis(700);
+    let poll = {
+        let m = m.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1_900));
+            m.poll_again(20);
+        })
+    };
+    let asked = Instant::now();
+    let answer = reply(line, &b);
+    let took = asked.elapsed();
+    poll.join().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    (m, b, w, answer, took)
+}
+
+/// ⭐ A SPLIT TX DIAL ANSWERED `RPRT 0` LATER THAN THE RADIO LOOP MAY HAVE WAITED, AND TAKEN BY IT: the
+/// loop then sends `I` alone before every Phone or CW key (`omnirig_split_before_key`), OmniRig reads
+/// the radio on that dial, and the key goes at the first press, on it. It was refused at every press
+/// until a QSY.
+#[test]
+fn a_late_yes_on_the_split_dial_keys_at_the_next_phone_press() {
+    let (m, b, _w, answer, took) = answered_late("I 14205000");
+    assert_eq!(answer, OK, "scene: answered yes, after {took:?}");
+    assert!(took >= ANSWER_BY, "scene: late, after {took:?}");
+    assert!(
+        locked(&b.sent).tx_dial_unknown,
+        "scene: where it transmits is not known"
+    );
+    assert_eq!((m.radio().b, m.radio().split), (14_205_000, true));
+    for press in 1..=2 {
+        assert_eq!(reply("I 14205000", &b), OK, "press {press}");
+        assert_eq!(reply("T 1", &b), OK, "press {press}");
+        assert_eq!(reply("T 0", &b), OK);
+    }
+    assert_eq!(*m.keyed_on.lock().unwrap(), [14_205_000, 14_205_000]);
+}
+
+/// ⭐ A SPLIT OFF THAT WENT OUT NEVER HOLDS A KEY: with split off, VFO B does not transmit. Answered yes
+/// too late, or no after it went out (a call past its budget), the radio is simplex and keys on the
+/// receive dial. Both were refused, the first until a split write was taken.
+#[test]
+fn a_split_off_that_went_out_never_holds_a_key() {
+    let (m, b, _w, answer, took) = answered_late("S 0 VFOA");
+    assert_eq!(answer, OK, "scene: answered yes, after {took:?}");
+    assert!(took >= ANSWER_BY, "scene: late, after {took:?}");
+    let m2 = DropOmni::polled_every(50, 0);
+    let (b2, _w2) = m2.backend();
+    assert!(press(&b2, 14_205_000));
+    std::thread::sleep(Duration::from_millis(100));
+    *m2.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(300);
+    assert_ne!(
+        reply("S 0 VFOA", &b2),
+        OK,
+        "scene: no answer within the call budget"
+    );
+    std::thread::sleep(Duration::from_millis(600));
+    for (what, m, b) in [("late yes", &m, &b), ("call past its budget", &m2, &b2)] {
+        assert!(!m.radio().split, "{what}: scene, the split off went out");
+        assert_eq!(reply("T 1", b), OK, "{what}");
+        assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000], "{what}");
+        assert_eq!(reply("T 0", b), OK);
+    }
+}
+
+/// ⭐ OMNIRIG.EXE RESTARTED WITH A WRITE STILL IN ITS QUEUE: the new one reads the radio afresh, so what
+/// was sent to the old one says nothing about its copy, and the dial shown is the radio's. Only what
+/// the radio itself may do outlives it: a split whose transmit dial is unknown still keys nothing. A
+/// reconnect Nexus makes with OmniRig still running keeps it all
+/// (`a_reconnect_inside_one_poll_keeps_what_omnirig_may_drop`).
+#[test]
+fn an_omnirig_restart_forgets_what_the_old_one_was_sent() {
+    let start = |m: &Arc<DropOmni>, mem: &Arc<Mutex<Sent>>| {
+        let client = m.clone();
+        OmniDaemon::start_remembering(
+            Box::new(move || Ok(Box::new(client) as Box<dyn OmniRigClient>)),
+            RigSlot::Rig1,
+            0,
+            mem.clone(),
+        )
+        .unwrap()
+    };
+    for unknown in [false, true] {
+        let mem: Arc<Mutex<Sent>> = Arc::default();
+        let m1 = DropOmni::polled_every(100, 0);
+        {
+            let d = start(&m1, &mem);
+            assert_eq!(reply("F 14076000", d.backend.as_ref()), OK);
+            locked(&mem).tx_dial_unknown = unknown;
+            m1.gone.store(true, Ordering::Relaxed);
+            assert_eq!(
+                reply("f", d.backend.as_ref()),
+                "0\n",
+                "the old one answers nothing"
+            );
+        }
+        // The new OmniRig.exe reads the radio, which never got the write.
+        let m2 = DropOmni::polled_every(100, 0);
+        let d = start(&m2, &mem);
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(
+            reply("f", d.backend.as_ref()),
+            "14074000\n",
+            "unknown {unknown}"
+        );
+        let key = reply("T 1", d.backend.as_ref());
+        assert_eq!(key == OK, !unknown, "unknown {unknown}: {key:?}");
+    }
+}
+
+/// ⭐ AN ANSWER IS JUDGED AGAINST WHEN THE RADIO LOOP CAN NO LONGER BE SURE TO HAVE IT, NOT WHEN IT
+/// STOPS WAITING. The loop's 2.5 s starts at its write and the shim's at the line it read, and the
+/// answer still has to travel back: an answer the shim gives just short of 2.5 s can reach a loop that
+/// has given up, which then shows simplex while the radio has the split. So a split write that went
+/// out and was answered inside the last [`ANSWER_MARGIN`] counts as unanswered.
+#[test]
+fn a_split_write_answered_just_short_of_the_loops_deadline_counts_as_late() {
+    let went_out = |ago: Duration| {
+        let go = Go::new(true);
+        let go = Go {
+            asked: Instant::now().checked_sub(ago).unwrap(),
+            ..go
+        };
+        go.state.store(Go::SENT, Ordering::Relaxed);
+        go
+    };
+    assert!(
+        !went_out(Duration::from_millis(2_300)).lost(true),
+        "in time"
+    );
+    assert!(
+        went_out(Duration::from_millis(2_450)).lost(true),
+        "inside the margin"
+    );
+    assert!(
+        went_out(Duration::from_millis(2_600)).lost(true),
+        "past the deadline"
+    );
+    assert!(
+        went_out(Duration::from_millis(100)).lost(false),
+        "answered no"
+    );
 }
