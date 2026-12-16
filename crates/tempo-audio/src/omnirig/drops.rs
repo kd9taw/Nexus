@@ -629,21 +629,45 @@ fn a_write_queued_and_held_past_the_loops_deadline_is_never_sent() {
     let _ = other.join();
     poll.join().unwrap();
     std::thread::sleep(Duration::from_millis(100));
-    let late = m
-        .states
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(when, _)| *when > asked + ANSWER_BY)
-        .count();
-    assert_eq!(
-        late, 0,
-        "the radio moved after the loop gave up (answered {answer:?})"
-    );
+    assert_eq!(moved_after(&m, asked + ANSWER_BY), 0, "answered {answer:?}");
     keys_where_believed(&m, &b, (answer, at), asked, (14_205_000, 14_210_000));
 }
 
-/// (2) OmniRig too slow to answer within the call budget: the asker hears no, and the write the COM
+/// How often the radio moved after `t`.
+fn moved_after(m: &DropOmni, t: Instant) -> usize {
+    let states = m.states.lock().unwrap();
+    states.iter().filter(|(when, _)| *when > t).count()
+}
+
+/// (2) Held, then let go by the reading just in time, but OmniRig slow over the params ahead of the
+/// write: the COM thread itself does not send it once the deadline has passed.
+#[test]
+fn a_write_that_reaches_the_com_thread_after_its_deadline_is_not_sent() {
+    let m = DropOmni::polled_every(100, 0);
+    let (b, _w) = m.backend();
+    assert!(press(&b, 14_205_000));
+    std::thread::sleep(Duration::from_millis(150));
+    m.stop_polling();
+    assert!(press(&b, 14_210_000));
+    let poll = {
+        let m = m.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1_900));
+            *m.slow_params.lock().unwrap() = Duration::from_millis(700);
+            m.poll_again(20);
+        })
+    };
+    let asked = Instant::now();
+    let answer = reply("I 14205000", &b);
+    let at = Instant::now();
+    poll.join().unwrap();
+    *m.slow_params.lock().unwrap() = Duration::ZERO;
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(moved_after(&m, asked + ANSWER_BY), 0, "answered {answer:?}");
+    keys_where_believed(&m, &b, (answer, at), asked, (14_205_000, 14_210_000));
+}
+
+/// (3) OmniRig too slow to answer within the call budget: the asker hears no, and the write the COM
 /// thread still had queued is not sent after that.
 #[test]
 fn a_write_whose_call_ran_out_of_time_is_not_sent_later() {
@@ -660,7 +684,7 @@ fn a_write_whose_call_ran_out_of_time_is_not_sent_later() {
     keys_where_believed(&m, &b, (answer, at), asked, (14_205_000, 14_074_000));
 }
 
-/// (3) The write went out, but its answer did not come in time: a COM call that hangs past the call
+/// (4) The write went out, but its answer did not come in time: a COM call that hangs past the call
 /// budget, or a held write sent just in time whose answer comes past the loop's deadline. No key
 /// until a split write settles where the radio transmits.
 #[test]
