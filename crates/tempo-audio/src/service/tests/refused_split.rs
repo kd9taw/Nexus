@@ -22,6 +22,8 @@ struct Radio {
     silent_tx_dial: bool,
     /// This many `S 0` are refused, and not taken.
     refuse_off: u32,
+    /// `S 1` is refused, and not taken.
+    refuse_on: bool,
     /// Where each key went out.
     keys: Vec<u64>,
     /// Every split, TX dial, dial and PTT line.
@@ -45,6 +47,7 @@ impl Radio {
                 return refused;
             }
             "S 0 VFOA" => self.split = false,
+            "S 1 VFOB" if self.refuse_on => return refused,
             "S 1 VFOB" => self.split = true,
             _ if line.starts_with("T ") => {
                 self.keyed = true;
@@ -72,6 +75,8 @@ struct Scene {
     state: RadioLoop,
     rig: Rig,
     radio: Arc<Mutex<Radio>>,
+    /// The radio's rigctld: what a rebuilt link (after Test CAT's hold) opens again.
+    addr: String,
     now: f64,
 }
 
@@ -120,6 +125,7 @@ impl Scene {
             state,
             rig: Rig::rigctld(&addr),
             radio,
+            addr,
             now: 1_000.0,
         };
         s.run(5);
@@ -130,7 +136,11 @@ impl Scene {
     /// `ticks` ticks, 200 ms of the loop's clock apart.
     fn run(&mut self, ticks: usize) {
         for _ in 0..ticks {
-            let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+            let addr = self.addr.clone();
+            let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
+            let mut rr = move |_t: &Transport, _coexist: bool| -> RigOpen {
+                (Rig::rigctld(&addr), None, CatProbe::status(None, ""))
+            };
             let mut backend = MockBackend::new();
             let mut station = StationSinks::new();
             self.state
@@ -408,4 +418,157 @@ fn a_refused_satellite_uplink_holds_transmit_and_sends_no_split_off() {
     s.ptt(true);
     assert_eq!(s.keys(), [0u64; 0], "{:?}", s.wire());
     assert!(s.told().contains("uplink"), "{}", s.told());
+}
+
+/// Test CAT's port hold, from its press to its release: `ticks` of the loop with the port handed
+/// to the prober, the loop's rig a stand-in with no CAT link. `during` acts at the start of the
+/// hold, `at_end` looks at its last tick.
+fn through_a_test_cat_hold(
+    s: &mut Scene,
+    ticks: usize,
+    during: impl FnOnce(&mut Scene),
+    at_end: impl FnOnce(&mut Scene),
+) {
+    s.engine.lock().unwrap().hold_cat_port();
+    s.run(2);
+    assert!(!s.rig.has_control(), "premise: the hold put in a stand-in");
+    during(s);
+    s.run(ticks);
+    at_end(s);
+    s.engine.lock().unwrap().release_cat_port();
+    s.run(2);
+    assert!(
+        s.rig.has_control(),
+        "premise: the link was rebuilt to the radio"
+    );
+}
+
+/// ⛔ A STAND-IN WITH NO CAT LINK NEVER CONFIRMS SPLIT OFF. While Test CAT has the port the loop
+/// runs a rig with no control channel, which answers every write and sends nothing. The split off
+/// a refused split owes is not sent to it, transmit stays held through the hold, and once the
+/// link to the radio is back the split off goes to the radio again: held for as long as the
+/// radio refuses it, and over once the radio takes it.
+#[test]
+fn a_test_cat_hold_never_confirms_the_split_off_a_refused_split_owes() {
+    for takes_it_after in [false, true] {
+        let mut s = Scene::new("phone", |r| {
+            r.refuse_tx_dial = true;
+            r.refuse_off = u32::MAX;
+        });
+        s.split_to(14.255);
+        assert!(s.in_split(), "premise");
+        let wire = s.wire();
+        through_a_test_cat_hold(
+            &mut s,
+            20,
+            |s| s.radio.lock().unwrap().refuse_off = if takes_it_after { 0 } else { u32::MAX },
+            |s| {
+                let told = s.told();
+                assert!(!told.contains("the radio confirmed split OFF"), "{told}");
+                assert!(!s.engine.lock().unwrap().tx_allowed(), "held: {told}");
+                assert!(s.state.refused_split_off_at.is_some(), "still owed");
+            },
+        );
+        s.run(15);
+        let after: Vec<String> = s.wire()[wire.len()..].to_vec();
+        assert!(
+            after.iter().any(|l| l == "S 0 VFOA"),
+            "sent again to the radio: {after:?}"
+        );
+        assert_eq!(s.in_split(), !takes_it_after, "{:?}", s.wire());
+        s.ptt(true);
+        if takes_it_after {
+            assert!(
+                s.told().contains("the radio confirmed split OFF"),
+                "{}",
+                s.told()
+            );
+            assert_eq!(s.keys(), [DIAL], "{:?}", s.wire());
+        } else {
+            assert!(s.told().contains("may still be in split"), "{}", s.told());
+            assert!(!s.engine.lock().unwrap().tx_allowed());
+            assert_eq!(s.keys(), [0u64; 0], "{:?}", s.wire());
+        }
+    }
+}
+
+/// ⛔ THE SAME FOR ANY SPLIT OFF WRITTEN TO A RIG WITH NO CAT LINK, where the radio has one
+/// configured: a link that failed to open is parked as such a rig. The split is unknown, never
+/// simplex, and transmit is held.
+#[test]
+fn a_split_off_written_to_a_rig_with_no_cat_link_is_not_confirmed() {
+    let mut s = Scene::new("phone", |_| {});
+    s.split_to(14.255);
+    s.run(3);
+    assert!(s.engine.lock().unwrap().tx_allowed(), "premise");
+    let mut stand_in = Rig::vox();
+    let note = s.state.write_split_off(&s.engine, &mut stand_in);
+    assert!(note.is_some_and(|n| n.contains("did not confirm split OFF")));
+    assert!(!s.engine.lock().unwrap().tx_allowed());
+}
+
+/// A split pressed while Test CAT has the port waits for the radio, as one pressed under a key
+/// does: it is not written to the stand-in and lost, and it goes to the radio once the hold ends.
+#[test]
+fn a_split_pressed_during_a_test_cat_hold_goes_to_the_radio_after_it() {
+    let mut s = Scene::new("phone", |_| {});
+    through_a_test_cat_hold(
+        &mut s,
+        10,
+        |s| s.engine.lock().unwrap().request_split(Some(14.255)),
+        |_| {},
+    );
+    s.run(10);
+    let split_lines: Vec<String> = s
+        .wire()
+        .into_iter()
+        .filter(|l| !l.starts_with("T "))
+        .collect();
+    assert_eq!(split_lines, ["S 1 VFOB", "I 14255000"]);
+    s.ptt(true);
+    assert_eq!(s.keys(), [14_255_000]);
+}
+
+/// ⛔ THE OWED SPLIT OFF SURVIVES A SECOND PRESS THE RADIO REFUSES. Pressed again during the hold,
+/// with `S 1` refused, no split stands and none was confirmed off: transmit stays held, the
+/// operator reads why, and the split off is sent again.
+#[test]
+fn a_refused_split_on_during_the_hold_keeps_the_split_off_owed() {
+    let mut s = Scene::new("phone", |r| {
+        r.refuse_tx_dial = true;
+        r.refuse_off = 1;
+    });
+    s.split_to(14.255);
+    assert!(s.in_split(), "premise");
+    s.radio.lock().unwrap().refuse_on = true;
+    s.split_to(14.256);
+    assert!(s.told().contains("may still be in split"), "{}", s.told());
+    assert!(!s.engine.lock().unwrap().tx_allowed());
+    s.run(30);
+    assert!(!s.in_split(), "sent again: {:?}", s.wire());
+    s.ptt(true);
+    assert_eq!(s.keys(), [DIAL], "{:?}", s.wire());
+}
+
+/// …and a second press Nexus refuses itself (here: outside the licence while the radio is keyed
+/// at its own PTT) keeps it owed too, said with its reason.
+#[test]
+fn a_press_refused_under_a_key_during_the_hold_keeps_the_split_off_owed() {
+    let mut s = Scene::new("phone", |r| {
+        r.refuse_tx_dial = true;
+        r.refuse_off = 1;
+    });
+    s.split_to(14.255);
+    assert!(s.in_split(), "premise");
+    s.radio.lock().unwrap().keyed = true;
+    s.run(10);
+    s.split_to(14.360);
+    let told = s.told();
+    assert!(
+        told.contains("outside your license") && told.contains("may still be in split"),
+        "{told}"
+    );
+    s.radio.lock().unwrap().keyed = false;
+    s.run(30);
+    assert!(!s.in_split(), "sent again: {:?}", s.wire());
 }

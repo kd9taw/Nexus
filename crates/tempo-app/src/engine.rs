@@ -13598,6 +13598,12 @@ impl Engine {
         self.sat_uplink_acked_hz = None;
     }
 
+    /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
+    /// split off, and nothing has settled it since.
+    pub fn split_unknown(&self) -> bool {
+        self.split_unknown
+    }
+
     /// The radio loop's `S 0` was not confirmed (no answer, or refused): the split is UNKNOWN,
     /// never taken as simplex and never as the split it had. The gate refuses until a write
     /// settles it ([`Self::split_unknown`]).
