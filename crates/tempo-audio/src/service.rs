@@ -62,9 +62,10 @@ const SPLIT_OFF_UNCONFIRMED: &str = "The radio did not confirm split OFF, so tra
 /// The same after a split whose transmit frequency the radio refused
 /// (`RadioLoop::settle_refused_split`). The loop sends the split off again by itself.
 const REFUSED_SPLIT_STILL_ON: &str =
-    "The radio did not take the split and has not confirmed split \
-     OFF, so it may still be in split: transmit is held while Nexus sends split OFF again. If this \
-     stays, turn SPLIT off on the radio, then change frequency in Nexus.";
+    "The radio did not confirm the split, so Nexus shows SPLIT off, \
+     but the radio has not confirmed split OFF either and may still be in split: transmit is held \
+     while Nexus sends split OFF again. If this stays, turn SPLIT off on the radio, then change \
+     frequency in Nexus.";
 /// The same for a satellite uplink the radio refused: no split off is sent, because simplex there
 /// is the bird's own downlink.
 const REFUSED_SAT_UPLINK: &str = "The radio did not take the satellite uplink and may be in split \
@@ -7350,9 +7351,10 @@ impl RadioLoop {
     }
 
     /// The radio did not take split TX dial `tx_mhz`, and is, or may be, in split: it took split
-    /// on, or a split stood before. Leave the radio and Nexus agreeing. `silent` = it gave no
-    /// answer, rather than a refusal; `keyed` = it may be transmitting now. The note for the
-    /// operator, where the plain "rejected split" is not the whole of it.
+    /// on, or may have (no answer, or a refusal after taking it), or a split stood before. Leave
+    /// the radio and Nexus agreeing. `silent` = it gave no answer, rather than a refusal; `keyed` =
+    /// it may be transmitting now. The note for the operator, where the plain "rejected split" is
+    /// not the whole of it.
     ///
     /// ⛔ SIMPLEX IN NEXUS IS SIMPLEX AT THE RADIO. The refusal only dropped the split in Nexus,
     /// which then showed simplex and judged the licence on the receive dial, while the next key
@@ -15935,7 +15937,13 @@ impl RadioLoop {
                                     // The operator-facing TX-VFO name for notes.
                                     let vfo_name = if tx_vfo == "Sub" { "Sub" } else { "VFO B" };
                                     let on = rig.set_split(true, tx_vfo);
-                                    let split_on = on.is_ok();
+                                    // ⛔ A SPLIT ON THE RADIO DID NOT CONFIRM MAY STAND: one it did
+                                    // not answer, or refused after taking it (OmniRig's answer to a
+                                    // call past its budget). Only a line that never reached the
+                                    // radio is known not taken.
+                                    let split_may_stand = on
+                                        .as_ref()
+                                        .map_or_else(|e| !never_reached_the_radio(e), |()| true);
                                     let set = on.and_then(|()| rig.set_split_freq(tx_hz));
                                     // On a Hamlib newcat Yaesu, VFO B written by the radio's own
                                     // `FB` too: Hamlib 4.7.1 may take the `I` and send nothing
@@ -15998,7 +16006,7 @@ impl RadioLoop {
                                         // running would burn the operator mid-pile-up.
                                         let silent = set.as_ref().is_err_and(is_link_fault);
                                         let standing = engine_lock(engine).standing_split();
-                                        let told = if split_on || standing.is_some() {
+                                        let told = if split_may_stand || standing.is_some() {
                                             let keyed = keyed || rig.keyed;
                                             self.settle_refused_split(
                                                 engine, rig, tx_mhz, silent, keyed, now,
@@ -24385,6 +24393,13 @@ fn comp_write_allowed(
             && last_sent_ms.is_none_or(|t| now - t >= COMP_KEYED_GAP_MS);
     }
     true
+}
+
+/// Did a CAT write fail before its line reached the radio: refused before the wire (`Rig`'s
+/// `refused_line`), or no connection to send it on?
+fn never_reached_the_radio(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(e.kind(), Unsupported | ConnectionRefused) || crate::rig::cat_unreachable(e)
 }
 
 /// One short clause naming WHY a dial set failed, for the retry notes. Distinguishes the rig

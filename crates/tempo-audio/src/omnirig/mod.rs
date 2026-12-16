@@ -1460,6 +1460,9 @@ pub(crate) mod tests {
         /// What OmniRig last polled of split, held back by a test; `None` = always current. A
         /// split write equal to it is dropped, as OmniRig's `TCustomRig.SetSplit` drops it.
         pub split_polled: StdMutex<Option<bool>>,
+        /// Split on goes out to the radio and the COM call then fails, as one OmniRig answers past
+        /// the call budget does.
+        pub split_on_fails: StdMutex<bool>,
         /// What `vfo_params` answers; `None` = a client without the VFO properties.
         pub vfo_params: StdMutex<Option<VfoParams>>,
         /// What `rig_type` answers: OmniRig's `RigType`, the rig file in use; `None` = unread.
@@ -1478,6 +1481,7 @@ pub(crate) mod tests {
                 ptt: StdMutex::new(false),
                 split: StdMutex::new(false),
                 split_polled: StdMutex::new(None),
+                split_on_fails: StdMutex::new(false),
                 vfo_params: StdMutex::new(None),
                 rig_type: StdMutex::new(None),
                 calls: StdMutex::new(Vec::new()),
@@ -1534,6 +1538,9 @@ pub(crate) mod tests {
             self.note(&format!("set_split {on}"));
             if *self.split_polled.lock().unwrap() != Some(on) {
                 *self.split.lock().unwrap() = on;
+            }
+            if on && *self.split_on_fails.lock().unwrap() {
+                return Err(OmniError::Com("the call ran past its budget".into()));
             }
             Ok(())
         }

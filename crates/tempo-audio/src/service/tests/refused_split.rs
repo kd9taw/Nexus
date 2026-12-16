@@ -24,6 +24,10 @@ struct Radio {
     refuse_off: u32,
     /// `S 1` is refused, and not taken.
     refuse_on: bool,
+    /// `S 1` is taken, and not answered.
+    silent_on: bool,
+    /// `S 1` is taken, and answered `RPRT -1`.
+    refuse_on_taken: bool,
     /// Where each key went out.
     keys: Vec<u64>,
     /// Every split, TX dial, dial and PTT line.
@@ -47,6 +51,14 @@ impl Radio {
                 return refused;
             }
             "S 0 VFOA" => self.split = false,
+            "S 1 VFOB" if self.silent_on => {
+                self.split = true;
+                return None;
+            }
+            "S 1 VFOB" if self.refuse_on_taken => {
+                self.split = true;
+                return refused;
+            }
             "S 1 VFOB" if self.refuse_on => return refused,
             "S 1 VFOB" => self.split = true,
             _ if line.starts_with("T ") => {
@@ -521,6 +533,90 @@ fn a_test_cat_hold_never_confirms_the_split_off_a_refused_split_owes() {
     }
 }
 
+/// How the radio is set up for a scene.
+type Knob = fn(&mut Radio);
+
+/// How the radio answers a split on it may have taken: not at all, or refused although it took it.
+/// Each is also run with the split on refused and not taken.
+const SPLIT_ON_UNCONFIRMED: [(&str, Knob); 3] = [
+    ("unanswered", |r| r.silent_on = true),
+    ("refused, though taken", |r| r.refuse_on_taken = true),
+    ("refused", |r| r.refuse_on = true),
+];
+
+/// ⛔ A SPLIT ON THE RADIO DID NOT CONFIRM MAY STAND, and is sent off before anything keys. The
+/// radio gave no answer to `S 1`, or refused it though it took it: Nexus shows SPLIT off and judges
+/// the receive dial, so split goes off at the radio at once, and the PTT goes out on the receive
+/// dial, never on VFO B.
+#[test]
+fn a_split_on_the_radio_did_not_confirm_is_sent_off_before_the_ptt() {
+    for (how, knob) in SPLIT_ON_UNCONFIRMED {
+        let mut s = Scene::new("phone", knob);
+        s.split_to(14.255);
+        assert_eq!(
+            (s.wire(), s.in_split()),
+            (vec!["S 1 VFOB".into(), "S 0 VFOA".into()], false),
+            "{how}"
+        );
+        assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), None, "{how}");
+        s.run(5);
+        assert!(s.tx_allowed(), "{how}: {}", s.told());
+        s.ptt(true);
+        assert_eq!(s.keys(), [DIAL], "{how}: {:?}", s.wire());
+        s.ptt(false);
+    }
+}
+
+/// ⛔ …AND TRANSMIT IS HELD UNTIL THE RADIO CONFIRMS SPLIT OFF. Where it does not, the line says
+/// SPLIT is shown off while the radio may still be in split, and what to do; the split off is sent
+/// again by itself, and once the radio takes it the hold ends and a key goes out on the receive
+/// dial.
+#[test]
+fn a_split_on_the_radio_did_not_confirm_holds_transmit_until_split_off_is() {
+    for (how, knob) in SPLIT_ON_UNCONFIRMED {
+        let mut s = Scene::new("phone", knob);
+        s.radio.lock().unwrap().refuse_off = 2;
+        s.split_to(14.255);
+        assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), None, "{how}");
+        s.run(3);
+        s.ptt(true);
+        assert_eq!(s.keys(), [0u64; 0], "{how}: {:?}", s.wire());
+        assert!(!s.tx_allowed(), "{how}");
+        let told = s.told();
+        assert!(
+            told.contains("Nexus shows SPLIT off")
+                && told.contains("may still be in split")
+                && told.contains("turn SPLIT off on the radio"),
+            "{how}: {told}"
+        );
+        s.ptt(false);
+        s.run(30);
+        let offs = s.wire().iter().filter(|l| *l == "S 0 VFOA").count();
+        assert!(
+            !s.in_split() && offs == 3,
+            "{how}: sent again: {:?}",
+            s.wire()
+        );
+        assert!(s.tx_allowed(), "{how}: {}", s.told());
+        s.ptt(true);
+        assert_eq!(s.keys(), [DIAL], "{how}: {:?}", s.wire());
+    }
+}
+
+/// …BUT A SPLIT ON THAT NEVER REACHED THE RADIO HOLDS NOTHING and sends nothing after it: here its
+/// rigctld refused the connection.
+#[test]
+fn a_split_on_never_sent_to_the_radio_holds_nothing() {
+    let mut s = Scene::new("phone", |_| {});
+    s.rig = Rig::rigctld("127.0.0.1:1");
+    s.run(1);
+    assert!(s.tx_allowed(), "premise: {}", s.told());
+    s.split_to(14.255);
+    assert!(s.tx_allowed(), "{}", s.told());
+    assert!(!s.told().contains("split OFF"), "{}", s.told());
+    assert!(s.wire().is_empty(), "{:?}", s.wire());
+}
+
 /// ⛔ THE SAME FOR ANY SPLIT OFF WRITTEN TO A RIG WITH NO CAT LINK, where the radio has one
 /// configured: a link that failed to open is parked as such a rig. The split is unknown, never
 /// simplex, and transmit is held.
@@ -562,13 +658,14 @@ fn a_split_pressed_during_a_test_cat_hold_goes_to_the_radio_after_it() {
 }
 
 /// ⛔ THE OWED SPLIT OFF SURVIVES A SECOND PRESS THE RADIO REFUSES. Pressed again during the hold,
-/// with `S 1` refused, no split stands and none was confirmed off: transmit stays held, the
-/// operator reads why, and the split off is sent again.
+/// with `S 1` refused, no split stands and none was confirmed off (the split off sent behind the
+/// refused `S 1` is refused too): transmit stays held, the operator reads why, and the split off is
+/// sent again.
 #[test]
 fn a_refused_split_on_during_the_hold_keeps_the_split_off_owed() {
     let mut s = Scene::new("phone", |r| {
         r.refuse_tx_dial = true;
-        r.refuse_off = 1;
+        r.refuse_off = 2;
     });
     s.split_to(14.255);
     assert!(s.in_split(), "premise");
