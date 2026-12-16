@@ -804,9 +804,10 @@ fn no_mode_write_reaches_a_radio_that_is_off_while_the_breaker_is_tripped_and_it
 }
 
 /// ⭐ A SPLIT THE RADIO DOES NOT ANSWER IS NOT CALLED REJECTED. A pile-up's split up 2 kHz to an
-/// IC-7300 that answers everything but the split: split on goes out once and its TX dial not at
-/// all, as when the radio refuses it, and the operator is told the rig did not reply. An NG, the
-/// control, keeps "rig rejected split". The silence was "rig rejected split" too.
+/// IC-7300 that does not answer its split on: split on goes out once and its TX dial not at all,
+/// as when the radio refuses it, then split off, which the radio takes, and the operator is told
+/// the rig did not reply. An NG, the control, keeps "rig rejected split". The silence was "rig
+/// rejected split" too.
 #[test]
 fn a_split_the_radio_does_not_answer_is_not_called_rejected() {
     let split = |knob: fn(&mut Regs)| {
@@ -832,20 +833,20 @@ fn a_split_the_radio_does_not_answer_is_not_called_rejected() {
     };
     assert_eq!(
         (
-            split(|r| r.drop_split_writes = u32::MAX),
-            split(|r| r.nak_split_writes = u32::MAX),
+            split(|r| r.drop_split_writes = 1),
+            split(|r| r.nak_split_writes = 1),
         ),
         (
             (
                 vec![
                     "no reply from the rig — split not set; work the pile-up manually".to_string()
                 ],
-                1,
+                2,
                 0,
             ),
             (
                 vec!["rig rejected split — work the pile-up manually".to_string()],
-                1,
+                2,
                 0,
             ),
         )
