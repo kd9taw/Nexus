@@ -79,6 +79,10 @@ pub enum DeferredEncoder {
     Ft4,
     /// `ft2_encode_msg`.
     Ft2,
+    /// `ft1_unpack`, the received-side `unpack77`, on a frame's 77 bits (one a byte): owed by a
+    /// frame read back without the modem (`tempo_fast::unpack77_later`), for the recent calls and
+    /// hashed calls `unpack77` writes as it reads.
+    Unpack77,
 }
 
 /// Messages sent with the lock-free FT8/FT4/FT2 encoder whose vendored encode is still owed.
@@ -114,7 +118,8 @@ fn settle_deferred_encodes() {
         let mut nsym: c_int = 0;
         let (ptr, len) = (msg.as_ptr() as *const c_char, msg.len() as c_int);
         // SAFETY: the caller holds MODEM_LOCK; `msg` outlives the call and `itone` holds the 103
-        // tones FT4 and FT2 write (FT8 writes 79).
+        // tones FT4 and FT2 write (FT8 writes 79); an owed unpack has its 77 bits, and `text` the
+        // capacity it is given.
         unsafe {
             match encoder {
                 DeferredEncoder::Ft8 => ft8_encode(ptr, len, itone.as_mut_ptr(), &mut nsym),
@@ -122,6 +127,17 @@ fn settle_deferred_encodes() {
                 DeferredEncoder::Ft2 => {
                     ft2_encode_msg(ptr, len, itone.as_mut_ptr());
                 }
+                DeferredEncoder::Unpack77 if msg.len() == 77 => {
+                    let mut text = [0 as c_char; 64];
+                    let mut success: c_int = 0;
+                    ft1_unpack(
+                        msg.as_ptr() as *const i8,
+                        text.as_mut_ptr(),
+                        text.len() as c_int,
+                        &mut success,
+                    );
+                }
+                DeferredEncoder::Unpack77 => {}
             }
         }
     }
