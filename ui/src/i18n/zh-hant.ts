@@ -3731,7 +3731,8 @@ export const ZH_HANT: PartialCatalog = {
   "settings.performance.motion.reduce": "減少",
   "settings.performance.motion.hint": "減少會關閉動畫與淡入淡出，這也有助於慢速電腦跟上。提醒仍會顯示；只是停止脈動。跟隨電腦使用你係統自身的減少動態設定。",
   "settings.performance.graphicsCard.label": "使用顯示卡繪製視窗",
-  "settings.performance.graphicsCard.hint": "下次啟動 Nexus 時生效。如果 Nexus 在這台電腦上很慢（每輸入一個字母要等一秒左右，點擊和捲動反應遲緩），請勾選。如果之後視窗變成空白，請從終端機用 {{command}} 啟動一次 Nexus，再取消勾選。",
+  // The hint below: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.performance.graphicsCard.hint": "下次啟動 Nexus 時生效。如果 Nexus 在這台電腦上很慢（每輸入一個字母要等一秒左右，點擊和捲動反應遲緩），請勾選。如果之後視窗變成空白，請先關閉它，再從終端機用 {{command}} 啟動一次 Nexus（AppImage 請用其路徑代替 Nexus），然後取消勾選。",
   // The note below: MACHINE TRANSLATION, for a native speaker to check.
   "settings.performance.graphicsCard.operatorSet": "啟動 Nexus 的環境中設定了 WEBKIT_DISABLE_DMABUF_RENDERER，因此本次啟動由它決定；此核取方塊適用於未設定它的啟動。",
   "settings.performance.graphicsCard.failed": "無法儲存顯示卡選項。",
