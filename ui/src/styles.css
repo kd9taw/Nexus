@@ -24916,7 +24916,7 @@ button.cq-skiptx1.on {
   cursor: pointer;
   transition: var(--transition);
 }
-.od-chip:hover:not(:disabled) {
+.od-chip:hover:where(:not(:disabled)) {
   border-color: var(--accent);
   color: var(--text);
 }
