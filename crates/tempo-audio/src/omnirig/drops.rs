@@ -1159,6 +1159,50 @@ fn a_new_omnirig_that_has_not_read_the_split_keys_nothing_on_vfo_b() {
     assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000]);
 }
 
+/// A split on (`split_on`: alone, or with its transmit dial) sent while OmniRig's `Split` is unread
+/// or reads off; OmniRig's next reading is the off from before the split on reached the radio; then
+/// a split off and a key. What the asker heard to the split off, whether the radio is in split, and
+/// where the key went.
+fn split_on_then_a_stale_off(split_on: &str, unread: bool) -> (String, bool, Vec<u64>) {
+    let m = DropOmni::polled_every(50, 0);
+    let (b, _w) = m.backend();
+    std::thread::sleep(Duration::from_millis(100));
+    m.stop_polling(); // OmniRig's copy: split off, from before the split on
+    m.split_unread.store(unread, Ordering::Relaxed);
+    assert_eq!(reply(split_on, &b), OK, "scene");
+    assert!(m.radio().split, "scene: the split on reached the radio");
+    m.split_unread.store(false, Ordering::Relaxed); // its first reading: the stale off
+    let off = reply("S 0 VFOA", &b);
+    std::thread::sleep(Duration::from_millis(200));
+    let _ = reply("T 1", &b);
+    assert_eq!(reply("T 0", &b), OK, "an unkey always goes");
+    let split = m.radio().split;
+    let on = m.keyed_on.lock().unwrap().clone();
+    (off, split, on)
+}
+
+/// ⛔ A SPLIT ON SENT WHILE OMNIRIG HAS NOT READ THE SPLIT MAY STILL BE READ AS OFF FROM BEFORE IT.
+/// A new OmniRig.exe's first reading of the split can be one taken before the split on reached the
+/// radio, and OmniRig drops a split off against it. That split off is never answered yes with the
+/// radio left in split, so no key goes out on VFO B while the asker believes simplex. The same as
+/// when OmniRig read off at the split on (the control arms). Both ways a split on goes out: alone, and
+/// with its transmit dial (the pair the radio loop sends again after an OmniRig restart).
+#[test]
+fn a_split_on_sent_while_omnirig_has_not_read_the_split_keeps_a_stale_off_from_proving_a_split_off()
+{
+    for split_on in ["S 1 VFOB", "I 14205000"] {
+        for unread in [false, true] {
+            let (off, split, on) = split_on_then_a_stale_off(split_on, unread);
+            assert!(
+                !(off == OK && split),
+                "{split_on}, unread {unread}: the split off answered {off:?} with the radio in \
+                 split; keyed on {on:?}"
+            );
+            assert_ne!(off, OK, "{split_on}, unread {unread}: keyed on {on:?}");
+        }
+    }
+}
+
 /// ⛔ A RIG FILE THAT READS SPLIT ONLY AS A VFO PAIR PROVES NO SPLIT OFF: OmniRig sets its `Split`
 /// only from the `pmSplitOn`/`pmSplitOff` status flags, so with neither in the rig file its `Split`
 /// is never the radio's, whatever it answers. Split turned off at the radio keys nothing.

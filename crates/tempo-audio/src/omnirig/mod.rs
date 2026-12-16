@@ -756,6 +756,17 @@ impl<T: Copy + PartialEq> Written<T> {
     }
 }
 
+impl Written<bool> {
+    /// A split write of `on` was just sent; `read` is OmniRig's reading of the split right before
+    /// it, `None` while OmniRig has not read it ([`split_from_param`]). An unread split is no
+    /// reading, but OmniRig's first one may still be from before this write, and it can then only
+    /// show the other value: noted as if read so, a write of that value inside the window is held
+    /// ([`Self::may_drop`]), never dropped by OmniRig and answered as done.
+    fn note_split(slot: &mut Option<Self>, on: bool, read: Option<bool>) {
+        Self::note(slot, on, read.or(Some(!on)));
+    }
+}
+
 impl Written<u64> {
     /// The receive dial, given OmniRig's reading now: the reading, unless it is missing or is only
     /// a dial from before the last write. Handed to `SetSplitMode`, that one would take the radio
@@ -1317,7 +1328,7 @@ impl OmniBackend {
             let mut sent = locked(&self.sent);
             Written::note(&mut sent.a, rx_hz, a);
             Written::note(&mut sent.b, tx_hz, b);
-            Written::note(&mut sent.split, true, split);
+            Written::note_split(&mut sent.split, true, split);
         };
         match sent {
             Ok(went) => {
@@ -1387,7 +1398,7 @@ impl OmniBackend {
             Ok(read) => {
                 let lost = go.lost(true);
                 let mut sent = locked(&self.sent);
-                Written::note(&mut sent.split, on, read);
+                Written::note_split(&mut sent.split, on, read);
                 if on {
                     sent.tx_dial_unknown |= lost;
                 } else {
@@ -1408,7 +1419,7 @@ impl OmniBackend {
                 let went = locked(&went).take().filter(|_| lost);
                 if let Some(read) = went {
                     let mut sent = locked(&self.sent);
-                    Written::note(&mut sent.split, on, read);
+                    Written::note_split(&mut sent.split, on, read);
                     // ⛔ A split off still on its way ends no unknown split: OmniRig may yet fail it,
                     // and the radio stay in split on a VFO B nobody asked for, where a key from any
                     // program on the port would go out. Noted, it lets the radio loop's resend go
@@ -1544,9 +1555,13 @@ impl OmniBackend {
     /// * by a split OmniRig has not read ([`split_from_param`]), nor from a rig file whose status
     ///   flags never set OmniRig's `Split` (`pmSplitOn`/`pmSplitOff`: one that reads split only
     ///   as a VFO pair leaves it unread for good);
-    /// * when the last split write was a split off OmniRig already read off as it went out, and
-    ///   that was never answered yes (one answered yes has ended the unknown split): a reading of
-    ///   off is then the one it was sent against, however old;
+    /// * when the last split write noted was a split off OmniRig already read off as it went out,
+    ///   whether or not it was answered yes: a reading of off is then the one it was sent against,
+    ///   however old. The unknown split is then either that split off itself, still on its way
+    ///   (OmniRig may yet fail it), or a split on after it that OmniRig failed at once, which is
+    ///   never noted (it may have reached the radio all the same). Split turned off at the radio
+    ///   does not end it; a split off answered yes does, as SPLIT in Nexus or the radio loop's own
+    ///   resend sends one;
     /// * when a split write was noted while the split was being read (another program on the port):
     ///   the reading is judged against a record that no longer stands, and the next key judges
     ///   afresh.
