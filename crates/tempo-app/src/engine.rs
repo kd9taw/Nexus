@@ -34790,8 +34790,11 @@ contact yourself."
         ) {
             return Some(text.to_string());
         }
-        let bits = modes::wsjt77::message_bits(text)?.map(|b| b as i8);
-        let on_air = tempo_fast::unpack77(&bits)?.trim().to_string();
+        // ⛔ Read without the modem: Call CQ and the Tx rows hold the Engine lock here, which the
+        // radio loop needs to key and to unkey, and a decode holds the modem for its whole length.
+        // Waiting for it here held Stop TX and the next over until that decode ended.
+        let bits = modes::wsjt77::message_bits(text)?;
+        let on_air = modes::wsjt77::read_back(&bits)?.trim().to_string();
         if on_air.is_empty() {
             return None;
         }
@@ -92826,6 +92829,76 @@ mod decode_in_flight_tests {
             let mut e = ft8();
             setup(&mut e);
             let (held, _) = during_a_decode(&mut e, *act);
+            if held >= NO_WAIT {
+                waited.push(format!("{what}: {held:?}"));
+            }
+        }
+        assert!(
+            waited.is_empty(),
+            "held the Engine lock while a decode ran: {waited:#?}"
+        );
+    }
+
+    /// Call CQ, the Tx6 row and the Tx1-Tx4 rows read their message back as a receiver decodes it
+    /// before they queue it. That read took the modem, under the Engine lock, so a press made
+    /// while a decode ran held the radio loop (and Stop TX behind it) until the decode ended.
+    /// WSJT-X's decoder is another process: a Tx button there never waits for it. None waits here,
+    /// and each still does what it did: it is accepted, and queues the over it names.
+    #[test]
+    fn call_cq_and_the_tx_rows_never_wait_for_the_decode() {
+        type Step = fn(&mut Engine) -> Result<(), String>;
+        let rows: &[(&str, Step, &str)] = &[
+            (
+                "Call CQ with the Tx6 row's text",
+                |e| e.start_running_as_typed("CQ KD9TAW EN52"),
+                "CQ KD9TAW EN52",
+            ),
+            (
+                "Call CQ with a directed CQ in the Tx6 row",
+                |e| e.start_cq_as_typed("CQ DX KD9TAW EN52"),
+                "CQ DX KD9TAW EN52",
+            ),
+            (
+                "Tx 6 rewritten during a run",
+                |e| {
+                    e.start_cq(None)?;
+                    e.rewrite_cq("CQ POTA KD9TAW EN52")
+                },
+                "CQ POTA KD9TAW EN52",
+            ),
+            (
+                "Tx 1",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW EN52"),
+                "W9XYZ KD9TAW EN52",
+            ),
+            (
+                "Tx 2",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW -12"),
+                "W9XYZ KD9TAW -12",
+            ),
+            (
+                "Tx 3",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW R-12"),
+                "W9XYZ KD9TAW R-12",
+            ),
+            (
+                "Tx 4",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW RR73"),
+                "W9XYZ KD9TAW RR73",
+            ),
+        ];
+        let mut waited = Vec::new();
+        for (what, act, queued) in rows {
+            let mut e = ft8();
+            e.ingest_decodes_for_test(&[dec_snr("CQ W9XYZ EN61", -5)], 3);
+            let mut answer = Ok(());
+            let (held, _) = during_a_decode(&mut e, |e| answer = act(e));
+            assert_eq!(answer, Ok(()), "{what}: premise, the press is accepted");
+            let pending = match &e.mode {
+                Mode::Qso { station, .. } => station.pending.as_ref().map(Msg::to_text),
+                _ => None,
+            };
+            assert_eq!(pending.as_deref(), Some(*queued), "{what}: the over queued");
             if held >= NO_WAIT {
                 waited.push(format!("{what}: {held:?}"));
             }

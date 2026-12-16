@@ -41,11 +41,11 @@ fn wsjtx_number(contest: &str) -> u8 {
     }
 }
 
-/// The special operation number in the first Status datagram `listener` receives.
-fn status_special_op(listener: &std::net::UdpSocket) -> u8 {
+/// The special operation number in the first Status datagram `listener` receives from `server`.
+fn status_special_op(listener: &std::net::UdpSocket, server: &WsjtxServer) -> u8 {
     let mut buf = [0u8; 4096];
     loop {
-        let (n, _) = listener.recv_from(&mut buf).expect("a Status datagram");
+        let n = recv_sink(listener, server, &mut buf).expect("a Status datagram");
         let mut r = tempo_net::qds::QdsReader::new(&buf[..n]);
         let (_magic, _schema, kind) = (r.read_u32(), r.read_u32(), r.read_u32());
         if kind != Some(tempo_net::wsjtx::msg_type::STATUS) {
@@ -134,7 +134,7 @@ fn status_for(contest: Option<&str>, hound: bool) -> u8 {
             )
             .unwrap();
     }
-    status_special_op(&listener)
+    status_special_op(&listener, &server)
 }
 
 /// ⭐ Each running contest's Status carries WSJT-X's own number for it, with or without a Hound

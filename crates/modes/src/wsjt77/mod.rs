@@ -268,6 +268,26 @@ pub fn message_bits(msg: &str) -> Option<[u8; 77]> {
     pack::pack(&c_message(msg)?).ok().flatten()
 }
 
+/// The text a receiving station decodes from the 77 message bits `bits` (one bit a byte), exactly
+/// as `tempo_fast::unpack77` reads it, or `None` where it reads none.
+///
+/// Read without the modem wherever that text is a function of the bits ([`pack::read_back`]), so
+/// a caller holding a lock a transmitter needs (Call CQ and the Tx rows hold the Engine lock) never
+/// waits for a decode holding the modem; the vendored unpacker still runs on the frame once the
+/// modem is free, for the callsign tables it writes as it reads (`tempo_fast::unpack77_later`). A
+/// frame with a hashed call is printed from the table the decoder writes, so the vendored unpacker
+/// reads it, lock and all.
+pub fn read_back(bits: &[u8; 77]) -> Option<String> {
+    let vendored = bits.map(|b| b as i8);
+    match pack::read_back(bits) {
+        Ok(text) => {
+            tempo_fast::unpack77_later(&vendored);
+            text
+        }
+        Err(pack::Vendored) => tempo_fast::unpack77(&vendored),
+    }
+}
+
 fn refusal(msg37: &[u8; 37]) -> Option<Refusal> {
     if pack::reads_unassigned(msg37) {
         return Some(Refusal::NoFrame);

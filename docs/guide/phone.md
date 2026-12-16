@@ -148,7 +148,20 @@ just inside the tint's edge can still be locked. An Open licence class has no ti
 
 **Filter · DSP.** The filter's shape and width (**BW**, with **−** and **+** in 100 Hz
 steps), then the receive DSP your radio reports over CAT: NB, NR with its level, Auto
-notch, Manual notch, AGC. BW's buttons are greyed out while the radio reports a DATA
+notch, Manual notch, AGC. To type a width, click the number between **−** and **+**, type
+it in Hz (300 to 4000) and press Enter. You can also type kHz with a decimal point or a k:
+3.0 and 3k are both 3000 Hz. A plain whole number is always Hz, so 3 means 3 Hz and gives
+you the narrowest width, 300. Pressing Tab sends what you typed too, and so does clicking an
+empty spot beside the filter controls or another box you type in. Clicking a tab, a menu, a
+button, a spot or the scope drops what you typed, and so does Esc, so going to FT8 with a
+width half entered does not narrow the FT8 filter. A click anywhere else may drop it too, so
+press Enter to be sure. Nothing is sent while you type.
+The mouse wheel over the number changes it one step at a time. The manual notch's frequency
+can be typed the same way, in Hz only, from 300 to 3400. Many radios have a fixed list of widths and take the nearest one
+or the next one up, so a few seconds later the number shows the width your radio really
+took. If a press of **−** or **+** comes back to the same width, press again: each press
+then reaches further, until your radio moves. That can take up to five presses, and a press
+may pass over a width your radio has; type that width to get it. BW's buttons are greyed out while the radio reports a DATA
 mode (DATA pressed on the radio): that filter is the one FT8 uses, so Nexus does not change
 it. Turn DATA off on the radio to set a Phone filter width. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
 attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the

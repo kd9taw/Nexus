@@ -15229,6 +15229,8 @@ export const EN = {
   'phone.rxDsp.notchFreq.title':
     'Manual notch frequency — slide it onto the whistle you want gone. This is the notch you place yourself, not the automatic one.',
   'phone.rxDsp.notchFreq.aria': 'Manual notch frequency in hertz',
+  'phone.rxDsp.notchFreq.entry.open': 'Manual notch {{value}}, type a new frequency',
+  'phone.rxDsp.notchFreq.entry.title': 'Click to type a frequency in Hz. Enter sets it, Esc cancels.',
   'phone.rxDsp.agc.aria': 'AGC speed',
   'phone.rxDsp.agc.title': 'AGC time constant',
   // The five chips are words over stored tokens ('auto' / 'fast' / 'mid' / 'slow' /
@@ -16617,6 +16619,10 @@ export const EN = {
   'cockpit.header.more.title': 'Memories, the rotator, split and recording, folded behind this button so the header stays on one row',
   'cockpit.header.cat.ok.title': 'CAT link OK',
   'cockpit.header.cat.bad.title': 'No CAT link',
+  // The receive filter's width on Phone and CW, typed or wheeled. {{value}} is the number as drawn.
+  'cockpit.filterWidth.entry.aria': 'Filter width in hertz',
+  'cockpit.filterWidth.entry.open': 'Filter width {{value}}, type a new one',
+  'cockpit.filterWidth.entry.title': 'Click to type a width in Hz. Enter sets it, Esc cancels. The mouse wheel changes it one step at a time.',
   // The transmitter alarm the CAT status cannot keep (TxAlarmBanner): {{radio}} is the station's
   // name for the radio and {{time}} is UTC HH:MM:SS, both verbatim. The alarm's own words follow.
   // `queue` reads '1 of 3' while more wait behind the one shown.

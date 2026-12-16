@@ -12682,6 +12682,45 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(11px * var(--text-scale));
   color: var(--text);
 }
+/* A number that can be typed (HzEntry): the filter width, the notch. The button looks like the
+   number it is, and the box stands ON it, out of the flow, so opening it moves nothing beside it.
+   The button's ::after makes the host's whole cell the target. */
+.ph-filter-val,
+.ph-power-val {
+  position: relative;
+}
+.hz-entry-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: text;
+}
+.hz-entry-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.hz-entry-btn:hover:not(:disabled) {
+  color: var(--accent);
+}
+.hz-entry.editing .hz-entry-btn {
+  visibility: hidden;
+}
+.hz-entry-input {
+  position: absolute;
+  inset: -2px -3px;
+  width: calc(100% + 6px);
+  box-sizing: border-box;
+  padding: 0 1px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+}
 .ph-mode-mismatch,
 .cq-rigdiverge,
 .topbar-rig-mode {
@@ -12738,7 +12777,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    (`.op-btn:disabled`), no pointer, and no hover (BW's hover rule above skips it). */
 .ph-split-toggle:disabled,
 .ph-split-step:disabled,
-.ph-filter-step:disabled {
+.ph-filter-step:disabled,
+.hz-entry-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }

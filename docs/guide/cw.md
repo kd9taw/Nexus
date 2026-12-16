@@ -54,7 +54,19 @@ line on the scope.
 
 **Filter · DSP.** The filter's shape and width (**BW**, with **−** and **+** in 50 Hz
 steps), then the receive DSP your radio reports over CAT: NB, NR with its level, Auto
-notch, AGC. Only what the radio reports is offered. BW's buttons are greyed out on the
+notch, AGC. Only what the radio reports is offered. To type a width, click the number
+between **−** and **+**, type it in Hz (50 to 2000) and press Enter. Pressing Tab sends it
+too, and so does clicking an empty spot beside the filter controls or another box you type
+in. Clicking a tab, a menu, a button, a spot or the scope drops what you typed, and so does
+Esc, so going to FT8 with a width half entered does not narrow the FT8 filter. A click
+anywhere else may drop it too, so press Enter to be sure. The width here is always in Hz:
+1.5 does not mean 1.5 kHz, it gives you the narrowest width.
+Nothing is sent while you type. The mouse wheel over the number changes it one step at a
+time. Many radios have a fixed list of widths, so a few seconds later the number shows the
+width your radio really took. If a press of **−** or **+** comes back to the same width,
+press again: each press then reaches further, until your radio moves. That can take up to
+five presses, and a press may pass over a width your radio has; type that width to get it.
+BW's buttons are greyed out on the
 soundcard keyer: it runs the radio in a DATA mode, and that filter is the one FT8 uses, so
 Nexus does not change it. To set a CW filter width, pick the CAT keyer in the **Keyer**
 menu. They are greyed out too while the radio itself reports DATA; turn DATA off on the

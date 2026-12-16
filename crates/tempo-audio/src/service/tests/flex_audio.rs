@@ -348,6 +348,18 @@ impl FlexScene {
             .collect()
     }
 
+    /// The DAX transmit datagrams Nexus sent the radio, on this test's clock. A stranger's
+    /// datagram on the simulator's port is left out, and Nexus's audio from a socket it never
+    /// named fails the read ([`Simulator::dax_tx_in`]).
+    fn dax_tx(&self) -> Vec<(Instant, Vec<u8>)> {
+        let zero = self.sim.started();
+        self.sim
+            .dax_tx_in()
+            .into_iter()
+            .map(|(at, bytes)| (zero + at, bytes))
+            .collect()
+    }
+
     fn set_native_audio(&self, on: bool) {
         let mut e = self.engine.lock().unwrap();
         let mut s = e.settings().clone();
@@ -452,9 +464,7 @@ fn a_radio_already_on_dax_gets_the_transmit_stream_and_keys() {
     );
     let log = s.log();
     let count = |want: &str| log.iter().filter(|(_, e)| command(e, want)).count();
-    let dax_tx_audio = log
-        .iter()
-        .any(|(_, e)| matches!(e, SimEvent::UdpIn { bytes, .. } if bytes.len() > 1));
+    let dax_tx_audio = !s.dax_tx().is_empty();
     let writes = log
         .iter()
         .filter(|(_, e)| matches!(e, SimEvent::Command { text, .. } if text.starts_with("transmit set dax")))
@@ -832,9 +842,7 @@ fn the_voice_keyer_plays_while_the_radio_takes_dax() {
         "the message played"
     );
     run_until(&mut s, "no DAX transmit audio reached the radio", |s| {
-        s.log()
-            .iter()
-            .any(|(_, e)| matches!(e, SimEvent::UdpIn { bytes, .. } if bytes.len() > 1))
+        !s.dax_tx().is_empty()
     });
 }
 
@@ -1034,9 +1042,7 @@ fn aprs_and_sstv_key_while_the_radio_takes_dax() {
         .aprs_auto_ack("N0CALL", "W9XYZ", "001");
     run_until(&mut s, "the ack never keyed", |s| keys(s) == 2);
     run_until(&mut s, "no DAX transmit audio reached the radio", |s| {
-        s.log()
-            .iter()
-            .any(|(_, e)| matches!(e, SimEvent::UdpIn { bytes, .. } if bytes.len() > 1))
+        !s.dax_tx().is_empty()
     });
 
     {
@@ -2280,9 +2286,7 @@ fn over_outcome(s: &FlexScene, boundary: Instant, played: Option<Instant>) -> St
         .iter()
         .find(|(_, e)| command(e, "transmit set dax=0"))
         .is_some_and(|(t, _)| *t < boundary);
-    let dax_tx_audio = log
-        .iter()
-        .any(|(_, e)| matches!(e, SimEvent::UdpIn { bytes, .. } if bytes.len() > 1));
+    let dax_tx_audio = !s.dax_tx().is_empty();
     let (refused, tx_enabled) = refusal(s);
     let flex_audio = serde_json::to_value(s.engine.lock().unwrap().snapshot()).unwrap()["radio"]
         ["slotKeyRefused"]["flexAudio"]
@@ -2619,11 +2623,7 @@ fn route_gone_mid_over(over: OverOnDax, floor: bool, when: When) -> String {
         );
     }
     let log = s.log();
-    let dax: Vec<Instant> = log
-        .iter()
-        .filter(|(_, e)| matches!(e, SimEvent::UdpIn { bytes, .. } if bytes.len() > 1))
-        .map(|(t, _)| *t)
-        .collect();
+    let dax: Vec<Instant> = s.dax_tx().into_iter().map(|(t, _)| t).collect();
     let unkey = match unkeyed {
         Some((_, v)) if v >= deadline => "own end".to_string(),
         Some((tick, _)) => format!("tick+{}", tick - gone_tick),
@@ -3136,12 +3136,7 @@ fn flex_dax_tx_ft_timing_measurement() {
         for (i, &(name, native)) in configs.iter().enumerate() {
             let pre = 600.0 + 900.0 * rnd();
             let s = &mut scenes[i];
-            let packets_before = s
-                .sim
-                .log()
-                .iter()
-                .filter(|l| matches!(&l.event, SimEvent::UdpIn { bytes, .. } if bytes.len() > 1))
-                .count();
+            let packets_before = s.dax_tx().len();
             let plays = s.backend.played.lock().unwrap().len();
             let xmits_before = s
                 .sim
@@ -3170,17 +3165,13 @@ fn flex_dax_tx_ft_timing_measurement() {
                 .unwrap_or_else(|| panic!("{name} trial {trial}: no xmit 1 on the wire"));
             let play = s.backend.played.lock().unwrap()[plays];
             let audio = if native {
-                log.iter()
-                    .filter(|(_, e)| matches!(e, SimEvent::UdpIn { bytes, .. } if bytes.len() > 1))
-                    .nth(packets_before)
+                s.dax_tx()
+                    .get(packets_before)
                     .map(|(t, _)| *t)
                     .unwrap_or_else(|| panic!("{name} trial {trial}: no DAX TX packet"))
             } else {
                 // Control, every trial: the sound card route sends nothing over DAX.
-                let packets = log
-                    .iter()
-                    .filter(|(_, e)| matches!(e, SimEvent::UdpIn { bytes, .. } if bytes.len() > 1))
-                    .count();
+                let packets = s.dax_tx().len();
                 assert_eq!(
                     packets, 0,
                     "{name} trial {trial}: DAX TX on the sound card route"
@@ -4030,9 +4021,7 @@ fn radio_tuned(s: &FlexScene) -> bool {
 
 /// Whether DAX transmit audio reached the radio at or after `from`.
 fn dax_tx_audio_since(s: &FlexScene, from: Instant) -> bool {
-    s.log()
-        .iter()
-        .any(|(t, e)| *t >= from && matches!(e, SimEvent::UdpIn { bytes, .. } if bytes.len() > 1))
+    s.dax_tx().iter().any(|(t, _)| *t >= from)
 }
 
 /// ⭐ A NATIVE TUNE KEYS THE RADIO'S OWN CARRIER AND PLAYS NO TONE. With native audio on, Tune is
@@ -4727,13 +4716,7 @@ fn fresh_step(s: &mut FlexScene, now: f64) {
 /// whole, the same audio on both sides.
 fn dax_tx_audio(s: &FlexScene) -> Vec<f32> {
     let mut out = Vec::new();
-    for l in s.sim.log() {
-        let SimEvent::UdpIn { bytes, .. } = l.event else {
-            continue;
-        };
-        if bytes.len() <= 1 {
-            continue; // the registration datagram
-        }
+    for (_, bytes) in s.dax_tx() {
         let v = tempo_net::flexvita::parse_vita(&bytes).expect("a VITA-49 packet");
         let stereo = tempo_net::flex::streams::decode_dax_audio(v.packet_class.unwrap(), v.payload)
             .expect("whole float32 stereo frames");
