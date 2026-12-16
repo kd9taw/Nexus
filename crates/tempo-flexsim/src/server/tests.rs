@@ -1008,6 +1008,71 @@ fn client_udpport_sets_the_destination_and_client_datagrams_are_logged() {
         .any(|l| matches!(&l.event, Event::UdpIn { bytes, .. } if *bytes == dax))));
 }
 
+/// A client that named its port and was granted a DAX transmit stream, and one DAX TX packet
+/// under that stream.
+fn dax_tx_client(sim: &Simulator) -> (Client, UdpSocket, Vec<u8>) {
+    let (mut c, _) = Client::greeted(sim);
+    let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+    c.ask(&format!(
+        "client udpport {}",
+        udp.local_addr().unwrap().port()
+    ));
+    c.ask("stream create type=dax_tx");
+    let samples = [0.25f32; vita::DAX_FRAMES];
+    let dax = vita::packet(
+        vita::TYPE_IF_DATA,
+        0x8400_0000,
+        vita::class::AUDIO_F32_STEREO,
+        5,
+        &vita::audio_payload(vita::class::AUDIO_F32_STEREO, &samples),
+    );
+    (c, udp, dax)
+}
+
+/// Send `bytes` to the simulator from `from` and wait until it logged them.
+fn arrive(sim: &Simulator, from: &UdpSocket, bytes: &[u8]) {
+    from.send_to(bytes, sim.udp_addr()).unwrap();
+    assert!(sim.wait_for(WAIT, |log| log.iter().any(
+        |l| matches!(&l.event, Event::UdpIn { bytes: b, from: f } if b == bytes && *f == from.local_addr().unwrap())
+    )));
+}
+
+/// A stranger's datagram on the simulator's port (another socket that holds or held the number)
+/// is not a client's DAX transmit audio; the client's own packet is, and only it.
+#[test]
+fn dax_tx_in_counts_the_clients_audio_and_never_a_strangers() {
+    let sim = Simulator::start(Session::v4_gui_client(), Config::default()).unwrap();
+    let (_c, udp, dax) = dax_tx_client(&sim);
+    let stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
+    arrive(&sim, &stranger, &[0xAB, 0xCD]);
+    // A VITA packet too, under a stream this radio never granted.
+    let other = vita::packet(
+        vita::TYPE_IF_DATA,
+        0x8400_0001,
+        vita::class::AUDIO_F32_STEREO,
+        0,
+        &[],
+    );
+    arrive(&sim, &stranger, &other);
+    assert!(sim.dax_tx_in().is_empty(), "a stranger counted as audio");
+    arrive(&sim, &udp, &[0]); // the registration byte
+    arrive(&sim, &udp, &dax);
+    let got: Vec<Vec<u8>> = sim.dax_tx_in().into_iter().map(|(_, b)| b).collect();
+    assert_eq!(got, vec![dax]);
+}
+
+/// The client's audio leaking out of a socket it never named is not dropped as a stranger: a
+/// packet under its granted stream from any other port fails the read.
+#[test]
+#[should_panic(expected = "under the granted stream 0x84000000")]
+fn dax_tx_in_fails_on_the_clients_audio_from_another_socket() {
+    let sim = Simulator::start(Session::v4_gui_client(), Config::default()).unwrap();
+    let (_c, _udp, dax) = dax_tx_client(&sim);
+    let second = UdpSocket::bind("127.0.0.1:0").unwrap();
+    arrive(&sim, &second, &dax);
+    let _ = sim.dax_tx_in();
+}
+
 #[test]
 fn a_stream_starts_after_its_command_is_answered_and_stops_on_its_until() {
     const DAX: u32 = 0x0400_0001;

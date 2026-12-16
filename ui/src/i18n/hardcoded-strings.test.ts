@@ -843,6 +843,9 @@ const MIGRATED = [
   // t(…)`), which is evaluated on every render — a module constant would freeze the first
   // locale loaded, which is the same trap `RF_SPANS` documented in batch 20.
   'components/FrequencyReadout.tsx',
+  // The filter width and the notch, typed on their strips (#674), born migrated.
+  'components/HzEntry.tsx',
+  'components/FilterWidthEntry.tsx',
   'components/TuningStrip.tsx',
   'components/PhoneScope.tsx',
   // The CW and Phone scope head's RF / Audio / Both chip (2026-11-04), born migrated.

@@ -324,13 +324,25 @@ mod tests {
     /// The two ends of a TCP connection on loopback: this computer's under `switch`, and the
     /// station's.
     async fn pair(switch: &Arc<Switch>) -> (Gated<tokio::net::TcpStream>, tokio::net::TcpStream) {
+        let (here, there) = ends().await;
+        (Gated::new(here, Some(Arc::clone(switch))), there)
+    }
+
+    /// The two ends of a TCP connection on loopback: this computer's and the station's. The port is
+    /// one the system picked, and another test may still be dialling whoever held it before, so the
+    /// first caller is not always ours: anyone else is turned away.
+    async fn ends() -> (tokio::net::TcpStream, tokio::net::TcpStream) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let at = listener.local_addr().unwrap();
-        let (here, there) = tokio::join!(tokio::net::TcpStream::connect(at), listener.accept());
-        (
-            Gated::new(here.unwrap(), Some(Arc::clone(switch))),
-            there.unwrap().0,
-        )
+        let here = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let ours = here.local_addr().unwrap();
+        loop {
+            let (there, from) = listener.accept().await.unwrap();
+            if from == ours {
+                return (here, there);
+            }
+        }
     }
 
     /// What `socket` reads within `within`: nothing, if nothing came.
@@ -388,10 +400,8 @@ mod tests {
 
         // A link under no switch is the socket as it is.
         let (mut free, mut its_station) = {
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let at = listener.local_addr().unwrap();
-            let (here, there) = tokio::join!(tokio::net::TcpStream::connect(at), listener.accept());
-            (Gated::new(here.unwrap(), None), there.unwrap().0)
+            let (here, there) = ends().await;
+            (Gated::new(here, None), there)
         };
         assert_eq!(switch.set(Position::BlockLink), Ok(Position::BlockLink));
         free.write_all(b"free").await.unwrap();
