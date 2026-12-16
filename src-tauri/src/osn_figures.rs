@@ -45,12 +45,19 @@ fn shared() -> &'static Mutex<Figures> {
 /// follows no redirect (one comes back as the reply, a refusal), keeps no cookie and no copy of an
 /// answer, and asks for a compressed one.
 struct Http {
+    /// What a whole request may take, its reply included.
+    limit: Duration,
     client: OnceLock<Result<reqwest::blocking::Client, String>>,
 }
 
 impl Http {
     fn new() -> Self {
+        Self::within(Duration::from_secs(REQUEST_TIMEOUT_S))
+    }
+
+    fn within(limit: Duration) -> Self {
         Self {
+            limit,
             client: OnceLock::new(),
         }
     }
@@ -59,7 +66,7 @@ impl Http {
         self.client
             .get_or_init(|| {
                 reqwest::blocking::Client::builder()
-                    .timeout(Duration::from_secs(REQUEST_TIMEOUT_S))
+                    .timeout(self.limit)
                     .user_agent(user_agent())
                     .redirect(reqwest::redirect::Policy::none())
                     .gzip(true)

@@ -75975,7 +75975,7 @@ mod tests {
     /// The rest of the network's settings come from the backup as before, an earlier yes to the
     /// network included.
     #[test]
-    fn a_restored_backup_never_changes_the_band_figures_yes() {
+    fn a_restored_backup_never_gives_the_band_figures_yes() {
         use tempo_app::osn_figures::Gate;
         let settings = |figures: bool| {
             let mut s = tempo_app::settings::Settings {
@@ -76031,6 +76031,125 @@ mod tests {
                     assert_eq!(now.osn.watch_fields, Some(vec!["JO".into()]), "{case}");
                 }
             }
+        }
+    }
+
+    /// ⛔ A yes to the band figures ends when both of the network's switches are off, in a restored
+    /// backup as on the Settings page, and no order of backups after that brings it back: only this
+    /// station's own screen gives it again. CONTROL: while a switch stays on, the yes stays.
+    #[test]
+    fn no_order_of_restored_backups_brings_back_a_finished_band_figures_yes() {
+        use tempo_app::osn_figures::Gate;
+        let settings = |take_part: bool, show_scores: bool, consented: bool| {
+            let mut s = tempo_app::settings::Settings {
+                mycall: "Q0TEST".into(),
+                mygrid: "EN52".into(),
+                ..Default::default()
+            };
+            (s.osn.take_part, s.osn.show_scores) = (take_part, show_scores);
+            (s.osn.consented, s.osn.figures) = (consented, true);
+            s
+        };
+        // Every backup says yes to the figures itself; whether one leaves the network on.
+        let backups = [
+            ("both off", settings(false, false, true), true, false),
+            ("calls shared", settings(true, false, true), true, true),
+            ("scores shown", settings(false, true, true), true, true),
+            ("never agreed", settings(true, true, false), true, false),
+            ("before the consent, on", settings(true, true, true), false, true),
+            ("before the consent, off", settings(false, false, true), false, false),
+        ];
+        let restore = |engine: &super::SharedEngine, n: usize| {
+            let mut saved = serde_json::to_value(&backups[n].1).unwrap();
+            if !backups[n].2 {
+                assert!(saved["osn"].as_object_mut().unwrap().remove("consented").is_some());
+            }
+            let text = serde_json::json!({
+                "kind": "nexus-settings-backup", "schema": 1, "settings": saved,
+            });
+            let text = text.to_string();
+            let key = super::no_key_change;
+            super::restore_settings_bundle(engine, text, Default::default, |_| true, key)
+                .expect("restored");
+        };
+        let all = 0..backups.len();
+        let (mut kept, mut ended) = (0, 0);
+        for (a, b, c) in all
+            .clone()
+            .flat_map(|a| all.clone().map(move |b| (a, b)))
+            .flat_map(|(a, b)| all.clone().map(move |c| (a, b, c)))
+        {
+            let engine: super::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+                tempo_app::engine::Engine::with_settings(settings(true, false, true)),
+            ));
+            let mut yes = true;
+            for n in [a, b, c] {
+                restore(&engine, n);
+                yes &= backups[n].3;
+                let gate = match (backups[n].3, yes) {
+                    (false, _) => Gate::Off,
+                    (true, false) => Gate::NotInUse,
+                    (true, true) => Gate::On,
+                };
+                let case = [a, b, c].map(|n| backups[n].0);
+                let now = super::engine_lock(&engine).settings().clone();
+                assert_eq!(now.osn_figures(false), gate, "{case:?}, at {}", backups[n].0);
+                assert_eq!(now.osn.figures, yes, "{case:?}, at {}", backups[n].0);
+            }
+            *if yes { &mut kept } else { &mut ended } += 1;
+        }
+        assert_eq!((kept, ended), (27, 189), "CONTROL: both kinds were met");
+
+        // A station whose switches are both off, with a yes left over from before they were.
+        let engine: super::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+            tempo_app::engine::Engine::with_settings(settings(false, false, true)),
+        ));
+        restore(&engine, 1);
+        let now = super::engine_lock(&engine).settings().clone();
+        assert_eq!(now.osn_figures(false), Gate::NotInUse);
+    }
+
+    /// ⛔ "Stop using the band figures" pressed while a restore waits on the keychain's own prompt
+    /// stands: the restore goes by the station's answer as it is when it lands. CONTROL: not
+    /// pressed, the yes stays.
+    #[test]
+    fn a_stop_pressed_while_a_restore_waits_is_not_undone_by_it() {
+        for stopped in [true, false] {
+            let mut station = tempo_app::settings::Settings {
+                mycall: "Q0TEST".into(),
+                mygrid: "EN52".into(),
+                ..Default::default()
+            };
+            (station.osn.take_part, station.osn.consented) = (true, true);
+            station.osn.figures = true;
+            let mut backup = station.clone();
+            // An address this station had none for: the keychain is asked about it before the hold.
+            backup.cloudlog_url = "https://log.example.org".into();
+            let text = serde_json::json!({
+                "kind": "nexus-settings-backup", "schema": 1, "settings": backup,
+            });
+            let engine: super::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+                tempo_app::engine::Engine::with_settings(station),
+            ));
+            let mut asked = 0;
+            let prompt = |change: super::KeychainChange| {
+                if matches!(change, super::KeychainChange::Holds(_)) {
+                    asked += 1;
+                    if stopped {
+                        let mut eng = super::engine_lock(&engine);
+                        let mut now = eng.settings().clone();
+                        now.osn.figures = false;
+                        eng.apply_settings(now);
+                    }
+                }
+                Ok(false)
+            };
+            let text = text.to_string();
+            super::restore_settings_bundle(&engine, text, Default::default, |_| true, prompt)
+                .expect("restored");
+            assert!(asked > 0, "CONTROL: the restore waited");
+            let now = super::engine_lock(&engine).settings().clone();
+            assert_eq!(now.osn.figures, !stopped);
         }
     }
 

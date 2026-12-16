@@ -461,6 +461,54 @@ fn a_redirect_is_not_followed() {
     assert_eq!(view.phase, Phase::Current, "CONTROL");
 }
 
+/// A whole request ends in its one limit, from connecting to the last byte, however slowly the
+/// server sends: a byte at a time is no reply, and no more time. A refusal sent that slowly is still
+/// the refusal it is. CONTROL: a reply as slow, but short enough to be in by then, is read.
+#[test]
+fn a_request_ends_in_its_limit_however_slowly_the_server_sends() {
+    let limit = Duration::from_millis(1500);
+    let asked = |head: String, body: Vec<u8>, slow_head: bool| {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+            if !slow_head {
+                stream.write_all(head.as_bytes()).unwrap();
+            }
+            let head = if slow_head { head.as_bytes() } else { b"" };
+            // Ten seconds at the most, so a client with no limit is seen to have none.
+            for byte in head.iter().chain(&body).take(100) {
+                if stream.write_all(&[*byte]).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let started = Instant::now();
+        let reply = Http::within(limit).get(&url);
+        (reply, started.elapsed())
+    };
+    let head = |status: u16, more: &str, length: usize| {
+        format!("HTTP/1.1 {status} X\r\n{more}content-length: {length}\r\n\r\n")
+    };
+    let long = vec![b' '; 4000];
+    for slow_head in [false, true] {
+        let (reply, took) = asked(head(200, "", long.len()), long.clone(), slow_head);
+        assert!(reply.is_err(), "{slow_head}: half a reply is none");
+        assert!(took < limit * 2, "slow from the start {slow_head}: {took:?}");
+    }
+    let wait = "retry-after: 1800\r\n";
+    let (reply, took) = asked(head(503, wait, long.len()), long, false);
+    let reply = reply.expect("a refusal stands without its body");
+    assert_eq!((reply.status, reply.retry_after), (503, Some(1800)));
+    assert!(took < limit * 2, "{took:?}");
+    let (reply, _) = asked(head(200, "", 3), b"abc".to_vec(), false);
+    assert_eq!(reply.unwrap().body, "abc", "CONTROL");
+    assert_eq!(Http::new().limit, Duration::from_secs(REQUEST_TIMEOUT_S));
+}
+
 /// `Retry-After` reaches the rules from a 429 and a 503 alone, whatever the length of the refusal
 /// itself; a 503's own words reach the box.
 #[test]
