@@ -10877,6 +10877,7 @@ export const ZH: PartialCatalog = {
   "shell.lane.slotKeyRefused.splitOff": "Nexus 未在 {{time}} UTC 键控电台：Nexus 无法确认电台的 SPLIT 已关闭，因此没有发送任何内容，并已关闭 TX。请在电台上关闭 SPLIT，然后在 Nexus 中断开并重新连接电台（设置 ▸ 电台 ▸ Rig & CAT：把 Rig Model 设为 None 并保存，再重新选择你的电台并保存），然后再按 TX On（开启 TX）。",
   "shell.lane.slotKeyRefused.splitReadsOn": "Nexus 未在 {{time}} UTC 键控电台：异频操作设为伪异频（Fake It），它只用一个 VFO 发射，而电台报告其 SPLIT 处于开启状态，因此没有发送任何内容，并已关闭 TX。请在电台上关闭 SPLIT（或在设置中把异频操作改为电台），然后再按 TX On（开启 TX）。",
   "shell.lane.slotKeyRefused.splitRemembered": "Nexus 未在 {{time}} UTC 键控电台：异频操作设为伪异频（Fake It），它只用一个 VFO 发射，而上次读取时电台的 SPLIT 处于开启状态。Nexus 现在无法读取它，因此没有发送任何内容，并已关闭 TX。请在电台上关闭 SPLIT，然后检查 CAT 连接或按“测试 CAT”，再按 TX On（开启 TX）。",
+  "shell.lane.slotKeyRefused.splitUnread": "Nexus 未在 {{time}} UTC 键控电台：异频操作设为伪异频（Fake It），它只用一个 VFO 发射，而 OmniRig 尚未读取电台的异频状态，因此没有发送任何内容，并已关闭 TX。请稍候让 OmniRig 读取，然后再按 TX On（开启 TX）。",
   "shell.lane.pcMic.message": "电脑麦克风",
   "shell.lane.pcMic.detail": "{{time}} UTC：{{why}}",
   "shell.lane.pcMic.noDevice": "没有为该电台选择麦克风，因此没有发送任何内容。请在设置 ▸ 电台 ▸ 音频中选择一个。",

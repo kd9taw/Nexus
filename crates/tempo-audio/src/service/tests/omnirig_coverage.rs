@@ -393,6 +393,81 @@ fn a_tune_refused_while_omnirig_has_not_read_the_split_says_so() {
     assert!(line.contains("SPLIT is on"), "read on: {line:?}");
 }
 
+/// Split Operation Fake It on FT4 through the shim, OmniRig's split read on/off (`split`) or unread
+/// (`unread`) by a rig file that reads it: Call CQ at the start of a period, keyed by the next
+/// boundary (`at_boundary`) or at once in the period just begun. The refused key on screen, as the
+/// UI gets it, once TX has halted (`null` if it never did).
+fn fake_it_over(split: bool, unread: bool, at_boundary: bool) -> serde_json::Value {
+    use crate::omnirig::param::{PM_FREQA, PM_SPLITOFF, PM_SPLITON};
+    let mut s = OmniScene::new();
+    *s.mock.vfo_params.lock().unwrap() = Some(crate::omnirig::VfoParams {
+        vfo: None,
+        readable: Some(PM_FREQA | PM_SPLITON | PM_SPLITOFF),
+        writeable: None,
+    });
+    *s.mock.split.lock().unwrap() = split;
+    *s.mock.split_unread.lock().unwrap() = unread;
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut st = e.settings().clone();
+        st.license_class = tempo_app::settings::LicenseClass::Extra;
+        st.split_mode = tempo_app::settings::SplitMode::FakeIt;
+        e.apply_settings(st);
+        e.set_operating_mode("digital", false);
+        e.set_frequency(14.080, "20m", "USB");
+        e.set_tier(Tier::Ft4);
+    }
+    let period_ms = 7_500.0;
+    let until = Instant::now() + Duration::from_secs(10);
+    while now_unix_ms().rem_euclid(period_ms) > 300.0 && Instant::now() < until {
+        s.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let even_now = ((now_unix_ms() / period_ms).floor() as u64).is_multiple_of(2);
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.set_tx_even(even_now != at_boundary);
+        e.set_tx_enabled(true);
+        e.start_cq(None).expect("Call CQ");
+        if at_boundary {
+            let _ = e.take_immediate_tx();
+        }
+    }
+    let until = Instant::now() + Duration::from_secs(10);
+    while s.engine.lock().unwrap().tx_enabled() && Instant::now() < until {
+        s.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let radio = serde_json::to_value(s.engine.lock().unwrap().snapshot().radio).unwrap();
+    radio["slotKeyRefused"].clone()
+}
+
+/// An FT over Fake It refused while OmniRig has not read the split SAYS THAT on its banner, not
+/// that the radio's SPLIT is on, at a boundary and at once alike: the UI is told
+/// (`splitUnread`), as the Tune line is.
+#[test]
+fn an_ft_over_refused_while_omnirig_has_not_read_the_split_says_so() {
+    for at_boundary in [true, false] {
+        let refused = fake_it_over(false, true, at_boundary);
+        assert_eq!(
+            refused["splitReadsOn"], true,
+            "boundary {at_boundary}: {refused}"
+        );
+        assert_eq!(
+            refused["splitUnread"], true,
+            "boundary {at_boundary}: {refused}"
+        );
+    }
+}
+
+/// The control: a split OmniRig has read on keeps the banner that says to turn SPLIT off.
+#[test]
+fn an_ft_over_refused_for_a_split_omnirig_read_on_keeps_its_banner() {
+    let refused = fake_it_over(true, false, true);
+    assert_eq!(refused["splitReadsOn"], true, "{refused}");
+    assert_eq!(refused.get("splitUnread"), None, "{refused}");
+}
+
 /// A rig file that cannot read split never fills OmniRig's split, so it answers off as before
 /// and Fake It keys: nothing changes for those radios.
 #[test]
