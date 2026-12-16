@@ -998,7 +998,16 @@ impl RigBackend for OmniBackend {
                 *on_at = on.then(Instant::now);
                 Ok(())
             }
-            Ok(false) | Err(_) => Err(SetFault::Refused),
+            Ok(false) => Err(SetFault::Refused),
+            // A split on whose call failed may still have gone out (a COM call past its budget is
+            // answered no while OmniRig still runs it): a split off behind it is held as after one
+            // taken, until OmniRig has read it.
+            Err(_) => {
+                if on {
+                    *on_at = Some(Instant::now());
+                }
+                Err(SetFault::Refused)
+            }
         })
     }
 
