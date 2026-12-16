@@ -923,7 +923,10 @@ fn a_split_on_answered_no_after_it_went_out_is_never_undone_by_a_split_off_omnir
         assert_eq!(reply("T 0", &b), OK, "{first}: an unkey always goes");
         assert!(m.radio().split, "{first}: scene, the split went out");
         let on = m.keyed_on.lock().unwrap().clone();
-        assert!(on.is_empty(), "{first}: keyed on {on:?}, split off {off:?}");
+        assert!(
+            on.is_empty(),
+            "{first}: {key:?}, keyed on {on:?}, split off {off:?}"
+        );
         assert_ne!(off, OK, "{first}: a split off OmniRig drops is called done");
         // OmniRig reads the radio: the split off a settle sends is taken, and the key is simplex.
         m.poll_again(20);

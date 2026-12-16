@@ -1318,7 +1318,8 @@ impl OmniBackend {
                 // ⛔ ONE THAT WENT OUT AND IS STILL ON ITS WAY (its call ran past the budget) IS NOTED
                 // AS ONE ANSWERED YES IS, so a write after it that OmniRig would drop against its old
                 // reading (a split off) is held, not called done. One OmniRig failed is not.
-                if let Some(went) = locked(&went_out).take().filter(|_| lost) {
+                let went = locked(&went_out).take().filter(|_| lost);
+                if let Some(went) = went {
                     note(went);
                 }
                 self.split_refused(lost);
@@ -1384,7 +1385,8 @@ impl OmniBackend {
                 // ⛔ ONE THAT WENT OUT AND IS STILL ON ITS WAY (its call ran past the budget) IS NOTED
                 // AS ONE ANSWERED YES IS: OmniRig would drop the opposite write after it against a
                 // reading from before, and say it was done. One OmniRig failed is not.
-                if let Some(read) = locked(&went).take().filter(|_| lost) {
+                let went = locked(&went).take().filter(|_| lost);
+                if let Some(read) = went {
                     let mut sent = locked(&self.sent);
                     Written::note(&mut sent.split, on, read);
                     if !on {
