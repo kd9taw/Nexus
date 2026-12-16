@@ -72,13 +72,20 @@ pub(crate) fn graphics_card_in(base: &Path) -> bool {
         .is_some_and(|c| c.on)
 }
 
-/// Save the choice in `base`, for the next start.
+/// Save the choice in `base`, for the next start: through a per-process temp file and a rename, so
+/// a Nexus starting meanwhile reads the old choice or the new one, never half of either.
 pub(crate) fn write_graphics_card_in(base: &Path, on: bool) -> Result<(), String> {
     std::fs::create_dir_all(base)
         .map_err(|e| format!("Could not create {}: {e}", base.display()))?;
     let body = serde_json::to_string(&GraphicsCardChoice { on }).map_err(|e| e.to_string())?;
-    std::fs::write(base.join(GRAPHICS_CARD_FILE), body)
-        .map_err(|e| format!("Could not save the graphics card choice: {e}"))
+    let path = base.join(GRAPHICS_CARD_FILE);
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&tmp, body)
+        .and_then(|()| std::fs::rename(&tmp, &path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            format!("Could not save the graphics card choice: {e}")
+        })
 }
 
 /// The session type, from `XDG_SESSION_TYPE`, or from which display is offered where that is not
@@ -205,6 +212,12 @@ mod tests {
         assert!(graphics_card_in(&dir));
         write_graphics_card_in(&dir, false).unwrap();
         assert!(!graphics_card_in(&dir));
+        // Written through a temp file and a rename: the choice is all the folder holds.
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, [GRAPHICS_CARD_FILE]);
         // A file that cannot be read as the choice is off, never an error.
         std::fs::write(dir.join(GRAPHICS_CARD_FILE), "{not json").unwrap();
         assert!(!graphics_card_in(&dir));
@@ -247,6 +260,53 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    /// The text of `fn <name>` in lib.rs, up to the next item.
+    fn command(name: &str) -> &'static str {
+        let src = include_str!("lib.rs");
+        let at = src
+            .find(&format!("\nfn {name}("))
+            .unwrap_or_else(|| panic!("lib.rs has {name}"));
+        let body = &src[at..];
+        &body[..body.find("\n}\n").expect("the command ends")]
+    }
+
+    #[test]
+    fn the_commands_build_and_answer_on_every_platform() {
+        // This module is Linux-only, so each command has a body for elsewhere that does not
+        // reach it: off, and a save that refuses. Windows and macOS never offer the box.
+        for name in ["get_use_graphics_card", "set_use_graphics_card"] {
+            let body = command(name);
+            let (linux, rest) = body
+                .split_once("#[cfg(not(target_os = \"linux\"))]")
+                .unwrap_or_else(|| panic!("{name} has a body for Windows and macOS"));
+            assert!(
+                linux.contains("#[cfg(target_os = \"linux\")]") && linux.contains("render_log::"),
+                "{name}: the Linux body is the only one that reads the choice"
+            );
+            assert!(
+                !rest.contains("render_log::"),
+                "{name}: the other body cannot reach a Linux-only module"
+            );
+        }
+        let get = command("get_use_graphics_card");
+        assert!(get.contains("GraphicsCardInfo::OFF_LINUX"));
+        let set = command("set_use_graphics_card");
+        assert!(set.contains("Err(GRAPHICS_CARD_LINUX_ONLY.into())"));
+        // Registered on every platform alike, so the command table is the same everywhere.
+        let src = include_str!("lib.rs");
+        for name in ["get_use_graphics_card", "set_use_graphics_card"] {
+            let at = src
+                .find(&format!("\n        {name},\n"))
+                .unwrap_or_else(|| panic!("{name} is registered"));
+            let before = &src[..at];
+            let prev = &before[before.rfind('\n').unwrap()..];
+            assert!(
+                !prev.contains("cfg"),
+                "{name}'s registration is not cfg-gated"
+            );
+        }
     }
 
     #[test]

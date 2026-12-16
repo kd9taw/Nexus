@@ -4,7 +4,8 @@
 // crawls, a second or more per typed letter. Ticking this turns the graphics card's path back on.
 // Off unless ticked. The choice is a file the backend reads before the window exists
 // (`render_log::renderer_to_set`), so it applies at the next start and is saved on the click, with
-// no Save. The variable set where Nexus was started wins over it, and the box says so.
+// no Save. The variable set where Nexus was started decides that start; the box says so and stays
+// clickable, because it is saved for starts without the variable (a blank window is undone that way).
 import { useEffect, useState } from 'react'
 import { t } from '../i18n'
 import { getUseGraphicsCard, setUseGraphicsCard } from '../api'
@@ -41,7 +42,6 @@ export function SettingsGraphicsCard() {
         <input
           type="checkbox"
           checked={on}
-          disabled={operatorSet}
           onChange={(e) => choose(e.target.checked)}
           aria-label={t('settings.performance.graphicsCard.label')}
         />
