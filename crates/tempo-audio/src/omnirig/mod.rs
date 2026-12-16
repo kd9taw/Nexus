@@ -506,6 +506,22 @@ pub(crate) const NO_DIAL_COMMAND: &str =
     "OmniRig's rig file for this radio has no command to set the frequency of the VFO the radio \
      is on";
 
+/// ⛔ OMNIRIG'S `Split` AS READ: on for `PM_SPLITON`, off for `PM_SPLITOFF`, and anything else no
+/// answer, as [`OmniRigClient::mode`] answers `None` for `PM_UNKNOWN`. OmniRig sets `Split` only
+/// from a rig file's `pmSplitOn`/`pmSplitOff` status flags, so a newly started OmniRig.exe holds an
+/// unread one until the status command that carries it is answered. [`OmniBackend`]'s `s` answers
+/// that as on where the rig file reads split, so Split Operation Fake It does not key on VFO B.
+#[cfg(any(windows, test))]
+pub(crate) fn split_from_param(v: i32) -> Result<bool, OmniError> {
+    match v {
+        param::PM_SPLITON => Ok(true),
+        param::PM_SPLITOFF => Ok(false),
+        _ => Err(OmniError::Com(
+            "OmniRig has not read the radio's split yet".into(),
+        )),
+    }
+}
+
 /// **The COM boundary.** Everything Nexus asks of OmniRig, and nothing else.
 ///
 /// Implemented once for real by [`com::OmniRigCom`] (`#[cfg(windows)]`) and once by a mock
@@ -877,8 +893,20 @@ impl RigBackend for OmniBackend {
         self.link.call(|c| c.ptt()).unwrap_or(false)
     }
 
+    /// ⛔ A SPLIT OMNIRIG HAS NOT READ ANSWERS ON where the rig file reads split (or will not say),
+    /// so Split Operation Fake It refuses to key, and asks again, until OmniRig reads it: answered
+    /// off, a radio still in split keyed on VFO B. A rig file that never reads split answers off.
     fn split(&self) -> bool {
-        self.link.call(|c| c.split()).unwrap_or(false)
+        use param::{PM_SPLITOFF, PM_SPLITON};
+        self.link
+            .call(|c| {
+                Ok(c.split().unwrap_or_else(|_| {
+                    c.vfo_params()
+                        .and_then(|p| p.readable)
+                        .is_none_or(|r| r & (PM_SPLITON | PM_SPLITOFF) != 0)
+                }))
+            })
+            .unwrap_or(false)
     }
 
     fn set_freq(&self, hz: u64) -> bool {
@@ -1428,6 +1456,8 @@ pub(crate) mod tests {
         pub mode: StdMutex<Option<OmniMode>>,
         pub ptt: StdMutex<bool>,
         pub split: StdMutex<bool>,
+        /// OmniRig has not read the radio's split yet: `Split` holds `PM_UNKNOWN`, whatever `split` is.
+        pub split_unread: StdMutex<bool>,
         /// What `vfo_params` answers; `None` = a client without the VFO properties.
         pub vfo_params: StdMutex<Option<VfoParams>>,
         /// What `rig_type` answers: OmniRig's `RigType`, the rig file in use; `None` = unread.
@@ -1445,6 +1475,7 @@ pub(crate) mod tests {
                 mode: StdMutex::new(Some(OmniMode::SsbU)),
                 ptt: StdMutex::new(false),
                 split: StdMutex::new(false),
+                split_unread: StdMutex::new(false),
                 vfo_params: StdMutex::new(None),
                 rig_type: StdMutex::new(None),
                 calls: StdMutex::new(Vec::new()),
@@ -1484,6 +1515,9 @@ pub(crate) mod tests {
             Ok(())
         }
         fn split(&self) -> Result<bool, OmniError> {
+            if *self.split_unread.lock().unwrap() {
+                return split_from_param(param::PM_UNKNOWN);
+            }
             Ok(*self.split.lock().unwrap())
         }
         fn vfo_params(&self) -> Option<VfoParams> {
@@ -1627,6 +1661,50 @@ pub(crate) mod tests {
         assert_eq!(reply("S 1 VFOB", &b), "RPRT 0\n");
         assert!(*mock.split.lock().unwrap());
         assert_eq!(reply("s", &b), "1\nVFOA\n");
+    }
+
+    /// ⛔ AN UNREAD SPLIT ANSWERS ON where the rig file reads split, so Split Operation Fake It
+    /// refuses rather than keying a radio that may be in split on VFO B. A freshly started
+    /// OmniRig.exe holds `PM_UNKNOWN` until the status command that carries the split is answered.
+    /// A rig file that never reads split answers off, as before; so does one read off.
+    #[test]
+    fn an_unread_split_answers_on_where_the_rig_file_reads_split() {
+        let mock = Arc::new(MockOmni::online());
+        let (b, _w) = backend_over(mock.clone());
+        let readable = |r: i32| {
+            Some(VfoParams {
+                vfo: None,
+                readable: Some(r),
+                writeable: None,
+            })
+        };
+        *mock.split.lock().unwrap() = false;
+        *mock.split_unread.lock().unwrap() = true;
+        for r in [param::PM_SPLITON, param::PM_SPLITOFF] {
+            *mock.vfo_params.lock().unwrap() = readable(param::PM_FREQA | r);
+            assert_eq!(
+                reply("s", &b),
+                "1\nVFOA\n",
+                "unread, the rig file reads {r:#x}"
+            );
+        }
+        *mock.vfo_params.lock().unwrap() = None;
+        assert_eq!(
+            reply("s", &b),
+            "1\nVFOA\n",
+            "unread, ReadableParams will not read"
+        );
+        // A rig file that cannot read split: OmniRig never fills it, so it stays as before.
+        *mock.vfo_params.lock().unwrap() = readable(param::PM_FREQA | param::PM_VFOAB);
+        assert_eq!(
+            reply("s", &b),
+            "0\nVFOA\n",
+            "a rig file without split status"
+        );
+        // Read off: off.
+        *mock.vfo_params.lock().unwrap() = readable(param::PM_SPLITON | param::PM_SPLITOFF);
+        *mock.split_unread.lock().unwrap() = false;
+        assert_eq!(reply("s", &b), "0\nVFOA\n", "read off");
     }
 
     /// Every rigctld mode word Nexus commands survives the trip to OmniRig and back, and an
