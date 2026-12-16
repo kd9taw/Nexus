@@ -494,10 +494,18 @@ fn ptt_line(s: &Scene) -> Option<String> {
     s.engine.lock().unwrap().snapshot().radio.audio_error
 }
 
+/// The PTT line for a split the screen shows off and the radio may still have: it says so, and never
+/// tells the operator to turn off a SPLIT the button already shows off.
+fn left_on_line(line: &str) -> bool {
+    line.contains("may still be in split")
+        && line.contains("press SPLIT to set it again")
+        && !line.contains("turn SPLIT off")
+}
+
 /// ⭐ A SPLIT THE RADIO LOOP GAVE UP ON, THOUGH IT WENT OUT: OmniRig answered no after sending it (its
 /// call ran past the budget), or answered past the loop's 2.5 s. The screen shows simplex and the radio
 /// may transmit on VFO B. Nothing is keyed, by PTT or by a tune, and the PTT line says it is the split,
-/// never "check your PTT method". Split off ends it.
+/// never "check your PTT method", nor "turn SPLIT off" with the button already off. Split off ends it.
 #[test]
 fn a_split_the_loop_gave_up_on_keys_nothing_and_says_it_is_the_split() {
     for case in [
@@ -534,10 +542,7 @@ fn a_split_the_loop_gave_up_on_keys_nothing_and_says_it_is_the_split() {
         run(&mut s, 300);
         assert!(s.mock.keyed_on.lock().unwrap().is_empty(), "{case}: keyed");
         let line = ptt_line(&s).unwrap_or_default();
-        assert!(
-            line.contains("OmniRig did not take the split transmit frequency"),
-            "{case}: {line:?}"
-        );
+        assert!(left_on_line(&line), "{case}: {line:?}");
         ptt(&mut s, false);
         run(&mut s, 100);
         // A tune carrier, through the loop's other key path: the same refusal and the same line.
@@ -553,10 +558,7 @@ fn a_split_the_loop_gave_up_on_keys_nothing_and_says_it_is_the_split() {
             "{case}: tune keyed"
         );
         let line = ptt_line(&s).unwrap_or_default();
-        assert!(
-            line.contains("OmniRig did not take the split transmit frequency"),
-            "{case}: tune: {line:?}"
-        );
+        assert!(left_on_line(&line), "{case}: tune: {line:?}");
         s.engine.lock().unwrap().set_tune(false);
         run(&mut s, 100);
         ask(&s, None);
@@ -601,4 +603,33 @@ fn a_split_off_the_loop_gave_up_on_settles_by_itself() {
     });
     assert_eq!(*s.mock.keyed_on.lock().unwrap(), [14_200_000]);
     assert!(!s.mock.radio().split);
+}
+
+/// ⭐ SPLIT ON, THEN OFF AGAIN, INSIDE ONE OMNIRIG POLL, WHILE OMNIRIG IS SLOW OVER THE SPLIT ON (its
+/// call runs past the budget after the write went out). The screen shows simplex; OmniRig would drop the
+/// split off against its reading, which still shows split off, and say it was done, leaving the radio
+/// to key VFO B on 40 m while the licence gate judged 14.200. The key goes out on the screen's dial, or
+/// not at all.
+#[test]
+fn split_on_and_off_inside_one_poll_while_omnirig_is_slow_keys_where_the_screen_says() {
+    let mut s = scene("phone", 50);
+    s.mock.stop_polling(); // OmniRig reads split off and no more: one poll
+    *s.mock.slow_write.lock().unwrap() = Duration::from_millis(1_700);
+    ask(&s, Some(14.205));
+    s.step();
+    ask(&s, None);
+    s.step();
+    run(&mut s, 300);
+    assert_eq!(shown(&s), (None, None), "scene: simplex on screen");
+    assert!(s.mock.radio().split, "scene: the split on went out");
+    ptt(&mut s, true);
+    run(&mut s, 400);
+    let keyed = s.mock.keyed_on.lock().unwrap().clone();
+    ptt(&mut s, false);
+    run(&mut s, 100);
+    assert!(
+        keyed.iter().all(|&hz| hz == 14_200_000),
+        "keyed off the screen: {keyed:?}, radio {:?}",
+        s.mock.radio()
+    );
 }

@@ -94,8 +94,14 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// Turn a windows-rs error into an [`OmniError`], keeping the HRESULT — support asks for it.
+/// One that means OmniRig.exe has gone is [`OmniError::ServerGone`] ([`super::server_gone`]).
 fn com_err(what: &str, e: &windows::core::Error) -> OmniError {
-    OmniError::Com(format!("{what}: {} (0x{:08X})", e.message(), e.code().0))
+    let text = format!("{what}: {} (0x{:08X})", e.message(), e.code().0);
+    if super::server_gone(e.code().0 as u32) {
+        OmniError::ServerGone(text)
+    } else {
+        OmniError::Com(text)
+    }
 }
 
 /// `HRESULT_FROM_WIN32(ERROR_ELEVATION_REQUIRED)` — 0x800702E4. Written out as the literal

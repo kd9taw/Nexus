@@ -5169,6 +5169,15 @@ const PTT_OMNIRIG_SPLIT: (AudioErrorKind, &str) = (
     "Not keyed: OmniRig did not take the split transmit frequency, so the radio may be on another \
      one — try again in a moment, or turn SPLIT off.",
 );
+/// [`PTT_OMNIRIG_SPLIT`] when the screen shows no split (`RadioLoop::omnirig_split_line`): a split
+/// change OmniRig answered too late for the loop, which then shows simplex while the radio may still
+/// be in split. SPLIT already shows off there, so turning it off is no advice.
+const PTT_OMNIRIG_SPLIT_LEFT_ON: (AudioErrorKind, &str) = (
+    AudioErrorKind::Ptt,
+    "Not keyed: OmniRig was too slow to answer a split change, so the radio may still be in split on \
+     a transmit frequency Nexus does not know — press SPLIT to set it again, or turn split off at \
+     the radio.",
+);
 
 /// The PTT line for a key that is not a slot over, refused because Split Operation could not put
 /// the radio's TX VFO back on the dial first (`RadioLoop::split_ready_for_a_non_slot_key`).
@@ -8721,7 +8730,8 @@ impl RadioLoop {
             return;
         }
         if failed && self.omnirig_split_unknown() {
-            self.report_ptt_as(engine, Some(PTT_OMNIRIG_SPLIT));
+            let line = self.omnirig_split_line(engine);
+            self.report_ptt_as(engine, Some(line));
             return;
         }
         self.report_ptt_as(
@@ -8741,6 +8751,17 @@ impl RadioLoop {
             .as_ref()
             .and_then(CatDaemon::omni)
             .is_some_and(crate::omnirig::OmniDaemon::split_unknown)
+    }
+
+    /// The PTT line for a key refused for [`Self::omnirig_split_unknown`]: [`PTT_OMNIRIG_SPLIT`] while
+    /// a split stands on screen (the SPLIT badge, or Rig split's VFO B held for FT), else
+    /// [`PTT_OMNIRIG_SPLIT_LEFT_ON`].
+    fn omnirig_split_line(&self, engine: &Mutex<Engine>) -> (AudioErrorKind, &'static str) {
+        if self.audio_rig_split || engine_lock(engine).split_tx_mhz().is_some() {
+            PTT_OMNIRIG_SPLIT
+        } else {
+            PTT_OMNIRIG_SPLIT_LEFT_ON
+        }
     }
 
     /// [`Self::report_ptt`] for what came of a key: a key with no answer in time
@@ -18597,7 +18618,8 @@ impl RadioLoop {
                     if split_ready.is_err() {
                         // Its own line, said where it was refused.
                     } else if ptt_failed && self.omnirig_split_unknown() {
-                        self.report_ptt_as(engine, Some(PTT_OMNIRIG_SPLIT));
+                        let line = self.omnirig_split_line(engine);
+                        self.report_ptt_as(engine, Some(line));
                     } else if keyed.as_ref().is_err_and(crate::rig::no_answer_in_time) {
                         self.report_ptt_as(engine, Some(PTT_UNCONFIRMED));
                     } else if let (Err(e), None) = (&keyed, &mic_not_back) {

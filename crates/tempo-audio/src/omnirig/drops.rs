@@ -28,6 +28,8 @@ pub struct DropOmni {
     /// OmniRig.exe has gone: the object answers every call with an error, as COM does once its
     /// server process is no more.
     pub gone: AtomicBool,
+    /// OmniRig.exe is running but turns calls away, as COM does while its server is busy.
+    pub busy: AtomicBool,
     /// What reached the radio, in order.
     pub radio_log: Mutex<Vec<String>>,
     /// Where the radio transmitted at each key.
@@ -60,6 +62,7 @@ impl DropOmni {
             freq_follows_tx: AtomicBool::new(false),
             offline: AtomicBool::new(false),
             gone: AtomicBool::new(false),
+            busy: AtomicBool::new(false),
             radio_log: Mutex::default(),
             keyed_on: Mutex::default(),
             slow_params: Mutex::default(),
@@ -130,7 +133,14 @@ impl DropOmni {
 impl OmniRigClient for Arc<DropOmni> {
     fn status(&self) -> Result<(OmniStatus, String), OmniError> {
         if self.gone.load(Ordering::Relaxed) {
-            return Err(OmniError::Com("the RPC server is unavailable".into()));
+            return Err(OmniError::ServerGone(
+                "the RPC server is unavailable (0x800706BA)".into(),
+            ));
+        }
+        if self.busy.load(Ordering::Relaxed) {
+            return Err(OmniError::Com(
+                "the call was rejected by the callee (0x80010001)".into(),
+            ));
         }
         let st = if self.offline.load(Ordering::Relaxed) {
             OmniStatus::NotResponding
@@ -891,4 +901,141 @@ fn a_split_write_answered_just_short_of_the_loops_deadline_counts_as_late() {
         went_out(Duration::from_millis(100)).lost(false),
         "answered no"
     );
+}
+
+/// ⭐ A SPLIT ON THAT WENT OUT AND WAS ANSWERED NO (its call ran past the budget), THEN A SPLIT OFF
+/// INSIDE ONE OMNIRIG POLL: OmniRig still reads split off, so it would drop the split off and say it was
+/// done, and the radio would key VFO B on another band while every asker believes simplex. The split
+/// off is not called done and nothing keys until OmniRig has read the radio; then the split off is
+/// taken and the key goes out on the receive dial. The same for the split TX dial sent alone (`I`, as
+/// an FT over sends it), whose `SetSplitMode` turns split on.
+#[test]
+fn a_split_on_answered_no_after_it_went_out_is_never_undone_by_a_split_off_omnirig_drops() {
+    for first in ["S 1 VFOB", "I 14205000"] {
+        let m = DropOmni::polled_every(50, 0);
+        let (b, _w) = m.backend();
+        std::thread::sleep(Duration::from_millis(100));
+        m.stop_polling(); // OmniRig reads split off and no more: one poll
+        *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(200);
+        assert_ne!(reply(first, &b), OK, "{first}: scene, answered no");
+        let off = reply("S 0 VFOA", &b);
+        let key = reply("T 1", &b);
+        assert_eq!(reply("T 0", &b), OK, "{first}: an unkey always goes");
+        assert!(m.radio().split, "{first}: scene, the split went out");
+        let on = m.keyed_on.lock().unwrap().clone();
+        assert!(on.is_empty(), "{first}: keyed on {on:?}, split off {off:?}");
+        assert_ne!(off, OK, "{first}: a split off OmniRig drops is called done");
+        // OmniRig reads the radio: the split off a settle sends is taken, and the key is simplex.
+        m.poll_again(20);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(reply("S 0 VFOA", &b), OK, "{first}");
+        assert!(!m.radio().split, "{first}");
+        assert_eq!(reply("T 1", &b), OK, "{first}");
+        assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000], "{first}");
+        assert_eq!(reply("T 0", &b), OK);
+    }
+}
+
+/// ⭐ A SPLIT OFF THAT WENT OUT AND WAS ANSWERED NO ENDS A SPLIT WHOSE TRANSMIT DIAL WAS UNKNOWN: with
+/// split off, VFO B does not transmit, so a simplex radio is never refused for it. The split on before
+/// it was answered no after going out, or yes too late; either way the radio was in split when the
+/// split off went out. It used to be refused until a split write was taken again, and every one of
+/// those was held behind the split on noted before it, for up to half a minute.
+#[test]
+fn a_split_off_that_went_out_unanswered_ends_an_unknown_split() {
+    for first in ["answered no", "answered yes too late"] {
+        let m = DropOmni::polled_every(50, 0);
+        let (b, _w) = m.backend();
+        if first == "answered no" {
+            std::thread::sleep(Duration::from_millis(100));
+            *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(200);
+            assert_ne!(reply("S 1 VFOB", &b), OK, "scene");
+        } else {
+            assert!(press(&b, 14_205_000));
+            std::thread::sleep(Duration::from_millis(150));
+            m.stop_polling(); // OmniRig reads split on and no more
+            assert_eq!(reply("S 0 VFOA", &b), OK);
+            // Split on, held behind that reading, let go at 1.9 s and slow over the write.
+            *m.slow_write.lock().unwrap() = Duration::from_millis(700);
+            let poll = {
+                let m = m.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1_900));
+                    m.poll_again(20);
+                })
+            };
+            let asked = Instant::now();
+            assert_eq!(reply("S 1 VFOB", &b), OK, "scene");
+            assert!(asked.elapsed() >= ANSWER_BY, "scene: late");
+            poll.join().unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(m.radio().split, "{first}: scene, split on at the radio");
+        assert!(locked(&b.sent).tx_dial_unknown, "{first}: scene, marked");
+        *m.slow_write.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(200);
+        assert_ne!(reply("S 0 VFOA", &b), OK, "{first}: scene, answered no");
+        let key = reply("T 1", &b);
+        assert_eq!(reply("T 0", &b), OK);
+        assert!(!m.radio().split, "{first}: scene, the split off went out");
+        assert_eq!(key, OK, "{first}: a simplex radio refused");
+        assert_eq!(*m.keyed_on.lock().unwrap(), [14_074_000], "{first}");
+    }
+}
+
+/// ⭐ ONLY OMNIRIG.EXE ENDING FORGETS ITS COPY. A COM failure with the server still running (it turned
+/// a call away while busy) says nothing about what it has polled, so a reconnect after it keeps what
+/// was sent: +5 read, +10 sent, one failed status read, a new connection, then +5 again as an FT over
+/// sends it (`I` alone, then `S 1`) is held for the reading, and no key goes out on +10. A server that
+/// has gone still makes the next connection start afresh
+/// (`an_omnirig_restart_forgets_what_the_old_one_was_sent`).
+#[test]
+fn a_com_failure_with_omnirig_still_running_keeps_what_it_may_drop() {
+    let start = |m: &Arc<DropOmni>, mem: &Arc<Mutex<Sent>>| {
+        let client = m.clone();
+        OmniDaemon::start_remembering(
+            Box::new(move || Ok(Box::new(client) as Box<dyn OmniRigClient>)),
+            RigSlot::Rig1,
+            0,
+            mem.clone(),
+        )
+        .unwrap()
+    };
+    let mem: Arc<Mutex<Sent>> = Arc::default();
+    let m = DropOmni::polled_every(500, 60);
+    {
+        let d = start(&m, &mem);
+        assert!(press(&d.backend, 14_205_000));
+        std::thread::sleep(Duration::from_millis(700));
+        m.stop_polling(); // OmniRig reads +5 and no more
+        assert!(press(&d.backend, 14_210_000));
+        m.busy.store(true, Ordering::Relaxed);
+        assert_eq!(
+            reply("f", d.backend.as_ref()),
+            "0\n",
+            "scene: a failed read"
+        );
+        m.busy.store(false, Ordering::Relaxed);
+    }
+    let d = start(&m, &mem);
+    let dial = reply("I 14205000", d.backend.as_ref());
+    let on = reply("S 1 VFOB", d.backend.as_ref());
+    let _ = reply("T 1", d.backend.as_ref());
+    let keyed = m.keyed_on.lock().unwrap().clone();
+    assert!(
+        keyed.iter().all(|&hz| hz == 14_205_000),
+        "answered {dial:?} {on:?} for 14205000, keyed on {keyed:?}"
+    );
+}
+
+/// The COM errors that mean OmniRig.exe itself has gone, and only those, forget OmniRig's copy: the
+/// RPC server is unavailable, the object disconnected from its clients, or no longer connected.
+/// A call turned away while the server is busy, or any other failure, does not.
+#[test]
+fn only_the_errors_of_a_server_that_has_gone_say_omnirig_ended() {
+    for code in [0x8007_06BA, 0x8001_0108, 0x8004_01FD] {
+        assert!(server_gone(code), "{code:08X}");
+    }
+    for code in [0x8001_0001, 0x8001_010A, 0x8000_4005, 0x8002_0009, 0] {
+        assert!(!server_gone(code), "{code:08X}");
+    }
 }

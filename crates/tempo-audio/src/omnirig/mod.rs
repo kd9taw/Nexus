@@ -231,6 +231,9 @@ pub enum OmniError {
     NeedsElevation,
     /// A COM call failed, or answered something we cannot read.
     Com(String),
+    /// A COM call failed because OmniRig.exe itself has gone (the RPC server unavailable, or the
+    /// object disconnected): its polled copy of the radio went with it.
+    ServerGone(String),
     /// OmniRig can carry the call but the rig file cannot do it: a dial write with no command for
     /// the VFO the radio is on (#161). The sentence is shown as it is.
     RigFileCannot(String),
@@ -273,13 +276,25 @@ impl std::fmt::Display for OmniError {
                  station application permanently elevated to work around a flag that should \
                  not be set."
             ),
-            OmniError::Com(s) => write!(f, "OmniRig COM call failed: {s}"),
+            OmniError::Com(s) | OmniError::ServerGone(s) => {
+                write!(f, "OmniRig COM call failed: {s}")
+            }
             OmniError::RigFileCannot(s) => write!(f, "{s}"),
         }
     }
 }
 
 impl std::error::Error for OmniError {}
+
+/// Whether a COM call's HRESULT means OmniRig's server process has gone, and with it its polled copy
+/// of the radio: the RPC server is unavailable (`RPC_S_SERVER_UNAVAILABLE`, 0x800706BA), the object
+/// was disconnected from its clients (`RPC_E_DISCONNECTED`, 0x80010108), or is no longer connected
+/// (`CO_E_OBJNOTCONNECTED`, 0x800401FD). Anything else, a call turned away while the server is busy
+/// among them, may come from a server still running, which keeps its copy.
+#[cfg(any(windows, test))]
+pub(crate) fn server_gone(hresult: u32) -> bool {
+    matches!(hresult, 0x8007_06BA | 0x8001_0108 | 0x8004_01FD)
+}
 
 impl From<OmniError> for std::io::Error {
     fn from(e: OmniError) -> Self {
@@ -751,14 +766,16 @@ struct Sent {
     pair_at: Option<Instant>,
     /// ⛔ A split write was refused with split still on at the radio, so VFO B may be anywhere and
     /// whoever asked believes the split was not set; or a split on went out and was answered no, or
-    /// too late for the asker to be sure of ([`Go::lost`]). No key until a pair or a split off is
-    /// taken, or OmniRig reads the radio on the pair asked for again ([`OmniBackend::write_split_dial`]).
+    /// too late for the asker to be sure of ([`Go::lost`]). No key until a pair is taken, a split off
+    /// goes out (answered or not), or OmniRig reads the radio on the pair asked for again
+    /// ([`OmniBackend::write_split_dial`]).
     tx_dial_unknown: bool,
     /// OmniRig had the radio off line: its readings are from before that.
     was_offline: bool,
-    /// OmniRig's server failed the last status read itself, as COM does once OmniRig.exe has ended
-    /// ([`OmniBackend::status`]). Its polled copy, which the readings here are kept against, went
-    /// with it, so the next connection starts without them ([`Sent::server_restarted`]).
+    /// OmniRig's server failed a status read with an error that says OmniRig.exe has ended
+    /// ([`OmniBackend::status`], [`OmniError::ServerGone`]), and no status read has been answered
+    /// since. Its polled copy, which the readings here are kept against, went with it, so the next
+    /// connection starts without them ([`Sent::server_restarted`]).
     server_lost: bool,
 }
 
@@ -1242,9 +1259,11 @@ impl OmniBackend {
     /// ([`Written::may_drop`]), which would leave the radio keying another frequency than the one
     /// Nexus was told it has.
     fn send_split_pair(&self, tx_hz: u64, go: &Go) -> Result<(), SetFault> {
+        let went_out = Arc::new(Mutex::new(None));
         let sent = self.send_when_kept(go.by(), |sent| {
             let over = self.over_dials();
             let go = go.clone();
+            let went_out = went_out.clone();
             self.link.call(move |c| {
                 let params = c.vfo_params();
                 split_rig_file(params)?;
@@ -1268,18 +1287,24 @@ impl OmniBackend {
                 {
                     return Ok(None);
                 }
+                *locked(&went_out) = Some((rx_hz, a, b, split));
                 go.send()?;
-                c.set_split_mode(rx_hz, tx_hz)?;
+                c.set_split_mode(rx_hz, tx_hz)
+                    .inspect_err(|_| *locked(&went_out) = None)?;
                 Ok(Some((rx_hz, a, b, split)))
             })
         });
+        let note = |(rx_hz, a, b, split)| {
+            let mut sent = locked(&self.sent);
+            Written::note(&mut sent.a, rx_hz, a);
+            Written::note(&mut sent.b, tx_hz, b);
+            Written::note(&mut sent.split, true, split);
+        };
         match sent {
-            Ok((rx_hz, a, b, split)) => {
+            Ok(went) => {
+                note(went);
                 let mut sent = locked(&self.sent);
-                Written::note(&mut sent.a, rx_hz, a);
-                Written::note(&mut sent.b, tx_hz, b);
-                Written::note(&mut sent.split, true, split);
-                sent.pair = Some((rx_hz, tx_hz));
+                sent.pair = Some((went.0, tx_hz));
                 sent.pair_at = Some(Instant::now());
                 sent.tx_dial_unknown = go.lost(true);
                 Ok(())
@@ -1289,7 +1314,14 @@ impl OmniBackend {
                     // The caller hears only `RPRT -1`; the reason is for the log.
                     tempo_core::applog::info("cat", &format!("split transmit frequency: {e}"));
                 }
-                self.split_refused(go.lost(false));
+                let lost = go.lost(false);
+                // ⛔ ONE THAT WENT OUT AND IS STILL ON ITS WAY (its call ran past the budget) IS NOTED
+                // AS ONE ANSWERED YES IS, so a write after it that OmniRig would drop against its old
+                // reading (a split off) is held, not called done. One OmniRig failed is not.
+                if let Some(went) = locked(&went_out).take().filter(|_| lost) {
+                    note(went);
+                }
+                self.split_refused(lost);
                 Err(e.fault())
             }
         }
@@ -1308,8 +1340,10 @@ impl OmniBackend {
                 _ => self.send_split_pair(tx_hz, go),
             };
         }
+        let went = Arc::new(Mutex::new(None));
         let result = self.send_when_kept(go.by(), |sent| {
             let go = go.clone();
+            let went = went.clone();
             self.link.call(move |c| {
                 let params = c.vfo_params();
                 if on {
@@ -1319,8 +1353,9 @@ impl OmniBackend {
                 if split_may_drop(params) && Written::may_drop(&sent.split, on, read) {
                     return Ok(None);
                 }
+                *locked(&went) = Some(read);
                 go.send()?;
-                c.set_split(on)?;
+                c.set_split(on).inspect_err(|_| *locked(&went) = None)?;
                 Ok(Some(read))
             })
         });
@@ -1346,10 +1381,19 @@ impl OmniBackend {
                     tempo_core::applog::info("cat", &format!("split {what}: {e}"));
                 }
                 let lost = go.lost(false);
+                // ⛔ ONE THAT WENT OUT AND IS STILL ON ITS WAY (its call ran past the budget) IS NOTED
+                // AS ONE ANSWERED YES IS: OmniRig would drop the opposite write after it against a
+                // reading from before, and say it was done. One OmniRig failed is not.
+                if let Some(read) = locked(&went).take().filter(|_| lost) {
+                    let mut sent = locked(&self.sent);
+                    Written::note(&mut sent.split, on, read);
+                    if !on {
+                        sent.pair = None;
+                        sent.tx_dial_unknown = false;
+                    }
+                }
                 if on {
                     self.split_refused(lost);
-                } else if lost {
-                    locked(&self.sent).pair = None;
                 }
                 Err(e.fault())
             }
@@ -1561,11 +1605,18 @@ impl OmniBackend {
     }
 
     /// OmniRig's status for this slot, noting in the slot's memory whether OmniRig's server itself
-    /// failed the read ([`Sent::server_lost`]). A call that ran out of its budget, or a link already
-    /// stopped, says nothing either way about OmniRig.exe and changes nothing.
+    /// has gone ([`Sent::server_lost`], [`OmniError::ServerGone`]). A call that ran out of its budget,
+    /// a link already stopped, or any other COM failure (a server still running may turn a call away
+    /// while busy) says nothing either way about OmniRig.exe and changes nothing.
     fn status(&self) -> Result<(OmniStatus, String), OmniError> {
         let read = self.link.call(|c| Ok(c.status()))?;
-        locked(&self.sent).server_lost = read.is_err();
+        let mut sent = locked(&self.sent);
+        match &read {
+            Ok(_) => sent.server_lost = false,
+            Err(OmniError::ServerGone(_)) => sent.server_lost = true,
+            // A failure from a server that may still be running says nothing about its copy.
+            Err(_) => {}
+        }
         read
     }
 
