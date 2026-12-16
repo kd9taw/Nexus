@@ -115,7 +115,7 @@ describe('the page', () => {
     render(shell())
     expect(page()?.textContent).toBe(
       ['title', 'what', 'heading', 'sends', 'when', 'kept', 'logbook', 'contest', 'rest', 'join']
-        .map((k) => (EN as Record<string, unknown>)[`osn.step.figures.${k}`])
+        .map((k) => (EN as Record<string, unknown>)[`osn.step.figures.${k}`] + (k === 'when' ? ' ' + EN['osn.consent.notices'] : ''))
         .join('') + EN['osn.step.continue'] + EN['osn.step.figures.unticked'],
     )
   })

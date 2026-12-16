@@ -106,7 +106,7 @@ describe('Settings ▸ Open Spotting Network', () => {
       EN['osn.consent.published'],
       EN['osn.consent.linkable'],
       EN['osn.consent.scores'],
-      EN['osn.consent.figures'],
+      EN['osn.consent.figures'] + ' ' + EN['osn.consent.notices'],
       EN['osn.consent.address'],
       EN['osn.consent.notSent'],
       EN['osn.consent.stop.settings.figures'],
@@ -399,7 +399,8 @@ describe('Settings ▸ Open Spotting Network', () => {
       expect(screen.getByText(EN['osn.settings.figures.on'])).toBeTruthy()
       expect(use()).toBeNull()
       expect(notices()?.getAttribute('aria-checked')).toBe('true')
-      expect(screen.getByText(EN['osn.settings.notices.hint'])).toBeTruthy()
+      // The hint says that a yes starts them, in the consent page's own sentence.
+      expect(screen.getByText(EN['osn.settings.notices.hint'] + ' ' + EN['osn.consent.notices'])).toBeTruthy()
       fireEvent.click(notices() as HTMLElement)
       expect(onChange.mock.calls).toEqual([[{ ...YES, figures: true, watchFields: ['JO'], notices: false }]])
       cleanup()
