@@ -74,11 +74,12 @@ interface Item {
   name: string
   chain: El[]
 }
-/** Every element matching `sel` in what `mount` renders, named by its words, on App's chain. */
+/** Every element matching `sel` in what `mount` renders, named by the words it shows (its face shown, where it holds
+ *  every face it can show), on App's chain. */
 function collect(mount: () => void, sel: string, label: string, above: El[] = ABOVE): Item[] {
   mount()
   const out = [...document.body.querySelectorAll(sel)].map((e) => ({
-    name: `${label} "${e.textContent!.trim()}"`,
+    name: `${label} "${(e.querySelector('.txstrip-face[data-shown]') ?? e).textContent!.trim()}"`,
     chain: [...above, ...chainOf(e).slice(1)],
   }))
   cleanup()
@@ -258,13 +259,13 @@ describe('buttons look pressable and status indicators do not, in every theme', 
       'strip button (unlit) "Hold Tx"',
       'strip button (lit) "TX On"',
       'strip button (lit) "ATU ON"',
-      'strip button (lit) "Hold Tx"',
+      'strip button (lit) "Hold Tx ON"',
       'top bar button (unlit) "TX Off"',
       'top bar button (unlit) "Tune"',
       'top bar button (unlit) "Stop TX"',
       'top bar button (unlit) "Hold Tx"',
       'top bar button (lit) "TX On"',
-      'top bar button (lit) "Hold Tx"',
+      'top bar button (lit) "Hold Tx ON"',
     ])
     // Every gallery theme is in the sweep, not only the sentinel ones.
     for (const m of SKIN_MODES) expect(MODES).toContain(m)

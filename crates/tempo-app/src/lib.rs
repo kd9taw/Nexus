@@ -61,6 +61,8 @@ pub mod sstv_gallery;
 mod stage1_tests;
 pub mod station;
 #[cfg(any(test, feature = "test-util"))]
+pub mod test_ports;
+#[cfg(any(test, feature = "test-util"))]
 pub mod test_util;
 pub mod update;
 pub mod upload_start;

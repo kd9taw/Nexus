@@ -1755,11 +1755,7 @@ async fn listening() -> Option<Running> {
     // The port is free when picked, but let go before the listener binds it, and a case running
     // beside this one can take it in between: then it is all done again on another port.
     for _ in 0..20 {
-        let port = std::net::TcpListener::bind((address, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = free_port(address);
         if let Some(r) = listening_on(address, port).await {
             return Some(r);
         }
@@ -2083,10 +2079,11 @@ async fn the_networks_to_pick_from_are_listed_while_on() {
     .await;
 }
 
-/// A port nothing listens on at `address` right now.
-fn free_port(address: Ipv4Addr) -> u16 {
-    std::net::TcpListener::bind((address, 0))
-        .unwrap()
+/// A port nothing listens on at `address` right now, for a listener that binds it later. It is below
+/// the kernel's ephemeral range: a port a `:0` bind took and let go could be given to another test
+/// before that listener binds it.
+pub(crate) fn free_port(address: Ipv4Addr) -> u16 {
+    crate::lan_client::tests::listener_below_the_ephemeral_range(address)
         .local_addr()
         .unwrap()
         .port()

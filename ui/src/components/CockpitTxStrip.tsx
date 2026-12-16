@@ -250,10 +250,12 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
             type="button"
             className={`op-btn hold${hold.on ? ' on' : ''}`}
             aria-pressed={hold.on}
+            // Named by the plain label in both states: the pressed state says the rest.
+            aria-label={t('topbar.holdTx.label')}
             onClick={() => hold.onChange(!hold.on)}
             title={t('topbar.holdTx.title')}
           >
-            {t('topbar.holdTx.label')}
+            <StripFaces faces={[t('topbar.holdTx.label'), t('topbar.holdTx.on.label')]} shown={hold.on ? 1 : 0} />
           </button>
         )}
       </div>

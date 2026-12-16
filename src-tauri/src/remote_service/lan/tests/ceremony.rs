@@ -1070,11 +1070,7 @@ async fn pairing_over_the_listener_and_a_reset_restarting_it_on_a_new_key() {
         eprintln!("skipped: this box has no private IPv4 address of its own to listen on");
         return;
     };
-    let port = std::net::TcpListener::bind((address, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port(address);
     let network = Network::new(address, 32).unwrap();
     let s = shack(network);
     let scratch = Scratch::new();
