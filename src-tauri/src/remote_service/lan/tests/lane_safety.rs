@@ -94,7 +94,7 @@ async fn tight_pair() -> (tokio::net::TcpStream, tokio::net::TcpStream) {
     let cs = tokio::net::TcpSocket::new_v4().unwrap();
     cs.set_recv_buffer_size(4096).unwrap();
     let computer = cs.connect(listener.local_addr().unwrap()).await.unwrap();
-    let (station, _) = listener.accept().await.unwrap();
+    let station = accept_ours(&listener, &computer).await;
     (station, computer)
 }
 

@@ -310,15 +310,23 @@ mod tests {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let at = listener.local_addr().unwrap();
             let (crossed, crossing) = tokio::sync::oneshot::channel::<()>();
+            let tcp = tokio::net::TcpStream::connect(at).await.unwrap();
+            let ours = tcp.local_addr().unwrap();
             let station = tokio::spawn(async move {
-                let (tcp, _) = listener.accept().await.unwrap();
+                // The port is one the system picked, and another test may still be dialling whoever
+                // held it before: anyone else is turned away.
+                let tcp = loop {
+                    let (tcp, from) = listener.accept().await.unwrap();
+                    if from == ours {
+                        break tcp;
+                    }
+                };
                 let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
                 crossing.await.unwrap();
                 let refused = json!({"type":"refused","reason":"notLogging"}).to_string();
                 ws.send(Message::Text(refused.into())).await.unwrap();
                 let _ = ws.close(None).await;
             });
-            let tcp = tokio::net::TcpStream::connect(at).await.unwrap();
             let (mut socket, _) = tokio_tungstenite::client_async(format!("ws://{at}/"), tcp)
                 .await
                 .unwrap();

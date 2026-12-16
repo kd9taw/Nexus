@@ -47,24 +47,26 @@ fn decode_on_the_wire(datagram: &[u8]) -> (bool, u32, String) {
     (new, time, message)
 }
 
-/// A UDP consumer, and Nexus's WSJT-X server sending to it.
-fn consumer() -> (std::net::UdpSocket, WsjtxServer) {
+/// A UDP consumer, and Nexus's WSJT-X server sending to it under this run's own id.
+fn consumer() -> (std::net::UdpSocket, WsjtxServer, String) {
     let listener = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     listener
         .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
+    let id = run_id();
     let server = WsjtxServer::new(
         "127.0.0.1:0".parse().unwrap(),
         listener.local_addr().unwrap(),
     )
-    .unwrap();
-    (listener, server)
+    .unwrap()
+    .with_id(id.clone());
+    (listener, server, id)
 }
 
-/// The next datagram the consumer receives.
-fn received(listener: &std::net::UdpSocket) -> Vec<u8> {
+/// The next datagram the consumer receives from `server`.
+fn received(listener: &std::net::UdpSocket, server: &WsjtxServer) -> Vec<u8> {
     let mut buf = [0u8; 4096];
-    let (n, _) = listener.recv_from(&mut buf).expect("a datagram");
+    let n = recv_sink(listener, server, &mut buf).expect("a datagram");
     buf[..n].to_vec()
 }
 
@@ -74,7 +76,7 @@ fn received(listener: &std::net::UdpSocket) -> Vec<u8> {
 #[test]
 fn a_decode_goes_out_stamped_with_its_period_start_whenever_it_is_sent() {
     let e = heard_in_the_period();
-    let (listener, server) = consumer();
+    let (listener, server, _) = consumer();
     let sinks = Sinks {
         wsjtx: Some(&server),
         psk: None,
@@ -91,7 +93,7 @@ fn a_decode_goes_out_stamped_with_its_period_start_whenever_it_is_sent() {
             now,
             14_074_000,
         );
-        let (new, time, message) = decode_on_the_wire(&received(&listener));
+        let (new, time, message) = decode_on_the_wire(&received(&listener, &server));
         assert_eq!(message, "CQ W1AW FN31");
         assert_eq!(
             (new, time),
@@ -127,7 +129,7 @@ fn all_txt_stamps_the_same_period_start() {
 #[test]
 fn a_replay_sends_the_period_start() {
     let engine = Arc::new(Mutex::new(heard_in_the_period()));
-    let (listener, server) = consumer();
+    let (listener, server, _) = consumer();
     let sinks = Sinks {
         wsjtx: Some(&server),
         psk: None,
@@ -163,7 +165,7 @@ fn a_replay_sends_the_period_start() {
         )
         .unwrap();
     // The loop also sends a Status; read until the replayed Decode.
-    let decode = std::iter::repeat_with(|| received(&listener))
+    let decode = std::iter::repeat_with(|| received(&listener, &server))
         .take(16)
         .find(|d| d.get(8..12) == Some(&tempo_net::wsjtx::msg_type::DECODE.to_be_bytes()[..]))
         .expect("the replayed Decode");
@@ -186,13 +188,14 @@ fn replay_datagram() -> Vec<u8> {
     w.into_bytes()
 }
 
-/// A logger's Clear of `window` (0 Band Activity, 1 Rx Frequency, 2 both).
+/// A logger's Clear of `window` (0 Band Activity, 1 Rx Frequency, 2 both), addressed to the
+/// [`consumer`]'s window by its id.
 fn clear_datagram(window: u8) -> Vec<u8> {
     let mut w = tempo_net::qds::QdsWriter::new();
     w.put_u32(tempo_net::wsjtx::MAGIC)
         .put_u32(tempo_net::wsjtx::SCHEMA)
         .put_u32(tempo_net::wsjtx::msg_type::CLEAR)
-        .put_utf8(Some("JTAlert"))
+        .put_utf8(Some(&run_id()))
         .put_u8(window);
     w.into_bytes()
 }
@@ -228,7 +231,7 @@ fn three_periods_replayed() -> Vec<(bool, u32, String)> {
 /// 22:13:41; every Decode the consumer receives, as `(New, Time, Message)`.
 fn decodes_after(engine: Engine, ticks: &[&[Vec<u8>]]) -> Vec<(bool, u32, String)> {
     let engine = Arc::new(Mutex::new(engine));
-    let (listener, server) = consumer();
+    let (listener, server, id) = consumer();
     let sinks = Sinks {
         wsjtx: Some(&server),
         psk: None,
@@ -263,10 +266,9 @@ fn decodes_after(engine: Engine, ticks: &[&[Vec<u8>]]) -> Vec<(bool, u32, String
         .unwrap();
     let mut buf = [0u8; 4096];
     std::iter::from_fn(|| {
-        listener
-            .recv_from(&mut buf)
+        recv_sink_or_under(&listener, &server, &id, &mut buf)
             .ok()
-            .map(|(n, _)| buf[..n].to_vec())
+            .map(|n| buf[..n].to_vec())
     })
     .filter(|d| d.get(8..12) == Some(&tempo_net::wsjtx::msg_type::DECODE.to_be_bytes()[..]))
     .map(|d| decode_on_the_wire(&d))
