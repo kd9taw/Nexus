@@ -1963,7 +1963,26 @@ struct HeardOn {
     dial_mhz: f64,
     tier: Tier,
     period_secs: f64,
+    /// The dial has not moved since the capture began ([`Engine::begin_slot_capture`]): all of
+    /// the audio was received at `dial_mhz`. A retune inside the band moves no decode epoch, so
+    /// without this a period's audio from two dials would be told as heard on the later one.
+    dial_held: bool,
 }
+
+/// A dial in MHz, in whole Hz.
+fn dial_hz(dial_mhz: f64) -> u64 {
+    (dial_mhz * 1e6).round().max(0.0) as u64
+}
+
+/// How long the trial's heard record takes the tuner's own tune-up to key the radio for, from
+/// the moment the radio took the command: its end is never seen. Long on purpose: a period it
+/// did not touch told as transmitting costs one period of record, a period it did touch told as
+/// listened in says the band was quiet when the station was keyed.
+const OSN_ATU_CARRIER_MS: f64 = 15_000.0;
+
+/// The longest carrier the heard record is told of in one go: past the radio loop's own hard
+/// ceiling on a tune (60 s), with room.
+const OSN_CARRIER_MAX_MS: f64 = 120_000.0;
 
 /// A period a band or mode change caught while it was being decoded, shown on its own
 /// ([`Engine::fold_late`]) until the next period of the new context replaces it.
@@ -2979,6 +2998,8 @@ pub struct StreamedDecode {
     pass: DecodePass,
     slot: u64,
     epoch: u64,
+    /// Its job's [`DecodeJob::heard_on`].
+    heard_on: Option<HeardOn>,
 }
 
 impl StreamedDecode {
@@ -3030,6 +3051,8 @@ struct JobSink<'a> {
     live_epoch: Arc<std::sync::atomic::AtomicU64>,
     /// Whether the result is shown should the epoch move: it carries what it was heard on.
     shown_late: bool,
+    /// The job's [`DecodeJob::heard_on`], for each decode streamed.
+    heard_on: Option<HeardOn>,
     /// This is a full pass the screen probes follow: each streamed decode is counted there
     /// ([`crate::screen_probe`]), before or after the period boundary.
     probed: bool,
@@ -3045,6 +3068,7 @@ impl modes::DecodeSink for JobSink<'_> {
             pass: self.pass,
             slot: self.slot,
             epoch: self.epoch,
+            heard_on: self.heard_on.clone(),
         });
     }
     fn give_up(&mut self) -> bool {
@@ -3359,6 +3383,7 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
         rescue_give_up_at,
         live_epoch,
         shown_late: heard_on.is_some(),
+        heard_on: heard_on.clone(),
         probed: measure.is_some_and(|m| m.kind == crate::decode_load::PassKind::Full)
             && matches!(branch, DecodeBranch::Native),
     };
@@ -4525,6 +4550,10 @@ pub struct Engine {
     /// ([`begin_slot_capture`](Engine::begin_slot_capture)), where the ring rolls into
     /// a capture that genuinely belongs to the current context.
     capture_epoch: u64,
+    /// The dial, in Hz, when the IN-PROGRESS slot capture began, set beside
+    /// [`capture_epoch`](Self::capture_epoch): a job whose dial differs was received across a
+    /// retune ([`HeardOn::dial_held`]). `None` before the first capture.
+    capture_dial_hz: Option<u64>,
     /// The period a band or mode change caught while it was being decoded — see [`LatePeriod`].
     late: Option<LatePeriod>,
     /// What the early pass of that period had already folded (and written to ALL.TXT) when the
@@ -6473,6 +6502,9 @@ pub struct Engine {
     /// the shell hands it over, and in every test that does not. The hooks only READ engine state;
     /// the client decides nothing here and writes nothing back. Lock order: the engine, then this.
     osn: Option<crate::osn::OsnShared>,
+    /// When the tune carrier now up went up, on [`Engine::osn_now_ms`]'s clock: the heard record
+    /// is told every period it touched as it ends ([`Engine::osn_heard_tune`]).
+    osn_tune_from_ms: Option<f64>,
 }
 
 /// Samples of recent audio kept for the live waterfall spectrum (~0.34 s at
@@ -8468,6 +8500,7 @@ impl Engine {
             decode_epoch: 0,
             live_decode_epoch: Arc::default(),
             capture_epoch: 0,
+            capture_dial_hz: None,
             late: None,
             late_early_seen: None,
             a7_hide: A7Hide::default(),
@@ -8948,6 +8981,7 @@ impl Engine {
             sstv_tx_notice: None,
             parsec: parsec_presence::ParsecPresence::default(),
             osn: None,
+            osn_tune_from_ms: None,
         }
     }
 
@@ -16509,6 +16543,10 @@ impl Engine {
     /// Still at the command rather than at its end: the tune-up is one rig command whose end
     /// Nexus never sees. Other sections are untouched, for the reasons given at the Tune release.
     pub fn note_atu_tune_started(&mut self) {
+        // The radio now keys itself for the tune-up, for a time Nexus never sees end: the trial's
+        // heard record says Nexus was transmitting in every period it may have touched.
+        let now = self.osn_now_ms();
+        self.osn_heard_carrier(now, now + OSN_ATU_CARRIER_MS);
         self.note_atu_tune_started_with_reset(reset_ft8_a7_without_waiting);
     }
 
@@ -25002,7 +25040,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // (2026-07-31): "TX Off should disable TX for the next cycle, but allow
         // any ongoing TX to complete."
         self.slot_tx_abort = true;
+        let was_tuning = self.tuning;
         self.tuning = false;
+        self.osn_heard_tune(was_tuning);
         // Drop any LATCHED key intent too (manual PTT-lock / a broker client holding
         // T 1): Stop TX and a radio switch must release PTT, not merely mask it until
         // TX re-enables — else re-arming TX re-keys the radio with nobody holding it.
@@ -28382,6 +28422,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Tune is the one keying path that bypasses poll_tx (the loop keys PTT directly), so
         // the privilege lockout must gate it here: never arm a tune carrier outside privileges.
         self.tuning = on && self.tune_allowed();
+        self.osn_heard_tune(was_tuning);
         if on {
             self.tune_over_refused_at = None; // a press that got past the over answers anew
         }
@@ -37358,11 +37399,10 @@ contact yourself."
                 self.app.tier().label(),
             );
             if let Some(over) = over {
-                let (halves, dial) = self.osn_period();
                 osn.on_heard_tx(
-                    plan.slot * halves,
+                    plan.slot * self.osn_period_halves(),
                     &self.settings.band,
-                    dial,
+                    dial_hz(self.settings.dial_mhz),
                     self.app.tier().label(),
                     over,
                 );
@@ -37475,6 +37515,7 @@ contact yourself."
         // see its decodes dropped as stale (#103's guard misfiring on a path that
         // has no staleness to guard against).
         self.capture_epoch = self.decode_epoch;
+        self.capture_dial_hz = Some(dial_hz(self.settings.dial_mhz));
         let job = self.build_decode_job(frame.to_vec(), slot, DecodePass::Boundary);
         let result = run_decode_job(job);
         match self.apply_decode_result(result) {
@@ -37489,6 +37530,7 @@ contact yourself."
     /// still carries the epoch its audio was captured under (#103).
     pub fn begin_slot_capture(&mut self) {
         self.capture_epoch = self.decode_epoch;
+        self.capture_dial_hz = Some(dial_hz(self.settings.dial_mhz));
     }
 
     /// Build the OWNED decode job for `frame`/`slot` under the engine lock: capture
@@ -38089,6 +38131,7 @@ contact yourself."
                 dial_mhz: self.settings.dial_mhz,
                 tier: self.app.tier(),
                 period_secs: self.active_slot_secs(),
+                dial_held: self.capture_dial_hz == Some(dial_hz(self.settings.dial_mhz)),
             }),
             // Single-radio today: the chain owner attaches its own context with
             // `DecodeJob::with_ctx`. `None` keeps the shipped path byte-identical.
@@ -38172,6 +38215,7 @@ contact yourself."
             frame,
             pass,
             slot,
+            heard_on,
             ..
         } = result;
         // WSJT-X 3.0.2 drops an a7 line in the 1.5 periods after a band change or a mode
@@ -38199,17 +38243,22 @@ contact yourself."
                 } else {
                     decodes
                 };
-                let n = self.fold_decodes(Some(&frame), decodes, slot, continues);
+                let n =
+                    self.fold_decodes(Some(&frame), decodes, slot, continues, heard_on.as_ref());
                 // The full pass of the period is folded: the trial may now say what it held,
-                // nothing included. Only Nexus's own decoder's (`osn_heard_decoder`).
-                if let Some(osn) = self.osn.as_ref().filter(|_| self.osn_heard_decoder()) {
-                    let (halves, dial) = self.osn_period();
-                    crate::osn::lock(osn).on_heard_done(
-                        slot.saturating_sub(1) * halves,
-                        &self.settings.band,
-                        dial,
-                        self.app.tier().label(),
-                    );
+                // nothing included, on the dial it was received on. Only Nexus's own decoder's
+                // (`osn_heard_decoder`).
+                if let (Some(osn), Some(h)) = (
+                    self.osn.as_ref().filter(|_| self.osn_heard_decoder()),
+                    heard_on.as_ref(),
+                ) {
+                    let t_half = slot.saturating_sub(1) * self.osn_period_halves();
+                    let mut osn = crate::osn::lock(osn);
+                    if h.dial_held {
+                        osn.on_heard_done(t_half, &h.band, dial_hz(h.dial_mhz), h.tier.label());
+                    } else {
+                        osn.on_heard_dial_moved(t_half, &h.band, h.tier.label());
+                    }
                 }
                 DecodeApplied::Boundary { n, slot, frame }
             }
@@ -38245,7 +38294,7 @@ contact yourself."
                     self.last_rx = Some(tempo_core::channel::capture_to_i16(&frame));
                     return DecodeApplied::Early { n: 0 };
                 }
-                let n = self.fold_decodes(Some(&frame), fresh, slot, continues);
+                let n = self.fold_decodes(Some(&frame), fresh, slot, continues, heard_on.as_ref());
                 DecodeApplied::Early { n }
             }
             // The multi-speed JS8 pass: rows + spots, exactly like an EARLY result — and never
@@ -38368,6 +38417,7 @@ contact yourself."
         // Synchronous driver: the frame is handed in, no capture ring — same resync
         // as `ingest` (see there).
         self.capture_epoch = self.decode_epoch;
+        self.capture_dial_hz = Some(dial_hz(self.settings.dial_mhz));
         let job = self.build_decode_job(frame.to_vec(), slot, DecodePass::Early);
         let result = run_decode_job(job);
         match self.apply_decode_result(result) {
@@ -38505,6 +38555,7 @@ contact yourself."
             pass,
             slot,
             epoch,
+            heard_on,
         } = streamed;
         if epoch != self.decode_epoch || !matches!(pass, DecodePass::Boundary | DecodePass::Early) {
             return 0;
@@ -38532,7 +38583,7 @@ contact yourself."
         }
         let continues = self.shown_pass == Some((slot, pass));
         self.shown_pass = Some((slot, pass));
-        self.fold_decodes(None, decodes, slot, continues)
+        self.fold_decodes(None, decodes, slot, continues, heard_on.as_ref())
     }
 
     /// The operator's best-caller choice compares every answer a pass brings — the strongest,
@@ -38614,7 +38665,7 @@ contact yourself."
     }
 
     fn process_decodes(&mut self, frame: &[f32], decodes: Vec<modes::Decode>, slot: u64) -> usize {
-        self.fold_decodes(Some(frame), decodes, slot, false)
+        self.fold_decodes(Some(frame), decodes, slot, false, None)
     }
 
     /// Whether the decodes are Nexus's own, the decoder every heard batch names (`src`). Decodes a
@@ -38626,9 +38677,11 @@ contact yourself."
 
     /// What the heard record is told of an over handed to the radio with `text`, or `None` while
     /// it is told nothing ([`Self::osn_heard_decoder`]). The audio offset is the TX offset as the
-    /// operator set it, not the tone Split Operation moves it to. The power is the level the radio
-    /// last reported as set, as watts of the active radio's rating, else Settings ▸ Station
-    /// power; a reading under the radio's own declared floor is no reading.
+    /// operator set it, not the tone Split Operation moves it to. The power follows
+    /// [`crate::osn_heard::TxPower::of_station`] from the level the radio last reported as set
+    /// (a reading under the radio's own declared floor is no reading), the active radio's rating
+    /// only where the operator entered one ([`Self::rated_watts_entered`]), and Settings ▸
+    /// Station power.
     fn osn_heard_over(&self, text: &str) -> Option<crate::osn_heard::TxFacts> {
         self.osn_heard_decoder().then(|| crate::osn_heard::TxFacts {
             msg: Some(text.to_string()),
@@ -38637,19 +38690,83 @@ contact yourself."
                 self.rig_rf_power
                     .filter(|_| !self.rig_rf_power_is_below_its_own_floor())
                     .map(|l| if l <= ZERO_RF_POWER { 0.0 } else { l }),
-                self.active_rated_watts(),
+                self.rated_watts_entered(),
                 self.settings.station_power_w,
             ),
         })
     }
 
-    /// The active mode's period in half seconds and the dial in Hz, as the trial's heard record
-    /// stamps a period: a period index times the first is its start in half seconds since 1970.
-    fn osn_period(&self) -> (u64, u64) {
-        (
-            (self.active_slot_secs() * 2.0).round() as u64,
-            (self.settings.dial_mhz * 1e6).round().max(0.0) as u64,
-        )
+    /// The active radio's rated output where the operator entered it: `None` while it is the
+    /// rating every radio starts with ([`crate::settings::RadioProfile::rated_watts`], 100 W),
+    /// which says nothing about this radio. No mark records that a rating was typed, so a rating
+    /// typed as that same figure reads as not entered.
+    fn rated_watts_entered(&self) -> Option<u32> {
+        self.settings
+            .active_profile()
+            .map(|p| p.rated_watts)
+            .filter(|&w| w != crate::settings::RadioProfile::default().rated_watts)
+    }
+
+    /// The active mode's period in half seconds, as the trial's heard record stamps a period: a
+    /// period index times it is the period's start in half seconds since 1970.
+    fn osn_period_halves(&self) -> u64 {
+        (self.active_slot_secs() * 2.0).round() as u64
+    }
+
+    /// The clock the periods are numbered on, in ms since 1970: the computer's clock steered by
+    /// the measured offset, as the radio loop steers it.
+    fn osn_now_ms(&self) -> f64 {
+        let ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+        ms - self.clock_offset_ms().unwrap_or(0) as f64
+    }
+
+    /// The tune carrier went up or down (`was_tuning` before, [`Self::tuning`] now): the trial's
+    /// heard record is told every period it touched as transmitting, never as a period listened
+    /// in. Told as it starts, so a pass of that period folded while it is up finds it so, and
+    /// again from its start as it ends.
+    fn osn_heard_tune(&mut self, was_tuning: bool) {
+        match (was_tuning, self.tuning) {
+            (false, true) => {
+                let now = self.osn_now_ms();
+                self.osn_tune_from_ms = Some(now);
+                self.osn_heard_carrier(now, now);
+            }
+            (true, false) => {
+                let now = self.osn_now_ms();
+                let from = self.osn_tune_from_ms.take().unwrap_or(now);
+                self.osn_heard_carrier(from, now);
+            }
+            _ => {}
+        }
+    }
+
+    /// A carrier with no message from `from_ms` to `to_ms` (a tune, the tuner's tune-up): each
+    /// period it touches is told as transmitting with nothing known of the over. A span longer
+    /// than any carrier lasts is cut to its last [`OSN_CARRIER_MAX_MS`].
+    fn osn_heard_carrier(&mut self, from_ms: f64, to_ms: f64) {
+        let Some(osn) = self.osn.as_ref().filter(|_| self.osn_heard_decoder()) else {
+            return;
+        };
+        let period_ms = self.active_slot_secs() * 1000.0;
+        if !(period_ms > 0.0 && from_ms.is_finite() && to_ms.is_finite()) {
+            return;
+        }
+        let to_ms = to_ms.max(from_ms);
+        let from_ms = from_ms.max(to_ms - OSN_CARRIER_MAX_MS).max(0.0);
+        let halves = self.osn_period_halves();
+        let dial = dial_hz(self.settings.dial_mhz);
+        let mut osn = crate::osn::lock(osn);
+        for index in (from_ms / period_ms) as u64..=(to_ms / period_ms) as u64 {
+            osn.on_heard_tx(
+                index * halves,
+                &self.settings.band,
+                dial,
+                self.app.tier().label(),
+                crate::osn_heard::TxFacts::default(),
+            );
+        }
     }
 
     /// [`Engine::process_decodes`] for a fold that may have no audio — a decode streamed from a
@@ -38661,6 +38778,7 @@ contact yourself."
         decodes: Vec<modes::Decode>,
         slot: u64,
         continues: bool,
+        heard_on: Option<&HeardOn>,
     ) -> usize {
         if tempo_core::applog::debug_enabled() {
             tempo_core::applog::debug(
@@ -38804,16 +38922,16 @@ contact yourself."
             for d in &decodes {
                 osn.on_decoded(t, &d.message, d.snr, &self.settings.band, mode);
             }
-            // The same period, to the half second, for what the radio decoded: copied, no I/O.
-            if self.osn_heard_decoder() {
-                let (halves, dial) = self.osn_period();
-                osn.on_heard(
-                    slot.saturating_sub(1) * halves,
-                    &self.settings.band,
-                    dial,
-                    mode,
-                    &decodes,
-                );
+            // The same period, to the half second, for what the radio decoded, on the dial its
+            // pass was received on (`heard_on`; a fold with none, a re-decode, tells nothing):
+            // copied, no I/O.
+            if let Some(h) = heard_on.filter(|_| self.osn_heard_decoder()) {
+                let t_half = slot.saturating_sub(1) * self.osn_period_halves();
+                if h.dial_held {
+                    osn.on_heard(t_half, &h.band, dial_hz(h.dial_mhz), mode, &decodes);
+                } else {
+                    osn.on_heard_dial_moved(t_half, &h.band, mode);
+                }
             }
         }
         // JS8: parse the typed words behind these rows into the message layer (activity
@@ -40086,7 +40204,7 @@ contact yourself."
             unchecked: false,
             mode: None,
         };
-        self.fold_decodes(None, vec![d], slot, false)
+        self.fold_decodes(None, vec![d], slot, false, None)
     }
 
     /// Test hook for the radio loop's tests (the `test-util` feature, never in a shipped build):
@@ -40094,7 +40212,7 @@ contact yourself."
     /// type, quality and `unchecked` mark included).
     #[cfg(any(test, feature = "test-util"))]
     pub fn fold_decode_for_test(&mut self, d: modes::Decode, slot: u64) -> usize {
-        self.fold_decodes(None, vec![d], slot, false)
+        self.fold_decodes(None, vec![d], slot, false, None)
     }
 
     #[cfg(any(test, feature = "test-util"))]

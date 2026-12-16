@@ -819,8 +819,9 @@ fn what_the_server_would_refuse_is_left_out() {
     );
 }
 
-/// Where the power comes from: the level the radio reports as set, as watts of its rating; the
-/// typed Station power only when the radio reports nothing; a radio reporting zero gives none.
+/// Where the power comes from: the level the radio reports as set, as watts of its rating, only
+/// where the operator entered that rating; otherwise the typed Station power; a radio reporting
+/// zero gives none.
 #[test]
 fn the_power_and_where_it_came_from() {
     let radio = |watts| {
@@ -829,27 +830,176 @@ fn the_power_and_where_it_came_from() {
             src: PowerSrc::Radio,
         })
     };
-    assert_eq!(TxPower::of_station(Some(0.5), 100, Some(25.0)), radio(50.0));
-    assert_eq!(TxPower::of_station(Some(0.333), 10, None), radio(3.33));
+    let typed = Some(TxPower {
+        watts: 25.0,
+        src: PowerSrc::Typed,
+    });
     assert_eq!(
-        TxPower::of_station(None, 100, Some(25.0)),
-        Some(TxPower {
-            watts: 25.0,
-            src: PowerSrc::Typed
-        }),
+        TxPower::of_station(Some(0.5), Some(100), Some(25.0)),
+        radio(50.0)
+    );
+    assert_eq!(
+        TxPower::of_station(Some(0.333), Some(10), None),
+        radio(3.33)
+    );
+    assert_eq!(
+        TxPower::of_station(Some(0.5), None, Some(25.0)),
+        typed,
+        "no rating entered: the typed figure"
+    );
+    assert_eq!(
+        TxPower::of_station(Some(0.5), None, None),
+        None,
+        "no rating entered, nothing typed"
+    );
+    assert_eq!(
+        TxPower::of_station(None, Some(100), Some(25.0)),
+        typed,
         "the radio reports nothing"
     );
     assert_eq!(
-        TxPower::of_station(Some(f32::NAN), 100, Some(25.0)).map(|p| p.src),
+        TxPower::of_station(Some(f32::NAN), Some(100), Some(25.0)).map(|p| p.src),
         Some(PowerSrc::Typed),
         "a reading that is no number is none"
     );
-    assert_eq!(
-        TxPower::of_station(Some(0.0), 100, Some(25.0)),
-        None,
-        "zero"
+    for rated in [Some(100), None] {
+        assert_eq!(
+            TxPower::of_station(Some(0.0), rated, Some(25.0)),
+            None,
+            "zero"
+        );
+    }
+    assert_eq!(TxPower::of_station(None, None, None), None, "nothing known");
+}
+
+/// The dial a period was received on: evidence for one period stamped with two dials, or a pass
+/// made while the dial moved, leaves the period out, never sent at either dial. Two periods at
+/// two dials, each received whole, go in a batch each.
+#[test]
+fn a_period_heard_on_two_dials_or_while_the_dial_moved_is_left_out() {
+    let mut b = builder();
+    b.decoded(
+        h(T0),
+        "20m",
+        DIAL,
+        "FT8",
+        &[dec("CQ K1ABC FN42", -5, 0.1, 1500.0)],
     );
-    assert_eq!(TxPower::of_station(None, 100, None), None, "nothing known");
+    b.finished(h(T0), "20m", 14_080_000, "FT8");
+    b.decoded(
+        h(T0 + 15),
+        "20m",
+        DIAL,
+        "FT8",
+        &[dec("CQ K1ABC FN42", -5, 0.1, 1500.0)],
+    );
+    b.dial_moved(h(T0 + 15), "20m", "FT8");
+    b.finished(h(T0 + 15), "20m", DIAL, "FT8");
+    b.dial_moved(h(T0 + 30), "20m", "FT8");
+    b.finished(h(T0 + 30), "20m", DIAL, "FT8");
+    b.transmitted(h(T0 + 45), "20m", DIAL, "FT8", over());
+    b.finished(h(T0 + 45), "20m", 14_080_000, "FT8");
+    // CONTROL: received whole, one at each dial.
+    b.finished(h(T0 + 60), "20m", DIAL, "FT8");
+    b.finished(h(T0 + 75), "20m", 14_080_000, "FT8");
+    let out = values(&b.tick(T0 + 120));
+    assert_eq!(
+        out.iter()
+            .map(|v| (v["dial"].clone(), v["slots"].clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (json!(DIAL), json!([{"t": T0 + 60, "dec": []}])),
+            (json!(14_080_000), json!([{"t": T0 + 75, "dec": []}])),
+        ]
+    );
+    // Later evidence never brings a period left out back.
+    b.finished(h(T0 + 15), "20m", DIAL, "FT8");
+    assert!(b.tick(T0 + 240).is_empty());
+}
+
+/// A busy minute: eight FT4 periods of 150 decodes (about 69 KB in one batch, over the server's
+/// 64 KiB cap) are split by period, each line posted alone under the cap, every period once.
+#[test]
+fn a_busy_minute_is_split_under_the_servers_cap() {
+    let mut b = builder();
+    let first = h(T0); // on FT4's grid as well
+    for k in 0..8u64 {
+        let decodes: Vec<modes::Decode> = (0..150)
+            .map(|i| {
+                dec(
+                    &format!("K{i}ABC W{i}XYZ R-{:02}", i % 30),
+                    -20 + (i % 40),
+                    0.1,
+                    100.0 + i as f32 * 20.0,
+                )
+            })
+            .collect();
+        b.decoded(first + 15 * k, "20m", 14_080_000, "FT4", &decodes);
+        b.finished(first + 15 * k, "20m", 14_080_000, "FT4");
+    }
+    let due = b.tick(T0 + 120);
+    let whole: usize = due
+        .iter()
+        .map(|b| serde_json::to_string(b).unwrap().len())
+        .sum();
+    assert!(
+        whole > 65_536,
+        "premise: over the cap in one batch: {whole}"
+    );
+    let lines = lines(due);
+    assert!(lines.len() > 1);
+    let mut t = Vec::new();
+    for l in &lines {
+        assert!(
+            body(std::slice::from_ref(l)).len() <= MAX_BODY,
+            "{}",
+            l.len()
+        );
+        let v: Value = serde_json::from_str(l).unwrap();
+        for s in v["slots"].as_array().unwrap() {
+            assert_eq!(s["dec"].as_array().unwrap().len(), 150);
+            t.push(s["t"].as_f64().unwrap());
+        }
+    }
+    assert_eq!(
+        t,
+        (0..8)
+            .map(|k| T0 as f64 + 7.5 * k as f64)
+            .collect::<Vec<_>>()
+    );
+    // Through the outbox: no request over the cap.
+    let o = HeardOutbox::new(&dir("busy"));
+    o.append(&lines).unwrap();
+    while !o.is_empty() {
+        let batch = o.batch();
+        assert!(body(&batch).len() <= 65_536);
+        o.finish(&batch, reply(200, "{}", None)).unwrap();
+    }
+}
+
+/// A period too big to go alone keeps its strongest decodes, in their order, and is still sent:
+/// never written whole for the server to refuse and the outbox to delete.
+#[test]
+fn a_single_period_over_the_cap_keeps_its_strongest() {
+    let mut b = builder();
+    let decodes: Vec<modes::Decode> = (0..10)
+        .map(|i| dec(&format!("CQ K{i}AB FN42"), -20 + i, 0.1, 500.0 + i as f32))
+        .collect();
+    b.decoded(h(T0), "20m", DIAL, "FT8", &decodes);
+    b.finished(h(T0), "20m", DIAL, "FT8");
+    let due = b.tick(T0 + 60);
+    let whole = serde_json::to_string(&due[0]).unwrap().len();
+    let out = lines_under(due, whole - 1);
+    assert_eq!(out.len(), 1);
+    assert!(out[0].len() < whole);
+    let v: Value = serde_json::from_str(&out[0]).unwrap();
+    let snr: Vec<i64> = v["slots"][0]["dec"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["snr"].as_i64().unwrap())
+        .collect();
+    assert_eq!(snr, (-19..=-11).collect::<Vec<_>>(), "the weakest went");
 }
 
 // ---- promise 4: its own outbox, bounded, surviving a restart, and the reply rules ----

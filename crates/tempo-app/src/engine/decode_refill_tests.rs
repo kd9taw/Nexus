@@ -78,7 +78,7 @@ fn a_pane_back_after_three_periods_gets_the_rows_it_missed() {
     let mut e = cq_run();
     let mut live: Vec<(u64, crate::dto::DecodeRow)> = Vec::new();
     for slot in 1..=6u64 {
-        e.fold_decodes(None, period(slot), slot, false);
+        e.fold_decodes(None, period(slot), slot, false, None);
         let snap = e.snapshot();
         live.extend(
             snap.recent_decodes
@@ -126,7 +126,7 @@ fn a_full_history_says_where_its_whole_slots_begin() {
                 )
             })
             .collect();
-        e.fold_decodes(None, p, slot, false);
+        e.fold_decodes(None, p, slot, false, None);
     }
     assert_eq!(
         e.decode_history.front().map(|(s, _)| *s),
@@ -149,8 +149,8 @@ fn asking_for_a_refill_changes_nothing_the_sequencer_or_the_alerts_read() {
     let mut overs = Vec::new();
     for slot in 1..=8u64 {
         let _ = asked.decode_refill(0, slot);
-        plain.fold_decodes(None, period(slot), slot, false);
-        asked.fold_decodes(None, period(slot), slot, false);
+        plain.fold_decodes(None, period(slot), slot, false, None);
+        asked.fold_decodes(None, period(slot), slot, false, None);
         let _ = asked.decode_refill(slot.saturating_sub(3), slot);
         let (a, b) = (over_text(&mut plain, slot), over_text(&mut asked, slot));
         assert_eq!(a, b, "slot {slot}: the over planned");

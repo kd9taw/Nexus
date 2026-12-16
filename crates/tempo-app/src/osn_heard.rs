@@ -15,8 +15,11 @@
 //!   list when it found nothing. A period the operator transmitted in goes as `tx: true`, with
 //!   what Nexus knows of the over ([`tx_slot`]): its audio offset as the operator set it, the
 //!   power it went out at and where that figure came from, and the message itself only once the
-//!   OSN owner has said it may go ([`SEND_TRANSMITTED_MESSAGE`]). A period the decoder never
-//!   finished (a band or mode change cut it) is left out, which the format reads as unknown.
+//!   OSN owner has said it may go ([`SEND_TRANSMITTED_MESSAGE`]); a tune carrier, Nexus's or the
+//!   radio's tuner's, makes a transmitting period with nothing known of the over. A period the
+//!   decoder never finished (a band or mode change cut it) is left out, which the format reads as
+//!   unknown, and so is one whose audio was received while the dial moved, or whose evidence
+//!   disagrees on the dial: every period goes at the dial it was received on, or not at all.
 //! - **Only what Nexus decoded.** Decodes a WSJT-X or JTDX beside it sends over UDP are that
 //!   program's, and every batch names Nexus as the decoder: the engine tells nothing while its
 //!   decodes come from another program.
@@ -83,7 +86,7 @@ pub const MAX_BATCHES: usize = 2_000;
 pub const MAX_AGE_S: u64 = OLDEST_S - 3_600;
 /// Batches in one request: the server takes at most 15.
 pub const PER_REQUEST: usize = 15;
-/// A request's body is kept under the server's 64 KiB cap. A single batch over it goes alone.
+/// A request's body is kept under the server's 64 KiB cap; no batch is made bigger ([`lines`]).
 pub const MAX_BODY: usize = 60_000;
 
 /// The bands the server names, with their edges in kHz (its `src/heard.ts`). A dial's kHz must be
@@ -107,13 +110,12 @@ const BANDS: [(&str, u64, u64); 16] = [
     ("23cm", 1_240_000, 1_300_000),
 ];
 
-/// `band` as the server names it, if `dial_hz` is inside it.
-fn band_for(band: &str, dial_hz: u64) -> Option<&'static str> {
-    let khz = dial_hz / 1000;
+/// `band` as the server names it, with its edges in kHz.
+fn band_named(band: &str) -> Option<(&'static str, u64, u64)> {
     BANDS
         .iter()
-        .find(|(name, lo, hi)| name.eq_ignore_ascii_case(band.trim()) && (*lo..=*hi).contains(&khz))
-        .map(|(name, _, _)| *name)
+        .find(|(name, _, _)| name.eq_ignore_ascii_case(band.trim()))
+        .copied()
 }
 
 /// A period's length in half seconds, for the two modes sent.
@@ -243,24 +245,31 @@ pub struct TxPower {
 impl TxPower {
     /// The power from what Nexus holds as an over is handed to the radio: `radio_level`, the level
     /// the radio last reported it is set to (0 to 1 of its output; `None` when it reports none),
-    /// `rated_w`, the radio's rated output, and `typed_w`, Settings ▸ Station power. The radio's
-    /// figure first; the typed one only when the radio reports nothing. A radio that reports zero
-    /// gives no figure at all: what it put on the air is not known.
+    /// `rated_by_hand`, the radio's rated output only when the operator entered it (`None` for the
+    /// rating Nexus assumes for every radio, which is no figure for this one), and `typed_w`,
+    /// Settings ▸ Station power.
+    ///
+    /// The whole rule is here, so a different answer is a change to this function alone:
+    /// - the radio reports zero: no figure at all, what it put on the air is not known;
+    /// - the radio reports a level and its rating was entered by hand: that share of the rating,
+    ///   said as the radio's;
+    /// - otherwise the typed figure, said as typed, or none.
     pub fn of_station(
         radio_level: Option<f32>,
-        rated_w: u32,
+        rated_by_hand: Option<u32>,
         typed_w: Option<f64>,
     ) -> Option<Self> {
-        match radio_level.filter(|l| l.is_finite()) {
-            Some(l) if l <= 0.0 => None,
-            Some(l) => Some(TxPower {
+        let typed = typed_w.map(|watts| TxPower {
+            watts,
+            src: PowerSrc::Typed,
+        });
+        match (radio_level.filter(|l| l.is_finite()), rated_by_hand) {
+            (Some(l), _) if l <= 0.0 => None,
+            (Some(l), Some(rated_w)) => Some(TxPower {
                 watts: (f64::from(l) * f64::from(rated_w) * 100.0).round() / 100.0,
                 src: PowerSrc::Radio,
             }),
-            None => typed_w.map(|watts| TxPower {
-                watts,
-                src: PowerSrc::Typed,
-            }),
+            _ => typed,
         }
     }
 }
@@ -324,17 +333,22 @@ pub struct HeardBatch {
     pub slots: Vec<HeardSlot>,
 }
 
-/// Band, mode, dial.
-type Key = (&'static str, &'static str, u64);
+/// Band, mode.
+type Key = (&'static str, &'static str);
 
 #[derive(Default)]
 struct Slot {
+    /// The dial every piece of evidence for the period was stamped with.
+    dial: Option<u64>,
     dec: Vec<HeardDecode>,
     /// Each different over handed to the radio in the period; empty: not transmitting.
     tx: Vec<TxFacts>,
     /// The decoder's full pass of the period was folded.
     done: bool,
     sent: bool,
+    /// The dial moved inside the period, or its evidence disagrees on it: what was heard where is
+    /// not known, and the period is never sent.
+    unknown: bool,
 }
 
 /// What the radio decoded and transmitted, period by period, until it is sent.
@@ -363,22 +377,40 @@ impl HeardBuilder {
         }
     }
 
-    /// The period starting at `t_half` on `band`, `dial_hz`, `mode`, if it is one the server
-    /// takes: FT8 or FT4, a band it names with the dial inside it, and a start on the mode's grid.
-    fn slot(&mut self, t_half: u64, band: &str, dial_hz: u64, mode: &str) -> Option<&mut Slot> {
+    /// The period starting at `t_half` on `band` in `mode`, if it is one the server takes (FT8 or
+    /// FT4, a band it names, a start on the mode's grid) and still to be sent, for evidence
+    /// stamped with `dial_hz`: the dial it was received or sent on, `None` where the dial moved
+    /// while it was. Evidence with no dial, a dial outside the band, or a dial other than the
+    /// period's earlier evidence makes the period unknown: it is never sent.
+    fn slot(
+        &mut self,
+        t_half: u64,
+        band: &str,
+        dial_hz: Option<u64>,
+        mode: &str,
+    ) -> Option<&mut Slot> {
         let period = period_halves(mode)?;
         let mode = crate::osn_outcome::reported_mode(mode)?;
-        let band = band_for(band, dial_hz)?;
+        let (band, lo, hi) = band_named(band)?;
         if !t_half.is_multiple_of(period) {
             return None;
         }
+        let dial_hz = dial_hz.filter(|d| (lo..=hi).contains(&(d / 1000)));
         let slot = self
             .slots
-            .entry((band, mode, dial_hz))
+            .entry((band, mode))
             .or_default()
             .entry(t_half)
             .or_default();
-        (!slot.sent).then_some(slot)
+        match dial_hz {
+            Some(d) if *slot.dial.get_or_insert(d) == d => {}
+            _ => {
+                slot.unknown = true;
+                slot.dec = Vec::new();
+                slot.tx = Vec::new();
+            }
+        }
+        (!slot.sent && !slot.unknown).then_some(slot)
     }
 
     /// The radio decoded `decodes` in the period that starts at `t_half`.
@@ -391,7 +423,7 @@ impl HeardBuilder {
         decodes: &[modes::Decode],
     ) {
         let mut unfit = 0;
-        if let Some(slot) = self.slot(t_half, band, dial_hz, mode) {
+        if let Some(slot) = self.slot(t_half, band, Some(dial_hz), mode) {
             for d in decodes.iter().filter(|d| !d.unchecked) {
                 match HeardDecode::from_decode(d) {
                     Some(h) => slot.dec.push(h),
@@ -405,9 +437,15 @@ impl HeardBuilder {
     /// The decoder's full pass of the period that starts at `t_half` was folded: everything it
     /// decoded there has been given to [`Self::decoded`], and nothing is still to come.
     pub fn finished(&mut self, t_half: u64, band: &str, dial_hz: u64, mode: &str) {
-        if let Some(slot) = self.slot(t_half, band, dial_hz, mode) {
+        if let Some(slot) = self.slot(t_half, band, Some(dial_hz), mode) {
             slot.done = true;
         }
+    }
+
+    /// A pass of the period that starts at `t_half` was made from audio received while the dial
+    /// moved: what was heard on which dial is not known, so the period is never sent.
+    pub fn dial_moved(&mut self, t_half: u64, band: &str, mode: &str) {
+        self.slot(t_half, band, None, mode);
     }
 
     /// The operator transmitted `over` in the period that starts at `t_half`.
@@ -419,7 +457,7 @@ impl HeardBuilder {
         mode: &str,
         over: TxFacts,
     ) {
-        if let Some(slot) = self.slot(t_half, band, dial_hz, mode) {
+        if let Some(slot) = self.slot(t_half, band, Some(dial_hz), mode) {
             if !slot.tx.contains(&over) {
                 slot.tx.push(over);
             }
@@ -432,8 +470,8 @@ impl HeardBuilder {
     }
 
     /// The batches due at `now`: at most once a [`SEND_EVERY_S`], every period that has ended,
-    /// is not yet sent and was either decoded through or transmitted in; one batch per band, mode
-    /// and dial, at most [`MAX_SLOTS`] periods each.
+    /// is not yet sent, is not unknown, and was either decoded through or transmitted in; one
+    /// batch per band, mode and dial, at most [`MAX_SLOTS`] periods each.
     pub fn tick(&mut self, now: u64) -> Vec<HeardBatch> {
         if now < self.next_send {
             return Vec::new();
@@ -444,13 +482,13 @@ impl HeardBuilder {
         for (key, slots) in self.slots.iter_mut() {
             let period = period_halves(key.1).expect("only sent modes are kept");
             slots.retain(|h, _| window.contains(h));
-            let mut due = Vec::new();
-            for (&h, s) in slots
-                .iter_mut()
-                .filter(|(&h, s)| !s.sent && (s.done || !s.tx.is_empty()) && h + period <= 2 * now)
-            {
+            let mut due: BTreeMap<u64, Vec<HeardSlot>> = BTreeMap::new();
+            for (&h, s) in slots.iter_mut().filter(|(&h, s)| {
+                !s.sent && !s.unknown && (s.done || !s.tx.is_empty()) && h + period <= 2 * now
+            }) {
                 s.sent = true;
-                due.push(if s.tx.is_empty() {
+                let dial = s.dial.expect("evidence is stamped with its dial");
+                due.entry(dial).or_default().push(if s.tx.is_empty() {
                     HeardSlot {
                         t_half: h,
                         dec: Some(strongest(std::mem::take(&mut s.dec))),
@@ -466,25 +504,27 @@ impl HeardBuilder {
             }
             slots.retain(|&h, s| {
                 let age = (2 * now).saturating_sub(h);
-                if s.sent {
+                if s.sent || s.unknown {
                     age < 2 * KEEP_S
                 } else {
                     age < 2 * HOLD_S || s.done || !s.tx.is_empty()
                 }
             });
-            for batch in due.chunks(MAX_SLOTS) {
-                out.push(HeardBatch {
-                    v: 1,
-                    kind: "heard",
-                    call: self.call.clone(),
-                    me: self.me.clone(),
-                    app: self.app.clone(),
-                    src: self.src.clone(),
-                    band: key.0.to_string(),
-                    dial: key.2,
-                    mode: key.1,
-                    slots: batch.to_vec(),
-                });
+            for (dial, due) in due {
+                for batch in due.chunks(MAX_SLOTS) {
+                    out.push(HeardBatch {
+                        v: 1,
+                        kind: "heard",
+                        call: self.call.clone(),
+                        me: self.me.clone(),
+                        app: self.app.clone(),
+                        src: self.src.clone(),
+                        band: key.0.to_string(),
+                        dial,
+                        mode: key.1,
+                        slots: batch.to_vec(),
+                    });
+                }
             }
         }
         self.slots.retain(|_, s| !s.is_empty());
@@ -501,12 +541,17 @@ impl HeardBuilder {
 }
 
 /// `dec` with at most [`MAX_DECODES`], the weakest left out, in the order they were decoded.
-fn strongest(mut dec: Vec<HeardDecode>) -> Vec<HeardDecode> {
-    if dec.len() > MAX_DECODES {
+fn strongest(dec: Vec<HeardDecode>) -> Vec<HeardDecode> {
+    strongest_of(dec, MAX_DECODES)
+}
+
+/// `dec` with at most `most`, the weakest left out, in the order they were decoded.
+fn strongest_of(mut dec: Vec<HeardDecode>, most: usize) -> Vec<HeardDecode> {
+    if dec.len() > most {
         let mut by_snr: Vec<usize> = (0..dec.len()).collect();
         by_snr.sort_by_key(|&i| std::cmp::Reverse(dec[i].snr));
         let mut keep = vec![false; dec.len()];
-        for &i in &by_snr[..MAX_DECODES] {
+        for &i in &by_snr[..most] {
             keep[i] = true;
         }
         let mut i = 0;
@@ -516,6 +561,45 @@ fn strongest(mut dec: Vec<HeardDecode>) -> Vec<HeardDecode> {
         });
     }
     dec
+}
+
+/// `batches` as outbox lines, each small enough to be posted alone under [`MAX_BODY`]: a batch
+/// over it is split by period, and a single period over it on its own keeps its strongest
+/// decodes only. The server refuses a body over 64 KiB, and a refused line would be deleted
+/// unsent ([`HeardOutbox::finish`]). Made with no lock held ([`heard_tick_pass`]).
+pub fn lines(batches: Vec<HeardBatch>) -> Vec<String> {
+    lines_under(batches, MAX_BODY - body(&[]).len())
+}
+
+/// [`lines`], each at most `max` bytes.
+fn lines_under(batches: Vec<HeardBatch>, max: usize) -> Vec<String> {
+    fn push(mut b: HeardBatch, max: usize, out: &mut Vec<String>) {
+        let line = serde_json::to_string(&b).expect("a batch is plain data");
+        if line.len() <= max {
+            out.push(line);
+        } else if b.slots.len() > 1 {
+            let rest = b.slots.split_off(b.slots.len() / 2);
+            let second = HeardBatch {
+                slots: rest,
+                ..b.clone()
+            };
+            push(b, max, out);
+            push(second, max, out);
+        } else if let Some(dec) = b.slots.first_mut().and_then(|s| s.dec.as_mut()) {
+            // One period alone over the cap: its weakest decode goes, until it fits. A period
+            // with nothing left that still does not fit (none can: a transmitting period is a
+            // few dozen bytes) is not written at all.
+            if let Some(fewer) = dec.len().checked_sub(1) {
+                *dec = strongest_of(std::mem::take(dec), fewer);
+                push(b, max, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for b in batches {
+        push(b, max, &mut out);
+    }
+    out
 }
 
 // ---- the outbox ----
@@ -728,10 +812,12 @@ impl HeardOutbox {
     }
 }
 
-/// Time passing: the batches due go into the outbox. Built under the client's lock (memory only),
-/// written with it released. A write that fails is said on the status line.
+/// Time passing: the batches due go into the outbox. Taken under the client's lock (memory only),
+/// made into lines and written with it released, so the decode fold that waits on that lock
+/// never waits on the encoding. A write that fails is said on the status line.
 pub fn heard_tick_pass(osn: &Mutex<Osn>, outbox: &HeardOutbox, now: u64) {
-    let lines = lock(osn).heard_tick(now);
+    let batches = lock(osn).heard_tick(now);
+    let lines = lines(batches);
     if let Err(e) = outbox.append(&lines) {
         lock(osn).outbox_failed(&e.to_string());
     }

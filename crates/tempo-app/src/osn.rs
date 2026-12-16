@@ -905,6 +905,14 @@ impl Osn {
         }
     }
 
+    /// A pass of the period that starts at `t_half` was decoded from audio received while the
+    /// dial moved: the period is never sent.
+    pub fn on_heard_dial_moved(&mut self, t_half: u64, band: &str, mode: &str) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.dial_moved(t_half, band, mode);
+        }
+    }
+
     /// `over` was handed to the radio for the period that starts at `t_half`.
     pub fn on_heard_tx(
         &mut self,
@@ -1333,15 +1341,13 @@ impl Osn {
 
     // ---- heard ----
 
-    /// The heard batches due at `now`, each as one outbox line. Empty while sending them is off.
-    pub fn heard_tick(&mut self, now: u64) -> Vec<String> {
+    /// The heard batches due at `now`. Empty while sending them is off. Made into outbox lines
+    /// by the caller, with this client's lock released ([`crate::osn_heard::lines`]).
+    pub fn heard_tick(&mut self, now: u64) -> Vec<crate::osn_heard::HeardBatch> {
         let Some((b, _)) = self.heard_builder.as_mut() else {
             return Vec::new();
         };
         b.tick(now)
-            .iter()
-            .map(|b| serde_json::to_string(b).expect("a batch is plain data"))
-            .collect()
     }
 
     /// Whether to post heard batches at `now`: sending them is on, none in flight, the last post

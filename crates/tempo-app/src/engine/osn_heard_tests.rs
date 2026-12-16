@@ -1,7 +1,8 @@
 //! What the radio decodes, as the trial's heard record is told it by the decode fold
 //! ([`Engine::fold_decodes`] and the full pass's result): each decode once across the stream and
 //! both passes, a period decoded through with nothing in it said as such, a period cut by a band
-//! change left out, and nothing told while sending is off. The fold's cost with it on is measured
+//! change or received while the dial moved left out, a tune carrier's periods said as
+//! transmitting, and nothing told while sending is off. The fold's cost with it on is measured
 //! against the same fold with it off.
 
 use super::*;
@@ -16,6 +17,8 @@ fn station(heard: bool) -> (Engine, OsnShared) {
     let mut e = Engine::new("KD9TAW", "EN52", 0);
     e.set_tier(Tier::Ft8);
     e.set_frequency(14.074, "20m", "USB");
+    // The radio loop starts each period's capture here; this one starts at 14.074.
+    e.begin_slot_capture();
     let osn = Osn::shared("1.2.3");
     crate::osn::lock(&osn).configure(Context {
         switches: Switches {
@@ -49,6 +52,12 @@ fn decode(message: &str, snr: i32, freq: f32) -> modes::Decode {
     }
 }
 
+/// What a job built now for `pass` of `slot` says its audio was received on.
+fn heard_on(e: &Engine, pass: DecodePass, slot: u64) -> Option<HeardOn> {
+    e.build_decode_job(Vec::new(), slot, pass).heard_on
+}
+
+/// `pass`'s result for `slot`, as a job built now would bring it back.
 fn result(e: &Engine, decodes: Vec<modes::Decode>, pass: DecodePass, slot: u64) -> DecodeResult {
     DecodeResult {
         decodes,
@@ -56,7 +65,7 @@ fn result(e: &Engine, decodes: Vec<modes::Decode>, pass: DecodePass, slot: u64) 
         pass,
         slot,
         epoch: e.decode_epoch,
-        heard_on: None,
+        heard_on: heard_on(e, pass, slot),
         failed: false,
         logged_adif: Vec::new(),
         jtdx_took: None,
@@ -70,12 +79,13 @@ fn found(e: &Engine, message: &str, pass: DecodePass) -> StreamedDecode {
         pass,
         slot: SLOT,
         epoch: e.decode_epoch,
+        heard_on: heard_on(e, pass, SLOT),
     }
 }
 
 fn batches(osn: &OsnShared, now: u64) -> Vec<serde_json::Value> {
-    crate::osn::lock(osn)
-        .heard_tick(now)
+    let due = crate::osn::lock(osn).heard_tick(now);
+    crate::osn_heard::lines(due)
         .iter()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect()
@@ -168,6 +178,7 @@ fn a_companion_programs_decodes_are_not_told() {
     );
     // CONTROL: back on Nexus's own decoder, the next period is told.
     e.set_source(SourceKind::Native).unwrap();
+    e.begin_slot_capture();
     let full = result(
         &e,
         vec![decode(B, -5, 900.0)],
@@ -193,11 +204,22 @@ fn key_a_cq(e: &mut Engine) -> TxPlan {
     plan
 }
 
+/// The active radio with its rating entered as `watts`.
+fn rated(e: &mut Engine, watts: u32) {
+    e.settings.radios = vec![crate::settings::RadioProfile {
+        id: e.settings.active_radio,
+        rated_watts: watts,
+        ..Default::default()
+    }];
+}
+
 /// An over is told with its audio offset as the operator set it, not the tone Split Operation
-/// moved it to, and the power the radio reports as set, as watts of the radio's rating.
+/// moved it to, and the power the radio reports as set, as watts of the rating the operator
+/// entered for the radio.
 #[test]
 fn an_over_is_told_with_its_offset_as_set_and_the_radios_power() {
     let (mut e, osn) = station(true);
+    rated(&mut e, 50);
     e.settings.split_mode = crate::settings::SplitMode::Rig;
     e.set_tx_offset(2600.0);
     e.observe_rig_power(0.25);
@@ -209,8 +231,58 @@ fn an_over_is_told_with_its_offset_as_set_and_the_radios_power() {
     let out = batches(&osn, T0 + 60);
     assert_eq!(
         out[0]["slots"],
-        json!([{"t": T0, "tx": true, "df": 2600, "powerW": 25.0, "powerSrc": "radio"}])
+        json!([{"t": T0, "tx": true, "df": 2600, "powerW": 12.5, "powerSrc": "radio"}])
     );
+}
+
+/// A rating nobody entered (every radio starts at 100 W) is no figure for this radio: the radio's
+/// level is not turned into watts with it. The typed Station power is said instead, as typed, and
+/// with none typed no power at all. A radio reporting zero still gives none.
+#[test]
+fn a_rating_nobody_entered_never_makes_the_radios_power() {
+    let told = |e: &mut Engine, osn: &OsnShared| {
+        key_a_cq(e);
+        let out = batches(osn, T0 + 60);
+        (
+            out[0]["slots"][0]["powerW"].clone(),
+            out[0]["slots"][0]["powerSrc"].clone(),
+        )
+    };
+    for profile in [false, true] {
+        let (mut e, osn) = station(true);
+        if profile {
+            rated(&mut e, 100);
+        }
+        e.observe_rig_power(0.25);
+        assert_eq!(
+            told(&mut e, &osn),
+            (json!(null), json!(null)),
+            "profile {profile}: no rating entered, nothing typed"
+        );
+        let (mut e, osn) = station(true);
+        if profile {
+            rated(&mut e, 100);
+        }
+        e.observe_rig_power(0.25);
+        e.settings.station_power_w = Some(40.0);
+        assert_eq!(
+            told(&mut e, &osn),
+            (json!(40.0), json!("typed")),
+            "profile {profile}: the typed power"
+        );
+    }
+    // CONTROL: the rating entered, the radio's own.
+    let (mut e, osn) = station(true);
+    rated(&mut e, 10);
+    e.observe_rig_power(0.25);
+    e.settings.station_power_w = Some(40.0);
+    assert_eq!(told(&mut e, &osn), (json!(2.5), json!("radio")));
+    // A radio reporting zero: none, whatever was typed or entered.
+    let (mut e, osn) = station(true);
+    rated(&mut e, 10);
+    e.observe_rig_power(0.0);
+    e.settings.station_power_w = Some(40.0);
+    assert_eq!(told(&mut e, &osn), (json!(null), json!(null)));
 }
 
 /// No reading from the radio: Settings ▸ Station power, said as typed. A radio reporting zero: no
@@ -280,4 +352,177 @@ fn the_fold_costs_next_to_nothing_more_with_it_on() {
         on <= off + std::time::Duration::from_millis(5),
         "off {off:?}, on {on:?}"
     );
+}
+
+// ---- the dial a period was received on ----
+
+/// A retune inside the band between the early pass and the full pass: the early pass heard A and
+/// B at 14.074, the full pass was made from audio received across the retune. Which was heard
+/// where is not known, so the period is left out: never sent at the new dial, and never with the
+/// early decodes lost. The next period, received whole at the new dial, is told there.
+#[test]
+fn a_retune_between_the_passes_leaves_the_period_out() {
+    let (mut e, osn) = station(true);
+    let early = result(
+        &e,
+        vec![decode(A, -5, 1500.0), decode(B, -7, 900.0)],
+        DecodePass::Early,
+        SLOT,
+    );
+    e.apply_decode_result(early);
+    let epoch = e.decode_epoch;
+    e.set_frequency(14.080, "20m", "USB");
+    assert_eq!(epoch, e.decode_epoch, "premise: a retune in the band");
+    let full = result(
+        &e,
+        [A, B, C].iter().map(|m| decode(m, -9, 1200.0)).collect(),
+        DecodePass::Boundary,
+        SLOT,
+    );
+    e.apply_decode_result(full);
+    // The next period's capture starts at the new dial.
+    e.begin_slot_capture();
+    let next = result(
+        &e,
+        vec![decode(D, -3, 700.0)],
+        DecodePass::Boundary,
+        SLOT + 1,
+    );
+    e.apply_decode_result(next);
+    let out = batches(&osn, T0 + 120);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(out[0]["dial"], json!(14_080_000));
+    assert_eq!(
+        out[0]["slots"],
+        json!([{"t": T0 + 15, "dec": [{"df": 700, "snr": -3, "dt": 0.1, "msg": D}]}])
+    );
+}
+
+/// A retune early in the period, before either pass was made: both passes come from audio partly
+/// received at the old dial, so the period is left out, not told at the new one.
+#[test]
+fn a_retune_before_either_pass_leaves_the_period_out() {
+    let (mut e, osn) = station(true);
+    e.set_frequency(14.080, "20m", "USB");
+    let early = result(&e, vec![decode(A, -5, 1500.0)], DecodePass::Early, SLOT);
+    e.apply_decode_result(early);
+    let full = result(&e, vec![decode(B, -9, 1200.0)], DecodePass::Boundary, SLOT);
+    e.apply_decode_result(full);
+    assert!(batches(&osn, T0 + 120).is_empty());
+}
+
+/// A period received whole at 14.074 whose full pass lands after a retune: it is told at 14.074,
+/// the dial it was received on, with every decode of both passes.
+#[test]
+fn a_period_received_whole_is_told_on_its_own_dial() {
+    let (mut e, osn) = station(true);
+    let early = result(
+        &e,
+        vec![decode(A, -5, 1500.0), decode(B, -7, 900.0)],
+        DecodePass::Early,
+        SLOT,
+    );
+    e.apply_decode_result(early);
+    let full = result(
+        &e,
+        [A, B, C].iter().map(|m| decode(m, -9, 1200.0)).collect(),
+        DecodePass::Boundary,
+        SLOT,
+    );
+    e.set_frequency(14.080, "20m", "USB");
+    e.apply_decode_result(full);
+    let out = batches(&osn, T0 + 120);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(out[0]["dial"], json!(14_074_000));
+    let msgs: Vec<&str> = out[0]["slots"][0]["dec"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["msg"].as_str().unwrap())
+        .collect();
+    assert_eq!(msgs, vec![A, B, C]);
+}
+
+/// Through the decoder itself (the synchronous driver builds and runs the job): a period of
+/// silence is told as listened in at the dial it was received on.
+#[test]
+fn a_real_pass_is_stamped_with_its_dial() {
+    let (mut e, osn) = station(true);
+    e.ingest(&vec![0.0; 180_000], SLOT);
+    assert_eq!(
+        batches(&osn, T0 + 60),
+        vec![
+            json!({"v": 1, "kind": "heard", "call": "KD9TAW", "me": "EN52", "app": "nexus/1.2.3",
+            "src": "Nexus 1.2.3", "band": "20m", "dial": 14_074_000, "mode": "FT8",
+            "slots": [{"t": T0, "dec": []}]})
+        ]
+    );
+}
+
+// ---- a carrier with no message: Tune, the tuner's tune-up ----
+
+/// The current FT8 period's start, in seconds, on the clock the engine numbers periods on.
+fn period_now(e: &Engine) -> u64 {
+    (e.osn_now_ms() / 15_000.0) as u64 * 15
+}
+
+/// A period the Tune carrier went up in is told as transmitting, never as listened in: its full
+/// pass, folded while the carrier is up, does not make it a quiet period.
+#[test]
+fn a_period_with_the_tune_carrier_is_transmitting() {
+    let (mut e, osn) = station(true);
+    let t = period_now(&e);
+    e.set_tune(true);
+    assert!(e.tuning(), "premise: the carrier is up");
+    let full = result(&e, Vec::new(), DecodePass::Boundary, t / 15 + 1);
+    e.apply_decode_result(full);
+    let out = batches(&osn, t + 60);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(out[0]["slots"][0], json!({"t": t, "tx": true}));
+    e.set_tune(false);
+}
+
+/// A carrier across several periods: every period it touched is transmitting, told as it ends.
+#[test]
+fn every_period_a_carrier_touched_is_transmitting() {
+    let (mut e, osn) = station(true);
+    e.osn_heard_carrier((T0 * 1000 + 5_000) as f64, (T0 * 1000 + 31_000) as f64);
+    let out = batches(&osn, T0 + 120);
+    assert_eq!(
+        out[0]["slots"],
+        json!([{"t": T0, "tx": true}, {"t": T0 + 15, "tx": true}, {"t": T0 + 30, "tx": true}])
+    );
+}
+
+/// The tune carrier, up and down again: the period it ended in is transmitting too, though its
+/// full pass comes after it ended.
+#[test]
+fn the_period_a_tune_ended_in_is_transmitting() {
+    let (mut e, osn) = station(true);
+    let t = period_now(&e);
+    e.set_tune(true);
+    e.set_tune(false);
+    let end = period_now(&e);
+    let full = result(&e, Vec::new(), DecodePass::Boundary, end / 15 + 1);
+    e.apply_decode_result(full);
+    let out = batches(&osn, end + 60);
+    let slots = out[0]["slots"].as_array().unwrap();
+    assert!(
+        slots.iter().all(|s| s.get("dec").is_none()),
+        "never listened in: {slots:?}"
+    );
+    assert_eq!(slots[0], json!({"t": t, "tx": true}));
+    assert_eq!(slots.last().unwrap(), &json!({"t": end, "tx": true}));
+}
+
+/// The radio's own tuner keyed it for a tune-up: the period it began in is transmitting.
+#[test]
+fn a_tune_up_by_the_radios_tuner_is_transmitting() {
+    let (mut e, osn) = station(true);
+    let t = period_now(&e);
+    e.note_atu_tune_started();
+    let full = result(&e, Vec::new(), DecodePass::Boundary, t / 15 + 1);
+    e.apply_decode_result(full);
+    let out = batches(&osn, t + 120);
+    assert_eq!(out[0]["slots"][0], json!({"t": t, "tx": true}));
 }
