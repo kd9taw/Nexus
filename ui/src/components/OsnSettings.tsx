@@ -23,6 +23,9 @@
 //     switches and the operator's yes. That yes is given here by "Use the band figures", or by turning a
 //     switch on where BOTH are off as SAVED (a fresh start, under the full text). A switch turned on beside
 //     the other does not give it, nor one turned off and on again before Save. While they are in use, their notices can be turned off.
+//   · AND IT IS TAKEN BACK AS EASILY: "Stop using the band figures" stands where "Use" was and leaves the two
+//     switches alone, and both switches off ends it. A switch tried and turned off again before Save leaves
+//     the network's table as it is saved, the consent included.
 //   · SET AT THE STATION ONLY: from a computer driving the station both switches are read-only and say
 //     so. Taking part is consent given at the shack, and a save from afar keeps the shack's switches.
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
@@ -108,9 +111,16 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
   }
   const eitherOn = osn.takePart || osn.showScores
   const inUse = eitherOn && osn.figures === true
-  // Turned on here, with what is sent on screen above it: the operator has seen it (consented).
-  const flip = (key: 'takePart' | 'showScores'): OsnSwitches =>
-    osn[key] ? { ...osn, [key]: false } : { ...osn, [key]: true, consented: true, ...(savedOff ? { figures: true } : {}) }
+  const flip = (key: 'takePart' | 'showScores'): OsnSwitches => {
+    const next = { ...osn, [key]: !osn[key] }
+    // Turned on here, with what is sent on screen above it: the operator has seen it (consented). From both off
+    // it starts the figures too where that is a fresh start; before a Save it puts back what is saved.
+    if (next[key]) return { ...next, consented: true, ...(eitherOn ? {} : { figures: savedOff || saved?.figures }) }
+    if (next.takePart || next.showScores) return next
+    // Both off ends the yes. Where they were off as saved, nothing was turned on: the table as it is saved.
+    const { takePart, showScores, consented } = saved ?? OFF
+    return { ...next, ...(savedOff ? { takePart, showScores, consented } : {}), figures: saved?.figures ? false : saved?.figures }
+  }
   const toggle = (on: boolean, next: OsnSwitches, label: string, hint: string) => (
     <div className="settings-field">
       <label className="settings-toggle">
@@ -143,10 +153,20 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
           <span className="settings-hint">
             {!eitherOn ? t('osn.settings.figures.needsSwitch') : inUse ? t('osn.settings.figures.on') : t('osn.settings.figures.off')}
           </span>
-          {eitherOn && !inUse && (
+          {/* One button, so the keyboard stays on it as "Use" becomes "Stop" and back. The second click of a
+              double click would land on the opposite answer: it is not one. */}
+          {eitherOn && (
             <div>
-              <button type="button" className="settings-test-btn" data-setting="osn" disabled={locked} onClick={() => onChange({ ...osn, figures: true })}>
-                {t('osn.settings.figures.use')}
+              <button
+                type="button"
+                className="settings-test-btn"
+                data-setting="osn"
+                disabled={locked}
+                onClick={(e) => {
+                  if (e.detail < 2) onChange({ ...osn, figures: !inUse })
+                }}
+              >
+                {inUse ? t('osn.settings.figures.stop') : t('osn.settings.figures.use')}
               </button>
             </div>
           )}

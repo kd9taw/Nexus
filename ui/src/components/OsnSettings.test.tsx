@@ -327,7 +327,7 @@ describe('Settings ▸ Open Spotting Network', () => {
           flip(key)
           const was = JSON.stringify(state)
           // One thing may differ: a yes left over from before with no switch on ends.
-          const want = !isOn(state) && state?.figures ? { ...state, figures: false } : (state ?? { takePart: false, showScores: false })
+          const want = !isOn(state) && state?.figures ? { ...state, figures: false } : (state ?? { takePart: false, showScores: false, consented: false })
           expect(JSON.parse(JSON.stringify(form)), `${key} twice on ${was}`).toEqual(JSON.parse(JSON.stringify(want)))
           cleanup()
         }
@@ -338,20 +338,23 @@ describe('Settings ▸ Open Spotting Network', () => {
       let yes = 0
       for (const state of STATES)
         for (const order of ORDERS) {
-          render(<Form stored={state as OsnSettings} />)
+          // Read off the page itself: a search by role for each press would take minutes over this many.
+          const { container } = render(<Form stored={state as OsnSettings} />)
+          const button = (name: string) => [...container.querySelectorAll('button')].find((el) => el.textContent === name)
+          const [take, show] = container.querySelectorAll<HTMLElement>('[role=switch]')
           const where = `${order.join(', ')} on ${JSON.stringify(state)}`
           let stored = state
           let touched = false
           let given = false // since the last Save: the button, or a switch turned on where both were off as saved
           const save = () => {
-            const seen = screen.queryByText(EN['osn.settings.figures.on']) !== null
+            const seen = container.textContent!.includes(EN['osn.settings.figures.on'])
             const now = form
             if (touched) {
               expect(now?.figures === true, `${where}: the yes stored is the one on screen`).toBe(seen)
               if (now?.figures) expect(given || (isOn(stored) && stored?.figures), `${where}: the yes was given`).toBeTruthy()
               if (now?.consented && !stored?.consented) expect(isOn(now), `${where}: consent comes with a switch on`).toBe(true)
             }
-            fireEvent.click(screen.getByRole('button', { name: 'save the form' }))
+            fireEvent.click(button('save the form')!)
             stored = now
             touched = given = false
             saves++
@@ -360,13 +363,14 @@ describe('Settings ▸ Open Spotting Network', () => {
           for (const press of order) {
             if (press === 'save') save()
             else if (press === 'figures') {
-              const button = use() ?? stop()
-              if (!button) continue
-              if (use()) given = true
-              fireEvent.click(button)
+              const start = button(EN['osn.settings.figures.use'])
+              const either = start ?? button(EN['osn.settings.figures.stop'])
+              if (!either) continue
+              if (start) given = true
+              fireEvent.click(either)
               touched = true
             } else {
-              flip(press)
+              fireEvent.click(press === 'takePart' ? take : show)
               if (!isOn(stored) && isOn(form)) given = true
               touched = true
             }

@@ -4720,7 +4720,7 @@ function App() {
           held: showWizard || showGuide || showWalk || view === 'settings',
           // As the station's own rule has it (`Settings::osn_switches`); a running session the shell sees itself (its mode).
           paused: settings == null ? null : settings.fdActive || settings.unassistedMode === true,
-          figures: { due: settings == null ? null : askForFigures(settings.osn), onUse: acceptOsnFigures },
+          figures: { due: settings == null ? null : askForFigures(settings.osn), used: settings?.osn?.figures === true, onUse: acceptOsnFigures },
         },
       }}
       top={

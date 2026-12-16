@@ -44,9 +44,9 @@ export interface WelcomeHere {
      *  entered or not. Null while they are not read yet: nothing is offered then. */
     paused: boolean | null
     /** The band figures page, for an operator already taking part. `due`: it concerns this station
-     *  (`askForFigures`), null while the settings are not read yet. `onUse`: the figures on and nothing
+     *  (`askForFigures`), null while the settings are not read yet. `used`: the figures are in use now. `onUse`: the figures on and nothing
      *  else, called only for a Continue with the box ticked; answers whether it was saved. */
-    figures?: { due: boolean | null; onUse: () => Promise<boolean> }
+    figures?: { due: boolean | null; used: boolean; onUse: () => Promise<boolean> }
   }
 }
 
@@ -112,6 +112,14 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   const figures = welcome?.osn?.figures
   const figuresMay = figures != null && osnSeenBefore && !figuresSeen && !figuresTried && osnReady
   const figuresDue = figuresMay && figures.due === true
+  // Once they are in use, however that yes was given, the question is answered: stopping them in Settings
+  // does not bring the page. Not on a computer driving another station, whose settings these are.
+  const figuresUsed = figures?.used === true
+  useEffect(() => {
+    if (!figuresUsed || drivesAnotherStation()) return
+    markOsnFiguresSeen()
+    setFiguresSeen(true)
+  }, [figuresUsed])
   useEffect(() => {
     if (!ready || asked) return
     // Never by itself on a computer driving another station (the Remote page among them): what it

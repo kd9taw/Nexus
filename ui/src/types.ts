@@ -6921,7 +6921,8 @@ export interface OsnSettings {
   consented?: boolean
   /** The operator agreed to Nexus asking the network for band figures, from a screen that says what
    *  asking sends (the welcome's step, the page for those already taking part, or Settings). Absent or
-   *  false: none are asked for, whatever the two switches say. An earlier `consented` never counts as it. */
+   *  false: none are asked for, whatever the two switches say. False again once the operator stops them in
+   *  Settings, or turns both switches off there. An earlier `consented` never counts as it. */
   figures?: boolean
   /** Notices of a band likely to open or close, while the figures are in use. Absent reads as on. */
   notices?: boolean

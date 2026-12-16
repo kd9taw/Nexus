@@ -28,7 +28,8 @@
 // was agreed to, a switch is on and the figures are not in use (`askForFigures`), once per install by a
 // mark of its own, and with the step's manners above. It comes alone: not in a launch where the step was
 // answered, which named the figures itself. Its yes sets `figures` and nothing else; every other way off
-// the page changes nothing and marks it seen.
+// the page changes nothing and marks it seen. Figures in use, whichever screen the yes was given on, mark
+// it seen too: an operator who stops them in Settings is not asked again.
 import type { OsnSettings } from '../types'
 
 const SEEN_KEY = 'nexus.shell.osnSeen'
