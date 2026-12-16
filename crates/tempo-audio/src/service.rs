@@ -59,6 +59,34 @@ use monitor_claims::{RadioClaim, RadioClaims};
 /// apply, [`Engine::rig_split_unknown`]).
 const SPLIT_OFF_UNCONFIRMED: &str = "The radio did not confirm split OFF, so transmit is held \
      until it does: change frequency, or turn SPLIT on and off, to send it again.";
+/// The same after a split whose transmit frequency the radio refused
+/// (`RadioLoop::settle_refused_split`). The loop sends the split off again by itself.
+const REFUSED_SPLIT_STILL_ON: &str =
+    "The radio did not confirm the split, so Nexus shows SPLIT off, \
+     but the radio has not confirmed split OFF either and may still be in split: transmit is held \
+     while Nexus sends split OFF again. If this stays, turn SPLIT off on the radio, then change \
+     frequency in Nexus.";
+/// The same for a satellite uplink the radio refused: no split off is sent, because simplex there
+/// is the bird's own downlink.
+const REFUSED_SAT_UPLINK: &str = "The radio did not take the satellite uplink and may be in split \
+     on another frequency, so transmit is held until it takes one. Pick the transponder again, or \
+     change frequency to leave the pass.";
+/// The same where the split off cannot reach the radio: no CAT link, from a link that failed to
+/// open or Test CAT holding the port (`RadioLoop::write_split_off`). Changing frequency cannot
+/// send it then; the loop sends it once the link is back.
+const SPLIT_OFF_NO_CAT_LINK: &str = "CAT is not connected, so Nexus cannot turn split OFF and the \
+     radio may still be in split: transmit is held until CAT connects again and the radio takes \
+     split OFF. Check the CAT settings and press Test CAT, and turn SPLIT off on the radio if it \
+     is on.";
+/// The hold's line while a split off is owed ([`RadioLoop::refused_split_off_at`]): the refused
+/// split's, or, with no CAT link to send it on, [`SPLIT_OFF_NO_CAT_LINK`].
+fn owed_split_off_line(rig: &Rig) -> &'static str {
+    if rig.has_control() {
+        REFUSED_SPLIT_STILL_ON
+    } else {
+        SPLIT_OFF_NO_CAT_LINK
+    }
+}
 const SPLIT_KEYED_OUTSIDE_PRIVILEGES: &str =
     "Split not set while transmitting: that transmit frequency is outside your license \
      privileges.";
@@ -6186,6 +6214,10 @@ struct RadioLoop {
     audio_rig_split: bool,
     /// The RX dial (Hz) when Rig split was turned on: a band change lets go of it.
     rig_split_dial: u64,
+    /// When (loop ms) the split off a refused split left unconfirmed is sent again
+    /// ([`Self::settle_refused_split`]), or one that found no CAT link to go on
+    /// ([`Self::write_split_off`]); `None` = none owed.
+    refused_split_off_at: Option<f64>,
     /// When an owed split release ([`Rig::split_release_pending`]) may be sent again (loop ms);
     /// `None` until the first quiet tick after it was refused.
     rig_split_release_at: Option<f64>,
@@ -6954,6 +6986,7 @@ impl RadioLoop {
             fake_it_restore_tries: 0,
             audio_rig_split: false,
             rig_split_dial: 0,
+            refused_split_off_at: None,
             rig_split_release_at: None,
             split_preset_seen_dial: 0,
             split_preset_moved_at: 0.0,
@@ -7241,6 +7274,28 @@ impl RadioLoop {
         let mut note = None;
         self.operator_split_mode = None;
         self.operator_split_mode_owed = None;
+        // ⛔ A RIG WITH NO CAT LINK CONFIRMS NOTHING, where the radio has one configured: Test
+        // CAT's hold and a link that failed to open put in a rig that answers every write and
+        // sends none. Where a split Nexus wrote may still stand on this radio (one it took, one
+        // already unknown, a split off still owed), or Test CAT has the port, the split is
+        // unknown, as for a refused `S 0` (`Self::rig_split_release_due` refuses such a rig the
+        // same way), and the split off is owed to the link once it is back.
+        //
+        // A split Nexus never got to this radio holds nothing: the radio's split is then the
+        // operator's own, as with no CAT at all, and the write below is simplex, as before.
+        if !rig.has_control() && self.applied.cat_available() {
+            let mut eng = engine_lock(engine);
+            if self.cat_hold_active
+                || self.refused_split_off_at.is_some()
+                || eng.split_unknown()
+                || eng.standing_split().is_some()
+            {
+                eng.rig_split_unknown();
+                self.last_split_mode = None;
+                self.refused_split_off_at.get_or_insert(0.0);
+                return Some(SPLIT_OFF_NO_CAT_LINK.to_string());
+            }
+        }
         // Back to simplex — TX returns to the main/RX VFO, which
         // carries its own mode again. A split that rode the SUB
         // BAND is released the same way it was engaged: the
@@ -7269,6 +7324,7 @@ impl RadioLoop {
             self.split_on_sub = false;
         }
         if cleared {
+            self.refused_split_off_at = None;
             engine_lock(engine).rig_split_cleared();
         } else if !self.split_on_sub {
             // ⛔ A LOST OR REFUSED `S 0` IS NOT SIMPLEX. The radio may still
@@ -7280,6 +7336,71 @@ impl RadioLoop {
         }
         self.last_split_mode = None;
         note
+    }
+
+    /// The radio did not take split TX dial `tx_mhz`, and is, or may be, in split: it took split
+    /// on, or may have (no answer, or a refusal after taking it), or a split stood before. Leave
+    /// the radio and Nexus agreeing. `silent` = it gave no answer, rather than a refusal; `keyed` =
+    /// it may be transmitting now. The note for the operator, where the plain "rejected split" is
+    /// not the whole of it.
+    ///
+    /// ⛔ SIMPLEX IN NEXUS IS SIMPLEX AT THE RADIO. The refusal only dropped the split in Nexus,
+    /// which then showed simplex and judged the licence on the receive dial, while the next key
+    /// went out on whatever VFO B held. WSJT-X 3.0.2 takes its rig offline on the same error and
+    /// resets split as it does (`Transceiver/TransceiverBase.cpp:244-254`, `:360-373`). Here split
+    /// goes off at once, and where that is not confirmed the key-time gate refuses
+    /// ([`Engine::rig_split_unknown`]) while it is sent again.
+    ///
+    /// Two cases send no split off now. Under a key on a split that stands it would move the voice
+    /// onto the receive dial, the station being called: a refused step left VFO B as it was, so
+    /// that split goes on; after no answer VFO B is unknown, so the gate ends the over, and split
+    /// goes off once the radio is unkeyed, never ahead of the unkey. And a satellite's uplink:
+    /// simplex is the bird's downlink, so transmit is held until an uplink is taken (a step of an
+    /// uplink that stands is left to the next step, as before).
+    fn settle_refused_split(
+        &mut self,
+        engine: &Mutex<Engine>,
+        rig: &mut Rig,
+        tx_mhz: f64,
+        silent: bool,
+        keyed: bool,
+        now: f64,
+    ) -> Option<String> {
+        {
+            let mut eng = engine_lock(engine);
+            let standing = eng.standing_split();
+            let uplink = eng
+                .sat_uplink_acked_for((tx_mhz * 1_000_000.0).round() as u64)
+                .is_some();
+            if let (Some((hz, _)), true, false, false) = (standing, keyed, silent, uplink) {
+                eng.split_refused_while_keyed(tx_mhz);
+                return Some(format!(
+                    "rig rejected the new split frequency — TX stays on {:.4} MHz",
+                    hz as f64 / 1e6
+                ));
+            }
+            eng.split_rejected(tx_mhz);
+            if uplink {
+                if standing.is_some_and(|(_, uplink)| uplink) {
+                    return None;
+                }
+                eng.rig_split_unknown();
+                return Some(REFUSED_SAT_UPLINK.to_string());
+            }
+            if keyed && silent {
+                eng.rig_split_unknown();
+                self.refused_split_off_at = Some(now);
+                return Some(REFUSED_SPLIT_STILL_ON.to_string());
+            }
+        }
+        let unconfirmed = self.write_split_off(engine, rig)?;
+        self.refused_split_off_at = Some(now + RIG_SPLIT_RELEASE_RETRY_MS);
+        engine_lock(engine).rig_split_unknown();
+        Some(if self.split_on_sub {
+            unconfirmed
+        } else {
+            REFUSED_SPLIT_STILL_ON.to_string()
+        })
     }
 
     /// Which kind of CAT link the radio is on, for `crate::txextras` and the COMP write's pace.
@@ -11140,6 +11261,8 @@ impl RadioLoop {
         self.operator_split_mode_owed = None;
         // …nor is a split write the old one's dial was never read back after.
         self.split_written_unread = None;
+        // The old radio's split off owed; the engine sends the new one `S 0`.
+        self.refused_split_off_at = None;
         // Another connection: judged afresh (`judge_data_word`), by the next tick's engine lock,
         // before it works out the mode word.
         self.link_judgement_stale = true;
@@ -11829,8 +11952,13 @@ impl RadioLoop {
                         false
                     },
                     // Split is a retune-class command — same mid-TX guard, same
-                    // leave-it-pending semantics when keyed.
-                    if can_retune && !self.radio_keyed_at_the_radio() {
+                    // leave-it-pending semantics when keyed. …and while Test CAT has the port:
+                    // the stand-in would take the split and send nothing, and it would be lost.
+                    if can_retune
+                        && !self.radio_keyed_at_the_radio()
+                        && !cat_hold
+                        && !self.cat_hold_active
+                    {
                         eng.take_split_request()
                     } else {
                         None
@@ -15568,6 +15696,19 @@ impl RadioLoop {
             {
                 self.operator_split_mode_owed = None;
             }
+            // The split off a refused split still owes, at a quiet point ([`Self::settle_refused_split`]).
+            // A split asked for this tick decides instead.
+            // Only to the radio: never to Test CAT's stand-in, or while a handoff has the loop.
+            if can_retune
+                && rig.has_control()
+                && split_req.is_none()
+                && self.refused_split_off_at.is_some_and(|at| now >= at)
+                && !(self.operator_keyed() || self.manual_ptt_applied || rig.keyed)
+                && now >= self.cw_keying_until
+                && self.cat_ok != Some(false)
+            {
+                split_req = Some(None);
+            }
             // A mode a keyed press owes VFO B goes out on the first unkeyed tick. A split press this
             // tick does its own write below; the split going off drops it there.
             if can_retune && split_req.is_none() && self.operator_split_mode_owed.is_some() {
@@ -15575,6 +15716,9 @@ impl RadioLoop {
             }
             if can_retune {
                 if let Some(req) = split_req {
+                    let off_owed = self.refused_split_off_at.take().is_some();
+                    // Why Nexus itself refused the request before the wire, if it did.
+                    let mut nexus_refused: Option<String> = None;
                     // Whatever comes of it, the radio's dial is to be read again before a key.
                     self.split_written_unread = Some(now);
                     self.split_unread_missed = false;
@@ -15691,8 +15835,12 @@ impl RadioLoop {
                             match tx_vfo {
                                 // Refused while keyed: the engine has already put the standing
                                 // split back. Only the reason is shown.
-                                Err((reason, true)) => retune_note = Some(reason),
+                                Err((reason, true)) => {
+                                    nexus_refused = Some(reason.clone());
+                                    retune_note = Some(reason);
+                                }
                                 Err((reason, false)) => {
+                                    nexus_refused = Some(reason.clone());
                                     // The mapping itself is undrivable: nothing
                                     // was (or will be) sent, and the desired
                                     // state must not outlive the refusal.
@@ -15709,9 +15857,15 @@ impl RadioLoop {
                                 Ok(tx_vfo) => {
                                     // The operator-facing TX-VFO name for notes.
                                     let vfo_name = if tx_vfo == "Sub" { "Sub" } else { "VFO B" };
-                                    let set = rig
-                                        .set_split(true, tx_vfo)
-                                        .and_then(|()| rig.set_split_freq(tx_hz));
+                                    let on = rig.set_split(true, tx_vfo);
+                                    // ⛔ A SPLIT ON THE RADIO DID NOT CONFIRM MAY STAND: one it did
+                                    // not answer, or refused after taking it (OmniRig's answer to a
+                                    // call past its budget). Only a line that never reached the
+                                    // radio is known not taken.
+                                    let split_may_stand = on
+                                        .as_ref()
+                                        .map_or_else(|e| !never_reached_the_radio(e), |()| true);
+                                    let set = on.and_then(|()| rig.set_split_freq(tx_hz));
                                     // On a Hamlib newcat Yaesu, VFO B written by the radio's own
                                     // `FB` too: Hamlib 4.7.1 may take the `I` and send nothing
                                     // ([`newcat_split_tx_write`]). Only behind Hamlib (Nexus's
@@ -15771,21 +15925,28 @@ impl RadioLoop {
                                         // The desired state must not outlive the rejection —
                                         // a SPLIT badge claiming a split the rig isn't
                                         // running would burn the operator mid-pile-up.
-                                        {
-                                            let mut eng = engine_lock(engine);
-                                            eng.split_rejected(tx_mhz);
-                                        }
+                                        let silent = set.as_ref().is_err_and(is_link_fault);
+                                        let standing = engine_lock(engine).standing_split();
+                                        let told = if split_may_stand || standing.is_some() {
+                                            let keyed = keyed || rig.keyed;
+                                            self.settle_refused_split(
+                                                engine, rig, tx_mhz, silent, keyed, now,
+                                            )
+                                        } else {
+                                            engine_lock(engine).split_rejected(tx_mhz);
+                                            None
+                                        };
                                         self.operator_split_mode = None;
                                         self.operator_split_mode_owed = None;
                                         // A silence is said as one, never as a refusal.
-                                        match &set {
+                                        told.unwrap_or_else(|| match &set {
                                             Err(e) if is_link_fault(e) => format!(
                                                 "{} — split not set; work the pile-up manually",
                                                 dial_failure_brief(e)
                                             ),
                                             _ => "rig rejected split — work the pile-up manually"
                                                 .to_string(),
-                                        }
+                                        })
                                     });
                                     // The TX VFO's MODE, while a satellite pass holds it. On
                                     // a linear INVERTING transponder the sidebands swap —
@@ -15862,9 +16023,51 @@ impl RadioLoop {
                             }
                         }
                         None => {
-                            if let Some(note) = self.write_split_off(engine, rig) {
-                                retune_note = Some(note);
+                            let mut note = self.write_split_off(engine, rig);
+                            // A radio that refuses the write but reads its split off is out of it
+                            // (as `retry_rig_split_release`): the operator's way out of the hold.
+                            if off_owed && note.is_some() && self.radio_reads_split_off(rig) {
+                                engine_lock(engine).rig_split_cleared();
+                                note = None;
                             }
+                            retune_note = match note {
+                                Some(_) if off_owed => {
+                                    self.refused_split_off_at =
+                                        Some(now + RIG_SPLIT_RELEASE_RETRY_MS);
+                                    Some(owed_split_off_line(rig).to_string())
+                                }
+                                // The hold's line comes down with the hold.
+                                None if off_owed => Some(
+                                    "the radio confirmed split OFF — work the pile-up manually"
+                                        .to_string(),
+                                ),
+                                note => note.or(retune_note),
+                            };
+                        }
+                    }
+                    // ⛔ THE SPLIT OFF A REFUSED SPLIT OWES OUTLIVES A REQUEST THAT SETTLED NOTHING:
+                    // one whose `S 1` or transmit frequency the radio refused, or one Nexus refused
+                    // before the wire. No split stands and none was confirmed off, so it is sent
+                    // again and the hold's line stays. Never for a satellite's uplink: simplex there
+                    // is the bird's own downlink (`Self::settle_refused_split`).
+                    if off_owed && self.refused_split_off_at.is_none() {
+                        let eng = engine_lock(engine);
+                        if eng.split_unknown() {
+                            let uplink = req.is_some_and(|mhz| {
+                                eng.sat_uplink_acked_for((mhz * 1_000_000.0).round() as u64)
+                                    .is_some()
+                            });
+                            drop(eng);
+                            let hold = if uplink {
+                                REFUSED_SAT_UPLINK
+                            } else {
+                                self.refused_split_off_at = Some(now + RIG_SPLIT_RELEASE_RETRY_MS);
+                                owed_split_off_line(rig)
+                            };
+                            retune_note = Some(match nexus_refused {
+                                Some(reason) => format!("{reason} {hold}"),
+                                None => hold.to_string(),
+                            });
                         }
                     }
                 }
@@ -24119,6 +24322,13 @@ fn comp_write_allowed(
     true
 }
 
+/// Did a CAT write fail before its line reached the radio: refused before the wire (`Rig`'s
+/// `refused_line`), or no connection to send it on?
+fn never_reached_the_radio(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(e.kind(), Unsupported | ConnectionRefused) || crate::rig::cat_unreachable(e)
+}
+
 /// One short clause naming WHY a dial set failed, for the retry notes. Distinguishes the rig
 /// actively refusing (`ErrorKind::Other` — a `RPRT <negative>` reply) from the link not answering,
 /// because the two have completely different fixes: a different radio vs a cable/daemon.
@@ -25148,6 +25358,7 @@ mod tests {
     mod readback_coverage;
     mod receive_source;
     mod refused_key;
+    mod refused_split;
     mod remote_radio;
     mod rf_pane;
     mod sdrconnect_scope;
