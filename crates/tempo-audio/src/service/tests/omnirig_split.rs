@@ -251,6 +251,52 @@ fn a_spot_worked_in_split_during_a_transmission_waits_for_it_to_end() {
     waits_for_the_key_up("a spot", true, &[&spot], Some(14.210));
 }
 
+/// The gap between two CW words, where the key is up: the WinKeyer, the serial keyer and the radio's
+/// own keyer all leave one. A change waits it out with the rest of the message.
+#[test]
+fn a_split_change_waits_out_the_gap_between_two_cw_words() {
+    let mut s = scene("cw", 100);
+    ask(&s, Some(14.045));
+    run(&mut s, 300);
+    s.engine.lock().unwrap().send_cw("E E");
+    until(&mut s, "the first word", |s| s.mock.radio().keyed);
+    // That word is over now, its key up, and the next is due in 400 ms.
+    let now = now_unix_ms();
+    s.state.tx_until_ms = Some(now);
+    s.state.cw_keying_until = now;
+    s.state.cw_busy_until = now + 400.0;
+    run(&mut s, 50);
+    assert!(!s.mock.radio().keyed && s.engine.lock().unwrap().cw_sending());
+    ask(&s, Some(14.047));
+    run(&mut s, 150);
+    assert!(!s.mock.radio().keyed, "still in the gap");
+    assert_eq!(on_air(&s), 14_045_000, "moved between two words");
+    assert_eq!(shown(&s), (Some(14.045), Some(Some(14.047))));
+    until(&mut s, "the change goes out", |s| on_air(s) == 14_047_000);
+}
+
+/// A tune asked for as the PTT goes up, with a change still waiting: it waits for the change, and is
+/// neither keyed on the split before it nor refused.
+#[test]
+fn a_tune_asked_for_as_the_key_goes_up_waits_for_the_kept_change() {
+    let mut s = scene("phone", 100);
+    ask(&s, Some(14.205));
+    run(&mut s, 300);
+    ptt(&mut s, true);
+    until(&mut s, "the first key", |s| s.mock.radio().keyed);
+    ask(&s, Some(14.207));
+    run(&mut s, 50);
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.set_ptt(false);
+        e.set_tune(true);
+    }
+    until(&mut s, "the tune's key", |s| {
+        s.mock.keyed_on.lock().unwrap().len() == 2
+    });
+    assert_eq!(*s.mock.keyed_on.lock().unwrap(), [14_205_000, 14_207_000]);
+}
+
 /// The same under every kind of transmission: a tune carrier, a CW message (its word gaps included)
 /// and the radio's own microphone.
 #[test]
@@ -286,13 +332,11 @@ fn a_split_change_waits_for_every_kind_of_transmission() {
                 !sending
             });
             let keyed = s.mock.keyed_on.lock().unwrap().clone();
-            assert!(
-                keyed.iter().all(|&hz| hz == was),
-                "a word on another frequency: {keyed:?}"
-            );
+            assert_eq!(keyed, [was; 4], "all four words, on the same frequency");
         } else {
             run(&mut s, 400);
             assert_eq!(on_air(&s), was, "{kind}: moved during it");
+            assert_eq!(shown(&s), (Some(first), Some(Some(then))), "{kind}");
             match kind {
                 "tune" => s.engine.lock().unwrap().set_tune(false),
                 _ => s.mock.change(None, |v| v.keyed = false),

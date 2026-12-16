@@ -88,19 +88,20 @@ describe('the split control', () => {
     const waiting = (splitTxMhz: number | null, txMhz: number | null) =>
       ({ radio: { dialMhz: 14.015, splitTxMhz, splitWaiting: { txMhz }, catOk: true } }) as unknown as AppSnapshot
     const lit = () => document.querySelector('.ph-split')!.classList.contains('on')
+    const lastAsked = () => setSplit.mock.calls[setSplit.mock.calls.length - 1][0]
     // Split asked for on a simplex radio.
     const { rerender } = render(<SplitControl snap={waiting(null, 14.02)} />)
     expect(lit()).toBe(false)
     expect(screen.getByText('+5…').title).toMatch(/not on the radio yet/i)
     fireEvent.click(screen.getByRole('button', { name: '+' }))
-    expect(setSplit.mock.calls.at(-1)![0]).toBeCloseTo(14.021, 6)
+    expect(lastAsked()).toBeCloseTo(14.021, 6)
     fireEvent.click(screen.getByRole('button', { name: 'SPLIT' }))
-    expect(setSplit.mock.calls.at(-1)![0]).toBeNull()
+    expect(lastAsked()).toBeNull()
     // Split off asked for on a radio in split.
     rerender(<SplitControl snap={waiting(14.02, null)} />)
     expect(lit()).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'SPLIT' }))
-    expect(setSplit.mock.calls.at(-1)![0]).not.toBeNull()
+    expect(lastAsked()).not.toBeNull()
     // Sent: the mark is gone.
     rerender(<SplitControl snap={snapWith(14.02)} />)
     expect(document.querySelector('.ph-split-amt')!.textContent).not.toContain('…')

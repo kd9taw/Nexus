@@ -353,7 +353,8 @@ fn a_reading_from_before_the_radio_went_off_line_is_still_behind() {
     assert_eq!(reply("f", &b), "0\n");
     age(&b, Duration::from_secs(60));
     m.offline.store(false, Ordering::Relaxed);
-    assert!(!press(&b, 14_075_000));
+    // The pair alone: an `S 1` ahead of it would send the last pair again, and start the wait anew.
+    assert_ne!(reply("I 14075000", &b), OK);
 }
 
 /// ⭐ A SPLIT CHANGE ASKED FOR WHILE THE RADIO TRANSMITS GOES OUT WHEN IT STOPS, as another program on
