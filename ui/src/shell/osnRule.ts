@@ -11,34 +11,59 @@
 //   · ONLY ON AN INSTALL WHOSE SETUP IS DONE (the setup wizard's own mark, which the welcome reads as
 //     "used before"), AND ONCE NEXUS HAS A CALLSIGN AND A LOCATOR of at least four characters: the
 //     network uses both, and asking before the operator has given them would ask about nothing.
-//   · NEVER OVER OPERATING, as the welcome: not while a contest is running, not while the station is
+//   · NEVER OVER OPERATING, as the welcome: not while the station counts as paused for a contest (contest
+//     mode on, a session running or an Unassisted entry, the rule the station pauses the network by), not while the station is
 //     transmitting, and never by itself on a computer driving another station (the Remote page among
 //     them). Taken away by operating that begins, it is unmarked and waits for the next launch.
 //   · NOTHING IS TURNED ON UNTIL THE OPERATOR TICKS ITS BOX AND CONTINUES: the box opens unticked
 //     (opt-in, an operator ruling of 2026-12-06), and only a tick and Continue turns both settings on. Continued with the box unticked, or closed any other way (Escape, the close
 //     button), nothing is turned on, and it is marked as answered. Its stored settings stay off as
 //     they ship, so an install that never sees it (a settings reset, the Remote page) is not in.
+//   · A YES IS AN ANSWER ONLY ONCE IT IS SAVED: where the save fails, the step is unmarked and offered again
+//     at the next launch.
 //   · A store that cannot be read or written counts as answered: never nag.
+//
+// THE BAND FIGURES PAGE is the same for an operator ALREADY TAKING PART, whose earlier yes was given to a
+// text that did not name the figures: that yes never counts as this one. It is offered where the network
+// was agreed to, a switch is on and the figures are not in use (`askForFigures`), once per install by a
+// mark of its own, and with the step's manners above. It comes alone: not in a launch where the step was
+// answered, which named the figures itself. Its yes sets `figures` and nothing else; every other way off
+// the page changes nothing and marks it seen. Figures in use, whichever screen the yes was given on, mark
+// it seen too: an operator who stops them in Settings is not asked again.
+import type { OsnSettings } from '../types'
+
 const SEEN_KEY = 'nexus.shell.osnSeen'
+const FIGURES_SEEN_KEY = 'nexus.shell.osnFiguresSeen'
 
 /** The yes: BOTH settings on, "Share how my calls end" and "Show scores" (one box covers both), and the
- *  consent the station waits for before it sends anything: this step showed what is sent. */
-export const OSN_JOIN = { osn: { takePart: true, showScores: true, consented: true } } as const
+ *  consent the station waits for before it sends anything: this step showed what is sent, the band
+ *  figures' requests included. */
+export const OSN_JOIN = { osn: { takePart: true, showScores: true, consented: true, figures: true } } as const
 
-export function readOsnSeen(): boolean {
+function readMark(key: string): boolean {
   try {
-    return localStorage.getItem(SEEN_KEY) === '1'
+    return localStorage.getItem(key) === '1'
   } catch {
     return true
   }
 }
 
-export function markOsnSeen(): void {
+function writeMark(key: string): void {
   try {
-    localStorage.setItem(SEEN_KEY, '1')
+    localStorage.setItem(key, '1')
   } catch {
     /* storage blocked: Settings still has the section */
   }
+}
+
+export const readOsnSeen = (): boolean => readMark(SEEN_KEY)
+export const markOsnSeen = (): void => writeMark(SEEN_KEY)
+export const readOsnFiguresSeen = (): boolean => readMark(FIGURES_SEEN_KEY)
+export const markOsnFiguresSeen = (): void => writeMark(FIGURES_SEEN_KEY)
+
+/** Whether the band figures page concerns this station: it takes part, and the figures are not in use. */
+export function askForFigures(osn: OsnSettings | undefined): boolean {
+  return osn?.consented === true && (osn.takePart || osn.showScores) && osn.figures !== true
 }
 
 /** A callsign and a locator of at least four characters, as the network needs them (the station's
@@ -49,8 +74,9 @@ export function osnIdentified(call: string | undefined, grid: string | undefined
   return /^[A-Z0-9/]{3,11}$/i.test(c) && /[A-Z]/i.test(c) && /\d/.test(c) && /^[A-R]{2}\d{2}/i.test(g)
 }
 
-/** Whether to show the step by itself now. `held`: something of the first run is still on screen (the
- *  setup wizard, the guide or the walk-through it opened), or Settings is open. */
+/** Whether to show the step, or the band figures page, by itself now. `held`: something of the first run is still on screen (the
+ *  setup wizard, the guide or the walk-through it opened), or Settings is open. `contestRunning`: the station
+ *  counts as paused for a contest. */
 export function shouldOfferOsnStep(s: { seen: boolean; identified: boolean; contestRunning: boolean; onAir: boolean; held: boolean }): boolean {
   return !s.seen && s.identified && !s.contestRunning && !s.onAir && !s.held
 }

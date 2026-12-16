@@ -22,6 +22,8 @@ import { ZH_HANT } from './i18n/zh-hant'
 import { installExternalLinkInterceptor } from './externalLinks'
 import { clientStatus, isTauri, mailDev, openExternalUrl } from './api'
 import { pushToast } from './toast'
+import { setOsnFiguresSource } from './features/osnFigures'
+import { OSN_STATION } from './features/osnStation'
 import { t } from './i18n'
 import './styles.css'
 // AFTER styles.css, deliberately: the cockpit pane grid's structural rules are all flat
@@ -67,6 +69,9 @@ if (!panel) {
     /* localStorage unavailable — nothing to clear */
   }
 }
+
+// The band figures' boxes read this computer's station (features/osnStation), in every window that draws them.
+setOsnFiguresSource(OSN_STATION)
 
 // Every `<a target="_blank">` needs routing through Rust (externalLinks.ts has the whole
 // story: the opener plugin's injected handler swallows the click and its invoke is

@@ -4463,6 +4463,26 @@ export function getOsnStationPreview(): Promise<string | null> {
   return invoke('osn_station_preview')
 }
 
+/** The Open Spotting Network's band figures as this computer holds them (features/osnFigures, src-tauri
+ *  `osn_figures`). Reads: a box's read of a route is what keeps it asked for, and the station alone asks the
+ *  server. A computer driving a station runs them itself, and there they answer "off". */
+export function getOsnFiguresState(): Promise<import('./features/osnFigures').OsnFiguresState> {
+  return invoke('osn_figures_state')
+}
+export function getOsnBands(): Promise<import('./features/osnFigures').OsnAnswer<import('./features/osnFigures').OsnBandsReply>> {
+  return invoke('osn_bands')
+}
+export function getOsnDxcc(): Promise<import('./features/osnFigures').OsnAnswer<import('./features/osnFigures').OsnDxccReply>> {
+  return invoke('osn_dxcc')
+}
+export function getOsnReach(band: string): Promise<import('./features/osnFigures').OsnAnswer<import('./features/osnFigures').OsnReachReply>> {
+  return invoke('osn_reach', { band })
+}
+/** The notices of this run numbered after `after` (0 for all), oldest first. */
+export function getOsnNotices(after: number): Promise<import('./features/osnFigures').OsnNotice[]> {
+  return invoke('osn_notices', { after })
+}
+
 /** "Delete unsent records": removes the outbox file. Answers as `getOsnView` does. */
 export function deleteOsnUnsent(): Promise<import('./types').OsnView> {
   return invoke('osn_delete_unsent')

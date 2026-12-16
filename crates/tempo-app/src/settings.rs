@@ -4872,7 +4872,10 @@ pub enum JtdxPreset {
 /// default**, and a file that names neither reads as both off: the trial is opt-in, and nothing
 /// is asked, stored or sent until the operator turns one on. Never read these directly to decide
 /// whether to act; [`Settings::osn_switches`] folds in the cases that force both off.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// The band figures ([`crate::osn_figures`]) come with either switch, once accepted: the three
+/// fields after `consented`, decided by [`Settings::osn_figures`] alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct OsnSettings {
     /// "Take part in the trial": ask the server for scores with `keep` on, and write and send a
@@ -4889,6 +4892,32 @@ pub struct OsnSettings {
     /// an import or a profile that carries them on sends nothing before the operator has seen
     /// what is sent.
     pub consented: bool,
+    /// ⛔ The operator accepted the text that says what the band figures in Conditions send. False
+    /// in a file without the key, whatever it says of the network: an earlier yes was to another
+    /// text, and is never taken for this one. Until it is true no band-figure request is made
+    /// ([`Settings::osn_figures`]).
+    pub figures: bool,
+    /// "Opening and closing notices", on as shipped: while the band figures are in use, Nexus
+    /// keeps asking for them and notes a band likely to open or close within the hour.
+    pub notices: bool,
+    /// The areas (two-letter locator fields) the notices watch, once the operator changed them.
+    /// `None` is the default list ([`crate::osn_figures::DEFAULT_WATCH`]). Read leniently
+    /// ([`lenient_watch_fields`]): a wrong entry costs that entry, never the file.
+    #[serde(deserialize_with = "lenient_watch_fields")]
+    pub watch_fields: Option<Vec<String>>,
+}
+
+impl Default for OsnSettings {
+    fn default() -> Self {
+        OsnSettings {
+            take_part: false,
+            show_scores: false,
+            consented: false,
+            figures: false,
+            notices: true,
+            watch_fields: None,
+        }
+    }
 }
 
 /// The JTDX-style decoder's knobs, as Custom keeps them ([`modes::JtdxKnobs`], with serde).
@@ -5161,6 +5190,26 @@ fn lenient_hidden_bands<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<S
         .filter(|name| stored.iter().any(|s| s.trim() == **name))
         .map(|name| (*name).to_string())
         .collect())
+}
+
+/// The watched areas read LENIENTLY ([`lenient_list`]'s WHY): the entries that are a two-letter
+/// locator field (A to R), in capitals, once each and in the order stored. A value that is not a
+/// list is the default list; an empty list is the operator's own.
+fn lenient_watch_fields<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    let serde_json::Value::Array(stored) = serde_json::Value::deserialize(de)? else {
+        return Ok(None);
+    };
+    let mut fields: Vec<String> = Vec::new();
+    for field in stored.iter().filter_map(serde_json::Value::as_str) {
+        let field = field.trim().to_ascii_uppercase();
+        let valid = field.len() == 2 && field.bytes().all(|b| (b'A'..=b'R').contains(&b));
+        if valid && !fields.contains(&field) {
+            fields.push(field);
+        }
+    }
+    Ok(Some(fields))
 }
 
 /// The scale digits' size read LENIENTLY ([`lenient_list`]'s WHY): any JSON number is rounded
@@ -8180,9 +8229,11 @@ impl Settings {
     /// screens that show what is sent ([`OsnSettings::consented`]). Called by `load` for such a file
     /// alone, and by the backup restore for such a backup (it counts there too, by the same ruling),
     /// so it runs once: the next save writes the key, and a key that is there, true or false,
-    /// is never overruled. A file whose switches are both off gains no consent.
+    /// is never overruled. A file whose switches are both off gains no consent. ⛔ It was never a
+    /// yes to the band figures ([`OsnSettings::figures`]), whose text came later.
     pub fn count_an_earlier_osn_yes(&mut self) {
         self.osn.consented = self.osn.take_part || self.osn.show_scores;
+        self.osn.figures = false;
     }
 
     /// The one-time move to P.533, in memory: every "heuristic" moves and is due the note; "p533"
@@ -8253,6 +8304,28 @@ impl Settings {
         crate::osn::Switches {
             take_part: allowed && self.osn.take_part,
             show_scores: allowed && self.osn.show_scores,
+        }
+    }
+
+    /// ⛔ Whether the Open Spotting Network's band figures may be asked for: the ONE function that
+    /// decides it, and only [`Gate::On`](crate::osn_figures::Gate::On) is a yes. That takes
+    /// everything [`Self::osn_switches`] takes (a switch on, the network's consent, a callsign and
+    /// locator, and no contest, Field Day or Unassisted entry) and the operator's yes to the band
+    /// figures' own text ([`OsnSettings::figures`]). The other answers only say why not.
+    pub fn osn_figures(&self, contest_session: bool) -> crate::osn_figures::Gate {
+        use crate::osn_figures::Gate;
+        let osn = &self.osn;
+        let taking_part = osn.consented
+            && (osn.take_part || osn.show_scores)
+            && crate::osn::my_identity(&self.mycall, &self.mygrid).is_some();
+        if !taking_part {
+            Gate::Off
+        } else if !osn.figures {
+            Gate::NotInUse
+        } else if !self.osn_switches(contest_session).any() {
+            Gate::Paused
+        } else {
+            Gate::On
         }
     }
 
@@ -16396,6 +16469,7 @@ mod tests {
                     take_part,
                     show_scores,
                     consented: false,
+                    ..Default::default()
                 },
                 ..Settings::default()
             };

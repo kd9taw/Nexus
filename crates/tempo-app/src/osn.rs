@@ -1588,7 +1588,9 @@ pub(crate) mod tests {
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(
             json["osn"],
-            serde_json::json!({"takePart": false, "showScores": false, "consented": false})
+            serde_json::json!({"takePart": false, "showScores": false, "consented": false,
+                "figures": false, "notices": true, "watchFields": null}),
+            "both switches and the band figures off; the notices wait on the figures"
         );
     }
 
@@ -1628,6 +1630,7 @@ pub(crate) mod tests {
             take_part: true,
             show_scores: true,
             consented: true,
+            ..Default::default()
         };
         f(&mut s);
         s.osn_switches(contest_session)

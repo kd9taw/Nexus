@@ -262,7 +262,8 @@ The [Open Spotting Network](https://openspotting.org) is an open amateur
 radio research and data project. It studies propagation, spotting activity and
 the chance that a call to a station ends in a contact. Nexus can take part, and **it is off until you turn it on**:
 the welcome screen shows one box, "Take part in the Open Spotting
-Network", unticked, and both of its settings go on only if you tick it and continue. Left
+Network", unticked, and both of its settings go on only if you tick it and continue. The same tick
+also starts the band figures in Conditions, with their opening and closing notices. Left
 unticked, nothing is turned on and nothing is sent. You can also turn it on later in
 **Settings ▸ App ▸ Open Spotting Network**. If you said yes in 1.26.0-beta.6, where the box
 started ticked, that yes still counts: it stays on until you turn it off there.
@@ -284,6 +285,18 @@ its own copy of each reply for eight days, then only the part for a station you 
 as that call's record. What the network keeps, and how to have your records removed, is at
 [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
 hello@openspotting.org.
+
+**Band figures.** The network also publishes band figures, and Nexus can show them in Conditions:
+which bands are likely open from your area in the next hour, the DXCC entities being heard there,
+and where you may be heard. For the band figures in Conditions, Nexus asks the server and sends the
+first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks
+while one of those boxes is on screen and for up to a minute and a half after, and about every 15
+minutes while notices are on; sooner after a failed or late answer. Cloudflare, which hosts the
+server, keeps your internet address in its request logs with those two letters and, for "Who may
+hear me", the band, for up to seven days. Your logbook is not sent. The "New" marks beside entities
+are worked out on this computer. Nothing is asked during a contest, Field Day or an Unassisted
+entry. In Settings ▸ App ▸ Open Spotting Network you can turn them on later, or stop them with “Stop
+using the band figures”.
 
 After each test of the score, every call made between the start of the tested version and the
 test is published without your callsign: a number in its place (the same for all your calls in

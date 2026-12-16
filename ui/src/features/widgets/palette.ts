@@ -187,4 +187,7 @@ export const WIDGET_PALETTE: Readonly<Record<string, PaletteRow>> = {
   bandLadder: { group: 'conditions', describe: () => t('palette.describe.bandLadder') },
   satDoppler: { group: 'station', describe: () => t('palette.describe.satDoppler') },
   heardNear: { group: 'conditions', describe: () => t('palette.describe.heardNear') },
+  osnBands: { group: 'conditions', describe: () => t('palette.describe.osnBands') },
+  osnDxcc: { group: 'conditions', describe: () => t('palette.describe.osnDxcc') },
+  osnReach: { group: 'conditions', describe: () => t('palette.describe.osnReach') },
 }

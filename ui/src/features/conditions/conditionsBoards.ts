@@ -252,10 +252,31 @@ const STOCK: Readonly<Record<StockBoardId, StockBoard>> = { dx: DX, pota: POTA, 
 
 const FACTORY_PREFIX = 'factory:conditions-'
 
-/** A stock board as a board, named in the language on screen. */
-export function conditionsFactoryBoard(id: StockBoardId): Board {
+/** THE OPEN SPOTTING NETWORK'S BOXES, AS TABS ONLY, and only where its band figures are in use on this station:
+ *  box key → the box's tab one behind it, so the forecast sits beside the box it reads with (the model's Coming
+ *  up, the measured Getting Out). None stands at rest, so no layout changes. Contest has none (the figures
+ *  pause in one); Satellites, 6m/VHF and Rove are about something else. */
+const OSN_TABS: Partial<Record<StockBoardId, Readonly<Record<string, string>>>> = {
+  dx: { activityMatrix: 'osnBands', getout: 'osnReach', pathRegions: 'osnDxcc' },
+  bandwatch: { coming: 'osnBands', activityMatrix: 'osnDxcc' },
+  prop: { getout: 'osnReach' },
+  pota: { getout: 'osnReach' },
+}
+
+function withOsnTabs(id: StockBoardId, settings: StockBoard['settings']): StockBoard['settings'] {
+  const out = { ...settings }
+  for (const [key, tab] of Object.entries(OSN_TABS[id] ?? {})) {
+    const own = settings[key] ?? {}
+    const [first, ...rest] = Array.isArray(own.tabs) ? (own.tabs as string[]) : [key]
+    out[key] = { ...own, tabs: [first, tab, ...rest] }
+  }
+  return out
+}
+
+/** A stock board as a board, named in the language on screen. `osnFigures`: the band figures are in use. */
+export function conditionsFactoryBoard(id: StockBoardId, osnFigures = false): Board {
   const s = STOCK[id]
-  return { v: 1, id: `${FACTORY_PREFIX}${id}`, name: s.name(), frame: 'free', layouts: s.layouts, settings: s.settings }
+  return { v: 1, id: `${FACTORY_PREFIX}${id}`, name: s.name(), frame: 'free', layouts: s.layouts, settings: osnFigures ? withOsnTabs(id, s.settings) : s.settings }
 }
 
 /** A stock board's id from a board id, or null for any other board. */

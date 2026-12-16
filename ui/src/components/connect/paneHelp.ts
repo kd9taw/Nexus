@@ -70,6 +70,9 @@ export const PANE_HELP: Partial<Record<PaneId, PaneHelp>> = {
   bandLadder: GRID,
   satDoppler: GRID,
   heardNear: GRID,
+  osnBands: GRID,
+  osnDxcc: GRID,
+  osnReach: GRID,
 }
 
 /** The manual page for a pane, or null when the manual does not describe it. */

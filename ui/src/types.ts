@@ -6935,6 +6935,15 @@ export interface OsnSettings {
    *  a switch in Settings ▸ App ▸ Open Spotting Network). Until then the station sends nothing. Absent
    *  in a file from before it existed: read as not given. */
   consented?: boolean
+  /** The operator agreed to Nexus asking the network for band figures, from a screen that says what
+   *  asking sends (the welcome's step, the page for those already taking part, or Settings). Absent or
+   *  false: none are asked for, whatever the two switches say. False again once the operator stops them in
+   *  Settings, or turns both switches off there. An earlier `consented` never counts as it. */
+  figures?: boolean
+  /** Notices of a band likely to open or close, while the figures are in use. Absent reads as on. */
+  notices?: boolean
+  /** The areas (two-letter fields) the notices watch; null or absent = the station's own default list. */
+  watchFields?: string[] | null
 }
 
 /** One score the operator may see (`osn_scores`): the station's base callsign, the band and mode it was

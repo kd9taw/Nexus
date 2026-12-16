@@ -3407,7 +3407,8 @@ The [Open Spotting Network](https://openspotting.org) is an open amateur radio r
 data project. It studies propagation, spotting activity and the chance that a
 call to a station ends in a contact, from what operators share. Nexus takes part only with your
 say-so: both switches below are off as Nexus ships, and the one box on the welcome screen (shown
-once, unticked) turns both on only if you tick it and continue. If you said yes in 1.26.0-beta.6,
+once, unticked) turns both on only if you tick it and continue. The same tick also starts the band
+figures in Conditions, with their opening and closing notices. If you said yes in 1.26.0-beta.6,
 where the box started ticked, that yes still counts: both stay on until you turn them off here. Nothing is asked
 or sent while a contest is running, or until Nexus has your callsign and a four-character locator,
 and only FT8 and FT4 calls are recorded.
@@ -3445,6 +3446,31 @@ and only FT8 and FT4 calls are recorded.
   these calls with public reception reports, or the station you called, may be able to tell which
   number is you, and so see all your calls in that test. This is more likely while few operators
   take part.
+- **Band figures** — The network also publishes band figures, and Nexus can show them in Conditions:
+  which bands are likely open from your area in the next hour, the DXCC entities being heard there,
+  and where you may be heard. For the band figures in Conditions, Nexus asks the server and sends
+  the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It
+  asks while one of those boxes is on screen and for up to a minute and a half after, and about
+  every 15 minutes while notices are on; sooner after a failed or late answer. Cloudflare, which
+  hosts the server, keeps your internet address in its request logs with those two letters and, for
+  "Who may hear me", the band, for up to seven days. Your logbook is not sent. The "New" marks
+  beside entities are worked out on this computer. Nothing is asked during a contest, Field Day or
+  an Unassisted entry.
+- **Use the band figures**, **Stop using the band figures** — The band figures are three requests
+  that carry no callsign. "Next hour by area" and the notices send the first two letters of your
+  locator, about every 15 minutes. "Entities heard here" sends the same two letters, about once an
+  hour. "Who may hear me" sends those two letters and the band on screen, about every 15 minutes for
+  each band. If an answer fails or is late, Nexus usually asks again sooner, after a minute at first
+  and then less often; if the server asks for a longer wait, Nexus waits. Each is asked while its
+  box is on screen and for up to a minute and a half after; the notices keep the first one going
+  while they are on. The server sees your internet address. Cloudflare, which hosts the server,
+  keeps the address in its request logs with the two letters and, for "Who may hear me", the band,
+  for up to seven days. Nothing about your logbook is sent. Band figures need one of the two
+  switches above to be on.
+- **Opening and closing notices** — A short note when a band is likely to open or close within the
+  hour to an area on your watch list. While this is on, Nexus asks for band figures about every 15
+  minutes while it runs, except during a contest; sooner after a failed or late answer. Opening and
+  closing notices start on the first time you say yes to the band figures.
 - **Last activity**, **Records sent** — what happened last, its time in UTC and on your own clock
   (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server; trying again in
   10 minutes"; a lost connection is never a dialog), and how many records the server has accepted.

@@ -3,8 +3,8 @@
 // draws the page in its dialog's body and the box in its foot, beside Continue, so the box is in view
 // wherever the page is scrolled).
 //
-// ⛔ WHAT TAKING PART SENDS IS SHOWN BEFORE ANYTHING IS SENT: the seven points the network's guide for
-// every program requires (`OsnConsentPoints`, drawn here and in Settings ▸ App ▸ Open Spotting Network,
+// ⛔ WHAT TAKING PART SENDS IS SHOWN BEFORE ANYTHING IS SENT: the points the network's guide for
+// every program requires, and what the band figures ask (`OsnConsentPoints`, drawn here and in Settings ▸ App ▸ Open Spotting Network,
 // the two screens that turn the network on). None may be left out: what a record carries (and, as its
 // own line under it, what each test of the score publishes without the callsign, and under that, that
 // the number in its place may be traced back to the operator), what goes
@@ -14,6 +14,9 @@
 // The box is UNTICKED as the page opens: taking part is opt-in (an operator ruling of 2026-12-06), and
 // ticking it is one click on the box or its words. Nothing here writes anything: the dialog's Continue
 // answers, and only a Continue with the box ticked is a yes; left unticked, nothing is sent.
+//
+// THE BAND FIGURES PAGE (`OsnFiguresPage`) is the same kind of page for an operator already taking part:
+// what asking for the figures sends, every sentence of it approved, then the same box with its own words.
 import { useCallback, useEffect, useRef } from 'react'
 import { t } from '../i18n'
 
@@ -24,8 +27,8 @@ export const OSN_YOUR_DATA_URL = 'https://openspotting.org/your-data'
 /** That address as the link shows it: a technical token, the same in every language. */
 export const OSN_YOUR_DATA_SHOWN = 'openspotting.org/your-data'
 
-/** The seven points the operator is shown before anything is sent, on either screen that turns the
- *  network on. `on` says where the switches are, in that screen's own words (point 5). */
+/** The points the operator is shown before anything is sent, on either screen that turns the
+ *  network on. `on` says where the switches are, in that screen's own words. */
 export function OsnConsentPoints({ on }: { on: 'step' | 'settings' }) {
   return (
     <div className="osn-consent">
@@ -37,9 +40,12 @@ export function OsnConsentPoints({ on }: { on: 'step' | 'settings' }) {
         <li>{t('osn.consent.published')}</li>
         <li>{t('osn.consent.linkable')}</li>
         <li>{t('osn.consent.scores')}</li>
+        <li>
+          {t('osn.consent.figures')} {t('osn.consent.notices')}
+        </li>
         <li>{t('osn.consent.address')}</li>
         <li>{t('osn.consent.notSent')}</li>
-        <li>{on === 'step' ? t('osn.consent.stop.step') : t('osn.consent.stop.settings')}</li>
+        <li>{on === 'step' ? t('osn.consent.stop.step') : t('osn.consent.stop.settings.figures')}</li>
         <li>
           {t('osn.consent.full')}{' '}
           <a href={OSN_YOUR_DATA_URL} target="_blank" rel="noreferrer">
@@ -63,14 +69,37 @@ export function OsnStepPage({ titled }: { /** Draw the page's own heading: insid
       )}
       {/* On its own, the dialog's description says this. */}
       {titled && <p>{t('osn.step.what')}</p>}
-      <p>{t('osn.step.scores')}</p>
+      <p>{t('osn.step.scores.figures')}</p>
       <OsnConsentPoints on="step" />
     </section>
   )
 }
 
-/** The step's one box, with its words: drawn in the dialog's foot, beside Continue. */
-export function OsnJoinBox({ join, onJoin }: { join: boolean; onJoin: (join: boolean) => void }) {
+/** The band figures page: what asking for them sends (the dialog's title and description say what they are). */
+export function OsnFiguresPage() {
+  return (
+    <section className="shell-osn">
+      <div className="osn-consent">
+        <p className="osn-consent-h">
+          <strong>{t('osn.step.figures.heading')}</strong>
+        </p>
+        <ul>
+          <li>{t('osn.step.figures.sends')}</li>
+          <li>
+            {t('osn.step.figures.when')} {t('osn.consent.notices')}
+          </li>
+          <li>{t('osn.step.figures.kept')}</li>
+          <li>{t('osn.step.figures.logbook')}</li>
+          <li>{t('osn.step.figures.contest')}</li>
+        </ul>
+      </div>
+      <p>{t('osn.step.figures.rest')}</p>
+    </section>
+  )
+}
+
+/** The page's one box, with its words: drawn in the dialog's foot, beside Continue. */
+export function OsnJoinBox({ join, onJoin, label }: { join: boolean; onJoin: (join: boolean) => void; label: string }) {
   // The keyboard starts on the box, not on Continue: Enter pressed without reading turns nothing on.
   // Taken as the box is drawn, and again after the tasks already queued and a frame: a dialog that
   // closed just before this one opened (the first run's walk-through) hands the keyboard back to where
@@ -94,7 +123,7 @@ export function OsnJoinBox({ join, onJoin }: { join: boolean; onJoin: (join: boo
   return (
     <label className="shell-osn-join">
       <input ref={first} type="checkbox" checked={join} onChange={(e) => onJoin(e.target.checked)} />
-      <strong>{t('osn.step.join')}</strong>
+      <strong>{label}</strong>
     </label>
   )
 }

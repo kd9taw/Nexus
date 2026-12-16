@@ -50,7 +50,7 @@ function anchorsOf(chapter: string): Set<string> {
 
 /** The panes the manual does not describe yet — no row in the Connect chapter's pane table and no
  *  section of their own. Named here so a new pane cannot go without a decision: add it to the manual
- *  and to PANE_HELP, or add it to this list. None today: the last five got their rows (2026-09-30). */
+ *  and to PANE_HELP, or add it to this list. None today: the band-figure boxes got their rows (2026-12-15). */
 const NOT_IN_THE_MANUAL: PaneId[] = []
 
 describe('a pane’s manual link', () => {

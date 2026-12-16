@@ -14,9 +14,18 @@
 //     result read back from the station.
 //   · THE COUNT is a plain running total of the records the server has accepted: there is no limit.
 //   · THE CREDIT LINE IS THE REPLY'S OWN TEXT, never a copy in the code.
-//   · WHAT IS SENT IS ON SCREEN ABOVE THE SWITCHES, always open (`OsnConsentPoints`, the seven points the
-//     network's guide requires), and turning either switch on records that it was seen (`consented`):
-//     until a screen like this one was answered, the station sends nothing whatever the switches say.
+//   · WHAT IS SENT IS ON SCREEN ABOVE THE SWITCHES, always open (`OsnConsentPoints`, the points the
+//     network's guide requires and what the band figures ask), and turning either switch on records that it was seen (`consented`):
+//     until a screen like this one was answered, the station sends nothing whatever the switches say, so
+//     without it both are drawn off here, and a click turns on the one clicked. The points and every switch
+//     are one box that is never split over two columns (styles.css `.osn-choice`).
+//   · THE BAND FIGURES HAVE NO SWITCH: a line says whether they are in use, which takes one of the two
+//     switches and the operator's yes. That yes is given here by "Use the band figures", or by turning a
+//     switch on where BOTH are off as SAVED (a fresh start, under the full text). A switch turned on beside
+//     the other does not give it, nor one turned off and on again before Save. While they are in use, their notices can be turned off.
+//   · AND IT IS TAKEN BACK AS EASILY: "Stop using the band figures" stands where "Use" was and leaves the two
+//     switches alone, and both switches off ends it. A switch tried and turned off again before Save leaves
+//     the network's table as it is saved, the consent included.
 //   · SET AT THE STATION ONLY: from a computer driving the station both switches are read-only and say
 //     so. Taking part is consent given at the shack, and a save from afar keeps the shack's switches.
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
@@ -61,6 +70,8 @@ export function bothClocks(status: string, at: number | null | undefined): strin
 interface Props {
   /** The form's value; absent reads as both off, as the station reads it. */
   value: OsnSwitches | undefined
+  /** The value as it is saved, which the form's edits have not reached: what decides a fresh start. */
+  saved: OsnSwitches | undefined
   onChange: (next: OsnSwitches) => void
   /** Settings ▸ Station, where the station details come from. */
   onOpenStation?: () => void
@@ -70,8 +81,11 @@ interface Props {
   setAtStation?: ReactNode
 }
 
-export function OsnSettingsSection({ value, onChange, onOpenStation, locked = false, setAtStation }: Props) {
-  const osn = value ?? OFF
+export function OsnSettingsSection({ value, saved, onChange, onOpenStation, locked = false, setAtStation }: Props) {
+  const held = value ?? OFF
+  // Without the network's consent the station sends nothing: both switches are off, whatever is stored.
+  const osn = held.consented ? held : { ...held, takePart: false, showScores: false }
+  const savedOff = !saved?.consented || !(saved.takePart || saved.showScores)
   const [view, setView] = useState<OsnView | null>(null)
   const [credit, setCredit] = useState('')
   const [station, setStation] = useState<string | null>(null)
@@ -95,7 +109,19 @@ export function OsnSettingsSection({ value, onChange, onOpenStation, locked = fa
     setFailed(false)
     deleteOsnUnsent().then(setView, () => setFailed(true))
   }
-  const toggle = (key: keyof OsnSwitches, label: string, hint: string) => (
+  const eitherOn = osn.takePart || osn.showScores
+  const inUse = eitherOn && osn.figures === true
+  const flip = (key: 'takePart' | 'showScores'): OsnSwitches => {
+    const next = { ...osn, [key]: !osn[key] }
+    // Turned on here, with what is sent on screen above it: the operator has seen it (consented). From both off
+    // it starts the figures too where that is a fresh start; before a Save it puts back what is saved.
+    if (next[key]) return { ...next, consented: true, ...(eitherOn ? {} : { figures: savedOff || saved?.figures }) }
+    if (next.takePart || next.showScores) return next
+    // Both off ends the yes. Where they were off as saved, nothing was turned on: the table as it is saved.
+    const { takePart, showScores, consented } = saved ?? OFF
+    return { ...next, ...(savedOff ? { takePart, showScores, consented } : {}), figures: saved?.figures ? false : saved?.figures }
+  }
+  const toggle = (on: boolean, next: OsnSwitches, label: string, hint: string) => (
     <div className="settings-field">
       <label className="settings-toggle">
         <span className="settings-label">{label}</span>
@@ -104,10 +130,9 @@ export function OsnSettingsSection({ value, onChange, onOpenStation, locked = fa
           data-setting="osn"
           type="button"
           role="switch"
-          aria-checked={osn[key]}
-          className={`toggle${osn[key] ? ' on' : ''}`}
-          // Turned on here, with what is sent on screen above it: the operator has seen it (consented).
-          onClick={() => onChange(osn[key] ? { ...osn, [key]: false } : { ...osn, [key]: true, consented: true })}
+          aria-checked={on}
+          className={`toggle${on ? ' on' : ''}`}
+          onClick={() => onChange(next)}
         >
           <span className="toggle-knob" />
         </button>
@@ -120,15 +145,48 @@ export function OsnSettingsSection({ value, onChange, onOpenStation, locked = fa
   return (
     <div className="settings-grid osn-settings">
       <p className="settings-hint">{t('osn.intro')}</p>
-      <OsnConsentPoints on="settings" />
-      {toggle('takePart', t('osn.settings.takePart.label'), t('osn.settings.takePart.short'))}
-      {toggle('showScores', t('osn.settings.showScores.label'), t('osn.settings.showScores.short'))}
+      <div className="settings-grid osn-choice">
+        <OsnConsentPoints on="settings" />
+        {toggle(osn.takePart, flip('takePart'), t('osn.settings.takePart.label'), t('osn.settings.takePart.short'))}
+        {toggle(osn.showScores, flip('showScores'), t('osn.settings.showScores.label'), t('osn.settings.showScores.short'))}
+        <div className="settings-field">
+          <span className="settings-hint">
+            {!eitherOn ? t('osn.settings.figures.needsSwitch') : inUse ? t('osn.settings.figures.on') : t('osn.settings.figures.off')}
+          </span>
+          {/* One button, so the keyboard stays on it as "Use" becomes "Stop" and back. The second click of a
+              double click would land on the opposite answer: it is not one. */}
+          {eitherOn && (
+            <div>
+              <button
+                type="button"
+                className="settings-test-btn"
+                data-setting="osn"
+                disabled={locked}
+                onClick={(e) => {
+                  if (e.detail < 2) onChange({ ...osn, figures: !inUse })
+                }}
+              >
+                {inUse ? t('osn.settings.figures.stop') : t('osn.settings.figures.use')}
+              </button>
+            </div>
+          )}
+          {eitherOn && setAtStation}
+        </div>
+        {inUse &&
+          toggle(
+            osn.notices !== false,
+            { ...osn, notices: osn.notices === false },
+            t('osn.settings.notices.label'),
+            `${t('osn.settings.notices.hint')} ${t('osn.consent.notices')}`,
+          )}
+      </div>
       {/* Everything each switch sends and the server keeps, in full: one click away, so the section
           stays a screen long (the App tab's length is held by the settings probe). */}
       <details className="osn-details">
         <summary>{t('osn.settings.details')}</summary>
         <p className="settings-hint">{t('osn.settings.takePart.hint')}</p>
         <p className="settings-hint">{t('osn.settings.showScores.hint')}</p>
+        <p className="settings-hint">{t('osn.settings.figures.hint')}</p>
         <p className="settings-hint">{t('osn.settings.counts')}</p>
         <p className="settings-hint">{t('osn.settings.marker')}</p>
         <p className="settings-hint">{t('osn.settings.limit')}</p>

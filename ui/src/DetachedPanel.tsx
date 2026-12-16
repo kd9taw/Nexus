@@ -14,6 +14,7 @@
 // window (the two mirrors drifting apart is what put the guard here). The club-sync-off copy
 // is the router's because it is about a panel that ISN'T mounted: it names the Settings route
 // that would fill the board, and the board component never renders in that state.
+import { noteOsnSettings } from './features/osnFigures'
 import { BestTimesCardHost } from './components/BestTimesCard'
 import { ContestSetupHost } from './components/ContestSetupWizard'
 import { listenForHandoff, noteRadioMode } from './features/bestTimesAsk'
@@ -411,6 +412,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       stopSettings()
     }
   }, [])
+  // The band figures' boxes in this window follow the settings it polls (features/osnFigures).
+  const contestSessionNow = snap?.mode === 'fieldDay'
+  useEffect(() => noteOsnSettings(settings, contestSessionNow), [settings, contestSessionNow])
   // #391: this window's toast host follows the pop-up setting too, from the settings it polls.
   useEffect(() => {
     setPopupNotifications(settings?.popupNotifications !== false)

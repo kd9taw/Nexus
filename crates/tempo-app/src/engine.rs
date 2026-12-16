@@ -9151,6 +9151,13 @@ impl Engine {
         let mut s = s;
         // ⛔ A bundle whose station profile id names no profile lands on one, with its call.
         s.repair_active_station_profile();
+        // ⛔ The yes to the Open Spotting Network's band figures is given on this station's own
+        // screen alone, beside the words that say what is sent: no backup gives it. It ends where
+        // the network is off, at the station or in the backup, as it does when both switches are
+        // turned off in Settings, so no later backup brings it back. Read here, in the hold, so a
+        // Stop pressed while the restore waited stands.
+        let on = |o: &crate::settings::OsnSettings| o.consented && (o.take_part || o.show_scores);
+        s.osn.figures = self.settings.osn.figures && on(&self.settings.osn) && on(&s.osn);
         // A restore is not a form: a backup's own move is due its note.
         let note_due = s.prop_engine_note_due;
         self.apply_settings_inner(s, false);

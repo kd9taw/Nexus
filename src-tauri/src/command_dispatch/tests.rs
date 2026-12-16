@@ -1475,6 +1475,9 @@ fn a_save_from_afar_keeps_the_shacks_osn_switches() {
                 take_part: shack_take,
                 show_scores: shack_show,
                 consented: shack_take,
+                figures: shack_take,
+                notices: shack_show,
+                watch_fields: shack_take.then(|| vec!["JO".to_string()]),
             },
             ..Default::default()
         };
@@ -1483,15 +1486,18 @@ fn a_save_from_afar_keeps_the_shacks_osn_switches() {
                 take_part,
                 show_scores,
                 consented: !shack_take,
+                figures: !shack_take,
+                notices: !shack_show,
+                watch_fields: Some(vec!["PM".to_string()]),
             };
             let mut save = shack.clone();
-            save.osn = asked;
+            save.osn = asked.clone();
             save.cw_wpm = 31;
             keep_the_shacks_settings(&shack, &mut save, Some(&afar));
             assert_eq!(save.osn, shack.osn, "from afar, asked {asked:?}");
             assert_eq!(save.cw_wpm, 31, "CONTROL: the rest of the save");
             let mut save = shack.clone();
-            save.osn = asked;
+            save.osn = asked.clone();
             keep_the_shacks_settings(&shack, &mut save, None);
             assert_eq!(save.osn, asked, "CONTROL: the shack's own form");
         }
