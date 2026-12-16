@@ -23,7 +23,9 @@
 //   4. STOP TX IN THE SECOND ROW, on the twelve screens with no cockpit: wholly on screen and the topmost thing over
 //      its whole face, at least 32 px tall, one of the row's four in their order, the row's last item and at its
 //      right end, enabled; and at one size it stands at the same place on all twelve wherever the row is one line.
-//      TX On/Off, the first of the four, is one box with either word, so the latch never moves its left edge.
+//      TX On/Off, the first of the four, is one box with either word, so the latch never moves its left edge. HOLD
+//      TX, the last, reads "Hold Tx ON" while it is on: in each of the nine languages, at the stock and Larger text,
+//      all four stand in the same boxes with it on and off.
 //      (That it does not move with the radio's state or a status message is topbarnow's and topbar's.)
 //   5. THE SLOT TIMING IS ON THE ELEVEN SCREENS, AND NEVER MOVES THEIR TRANSMIT BUTTONS. From md up the countdown, the
 //      clock chip (with Repair clock when it is offered) and DT are in the second row, in the line or behind the one
@@ -56,6 +58,7 @@
 //   · the bar made wider than a 1366 px window by a planted block (promise 2 must see a second line);
 //   · the second row cut to one clipped line packed to the left at the floor (promise 4 must lose Stop TX);
 //   · TX On/Off with no floor under its two words (promise 4 must see its edge move with the latch);
+//   · Hold Tx with no floor under its two wordings (promise 4 must see Stop TX move with it);
 //   · the timing's button made 30em wide on a full row (promise 5 must see Stop TX pushed off its line), and DT taken
 //     out of a wide row (promise 5 must name it missing);
 //   · FT's countdown made 30em wide at the floor (promise 6 must see something else move);
@@ -310,6 +313,33 @@ try {
     const [offBare, onBare] = [await latch(false, NO_FLOOR), await latch(true, NO_FLOOR)]
     console.log(`shell-probe: CONTROL TX On/Off with no floor: ${offBare && onBare ? `${offBare.width} px as TX Off, ${onBare.width} px as TX On` : 'never drew'}`)
     if (!offBare || !onBare || Math.abs(offBare.left - onBare.left) <= 0.05) { console.error('shell-probe: CONTROL FAILED — with no floor the two words still stood in one box; the latch check cannot fail'); code = code || 1 }
+    // HOLD TX is the row's last button, so a wider ON wording would push the other three left: every box the same on and off.
+    const FOUR = `(() => { const b = [...document.querySelectorAll('.shell-row .op-controls > button')]; if (b.length !== 4 || !document.documentElement.getAttribute('data-viewport')) return null
+      return { words: b[3].textContent.trim(), boxes: b.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 100) / 100) }) } })()`
+    const holdTx = async (loc, textSize, on, css = null) => {
+      const page = await app.openPage('logbook', FHD, { ...PIN, 'nexus.locale': loc, 'nexus-text-size': textSize, 'probe.radio': JSON.stringify({ holdTxFreq: on }) })
+      try {
+        if (!(await app.settle(page, FOUR))) return null
+        if (css) await style(page, css)
+        return await app.settle(page, FOUR)
+      } finally {
+        await page.close()
+      }
+    }
+    const holdMoved = (a, b) => a.boxes.some((box, i) => box.some((v, j) => Math.abs(v - b.boxes[i][j]) > 0.05))
+    const holdJobs = LOCALES.flatMap((loc) => ['standard', 'larger'].map((text) => async () => [loc, text, await holdTx(loc, text, false), await holdTx(loc, text, true)]))
+    for (const [loc, text, a, b] of await pool(holdJobs, 4)) {
+      const at = `logbook at ${FHD.name} in ${loc}, ${text} text, Hold Tx`
+      if (!a || !b) { never(`${at}: never drew`); continue }
+      console.log(`shell-probe: STOP ${at}: ${a.boxes[3][2]} px as ${JSON.stringify(a.words)}, ${b.boxes[3][2]} px as ${JSON.stringify(b.words)}; Stop TX's left ${a.boxes[2][0]} / ${b.boxes[2][0]} px`)
+      if (a.words === b.words) red(`${at}: it reads ${JSON.stringify(a.words)} on and off`)
+      if (holdMoved(a, b)) red(`${at}: the four moved with it: ${JSON.stringify(a.boxes)} off, ${JSON.stringify(b.boxes)} on`)
+    }
+    // CONTROL: the button with no floor.
+    const HOLD_BARE = '.shell-tx .op-btn.hold{min-width:0!important}'
+    const [holdOff, holdOn] = [await holdTx('en', 'standard', false, HOLD_BARE), await holdTx('en', 'standard', true, HOLD_BARE)]
+    console.log(`shell-probe: CONTROL Hold Tx with no floor: ${holdOff && holdOn ? `${holdOff.boxes[3][2]} px off, ${holdOn.boxes[3][2]} px on` : 'never drew'}`)
+    if (!holdOff || !holdOn || !holdMoved(holdOff, holdOn)) { console.error('shell-probe: CONTROL FAILED — with no floor the four still stood still; the Hold Tx check cannot fail'); code = code || 1 }
     // CONTROL: the row cut to one clipped line at the floor.
     const [[, c]] = await sweep('settings', [BELOW_FLOOR], PIN, '.shell-row{flex-wrap:nowrap!important;justify-content:flex-start!important;overflow:hidden!important}.shell-row>*{flex:none!important}.shell-sections{min-width:60em!important}')
     const caught = c && (!c.stop || !c.stop.inside || c.stop.covered > 0)
@@ -666,7 +696,7 @@ try {
     }
   }
 
-  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the twelve screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; FT's countdown is in its row and moves nothing but through the row's folds; the bars' fold level settles and stays; the nine controls are caught`)
+  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the twelve screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; FT's countdown is in its row and moves nothing but through the row's folds; the bars' fold level settles and stays; the ten controls are caught`)
   else console.error(`shell-probe: ${reds} red`)
   await sleep(50)
   process.exitCode = code

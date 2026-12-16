@@ -37,9 +37,15 @@ fn armed() -> SharedEngine {
 
 /// The manager serving on a port the system picks, with the receive feed it was given.
 fn serving(engine: &SharedEngine) -> (Manager, Arc<ReceiveAudioFeed>) {
+    serving_at(engine, 0)
+}
+
+/// [`serving`] on `port`. A test that dials the port once the server has let it go names a
+/// `launch_port`: one the system picked can by then be another test's listener.
+fn serving_at(engine: &SharedEngine, port: u16) -> (Manager, Arc<ReceiveAudioFeed>) {
     let feed = Arc::new(ReceiveAudioFeed::default());
     let mut m = Manager::new(engine.clone(), feed.clone(), MeterFeed::default());
-    m.apply(Some(0));
+    m.apply(Some(port));
     assert!(m.running.is_some(), "the server starts on a free port");
     (m, feed)
 }
@@ -811,7 +817,7 @@ fn the_pacer_asks_for_the_lead_then_real_time_and_never_a_burst() {
 #[test]
 fn the_server_follows_its_switch_and_its_port() {
     let engine = armed();
-    let (mut m, _feed) = serving(&engine);
+    let (mut m, _feed) = serving_at(&engine, tempo_app::test_ports::launch_port());
     let first = port(&m);
     let addrs = m
         .running

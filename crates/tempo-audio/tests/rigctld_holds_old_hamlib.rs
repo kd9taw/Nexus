@@ -58,10 +58,7 @@ fn a_real_port_gets_the_hold_options_whatever_the_hamlib() {
         .unwrap_or_default();
     eprintln!("rigctld_holds_old_hamlib: {version}");
     let port = format!("/dev/nexus-test-no-such-port-{}", std::process::id());
-    let tcp = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .map(|a| a.port())
-        .expect("free port");
+    let tcp = tempo_app::test_ports::launch_port();
     let started = Instant::now();
     let daemon = spawn_rigctld(
         3073, // IC-7300: both lines settable on every Hamlib here

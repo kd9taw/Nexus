@@ -30,10 +30,10 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use tempo_app::test_ports::launch_port;
 use tempo_core::rotator::{RotOutcome, RotStep, RotatorConfig, TrackDriver};
 
 mod common;
@@ -41,16 +41,8 @@ mod common;
 /// Same discipline as the rigctld suite: parallel spawn/kill of several daemons
 /// flakes under connection churn, so lifecycles never overlap.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-static NEXT_PORT: AtomicU16 = AtomicU16::new(0);
 
-/// Per-process unique ports, offset from the rigctld suite's range so the two
-/// integration suites cannot collide when the whole crate runs at once.
-fn unique_port() -> u16 {
-    let base = 41_000 + (std::process::id() % 20_000) as u16;
-    base + NEXT_PORT.fetch_add(1, Ordering::Relaxed)
-}
-
-/// A live `rotctld -m 1` (dummy rotator) on an ephemeral port, killed on drop.
+/// A live `rotctld -m 1` (dummy rotator) on a [`launch_port`], killed on drop.
 struct DummyRot {
     child: Child,
     addr: String,
@@ -59,7 +51,7 @@ struct DummyRot {
 impl DummyRot {
     fn spawn(bin: &str) -> DummyRot {
         'attempt: for attempt in 0..5 {
-            let port = unique_port();
+            let port = launch_port();
             let mut child = Command::new(bin)
                 .args(["-m", "1", "-T", "127.0.0.1", "-t", &port.to_string()])
                 .stdout(Stdio::null())
@@ -391,9 +383,16 @@ fn a_dead_rotator_is_given_up_on_rather_than_hammered_forever() {
     // No daemon at all: every command fails. The driver must stop after a
     // bounded number of misses rather than spending the whole pass timing out.
     let _lock = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    // A port nothing is listening on. Connection is refused immediately, so
-    // this does not spend the client's 800 ms timeout per attempt.
-    let addr = format!("127.0.0.1:{}", unique_port());
+    // A port bound here and never listened on: nothing else can take it, and a connection is
+    // refused immediately, so this does not spend the client's 800 ms timeout per attempt.
+    let held = {
+        use socket2::{Domain, Socket, Type};
+        Socket::new(Domain::IPV4, Type::STREAM, None).expect("a socket")
+    };
+    held.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into())
+        .expect("a loopback port");
+    let addr = held.local_addr().expect("its address");
+    let addr = addr.as_socket().expect("an IPv4 address").to_string();
     let pass = a_real_pass();
     let mut driver = TrackDriver::new(RotatorConfig::default());
 

@@ -12,6 +12,9 @@
 //!   refuses anything older than seven days), and so is a line that is not JSON, and a record
 //!   whose `call` the network does not take ([`is_amateur_call`]): nothing is ever sent under such
 //!   a callsign ([`Outbox::prune`]).
+//! - Band-change records (`"kind":"qsy"`), which Nexus wrote up to 1.26.1 and no longer does, are
+//!   never sent: any still waiting are dropped at launch ([`Outbox::drop_band_changes`]) and again
+//!   before each upload.
 //! - Uploads send the oldest [`BATCH`] lines, no more often than every five minutes, only while
 //!   taking part and only when there is something to send ([`upload_pass`]).
 //! - What a reply means is the table in [`Outbox::finish`]. A batch is removed only if the file
@@ -48,6 +51,11 @@ pub const BATCH: usize = 50;
 /// The request body for a batch: the lines themselves, joined, not re-encoded.
 pub fn body(batch: &[String]) -> String {
     format!("{{\"records\":[{}]}}", batch.join(","))
+}
+
+/// Whether `record` is of a band change, the kind Nexus no longer writes or sends.
+fn is_band_change(record: &serde_json::Value) -> bool {
+    record["kind"] == "qsy"
 }
 
 /// The outbox and its count, in one folder.
@@ -110,18 +118,30 @@ impl Outbox {
     /// Also drops a record whose `call` fails [`is_amateur_call`] (kept from before the rule, or
     /// from under a callsign since corrected): nothing is sent under such a callsign, so it is
     /// settled here, unsent and uncounted. A record with no `call` to read is left to the server.
+    /// A band-change record goes the same way ([`is_band_change`]).
     pub fn prune(&self, now: u64) -> io::Result<()> {
-        let _held = self.hold();
-        let text = self.contents();
-        let keep = |l: &&str| {
+        self.retain(|l| {
             serde_json::from_str::<serde_json::Value>(l).is_ok_and(|v| {
                 v["t"]
                     .as_u64()
                     .is_none_or(|t| t.saturating_add(MAX_AGE_S) >= now)
                     && v["call"].as_str().is_none_or(is_amateur_call)
+                    && !is_band_change(&v)
             })
-        };
-        let kept: Vec<&str> = text.lines().filter(keep).collect();
+        })
+    }
+
+    /// Drops the band-change records an earlier version left waiting, and no other line: at launch,
+    /// so the outbox the operator is shown holds only what will be sent, with the trial off too.
+    pub fn drop_band_changes(&self) -> io::Result<()> {
+        self.retain(|l| !serde_json::from_str(l).is_ok_and(|v| is_band_change(&v)))
+    }
+
+    /// Keeps the lines `keep` says, each as it stands; the file is rewritten only if one goes.
+    fn retain(&self, keep: impl Fn(&str) -> bool) -> io::Result<()> {
+        let _held = self.hold();
+        let text = self.contents();
+        let kept: Vec<&str> = text.lines().filter(|l| keep(l)).collect();
         if kept.len() == text.lines().count() {
             return Ok(());
         }
@@ -619,6 +639,75 @@ mod tests {
         assert_eq!(o.contents(), "", "and nothing is left to send");
         assert_eq!(o.counted_sent(), 1, "only the record the server took");
         assert_eq!(lock(&m).stopped_for(), None);
+    }
+
+    /// A band-change record as 1.26.1 wrote it.
+    fn band_change(t: u64, dx: &str) -> String {
+        format!(
+            r#"{{"kind":"qsy","v":1,"call":"W9XYZ","app":"nexus/1.26.1","t":{t},"band":"17m","mode":"FT8","me":"EN52","dx":"{dx}","surface":"spots","rule":"cluster","p":null,"shown":null,"ok":false,"logged":false,"decoded":false}}"#
+        )
+    }
+
+    /// Band-change records an earlier version left waiting are never sent, however many stand in
+    /// front: the call records beside them go at once, byte for byte, and only those are counted.
+    #[test]
+    fn band_changes_left_by_an_earlier_version_are_never_posted_and_cost_no_call() {
+        let o = Outbox::new(&dir("qsy-left"));
+        let calls = vec![line(1000, "K1ABC"), line(1100, "JA1XYZ")];
+        let mut lines: Vec<String> = (0..BATCH as u64)
+            .map(|i| band_change(900 + i, "DL1AAA"))
+            .collect();
+        lines.push(calls[0].clone());
+        lines.push(band_change(1050, "G4AAA"));
+        lines.push(calls[1].clone());
+        o.append(&lines).unwrap();
+        let m = Mutex::new(osn(true, false));
+        let mock = Mock::answering(vec![ok(r#"{"accepted":2,"refused":[]}"#)]);
+        upload_pass(&m, &o, &mock, "http://mock", || 2000);
+        assert_eq!(mock.asked.borrow().len(), 1);
+        assert_eq!(mock.asked.borrow()[0].1, body(&calls));
+        assert_eq!((o.contents().as_str(), o.counted_sent()), ("", 2));
+        assert!(lock(&m).status_line().starts_with("Last sent"));
+    }
+
+    /// At launch they go from the file itself, every other line staying as it was, a damaged or
+    /// an old one too; a file with none is not touched, and no file is no error.
+    #[test]
+    fn band_changes_are_dropped_at_launch_and_nothing_else_is() {
+        let d = dir("qsy-launch");
+        let o = Outbox::new(&d);
+        o.drop_band_changes().unwrap();
+        assert!(!d.join(FILE_NAME).exists());
+        let others = [
+            line(1, "K1ABC"),
+            r#"{"kind":"call","t":10"#.to_string(),
+            line(2, "QSY1A"),
+        ];
+        o.append(&[
+            band_change(1000, "K1ABC"),
+            others[0].clone(),
+            others[1].clone(),
+            band_change(1001, "DL1AAA"),
+            others[2].clone(),
+        ])
+        .unwrap();
+        o.drop_band_changes().unwrap();
+        assert_eq!(o.contents(), format!("{}\n", others.join("\n")));
+        assert_eq!(o.counted_sent(), 0);
+    }
+
+    /// With nothing else waiting, they are dropped with no request and no error.
+    #[test]
+    fn an_outbox_of_only_band_changes_posts_nothing() {
+        let o = Outbox::new(&dir("qsy-only"));
+        o.append(&[band_change(1000, "K1ABC")]).unwrap();
+        let m = Mutex::new(osn(true, false));
+        let before = lock(&m).status_line().to_string();
+        let mock = Mock::default();
+        upload_pass(&m, &o, &mock, "http://mock", || 2000);
+        assert!(mock.asked.borrow().is_empty());
+        assert_eq!((o.contents().as_str(), o.counted_sent()), ("", 0));
+        assert_eq!(lock(&m).status_line(), before);
     }
 
     #[test]

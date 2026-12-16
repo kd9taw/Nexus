@@ -30,7 +30,8 @@ const snap = {
   radio: { dialMhz: 14.29, catOk: true, sideband: 'USB', transmitting: false, txEnabled: true, tuning: false, txAllowed: true, atu: true, holdTxFreq: false },
 } as unknown as AppSnapshot
 
-const cluster = (c: HTMLElement) => [...c.querySelector('.cq-txctl')!.children].map((e) => e.textContent!.trim())
+/** Each control's words as seen: the face shown, where the button holds every face it can show. */
+const cluster = (c: HTMLElement) => [...c.querySelector('.cq-txctl')!.children].map((e) => (e.querySelector('.txstrip-face[data-shown]') ?? e).textContent!.trim())
 
 afterEach(cleanup)
 

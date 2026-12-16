@@ -247,14 +247,16 @@ describe('Stop TX’s line and cells are the same in every state, at every form'
 })
 
 describe('every control before Stop TX is its widest face’s width in every state', () => {
-  it('TX On/Off and ATU/ATU ON draw both faces always, one seen; Tune is one word', () => {
+  it('TX On/Off, ATU/ATU ON and Hold Tx/Hold Tx ON draw both faces always, one seen; Tune is one word', () => {
     for (const [name, s] of Object.entries(STATES)) {
       const { container } = render(<Strip s={s} tier="lg" width={1900} />)
-      const [tx, tune, atu] = arm(container)
+      const [tx, tune, atu, , hold] = arm(container)
       expect([...tx.querySelectorAll('.ftstrip-face')].map((f) => f.textContent), name).toEqual(['TX On', 'TX Off'])
       expect(tx.querySelectorAll('.ftstrip-face[data-shown]').length, name).toBe(1)
       expect(tune.textContent, name).toBe('Tune')
       expect([...atu.querySelectorAll('.ftstrip-face')].map((f) => f.textContent), name).toEqual(['ATU', 'ATU ON'])
+      expect([...hold.querySelectorAll('.ftstrip-face')].map((f) => f.textContent), name).toEqual(['Hold Tx', 'Hold Tx ON'])
+      expect(hold.querySelectorAll('.ftstrip-face[data-shown]').length, name).toBe(1)
       cleanup()
     }
   })

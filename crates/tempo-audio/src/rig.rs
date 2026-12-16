@@ -3522,7 +3522,7 @@ impl Drop for Rig {
 mod proptests;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     /// ⛔ WHILE THE CI-V DAEMON'S SELECTION MAY STAND ON SUB, NO KEY-DOWN GOES OUT ON ANY LINE:
     /// not VOX (whose key is the audio that follows), not a serial RTS/DTR line (not even opened),
     /// not CAT. The refusal is a definite one, `keyed` stays down, and a release is never refused.
@@ -6494,7 +6494,7 @@ mod tests {
     /// socket can take the port. A port bound and let go is free for the next `:0` bind on this
     /// computer, and a mock rigctld given it there answers, or resets, the connect a test expected
     /// to be refused.
-    fn refused_addr() -> (socket2::Socket, String) {
+    pub(crate) fn refused_addr() -> (socket2::Socket, String) {
         use socket2::{Domain, Socket, Type};
         let socket = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
         socket
