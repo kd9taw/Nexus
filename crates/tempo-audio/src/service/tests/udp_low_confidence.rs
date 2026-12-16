@@ -97,7 +97,7 @@ fn a_question_mark_decode_reaches_udp_flagged_low_confidence() {
         14_074_000,
     );
     let mut buf = [0u8; 4096];
-    let (n, _) = listener.recv_from(&mut buf).expect("a Decode datagram");
+    let n = recv_sink(&listener, &server, &mut buf).expect("a Decode datagram");
     assert_eq!(
         message_and_low_confidence(&buf[..n]),
         ("CQ N8DEK/R CN77".to_string(), true),

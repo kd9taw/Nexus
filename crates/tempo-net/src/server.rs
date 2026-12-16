@@ -366,10 +366,66 @@ impl WsjtxServer {
 pub const INBOUND_PER_TICK: usize = 64;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::qds::QdsWriter;
     use std::net::Ipv4Addr;
+
+    /// The next datagram on `listener` that `ours` knows, and who sent it, within the listener's read
+    /// timeout. Its port is one the system picked, and another test may still be sending to whoever
+    /// held it before: anything else is not the datagram under test.
+    ///
+    /// A read that must find NOTHING has `ours` know a datagram by its content as well as by its
+    /// sender, so the product's datagram sent from some other socket still turns it red.
+    pub(crate) fn recv_ours(
+        listener: &UdpSocket,
+        buf: &mut [u8],
+        ours: impl Fn(SocketAddr, &[u8]) -> bool,
+    ) -> io::Result<(usize, SocketAddr)> {
+        let wait = listener.read_timeout()?.expect("a read timeout");
+        let until = std::time::Instant::now() + wait;
+        let got = loop {
+            // Each read waits only for what is left, so strangers never stretch the timeout.
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                break Err(io::ErrorKind::TimedOut.into());
+            }
+            listener.set_read_timeout(Some(left))?;
+            match listener.recv_from(buf) {
+                Ok((n, from)) if ours(from, &buf[..n]) => break Ok((n, from)),
+                Ok(_) => {}
+                Err(e) => break Err(e),
+            }
+        };
+        listener.set_read_timeout(Some(wait))?;
+        got
+    }
+
+    /// A sender id of this run's own: no other test sends under it, so a datagram carrying it is
+    /// this test's, whichever socket it came from.
+    pub(crate) fn run_id() -> String {
+        format!(
+            "{APP_ID} {:016x}",
+            std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0)
+        )
+    }
+
+    /// Whether a WSJT-X datagram goes under `id`, the sender id in its header.
+    pub(crate) fn sent_under(datagram: &[u8], id: &str) -> bool {
+        let mut r = crate::qds::QdsReader::new(datagram);
+        let _header = (r.read_u32(), r.read_u32(), r.read_u32());
+        r.read_utf8().flatten().as_deref() == Some(id)
+    }
+
+    /// [`recv_ours`], from `server`.
+    fn recv_from_server(
+        listener: &UdpSocket,
+        server: &WsjtxServer,
+        buf: &mut [u8],
+    ) -> io::Result<usize> {
+        let sender = server.local_addr()?;
+        recv_ours(listener, buf, |from, _| from == sender).map(|(n, _)| n)
+    }
 
     fn loopback(port: u16) -> SocketAddr {
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port)
@@ -399,7 +455,7 @@ mod tests {
         server.send_status(&status).unwrap();
 
         let mut buf = [0u8; 4096];
-        let (n, _) = listener.recv_from(&mut buf).unwrap();
+        let n = recv_from_server(&listener, &server, &mut buf).unwrap();
         // It parses as a WSJT-X frame and is the Status type ("Other" since the
         // inbound parser doesn't model Status payloads — but header is valid).
         match wsjtx::parse_inbound(&buf[..n]).unwrap() {
@@ -432,7 +488,10 @@ mod tests {
         }
         let ta = a.local_addr().unwrap();
         let tb = b.local_addr().unwrap();
-        let server = WsjtxServer::new_multi(loopback(0), vec![ta, tb]).unwrap();
+        let id = run_id();
+        let server = WsjtxServer::new_multi(loopback(0), vec![ta, tb])
+            .unwrap()
+            .with_id(id.clone());
         let qso = QsoLogged {
             time_off: 1_700_000_100,
             dx_call: "W1AW",
@@ -458,8 +517,7 @@ mod tests {
         // BOTH targets receive the same contact.
         for (l, who) in [(&a, "target A"), (&b, "target B")] {
             let mut buf = [0u8; 4096];
-            let (n, _) = l
-                .recv_from(&mut buf)
+            let n = recv_from_server(l, &server, &mut buf)
                 .unwrap_or_else(|e| panic!("{who} heard nothing: {e}"));
             match wsjtx::parse_inbound(&buf[..n]).unwrap() {
                 Inbound::QsoLogged { qso, .. } => assert_eq!(qso.dx_call, "W1AW", "{who}"),
@@ -467,10 +525,14 @@ mod tests {
             }
         }
         // ⭐ CONTROL: a socket that is NOT a target hears nothing — the send is targeted,
-        // not a broadcast to everything on the host.
+        // not a broadcast to everything on the host. Ours is what the server sent, or what goes
+        // under this run's id from any other socket.
+        let sender = server.local_addr().unwrap();
         let mut buf = [0u8; 4096];
         assert!(
-            bystander.recv_from(&mut buf).is_err(),
+            recv_ours(&bystander, &mut buf, |from, d| from == sender
+                || sent_under(d, &id))
+            .is_err(),
             "a non-target socket received the datagram — the send is not confined to its targets"
         );
     }
@@ -508,7 +570,7 @@ mod tests {
             .unwrap();
 
         let mut buf = [0u8; 4096];
-        let (n, _) = listener.recv_from(&mut buf).unwrap();
+        let n = recv_from_server(&listener, &server, &mut buf).unwrap();
         match wsjtx::parse_inbound(&buf[..n]).unwrap() {
             Inbound::QsoLogged { id, qso } => {
                 assert_eq!(id, APP_ID);
@@ -536,7 +598,7 @@ mod tests {
             .unwrap();
 
         let mut buf = [0u8; 4096];
-        let (n, _) = listener.recv_from(&mut buf).unwrap();
+        let n = recv_from_server(&listener, &server, &mut buf).unwrap();
         match wsjtx::parse_inbound(&buf[..n]).unwrap() {
             Inbound::LoggedAdif { id, adif } => {
                 assert_eq!(id, APP_ID);
@@ -690,7 +752,7 @@ mod tests {
             .with_id(sender_id(Some("r1")));
         server.send_heartbeat(3, "1.0", "Nexus").unwrap();
         let mut buf = [0u8; 512];
-        let (n, _) = listener.recv_from(&mut buf).unwrap();
+        let n = recv_from_server(&listener, &server, &mut buf).unwrap();
         let mut r = crate::qds::QdsReader::new(&buf[..n]);
         r.read_u32().expect("magic");
         r.read_u32().expect("schema");

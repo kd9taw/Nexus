@@ -219,6 +219,7 @@ pub fn send_contact(addr: &str, c: &N1mmContact) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::tests::recv_ours;
 
     #[test]
     fn contactinfo_carries_the_consumer_mandatory_fields() {
@@ -320,24 +321,33 @@ mod tests {
             .set_read_timeout(Some(std::time::Duration::from_millis(250)))
             .unwrap();
 
+        // An id of this run's own. Both ports are ones the system picked, and another test may still be
+        // sending to whoever held them before: ours is what carries the id, and all else its sender
+        // sent.
+        let mut contact = fd_contact();
+        contact.id = format!(
+            "{:032x}",
+            std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0)
+        );
         let addr = n1mm.local_addr().unwrap().to_string();
-        send_contact(&addr, &fd_contact()).expect("send to a named port succeeds");
+        send_contact(&addr, &contact).expect("send to a named port succeeds");
 
+        let has_id = |d: &[u8]| String::from_utf8_lossy(d).contains(&contact.id);
         let mut buf = [0u8; 4096];
-        let (n, _) = n1mm
-            .recv_from(&mut buf)
-            .expect("the named port receives it");
+        let (n, nexus) =
+            recv_ours(&n1mm, &mut buf, |_, d| has_id(d)).expect("the named port receives it");
         let xml = std::str::from_utf8(&buf[..n]).unwrap();
         assert!(xml.starts_with("<?xml"), "{xml}");
         assert!(xml.contains("<call>W1AW</call>"), "{xml}");
 
         // Exactly ONE datagram per contact — a second pin on the map is a bug.
+        let ours = |from, d: &[u8]| from == nexus || has_id(d);
         assert!(
-            n1mm.recv_from(&mut buf).is_err(),
+            recv_ours(&n1mm, &mut buf, ours).is_err(),
             "one contact must produce one datagram"
         );
         assert!(
-            other.recv_from(&mut buf).is_err(),
+            recv_ours(&other, &mut buf, ours).is_err(),
             "nothing may leak to another listener on the same host"
         );
     }

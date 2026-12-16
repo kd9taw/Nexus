@@ -1017,8 +1017,16 @@ mod slow_readers {
     fn held_by_small_buffers() -> usize {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a free port");
         let port = listener.local_addr().expect("its port").port();
-        let _program = small_buffers(port);
-        let (mut server, _) = listener.accept().expect("accepted");
+        let program = small_buffers(port);
+        // The port is one the system picked, and another test may still be dialling whoever held it
+        // before: anyone else is turned away.
+        let ours = program.local_addr().expect("its address");
+        let mut server = loop {
+            let (server, from) = listener.accept().expect("accepted");
+            if from == ours {
+                break server;
+            }
+        };
         server.set_nonblocking(true).expect("non-blocking");
         let chunk = [0u8; 4096];
         let mut held = 0;
