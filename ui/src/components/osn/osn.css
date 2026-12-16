@@ -1,8 +1,11 @@
 /* THE OPEN SPOTTING NETWORK'S BAND-FIGURE BOXES (OsnBandsPane, OsnDxccPane, OsnReachPane). Lists that scroll in their
    pane's own body; nothing here sets a box's size. A chance is one hue, the app's "open" green, stronger as it rises,
-   and the number is always written with it. The one container query fits a matrix row to the box it is in. */
+   and the number is always written with it. The matrix's columns share the box's width, so its text is fitted to that
+   width too (see .osn-matrix). */
 .osn-box {
   container: osn / inline-size;
+  /* What an `em` in the container queries below is. */
+  font-size: var(--fs-micro);
 }
 .osn-box p,
 .osn-box ul,
@@ -119,6 +122,20 @@
 .osn-matrix :is(td, thead th + th) {
   text-align: center;
 }
+/* The text follows the operator's text size as far as eleven columns have room for it: past the share of the box's
+   width given here, "99+" and the heads run into their neighbours. The cap never takes it under 12px, its size at
+   Normal text; a box too narrow for that keeps the columns their width and scrolls sideways in its pane's body. */
+.osn-matrix {
+  min-width: calc(21.1em + 27px);
+  font-size: min(var(--fs-micro), max(12px, 3.73cqi - 1.4px));
+}
+.osn-matrix .osn-region {
+  font-size: inherit;
+}
+/* A head wider than its column stands over the middle of it, not past its right edge. */
+.osn-matrix .osn-band {
+  margin-inline: -0.5em;
+}
 /* The area column; the bands share the rest. */
 .osn-matrix thead th:first-child {
   width: 36%;
@@ -165,9 +182,9 @@
 .osn-usual {
   display: block;
 }
-/* Under eleven "160m" heads' width the heads drop their unit, and in a box too narrow for a region's name as well the
-   row shows the field code alone; the hovers have both. */
-@container osn (max-width: 560px) {
+/* Under eleven "160m" heads' width, at the text size in use, the heads drop their unit, and in a box too narrow for a
+   region's name as well the row shows the field code alone; the hovers have both. */
+@container osn ((max-width: 560px) or (max-width: 40em)) {
   .osn-matrix .osn-unit {
     display: none;
   }
@@ -177,6 +194,9 @@
   }
 }
 @container osn (max-width: 400px) {
+  .osn-matrix {
+    font-size: min(var(--fs-micro), max(12px, (100cqi - 27px) / 21.1));
+  }
   .osn-matrix .osn-region {
     display: none;
   }

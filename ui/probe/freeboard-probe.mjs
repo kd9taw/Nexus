@@ -23,10 +23,13 @@
 //   (h) IN ITS WINDOW EVERY PANEL DRAWS WHAT IT DRAWS ON CONDITIONS: a board of the four display panels and the clock
 //       is measured panel by panel (elements and canvases) in both places; none is an empty box in the window.
 //   (j) THE BAND FIGURES' MATRIX on the stock DX chase board ("Next hour by area", made-up figures, three characters
-//       in every cell of a row): each figure stands clear of the next one and inside its own cell.
+//       in every cell of a row): each figure stands clear of the next one and inside its own cell, and each band head
+//       clear of the next head, at every Text size, at the box's own smallest, stock and largest text size, in the
+//       box as the board draws it and in boxes from 240 to 900 px wide. The text is never smaller than at Normal, it
+//       grows where the box has room, and the matrix is wider than its box only where 12 px text needs it to be.
 //
-// THE CONTROLS, run every time: a sender's row planted into the palette's list must be caught by (c), and figures set
-// half as large again by (j).
+// THE CONTROLS, run every time: a sender's row planted into the palette's list must be caught by (c); and figures set
+// half as large again, band heads set half as large again, and Larger text with the matrix's cap taken away by (j).
 //
 // exit: 0 every check held · 1 a red, or the control not caught · 2 the screen never drew
 import { createServer } from 'vite'
@@ -146,14 +149,24 @@ async function openPage(size) {
   return { ok, evaluate, call, click, key, menuItem, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
 
-// (j)'s reading: the gap between each figure's drawn text and the next one's in its row, and how far any text runs past
-// its own cell, in CSS px.
-const FIGURES = `(() => { const rows = [...document.querySelectorAll('.osn-matrix tbody tr')].map((tr) => [...tr.querySelectorAll('.osn-cell')].map((c) => { const r = document.createRange(); r.selectNodeContents(c); const t = r.getBoundingClientRect(), b = c.getBoundingClientRect(); return { s: c.textContent, l: t.left, r: t.right, past: Math.max(b.left - t.left, t.right - b.right) } })); let gap = Infinity, at = ''; for (const row of rows) for (let i = 1; i < row.length; i++) { const g = row[i].l - row[i - 1].r; if (g < gap) { gap = g; at = row[i - 1].s + ' ' + row[i].s } } const all = rows.flat(); return { cells: all.length, three: all.filter((c) => c.s.length === 3).length, gap: Math.round(gap * 10) / 10, at, past: Math.round(Math.max(...all.map((c) => c.past)) * 10) / 10 } })()`
-/** The least clear space between two figures, in CSS px: less reads as one number. */
+// (j)'s reading, in CSS px: the least gap between each figure's drawn text and the next one's in its row (the area's
+// code before the first), the same between the band heads, how far any figure runs past its own cell, the matrix's text
+// size, and how much wider than its box it is.
+const FIGURES = `(() => { const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect() }, n = (x) => Math.round(x * 10) / 10
+  const least = (rows) => { let gap = Infinity, at = ''; for (const row of rows) for (let i = 1; i < row.length; i++) { const g = text(row[i]).left - text(row[i - 1]).right; if (g < gap) { gap = g; at = row[i - 1].textContent + ' ' + row[i].textContent } } return { gap: n(gap), at } }
+  const m = document.querySelector('.osn-matrix'), cells = [...m.querySelectorAll('tbody .osn-cell')], width = (e) => e.getBoundingClientRect().width
+  const past = Math.max(...cells.map((c) => { const t = text(c), b = c.getBoundingClientRect(); return Math.max(b.left - t.left, t.right - b.right) }))
+  const box = m.closest('.osn-box')
+  return { cells: cells.length, three: cells.filter((c) => c.textContent.length === 3).length, ...least([...m.querySelectorAll('tbody tr')].map((tr) => [tr.querySelector('.osn-field'), ...tr.querySelectorAll('.osn-cell')])), heads: least([[...m.querySelectorAll('thead .osn-band')]]), past: n(past), font: n(parseFloat(getComputedStyle(m).fontSize)), box: n(width(box)), wider: n(width(m) - width(box)) } })()`
+/** The least clear space between two figures, and between two heads, in CSS px: less reads as one number. */
 const FIGURE_GAP = 2
-const figureFault = (m) => (m.gap < FIGURE_GAP ? `"${m.at}" stand ${m.gap} px apart` : m.past > 0 ? `a figure runs ${m.past} px past its cell` : null)
+/** The narrowest box the matrix must fit without scrolling sideways. */
+const FIGURE_FITS = 281
+const figureFaults = (m) => [m.gap < FIGURE_GAP && `the figures "${m.at}" stand ${m.gap} px apart`, m.heads.gap < FIGURE_GAP && `the heads "${m.heads.at}" stand ${m.heads.gap} px apart`,
+  m.past > 0 && `a figure runs ${m.past} px past its cell`, m.wider > 1 && m.box >= FIGURE_FITS && `the matrix is ${m.wider} px wider than its box`].filter(Boolean)
+const FIGURE_WIDTHS = [null, 240, 281, 320, 400, 401, 480, 560, 561, 640, 760, 900]
 let figureRows = 0
-let figureControl = null
+const figureControls = {}
 
 const FRAME = `document.querySelector('.conditions-screen .board-frame')`
 const t0 = Date.now()
@@ -388,13 +401,34 @@ for (const size of SIZES) {
       else {
         figureRows++
         console.log(`${at}: band figures: ${m.cells} cells, ${m.three} of three characters, the closest two ("${m.at}") ${m.gap} px apart, text ${m.past} px past its cell`)
-        const fault = figureFault(m)
-        if (fault) red(`${at}: in the band figures' matrix ${fault}`)
-        if (figureControl == null) {
-          const big = await p.evaluate(`(async () => { const s = document.createElement('style'); s.textContent = '.osn-matrix .osn-cell { font-size: 1.5em !important }'; document.head.appendChild(s); await new Promise((r) => setTimeout(r, 200)); const m = ${FIGURES}; s.remove(); return m })()`)
-          figureControl = figureFault(big) != null
-          console.log(`CONTROL — the figures set half as large again: ${figureControl ? 'caught' : 'NOT caught'}`)
+        // The Text size as the app applies it (useTextSize), the box's own as its frame does (PaneFrame), and a width.
+        const at3 = (text, own, width, css = '') => p.evaluate(`(async () => { const box = document.querySelector('.osn-box'), s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s)
+          document.documentElement.setAttribute('data-text-size', '${text}'); box.closest('.pane-body').style.setProperty('--box-text-scale', '${own}'); box.style.width = '${width ? `${width}px` : ''}'
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const m = ${FIGURES}; s.remove(); return m })()`)
+        let least = m, leastHeads = m, read = 0
+        for (const width of FIGURE_WIDTHS) for (const own of [0.8, 1, 1.6]) {
+          let normal = null
+          for (const text of ['normal', 'large', 'larger']) {
+            const f = await at3(text, own, width)
+            read++
+            const where = `${at}: Text size ${text}, the box's own ${own * 100} %, ${width ?? 'stock'} px wide (${f.box})`
+            for (const fault of figureFaults(f)) red(`${where}: in the band figures' matrix ${fault}`)
+            normal ??= f.font
+            if (f.font < normal || (own >= 1 && f.font < 12)) red(`${where}: the matrix's text is ${f.font} px, at Normal ${normal}`)
+            if (own === 1 && width === 640 && text === 'larger' && f.font <= normal) red(`${where}: the matrix's text does not grow in a box with room (${f.font} px)`)
+            if (f.gap < least.gap) least = f
+            if (f.heads.gap < leastHeads.heads.gap) leastHeads = f
+          }
         }
+        console.log(`${at}: band figures at ${read} text and box sizes: the closest two figures ${least.gap} px apart ("${least.at}", box ${least.box}), the closest two heads ${leastHeads.heads.gap} px ("${leastHeads.heads.at}", box ${leastHeads.box})`)
+        if (Object.keys(figureControls).length === 0) {
+          const control = async (name, what, ...args) => { figureControls[name] = figureFaults(await at3(...args)).some((f) => f.includes(what)); console.log(`CONTROL — ${name}: ${figureControls[name] ? 'caught' : 'NOT caught'}`) }
+          await control('the figures set half as large again', 'the figures', 'normal', 1, null, '.osn-matrix .osn-cell { font-size: 1.5em !important }')
+          await control('the band heads set half as large again', 'the heads', 'normal', 1, null, '.osn-matrix .osn-band { font-size: 1.5em !important }')
+          await control('Larger text without the cap, its figures', 'the figures', 'larger', 1, null, '.osn-matrix { font-size: var(--fs-micro) !important; min-width: 0 !important }')
+          await control('Larger text without the cap, its heads', 'the heads', 'larger', 1.6, null, '.osn-matrix { font-size: var(--fs-micro) !important; min-width: 0 !important }')
+        }
+        await at3('normal', 1, null)
       }
       if (process.env.FREEBOARD_SHOTS) { const shot = await p.call('Page.captureScreenshot', { format: 'png' }); await writeFile(join(process.env.FREEBOARD_SHOTS, `figures-${size.w}x${size.h}.png`), Buffer.from(shot.data, 'base64')) }
     }
@@ -417,8 +451,9 @@ if (rows > 0 && importRows === 0) { reds.push('the case is vacuous: no board fil
 if (rows > 0 && escRows === 0) { reds.push('the case is vacuous: Esc was never pressed in a keyed board window'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && windowRows === 0) { reds.push('the case is vacuous: no board was drawn in a window of its own'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && figureRows === 0) { reds.push('the case is vacuous: the band figures were never measured'); console.log('RED ' + reds.at(-1)) }
-if (figureControl !== true) console.log('CONTROL FAILED: band figures set half as large again were not caught: the figures check cannot fail')
+const figureControl = Object.keys(figureControls).length === 4 && Object.values(figureControls).every(Boolean)
+if (!figureControl) console.log('CONTROL FAILED: band figures or heads set too large were not caught: the figures check cannot fail')
 if (control !== true) console.log('CONTROL FAILED: a sender planted in the palette was not caught: the no-sender check cannot fail')
-if (reds.length || control !== true || figureControl !== true) { console.log(`freeboard: RED — ${reds.length} reds`); process.exit(1) }
+if (reds.length || control !== true || !figureControl) { console.log(`freeboard: RED — ${reds.length} reds`); process.exit(1) }
 console.log('freeboard: PASS — a free board of the operator’s own is made, shown in a bare free frame, edited in Conditions’ own bar, offered no sender and no cockpit’s panel, keeps what is added, Esc still halts, and the band figures stand clear of each other')
 process.exit(0)
