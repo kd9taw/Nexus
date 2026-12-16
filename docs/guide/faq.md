@@ -262,7 +262,8 @@ The [Open Spotting Network](https://openspotting.org) is an open amateur
 radio research and data project. It studies propagation, spotting activity and
 the chance that a call to a station ends in a contact. Nexus can take part, and **it is off until you turn it on**:
 the welcome screen shows one box, "Take part in the Open Spotting
-Network", unticked, and both of its settings go on only if you tick it and continue. Left
+Network", unticked, and both of its settings go on only if you tick it and continue. The same tick
+also starts the band figures in Conditions, with their opening and closing notices. Left
 unticked, nothing is turned on and nothing is sent. You can also turn it on later in
 **Settings ▸ App ▸ Open Spotting Network**. If you said yes in 1.26.0-beta.6, where the box
 started ticked, that yes still counts: it stays on until you turn it off there.
