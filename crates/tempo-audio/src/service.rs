@@ -14487,10 +14487,14 @@ impl RadioLoop {
                                     (Some(hz), Some(d)) => {
                                         use crate::civ::broker::FilterWidthRefusal as Refusal;
                                         // ⛔ NEVER WITH A DATA MODE COMMANDED (FT8, and the
-                                        // soundcard CW keyer's PKTUSB): that filter is the one FT8
-                                        // decodes through, and the FT8 arm on this daemon never
-                                        // sets a width, so nothing would ever put it back.
-                                        let set = if mode_is_data(&self.last_mode) {
+                                        // soundcard CW keyer's PKTUSB) OR REPORTED (DATA pressed
+                                        // on the radio): that filter is the one FT8 decodes
+                                        // through, and the FT8 arm on this daemon never sets a
+                                        // width, so nothing would ever put it back. The daemon
+                                        // checks its own reading as well; this does not lean on it.
+                                        let set = if mode_is_data(&self.last_mode)
+                                            || mode_is_data(mode)
+                                        {
                                             Err(Refusal::DataMode)
                                         } else {
                                             d.set_filter_width(hz)
@@ -14551,22 +14555,30 @@ impl RadioLoop {
                                             }
                                         }
                                     }
-                                    // ⛔ NOR HERE, for a width asked for outside DATA: the mode it
+                                    // ⛔ NOR HERE, for a width asked for outside DATA, while a
+                                    // DATA mode is commanded or the radio reports one: the mode it
                                     // was asked in has not reached the radio (FT8 to Phone, the
-                                    // `M USB` unanswered), so it would land on FT8's filter. One
-                                    // asked for IN a DATA mode (the CW screen's BW with the
-                                    // soundcard keyer) is meant for it and goes out.
+                                    // `M USB` unanswered), or the radio left it (DATA pressed on
+                                    // the radio), and the write below names the mode `m` read, so
+                                    // it would land on FT8's filter. One asked for IN a DATA mode
+                                    // (the CW screen's BW with the soundcard keyer) is meant for
+                                    // it and goes out.
                                     (Some(hz), None)
-                                        if mode_is_data(&self.last_mode)
+                                        if (mode_is_data(&self.last_mode)
+                                            || mode_is_data(mode))
                                             && !mode_is_data(&width_context.mode) =>
                                     {
                                         self.width_unanswered = None;
+                                        let data = if mode_is_data(mode) {
+                                            mode
+                                        } else {
+                                            &self.last_mode
+                                        };
                                         tempo_core::applog::info(
                                             "cat",
                                             &format!(
                                                 "a {hz} Hz filter width was not set: the radio is \
-                                                 still in {}",
-                                                self.last_mode
+                                                 in {data}"
                                             ),
                                         );
                                     }

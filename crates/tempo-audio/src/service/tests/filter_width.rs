@@ -950,3 +950,114 @@ fn a_width_asked_for_before_a_mode_change_is_dropped_on_the_native_daemon() {
     });
     assert_eq!(width_writes(&regs, from), vec![0x19]);
 }
+
+/// ⛔ A WIDTH ASKED FOR OUTSIDE DATA IS NOT WRITTEN WHILE THE RADIO SAYS IT IS IN DATA, whatever
+/// Nexus last commanded. On Phone, the operator presses DATA on the radio (or a mode write was
+/// answered and not taken): Nexus still commanded USB, the radio reports PKTUSB, and a Phone width
+/// would go out as `M PKTUSB <hz>`, onto the filter FT8 decodes through. CONTROL: with the radio
+/// back in USB, the same request goes out.
+#[test]
+fn a_width_is_not_written_while_the_radio_reports_a_data_mode_on_hamlib() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let data = Arc::new(AtomicBool::new(false));
+    let in_data = Arc::clone(&data);
+    let (addr, _port, log) = moded_rigctld(move |l| {
+        (l == "m" && in_data.load(Ordering::SeqCst)).then_some("PKTUSB\n2400\n")
+    });
+    let mut rig = Rig::rigctld(&addr);
+    let engine = phone_engine(0);
+    let mut state = loop_state();
+    let mut t = 0.0;
+    steps(&engine, &mut state, &mut rig, 2, &mut t);
+    data.store(true, Ordering::SeqCst);
+    steps(&engine, &mut state, &mut rig, 8, &mut t);
+    assert_eq!(state.last_mode, "USB", "premise: Nexus commanded USB");
+    let before = log.lock().unwrap().len();
+    engine.lock().unwrap().request_filter_width(500);
+    steps(&engine, &mut state, &mut rig, 4, &mut t);
+    assert!(
+        log.lock().unwrap()[before..].iter().any(|l| l == "m"),
+        "premise: a mode read ran, and it said PKTUSB"
+    );
+    assert_eq!(width_lines(&log, before), Vec::<String>::new());
+    assert!(!pending(&engine), "dropped, not kept to be sent later");
+
+    data.store(false, Ordering::SeqCst);
+    steps(&engine, &mut state, &mut rig, 2, &mut t);
+    let before = log.lock().unwrap().len();
+    engine.lock().unwrap().request_filter_width(500);
+    steps(&engine, &mut state, &mut rig, 4, &mut t);
+    assert_eq!(width_lines(&log, before), vec!["M USB 500".to_string()]);
+}
+
+/// …AND THE SAME ON THE NATIVE DAEMON: DATA switched on at the radio, which says so with a
+/// transceive `1A 06` push (the daemon learns DATA only from one, see `CivBackend::mode`), while
+/// Nexus commanded USB. No `1A 03` goes out. CONTROL: DATA off again, and the width is written.
+#[test]
+fn a_width_is_not_written_while_the_radio_reports_a_data_mode_on_the_native_daemon() {
+    use crate::civ::frame::Frame;
+    let (radio, push) = FakeRadio::new(0xA2);
+    let regs = radio.regs();
+    let d = CivDaemon::start_with_io(
+        Box::new(radio),
+        0xA2,
+        0,
+        1,
+        Some(crate::civ::commands::IcomModel::Ic9700),
+    )
+    .unwrap();
+    let mut rig = Rig::rigctld(&format!("127.0.0.1:{}", d.local_addr().port()));
+    let engine = phone_engine(3081);
+    let mut state = loop_state_for(&engine);
+    state.rigctld_proc = Some(CatDaemon::Native(d));
+    let mut t = 0.0;
+    steps(&engine, &mut state, &mut rig, 2, &mut t);
+    let data_push = |on: u8| {
+        regs.lock().unwrap().data_mode = on != 0;
+        let f = Frame {
+            to: 0x00,
+            from: 0xA2,
+            cmd: 0x1A,
+            data: vec![0x06, on, 0x01],
+        };
+        push.lock().unwrap().extend(f.to_bytes());
+    };
+    data_push(1);
+    let reports = steps_until(&engine, &mut state, &mut rig, 16, &mut t, |e| {
+        e.snapshot().radio.rig_mode.as_deref() == Some("PKTUSB")
+    });
+    assert!(
+        reports && !mode_is_data(&state.last_mode),
+        "premise: USB commanded ({:?}), the radio reports PKTUSB ({reports})",
+        state.last_mode
+    );
+    let from = regs.lock().unwrap().log.len();
+    engine.lock().unwrap().request_filter_width(500);
+    assert!(
+        steps_until(&engine, &mut state, &mut rig, 16, &mut t, |e| !e
+            .passband_request_pending()),
+        "the request is drained, not re-queued"
+    );
+    assert_eq!(width_writes(&regs, from), Vec::<u8>::new());
+
+    data_push(0);
+    assert!(steps_until(
+        &engine,
+        &mut state,
+        &mut rig,
+        16,
+        &mut t,
+        |e| { e.snapshot().radio.rig_mode.as_deref() == Some("USB") }
+    ));
+    let from = regs.lock().unwrap().log.len();
+    engine.lock().unwrap().request_filter_width(500);
+    assert!(steps_until(
+        &engine,
+        &mut state,
+        &mut rig,
+        16,
+        &mut t,
+        |e| !e.passband_request_pending()
+    ));
+    assert_eq!(width_writes(&regs, from), vec![0x09], "500 Hz is code 09");
+}
