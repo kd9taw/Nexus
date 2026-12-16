@@ -27824,7 +27824,12 @@ fn reconcile_rotctld(
                 conn_log("Rotator", "error", screen);
             }
             let slot = &mut *g;
-            *slot = None; // kill-on-drop reaps a stale daemon first
+            // Kill-on-drop reaps a stale daemon first. The program that takes its port next,
+            // before Nexus's next rotctld can, is asked afresh, not answered with what the old
+            // one said; once an episode, as a retry finds the slot already empty.
+            if let Some(old) = slot.take().map(|(_, old)| old.3) {
+                tempo_audio::rotator::forget_controller(&format!("127.0.0.1:{old}"));
+            }
 
             // A serial port that is not there: say so once, spawn nothing, and let the
             // supervisor look again — a controller switched on later still comes up by itself.
@@ -27925,7 +27930,10 @@ fn reconcile_rotctld(
             };
             tempo_core::applog::info("rotator", why);
             conn_log("Rotator", "info", why);
-            *g = None;
+            // As in a respawn: whatever holds the port next is asked afresh.
+            if let Some(old) = g.take().map(|(_, old)| old.3) {
+                tempo_audio::rotator::forget_controller(&format!("127.0.0.1:{old}"));
+            }
             owner.failing = None;
             RotctldSync::Stopped
         }
@@ -28367,6 +28375,34 @@ mod rotctld_supervisor_tests {
         );
     }
 
+    #[test]
+    fn a_stand_in_inherits_nothing_an_earlier_server_on_its_port_said() {
+        // The kernel hands a port number to one test's server, then to another's. The pane tests
+        // here read `\dump_state` through `rotator_state`, so a stand-in that never declares must
+        // not report the declaration of a server that was on its port before it.
+        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let port = l.local_addr().expect("its port").port();
+        let earlier = FakeRotctld::on(l, true);
+        let said = tempo_audio::rotator::declared_limits(&format!("127.0.0.1:{port}"))
+            .expect("an answer")
+            .expect("a declaration");
+        assert_eq!(said.model, 603);
+        drop(earlier);
+        let addr = stand_in_on(take_port(port), |cmd| match cmd {
+            "\\dump_state" => "",
+            _ => "RPRT -11\n",
+        });
+        assert_eq!(
+            rotator_state(&addr),
+            RotatorStateDto {
+                az_deg: None,
+                reading: "noPosition",
+                el_deg: None,
+                el_range: None,
+            }
+        );
+    }
+
     /// What real Hamlib backends answer `\dump_state` with (rotctld 4.5.5 over a pty): the
     /// Yaesu GS-232B the G-5500 runs on (603), the Hy-Gain DCU-1 (403), the Green Heron RT-21 (405).
     const GS232B_STATE: &str = "1\n603\nmin_az=-180.000000\nmax_az=450.000000\nmin_el=0.000000\n\
@@ -28379,8 +28415,17 @@ mod rotctld_supervisor_tests {
     /// A rotctld stand-in on loopback answering up to four connections, one command each, with
     /// `answer(command)`. An empty answer is silence, held past the client's deadline.
     fn stand_in(answer: fn(&str) -> &'static str) -> String {
-        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        stand_in_on(
+            TcpListener::bind("127.0.0.1:0").expect("a loopback port"),
+            answer,
+        )
+    }
+
+    /// [`stand_in`] on a listener the test bound itself.
+    fn stand_in_on(l: TcpListener, answer: fn(&str) -> &'static str) -> String {
         let addr = l.local_addr().expect("its address").to_string();
+        // A new server: nothing another test's server said on this port number is its.
+        tempo_audio::rotator::forget_controller(&addr);
         l.set_nonblocking(true).expect("non-blocking accept");
         std::thread::spawn(move || {
             use std::io::{BufRead, Write};
@@ -28858,6 +28903,16 @@ mod rotctld_supervisor_tests {
 
     impl FakeRotctld {
         fn on(l: TcpListener, declaring: bool) -> FakeRotctld {
+            // A new server: nothing another test's server said on this port number is its.
+            tempo_audio::rotator::forget_controller(
+                &l.local_addr().expect("its address").to_string(),
+            );
+            FakeRotctld::squatting(l, declaring)
+        }
+
+        /// The same server, as another program that takes a port while Nexus is running: nothing
+        /// is forgotten for it, so what Nexus remembers of the address is what it meets.
+        fn squatting(l: TcpListener, declaring: bool) -> FakeRotctld {
             use std::io::{BufRead, Write};
             use std::sync::atomic::Ordering::SeqCst;
             let me = FakeRotctld {
@@ -28867,10 +28922,6 @@ mod rotctld_supervisor_tests {
             };
             let (declaring, dumps, stop) =
                 (me.declaring.clone(), me.dumps.clone(), me.stop.clone());
-            // A new server: nothing another test's server said on this port number is its.
-            tempo_audio::rotator::forget_controller(
-                &l.local_addr().expect("its address").to_string(),
-            );
             l.set_nonblocking(true).expect("non-blocking accept");
             std::thread::spawn(move || {
                 while !stop.load(SeqCst) {
@@ -29003,6 +29054,125 @@ mod rotctld_supervisor_tests {
             .expect("Nexus's own rotctld answers")
             .expect("and declares its rotator");
         assert_eq!(declared.model, 1, "the dummy rotator");
+    }
+
+    /// Binds `port` as soon as the rotctld that held it has let go (a few ms after its kill).
+    fn take_port(port: u16) -> TcpListener {
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            match TcpListener::bind(("127.0.0.1", port)) {
+                Ok(l) => return l,
+                Err(e) if std::time::Instant::now() > give_up => panic!("port {port}: {e}"),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        }
+    }
+
+    #[test]
+    fn a_program_on_the_port_of_a_rotctld_that_went_is_asked_once() {
+        if !rotctld_here() {
+            return;
+        }
+        // Nexus's rotctld declares the dummy rotator, then goes: it crashes, it is restarted for
+        // new settings, or an External address takes over and is later cleared. Before Nexus's
+        // next rotctld can start, another program takes the port, one that is not Hamlib and
+        // never answers `\dump_state`, so that start fails and the address is still polled. The
+        // program must not be taken for the old rotator, and must cost one wait, not one a poll.
+        let spawn = spawn_rotator_daemon;
+        let check = |port: u16, squatter: &FakeRotctld, sup: &mut RotctldOwner, st: &Settings| {
+            let addr = format!("127.0.0.1:{port}");
+            let e = tempo_audio::rotator::declared_limits(&addr)
+                .expect_err("the program declares nothing, and nothing is assumed of it");
+            assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}");
+            // The supervisor keeps trying to start its rotctld; the program is not asked again.
+            for _ in 0..3 {
+                assert_eq!(
+                    rotctld_tick(sup, st, spawn),
+                    Some(RotctldSync::StartFailed { reported: false })
+                );
+            }
+            let started = std::time::Instant::now();
+            assert!(tempo_audio::rotator::declared_limits(&addr).is_err());
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(1),
+                "waited {:?}",
+                started.elapsed()
+            );
+            assert_eq!(squatter.dumps(), 1, "asked once");
+        };
+        let declared = |port: u16| {
+            let got = tempo_audio::rotator::declared_limits(&format!("127.0.0.1:{port}"))
+                .expect("Nexus's rotctld answers")
+                .expect("and declares its rotator");
+            assert_eq!(got.model, 1, "the dummy rotator");
+        };
+
+        // It crashes.
+        let port = launch_port();
+        let st = station(port, 1);
+        let mut sup = owner();
+        assert_eq!(
+            reconcile_rotctld(&mut sup, &st, spawn),
+            RotctldSync::Started
+        );
+        declared(port);
+        let Some((RotDaemon::Hamlib(proc), _)) = &sup.daemon else {
+            panic!("a Hamlib rotctld")
+        };
+        let killed = std::process::Command::new("kill")
+            .args(["-9", &proc.id().to_string()])
+            .status()
+            .expect("kill");
+        assert!(killed.success());
+        let squatter = FakeRotctld::squatting(take_port(port), false);
+        assert_eq!(
+            rotctld_tick(&mut sup, &st, spawn),
+            Some(RotctldSync::StartFailed { reported: true })
+        );
+        check(port, &squatter, &mut sup, &st);
+        drop((squatter, sup));
+
+        // It is restarted for new settings, and the program takes the port in between.
+        let port = launch_port();
+        let st = station(port, 1);
+        let mut sup = owner();
+        assert_eq!(
+            reconcile_rotctld(&mut sup, &st, spawn),
+            RotctldSync::Started
+        );
+        declared(port);
+        let mut changed = st.clone();
+        changed.rotator_baud = 4800;
+        let mut squatter = None;
+        let sync = reconcile_rotctld(&mut sup, &changed, |m, p, b, t| {
+            squatter = Some(FakeRotctld::squatting(take_port(port), false));
+            spawn(m, p, b, t)
+        });
+        assert_eq!(sync, RotctldSync::StartFailed { reported: true });
+        check(port, &squatter.expect("the program"), &mut sup, &changed);
+        drop(sup);
+
+        // An External address takes over, and is cleared after the program took the port.
+        let port = launch_port();
+        let st = station(port, 1);
+        let mut sup = owner();
+        assert_eq!(
+            reconcile_rotctld(&mut sup, &st, spawn),
+            RotctldSync::Started
+        );
+        declared(port);
+        let mut external = st.clone();
+        external.rotator_host = "127.0.0.1:1".into();
+        assert_eq!(
+            reconcile_rotctld(&mut sup, &external, no_spawn),
+            RotctldSync::Stopped
+        );
+        let squatter = FakeRotctld::squatting(take_port(port), false);
+        assert_eq!(
+            reconcile_rotctld(&mut sup, &st, spawn),
+            RotctldSync::StartFailed { reported: true }
+        );
+        check(port, &squatter, &mut sup, &st);
     }
 
     #[test]
