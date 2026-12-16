@@ -51,6 +51,11 @@ export const PANE_IDS = [
   'heardNear',
   // Award progress (the Awards page's headline standings, read-only), appended for the same reason.
   'awards',
+  // The Open Spotting Network's band figures (2026-12-15): the next hour by area, the entities heard here and
+  // who may hear me, appended for the same reason.
+  'osnBands',
+  'osnDxcc',
+  'osnReach',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 

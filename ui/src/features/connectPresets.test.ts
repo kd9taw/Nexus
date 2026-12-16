@@ -141,8 +141,9 @@ describe('Frame + bar — the default view to try', () => {
     // which has something to show only while a park activation runs. The Rate and Available now boxes
     // are the Operators box's case: they read the running contest.
     // Award progress is offered (the picker, a board's palette) and never put into a layout an operator already has.
+    // The band-figure boxes are its case, and one line for a station that does not use the figures.
     const placed = SLOT_IDS.flatMap((s) => slotBoxes({ slots: A().slots, tabs: A().tabs as Partial<Record<SlotId, PaneId[]>> }, s))
-    expect(PANE_IDS.filter((p) => !placed.includes(p))).toEqual(['spots', 'pota', 'needed', 'operators', 'activation', 'contestRate', 'contestMults', 'awards'])
+    expect(PANE_IDS.filter((p) => !placed.includes(p))).toEqual(['spots', 'pota', 'needed', 'operators', 'activation', 'contestRate', 'contestMults', 'awards', 'osnBands', 'osnDxcc', 'osnReach'])
   })
 
   it('reads back as itself whichever tab a slot shows: showing a tab is not an arrangement change', () => {

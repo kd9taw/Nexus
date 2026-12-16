@@ -77,6 +77,10 @@ const LIST = [
   { id: 'bandLadder', transmits: 'never', frames: 'any' },
   { id: 'satDoppler', transmits: 'never', frames: 'any' },
   { id: 'heardNear', transmits: 'never', frames: 'any' },
+  // The Open Spotting Network's band figures: lists of figures, with no control that reaches the rig.
+  { id: 'osnBands', transmits: 'never', frames: 'any' },
+  { id: 'osnDxcc', transmits: 'never', frames: 'any' },
+  { id: 'osnReach', transmits: 'never', frames: 'any' },
   // FT's own panes (features/widgets/cockpitWidgets). The five that work a station on a double-click are FT's senders
   // (features/boards/frames `FRAME_SENDERS`) and stand in the FT frame only.
   { id: 'radioLine', transmits: 'never', frames: ['ft', 'rtty', 'psk', 'jtty', 'js8', 'tempo', 'sstv', 'aprs'] },
