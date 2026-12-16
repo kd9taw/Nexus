@@ -1189,6 +1189,13 @@ pub fn slot_tx_phase(
     // slot has gone. Such a boundary used to key as long as one of its tones was still ahead. The
     // decision is kept: the key's own lateness is measured from it (below).
     let decided = key_decision(eng, now_ms);
+    // ⛔ A STOP TX PRESSED WHILE THE OVER IS BEING BUILT KEYS NOTHING: the count is taken before the
+    // build below (`poll_tx`, which can wait for the modem a decode holds), not after it, so a press
+    // made during the build is not taken for an old one ([`tempo_app::engine::StopTx`]). WSJT-X
+    // builds, keys and takes its Stop button on one thread, so a press there is never lost. A press
+    // made before this is an old one, whose halt has already turned TX off or is on its way to.
+    let stop = eng.stop_tx_handle();
+    let stops = stop.presses();
     // The 75 % latest key is FT8's and FT4's alone.
     let past_latest_key = decided
         .filter(|_| wsjtx_tx_window_ms(eng.tier()).is_some())
@@ -1243,8 +1250,6 @@ pub fn slot_tx_phase(
         }
         // Split Operation: move the TX dial (if the engine reduced the audio)
         // BEFORE the carrier keys.
-        let stop = eng.stop_tx_handle();
-        let stops = stop.presses();
         let split = apply_tx_dial_shift(eng, rig, fake_it_split);
         if let Some(why) = split.refused.as_ref().filter(|_| !split.stopped) {
             // The radio did not take the TX dial: no key, TX halted, and the split put back as
@@ -1256,8 +1261,9 @@ pub fn slot_tx_phase(
                 split.split_on_remembered,
             );
         }
-        // ⛔ A STOP TX PRESSED DURING THE WRITES KEYS NOTHING, checked once more just before the
-        // key ([`tempo_app::engine::StopTx`]); its own halt follows when the stop gets the engine.
+        // ⛔ A STOP TX PRESSED DURING THE BUILD OR THE WRITES KEYS NOTHING, checked once more just
+        // before the key ([`tempo_app::engine::StopTx`]); its own halt follows when the stop gets
+        // the engine.
         let stopped = split.stopped || stop.presses() != stops;
         if split.refused.is_some() || stopped || !key_slot_transmitter(eng, rig, backend, held) {
             // Preserve split cleanup even when permission disappears during
