@@ -385,6 +385,8 @@ for (const size of SIZES) {
         const bands = { v: 1, asOf, nextAsOf: asOf + 900, field: 'EN', attribution: 'made up', regions: [region('JO', [1]), region('FK', [1, 0.96]), region('PM', [0, 1])] }
         const none = async () => ({ gate: 'on', phase: 'none', reply: null, why: null })
         f.setOsnFiguresSource({ state: async () => ({ gate: 'on', field: 'EN', notices: false, watch: [], watchIsDefault: true }), bands: async () => ({ gate: 'on', phase: 'current', reply: bands, why: null }), dxcc: none, reach: none, notices: async () => [], setWatch: async () => {} })
+        // ...and settings that use them, as that station's would be: the stub's own leave the network off.
+        f.noteOsnSettings({ osn: { takePart: true, showScores: false, consented: true, figures: true } }, false)
         await feeds.refreshFeed(f.OSN_STATE)
         const title = t('connect.pane.osnBands.title')
         for (let i = 0; i < 40; i++) {
