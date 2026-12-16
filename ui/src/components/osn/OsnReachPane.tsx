@@ -13,7 +13,7 @@ import type { CSSProperties } from 'react'
 import { t } from '../../i18n'
 import { useKeyedFeed } from '../../features/connectFeeds'
 import { useNowUnix } from '../../features/conditions/useSatPlan'
-import { areaLabel, areaPath, chanceWords, figuresOf, isOsnBand, OSN_MAX_AGE, OSN_REACH, type OsnReachField } from '../../features/osnFigures'
+import { areaLabel, areaPath, chanceWords, figuresOf, isOsnBand, OSN_MAX_AGE, OSN_REACH, useOsnSettingsGate, type OsnReachField } from '../../features/osnFigures'
 import type { PaneContext } from '../connect/paneContext'
 import { OsnFigures, OsnLine } from './OsnBox'
 
@@ -33,10 +33,11 @@ export function OsnReachPane({ ctx }: { ctx: PaneContext }) {
   const now = useNowUnix(30_000)
   const band = ctx.focusBand ?? ctx.rigBand ?? null
   const asked = isOsnBand(band) ? band : null
-  const answer = useKeyedFeed(OSN_REACH, asked).value
-  if (band && !asked) return <OsnLine>{t('osn.fig.none')}</OsnLine>
+  const saved = useOsnSettingsGate()
+  const answer = useKeyedFeed(OSN_REACH, asked, saved == null).value
+  if (band && !asked && saved == null) return <OsnLine>{t('osn.fig.none')}</OsnLine>
   // The reply's own band: an answer for another band is not this one's.
-  const view = figuresOf(answer, now, OSN_MAX_AGE.reach, (r) => Array.isArray(r.fields) && r.fields.length > 0 && r.band === asked)
+  const view = figuresOf(answer, now, OSN_MAX_AGE.reach, (r) => Array.isArray(r.fields) && r.fields.length > 0 && r.band === asked, saved)
   if (!view.reply) return <OsnLine>{view.line ?? t('osn.reach.basic')}</OsnLine>
   const { reply } = view
   const rows = [...reply.fields].sort((a, b) => (b.chance ?? -1) - (a.chance ?? -1))

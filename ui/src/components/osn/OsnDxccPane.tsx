@@ -18,7 +18,7 @@ import { useNowUnix } from '../../features/conditions/useSatPlan'
 import { useLogAnswers } from '../../features/logSource'
 import type { EntityAnswer, LogQuestion } from '../../features/logAnswers'
 import { zoneRange } from '../../features/zoneTime'
-import { chanceWords, DXCC_ENTITIES, figuresOf, isOsnBand, OSN_DXCC, OSN_MAX_AGE, osnTime, type OsnDxccReply, type OsnEntityBand } from '../../features/osnFigures'
+import { chanceWords, DXCC_ENTITIES, figuresOf, isOsnBand, OSN_DXCC, OSN_MAX_AGE, osnTime, useOsnFeed, useOsnSettingsGate, type OsnDxccReply, type OsnEntityBand } from '../../features/osnFigures'
 import { NEED_CHIP } from '../connect/paneFormat'
 import type { PaneContext } from '../connect/paneContext'
 import { OsnFigures, OsnLine } from './OsnBox'
@@ -60,7 +60,8 @@ function figureWords(b: OsnEntityBand, reply: OsnDxccReply): string[] {
 
 export function OsnDxccPane({ ctx }: { ctx: PaneContext }) {
   const now = useNowUnix(30_000)
-  const view = figuresOf(useFeed(OSN_DXCC).value, now, OSN_MAX_AGE.dxcc, (r) => Array.isArray(r.entities) && Array.isArray(r.modes))
+  const saved = useOsnSettingsGate()
+  const view = figuresOf(useOsnFeed(OSN_DXCC), now, OSN_MAX_AGE.dxcc, (r) => Array.isArray(r.entities) && Array.isArray(r.modes), saved)
   const { reply } = view
   const table = useFeed(DXCC_ENTITIES, reply != null).value
   const names = useMemo(() => new Map((Array.isArray(table) ? table : []).map((e) => [e.code, e.name])), [table])

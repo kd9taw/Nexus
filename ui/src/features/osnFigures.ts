@@ -13,14 +13,20 @@
 //     holds a copy of that line.
 //   · Nothing here reaches tuning, transmit or the call queue, and nothing about the log is in any read.
 //
-// ⚠️ THE STATION'S COMMANDS ARE NOT BUILT YET. `NO_STATION` stands in for them and says "off", which is what a
-// station with the network off says. Joining them is replacing that one object.
+//   · THE SAVED SETTINGS LOWER THE GATE AT ONCE (`noteOsnSettings`). Stopped, both switches off, or a contest
+//     begun, a box stops showing figures and stops reading them as soon as this window has the saved settings,
+//     without waiting for the station's next answer. They never raise it: only the station says "on", so a
+//     computer driving a station, whose station answers "off" here, never shows a figure or a tab.
+//
+// The station's commands are installed by the app's entry (main.tsx, `features/osnStation`), so this module and
+// the boxes never reach the settings seam; until then, and in the tests, `NO_STATION` answers "off".
 import { gridToLatLon, bearingDeg, haversineKm } from '../grid'
 import { fmtDistanceKm, type Units } from '../units'
 import { t } from '../i18n'
-import { useFeed, type Feed, type KeyedFeed } from './connectFeeds'
+import { refreshFeed, refreshKeyedFeed, useFeed, type Feed, type KeyedFeed } from './connectFeeds'
+import { useSyncExternalStore } from 'react'
 import { getDxccEntities } from '../api'
-import type { DxccEntityOption } from '../types'
+import type { DxccEntityOption, Settings } from '../types'
 import { utcClock } from './zoneTime'
 
 /** The bands the network has figures for, in wavelength order. */
@@ -128,7 +134,7 @@ export interface OsnFiguresSource {
 }
 
 const OFF: OsnAnswer<never> = { gate: 'off', phase: 'none', reply: null, why: null }
-/** The stand-in until the station's commands exist (see the header). */
+/** The stand-in where no station's commands are installed (see the header). */
 const NO_STATION: OsnFiguresSource = {
   state: async () => ({ gate: 'off', field: null, notices: false, watch: [], watchIsDefault: true }),
   bands: async () => OFF,
@@ -139,7 +145,7 @@ const NO_STATION: OsnFiguresSource = {
 }
 
 let source: OsnFiguresSource = NO_STATION
-/** Answer from another source: the tests' and the browser probe's. No argument: the app's own. */
+/** Answer from another source: the station's (main.tsx), the tests' and the browser probe's. No argument: none. */
 export function setOsnFiguresSource(next: OsnFiguresSource = NO_STATION): void {
   source = next
 }
@@ -154,12 +160,77 @@ export const OSN_NOTICES: Feed<OsnNotice[]> = { name: 'osnNotices', load: () => 
 /** Nexus's own entity names by DXCC number: a table, asked once while shown. */
 export const DXCC_ENTITIES: Feed<DxccEntityOption[]> = { name: 'dxccEntities', load: () => getDxccEntities(), everyMs: null }
 
-export const saveOsnWatch = (fields: string[] | null): Promise<void> => source.setWatch(fields)
+/** The station takes a changed setting at its next wake, about a second on: what it answers is read again then. */
+const STATION_WAKE_MS = 1500
+
+/** Ask every band-figure feed again now and once the station has taken a change in, where something shows it. */
+function refreshOsnFeeds(): void {
+  const all = () => {
+    for (const f of [OSN_STATE, OSN_BANDS_NOW, OSN_DXCC, OSN_NOTICES]) void refreshFeed(f as Feed<unknown>)
+    for (const b of OSN_BANDS) void refreshKeyedFeed(OSN_REACH, b)
+  }
+  all()
+  setTimeout(all, STATION_WAKE_MS)
+}
+
+/** Keep this watch list (`settings.osn.watchFields`); the station's state is read again once it has it. */
+export async function saveOsnWatch(fields: string[] | null): Promise<void> {
+  await source.setWatch(fields)
+  refreshOsnFeeds()
+}
+
+const RANK: Record<OsnGate, number> = { off: 0, notInUse: 1, paused: 2, on: 3 }
+const lower = (a: OsnGate, b: OsnGate | null): OsnGate => (b != null && RANK[b] < RANK[a] ? b : a)
+
+/** What this window's saved settings say against the band figures, or null for nothing (see the header). */
+let held: OsnGate | null = null
+const gateListeners = new Set<() => void>()
+
+/** The settings as saved, and whether a contest session runs (the station pauses for one, as for the two switches):
+ *  every window that draws a box calls it whenever either changes. */
+export function noteOsnSettings(settings: Settings | null, contestSession: boolean): void {
+  const osn = settings?.osn
+  const next: OsnGate | null =
+    settings == null
+      ? null
+      : !osn?.consented || !(osn.takePart || osn.showScores)
+        ? 'off'
+        : osn.figures !== true
+          ? 'notInUse'
+          : settings.fdActive || settings.unassistedMode === true || contestSession
+            ? 'paused'
+            : null
+  if (next === held) return
+  held = next
+  for (const l of [...gateListeners]) l()
+  // Up or down, the boxes read the station again: down at once, and up as soon as the station has taken it.
+  refreshOsnFeeds()
+}
+;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => {
+  held = null
+})
+
+/** What the saved settings in this window hold against the figures now (null: nothing). */
+export function useOsnSettingsGate(): OsnGate | null {
+  return useSyncExternalStore(
+    (l) => {
+      gateListeners.add(l)
+      return () => gateListeners.delete(l)
+    },
+    () => held,
+  )
+}
+
+/** A band-figure feed while a box shows it, and nothing read while the saved settings hold the figures back. */
+export function useOsnFeed<T>(feed: Feed<T>): T | undefined {
+  return useFeed(feed, useOsnSettingsGate() == null).value
+}
 
 /** Whether the band figures are in use on this station: what puts their tabs on the stock boards. A contest
- *  pauses them and takes no tab away. Not known yet, or not answered, is no. */
+ *  pauses them and takes no tab away. Not known yet, or not answered, is no, and the saved settings take them
+ *  away at once. */
 export function useOsnFiguresInUse(): boolean {
-  const gate = useFeed(OSN_STATE).value?.gate
+  const gate = lower(useFeed(OSN_STATE).value?.gate ?? 'off', useOsnSettingsGate())
   return gate === 'on' || gate === 'paused'
 }
 
@@ -175,11 +246,14 @@ export function figuresOf<R extends OsnReplyBase>(
   now: number,
   maxAge: number,
   wellFormed: (reply: R) => boolean,
+  /** What the saved settings hold against the figures (`useOsnSettingsGate`): the lower of it and the station's. */
+  saved: OsnGate | null = null,
 ): OsnView<R> {
+  const gate = answer ? lower(answer.gate, saved) : saved
+  if (gate === 'off') return { line: t('osn.fig.off') }
+  if (gate === 'notInUse') return { line: t('osn.fig.notInUse') }
+  if (gate === 'paused') return { line: t('osn.fig.paused') }
   if (!answer) return { line: null }
-  if (answer.gate === 'off') return { line: t('osn.fig.off') }
-  if (answer.gate === 'notInUse') return { line: t('osn.fig.notInUse') }
-  if (answer.gate === 'paused') return { line: t('osn.fig.paused') }
   const { reply } = answer
   const usable = reply != null && reply.v === 1 && typeof reply.attribution === 'string' && reply.attribution !== '' && wellFormed(reply)
   if (usable && answer.phase !== 'none' && now - reply.asOf < maxAge) return { reply }

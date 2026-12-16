@@ -132,6 +132,7 @@ import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
 import { OSN_JOIN, askForFigures } from './shell/osnRule'
+import { noteOsnSettings } from './features/osnFigures'
 import { welcomeChanges } from './shell/welcomeChanges'
 import { StationList, type StationFilter } from './components/StationList'
 import { TempoFrame } from './components/TempoFrame'
@@ -1791,6 +1792,9 @@ function App() {
   }, [settingsLoaded, settings?.addedBands])
   const rigBandNow = snap?.radio.band
   useEffect(() => setRigBand(rigBandNow), [rigBandNow])
+  // The band figures' boxes in this window follow the saved settings at once (features/osnFigures).
+  const contestSessionNow = snap?.mode === 'fieldDay'
+  useEffect(() => noteOsnSettings(settings, contestSessionNow), [settings, contestSessionNow])
 
   // #476: the high-SWR cutoff, for the TX meters' tooltip (swrCutoff.ts). Not before the first
   // load, so a window opening does not blank the value every other window is showing.
