@@ -27331,12 +27331,17 @@ struct RotctldOwner {
     external: Option<String>,
     /// The restarts of a running rotctld whose network link is stuck ([`StuckLink`]).
     stuck: StuckLink,
+    /// The daemon in `daemon` was started while another program held its port, so it never took
+    /// it: what Nexus remembers of that address is the other program's, and neither the daemon's
+    /// start nor its going forgets it.
+    shut_out: bool,
 }
 static ROTCTLD: Mutex<RotctldOwner> = Mutex::new(RotctldOwner {
     daemon: None,
     failing: None,
     external: None,
     stuck: StuckLink::new(),
+    shut_out: false,
 });
 
 /// What one reconcile of the integrated rotctld did — so the supervisor's rules can be held to
@@ -27766,6 +27771,13 @@ fn rotctld_start_failed_lines(params: &RotctldParams, said: &[String]) -> (Strin
     (screen, diag)
 }
 
+/// Whether another program holds the integrated rotctld's TCP `port` on this computer, so a daemon
+/// started on it cannot take it: a trial bind, let go at once, refused as already in use.
+fn rotctld_port_held(port: u16) -> bool {
+    std::net::TcpListener::bind(("127.0.0.1", port))
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::AddrInUse)
+}
+
 /// The reconcile itself, with the spawn handed in so a test can count its attempts.
 fn reconcile_rotctld(
     owner: &mut RotctldOwner,
@@ -27826,9 +27838,12 @@ fn reconcile_rotctld(
             let slot = &mut *g;
             // Kill-on-drop reaps a stale daemon first. The program that takes its port next,
             // before Nexus's next rotctld can, is asked afresh, not answered with what the old
-            // one said; once an episode, as a retry finds the slot already empty.
+            // one said; once an episode, as a retry finds the slot already empty. A daemon that
+            // never took its port said nothing there to forget.
             if let Some(old) = slot.take().map(|(_, old)| old.3) {
-                tempo_audio::rotator::forget_controller(&format!("127.0.0.1:{old}"));
+                if !std::mem::take(&mut owner.shut_out) {
+                    tempo_audio::rotator::forget_controller(&format!("127.0.0.1:{old}"));
+                }
             }
 
             // A serial port that is not there: say so once, spawn nothing, and let the
@@ -27841,6 +27856,9 @@ fn reconcile_rotctld(
                 owner.failing = Some(params);
                 return RotctldSync::StartFailed { reported: report };
             }
+            // Another program on the port: a daemon started now cannot take it, however long it
+            // lives before it finds that out, so what that program said stays remembered.
+            let shut_out = rotctld_port_held(params.3);
             match spawn(params.0, &params.1, params.2, params.3) {
                 Ok(mut proc) => {
                     // Give it the moment it takes to fail. A rotctld that cannot open the port
@@ -27864,7 +27882,13 @@ fn reconcile_rotctld(
                         conn_log("Rotator", "info", screen);
                         // A new rotctld on the address is asked afresh, never answered with what
                         // the one it replaces, or another program that held the port, said.
-                        tempo_audio::rotator::forget_controller(&format!("127.0.0.1:{}", params.3));
+                        if !shut_out {
+                            tempo_audio::rotator::forget_controller(&format!(
+                                "127.0.0.1:{}",
+                                params.3
+                            ));
+                        }
+                        owner.shut_out = shut_out;
                         *slot = Some((proc, params));
                         owner.failing = None;
                         RotctldSync::Started
@@ -27932,7 +27956,9 @@ fn reconcile_rotctld(
             conn_log("Rotator", "info", why);
             // As in a respawn: whatever holds the port next is asked afresh.
             if let Some(old) = g.take().map(|(_, old)| old.3) {
-                tempo_audio::rotator::forget_controller(&format!("127.0.0.1:{old}"));
+                if !std::mem::take(&mut owner.shut_out) {
+                    tempo_audio::rotator::forget_controller(&format!("127.0.0.1:{old}"));
+                }
             }
             owner.failing = None;
             RotctldSync::Stopped
@@ -28004,6 +28030,7 @@ mod rotctld_supervisor_tests {
             failing: None,
             external: None,
             stuck: StuckLink::new(),
+            shut_out: false,
         }
     }
 
@@ -29176,6 +29203,75 @@ mod rotctld_supervisor_tests {
     }
 
     #[test]
+    fn a_program_holding_the_port_of_a_slow_failing_rotctld_is_asked_once() {
+        if !rotctld_here() {
+            return;
+        }
+        // Another program holds the integrated rotctld's port and never answers `\dump_state`.
+        // Nexus's rotctld is slow to fail there: its rotator (a network one) takes 0.4 s to open,
+        // so the daemon outlives the start check and only then finds the port taken and exits.
+        // It never held the port, so neither its start nor its going may make Nexus ask the
+        // program again: one wait, not one on every retry.
+        let slow = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let rotator = slow.local_addr().expect("its address").to_string();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, Write};
+            for conn in slow.incoming() {
+                let Ok(s) = conn else { break };
+                std::thread::spawn(move || {
+                    let mut reader = std::io::BufReader::new(&s);
+                    let mut line = String::new();
+                    let _ = reader.read_line(&mut line);
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    let _ = (&s).write_all(
+                        b"1\n1\nmin_az=-180.000000\nmax_az=450.000000\nmin_el=0.000000\n\
+                          max_el=180.000000\nsouth_zero=0\nrot_type=AzEl\ndone\n",
+                    );
+                    let _ = reader.read_line(&mut line);
+                });
+            }
+        });
+        let held = TcpListener::bind(("127.0.0.1", launch_port())).expect("a loopback port");
+        let port = held.local_addr().expect("its port").port();
+        let addr = format!("127.0.0.1:{port}");
+        let program = FakeRotctld::on(held, false);
+        let mut st = station(port, 2); // Hamlib's network rotator
+        st.rotator_port = rotator;
+        let mut sup = owner();
+        let gone = |sup: &mut RotctldOwner| {
+            let give_up = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while sup.daemon.as_mut().is_some_and(|(proc, _)| proc.is_alive()) {
+                assert!(std::time::Instant::now() < give_up, "rotctld never exited");
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+        };
+        assert_eq!(
+            reconcile_rotctld(&mut sup, &st, spawn_rotator_daemon),
+            RotctldSync::Started,
+            "the shape under test: the daemon outlives the start check"
+        );
+        gone(&mut sup);
+        let e = tempo_audio::rotator::declared_limits(&addr).expect_err("nothing declared");
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}");
+        let mut slowest = std::time::Duration::ZERO;
+        for _ in 0..8 {
+            assert_eq!(
+                rotctld_tick(&mut sup, &st, spawn_rotator_daemon),
+                Some(RotctldSync::Started)
+            );
+            gone(&mut sup);
+            let started = std::time::Instant::now();
+            assert!(tempo_audio::rotator::declared_limits(&addr).is_err());
+            slowest = slowest.max(started.elapsed());
+        }
+        assert_eq!(program.dumps(), 1, "asked once");
+        assert!(
+            slowest < std::time::Duration::from_secs(1),
+            "a poll waited {slowest:?}"
+        );
+    }
+
+    #[test]
     fn a_save_that_changes_no_rotator_keeps_what_it_said() {
         // A controller that never answers `\dump_state` is asked once; saves, radio switches and
         // supervisor ticks that leave the rotator as it was must not make every poll wait again.
@@ -30130,10 +30226,17 @@ mod point_at_call_tests {
     /// line, or its silence, is neither counted nor answered, and holds up nobody.
     #[cfg(feature = "radio")]
     fn rotctld() -> (String, std::sync::mpsc::Receiver<String>) {
+        rotctld_on(std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port"))
+    }
+
+    /// [`rotctld`] on a listener already bound.
+    #[cfg(feature = "radio")]
+    fn rotctld_on(l: std::net::TcpListener) -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Write};
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
         let addr = l.local_addr().expect("its address").to_string();
+        // A new server: nothing another test's server said on this port number is its.
+        tempo_audio::rotator::forget_controller(&addr);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let heard = std::sync::Arc::new(AtomicUsize::new(0));
@@ -30158,6 +30261,47 @@ mod point_at_call_tests {
             }
         });
         (addr, rx)
+    }
+
+    /// The rotctld here is a new server: what an earlier server on its port number declared, or
+    /// that it declared nothing, is not its. A point that skipped `\dump_state` on that memory
+    /// would fail, or keep an elevation this server never reported.
+    #[cfg(feature = "radio")]
+    #[test]
+    fn the_test_rotctld_inherits_nothing_an_earlier_server_on_its_port_said() {
+        use std::io::{BufRead, Write};
+        let earlier = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let addr = earlier.local_addr().expect("its address").to_string();
+        tempo_audio::rotator::forget_controller(&addr);
+        // An earlier server that declares nothing, so that is remembered of the address.
+        let gone = std::thread::spawn(move || {
+            let (s, _) = earlier.accept().expect("asked");
+            let mut line = String::new();
+            let _ = std::io::BufReader::new(&s).read_line(&mut line);
+            let _ = (&s).write_all(b"RPRT 0\n");
+        });
+        assert!(matches!(
+            tempo_audio::rotator::declared_limits(&addr),
+            Ok(None)
+        ));
+        gone.join().expect("the earlier server");
+        let port = addr.rsplit(':').next().expect("a port");
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let l = loop {
+            match std::net::TcpListener::bind(format!("127.0.0.1:{port}")) {
+                Ok(l) => break l,
+                Err(e) if std::time::Instant::now() > give_up => panic!("{addr}: {e}"),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        };
+        let (_, sent) = rotctld_on(l);
+        let _ = tempo_audio::rotator::declared_limits(&addr);
+        assert_eq!(
+            sent.recv_timeout(std::time::Duration::from_secs(2))
+                .as_deref(),
+            Ok("\\dump_state"),
+            "the new server is asked what it declares"
+        );
     }
 
     /// A point at a call ends a Moon follow (and a pass): the mast is the station's now. It used to
