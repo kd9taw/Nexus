@@ -26536,14 +26536,19 @@ mod tests {
         recv_ours(listener, &[server.local_addr()?], buf)
     }
 
-    /// A WSJT-X sender id of this run's own: no other test sends under it, so a datagram carrying
-    /// it is this test's, whichever socket it came from.
+    /// A WSJT-X sender id of this test's own, the same on every call from its thread: no other
+    /// test sends under it, so a datagram carrying it is this test's, whichever socket it came
+    /// from. A window under it is not the station's base window, so a request it must act on is
+    /// addressed to it by this id.
     fn run_id() -> String {
-        format!(
-            "{} {:016x}",
-            tempo_net::APP_ID,
-            std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0)
-        )
+        thread_local! {
+            static ID: String = format!(
+                "{} {:016x}",
+                tempo_net::APP_ID,
+                std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0)
+            );
+        }
+        ID.with(String::clone)
     }
 
     /// The next datagram on `listener` that one of `senders` sent, or that goes under `id` (the

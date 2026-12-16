@@ -188,13 +188,14 @@ fn replay_datagram() -> Vec<u8> {
     w.into_bytes()
 }
 
-/// A logger's Clear of `window` (0 Band Activity, 1 Rx Frequency, 2 both).
+/// A logger's Clear of `window` (0 Band Activity, 1 Rx Frequency, 2 both), addressed to the
+/// [`consumer`]'s window by its id.
 fn clear_datagram(window: u8) -> Vec<u8> {
     let mut w = tempo_net::qds::QdsWriter::new();
     w.put_u32(tempo_net::wsjtx::MAGIC)
         .put_u32(tempo_net::wsjtx::SCHEMA)
         .put_u32(tempo_net::wsjtx::msg_type::CLEAR)
-        .put_utf8(Some("JTAlert"))
+        .put_utf8(Some(&run_id()))
         .put_u8(window);
     w.into_bytes()
 }
