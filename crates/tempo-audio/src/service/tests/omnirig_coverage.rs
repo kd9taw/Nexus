@@ -350,3 +350,49 @@ fn a_refused_split_through_omnirig_is_off_at_the_radio_before_the_ptt_keys() {
         assert!(*s.mock.ptt.lock().unwrap(), "{}", s.told().0);
     }
 }
+
+/// ⛔ A SPLIT ON OMNIRIG DID NOT CONFIRM IS OFF AT THE RADIO BEFORE THE PTT KEYS. The split went out
+/// and the COM call then failed, as one OmniRig answers past its call budget does: the shim calls it
+/// refused, Nexus shows SPLIT off, and the radio is in split. Split off goes out at once, and the
+/// PTT keys in simplex.
+#[test]
+fn a_split_on_omnirig_failed_after_it_went_out_is_off_before_the_ptt_keys() {
+    let mut s = OmniScene::new();
+    *s.mock.split_on_fails.lock().unwrap() = true;
+    let run = |s: &mut OmniScene, ms: u64| {
+        let end = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < end {
+            s.step();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut st = e.settings().clone();
+        st.license_class = tempo_app::settings::LicenseClass::Extra;
+        e.apply_settings(st);
+        e.set_frequency(14.250, "20m", "USB");
+        e.set_tx_enabled(true);
+    }
+    run(&mut s, 400);
+    s.engine.lock().unwrap().request_split(Some(14.255));
+    run(&mut s, 400);
+    let splits: Vec<String> = s
+        .mock
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.starts_with("set_split"))
+        .cloned()
+        .collect();
+    assert_eq!(splits, ["set_split true", "set_split false"]);
+    assert!(
+        !*s.mock.split.lock().unwrap(),
+        "split off reached the radio"
+    );
+    assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), None);
+    s.engine.lock().unwrap().set_ptt(true);
+    run(&mut s, 200);
+    assert!(*s.mock.ptt.lock().unwrap(), "{}", s.told().0);
+}
