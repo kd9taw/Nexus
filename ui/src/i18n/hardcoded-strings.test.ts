@@ -396,6 +396,13 @@ const MIGRATED = [
   'components/prop/BandLadderPane.tsx',
   'components/prop/SatDopplerPane.tsx',
   'components/prop/HeardNearPane.tsx',
+  // The Open Spotting Network's band-figure boxes — born migrated. The server's credit line and its reasons are
+  // drawn as sent; fields, bands, entity names and figures are data.
+  'components/osn/OsnBox.tsx',
+  'components/osn/OsnBandsPane.tsx',
+  'components/osn/OsnDxccPane.tsx',
+  'components/osn/OsnReachPane.tsx',
+  'features/osnFigures.ts',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',

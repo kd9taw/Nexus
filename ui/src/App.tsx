@@ -131,7 +131,9 @@ import { feedTxMeters } from './components/TxMeters'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
-import { OSN_JOIN } from './shell/osnRule'
+import { OSN_JOIN, askForFigures } from './shell/osnRule'
+import { noteOsnSettings } from './features/osnFigures'
+import { openingDetectorHas, osnNoticesWanted, watchOsnNotices } from './features/osnNotices'
 import { welcomeChanges } from './shell/welcomeChanges'
 import { StationList, type StationFilter } from './components/StationList'
 import { TempoFrame } from './components/TempoFrame'
@@ -415,6 +417,8 @@ const Js8Cockpit = memo(Js8CockpitView, keepAlivePropsEqual)
 const NO_CALLS: string[] = []
 /** Each cockpit's ENTER SENDS MESSAGE setting: the one map both the switch's save and its reading use. */
 const ESM_FIELD = { cw: 'contestEsmCw', rtty: 'contestEsmRtty', phone: 'contestEsmPhone' } as const
+/** A band and mode the opening alert toasted stays quiet this long (the band figures' notices read it too). */
+const OPENING_ALERT_COOLDOWN_MS = 10 * 60_000
 
 /** Each decoder screen's entry arm — what its cockpit calls on the rising edge of `active`. */
 const ENTRY_ARM: Record<DecoderScreen, () => Promise<unknown>> = {
@@ -1205,7 +1209,6 @@ function App() {
   satsOnRef.current = features.isOn('sats')
   useEffect(() => {
     let live = true
-    const OPENING_ALERT_COOLDOWN_MS = 10 * 60_000
     const load = () =>
       getPropagation()
         .then((p) => {
@@ -1791,6 +1794,22 @@ function App() {
   }, [settingsLoaded, settings?.addedBands])
   const rigBandNow = snap?.radio.band
   useEffect(() => setRigBand(rigBandNow), [rigBandNow])
+  // The band figures' boxes in this window follow the saved settings at once (features/osnFigures).
+  const contestSessionNow = snap?.mode === 'fieldDay'
+  useEffect(() => noteOsnSettings(settings, contestSessionNow), [settings, contestSessionNow])
+  // Their opening and closing notices pop up here, quietly, skipping a band the opening alert above already has
+  // (features/osnNotices). The station's list is read only while the notices are wanted.
+  const propRef = useRef(prop)
+  propRef.current = prop
+  useEffect(
+    () =>
+      watchOsnNotices({
+        wanted: () => osnNoticesWanted(settingsRef.current),
+        detectorHas: (band) =>
+          openingDetectorHas(band, propRef.current?.openings ?? [], openingAlertRef.current, Date.now(), OPENING_ALERT_COOLDOWN_MS),
+      }),
+    [],
+  )
 
   // #476: the high-SWR cutoff, for the TX meters' tooltip (swrCutoff.ts). Not before the first
   // load, so a window opening does not blank the value every other window is showing.
@@ -3254,11 +3273,20 @@ function App() {
 
   // The Open Spotting Network step's yes (shell/osnRule.ts): both settings on, saved over the settings
   // as the backend holds them (the patch seam), then read back. Only its Continue with the box ticked
-  // calls this; a failed save says so, and both stay off.
+  // calls this; a failed save says so, and both stay off. Answers whether it was saved.
   const joinOsn = useCallback(async () => {
-    const saved = await withErrorToast(() => patchSettings(() => ({ ...OSN_JOIN, osn: { ...OSN_JOIN.osn } })), t('settings.save.failed'))
-    if (saved) setSettings(await getSettings())
-  }, [])
+    const saved = await withErrorToast(() => patchSettings((now) => ({ osn: { ...now.osn, ...OSN_JOIN.osn } })), t('settings.save.failed'))
+    if (saved) reloadSettings()
+    return !!saved
+  }, [reloadSettings])
+
+  // The band figures page's yes: `figures` on over the network's settings as the backend holds them, and
+  // nothing else. Where the page no longer concerns the station by then, nothing changes. Answers whether it was saved.
+  const acceptOsnFigures = useCallback(async () => {
+    const saved = await withErrorToast(() => patchSettings((now) => (now.osn && askForFigures(now.osn) ? { osn: { ...now.osn, figures: true } } : {})), t('settings.save.failed'))
+    if (saved) reloadSettings()
+    return !!saved
+  }, [reloadSettings])
 
   const handleSettingsSaved = useCallback(() => {
     getSnapshot().then(setSnap).catch(() => {})
@@ -4706,7 +4734,13 @@ function App() {
         onChooseLayout: () => openSettingsAt('workspace'),
         // Held while Settings is open too: Finish may open Settings ▸ Confirmations, and the step waits
         // until Settings closes rather than stand over it.
-        osn: { onJoin: () => void joinOsn(), held: showWizard || showGuide || showWalk || view === 'settings' },
+        osn: {
+          onJoin: joinOsn,
+          held: showWizard || showGuide || showWalk || view === 'settings',
+          // As the station's own rule has it (`Settings::osn_switches`); a running session the shell sees itself (its mode).
+          paused: settings == null ? null : settings.fdActive || settings.unassistedMode === true,
+          figures: { due: settings == null ? null : askForFigures(settings.osn), used: settings?.osn?.figures === true, onUse: acceptOsnFigures },
+        },
       }}
       top={
         <>

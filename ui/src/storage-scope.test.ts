@@ -367,6 +367,9 @@ const SHARED = [
   // How the TX meters are drawn, Bars or Needle (#343, txMeterStyle.ts): a display preference about
   // this screen, so a popped-out cockpit draws its meters as the main window does.
   'nexus-txmeter-style',
+  // Whether the band figures' opening and closing notices also pop up (features/osnFigures): how this
+  // computer is told, so every window of it agrees.
+  'nexus.osn.noticePopups',
   // The high-SWR cutoff, mirrored for the TX meters' tooltip (#476, swrCutoff.ts): a copy of a
   // station setting, so a popped-out cockpit's meters name the same number as the main window's.
   'nexus-swr-cutoff',
@@ -431,6 +434,8 @@ const SHARED = [
   // The Open Spotting Network step was answered (shell/osnRule.ts): once per install, apart from the
   // welcome's mark so it reaches those who closed the welcome before it existed.
   'nexus.shell.osnSeen',
+  // The band figures page was answered (shell/osnRule.ts): once per install, apart from the step's mark.
+  'nexus.shell.osnFiguresSeen',
   // The one-time zoom reset on the redesigned layout's first launch was decided (useZoomResetNotice):
   // once per install, the main window's to write. Not durable: a lost mark could only ask once more.
   'nexus.shell.zoomResetDone',

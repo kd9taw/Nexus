@@ -43,10 +43,10 @@ use tauri::State;
 /// How often each thread wakes.
 pub const EVERY: Duration = Duration::from_secs(1);
 /// The most of a reply that is read. A score reply for 100 stations is a few kilobytes.
-const REPLY_CAP: u64 = 256 * 1024;
+pub(crate) const REPLY_CAP: u64 = 256 * 1024;
 
 /// The user agent every request carries: `nexus/<version>`, and nothing else identifying.
-fn user_agent() -> String {
+pub(crate) fn user_agent() -> String {
     tempo_app::osn_outcome::app_name(app_version())
 }
 
@@ -60,7 +60,7 @@ fn app_version() -> &'static str {
 
 /// A `Retry-After` value as seconds from `now`: its seconds form, or an HTTP date (one already
 /// gone by is no wait). `None` for anything else.
-fn retry_after_s(value: &str, now: u64) -> Option<u64> {
+pub(crate) fn retry_after_s(value: &str, now: u64) -> Option<u64> {
     let value = value.trim();
     if let Ok(s) = value.parse::<u64>() {
         return Some(s);
@@ -229,7 +229,7 @@ pub fn spawn(engine: SharedEngine) {
     });
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     crate::now_unix().max(0) as u64
 }
 
@@ -792,6 +792,7 @@ mod tests {
                 take_part,
                 show_scores,
                 consented,
+                ..Default::default()
             };
             s
         };

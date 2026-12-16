@@ -285,6 +285,18 @@ as that call's record. What the network keeps, and how to have your records remo
 [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
 hello@openspotting.org.
 
+**Band figures.** The network also publishes band figures, and Nexus can show them in Conditions:
+which bands are likely open from your area in the next hour, the DXCC entities being heard there,
+and where you may be heard. For the band figures in Conditions, Nexus asks the server and sends the
+first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks
+while one of those boxes is on screen and for up to a minute and a half after, and about every 15
+minutes while notices are on; sooner after a failed or late answer. Cloudflare, which hosts the
+server, keeps your internet address in its request logs with those two letters and, for "Who may
+hear me", the band, for up to seven days. Your logbook is not sent. The "New" marks beside entities
+are worked out on this computer. Nothing is asked during a contest, Field Day or an Unassisted
+entry. In Settings ▸ App ▸ Open Spotting Network you can turn them on later, or stop them with “Stop
+using the band figures”.
+
 After each test of the score, every call made between the start of the tested version and the
 test is published without your callsign: a number in its place (the same for all your calls in
 that test), the hour, band and mode, the score, the signal report, whether a contact was made, and

@@ -54,6 +54,9 @@ function setup() {
       'companion/src-tauri/src/listener.rs': 'not contract\n',
       'companion/ui/index.html': 'consent\n',
       'crates/osn-outcome/src/lib.rs': 'rules\n',
+      'src/bands-now.ts': 'bands\n',
+      'src/reach.ts': 'reach\n',
+      'src/dxcc-next.ts': 'entities\n',
     },
     'first',
   )
@@ -62,10 +65,14 @@ function setup() {
   return { osn, nexus, first }
 }
 
-/** Points the Nexus checkout's two pins at `fixture` and `crate`. */
-function pin(nexus, fixture, crate) {
+/** Points the Nexus checkout's pins at `fixture`, `crate` and `figures` (as `fixture` by default). */
+function pin(nexus, fixture, crate, figures = fixture) {
   mkdirSync(join(nexus, 'crates/tempo-app/tests/fixtures/osn'), { recursive: true })
   writeFileSync(join(nexus, 'crates/tempo-app/tests/fixtures/osn/contract.json'), JSON.stringify({ osnCommit: fixture }))
+  writeFileSync(
+    join(nexus, 'crates/tempo-app/tests/fixtures/osn/figures.json'),
+    JSON.stringify({ osnCommit: figures, apiChangesRev: 48 }),
+  )
   writeFileSync(
     join(nexus, 'crates/tempo-app/Cargo.toml'),
     `[dependencies]\nserde = "1"\nosn-outcome = { git = "https://example.invalid/osn", rev = "${crate}" }\n`,
@@ -119,7 +126,7 @@ test('a change to the server checks is drift, named with its file and commit', (
   assert.match(r.out, /src\/intake\.ts/)
   assert.match(r.out, /Tighten the station checks/)
   assert.match(r.out, /ok {5}consent text/)
-  assert.match(r.out, /Contract drift in 1 of 4 parts/)
+  assert.match(r.out, /Contract drift in 1 of 5 parts/)
   // --diff prints the change itself.
   assert.match(run(t, '--diff').out, /\+checks, tighter/)
 })
@@ -133,6 +140,10 @@ test('every part of the contract is watched', () => {
     ['companion/ui/index.html', 'consent text'],
     ['crates/osn-outcome/src/lib.rs', 'shared rules crate'],
     ['crates/osn-outcome/Cargo.toml', 'shared rules crate'],
+    ['src/bands-now.ts', 'band-figure routes'],
+    ['src/reach.ts', 'band-figure routes'],
+    ['src/dxcc-next.ts', 'band-figure routes'],
+    ['schema/v0/reach-reply.schema.json', 'band-figure routes'],
   ]) {
     const t = setup()
     commit(t.osn, { [path]: 'changed\n' }, `change ${path}`)
@@ -157,7 +168,25 @@ test('the crate is compared from its own pin, the rest from the fixture', () => 
   assert.equal(run(t).status, 0)
 })
 
-test('--to compares to an older commit, --from overrides both pins', () => {
+test('the band figures are compared from their own pin, and the rev they follow is named', () => {
+  const t = setup()
+  const second = commit(t.osn, { 'src/reach.ts': 'reach 2\n' }, 'reach 2')
+  pin(t.nexus, second, t.first, t.first)
+  let r = run(t)
+  assert.equal(r.status, 1, r.out)
+  assert.match(r.out, /DRIFT {2}band-figure routes/)
+  assert.match(r.out, /ok {5}server routes and checks/)
+  assert.match(r.out, /api-changes\.json rev 48/)
+  // Followed: no drift.
+  pin(t.nexus, t.first, t.first, second)
+  r = run(t)
+  assert.equal(r.status, 0, r.out)
+  // With no commit of its own it is not read as "no drift".
+  writeFileSync(join(t.nexus, 'crates/tempo-app/tests/fixtures/osn/figures.json'), '{}')
+  assert.equal(run(t).status, 2)
+})
+
+test('--to compares to an older commit, --from overrides the pins', () => {
   const t = setup()
   commit(t.osn, { 'src/index.ts': 'routes 2\n' }, 'routes 2')
   assert.equal(run(t, '--to', t.first).status, 0)

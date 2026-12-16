@@ -29,6 +29,14 @@ const settings: any = {
   mygrid: 'EN52',
   setupWizardSeen: seen,
   ...(level ? { experienceLevel: level } : {}),
+  // A station already taking part in the Open Spotting Network, where the probe says so (`probe.osn`, JSON).
+  ...(() => {
+    try {
+      return { osn: JSON.parse(localStorage.getItem('probe.osn') ?? '') }
+    } catch {
+      return {}
+    }
+  })(),
 }
 const snapshot: any = {
   mycall: 'KD9TAW', mygrid: 'EN52', mode: 'Normal',

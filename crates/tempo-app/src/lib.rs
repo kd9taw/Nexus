@@ -42,6 +42,7 @@ pub mod logwrite;
 pub mod mic;
 pub mod needed_alert;
 pub mod osn;
+pub mod osn_figures;
 pub mod osn_outbox;
 pub mod osn_outcome;
 pub mod pota_exports;

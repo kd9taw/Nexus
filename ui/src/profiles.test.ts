@@ -268,6 +268,9 @@ describe('mergeProfile — the Open Spotting Network settings never import', () 
     { takePart: true, showScores: true },
     { takePart: false, showScores: false, consented: false },
     { takePart: false, showScores: true, consented: true },
+    // The band figures' yes is the same kind of answer.
+    { takePart: true, showScores: true, consented: true, figures: true, notices: false, watchFields: ['JO'] },
+    { takePart: true, showScores: true, consented: true, figures: false },
   ]
 
   it('leaves the station’s osn table as it was, whatever a profile says', () => {

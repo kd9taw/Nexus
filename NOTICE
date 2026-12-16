@@ -1810,6 +1810,11 @@ operators and communities who provide them:
   given) — station scores, and the call records an operator who takes part sends. Nexus contacts
   it only while one of its two settings is on (both off as shipped; the welcome screen's step
   turns them on only on the operator's Continue with its box ticked), never during a contest.
+  Nexus also asks it for band figures for the Conditions boxes: which bands are open between
+  areas, the DXCC entities heard, and where a station may be heard. These are asked for with the
+  first two letters of the operator's locator and, for where a station may be heard, the band,
+  never a callsign, only after the operator has accepted the text that describes them, only while
+  one of its two settings is on, and never during a contest.
   The scores carry the server's own attribution of the data they are built from (PSK Reporter),
   which Nexus shows as given; none of its data is redistributed with the app.
 

@@ -1732,7 +1732,7 @@ main:has(.operate-decodes:not(.compact) > .osn-credit:not([hidden] *)) .operate-
   display: none;
 }
 /* What taking part sends (shell/OsnStep.tsx OsnConsentPoints), on the welcome's step and in Settings ▸
-   Open Spotting Network: a heading and seven plain points, always open, the whole width of its section. */
+   Open Spotting Network: a heading and its plain points, always open, the whole width of its section. */
 .osn-consent {
   grid-column: 1 / -1;
   margin-top: var(--space-2);
@@ -1748,6 +1748,21 @@ main:has(.operate-decodes:not(.compact) > .osn-credit:not([hidden] *)) .operate-
 }
 .osn-consent li + li {
   margin-top: var(--space-1);
+}
+/* Settings ▸ Open Spotting Network: the points and the switches under them, never split over two columns
+   (the card itself may be, `data-tall`): no switch is on screen with what it sends left in another column. */
+.osn-choice {
+  grid-column: 1 / -1;
+  break-inside: avoid;
+}
+/* Closer rows than a section's usual ones: kept whole, the box may leave a column's foot empty, and the App tab
+   is held to its length (the settings probe). */
+.settings-grid.osn-settings,
+.settings-grid.osn-choice {
+  gap: var(--space-3);
+}
+.osn-settings > p.settings-hint {
+  margin: 0;
 }
 /* Settings ▸ Open Spotting Network: the outbox, the file as it is, in a box of its own that scrolls. */
 .osn-details > summary {

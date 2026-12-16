@@ -233,6 +233,81 @@ describe('a save of the form keeps what changed elsewhere since Settings opened'
   })
 })
 
+describe('Settings ▸ App ▸ Open Spotting Network saves its own edits and no more', () => {
+  const YES = { takePart: true, showScores: true, consented: true, figures: true, notices: true, watchFields: ['JO'] }
+  const osnSwitch = async (name: string) => {
+    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    return screen.findByRole('switch', { name })
+  }
+
+  it('a watch list changed elsewhere stays, and only the notices switch moves', async () => {
+    openOn({ osn: YES })
+    await loaded()
+    changedElsewhere({ osn: { ...YES, watchFields: ['JO', 'PM'] } })
+    fireEvent.click(await osnSwitch('Opening and closing notices'))
+    await save()
+    expect(station.osn).toEqual({ ...YES, watchFields: ['JO', 'PM'], notices: false })
+  })
+
+  it('and when the form goes whole, the network’s settings still do not', async () => {
+    openOn({ osn: YES })
+    await loaded()
+    changedElsewhere({ ...IC7300, activeRadio: 1, osn: { ...YES, watchFields: ['PM'] } })
+    await turnOnQrzUpload()
+    await save()
+    expect(station.osn).toEqual({ ...YES, watchFields: ['PM'] })
+  })
+
+  it('a switch turned off and on before Save does not bring the band figures with it', async () => {
+    const notNow = { takePart: false, showScores: true, consented: true, figures: false }
+    openOn({ osn: notNow })
+    await loaded()
+    const scores = await osnSwitch('Show scores')
+    fireEvent.click(scores)
+    fireEvent.click(scores)
+    expect(screen.getByRole('switch', { name: 'Show scores' }).getAttribute('aria-checked')).toBe('true')
+    await turnOnQrzUpload()
+    await save()
+    expect(station.osn).toEqual(notNow)
+  })
+})
+
+describe('the yes to the band figures, through the real Settings', () => {
+  const YES = { takePart: true, showScores: true, consented: true, figures: true, notices: true, watchFields: ['JO'] }
+  const osnSwitch = (name: string) => screen.getByRole('switch', { name })
+  const openApp = async (osn: Settings['osn']) => {
+    openOn({ osn })
+    await loaded()
+    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    await screen.findByRole('switch', { name: 'Show scores' })
+  }
+
+  it('a switch tried and turned off again before Save stores no consent and no yes', async () => {
+    const never = { takePart: false, showScores: false, consented: false, figures: false, notices: true, watchFields: null }
+    await openApp(never)
+    fireEvent.click(osnSwitch('Share how my calls end'))
+    fireEvent.click(osnSwitch('Share how my calls end'))
+    await turnOnQrzUpload()
+    await save()
+    expect(station.osn).toEqual(never)
+  })
+
+  it('"Stop using the band figures" and Save stops them and nothing else', async () => {
+    await openApp(YES)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop using the band figures' }))
+    await save()
+    expect(station.osn).toEqual({ ...YES, figures: false })
+  })
+
+  it('both switches off and Save ends the yes', async () => {
+    await openApp(YES)
+    fireEvent.click(osnSwitch('Share how my calls end'))
+    fireEvent.click(osnSwitch('Show scores'))
+    await save()
+    expect(station.osn).toEqual({ ...YES, takePart: false, showScores: false, figures: false })
+  })
+})
+
 describe('what the operator changed in the form is what is saved', () => {
   it('over a change made elsewhere to the same field', async () => {
     // Three different values, so the save can be told apart from both the form's load and the
@@ -366,7 +441,7 @@ describe('an edit made in any section of Settings is saved', () => {
     { section: 'dxkeeper', ...field('dxkeeperHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('dxkeeper', 'textbox', /^DXKeeper host/, '10.0.0.9') },
     { section: 'adif-tcp', ...field('adifTcpHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('adif-tcp', 'textbox', /^Logger host/, '10.0.0.9') },
     { section: 'n3fjp', ...field('n3fjpHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('n3fjp', 'textbox', /^N3FJP host/, '10.0.0.9') },
-    { section: 'open-spotting-network', ...field('osn', { takePart: false, showScores: false }, { takePart: false, showScores: false }, { takePart: true, showScores: false, consented: true }), edit: clickIn('open-spotting-network', 'switch', 'Share how my calls end') },
+    { section: 'open-spotting-network', ...field('osn', { takePart: false, showScores: false }, { takePart: false, showScores: false }, { takePart: true, showScores: false, consented: true, figures: true }), edit: clickIn('open-spotting-network', 'switch', 'Share how my calls end') },
     { section: 'n1mm', ...field('n1mmAddr', '', '10.0.0.2:12060', '10.0.0.9:12060'), edit: setIn('n1mm', 'textbox', /^N1MM contact broadcast address/, '10.0.0.9:12060') },
     { section: 'lotw-users', ...field('lotwMaxAgeDays', 365, 90, 180), edit: setIn('lotw-users', 'spinbutton', /^Count as a LoTW user/, '180') },
     { section: 'confirmations', ...field('lotwUsername', 'KD9TAW', 'KD9TAW/P', 'KD9TAW/M'), edit: setIn('confirmations', 'textbox', /^LoTW username/, 'KD9TAW/M') },
