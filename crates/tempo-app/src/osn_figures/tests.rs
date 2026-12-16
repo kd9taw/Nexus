@@ -874,7 +874,9 @@ fn a_clock_set_back_does_not_keep_old_figures() {
             let now = T + 100 - back;
             RUN_S.set(limit - 1);
             let phase = look(&mut f, route, now).phase;
-            assert_ne!(phase, Phase::None, "CONTROL: {route:?} {back}");
+            // Set back, the clock is behind the date of figures that were good when they came.
+            let held = [Phase::Current, Phase::Aged][usize::from(back > 0)];
+            assert_eq!(phase, held, "CONTROL: {route:?} {back}");
             RUN_S.set(limit);
             let phase = look(&mut f, route, now).phase;
             assert_eq!(phase, Phase::None, "{route:?} {back}");
@@ -902,6 +904,7 @@ fn a_reply_with_a_wrong_date_is_aged_and_delays_nothing() {
             ("301 s ahead", came + 301, came + 301 + p),
             ("600 s ahead", came + 600, came + 600 + p),
             ("1000 s ahead", came + 1000, came + 1000 + p),
+            ("just past the next set", T + p + 20, T + 2 * p + 20),
             ("a day ahead", T + 86_400, T + 86_400 + p),
             ("ten years ahead", T + 315_360_000, T + 315_360_000 + p),
             ("the end of time", u64::MAX - 1, u64::MAX),
