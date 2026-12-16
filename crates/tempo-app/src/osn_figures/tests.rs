@@ -1642,6 +1642,25 @@ fn the_default_watch_list_is_the_ten_regions_anchor_fields() {
     );
 }
 
+/// The notices watch the operator's own list once they changed it (`settings.osn.watchFields`, which
+/// a box's star writes): an area on it gives one, and one of the default ten left off gives none.
+/// CONTROL: the default list gives the other.
+#[test]
+fn the_notices_watch_the_list_in_the_settings() {
+    let opening = |mut f: Figures| {
+        let both = [
+            ("JO", "20m", Some(false), Some(0.8)),
+            ("CM", "20m", Some(false), Some(0.8)),
+        ];
+        feed(&mut f, &out(T, &both));
+        let notices = feed(&mut f, &out(T + 900, &both));
+        notices.into_iter().flat_map(|n| n.areas).collect::<Vec<_>>()
+    };
+    assert_eq!(opening(noticing(|_| {})), ["JO"], "CONTROL");
+    let mine = noticing(|s| s.osn.watch_fields = Some(vec!["CM".into()]));
+    assert_eq!(opening(mine), ["CM"]);
+}
+
 // ---- the surface ----
 
 /// The names the screens are built on.

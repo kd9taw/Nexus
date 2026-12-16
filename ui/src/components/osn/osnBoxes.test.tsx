@@ -30,7 +30,9 @@ vi.mock('../../api', async (importOriginal) => {
 import { PaneBody } from '../connect/PaneFrame'
 import type { PaneContext } from '../connect/paneContext'
 import type { PaneId } from '../../features/connectConfig'
-import { OSN_POPUPS_KEY, osnPopupsOn, setOsnFiguresSource, type OsnAnswer, type OsnFiguresSource } from '../../features/osnFigures'
+import { noteOsnSettings, OSN_BANDS_NOW, OSN_POPUPS_KEY, osnPopupsOn, setOsnFiguresSource, useOsnFiguresInUse, type OsnAnswer, type OsnFiguresSource } from '../../features/osnFigures'
+import { refreshFeed } from '../../features/connectFeeds'
+import type { Settings } from '../../types'
 import { installCatalog, setLocale } from '../../i18n'
 import { EN } from '../../i18n/en'
 import { DE } from '../../i18n/de'
@@ -125,6 +127,70 @@ describe('a box with no figures is its one line', () => {
     const { container } = render(<>{BOXES.map((p) => <PaneBody key={p} pane={p} ctx={ctx()} />)}</>)
     await act(async () => {})
     expect([...container.querySelectorAll('.pane-basic')].map((e) => e.textContent)).toEqual(Array(3).fill(EN['osn.fig.off']))
+  })
+})
+
+describe('the saved settings lower the gate at once', () => {
+  const IN_USE = { takePart: true, showScores: false, consented: true, figures: true }
+  const saved = (osn: object = IN_USE, more: Partial<Settings> = {}) => ({ osn, fdActive: false, unassistedMode: false, ...more }) as unknown as Settings
+  const CHANGES: [string, Settings, boolean, string][] = [
+    ['stopped', saved({ ...IN_USE, figures: false }), false, EN['osn.fig.notInUse']],
+    ['both switches off', saved({ ...IN_USE, takePart: false }), false, EN['osn.fig.off']],
+    ['both off with the consent gone', saved({ ...IN_USE, consented: false }), false, EN['osn.fig.off']],
+    ['a contest turned on', saved(IN_USE, { fdActive: true }), false, EN['osn.fig.paused']],
+    ['an Unassisted entry', saved(IN_USE, { unassistedMode: true }), false, EN['osn.fig.paused']],
+    ['a contest session begun', saved(), true, EN['osn.fig.paused']],
+  ]
+  function InUse() {
+    return <i data-testid="inuse">{String(useOsnFiguresInUse())}</i>
+  }
+  for (const pane of BOXES)
+    it.each(CHANGES)(`${pane}: %s, and the figures go before the station answers, and are read no more`, async (_, settings, session, words) => {
+      const station = osnStation()
+      await act(async () => noteOsnSettings(saved(), false))
+      const { container } = await draw(pane, station)
+      expect(container.querySelector('.pane-credit'), 'CONTROL: in use, the figures').not.toBeNull()
+      await act(async () => noteOsnSettings(settings, session))
+      expect(line(container)).toBe(words)
+      expect(container.querySelector(FRAME)).toBeNull()
+      // The station still answers with figures: what it is asked from here on is nothing of the box's.
+      const reads = () => station.asked.filter(([k]) => k === ROUTE[pane]).length
+      const before = reads()
+      if (pane === 'osnBands') await act(async () => void (await refreshFeed(OSN_BANDS_NOW)))
+      expect(reads(), 'no read while held back').toBe(before)
+    })
+
+  it('the board tabs go at once with the figures, but not for a contest, and the settings never raise what the station says', async () => {
+    setOsnFiguresSource(osnStation())
+    await act(async () => noteOsnSettings(saved(), false))
+    render(<InUse />)
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    expect(screen.getByTestId('inuse').textContent, 'CONTROL').toBe('true')
+    await act(async () => noteOsnSettings(saved(IN_USE, { fdActive: true }), false))
+    expect(screen.getByTestId('inuse').textContent, 'a contest takes no tab away').toBe('true')
+    await act(async () => noteOsnSettings(saved({ ...IN_USE, figures: false }), false))
+    expect(screen.getByTestId('inuse').textContent).toBe('false')
+    cleanup()
+    // A computer driving a station: the settings it shows are the station's, in use; its own answer is off.
+    setOsnFiguresSource(osnStation({ state: async () => stateOf({ gate: 'off' }), bands: async () => ({ gate: 'off', phase: 'none', reply: null, why: null }) }))
+    await act(async () => noteOsnSettings(saved(), false))
+    render(<InUse />)
+    const { container } = await draw('osnBands', osnStation({ state: async () => stateOf({ gate: 'off' }), bands: async () => ({ gate: 'off', phase: 'none', reply: null, why: null }) }))
+    expect(screen.getByTestId('inuse').textContent).toBe('false')
+    expect(line(container)).toBe(EN['osn.fig.off'])
+  })
+
+  it('turned on again, the station is asked again at once, not at the next poll', async () => {
+    const station = osnStation()
+    await act(async () => noteOsnSettings(saved({ ...IN_USE, figures: false }), false))
+    const { container } = await draw('osnBands', station)
+    expect(line(container)).toBe(EN['osn.fig.notInUse'])
+    const states = () => station.asked.filter(([k]) => k === 'state').length
+    const before = states()
+    await act(async () => noteOsnSettings(saved(), false))
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    expect(container.querySelector('.pane-credit')!.textContent).toBe(CREDIT)
+    expect(states()).toBeGreaterThan(before)
   })
 })
 
