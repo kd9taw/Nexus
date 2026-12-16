@@ -1320,6 +1320,21 @@ pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex;
 
+    /// The two ends of a loopback connection: the client's, and the one a server accepts. The port is
+    /// one the system picked, and another test may still be dialling whoever held it before, so the
+    /// first caller is not always ours: anyone else is turned away.
+    pub(crate) fn loopback_pair() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let ours = client.local_addr().unwrap();
+        loop {
+            let (served, from) = listener.accept().unwrap();
+            if from == ours {
+                return (client, served);
+            }
+        }
+    }
+
     pub(crate) struct MockRig {
         pub(crate) freq: Mutex<u64>,
         pub(crate) ptt: Mutex<bool>,
@@ -1701,7 +1716,6 @@ pub(crate) mod tests {
         // Nexus itself is NOT transmitting. When Nexus IS on the air (its own Rig reconnecting),
         // the fail-safe must stand down — else it steals the over (the IC-9700 CI-V flicker).
         use std::io::Write;
-        use std::net::{TcpListener, TcpStream};
         struct TxRig {
             ptt: Mutex<bool>,
             owner_tx: bool,
@@ -1736,14 +1750,11 @@ pub(crate) mod tests {
                 ptt: Mutex::new(false),
                 owner_tx,
             });
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let addr = listener.local_addr().unwrap();
+            let (mut client, stream) = loopback_pair();
             let b = backend.clone();
             let server = std::thread::spawn(move || {
-                let (stream, _) = listener.accept().unwrap();
                 serve_connection(stream, b);
             });
-            let mut client = TcpStream::connect(addr).unwrap();
             client.write_all(b"T 1\n").unwrap();
             client.flush().unwrap();
             drop(client); // client vanished mid-key (crash / reconnect)
@@ -1762,7 +1773,6 @@ pub(crate) mod tests {
     #[test]
     fn a_client_lifetime_is_two_logged_events() {
         use std::io::Write;
-        use std::net::{TcpListener, TcpStream};
         struct EventRig(Mutex<Vec<(String, bool)>>);
         impl RigBackend for EventRig {
             fn freq_hz(&self) -> u64 {
@@ -1788,14 +1798,11 @@ pub(crate) mod tests {
             }
         }
         let backend = Arc::new(EventRig(Mutex::new(Vec::new())));
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
+        let (mut client, stream) = loopback_pair();
         let b: Arc<dyn RigBackend> = backend.clone();
         let server = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
             serve_connection(stream, b);
         });
-        let mut client = TcpStream::connect(addr).unwrap();
         client.write_all(b"f\nq\n").unwrap();
         client.flush().unwrap();
         server.join().unwrap();
@@ -1816,16 +1823,12 @@ pub(crate) mod tests {
     #[test]
     fn a_long_form_key_is_real_so_the_drop_failsafe_unkeys_it() {
         use std::io::Write;
-        use std::net::{TcpListener, TcpStream};
         let backend: Arc<dyn RigBackend> = Arc::new(MockRig::default());
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
+        let (mut client, stream) = loopback_pair();
         let b = backend.clone();
         let server = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
             serve_connection(stream, b);
         });
-        let mut client = TcpStream::connect(addr).unwrap();
         client.write_all(b"\\set_ptt 1\n").unwrap();
         client.flush().unwrap();
         // Wait for the key to land before dropping, else the drop can race the write.
@@ -1912,13 +1915,10 @@ pub(crate) mod tests {
     #[test]
     fn rigctld_verbs_answered_not_implemented_never_cost_the_connection() {
         let backend: Arc<dyn RigBackend> = Arc::new(MockRig::default());
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
+        let (mut c, stream) = loopback_pair();
         std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
             serve_connection(stream, backend);
         });
-        let mut c = TcpStream::connect(addr).unwrap();
         c.set_read_timeout(Some(std::time::Duration::from_secs(2)))
             .unwrap();
         let mut rd = BufReader::new(c.try_clone().unwrap());
@@ -2676,7 +2676,6 @@ pub(crate) mod tests {
 mod browser_smuggling_tests {
     use super::*;
     use std::io::{Read, Write};
-    use std::net::{TcpListener, TcpStream};
     use std::sync::Arc;
 
     /// A WEB PAGE THE OPERATOR VISITS COULD DRIVE THE RADIO, and this is the regression test.
@@ -2694,15 +2693,12 @@ mod browser_smuggling_tests {
     fn an_http_post_from_a_web_page_cannot_drive_the_radio() {
         let rig = Arc::new(super::tests::MockRig::default());
         let before_freq = rig.freq_hz();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let (mut c, sock) = super::tests::loopback_pair();
         let backend: Arc<dyn RigBackend> = rig.clone();
         let h = std::thread::spawn(move || {
-            let (sock, _) = listener.accept().unwrap();
             serve_connection(sock, backend);
         });
 
-        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
         // Byte-for-byte what a `<form enctype="text/plain">` auto-submit produces.
         c.write_all(
             b"POST / HTTP/1.1\r\n\
@@ -2743,15 +2739,12 @@ mod browser_smuggling_tests {
     #[test]
     fn a_real_client_is_still_served() {
         let rig = Arc::new(super::tests::MockRig::default());
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let (mut c, sock) = super::tests::loopback_pair();
         let backend: Arc<dyn RigBackend> = rig.clone();
         let h = std::thread::spawn(move || {
-            let (sock, _) = listener.accept().unwrap();
             serve_connection(sock, backend);
         });
 
-        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
         c.write_all(b"f\nF 21074000\nf\nq\n").unwrap();
         let _ = c.flush();
         let mut out = String::new();
@@ -2769,14 +2762,11 @@ mod browser_smuggling_tests {
     /// within two seconds) and what it answered first. Our write side stays open, so an end of
     /// stream is the server's doing, never ours.
     fn hung_up_on(bytes: &[u8], rig: &Arc<super::tests::MockRig>) -> (bool, String) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let (mut c, sock) = super::tests::loopback_pair();
         let backend: Arc<dyn RigBackend> = rig.clone();
         let h = std::thread::spawn(move || {
-            let (sock, _) = listener.accept().unwrap();
             serve_connection(sock, backend);
         });
-        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
         // A server that hangs up mid-write may refuse the rest of it; that is its answer.
         let _ = c.write_all(bytes);
         c.set_read_timeout(Some(std::time::Duration::from_secs(2)))
@@ -2862,14 +2852,11 @@ mod browser_smuggling_tests {
         chunk: usize,
         rig: &Arc<super::tests::MockRig>,
     ) -> (bool, String) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let (mut c, sock) = super::tests::loopback_pair();
         let backend: Arc<dyn RigBackend> = rig.clone();
         let h = std::thread::spawn(move || {
-            let (sock, _) = listener.accept().unwrap();
             serve_connection(sock, backend);
         });
-        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
         c.set_read_timeout(Some(std::time::Duration::from_secs(2)))
             .unwrap();
         // One line, split at write boundaries that mean nothing to the server: it must decide on

@@ -490,6 +490,7 @@ fn derive_observation_id() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::tests::recv_ours;
 
     fn sample_spots() -> Vec<Spot> {
         vec![
@@ -663,6 +664,11 @@ mod tests {
         assert!(body[off..].iter().all(|&b| b == 0));
     }
 
+    /// Whether `reporter` sent this datagram: its header carries the reporter's own identifier.
+    fn sent_by(reporter: &PskReporter, datagram: &[u8]) -> bool {
+        datagram.get(12..16) == Some(&reporter.observation_id.to_be_bytes()[..])
+    }
+
     #[test]
     fn send_spots_over_loopback_succeeds() {
         // Bind a loopback listener and send to it (no real network egress).
@@ -678,7 +684,7 @@ mod tests {
         assert!(n > 16);
 
         let mut buf = [0u8; 4096];
-        let (recv_n, _) = listener.recv_from(&mut buf).unwrap();
+        let (recv_n, _) = recv_ours(&listener, &mut buf, |_, d| sent_by(&r, d)).unwrap();
         assert_eq!(recv_n, n);
         assert_eq!(read_u16(&buf, 0), IPFIX_VERSION);
         assert_eq!(read_u16(&buf, 2) as usize, recv_n);
@@ -734,7 +740,7 @@ mod tests {
         let receive = |n: usize| {
             let (mut got, mut bytes, mut buf) = (Vec::new(), 0, vec![0u8; 65_536]);
             while bytes < n {
-                match listener.recv_from(&mut buf) {
+                match recv_ours(&listener, &mut buf, |_, d| sent_by(&r, d)) {
                     Ok((k, _)) => {
                         bytes += k;
                         got.push(buf[..k].to_vec());
@@ -828,7 +834,7 @@ mod tests {
         r.send_spots(&"R".repeat(40), &"L".repeat(20), &software, &[spot])
             .unwrap();
         let mut buf = [0u8; 2048];
-        let (k, _) = listener.recv_from(&mut buf).unwrap();
+        let (k, _) = recv_ours(&listener, &mut buf, |_, d| sent_by(&r, d)).unwrap();
         let rx = find_data_set(&buf[..k], TEMPLATE_RX);
         let mut off = 0;
         let receiver = [
