@@ -1031,3 +1031,64 @@ fn the_read_back_without_the_modem_is_the_vendored_unpackers_text() {
         assert!(vendored(&bits).is_some(), "{text}: premise, it reads back");
     }
 }
+
+/// ⭐ EVERY TOKEN CALL READS BACK AS THE VENDORED UNPACKER PRINTS IT. A call field of 1002 or less is
+/// a token (DE, QRZ, CQ, `CQ_nnn`, `CQ_` and up to four letters), and arbitrary frames almost never
+/// draw one (about four in a million per field), so the read-back's `CQ_` rewrite is pinned here
+/// frame by frame: every call value from 0 to 1003 in each call field of a type 1 and a type 2
+/// frame, with and without its /R or /P bit, beside a grid, a blank report, RRR, RR73, 73 and a
+/// signal report, plain and with R. 1003 is `CQ_` with four blank letters, which the vendored
+/// unpacker prints as "CQ" followed by ONE blank.
+#[test]
+fn every_token_call_reads_back_as_the_vendored_unpacker_prints_it() {
+    use modes::wsjt77::{message_bits, pack};
+    const MAXGRID4: u32 = 32400;
+    let vendored = |bits: &[u8; 77]| tempo_fast::unpack77(&bits.map(|b| b as i8));
+    let set = |bits: &mut [u8; 77], from: usize, width: usize, n: u32| {
+        for k in 0..width {
+            bits[from + k] = ((n >> (width - 1 - k)) & 1) as u8;
+        }
+    };
+    let base = message_bits("W9XYZ KD9TAW EN52").expect("premise: a type 1 frame");
+    let (mut answered, mut compared) = (0usize, 0usize);
+    for field in [0usize, 29] {
+        for n28 in 0..=1003u32 {
+            for i3 in [1u32, 2] {
+                for ip in [0u8, 1] {
+                    for (igrid4, ir) in [
+                        (0, 0),
+                        (11_752, 0),
+                        (11_752, 1),
+                        (MAXGRID4 + 1, 0),
+                        (MAXGRID4 + 2, 0),
+                        (MAXGRID4 + 3, 0),
+                        (MAXGRID4 + 4, 0),
+                        (MAXGRID4 + 35 - 12 + 101, 0),
+                        (MAXGRID4 + 35 - 12 + 101, 1),
+                    ] {
+                        let mut bits = base;
+                        set(&mut bits, field, 28, n28);
+                        bits[field + 28] = ip;
+                        bits[58] = ir;
+                        set(&mut bits, 59, 15, igrid4);
+                        set(&mut bits, 74, 3, i3);
+                        if let Ok(text) = pack::read_back(&bits) {
+                            assert_eq!(
+                                text,
+                                vendored(&bits),
+                                "call field at bit {field} = {n28}, i3={i3}, p={ip}, \
+                                 igrid4={igrid4}, r={ir}: read back differently"
+                            );
+                            answered += usize::from(text.is_some());
+                            compared += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        compared == 2 * 1004 * 2 * 2 * 9 && answered > 10_000,
+        "compared {compared} frames, {answered} read back to a message"
+    );
+}
