@@ -14555,18 +14555,17 @@ impl RadioLoop {
                                             }
                                         }
                                     }
-                                    // ⛔ NOR HERE, for a width asked for outside DATA, while a
-                                    // DATA mode is commanded or the radio reports one: the mode it
-                                    // was asked in has not reached the radio (FT8 to Phone, the
-                                    // `M USB` unanswered), or the radio left it (DATA pressed on
-                                    // the radio), and the write below names the mode `m` read, so
-                                    // it would land on FT8's filter. One asked for IN a DATA mode
-                                    // (the CW screen's BW with the soundcard keyer) is meant for
-                                    // it and goes out.
+                                    // ⛔ NOR HERE, while a DATA mode is commanded or the radio
+                                    // reports one: the mode a width was asked in has not reached
+                                    // the radio (FT8 to Phone, the `M USB` unanswered), or the
+                                    // radio left it (DATA pressed on the radio), and the write
+                                    // below names the mode `m` read, so it would land on FT8's
+                                    // filter. Nor one asked for IN a DATA mode (the CW screen's BW
+                                    // with the soundcard keyer, PKTUSB): it would set that same
+                                    // filter, and FT8 picked later decodes through it, as the
+                                    // native daemon above has always refused.
                                     (Some(hz), None)
-                                        if (mode_is_data(&self.last_mode)
-                                            || mode_is_data(mode))
-                                            && !mode_is_data(&width_context.mode) =>
+                                        if mode_is_data(&self.last_mode) || mode_is_data(mode) =>
                                     {
                                         self.width_unanswered = None;
                                         let data = if mode_is_data(mode) {

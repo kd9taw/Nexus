@@ -847,10 +847,13 @@ fn a_width_asked_for_in_the_section_just_entered_waits_for_its_mode() {
     assert_eq!(width_lines(&log, before), vec!["M USB 1800".to_string()]);
 }
 
-/// A width asked for IN a DATA mode still goes out: the CW screen's BW with the soundcard keyer,
-/// whose mode is PKTUSB. Leaving for FT8, the same mode word, drops one still waiting.
+/// ⛔ NO WIDTH AT ALL IN A DATA MODE ON HAMLIB, as on the native daemon: the CW screen's BW with
+/// the soundcard keyer, whose mode is PKTUSB, would set the DATA filter, and FT8 picked later
+/// decodes through it (`M PKTUSB 500`, then FT8's `M PKTUSB -1`, which keeps it). The request is
+/// dropped, not re-queued, and the radio's own width is on screen. CONTROL: the CAT keyer (true
+/// CW) writes the same request.
 #[test]
-fn a_width_asked_for_in_a_data_mode_still_goes_out_on_hamlib() {
+fn a_width_asked_for_in_a_data_mode_is_refused_on_hamlib() {
     let (addr, _port, log) = moded_rigctld(|_| None);
     let mut rig = Rig::rigctld(&addr);
     let engine = phone_engine(0);
@@ -866,13 +869,23 @@ fn a_width_asked_for_in_a_data_mode_still_goes_out_on_hamlib() {
     let before = log.lock().unwrap().len();
     engine.lock().unwrap().request_filter_width(500);
     steps(&engine, &mut state, &mut rig, 2, &mut t);
-    assert_eq!(width_lines(&log, before), vec!["M PKTUSB 500".to_string()]);
-
-    let before = log.lock().unwrap().len();
-    engine.lock().unwrap().request_filter_width(300);
     engine.lock().unwrap().set_operating_mode("digital", true);
     steps(&engine, &mut state, &mut rig, 4, &mut t);
     assert_eq!(width_lines(&log, before), Vec::<String>::new());
+    assert!(!pending(&engine), "dropped, not kept to be sent later");
+    assert_eq!(width_shown(&engine), Some(2400), "the radio's own width");
+
+    {
+        let mut e = engine.lock().unwrap();
+        e.set_cw_keyer("cat", 600.0);
+        e.set_operating_mode("cw", true);
+    }
+    steps(&engine, &mut state, &mut rig, 2, &mut t);
+    assert_eq!(state.last_mode, "CW", "premise");
+    let before = log.lock().unwrap().len();
+    engine.lock().unwrap().request_filter_width(500);
+    steps(&engine, &mut state, &mut rig, 2, &mut t);
+    assert_eq!(width_lines(&log, before), vec!["M CW 500".to_string()]);
 }
 
 /// ⛔ A WIDTH ASKED FOR ON ONE RADIO IS NOT WRITTEN TO THE NEXT. CONTROL: one asked for after the
