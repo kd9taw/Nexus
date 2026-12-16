@@ -20412,6 +20412,10 @@ impl RadioLoop {
                 // outside the window used to be swallowed here and then wait an
                 // EXTRA full cycle past the boundary it should have keyed at.
                 let _ = eng.take_immediate_tx();
+                // ⛔ The Stop TX count is taken before the build, which can wait for the modem: a
+                // press made during it keys nothing, as at the boundary (`slot::slot_tx_phase`).
+                let stop = eng.stop_tx_handle();
+                let stops = stop.presses();
                 let waves = eng.poll_tx(slot_now);
                 if !waves.is_empty() {
                     // On the slot clock the skip is taken after the key, from where the slot is
@@ -20434,8 +20438,6 @@ impl RadioLoop {
                         // Split Operation: the engine reduced this over's audio —
                         // move the TX dial before the carrier keys (same as the
                         // boundary path).
-                        let stop = eng.stop_tx_handle();
-                        let stops = stop.presses();
                         let split = crate::slot::apply_tx_dial_shift(
                             &mut eng,
                             rig,
@@ -20461,7 +20463,7 @@ impl RadioLoop {
                         }
                         // A key the radio refuses plays nothing here and halts TX, as at the
                         // boundary (`slot::slot_key_failure`). Nexus's own audio, as there. A Stop
-                        // TX pressed during the writes keys nothing (`StopTx`).
+                        // TX pressed during the build or the writes keys nothing (`StopTx`).
                         self.mark_tci_nexus_key(true);
                         let keyed = split.refused.is_none()
                             && stop.presses() == stops
@@ -21231,6 +21233,12 @@ impl RadioLoop {
                         // stays queued for the next period (`js8_slot::past_late_start`).
                         (Some(Vec::new()), now)
                     } else {
+                        // ⛔ The Stop TX count, taken before the build: the engine is let go of
+                        // for it, and a halt that gets the engine meanwhile drops the over at its
+                        // commit, but one still on its way when the build ends does not. A press
+                        // made during the build keys nothing either way (`slot::slot_tx_phase`).
+                        let stop = eng.stop_tx_handle();
+                        let stops = stop.presses();
                         match eng.plan_tx(slot) {
                             Some(plan) => {
                                 // ⭐ NOT BUILT AGAIN WHEN IT WAS BUILT BEFORE THE DECODE TOOK THE
@@ -21257,6 +21265,13 @@ impl RadioLoop {
                                 // the tail short by the whole build time.
                                 let now = now_unix_ms() - self.clock_offset_ms as f64;
                                 let waves = eng.commit_tx(&plan, wave, self.clock.slot_index(now));
+                                // Committed and not keyed, as one stopped during Split Operation's
+                                // writes is (`slot::slot_tx_phase`); its halt follows.
+                                let waves = if stop.presses() == stops {
+                                    waves
+                                } else {
+                                    Vec::new()
+                                };
                                 (Some(waves), now)
                             }
                             // Planned to nothing: hand the empty result straight
@@ -25108,6 +25123,7 @@ mod tests {
     mod shutdown_keyers;
     mod split_overs;
     mod stale_audio;
+    mod stop_during_build;
     mod tci;
     mod tci_cw;
     mod tci_pan;
