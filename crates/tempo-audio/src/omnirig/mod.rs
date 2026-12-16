@@ -86,10 +86,20 @@ const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
 /// every subsequent call, so a wedged server can never hang the radio loop.
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// How long OmniRig's polled copy of the radio may go on showing what was there before a write. Its
-/// poll can be set as slow as every 2000 ms, and the radio's answer comes after that. A reading that
-/// shows the write ends the wait sooner ([`Written::unread`]).
+/// How long OmniRig's polled copy of the radio may go on showing what was there before a write, where
+/// the copy is only read (the dial, PTT). Its poll can be set as slow as every 2000 ms, and the
+/// radio's answer comes after that. A reading that shows the write ends the wait sooner
+/// ([`Written::unread`]).
 const SETTLE: Duration = Duration::from_secs(5);
+
+/// The same where OmniRig would drop a write against the copy and say it was done
+/// ([`Written::may_drop`]). Longer: a slow radio's round of questions, each waited for up to 4 s, has
+/// no certain end, and a wait costs a refusal where a drop keys the wrong frequency. After this the
+/// radio really is there: put back by hand, or the write never took.
+const DROP_WINDOW: Duration = Duration::from_secs(30);
+
+/// How often the daemon looks whether OmniRig has read the last writes ([`OmniBackend::confirm`]).
+const CONFIRM_EVERY: Duration = Duration::from_millis(200);
 
 /// How long a write OmniRig would drop is held for its reading to catch up, before it is refused.
 /// The slowest poll and a little over, and short of the deadline `Rig` gives these writes
@@ -636,15 +646,17 @@ fn split_may_drop(params: Option<VfoParams>) -> bool {
 struct Written<T> {
     last: T,
     at: Instant,
-    /// Never holds `last`.
+    /// Never holds `last`. Emptied once a reading has shown `last` ([`Self::confirm`]).
     before: Vec<T>,
+    /// The reading already showed `last` when it was sent, so showing it proves nothing.
+    read_already: bool,
 }
 
 impl<T: Copy + PartialEq> Written<T> {
     /// `value` was just sent; `read` is what OmniRig showed right before it.
     fn note(slot: &mut Option<Self>, value: T, read: Option<T>) {
         let mut before = Vec::new();
-        if let Some(w) = slot.take().filter(|w| w.unread(read)) {
+        if let Some(w) = slot.take().filter(|w| w.unread(read, DROP_WINDOW)) {
             before = w.before;
             before.push(w.last);
         }
@@ -654,19 +666,30 @@ impl<T: Copy + PartialEq> Written<T> {
             last: value,
             at: Instant::now(),
             before,
+            read_already: read == Some(value),
         });
     }
 
-    /// Whether the reading may still be from before the last write.
-    fn unread(&self, read: Option<T>) -> bool {
-        read != Some(self.last) && self.at.elapsed() < SETTLE
+    /// Whether the reading may still be from before the last write, `window` long at most.
+    fn unread(&self, read: Option<T>, window: Duration) -> bool {
+        read != Some(self.last) && self.at.elapsed() < window
+    }
+
+    /// `read` was taken after the last write, the one sent at `at`. Once it shows that write, the
+    /// older values are the radio's own when they are read again.
+    fn confirm(slot: &mut Option<Self>, at: Option<Instant>, read: Option<T>) {
+        if let Some(w) = slot {
+            if Some(w.at) == at && !w.read_already && read == Some(w.last) {
+                w.before.clear();
+            }
+        }
     }
 
     /// Whether OmniRig may skip a write of `value`: its reading shows, or may yet show, that value
     /// from before the last write, while the radio has been sent another.
     fn may_drop(slot: &Option<Self>, value: T, read: Option<T>) -> bool {
         slot.as_ref()
-            .is_some_and(|w| w.unread(read) && w.before.contains(&value))
+            .is_some_and(|w| w.unread(read, DROP_WINDOW) && w.before.contains(&value))
     }
 }
 
@@ -676,7 +699,7 @@ impl Written<u64> {
     /// back to the band it just left.
     fn receive_dial(&self, read: Option<u64>) -> u64 {
         match read {
-            Some(hz) if !(self.unread(read) && self.before.contains(&hz)) => hz,
+            Some(hz) if !(self.unread(read, SETTLE) && self.before.contains(&hz)) => hz,
             _ => self.last,
         }
     }
@@ -1248,6 +1271,31 @@ impl OmniBackend {
         Some(Ok(()))
     }
 
+    /// Note which of the last writes OmniRig has now read back. Asked for only while one is open.
+    fn confirm(&self) {
+        let sent = locked(&self.sent).clone();
+        let open = |w: &Option<Written<u64>>| w.as_ref().is_some_and(|w| !w.before.is_empty());
+        if !(open(&sent.dial)
+            || open(&sent.a)
+            || open(&sent.b)
+            || sent.split.as_ref().is_some_and(|w| !w.before.is_empty()))
+            || self.require_online().is_err()
+        {
+            return;
+        }
+        let Ok((dial, (a, b), split)) = self
+            .link
+            .call(|c| Ok((c.freq_hz().ok(), c.vfo_dials(), c.split().ok())))
+        else {
+            return;
+        };
+        let mut now = locked(&self.sent);
+        Written::confirm(&mut now.dial, sent.dial.map(|w| w.at), dial);
+        Written::confirm(&mut now.a, sent.a.map(|w| w.at), a);
+        Written::confirm(&mut now.b, sent.b.map(|w| w.at), b);
+        Written::confirm(&mut now.split, sent.split.map(|w| w.at), split);
+    }
+
     /// Send the split change [`Self::hold_split`] kept, once the radio has stopped transmitting. One
     /// that does not go out is said in the log, as any refused split write is; it is not kept on.
     fn send_held_split(&self) {
@@ -1645,7 +1693,8 @@ pub struct OmniDaemon {
     local_addr: std::net::SocketAddr,
     stop: Arc<AtomicBool>,
     tcp_thread: Option<std::thread::JoinHandle<()>>,
-    /// Sends a split change kept during a transmission ([`OmniBackend::send_held_split`]).
+    /// Sends a split change kept during a transmission ([`OmniBackend::send_held_split`]), and
+    /// notes what OmniRig has read back ([`OmniBackend::confirm`]).
     held_thread: Option<std::thread::JoinHandle<()>>,
     /// Held for its `Drop` alone: it stops and joins the COM apartment thread. Never read.
     _worker: OmniWorker,
@@ -1704,8 +1753,13 @@ impl OmniDaemon {
             std::thread::Builder::new()
                 .name("omnirig-split".into())
                 .spawn(move || {
+                    let mut looked = Instant::now();
                     while !stop.load(Ordering::Relaxed) {
                         backend.send_held_split();
+                        if looked.elapsed() >= CONFIRM_EVERY {
+                            backend.confirm();
+                            looked = Instant::now();
+                        }
                         std::thread::sleep(HOLD_STEP);
                     }
                 })
@@ -2907,9 +2961,12 @@ pub(crate) mod tests {
         // Any other reading is the operator's own knob, believed at once.
         *mock.freq.lock().unwrap() = 7_076_000;
         split_from("I 7077000", "set_split_mode rx=7076000 tx=7077000");
-        // And a reading that has had time to catch up is the radio's: it never moved.
+        // And a reading that has had time to catch up is the radio's: it never moved. Until OmniRig
+        // can no longer be dropping the write against it, refused.
         *mock.freq.lock().unwrap() = 14_074_000;
         age(&b, SETTLE);
+        assert_eq!(reply("I 14075000", &b), "RPRT -1\n");
+        age(&b, DROP_WINDOW);
         split_from("I 14075000", "set_split_mode rx=14074000 tx=14075000");
     }
 

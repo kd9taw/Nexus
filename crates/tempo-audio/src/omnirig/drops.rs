@@ -285,6 +285,9 @@ fn a_reading_two_seconds_behind_is_still_behind() {
     assert_eq!(reply("S 0 VFOA", &b), OK);
     age(&b, behind);
     assert!(!press(&b, 14_075_000), "split on, dropped");
+    // …nor one later still: what was dropped is never called done because time has passed.
+    age(&b, SETTLE);
+    assert_ne!(reply("S 1 VFOB", &b), OK, "split on, dropped later");
     // Split on, then off.
     let m = DropOmni::polled_every(100, 0);
     m.stop_polling();
@@ -314,6 +317,27 @@ fn a_reading_two_seconds_behind_is_still_behind() {
     assert_eq!(reply("T 0", &b), OK);
     age(&b, behind);
     assert_eq!(reply("f", &b), "14074000\n", "the transmit dial, read");
+}
+
+/// Once OmniRig has read a write back, a dial it shows after that is the radio's own: one put back by
+/// hand is taken at once, and asking for it again is no drop.
+#[test]
+fn a_dial_put_back_at_the_radio_after_a_write_was_read_is_the_radios_own() {
+    let m = DropOmni::polled_every(50, 0);
+    let (b, _w) = m.backend();
+    assert!(press(&b, 14_205_000));
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(reply("F 14200000", &b), OK);
+    assert!(press(&b, 14_210_000));
+    std::thread::sleep(Duration::from_millis(80));
+    b.confirm();
+    m.change(None, |v| (v.a, v.b) = (14_074_000, 14_205_000));
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(reply("f", &b), "14074000\n");
+    let asked = Instant::now();
+    assert!(press(&b, 14_205_000));
+    assert!(asked.elapsed() < Duration::from_millis(500), "held");
+    assert_eq!((m.radio().a, m.radio().b), (14_074_000, 14_205_000));
 }
 
 /// The radio went off line and came back: the reading is from before that, however long it was.
