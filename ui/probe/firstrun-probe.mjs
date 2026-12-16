@@ -36,6 +36,13 @@
 //      consent (and nothing is saved before it); then the welcome goes on as it was, OPENED AT ITS TOP
 //      though the step was read to its end (the dialog is one scroller for both pages). Its control: an
 //      unbreakable line planted in its last paragraph must be seen.
+//   7. THE BAND FIGURES PAGE (shell/OsnStep.tsx OsnFiguresPage): a station already taking part meets it alone. At
+//      the LARGEST TEXT SIZE, at the floor in all nine languages and at every size in English: inside the window,
+//      the keyboard on its box, the box unticked, the box and Continue whole on screen at the top, the middle and
+//      the end of the scroll, and EVERY LINE of every sentence readable (scrolled to, its middle is its own and it
+//      is inside the dialog), nothing sideways. Ticked, its Continue saves the figures and changes no switch. Its
+//      controls: the last sentence cut short in a box that does not scroll, and a line too wide, must each be seen.
+//      FIRSTRUN_SHOTS=<dir> keeps its picture at the floor in English and German.
 //   (No check here holds anything about Stop TX under these dialogs: a dialog covers what is under it, Stop TX
 //      included, and nothing is drawn through it — the operator's ruling.)
 //   4. SETTINGS FOLDED: reopened (as a station reloads), Settings ▸ Appearance shows the fold note with
@@ -46,7 +53,7 @@
 //
 // exit: 0 every size clear · 1 a red, or a control that could not fail · 2 a page never drew
 import { createServer } from 'vite'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -272,6 +279,61 @@ const OSN_READ = `(() => { const d = document.querySelector('.ui-dialog.shell-we
 // Its Continue, as the operator presses it (the box left as it is).
 const OSN_CONTINUE = `(() => { const d = document.querySelector('.ui-dialog.shell-welcome'); if (!d?.querySelector('.shell-osn')) return false; d.querySelector('.shell-welcome-foot .wizard-go').click(); return true })()`
 
+// THE BAND FIGURES PAGE, each line of it read. `control`: 'cut' hides the end of its last sentence, 'wide' plants
+// an unbreakable line.
+const FIGURES = (control) => `(async () => { ${HELPERS}
+  const d = document.querySelector('.ui-dialog.shell-welcome')
+  const step = d?.querySelector('.shell-osn')
+  if (!step) return null
+  const last = [...step.querySelectorAll('p')].pop()
+  if (${JSON.stringify(control)} === 'cut') Object.assign(last.style, { height: '4px', overflow: 'hidden' })
+  if (${JSON.stringify(control)} === 'wide') plant(last)
+  const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const box = d.querySelector('.shell-osn-join input'), label = d.querySelector('.shell-osn-join'), go = d.querySelector('.shell-welcome-foot .wizard-go')
+  const focus = document.activeElement === box
+  const whole = (el) => {
+    const q = el.getBoundingClientRect()
+    if (q.width < 1 || q.height < 1 || q.top < 0 || q.left < 0 || q.bottom > innerHeight || q.right > innerWidth) return false
+    return [q.top + 2, q.top + q.height / 2, q.bottom - 2].every((y) => { const t = document.elementFromPoint(q.left + q.width / 2, y); return t != null && (t === el || el.contains(t)) })
+  }
+  const max = d.scrollHeight - d.clientHeight
+  const footAt = []
+  for (const f of [0, 0.5, 1]) { d.scrollTop = Math.round(f * max); await frame(); footAt.push(whole(label) && whole(go)) }
+  const texts = [d.querySelector('.ui-dialog-title'), d.querySelector('.ui-dialog-desc'), ...step.querySelectorAll('p, li'), label.querySelector('strong'), go, d.querySelector('.shell-osn-unticked')]
+  const unread = []
+  let lines = 0
+  for (const el of texts) {
+    if (!el?.textContent.trim()) { unread.push('a sentence is missing'); continue }
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    for (let i = 0; i < range.getClientRects().length; i++) {
+      lines++
+      const at = () => range.getClientRects()[i]
+      const b = d.getBoundingClientRect()
+      d.scrollTop += at().top - (b.top + b.height / 3)
+      await frame()
+      const q = at()
+      const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+      if (!(hit && (el === hit || el.contains(hit))) || q.top < b.top || q.bottom > b.bottom || q.left < b.left || q.right > b.right) unread.push('line ' + (i + 1) + ' of "' + el.textContent.trim().slice(0, 40) + '"')
+    }
+  }
+  d.scrollTop = 0; await frame()
+  const r = d.getBoundingClientRect()
+  return {
+    inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+    box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+    dialogs: document.querySelectorAll('.ui-dialog').length,
+    title: d.querySelector('.ui-dialog-title')?.textContent.trim() ?? null,
+    textSize: document.documentElement.getAttribute('data-text-size'),
+    sentences: texts.length, lines, unread, focus, ticked: box?.checked ?? null, footAt,
+    scrolls: Math.round(max),
+    foot: Math.round(d.querySelector('.shell-welcome-foot').getBoundingClientRect().height),
+    heights: [label, go].map((e) => Math.round(e.getBoundingClientRect().height)),
+    dialog: Math.max(wider(d) ?? 0, ...[...d.querySelectorAll('*:not(.sr-only)')].map((e) => (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible' ? e.scrollWidth - e.clientWidth : 0))),
+    page: wider(document.scrollingElement),
+  }
+})()`
+
 const CLICK = (re) => `(() => { ${HELPERS}
   const d = document.querySelector('.ui-dialog'); const b = buttonNamed(d, ${re}); if (!b) return false; b.click(); return true })()`
 
@@ -382,6 +444,21 @@ function walkFaults(m) {
   if (m.dialog > 0) f.push(`the walk scrolls sideways by ${m.dialog} px`)
   if (m.page > 0) f.push(`the page scrolls sideways by ${m.page} px`)
   if (m.guideOpen) f.push('the walk opened over the guide')
+  return f
+}
+function figuresFaults(m) {
+  const f = []
+  if (!m.inside) f.push(`the band figures page is not inside the window (${m.box})`)
+  if (m.dialogs !== 1) f.push(`${m.dialogs} dialogs open, not the page alone`)
+  if (m.textSize !== 'larger') f.push(`measured at text size ${m.textSize}, not the largest`)
+  if (m.sentences !== 12) f.push(`${m.sentences} sentences, not 12`)
+  if (!m.focus) f.push('the keyboard is not on the page\'s box')
+  if (m.ticked !== false) f.push('the page\'s box is not unticked as it opens')
+  m.footAt.forEach((on, i) => { if (!on) f.push(`the box or Continue is not whole on screen at the ${['top', 'middle', 'end'][i]} of the scroll`) })
+  for (const h of m.heights) if (h < 24) f.push(`the box or Continue is ${h} px tall`)
+  for (const u of m.unread) f.push(`${u} cannot be read`)
+  if (m.dialog > 0) f.push(`the page scrolls sideways by ${m.dialog} px`)
+  if (m.page > 0) f.push(`the screen scrolls sideways by ${m.page} px`)
   return f
 }
 
@@ -592,6 +669,49 @@ async function localeRun(size, locale, { simple = false, hash = '#operate', cont
   }
 }
 
+// THE BAND FIGURES PAGE: a station already taking part, at the largest text size.
+const TAKES_PART = { takePart: true, showScores: false, consented: true }
+async function figuresRun(size, locale, { control = null, shot = null } = {}) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  try {
+    await call('Emulation.setDeviceMetricsOverride', metrics(size))
+    await call('Page.navigate', { url: `${origin}/probe-blank` })
+    await sleep(300)
+    await evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${JSON.stringify({
+      'tempo-theme': 'dark', 'probe.seen': '1', 'probe.level': 'experienced', 'probe.osn': JSON.stringify(TAKES_PART), 'nexus-text-size': 'larger', 'nexus.locale': locale,
+      'nexus.features.wizardSeen': '1', 'nexus.shell.welcomeSeen': '1', 'nexus.shell.movedSeen': '1', 'nexus.shell.lookSeen': '1', 'nexus.shell.zoomResetDone': '1', 'nexus-layout-offered': '1', 'nexus.shell.osnSeen': '1',
+    })})) localStorage.setItem(k, v); 1`)
+    await call('Page.navigate', { url: `${origin}/#operate` })
+    for (let i = 0; i < 80; i++) {
+      await sleep(200)
+      if (await evaluate(`!!document.querySelector('.ui-dialog.shell-welcome .shell-osn')`).catch(() => false)) break
+    }
+    await sleep(800)
+    if (shot) {
+      const { data } = await call('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(shot, `band-figures-page-${locale}-${size.w}x${size.h}-largest-text.png`), Buffer.from(data, 'base64'))
+    }
+    const m = await evaluate(FIGURES(control))
+    if (!m) return { error: 'the band figures page never opened' }
+    if (control) return m
+    const before = await evaluate('JSON.stringify(window.__probeOsn())')
+    await evaluate(OSN_TICK)
+    await evaluate(OSN_CONTINUE)
+    await sleep(600)
+    const [after, left] = await evaluate(`[JSON.stringify(window.__probeOsn()), document.querySelectorAll('.ui-dialog').length]`)
+    return { ...m, before, after, left }
+  } finally {
+    await browser.call('Target.closeTarget', { targetId })
+  }
+}
+
 let code = 0
 try {
   for (const size of SIZES) {
@@ -630,7 +750,7 @@ try {
     if (!r.osnAlone) red.push('the Open Spotting Network step did not open on its own after the walk')
     else red.push(...osnFaults(r.osnAlone, { alone: true }))
     if (r.osnBefore !== '[]') red.push(`something was saved for the step before its Continue: ${r.osnBefore}`)
-    if (r.osnSaved !== JSON.stringify([{ takePart: true, showScores: true, consented: true }])) red.push(`the step's Continue with the box ticked saved ${r.osnSaved}`)
+    if (r.osnSaved !== JSON.stringify([{ takePart: true, showScores: true, consented: true, figures: true }])) red.push(`the step's Continue with the box ticked saved ${r.osnSaved}`)
     if (r.osnAgain) red.push('the step led the welcome again after it was answered')
     if (!r.fold) red.push('Settings ▸ Appearance showed no fold note')
     else {
@@ -710,7 +830,42 @@ try {
       code = code || 1
     }
   }
-  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), unticked as it opens, the keyboard on its box, ticked and Continued saving both settings on with the consent and nothing before it, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
+  // THE BAND FIGURES PAGE at the largest text size: the floor in every language, then every other size in English.
+  const titles = new Set()
+  for (const [size, locale] of [...LOCALES.map((l) => [FLOOR, l]), ...SIZES.filter((s) => s !== FLOOR).map((s) => [s, 'en'])]) {
+    const tag = `${size.name} in ${locale}`
+    const shot = size === FLOOR && (locale === 'en' || locale === 'de') ? process.env.FIRSTRUN_SHOTS : null
+    const r = await figuresRun(size, locale, { shot }).catch((e) => ({ error: String(e) }))
+    console.log(`firstrun-probe: band figures ${tag}: ${JSON.stringify(r)}`)
+    if (r.error) {
+      console.error(`firstrun-probe: at ${tag} ${r.error}`)
+      code = 2
+      continue
+    }
+    if (size === FLOOR) titles.add(r.title)
+    const red = figuresFaults(r)
+    if (r.before !== '[]') red.push(`something was saved for the page before its Continue: ${r.before}`)
+    if (r.after !== JSON.stringify([{ ...TAKES_PART, figures: true }])) red.push(`the page's Continue with the box ticked saved ${r.after}`)
+    if (r.left) red.push(`${r.left} dialog(s) still open after the page's Continue`)
+    if (red.length) {
+      console.error(`firstrun-probe: RED at ${tag}, the band figures page — ${red.join('; ')}`)
+      code = code || 1
+    }
+  }
+  if (titles.size !== LOCALES.length) {
+    console.error(`firstrun-probe: RED the band figures page — ${titles.size} titles in ${LOCALES.length} languages`)
+    code = code || 1
+  }
+  for (const [control, word] of [['cut', 'cannot be read'], ['wide', 'sideways']]) {
+    const c = await figuresRun(FLOOR, 'en', { control })
+    const caught = c.error ? [] : figuresFaults(c).filter((s) => s.includes(word))
+    console.log(`firstrun-probe: CONTROL band figures ${control}: ${JSON.stringify(caught)}`)
+    if (!caught.length) {
+      console.error(`firstrun-probe: CONTROL FAILED — the band figures page's planted fault (${control}) was not seen; the check cannot fail`)
+      code = code || 1
+    }
+  }
+  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), unticked as it opens, the keyboard on its box, ticked and Continued saving both settings on with the consent and nothing before it, the band figures page alone at the largest text size with every line readable in every language and its box and Continue on screen, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

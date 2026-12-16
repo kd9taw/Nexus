@@ -22,7 +22,7 @@
 //     Continue with the box ticked is a yes. Left on that page any other way (Escape), the answer is no.
 //     Either way the rest of the welcome follows, at its top: Escape answers the step, not the
 //     welcome, so an upgrader still sees where things went. On its own the step is the whole dialog,
-//     and Escape closes it.
+//     and Escape closes it. THE BAND FIGURES PAGE (`osn: 'figures'`) is drawn and answered the same way.
 //   · THE KEYBOARD STARTS ON START OPERATING: Enter pressed without reading closes it and undoes nothing.
 //   · IT COVERS WHAT IS UNDER IT, Stop TX included: nothing is drawn through the dialog. Esc or Start
 //     operating closes it, and Stop TX is there again.
@@ -33,7 +33,7 @@ import { useFocusReturn } from '../focusReturn'
 import { t } from '../i18n'
 import type { View } from '../features/registry'
 import { MOVED_GROUPS, MOVED_ROWS, groupOfScreen, groupsInOrder } from './whatMovedRows'
-import { OsnJoinBox, OsnStepPage } from './OsnStep'
+import { OsnFiguresPage, OsnJoinBox, OsnStepPage } from './OsnStep'
 
 /** One thing that changed on this computer: its lines, and the buttons that answer it. */
 export interface WelcomeChange {
@@ -56,8 +56,9 @@ interface Props {
   onOpenGuide: () => void
   onOpenWalk?: () => void
   onOpenReport?: () => void
-  /** The Open Spotting Network step: its own page before the rest, the whole dialog, or none. */
-  osn?: 'first' | 'only' | null
+  /** The Open Spotting Network step: its own page before the rest, the whole dialog, or none. `figures`:
+   *  the band figures page, for an operator already taking part, as the whole dialog. */
+  osn?: 'first' | 'only' | 'figures' | null
   /** The step's answer: `true` only from its Continue with the box ticked. Called once, before any
    *  close the step's page makes. */
   onOsnAnswer?: (join: boolean) => void
@@ -141,8 +142,8 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
    *  step is all there is. */
   const answerOsn = (yes: boolean) => {
     onOsnAnswer?.(yes)
-    if (osn === 'only') onClose()
-    else setPastOsn(true)
+    if (osn === 'first') setPastOsn(true)
+    else onClose()
   }
   return (
     <Dialog
@@ -154,23 +155,24 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
         if (osnPage) answerOsn(false)
         else onClose()
       }}
-      title={osn === 'only' ? t('osn.step.title') : t('frame.welcome.title')}
-      description={osn === 'only' ? t('osn.step.what') : intro}
+      title={osn === 'figures' ? t('osn.step.figures.title') : osn === 'only' ? t('osn.step.title') : t('frame.welcome.title')}
+      description={osn === 'figures' ? t('osn.step.figures.what') : osn === 'only' ? t('osn.step.what') : intro}
       className="shell-welcome"
       onCloseAutoFocus={returnFocus}
     >
       {osnPage ? (
         <>
           <div className="shell-welcome-body" ref={body}>
-            <OsnStepPage titled={osn !== 'only'} />
+            {osn === 'figures' ? <OsnFiguresPage /> : <OsnStepPage titled={osn !== 'only'} />}
           </div>
           <div className="shell-welcome-foot">
             <div className="shell-welcome-foot-row">
-              <OsnJoinBox join={join} onJoin={setJoin} />
+              <OsnJoinBox join={join} onJoin={setJoin} label={osn === 'figures' ? t('osn.step.figures.join') : t('osn.step.join')} />
               <button type="button" className="wizard-go" onClick={() => answerOsn(join)}>
                 {t('osn.step.continue')}
               </button>
             </div>
+            {osn === 'figures' && <p className="shell-osn-unticked">{t('osn.step.figures.unticked')}</p>}
           </div>
         </>
       ) : (

@@ -21,6 +21,10 @@
 //   6. NO TAB SCROLLS FURTHER THAN IT DID before the Settings frame: each tab's scroll length in screens at the three
 //      sizes is held to probe/settings-baseline.json (recorded on the old one-section-per-row layout), 0.05 of a
 //      screen allowed for rounding. It also RECORDS today's lengths (`SETTINGS_PROBE_OUT`, JSON).
+//   7. NO OPEN SPOTTING NETWORK SWITCH WITHOUT WHAT IT SENDS. On the App tab, from the floor up, as it ships and in use,
+//      and in German and Russian: every point of what is sent is in one column, and every switch of the section is
+//      under the last of them in that same column, never at the head of the next one with the points left behind. Its
+//      control: the box that keeps them together, dissolved, must be seen at 1920×1080.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
@@ -29,7 +33,7 @@
 // exit: 0 the promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
 import { readFile, writeFile } from 'node:fs/promises'
 import { startApp, sleep } from './realapp.mjs'
-import { BELOW_FLOOR, FHD, FLOOR, UWQHD } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, MID, QHD, UWQHD } from './sizes.mjs'
 
 const SIZES = [FLOOR, FHD, UWQHD]
 const PIN = { 'nexus-ui-scale-mode': '100' }
@@ -45,7 +49,10 @@ const red = (msg) => { console.error(`settings-probe: RED ${msg}`); code = code 
 const never = (msg) => { console.error(`settings-probe: ${msg}`); code = 2 }
 
 const BASELINE = JSON.parse(await readFile(new URL('./settings-baseline.json', import.meta.url), 'utf8'))
-const app = await startApp('settings')
+// The station's Open Spotting Network settings as the page's storage says (`probe.osn`, JSON); else the stub's own.
+const app = await startApp('settings', {
+  stub: `export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'); return osn ? { ...settingsFixture, osn: JSON.parse(osn) } : settingsFixture }`,
+})
 const reg = await app.server.ssrLoadModule('/src/settings/registry.ts')
 const gear = await app.server.ssrLoadModule('/src/settings/gear.ts')
 const features = await app.server.ssrLoadModule('/src/features/registry.ts')
@@ -219,6 +226,47 @@ try {
     if (m.down > 1) red(`${locale}: the tab list scrolls ${m.down} px at 1366×768: a tab is out of sight`)
     await p.close()
   }
+
+  // ── 7. the Open Spotting Network's switches stay under what they send ─────────────────────────
+  {
+    const CONSENT = `(() => {
+      const section = document.getElementById('settings-open-spotting-network')
+      const points = [...(section?.querySelectorAll('.osn-consent li') ?? [])], switches = [...(section?.querySelectorAll('[role=switch]') ?? [])]
+      if (!points.length || !switches.length) return null
+      const box = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) } }
+      return { points: points.map(box), switches: switches.map((s) => ({ name: s.closest('label')?.textContent.trim() ?? '', ...box(s) })) }
+    })()`
+    const faults = (m) => {
+      const last = m.points[m.points.length - 1]
+      const out = []
+      if (m.points.some((q) => q.left !== last.left)) out.push('the points are split over two columns')
+      for (const s of m.switches) {
+        if (s.left < last.left - 40 || s.right > last.right + 1) out.push(`"${s.name}" is in another column than the points`)
+        else if (s.top < last.bottom) out.push(`"${s.name}" stands above the last point`)
+      }
+      return out
+    }
+    const IN_USE = { takePart: true, showScores: true, consented: true, figures: true }
+    const cases = [FLOOR, MID, FHD, QHD, UWQHD].flatMap((size) => [[size, 'en', null], [size, 'en', IN_USE]])
+    for (const locale of ['de', 'ru']) for (const size of [FLOOR, FHD]) cases.push([size, locale, IN_USE])
+    for (const [size, locale, osn] of cases) {
+      const where = `${size.name} in ${locale}, the network ${osn ? 'in use' : 'off'}`
+      const p = await openSettings(size, { 'nexus.locale': locale, ...(osn ? { 'probe.osn': JSON.stringify(osn) } : {}) })
+      if (!p) continue
+      await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'app')}].click(); 1`)
+      const m = await app.settle(p, CONSENT, 40, 300)
+      if (!m) { never(`${where}: the Open Spotting Network section never drew`); await p.close(); continue }
+      if (m.switches.length !== (osn ? 3 : 2)) red(`${where}: ${m.switches.length} switches in the section`)
+      const bad = faults(m)
+      if (bad.length) red(`${where}: ${bad.join('; ')}`)
+      if (size === FHD && locale === 'en' && !osn) {
+        await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.osn-choice{display:contents!important}'; document.head.appendChild(s); return 1 })()`)
+        await sleep(600)
+        if (!faults(await p.evaluate(CONSENT)).length) red('control: with the box that holds them dissolved, no switch was seen apart from the points, so none could be')
+      }
+      await p.close()
+    }
+  }
 } finally {
   await app.stop()
 }
@@ -226,5 +274,5 @@ try {
 if (Object.keys(record.conditional).length) console.log(`settings-probe: not drawn under the stub, by design: ${Object.entries(record.conditional).map(([k, v]) => `${k} (${v})`).join('; ')}`)
 for (const [size, tabs] of Object.entries(record.sizes)) console.log(`settings-probe: screens to scroll at ${size}: ${Object.entries(tabs).map(([t, n]) => `${t} ${n}`).join(' · ')}`)
 if (process.env.SETTINGS_PROBE_OUT) await writeFile(process.env.SETTINGS_PROBE_OUT, JSON.stringify(record, null, 2))
-console.log(code ? `settings-probe: exit ${code}` : 'settings-probe: every section and gear lands, nothing scrolls sideways, the tabs fit in nine languages')
+console.log(code ? `settings-probe: exit ${code}` : 'settings-probe: every section and gear lands, nothing scrolls sideways, the tabs fit in nine languages, and no Open Spotting Network switch stands apart from what it sends')
 process.exit(code)
