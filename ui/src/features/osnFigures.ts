@@ -218,6 +218,12 @@ export function noteOsnSettings(settings: Settings | null, contestSession: boole
   known = false
 })
 
+/** Whether this window's saved settings have the figures in use and nothing holding them back (no contest). */
+export const osnFiguresOn = (): boolean => known && held == null
+
+/** The station's notices numbered after `after`: the one read the notices' pop-ups make (features/osnNotices). */
+export const readOsnNotices = (after: number): Promise<OsnNotice[]> => source.notices(after)
+
 /** What the saved settings in this window hold against the figures now (null: nothing). */
 export function useOsnSettingsGate(): OsnGate | null {
   return useSyncExternalStore(
