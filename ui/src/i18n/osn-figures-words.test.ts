@@ -7,6 +7,8 @@
 // Two of the messages (`osn.step.scores.figures`, `osn.consent.stop.settings.figures`) took the place of
 // wording that did not name the figures; the last describe holds that the old wording is gone.
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { EN } from './en'
 import { DE } from './de'
 import { ES } from './es'
@@ -297,5 +299,42 @@ describe('the wording from before the figures is gone', () => {
       expect(text(cat, `${key}.figures`), key).not.toBe('')
       expect(key in cat, key).toBe(false)
     }
+  })
+})
+
+describe('the guide says what the band figures send, in the approved words', () => {
+  // The FAQ answers "what does it send?", the settings reference describes the section, and the wiki FAQ is
+  // generated from the FAQ. Each carries the consent sentence itself, so the pages cannot drift from it.
+  const page = (rel: string) => readFileSync(fileURLToPath(new URL(`../../../${rel}`, import.meta.url)), 'utf8')
+  const flat = (s: string) => s.replace(/\s+/g, ' ')
+  const section = (md: string, heading: string) => {
+    const from = md.indexOf(heading)
+    const next = md.slice(from + heading.length).search(/\n#{2,3} /)
+    return flat(next < 0 ? md.slice(from) : md.slice(from, from + heading.length + next))
+  }
+  const FAQ = '### What is the Open Spotting Network, and what does it send?'
+  const PAGES: Record<string, string> = {
+    'docs/guide/faq.md': section(page('docs/guide/faq.md'), FAQ),
+    'docs/launch/wiki/FAQ.md': section(page('docs/launch/wiki/FAQ.md'), FAQ),
+    'docs/guide/settings-reference.md': section(page('docs/guide/settings-reference.md'), '### Open Spotting Network'),
+  }
+  const IN_EVERY = ['osn.consent.figures', 'osn.step.figures.logbook', 'osn.step.figures.contest']
+  it('control: the check reads each page, finding a sentence it already had', () => {
+    for (const [name, text] of Object.entries(PAGES)) expect(text, name).toContain('Cloudflare, which hosts the server')
+  })
+  it.each(Object.keys(PAGES))('%s carries the consent sentences for the figures', (name) => {
+    for (const key of IN_EVERY) expect(PAGES[name], key).toContain(text(EN, key))
+  })
+  it.each(['docs/guide/faq.md', 'docs/launch/wiki/FAQ.md'])('%s says where to stop them', (name) => {
+    expect(PAGES[name]).toContain(text(EN, 'osn.step.figures.unticked').replace(/^[^.]*\. /, ''))
+  })
+  it('the settings reference describes the button and the notices switch as Settings does', () => {
+    const ref = PAGES['docs/guide/settings-reference.md']
+    for (const key of ['osn.settings.figures.use', 'osn.settings.figures.stop', 'osn.settings.notices.label'])
+      expect(ref, key).toContain(`**${text(EN, key)}**`)
+    for (const key of ['osn.settings.figures.hint', 'osn.settings.notices.hint']) expect(ref, key).toContain(text(EN, key))
+  })
+  it.each(Object.keys(PAGES))('%s mentions no records of clicks or of band changes', (name) => {
+    expect(PAGES[name]).not.toMatch(/\bclick|band[- ]change/i)
   })
 })
