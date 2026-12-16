@@ -496,8 +496,8 @@ fn ptt_line(s: &Scene) -> Option<String> {
 
 /// ⭐ A SPLIT THE RADIO LOOP GAVE UP ON, THOUGH IT WENT OUT: OmniRig answered no after sending it (its
 /// call ran past the budget), or answered past the loop's 2.5 s. The screen shows simplex and the radio
-/// may transmit on VFO B. Nothing is keyed, and the PTT line says it is the split, never "check your PTT
-/// method". Split off ends it.
+/// may transmit on VFO B. Nothing is keyed, by PTT or by a tune, and the PTT line says it is the split,
+/// never "check your PTT method". Split off ends it.
 #[test]
 fn a_split_the_loop_gave_up_on_keys_nothing_and_says_it_is_the_split() {
     for case in [
@@ -539,6 +539,25 @@ fn a_split_the_loop_gave_up_on_keys_nothing_and_says_it_is_the_split() {
             "{case}: {line:?}"
         );
         ptt(&mut s, false);
+        run(&mut s, 100);
+        // A tune carrier, through the loop's other key path: the same refusal and the same line.
+        assert_eq!(
+            ptt_line(&s),
+            None,
+            "{case}: the PTT line goes with the press"
+        );
+        s.engine.lock().unwrap().set_tune(true);
+        run(&mut s, 300);
+        assert!(
+            s.mock.keyed_on.lock().unwrap().is_empty(),
+            "{case}: tune keyed"
+        );
+        let line = ptt_line(&s).unwrap_or_default();
+        assert!(
+            line.contains("OmniRig did not take the split transmit frequency"),
+            "{case}: tune: {line:?}"
+        );
+        s.engine.lock().unwrap().set_tune(false);
         run(&mut s, 100);
         ask(&s, None);
         run(&mut s, 500);
