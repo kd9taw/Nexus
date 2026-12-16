@@ -51,7 +51,11 @@ const MAX_EXT: usize = 16;
 const REFUSED: &[char] = &['<', '>', ':', '"', '|', '?', '*'];
 
 /// File types that can run a program when opened, lower case: programs and scripts, shortcuts,
-/// installers, disk images, and documents that carry macros.
+/// installers, disk images, and documents that carry macros. Web pages and pictures (`htm`,
+/// `html`, `xht`, `svg`) are not among them: they open in a web browser, whose script cannot start
+/// a program on the computer, and mail carries them routinely, so a warning on every one would
+/// teach the operator to pass the warning by. `hta`, which runs with the operator's rights,
+/// is.
 const PROGRAM_TYPES: &[&str] = &[
     // Windows programs, scripts and settings files.
     "exe",
@@ -66,6 +70,8 @@ const PROGRAM_TYPES: &[&str] = &[
     "inf",
     "ps1",
     "psm1",
+    "ps1xml",
+    "psd1",
     "vb",
     "vbs",
     "vbe",
@@ -89,6 +95,7 @@ const PROGRAM_TYPES: &[&str] = &[
     "library-ms",
     "search-ms",
     "settingcontent-ms",
+    "website",
     // Windows installers.
     "msi",
     "msp",
@@ -98,6 +105,10 @@ const PROGRAM_TYPES: &[&str] = &[
     "appx",
     "appxbundle",
     "appinstaller",
+    // Windows one-click installs, which install and run in one step.
+    "application",
+    "xbap",
+    "vsto",
     // macOS and Linux.
     "sh",
     "bash",
@@ -131,7 +142,15 @@ const PROGRAM_TYPES: &[&str] = &[
     "vhd",
     "vhdx",
     "dmg",
-    // Office documents with macros.
+    // Office documents that can carry macros: the older formats all can, the newer ones only as
+    // their `m` types.
+    "doc",
+    "dot",
+    "xls",
+    "xlt",
+    "ppt",
+    "pot",
+    "pps",
     "docm",
     "dotm",
     "xlsm",
@@ -143,6 +162,11 @@ const PROGRAM_TYPES: &[&str] = &[
     "ppsm",
     "ppam",
     "sldm",
+    // Access databases, which run their code when opened.
+    "mde",
+    "accde",
+    "ade",
+    "adp",
 ];
 
 /// Whether a file of this name can run a program when opened, by its type.
@@ -575,10 +599,13 @@ mod tests {
         );
         for ext in [
             "com", "BAT", "cmd", "msi", "ps1", "sh", "jar", "vbs", "scr", "lnk", "url", "desktop",
-            "scf", "inf", "msix", "chm", "iso", "docm", "xlsm", "pptm", "dmg",
+            "scf", "inf", "msix", "chm", "iso", "docm", "xlsm", "pptm", "dmg", "xbap", "vsto",
+            "doc", "dot", "xls", "xlt", "ppt", "pot", "pps", "mde", "accde", "ade", "adp",
+            "ps1xml", "psd1", "website",
         ] {
             assert!(judged(&format!("a.{ext}")).1, "{ext}");
         }
+        assert!(judged("a.application").1, "application");
         for plain in [
             "a.txt",
             "b.jpg",
@@ -589,6 +616,9 @@ mod tests {
             "form.xml",
             "d.docx",
             "e.xlsx",
+            "f.html",
+            "g.htm",
+            "h.svg",
         ] {
             assert!(!judged(plain).1, "{plain}");
         }
