@@ -661,6 +661,73 @@ fn a_restart_does_not_repeat_a_notice() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// ---- a station's story ----
+
+/// One station from the first launch on, against a stand-in that answers, refuses, talks rubbish and
+/// then goes away, with a box read every 10 seconds throughout: what is asked, and what the box is
+/// told (which the boxes draw as their words: `off`, `notInUse` and `paused` their one line each,
+/// `none` "No current figures.", `aged` the figures with their age).
+#[test]
+fn a_stations_story_asks_only_under_its_yes_and_tells_the_box_why() {
+    let at = |as_of: u64| {
+        let mut reply = fixture("bands");
+        reply["asOf"] = json!(as_of);
+        reply["nextAsOf"] = json!(as_of + 900);
+        ok(&reply)
+    };
+    let (url, seen) = server(vec![
+        at(T),
+        at(T + 900),
+        at(T + 3600),
+        http(429, "retry-after: 600\r\n", b""),
+        http(200, "content-type: application/json\r\n", b"{not json"),
+    ]);
+    let (figures, http) = (rules(), Http::new());
+    let engine = engine(|s| s.osn = OsnSettings::default());
+    let set = |change: &dyn Fn(&mut Settings)| {
+        let mut s = engine.lock().unwrap().settings().clone();
+        change(&mut s);
+        *engine.lock().unwrap() = Engine::with_settings(s);
+    };
+    let step = |from: u64, to: u64| {
+        for at in (from..to).step_by(10) {
+            lock(&figures).read(Route::Bands, None, at);
+            wake(&figures, &http, &url, &engine, &no_file(), || at);
+        }
+        let view = lock(&figures).read(Route::Bands, None, to);
+        (view.gate, view.phase, lines(&seen).len())
+    };
+    use Phase::{Aged, Current, None as Nothing};
+    assert_eq!(step(T, T + 100), (Gate::Off, Nothing, 0), "a new operator who said no");
+    // The welcome's step, continued with its box ticked.
+    set(&|s| {
+        (s.osn.take_part, s.osn.show_scores) = (true, true);
+        (s.osn.consented, s.osn.figures) = (true, true);
+    });
+    assert_eq!(step(T + 100, T + 200), (Gate::On, Current, 1), "...and yes");
+    set(&|s| s.fd_active = true);
+    assert_eq!(step(T + 200, T + 1200), (Gate::Paused, Nothing, 1), "a contest");
+    set(&|s| s.fd_active = false);
+    assert_eq!(step(T + 1200, T + 1300), (Gate::On, Current, 2), "its end");
+    set(&|s| s.osn.figures = false);
+    assert_eq!(step(T + 1300, T + 4000), (Gate::NotInUse, Nothing, 2), "Stop");
+    set(&|s| s.osn.figures = true);
+    assert_eq!(step(T + 4000, T + 4100), (Gate::On, Current, 3), "Use again");
+    assert_eq!(step(T + 4100, T + 4700), (Gate::On, Aged, 4), "a 429");
+    assert_eq!(step(T + 4700, T + 5300), (Gate::On, Aged, 5), "rubbish");
+    assert_eq!(step(T + 5300, T + 6500), (Gate::On, Nothing, 5), "the server down");
+    set(&|s| (s.osn.take_part, s.osn.show_scores) = (false, false));
+    assert_eq!(step(T + 6500, T + 8000), (Gate::Off, Nothing, 5), "both switches off");
+    // A backup from before the consent screen, both switches on: the network again, the figures not.
+    let mut backup = serde_json::to_value(station()).unwrap();
+    backup["osn"] = json!({"takePart": true, "showScores": true});
+    let text = json!({"kind": "nexus-settings-backup", "schema": 1, "settings": backup});
+    let text = text.to_string();
+    crate::restore_settings_bundle(&engine, text, Default::default, |_| true, |_| Ok(false))
+        .expect("restored");
+    assert_eq!(step(T + 8000, T + 9000), (Gate::NotInUse, Nothing, 5), "an old backup");
+}
+
 // ---- the commands ----
 
 /// The five commands through Tauri's own IPC, by the names and arguments the screens use. Where no
