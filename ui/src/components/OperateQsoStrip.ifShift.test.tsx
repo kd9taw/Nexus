@@ -14,7 +14,7 @@ afterEach(cleanup)
 
 const qso = { running: false, state: 'Idle', dxcall: null, txNow: null } as unknown as QsoStatus
 
-function strip(radio: Partial<RadioStatus>) {
+function strip(radio: Partial<RadioStatus>, extra: Partial<Parameters<typeof OperateQsoStrip>[0]> = {}) {
   return render(
     <OperateQsoStrip
       qso={qso}
@@ -39,6 +39,7 @@ function strip(radio: Partial<RadioStatus>) {
       onSetTune={vi.fn()}
       onHaltTx={vi.fn()}
       onSetHoldTxFreq={vi.fn()}
+      {...extra}
     />,
   )
 }
@@ -62,5 +63,24 @@ describe('FT8 says when the radio has an IF shift on', () => {
       expect(screen.queryByText(/IF shift/), JSON.stringify(radio)).toBeNull()
       cleanup()
     }
+  })
+})
+
+// The shift note is the LAST entry on the note line: a quiet info note that shows only when nothing else is up. A shift
+// left on from Phone can stay for days, and through a contest weekend it must never push the contest chip (a control)
+// or the contest's no-credit caution behind "+N".
+describe('the IF shift note never outranks the contest', () => {
+  const top = () => document.querySelector('[data-note]')?.getAttribute('data-note')
+
+  it('the contest chip stays on the strip with a shift on', () => {
+    strip({ ifShiftHz: 600 }, { contestChip: <button type="button">CONTEST CHIP</button> })
+    expect(top()).toBe('contest')
+    expect(screen.getByRole('button', { name: 'CONTEST CHIP' })).toBeTruthy()
+  })
+
+  it("the contest's no-credit caution stays on top with a shift on", () => {
+    strip({ ifShiftHz: -300 }, { noCredit: { words: 'FT8 · no credit', title: 'FT8 earns no credit' } })
+    expect(top()).toBe('nocredit')
+    expect(screen.getByRole('status', { name: 'FT8 · no credit' })).toBeTruthy()
   })
 })

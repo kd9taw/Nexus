@@ -891,8 +891,8 @@ export function OperateQsoStrip({
   const catOff = radio && !radio.txEnabled ? catSaysTxOff(radio.catDetail) : null
 
   // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · TX refusal · watchdog stop ·
-  // tune note · CAT says TX is off · rig-mode mismatch · narrow filter · IF shift · SuperFox / Hound · contest advisories ·
-  // contest chip.
+  // tune note · CAT says TX is off · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
+  // contest chip · IF shift.
   const notes: StripNote[] = []
   for (const a of alarms ?? []) notes.push({ key: `alarm-${a.id}`, level: 'alarm', text: alarmWords(a), alarmId: a.id })
   for (const i of critical) {
@@ -926,14 +926,6 @@ export function OperateQsoStrip({
       title: t('operate.strip.narrowFilter.title', { hz: filterHz }),
     })
   }
-  if (ifShiftHz !== 0) {
-    notes.push({
-      key: 'ifshift',
-      level: 'info',
-      text: t('operate.strip.ifShift.label', { hz: ifShiftText }),
-      title: t('operate.strip.ifShift.title', { hz: ifShiftText }),
-    })
-  }
   // SuperFox, said BEFORE the call: the DXpedition calendar knows which operations announced it, and this build has
   // no SuperFox decoder, so the Fox never appears in the decode list and Hound cannot help. Only while such an
   // operation is on the air: a standing notice is noise, not a warning.
@@ -963,6 +955,16 @@ export function OperateQsoStrip({
     })
   }
   if (contestChip) notes.push({ key: 'contest', level: 'info', text: '', node: contestChip })
+  // Last of all: a shift left on from Phone can stay for days, so it shows only when nothing else is up and never puts
+  // the contest chip or the no-credit caution behind "+N".
+  if (ifShiftHz !== 0) {
+    notes.push({
+      key: 'ifshift',
+      level: 'info',
+      text: t('operate.strip.ifShift.label', { hz: ifShiftText }),
+      title: t('operate.strip.ifShift.title', { hz: ifShiftText }),
+    })
+  }
 
   const periodFaces = [t('operate.strip.period.auto.first'), t('operate.strip.period.auto.second'), t('operate.strip.period.first'), t('operate.strip.period.second')]
   const periodShown = radio?.txCycleAuto ? (radio.txEven ? 0 : 1) : radio?.txEven ? 2 : 3
