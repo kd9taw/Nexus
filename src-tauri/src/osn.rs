@@ -118,6 +118,11 @@ impl Poster for Http {
         let resp = self
             .client()?
             .post(url)
+            // The client's own timeout starts again at every read of the reply, so a server that
+            // sends a byte every few seconds would hold the request without end. Set on the
+            // request, the same limit is one deadline from connecting to the last byte; a read
+            // still waiting then ends at it.
+            .timeout(Duration::from_secs(REQUEST_TIMEOUT_S))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body.to_string())
             .send()
@@ -602,6 +607,59 @@ mod tests {
         assert!(
             took >= Duration::from_secs(REQUEST_TIMEOUT_S - 1)
                 && took < Duration::from_secs(REQUEST_TIMEOUT_S + 5),
+            "{took:?}"
+        );
+        assert!(lock(&osn)
+            .status_line()
+            .starts_with("Could not reach the server"));
+    }
+
+    /// A server that answers at once and then sends its reply one byte every 12 s: each byte
+    /// comes well inside the limit, so only a limit on the whole request ends it. It ends at the
+    /// limit, not at the server's pace and not a read's own wait after it, and while it trickles
+    /// the client's lock is free.
+    #[test]
+    fn a_reply_sent_a_byte_at_a_time_ends_at_the_whole_request_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let _trickle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 2 {
+                line.clear();
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 X\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n"
+            );
+            for _ in 0..6 {
+                if stream.write_all(b" ").and_then(|_| stream.flush()).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_secs(12));
+            }
+        });
+        let osn = Arc::new(client(false, true));
+        let worker = {
+            let osn = osn.clone();
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                score_pass(&osn, &Http::new(), &url, || 1000);
+                started.elapsed()
+            })
+        };
+        std::thread::sleep(Duration::from_secs(5));
+        let hook = Instant::now();
+        lock(&osn).on_decoded(1001, "CQ JA1XYZ PM95", -12, "20m", "FT8");
+        assert!(
+            hook.elapsed() < Duration::from_millis(100),
+            "the hook did not wait"
+        );
+        let took = worker.join().unwrap();
+        assert!(
+            took >= Duration::from_secs(REQUEST_TIMEOUT_S - 1)
+                && took < Duration::from_secs(REQUEST_TIMEOUT_S + 2),
             "{took:?}"
         );
         assert!(lock(&osn)
