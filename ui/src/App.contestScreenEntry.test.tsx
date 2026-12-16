@@ -526,8 +526,11 @@ describe('the entry transmits nothing, and Esc is still the stop', () => {
       fireEvent.keyUp(call, { key: `F${n}`, code: `F${n}` })
     }
     await settle()
-    // Nothing but the app's own polls (its reads) reached the bridge: no verb of any kind.
-    expect(bridgeCalls.slice(from).map((c) => c.cmd).filter((c) => !c.startsWith('get_'))).toEqual([])
+    // Nothing but the app's own reads reached the bridge: no verb of any kind. Two reads have names
+    // without `get_`: the satellite track's two-second poll, and the log's lookup of the call typed above.
+    const reads = ['sat_track_status', 'contest_logged_qth']
+    const sent = bridgeCalls.slice(from).map((c) => c.cmd)
+    expect(sent.filter((c) => !c.startsWith('get_') && !reads.includes(c))).toEqual([])
   })
 
   it('the webview’s own F-keys are held there too, so F5 cannot reload the window mid-contact; Alt, Ctrl and Cmd are the system’s', async () => {
