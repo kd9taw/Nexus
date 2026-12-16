@@ -76,8 +76,14 @@ const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
 /// every subsequent call, so a wedged server can never hang the radio loop.
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// How long after split on OmniRig's polled copy of the radio may still read split off: its
-/// slowest poll (2 s) and the radio's answer to it, with room to spare.
+/// How long after split on a split off is refused while OmniRig's polled copy of the radio still
+/// reads split off: a poll and the radio's answer to it, with room to spare.
+///
+/// ⛔ A TIME BOUND, NOT A READING. OmniRig gives no way to see that it dropped a write, so from
+/// here on a split off is sent and OmniRig's answer believed. A poll still behind by then (a long
+/// poll interval set in OmniRig, or a radio that dropped out and came back) drops the split off
+/// unseen, it is answered as done, and the radio is left in split for the next key. That limit is
+/// accepted and stated in the release note; a longer bound would narrow it, never close it.
 const SPLIT_POLL_SETTLE: Duration = Duration::from_secs(5);
 
 /// OmniRig's `RigParamX` bit values, verbatim from `OmniRig_TLB.pas`. They are a BITMASK,
@@ -974,8 +980,10 @@ impl RigBackend for OmniBackend {
     ///
     /// ⛔ SO IS A SPLIT OFF OMNIRIG DROPS. It skips a split write equal to the split it last POLLED
     /// and reports success (`TCustomRig.SetSplit`, `CustRig.pas`), so split off right behind split
-    /// on, before a poll has read the on, never reaches the radio. It is answered as refused, and
-    /// the radio loop sends it again. A rig file that cannot read split drops nothing.
+    /// on, before a poll has read the on, never reaches the radio. Within [`SPLIT_POLL_SETTLE`] of
+    /// the split on it is answered as refused, and the radio loop sends it again. After that it is
+    /// sent and OmniRig's answer believed, so a poll still behind then drops it unseen (the limit
+    /// that constant names). A rig file that cannot read split drops nothing.
     fn try_set_split(&self, on: bool, _tx_vfo: &str) -> Option<Result<(), SetFault>> {
         if let Err(fault) = self.write_gate() {
             return Some(Err(fault));
@@ -1578,9 +1586,10 @@ pub(crate) mod tests {
     /// The core verbs, end to end through the SHARED rigctld encoder — no second protocol
     /// implementation exists here, and this is what proves it.
     /// ⛔ A SPLIT OFF OMNIRIG DROPS IS NOT ANSWERED AS DONE. OmniRig skips a split write equal to
-    /// what it last polled, so split off right behind split on reaches no radio: refused, until a
-    /// poll has read the split. Taken at once where nothing is dropped: a rig file that cannot
-    /// read split, and a split on long enough ago that the poll's "off" is the radio's.
+    /// what it last polled, so split off right behind split on reaches no radio: refused, within
+    /// `SPLIT_POLL_SETTLE`, until a poll has read the split. Taken at once where nothing is
+    /// dropped: a rig file that cannot read split, and a split on long enough ago that the poll's
+    /// "off" is taken as the radio's.
     #[test]
     fn a_split_off_omnirig_would_drop_is_refused_until_it_has_read_the_split() {
         let files = [None, Some(param::PM_FREQA), Some(param::PM_SPLITON)];
