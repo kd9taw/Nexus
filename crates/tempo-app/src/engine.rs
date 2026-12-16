@@ -4420,6 +4420,17 @@ pub fn press_station_stop_tx() {
     }
 }
 
+/// What a filter width was asked for: the radio, the section and the mode Nexus commands there.
+/// A width still waiting when any of them has changed is dropped
+/// ([`Engine::drop_stale_passband_request`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassbandContext {
+    pub radio: u32,
+    pub section: crate::settings::OperatingMode,
+    /// The mode word ([`Engine::rig_mode_effective`]).
+    pub mode: String,
+}
+
 pub struct Engine {
     pub app: AppState,
     settings: Settings,
@@ -5830,8 +5841,9 @@ pub struct Engine {
     /// The last dial (MHz) the radio REFUSED, for the UI to explain itself. Set by the radio loop
     /// when it gives up on an out-of-range frequency; cleared by any accepted QSY.
     rig_refused_dial_mhz: Option<f64>,
-    /// Pending RX filter-width set (Hz) from the UI; the loop drains + applies it via set_mode.
-    pending_passband: Option<u32>,
+    /// Pending RX filter-width set (Hz) from the UI, with what it was asked for; the loop drains +
+    /// applies it via set_mode.
+    pending_passband: Option<(u32, PassbandContext)>,
     /// Pending native-scope control one-shots from the UI (native Icom CI-V only): span in Hz
     /// (± half-width), reference level in tenths of a dB, and center(false)/fixed(true) mode. The
     /// radio loop drains each and calls the CivDaemon while not keyed.
@@ -16565,13 +16577,53 @@ impl Engine {
     /// (rather than all reading the same stale value), and the loop's next read reconciles it.
     pub fn request_filter_width(&mut self, hz: u32) {
         self.remote_actuation.revoke();
-        self.pending_passband = Some(hz);
+        self.pending_passband = Some((hz, self.passband_context()));
         self.rig_passband = Some(hz);
+    }
+
+    /// The radio, section and mode a filter width asked for now is meant for.
+    pub fn passband_context(&self) -> PassbandContext {
+        PassbandContext {
+            radio: self.settings.active_radio,
+            section: self.settings.operating_mode,
+            mode: self.rig_mode_effective(),
+        }
+    }
+
+    /// ⛔ A WAITING FILTER WIDTH DOES NOT OUTLIVE THE MODE IT WAS ASKED IN. The radio sets a width
+    /// in the mode it is in when the write arrives, so one asked for on Phone and still waiting
+    /// when FT8 was picked narrowed the filter FT8 decodes through, and nothing put it back.
+    /// Dropped, not kept: going back does not send it late. The radio loop asks this every tick,
+    /// and [`Self::take_passband_request`] asks it again.
+    pub fn drop_stale_passband_request(&mut self) {
+        let now = self.passband_context();
+        if let Some((hz, asked)) = self.pending_passband.take_if(|(_, asked)| *asked != now) {
+            self.rig_passband = None; // it was the width asked for, not one the radio has
+            tempo_core::applog::info(
+                "cat",
+                &format!(
+                    "a {hz} Hz filter width asked for in {:?} ({}) was not sent: the radio or its \
+                     mode changed first",
+                    asked.section, asked.mode
+                ),
+            );
+        }
     }
 
     /// Drain a pending filter-width request for the radio loop.
     pub fn take_passband_request(&mut self) -> Option<u32> {
-        self.pending_passband.take()
+        self.drop_stale_passband_request();
+        self.pending_passband.take().map(|(hz, _)| hz)
+    }
+
+    /// Put back a width the radio did not answer, for the loop's next try: still meant for what it
+    /// was `asked` for, which may have changed during the write, and never over a newer one.
+    pub fn requeue_filter_width(&mut self, hz: u32, asked: &PassbandContext) {
+        self.remote_actuation.revoke();
+        if self.pending_passband.is_none() {
+            self.pending_passband = Some((hz, asked.clone()));
+            self.rig_passband = Some(hz);
+        }
     }
 
     /// Is a filter width waiting for the radio loop? Asked without draining, so the loop can

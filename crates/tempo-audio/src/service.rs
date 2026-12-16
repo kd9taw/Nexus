@@ -11742,6 +11742,7 @@ impl RadioLoop {
             // a rig that had not been transmitting when it was asked. See
             // `RadioLoop::operator_keyed`.
             let remote_want_radio;
+            let width_context;
             let (
                 want,
                 dial,
@@ -11759,6 +11760,13 @@ impl RadioLoop {
                     eng.forget_link_refusals();
                 }
                 remote_want_radio = eng.settings().active_radio;
+                // A filter width still waiting when its radio, section or mode changed goes here,
+                // ahead of the retune below, and its tries with it.
+                eng.drop_stale_passband_request();
+                if !eng.passband_request_pending() {
+                    self.width_unanswered = None;
+                }
+                width_context = eng.passband_context();
                 // ⚠️ W0: the engine flipped `active_radio` after this tick's handoff read it, so
                 // this read belongs to a radio the handoff has not handed over (see
                 // `switch_unhanded`). Decided from THIS read, the one `want` comes from. A
@@ -14463,7 +14471,15 @@ impl RadioLoop {
                             // This whole block is receive-time work (see the guard above it), so
                             // no width is ever written to a keyed radio.
                             if let Some(ref mode) = m {
-                                let width_req = engine_lock(engine).take_passband_request();
+                                // Only a width asked for in what THIS tick commanded: a section
+                                // picked since is not on the radio yet, so its width waits for the
+                                // tick that puts it there.
+                                let width_req = {
+                                    let mut eng = engine_lock(engine);
+                                    (eng.passband_context() == width_context)
+                                        .then(|| eng.take_passband_request())
+                                        .flatten()
+                                };
                                 match (width_req, native) {
                                     (None, _) => {}
                                     // The native daemon: `1A 03` on Main, clamped to the radio's
@@ -14488,9 +14504,8 @@ impl RadioLoop {
                                                 self.width_unanswered = None;
                                                 engine_lock(engine).observe_rig_passband(Some(w))
                                             }
-                                            Err(Refusal::NoAnswer) if !spent => {
-                                                engine_lock(engine).request_filter_width(hz)
-                                            }
+                                            Err(Refusal::NoAnswer) if !spent => engine_lock(engine)
+                                                .requeue_filter_width(hz, &width_context),
                                             // A REFUSAL IS FINAL — FM, DATA, an NG — and so is a
                                             // silence past its tries. Re-queued, it would be re-sent
                                             // every cycle forever. Drop it, say why in the log (a
@@ -14536,6 +14551,25 @@ impl RadioLoop {
                                             }
                                         }
                                     }
+                                    // ⛔ NOR HERE, for a width asked for outside DATA: the mode it
+                                    // was asked in has not reached the radio (FT8 to Phone, the
+                                    // `M USB` unanswered), so it would land on FT8's filter. One
+                                    // asked for IN a DATA mode (the CW screen's BW with the
+                                    // soundcard keyer) is meant for it and goes out.
+                                    (Some(hz), None)
+                                        if mode_is_data(&self.last_mode)
+                                            && !mode_is_data(&width_context.mode) =>
+                                    {
+                                        self.width_unanswered = None;
+                                        tempo_core::applog::info(
+                                            "cat",
+                                            &format!(
+                                                "a {hz} Hz filter width was not set: the radio is \
+                                                 still in {}",
+                                                self.last_mode
+                                            ),
+                                        );
+                                    }
                                     (Some(hz), None) => match rig.set_passband(mode, hz) {
                                         Ok(()) => {
                                             self.width_unanswered = None;
@@ -14577,7 +14611,8 @@ impl RadioLoop {
                                                     .set_cat_status(self.cat_ok, note);
                                             } else {
                                                 let mut eng = engine_lock(engine);
-                                                eng.request_filter_width(hz); // a hiccup: re-queue for the next cycle
+                                                // a hiccup: re-queue for the next cycle
+                                                eng.requeue_filter_width(hz, &width_context);
                                             }
                                         }
                                     },

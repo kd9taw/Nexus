@@ -1307,7 +1307,7 @@ mod tests {
     fn selection_leaves_pending_local_hardware_commands_with_the_original_radio() {
         let pending: [fn(&mut Engine); 7] = [
             |e| e.pending_func[0] = Some(true),
-            |e| e.pending_passband = Some(1800),
+            |e| e.pending_passband = Some((1800, e.passband_context())),
             |e| e.pending_atu_tune = Some(1),
             |e| e.pending_scope_span = Some(25000),
             |e| e.pending_yaesu_scope_mode = Some(1),
