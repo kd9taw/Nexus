@@ -1797,8 +1797,8 @@ function App() {
   // The band figures' boxes in this window follow the saved settings at once (features/osnFigures).
   const contestSessionNow = snap?.mode === 'fieldDay'
   useEffect(() => noteOsnSettings(settings, contestSessionNow), [settings, contestSessionNow])
-  // Their opening and closing notices pop up here, quietly, skipping a band the opening alert above already has
-  // (features/osnNotices). The station's list is read only while the notices are wanted.
+  // Their opening and closing notices pop up here, quietly; an opening notice is skipped for a band the opening
+  // alert above already has, a closing one never is (features/osnNotices). The station's list is read only while the notices are wanted.
   const propRef = useRef(prop)
   propRef.current = prop
   useEffect(

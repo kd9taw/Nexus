@@ -7,8 +7,10 @@
 //     computer driving a station, whose own list is always empty. The station alone asks the network.
 //   · A POP-UP IS QUIET: an info toast for 12 s, no beep, not prominent. It is an alert, so it follows the app's
 //     pop-up setting (toast.ts `popsUpWhenOff`), and the box's own "Pop-up notices" turns it off alone.
-//   · NO DUPLICATE OF NEXUS'S OWN OPENING ALERT. A notice for a band the opening detector has open now, or
-//     alerted within its cooldown, gives no pop-up. The detector is untouched.
+//   · NO DUPLICATE OF NEXUS'S OWN OPENING ALERT. An OPENING notice for a band the opening detector has open now,
+//     or alerted within its cooldown, gives no pop-up. A CLOSING notice has no such twin, and the detector having
+//     its band open is exactly when it matters, so it always pops up (both pop-up switches still apply). The
+//     detector is untouched.
 //   · NOTHING OLD POPS UP. The first read of a run only notes where the station's list stands, so turning the
 //     notices on, or opening the window, never replays what was already given.
 //   · A notice is text: nothing here reaches tuning, transmit or the call queue.
@@ -44,7 +46,8 @@ export function openingDetectorHas(
 export interface OsnNoticeWatch {
   /** Whether the notices are wanted now (`osnNoticesWanted` over the window's latest settings). */
   wanted(): boolean
-  /** Whether Nexus's own opening detector has this band open now or alerted it within its cooldown. */
+  /** Whether Nexus's own opening detector has this band open now or alerted it within its cooldown (asked for
+   *  opening notices only). */
   detectorHas(band: string): boolean
 }
 
@@ -66,7 +69,7 @@ export function watchOsnNotices(watch: OsnNoticeWatch, everyMs = EVERY_MS): () =
         const first = after == null
         for (const n of notices) {
           after = Math.max(after ?? 0, n.id)
-          if (first || !osnPopupsOn() || watch.detectorHas(n.band)) continue
+          if (first || !osnPopupsOn() || (n.kind === 'opening' && watch.detectorHas(n.band))) continue
           pushToast(noticeWords(n), 'info', NOTICE_POPUP_MS, { alert: true })
         }
         after ??= 0
