@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 //
-// THE TRIAL'S BAND-CHANGE RECORD, from the three lists in the main window (the map is a torn-off
-// window's: DetachedPanel.osnBandClick.test.tsx). A Work from the Needed board, the Spots list or
-// the Pounce banner fires `osnBandClick` once, naming that list and the rule that put the station
-// there, in the mode the station is worked in. Mounts the REAL App (the App.neededHunt.test.tsx
-// pattern), because what is under test is a click reaching App's own handler for that list.
+// A WORK FROM A LIST IN THE MAIN WINDOW (the map is a torn-off window's:
+// DetachedPanel.workFromMap.test.tsx): a click on the Needed board, the Spots list or the Pounce
+// banner tunes to the station, once, in its own mode, and tells the Open Spotting Network nothing.
+// Mounts the REAL App (the App.neededHunt.test.tsx pattern), because what is under test is a click
+// reaching App's own handler for that list.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, fireEvent, screen } from '@testing-library/react'
 import type { AppSnapshot, NeedAlert, SpotRow } from './types'
@@ -94,7 +94,6 @@ vi.mock('./api', async (importOriginal) => {
     workSpot: vi.fn(async () => snapshot),
     setHuntTarget: vi.fn(async () => snapshot),
     openPanelWindow: vi.fn(async () => {}),
-    osnBandClick: vi.fn(),
   }
 })
 vi.mock('./usePounce', async (importOriginal) => ({
@@ -104,7 +103,8 @@ vi.mock('./usePounce', async (importOriginal) => ({
 vi.mock('./components/Waterfall', () => ({ Waterfall: () => <div data-testid="waterfall" /> }))
 
 import App from './App'
-import { osnBandClick, workSpot } from './api'
+import * as api from './api'
+import { workSpot } from './api'
 
 // The budget App.neededHunt.test.tsx sets, for the same real App.
 vi.setConfig({ testTimeout: 15_000 })
@@ -115,8 +115,7 @@ beforeEach(() => {
   state.needs = [need]
   state.spots = [spot]
   state.pounce = null
-  vi.mocked(osnBandClick).mockClear()
-  vi.mocked(workSpot).mockClear()
+  for (const f of Object.values(api)) if (vi.isMockFunction(f)) f.mockClear()
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
   window.matchMedia = ((q: string) => ({
     matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
@@ -138,37 +137,37 @@ async function open(hash: string, call: string): Promise<HTMLElement> {
   return row as HTMLElement
 }
 
-describe('a Work from a list in the main window is the trial’s band-change record', () => {
-  it('the Needed board names itself and the row’s rule', async () => {
-    fireEvent.click(await open('#needed', 'W9XYZ'))
+/** Every call made to the Open Spotting Network's commands, reads of its scores and status aside.
+ * `./api` is mocked whole, so a command added under any such name is seen here. */
+const toldTheNetwork = () =>
+  Object.entries(api)
+    .filter(([name, f]) => /osn/i.test(name) && !/^getOsn/.test(name) && vi.isMockFunction(f))
+    .flatMap(([name, f]) => vi.mocked(f as () => unknown).mock.calls.map((args) => [name, args]))
+
+async function workPounce(): Promise<void> {
+  state.pounce = pounce
+  window.location.hash = '#needed'
+  render(<App />)
+  await waitFor(() => expect(document.querySelector('.pounce-work')).toBeTruthy())
+  fireEvent.click(document.querySelector('.pounce-work') as HTMLElement)
+}
+
+const LISTS: [string, () => Promise<unknown>, unknown[]][] = [
+  ['the Needed board', async () => fireEvent.click(await open('#needed', 'W9XYZ')), ['digital', 14.074, '20m', 'W9XYZ', undefined]],
+  ['the Spots list', async () => fireEvent.click(await open('#spots', 'K1ABC')), ['digital', 14.074, '20m', 'K1ABC', undefined]],
+  ['the Pounce banner', workPounce, ['digital', 14.074, '20m', 'VP8PJ']],
+]
+
+describe('a Work from a list in the main window', () => {
+  it.each(LISTS)('%s tunes to the station once, in its mode', async (_name, work, tuned) => {
+    await work()
     await waitFor(() => expect(workSpot).toHaveBeenCalled())
-    expect(osnBandClick).toHaveBeenCalledTimes(1)
-    expect(osnBandClick).toHaveBeenCalledWith('W9XYZ', '20m', 'FT8', 'needed', 'nearRx')
+    expect(vi.mocked(workSpot).mock.calls).toEqual([tuned])
   })
 
-  // The Spots list works a spot through the Needed board's own handler: it must still be named
-  // the Spots list, once, never the Needed board as well.
-  it('the Spots list names itself and the cluster', async () => {
-    fireEvent.click(await open('#spots', 'K1ABC'))
+  it.each(LISTS)('%s tells the Open Spotting Network nothing', async (_name, work) => {
+    await work()
     await waitFor(() => expect(workSpot).toHaveBeenCalled())
-    expect(osnBandClick).toHaveBeenCalledTimes(1)
-    expect(osnBandClick).toHaveBeenCalledWith('K1ABC', '20m', 'FT8', 'spots', 'cluster')
-  })
-
-  it('the Pounce banner names itself and the alert’s rule, in the mode it was heard in', async () => {
-    state.pounce = pounce
-    window.location.hash = '#needed'
-    render(<App />)
-    await waitFor(() => expect(document.querySelector('.pounce-work')).toBeTruthy())
-    fireEvent.click(document.querySelector('.pounce-work') as HTMLElement)
-    await waitFor(() => expect(workSpot).toHaveBeenCalled())
-    expect(osnBandClick).toHaveBeenCalledTimes(1)
-    expect(osnBandClick).toHaveBeenCalledWith('VP8PJ', '20m', 'FT8', 'pounce', 'cluster')
-  })
-
-  // CONTROL — opening a list reports nothing: only a Work does.
-  it('a list on screen with nothing worked reports nothing', async () => {
-    await open('#needed', 'W9XYZ')
-    expect(osnBandClick).not.toHaveBeenCalled()
+    expect(toldTheNetwork()).toEqual([])
   })
 })

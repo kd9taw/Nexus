@@ -226,6 +226,20 @@ describe('⛔ the row’s four transmit buttons: last, at the right end, 32 px, 
     const { tx } = mount('md')
     expect(css(tx.querySelector('.op-btn.monitor')!, 'min-width')).toBe('calc(3.7em + 26px)')
   })
+
+  it('Hold Tx has a floor for its ON wording in every language, so toggling it never moves Stop TX', () => {
+    // As above: the widths themselves are real Chrome's to hold, in all nine languages.
+    const { tx } = mount('md')
+    const hold = tx.querySelector('.op-btn.hold')!
+    const floor = (lang: string) => { document.documentElement.lang = lang; return css(hold, 'min-width') }
+    try {
+      for (const lang of ['en', 'es', 'fr', 'it', 'ja']) expect(floor(lang), lang).toBe('calc(6.7em + 26px)')
+      for (const lang of ['de', 'zh-Hans', 'zh-Hant']) expect(floor(lang), lang).toBe('calc(7.8em + 26px)')
+      expect(floor('ru')).toBe('calc(8.5em + 26px)')
+    } finally {
+      document.documentElement.removeAttribute('lang')
+    }
+  })
 })
 
 describe('readability floors in the chrome: 12 px text, 28 px controls', () => {

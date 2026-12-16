@@ -1697,9 +1697,9 @@ button.nb-chip:hover {
   line-height: 1.2;
 }
 /* THE OPEN SPOTTING NETWORK'S SCORE CHIP (components/OsnScoreChip.tsx): a quiet outlined number beside
-   the call, in the call's own line; it never sizes the row. Its credit line sits under the pane's list,
-   one line at its own height (the list above keeps the pane's spare height), cut short with the whole
-   text in its title. */
+   the call, in the call's own line; it never sizes the row. Its credit sits under the pane's list, at
+   its own height (the list above keeps the pane's spare height), on as many lines as its text needs: the
+   scores' terms ask for it, so it is never cut short. */
 .osn-chip {
   font-family: var(--font-mono);
   font-size: var(--fs-micro);
@@ -1721,9 +1721,15 @@ button.nb-chip:hover {
   margin: 2px 0 0;
   font-size: var(--fs-micro);
   color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+/* ONE COPY ON FT'S SCREEN. Its roster, Band Activity and Rx Frequency stand side by side and would each draw the
+   same credit, which at two to four lines apiece costs decodes; and Rx Frequency as a strip a row or two tall has
+   no room for any, so its pane scrolled and its head's buttons moved. The roster draws it, or Band Activity with no
+   roster on the screen, or Rx Frequency with neither: a pane that is closed, or on a tab not shown, carries none. */
+main:has(.operate-roster > .osn-credit:not([hidden] *)) .operate-decodes > .osn-credit,
+main:has(.operate-decodes:not(.compact) > .osn-credit:not([hidden] *)) .operate-decodes.compact > .osn-credit {
+  display: none;
 }
 /* What taking part sends (shell/OsnStep.tsx OsnConsentPoints), on the welcome's step and in Settings ▸
    Open Spotting Network: a heading and seven plain points, always open, the whole width of its section. */
@@ -12676,6 +12682,45 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(11px * var(--text-scale));
   color: var(--text);
 }
+/* A number that can be typed (HzEntry): the filter width, the notch. The button looks like the
+   number it is, and the box stands ON it, out of the flow, so opening it moves nothing beside it.
+   The button's ::after makes the host's whole cell the target. */
+.ph-filter-val,
+.ph-power-val {
+  position: relative;
+}
+.hz-entry-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: text;
+}
+.hz-entry-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.hz-entry-btn:hover:not(:disabled) {
+  color: var(--accent);
+}
+.hz-entry.editing .hz-entry-btn {
+  visibility: hidden;
+}
+.hz-entry-input {
+  position: absolute;
+  inset: -2px -3px;
+  width: calc(100% + 6px);
+  box-sizing: border-box;
+  padding: 0 1px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+}
 .ph-mode-mismatch,
 .cq-rigdiverge,
 .topbar-rig-mode {
@@ -12732,7 +12777,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    (`.op-btn:disabled`), no pointer, and no hover (BW's hover rule above skips it). */
 .ph-split-toggle:disabled,
 .ph-split-step:disabled,
-.ph-filter-step:disabled {
+.ph-filter-step:disabled,
+.hz-entry-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }

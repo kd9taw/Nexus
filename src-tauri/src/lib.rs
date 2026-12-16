@@ -144,6 +144,9 @@ mod remote_service;
 /// The Stations on this network window: the Connect to my station… window, on the PC an operator
 /// works from (Windows only). The page in it reaches no command — see the module header.
 mod remote_window;
+/// What draws the window on Linux, for the diagnostic log.
+#[cfg(target_os = "linux")]
+mod render_log;
 #[cfg(test)]
 mod sat_fix_tests;
 /// "Spot me": the operator's own activation to pota.app and the DX cluster, for the desktop and
@@ -27938,6 +27941,7 @@ mod rotctld_supervisor_tests {
     use std::cell::Cell;
     use std::net::TcpListener;
     use tempo_app::settings::RadioProfile;
+    use tempo_app::test_ports::launch_port;
 
     /// Is there a rotctld to drive? On a box without Hamlib this test would prove nothing, so it
     /// says so on the real stderr and skips; on GitHub Actions, whose test-tauri job installs
@@ -28063,7 +28067,8 @@ mod rotctld_supervisor_tests {
         if !rotctld_here() {
             return;
         }
-        let off = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        // Let go below for the daemon to take, so it is one no `:0` bind can be given in between.
+        let off = TcpListener::bind(("127.0.0.1", launch_port())).expect("a loopback port");
         let port = off.local_addr().expect("its port").port();
         let st = station(port, 1);
         let mut owner = owner();
@@ -28315,9 +28320,7 @@ mod rotctld_supervisor_tests {
             return;
         }
         // A rotator that answers: its position.
-        let spot = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = spot.local_addr().expect("its port").port();
-        drop(spot);
+        let port = launch_port();
         let mut owner = owner();
         assert_eq!(
             sync_rotctld_owned(&mut owner, &station(port, 1)),
@@ -28568,14 +28571,6 @@ mod rotctld_supervisor_tests {
         }
     }
 
-    fn free_port() -> u16 {
-        TcpListener::bind("127.0.0.1:0")
-            .expect("a loopback port")
-            .local_addr()
-            .expect("its port")
-            .port()
-    }
-
     /// One guard case: `daemon` running as the integrated rotator daemon, recorded as started with
     /// the Port box `port`, and three `RPRT -6` answers in a row. Whether the supervisor restarted
     /// it, after checking that what it left alone is still there and that nothing was spawned.
@@ -28626,11 +28621,11 @@ mod rotctld_supervisor_tests {
         };
         // A serial port does not get stuck the way a TCP connection does: left alone.
         for serial in ["COM5", "/dev/ttyUSB0"] {
-            let tcp = free_port();
+            let tcp = launch_port();
             assert!(!restarted_for_a_stuck_link(hamlib(tcp), 603, serial, tcp));
         }
         // The same daemon with an IPv4 address in the Port box is restarted.
-        let tcp = free_port();
+        let tcp = launch_port();
         assert!(restarted_for_a_stuck_link(
             hamlib(tcp),
             603,
@@ -28647,7 +28642,7 @@ mod rotctld_supervisor_tests {
         // Its UDP target sits in the same Port box, and is an IPv4 address and a port.
         let (target, tcp, link) = (0..5)
             .find_map(|_| {
-                let (udp, tcp) = (free_port(), free_port());
+                let (udp, tcp) = (launch_port(), launch_port());
                 let target = format!("127.0.0.1:{udp}");
                 tempo_audio::pstrotator::PstRotatorLink::start(&target, tcp)
                     .ok()
@@ -28665,7 +28660,7 @@ mod rotctld_supervisor_tests {
             tcp
         ));
         // Hamlib's rotctld with that same Port box is restarted.
-        let tcp = free_port();
+        let tcp = launch_port();
         let rotctld = tempo_audio::rigctld_proc::spawn_rotctld(1, "", 9600, tcp).expect("rotctld");
         assert!(restarted_for_a_stuck_link(
             RotDaemon::Hamlib(rotctld),
@@ -28782,9 +28777,7 @@ mod rotctld_supervisor_tests {
         // Measured on rotctld 4.6.5: once the TCP connection under it is gone, rotctld stays up
         // and answers every command `RPRT -6`, and never connects again. Only a new rotctld does.
         let controller = NetworkController::start();
-        let spot = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = spot.local_addr().expect("its port").port();
-        drop(spot);
+        let port = launch_port();
         let mut st = station(port, 603);
         st.rotator_port = format!("127.0.0.1:{}", controller.port);
         st.rotator_baud = 9600;
@@ -29129,8 +29122,7 @@ mod tci_probe_tests {
 
     /// A port nothing listens on.
     fn closed_port() -> u16 {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
-        listener.local_addr().expect("its address").port()
+        crate::lan_client::tests::where_nothing_listens(std::net::Ipv4Addr::LOCALHOST).port()
     }
 
     /// A TCI server on loopback that sends `burst` to each client and then holds the connection.
@@ -29761,23 +29753,39 @@ mod point_at_call_tests {
     /// hands back each line it was sent. A `\dump_state` answered that way declares nothing, so
     /// the position is asked (an elevation there would be kept, #639); a `p` answered that way
     /// reports none, so the point goes out as the plain `P <az> 0` line an azimuth move has always
-    /// sent.
+    /// sent. A fourth command is handed back like the others and hung up on, which fails a point
+    /// still waiting for its answer.
+    ///
+    /// Only a rotctld command counts (a one-character name, or a long one after a backslash).
+    /// Another test dialling a port it let go can reach this one: its WebSocket handshake or logger
+    /// line, or its silence, is neither counted nor answered, and holds up nobody.
     #[cfg(feature = "radio")]
     fn rotctld() -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let l = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
         let addr = l.local_addr().expect("its address").to_string();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            for conn in l.incoming().take(3) {
+            let heard = std::sync::Arc::new(AtomicUsize::new(0));
+            for conn in l.incoming() {
                 let Ok(mut sock) = conn else { break };
-                let mut line = String::new();
-                let Ok(read) = sock.try_clone() else { break };
-                if BufReader::new(read).read_line(&mut line).is_err() {
-                    break;
-                }
-                let _ = tx.send(line.trim().to_string());
-                let _ = sock.write_all(b"RPRT 0\n");
+                let (tx, heard) = (tx.clone(), heard.clone());
+                std::thread::spawn(move || {
+                    let mut line = String::new();
+                    if BufReader::new(&sock).read_line(&mut line).is_err() {
+                        return;
+                    }
+                    let line = line.trim();
+                    let name = line.split(' ').next().unwrap_or_default();
+                    if name.len() != 1 && !name.starts_with('\\') {
+                        return;
+                    }
+                    let _ = tx.send(line.to_string());
+                    if heard.fetch_add(1, Ordering::SeqCst) < 3 {
+                        let _ = sock.write_all(b"RPRT 0\n");
+                    }
+                });
             }
         });
         (addr, rx)
@@ -58324,9 +58332,15 @@ pub fn run() {
     // Must be set before the WebKitWebProcess is forked (it inherits this env), so this
     // is the very first thing run() does. Harmless on machines where DMABUF worked.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
-    }
+    let renderer_set_by = {
+        let found = std::env::var_os(render_log::RENDERER);
+        let marked = std::env::var_os(render_log::SET_BY_NEXUS).is_some();
+        if found.is_none() {
+            std::env::set_var(render_log::RENDERER, "1");
+            std::env::set_var(render_log::SET_BY_NEXUS, "1");
+        }
+        render_log::set_by(found.as_deref(), marked)
+    };
 
     // The AI CW decoder's matmul library probes the CPU cache by running `wmic`, with no
     // CREATE_NO_WINDOW — a command-prompt window on screen the first time CW decodes. It
@@ -58354,6 +58368,23 @@ pub fn run() {
             std::env::consts::ARCH
         ),
     );
+    #[cfg(target_os = "linux")]
+    {
+        let offered = |var: &str| std::env::var_os(var).is_some_and(|v| !v.is_empty());
+        tempo_core::applog::info(
+            "startup",
+            &render_log::line(
+                tauri::webview_version().ok().as_deref(),
+                std::env::var_os(render_log::RENDERER).as_deref(),
+                renderer_set_by,
+                render_log::session(
+                    std::env::var_os("XDG_SESSION_TYPE").as_deref(),
+                    offered("WAYLAND_DISPLAY"),
+                    offered("DISPLAY"),
+                ),
+            ),
+        );
+    }
     install_panic_logger();
     // The OpenMP runtime the FT8 decoder's threads run on (libtempo links it statically): checked
     // once, off the startup path, so a broken runtime is named in this log rather than showing
@@ -60950,7 +60981,6 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         update_install_block,
         prepare_update_install,
         restart_app,
-        osn::osn_band_click,
         client_mode::client_status,
         client_mode::client_still_here,
         client_mode::client_take_control,
@@ -66193,9 +66223,7 @@ mod tests {
         use std::io::{Error, ErrorKind};
         let free = |_: u16| false;
         let ok = |p: u16| std::net::TcpListener::bind(("127.0.0.1", p)).map(|l| (p, l));
-        let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = probe.local_addr().unwrap().port();
-        drop(probe);
+        let port = tempo_app::test_ports::launch_port();
         let (got, _l) =
             super::broker_bind_with(port, &[], &[], free, |p| ok(p).map(|(_, l)| l)).unwrap();
         assert_eq!(got, port);
@@ -66261,8 +66289,8 @@ mod tests {
     /// client on P reaches that rigctld, not Nexus. Real sockets, the station's own lists.
     ///
     /// P has to be free with nothing listening on it (the operator's rigctld is not running yet),
-    /// so it is a port the system handed out and let go of. A test running alongside can be handed
-    /// the same port in between and hold it when the operator's rigctld binds; that run is not
+    /// so it is a port below the ephemeral range, which no `:0` bind is given. Another program can
+    /// still name the same port and hold it when the operator's rigctld binds; that run is not
     /// about sharing (sharing is already proved off P by then), so it starts over on a fresh port.
     #[test]
     fn sharing_leaves_the_operators_rigctld_port_free_when_nothing_is_on_it_yet() {
@@ -66278,9 +66306,7 @@ mod tests {
     /// port before the operator's rigctld could bind it.
     fn operators_rigctld_binds_its_port_beside_sharing() -> bool {
         use std::io::{Read, Write};
-        let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = probe.local_addr().unwrap().port();
-        drop(probe);
+        let port = tempo_app::test_ports::launch_port();
         let mut s = tempo_app::settings::Settings::default();
         s.ensure_radio_profiles();
         // A second profile, not the active one, is the NET rigctl radio.
@@ -83870,10 +83896,8 @@ mod remote_credential_reply_tests {
                 .unwrap();
             }
         });
-        let closed = std::net::TcpListener::bind("127.0.0.1:0")
-            .and_then(|l| l.local_addr())
-            .map(|a| a.port())
-            .expect("a port no one listens on");
+        let closed =
+            crate::lan_client::tests::where_nothing_listens(std::net::Ipv4Addr::LOCALHOST).port();
         let form = |host: &str, port: u16| serde_json::json!({ "host": host, "port": port });
         // (saved host, saved port, what the Test is handed, its answer)
         for (host, to, args, expected) in [

@@ -28883,11 +28883,8 @@ mod tests {
             e.set_frequency(7.03, "40m", "CW");
             e.send_cw("TEST");
         }
-        // A port nothing listens on: bound, then closed, so a connect is refused.
-        let addr = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().to_string()
-        };
+        // A port nothing listens on, so a connect is refused.
+        let addr = refused_addr();
         assert_eq!(
             std::net::TcpStream::connect(&addr)
                 .map_err(|e| e.kind())
@@ -31335,10 +31332,8 @@ mod tests {
             <time_off:6>121115 <band:3>20m <freq:9>14.075900 <station_callsign:5>K2DEF";
 
         // A free loopback port for the companion socket, as WSJT-X's "UDP Server" names it.
-        let companion = std::net::UdpSocket::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap();
+        let companion =
+            std::net::SocketAddr::from(([127, 0, 0, 1], tempo_app::test_ports::launch_port()));
         let dir = std::env::temp_dir().join(format!("nexus-companion-addr-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -33525,12 +33520,7 @@ mod tests {
     #[test]
     fn the_open_on_a_virtual_port_waits_for_the_unkey_retry() {
         let (_master, pty) = crate::ports::tests::open_pty();
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let mut t = cat_transport(port, None);
+        let mut t = cat_transport(tempo_app::test_ports::launch_port(), None);
         t.rig_model = 3073; // IC-7300
         t.icom_native_cat = true;
         t.serial_port = pty;
@@ -39739,16 +39729,13 @@ mod tests {
         let mut state = loop_state();
         state.applied = cat_transport(4532, None);
         state.tx_until_ms = Some(now_unix_ms() + 5000.0);
-        // A CAT-keyed rig on a DEAD link: bind a port and drop it so nothing listens. The unkey is
-        // refused, and `Rig::ptt` leaves `keyed` true — exactly a failed unkey.
-        let dead = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap();
+        // A CAT-keyed rig on a DEAD link: a port nothing listens on. The unkey is refused, and
+        // `Rig::ptt` leaves `keyed` true — exactly a failed unkey.
+        let dead = refused_addr();
         // SCENE, proved on its own and BEFORE the handoff: a swap REPLACES `rig` with the incoming
         // radio's fresh, unkeyed rig, so `rig.keyed` read afterwards cannot tell a failed unkey from
         // a completed swap. A probe on the same dead link must refuse the unkey and stay keyed.
-        let mut probe = Rig::with_control(Some(dead.to_string()), PttMode::Cat);
+        let mut probe = Rig::with_control(Some(dead.clone()), PttMode::Cat);
         probe.keyed = true;
         assert!(
             probe.ptt(false).is_err(),
@@ -39758,7 +39745,7 @@ mod tests {
             probe.keyed,
             "scene: a refused unkey must leave the rig keyed"
         );
-        let mut rig = Rig::with_control(Some(dead.to_string()), PttMode::Cat);
+        let mut rig = Rig::with_control(Some(dead), PttMode::Cat);
         rig.keyed = true;
         let pool: MonitorPool = Arc::new(MonitorConnections::new(vec![MonitorConn {
             id: r1,
@@ -39970,9 +39957,13 @@ mod tests {
         let played_after_key = backend.played.len();
 
         // Let the straggler decode drain (real worker thread). Its drain must be
-        // housekeeping ONLY — the played sample count must not grow.
+        // housekeeping ONLY — the played sample count must not grow. It decodes when it gets the
+        // modem, which every test in this process shares, so the wait is a generous deadline. The
+        // loop's clock moves 1 ms a try, 6 s at most in that time: still inside slot 2.
         let mut drained = false;
-        for i in 0..500 {
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let mut now = 30_040.0;
+        while std::time::Instant::now() < give_up {
             std::thread::sleep(std::time::Duration::from_millis(20));
             state
                 .step(
@@ -39980,12 +39971,13 @@ mod tests {
                     &mut backend,
                     &mut rig,
                     &sinks,
-                    30_040.0 + f64::from(i),
+                    now,
                     &mut ra,
                     &mut rr,
                     &mut station,
                 )
                 .unwrap();
+            now += 1.0;
             if !state.decode_in_flight {
                 drained = true;
                 break;
@@ -40764,10 +40756,12 @@ mod tests {
 
         // STEAL the worker's result before any step can drain it — this emulates a
         // 16-19 s decode: the channel stays empty across the next boundary, and the
-        // result arrives (is re-injected) only after it.
+        // result arrives (is re-injected) only after it. It decodes when it gets the modem,
+        // which every test in this process shares, so the wait is a generous deadline.
         let stolen = {
             let mut got = None;
-            for _ in 0..500 {
+            let give_up = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while std::time::Instant::now() < give_up {
                 if let Some(WorkerOut::Done(r)) = state.decode.try_recv() {
                     got = Some(r);
                     break;
@@ -50217,11 +50211,7 @@ mod tests {
         let key = "tempo-test-netrig-key";
         fake_ports::install(key);
         // Nothing answers at this address.
-        let dead = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let dead = refused_port();
         let net = network_rig_keyed_rts(dead, key);
         let mut so2r = cat_transport(dead, None);
         so2r.ptt_method = "rts".into();
@@ -54924,9 +54914,7 @@ mod tests {
         let mut backend = MockBackend::new();
         // A CAT rig pointed at a definitely-closed port: has_control() is true but
         // every command errors (connection refused) — standing in for a mute link.
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let dead_port = listener.local_addr().unwrap().port();
-        drop(listener); // free the port so a connect is refused
+        let dead_port = refused_port();
         let mut rig = Rig::rigctld(&format!("127.0.0.1:{dead_port}"));
         let mut state = loop_state();
         assert_ne!(
@@ -54978,9 +54966,7 @@ mod tests {
     fn a_tripped_cat_breaker_writes_one_log_line_naming_the_error_kind() {
         let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
         let mut backend = MockBackend::new();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let dead_port = listener.local_addr().unwrap().port();
-        drop(listener); // free the port so a connect is refused
+        let dead_port = refused_port();
         let mut rig = Rig::rigctld(&format!("127.0.0.1:{dead_port}"));
         let mut state = loop_state();
         let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
@@ -60857,9 +60843,7 @@ mod tests {
         // not one timeout per tick.
         let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
         let mut backend = MockBackend::new();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let dead_port = listener.local_addr().unwrap().port();
-        drop(listener); // nothing listening: every command errors instantly
+        let dead_port = refused_port(); // nothing listening: every command errors instantly
         let mut rig = Rig::rigctld(&format!("127.0.0.1:{dead_port}"));
         let mut state = loop_state();
         // After three silent re-probes the loop now REBUILDS the daemon (the overnight-radio

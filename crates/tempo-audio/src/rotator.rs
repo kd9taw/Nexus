@@ -795,6 +795,7 @@ pub fn keeping_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rig::tests::refused_addr;
     use std::io::BufRead;
     use std::net::TcpListener;
     use std::sync::mpsc;
@@ -991,9 +992,7 @@ mod tests {
     #[test]
     fn a_refused_connection_is_an_error() {
         // Nothing listening at all — the one failure the old code could report.
-        let l = TcpListener::bind("127.0.0.1:0").expect("a port");
-        let addr = l.local_addr().expect("its address").to_string();
-        drop(l);
+        let (_held, addr) = refused_addr();
         assert!(point(&addr, 10.0).is_err());
     }
 
@@ -1047,9 +1046,7 @@ mod tests {
         let (addr, _rx) = stage(Behave::Say("RPRT -5\n"));
         let e = read_position(&addr).expect_err("a timeout is not a position");
         assert_ne!(e.kind(), std::io::ErrorKind::Unsupported, "{e}");
-        let gone = TcpListener::bind("127.0.0.1:0").expect("a port");
-        let addr = gone.local_addr().expect("its address").to_string();
-        drop(gone);
+        let (_held, addr) = refused_addr();
         let e = read_position(&addr).expect_err("nothing is listening");
         assert_ne!(e.kind(), std::io::ErrorKind::Unsupported, "{e}");
         // …and the convenience wrapper still degrades to None for the 2 s polls.

@@ -212,11 +212,7 @@ async fn an_engine_hold_never_stalls_remotes_lan_handshake() {
     let scratch = Scratch::new();
     let book = s.shared.desk.as_ref().unwrap().book.clone();
     let lan = switch_for(&s, &scratch, Arc::new(move |_| only(Ok(network))), book);
-    let port = std::net::TcpListener::bind((address, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port(address);
     let at = SocketAddr::new(address.into(), port);
     lan.turn_on(None, Some(port)).unwrap();
     eventually(&lan, "on", |st| {

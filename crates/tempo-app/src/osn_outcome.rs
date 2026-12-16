@@ -14,14 +14,15 @@
 //! - [`Outcomes::on_decoded`]: a message the operator's own radio decoded. A sign-off (RR73, RRR
 //!   or 73) addressed to the operator is also [`osn_outcome::Tracker::on_sign_off`].
 //! - [`Outcomes::on_logged`]: a contact written to the log, at the contact's own time.
-//! - [`Outcomes::on_band_click`]: the operator sent the radio to a station's band from a list
-//!   ([`osn_outcome::Tracker::on_band_click`]); the library decides whether it is a band change.
 //! - [`Outcomes::tick`]: time passing; settled records, each given once.
 //!
 //! **No side effects.** Nothing here touches a radio, a file, the network or a clock: times are
 //! passed in (seconds since 1970). It reads what the engine did and writes nothing back, so it
 //! can never key, sequence or tune anything. Which settled records are kept, and where they go,
 //! is `crate::osn`'s and `crate::osn_outbox`'s business, not this module's.
+//!
+//! The library can also follow a band change made from a list
+//! ([`osn_outcome::Tracker::on_band_click`]). Nexus does not report those, so nothing here calls it.
 //!
 //! Only FT8 and FT4 are reported, and only under those exact names: an event in any other mode
 //! is ignored, as is a "call" that is not shaped like a callsign (an unresolved hash `<...>`,
@@ -63,14 +64,6 @@ pub fn is_reportable_call(s: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'/')
         && s.bytes().any(|b| b.is_ascii_uppercase())
         && s.bytes().any(|b| b.is_ascii_digit())
-}
-
-/// The lists a band change can be made from, as a record names them.
-pub const SURFACES: [&str; 4] = ["needed", "spots", "pounce", "map"];
-
-/// A rule's name as a record may carry it: 1 to 24 printable characters, no spaces.
-pub fn is_rule_name(s: &str) -> bool {
-    (1..=24).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// A callsign from an over or a decode, as the trial wants it: unhashed, in capitals, and only
@@ -153,37 +146,6 @@ impl Outcomes {
             return;
         };
         self.tracker.on_logged(qso_time, &call, band, mode);
-    }
-
-    /// At `t` the operator sent the radio to `call`'s `band` from `surface` (one of [`SURFACES`]),
-    /// where `rule` had put the station. `score_for` is asked, with the station's base call, for
-    /// the score Nexus holds for it on that band (usually none: scores are asked for the band the
-    /// radio is on). A click in another mode than FT8 or FT4, on a call not shaped like one, from
-    /// a surface not listed, with a rule that is no name, or on a band that is not one of the
-    /// engine's band names ([`crate::bandplan::BAND_NAMES`]), is not reported.
-    #[allow(clippy::too_many_arguments)]
-    pub fn on_band_click(
-        &mut self,
-        t: u64,
-        call: &str,
-        band: &str,
-        mode: &str,
-        surface: &str,
-        rule: &str,
-        score_for: impl FnOnce(&str) -> Option<Score>,
-    ) {
-        let (Some(mode), Some(call)) = (reported_mode(mode), station(call)) else {
-            return;
-        };
-        if !SURFACES.contains(&surface)
-            || !is_rule_name(rule)
-            || !crate::bandplan::BAND_NAMES.contains(&band)
-        {
-            return;
-        }
-        let score = score_for(&base_call(&call));
-        self.tracker
-            .on_band_click(t, &call, band, mode, surface, rule, score);
     }
 
     /// The records settled by `now`, each given once.
@@ -411,28 +373,6 @@ mod tests {
             line,
             r#"{"kind":"call","v":1,"call":"W9XYZ","app":"nexus/1.2.3","t":1000,"band":"20m","mode":"FT8","me":"EN52","dx":"K1ABC","snr":-12,"snrAge":10,"ntx":2,"init":"me","p":0.5,"shown":true,"ok":true,"logged":true}"#
         );
-    }
-
-    /// A band change names a band the engine knows, or none is made: a band the server would
-    /// refuse is never recorded.
-    #[test]
-    fn a_band_click_names_a_known_band_or_makes_no_record() {
-        for (band, made) in [
-            ("17m", true),
-            ("70cm", true),
-            ("1.25m", true),
-            ("", false),
-            ("banana", false),
-            ("40m-dx", false),
-            (" 20m", false),
-            ("20M", false),
-            ("123456789", false),
-        ] {
-            let mut o = outcomes();
-            o.on_band_click(1000, "K1ABC", band, "FT8", "spots", "cluster", none);
-            let out = o.tick(1000 + 3600);
-            assert_eq!(out.len(), usize::from(made), "{band:?}");
-        }
     }
 
     /// The `app` every record carries and the user agent: a prerelease's dots are dropped, so a

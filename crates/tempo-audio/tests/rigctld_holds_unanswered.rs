@@ -110,10 +110,7 @@ fn a_capability_ask_no_tool_could_start_does_not_open_the_port_without_holds() {
     // Only the stand-in: no other Hamlib may answer the ask, or be the daemon.
     std::env::set_var("PATH", &dir);
 
-    let tcp = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .map(|a| a.port())
-        .expect("free port");
+    let tcp = tempo_app::test_ports::launch_port();
     let outcome = spawn_rigctld(
         3073,
         &real_port,

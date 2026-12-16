@@ -153,15 +153,6 @@ pub fn context(eng: &Engine) -> Context {
     }
 }
 
-/// The operator sent the radio to a station's band from the Needed board, the Spots list, Pounce
-/// or the map (`surface`), where `rule` had put the station: the trial's band-change record
-/// ([`Osn::on_band_click`]). The UI fires it beside the click's own work and never waits on it: it
-/// tunes nothing, keys nothing and answers nothing, and with the trial off it is dropped.
-#[tauri::command]
-pub fn osn_band_click(call: String, band: String, mode: String, surface: String, rule: String) {
-    lock(shared()).on_band_click(now(), &call, &band, &mode, &surface, &rule);
-}
-
 /// The station details the trial would be sent, exactly as they would be posted, built from the
 /// operator's own Station settings (the trial never asks for them): Settings ▸ Station power, the
 /// active station profile's antenna, the antenna gain, and the radio's rotator. They are posted
@@ -211,6 +202,8 @@ pub fn spawn(engine: SharedEngine) {
         let uploads = std::thread::Builder::new()
             .name("nexus-osn-upload".into())
             .spawn(move || {
+                // A write that fails here is made good before any upload, which drops them too.
+                let _ = outbox.drop_band_changes();
                 let http = Http::new();
                 loop {
                     std::thread::sleep(EVERY);
@@ -465,55 +458,6 @@ mod tests {
         Mutex::new(o)
     }
 
-    /// The command the UI fires reaches the one client the engine's hooks and the worker share:
-    /// a click from each list becomes a band-change record naming it. The client is put back off.
-    #[test]
-    fn the_band_click_command_reaches_the_shared_client() {
-        lock(shared()).configure(ctx(true, false));
-        let at = now();
-        for (i, (surface, rule)) in [
-            ("needed", "nearRx"),
-            ("spots", "cluster"),
-            ("pounce", "cluster"),
-            ("map", "activation"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let call = format!("K{i}ABC");
-            osn_band_click(
-                call,
-                "17m".into(),
-                "FT8".into(),
-                surface.into(),
-                rule.into(),
-            );
-        }
-        // Past the fifteen minutes a band change waits for a contact.
-        let lines = lock(shared()).tick(at + 3600);
-        lock(shared()).configure(Context::default());
-        let mut got: Vec<(String, String)> = lines
-            .iter()
-            .map(|l| {
-                let r: serde_json::Value = serde_json::from_str(l).unwrap();
-                (
-                    r["surface"].as_str().unwrap().to_string(),
-                    r["rule"].as_str().unwrap().to_string(),
-                )
-            })
-            .collect();
-        got.sort();
-        assert_eq!(
-            got,
-            [
-                ("map".to_string(), "activation".to_string()),
-                ("needed".into(), "nearRx".into()),
-                ("pounce".into(), "cluster".into()),
-                ("spots".into(), "cluster".into()),
-            ]
-        );
-    }
-
     const SCORES: &str = r#"{"v":1,"asOf":1,"ttl":120,"me":null,"scores":[{"call":"K1ABC","p":0.62,"show":true}],"attribution":"PSK Reporter"}"#;
 
     #[test]
@@ -593,10 +537,8 @@ mod tests {
     /// A port nothing listens on: no stall, no record, one status line, one log line.
     #[test]
     fn an_unreachable_server_is_quiet() {
-        let url = {
-            let l = TcpListener::bind("127.0.0.1:0").unwrap();
-            format!("http://{}", l.local_addr().unwrap())
-        };
+        let at = crate::lan_client::tests::where_nothing_listens(std::net::Ipv4Addr::LOCALHOST);
+        let url = format!("http://{at}");
         let osn = client(true, true);
         let outbox = Outbox::new(&dir("unreachable"));
         let started = Instant::now();

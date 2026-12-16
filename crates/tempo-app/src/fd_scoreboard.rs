@@ -2470,7 +2470,8 @@ mod tests {
 
     #[test]
     fn serves_page_and_json_over_a_real_socket_then_frees_the_port() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        // Bound again at the end, so a port no `:0` bind can be given once it is free.
+        let listener = TcpListener::bind(("127.0.0.1", crate::test_ports::launch_port())).unwrap();
         let addr = listener.local_addr().unwrap();
         let shutdown = Arc::new(AtomicBool::new(false));
         let sd = Arc::clone(&shutdown);
@@ -3067,11 +3068,14 @@ mod tests {
     /// not there at all — on both routes, so the page can say so in plain words.
     #[test]
     fn a_position_names_the_host_it_cannot_reach() {
-        let closed = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .to_string(); // the listener drops here: nothing serves this port
+        // Bound and never listened on: nothing serves this port, and nothing else can take it.
+        let held = {
+            use socket2::{Domain, Socket, Type};
+            Socket::new(Domain::IPV4, Type::STREAM, None).unwrap()
+        };
+        held.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into())
+            .unwrap();
+        let closed = held.local_addr().unwrap().as_socket().unwrap().to_string();
         let at = closed.clone();
         let board = StationBoard::with_ttl(
             || None,

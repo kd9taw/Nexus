@@ -6611,11 +6611,7 @@ fn key_with_the_link(path: KeyPath, link: LinkNow, seen_on: bool) -> KeyCame {
             assert!(!b.rig.has_control(), "{path:?}: premise: no link");
         }
         LinkNow::Dropped => {
-            let nobody = std::net::TcpListener::bind("127.0.0.1:0")
-                .unwrap()
-                .local_addr()
-                .unwrap()
-                .to_string();
+            let nobody = refused_addr();
             the_link_goes_silent(&mut b);
             let _ = b.ticks_reopening(1, &nobody);
             assert!(b.rig.has_control(), "{path:?}: premise: a link to nobody");
