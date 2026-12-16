@@ -4333,6 +4333,7 @@ mod tests {
             let none = std::sync::Arc::default();
             let (_, _, eng, _) = over_through(rig_split_cq_at(750.0), &mut rig, &none);
             assert!(eng.tx_enabled());
+            std::thread::sleep(std::time::Duration::from_millis(poll_ms + 50));
             let off = rig.set_split(false, "VFOA").is_ok();
             assert_eq!(
                 off,
