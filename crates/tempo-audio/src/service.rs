@@ -11742,6 +11742,7 @@ impl RadioLoop {
             // a rig that had not been transmitting when it was asked. See
             // `RadioLoop::operator_keyed`.
             let remote_want_radio;
+            let width_context;
             let (
                 want,
                 dial,
@@ -11759,6 +11760,13 @@ impl RadioLoop {
                     eng.forget_link_refusals();
                 }
                 remote_want_radio = eng.settings().active_radio;
+                // A filter width still waiting when its radio, section or mode changed goes here,
+                // ahead of the retune below, and its tries with it.
+                eng.drop_stale_passband_request();
+                if !eng.passband_request_pending() {
+                    self.width_unanswered = None;
+                }
+                width_context = eng.passband_context();
                 // ⚠️ W0: the engine flipped `active_radio` after this tick's handoff read it, so
                 // this read belongs to a radio the handoff has not handed over (see
                 // `switch_unhanded`). Decided from THIS read, the one `want` comes from. A
@@ -14463,18 +14471,29 @@ impl RadioLoop {
                             // This whole block is receive-time work (see the guard above it), so
                             // no width is ever written to a keyed radio.
                             if let Some(ref mode) = m {
-                                let width_req = engine_lock(engine).take_passband_request();
-                                match (width_req, native) {
-                                    (None, _) => {}
+                                // Only a width asked for in what THIS tick commanded: a section
+                                // picked since is not on the radio yet, so its width waits for the
+                                // tick that puts it there.
+                                let width_req = {
+                                    let mut eng = engine_lock(engine);
+                                    (eng.passband_context() == width_context)
+                                        .then(|| eng.take_passband_request())
+                                        .flatten()
+                                };
+                                let data = width_refused_by_data_mode(&self.last_mode, mode);
+                                match (width_req, native, data) {
+                                    (None, _, _) => {}
                                     // The native daemon: `1A 03` on Main, clamped to the radio's
                                     // table by construction; the answer is the width it now has.
-                                    (Some(hz), Some(d)) => {
+                                    (Some(hz), Some(d), data) => {
                                         use crate::civ::broker::FilterWidthRefusal as Refusal;
                                         // ⛔ NEVER WITH A DATA MODE COMMANDED (FT8, and the
-                                        // soundcard CW keyer's PKTUSB): that filter is the one FT8
-                                        // decodes through, and the FT8 arm on this daemon never
-                                        // sets a width, so nothing would ever put it back.
-                                        let set = if mode_is_data(&self.last_mode) {
+                                        // soundcard CW keyer's PKTUSB) OR REPORTED (DATA pressed
+                                        // on the radio): that filter is the one FT8 decodes
+                                        // through, and the FT8 arm on this daemon never sets a
+                                        // width, so nothing would ever put it back. The daemon
+                                        // checks its own reading as well; this does not lean on it.
+                                        let set = if data.is_some() {
                                             Err(Refusal::DataMode)
                                         } else {
                                             d.set_filter_width(hz)
@@ -14488,9 +14507,8 @@ impl RadioLoop {
                                                 self.width_unanswered = None;
                                                 engine_lock(engine).observe_rig_passband(Some(w))
                                             }
-                                            Err(Refusal::NoAnswer) if !spent => {
-                                                engine_lock(engine).request_filter_width(hz)
-                                            }
+                                            Err(Refusal::NoAnswer) if !spent => engine_lock(engine)
+                                                .requeue_filter_width(hz, &width_context),
                                             // A REFUSAL IS FINAL — FM, DATA, an NG — and so is a
                                             // silence past its tries. Re-queued, it would be re-sent
                                             // every cycle forever. Drop it, say why in the log (a
@@ -14536,7 +14554,26 @@ impl RadioLoop {
                                             }
                                         }
                                     }
-                                    (Some(hz), None) => match rig.set_passband(mode, hz) {
+                                    // ⛔ NOR HERE, while a DATA mode is commanded or the radio
+                                    // reports one: the mode a width was asked in has not reached
+                                    // the radio (FT8 to Phone, the `M USB` unanswered), or the
+                                    // radio left it (DATA pressed on the radio), and the write
+                                    // below names the mode `m` read, so it would land on FT8's
+                                    // filter. Nor one asked for IN a DATA mode (the CW screen's BW
+                                    // with the soundcard keyer, PKTUSB): it would set that same
+                                    // filter, and FT8 picked later decodes through it, as the
+                                    // native daemon above has always refused.
+                                    (Some(hz), None, Some(data)) => {
+                                        self.width_unanswered = None;
+                                        tempo_core::applog::info(
+                                            "cat",
+                                            &format!(
+                                                "a {hz} Hz filter width was not set: the radio is \
+                                                 in {data}"
+                                            ),
+                                        );
+                                    }
+                                    (Some(hz), None, None) => match rig.set_passband(mode, hz) {
                                         Ok(()) => {
                                             self.width_unanswered = None;
                                             let mut eng = engine_lock(engine);
@@ -14577,7 +14614,8 @@ impl RadioLoop {
                                                     .set_cat_status(self.cat_ok, note);
                                             } else {
                                                 let mut eng = engine_lock(engine);
-                                                eng.request_filter_width(hz); // a hiccup: re-queue for the next cycle
+                                                // a hiccup: re-queue for the next cycle
+                                                eng.requeue_filter_width(hz, &width_context);
                                             }
                                         }
                                     },
@@ -23849,13 +23887,11 @@ impl Transport {
     }
 }
 
-/// Is `md` a DATA/PKT mode (PKTUSB/PKTLSB, DATA-U/DATA-L)? The Icom tune path skips its
-/// temporary DATA-mode flip for these — an FT8 operator is already in DATA-U and must stay
-/// there through tune (else the release turns DATA off and strands the rig in plain USB).
-fn mode_is_data(md: &str) -> bool {
-    let m = md.trim().to_ascii_uppercase();
-    m.starts_with("PKT") || m.starts_with("DATA")
-}
+// Is `md` a DATA/PKT mode (PKTUSB/PKTLSB, DATA-U/DATA-L)? One classifier, the engine's, which
+// the filter width rule (`width_refused_by_data_mode`) also uses. The Icom tune path skips its
+// temporary DATA-mode flip for these — an FT8 operator is already in DATA-U and must stay
+// there through tune (else the release turns DATA off and strands the rig in plain USB).
+use tempo_app::engine::{mode_is_data, width_refused_by_data_mode};
 
 /// Is the mode Nexus commanded one whose over is a CONTINUOUS carrier for its whole length?
 ///

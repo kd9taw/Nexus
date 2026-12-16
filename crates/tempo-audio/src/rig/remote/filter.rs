@@ -27,6 +27,12 @@ impl Rig {
             }
             let (mode, before_width) = self.read_mode_passband();
             permission.check(Instant::now())?;
+            // Never in a DATA mode, whatever the queue let through: the mode read now is the
+            // one the width would land in. The radio loop's rule, the same check.
+            let reported = mode.as_deref().unwrap_or_default();
+            if tempo_app::engine::width_refused_by_data_mode(expected.mode(), reported).is_some() {
+                return Err(Reason::UnsupportedAction);
+            }
             if mode.as_deref() != Some(expected.mode()) || before_width != Some(expected_width) {
                 return Err(Reason::ContextChanged);
             }
