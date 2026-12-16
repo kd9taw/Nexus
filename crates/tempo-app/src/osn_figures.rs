@@ -477,6 +477,13 @@ fn random_up_to(max: u64) -> u64 {
     RandomState::new().hash_one(0u8) % (max + 1)
 }
 
+/// A steady clock that runs with the time a test passes ([`Figures::steady_in_step`]).
+#[cfg(any(test, feature = "test-util"))]
+fn in_step(now: u64) -> Instant {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *START.get_or_init(Instant::now) + std::time::Duration::from_secs(now)
+}
+
 impl Figures {
     fn new(spread: fn(u64) -> u64) -> Self {
         Figures {
@@ -498,6 +505,15 @@ impl Figures {
             given: HashMap::new(),
             given_changed: false,
         }
+    }
+
+    /// For tests alone, another crate's included: they move the time by the `now` they pass, and
+    /// this makes the steady clock run with it, so that a wait can end without being sat through.
+    /// The waits themselves are unchanged. No shipped build has it: `test-util` is a
+    /// dev-dependency's feature.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn steady_in_step(&mut self) {
+        self.steady = in_step;
     }
 
     /// What the settings say now. Call it before [`Self::next_request`] in every pass.

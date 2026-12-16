@@ -53,15 +53,9 @@ fn with(f: impl FnOnce(&mut Settings)) -> Context {
     Context::from_settings(&s, false)
 }
 
-/// A steady clock that runs with the test's own: no jump, no sleep.
-fn in_step(now: u64) -> Instant {
-    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    *START.get_or_init(Instant::now) + std::time::Duration::from_secs(now)
-}
-
 fn figures(ctx: Context) -> Figures {
     let mut f = Figures::new(|_| 0);
-    f.steady = in_step;
+    f.steady_in_step();
     f.configure(ctx);
     f
 }
