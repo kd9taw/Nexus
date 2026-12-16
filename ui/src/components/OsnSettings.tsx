@@ -177,7 +177,7 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
             osn.notices !== false,
             { ...osn, notices: osn.notices === false },
             t('osn.settings.notices.label'),
-            t('osn.settings.notices.hint'),
+            `${t('osn.settings.notices.hint')} ${t('osn.consent.notices')}`,
           )}
       </div>
       {/* Everything each switch sends and the server keeps, in full: one click away, so the section

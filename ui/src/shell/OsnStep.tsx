@@ -40,7 +40,9 @@ export function OsnConsentPoints({ on }: { on: 'step' | 'settings' }) {
         <li>{t('osn.consent.published')}</li>
         <li>{t('osn.consent.linkable')}</li>
         <li>{t('osn.consent.scores')}</li>
-        <li>{t('osn.consent.figures')}</li>
+        <li>
+          {t('osn.consent.figures')} {t('osn.consent.notices')}
+        </li>
         <li>{t('osn.consent.address')}</li>
         <li>{t('osn.consent.notSent')}</li>
         <li>{on === 'step' ? t('osn.consent.stop.step') : t('osn.consent.stop.settings.figures')}</li>
@@ -83,7 +85,9 @@ export function OsnFiguresPage() {
         </p>
         <ul>
           <li>{t('osn.step.figures.sends')}</li>
-          <li>{t('osn.step.figures.when')}</li>
+          <li>
+            {t('osn.step.figures.when')} {t('osn.consent.notices')}
+          </li>
           <li>{t('osn.step.figures.kept')}</li>
           <li>{t('osn.step.figures.logbook')}</li>
           <li>{t('osn.step.figures.contest')}</li>

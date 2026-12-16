@@ -11585,6 +11585,8 @@ export const ZH: PartialCatalog = {
   "osn.step.figures.join": "使用波段数据",
   "osn.step.figures.unticked": "不勾选则不发送任何新内容。以后可在 设置 ▸ 应用 ▸ Open Spotting Network 中开启，或用“停止使用波段数据”停止。",
   "osn.consent.figures": "为了“传播”中的波段数据，Nexus 会向服务器请求，并发送你网格定位的前两个字母；对于“谁可能听到我”，还会发送波段；不带呼号。当其中一个框显示在屏幕上时以及之后最多一分半钟内会请求；通知开启期间，大约每 15 分钟请求一次；请求失败或回复延迟后会提前请求。托管该服务器的 Cloudflare 会在其请求日志中保留你的网络地址以及这两个字母，对于“谁可能听到我”还会保留波段，最多七天。",
+  // A yes starts the notices: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.consent.notices": "你同意使用波段数据后，开通和关闭通知即为开启状态。",
   "osn.consent.stop.settings.figures": "如要停止，请关闭下方的两个开关：“共享我的呼叫结果”和“显示评分”。只要其中任一开启，Nexus 就会大约每分钟请求一次评分，如果你使用波段数据，也会请求波段数据；两者都关闭时，不发送任何内容。如只想停止波段数据，请按“停止使用波段数据”并保存。",
   "osn.step.scores.figures": "你能得到什么：在 Needed 面板、电台列表和 Band Activity 中，每个电台旁会显示一个评分，即呼叫它最终完成通联的概率，帮你挑选更可能通联的电台。评分仍在学习中，会随着网络的壮大逐渐出现。它还会在“传播”中提供波段数据：未来一小时从你所在地区可能开通的波段、那里听到的实体，以及你可能在哪里被听到。",
   "osn.settings.figures.on": "“传播”中的波段数据：使用中。",
