@@ -487,6 +487,9 @@ fn a_period_with_the_tune_carrier_is_transmitting() {
 fn every_period_a_carrier_touched_is_transmitting() {
     let (mut e, osn) = station(true);
     e.osn_heard_carrier((T0 * 1000 + 5_000) as f64, (T0 * 1000 + 31_000) as f64);
+    // Handed to the record at the next fold.
+    let full = result(&e, Vec::new(), DecodePass::Boundary, SLOT);
+    e.apply_decode_result(full);
     let out = batches(&osn, T0 + 120);
     assert_eq!(
         out[0]["slots"],
@@ -525,4 +528,294 @@ fn a_tune_up_by_the_radios_tuner_is_transmitting() {
     e.apply_decode_result(full);
     let out = batches(&osn, t + 120);
     assert_eq!(out[0]["slots"][0], json!({"t": t, "tx": true}));
+}
+
+/// A program on Nexus's TCI server tuning, its carrier cut off (its connection ended, a transmit
+/// gate went down, a stop): every period the carrier touched is transmitting, to the one it ended
+/// in, as when the operator's own Tune ends.
+#[test]
+fn a_programs_tune_cut_off_is_transmitting_to_its_end() {
+    let (mut e, osn) = station(true);
+    e.set_license_class("extra");
+    e.set_operating_mode("digital", false);
+    e.set_frequency(14.074, "20m", "USB");
+    e.begin_slot_capture();
+    e.settings.tci_server_tx = true;
+    e.set_tx_enabled_by_operator(true);
+    assert!(
+        e.tci_tune_on(1).is_ok(),
+        "premise: the program's carrier is up"
+    );
+    assert!(e.tuning(), "premise: the program's carrier is up");
+    // It has been up for half a minute.
+    let t = period_now(&e);
+    e.osn_tune_from_ms = Some(((t - 30) * 1000) as f64 + 1.0);
+    e.tci_disconnected(1);
+    assert!(!e.tuning(), "premise: cut off");
+    let end = period_now(&e);
+    let full = result(&e, Vec::new(), DecodePass::Boundary, end / 15 + 1);
+    e.apply_decode_result(full);
+    let out = batches(&osn, end + 60);
+    assert_eq!(out.len(), 1, "{out:?}");
+    let slots = out[0]["slots"].as_array().unwrap();
+    assert!(
+        slots.iter().all(|s| s.get("dec").is_none()),
+        "never listened in: {slots:?}"
+    );
+    for p in [t - 30, t - 15, end] {
+        assert!(
+            slots.contains(&json!({"t": p, "tx": true})),
+            "period {p} is transmitting: {slots:?}"
+        );
+    }
+}
+
+/// A carrier marked while nothing else is told is handed to the record with the next over, not
+/// only the next fold.
+#[test]
+fn a_carrier_reaches_the_record_with_the_next_over() {
+    let (mut e, osn) = station(true);
+    e.set_tune(true);
+    e.set_tune(false);
+    let t = period_now(&e);
+    key_a_cq(&mut e);
+    let out = batches(&osn, t + 60);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(
+        out[0]["slots"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"t": t, "tx": true})),
+        "{out:?}"
+    );
+}
+
+/// ⛔ Stop TX, Tune on and off and the tuner's tune-up never wait on the trial's lock: another
+/// thread holds it throughout, and each returns while it is still held. What they mark reaches
+/// the record afterwards, at the next fold.
+#[test]
+fn stop_tx_tune_and_the_tuners_tune_up_never_wait_on_the_trials_lock() {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+    let (mut e, osn) = station(true);
+    let held = osn.clone();
+    let (locked_tx, locked_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    // Holds the lock until the engine is done, or 3 s: a path that waits on it gets it only then.
+    let holder = std::thread::spawn(move || {
+        let _held = crate::osn::lock(&held);
+        locked_tx.send(()).unwrap();
+        done_rx.recv_timeout(Duration::from_secs(3)).is_ok()
+    });
+    locked_rx.recv().unwrap();
+    let started = Instant::now();
+    e.set_tune(true);
+    e.set_tune(false);
+    e.set_tune(true);
+    assert!(e.tuning(), "premise: a carrier up for Stop TX");
+    e.halt_tx();
+    e.note_atu_tune_started();
+    let took = started.elapsed();
+    let _ = done_tx.send(());
+    assert!(
+        holder.join().unwrap(),
+        "a stop or tune path waited on the trial's lock ({took:?})"
+    );
+    assert!(!e.tuning(), "Stop TX dropped the carrier");
+    let t = period_now(&e);
+    let full = result(&e, Vec::new(), DecodePass::Boundary, t / 15 + 1);
+    e.apply_decode_result(full);
+    let out = batches(&osn, t + 60);
+    assert!(
+        out.iter()
+            .flat_map(|b| b["slots"].as_array().unwrap())
+            .any(|s| s == &json!({"t": t, "tx": true})),
+        "{out:?}"
+    );
+}
+
+/// Stop TX with a carrier up, timed: with another thread holding the trial's lock the whole time
+/// it takes what it takes with no trial at all. Printed; held to a bound far below any hold.
+#[test]
+fn stop_tx_in_a_tune_takes_what_it_took_before_the_trial() {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+    const RUNS: u32 = 300;
+    let halts = |e: &mut Engine| {
+        let mut took = Duration::ZERO;
+        for _ in 0..RUNS {
+            e.set_tune(true);
+            let started = Instant::now();
+            e.halt_tx();
+            took += started.elapsed();
+        }
+        took / RUNS
+    };
+    let (mut none, _osn) = station(true);
+    none.osn = None;
+    let _ = halts(&mut none);
+    let before = halts(&mut none);
+    let (mut e, osn) = station(true);
+    let held = osn.clone();
+    let (locked_tx, locked_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let holder = std::thread::spawn(move || {
+        let _held = crate::osn::lock(&held);
+        locked_tx.send(()).unwrap();
+        done_rx.recv_timeout(Duration::from_secs(10)).is_ok()
+    });
+    locked_rx.recv().unwrap();
+    let contended = halts(&mut e);
+    let _ = done_tx.send(());
+    assert!(holder.join().unwrap(), "Stop TX waited on the trial's lock");
+    println!("Stop TX in a tune: no trial {before:?}, trial's lock held {contended:?}");
+    assert!(
+        contended <= before + Duration::from_millis(1),
+        "no trial {before:?}, lock held {contended:?}"
+    );
+}
+
+/// The keying paths leave the same state with no trial, with heard records off and with them on:
+/// Tune on and off, Stop TX in a tune, the tuner's tune-up and a keyed CQ, 300 rounds each.
+#[test]
+fn keying_is_the_same_with_no_trial_heard_off_and_heard_on() {
+    let snap = |e: &Engine| {
+        (
+            e.tuning,
+            e.tx_enabled,
+            e.slot_tx_abort,
+            e.manual_ptt,
+            e.broker_ptt,
+            e.tx_stop_hold,
+            e.immediate_tx,
+            e.tx_gate_gen,
+        )
+    };
+    let run = |heard: Option<bool>| {
+        let (mut e, _osn) = station(heard.unwrap_or(false));
+        if heard.is_none() {
+            e.osn = None;
+        }
+        let mut states = Vec::new();
+        for _ in 0..300 {
+            e.set_tune(true);
+            states.push(snap(&e));
+            e.set_tune(false);
+            states.push(snap(&e));
+            e.set_tune(true);
+            e.halt_tx();
+            states.push(snap(&e));
+            e.note_atu_tune_started();
+            states.push(snap(&e));
+        }
+        for k in 0..300u64 {
+            e.set_tx_enabled(true);
+            e.broadcast("CQ KD9TAW EN52");
+            let plan = e.plan_tx(T0 / 15 + 2 * k).expect("the CQ");
+            let wave = plan.waveform.build();
+            let keyed = !e.commit_tx(&plan, wave, T0 / 15 + 2 * k).is_empty();
+            states.push((
+                keyed,
+                e.tx_enabled,
+                e.slot_tx_abort,
+                false,
+                false,
+                false,
+                false,
+                0,
+            ));
+        }
+        states
+    };
+    let (none, off, on) = (run(None), run(Some(false)), run(Some(true)));
+    assert_eq!(none.len(), 1_500);
+    assert_eq!(none, off, "no trial vs heard off");
+    assert_eq!(off, on, "heard off vs heard on");
+}
+
+// ---- the power an over is told with ----
+
+/// After a switch to another radio, the level the last radio reported is not this radio's: until
+/// this one reports its own, the typed Station power is said, or none. CONTROL: once it reports,
+/// its own level times its own rating.
+#[test]
+fn after_a_switch_the_last_radios_level_is_never_this_radios_power() {
+    let switched = |typed: Option<f64>, own: Option<f32>| {
+        let (mut e, osn) = station(true);
+        e.observe_rig_power(0.5); // the radio switched away from
+        let b = e.add_radio();
+        e.settings
+            .radios
+            .iter_mut()
+            .find(|p| p.id == b)
+            .unwrap()
+            .rated_watts = 10;
+        e.set_active_radio(b);
+        assert_eq!(e.settings.active_radio, b, "premise: switched");
+        e.set_frequency(14.074, "20m", "USB");
+        e.begin_slot_capture();
+        e.settings.station_power_w = typed;
+        if let Some(level) = own {
+            e.observe_rig_power(level);
+        }
+        key_a_cq(&mut e);
+        let out = batches(&osn, T0 + 60);
+        (
+            out[0]["slots"][0]["powerW"].clone(),
+            out[0]["slots"][0]["powerSrc"].clone(),
+        )
+    };
+    assert_eq!(switched(Some(40.0), None), (json!(40.0), json!("typed")));
+    assert_eq!(switched(None, None), (json!(null), json!(null)));
+    assert_eq!(
+        switched(Some(40.0), Some(0.25)),
+        (json!(2.5), json!("radio")),
+        "CONTROL: the radio's own level"
+    );
+}
+
+/// A rating field emptied (it saves 0) is no rating: the typed Station power is still said.
+#[test]
+fn a_cleared_rating_never_stops_the_typed_power() {
+    let (mut e, osn) = station(true);
+    rated(&mut e, 0);
+    e.observe_rig_power(0.5);
+    e.settings.station_power_w = Some(40.0);
+    key_a_cq(&mut e);
+    let out = batches(&osn, T0 + 60);
+    assert_eq!(
+        (
+            &out[0]["slots"][0]["powerW"],
+            &out[0]["slots"][0]["powerSrc"]
+        ),
+        (&json!(40.0), &json!("typed"))
+    );
+}
+
+/// With nothing folded and nothing keyed (no decoder running), Tune pressed again and
+/// again holds no more than [`OSN_CARRIERS_HELD`] carriers for the record, and the latest is
+/// still handed over at the next fold.
+#[test]
+fn the_carriers_held_for_the_record_are_bounded() {
+    let (mut e, osn) = station(true);
+    for _ in 0..1_000 {
+        e.set_tune(true);
+        e.set_tune(false);
+    }
+    assert!(
+        e.osn_carriers.len() <= OSN_CARRIERS_HELD,
+        "{} held",
+        e.osn_carriers.len()
+    );
+    let t = period_now(&e);
+    let full = result(&e, Vec::new(), DecodePass::Boundary, t / 15 + 1);
+    e.apply_decode_result(full);
+    assert!(e.osn_carriers.is_empty(), "handed over at the fold");
+    let out = batches(&osn, t + 60);
+    assert!(
+        out.iter()
+            .flat_map(|b| b["slots"].as_array().unwrap())
+            .any(|s| s == &json!({"t": t, "tx": true})),
+        "{out:?}"
+    );
 }

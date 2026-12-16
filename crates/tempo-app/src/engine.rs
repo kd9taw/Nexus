@@ -1984,6 +1984,37 @@ const OSN_ATU_CARRIER_MS: f64 = 15_000.0;
 /// ceiling on a tune (60 s), with room.
 const OSN_CARRIER_MAX_MS: f64 = 120_000.0;
 
+/// The most carriers held for the heard record between folds and overs, the oldest going first:
+/// Tune pressed again and again with no fold or over between holds no more than this.
+const OSN_CARRIERS_HELD: usize = 64;
+
+/// A carrier with no message, waiting to be handed to the trial's client: every period from
+/// `first` to `last` (period indices of `halves` half seconds) was transmitting, on the band,
+/// dial and mode it was marked on.
+struct OsnCarrier {
+    first: u64,
+    last: u64,
+    halves: u64,
+    band: String,
+    dial: u64,
+    mode: &'static str,
+}
+
+/// Hand the carriers held for the heard record to the trial's client, under its lock.
+fn osn_tell_carriers(osn: &mut crate::osn::Osn, carriers: Vec<OsnCarrier>) {
+    for c in carriers {
+        for index in c.first..=c.last {
+            osn.on_heard_tx(
+                index * c.halves,
+                &c.band,
+                c.dial,
+                c.mode,
+                crate::osn_heard::TxFacts::default(),
+            );
+        }
+    }
+}
+
 /// A period a band or mode change caught while it was being decoded, shown on its own
 /// ([`Engine::fold_late`]) until the next period of the new context replaces it.
 struct LatePeriod {
@@ -5651,6 +5682,10 @@ pub struct Engine {
     /// the commanded `rf_power` so a 750 ms poll can never clobber a just-issued
     /// set that the radio loop hasn't applied yet.
     rig_rf_power: Option<f32>,
+    /// The radio that was active when `rig_rf_power` was read ([`Self::observe_rig_power`]). A
+    /// local radio switch leaves the reading in place, so the trial's heard record uses it as
+    /// the radio's power only while this is still the active radio ([`Self::osn_heard_over`]).
+    rig_rf_power_radio: Option<u32>,
     /// The rig's OWN lowest settable RF power, in thousandths, as its capability dump declares
     /// it. Fetched lazily and only when a reading already looks like zero — a healthy radio
     /// never costs anything for it. `None` = never asked, or a rig that publishes no RFPOWER,
@@ -6505,6 +6540,10 @@ pub struct Engine {
     /// When the tune carrier now up went up, on [`Engine::osn_now_ms`]'s clock: the heard record
     /// is told every period it touched as it ends ([`Engine::osn_heard_tune`]).
     osn_tune_from_ms: Option<f64>,
+    /// Carriers marked for the heard record and not yet handed to the trial's client: the stop
+    /// and tune paths never take its lock, so a span waits here for the next fold or over, which
+    /// take it already ([`Engine::osn_heard_carrier`]). At most [`OSN_CARRIERS_HELD`].
+    osn_carriers: Vec<OsnCarrier>,
 }
 
 /// Samples of recent audio kept for the live waterfall spectrum (~0.34 s at
@@ -8763,6 +8802,7 @@ impl Engine {
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
             rig_rf_power: None,
+            rig_rf_power_radio: None,
             rig_rf_power_floor_milli: None,
             zero_power_noted: false,
             mic_gain: None,
@@ -8982,6 +9022,7 @@ impl Engine {
             parsec: parsec_presence::ParsecPresence::default(),
             osn: None,
             osn_tune_from_ms: None,
+            osn_carriers: Vec::new(),
         }
     }
 
@@ -15475,6 +15516,7 @@ impl Engine {
     pub fn observe_rig_power(&mut self, frac: f32) {
         if frac.is_finite() {
             self.rig_rf_power = Some(frac.clamp(0.0, 1.0));
+            self.rig_rf_power_radio = Some(self.settings.active_radio);
             // ONE line per transition — this runs every radio-loop tick, and a line per tick
             // would bury the log that the issue templates now ask reporters to attach. The
             // whole point is that the NEXT report of "keys but no audio" arrives already
@@ -37391,7 +37433,9 @@ contact yourself."
         // TX can mean it never aired. Nothing about the over changes.
         if let (Some(osn), TxWaveform::Native { text, .. }) = (&self.osn, &plan.waveform) {
             let over = self.osn_heard_over(text);
+            let carriers = std::mem::take(&mut self.osn_carriers);
             let mut osn = crate::osn::lock(osn);
+            osn_tell_carriers(&mut osn, carriers);
             osn.on_keyed(
                 crate::alltxt::period_start_unix(plan.slot, self.active_slot_secs()),
                 text,
@@ -38679,7 +38723,8 @@ contact yourself."
     /// it is told nothing ([`Self::osn_heard_decoder`]). The audio offset is the TX offset as the
     /// operator set it, not the tone Split Operation moves it to. The power follows
     /// [`crate::osn_heard::TxPower::of_station`] from the level the radio last reported as set
-    /// (a reading under the radio's own declared floor is no reading), the active radio's rating
+    /// by the active radio (a reading under the radio's own declared floor, or one taken before a
+    /// switch to another radio, is no reading), the active radio's rating
     /// only where the operator entered one ([`Self::rated_watts_entered`]), and Settings ▸
     /// Station power.
     fn osn_heard_over(&self, text: &str) -> Option<crate::osn_heard::TxFacts> {
@@ -38688,6 +38733,7 @@ contact yourself."
             df: Some(self.tx_offset_hz),
             power: crate::osn_heard::TxPower::of_station(
                 self.rig_rf_power
+                    .filter(|_| self.rig_rf_power_radio == Some(self.settings.active_radio))
                     .filter(|_| !self.rig_rf_power_is_below_its_own_floor())
                     .map(|l| if l <= ZERO_RF_POWER { 0.0 } else { l }),
                 self.rated_watts_entered(),
@@ -38699,12 +38745,12 @@ contact yourself."
     /// The active radio's rated output where the operator entered it: `None` while it is the
     /// rating every radio starts with ([`crate::settings::RadioProfile::rated_watts`], 100 W),
     /// which says nothing about this radio. No mark records that a rating was typed, so a rating
-    /// typed as that same figure reads as not entered.
+    /// typed as that same figure reads as not entered. Nor is 0, what an emptied field saves.
     fn rated_watts_entered(&self) -> Option<u32> {
         self.settings
             .active_profile()
             .map(|p| p.rated_watts)
-            .filter(|&w| w != crate::settings::RadioProfile::default().rated_watts)
+            .filter(|&w| w > 0 && w != crate::settings::RadioProfile::default().rated_watts)
     }
 
     /// The active mode's period in half seconds, as the trial's heard record stamps a period: a
@@ -38745,28 +38791,31 @@ contact yourself."
     /// A carrier with no message from `from_ms` to `to_ms` (a tune, the tuner's tune-up): each
     /// period it touches is told as transmitting with nothing known of the over. A span longer
     /// than any carrier lasts is cut to its last [`OSN_CARRIER_MAX_MS`].
+    ///
+    /// ⛔ NO LOCK: this runs on Stop TX and the tune paths, so the span is only held here
+    /// ([`Self::osn_carriers`]) and handed to the client at the next fold or over, which take its
+    /// lock already. A stop never waits on whoever holds the trial's client.
     fn osn_heard_carrier(&mut self, from_ms: f64, to_ms: f64) {
-        let Some(osn) = self.osn.as_ref().filter(|_| self.osn_heard_decoder()) else {
+        if self.osn.is_none() || !self.osn_heard_decoder() {
             return;
-        };
+        }
         let period_ms = self.active_slot_secs() * 1000.0;
         if !(period_ms > 0.0 && from_ms.is_finite() && to_ms.is_finite()) {
             return;
         }
         let to_ms = to_ms.max(from_ms);
         let from_ms = from_ms.max(to_ms - OSN_CARRIER_MAX_MS).max(0.0);
-        let halves = self.osn_period_halves();
-        let dial = dial_hz(self.settings.dial_mhz);
-        let mut osn = crate::osn::lock(osn);
-        for index in (from_ms / period_ms) as u64..=(to_ms / period_ms) as u64 {
-            osn.on_heard_tx(
-                index * halves,
-                &self.settings.band,
-                dial,
-                self.app.tier().label(),
-                crate::osn_heard::TxFacts::default(),
-            );
+        if self.osn_carriers.len() >= OSN_CARRIERS_HELD {
+            self.osn_carriers.remove(0);
         }
+        self.osn_carriers.push(OsnCarrier {
+            first: (from_ms / period_ms) as u64,
+            last: (to_ms / period_ms) as u64,
+            halves: self.osn_period_halves(),
+            band: self.settings.band.clone(),
+            dial: dial_hz(self.settings.dial_mhz),
+            mode: self.app.tier().label(),
+        });
     }
 
     /// [`Engine::process_decodes`] for a fold that may have no audio — a decode streamed from a
@@ -38913,12 +38962,14 @@ contact yourself."
             self.decode_history.pop_front();
         }
         // The trial is told of each decode, stamped with the period the audio came from (the
-        // same rule as ALL.TXT's stamp above).
+        // same rule as ALL.TXT's stamp above). Carriers marked since are handed over first.
+        let carriers = std::mem::take(&mut self.osn_carriers);
         if let Some(osn) = &self.osn {
             let t =
                 crate::alltxt::period_start_unix(slot.saturating_sub(1), self.active_slot_secs());
             let mode = self.app.tier().label();
             let mut osn = crate::osn::lock(osn);
+            osn_tell_carriers(&mut osn, carriers);
             for d in &decodes {
                 osn.on_decoded(t, &d.message, d.snr, &self.settings.band, mode);
             }
