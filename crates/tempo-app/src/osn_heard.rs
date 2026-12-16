@@ -174,7 +174,7 @@ impl HeardDecode {
 
 /// A period start in half seconds, sent as Unix seconds: whole, or a half for FT4's :07.5.
 fn half_seconds<S: Serializer>(h: &u64, s: S) -> Result<S::Ok, S::Error> {
-    if h % 2 == 0 {
+    if h.is_multiple_of(2) {
         s.serialize_u64(h / 2)
     } else {
         s.serialize_f64(*h as f64 / 2.0)
@@ -255,7 +255,7 @@ impl HeardBuilder {
         let period = period_halves(mode)?;
         let mode = crate::osn_outcome::reported_mode(mode)?;
         let band = band_for(band, dial_hz)?;
-        if t_half % period != 0 {
+        if !t_half.is_multiple_of(period) {
             return None;
         }
         let slot = self

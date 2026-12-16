@@ -185,6 +185,9 @@ fn schema(stand_in: bool) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
+/// A change made to a good batch.
+type Edit = dyn Fn(&mut Value);
+
 /// `request` against the schema: the first thing wrong, if any.
 fn check(root: &Value, request: &Value) -> Result<(), String> {
     validate(root, root, request, "")
@@ -454,7 +457,7 @@ fn the_schema_reader_refuses_what_the_schema_refuses() {
         check(&stand_in, &json!({ "batches": [b] }))
     };
     assert!(broken(&|_| {}).is_ok(), "CONTROL");
-    let mistakes: [(&str, &dyn Fn(&mut Value)); 11] = [
+    let mistakes: [(&str, &Edit); 11] = [
         ("tx with dec", &|b| b["slots"][2]["dec"] = json!([])),
         ("dec false-marked", &|b| {
             b["slots"][0]["dec"][0]["ap"] = json!(false)
@@ -556,7 +559,7 @@ fn unchecked_unfit_and_past_the_cap_are_left_out() {
         .map(|i| {
             dec(
                 &format!("CQ K{i}AB FN42"),
-                -30 + (i % 50) as i32,
+                -30 + (i % 50),
                 0.0,
                 200.0 + i as f32,
             )
