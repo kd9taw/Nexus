@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tempo_app::test_ports::launch_port;
 use tempo_audio::civ::broker::CivDaemon;
 use tempo_audio::civ::commands::IcomModel;
 use tempo_audio::rigctld_proc::{spawn_rigctld, ControlLines, KeyingFacts};
@@ -62,15 +63,6 @@ impl Drop for Watchdog {
             let _ = tx.send(());
         }
     }
-}
-
-/// A loopback port nothing is listening on right now. The window before the daemon binds it is
-/// tiny, and the test fails, rather than hangs, if something takes it.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .map(|a| a.port())
-        .expect("a free loopback port")
 }
 
 const RIG: u8 = 0x94; // IC-7300's CI-V default
@@ -290,7 +282,7 @@ fn rigctld_opens_a_virtual_port_with_the_hold_low_default_and_reads_the_dial() {
     let (master, slave) = open_pty();
     let radio = FakeIcom::start(master);
     let port_name = wfview_style_link(&slave, "rigctld");
-    let tcp = free_port();
+    let tcp = launch_port();
     let daemon = spawn_rigctld(
         3073, // IC-7300
         &port_name,

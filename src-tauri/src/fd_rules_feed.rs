@@ -1207,10 +1207,8 @@ mod tests {
     /// An address nothing listens on: a connection to it is refused at once, as an offline
     /// station's is (DNS, no route and TLS failures end in the same `Err` from the fetch).
     fn unreachable_url() -> String {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
-        format!("http://127.0.0.1:{port}/fd-rules.json")
+        let at = crate::lan_client::tests::where_nothing_listens(std::net::Ipv4Addr::LOCALHOST);
+        format!("http://{at}/fd-rules.json")
     }
 
     fn checked_before() -> Meta {

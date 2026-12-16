@@ -537,10 +537,8 @@ mod tests {
     /// A port nothing listens on: no stall, no record, one status line, one log line.
     #[test]
     fn an_unreachable_server_is_quiet() {
-        let url = {
-            let l = TcpListener::bind("127.0.0.1:0").unwrap();
-            format!("http://{}", l.local_addr().unwrap())
-        };
+        let at = crate::lan_client::tests::where_nothing_listens(std::net::Ipv4Addr::LOCALHOST);
+        let url = format!("http://{at}");
         let osn = client(true, true);
         let outbox = Outbox::new(&dir("unreachable"));
         let started = Instant::now();

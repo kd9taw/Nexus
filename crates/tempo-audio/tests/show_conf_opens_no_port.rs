@@ -16,6 +16,7 @@
 use std::io::Write;
 use std::time::Duration;
 
+use tempo_app::test_ports::launch_port;
 use tempo_audio::baud_ladder::{ladder_kind, sweep_refusal, LadderGate};
 use tempo_audio::rig::SerialLine;
 use tempo_audio::rigctld_proc::{spawn_rigctld, ControlLines, KeyingFacts};
@@ -66,13 +67,6 @@ fn not_run(why: &str) {
     );
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .map(|a| a.port())
-        .expect("a free loopback port")
-}
-
 #[test]
 fn asking_hamlib_about_the_rig_opens_no_serial_port() {
     let Some(bin) = common::require_daemon("rigctld", "NEXUS_RIGCTLD") else {
@@ -115,7 +109,7 @@ fn asking_hamlib_about_the_rig_opens_no_serial_port() {
             3073,
             &port,
             baud,
-            free_port(),
+            launch_port(),
             false,
             KeyingFacts::default(),
             ControlLines::hold_low(),

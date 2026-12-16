@@ -286,10 +286,7 @@ fn a_retune_in_sdrconnects_own_window_is_not_fought() {
 /// starts.
 #[test]
 fn sdrconnect_not_running_is_said_and_the_scope_connects_once_it_starts() {
-    let port = {
-        let probe = Fake::start(Config::default());
-        probe.addr().port()
-    };
+    let port = tempo_app::test_ports::launch_port();
     let feed = SpectrumFeed::default();
     let scope = SdrconnectScope::start_with("127.0.0.1", port, &feed, short()).expect("starts");
     until(&scope, "not answering", |s| {

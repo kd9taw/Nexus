@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use tempo_app::engine::{engine_lock, Engine};
 use tempo_app::fdbridge::{EngineClubBackend, EnginePositionSync};
 use tempo_app::fdevent::sha256_hex;
+use tempo_app::test_ports::launch_port;
 use tempo_net::fdsync::{self, ClubBackend, PositionSync};
 
 type Shared = Arc<Mutex<Engine>>;
@@ -55,6 +56,9 @@ fn fd_engine(call: &str, posid: &str, name: &str, join_addr: &str) -> Shared {
 /// Bind a loopback listener with SO_REUSEADDR (the host "restart" rebinds the
 /// same port while accepted sockets may sit in TIME_WAIT).
 fn reusable_listener(port: u16) -> std::net::TcpListener {
+    // Port 0 asks for any free one, and the restart takes it again later, so it is one no `:0` bind
+    // can be given while the host is down.
+    let port = if port == 0 { launch_port() } else { port };
     let raw = socket2::Socket::new(
         socket2::Domain::IPV4,
         socket2::Type::STREAM,
@@ -2178,24 +2182,6 @@ fn a_laptop_back_from_a_dropped_link_is_turned_away_only_until_the_host_notices(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A port nothing holds, below the kernel's ephemeral range: let go, only a bind that names it
-/// can take it, so a refused connect there, or a host bound there again, is this test's own.
-fn port_below_the_ephemeral_range() -> u16 {
-    use std::hash::BuildHasher;
-    let low = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range")
-        .ok()
-        .and_then(|range| range.split_whitespace().next()?.parse().ok())
-        .unwrap_or(32_768u16);
-    let (floor, ceiling) = (20_000u16, low.min(32_768));
-    (0..64u8)
-        .map(|attempt| {
-            let r = std::hash::RandomState::new().hash_one(attempt);
-            floor + (r % u64::from(ceiling - floor)) as u16
-        })
-        .find(|&port| std::net::TcpListener::bind(("127.0.0.1", port)).is_ok())
-        .expect("a free port below the ephemeral range")
-}
-
 /// A laptop set up to join at `addr` for `contest` with its Field Day mode OFF: club sync
 /// follows its own settings, not that switch.
 fn joiner_with_the_mode_off(posid: &str, name: &str, contest: &str, addr: &str) -> Shared {
@@ -2227,7 +2213,7 @@ fn a_joining_laptop_says_where_its_join_stands_with_its_field_day_mode_off() {
     let shown = |eng: &Shared| format!("{:?}", engine_lock(eng).snapshot().club_link);
 
     // Nothing listens at the address.
-    let dead = format!("127.0.0.1:{}", port_below_the_ephemeral_range());
+    let dead = format!("127.0.0.1:{}", launch_port());
     let b = joiner_with_the_mode_off("bbbb0002", "CW tent", "ilqp", &dead);
     assert!(
         engine_lock(&b).snapshot().field_day.is_none(),
@@ -2272,7 +2258,7 @@ fn a_joining_laptop_says_where_its_join_stands_with_its_field_day_mode_off() {
     // A host that turns it away: an ARRL Field Day club, and this laptop logging the party.
     let dir = std::env::temp_dir().join(format!("fd-link-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let port = port_below_the_ephemeral_range();
+    let port = launch_port();
     let addr = format!("127.0.0.1:{port}");
     let host = fd_engine("W9ABC", "aaaa0001", "HQ", "");
     {

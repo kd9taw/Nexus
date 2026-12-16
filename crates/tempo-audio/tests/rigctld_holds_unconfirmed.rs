@@ -104,12 +104,7 @@ fn a_hamlib_that_cannot_confirm_the_holds_is_refused_on_a_real_port_only() {
         ),
     );
 
-    let tcp = || {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .and_then(|l| l.local_addr())
-            .map(|a| a.port())
-            .expect("free port")
-    };
+    let tcp = tempo_app::test_ports::launch_port;
     let real_port = format!("/dev/nexus-test-no-such-port-{}", std::process::id());
     let refused = spawn_rigctld(
         3073,

@@ -480,10 +480,7 @@ fn a_windows_own_lease_never_reads_as_another_window_on_a_lan_rebind() {
     use crate::settings::Settings;
     let dir = std::env::temp_dir().join(format!("nexus-rv-lease-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let port = {
-        let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        s.local_addr().unwrap().port()
-    };
+    let port = crate::test_ports::launch_port();
     let e = Arc::new(Mutex::new(Engine::new("K2DEF", "FN31", 0)));
     let set = |f: &dyn Fn(&mut Settings)| {
         let mut g = engine_lock(&e);
