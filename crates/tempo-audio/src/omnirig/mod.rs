@@ -43,7 +43,7 @@ pub mod com;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::rigctld_server::{serve_connection, RigBackend, SetFault};
 
@@ -76,6 +76,10 @@ const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
 /// every subsequent call, so a wedged server can never hang the radio loop.
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// How long after split on OmniRig's polled copy of the radio may still read split off: its
+/// slowest poll (2 s) and the radio's answer to it, with room to spare.
+const SPLIT_POLL_SETTLE: Duration = Duration::from_secs(5);
+
 /// OmniRig's `RigParamX` bit values, verbatim from `OmniRig_TLB.pas`. They are a BITMASK,
 /// so every value is a distinct power of two and `PM_UNKNOWN` is 1, not 0 — a detail worth
 /// writing down, because "unknown is zero" is the natural guess and it is wrong here.
@@ -92,6 +96,8 @@ pub mod param {
     pub const PM_VFOB: i32 = 0x0000_1000;
     pub const PM_SPLITON: i32 = 0x0000_8000;
     pub const PM_SPLITOFF: i32 = 0x0001_0000;
+    /// The params a rig file reads split from: split itself, or the VFO pair that says it.
+    pub const SPLIT_READ: i32 = PM_SPLITON | PM_VFOAB | PM_VFOBA;
     pub const PM_RX: i32 = 0x0020_0000;
     pub const PM_TX: i32 = 0x0040_0000;
     pub const PM_CW_U: i32 = 0x0080_0000;
@@ -741,6 +747,8 @@ pub struct OmniBackend {
     /// The one VFO-A selection ([`Self::select_vfo_a_once`]) is decided: sent, found not needed,
     /// or failed. Until then it is tried before each dial write.
     vfo_a_settled: AtomicBool,
+    /// When split was last turned on ([`SPLIT_POLL_SETTLE`]).
+    split_on_at: Mutex<Option<Instant>>,
 }
 
 impl OmniBackend {
@@ -752,6 +760,7 @@ impl OmniBackend {
             last_mode: Mutex::new(None),
             dial_refusal: Mutex::new(None),
             vfo_a_settled: AtomicBool::new(false),
+            split_on_at: Mutex::new(None),
         }
     }
 
@@ -962,15 +971,35 @@ impl RigBackend for OmniBackend {
     }
 
     /// The split write, behind [`OmniBackend::write_gate`]. A COM write that fails is a refusal.
+    ///
+    /// ⛔ SO IS A SPLIT OFF OMNIRIG DROPS. It skips a split write equal to the split it last POLLED
+    /// and reports success (`TCustomRig.SetSplit`, `CustRig.pas`), so split off right behind split
+    /// on, before a poll has read the on, never reaches the radio. It is answered as refused, and
+    /// the radio loop sends it again. A rig file that cannot read split drops nothing.
     fn try_set_split(&self, on: bool, _tx_vfo: &str) -> Option<Result<(), SetFault>> {
         if let Err(fault) = self.write_gate() {
             return Some(Err(fault));
         }
-        Some(
-            self.link
-                .call(move |c| c.set_split(on))
-                .map_err(|_| SetFault::Refused),
-        )
+        let mut on_at = self
+            .split_on_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let on_unread = !on && on_at.is_some_and(|at| at.elapsed() < SPLIT_POLL_SETTLE);
+        let taken = self.link.call(move |c| {
+            let reads_split = || {
+                let params = c.vfo_params().and_then(|p| p.readable);
+                params.is_none_or(|r| r & param::SPLIT_READ != 0)
+            };
+            let dropped = on_unread && !c.split().unwrap_or(false) && reads_split();
+            c.set_split(on).map(|()| !dropped)
+        });
+        Some(match taken {
+            Ok(true) => {
+                *on_at = on.then(Instant::now);
+                Ok(())
+            }
+            Ok(false) | Err(_) => Err(SetFault::Refused),
+        })
     }
 
     /// UNKNOWN: the shim reads no receive range through its COM boundary ([`OmniRigClient`]),
@@ -1428,6 +1457,9 @@ pub(crate) mod tests {
         pub mode: StdMutex<Option<OmniMode>>,
         pub ptt: StdMutex<bool>,
         pub split: StdMutex<bool>,
+        /// What OmniRig last polled of split, held back by a test; `None` = always current. A
+        /// split write equal to it is dropped, as OmniRig's `TCustomRig.SetSplit` drops it.
+        pub split_polled: StdMutex<Option<bool>>,
         /// What `vfo_params` answers; `None` = a client without the VFO properties.
         pub vfo_params: StdMutex<Option<VfoParams>>,
         /// What `rig_type` answers: OmniRig's `RigType`, the rig file in use; `None` = unread.
@@ -1445,6 +1477,7 @@ pub(crate) mod tests {
                 mode: StdMutex::new(Some(OmniMode::SsbU)),
                 ptt: StdMutex::new(false),
                 split: StdMutex::new(false),
+                split_polled: StdMutex::new(None),
                 vfo_params: StdMutex::new(None),
                 rig_type: StdMutex::new(None),
                 calls: StdMutex::new(Vec::new()),
@@ -1484,7 +1517,8 @@ pub(crate) mod tests {
             Ok(())
         }
         fn split(&self) -> Result<bool, OmniError> {
-            Ok(*self.split.lock().unwrap())
+            let polled = *self.split_polled.lock().unwrap();
+            Ok(polled.unwrap_or(*self.split.lock().unwrap()))
         }
         fn vfo_params(&self) -> Option<VfoParams> {
             *self.vfo_params.lock().unwrap()
@@ -1498,7 +1532,9 @@ pub(crate) mod tests {
         }
         fn set_split(&self, on: bool) -> Result<(), OmniError> {
             self.note(&format!("set_split {on}"));
-            *self.split.lock().unwrap() = on;
+            if *self.split_polled.lock().unwrap() != Some(on) {
+                *self.split.lock().unwrap() = on;
+            }
             Ok(())
         }
     }
@@ -1525,6 +1561,45 @@ pub(crate) mod tests {
 
     /// The core verbs, end to end through the SHARED rigctld encoder — no second protocol
     /// implementation exists here, and this is what proves it.
+    /// ⛔ A SPLIT OFF OMNIRIG DROPS IS NOT ANSWERED AS DONE. OmniRig skips a split write equal to
+    /// what it last polled, so split off right behind split on reaches no radio: refused, until a
+    /// poll has read the split. Taken at once where nothing is dropped: a rig file that cannot
+    /// read split, and a split on long enough ago that the poll's "off" is the radio's.
+    #[test]
+    fn a_split_off_omnirig_would_drop_is_refused_until_it_has_read_the_split() {
+        let files = [None, Some(param::PM_FREQA), Some(param::PM_SPLITON)];
+        let replies = files.map(|readable| {
+            let mock = Arc::new(MockOmni::online());
+            *mock.vfo_params.lock().unwrap() = Some(VfoParams {
+                vfo: None,
+                readable,
+                writeable: None,
+            });
+            let (b, _worker) = backend_over(mock.clone());
+            *mock.split_polled.lock().unwrap() = Some(false);
+            assert_eq!(reply("S 1 VFOB", &b), "RPRT 0\n");
+            let behind = reply("S 0 VFOA", &b);
+            *mock.split_polled.lock().unwrap() = Some(true);
+            let read = reply("S 0 VFOA", &b);
+            (behind, read)
+        });
+        let (done, refused) = ("RPRT 0\n".to_string(), "RPRT -1\n".to_string());
+        assert_eq!(
+            replies,
+            [
+                (refused.clone(), done.clone()),
+                (done.clone(), done.clone()),
+                (refused, done.clone()),
+            ]
+        );
+        let mock = Arc::new(MockOmni::online());
+        let (b, _worker) = backend_over(mock.clone());
+        *mock.split_polled.lock().unwrap() = Some(false);
+        assert_eq!(reply("S 1 VFOB", &b), "RPRT 0\n");
+        *b.split_on_at.lock().unwrap() = Instant::now().checked_sub(SPLIT_POLL_SETTLE);
+        assert_eq!(reply("S 0 VFOA", &b), done, "the poll has had its time");
+    }
+
     /// STARTING a COM server and CALLING one are different questions, and one budget served
     /// both until 2026-08-21. A property read hits a server that is already up (microseconds);
     /// creating the object may make Windows LAUNCH OmniRig.exe, which loads a Delphi runtime,

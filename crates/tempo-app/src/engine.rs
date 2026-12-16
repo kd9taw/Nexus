@@ -27329,8 +27329,16 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
     }
 
-    /// `Some(tx_hz)` when a split acknowledged at `tx_hz` is the satellite's own uplink.
-    fn sat_uplink_acked_for(&self, tx_hz: u64) -> Option<u64> {
+    /// The split the radio has, as it last acknowledged one ([`Self::split_standing`]): its TX
+    /// dial (Hz), and whether that is the satellite's uplink. What the radio loop asks when the
+    /// radio refuses the next one.
+    pub fn standing_split(&self) -> Option<(u64, bool)> {
+        self.split_standing
+            .map(|s| (s.hz, s.sat_uplink_acked_hz.is_some()))
+    }
+
+    /// `Some(tx_hz)` when a split at `tx_hz` is the satellite's own uplink.
+    pub fn sat_uplink_acked_for(&self, tx_hz: u64) -> Option<u64> {
         self.sat_tune
             .as_ref()
             .is_some_and(|st| st.sent.sent && st.sent.uplink_hz == tx_hz)

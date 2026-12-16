@@ -294,3 +294,59 @@ fn rtty_afsk_follows_the_sideband_setting_through_omnirig() {
         assert_eq!(*s.mock.mode.lock().unwrap(), Some(want), "AFSK on {side}");
     }
 }
+
+/// ⛔ A REFUSED SPLIT THROUGH OMNIRIG NEVER LEAVES THE RADIO KEYING VFO B. OmniRig takes split on
+/// and has no way here to set its transmit frequency, so the split is refused. OmniRig also drops
+/// a split off while its last poll still reads off, and says it was done: the split off sent right
+/// behind the split on is one. So transmit is held, the split off goes out again once OmniRig has
+/// read the split, and only then does the PTT key, in simplex on the receive dial.
+#[test]
+fn a_refused_split_through_omnirig_is_off_at_the_radio_before_the_ptt_keys() {
+    for poll_behind in [false, true] {
+        let mut s = OmniScene::new();
+        *s.mock.split_polled.lock().unwrap() = poll_behind.then_some(false);
+        let run = |s: &mut OmniScene, ms: u64| {
+            let end = Instant::now() + Duration::from_millis(ms);
+            while Instant::now() < end {
+                s.step();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        {
+            let mut e = s.engine.lock().unwrap();
+            let mut st = e.settings().clone();
+            st.license_class = tempo_app::settings::LicenseClass::Extra;
+            e.apply_settings(st);
+            e.set_frequency(14.250, "20m", "USB");
+            e.set_tx_enabled(true);
+        }
+        run(&mut s, 400);
+        s.engine.lock().unwrap().request_split(Some(14.255));
+        run(&mut s, 400);
+        assert_eq!(
+            *s.mock.split.lock().unwrap(),
+            poll_behind,
+            "{:?}",
+            s.mock.calls.lock().unwrap()
+        );
+        s.engine.lock().unwrap().set_ptt(true);
+        run(&mut s, 200);
+        assert_eq!(
+            *s.mock.ptt.lock().unwrap(),
+            !poll_behind,
+            "never keyed while the radio may be in split"
+        );
+        s.engine.lock().unwrap().set_ptt(false);
+        run(&mut s, 200);
+        // OmniRig reads the radio: split on.
+        *s.mock.split_polled.lock().unwrap() = None;
+        run(&mut s, 2_500);
+        assert!(
+            !*s.mock.split.lock().unwrap(),
+            "split off reached the radio"
+        );
+        s.engine.lock().unwrap().set_ptt(true);
+        run(&mut s, 200);
+        assert!(*s.mock.ptt.lock().unwrap(), "{}", s.told().0);
+    }
+}
