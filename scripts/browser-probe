@@ -329,7 +329,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         roster's own width and held at every width 240-900 px; and a real double-click
                         whose second click lands a row lower (the grid moved between them) works the row
                         the first click landed on. Spot let back to its label's width must be caught
-                        (control) (ui/probe/rosterdbl-probe.mjs; it builds nothing)
+                        (control). Also the Open Spotting Network's credit at its real length: one
+                        copy on FT's screen in both layouts, whole, under nothing, and no control or
+                        other list moved by it (ui/probe/rosterdbl-probe.mjs; it builds nothing)
   --desktop tempotall   Tempo's waterfall made tall in the real app, at 1366×768, 1920×1080, 2560×1440 and 4K: a drag of
                         the divider under the head to the window's foot leaves the waterfall at 65 % of the
                         window or stopped by the canvas's floor, the canvas at or above its floor, the frame
@@ -459,6 +461,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         scope and VFO A sends one set_frequency each way by that surface's step; with the snapshot
                         transmitting, rig-keyed, owned by another transmitter or tuning, every surface sends
                         nothing and the flag is named; a planted listener swallowing the wheel must be caught
+                        (control). On Phone and CW at 1366×768 in all nine languages, the filter width and the notch
+                        open a box in their place that moves no other control, send a typed value once on Enter, and
+                        the width takes one step per wheel notch; a box put into the flow must be caught (control).
+                        A number typed and not entered is dropped by a click on the FT tab and by a press on every
+                        control of the cockpit, and sent once by a click on a plain part of it and by Tab
                         (ui/probe/wheeltune-probe.mjs; it builds nothing)
   --desktop scopehead   the scope's title row on Phone and CW in the real app, with a radio's own scope (CI-V) and
                         the audio scope, at 1366×768, 1920×1080, 2560×1440 and 3840×2160 at 100-200 %: no two of

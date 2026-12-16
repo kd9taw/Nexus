@@ -347,18 +347,39 @@ const RUNNER_TEMP = path.join(os.tmpdir(), `nexus-gates-runner-${process.pid}`);
 // /tmp until every tool on the box failed. 'exit' covers every path that ends in process.exit or
 // a thrown error. A signal would kill the process without it, so each one first lets the step it
 // interrupted wind down (a step still writing here would recreate what was just removed), then
-// exits through 'exit' with the code a shell reports for that signal. Ctrl-C and `timeout` signal
+// leaves with the code a shell reports for that signal. Ctrl-C and `timeout` signal
 // the whole process group, step included; the step is signalled again here for a `kill` aimed at
-// this process alone, and a step that will not stop is given ten seconds, not forever.
+// this process alone, and a step that will not stop, or a reader that will not read, is given ten
+// seconds, not forever.
 let runningStep = null;
+let stopping = false; // a signal arrived: no further gate may start
 process.on('exit', () => fs.rmSync(RUNNER_TEMP, { recursive: true, force: true }));
 for (const [signal, number] of [['SIGINT', 2], ['SIGTERM', 15], ['SIGHUP', 1]]) {
   process.on(signal, () => {
-    if (!runningStep) process.exit(128 + number);
-    runningStep.once('close', () => process.exit(128 + number));
-    runningStep.kill(signal);
+    stopping = true;
     setTimeout(() => process.exit(128 + number), 10_000);
+    if (!runningStep) return leave(128 + number);
+    runningStep.once('close', () => leave(128 + number));
+    runningStep.kill(signal);
   });
+}
+
+// The way out, once everything printed has been handed to the reader. Node writes to a pipe
+// asynchronously and process.exit drops whatever the pipe had no room for, so a bare process.exit
+// here cut the end off `--list` when its reader was slow, and still exited 0. The callback of an
+// empty write runs after every write before it, or with an error when the reader has gone away:
+// either way there is nothing left to wait for. process.exit is still what ends the process, so
+// a stray child or timer cannot hold it open. The last code asked for wins: a signal that arrives
+// during the wait is reported as that signal.
+function leave(code) {
+  process.exitCode = code;
+  let waiting = 2;
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on('error', () => {});
+    stream.write('', () => {
+      if (--waiting === 0) process.exit();
+    });
+  }
 }
 
 // Where a run leaves its evidence: one .log per gate and a summary.txt. Under
@@ -1241,7 +1262,7 @@ function runStep(script, cwd, env, logPath) {
     child.on('close', (code) => {
       runningStep = null;
       fs.closeSync(log);
-      resolve(code === null ? 1 : code);
+      if (!stopping) resolve(code === null ? 1 : code);
     });
   });
 }
@@ -1553,4 +1574,9 @@ async function main(argv) {
   return runGates(model, only, args.includes('--allow-partial'));
 }
 
-main(process.argv).then((code) => process.exit(code));
+main(process.argv)
+  .catch((err) => {
+    console.error(err);
+    return 1; // what node itself exits with for an error nobody caught
+  })
+  .then(leave);

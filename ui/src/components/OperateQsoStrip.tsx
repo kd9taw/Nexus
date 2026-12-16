@@ -1031,10 +1031,12 @@ export function OperateQsoStrip({
             type="button"
             className={`op-btn hold${radio.holdTxFreq ? ' on' : ''}`}
             aria-pressed={radio.holdTxFreq}
+            // Named by the plain label in both states: the pressed state says the rest.
+            aria-label={t('operate.strip.holdTx.label')}
             onClick={() => onSetHoldTxFreq?.(!radio.holdTxFreq)}
             title={t('operate.strip.holdTx.title')}
           >
-            {t('operate.strip.holdTx.label')}
+            <Faces faces={[t('operate.strip.holdTx.label'), t('operate.strip.holdTx.on.label')]} shown={radio.holdTxFreq ? 1 : 0} />
           </button>
         </div>
       ),

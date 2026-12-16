@@ -16,7 +16,12 @@
 </span>
 </button>
 <button type="button" class="op-btn stop" data-stop-control="stop-tx" title="Stop transmitting immediately — cuts even an over already in flight">Stop TX</button>
-<button type="button" class="op-btn hold" aria-pressed="false" title="Hold Tx Freq: keep your TX offset where you put it when you double-click a station to work them. Off, your TX moves onto theirs (WSJT-X's behaviour). A plain waterfall click never moves TX either way.">Hold Tx</button>
+<button type="button" class="op-btn hold" aria-pressed="false" aria-label="Hold Tx" title="Hold Tx Freq: keep your TX offset where you put it when you double-click a station to work them. Off, your TX moves onto theirs (WSJT-X's behaviour). A plain waterfall click never moves TX either way.">
+<span class="ftstrip-faces">
+<span class="ftstrip-face" data-shown="">Hold Tx</span>
+<span class="ftstrip-face" aria-hidden="true">Hold Tx ON</span>
+</span>
+</button>
 </div>
 <div data-cell="role" class="ftstrip-cell ftstrip-role cq-roles" role="group" aria-label="Sequencer role">
 <button type="button" class="cq-role cq-call" aria-pressed="false" title="Auto CQ — call CQ continuously, work each station that answers with the normal FT8/FT4 sequence, then return to CQ automatically. In an FT8 or FT4 contest it stops after each contact: press it again to call CQ">Call CQ</button>

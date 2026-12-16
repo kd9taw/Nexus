@@ -144,6 +144,9 @@ mod remote_service;
 /// The Stations on this network window: the Connect to my station… window, on the PC an operator
 /// works from (Windows only). The page in it reaches no command — see the module header.
 mod remote_window;
+/// What draws the window on Linux, for the diagnostic log.
+#[cfg(target_os = "linux")]
+mod render_log;
 #[cfg(test)]
 mod sat_fix_tests;
 /// "Spot me": the operator's own activation to pota.app and the DX cluster, for the desktop and
@@ -58329,9 +58332,15 @@ pub fn run() {
     // Must be set before the WebKitWebProcess is forked (it inherits this env), so this
     // is the very first thing run() does. Harmless on machines where DMABUF worked.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
-    }
+    let renderer_set_by = {
+        let found = std::env::var_os(render_log::RENDERER);
+        let marked = std::env::var_os(render_log::SET_BY_NEXUS).is_some();
+        if found.is_none() {
+            std::env::set_var(render_log::RENDERER, "1");
+            std::env::set_var(render_log::SET_BY_NEXUS, "1");
+        }
+        render_log::set_by(found.as_deref(), marked)
+    };
 
     // The AI CW decoder's matmul library probes the CPU cache by running `wmic`, with no
     // CREATE_NO_WINDOW — a command-prompt window on screen the first time CW decodes. It
@@ -58359,6 +58368,23 @@ pub fn run() {
             std::env::consts::ARCH
         ),
     );
+    #[cfg(target_os = "linux")]
+    {
+        let offered = |var: &str| std::env::var_os(var).is_some_and(|v| !v.is_empty());
+        tempo_core::applog::info(
+            "startup",
+            &render_log::line(
+                tauri::webview_version().ok().as_deref(),
+                std::env::var_os(render_log::RENDERER).as_deref(),
+                renderer_set_by,
+                render_log::session(
+                    std::env::var_os("XDG_SESSION_TYPE").as_deref(),
+                    offered("WAYLAND_DISPLAY"),
+                    offered("DISPLAY"),
+                ),
+            ),
+        );
+    }
     install_panic_logger();
     // The OpenMP runtime the FT8 decoder's threads run on (libtempo links it statically): checked
     // once, off the startup path, so a broken runtime is named in this log rather than showing
@@ -60955,7 +60981,6 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         update_install_block,
         prepare_update_install,
         restart_app,
-        osn::osn_band_click,
         client_mode::client_status,
         client_mode::client_still_here,
         client_mode::client_take_control,
@@ -61019,6 +61044,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         cat_trace,
         cat_trace_status,
         all_txt_location,
+        mail_dev,
         winlink_mailbox_list,
         winlink_message,
         winlink_folder_list,
@@ -62005,6 +62031,44 @@ fn remote_service_for(
 // or touches the transmit path: the transport underneath is TCP to `server.winlink.org:8772`,
 // and none of the programme's TX-safety invariants is exercised by any line below.
 // ═════════════════════════════════════════════════════════════════════════════════════════════
+
+/// Whether this launch shows the Mail screen: `NEXUS_MAIL_DEV=1` in the environment Nexus was
+/// started with. Mail is hidden from every station because Winlink's production server refuses
+/// client software it has not registered, so the screen could not work; the variable keeps it
+/// reachable on a development build. Read once, at the first ask, and held in memory only: it is
+/// never a setting and is saved nowhere. Hiding the screen unregisters nothing: every mailbox
+/// command below still answers, and the mailbox and the keychain entry are left as they are.
+#[tauri::command]
+fn mail_dev() -> bool {
+    static MAIL_DEV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *MAIL_DEV.get_or_init(|| mail_dev_from(std::env::var("NEXUS_MAIL_DEV").ok().as_deref()))
+}
+
+/// `NEXUS_MAIL_DEV`'s value to the switch: exactly `1` (spaces trimmed) turns it on.
+fn mail_dev_from(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
+#[cfg(test)]
+mod mail_dev_tests {
+    use super::mail_dev_from;
+
+    #[test]
+    fn only_a_one_shows_mail() {
+        assert!(mail_dev_from(Some("1")));
+        assert!(mail_dev_from(Some(" 1\n")));
+        for off in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("true"),
+            Some("yes"),
+            Some("11"),
+        ] {
+            assert!(!mail_dev_from(off), "{off:?} showed Mail");
+        }
+    }
+}
 
 /// The Winlink mailbox root: `<shared data dir>/winlink`.
 ///

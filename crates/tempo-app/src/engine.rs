@@ -9622,8 +9622,17 @@ impl Engine {
             self.tx_offset_hz = self.settings.tx_offset_hz;
             // A restored RX offset is held to what the tier in use allows, as every later move of
             // the marker is: on MSK144 the decoder's search centre is never outside 1400–1600 Hz.
-            let (lo, hi) = Self::rx_offset_bounds(self.app.tier());
-            self.rx_offset_hz = self.settings.rx_offset_hz.clamp(lo, hi);
+            // On MSK144 an offset from outside that range (a backup taken on FT8, say) is parked
+            // on 1500, as entering the mode parks it in `set_tier`, not on the nearer edge, where
+            // the F Tol window would sit off centre. Inside the range it is kept.
+            let tier = self.app.tier();
+            let (lo, hi) = Self::rx_offset_bounds(tier);
+            let restored = self.settings.rx_offset_hz;
+            self.rx_offset_hz = if tier == Tier::Msk144 && !(lo..=hi).contains(&restored) {
+                1500.0
+            } else {
+                restored.clamp(lo, hi)
+            };
             self.settings.rx_offset_hz = self.rx_offset_hz;
             self.hold_tx_freq = self.settings.hold_tx_freq;
             self.adopt_jtty_ftol(self.settings.jtty_ftol_hz);
@@ -73375,11 +73384,13 @@ mod tests {
         let job = e.build_decode_job(vec![0.0f32; 1024], 1, DecodePass::Boundary);
         assert_eq!(job.nfqso, 1580, "the decoder searches around the marker");
 
-        // A restore that carries an offset from another mode is held the same way.
+        // A restore that carries an offset from another mode lands inside the range too: parked
+        // on 1500 as entering the mode parks it, not clamped to the 1400 edge, which left the
+        // F Tol window off centre (operator ruling: park at 1500).
         let mut bundle = e.settings().clone();
         bundle.rx_offset_hz = 900.0;
         e.apply_restored_settings(bundle);
-        assert_eq!(e.rx_offset_hz(), 1400.0);
+        assert_eq!(e.rx_offset_hz(), 1500.0);
 
         // Controls: the TX offset's span is untouched (the transmitter keys 1500 Hz whatever it
         // says), and the next tier has the whole span back.
@@ -73388,6 +73399,30 @@ mod tests {
         e.set_tier(Tier::Ft8);
         e.set_rx_offset(250.0);
         assert_eq!(e.rx_offset_hz(), 250.0);
+    }
+
+    /// A restore on MSK144 parks an RX offset from outside 1400–1600 Hz on 1500, as entering the
+    /// mode does, rather than on the nearer edge: a backup taken on FT8 with Rx at 900 used to land
+    /// at 1400 and leave the F Tol window off centre. An offset already inside the range is kept.
+    #[test]
+    fn msk144_restore_parks_an_out_of_range_rx_offset_on_1500() {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(Tier::Msk144);
+
+        for (restored, expected) in [(900.0, 1500.0), (2500.0, 1500.0), (1580.0, 1580.0)] {
+            let mut bundle = e.settings().clone();
+            bundle.rx_offset_hz = restored;
+            e.apply_restored_settings(bundle);
+            assert_eq!(e.rx_offset_hz(), expected, "restored {restored}");
+            assert_eq!(e.settings().rx_offset_hz, expected, "restored {restored}");
+        }
+
+        // Control: on any other tier a restored offset inside the passband is left as it is.
+        e.set_tier(Tier::Ft8);
+        let mut bundle = e.settings().clone();
+        bundle.rx_offset_hz = 900.0;
+        e.apply_restored_settings(bundle);
+        assert_eq!(e.rx_offset_hz(), 900.0);
     }
 
     #[test]
