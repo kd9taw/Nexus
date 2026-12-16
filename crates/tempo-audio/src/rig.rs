@@ -3245,11 +3245,6 @@ impl Rig {
             _ => None,
         }
     }
-    /// Ask the rig ONCE whether it can report its own VFO selection — the `v` twin of
-    /// [`Self::read_split_capability`], off the same `\dump_caps` reply.
-    ///
-    /// `None` = we could not ask, which the caller must treat as "cannot", because silence is
-    /// not permission here either.
     /// The rig's OWN lowest settable RF power, in thousandths of full scale, off the same
     /// `\dump_caps` reply as [`Self::read_split_capability`].
     ///
@@ -3265,10 +3260,16 @@ impl Rig {
         let reply = self.command_multiline("\\dump_caps\n").ok()?;
         crate::baud_ladder::parse_caps(&reply).rfpower_floor_milli
     }
-    pub fn read_vfo_capability(&mut self) -> Option<bool> {
+    /// Ask the rig ONCE for its `\dump_caps`: whether it reports its own VFO selection
+    /// ([`crate::baud_ladder::RigCaps::vfo_read_native`]) and whether it has an IF shift, with
+    /// its range and step ([`crate::baud_ladder::RigCaps::if_shift`]). One long reply serves both.
+    ///
+    /// `None` = we could not ask, which the caller must treat as "cannot" for both: silence is
+    /// not permission.
+    pub fn read_caps(&mut self) -> Option<crate::baud_ladder::RigCaps> {
         self.control.as_ref()?;
         let reply = self.command_multiline("\\dump_caps\n").ok()?;
-        Some(crate::baud_ladder::parse_caps(&reply).vfo_read_native)
+        Some(crate::baud_ladder::parse_caps(&reply))
     }
     /// Set RIT (receive incremental tuning) offset in Hz; enabling RIT first (0 = off).
     pub fn set_rit(&mut self, hz: i32) -> std::io::Result<()> {
@@ -3321,6 +3322,18 @@ impl Rig {
             "NOTCHF",
             &format!("{}", hz.max(0.0).round() as i32),
         ))
+    }
+    /// Set the IF SHIFT in signed Hz (Hamlib level `IF`). Not a 0.0–1.0 level, for the reason
+    /// [`Rig::set_notch_freq_hz`] is not; and signed, so it never goes through that one's floor
+    /// of zero. The caller holds it to the range the rig declared
+    /// ([`crate::baud_ladder::RigCaps::if_shift`]); the radio rounds it to its own step.
+    pub fn set_if_shift_hz(&mut self, hz: i32) -> std::io::Result<()> {
+        self.cat(&level_line("IF", &hz.to_string()))
+    }
+    /// Read the IF shift in signed Hz, through the RAW reader ([`Rig::read_level`] filters to
+    /// 0.0..=1.0 and would refuse every shift but zero). `None` = no answer.
+    pub fn read_if_shift_hz(&mut self) -> Option<i32> {
+        self.read_meter_f32("IF").map(|v| v.round() as i32)
     }
     /// Set the TRANSMIT-MONITOR GAIN (Hamlib `MONITOR_GAIN`) as a 0.0–1.0 fraction — how
     /// loud the rig plays your own audio back while you are talking. Its on/off half is the
