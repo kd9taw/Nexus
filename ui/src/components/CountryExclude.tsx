@@ -59,6 +59,10 @@ interface PickerProps {
   continents?: ReadonlySet<string>
   /** Tick or untick one whole continent. */
   onToggleContinent?: (code: string) => void
+  /** Hide a hidden country's stations even when they are new to you (#680). */
+  hideNeeded?: boolean
+  /** Switch that opt-in. */
+  onHideNeededChange?: (on: boolean) => void
 }
 
 /** The Band Activity chip-bar control: 18 quick-pick checkboxes, a whole-continent submenu, and
@@ -72,6 +76,8 @@ export function CountryExcludePicker({
   onToggleEntity,
   continents,
   onToggleContinent,
+  hideNeeded = false,
+  onHideNeededChange,
 }: PickerProps) {
   const n = keys.size + (entities?.size ?? 0) + (continents?.size ?? 0)
   const active = n > 0 && !paused
@@ -121,6 +127,18 @@ export function CountryExcludePicker({
                 onCheckedChange={() => onPauseChange(!paused)}
               >
                 {t('hideCountries.pause')}
+              </RM.CheckboxItem>
+            )}
+            {/* #680: off by default, so needed still outranks excluded unless the operator says
+                otherwise. Shown, like Pause, once something is ticked to apply it to. */}
+            {onHideNeededChange && n > 0 && (
+              <RM.CheckboxItem
+                className="ui-menu-item country-item"
+                checked={hideNeeded}
+                onSelect={(e) => e.preventDefault()}
+                onCheckedChange={() => onHideNeededChange(!hideNeeded)}
+              >
+                {t('hideCountries.hideNeeded')}
               </RM.CheckboxItem>
             )}
             {EXCLUDABLE_COUNTRIES.map((c) => (
@@ -209,7 +227,9 @@ export function CountryExcludePicker({
                 ))}
               </>
             )}
-            <div className="country-menu-note">{t('hideCountries.note')}</div>
+            <div className="country-menu-note">
+              {hideNeeded ? t('hideCountries.note.hideNeeded') : t('hideCountries.note')}
+            </div>
           </div>
         </MenuContent>
       </RM.Portal>

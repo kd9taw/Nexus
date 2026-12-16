@@ -157,7 +157,14 @@ writes Tx 6 again and sends nothing by itself.
 **Any band** (the default) hides every station worked before, on any band. **This band** hides
 only the stations worked on the band you are on, so a station you have worked only on another
 band stays on screen and you can work it for a new band. The Rx Frequency pane follows the same
-choice, and Nexus remembers it.
+choice, and Nexus remembers it. Under the **B4** chip, which shows only the stations you have
+worked, −B4 does nothing, so it is greyed out there; on the other chips it is back as you left it.
+
+**Countries** hides the stations of the countries you tick, or of a whole continent under **Hide
+whole continents**. Stations calling you and the one you are working always show, and so, unless
+you say otherwise, does a station that is new to you: a new entity, or one new on this band. With a
+young log that is much of a continent, so to hide those too, tick **Hide them even when they're new
+to you** in the same menu. It is off until you tick it, and the Call Roster follows it as well.
 
 **Classic and Roster.** The two buttons in the row under the top bar switch between this
 screen's two main boards:

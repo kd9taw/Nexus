@@ -261,3 +261,58 @@ describe('the picker', () => {
     ).toBe('false')
   })
 })
+
+// #680: "exclude EU still shows EU because it's a new band". Needed-outranks-excluded stays the
+// default; an opt-in tick in the picker lets an operator who means it hide those too. What a
+// view filter must never hide (a call to us, our own TX, the station being worked) still shows.
+describe('the opt-in "hide them even when they are new to you" tick (#680)', () => {
+  const HIDE_NEEDED_KEY = 'nexus.decodes.countryExclude.hideNeeded'
+  const openMenu = () => {
+    fireEvent.keyDown(screen.getByRole('button', { name: /countries/i }), { key: 'Enter' })
+    return screen.getByRole('menu')
+  }
+  const tick = (menu: HTMLElement) =>
+    within(menu).getByRole('menuitemcheckbox', { name: /even when they're new to you/i })
+
+  it('is off by default: a new band slot and a new entity still show', () => {
+    excludeGermany()
+    mount({ decodes: [dl({ newBand: true }), fr({ newDxcc: true, country: 'Fed. Rep. of Germany' })] })
+    expect(showsCall('DL1ABC')).toBe(true)
+    expect(showsCall('F5XYZ')).toBe(true)
+    expect(tick(openMenu()).getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('ticked, hides every row from a hidden country, new or not, and remembers it', () => {
+    excludeGermany()
+    mount({ decodes: [dl({ newBand: true }), fr({ newDxcc: true, country: 'Fed. Rep. of Germany' })] })
+    const menu = openMenu()
+    // The note says what the current state does, in both states.
+    expect(menu.textContent).toMatch(/new entities or band slots still show/i)
+    fireEvent.click(tick(menu))
+    expect(localStorage.getItem(HIDE_NEEDED_KEY)).toBe('1')
+    expect(showsCall('DL1ABC')).toBe(false)
+    expect(showsCall('F5XYZ')).toBe(false)
+    expect(tick(screen.getByRole('menu')).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('menu').textContent).toMatch(/hidden even when new/i)
+    // Unticking restores today's rule.
+    fireEvent.click(tick(screen.getByRole('menu')))
+    expect(localStorage.getItem(HIDE_NEEDED_KEY)).toBe('0')
+    expect(showsCall('DL1ABC')).toBe(true)
+  })
+
+  it('still never hides a call to us, our own TX, or the station being worked', () => {
+    excludeGermany()
+    localStorage.setItem(HIDE_NEEDED_KEY, '1')
+    mount({
+      decodes: [
+        dl({ message: 'KD9TAW DL1ABC JO31', isCq: false, directedToMe: true, newBand: true }),
+        dl({ from: 'DL2XYZ', message: 'KD9TAW DL2XYZ -10', isCq: false, freqHz: 900, newDxcc: true }),
+        dl({ from: 'KD9TAW', message: 'DL1ABC KD9TAW EN61', mine: true, isCq: false, freqHz: 1000 }),
+      ],
+      selectedCall: 'DL2XYZ',
+    })
+    expect(showsCall('DL1ABC')).toBe(true)
+    expect(showsCall('DL2XYZ')).toBe(true)
+    expect(showsCall('KD9TAW')).toBe(true)
+  })
+})
