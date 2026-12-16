@@ -497,7 +497,10 @@ fn a_request_ends_in_its_limit_however_slowly_the_server_sends() {
     for slow_head in [false, true] {
         let (reply, took) = asked(head(200, "", long.len()), long.clone(), slow_head);
         assert!(reply.is_err(), "{slow_head}: half a reply is none");
-        assert!(took < limit * 2, "slow from the start {slow_head}: {took:?}");
+        assert!(
+            took < limit * 2,
+            "slow from the start {slow_head}: {took:?}"
+        );
     }
     let wait = "retry-after: 1800\r\n";
     let (reply, took) = asked(head(503, wait, long.len()), long, false);
@@ -698,7 +701,11 @@ fn a_stations_story_asks_only_under_its_yes_and_tells_the_box_why() {
         (view.gate, view.phase, lines(&seen).len())
     };
     use Phase::{Aged, Current, None as Nothing};
-    assert_eq!(step(T, T + 100), (Gate::Off, Nothing, 0), "a new operator who said no");
+    assert_eq!(
+        step(T, T + 100),
+        (Gate::Off, Nothing, 0),
+        "a new operator who said no"
+    );
     // The welcome's step, continued with its box ticked.
     set(&|s| {
         (s.osn.take_part, s.osn.show_scores) = (true, true);
@@ -706,18 +713,38 @@ fn a_stations_story_asks_only_under_its_yes_and_tells_the_box_why() {
     });
     assert_eq!(step(T + 100, T + 200), (Gate::On, Current, 1), "...and yes");
     set(&|s| s.fd_active = true);
-    assert_eq!(step(T + 200, T + 1200), (Gate::Paused, Nothing, 1), "a contest");
+    assert_eq!(
+        step(T + 200, T + 1200),
+        (Gate::Paused, Nothing, 1),
+        "a contest"
+    );
     set(&|s| s.fd_active = false);
     assert_eq!(step(T + 1200, T + 1300), (Gate::On, Current, 2), "its end");
     set(&|s| s.osn.figures = false);
-    assert_eq!(step(T + 1300, T + 4000), (Gate::NotInUse, Nothing, 2), "Stop");
+    assert_eq!(
+        step(T + 1300, T + 4000),
+        (Gate::NotInUse, Nothing, 2),
+        "Stop"
+    );
     set(&|s| s.osn.figures = true);
-    assert_eq!(step(T + 4000, T + 4100), (Gate::On, Current, 3), "Use again");
+    assert_eq!(
+        step(T + 4000, T + 4100),
+        (Gate::On, Current, 3),
+        "Use again"
+    );
     assert_eq!(step(T + 4100, T + 4700), (Gate::On, Aged, 4), "a 429");
     assert_eq!(step(T + 4700, T + 5300), (Gate::On, Aged, 5), "rubbish");
-    assert_eq!(step(T + 5300, T + 6500), (Gate::On, Nothing, 5), "the server down");
+    assert_eq!(
+        step(T + 5300, T + 6500),
+        (Gate::On, Nothing, 5),
+        "the server down"
+    );
     set(&|s| (s.osn.take_part, s.osn.show_scores) = (false, false));
-    assert_eq!(step(T + 6500, T + 8000), (Gate::Off, Nothing, 5), "both switches off");
+    assert_eq!(
+        step(T + 6500, T + 8000),
+        (Gate::Off, Nothing, 5),
+        "both switches off"
+    );
     // A backup from before the consent screen, both switches on: the network again, the figures not.
     let mut backup = serde_json::to_value(station()).unwrap();
     backup["osn"] = json!({"takePart": true, "showScores": true});
@@ -725,7 +752,11 @@ fn a_stations_story_asks_only_under_its_yes_and_tells_the_box_why() {
     let text = text.to_string();
     crate::restore_settings_bundle(&engine, text, Default::default, |_| true, |_| Ok(false))
         .expect("restored");
-    assert_eq!(step(T + 8000, T + 9000), (Gate::NotInUse, Nothing, 5), "an old backup");
+    assert_eq!(
+        step(T + 8000, T + 9000),
+        (Gate::NotInUse, Nothing, 5),
+        "an old backup"
+    );
 }
 
 // ---- the commands ----

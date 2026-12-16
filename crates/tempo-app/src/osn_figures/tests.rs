@@ -1654,7 +1654,10 @@ fn the_notices_watch_the_list_in_the_settings() {
         ];
         feed(&mut f, &out(T, &both));
         let notices = feed(&mut f, &out(T + 900, &both));
-        notices.into_iter().flat_map(|n| n.areas).collect::<Vec<_>>()
+        notices
+            .into_iter()
+            .flat_map(|n| n.areas)
+            .collect::<Vec<_>>()
     };
     assert_eq!(opening(noticing(|_| {})), ["JO"], "CONTROL");
     let mine = noticing(|s| s.osn.watch_fields = Some(vec!["CM".into()]));

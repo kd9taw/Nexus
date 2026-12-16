@@ -76055,13 +76055,27 @@ mod tests {
             ("calls shared", settings(true, false, true), true, true),
             ("scores shown", settings(false, true, true), true, true),
             ("never agreed", settings(true, true, false), true, false),
-            ("before the consent, on", settings(true, true, true), false, true),
-            ("before the consent, off", settings(false, false, true), false, false),
+            (
+                "before the consent, on",
+                settings(true, true, true),
+                false,
+                true,
+            ),
+            (
+                "before the consent, off",
+                settings(false, false, true),
+                false,
+                false,
+            ),
         ];
         let restore = |engine: &super::SharedEngine, n: usize| {
             let mut saved = serde_json::to_value(&backups[n].1).unwrap();
             if !backups[n].2 {
-                assert!(saved["osn"].as_object_mut().unwrap().remove("consented").is_some());
+                assert!(saved["osn"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("consented")
+                    .is_some());
             }
             let text = serde_json::json!({
                 "kind": "nexus-settings-backup", "schema": 1, "settings": saved,
@@ -76092,7 +76106,12 @@ mod tests {
                 };
                 let case = [a, b, c].map(|n| backups[n].0);
                 let now = super::engine_lock(&engine).settings().clone();
-                assert_eq!(now.osn_figures(false), gate, "{case:?}, at {}", backups[n].0);
+                assert_eq!(
+                    now.osn_figures(false),
+                    gate,
+                    "{case:?}, at {}",
+                    backups[n].0
+                );
                 assert_eq!(now.osn.figures, yes, "{case:?}, at {}", backups[n].0);
             }
             *if yes { &mut kept } else { &mut ended } += 1;
