@@ -20442,6 +20442,7 @@ impl RadioLoop {
                             &mut eng,
                             rig,
                             &mut self.fake_it_split,
+                            stops,
                         );
                         self.hold_fake_it_restore(split.fake_it_restore, split.fake_it_tx_dial);
                         if split.rig_split_engaged {
@@ -20707,6 +20708,7 @@ impl RadioLoop {
                             Some(frame),
                             // The worker has just finished, so the modem is free — no
                             // contention here, and no reason to release the engine.
+                            None,
                             None,
                         )?;
                     } else {
@@ -21067,6 +21069,7 @@ impl RadioLoop {
                         true,
                         Some(frame),
                         lead,
+                        None,
                     )?;
                 } else if self.decode_in_flight && self.full_done_slot == Some(slot.wrapping_sub(1))
                 {
@@ -21078,8 +21081,9 @@ impl RadioLoop {
                     // housekeeping only (`finish_boundary` sees `boundary_keyed`).
                     self.last_slot = Some(slot);
                     let lead = js8_lead_waves.take();
-                    let _ =
-                        self.key_boundary_tx(&mut eng, rig, backend, now, slot, false, None, lead);
+                    let _ = self.key_boundary_tx(
+                        &mut eng, rig, backend, now, slot, false, None, lead, None,
+                    );
                 } else if !self.decode_in_flight {
                     self.last_slot = Some(slot);
                     // Capture the just-ended slot's audio BEFORE any keying — a TX
@@ -21148,8 +21152,9 @@ impl RadioLoop {
                         !has_early_pass || self.early_done_slot == Some(slot.wrapping_sub(1));
                     if keyed_first {
                         let lead = js8_lead_waves.take();
-                        let _ = self
-                            .key_boundary_tx(&mut eng, rig, backend, now, slot, false, None, lead);
+                        let _ = self.key_boundary_tx(
+                            &mut eng, rig, backend, now, slot, false, None, lead, None,
+                        );
                     }
                     // Marked for the decoder readout's log only (`path=deferred`) when the TX
                     // decision waits behind this pass, as it does unless it was taken just above.
@@ -21223,6 +21228,14 @@ impl RadioLoop {
                     // not sent.
                     let already_keyed =
                         self.boundary_keyed.map(|k| k.slot == slot).unwrap_or(false);
+                    // ⛔ The Stop TX count, taken before the build: the engine is let go of for
+                    // it, and a halt that gets the engine meanwhile drops the over at its commit,
+                    // but one still on its way when the build ends does not. A press made during
+                    // the build keys nothing either way (`slot::slot_tx_phase_since`), nor one
+                    // made during the key's own pre-key CAT after it: the same count is handed
+                    // down to the key, which takes none of its own (`key_boundary_tx`).
+                    let stop = eng.stop_tx_handle();
+                    let stops = stop.presses();
                     let (prebuilt, now_tx) = if already_keyed {
                         (None, now)
                     } else if let Some(lead) = js8_lead_waves.take() {
@@ -21233,12 +21246,6 @@ impl RadioLoop {
                         // stays queued for the next period (`js8_slot::past_late_start`).
                         (Some(Vec::new()), now)
                     } else {
-                        // ⛔ The Stop TX count, taken before the build: the engine is let go of
-                        // for it, and a halt that gets the engine meanwhile drops the over at its
-                        // commit, but one still on its way when the build ends does not. A press
-                        // made during the build keys nothing either way (`slot::slot_tx_phase`).
-                        let stop = eng.stop_tx_handle();
-                        let stops = stop.presses();
                         match eng.plan_tx(slot) {
                             Some(plan) => {
                                 // ⭐ NOT BUILT AGAIN WHEN IT WAS BUILT BEFORE THE DECODE TOOK THE
@@ -21266,7 +21273,7 @@ impl RadioLoop {
                                 let now = now_unix_ms() - self.clock_offset_ms as f64;
                                 let waves = eng.commit_tx(&plan, wave, self.clock.slot_index(now));
                                 // Committed and not keyed, as one stopped during Split Operation's
-                                // writes is (`slot::slot_tx_phase`); its halt follows.
+                                // writes is (`slot::slot_tx_phase_since`); its halt follows.
                                 let waves = if stop.presses() == stops {
                                     waves
                                 } else {
@@ -21280,7 +21287,17 @@ impl RadioLoop {
                         }
                     };
                     self.finish_boundary(
-                        &mut eng, rig, backend, sinks, station, now_tx, slot, false, None, prebuilt,
+                        &mut eng,
+                        rig,
+                        backend,
+                        sinks,
+                        station,
+                        now_tx,
+                        slot,
+                        false,
+                        None,
+                        prebuilt,
+                        Some(stops),
                     )?;
                 }
             } else {
@@ -21293,7 +21310,7 @@ impl RadioLoop {
                 // Nothing to decode -> run the TX decision + emission immediately.
                 let lead = js8_lead_waves.take();
                 self.finish_boundary(
-                    &mut eng, rig, backend, sinks, station, now, slot, false, None, lead,
+                    &mut eng, rig, backend, sinks, station, now, slot, false, None, lead, None,
                 )?;
             }
             // The boundary is consumed on every branch above, so the ring now
@@ -21445,6 +21462,8 @@ impl RadioLoop {
         rx_frame: Option<Vec<f32>>,
         // See `slot_tx_phase`: a waveform built with the engine mutex RELEASED.
         prebuilt: Option<Vec<Vec<f32>>>,
+        // The Stop TX count taken before that build, or `None` (`key_boundary_tx`).
+        stops: Option<u64>,
     ) -> Result<(), String> {
         // Key-at-boundary (the WSJT-X ordering, operator-approved 2026-07-21): when
         // this slot's TX decision already ran AT the boundary, this call is the
@@ -21468,7 +21487,9 @@ impl RadioLoop {
         // decode ALREADY folded (inline when there was nothing to decode, or via the
         // worker result otherwise), then the housekeeping back-to-back.
         let cur_dial = eng.settings().dial_hz();
-        let action = self.key_boundary_tx(eng, rig, backend, now, slot, did_rx, rx_frame, prebuilt);
+        let action = self.key_boundary_tx(
+            eng, rig, backend, now, slot, did_rx, rx_frame, prebuilt, stops,
+        );
         let did_rx = action.did_rx;
         let tx_this_slot = action.tx_this_slot;
         self.emit_boundary_housekeeping(
@@ -21501,7 +21522,16 @@ impl RadioLoop {
         rx_frame: Option<Vec<f32>>,
         // See `slot_tx_phase`: a waveform built with the engine mutex RELEASED.
         prebuilt: Option<Vec<Vec<f32>>>,
+        // The Stop TX count the caller took before building `prebuilt`, or `None` to take it here.
+        stops: Option<u64>,
     ) -> crate::slot::SlotAction {
+        // ⛔ THE STOP TX COUNT, TAKEN ONCE, BEFORE ANYTHING THIS KEY WAITS ON: the mode and dial
+        // writes below (`ensure_commanded`), Fake It's write-back and the build. Each write is a
+        // round trip, up to the link's deadline on a radio that does not answer, made with the
+        // engine held, so a Stop TX pressed during one is counted at once while its halt waits
+        // for the loop. Counted after them, it was taken for an old press and the over keyed for
+        // a moment before the halt unkeyed it (`slot::slot_tx_phase_since`).
+        let stops = stops.unwrap_or_else(|| eng.stop_tx_handle().presses());
         // Dial BEFORE keying: Split Operation may shift the TX dial inside
         // slot_tx_phase, and the deferred status emission reports the pre-shift dial.
         let dial_hz = eng.settings().dial_hz();
@@ -21545,7 +21575,7 @@ impl RadioLoop {
         let asked = Instant::now();
         // A slot over is Nexus's own audio: never the SDR program's microphone on TCI.
         self.mark_tci_nexus_key(true);
-        let action = crate::slot::slot_tx_phase(
+        let action = crate::slot::slot_tx_phase_since(
             eng,
             rig,
             &mut self.fake_it_split,
@@ -21557,6 +21587,7 @@ impl RadioLoop {
             rx_frame,
             prebuilt,
             held,
+            stops,
         );
         self.mark_tci_nexus_key(false);
         self.explain_flex_refusal(eng, asked);
@@ -36998,6 +37029,7 @@ mod tests {
                 false,
                 None,
                 Some(over.clone()),
+                None,
             )
         };
         assert!(
@@ -37020,6 +37052,7 @@ mod tests {
                 false,
                 None,
                 Some(over),
+                None,
             )
         };
         assert!(
@@ -38166,6 +38199,7 @@ mod tests {
                 false,
                 None,
                 Some(vec![vec![0.1f32; 4096]]),
+                None,
             )
         };
         assert!(action.tx_this_slot, "POSITIVE CONTROL: the over keyed");
@@ -38193,6 +38227,7 @@ mod tests {
                 false,
                 None,
                 // Nothing built: only an over of ours is ever built ahead of its boundary.
+                None,
                 None,
             )
         };
@@ -38227,6 +38262,7 @@ mod tests {
                 false,
                 None,
                 Some(vec![vec![0.1f32; 4096]]),
+                None,
             )
         };
         assert!(

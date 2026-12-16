@@ -566,10 +566,17 @@ pub(crate) struct SplitApply {
 /// dial ([`Rig::split_confirmed`]) is not written again, so a held over with nothing changed sends
 /// only split on last; anything that may have moved VFO B forgets it, and so does every write that
 /// fails here.
+///
+/// ⛔ A STOP TX PRESSED SINCE `stops` WRITES NOTHING ([`SplitApply::stopped`]): `stops` is the
+/// count the caller took before anything this key waits on (the build, the pre-key CAT), so an
+/// over stopped while it was being made does not leave the radio split with VFO B written for an
+/// over that will not key; one pressed during the writes ends them after the one in flight
+/// ([`write_rig_split`]).
 pub(crate) fn apply_tx_dial_shift(
     eng: &mut Engine,
     rig: &mut Rig,
     fake_it_split: &mut FakeItSplit,
+    stops: u64,
 ) -> SplitApply {
     use tempo_app::settings::SplitMode;
     let none = SplitApply {
@@ -643,6 +650,7 @@ pub(crate) fn apply_tx_dial_shift(
     if shift == 0 && !rig_split_writes {
         return none;
     }
+    let stop = eng.stop_tx_handle();
     let dial = eng.settings().dial_hz();
     let tx_dial = (dial as i64 + shift).max(0) as u64;
     match eng.settings().split_mode {
@@ -667,9 +675,8 @@ pub(crate) fn apply_tx_dial_shift(
             // that exists only in split refuses `I` and `X` until `S 1` (Nexus's own Flex client
             // makes its split slice there), so after a release the next over would never key.
             let md = eng.rig_mode_effective();
-            let stop = eng.stop_tx_handle();
-            let stop_at = (&stop, stop.presses());
-            let (sent, vfo_b_written) = write_rig_split(rig, dial, tx_dial, &md, Some(stop_at));
+            let (sent, vfo_b_written) =
+                write_rig_split(rig, dial, tx_dial, &md, Some((&stop, stops)));
             let stopped = sent.as_ref().err().is_some_and(stopped_by_stop_tx);
             // A refused over is let go of at the loop's next quiet point
             // (`Rig::split_refused_at_key`), as it was when its halt alone let go.
@@ -687,6 +694,13 @@ pub(crate) fn apply_tx_dial_shift(
             }
         }
         SplitMode::FakeIt => {
+            // Stopped before the write: nothing is written, and nothing is owed back.
+            if stop.presses() != stops {
+                return SplitApply {
+                    stopped: true,
+                    ..none
+                };
+            }
             // As Rig split's writes: the key waits for the radio's answer, however slow.
             let sent = rig.set_freq(tx_dial);
             SplitApply {
@@ -1134,8 +1148,43 @@ pub fn slot_wants_decode(currently_tx: bool, prev_was_tx: bool, rx_empty: bool) 
 /// ALREADY folded in — either inline (synchronous [`run_slot`]) or via the worker
 /// result (the live loop) — so the auto-sequencer reacts to what we just heard. The
 /// `did_rx` / `rx_frame` describe that decode for the caller's reporting + WAV save.
+///
+/// The Stop TX count is taken here, at the start; a caller that waits on anything before it (the
+/// radio loop's pre-key CAT) takes it itself and calls [`slot_tx_phase_since`].
 #[allow(clippy::too_many_arguments)]
 pub fn slot_tx_phase(
+    eng: &mut Engine,
+    rig: &mut Rig,
+    fake_it_split: &mut FakeItSplit,
+    backend: &mut impl AudioBackend,
+    rx: &mut RxRing,
+    slot: u64,
+    now_ms: f64,
+    did_rx: bool,
+    rx_frame: Option<Vec<f32>>,
+    prebuilt: Option<Vec<Vec<f32>>>,
+    held: bool,
+) -> SlotAction {
+    let stops = eng.stop_tx_handle().presses();
+    slot_tx_phase_since(
+        eng,
+        rig,
+        fake_it_split,
+        backend,
+        rx,
+        slot,
+        now_ms,
+        did_rx,
+        rx_frame,
+        prebuilt,
+        held,
+        stops,
+    )
+}
+
+/// [`slot_tx_phase`], keying nothing if Stop TX was pressed since its count was `stops`.
+#[allow(clippy::too_many_arguments)]
+pub fn slot_tx_phase_since(
     eng: &mut Engine,
     rig: &mut Rig,
     // What Split Operation Fake It last saw of the radio's split, kept by the radio loop for the
@@ -1160,6 +1209,9 @@ pub fn slot_tx_phase(
     // The loop already holds the transmitter (an over's PTT hold, or the operator's PTT): a key
     // that fails then is not a new one refused ([`key_slot_transmitter`]).
     held: bool,
+    // ⛔ The Stop TX count, taken by the caller before anything this key waits on: the build
+    // here and the caller's own pre-key CAT.
+    stops: u64,
 ) -> SlotAction {
     // JS8CALL'S LATE START: a JS8 frame decided at or past it keys nothing and is not taken from the
     // queue, so it goes out in the next period, as JS8Call's waits (`js8_slot::past_late_start`). A
@@ -1189,13 +1241,15 @@ pub fn slot_tx_phase(
     // slot has gone. Such a boundary used to key as long as one of its tones was still ahead. The
     // decision is kept: the key's own lateness is measured from it (below).
     let decided = key_decision(eng, now_ms);
-    // ⛔ A STOP TX PRESSED WHILE THE OVER IS BEING BUILT KEYS NOTHING: the count is taken before the
-    // build below (`poll_tx`, which can wait for the modem a decode holds), not after it, so a press
-    // made during the build is not taken for an old one ([`tempo_app::engine::StopTx`]). WSJT-X
-    // builds, keys and takes its Stop button on one thread, so a press there is never lost. A press
-    // made before this is an old one, whose halt has already turned TX off or is on its way to.
+    // ⛔ A STOP TX PRESSED WHILE THE OVER IS BEING MADE KEYS NOTHING: `stops` was taken before the
+    // build below (`poll_tx`, which can wait for the modem a decode holds) and before the radio
+    // loop's pre-key CAT (the mode and dial writes of a read-only launch's first key, Fake It's
+    // write-back: each a round trip, up to the link's deadline, made with the engine held), not
+    // after them, so a press made during them is not taken for an old one
+    // ([`tempo_app::engine::StopTx`]). WSJT-X builds, keys and takes its Stop button on one thread,
+    // so a press there is never lost. A press made before the count is an old one, whose halt has
+    // already turned TX off or is on its way to.
     let stop = eng.stop_tx_handle();
-    let stops = stop.presses();
     // The 75 % latest key is FT8's and FT4's alone.
     let past_latest_key = decided
         .filter(|_| wsjtx_tx_window_ms(eng.tier()).is_some())
@@ -1250,7 +1304,7 @@ pub fn slot_tx_phase(
         }
         // Split Operation: move the TX dial (if the engine reduced the audio)
         // BEFORE the carrier keys.
-        let split = apply_tx_dial_shift(eng, rig, fake_it_split);
+        let split = apply_tx_dial_shift(eng, rig, fake_it_split, stops);
         if let Some(why) = split.refused.as_ref().filter(|_| !split.stopped) {
             // The radio did not take the TX dial: no key, TX halted, and the split put back as
             // after any over (the native loop does it on its next idle tick).
@@ -1261,9 +1315,9 @@ pub fn slot_tx_phase(
                 split.split_on_remembered,
             );
         }
-        // ⛔ A STOP TX PRESSED DURING THE BUILD OR THE WRITES KEYS NOTHING, checked once more just
-        // before the key ([`tempo_app::engine::StopTx`]); its own halt follows when the stop gets
-        // the engine.
+        // ⛔ A STOP TX PRESSED DURING THE PRE-KEY CAT, THE BUILD OR THE WRITES KEYS NOTHING, checked
+        // once more just before the key ([`tempo_app::engine::StopTx`]); its own halt follows when
+        // the stop gets the engine.
         let stopped = split.stopped || stop.presses() != stops;
         if split.refused.is_some() || stopped || !key_slot_transmitter(eng, rig, backend, held) {
             // Preserve split cleanup even when permission disappears during

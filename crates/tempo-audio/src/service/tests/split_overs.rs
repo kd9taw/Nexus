@@ -6174,8 +6174,9 @@ fn fake_it_slot_split_step_reads_only_on_the_digital_screens() {
         let mut e = b.engine.lock().unwrap();
         e.set_operating_mode(screen, false);
         let before = b.radio.sent().len();
+        let stops = e.stop_tx_handle().presses();
         let split =
-            crate::slot::apply_tx_dial_shift(&mut e, &mut b.rig, &mut b.state.fake_it_split);
+            crate::slot::apply_tx_dial_shift(&mut e, &mut b.rig, &mut b.state.fake_it_split, stops);
         drop(e);
         let sent = b.radio.sent()[before..].to_vec();
         assert_eq!(
