@@ -609,7 +609,7 @@ fn no_answer_is_followed_within_a_minute() {
         let behind = |now: u64| ok(&dated(route, now - settle - 100, now - settle));
         assert_eq!(waits(route, 6, behind), [60, 120, 240, 480, 900, 900]);
         // The same figures every time, their next set always a second away.
-        let ahead = |now: u64| ok(&dated(route, T, now + 1));
+        let ahead = |now: u64| ok(&dated(route, T + 500, now + 1));
         assert_eq!(
             waits(route, 7, ahead),
             [settle + 1, 60, 120, 240, 480, 900, 900],
@@ -1073,8 +1073,9 @@ fn a_wrong_clock_put_right_neither_repeats_a_notice_nor_loses_the_figures() {
         // A clock put right can skip a set, which starts the rule afresh: at most one more.
         assert!(f.notices(0).len() <= given + 1, "{off}");
     }
-    // The same figures on both sides of the correction are one reply.
-    for start in [T - 86_400, T + 100] {
+    // The same figures on both sides of the correction are one reply. From a clock a day slow they
+    // are doubtful, and stay so.
+    for (start, made) in [(T - 86_400, 0), (T - 200, 1), (T + 100, 1)] {
         let closing = out(T, &[("JO", "20m", Some(true), Some(0.1))]);
         let mut f = noticing(|_| {});
         answer(&mut f, Route::Bands, start, ok(&closing));
@@ -1085,7 +1086,7 @@ fn a_wrong_clock_put_right_neither_repeats_a_notice_nor_loses_the_figures() {
                 f.done(&r, now, ok(&closing));
             }
         }
-        assert_eq!(f.notices(0).len(), 1);
+        assert_eq!(f.notices(0).len(), made);
     }
 }
 
