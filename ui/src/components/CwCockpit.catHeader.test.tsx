@@ -159,3 +159,28 @@ describe('BW in a DATA mode is dead and says why', () => {
     ])
   })
 })
+
+// THE TYPED WIDTH BOX, THE NUMBER BETWEEN − AND +, OBEYS THE SAME RULE: it is a third way to set a
+// width (typed, or the wheel over it), so where − and + are dead it is dead too, with their reason.
+describe('the typed width box in a DATA mode is dead and says why, as − and + are', () => {
+  const withRadio = (radio: Record<string, unknown>) => {
+    const s = snap(true)
+    return { ...s, radio: { ...s.radio, ...radio } } as AppSnapshot
+  }
+  const box = () => document.querySelector<HTMLButtonElement>('.cockpit-header .ph-filter .hz-entry-btn')!
+  it('the soundcard keyer: dead, "use the CAT keyer"', async () => {
+    render(<CwCockpit snap={withRadio({ cwKeyer: 'soundcard', rigMode: 'PKTUSB' })} theme="dark" onWorkSpot={() => {}} spots={[]} />)
+    await settle()
+    expect([box().disabled, box().title]).toEqual([true, t('cw.filter.soundcard.title')])
+  })
+  it('the CAT keyer with the radio reporting DATA: dead, "the radio is in DATA"', async () => {
+    render(<CwCockpit snap={withRadio({ rigMode: 'PKTUSB' })} theme="dark" onWorkSpot={() => {}} spots={[]} />)
+    await settle()
+    expect([box().disabled, box().title]).toEqual([true, t('cw.filter.data.title')])
+  })
+  it('control: the CAT keyer in CW, live with its own title', async () => {
+    render(<CwCockpit snap={withRadio({})} theme="dark" onWorkSpot={() => {}} spots={[]} />)
+    await settle()
+    expect([box().disabled, box().title]).toEqual([false, t('cockpit.filterWidth.entry.title')])
+  })
+})

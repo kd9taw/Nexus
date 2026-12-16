@@ -556,3 +556,17 @@ describe('BW while the radio reports DATA', () => {
     ])
   })
 })
+
+// THE TYPED WIDTH BOX, THE NUMBER BETWEEN − AND +, OBEYS THE SAME RULE: dead in DATA with − and +'s
+// reason, since typing or wheeling there would ask for a width Nexus does not set.
+describe('the typed width box while the radio reports DATA', () => {
+  const box = () => document.querySelector<HTMLButtonElement>('.ph-filter .hz-entry-btn')!
+  it('is dead and says "the radio is in DATA"', () => {
+    mount({ rigMode: 'PKTUSB', filterWidthHz: 2400 })
+    expect([box().disabled, box().title]).toEqual([true, t('phone.filter.data.title')])
+  })
+  it('control: in USB it is live with its own title', () => {
+    mount({ rigMode: 'USB', filterWidthHz: 2400 })
+    expect([box().disabled, box().title]).toEqual([false, t('cockpit.filterWidth.entry.title')])
+  })
+})

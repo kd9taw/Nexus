@@ -66,11 +66,12 @@ time. Many radios have a fixed list of widths, so a few seconds later the number
 width your radio really took. If a press of **−** or **+** comes back to the same width,
 press again: each press then reaches further, until your radio moves. That can take up to
 five presses, and a press may pass over a width your radio has; type that width to get it.
-BW's buttons are greyed out on the
-soundcard keyer: it runs the radio in a DATA mode, and that filter is the one FT8 uses, so
-Nexus does not change it. To set a CW filter width, pick the CAT keyer in the **Keyer**
-menu. They are greyed out too while the radio itself reports DATA; turn DATA off on the
-radio. Hover a greyed button and it says which.
+BW's **−**, **+** and the number between them are
+greyed out on the soundcard keyer, and the mouse wheel over the number does nothing: that
+keyer runs the radio in a DATA mode, and that filter is the one FT8 uses, so Nexus does not
+change it. To set a CW filter width, pick the CAT keyer in the **Keyer** menu. They are
+greyed out too while the radio itself reports DATA; turn DATA off on the radio. Hover one
+and it says which.
 
 **The band display under each VFO** is the band's CW segment while that dial is in it, so
 the CW stations have the display's whole width. The CW stations the cluster has spotted

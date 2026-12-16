@@ -161,9 +161,10 @@ can be typed the same way, in Hz only, from 300 to 3400. Many radios have a fixe
 or the next one up, so a few seconds later the number shows the width your radio really
 took. If a press of **−** or **+** comes back to the same width, press again: each press
 then reaches further, until your radio moves. That can take up to five presses, and a press
-may pass over a width your radio has; type that width to get it. BW's buttons are greyed out while the radio reports a DATA
-mode (DATA pressed on the radio): that filter is the one FT8 uses, so Nexus does not change
-it. Turn DATA off on the radio to set a Phone filter width. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
+may pass over a width your radio has; type that width to get it. BW's **−**, **+** and the number between them are greyed out
+while the radio reports a DATA mode (DATA pressed on the radio), and the mouse wheel over the
+number does nothing: that filter is the one FT8 uses, so Nexus does not change it. Turn DATA
+off on the radio to set a Phone filter width. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
 attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
 slider tracks it, and your drags win while you are dragging. Both panels only ever offer

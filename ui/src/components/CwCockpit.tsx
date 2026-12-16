@@ -1247,8 +1247,9 @@ export function CwCockpit({
   // Held, like tuning, while anything transmits — the rig's own PTT included.
   const soundcardKeyer = keyer === 'soundcard'
   const rigInData = (snap.radio.rigMode ?? '').toUpperCase().startsWith('PKT')
-  // …AND THE BW BUTTONS UNDER THE SAME CONDITION: Nexus sets no width in a DATA mode, so there
-  // they are drawn dead and say why (a live button that does nothing reads as a broken one).
+  // …AND BW'S − AND + AND THE TYPED NUMBER BETWEEN THEM UNDER THE SAME CONDITION: Nexus sets no
+  // width in a DATA mode, so there they are drawn dead and say why (a live button that does nothing
+  // reads as a broken one). The number's dead state also stops its wheel and closes an open box.
   const widthWhy = soundcardKeyer ? t('cw.filter.soundcard.title') : rigInData ? t('cw.filter.data.title') : null
   const passbandEditable = catOk && (filterHz ?? 0) > 0 && widthWhy === null
   const onScopePassband = useScopePassband({
@@ -2861,8 +2862,8 @@ export function CwCockpit({
             text={filterHz ? `${filterHz}` : '—'}
             limits={PASSBAND_LIMITS.cw}
             width={filterWidth}
-            disabled={!catOk}
-            deadTitle={t('cockpit.header.cat.bad.title')}
+            disabled={!catOk || widthWhy !== null}
+            deadTitle={!catOk ? t('cockpit.header.cat.bad.title') : (widthWhy ?? undefined)}
           />
           <button
             type="button"
