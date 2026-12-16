@@ -25645,6 +25645,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_off_unconfirmed: false,
             split_reads_on: false,
             split_on_remembered: false,
+            split_unread: false,
         });
     }
 
@@ -25705,7 +25706,22 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_off_unconfirmed,
             split_reads_on,
             split_on_remembered,
+            split_unread: false,
         });
+    }
+
+    /// The refusal [`Self::halt_tx_for_refused_split`] just put on screen for a split Fake It read
+    /// ON was OmniRig's answer for a split it has not read yet: the radio may well be simplex, so
+    /// the UI says OmniRig has not read it rather than telling the operator to turn SPLIT off. Any
+    /// other refusal, or none: nothing.
+    pub fn explain_split_unread(&mut self) {
+        if let Some(refused) = self
+            .slot_key_refused
+            .as_mut()
+            .filter(|r| r.split_reads_on && !r.split_on_remembered)
+        {
+            refused.split_unread = true;
+        }
     }
 
     /// Drop an FT8 or FT4 over the radio keyed only after the period it was keyed for had ended,
@@ -25819,6 +25835,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_off_unconfirmed: false,
             split_reads_on: false,
             split_on_remembered: false,
+            split_unread: false,
         });
     }
 

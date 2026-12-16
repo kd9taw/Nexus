@@ -1638,6 +1638,10 @@ pub struct SlotKeyRefused {
     /// no answer or could not be sent. The UI points at the CAT connection too. Absent otherwise.
     #[serde(default, skip_serializing_if = "is_false")]
     pub split_on_remembered: bool,
+    /// With `split_reads_on`: that ON is OmniRig's answer for a split it has not read yet, so the
+    /// radio may well be simplex. The UI says OmniRig has not read it yet. Absent otherwise.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub split_unread: bool,
 }
 
 /// What a FlexRadio reports about its own tune carrier, while Nexus's Flex client tunes with it

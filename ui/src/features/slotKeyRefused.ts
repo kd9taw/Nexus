@@ -22,7 +22,9 @@ import { t } from '../i18n'
  *  the lane says how to clear it instead. And one it kept off the air because Split Operation Fake
  *  It read the radio's SPLIT on: Fake It is already the setting the split advice would offer, so the
  *  lane says to turn SPLIT off on the radio instead; and, when that ON is only remembered because
- *  Nexus cannot read the split now, to check the CAT connection or press Test CAT as well. */
+ *  Nexus cannot read the split now, to check the CAT connection or press Test CAT as well; and,
+ *  when that ON is only OmniRig's answer for a split it has not read yet, that OmniRig has not read
+ *  it, since the radio may well be simplex. */
 export function slotKeyRefusedLane(
   r: SlotKeyRefused | null | undefined,
 ): Omit<StatusItem, 'id'> | null {
@@ -38,6 +40,8 @@ export function slotKeyRefusedLane(
         ? t('shell.lane.slotKeyRefused.splitOff', { time })
       : r.splitFailed && r.splitReadsOn && r.splitOnRemembered
         ? t('shell.lane.slotKeyRefused.splitRemembered', { time })
+      : r.splitFailed && r.splitReadsOn && r.splitUnread
+        ? t('shell.lane.slotKeyRefused.splitUnread', { time })
       : r.splitFailed && r.splitReadsOn
         ? t('shell.lane.slotKeyRefused.splitReadsOn', { time })
       : r.splitFailed

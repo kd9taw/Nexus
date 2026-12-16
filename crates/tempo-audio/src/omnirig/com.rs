@@ -394,7 +394,7 @@ impl OmniRigClient for OmniRigCom {
     }
 
     fn split(&self) -> Result<bool, OmniError> {
-        Ok(self.get_i32(self.ids.split, "the split state")? == param::PM_SPLITON)
+        super::split_from_param(self.get_i32(self.ids.split, "the split state")?)
     }
 
     fn vfo_params(&self) -> Option<super::VfoParams> {
