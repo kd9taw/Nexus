@@ -13099,6 +13099,7 @@ export const EN = {
   'operate.strip.atu.switchOut': 'Switch tuner out',
   'operate.strip.atu.menu.aria': 'ATU options',
   'operate.strip.holdTx.label': 'Hold Tx',
+  'operate.strip.holdTx.on.label': 'Hold Tx ON',
   'operate.strip.holdTx.title':
     'Hold Tx Freq: keep your TX offset where you put it when you double-click a station to work them. Off, your TX moves onto theirs (WSJT-X\'s behaviour). A plain waterfall click never moves TX either way.',
 
@@ -14672,6 +14673,8 @@ export const EN = {
   'cw.scope.span.aria': 'Audio scope span',
   'cw.scope.span.filter.label': 'Filter',
   'cw.scope.span.filter.title': "Your radio's filter, centered on your CW pitch — the view for zero-beating",
+  'cw.scope.span.pitch.label': 'Pitch',
+  'cw.scope.span.pitch.title': 'Centered on your CW pitch, {{lo}}–{{hi}} Hz — wider than your filter, so the signals beside it show too',
   'cw.scope.span.std.label': 'Std',
   'cw.scope.span.std.title': 'The usual waterfall view: {{lo}}–{{hi}} Hz of receive audio',
   'cw.scope.span.full.label': 'Full',
@@ -15223,6 +15226,8 @@ export const EN = {
   'phone.rxDsp.notchFreq.title':
     'Manual notch frequency — slide it onto the whistle you want gone. This is the notch you place yourself, not the automatic one.',
   'phone.rxDsp.notchFreq.aria': 'Manual notch frequency in hertz',
+  'phone.rxDsp.notchFreq.entry.open': 'Manual notch {{value}}, type a new frequency',
+  'phone.rxDsp.notchFreq.entry.title': 'Click to type a frequency in Hz. Enter sets it, Esc cancels.',
   'phone.rxDsp.agc.aria': 'AGC speed',
   'phone.rxDsp.agc.title': 'AGC time constant',
   // The five chips are words over stored tokens ('auto' / 'fast' / 'mid' / 'slow' /
@@ -15558,6 +15563,30 @@ export const EN = {
     'Nexus did not open the logbook database because your data folder is on a network drive, where a database can be damaged by the way file locking works across a network. Nothing is lost: this session keeps your log in log.adi, as before. To use the database, move the data folder to a drive inside this computer in Settings ▸ App ▸ Data & log folder.',
   'shell.logStore.failed':
     'Nexus could not open the logbook database. Reason: {{reason}}. Nothing is lost: this session keeps your log in log.adi, as before. The diagnostic log has the details, in Settings ▸ Services ▸ Integrations & Feeds ▸ Diagnostic log.',
+  // The corner notices for a connection that is down (features/connectionNotices.ts): the radio
+  // not answering CAT, and a service the operator switched on that will not connect. `{{rig}}` is
+  // the radio's model name; `{{service}}` is RBN or the DX cluster name below with
+  // the node being tried. The Settings paths name the tab and section as this language labels them.
+  'shell.catNotice.named':
+    '{{rig}} is not answering CAT, so Nexus cannot read or set the radio. Check that the radio is on and connected, then see Settings ▸ Radio ▸ Rig & CAT.',
+  'shell.catNotice.unnamed':
+    'The radio is not answering CAT, so Nexus cannot read or set it. Check that the radio is on and connected, then see Settings ▸ Radio ▸ Rig & CAT.',
+  'shell.serviceNotice.feed':
+    '{{service}} is not connecting, so its spots are missing. Check the internet connection, then see Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.',
+  'shell.serviceNotice.clusterName':
+    'DX cluster',
+  'shell.serviceNotice.aprsIs':
+    'APRS-IS is not connecting, so stations heard over the internet are missing. Check the internet connection, then see Settings ▸ APRS.',
+  // A callbook that would not let Nexus sign in (features/connectionNotices.ts): a wrong username
+  // or password, QRZ refusing service to the account, or a callbook rejecting a session it had
+  // just issued. Never said for a free or lapsed QRZ subscription (QRZ still signs it in and
+  // answers with the free record) or a lookup with no record; those are a sign-in that worked.
+  'shell.callbookNotice.qrz':
+    'QRZ would not let Nexus sign in, so callsign lookups are not using it. Check the QRZ username and password, and that the XML subscription is current, in Settings ▸ Logbook ▸ Callbook lookups.',
+  'shell.callbookNotice.hamqth':
+    'HamQTH would not let Nexus sign in, so callsign lookups are not using it. Check the HamQTH username and password in Settings ▸ Logbook ▸ Callbook lookups.',
+  'shell.notice.openSettings':
+    'Open Settings',
   // A file Nexus could not read at launch and KEPT rather than save over (features/keptFiles.ts):
   // a torn journal, or one a newer Nexus wrote. `{{path}}` is the file's full path on the
   // operator's computer, a token. One sentence per store says what the file held; `other` is a
@@ -15825,6 +15854,8 @@ export const EN = {
   'mail.account.password': 'Winlink password',
   'mail.account.saved': 'Password saved in this computer\'s keychain.',
   'mail.account.notSaved': 'No password saved.',
+  'mail.account.keyringLocked': 'The system keyring is locked or not running, so Nexus cannot see whether a password is saved. Unlock it: there is no need to enter the password again.',
+  'settings.connState.keyringNotUnlocked': 'keyring not unlocked: unlock it or save a key to try again',
   'mail.account.savePassword': 'Save password',
   'mail.account.clearPassword': 'Remove password',
   'mail.account.saveFailed': 'Could not save the password: {{why}}',
@@ -16677,6 +16708,10 @@ export const EN = {
   'cockpit.header.more.title': 'Memories, the rotator, split and recording, folded behind this button so the header stays on one row',
   'cockpit.header.cat.ok.title': 'CAT link OK',
   'cockpit.header.cat.bad.title': 'No CAT link',
+  // The receive filter's width on Phone and CW, typed or wheeled. {{value}} is the number as drawn.
+  'cockpit.filterWidth.entry.aria': 'Filter width in hertz',
+  'cockpit.filterWidth.entry.open': 'Filter width {{value}}, type a new one',
+  'cockpit.filterWidth.entry.title': 'Click to type a width in Hz. Enter sets it, Esc cancels. The mouse wheel changes it one step at a time.',
   // The transmitter alarm the CAT status cannot keep (TxAlarmBanner): {{radio}} is the station's
   // name for the radio and {{time}} is UTC HH:MM:SS, both verbatim. The alarm's own words follow.
   // `queue` reads '1 of 3' while more wait behind the one shown.
@@ -16770,6 +16805,7 @@ export const EN = {
   'topbar.recording.title': 'Recording this QSO to a WAV — click to stop',
   'topbar.txControls.aria': 'Transmit controls',
   'topbar.holdTx.label': 'Hold Tx',
+  'topbar.holdTx.on.label': 'Hold Tx ON',
   'topbar.holdTx.title':
     'Hold Tx Freq: keep your TX offset where you put it when you double-click a station to work them. Off, your TX moves onto theirs (WSJT-X\'s behaviour). A plain waterfall click never moves TX either way.',
   'strip.tune.noTuner.title': 'No tuner reported by this radio: this screen keys no tuning carrier.',
@@ -17384,7 +17420,7 @@ export const EN = {
   'osn.consent.records': 'Each time you call a station at least twice, Nexus sends one record of how the call ended. It carries your callsign and says when you called, on which band and mode, from which four-character locator, which station, how strongly your radio heard it, how many times you transmitted, and whether it ended in a contact. While records are sent, Nexus also sends your station power and antenna as your Station settings describe them.',
   'osn.consent.published': 'After each test of the score, every call made between the start of the tested version and the test is published without your callsign: a number in its place (the same for all your calls in that test), the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called. Published calls cannot be taken back.',
   'osn.consent.linkable': 'Someone who compares these calls with public reception reports, or the station you called, may be able to tell which number is you, and so see all your calls in that test. This is more likely while few operators take part.',
-  'osn.consent.scores': 'About once a minute Nexus also sends your callsign, four-character locator, band and mode, and the callsigns your radio is decoding and how strongly each is heard, to ask for scores. The server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record.',
+  'osn.consent.scores': 'About once a minute Nexus also sends your callsign, four-character locator, band and mode, and the callsigns your radio is decoding and how strongly each is heard, to ask for scores. While “Share how my calls end” is on, the server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record.',
   'osn.consent.address': 'The server sees your internet address, as any server does.',
   'osn.consent.notSent': 'Not sent: audio or your logbook. Nothing is sent during a contest.',
   'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ App ▸ Open Spotting Network.',
@@ -17393,14 +17429,14 @@ export const EN = {
   'osn.consent.removal': 'To have your records removed, write to hello@openspotting.org and name your callsign.',
   'osn.settings.legend': 'Open Spotting Network',
   'osn.settings.takePart.label': 'Share how my calls end',
-  'osn.settings.takePart.hint': 'While this is on, about once a minute Nexus asks the server for scores, sending your callsign, your four-character locator, your band and mode, and the callsigns you are decoding with how strongly each is heard, and the server keeps its own copy of each reply for eight days: your callsign, band and mode, the stations scored with how strongly you heard them, and the time. The check of whether the score predicts contacts uses that copy, so that nobody can alter a score afterwards. Each time you call a station at least twice, Nexus writes one record and later sends it: when you first called, the band and mode, your four-character locator, the station you called, how strongly you last decoded it, how many times you transmitted, who started the contact, the score you had for that station and whether you could see it, whether a contact was made within ten minutes and whether it was logged, and the name and version of Nexus. While this is off, nothing is recorded or kept. It also sends your station details, taken from your Station settings: your station power, and the antenna of your active station profile with its gain and whether it can be turned.',
+  'osn.settings.takePart.hint': 'While this is on, about once a minute Nexus asks the server for scores, sending your callsign, your four-character locator, your band and mode, and the callsigns you are decoding with how strongly each is heard, and the server keeps its own copy of each reply for eight days, then only the part for a station you called, for as long as that call’s record. The copy holds your callsign, band and mode, the stations scored with how strongly you heard them, and the time. The check of whether the score predicts contacts uses that copy, so that nobody can alter a score afterwards. Each time you call a station at least twice, Nexus writes one record and later sends it: when you first called, the band and mode, your four-character locator, the station you called, how strongly you last decoded it, how many times you transmitted, who started the contact, the score you had for that station and whether you could see it, whether a contact was made within ten minutes and whether it was logged, and the name and version of Nexus. It also sends your station details, taken from your Station settings: your station power, and the antenna of your active station profile with its gain and whether it can be turned. While this is off, nothing new is recorded. Records already waiting stay on this computer until you delete them. If you turn this on again, those no more than six days old are sent.',
   'osn.settings.showScores.label': 'Show scores',
-  'osn.settings.showScores.hint': 'Shows the score, the estimated chance that a call to a station ends in a contact, as a percentage beside FT8 and FT4 stations on the Needed board, the station list and Band Activity, for the band each one is on. While this is on, about once a minute Nexus sends the server your callsign, your four-character locator, your band and mode, and the callsigns you are decoding with how strongly each is heard, and the server keeps its own copy of each reply for eight days. The scores are still being learned, so for now most stations show none. The server withholds about half of the scores it has, so that calls made with and without a score can be compared; a withheld score looks exactly like no score.',
+  'osn.settings.showScores.hint': 'Shows the score, the estimated chance that a call to a station ends in a contact, as a percentage beside FT8 and FT4 stations on the Needed board, the station list and Band Activity, for the band each one is on. While this is on, about once a minute Nexus sends the server your callsign, your four-character locator, your band and mode, and the callsigns you are decoding with how strongly each is heard. If “Share how my calls end” is also on, the server keeps its own copy of each reply, as described above. If only this switch is on, it keeps none of it beyond a scrambled marker of your address, held for up to an hour to limit how often one address can ask, and Cloudflare’s request logs. The scores are still being learned, so for now most stations show none. The server withholds about half of the scores it has, so that calls made with and without a score can be compared; a withheld score looks exactly like no score.',
   'osn.settings.takePart.short': 'About once a minute Nexus asks the server for scores, and the server keeps its reply; after each station you call at least twice, Nexus sends one record of how the call ended. Nothing during a contest.',
   'osn.settings.showScores.short': 'The score as a percentage beside FT8 and FT4 stations, for the band each one is on. Most stations show none for now, and the server withholds about half of the scores it has.',
   'osn.settings.details': 'What is sent and kept, in full',
   'osn.settings.counts': 'A contact counts when it is logged, or when the other station ends the exchange with RR73, RRR or 73 to you; the record says which. Each record carries your callsign, so it shows when you were on the air and whom you called. Your callsign is what lets one operator count once, however many programs or computers they use.',
-  'osn.settings.marker': 'The server sees your internet address, as any server does. With each record it stores a scrambled marker of the address instead of the address itself: the same for one address on one day, and it cannot be turned back into the address. It is there so that records sent from many places under one callsign can be noticed.',
+  'osn.settings.marker': 'The server sees your internet address, as any server does. It does not store the address itself: with each record it stores a scrambled marker of it, the same for one address on one day, so that records sent from many places under one callsign can be noticed. For about a month, though, whoever runs the server could match a marker to the address it came from. Cloudflare, which hosts the server, also keeps the address in its request logs for up to seven days.',
   'osn.settings.limit': 'Records are sent at most every five minutes. Nothing is asked or sent while a contest is running, or until Nexus has your callsign and a locator of at least four characters.',
   'osn.settings.status.label': 'Last activity',
   'osn.settings.status.none': 'Nothing asked or sent yet.',

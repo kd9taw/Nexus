@@ -219,6 +219,9 @@ fn remote_fm_partial_cross_band_failure_cannot_replay_after_later_dial_polling()
         if ignore_tone {
             let before_local = writes(&peer).len();
             let recovery = if remote_recovery {
+                // The steps above take nearly a second of real time, and a request is refused on a
+                // mode read a second ago. The same readings again, only newer.
+                s.read_now();
                 let mut e = engine_lock(&s.engine);
                 let connection = e
                     .remote_monitor_observation()

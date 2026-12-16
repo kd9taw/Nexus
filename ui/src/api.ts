@@ -272,6 +272,12 @@ export async function getCredentialsStatus(): Promise<import('./types').CredStat
   return invoke('get_credentials_status')
 }
 
+/** Whether QRZ and HamQTH would let Nexus sign in: the kind of each one's last failed answer,
+ *  never a credential. Session-only; a cheap read, polled by the corner notice. */
+export async function getCallbookLogins(): Promise<import('./types').CallbookLogins> {
+  return invoke('get_callbook_logins')
+}
+
 export function getRemoteStationStatus(): Promise<RemoteStationStatus> { return invoke('get_remote_station_status') }
 /** Whether a stream watches this station's screen now; `remote-stream-watched` tells each change. */
 export function getStreamWatched(): Promise<boolean> { return invoke('get_stream_watched') }
@@ -2860,6 +2866,14 @@ export async function syncQrz(): Promise<LotwSyncResult> {
   return invoke<LotwSyncResult>('sync_qrz')
 }
 
+/** Whether this launch shows the Mail screen: Nexus was started with `NEXUS_MAIL_DEV=1`. Mail is
+ *  hidden from every station until Winlink's production server accepts this client software; the
+ *  variable keeps the screen reachable on a development build. The backend reads it once; the
+ *  answer is held in memory and never saved. */
+export function mailDev(): Promise<boolean> {
+  return invoke('mail_dev')
+}
+
 /** Winlink mail: the inbox list, newest arrival first. */
 export function winlinkInbox(): Promise<import('./types').WinlinkRow[]> {
   return invoke('winlink_mailbox_list')
@@ -3860,20 +3874,6 @@ export async function setOperatingMode(
     'set_operating_mode',
     keepDial ? { mode, followFreq, keepDial } : { mode, followFreq },
   )
-}
-
-/** The Open Spotting Network trial's band-change record: the operator sent the radio to `call`'s
- * band from `surface`, where `rule` had put the station. Fired beside the click's own work and never
- * awaited: it changes nothing, the shack drops it with the trial off, and a failure is nobody's
- * business while operating, so it is swallowed. */
-export function osnBandClick(
-  call: string,
-  band: string,
-  mode: string,
-  surface: 'needed' | 'spots' | 'pounce' | 'map',
-  rule: string,
-): void {
-  invoke<void>('osn_band_click', { call, band, mode, surface, rule }).catch(() => {})
 }
 
 /** Work a spotted station (the Needed click): set the operating mode AND QSY to the spot's

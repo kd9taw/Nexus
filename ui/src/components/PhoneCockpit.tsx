@@ -82,6 +82,8 @@ import {
 } from '../features/rigControls'
 import { SMeter, SMeterRow } from './SMeter'
 import { SubReceiverStrip, MainReceiverPlate, subScopeMarker } from './SubReceiverStrip'
+import { FilterWidthEntry } from './FilterWidthEntry'
+import { HzEntry } from './HzEntry'
 import { WheelRange } from './WheelRange'
 import { LogEntry } from './LogEntry'
 import { CallStatsFrame, useStatsRoom, withStatsRoom } from './CallStatsPane'
@@ -145,6 +147,7 @@ import { bandLabelForMhz, sidebandForMhz, sidebandForQsy } from '../band'
 import { isRfScopeSource, NO_NATIVE_SCOPE_REASON, WF_F_MAX } from '../waterfall'
 import { useWheelTune } from '../useWheelTune'
 import { wheelTuneOpen } from '../wheelTuningPolicy'
+import { useFilterWidth } from '../useFilterWidth'
 import { useScopePassband, useScopeTune } from '../useScopeTune'
 import { PASSBAND_LIMITS } from '../spectrum/markers'
 import { scopeSpots } from '../spectrum/scopeSpots'
@@ -238,6 +241,10 @@ function phoneAdifMode(mode: string): 'SSB' | 'FM' | 'AM' | null {
 /** The nudges the two steppers take, as their tooltips print them — figures, so they are
  *  supplied to the message rather than written in it. */
 const FILTER_STEP_HZ = PASSBAND_LIMITS.phone.stepHz
+/** The manual notch's range, the engine's own. */
+const NOTCH_HZ = { min: 300, max: 3400 }
+/** A typed notch frequency stands this long; then the number is the radio's own report again. */
+const NOTCH_SETTLE_MS = 10_000
 
 /** The AGC chips, in the order `Engine::AGC_SPEEDS` lists them: AUTO left of the three time
  *  constants, OFF right of them — most-automatic through to no AGC at all. The `id` is the
@@ -877,12 +884,25 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   useEffect(() => {
     const rb = snap.radio.notchFreqHz
     if (rb != null && !notchDragging.current) {
-      const hz = Math.round(rb)
-      setNotchHz((n) => (Math.abs(n - hz) >= 10 ? hz : n))
+      // To the hertz: a typed frequency is not on the slider's 10 Hz grid, nor is the radio's answer.
+      setNotchHz(Math.round(rb))
     }
   }, [snap.radio.notchFreqHz])
   const shownNotch = notchHz
+  const notchSettle = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(notchSettle.current), [])
+  const notchRead = useRef(snap.radio.notchFreqHz)
+  notchRead.current = snap.radio.notchFreqHz
+  // A typed frequency the radio rounds back to the one it had changes nothing it reports, so the
+  // effect above never runs: look once, after the radio has been read again.
+  const typeNotch = (hz: number) => {
+    changeNotch(hz)
+    notchSettle.current = window.setTimeout(() => {
+      if (notchRead.current != null) setNotchHz(Math.round(notchRead.current))
+    }, NOTCH_SETTLE_MS)
+  }
   const changeNotch = (hz: number) => {
+    window.clearTimeout(notchSettle.current)
     setNotchHz(hz)
     void setNotchFreq(hz).catch(error => pushToast(String(error), 'error'))
   }
@@ -1228,15 +1248,16 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     ) : (
       <strong />
     )
-  const bumpFilter = (deltaHz: number) => {
-    const base = filterHz ?? 2400
-    const next = Math.min(PASSBAND_LIMITS.phone.maxHz, Math.max(PASSBAND_LIMITS.phone.minHz, base + deltaHz))
-    // Never let the clamp invert the direction ("wider" must not narrow at the rails).
-    if ((deltaHz > 0 && next <= base) || (deltaHz < 0 && next >= base)) return
-    void setFilterWidth(next)
-      .then((s) => s && onSnap?.(s))
-      .catch(() => pushToast(t('phone.filter.failed'), 'error'))
-  }
+  // What a width or a notch is for: one being typed is dropped when this changes under it.
+  const filterOf = `${snap.activeRadioId}|${snap.radio.rigMode}|${snap.radio.band}`
+  const filterWidth = useFilterWidth({
+    hz: filterHz,
+    defaultHz: 2400,
+    limits: PASSBAND_LIMITS.phone,
+    of: filterOf,
+    onSnap,
+    onError: () => pushToast(t('phone.filter.failed'), 'error'),
+  })
 
   // Rig's actual mode read back over CAT. `commandedMode` stays canonical for TX; this is what
   // flags when the rig's mode disagrees, so the badge never silently lies — and, since the
@@ -2082,7 +2103,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const onScopePassband = useScopePassband({
     enabled: passbandEditable && !snap.radio.txBusyReason && !snap.radio.transmitting && snap.radio.rigKeyed !== true,
     limits: PASSBAND_LIMITS.phone,
-    send: setFilterWidth,
+    send: (hz) => {
+      filterWidth.forget()
+      return setFilterWidth(hz)
+    },
     onSnap,
     onError: () => pushToast(t('phone.filter.failed'), 'error'),
   })
@@ -2552,19 +2576,27 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   aria-describedby={describedBy('rx')}
                   type="button"
                   className="ph-filter-step"
-                  onClick={() => bumpFilter(-FILTER_STEP_HZ)}
+                  onClick={() => filterWidth.step(-1)}
                   title={t('phone.filter.narrower.title', { step: FILTER_STEP_HZ })}
                 >
                   −
                 </button>
-                <span className="ph-filter-val mono">
-                  {filterHz ? `${(filterHz / 1000).toFixed(1)}k` : '—'}
-                </span>
+                <FilterWidthEntry
+                  key={filterOf}
+                  hz={filterHz}
+                  // Two decimals where one would hide part of the width: 1950 is 1.95k.
+                  text={filterHz ? `${(filterHz / 1000).toFixed(filterHz % 100 === 0 ? 1 : 2)}k` : '—'}
+                  drawnInKhz
+                  limits={PASSBAND_LIMITS.phone}
+                  width={filterWidth}
+                  disabled={dead('BW')}
+                  describedBy={describedBy('rx')}
+                />
                 <button disabled={dead('BW')}
                   aria-describedby={describedBy('rx')}
                   type="button"
                   className="ph-filter-step"
-                  onClick={() => bumpFilter(FILTER_STEP_HZ)}
+                  onClick={() => filterWidth.step(1)}
                   title={t('phone.filter.wider.title', { step: FILTER_STEP_HZ })}
                 >
                   +
@@ -2686,8 +2718,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 <WheelRange wheelStep={10} disabled={dead('NOTCHF')}
                   aria-describedby={describedBy('rx')}
                   type="range"
-                  min={300}
-                  max={3400}
+                  min={NOTCH_HZ.min}
+                  max={NOTCH_HZ.max}
                   step={10}
                   value={shownNotch}
                   onChange={(e) => changeNotch(Number(e.target.value))}
@@ -2699,7 +2731,21 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   }}
                   aria-label={t('phone.rxDsp.notchFreq.aria')}
                 />
-                <span className="ph-power-val">{dead('NOTCHF') ? '—' : `${shownNotch} ${HZ}`}</span>
+                <span className="ph-power-val">
+                  <HzEntry
+                    key={filterOf}
+                    hz={shownNotch}
+                    text={dead('NOTCHF') ? '—' : `${shownNotch} ${HZ}`}
+                    minHz={NOTCH_HZ.min}
+                    maxHz={NOTCH_HZ.max}
+                    onCommit={typeNotch}
+                    disabled={dead('NOTCHF')}
+                    label={t('phone.rxDsp.notchFreq.aria')}
+                    openLabel={t('phone.rxDsp.notchFreq.entry.open', { value: `${shownNotch} ${HZ}` })}
+                    title={t('phone.rxDsp.notchFreq.entry.title')}
+                    describedBy={describedBy('rx')}
+                  />
+                </span>
               </label>
               {causeFor(control_('NOTCHF'), chainState) === 'notOnMode' && (
                 <Unavailable mark={commandedMode} title={t('phone.unavail.notOnMode', { plate: NOTCH, mode: commandedMode })} />

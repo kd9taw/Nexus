@@ -3700,6 +3700,11 @@ pub enum UploadOrigin {
     CatchUp,
 }
 
+/// The due time of an upload that waits until the operator acts — a key Nexus stopped asking for,
+/// or a service switched off with the contact owed to it — past any time the upload worker meets.
+/// Far from `i64::MAX`, so that nothing adding to it overflows.
+pub const UPLOAD_WAITS_FOR_THE_OPERATOR: i64 = i64::MAX / 4;
+
 /// One QSO awaiting connector auto-upload, plus which legs it still owes and how
 /// many times it has been retried.
 #[derive(Clone)]
@@ -3720,20 +3725,15 @@ pub struct PendingUpload {
     /// with widening gaps instead of hammered once per 2 s tick. `0` = due now (a fresh
     /// log, no prior failure). See [`upload_backoff_secs`].
     pub retry_after_unix: i64,
-    /// `true` only on a corrected call's re-send as
-    /// [`crate::station::StationCore::requeue_if_corrected`] queued it. While it is still on the
-    /// queue, no connector it fans out to has been tried with the corrected call (the worker
-    /// takes the whole queue at once), so an undo of the correction may cancel it and put those
-    /// services' marks back ([`CorrectedFrom`]). Every other entry, and every re-queue, is
-    /// `false`.
-    pub corrected: bool,
 }
 
 /// What a callsign correction took off a contact that its undo may put back, service by
 /// service ([`crate::station::StationCore::correction_undone`]): the call and station call the
 /// marks were earned under, the call it corrected them to, the upload stamps, and the
-/// `LOTW_QSL_SENT` mark another logger may have left. Kept by the station while the session
-/// lasts, by contact.
+/// `LOTW_QSL_SENT` mark another logger may have left; the uploads that were waiting for the
+/// contact, which go as corrected, and the held list's copies as they were under the old call;
+/// and the services the upload worker has started sending the corrected call to.
+/// Kept by the station while the session lasts, by contact, the latest correction last.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CorrectedFrom {
     pub call: String,
@@ -3742,6 +3742,16 @@ pub struct CorrectedFrom {
     pub to: String,
     pub upload: tempo_core::logbook::UploadState,
     pub lotw_qsl_sent: Option<String>,
+    /// Each upload that was waiting for the contact when its call was corrected, as it waited,
+    /// with the services it owed: the correction sends them as corrected, and its undo gives back
+    /// the ones still waiting, under the call it puts back.
+    pub(crate) waiting: Vec<(QsoRecord, u8)>,
+    /// The held list's copies as they were under the old call, before the correction moved them to
+    /// the corrected one ([`Engine::correct_held_copies`]): its undo moves them back.
+    pub(crate) held: Vec<ContestHeld>,
+    /// The services the upload worker has started sending the corrected call to
+    /// ([`crate::station::StationCore::upload_tried`]): each may have it.
+    pub(crate) tried: u8,
 }
 
 /// Backoff delay (secs) before the `attempts`-th retry: 2·2^(attempts-1), capped at
@@ -3857,11 +3867,16 @@ pub const CONTEST_HELD_UPLOADS_CAP: usize = 4096;
 /// DXKeeper could not be reached ([`Engine::dxkeeper_hold`]). The services it still owes
 /// ([`upload_legs`]), whether this run has handed it to the upload queue yet, whether it is
 /// waiting for DXKeeper now, and whether its DXKeeper leg is put aside.
-#[derive(Clone)]
-struct ContestHeld {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ContestHeld {
     rec: QsoRecord,
     owed: u8,
     released: bool,
+    /// The owed services that were switched off while it waited for them
+    /// ([`Engine::contest_upload_parked`]): released, they wait for the service to be on again,
+    /// not judged by whether it is on now. Kept in the file, so a restart while one is still off
+    /// keeps them owed.
+    parked: u8,
     dxkeeper_waiting: bool,
     /// An undo moved the row off this copy's call ([`Engine::dxkeeper_call_undone`]): its DXKeeper
     /// leg stays owed but is not sent, unless the call comes back. Kept in the file, since a redo can
@@ -3892,6 +3907,14 @@ struct ContestHeldFile {
     /// which uploads them once all the same.
     #[serde(default)]
     peer: Vec<Option<String>>,
+    /// Each contact's owed services that wait for the operator to switch them on again
+    /// ([`ContestHeld::parked`]), in the same order; absent reads as none.
+    #[serde(default)]
+    parked: Vec<u8>,
+    /// Which contacts were already handed to the upload queue ([`ContestHeld::released`]), in the
+    /// same order; absent reads as none.
+    #[serde(default)]
+    released: Vec<bool>,
 }
 
 /// Version 2 added [`upload_legs::DXKEEPER`] to `owed`; [`contest_held_from_json`] reads version 1.
@@ -3921,6 +3944,8 @@ fn contest_held_to_json(held: &[ContestHeld]) -> std::io::Result<String> {
         owed: held.iter().map(|h| h.owed).collect(),
         aside: held.iter().map(|h| h.dxkeeper_aside).collect(),
         peer: held.iter().map(|h| h.peer.clone()).collect(),
+        parked: held.iter().map(|h| h.parked).collect(),
+        released: held.iter().map(|h| h.released).collect(),
     };
     serde_json::to_string(&file).map_err(std::io::Error::other)
 }
@@ -3950,6 +3975,8 @@ fn contest_held_from_json(text: &str) -> Result<Vec<ContestHeld>, String> {
     }
     let mut aside = file.aside.into_iter();
     let mut peer = file.peer.into_iter();
+    let mut parked = file.parked.into_iter();
+    let mut released = file.released.into_iter();
     Ok(held
         .into_iter()
         .zip(file.owed)
@@ -3960,7 +3987,8 @@ fn contest_held_from_json(text: &str) -> Result<Vec<ContestHeld>, String> {
             } else {
                 owed
             },
-            released: false,
+            released: released.next().unwrap_or(false),
+            parked: parked.next().unwrap_or(0),
             dxkeeper_waiting: false,
             dxkeeper_aside: aside.next().unwrap_or(false),
             peer: peer.next().flatten(),
@@ -9594,8 +9622,17 @@ impl Engine {
             self.tx_offset_hz = self.settings.tx_offset_hz;
             // A restored RX offset is held to what the tier in use allows, as every later move of
             // the marker is: on MSK144 the decoder's search centre is never outside 1400–1600 Hz.
-            let (lo, hi) = Self::rx_offset_bounds(self.app.tier());
-            self.rx_offset_hz = self.settings.rx_offset_hz.clamp(lo, hi);
+            // On MSK144 an offset from outside that range (a backup taken on FT8, say) is parked
+            // on 1500, as entering the mode parks it in `set_tier`, not on the nearer edge, where
+            // the F Tol window would sit off centre. Inside the range it is kept.
+            let tier = self.app.tier();
+            let (lo, hi) = Self::rx_offset_bounds(tier);
+            let restored = self.settings.rx_offset_hz;
+            self.rx_offset_hz = if tier == Tier::Msk144 && !(lo..=hi).contains(&restored) {
+                1500.0
+            } else {
+                restored.clamp(lo, hi)
+            };
             self.settings.rx_offset_hz = self.rx_offset_hz;
             self.hold_tx_freq = self.settings.hold_tx_freq;
             self.adopt_jtty_ftol(self.settings.jtty_ftol_hz);
@@ -21127,7 +21164,6 @@ impl Engine {
                 legs: upload_legs::ALL,
                 attempts: 0,
                 retry_after_unix: 0, // due now — a fresh log has no prior failure to back off from
-                corrected: false,
             });
         }
         match persisted {
@@ -21165,6 +21201,7 @@ impl Engine {
             rec,
             owed,
             released: false,
+            parked: 0,
             dxkeeper_waiting: false,
             dxkeeper_aside: false,
             peer,
@@ -21208,6 +21245,7 @@ impl Engine {
             rec: rec.clone(),
             owed: upload_legs::DXKEEPER,
             released: true,
+            parked: 0,
             dxkeeper_waiting: true,
             dxkeeper_aside: false,
             peer: None,
@@ -21223,6 +21261,176 @@ impl Engine {
         if self.contest_held_uploads.len() != held {
             self.persist_contest_held_uploads();
         }
+    }
+
+    /// An undo moved the contact `id` off the call `before` carried, onto `to` as the undo leaves
+    /// it. `undone`: the undo was of the contact's latest correction, whose record answered
+    /// ([`StationCore::correction_undone`]). Then the uploads that were waiting for it when the call
+    /// was corrected go on waiting, under `to`'s call, as they waited
+    /// ([`StationCore::give_back_waiting_uploads`]); DXKeeper's copies are settled
+    /// ([`Self::dxkeeper_call_undone`]); the rest queued under the call it left is cancelled; and
+    /// the held list's copies go back to the call they had, owing what they owe now. What a copy
+    /// already released owes goes to the queue now, as its release sent the rest; with contest mode
+    /// off, a copy not yet released is released now, as turning it off would have released it.
+    ///
+    /// With no record of the correction it undoes (a redo, which is the undo of an undo, or an undo
+    /// after a restart), the undo is a correction from `before` to `to`, and is made as one
+    /// ([`Self::call_corrected`]): what waits for the contact goes as `to`, it is queued to every
+    /// service once more, and the record its own undo will read is kept. Its answer says the
+    /// contact goes again with the next upload, and so it does, to the services that leave no
+    /// stamp for a catch-up sweep to find too.
+    pub(crate) fn correction_call_undone(
+        &mut self,
+        id: tempo_core::logbook::RecordId,
+        before: &QsoRecord,
+        to: &QsoRecord,
+        undone: bool,
+    ) {
+        let left = before.call.as_str();
+        if !undone {
+            self.call_corrected(before, to);
+            self.dxkeeper_call_undone(id, left, &to.call);
+            // A copy put aside under `to` is owed DXKeeper again: the re-send does not owe it too.
+            let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+            if self.contest_held_uploads.iter().any(|h| {
+                h.rec.id == Some(id)
+                    && same(&h.rec.call, &to.call)
+                    && h.owed & upload_legs::DXKEEPER != 0
+                    && !h.dxkeeper_aside
+            }) {
+                self.station
+                    .unqueue_fresh(id, &to.call, upload_legs::DXKEEPER);
+            }
+            return;
+        }
+        let found = self.station.give_back_waiting_uploads(id, left, to);
+        self.dxkeeper_call_undone(id, left, &to.call);
+        self.station.cancel_queued_uploads(id, left);
+        let moved = self.move_held_copies(id, &to.call, |copy| {
+            found
+                .iter()
+                .find(|f| f.peer == copy.peer)
+                .map_or_else(|| to.clone(), |f| f.rec.clone())
+        });
+        if moved.is_empty() {
+            return;
+        }
+        // As [`Self::release_held`] queues them; what is still queued for them is not queued twice
+        // ([`StationCore::enqueue_upload`]).
+        let released: Vec<(QsoRecord, u8, u8)> = self
+            .contest_held_uploads
+            .iter()
+            .filter(|h| {
+                h.released
+                    && h.rec.id == Some(id)
+                    && moved.iter().any(|m| m.peer == h.peer)
+                    && h.owed & !upload_legs::DXKEEPER != 0
+                    && h.rec.call.trim().eq_ignore_ascii_case(to.call.trim())
+            })
+            .map(|h| (h.rec.clone(), h.owed & !upload_legs::DXKEEPER, h.parked))
+            .collect();
+        for (rec, owed, parked) in released {
+            self.station.requeue_upload_at(
+                rec.clone(),
+                owed & !parked,
+                0,
+                0,
+                UploadOrigin::CatchUp,
+            );
+            self.station.requeue_upload_at(
+                rec,
+                owed & parked,
+                0,
+                UPLOAD_WAITS_FOR_THE_OPERATOR,
+                UploadOrigin::CatchUp,
+            );
+        }
+        let off = !self.settings.fd_active;
+        self.release_held(|_, h| off && h.peer.is_none());
+        self.persist_contest_held_uploads();
+    }
+
+    /// The contact's call corrected from `before` to `after`, on the upload queue and the held
+    /// list: an edit's correction ([`crate::logwrite`]) and an undo's that no record answers
+    /// ([`Self::correction_call_undone`]) are the same correction.
+    pub(crate) fn call_corrected(&mut self, before: &QsoRecord, after: &QsoRecord) {
+        self.station.requeue_if_corrected(before, after);
+        self.correct_held_copies(after);
+    }
+
+    /// The held list's copies of the contact `row` under a call it no longer has go on owing the
+    /// services what they owe, under the call it has now, as the upload queue carries it: kept on
+    /// disk, so a restart before contest mode goes off sends the corrected call, and the busted
+    /// one never. The correction's re-send ([`StationCore::requeue_if_corrected`]) does not owe
+    /// what a copy not yet released owes too: that goes at its release. A released copy goes only
+    /// through the queue, and its queued upload may be in the worker's hands, out of the
+    /// correction's reach: sent under the old call, it would leave the moved copy owing with
+    /// nothing queued to send it until the next launch. So the re-send keeps those legs, and the
+    /// queue's one upload per leg keeps them from going twice. DXKeeper's leg stays with the old
+    /// call, as a correction accepts both of DXKeeper's copies. The copies as they were are kept
+    /// with the correction, for its undo to move back ([`Self::correction_call_undone`]).
+    fn correct_held_copies(&mut self, row: &QsoRecord) {
+        let Some(id) = row.id else {
+            return;
+        };
+        let rec = self
+            .station
+            .queued_rec(id, &row.call)
+            .unwrap_or_else(|| row.clone());
+        let taken = self.move_held_copies(id, &row.call, |_| rec.clone());
+        if taken.is_empty() {
+            return;
+        }
+        let legs = self
+            .contest_held_uploads
+            .iter()
+            .filter(|h| {
+                !h.released
+                    && h.rec.id == Some(id)
+                    && h.rec.call.trim().eq_ignore_ascii_case(row.call.trim())
+            })
+            .fold(0, |m, h| m | h.owed);
+        self.station.unqueue_fresh(id, &row.call, legs);
+        self.station.correction_took_held(id, taken);
+    }
+
+    /// Move the services the held list's copies of the contact `id` owe under a call other than
+    /// `call` to a copy of their own, as `rec_for` names the contact for each, with what they owe,
+    /// their parked services and their release; DXKeeper's leg stays where it is, with its marks.
+    /// Returned: each copy as it was before the move.
+    fn move_held_copies(
+        &mut self,
+        id: tempo_core::logbook::RecordId,
+        call: &str,
+        rec_for: impl Fn(&ContestHeld) -> QsoRecord,
+    ) -> Vec<ContestHeld> {
+        let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+        let mut was = Vec::new();
+        let mut moved = Vec::new();
+        for h in self.contest_held_uploads.iter_mut().filter(|h| {
+            h.rec.id == Some(id) && !same(&h.rec.call, call) && h.owed & !upload_legs::DXKEEPER != 0
+        }) {
+            was.push(h.clone());
+            let legs = h.owed & !upload_legs::DXKEEPER;
+            moved.push(ContestHeld {
+                rec: rec_for(h),
+                owed: legs,
+                parked: h.parked & legs,
+                released: h.released,
+                dxkeeper_waiting: false,
+                dxkeeper_aside: false,
+                peer: h.peer.clone(),
+            });
+            h.owed &= upload_legs::DXKEEPER;
+            h.parked &= upload_legs::DXKEEPER;
+        }
+        if was.is_empty() {
+            return was;
+        }
+        self.contest_held_uploads.retain(|h| h.owed != 0);
+        self.contest_held_uploads.extend(moved);
+        self.persist_contest_held_uploads();
+        was
     }
 
     /// An undo moved the contact `id` off the call `left` and onto `to`, which it does both ways: a
@@ -21270,6 +21478,7 @@ impl Engine {
                     rec,
                     owed: upload_legs::DXKEEPER,
                     released: true,
+                    parked: 0,
                     dxkeeper_waiting: false,
                     dxkeeper_aside: true,
                     peer: None,
@@ -21352,24 +21561,47 @@ impl Engine {
 
     /// Hand the held contacts of `peer` (`None`: this computer's own) to the upload queue.
     pub(crate) fn release_held_for(&mut self, peer: Option<&str>) {
-        for held in self
+        self.release_held(|_, h| h.peer.as_deref() == peer);
+    }
+
+    /// Hand the held contacts `pick` chooses by place and contact, and not yet handed over, to the
+    /// upload queue.
+    fn release_held(&mut self, pick: impl Fn(usize, &ContestHeld) -> bool) {
+        let mut any = false;
+        for (_, held) in self
             .contest_held_uploads
             .iter_mut()
-            .filter(|h| !h.released && h.peer.as_deref() == peer)
+            .enumerate()
+            .filter(|(i, h)| !h.released && pick(*i, h))
         {
             let aside = if held.dxkeeper_aside {
                 upload_legs::DXKEEPER
             } else {
                 0
             };
+            let owed = held.owed & !aside;
             self.station.requeue_upload_at(
                 held.rec.clone(),
-                held.owed & !aside,
+                owed & !held.parked,
                 0,
                 0,
                 UploadOrigin::CatchUp,
             );
+            // A service switched off while the contact waited for it: it waits for the operator
+            // to switch it on again, whether or not it is on now.
+            self.station.requeue_upload_at(
+                held.rec.clone(),
+                owed & held.parked,
+                0,
+                UPLOAD_WAITS_FOR_THE_OPERATOR,
+                UploadOrigin::CatchUp,
+            );
             held.released = true;
+            any = true;
+        }
+        // Kept in the file: a launch during the next contest does not hold them again.
+        if any {
+            self.persist_contest_held_uploads();
         }
     }
 
@@ -21387,6 +21619,7 @@ impl Engine {
             return;
         };
         self.contest_held_uploads[i].owed &= !done;
+        self.contest_held_uploads[i].parked &= !done;
         // With DXKeeper's leg spent it is not waiting, whatever the services still owe.
         if done & upload_legs::DXKEEPER != 0 {
             self.contest_held_uploads[i].dxkeeper_waiting = false;
@@ -21396,6 +21629,42 @@ impl Engine {
             self.contest_held_uploads.remove(i);
         }
         self.persist_contest_held_uploads();
+    }
+
+    /// The upload worker keeps `rec` waiting for the `legs` services, switched off while it was
+    /// owed to them, until each is on again. A held contact keeps that in its file: after a
+    /// restart they are still owed, and wait for the operator as they did, whether or not they are
+    /// on at launch ([`Self::release_held_for`]). A copy a correction moved to the corrected call
+    /// is parked as it is, and its undo moves it back as it is ([`Self::correction_call_undone`]).
+    pub fn contest_upload_parked(&mut self, rec: &QsoRecord, legs: u8) {
+        let Some(held) = self
+            .contest_held_uploads
+            .iter_mut()
+            .find(|h| h.owed & legs & !h.parked != 0 && h.rec == *rec)
+        else {
+            return;
+        };
+        held.parked |= legs & held.owed;
+        self.persist_contest_held_uploads();
+    }
+
+    /// [`Self::contest_upload_parked`] for every contact on the upload queue the worker has already
+    /// taken once, on the `legs` it owes: what the worker keeps waiting when it sees those services
+    /// go off with every service off, where it does not take the queue. Nothing on the queue moves.
+    pub fn contest_queue_parked(&mut self, legs: u8) {
+        if self.contest_held_uploads.is_empty() {
+            return;
+        }
+        let taken: Vec<(QsoRecord, u8)> = self
+            .station
+            .pending_uploads
+            .iter()
+            .filter(|p| p.retry_after_unix != 0 && p.legs & legs != 0)
+            .map(|p| (p.rec.clone(), p.legs & legs))
+            .collect();
+        for (rec, legs) in &taken {
+            self.contest_upload_parked(rec, *legs);
+        }
     }
 
     /// Keep the held list at `path` from now on. See [`Self::restore_contest_held_uploads`].
@@ -21420,6 +21689,12 @@ impl Engine {
         ) else {
             return;
         };
+        // One the last run had already handed to the upload queue goes again now, whatever the
+        // switch says: the contest that held it is over, and the next one does not hold it again.
+        let again: Vec<bool> = held
+            .iter_mut()
+            .map(|h| std::mem::take(&mut h.released))
+            .collect();
         // Owing DXKeeper alone, it has had its services and was waiting when the last run ended. It
         // waits now, not on the upload queue, whose cap and catch-up pacing are for the services.
         for h in held.iter_mut().filter(|h| h.owed == upload_legs::DXKEEPER) {
@@ -21428,9 +21703,8 @@ impl Engine {
         }
         held.append(&mut self.contest_held_uploads);
         self.contest_held_uploads = held;
-        if !self.settings.fd_active {
-            self.release_contest_uploads();
-        }
+        let off = !self.settings.fd_active;
+        self.release_held(|i, h| (off && h.peer.is_none()) || again.get(i) == Some(&true));
     }
 
     /// Write the held list to its file, or remove the file when nothing is held: temp file,
@@ -37913,7 +38187,10 @@ contact yourself."
                 if decodes.is_empty() {
                     // Nothing heard yet: leave ALL state untouched (advancing
                     // last_decode_slot early would skew the parity fallback). The
-                    // boundary pass redecodes the full window from scratch.
+                    // boundary pass redecodes the full window from scratch; MSK144's decodes
+                    // only what its last early pass had not heard in full (the whole frame if
+                    // none ran), because the period's early passes decoded the rest and
+                    // anything they found is already folded.
                     return DecodeApplied::Early { n: 0 };
                 }
                 let heard: std::collections::HashSet<String> = decodes
@@ -40343,6 +40620,16 @@ contact yourself."
         self.station.take_pending_uploads()
     }
 
+    /// See [`StationCore::upload_tried`].
+    pub fn upload_tried(&mut self, rec: &QsoRecord, legs: u8) {
+        self.station.upload_tried(rec, legs)
+    }
+
+    /// See [`StationCore::upload_tick_over`].
+    pub fn upload_tick_over(&mut self) {
+        self.station.upload_tick_over()
+    }
+
     /// See [`StationCore::take_dropped_uploads`].
     pub fn take_dropped_uploads(&mut self) -> Vec<PendingUpload> {
         self.station.take_dropped_uploads()
@@ -40385,8 +40672,19 @@ contact yourself."
         self.station.catch_up_room()
     }
 
-    /// See [`StationCore::requeue_catch_up`].
-    pub fn requeue_catch_up(&mut self, stale: Vec<(QsoRecord, u8)>) -> usize {
+    /// See [`StationCore::requeue_catch_up`]. A contact the held list keeps is left to it on the
+    /// services it still owes: it goes when it is released, and a copy queued now as well would
+    /// go mid-contest and again then, the held copy never done by the other's send.
+    pub fn requeue_catch_up(&mut self, mut stale: Vec<(QsoRecord, u8)>) -> usize {
+        for (rec, owed) in stale.iter_mut().filter(|(rec, _)| rec.id.is_some()) {
+            for h in self
+                .contest_held_uploads
+                .iter()
+                .filter(|h| h.rec.id == rec.id)
+            {
+                *owed &= !h.owed;
+            }
+        }
         self.station.requeue_catch_up(stale)
     }
 
@@ -40626,8 +40924,10 @@ contact yourself."
 
     /// The Field Day half of an edit: the contest log's own row, corrected to the general log's
     /// edited contact `row`, as the edit left it — see [`Self::update_qso`] for why this join
-    /// lives here.
+    /// lives here. And the held list's copies under a call the contact no longer has go as
+    /// corrected ([`Self::correct_held_copies`]).
     pub(crate) fn correct_contest_row(&mut self, row: &QsoRecord) {
+        self.correct_held_copies(row);
         let qid = row
             .contest
             .as_deref()
@@ -73084,11 +73384,13 @@ mod tests {
         let job = e.build_decode_job(vec![0.0f32; 1024], 1, DecodePass::Boundary);
         assert_eq!(job.nfqso, 1580, "the decoder searches around the marker");
 
-        // A restore that carries an offset from another mode is held the same way.
+        // A restore that carries an offset from another mode lands inside the range too: parked
+        // on 1500 as entering the mode parks it, not clamped to the 1400 edge, which left the
+        // F Tol window off centre (operator ruling: park at 1500).
         let mut bundle = e.settings().clone();
         bundle.rx_offset_hz = 900.0;
         e.apply_restored_settings(bundle);
-        assert_eq!(e.rx_offset_hz(), 1400.0);
+        assert_eq!(e.rx_offset_hz(), 1500.0);
 
         // Controls: the TX offset's span is untouched (the transmitter keys 1500 Hz whatever it
         // says), and the next tier has the whole span back.
@@ -73097,6 +73399,30 @@ mod tests {
         e.set_tier(Tier::Ft8);
         e.set_rx_offset(250.0);
         assert_eq!(e.rx_offset_hz(), 250.0);
+    }
+
+    /// A restore on MSK144 parks an RX offset from outside 1400–1600 Hz on 1500, as entering the
+    /// mode does, rather than on the nearer edge: a backup taken on FT8 with Rx at 900 used to land
+    /// at 1400 and leave the F Tol window off centre. An offset already inside the range is kept.
+    #[test]
+    fn msk144_restore_parks_an_out_of_range_rx_offset_on_1500() {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(Tier::Msk144);
+
+        for (restored, expected) in [(900.0, 1500.0), (2500.0, 1500.0), (1580.0, 1580.0)] {
+            let mut bundle = e.settings().clone();
+            bundle.rx_offset_hz = restored;
+            e.apply_restored_settings(bundle);
+            assert_eq!(e.rx_offset_hz(), expected, "restored {restored}");
+            assert_eq!(e.settings().rx_offset_hz, expected, "restored {restored}");
+        }
+
+        // Control: on any other tier a restored offset inside the passband is left as it is.
+        e.set_tier(Tier::Ft8);
+        let mut bundle = e.settings().clone();
+        bundle.rx_offset_hz = 900.0;
+        e.apply_restored_settings(bundle);
+        assert_eq!(e.rx_offset_hz(), 900.0);
     }
 
     #[test]

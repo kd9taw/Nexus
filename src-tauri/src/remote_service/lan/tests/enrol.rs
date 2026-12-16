@@ -588,11 +588,7 @@ async fn the_lans_listener_holds_an_enrolled_computer_to_its_proofs_age() {
         eprintln!("skipped: this box has no private IPv4 address of its own to listen on");
         return;
     };
-    let port = std::net::TcpListener::bind((address, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port(address);
     let network = Network::new(address, 32).unwrap();
     let signed = 1_000_000;
     let (station_key, enrolled, by_code) = (fixture_key(), Computer::new(), Computer::new());
@@ -662,11 +658,7 @@ async fn a_computer_paired_again_with_a_code_outlasts_its_proofs_age() {
         eprintln!("skipped: this box has no private IPv4 address of its own to listen on");
         return;
     };
-    let port = std::net::TcpListener::bind((address, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port(address);
     let network = Network::new(address, 32).unwrap();
     let signed = 1_000_000;
     let (station_key, again, other) = (fixture_key(), Computer::new(), Computer::new());
@@ -1979,11 +1971,7 @@ async fn a_connection_reads_again_what_did_not_read() {
         eprintln!("skipped: this box has no private IPv4 address of its own to listen on");
         return;
     };
-    let port = std::net::TcpListener::bind((address, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port(address);
     let network = Network::new(address, 32).unwrap();
     let (station_key, by_code) = (fixture_key(), Computer::new());
     let store = LanStore::holding(&station_key, STATION, &[(&by_code.pin, "Den PC")]);

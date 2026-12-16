@@ -750,6 +750,17 @@ fn winlink_keychain() -> Result<keyring::Entry, String> {
         .map_err(|e| format!("keychain unavailable: {e}"))
 }
 
+/// The saved Winlink password from `entry`, for a connect that spends it. Read as every other
+/// connector's key is ([`crate::stored_secret`]): only the keychain's genuine "no entry" is "no
+/// password saved", and a locked or absent keyring says so instead, so the operator is told to
+/// unlock it rather than to save a password that is already there.
+fn stored_winlink_password(entry: &keyring::Entry) -> Result<String, String> {
+    crate::stored_secret(
+        entry,
+        "no Winlink password is saved — enter one in Settings, or type it to connect once",
+    )
+}
+
 /// Store (or, if `password` is empty, clear) the Winlink account password in the OS keychain.
 /// Write-only: the password is never read back to the UI.
 #[tauri::command(async)]
@@ -940,10 +951,7 @@ fn winlink_start(
     // Empty means "the stored one". The keychain error is reported without ever rendering what it
     // was looking for.
     let password = if password.is_empty() {
-        winlink_keychain()?.get_password().map_err(|_| {
-            "no Winlink password is saved — enter one in Settings, or type it to connect once"
-                .to_string()
-        })?
+        stored_winlink_password(&winlink_keychain()?)?
     } else {
         password
     };

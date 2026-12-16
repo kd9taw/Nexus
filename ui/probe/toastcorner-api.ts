@@ -9,10 +9,12 @@ try { over = JSON.parse(localStorage.getItem('probe.settings') ?? '{}') } catch 
 const settings: any = { ...settingsFixture, ...over }
 if (over.rigModel != null) settings.radios = settings.radios.map((r: any, i: number) => (i === 0 ? { ...r, rigModel: over.rigModel, rigModelName: over.rigModelName ?? r.rigModelName, rigConn: over.rigConn ?? r.rigConn } : r))
 const keyed = localStorage.getItem('probe.keyed') === '1'
+// `probe.catDown`: the radio configured and not answering CAT (`catOk: false`), for the CAT notice's page.
+const catDown = localStorage.getItem('probe.catDown') === '1'
 const phone = location.hash.includes('phone')
 let snapshot: any = {
   mycall: 'KD9TAW', mygrid: 'EN52', mode: 'Normal', audio: {},
-  radio: { dialMhz: phone ? 14.25 : 14.074, band: '20m', catOk: true, sideband: 'USB', transmitting: keyed, rigKeyed: keyed, txEnabled: keyed, txAllowed: true,
+  radio: { dialMhz: phone ? 14.25 : 14.074, band: '20m', catOk: !catDown, sideband: 'USB', transmitting: keyed, rigKeyed: keyed, txEnabled: keyed, txAllowed: true,
     rxOffsetHz: 1500, txOffsetHz: 1500, txLevel: 0.5, slot: 0, operatingMode: phone ? 'USB' : 'DIGU',
     txSwr: 1.3, txAlc: 0.4, txPoW: 87, ratedWatts: 100, swrScaleVerified: true },
   aiCw: { enabled: false, status: '', text: '' },

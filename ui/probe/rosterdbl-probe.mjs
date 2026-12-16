@@ -8,7 +8,7 @@
 // second click landed on the row that had moved under the pointer, whose double-click worked that station.
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts swapped for
-// probe/waterfalls-api.ts with a heard roster pushed in, in the Roster layout, and checks two things:
+// probe/waterfalls-api.ts with a heard roster pushed in, in the Roster layout, and checks these:
 //   THE BAR (the layout): the grid's top, measured from the roster's own top, is the same with nothing selected and
 //     with the longest call selected (3D2/KD9TAW/P), at the app's fit and at its 175 % on 1366×768 and 1920×1080, at
 //     the roster's own width there AND with the roster held at every width from 240 to 900 px in 10 px steps (the
@@ -18,6 +18,12 @@
 //   THE SCORE CHIPS: with an Open Spotting Network score beside every call, each row keeps its height, each chip is
 //     drawn inside its row, the credit line stands under the grid, and a double-click ON a chip works its row (its
 //     control: a chip planted to swallow its clicks must work nothing).
+//   THE CREDIT, at the length the server sends: in both FT layouts at 1366×768 (Normal and the largest text) and
+//     1920×1080, one credit is drawn (the roster's; Band Activity's with no roster), whole, inside its box and under
+//     nothing; no control of the screen moves, changes size or is covered when it comes, Stop TX above all; and the
+//     other panes' lists keep their height. With the roster on a tab not shown (Normal text), then closed, then Band Activity closed
+//     too, the next pane draws it. And in a cockpit's narrow Needed pane (JS8) it is whole. Its controls: the credit
+//     held to one line, and a copy let back into every pane, must each be caught.
 //   AFTER THE LINK: a click on a row's ↗ (it opens the station's card, and a gesture begun on it is begun on no row),
 //     the card closed, and 600 ms later a real double-click on another row works that row, once.
 // THE CONTROL, run every time: the Spot button let back to its label's own width must be caught by the bar check at
@@ -30,6 +36,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
+import { ALL_FEATURES } from './realapp.mjs'
 import { FHD, LAPTOP, css } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -85,6 +92,12 @@ const CALLS = ['W1AW', 'TN8GD', 'KC4WQ', 'NM3B', 'K0PT', 'KB2DJJ', 'KM7CAB', LON
 const STATIONS = CALLS.map((call, i) => ({ call, grid: 'EM28', snr: 10 - i, lastHeardSlot: 100, heardCount: 1, presence: 'heard', worked: false,
   freqHz: 600 + i * 100, calling: null, country: 'United States' }))
 
+// The credit as the server sends it today: long enough to need two to four lines in most panes.
+const CREDIT = 'Data from the Open Spotting Network (openspotting.org). Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE.'
+const PUBLISH = `import('/src/features/osnScores.ts').then((m) => { m.publishOsnScores({ scores: ${JSON.stringify(CALLS.map((call, i) => ({ call, band: '20m', mode: 'FT8', p: (i + 1) / 20, leftS: 600 })))}, attribution: ${JSON.stringify(CREDIT)} }); return 1 })`
+// Every other one on the RX offset, so Rx Frequency holds rows too.
+const DECODES = CALLS.map((from, i) => ({ from, snr: 10 - i, dtSec: 0.1, freqHz: i % 2 ? 1500 : 300 + i * 60, message: `CQ ${from} EM28`, isCq: true, directedToMe: false, worked: false, country: 'United States', tier: 'FT8', rv: 0 }))
+
 // FT stands in its board frame since the redesign (main.board-frame[data-frame=ft]); the roster is a widget there.
 const ROSTER = `[...document.querySelectorAll('main.board-frame[data-frame=ft] .operate-roster')].find((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0)`
 /** The grid's top from the roster's own top and in the window, the bar's lines, Spot's label and the roster's width. */
@@ -111,7 +124,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function openPage(s, scale) {
+async function openPage(s, scale, { layout = 'roster', text = 'normal', route = 'operate', ready = ROSTER } = {}) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -123,16 +136,17 @@ async function openPage(s, scale) {
   await call('Emulation.setDeviceMetricsOverride', { width: s.w, height: s.h, deviceScaleFactor: s.scale, mobile: false })
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(300)
-  const ls = { 'nexus.workspace': 'dx', 'tempo-theme': 'dark', 'nexus.locale': 'en', 'nexus.operateLayout': 'roster', ...(scale !== 'auto' ? { 'nexus-ui-scale-mode': scale } : {}) }
+  const ls = { 'nexus.workspace': 'dx', 'tempo-theme': 'dark', 'nexus.locale': 'en', 'nexus.operateLayout': layout, 'nexus-text-size': text, ...(scale !== 'auto' ? { 'nexus-ui-scale-mode': scale } : {}),
+    ...(route === 'operate' ? {} : { 'nexus.features.v1': ALL_FEATURES }) }
   await evaluate(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
-  await call('Page.navigate', { url: `${origin}/#operate` })
+  await call('Page.navigate', { url: `${origin}/#${route}` })
   /** One press and release; `n` is the click count the browser reports (2 = the second click of a double-click). */
   const press = async (at, n) => {
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
     await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: n })
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: n })
   }
-  for (let i = 0; i < 120; i++) { await sleep(250); if (await evaluate(`!!(${ROSTER})`).catch(() => false)) break }
+  for (let i = 0; i < 120; i++) { await sleep(250); if (await evaluate(`!!(${ready})`).catch(() => false)) break }
   await evaluate(`globalThis.__push({ stations: ${JSON.stringify(STATIONS)}, radio: { slot: 100 } })`)
   await sleep(400)
   const key = async (k) => {
@@ -269,7 +283,7 @@ async function chipRun(s, scale, swallow) {
   try {
     const before = await p.evaluate(`(() => { const r = ${ROSTER}; return r ? [...r.querySelectorAll('.or-row[role=row]')].filter((x) => x.querySelector('.or-call')).map((x) => { const e = x.querySelector('.or-call').getBoundingClientRect(), l = x.querySelector('.qrz-link')?.getBoundingClientRect()
       return { h: Math.round(x.getBoundingClientRect().height), link: !!l && l.width > 0 && l.left >= e.left - 0.5 && l.right <= e.right + 0.5 } }) : null })()`)
-    await p.evaluate(`import('/src/features/osnScores.ts').then((m) => { m.publishOsnScores({ scores: ${JSON.stringify(CALLS.map((call, i) => ({ call, band: '20m', mode: 'FT8', p: (i + 1) / 20, leftS: 600 })))}, attribution: 'Data from PSK Reporter by Philip Gladstone.' }); return 1 })`)
+    await p.evaluate(PUBLISH)
     await frames(p)
     if (swallow) await p.evaluate(`(() => { for (const c of document.querySelectorAll('.osn-chip')) for (const t of ['mousedown', 'click', 'dblclick']) c.addEventListener(t, (e) => e.stopPropagation()); return 1 })()`)
     const m = await p.evaluate(`(() => { const r = ${ROSTER}; if (!r) return null
@@ -323,6 +337,115 @@ for (const [s, scale] of [[LAPTOP, '175'], [FHD, 'auto']]) {
   const ok = c.chipAt && Array.isArray(c.worked) && c.worked.length === 0
   console.log(`CONTROL — a chip that swallows its clicks: ${ok ? 'caught (the double-click worked nothing)' : `NOT caught (${JSON.stringify(c.worked)})`}`)
   if (!ok) red('CONTROL: a chip planted to swallow its clicks still worked the row — the chip press check cannot fail')
+}
+
+// THE CREDIT. Every pane that can draw it (its list's height, and its credit if one is drawn), and every control
+// outside the lists' rows: where it is, and whether a press reaches it.
+const SCREEN = `(() => {
+  const on = (e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0
+  const panes = [...document.querySelectorAll('.operate-roster, .operate-decodes, .np-board')].filter(on).map((e) => {
+    const c = e.querySelector(':scope > .osn-credit'), list = e.querySelector('.or-grid, .od-scroll, .np-grid')
+    const name = e.matches('.operate-roster') ? 'Call Roster' : e.matches('.np-board') ? 'Needed' : e.matches('.compact') ? 'Rx Frequency' : 'Band Activity'
+    const out = { name, list: Math.round(list.getBoundingClientRect().height * 10) / 10, credit: null }
+    if (!c || !on(c)) return out
+    const q = c.getBoundingClientRect(), hit = document.elementFromPoint(q.left + 4, q.top + q.height / 2)
+    // Cut by its own box, or by anything round it that clips or scrolls.
+    let cut = c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1 || q.bottom > innerHeight + 0.5
+    for (let o = e; o && o !== document.body; o = o.parentElement) { const st = getComputedStyle(o), k = o.getBoundingClientRect()
+      if (st.overflowX !== 'visible' && (q.left < k.left - 0.5 || q.right > k.right + 0.5)) cut = true
+      if (st.overflowY !== 'visible' && (q.top < k.top - 0.5 || q.bottom > k.bottom + 0.5)) cut = true }
+    out.credit = { text: c.textContent, w: Math.round(q.width), h: Math.round(q.height), cut, hit: !!hit && c.contains(hit) }
+    return out })
+  const controls = [...document.querySelectorAll('button, input, select')].filter((e) => on(e) && e.closest('[role=row], [role=option], .decode-row') == null).map((e) => {
+    const q = e.getBoundingClientRect(), hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+    return { name: (e.getAttribute('aria-label') || e.textContent || e.className || e.tagName).trim().slice(0, 40), stop: e.matches('.op-btn.stop'),
+      at: [q.left, q.top, q.width, q.height].map((v) => Math.round(v * 10) / 10).join(','), hit: !!hit && (e.contains(hit) || hit.contains(e)) } })
+  return { panes, controls } })()`
+/** What is wrong with the credits drawn: only `want` draws one, and it is whole. */
+const creditFaults = (panes, want) => {
+  const drawn = panes.filter((x) => x.credit)
+  return [
+    ...(drawn.length === 1 && drawn[0].name === want ? [] : [`drawn by ${drawn.map((x) => x.name).join(', ') || 'no pane'}, not by ${want} alone`]),
+    ...drawn.flatMap(({ name, credit: c }) => [
+      ...(c.text === CREDIT ? [] : [`${name}'s reads ${JSON.stringify(c.text)}`]),
+      ...(c.cut ? [`${name}'s is cut short (${c.w}×${c.h})`] : []),
+      ...(c.hit ? [] : [`${name}'s is covered`]),
+    ]),
+  ]
+}
+const plant = (css) => `(() => { const e = document.createElement('style'); e.textContent = ${JSON.stringify(css)}; document.head.appendChild(e); return 1 })()`
+async function creditRun(s, layout, text, style) {
+  const p = await openPage(s, 'auto', { layout, text, ready: `document.querySelector('main.board-frame[data-frame=ft] .operate-decodes.compact')` })
+  try {
+    await p.evaluate(`globalThis.__push({ recentDecodes: ${JSON.stringify(DECODES)} })`)
+    if (style) await p.evaluate(plant(style))
+    await sleep(400)
+    const before = await p.evaluate(SCREEN)
+    await p.evaluate(PUBLISH)
+    await sleep(300)
+    const after = await p.evaluate(SCREEN)
+    const want = layout === 'roster' ? 'Call Roster' : 'Band Activity'
+    const faults = [
+      ...creditFaults(after.panes, want),
+      ...(before.controls.some((b) => b.stop && b.hit) ? [] : ['no Stop TX in reach before the scores came']),
+      ...(before.controls.length === after.controls.length ? [] : [`${before.controls.length} controls before the scores, ${after.controls.length} after`]),
+      ...before.controls.flatMap((b, i) => { const a = after.controls[i]
+        return !a || a.name !== b.name ? [`${b.name}: not where it was in the list of controls`] : a.at !== b.at ? [`${b.name} moved: ${b.at} → ${a.at}`] : b.hit && !a.hit ? [`${b.name} is covered`] : [] }),
+      ...before.panes.flatMap((b, i) => b.name !== want && after.panes[i]?.list !== b.list ? [`${b.name}'s list went from ${b.list} to ${after.panes[i]?.list} px`] : []),
+    ]
+    const steps = []
+    if (!style && layout === 'roster') {
+      // The roster on a tab not shown, as the board hides one; then each pane closed by its own ✕. The tab at Normal
+      // text only: hiding by hand gives Band Activity none of the roster's room, and at the largest text its 138 px
+      // hold its head and one decode, so there the pane scrolls to a three-line credit.
+      const hide = (on) => `(() => { const h = ${on ? ROSTER : `document.querySelector('[data-probe-hid] .operate-roster')`}.parentElement; h.toggleAttribute('hidden', ${on}); h.toggleAttribute('data-probe-hid', ${on}); h.style.display = ${on} ? 'none' : ''; return 1 })()`
+      const close = (name) => `(() => { const b = [...document.querySelectorAll('main.board-frame[data-frame=ft] button')].find((e) => e.getAttribute('aria-label') === 'Hide ${name}' && e.getBoundingClientRect().width > 0); b?.click(); return !!b })()`
+      const step = async (what, act, next) => {
+        const did = await p.evaluate(act)
+        await sleep(400)
+        const f = did ? creditFaults((await p.evaluate(SCREEN)).panes, next) : ['no such control']
+        steps.push(`${what} → ${next} ${f.length ? 'WRONG' : 'draws it'}`)
+        faults.push(...f.map((x) => `${what}: ${x}`))
+      }
+      if (text === 'normal') {
+        await step('the roster on a tab not shown', hide(true), 'Band Activity')
+        await step('the roster back', hide(false), 'Call Roster')
+      }
+      await step('the roster closed', close('Call Roster'), 'Band Activity')
+      await step('Band Activity closed too', close('Band Activity'), 'Rx Frequency')
+    }
+    return { before, after, faults, steps }
+  } finally {
+    await p.close()
+  }
+}
+for (const [s, text] of [[LAPTOP, 'normal'], [LAPTOP, 'larger'], [FHD, 'normal']]) for (const layout of ['roster', 'classic']) {
+  const r = await creditRun(s, layout, text)
+  const tag = `credit ${s.name} ${layout}, ${text} text`
+  console.log(`${tag}: ${r.after.panes.map((x, i) => `${x.name} list ${r.before.panes[i]?.list} → ${x.list}${x.credit ? ` (credit ${x.credit.w}×${x.credit.h})` : ''}`).join('; ')}; ${r.before.controls.length} controls; ${r.steps.join('; ')}${r.steps.length ? '; ' : ''}${r.faults.length} faults`)
+  for (const f of r.faults.slice(0, 8)) red(`${tag}: ${f}`)
+}
+{
+  const p = await openPage(FHD, 'auto', { route: 'js8', ready: `[...document.querySelectorAll('.np-board')].find((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0)` })
+  try {
+    await p.evaluate(PUBLISH)
+    await sleep(300)
+    const { panes } = await p.evaluate(SCREEN)
+    const faults = creditFaults(panes, 'Needed')
+    console.log(`credit ${FHD.name} JS8's Needed pane: ${JSON.stringify(panes.map(({ name, credit }) => ({ name, w: credit?.w, h: credit?.h })))}; ${faults.length} faults`)
+    for (const f of faults) red(`credit ${FHD.name} JS8's Needed pane: ${f}`)
+  } finally {
+    await p.close()
+  }
+}
+for (const [what, style, sign] of [
+  ['the credit held to one line', '.osn-credit{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}', 'cut short'],
+  ['a copy in every pane', '.osn-credit{display:block!important}', 'moved'],
+]) {
+  const { faults } = await creditRun(LAPTOP, 'roster', 'normal', style)
+  const ok = faults.some((f) => f.includes(sign))
+  console.log(`CONTROL — ${what}: ${ok ? `caught (${faults.find((f) => f.includes(sign))})` : `NOT caught (${JSON.stringify(faults)})`}`)
+  if (!ok) red(`CONTROL: ${what} was not caught — the credit check cannot fail`)
 }
 
 // THE CONTROL: Spot back to its label's own width must re-wrap the bar at some width.

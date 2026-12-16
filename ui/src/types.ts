@@ -3887,8 +3887,7 @@ export interface NeedAlert {
   freqMhz: number | null
   /** Unix seconds of the most recent admitting evidence — drives "N min ago". */
   admittedAt?: number | null
-  /** Which rule put the station on the board, as a short fixed name ('nearRx', 'cluster'): what
-   *  the Open Spotting Network trial's band-change record names (`osnBandClick`). */
+  /** Which rule put the station on the board, as a short fixed name ('nearRx', 'cluster'). */
   rule?: string
   /** The board shows its work: "heard by K9LC (EN52, 26 km) + N9CO (62 km)". Each distance in it
    *  arrives as a km token (`{km:26.4}`), written in the operator's units by `fmtKmTokens`. */
@@ -4288,6 +4287,25 @@ export interface CredStatus {
   /** A secret exists in the OS keychain. Still the right answer for "you never entered
    *  this" — but on its own it is what made a revoked password read as healthy. */
   stored: boolean
+  /** The OS keyring is locked or not running, so whether a secret is stored cannot be told
+   *  (`stored` is then false). Never "no credential". Absent from an older backend. */
+  keyringUnavailable?: boolean
+  /** The keyring refused this key while another read fine in the same pass: that item's own
+   *  refusal (on a Mac, "Deny" for it), not a locked keyring. Set only with `keyringUnavailable`.
+   *  Absent from an older backend. */
+  keyUnreadable?: boolean
+  /** Nexus stopped asking the keyring for this key after a day of refusals, until the operator
+   *  saves or tests it, switches the service off and on, or restarts Nexus. Absent from an older
+   *  backend. */
+  keyNotAllowed?: boolean
+  /** The upload worker stopped asking the keyring after a day in which it stayed locked, until the
+   *  operator saves or tests a key, switches a service, or restarts Nexus. Set on the rows of the
+   *  services whose uploads wait for it. Absent from an older backend. */
+  keyringNotAsked?: boolean
+  /** The operator set this service up, as far as can be told without the keyring (a username,
+   *  email or address, or its upload switched on). A locked keyring turns only such a row red.
+   *  Always false for RepeaterBook and Winlink, which keep nothing outside the keyring. */
+  configured?: boolean
   identity: string
   /** Does this connector push QSOs outward at all? False for lookup-only (QRZ callbook,
    *  RepeaterBook), where "never uploaded" is not a fault. */
@@ -4306,6 +4324,17 @@ export interface CredStatus {
   lastFailureDetail: string | null
   /** Session kill-switch tripped (ClubLog's 403 latch): every leg is being skipped. */
   paused: boolean
+}
+
+/** Why a callbook's last answer was not a working lookup (`LookupFailureKind` in src-tauri). Only
+ *  `loginRefused` is a sign-in the callbook turned down; the other two are a sign-in that worked. */
+export type LookupFailureKind = 'loginRefused' | 'freeAccountOnly' | 'noRecord'
+
+/** `get_callbook_logins`: per callbook, the kind of its last failed answer this session, or null
+ *  (a working lookup, or none yet). Two kinds and nothing else — no credential, no wording. */
+export interface CallbookLogins {
+  qrzFailureKind: LookupFailureKind | null
+  hamqthFailureKind: LookupFailureKind | null
 }
 
 /** Why a DX-cluster node is not working — a code from the backend's node pool. */

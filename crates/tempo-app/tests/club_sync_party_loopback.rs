@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tempo_app::engine::{engine_lock, Engine};
 use tempo_app::fdbridge::{EngineClubBackend, EnginePositionSync};
+use tempo_app::test_ports::launch_port;
 use tempo_net::fdsync::{self, ClubBackend, PositionSync};
 
 type Shared = Arc<Mutex<Engine>>;
@@ -96,6 +97,9 @@ fn field_day_engine(posid: &str, join_addr: &str) -> Shared {
 /// Bind a loopback listener with SO_REUSEADDR (the host "restart" rebinds the same port
 /// while accepted sockets may sit in TIME_WAIT).
 fn reusable_listener(port: u16) -> std::net::TcpListener {
+    // Port 0 asks for any free one, and the restart takes it again later, so it is one no `:0` bind
+    // can be given while the host is down.
+    let port = if port == 0 { launch_port() } else { port };
     let raw = socket2::Socket::new(
         socket2::Domain::IPV4,
         socket2::Type::STREAM,

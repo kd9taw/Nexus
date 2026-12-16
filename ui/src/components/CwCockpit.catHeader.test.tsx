@@ -100,7 +100,7 @@ describe('Split and BW with CAT down look dead and say why', () => {
     render(<CwCockpit snap={snap(false)} theme="dark" onWorkSpot={() => {}} spots={[]} />)
     await settle()
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('.cockpit-header .ph-split button, .cockpit-header .ph-filter button')]
-    expect(buttons.length, 'Split’s three and BW’s two').toBe(5)
+    expect(buttons.length, 'Split’s three, BW’s two and its width').toBe(6)
     for (const b of buttons) {
       expect(b.disabled).toBe(true)
       expect(css(b, 'opacity'), `${b.className} looks live`).toBe('0.5')

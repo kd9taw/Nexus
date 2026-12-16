@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use tempo_app::engine::{engine_lock, Engine};
 use tempo_app::fdbridge::{EngineClubBackend, EnginePositionSync};
 use tempo_app::fdevent::SyncState;
+use tempo_app::test_ports::launch_port;
 use tempo_net::fdsync::{self, ClubBackend, PositionSync};
 
 type Shared = Arc<Mutex<Engine>>;
@@ -51,6 +52,9 @@ fn ilqp_engine(posid: &str, name: &str, join_addr: &str) -> Shared {
 
 /// A listener with SO_REUSEADDR, so a restarted host binds the same port again.
 fn reusable_listener(port: u16) -> std::net::TcpListener {
+    // Port 0 asks for any free one, and the restart takes it again later, so it is one no `:0` bind
+    // can be given while the host is down.
+    let port = if port == 0 { launch_port() } else { port };
     let raw = socket2::Socket::new(
         socket2::Domain::IPV4,
         socket2::Type::STREAM,

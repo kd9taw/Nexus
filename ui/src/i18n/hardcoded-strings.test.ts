@@ -852,6 +852,9 @@ const MIGRATED = [
   // t(…)`), which is evaluated on every render — a module constant would freeze the first
   // locale loaded, which is the same trap `RF_SPANS` documented in batch 20.
   'components/FrequencyReadout.tsx',
+  // The filter width and the notch, typed on their strips (#674), born migrated.
+  'components/HzEntry.tsx',
+  'components/FilterWidthEntry.tsx',
   'components/TuningStrip.tsx',
   'components/PhoneScope.tsx',
   // The CW and Phone scope head's RF / Audio / Both chip (2026-11-04), born migrated.
@@ -924,6 +927,8 @@ const MIGRATED = [
   'features/voiceDropped.ts',
   // …and of a clock repair holding transmit — migrated from birth.
   'features/clockRepairHold.ts',
+  // …and of a radio not answering CAT or a service that will not connect — migrated from birth.
+  'features/connectionNotices.ts',
   // …and of a TX On the sign-in hold refused — migrated from birth.
   'features/txOnHeld.ts',
   // …and of an ATU press that came to nothing after the button accepted it — migrated from birth.
@@ -1181,6 +1186,10 @@ const MIGRATED = [
  */
 const PARTIAL = [
   'components/SettingsPanel.tsx',
+  // connHealth.ts (2026-12-13) — the words beside a Connections row's dot, shared by Settings and
+  // the setup wizard. "keyring not unlocked" is catalogued; the older state words are still
+  // written in English here and move with the rest of the Connections panel.
+  'settings/connHealth.ts',
   // CockpitTxStrip.tsx (2026-10-02) — FT's TX cluster on every operating
   // screen, the controls `CockpitHeader.tsx` was on this list for, moved and not created: the
   // TX-ENABLE LATCH and its read-only twin, TUNE, ATU and STOP TX keep their written labels and

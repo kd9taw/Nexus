@@ -29,6 +29,87 @@ describe('connState covers every row a connector can be in', () => {
     expect(connState(cred({ stored: false, lastFailureUnix: 5 }))).toBe('none')
   })
 
+  it('a locked or absent keyring is said as such, never as no credential', () => {
+    // The backend could not tell whether a key is stored, so `stored` is false; reading that as
+    // "no credential" is what sends an operator to enter a key that is still there.
+    const locked = cred({ stored: false, keyringUnavailable: true, configured: true, lastFailureUnix: 5 })
+    expect(connState(locked)).toBe('locked')
+    expect(stateLabel('locked')).toBe('keyring locked or not running')
+    expect(dotClass('locked')).toBe('bad')
+    // A genuinely missing key still says so, with or without the field.
+    expect(connState(cred({ stored: false, keyringUnavailable: false }))).toBe('none')
+    expect(connState(cred({ stored: false }))).toBe('none')
+  })
+
+  it('a locked keyring turns only a service the operator set up red, and no row reads no credential', () => {
+    // A service that shows no sign of being set up (RepeaterBook and Winlink never can; an upload
+    // switched off) may still hold a key: grey, and never "no credential", which would send the
+    // operator to enter it again. A red row the operator never configured would be noise.
+    for (const quiet of [
+      cred({ stored: false, keyringUnavailable: true, configured: false }),
+      cred({ stored: false, keyringUnavailable: true }),
+    ]) {
+      const s = connState(quiet)
+      expect(s).not.toBe('none')
+      expect(s).toBe('lockedQuiet')
+      expect(dotClass(s)).toBe('off')
+      expect(stateLabel(s)).toBe('keyring locked')
+    }
+    expect(connState(cred({ stored: false, keyringUnavailable: true, configured: true }))).toBe('locked')
+    // CONTROL: a keyring that answered with no key is still "no credential".
+    expect(connState(cred({ stored: false, keyringUnavailable: false, configured: false }))).toBe('none')
+  })
+
+  it('a key the keyring refused while others read is named as unreadable, never as a locked keyring', () => {
+    // On a Mac, "Deny" for one item: the Connections log says the key could not be read though
+    // other keys read fine, and the row beside it must agree rather than say "keyring locked".
+    const denied = cred({ stored: false, keyringUnavailable: true, keyUnreadable: true, configured: true })
+    const s = connState(denied)
+    expect(s).toBe('unreadable')
+    expect(stateLabel(s)).toBe('key could not be read from the keyring')
+    expect(stateLabel(s)).not.toMatch(/locked/)
+    expect(dotClass(s)).toBe('bad')
+    // An item the keyring refused exists, set up or not: still never "no credential".
+    expect(connState(cred({ stored: false, keyringUnavailable: true, keyUnreadable: true }))).toBe('unreadable')
+    // CONTROL: a keyring that refused every read is still locked.
+    expect(connState(cred({ stored: false, keyringUnavailable: true, keyUnreadable: false, configured: true }))).toBe('locked')
+  })
+
+  it('a key Nexus stopped asking for says so, and what to do, before anything else', () => {
+    // After a day of refusals the upload worker stops reading the key until the operator acts;
+    // Settings does not read it either, so the row must not fall back to "keyring locked".
+    for (const row of [
+      cred({ stored: false, keyringUnavailable: true, keyUnreadable: true, keyNotAllowed: true, configured: true }),
+      cred({ stored: false, keyringUnavailable: true, keyNotAllowed: true }),
+      cred({ stored: true, keyNotAllowed: true, lastSuccessUnix: 100 }),
+    ]) {
+      const s = connState(row)
+      expect(s).toBe('notAllowed')
+      expect(stateLabel(s)).toBe('key not allowed: allow it in Settings')
+      expect(dotClass(s)).toBe('bad')
+    }
+    // CONTROL: without it the row is what it was.
+    expect(connState(cred({ stored: false, keyringUnavailable: true, keyUnreadable: true, keyNotAllowed: false }))).toBe('unreadable')
+  })
+
+  it('a keyring Nexus stopped asking says so, and what to do, before what the row read', () => {
+    // After a day of asks a locked keyring is not asked again until the operator acts; the row says
+    // so whatever its own read found, and only a key Nexus stopped asking for comes before it.
+    for (const row of [
+      cred({ stored: false, keyringUnavailable: true, configured: true, keyringNotAsked: true }),
+      cred({ stored: false, keyringUnavailable: true, keyUnreadable: true, keyringNotAsked: true }),
+      cred({ stored: true, keyringNotAsked: true, lastSuccessUnix: 100 }),
+    ]) {
+      const s = connState(row)
+      expect(s).toBe('notUnlocked')
+      expect(stateLabel(s)).toBe('keyring not unlocked: unlock it or save a key to try again')
+      expect(dotClass(s)).toBe('bad')
+    }
+    expect(connState(cred({ keyNotAllowed: true, keyringNotAsked: true }))).toBe('notAllowed')
+    // CONTROL: without it the row is what it was.
+    expect(connState(cred({ stored: false, keyringUnavailable: true, configured: true, keyringNotAsked: false }))).toBe('locked')
+  })
+
   it('a kill-switch beats a stale success', () => {
     expect(connState(cred({ paused: true, lastSuccessUnix: 100 }))).toBe('paused')
   })

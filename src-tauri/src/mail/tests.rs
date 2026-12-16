@@ -851,3 +851,48 @@ fn the_attachment_commands_open_and_run_nothing() {
         "control: the scan must find an opener where one is"
     );
 }
+
+/// A locked or absent keyring is not "no Winlink password is saved": the connect reads the saved
+/// password as every other connector reads its key, so the operator is told the keyring is locked
+/// and not sent to save a password that is already there. A mock credential, never the OS keychain.
+#[test]
+fn a_locked_keyring_is_not_reported_as_no_winlink_password() {
+    use keyring::mock::MockCredential;
+    let entry = keyring::Entry::new_with_credential(Box::new(MockCredential::default()));
+    let lock = |e| {
+        entry
+            .get_credential()
+            .downcast_ref::<MockCredential>()
+            .expect("a mock")
+            .set_error(e)
+    };
+
+    let none = super::stored_winlink_password(&entry).expect_err("nothing is stored");
+    assert!(none.starts_with("no Winlink password is saved"), "{none}");
+
+    entry
+        .set_password("FAKE-WINLINK-PASSWORD")
+        .expect("the mock stores it");
+    for e in [
+        keyring::Error::NoStorageAccess("the collection is locked".into()),
+        keyring::Error::PlatformFailure(
+            "org.freedesktop.DBus.Error.ServiceUnknown: no Secret Service".into(),
+        ),
+    ] {
+        lock(e);
+        let why = super::stored_winlink_password(&entry).expect_err("the keyring is down");
+        assert!(
+            crate::is_keyring_unavailable(&why),
+            "a locked keyring read as: {why}"
+        );
+        assert!(
+            !why.contains("FAKE-WINLINK-PASSWORD"),
+            "the password leaked"
+        );
+    }
+
+    assert_eq!(
+        super::stored_winlink_password(&entry).as_deref(),
+        Ok("FAKE-WINLINK-PASSWORD")
+    );
+}

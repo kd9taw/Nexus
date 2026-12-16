@@ -974,6 +974,21 @@
 .shell-tx .op-btn.monitor {
   min-width: calc(3.7em + 26px);
 }
+/* Hold Tx reads "Hold Tx ON" while it is on, and it is the row's last button: a wider word would push
+   Stop TX, Tune and TX On/Off to the left. So its floor holds the ON wording, built as the one above.
+   This label IS translated, so the floor follows the language (<html lang>). Measured at the stock font
+   and at Larger text: 6.3em in English, Spanish, French and Italian, 5.4em in Japanese, 7.4em in German
+   and both Chinese, 8.1em in Russian; each floor is that plus room for another platform's font. */
+.shell-tx .op-btn.hold {
+  min-width: calc(6.7em + 26px);
+}
+.shell-tx .op-btn.hold:lang(de),
+.shell-tx .op-btn.hold:lang(zh) {
+  min-width: calc(7.8em + 26px);
+}
+.shell-tx .op-btn.hold:lang(ru) {
+  min-width: calc(8.5em + 26px);
+}
 
 /* ── the side stage ────────────────────────────────────────────────────────────────────────────── */
 /* The body's last child, at every size (shell/SideStage). A SLOT, not a box: what it holds (the dashboard,

@@ -27,6 +27,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tempo_app::test_ports::launch_port;
 use tempo_audio::rig::Rig;
 
 mod common;
@@ -109,14 +110,6 @@ impl Drop for Daemon {
     }
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 /// The skip notice, on the real stderr (libtest captures `eprintln!` from a passing test).
 fn not_run(why: &str) {
     let mut err = std::io::stderr().lock();
@@ -148,7 +141,7 @@ fn pktusb_through(bin: &str, model: u32, id: &'static str, bad: BadMode) -> Opti
     let radio = TcpListener::bind("127.0.0.1:0").unwrap();
     let radio_addr = radio.local_addr().unwrap().to_string();
     let log = fake_ts2000(radio, id, bad);
-    let port = free_port();
+    let port = launch_port();
     let _daemon = Daemon(
         Command::new(bin)
             .args(["-m", &model.to_string(), "-r", &radio_addr])

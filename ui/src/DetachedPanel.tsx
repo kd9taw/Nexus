@@ -54,7 +54,6 @@ import {
   archiveConversation,
   setFrequency,
   workSpot,
-  osnBandClick,
   getLicensedBandPlan,
   getPskState,
   pskSetMode,
@@ -536,13 +535,6 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     if (spot.freqMhz != null) apply(workSpot(mode, spot.freqMhz, spot.band, spot.call))
     else qsyBand(spot.band)
   }
-  // A Work by a double-click on the MAP: the trial's band-change record names the map, and the layer
-  // the station is on as the rule: a park or summit's activation, or a spot.
-  const onWorkMapSpot = (spot: SpotTarget) => {
-    const mode = spot.mode ?? ''
-    osnBandClick(spot.call, spot.band, workTier({ mode, exactMode: mode }) ?? mode, 'map', spot.program ? 'activation' : 'mapSpot')
-    return onWorkSpot(spot)
-  }
   // WHAT THIS WINDOW LENDS A BOARD'S SHARED PANELS (features/widgets/appLent) needs handlers that stay the same
   // function from render to render: a lend with a new handler is a new lend, and wakes every panel. Each calls
   // the handler of the render on screen. Work moves the rig and Point the rotator; neither keys anything.
@@ -959,7 +951,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           selectedCall={selected}
           onSelectCall={onSelect}
           needByCall={needByCall}
-          onWorkSpot={onWorkMapSpot}
+          onWorkSpot={onWorkSpot}
           needAlerts={gatedAlerts}
           amp={snap?.radio.amp ?? null}
           radioOnAir={snap ? isOnAir(snap.radio) : false}
@@ -1368,7 +1360,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           selectedCall={selected}
           onSelectCall={onSelect}
           needByCall={needByCall}
-          onWorkSpot={onWorkMapSpot}
+          onWorkSpot={onWorkSpot}
           intent="pota"
           // This is a surface DEDICATED to POTA hunting, not a torn-off Connect map: it must
           // open on its own intent preset (Parks on), never inherit the Connect map's layer

@@ -1,5 +1,6 @@
 // THE AUDIO VIEWS' SPAN RULE (2026-11-03): the audio row reaches 0–5000 Hz at the same 7.8 Hz bins,
-// every Full view reaches it too, and the CW scope opens on Std rather than on the radio's filter.
+// every Full view reaches it too, and the CW scope opens wide rather than on the radio's filter: on
+// the Pitch view, centred on the operator's pitch (it opened on Std before the Pitch view existed).
 //
 // The row's own reach and resolution are pinned in Rust (tempo-audio rxdsp:
 // `the_display_row_reaches_5000_hz_at_the_same_resolution`); these pin what the views do with it.
@@ -75,17 +76,47 @@ describe('every Full view reaches 5000 Hz', () => {
   })
 })
 
-describe('the CW audio scope opens on Std', () => {
-  it('a window that never pressed a chip, or holds a value no chip names, opens on Std', () => {
-    expect(coerceCwAudioSpan(null)).toBe('std')
-    expect(coerceCwAudioSpan('')).toBe('std')
-    expect(coerceCwAudioSpan('wide')).toBe('std')
+describe('the CW audio scope opens on the Pitch view', () => {
+  it('a window that never pressed a chip, or holds a value no chip names, opens on Pitch', () => {
+    expect(coerceCwAudioSpan(null)).toBe('pitch')
+    expect(coerceCwAudioSpan('')).toBe('pitch')
+    expect(coerceCwAudioSpan('wide')).toBe('pitch')
   })
 
   it('a pick is kept — Filter included, since it is only ever written by pressing it', () => {
     expect(coerceCwAudioSpan('filter')).toBe('filter')
     expect(coerceCwAudioSpan('full')).toBe('full')
     expect(coerceCwAudioSpan('std')).toBe('std')
+    expect(coerceCwAudioSpan('pitch')).toBe('pitch')
+  })
+})
+
+describe('the CW Pitch view is centred on the pitch, a kilohertz either side at most', () => {
+  it('reaches down to 0 Hz and as far above the pitch, at the pitches operators run', () => {
+    expect(cwAudioView('pitch', 400, 500)).toEqual({ loHz: 0, hiHz: 800 })
+    expect(cwAudioView('pitch', 600, 500)).toEqual({ loHz: 0, hiHz: 1200 })
+    expect(cwAudioView('pitch', 800, 500)).toEqual({ loHz: 0, hiHz: 1600 })
+    // Past 1 kHz the half-width stops growing: ±1 kHz round the pitch.
+    expect(cwAudioView('pitch', 1200, 500)).toEqual({ loHz: 200, hiHz: 2200 })
+  })
+
+  it('every pitch the cockpit accepts sits exactly mid-window, whatever the filter', () => {
+    for (let p = 300; p <= 1200; p += 10) {
+      for (const f of [200, 500, 2400, null]) {
+        const { loHz, hiHz } = cwAudioView('pitch', p, f)
+        expect((loHz + hiHz) / 2, `pitch ${p}, filter ${f}`).toBe(p)
+        expect(loHz).toBeGreaterThanOrEqual(0)
+        expect(hiHz - loHz).toBeLessThanOrEqual(2000)
+      }
+    }
+  })
+
+  it('is wider than the Filter view round the same pitch, so the neighbours show', () => {
+    for (const p of [400, 600, 800]) {
+      const pv = cwAudioView('pitch', p, 500)
+      const fv = cwAudioView('filter', p, 500)
+      expect(pv.hiHz - pv.loHz, `pitch ${p}`).toBeGreaterThan(fv.hiHz - fv.loHz)
+    }
   })
 })
 

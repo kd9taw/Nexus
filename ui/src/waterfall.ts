@@ -1209,23 +1209,50 @@ export function cwScopeWindow(
   return { loHz, hiHz: loHz + span }
 }
 
-/** The CW audio scope's span chips. `filter` is `cwScopeWindow` — the rig's filter plus its skirt,
- *  centred on the pitch — the zero-beating view. `std` and `full` are the waterfalls' own fixed Std
+/** The CW cockpit's Pitch view: CENTRED ON THE OPERATOR'S PITCH, at most a kilohertz either side.
+ *
+ *  Std put a 600 Hz pitch a seventh of the way across its 200–3000 Hz window, so behind a narrow
+ *  CW filter every signal on screen was crowded into the left fifth and the rest of the picture was
+ *  stopband. This view keeps the pitch exactly mid-screen, where a rig puts what you are tuned to,
+ *  and is wide enough to show the signals just outside the filter as well as those in it: ±1 kHz
+ *  frames a 500 Hz filter in the middle half of the screen, with the neighbours a QSY away on
+ *  either side.
+ *
+ *  The audio row starts at 0 Hz, so below a 1 kHz pitch the half-width is the pitch itself: the
+ *  view runs from 0 Hz to twice the pitch (0–800 at 400 Hz, 0–1200 at 600, 0–1600 at 800). That
+ *  keeps the pitch centred, which is the point of the view, at the cost of a narrower window at a
+ *  low pitch; the engine refuses a negative low edge, and a window padded with frequencies that do
+ *  not exist would be blank on one side. It is the same at every filter width: the filter is drawn
+ *  as edges on the view, never what sizes it (that is the Filter view's job). The top is clamped to
+ *  the row's 5000 Hz for the same reason as the bottom, though no pitch the cockpit accepts
+ *  (300–1200 Hz) reaches it. */
+export const CW_PITCH_VIEW_HALF_HZ = 1000
+export function cwPitchView(pitchHz: number): { loHz: number; hiHz: number } {
+  const p = Number.isFinite(pitchHz) && pitchHz > 0 ? pitchHz : 600
+  const half = Math.min(CW_PITCH_VIEW_HALF_HZ, p, WF_F_MAX - p)
+  return { loHz: Math.round(p - half), hiHz: Math.round(p + half) }
+}
+
+/** The CW audio scope's span chips, narrowest first. `filter` is `cwScopeWindow` — the rig's filter
+ *  plus its skirt, centred on the pitch — the zero-beating view. `pitch` is `cwPitchView`, centred on
+ *  the pitch and wider than the filter. `std` and `full` are the waterfalls' own fixed Std
  *  (200–3000 Hz) and Full (200–5000 Hz) views, for seeing the band.
  *
- *  ⭐ STD IS THE DEFAULT (operator decision, 2026-11-03; Filter was the default before). Every
- *  audio view opens on the mode's useful audio range, never on the radio's filter: the filter is
- *  drawn as edges on that range (PhoneScope's passband box), and the Filter chip stays for
- *  zero-beating. */
-export const CW_AUDIO_SPANS = ['filter', 'std', 'full'] as const
+ *  ⭐ PITCH IS THE DEFAULT. Every audio view opens wider than the radio's filter, with the filter
+ *  drawn as edges on it (PhoneScope's passband box), and the Filter chip stays for zero-beating. CW
+ *  opened on Std before the Pitch view existed (and on Filter before that); Std put the signals
+ *  beside a 600 Hz pitch in the left fifth of the screen, so the CW default became the wide view
+ *  that keeps the pitch mid-screen. */
+export const CW_AUDIO_SPANS = ['filter', 'pitch', 'std', 'full'] as const
 export type CwAudioSpan = (typeof CW_AUDIO_SPANS)[number]
-/** A stored CW span, or Std for anything else (missing, blocked, stale, foreign).
+/** A stored CW span, or Pitch for anything else (missing, blocked, stale, foreign).
  *
- *  A STORED `filter` IS KEPT. The chip is written only when the operator presses one (never on
- *  open), so a stored `filter` is somebody's choice, not a default that was saved; it is honoured
- *  like any other pick. Only a window that never pressed a chip opens at Std. */
+ *  A STORED PICK IS KEPT, whichever chip it names. A chip is written only when the operator presses
+ *  one (never on open), so a stored `filter` or `std` is somebody's choice, not a default that was
+ *  saved; it is honoured like any other pick, and a window that chose Std before Pitch existed keeps
+ *  Std. Only a window that never pressed a chip opens on Pitch. */
 export function coerceCwAudioSpan(v: string | null): CwAudioSpan {
-  return CW_AUDIO_SPANS.find((x) => x === v) ?? 'std'
+  return CW_AUDIO_SPANS.find((x) => x === v) ?? 'pitch'
 }
 /** The audio window the CW scope shows at a span. */
 export function cwAudioView(
@@ -1235,6 +1262,7 @@ export function cwAudioView(
 ): { loHz: number; hiHz: number } {
   if (span === 'std') return { loHz: WF_F_MIN, hiHz: WF_STD_HI }
   if (span === 'full') return { loHz: WF_F_MIN, hiHz: WF_F_MAX }
+  if (span === 'pitch') return cwPitchView(pitchHz)
   return cwScopeWindow(pitchHz, filterHz)
 }
 

@@ -16,11 +16,11 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tempo_app::remote_control::{Completion, Outcome, Revocation, WritePermission};
+use tempo_app::test_ports::launch_port;
 use tempo_audio::rig::{
     remote::{Position, Retune},
     Rig,
@@ -34,24 +34,14 @@ mod common;
 /// because a poisoned lock from one failed test must not cascade.)
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
-/// A live `rigctld -m 1` on an ephemeral port, killed on drop.
+/// A live `rigctld -m 1` on a [`launch_port`], killed on drop. Never a port a `:0` bind took and let
+/// go: two daemons could land on one, so two test bodies silently shared one rig and corrupted each
+/// other's mode/PTT state (seen as flaky cross-talk failures).
 struct DummyRig {
     child: Child,
     addr: String,
     /// Persistent observer connection (see [`DummyRig::observe`]).
     obs: Option<TcpStream>,
-}
-
-/// Per-process unique ports. A bind-:0-then-release reservation raced under
-/// parallel tests: two daemons could land on one port, so two test bodies
-/// silently shared one rig and corrupted each other's mode/PTT state (seen as
-/// flaky cross-talk failures). An atomic counter over a pid-salted base makes
-/// each spawn's port unique within the run without any reserve/release window.
-static NEXT_PORT: AtomicU16 = AtomicU16::new(0);
-
-fn unique_port() -> u16 {
-    let base = 20_000 + (std::process::id() % 20_000) as u16;
-    base + NEXT_PORT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl DummyRig {
@@ -66,12 +56,12 @@ impl DummyRig {
     /// that keys a PTT-less dummy expecting a rejection — see the measurement table
     /// on the rejection-framing test below.
     fn spawn_with(bin: &str, extra: &[&str]) -> DummyRig {
-        // A port from the counter can still collide with an unrelated service
-        // (measured once in 20 runs: rigctld exits 1 on a taken port). The
-        // liveness check below detects exactly that, and the counter hands a
-        // fresh port on every attempt — so collisions self-heal by respawn.
+        // The port can still be taken by an unrelated service before rigctld
+        // binds it (rigctld exits 1 on a taken port). The liveness check below
+        // detects exactly that, and every attempt draws a fresh port — so
+        // collisions self-heal by respawn.
         'attempt: for attempt in 0..5 {
-            let port = unique_port();
+            let port = launch_port();
             let mut child = Command::new(bin)
                 .args(["-m", "1", "-T", "127.0.0.1", "-t", &port.to_string()])
                 .args(extra)

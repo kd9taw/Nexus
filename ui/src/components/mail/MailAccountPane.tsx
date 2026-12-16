@@ -15,6 +15,7 @@ export function MailAccountPane({
   password,
   onPassword,
   passwordStored,
+  keyringLocked,
   accountError,
   onSavePassword,
   onClearPassword,
@@ -24,6 +25,7 @@ export function MailAccountPane({
   password: string
   onPassword: (next: string) => void
   passwordStored: boolean
+  keyringLocked: boolean
   accountError: string | null
   onSavePassword: () => void
   onClearPassword: () => void
@@ -57,7 +59,13 @@ export function MailAccountPane({
             onChange={(e) => onPassword(e.target.value)}
           />
         </label>
-        <p className="mail-note">{passwordStored ? t('mail.account.saved') : t('mail.account.notSaved')}</p>
+        <p className="mail-note">
+          {passwordStored
+            ? t('mail.account.saved')
+            : keyringLocked
+              ? t('mail.account.keyringLocked')
+              : t('mail.account.notSaved')}
+        </p>
         {accountError && (
           <p className="mail-error" role="alert">
             {accountError}
