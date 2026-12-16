@@ -167,6 +167,13 @@ fn opening(as_of: u64) -> Vec<u8> {
     ok(&reply)
 }
 
+/// The rules on a steady clock that runs with the time each wake is given.
+fn rules() -> Mutex<Figures> {
+    let mut f = Figures::default();
+    f.steady_in_step();
+    Mutex::new(f)
+}
+
 fn no_file() -> std::path::PathBuf {
     std::env::temp_dir().join("nexus-osn-figures-never-written.json")
 }
@@ -193,7 +200,7 @@ fn a_request_carries_its_path_the_user_agent_and_nothing_else() {
         ok(&fixture("dxcc")),
         ok(&fixture("reach")),
     ]);
-    let (figures, http) = (Mutex::default(), Http::new());
+    let (figures, http) = (rules(), Http::new());
     for route in [Route::Bands, Route::Dxcc, Route::Reach] {
         let view = look(&figures, &http, &url, route, T);
         assert_eq!(view.phase, Phase::Current, "{route:?}");
@@ -240,7 +247,7 @@ fn nothing_is_asked_and_no_client_is_made_while_the_gate_is_down() {
     ];
     let asked = |change: Change, contest: bool| {
         let (url, seen) = server(vec![ok(&fixture("bands"))]);
-        let (figures, http) = (Mutex::default(), Http::new());
+        let (figures, http) = (rules(), Http::new());
         let engine = engine(|s| {
             s.osn.notices = true;
             (s.fd_class, s.fd_section) = ("3A".into(), "WI".into());
@@ -270,7 +277,7 @@ fn nothing_is_asked_and_no_client_is_made_while_the_gate_is_down() {
 #[test]
 fn a_wake_that_could_not_read_the_engine_asks_nothing() {
     let (url, seen) = server(vec![ok(&fixture("bands"))]);
-    let (figures, http, engine) = (Mutex::default(), Http::new(), engine(|_| {}));
+    let (figures, http, engine) = (rules(), Http::new(), engine(|_| {}));
     let wake_at = |at| wake(&figures, &http, &url, &engine, &no_file(), || at);
     wake_at(T);
     lock(&figures).read(Route::Bands, None, T);
@@ -295,7 +302,7 @@ fn a_route_is_asked_for_once_and_only_while_it_is_read() {
     newer["asOf"] = json!(T + 3600);
     newer["nextAsOf"] = json!(T + 4500);
     let (url, seen) = server(vec![ok(&fixture("bands")), ok(&newer)]);
-    let (figures, http, engine) = (Mutex::default(), Http::new(), engine(|_| {}));
+    let (figures, http, engine) = (rules(), Http::new(), engine(|_| {}));
     let wake_at = |at| wake(&figures, &http, &url, &engine, &no_file(), || at);
     wake_at(T);
     assert!(lines(&seen).is_empty(), "nobody read it");
@@ -316,7 +323,7 @@ fn a_route_is_asked_for_once_and_only_while_it_is_read() {
 #[test]
 fn a_gate_that_shuts_stops_the_request_that_is_due() {
     let (url, seen) = server(vec![opening(T), opening(T + 900)]);
-    let (figures, http, engine) = (Mutex::default(), Http::new(), engine(|_| {}));
+    let (figures, http, engine) = (rules(), Http::new(), engine(|_| {}));
     let wake_at = |take_part: bool, at: u64| {
         let mut s = station();
         (s.osn.take_part, s.osn.notices) = (take_part, true);
@@ -361,7 +368,7 @@ fn an_answer_that_comes_after_the_gate_shut_is_dropped() {
         let given = dir.join(GIVEN_NAME);
         let on = gate == Gate::On;
         let (url, seen) = server(vec![opening(T), opening(T + 900), opening(T + 1800)]);
-        let (figures, shared_engine) = (Mutex::default(), engine(|s| s.osn.notices = true));
+        let (figures, shared_engine) = (rules(), engine(|s| s.osn.notices = true));
         wake(&figures, &Http::new(), &url, &shared_engine, &given, || T);
         assert_eq!(lines(&seen).len(), 1, "{what}");
         let turn = || {
@@ -400,7 +407,7 @@ fn a_gzipped_reply_is_read() {
         let sent = fixture(name);
         let body = gzip(&[(sent.to_string().as_bytes(), 0)]);
         let (url, _) = server(vec![http(200, "content-encoding: gzip\r\n", &body)]);
-        let view = look(&Mutex::default(), &Http::new(), &url, route, T);
+        let view = look(&rules(), &Http::new(), &url, route, T);
         assert_eq!(view.phase, Phase::Current, "{name}");
         let got = view.reply.unwrap();
         assert_eq!(got["attribution"].as_str(), sent["attribution"].as_str());
@@ -422,7 +429,7 @@ fn a_reply_is_read_to_256_kb_once_unpacked() {
     assert!(plain(under).len() < 256 * 1024 && plain(over).len() > 256 * 1024);
     let got = |headers: &str, body: &[u8]| {
         let (url, seen) = server(vec![http(200, headers, body)]);
-        let view = look(&Mutex::default(), &Http::new(), &url, Route::Bands, T);
+        let view = look(&rules(), &Http::new(), &url, Route::Bands, T);
         assert_eq!(lines(&seen).len(), 1);
         view.phase
     };
@@ -445,12 +452,12 @@ fn a_redirect_is_not_followed() {
     for status in [301, 302, 303, 307, 308] {
         let to = format!("location: {elsewhere}/v0/bands/now?field=EN\r\n");
         let (url, seen) = server(vec![http(status, &to, b"")]);
-        let view = look(&Mutex::default(), &Http::new(), &url, Route::Bands, T);
+        let view = look(&rules(), &Http::new(), &url, Route::Bands, T);
         assert_eq!((view.phase, view.reply), (Phase::None, None), "{status}");
         assert_eq!(lines(&seen).len(), 1);
     }
     assert!(lines(&reached).is_empty());
-    let view = look(&Mutex::default(), &Http::new(), &elsewhere, Route::Bands, T);
+    let view = look(&rules(), &Http::new(), &elsewhere, Route::Bands, T);
     assert_eq!(view.phase, Phase::Current, "CONTROL");
 }
 
@@ -476,7 +483,7 @@ fn a_refusal_keeps_its_retry_after_and_its_words() {
     let waits = [Some(1800), Some(1800), Some(1800), None, None];
     assert_eq!(got.iter().map(|g| g.1).collect::<Vec<_>>(), waits);
     let (url, _) = server(vec![http(503, wait, why)]);
-    let view = look(&Mutex::default(), &client, &url, Route::Bands, T);
+    let view = look(&rules(), &client, &url, Route::Bands, T);
     assert_eq!(view.why.as_deref(), Some("figures are being built"));
 }
 
@@ -488,7 +495,7 @@ fn after_a_429_nothing_is_asked_until_its_retry_after_has_passed() {
         http(429, "retry-after: 1800\r\n", b""),
         ok(&fixture("bands")),
     ]);
-    let (figures, http, engine) = (Mutex::default(), Http::new(), engine(|_| {}));
+    let (figures, http, engine) = (rules(), Http::new(), engine(|_| {}));
     let wake_at = |at| {
         lock(&figures).read(Route::Bands, None, at);
         lock(&figures).read(Route::Dxcc, None, at);
@@ -519,7 +526,7 @@ fn a_reply_marked_to_be_kept_is_asked_for_again_on_time() {
         http(200, kept, fixture("bands").to_string().as_bytes()),
         ok(&newer),
     ]);
-    let (figures, http) = (Mutex::default(), Http::new());
+    let (figures, http) = (rules(), Http::new());
     look(&figures, &http, &url, Route::Bands, T);
     let view = look(&figures, &http, &url, Route::Bands, T + 981);
     assert_eq!(view.reply, Some(newer));
@@ -578,7 +585,7 @@ fn a_restart_does_not_repeat_a_notice() {
     let given = dir.join(GIVEN_NAME);
     let run = |start: u64, given: &Path| {
         let (url, seen) = server(vec![opening(start), opening(start + 900)]);
-        let (figures, http) = (Mutex::default(), Http::new());
+        let (figures, http) = (rules(), Http::new());
         load_given(&figures, given);
         let engine = engine(|s| s.osn.notices = true);
         let clock = Cell::new(start);
