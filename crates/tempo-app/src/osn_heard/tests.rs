@@ -1384,7 +1384,7 @@ fn a_callsign_shaped_like_a_locator_is_never_cut() {
             "Q0TEST Q2DX JO22",
         ),
         ("QTH <JO22OI", &["W9XYZ"][..], "QTH <JO22"),
-        ("TNX RA27AA", &["W9XYZ"][..], "TNX RA27"),
+        ("TNX RB27AA", &["W9XYZ"][..], "TNX RB27"),
     ] {
         assert_eq!(sent_as(sent, calls), want, "{sent:?} from {calls:?}");
     }
