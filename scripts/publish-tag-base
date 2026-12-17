@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# scripts/publish-tag-base — which branch a stable tag was released from, and whether
+# publish.yml may mirror source to SourceForge for it.
+#
+#   scripts/publish-tag-base <tag> [--feed-latest <X.Y.Z>]
+#
+# Run in a checkout whose `origin/main` and `origin/release/*` remote-tracking refs and tags
+# are fresh (publish.yml fetches them first). On success it prints two lines in the
+# KEY=value shape $GITHUB_ENV takes, and exits 0:
+#
+#   TAG_BASE=main            the tag is an ancestor of origin/main
+#   SF_MIRROR=yes            mirror origin/main to SourceForge, as every release always has
+#
+#   TAG_BASE=release/1.26    the tag is on no main, and on exactly one origin/release/*
+#   SF_MIRROR=no             branch whose tip is at or after it — the SF mirror is skipped
+#
+# Anything else refuses, exit 1, with the reason on stderr: a tag on neither, or on two or
+# more release branches (which one is "the" source is then a guess). Usage errors exit 2.
+#
+# WHY A PATCH BRANCH SKIPS THE SOURCEFORGE GIT MIRROR. scripts/mirror-to-sourceforge.sh
+# copies origin/main's tree onto SF's main, and SourceForge refuses a non-fast-forward
+# push, so SF's main can only ever move forward to the newest main. For a tag cut on a
+# release branch while main moved on, main's tree is NEWER source than the binaries being
+# published: mirroring it would put source beside those installers that does not
+# correspond to them, which is worse than mirroring nothing. The tag itself is public on
+# GitHub, the primary source repository, and the SF git mirror is not a per-release
+# blocker. So the mirror is skipped and publish.yml says so in the run summary; FRS and
+# the site still run.
+#
+# --feed-latest: the version the live update feed serves as `latest`. A tag LOWER than it
+# is refused. Before patch branches no tag could reach the feed step older than what was
+# live; with them, a 1.26.3 cut after 1.27.0 shipped would move every operator's update
+# check back a minor version. Equal is allowed (a resumed run).
+set -euo pipefail
+
+die()   { echo "publish-tag-base: $*" >&2; exit 1; }
+usage() { echo "usage: publish-tag-base <tag> [--feed-latest <X.Y.Z>]" >&2; exit 2; }
+
+TAG='' LIVE=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --feed-latest) [ $# -ge 2 ] || usage; LIVE="$2"; shift 2 ;;
+    -h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) usage ;;
+    *) [ -z "$TAG" ] || usage; TAG="$1"; shift ;;
+  esac
+done
+[ -n "$TAG" ] || usage
+git rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null || die "no tag $TAG in this checkout"
+git rev-parse -q --verify "refs/remotes/origin/main" >/dev/null || die "no origin/main — fetch it first"
+
+# X.Y.Z only, compared field by field as integers (sort -V differs between coreutils builds).
+# No leading zeros: bash arithmetic reads "08" as octal and errors, and an error inside the
+# `if` below reads as "not older", which would wave the tag through. Semver forbids them too.
+if [ -n "$LIVE" ]; then
+  ver="${TAG#v}"
+  re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+  [[ "$ver" =~ $re ]]  || die "$TAG is not vX.Y.Z — the stable feed takes only those"
+  [[ "$LIVE" =~ $re ]] || die "the live feed's latest '$LIVE' is not X.Y.Z"
+  IFS=. read -r a1 a2 a3 <<< "$ver"
+  IFS=. read -r b1 b2 b3 <<< "$LIVE"
+  if (( a1 < b1 || (a1 == b1 && (a2 < b2 || (a2 == b2 && a3 < b3))) )); then
+    die "$TAG is older than the $LIVE the update feed already serves — publishing it would move every operator's update check backwards"
+  fi
+fi
+
+if git merge-base --is-ancestor "$TAG" refs/remotes/origin/main; then
+  echo "TAG_BASE=main"
+  echo "SF_MIRROR=yes"
+  exit 0
+fi
+
+# "Tip at or after the tag" is exactly "the tag is an ancestor of the tip".
+found=()
+while IFS= read -r ref; do
+  [ -n "$ref" ] || continue
+  git merge-base --is-ancestor "$TAG" "$ref" && found+=("${ref#refs/remotes/origin/}")
+done < <(git for-each-ref --format='%(refname)' 'refs/remotes/origin/release/')
+
+case "${#found[@]}" in
+  1) echo "TAG_BASE=${found[0]}"
+     echo "SF_MIRROR=no" ;;
+  0) die "$TAG is not an ancestor of main nor of any release/* branch — the released source is on no published branch" ;;
+  *) die "$TAG is on more than one release branch (${found[*]}) — refusing to guess which is its source" ;;
+esac
