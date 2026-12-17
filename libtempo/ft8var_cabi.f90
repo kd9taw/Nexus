@@ -19,9 +19,13 @@
 !     undeclared (so zero) variable, for the next-to-last edge (:873, :970), which leaves that
 !     slice empty and doubles the last one. Kept, so N threads here decode as WSJT-X's N do.
 !
-! THREADS AND STATE. With more than one thread, the threads share dd8 and subtract from it with
-! no lock (upstream, decoder.f90 :352-1060): the result varies run to run. With one thread it is
-! deterministic for the same sequence of periods. All state is process-global Fortran module
+! THREADS AND STATE. With more than one thread, the threads share dd8 and subtract from it, one
+! at a time: subtractft8var takes a lock that upstream does not (decoder.f90 :352-1060), whose
+! lost updates cost decodes. Which thread subtracts first still varies, and the other threads
+! still read dd8 without the lock while one subtracts (locking those reads would mean redesigning
+! upstream's threading), so an SNR usually differs by a dB from run to run and now and then by
+! several. With one thread it is deterministic for the same sequence of periods.
+! All state is process-global Fortran module
 ! storage (ft8_mod1, packjt77's *var tables, jt65_mod9, this module), swapped per radio chain by
 ! the per-chain context in ft8_cabi.f90 (see modem-state-manifest.toml). The caller holds the
 ! modem lock, and the thread that calls in needs tempo_fast_sys::OPENMP_THREAD_STACK of stack

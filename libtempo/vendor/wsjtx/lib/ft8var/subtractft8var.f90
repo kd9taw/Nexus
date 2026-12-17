@@ -9,6 +9,11 @@
 ! ALSO MODIFIED FOR NEXUS: JTDX's SWL mode, which WSJT-X's port left out (JTDX 2.2.159
 ! lib/ft8v2/subtractft8.f90): with SWL on, the SWL subtraction filter (cwswl, a cos window over
 ! NFILT2) and its end correction; JTDX swaps `cw` itself instead (libtempo/ft8var_swl.f90).
+! ALSO MODIFIED FOR NEXUS (KD9TAW, 2026-12-17): the body is one named OpenMP critical section,
+! ft8var_subtract. Every decoding thread subtracts what it decodes from the shared dd8, and
+! upstream takes no lock: two threads updating the same samples at once lost one update, whose
+! leftover signal then hid weak ones, so decodes went missing at random. With one thread the
+! lock changes nothing.
 subroutine subtractft8var(itone,f0,dt)
 
 ! Subtract an ft8 signal
@@ -25,6 +30,7 @@ subroutine subtractft8var(itone,f0,dt)
   complex cref(nframe),cfilt(nmax)
   integer itone(79)
 
+!$omp critical (ft8var_subtract)
   nstart=dt*12000+1
   call gen_ft8wavevar(itone,79,1920,2.0,12000.0,f0,cref,xjunk,1,NFRAME)
   do i=1,nframe
@@ -54,6 +60,7 @@ subroutine subtractft8var(itone,f0,dt)
      j=nstart+i-1
      if(j.ge.1 .and. j.le.NMAX) dd8(j)=dd8(j)-2*REAL(cfilt(i)*cref(i))
   enddo
+!$omp end critical (ft8var_subtract)
 !!!$omp flush(dd8) ! makes no difference in number of decoded messages
 
   return
