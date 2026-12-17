@@ -3434,6 +3434,23 @@ and only FT8 and FT4 calls are recorded.
   no score. A chip never sorts, filters, alerts or picks a station. If only this switch is on, the
   server keeps no copy of its replies, only a scrambled marker of your address for up to an hour, to
   limit how often one address can ask, and Cloudflare's request logs.
+- **Share what my radio decodes** — needs **Share how my calls end**, and goes on with it when you
+  first say yes, on the welcome screen or by turning a switch on here while both were off; if you
+  already shared how your calls end before this version, Nexus asks you once, on a page of its own,
+  and sends none of it until you tick that box and continue. While this and **Share how my calls
+  end** are on, about once a minute Nexus sends every FT8 and FT4 message it decoded itself, period
+  by period, with your callsign without prefix or suffix, your four-character locator, the band and
+  dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal
+  report, time offset, audio offset and the decoder's marks for a-priori and low-confidence decodes.
+  A period in which nothing was decoded is sent as such. A period you transmitted in carries the
+  message you sent, any locator in it cut to four characters, its audio offset and, where Nexus
+  knows it, its power (the level your radio reports at the rated output you entered for it, or else
+  the power in your Station settings) and which of the two it came from. A period Nexus did not
+  finish decoding, or in which the dial moved, is left out, and so are decodes no error check
+  accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to
+  Nexus is not sent. These are kept with no time limit and may be published with your callsign as
+  the receiver, much as PSK Reporter shows who heard whom. Nothing is sent during a contest, Field
+  Day or an Unassisted entry.
 - **The server** sees your internet address, as any server does. It does not store the address
   itself: with each record it stores a scrambled marker of it, the same for one address on one day.
   For about a month, though, whoever runs the server could match a marker to the address it came
@@ -3481,6 +3498,12 @@ and only FT8 and FT4 calls are recorded.
   exactly as it is: what you see is what is posted. **Delete unsent records** removes it. With **Share how my calls
   end** off, nothing new is recorded, and records already waiting stay until you delete them; turn it
   on again and those no more than six days old are sent.
+- **What your radio decodes** — how many periods, and decoded messages in them, the server has
+  taken, and how many wait to be sent, in a file of their own, `osn-heard.jsonl` in Nexus's data
+  folder (at most 2,000 batches, none older than about a week). They are too many to show line by
+  line. **Delete unsent decodes** removes that file at once and leaves the records alone. With
+  **Share what my radio decodes** off, nothing new is collected, and what waits is sent only once it
+  is on again.
 - **Station details sent** — what is sent about your station, read-only, exactly as it would be
   sent. It comes from your Station settings, with a link there: the network never asks you for
   your callsign, locator or anything else Nexus already knows.

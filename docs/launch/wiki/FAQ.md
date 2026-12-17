@@ -300,6 +300,19 @@ are worked out on this computer. Nothing is asked during a contest, Field Day or
 entry. In Settings ▸ App ▸ Open Spotting Network you can turn them on later, or stop them with “Stop
 using the band figures”.
 
+**What your radio decodes.** “Share what my radio decodes” goes with “Share how my calls end”: the
+welcome screen's tick turns both on. If you already shared how your calls end before this version,
+Nexus asks you once, on a page of its own, and sends none of it until you tick that box and continue.
+While it is on, about once a minute Nexus sends every FT8 and FT4 message your radio decoded, with
+your callsign and four-character locator: the start of each period, the band and dial frequency, and
+each message as decoded with its signal report, time offset and audio offset. It also says in which
+periods your radio decoded nothing and in which you were transmitting, and for those the message you
+sent, with any locator in it cut to four characters, its audio offset and, where Nexus knows it, its
+power. Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. These are kept
+with no time limit and may be published with your callsign as the receiver, much as PSK Reporter
+shows who heard whom. Nothing is sent during a contest, Field Day or an Unassisted entry. To stop
+only this, turn off “Share what my radio decodes” in Settings ▸ App ▸ Open Spotting Network.
+
 After each test of the score, every call made between the start of the tested version and the
 test is published without your callsign: a number in its place (the same for all your calls in
 that test), the hour, band and mode, the score, the signal report, whether a contact was made, and
@@ -309,7 +322,7 @@ number is you, and so see all your calls in that test. This is more likely while
 take part.
 
 To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸ App ▸ Open Spotting Network**:
-"Share how my calls end" and "Show scores" are separate
+"Share how my calls end", "Show scores" and "Share what my radio decodes" are separate
 switches there. See the [settings reference](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#open-spotting-network).
 
 ### Is Nexus really free? What's the license?
