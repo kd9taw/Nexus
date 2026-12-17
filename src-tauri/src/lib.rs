@@ -58774,12 +58774,12 @@ fn rebuild_after_setting_webview_data_aside(
         match build_app(deps) {
             Ok(app) => {
                 tempo_core::applog::info("webview", "second build attempt succeeded");
-                return Some(app);
+                Some(app)
             }
             Err(second) => {
                 tempo_core::applog::error("webview", &format!("second build failed: {second}"));
                 show_startup_failure(&format!("{second}"));
-                return None;
+                None
             }
         }
     }
