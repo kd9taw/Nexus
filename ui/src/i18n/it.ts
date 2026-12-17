@@ -8176,6 +8176,7 @@ export const IT: PartialCatalog = {
   "remote.billing.chargedNow": "Alla tua prova restano meno di 48 ore, quindi abbonandoti ora il primo pagamento viene addebitato subito e il piano parte adesso.",
   "remote.billing.manage": "Gestisci abbonamento",
   "remote.billing.manageHint": "Cambia piano o carta, leggi le fatture o annulla, sulla pagina del gestore dei pagamenti.",
+  "remote.billing.disabledManage": "L'accesso al servizio per questo account è disattivato, ma l'abbonamento è ancora attivo: puoi ancora gestirlo o annullarlo qui.",
   "remote.billing.alreadySubscribed": "Questo account ha già un abbonamento. Usa Gestisci abbonamento per modificarlo.",
   "remote.billing.noSubscription": "Questo account non ha ancora un abbonamento da gestire.",
   "remote.billing.notAvailable": "Gli abbonamenti non sono ancora disponibili.",

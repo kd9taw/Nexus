@@ -168,6 +168,7 @@ export const EN = {
   "remote.billing.chargedNow": "Your trial has less than 48 hours left, so subscribing now takes the first payment at once and the plan starts now.",
   "remote.billing.manage": "Manage subscription",
   "remote.billing.manageHint": "Change plan, change the card, read invoices or cancel, on the payment provider's page.",
+  "remote.billing.disabledManage": "Service access for this account is switched off, but its subscription is still in place: you can still manage or cancel it here.",
   "remote.billing.alreadySubscribed": "This account already has a subscription. Use Manage subscription to change it.",
   "remote.billing.noSubscription": "This account has no subscription to manage yet.",
   "remote.billing.notAvailable": "Subscriptions are not available yet.",

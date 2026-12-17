@@ -215,6 +215,7 @@ export const DE: PartialCatalog = {
   "remote.billing.chargedNow": "Dein Test hat weniger als 48 Stunden übrig. Wenn du jetzt abonnierst, wird die erste Zahlung sofort fällig, und der Tarif beginnt jetzt.",
   "remote.billing.manage": "Abo verwalten",
   "remote.billing.manageHint": "Tarif wechseln, Karte ändern, Rechnungen lesen oder kündigen, auf der Seite des Zahlungsanbieters.",
+  "remote.billing.disabledManage": "Der Dienstzugang für dieses Konto ist abgeschaltet, das Abo besteht aber weiter: Sie können es hier weiterhin verwalten oder kündigen.",
   "remote.billing.alreadySubscribed": "Dieses Konto hat bereits ein Abo. Ändere es mit „Abo verwalten“.",
   "remote.billing.noSubscription": "Dieses Konto hat noch kein Abo zum Verwalten.",
   "remote.billing.notAvailable": "Abos sind noch nicht verfügbar.",

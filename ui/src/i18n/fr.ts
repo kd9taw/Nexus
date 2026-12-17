@@ -230,6 +230,7 @@ export const FR: PartialCatalog = {
   "remote.billing.chargedNow": "Il reste moins de 48 heures à votre essai : en vous abonnant maintenant, le premier paiement est prélevé tout de suite et la formule commence aussitôt.",
   "remote.billing.manage": "Gérer l'abonnement",
   "remote.billing.manageHint": "Changer de formule, changer de carte, consulter les factures ou résilier, sur la page du prestataire de paiement.",
+  "remote.billing.disabledManage": "L'accès au service de ce compte est désactivé, mais son abonnement est toujours en place : vous pouvez encore le gérer ou le résilier ici.",
   "remote.billing.alreadySubscribed": "Ce compte a déjà un abonnement. Utilisez Gérer l'abonnement pour le modifier.",
   "remote.billing.noSubscription": "Ce compte n'a pas encore d'abonnement à gérer.",
   "remote.billing.notAvailable": "Les abonnements ne sont pas encore disponibles.",
