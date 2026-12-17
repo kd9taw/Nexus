@@ -5415,6 +5415,11 @@ export const EN = {
   'bestTimes.basis.homeElsewhere': 'The callbook has only {{base}}\'s home address, in another country, so it is not used.',
   'bestTimes.next.noTxBand': 'Your licence has no band to transmit {{mode}} on, so there is nothing to suggest.',
   'callMenu.bestTimes': 'Best times',
+  // Right-click over highlighted text or in a text box (TextMenu).
+  'textMenu.cut': 'Cut',
+  'textMenu.copy': 'Copy',
+  'textMenu.selectAll': 'Select all',
+  'textMenu.aria': 'Copy and edit text',
   'bestTimes.card.aria': 'Best times for {{call}}',
   'bestTimes.fullDay.failed': 'The Conditions window could not be opened.',
   'connect.pane.bestTimes.title': 'Best times',

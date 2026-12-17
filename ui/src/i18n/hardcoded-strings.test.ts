@@ -991,6 +991,9 @@ const MIGRATED = [
   'components/Js8ListMenu.tsx',
   // #346 — the Call Roster's and Band Activity's row menu, migrated from birth.
   'components/CallRowMenu.tsx',
+  // Right-click to copy: the page's right-click menu and the Copy row every right-click menu gains. Migrated from birth.
+  'components/TextMenu.tsx',
+  'components/ui/rightClickCopy.tsx',
   'components/js8ListMenus.ts',
   'components/Js8ListsSettings.tsx',
   // Settings ▸ Digital ▸ JS8's JS8Call API switches and ports — migrated from birth.
