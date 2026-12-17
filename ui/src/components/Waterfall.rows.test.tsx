@@ -261,3 +261,38 @@ describe('the picture is drawn only when something moved', () => {
     expect(scenes.length).toBe(drawn + 2)
   })
 })
+
+// THE LEGEND'S READING IS WRITTEN ONLY WHEN IT CHANGES (#670). It was written on every row, eight times a second, with
+// the same text almost every time, and in WebKitGTK each write lays out the whole document again: on FT's screen with a
+// busy Band Activity that write was a quarter of the web process's load. The reading is still live: a row that moves it
+// moves the text.
+describe("the legend's reading", () => {
+  it('rows that leave the reading where it was do not touch the text; a row that moves it does', async () => {
+    const { container } = render(<Waterfall transmitting={false} rxOffsetHz={1500} txOffsetHz={1000} theme="dark" rowMs={20} />)
+    const label = container.querySelector('.wf-legend-tick span') as HTMLSpanElement
+    // The same row again and again: the smoothed range, and so the reading, stand still after the first.
+    served = [1, 1].map(() => ({ row: audioRow(1), loHz: 0, hiHz: 4000, source: 'audio' }))
+    await until(() => commits.length === 2, 'the first rows committed')
+    const before = label.textContent
+    const writes: MutationRecord[] = []
+    const watch = new MutationObserver((m) => writes.push(...m))
+    watch.observe(label, { childList: true, characterData: true, subtree: true })
+    served = Array.from({ length: 6 }, () => ({ row: audioRow(1), loHz: 0, hiHz: 4000, source: 'audio' }))
+    await until(() => commits.length === 8, 'six more of the same row committed')
+    await settle(40)
+    expect(label.textContent).toBe(before)
+    expect(writes.length, 'an unchanged reading was written again').toBe(0)
+    // Its control: a much louder band widens the range, and the reading follows it.
+    served = Array.from({ length: 12 }, (_, k) => ({
+      row: audioRow(1).map((v, i) => v + (i % 4 === 0 ? 0.4 + k * 0.01 : 0)),
+      loHz: 0,
+      hiHz: 4000,
+      source: 'audio',
+    }))
+    await until(() => commits.length === 20, 'the louder rows committed')
+    await settle(40)
+    watch.disconnect()
+    expect(label.textContent).not.toBe(before)
+    expect(writes.length).toBeGreaterThan(0)
+  })
+})
