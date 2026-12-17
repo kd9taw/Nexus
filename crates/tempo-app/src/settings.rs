@@ -7936,8 +7936,11 @@ impl Default for Settings {
             companion_addr: "127.0.0.1:2237".to_string(),
             source: SourceKind::Native,
             // Live by default (once a real call is set) — a ham dashboard should
-            // arrive connected, like other ham dashboards. PSK Reporter and the cluster are public
-            // read feeds; cluster_host is the RBN endpoint, so this gives RBN spots free.
+            // arrive connected, like other ham dashboards. PSK Reporter is ON by default and
+            // it SENDS: the operator's callsign and grid, with the stations they decode, go to
+            // PSK Reporter's public map, where anyone can see them (the first-run wizard and the
+            // switch's hint both say so). The cluster is a read feed; cluster_host is the RBN
+            // endpoint, so this gives RBN spots free.
             pskreporter: true,
             cluster_enabled: true,
             // A public human DX-cluster node for SSB/phone + human spots (the RBN CW +
@@ -22041,6 +22044,13 @@ mod tests {
             "refuses the last radio"
         );
         assert_eq!(s.radios.len(), 1);
+    }
+
+    /// PSK Reporter spotting stays ON by default (operator decision 2026-12-16): the app says
+    /// plainly that it shares the callsign and grid, and does not turn the upload off.
+    #[test]
+    fn pskreporter_upload_defaults_on() {
+        assert!(Settings::default().pskreporter);
     }
 
     /// The whole point of Unassisted mode: ONE action must turn off EVERY assistance
