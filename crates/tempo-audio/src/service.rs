@@ -14454,7 +14454,10 @@ impl RadioLoop {
                                         if let Some(floor) = self.rfpower_floor {
                                             eng.observe_rig_power_floor(floor);
                                         }
-                                        eng.observe_rig_power(frac);
+                                        // Read from the radio this loop was handed, with no
+                                        // engine lock held: a switch can land in the read, so
+                                        // the reading names that radio, not the active one.
+                                        eng.observe_rig_power_read_from(frac, self.handed_over);
                                     }
                                     true
                                 }
@@ -20332,7 +20335,7 @@ impl RadioLoop {
                     // Observed either way — a zero reading is exactly what the "keys and puts
                     // nothing on the air" warning is built from. ADOPTED only if it is a level
                     // worth putting back.
-                    e.observe_rig_power(frac);
+                    e.observe_rig_power_read_from(frac, self.handed_over);
                     e.adopt_rig_power(frac);
                 }
             }
@@ -25879,6 +25882,7 @@ mod tests {
     mod refused_split;
     mod remote_radio;
     mod rf_pane;
+    mod rf_power_read_from;
     mod sdrconnect_scope;
     mod shutdown_keyers;
     mod split_overs;
