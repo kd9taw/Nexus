@@ -12,6 +12,8 @@ import {
   type WatchFilter,
   type WatchKind,
 } from '../watchlist'
+import { entityNamed, namesAPlace, useCountrySearch, useCountryTable } from '../features/countryPick'
+import type { DxccEntityOption } from '../types'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
 
@@ -86,6 +88,46 @@ function EntryColor({ entry, onSave }: { entry: WatchFilter; onSave: (color: Wat
   )
 }
 
+/** An entity as a picker lists it: its name and its DXCC number. Data, in every language. */
+function entityLabel(e: DxccEntityOption): string {
+  return `${e.name} (${e.code})`
+}
+
+/**
+ * A country entry whose name is no DXCC entity's, so it never matches a station — saved before the
+ * add row became a picker ("Kosovo", "Z6"). Said on its row, never rewritten behind the operator's
+ * back; where one entity is the obvious meaning, a button puts that one in its place.
+ */
+function EntryNoEntity({
+  entry,
+  entities,
+  onUse,
+}: {
+  entry: WatchFilter
+  entities: readonly DxccEntityOption[]
+  onUse: (entity: string) => void
+}) {
+  const found = useCountrySearch(entities, entry.value)
+  const likely = found.length === 1 ? found[0] : null
+  return (
+    <span className="watchlist-noentity">
+      <span className="watchlist-warn" title={t('watchlist.item.noEntity.title', { value: entry.value })}>
+        {t('watchlist.item.noEntity')}
+      </span>
+      {likely && (
+        <button
+          type="button"
+          className="watchlist-use-entity"
+          onClick={() => onUse(likely.name)}
+          title={t('watchlist.item.useEntity.title', { value: entry.value, entity: likely.name })}
+        >
+          {t('watchlist.item.useEntity', { entity: likely.name })}
+        </button>
+      )}
+    </span>
+  )
+}
+
 /**
  * Manage the user watch list — "alert me loudly when THIS shows up." Self-contained: it
  * persists to localStorage and dispatches `nexus:watchlist-changed` so the live decode
@@ -107,6 +149,16 @@ export function WatchlistPanel() {
   const [value, setValue] = useState('')
   const [cqOnly, setCqOnly] = useState(false)
   const [notes, setNotes] = useState('')
+  // The station's entities, read once a country is being added or listed: a country entry is saved
+  // only under a name the table holds, and one already saved under another name is flagged.
+  const wantsEntities = kind === 'dxcc' || list.some((f) => f.kind === 'dxcc')
+  const loaded = useCountryTable(wantsEntities)
+  const countries = loaded && loaded !== 'unavailable' ? loaded : null
+  const table = countries?.entities ?? null
+  const picked = kind === 'dxcc' && table ? entityNamed(table, value) : null
+  const found = useCountrySearch(kind === 'dxcc' ? table : null, picked ? '' : value)
+  /** A country entry under a name the station never places a call in: it never matches. */
+  const noPlace = (f: WatchFilter) => f.kind === 'dxcc' && countries !== null && !namesAPlace(countries, f.value)
 
   const commit = (next: WatchFilter[]) => {
     setList(next)
@@ -114,7 +166,8 @@ export function WatchlistPanel() {
     window.dispatchEvent(new Event(WATCHLIST_CHANGED))
   }
   const add = () => {
-    const v = value.trim()
+    // A country is saved under the table's own name, and only a name the table holds.
+    const v = kind === 'dxcc' ? (picked?.name ?? '') : value.trim()
     if (!v) return
     const note = notes.trim()
     commit([...list, newWatchFilter(kind, v, { ...(cqOnly ? { cqOnly: true } : {}), ...(note ? { notes: note } : {}) })])
@@ -134,6 +187,10 @@ export function WatchlistPanel() {
         return next
       }),
     )
+
+  // A country entry put under the entity the operator chose for it. Every other field is kept.
+  const setEntryEntity = (id: string, entity: string) =>
+    commit(list.map((f) => (f.id === id ? { ...f, value: entity } : f)))
 
   // One entry's colour set, or set back to the default lime. Every other field of every entry is kept.
   const setEntryColor = (id: string, color: WatchColor | null) =>
@@ -155,7 +212,7 @@ export function WatchlistPanel() {
       {list.length > 0 && (
         <ul className="watchlist-items">
           {list.map((f) => (
-            <li key={f.id} className="watchlist-item">
+            <li key={f.id} className={`watchlist-item${noPlace(f) ? ' dead' : ''}`}>
               <span className={`watchlist-kind watchlist-kind-${f.kind}`}>
                 {f.kind === 'call'
                   ? t('watchlist.item.kind.call')
@@ -166,6 +223,9 @@ export function WatchlistPanel() {
               <span className="watchlist-value">
                 {f.kind === 'dxcc' ? f.value : f.value.toUpperCase()}
               </span>
+              {noPlace(f) && table && (
+                <EntryNoEntity entry={f} entities={table} onUse={(e) => setEntryEntity(f.id, e)} />
+              )}
               {f.cqOnly && <span className="watchlist-flag">{t('watchlist.item.cqOnly')}</span>}
               <EntryColor entry={f} onSave={(color) => setEntryColor(f.id, color)} />
               <EntryNotes entry={f} onSave={(note) => setEntryNotes(f.id, note)} />
@@ -193,16 +253,34 @@ export function WatchlistPanel() {
           <option value="dxcc">{t('watchlist.add.kind.dxcc')}</option>
           <option value="grid">{t('watchlist.add.kind.grid')}</option>
         </select>
-        <input
-          className="settings-input"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') add()
-          }}
-          autoComplete="off"
-          aria-label={t('watchlist.add.value.aria')}
-        />
+        {kind === 'dxcc' ? (
+          <input
+            className="settings-input"
+            value={value}
+            placeholder={t('watchlist.add.country.placeholder')}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return
+              // Enter saves a picked country, else picks the best one found.
+              if (picked) add()
+              else if (found[0]) setValue(found[0].name)
+            }}
+            autoComplete="off"
+            spellCheck={false}
+            aria-label={t('watchlist.add.country.aria')}
+          />
+        ) : (
+          <input
+            className="settings-input"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') add()
+            }}
+            autoComplete="off"
+            aria-label={t('watchlist.add.value.aria')}
+          />
+        )}
         <label className="watchlist-cqonly" title={t('watchlist.add.cqOnly.title')}>
           <input type="checkbox" checked={cqOnly} onChange={(e) => setCqOnly(e.target.checked)} />{' '}
           {t('watchlist.add.cqOnly.label')}
@@ -219,10 +297,33 @@ export function WatchlistPanel() {
           autoComplete="off"
           aria-label={t('watchlist.add.notes.aria')}
         />
-        <button type="button" className="watchlist-add-btn" onClick={add} disabled={!value.trim()}>
+        <button
+          type="button"
+          className="watchlist-add-btn"
+          onClick={add}
+          disabled={kind === 'dxcc' ? !picked : !value.trim()}
+        >
           {t('watchlist.add.submit')}
         </button>
       </div>
+      {kind === 'dxcc' && loaded === 'unavailable' && (
+        <div className="watchlist-pick-note">{t('watchlist.add.country.unavailable')}</div>
+      )}
+      {kind === 'dxcc' && table && !picked && value.trim() !== '' && (
+        found.length > 0 ? (
+          <ul className="watchlist-pick" aria-label={t('watchlist.add.country.found')}>
+            {found.map((e) => (
+              <li key={e.code}>
+                <button type="button" className="watchlist-pick-item" onClick={() => setValue(e.name)}>
+                  {entityLabel(e)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="watchlist-pick-note">{t('watchlist.add.country.none', { query: value.trim() })}</div>
+        )
+      )}
     </div>
   )
 }

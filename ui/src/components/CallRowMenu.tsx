@@ -1,6 +1,7 @@
 // #346 — THE ROW MENU OF THE CALL ROSTER AND BAND ACTIVITY: right-click a station's row (or press
 // the Menu key, or Shift+F10, on the focused row) for what can be done about that one call:
 //   · put it on the watch list, or take it off (the entry that names exactly this call);
+//   · put its country on the watch list, or take it off (the country entry that names it);
 //   · hide it on this band, or on every band, for an hour, two hours, the rest of the UTC day or
 //     until it is brought back (features/hideCalls: the chip's popover lists each, with a ✕);
 //   · hide every station from its country (the country exclusion, whose chip undoes it);
@@ -24,7 +25,7 @@ import { MenuContent, MenuRoot } from './ui/MenuParts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { Entries, type Js8MenuEntry } from './Js8ListMenu'
-import { addCallToWatchlist, exactCallEntry, loadWatchlist, removeWatchEntry } from '../watchlist'
+import { addCallToWatchlist, addEntityToWatchlist, entityEntry, exactCallEntry, loadWatchlist, removeWatchEntry } from '../watchlist'
 import { endOfUtcDay, hideCall } from '../features/hideCalls'
 import { useCountryExclude } from '../features/countryExclude'
 import { useCqDxHome, type CqDxHomeMode, type CqDxHomeScope } from '../features/cqDxHome'
@@ -115,7 +116,11 @@ export function CallRowMenu({
       { kind: 'item', label: t('callMenu.hide.today'), onSelect: () => hideCall(call, scope, endOfUtcDay(Date.now())) },
       { kind: 'item', label: t('callMenu.hide.always'), onSelect: () => hideCall(call, scope, null) },
     ]
-    const exact = exactCallEntry(loadWatchlist(), call)
+    const watching = loadWatchlist()
+    const exact = exactCallEntry(watching, call)
+    // The station's country, watched or not: the entry that names exactly it, under the name the row
+    // carries (the country file's, which is what a country entry matches by).
+    const countryEntry = country ? entityEntry(watching, country) : null
     // The row the menu was opened on, for the card to stand beside (the anchor sits inside it).
     const row = () => anchor.current?.parentElement ?? document.body
     const out: Js8MenuEntry[] = [
@@ -127,8 +132,14 @@ export function CallRowMenu({
       exact
         ? { kind: 'item', label: t('callMenu.watch.remove'), onSelect: () => removeWatchEntry(exact.id) }
         : { kind: 'item', label: t('callMenu.watch.add'), onSelect: () => addCallToWatchlist(call) },
-      { kind: 'sep' },
     ]
+    if (country)
+      out.push(
+        countryEntry
+          ? { kind: 'item', label: t('callMenu.unwatch.country', { country }), onSelect: () => removeWatchEntry(countryEntry.id) }
+          : { kind: 'item', label: t('callMenu.watch.country', { country }), onSelect: () => addEntityToWatchlist(country) },
+      )
+    out.push({ kind: 'sep' })
     if (band) out.push({ kind: 'sub', label: t('callMenu.hide.band', { band }), entries: durations(band) })
     out.push({ kind: 'sub', label: t('callMenu.hide.allBands'), entries: durations(null) })
     // A country already in the exclusion (shown only because the exclusion is paused, or because a

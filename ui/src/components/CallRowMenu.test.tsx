@@ -191,6 +191,21 @@ for (const pane of PANES) {
       expect(loadScopedHides()).toEqual([])
     })
 
+    it('Watch <country> puts the row’s DXCC entity on the watch list, and Stop watching takes it off', async () => {
+      saveWatchlist([{ id: 'keep', kind: 'call', value: 'W1AW' }])
+      pane.mount()
+      await choose(pane.row('DL1ABC')!, /^Watch Fed\. Rep\. of Germany$/)
+      expect(loadWatchlist().map((f) => [f.kind, f.value])).toEqual([
+        ['call', 'W1AW'],
+        ['dxcc', 'Fed. Rep. of Germany'],
+      ])
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+      const menu = await openMenu(pane.row('DL1ABC')!)
+      expect(within(menu).queryByRole('menuitem', { name: /^Watch Fed\. Rep\. of Germany$/ }), 'offered once').toBeNull()
+      fireEvent.click(item(menu, /^Stop watching Fed\. Rep\. of Germany$/))
+      expect(loadWatchlist().map((f) => f.value), 'the call entry is kept').toEqual(['W1AW'])
+    })
+
     it('hide its country adds the entity to the country exclusion', async () => {
       pane.mount()
       await choose(pane.row('DL1ABC')!, /Hide every station in Fed\. Rep\. of Germany/)

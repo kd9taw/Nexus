@@ -17401,6 +17401,62 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* A country entry is picked from the station's table: what a search finds, listed under the add
+   row, each a button that puts that entity's own name in the box. */
+.watchlist-pick {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.watchlist-pick-item {
+  padding: 2px var(--space-2);
+  font-size: var(--fs-label);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.watchlist-pick-item:hover,
+.watchlist-pick-item:focus-visible {
+  border-color: var(--accent);
+}
+.watchlist-pick-note {
+  font-size: var(--fs-label);
+  color: var(--text-faint);
+}
+/* A country entry saved under a name no entity has: it never matches, and its row says so, on a line
+   of its own under the entry, so the row's own controls keep their places. */
+.watchlist-item.dead {
+  flex-wrap: wrap;
+  border-color: var(--alert-warning);
+}
+.watchlist-item.dead .watchlist-noentity {
+  order: 1;
+  flex-basis: 100%;
+}
+.watchlist-noentity {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.watchlist-warn {
+  font-size: var(--fs-label);
+  color: var(--alert-warning);
+}
+.watchlist-use-entity {
+  padding: 0 var(--space-2);
+  font-size: var(--fs-label);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--alert-warning);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
 .settings-input:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -25078,6 +25134,42 @@ button.cq-skiptx1.on {
 }
 .hide-scoped-remove:hover {
   border-color: var(--accent);
+}
+/* The Needed board's Countries chip: the countries on the watch list, each a removable chip. */
+.country-want-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-1);
+  max-width: 20em;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.country-want-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 1px 2px 1px var(--space-2);
+  font-size: var(--fs-label);
+  border: 1px solid var(--need-watch);
+  border-radius: 999px;
+}
+/* One saved under a name no country has (it never matches): the warning colour, its reason on hover. */
+.country-want-chip.dead {
+  border-style: dashed;
+  border-color: var(--alert-warning);
+  color: var(--alert-warning);
+}
+.country-want-remove {
+  padding: 0 var(--space-1);
+  background: none;
+  border: 0;
+  color: var(--text);
+  line-height: 1;
+  cursor: pointer;
+}
+.country-want-remove:hover {
+  color: var(--state-weak);
 }
 .country-menu-note {
   max-width: 20em;
