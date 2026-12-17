@@ -100,7 +100,7 @@ about 14.236:
 | No capture | "Listening, but no audio is reaching the decoder at all — the capture device is not delivering anything." Nothing has arrived for 10 s and the decoder has polled at least 20 times (~2 s), so this is a real dead input: check that [Settings ▸ Radio ▸ Audio](settings-reference.md#audio) input is the radio. Hearing the signal on the speaker does not mean the app is capturing it. |
 | Silent | "Audio is arriving but it is silent." Samples are arriving with a peak under 0.002 of full scale — a routing or level problem (wrong input, or RX Gain far too low), not a dead band. |
 | Listening | "Hearing audio, no SSTV header yet — a picture decodes automatically when one starts." The healthy idle state, and the one thing the old fixed hint could never say. |
-| Unsupported mode | "Heard an SSTV header *n* min ago in a mode this build cannot decode (VIS 0x…)." A clean header arrived and was thrown away. Your signal and audio path are fine; that transmission is in a mode outside the fifteen below. It stays on screen for five minutes, then stops being news. |
+| Unsupported mode | "Heard an SSTV header *n* min ago in a mode this build cannot decode (VIS 0x…)." A clean header arrived and was thrown away. Your signal and audio path are fine; that transmission is in a mode outside the eighteen below. It stays on screen for five minutes, then stops being news. |
 | Decoded | "*n* images decoded since arming, last one *n* min ago. Listening for the next header." A completed picture is a durable fact about the whole chain, so this one latches. |
 
 If the app itself stops answering the readout says so — "Cannot read the receiver
@@ -242,7 +242,7 @@ The status line is the diagnosis, in order of what to do about it:
 3. **"Audio is arriving but it is silent"** — right device, no level. Check the
    rig's audio output and RX Gain.
 4. **"a mode this build cannot decode (VIS 0x…)"** — nothing is wrong with your
-   station. That station is transmitting outside the fifteen modes below.
+   station. That station is transmitting outside the eighteen modes below.
 5. **"Hearing audio, no SSTV header yet"** — nothing is wrong at all. Check you
    are on the frequency the line names for your band.
 
@@ -387,8 +387,9 @@ measured at all. Both of those paths hand the identification back to you:
   on every machine and every build.
 - **It is proved by decoding it back.** Nexus's own test suite encodes a picture
   carrying the plate, runs it through the real decoder, and reads the callsign back
-  out of the resulting pixels — for all fifteen modes, on a clean signal and at
-  20 dB and 10 dB signal-to-noise. What that cannot prove is how *another*
+  out of the resulting pixels — for fifteen of the seventeen transmit modes (not
+  yet Wraase SC-2 180 or Pasokon P5), on a clean signal and at 20 dB and 10 dB
+  signal-to-noise. What that cannot prove is how *another*
   program's decoder renders it; if you want certainty there, ask a station running
   MMSSTV or QSSTV to tell you what they see.
 
@@ -402,10 +403,11 @@ measured at all. Both of those paths hand the identification back to you:
 - **You have to catch the header.** Decoding starts from a VIS header; tuning in
   mid-picture decodes nothing, and you wait for the next transmission. There is
   no partial-image recovery.
-- **Fifteen modes, and nothing else** — Scottie 1 / 2 / DX, Martin 1 / 2,
-  Robot 24 / 36 / 72, and PD-50 / 90 / 120 / 160 / 180 / 240 / 290, for both
-  receive and transmit. A header in any other mode is counted, named by its VIS
-  code on screen, and discarded.
+- **Eighteen modes, and nothing else** — Scottie 1 / 2 / DX, Martin 1 / 2,
+  Robot 24 / 36 / 72, PD-50 / 90 / 120 / 160 / 180 / 240 / 290, Wraase SC-2 180
+  and Pasokon P5 / P7. All eighteen receive; seventeen transmit, because one
+  Pasokon P7 picture keys down longer than the transmit limit allows. A header in
+  any other mode is counted, named by its VIS code on screen, and discarded.
 - **Only PD-120, PD-180 and Robot 36 are validated against real off-air recordings**
   (ARISS captures). The Scottie and Martin families are validated by
   encoding and decoding synthetic images round-trip, because no reference

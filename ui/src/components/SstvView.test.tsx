@@ -799,7 +799,8 @@ describe('SstvView TX panel', () => {
   // stated. That the burned-in call is actually LEGIBLE after the mode's demodulator
   // has had it is a different question and is proved where the pixels are:
   // `crates/tempo-sstv/tests/id_legibility.rs` encodes the plate, decodes it with the
-  // real decoder and reads the callsign back, for all 15 modes at three SNRs.
+  // real decoder and reads the callsign back, for 15 of the 17 transmit modes at three
+  // SNRs.
   // ---------------------------------------------------------------------------
 
   it('⭐ refuses to transmit with no callsign set — the picture IS the identification', async () => {
