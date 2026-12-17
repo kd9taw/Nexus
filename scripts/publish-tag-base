@@ -50,9 +50,11 @@ git rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null || die "no tag $T
 git rev-parse -q --verify "refs/remotes/origin/main" >/dev/null || die "no origin/main — fetch it first"
 
 # X.Y.Z only, compared field by field as integers (sort -V differs between coreutils builds).
+# No leading zeros: bash arithmetic reads "08" as octal and errors, and an error inside the
+# `if` below reads as "not older", which would wave the tag through. Semver forbids them too.
 if [ -n "$LIVE" ]; then
   ver="${TAG#v}"
-  re='^[0-9]+\.[0-9]+\.[0-9]+$'
+  re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
   [[ "$ver" =~ $re ]]  || die "$TAG is not vX.Y.Z — the stable feed takes only those"
   [[ "$LIVE" =~ $re ]] || die "the live feed's latest '$LIVE' is not X.Y.Z"
   IFS=. read -r a1 a2 a3 <<< "$ver"

@@ -1032,7 +1032,8 @@ jobs:
       # main (mirrored to SourceForge) or exactly one release/* branch (no SF git mirror, since
       # main's newer tree is not these binaries' source), and never older than the live feed.
       # It runs once per release, in public, after the tag is out, so it is exercised here.
-      # Hermetic (throwaway repos, no network, ~1 s), both directions.
+      # Hermetic (throwaway repos, no network, ~1 s), both directions. It also runs publish.yml's
+      # own SourceForge step bodies with the mirror skipped, so FRS is proven to get its SSH key.
       - name: The publish gate accepts a tag on main or one release branch, and nothing else
         run: bash scripts/publish-tag-base.test.sh
 

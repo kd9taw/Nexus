@@ -488,26 +488,16 @@ jobs:
             [ -f "$s" ] || echo "::warning::$s is not in the release — this build is UNSIGNED and clients cannot self-update to it"
           done
 
-      # ---------------------------------------------------------------------------------
-      # 1/4  SourceForge git mirror — the GPL source-availability obligation.
-      # ---------------------------------------------------------------------------------
-      - name: SourceForge — mirror the source tree
+      # The SSH identity and host keys both SourceForge legs use: the git mirror and FRS. Its
+      # own step, ahead of both, because the mirror is skipped for a tag on a release branch
+      # and FRS must still find the key and a known_hosts entry (StrictHostKeyChecking=yes).
+      # scripts/publish-tag-base.test.sh runs this step with the mirror skipped and checks
+      # both files are in place before the FRS upload.
+      - name: SourceForge — install the SSH key and host keys
         env:
           SF_SSH_KEY: ${{ secrets.SF_SSH_KEY }}
         run: |
           set -euo pipefail
-          # A tag on a release branch: no mirror, said out loud (see the gate step for why).
-          if [ "$SF_MIRROR" != yes ]; then
-            echo "::warning::$TAG was released from $TAG_BASE, not main — the SourceForge git mirror is skipped"
-            {
-              echo "### SourceForge git mirror skipped for $TAG"
-              echo
-              echo "\`$TAG\` was released from \`$TAG_BASE\`, and main has moved past it. The mirror"
-              echo "copies main's tree, which is newer source than these installers, so nothing was"
-              echo "mirrored. The release's source is the tag on GitHub. FRS and the site still run."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           # The mirror script hardcodes this path: ssh must be told which identity to offer
           # or SourceForge answers "Too many authentication failures". printf supplies the
@@ -520,6 +510,26 @@ jobs:
           echo "--- SourceForge host keys accepted this run ---"
           ssh-keygen -lf ~/.ssh/known_hosts
           echo "-----------------------------------------------"
+
+      # ---------------------------------------------------------------------------------
+      # 1/4  SourceForge git mirror — the GPL source-availability obligation.
+      # ---------------------------------------------------------------------------------
+      - name: SourceForge — mirror the source tree
+        run: |
+          set -euo pipefail
+          # A tag on a release branch: no mirror, said out loud (see the gate step for why).
+          if [ "$SF_MIRROR" != yes ]; then
+            echo "::warning::$TAG was released from $TAG_BASE, not main — the SourceForge git mirror is skipped"
+            {
+              echo "### SourceForge git mirror skipped for $TAG"
+              echo
+              echo "\`$TAG\` was released from \`$TAG_BASE\`, and main has moved past it. The mirror"
+              echo "copies main's tree, which is newer source than these installers, so nothing was"
+              echo "mirrored. The release's source is the tag on GitHub:"
+              echo "https://github.com/$GITHUB_REPOSITORY/tree/$TAG — FRS and the site still run."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           git config user.name 'KD9TAW'
           git config user.email 'kd9taw@protonmail.com'
