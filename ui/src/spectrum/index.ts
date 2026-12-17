@@ -74,6 +74,8 @@ class Renderer implements SpectrumRenderer {
   private w = 0
   private h = 0
   private scene: SpectrumScene | null = null
+  /** Times this renderer has asked the probe (see `askProbe`). */
+  private probesAsked = 0
   reason = ''
 
   constructor(host: HTMLElement, opts: SpectrumRendererOptions) {
@@ -97,7 +99,7 @@ class Renderer implements SpectrumRenderer {
         host.appendChild(canvas)
         this.active = made
         // Neither asked for nor named: WebGL2 draws until the probe has had its say.
-        if (!asked && !known) void probeOnce(made).then(this.onVerdict)
+        if (!asked && !known) this.askProbe(made)
       }
     }
     if (!this.gl) this.standIn()
@@ -150,8 +152,23 @@ class Renderer implements SpectrumRenderer {
     this.active = null
   }
 
-  /** The probe found canvas-2D faster: it takes over for good, drawing the same history. */
+  /** Asks the page's probe, lending it this renderer's WebGL2 if no probe is running yet. */
+  private askProbe(gl: WebGl2Backend): void {
+    this.probesAsked++
+    void probeOnce(gl).then(this.onVerdict)
+  }
+
+  /** The probe found canvas-2D faster: it takes over for good, drawing the same history.
+   *
+   *  No verdict: the probe had nothing to draw on, because the renderer that lent it WebGL2 was gone
+   *  before it ran (React's StrictMode builds every renderer twice and destroys the first, and every
+   *  renderer made before the probe answers shares it). This renderer, still drawing, asks once more,
+   *  on its own; without that it kept WebGL2 for good, never timed (#670). */
   private readonly onVerdict = (v: Verdict | null) => {
+    if (v === null && this.gl && this.probesAsked < 2) {
+      this.askProbe(this.gl)
+      return
+    }
     if (!this.gl || v?.pick !== 'canvas2d') return
     this.reason = v.why
     this.dropGl()
