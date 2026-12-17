@@ -946,8 +946,9 @@ impl RigBackend for OmniBackend {
         if self.split_unread.swap(unread, Ordering::Relaxed) != unread && unread {
             tempo_core::applog::info(
                 "cat",
-                "OmniRig has not read the radio's split yet: Split Operation Fake It keys nothing \
-                 until it has",
+                "OmniRig has not read the radio's split yet, so it counts as on until it has: \
+                 with Split Operation Fake It nothing keys meanwhile, and each refusal is logged \
+                 as the split reading on",
             );
         }
         on
