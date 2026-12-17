@@ -76,6 +76,12 @@ describe('Workable', () => {
     expect(rowOf(r, 'PLAIN').querySelector('.gd-now')!.textContent).toBe(t('guided.now.cq'))
   })
 
+  it('a station that just signed off with the operator reads "Just finished with you", not the operator\'s own call', async () => {
+    const r = await draw('guidedWorkable', { onCall: vi.fn() }, slices([st('SAIDRR', { calling: 'KD9TAW', lastKind: 'signoff' }), st('OTHER', { calling: 'W1XX', lastKind: 'signoff' })]))
+    expect(rowOf(r, 'SAIDRR').querySelector('.gd-now')!.textContent).toBe(t('guided.now.finishedYou'))
+    expect(rowOf(r, 'OTHER').querySelector('.gd-now')!.textContent).toBe(t('guided.now.finished', { call: 'W1XX' }))
+  })
+
   it('says so when there is nobody to call, never a blank box', async () => {
     const r = await draw('guidedWorkable', { onCall: vi.fn() }, slices([]))
     expect(r.container.textContent).toContain(t('guided.workable.empty'))
@@ -283,14 +289,18 @@ describe('the contact card', () => {
 describe('a press on a row that has just moved', () => {
   const ROW_H = 30
   let clock = 1_000_000
+  let rects = 0
   const realRect = HTMLElement.prototype.getBoundingClientRect
   beforeEach(() => {
     clock = 1_000_000
+    rects = 0
     vi.spyOn(Date, 'now').mockImplementation(() => clock)
     HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
       if (!this.hasAttribute('data-gd-key')) return realRect.call(this)
+      rects++
       const shift = document.querySelector('.gd-contact[data-state="contact"], .test-tall') ? 84 : 0
-      const top = [...this.parentElement!.children].indexOf(this) * ROW_H + shift
+      // A scrolled list: its rows' boxes move up by its scrollTop (jsdom keeps the number, never lays out).
+      const top = [...this.parentElement!.children].indexOf(this) * ROW_H + shift - this.parentElement!.scrollTop
       return { left: 0, top, right: 600, bottom: top + ROW_H, width: 600, height: ROW_H, x: 0, y: top, toJSON() {} } as DOMRect
     }
   })
@@ -337,6 +347,27 @@ describe('a press on a row that has just moved', () => {
     // The pointer leaves: the slot goes.
     await act(async () => void fireEvent.pointerLeave(list))
     expect(rowCalls(r)).toEqual(['BBB', 'CCC'])
+  })
+
+  it('focus moving from one row’s Call to another’s inside the list does not end the hold: the rows do not re-order at the press', async () => {
+    const r = await draw('guidedWorkable', { onCall: vi.fn() }, period(three(0), 0))
+    const list = r.container.querySelector<HTMLElement>('.gd-rows')!
+    await act(async () => void fireEvent.pointerEnter(list))
+    await act(async () => void fireEvent.focus(callBtn(r, 0)))
+    // The next period ranks CCC first; held, the rows keep their order.
+    const next = [st('CCC', { snr: 5, lastHeardSlot: 1 }), st('AAA', { snr: 0, lastHeardSlot: 1 }), st('BBB', { snr: -5, lastHeardSlot: 1 })]
+    await act(async () => void publishFtSlices(period(next, 1)))
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    expect(rowCalls(r)).toEqual(['AAA', 'BBB', 'CCC'])
+    // A press on BBB's Call moves the focus there, inside the list: each focus event is its own render.
+    const a = callBtn(r, 0), b = callBtn(r, 1)
+    await act(async () => void fireEvent.blur(a, { relatedTarget: b }))
+    await act(async () => void fireEvent.focus(b))
+    expect(rowCalls(r)).toEqual(['AAA', 'BBB', 'CCC'])
+    // Focus leaving the list (and the pointer) ends the hold: the new order.
+    await act(async () => void fireEvent.blur(b, { relatedTarget: document.body }))
+    await act(async () => void fireEvent.pointerLeave(list))
+    expect(rowCalls(r)).toEqual(['CCC', 'AAA', 'BBB'])
   })
 
   it('the leaving slot lasts about two seconds under a still pointer', async () => {
@@ -458,5 +489,85 @@ describe('a press on a row that has just moved', () => {
     await later(SHIFT_MS)
     await press(answer())
     expect(onCall).toHaveBeenCalledTimes(1)
+  })
+
+  /** The operator scrolls a list by its own scroller: its rows move on the screen, and the operator saw them move. */
+  const scrollBy = async (scroller: HTMLElement, px: number) => {
+    await act(async () => {
+      scroller.scrollTop += px
+      scroller.dispatchEvent(new Event('scroll'))
+    })
+  }
+
+  it('scrolling Workable is not a move: a press a second after a scroll calls the station under it', async () => {
+    const onCall = vi.fn()
+    const r = await draw('guidedWorkable', { onCall }, period(three(0), 0))
+    await later(1000)
+    await scrollBy(r.container.querySelector<HTMLElement>('.gd-rows')!, ROW_H)
+    await later(1000)
+    await press(callBtn(r, 1))
+    expect(onCall.mock.calls.map((c) => c[0])).toEqual(['BBB'])
+    expect(rowOf(r, 'BBB').hasAttribute('data-moved')).toBe(false)
+  })
+
+  it('scrolling Calling you is not a move: Answer a second after a scroll answers', async () => {
+    const onCall = vi.fn()
+    const callers = ['K1ABC', 'K2ABC', 'K3ABC'].map((c, i) => st(c, { calling: 'KD9TAW', lastHeardSlot: i }))
+    const r = await draw('guidedCallers', { onCall }, period(callers, 2))
+    await later(1000)
+    await scrollBy(r.container.querySelector<HTMLElement>('.gd-caller-rows')!, ROW_H)
+    await later(1000)
+    await press(r.container.querySelectorAll<HTMLButtonElement>('.gd-answer')[1])
+    expect(onCall).toHaveBeenCalledTimes(1)
+  })
+
+  it('a double-click whose first press landed on a row that had just moved calls nobody and marks the row; one after the window calls', async () => {
+    const onCall = vi.fn()
+    const r = await draw('guidedWorkable', { onCall }, period(three(0), 0))
+    await later(1000)
+    // AAA leaves (no pointer over the list): CCC slides into BBB's old place.
+    await act(async () => void publishFtSlices(period(three(1, true), 1)))
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    await later(100)
+    const dbl = async (row: HTMLElement) => {
+      await act(async () => void fireEvent.mouseDown(row, { detail: 1 }))
+      await act(async () => void fireEvent.click(row, { detail: 1 }))
+      await act(async () => void fireEvent.mouseDown(row, { detail: 2 }))
+      await act(async () => void fireEvent.click(row, { detail: 2 }))
+      await act(async () => void fireEvent.doubleClick(row, { detail: 2 }))
+    }
+    await dbl(rowOf(r, 'CCC').querySelector<HTMLElement>('.gd-call')!)
+    expect(onCall).not.toHaveBeenCalled()
+    expect(rowOf(r, 'CCC').getAttribute('data-moved')).toBe(t('guided.moved'))
+    await later(SHIFT_MS)
+    await dbl(rowOf(r, 'CCC').querySelector<HTMLElement>('.gd-call')!)
+    expect(onCall.mock.calls.map((c) => c[0])).toEqual(['CCC'])
+  })
+
+  it('a style change in the board (the TX meters on the air) does not re-measure the rows; a class change does', async () => {
+    resetWidgetStores(FULL_LENT, FULL_FEEDS, period(three(0), 0))
+    let r!: ReturnType<typeof render>
+    await act(async () => {
+      r = render(
+        <FtFrameProvider actions={{ onCall: vi.fn() }}>
+          <div className="board-frame">
+            <div className="meter" />
+            <WidgetView id="guidedWorkable" instance="ft.guidedWorkable" />
+          </div>
+        </FtFrameProvider>,
+      )
+    })
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    await later(100)
+    rects = 0
+    const meter = r.container.querySelector<HTMLElement>('.meter')!
+    for (let i = 0; i < 5; i++) {
+      await act(async () => void (meter.style.width = `${i * 10}px`))
+      await later(20)
+    }
+    expect(rects, 'rows measured on style changes').toBe(0)
+    await act(async () => void meter.classList.add('test-other'))
+    await later(20)
+    expect(rects, 'rows measured on a class change').toBeGreaterThan(0)
   })
 })

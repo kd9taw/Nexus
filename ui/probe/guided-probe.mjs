@@ -21,7 +21,13 @@
 //       and that row must say "moved, press again"; the same click half a second later must call the station now under
 //       it (so the point really changed stations, and the ignored press was the guard's). And with the pointer already
 //       resting on one station's Call when a station above it leaves, the row holds its place and the click calls
-//       the station it rested on;
+//       the station it rested on. On the phone a contact starting or ending moves the rows by one line of the card,
+//       less than the gap between two Calls, so no point changes station there; that is accepted (a move of zero is not);
+//   (f) A SCROLL OF A LIST IS NOT A MOVE: Workable (idle), and Calling you where it has its own scroller (three callers),
+//       is wheel-scrolled by a real mouse; a second later a real click on the first whole Call (Answer) in it must call
+//       that station, once. The operator moved the list and saw it move; refusing the press would teach "press twice";
+//   (g) WORKABLE HAS ROOM DURING A CONTACT: at the phone-sized window, in a contact, at least four whole Workable rows
+//       show in the list's own box (the other sizes report their count);
 //   (d) THE SLIMMER BOARD (the operator's picks): in every state the strip draws no RX line (state cell), no free text,
 //       no Hold Tx, S&P or ATU, and the radio line no band chip beside its band menu; the TX meters are drawn only on
 //       the air; behind the dock's Tx messages key Hold Tx, S&P and the free text box are whole and topmost and a real
@@ -150,6 +156,34 @@ const CALL_BOXES = `(() => {
   }
   return out
 })()`
+/** In the page: a list's scroller (by selector), brought into view, its centre and how far it can scroll. */
+const SCROLLER_AT = (sel) => `(() => {
+  const s = document.querySelector(${JSON.stringify(sel)})
+  if (!s) return null
+  s.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  const q = s.getBoundingClientRect()
+  return { x: q.left + q.width / 2, y: q.top + q.height / 2, room: Math.round(s.scrollHeight - s.clientHeight) }
+})()`
+/** In the page: the scroller's scrollTop, and the first enabled button (by selector) in it that is whole and topmost. */
+const FIRST_WHOLE = (sel, btn, callSel) => `(() => {
+  const s = document.querySelector(${JSON.stringify(sel)})
+  for (const b of s.querySelectorAll(${JSON.stringify(btn)})) {
+    if (b.disabled || window.__reach.whole(b)) continue
+    const q = b.getBoundingClientRect()
+    return { top: Math.round(s.scrollTop), x: q.left + q.width / 2, y: q.top + q.height / 2, call: b.closest(${JSON.stringify(callSel)}).querySelector('.gd-call').textContent }
+  }
+  return { top: Math.round(s.scrollTop), why: 'no whole, enabled button' }
+})()`
+/** In the page: how many Workable rows show whole inside the list's own box, scrolled to its top. */
+const WHOLE_ROWS = `(() => {
+  const s = document.querySelector('.gd-workable .gd-rows')
+  if (!s) return { n: 0, h: 0 }
+  s.scrollTop = 0
+  const box = s.getBoundingClientRect()
+  const n = [...s.querySelectorAll('.gd-row')].filter((r) => { const q = r.getBoundingClientRect(); return q.top >= box.top - 0.5 && q.bottom <= box.bottom + 0.5 }).length
+  return { n, h: Math.round(box.height) }
+})()`
+
 /** In the page, after a change: a point inside one station's Call before (window.__before) and another's now. */
 const MOVED_POINT = `(async () => {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
@@ -161,7 +195,10 @@ const MOVED_POINT = `(async () => {
       if (a && a[0] !== b) return { x, y, was: a[0], now: b }
     }
   }
-  return null
+  // None: how far a station's Call moved, if any did (a move smaller than the gap between two Calls puts none under
+  // another station's old place).
+  const k = Object.keys(now).find((c) => window.__before[c])
+  return { none: true, dy: k ? Math.round(now[k].t - window.__before[k].t) : 0 }
 })()`
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-guided-probe-'))
@@ -198,7 +235,11 @@ async function openPage(size, theme, css, js) {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
   }
   const mouse = (x, y) => call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
-  return { drawn, evaluate, shot, click, mouse, close: () => browser.call('Target.closeTarget', { targetId }) }
+  const wheel = async (x, y, dy) => {
+    await mouse(x, y)
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: dy })
+  }
+  return { drawn, evaluate, shot, click, mouse, wheel, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
 async function setState(p, name) {
   await p.evaluate(`(window.__guided.set(${JSON.stringify(name)}), 1)`)
@@ -241,7 +282,9 @@ async function run(size, theme, css = null, shots = false, js = null) {
     const heightBad = seen
       .filter(([, m]) => Math.abs(m.card - kindOf(m).card) > 0.5 || Math.abs(m.callers - base.callers) > 0.5)
       .map(([s, m]) => `${s}: card ${m.card} / callers ${m.callers} vs ${kindOf(m).card} / ${base.callers}`)
-    if (!(base.card < inContact.card / 2)) heightBad.push(`the idle card is not one line: ${base.card} px against the contact card's ${inContact.card}`)
+    // One line idle: under half the full card; on a phone the card in a contact is two lines itself (so Workable keeps
+    // its rows), and the idle card must still be the shorter by a line.
+    if (!(size === PHONE ? base.card < inContact.card - 14 : base.card < inContact.card / 2)) heightBad.push(`the idle card is not one line: ${base.card} px against the contact card's ${inContact.card}`)
     const listBad = seen.filter(([, m]) => m.rowsTop != null && kindOf(m).rowsTop != null && Math.abs(m.rowsTop - kindOf(m).rowsTop) > 0.5).map(([s, m]) => `${s}: Workable starts at ${m.rowsTop} vs ${kindOf(m).rowsTop}`)
     // (d) the slimmer board, in every state.
     const slimBad = seen.flatMap(([s, m]) => [
@@ -280,7 +323,12 @@ async function run(size, theme, css = null, shots = false, js = null) {
       const n0 = (await counted()).n
       await p.evaluate(change)
       const pt = await p.evaluate(MOVED_POINT)
-      if (!pt) return shiftBad.push(`${what}: no point went from one station's Call to another's (nothing to test)`)
+      if (pt.none) {
+        // On the phone the card grows by one line when a contact starts: the rows move less than the gap between two
+        // Calls, so no Call comes under another station's old place, which is the safety this case is about.
+        if (size === PHONE && pt.dy !== 0 && what !== 'a station leaves') return
+        return shiftBad.push(`${what}: no point went from one station's Call to another's (nothing to test; moved ${pt.dy} px)`)
+      }
       await p.click(pt.x, pt.y)
       await sleep(60)
       const a = await counted()
@@ -319,6 +367,33 @@ async function run(size, theme, css = null, shots = false, js = null) {
       }
       await p.mouse(2, 2)
     }
+    // (f) A scroll of the list is not a move.
+    const scrollCase = async (what, state, sel, btn, rowSel, must) => {
+      await p.mouse(2, 2)
+      await settle(state)
+      const at = await p.evaluate(SCROLLER_AT(sel))
+      if (!at || at.room < 8) {
+        if (must) shiftBad.push(`${what}: the list does not scroll here (room ${at?.room ?? 'none'}): nothing to test`)
+        return
+      }
+      await p.wheel(at.x, at.y, 100)
+      await sleep(1000)
+      const b = await p.evaluate(FIRST_WHOLE(sel, btn, rowSel))
+      if (!b.top) return shiftBad.push(`${what}: a wheel over the list did not scroll it`)
+      if (b.why) return shiftBad.push(`${what}: ${b.why}`)
+      const n0 = (await counted()).n
+      await p.click(b.x, b.y)
+      await sleep(100)
+      const a = await counted()
+      if (a.n !== n0 + 1 || a.last !== b.call) shiftBad.push(`${what}: a click on ${b.call}'s button a second after scrolling the list reached ${a.last} ${a.n - n0} time(s), not ${b.call} once`)
+      await p.mouse(2, 2)
+    }
+    await scrollCase('Workable scrolled', 'idle', '.gd-workable .gd-rows', '.gd-call-btn', '.gd-row', size !== FHD)
+    await scrollCase('Calling you scrolled', 'calling3', '.gd-callers .gd-caller-rows', '.gd-answer', '.gd-caller', size === PHONE)
+    // (g) Workable's room during a contact.
+    await settle('step3')
+    const room = await p.evaluate(WHOLE_ROWS)
+    const roomBad = size === PHONE && room.n < 4 ? [`in a contact Workable shows ${room.n} whole row(s) in ${room.h} px; at least 4 must show`] : []
     // (d) Behind the dock's key, and in ⋯ Radio: each whole and topmost, and a real click reaches its handler.
     const reach = async (toggle, controls, clicks) => {
       const bad = []
@@ -359,7 +434,7 @@ async function run(size, theme, css = null, shots = false, js = null) {
     const tuckBad = (await reach('.ftdock-txbtn', TUCKED, [['Hold Tx', 'hold'], ['S&P', 'sandp']])).map((w) => `Tx messages: ${w}`)
     const atuBad = (await reach('.rl-radio-btn', RADIO_ATU, [['ATU', 'atu']])).map((w) => `⋯ Radio: ${w}`)
     slimBad.push(...tuckBad, ...atuBad)
-    return { at, vp: base.vp, card: base.card, contactCard: inContact.card, callers: base.callers, call: c.w ? `${c.w}×${c.h}` : '', strip: `${base.slim.lines} line(s), ${base.slim.stripH} px`, heightBad, listBad, stopBad, callBad, slimBad, shiftBad }
+    return { at, vp: base.vp, card: base.card, contactCard: inContact.card, callers: base.callers, call: c.w ? `${c.w}×${c.h}` : '', strip: `${base.slim.lines} line(s), ${base.slim.stripH} px`, heightBad, listBad, stopBad, callBad, slimBad, shiftBad, roomBad, room: `${room.n} rows in ${room.h} px` }
   } finally {
     await p.close()
   }
@@ -373,8 +448,8 @@ const report = (r) => {
     return 'never'
   }
   checks++
-  const bad = [...r.heightBad, ...r.listBad, ...r.stopBad, ...(r.callBad ? [r.callBad] : []), ...r.slimBad, ...r.shiftBad]
-  console.log(`${bad.length ? 'RED ' : 'ok  '} ${r.at} [${r.vp}] card ${r.card} px idle / ${r.contactCard} px in a contact, Calling you ${r.callers} px, Call ${r.call}, strip ${r.strip}${bad.length ? '\n      ' + bad.join('\n      ') : ''}`)
+  const bad = [...r.heightBad, ...r.listBad, ...r.stopBad, ...(r.callBad ? [r.callBad] : []), ...r.slimBad, ...r.shiftBad, ...r.roomBad]
+  console.log(`${bad.length ? 'RED ' : 'ok  '} ${r.at} [${r.vp}] card ${r.card} px idle / ${r.contactCard} px in a contact, Calling you ${r.callers} px, Call ${r.call}, strip ${r.strip}, Workable in a contact ${r.room}${bad.length ? '\n      ' + bad.join('\n      ') : ''}`)
   if (bad.length) reds.push(r.at)
   return bad.length ? 'red' : 'ok'
 }

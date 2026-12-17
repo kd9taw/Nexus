@@ -2488,8 +2488,9 @@
    another station under the pointer between two clicks, where a click transmits. So `height`, never `min-height`,
    in em (they follow the text size), with their own overflow clipped (a sentence clamps; its full text is the
    tooltip), and the two the same height so the lists beside each other start level. A phone-sized frame (xs, the
-   widgets' `-narrow` classes) stacks them: the card is taller (the steps on a row of their own) and Calling you is
-   one row. A row is the roster's height or a touch target with room, whichever is taller (in its list's own scroller); on a phone a Workable
+   widgets' `-narrow` classes) stacks them: the card in a contact is two lines (the call, the steps as dots and its
+   two buttons; the sentence under them), so Workable keeps about four rows under a live contact, and Calling you
+   is one row. A row is the roster's height or a touch target with room, whichever is taller (in its list's own scroller); on a phone a Workable
    row is two lines and its Call button a 44 px target. Flat classes only; each `-narrow` rule comes after its base
    and wins by order. The computing guard: cockpit-panes.test.ts, THE GUIDED BOARD. */
 .gd-contact {
@@ -2503,7 +2504,7 @@
   overflow: hidden;
 }
 .gd-contact-narrow {
-  height: 14.4em;
+  height: 4.2em;
 }
 .gd-callers-narrow {
   height: 3.4em;

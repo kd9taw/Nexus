@@ -276,9 +276,6 @@
 .gd-step-no {
   flex: 0 0 auto;
 }
-.gd-step-short {
-  display: none;
-}
 .gd-sentence {
   margin: 0;
   min-width: 0;
@@ -377,33 +374,61 @@
   padding: 3px 10px;
 }
 
-/* ── NARROW (the frame's xs class: a phone-sized window) ── one column; the card's steps on a row of their own, short
-   names; a Workable row is two lines with the country under the call. Classes the widgets add by the frame's width
-   class (useFrameInfo), never a size query. */
-.gd-contact-narrow .gd-contact-body {
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: 4px;
+/* ── NARROW (the frame's xs class: a phone-sized window) ── one column; the card in a contact is two lines
+   (`.gd-contact-compact`: the call, the steps as dots, Send again, End contact and ✕; the sentence under them), so
+   Workable keeps about four rows under a live contact; a Workable row is two lines with the country under the call.
+   Classes the widgets add by the frame's width class (useFrameInfo), never a size query. */
+.gd-compact-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.gd-compact-line .gd-dx {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 1.15em;
+}
+.gd-dots {
+  display: flex;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: none;
+}
+.gd-dot {
+  position: relative;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  border: 1px dashed var(--text-faint);
+}
+.gd-dot[data-step-state='done'] {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+}
+.gd-dot[data-step-state='now'] {
+  border: 2px solid var(--accent);
+}
+.gd-compact-line .gd-actions {
+  flex-direction: row;
+  margin-left: auto;
+}
+.gd-compact-line .gd-act {
+  padding: 2px 8px;
+}
+.gd-contact-compact > .gd-sentence {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 /* A phone-sized card, not in a contact: the kicker and the sentence; the figures would leave the sentence no room. */
 .gd-contact-narrow .gd-contact-line .gd-figures {
   display: none;
-}
-.gd-contact-narrow .gd-actions {
-  flex-direction: row;
-}
-.gd-contact-narrow .gd-act {
-  flex: 1 1 0;
-}
-.gd-contact-narrow .gd-step {
-  flex: 1 1 0;
-  justify-content: center;
-}
-.gd-contact-narrow .gd-step-long,
-.gd-contact-narrow .gd-step-no {
-  display: none;
-}
-.gd-contact-narrow .gd-step-short {
-  display: inline;
 }
 .gd-list-narrow .gd-colhead {
   display: none;
@@ -460,6 +485,7 @@
   border: 0;
 }
 .gd-callers-narrow .gd-caller-rows {
+  align-self: stretch;
   overflow-y: auto;
 }
 .gd-callers-narrow .gd-caller {

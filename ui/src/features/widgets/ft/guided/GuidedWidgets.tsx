@@ -29,7 +29,7 @@
 //   · ANSWER IS OFFERED ONLY WHILE NOBODY HAS ANSWERED THE OPERATOR YET (contactSteps `answerOffered`); after that
 //     it is greyed with the reason until the contact ends.
 //   · NEVER A BLANK BOX: each list says so in words when it is empty.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { t } from '../../../../i18n'
 import { NEED_CHIP } from '../../../needVisuals'
 import { sameCall } from '../../../../callsign'
@@ -145,7 +145,10 @@ export const LEAVING_MS = 2000
 /** A list's rows in an order that holds still (see the header): a new order only when `slot` moves, and never while
  *  the pointer is over the list or a row has focus. Rows that came meanwhile join at the foot; a row gone meanwhile
  *  keeps its slot (`leaving`) until the hold ends or `LEAVING_MS` pass, then leaves. */
-function useHeldOrder(rows: GuidedRow[], slot: number): { rows: GuidedRow[]; leaving: ReadonlySet<string>; holdProps: Record<string, () => void> } {
+function useHeldOrder(
+  rows: GuidedRow[],
+  slot: number,
+): { rows: GuidedRow[]; leaving: ReadonlySet<string>; holdProps: { onPointerEnter: () => void; onPointerLeave: () => void; onFocus: () => void; onBlur: (e: FocusEvent<HTMLElement>) => void } } {
   const [held, setHeld] = useState(false)
   const [, wake] = useState(0)
   const kept = useRef<{ slot: number; order: string[] }>({ slot: Number.NaN, order: [] })
@@ -193,7 +196,11 @@ function useHeldOrder(rows: GuidedRow[], slot: number): { rows: GuidedRow[]; lea
       onPointerEnter: () => setHeld(true),
       onPointerLeave: release,
       onFocus: () => setHeld(true),
-      onBlur: release,
+      // Focus moving inside the list (a press on another row's Call) is no end of the hold: it would re-order the rows
+      // between that press and its release, so the click would land on another row or on none.
+      onBlur: (e) => {
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) release()
+      },
     },
   }
 }
@@ -217,9 +224,9 @@ function NeedChips({ tags }: { tags: readonly NeedTag[] }) {
 const snrText = (snr: number) => `${snr > 0 ? '+' : ''}${snr}`
 const snrClass = (snr: number) => (snr >= -10 ? 'strong' : snr >= -17 ? 'marginal' : 'weak')
 
-function nowWords(now: NowState | undefined): string {
+function nowWords(now: NowState | undefined, myCall: string): string {
   if (!now) return ''
-  if (now.kind === 'finished') return t('guided.now.finished', { call: now.with })
+  if (now.kind === 'finished') return myCall && sameCall(now.with, myCall) ? t('guided.now.finishedYou') : t('guided.now.finished', { call: now.with })
   if (now.kind === 'other') return t('guided.now.other')
   return now.dir ? t('guided.now.cqDir', { dir: now.dir }) : t('guided.now.cq')
 }
@@ -270,21 +277,21 @@ function sentenceWords(key: StepSentence, v: { call: string; report: string; ban
   }
 }
 
-/** A step box's name, long or short (a phone-sized frame). */
-function stepWords(name: StepName, short: boolean): string {
+/** A step's name. */
+function stepWords(name: StepName): string {
   switch (name) {
     case 'calling':
-      return short ? t('guided.step.short.calling') : t('guided.step.calling')
+      return t('guided.step.calling')
     case 'answering':
-      return short ? t('guided.step.short.answering') : t('guided.step.answering')
+      return t('guided.step.answering')
     case 'reportIn':
-      return short ? t('guided.step.short.reportIn') : t('guided.step.reportIn')
+      return t('guided.step.reportIn')
     case 'reportSent':
-      return short ? t('guided.step.short.reportSent') : t('guided.step.reportSent')
+      return t('guided.step.reportSent')
     case 'rr73':
-      return short ? t('guided.step.short.rr73') : t('guided.step.rr73')
+      return t('guided.step.rr73')
     case 'logged':
-      return short ? t('guided.step.short.logged') : t('guided.step.logged')
+      return t('guided.step.logged')
   }
 }
 
@@ -303,6 +310,7 @@ function StationList({ kind }: { kind: 'workable' | 'watching' }) {
   const rows = held.rows
   const live = (row: GuidedRow | undefined) => (row && !held.leaving.has(row.call) ? row : undefined)
   const guard = useShiftGuard()
+  const myCall = useFtDecodes()?.myCall ?? ''
   const select = (call: string) => {
     selectStation(call)
     frame.onSelectStation?.(call)
@@ -350,7 +358,7 @@ function StationList({ kind }: { kind: 'workable' | 'watching' }) {
             const row = firstClick.double(key ?? '')
             if (!row) return
             e.stopPropagation()
-            workRow(frame, row)
+            if (guard.allowDouble(row.call)) workRow(frame, row)
           }}
         >
           {rows.map((row, i) => {
@@ -368,13 +376,17 @@ function StationList({ kind }: { kind: 'workable' | 'watching' }) {
                 tabIndex={rp.tabIndex}
                 ref={rp.ref as (el: HTMLDivElement | null) => void}
                 onFocus={rp.onFocus}
+                onMouseDown={(e) => {
+                  // A gesture's first press on the row itself (not its Call, which is guarded on its own).
+                  if (e.detail <= 1 && !(e.target as Element).closest('button')) guard.onFirstPress(row.call)
+                }}
                 onClick={(e) => {
                   if (!firstClick.click(row.call, e.detail)) return
                   roving.setActive(i)
                   select(row.call)
                 }}
                 title={t('guided.row.title', { call: row.call })}
-                aria-label={t('guided.row.aria', { call: row.call, meta: (workable ? [row.country, snrText(row.snr), nowWords(row.now)] : [whyWords(row.why)]).filter(Boolean).join(' · ') })}
+                aria-label={t('guided.row.aria', { call: row.call, meta: (workable ? [row.country, snrText(row.snr), nowWords(row.now, myCall)] : [whyWords(row.why)]).filter(Boolean).join(' · ') })}
               >
                 {workable && (
                   <span className={`gd-mark${row.heardYou ? ' on' : ''}`} title={row.heardYou ? t('guided.heardYou.title') : undefined} aria-label={row.heardYou ? t('guided.heardYou.title') : undefined} />
@@ -390,8 +402,8 @@ function StationList({ kind }: { kind: 'workable' | 'watching' }) {
                   )}
                 </span>
                 {workable && <span className={`gd-db mono snr-${snrClass(row.snr)}`}>{snrText(row.snr)}</span>}
-                <span className="gd-now" title={workable ? nowWords(row.now) : whyWords(row.why)}>
-                  {workable ? nowWords(row.now) : whyWords(row.why)}
+                <span className="gd-now" title={workable ? nowWords(row.now, myCall) : whyWords(row.why)}>
+                  {workable ? nowWords(row.now, myCall) : whyWords(row.why)}
                 </span>
                 {workable && (
                   <button
@@ -472,6 +484,51 @@ export function GuidedContactWidget(_: CockpitWidgetProps) {
             : null
   const line = noticeText ?? sentence
   const meta = [partner?.country, qso?.dxgrid ?? partner?.grid].filter(Boolean).join(' · ')
+  const stepState = (n: number) => (n < card.step ? 'done' : n === card.step ? 'now' : 'todo')
+  const actions = (
+    <div className="gd-actions">
+      {frame.onResend && (
+        <button type="button" className={`gd-act${qso?.stalled ? ' gd-lit' : ''}`} onClick={frame.onResend} title={t('guided.sendAgain.title')}>
+          {t('guided.sendAgain.label')}
+        </button>
+      )}
+      {frame.onClearContact && (
+        <button type="button" className="gd-act" onClick={frame.onClearContact} title={t('guided.endContact.title', { call: card.call })}>
+          {t('guided.endContact.label')}
+        </button>
+      )}
+    </div>
+  )
+  if (narrow) {
+    // A PHONE-SIZED FRAME: TWO LINES, so Workable keeps about four rows under a live contact. The call, the five steps
+    // as dots (each named in its tooltip and to a screen reader), Send again, End contact and ✕; under them the one
+    // sentence. Who they are, their report and the count are the tooltips; one height through every step, as above.
+    const sent = t('guided.contact.sent', { count: card.count })
+    return (
+      <div className={`${cls} gd-contact-compact`} data-state="contact" data-step={card.step}>
+        <div className="gd-compact-line">
+          <span className="gd-dx mono" title={[meta, t('guided.contact.theyGave', { report })].filter(Boolean).join(' · ')}>
+            {card.call}
+          </span>
+          <ol className="gd-dots" aria-label={t('guided.steps.aria')}>
+            {names.map((name, i) => {
+              const state = stepState(i + 1)
+              return (
+                <li key={i} className="gd-dot" data-step-state={state} aria-current={state === 'now' ? 'step' : undefined} title={stepWords(name)}>
+                  <span className="sr-only">{stepWords(name)}</span>
+                </li>
+              )
+            })}
+          </ol>
+          {actions}
+          {close}
+        </div>
+        <p className={`gd-sentence${noticeText ? ' gd-notice' : ''}`} title={`${line} ${sent}`}>
+          {line}
+        </p>
+      </div>
+    )
+  }
   return (
     <div className={cls} data-state="contact" data-step={card.step}>
       <div className="gd-contact-head">
@@ -488,12 +545,11 @@ export function GuidedContactWidget(_: CockpitWidgetProps) {
           <ol className="gd-steps" aria-label={t('guided.steps.aria')}>
             {names.map((name, i) => {
               const n = i + 1
-              const state = n < card.step ? 'done' : n === card.step ? 'now' : 'todo'
+              const state = stepState(n)
               return (
                 <li key={n} className="gd-step" data-step-state={state} aria-current={state === 'now' ? 'step' : undefined}>
                   <span className="gd-step-no" aria-hidden="true">{state === 'done' ? '✓' : n}</span>
-                  <span className="gd-step-long">{stepWords(name, false)}</span>
-                  <span className="gd-step-short" aria-hidden="true">{stepWords(name, true)}</span>
+                  <span className="gd-step-long">{stepWords(name)}</span>
                 </li>
               )
             })}
@@ -503,18 +559,7 @@ export function GuidedContactWidget(_: CockpitWidgetProps) {
           </p>
           <p className="gd-count">{t('guided.contact.sent', { count: card.count })}</p>
         </div>
-        <div className="gd-actions">
-          {frame.onResend && (
-            <button type="button" className={`gd-act${qso?.stalled ? ' gd-lit' : ''}`} onClick={frame.onResend} title={t('guided.sendAgain.title')}>
-              {t('guided.sendAgain.label')}
-            </button>
-          )}
-          {frame.onClearContact && (
-            <button type="button" className="gd-act" onClick={frame.onClearContact} title={t('guided.endContact.title', { call: card.call })}>
-              {t('guided.endContact.label')}
-            </button>
-          )}
-        </div>
+        {actions}
       </div>
     </div>
   )
