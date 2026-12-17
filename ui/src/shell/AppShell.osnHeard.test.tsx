@@ -114,7 +114,7 @@ describe('the page', () => {
 
   it('says every sentence of its text, in its order, with the full account linked, and nothing else', () => {
     render(shell())
-    const k = (key: string) => (EN as Record<string, string>)[key]
+    const k = (key: string) => (EN as Record<string, unknown>)[key] as string
     expect(page()?.textContent).toBe(
       ['title', 'what', 'heading', 'sends', 'periods', 'kept', 'only', 'contest'].map((x) => k(`osn.step.heard.${x}`)).join('') +
         k('osn.consent.full') + ' openspotting.org/your-data' + k('osn.consent.removal') +

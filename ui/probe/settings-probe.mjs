@@ -257,12 +257,15 @@ try {
       await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'app')}].click(); 1`)
       const m = await app.settle(p, CONSENT, 40, 300)
       if (!m) { never(`${where}: the Open Spotting Network section never drew`); await p.close(); continue }
-      // Take part, Show scores and Share what my radio decodes; the notices' switch too while the figures are in use.
-      if (m.switches.length !== (osn ? 4 : 3)) red(`${where}: ${m.switches.length} switches in the section`)
+      // Take part and Show scores; in use, Share what my radio decodes (drawn while taking part) and the notices' switch too.
+      if (m.switches.length !== (osn ? 4 : 2)) red(`${where}: ${m.switches.length} switches in the section`)
       // SETTINGS_SHOTS=<dir> keeps pictures of the section at the floor in English, in use, for the operator to read.
       if (process.env.SETTINGS_SHOTS && size === FLOOR && locale === 'en' && osn) {
-        for (const [at, el] of [['top', '#settings-open-spotting-network'], ['switches', '#settings-open-spotting-network .osn-choice [role=switch]'], ['counts', '#settings-open-spotting-network .osn-heard-sent']]) {
-          await p.evaluate(`(() => { document.querySelector(${JSON.stringify(el)})?.scrollIntoView({ block: 'start' }); return 1 })()`)
+        const HEARD_POINT = `[...document.querySelectorAll('#settings-open-spotting-network .osn-consent li')].find((li) => li.textContent.startsWith('“Share what my radio decodes”'))`
+        const SWITCH = `[...document.querySelectorAll('#settings-open-spotting-network [role=switch]')].find((s) => s.closest('label')?.textContent.trim() === 'Share what my radio decodes')`
+        const COUNTS = `document.querySelector('#settings-open-spotting-network .osn-heard-sent')?.closest('.settings-field')`
+        for (const [at, el] of [['point', HEARD_POINT], ['switches', SWITCH], ['counts', COUNTS]]) {
+          await p.evaluate(`(() => { (${el})?.scrollIntoView({ block: 'center' }); return 1 })()`)
           await sleep(400)
           const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
           await writeFile(join(process.env.SETTINGS_SHOTS, `settings-osn-en-${size.w}x${size.h}-${at}.png`), Buffer.from(data, 'base64'))

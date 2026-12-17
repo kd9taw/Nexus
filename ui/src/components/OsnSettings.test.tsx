@@ -177,10 +177,11 @@ describe('Settings ▸ Open Spotting Network', () => {
     const YES = { takePart: true, showScores: true, consented: true, figures: true }
     const heard = () => sw(EN['osn.settings.heard.label'])
 
-    it('its switch needs "Share how my calls end": off and not pressable without it, and says why', async () => {
+    it('its switch needs "Share how my calls end": without it there is no switch, only a line that says so', async () => {
       await mount({ ...YES, takePart: false, sendHeard: true })
-      expect([heard().getAttribute('aria-checked'), (heard() as HTMLButtonElement).disabled]).toEqual(['false', true])
+      expect(screen.queryByRole('switch', { name: EN['osn.settings.heard.label'] })).toBeNull()
       expect(screen.getByText(`${EN['osn.settings.heard.short']} ${EN['osn.settings.heard.needsTakePart']}`)).toBeTruthy()
+      expect(screen.getByText(EN['osn.settings.heard.label'])).toBeTruthy()
       cleanup()
       const { onChange } = await mount(YES)
       expect([heard().getAttribute('aria-checked'), (heard() as HTMLButtonElement).disabled]).toEqual(['false', false])
@@ -329,7 +330,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     it('without the network’s consent no switch reads on, nothing is in use, and a click starts that switch alone', async () => {
       for (const key of ['takePart', 'showScores'] as const) {
         const { onChange } = await mount({ takePart: true, showScores: true, consented: false, figures: true })
-        expect(screen.getAllByRole('switch').map((s) => s.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false'])
+        expect(screen.getAllByRole('switch').map((s) => s.getAttribute('aria-checked'))).toEqual(['false', 'false'])
         expect(screen.getByText(EN['osn.settings.figures.needsSwitch'])).toBeTruthy()
         expect([screen.queryByText(EN['osn.settings.figures.on']), use(), notices()]).toEqual([null, null, null])
         fireEvent.click(sw(EN[`osn.settings.${key}.label`]))

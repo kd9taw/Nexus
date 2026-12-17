@@ -27,7 +27,7 @@
 //     switches alone, and both switches off ends it. A switch tried and turned off again before Save leaves
 //     the network's table as it is saved, the consent included.
 //   · "SHARE WHAT MY RADIO DECODES" IS A THIRD SWITCH, under "Share how my calls end", which it needs: without
-//     it the switch is drawn off and cannot be pressed, and says why. What it sends is one of the consent
+//     it no switch is drawn, only a line under its name saying so (as the band figures' line does). What it sends is one of the consent
 //     points above it. A switch turned on where BOTH were off as SAVED (a fresh start) sets it to follow
 //     "Share how my calls end" (an operator ruling: on where outcomes are on); otherwise it is the
 //     operator's own, and both switches off ends it, as the band figures' yes. Its batches are too many
@@ -149,12 +149,12 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
       sendHeard: saved?.sendHeard ? false : saved?.sendHeard,
     }
   }
-  const toggle = (on: boolean, next: OsnSwitches, label: string, hint: string, off = false) => (
+  const toggle = (on: boolean, next: OsnSwitches, label: string, hint: string) => (
     <div className="settings-field">
       <label className="settings-toggle">
         <span className="settings-label">{label}</span>
         <button
-          disabled={locked || off}
+          disabled={locked}
           data-setting="osn"
           type="button"
           role="switch"
@@ -170,6 +170,8 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
     </div>
   )
   const outbox = view ? maskHidden(view.outbox) : null
+  const sent = heardCount(view?.heardSent)
+  const waiting = heardCount(view?.heardWaiting)
   return (
     <div className="settings-grid osn-settings">
       <p className="settings-hint">{t('osn.intro')}</p>
@@ -177,12 +179,13 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
         <OsnConsentPoints on="settings" />
         {toggle(osn.takePart, flip('takePart'), t('osn.settings.takePart.label'), t('osn.settings.takePart.short'))}
         {toggle(osn.showScores, flip('showScores'), t('osn.settings.showScores.label'), t('osn.settings.showScores.short'))}
-        {toggle(
-          heardOn,
-          { ...osn, sendHeard: !heardOn },
-          t('osn.settings.heard.label'),
-          osn.takePart ? t('osn.settings.heard.short') : `${t('osn.settings.heard.short')} ${t('osn.settings.heard.needsTakePart')}`,
-          !osn.takePart,
+        {osn.takePart ? (
+          toggle(heardOn, { ...osn, sendHeard: !heardOn }, t('osn.settings.heard.label'), t('osn.settings.heard.short'))
+        ) : (
+          <div className="settings-field osn-heard-needs">
+            <span className="settings-label">{t('osn.settings.heard.label')}</span>
+            <span className="settings-hint">{`${t('osn.settings.heard.short')} ${t('osn.settings.heard.needsTakePart')}`}</span>
+          </div>
         )}
         <div className="settings-field">
           <span className="settings-hint">
@@ -270,8 +273,8 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
       {/* WHAT THE RADIO DECODES: counted, not shown (a batch a minute is too many lines to read). */}
       <div className="settings-field">
         <span className="settings-label">{t('osn.settings.heard.counts.label')}</span>
-        <span className="settings-hint osn-heard-sent">{t('osn.settings.heard.sent', heardCount(view?.heardSent))}</span>
-        <span className="settings-hint osn-heard-waiting">{t('osn.settings.heard.waiting', heardCount(view?.heardWaiting))}</span>
+        <span className="settings-hint osn-heard-sent">{t('osn.settings.heard.sent', { periods: sent.periods, messages: sent.messages })}</span>
+        <span className="settings-hint osn-heard-waiting">{t('osn.settings.heard.waiting', { periods: waiting.periods, messages: waiting.messages })}</span>
         <div>
           <button type="button" className="settings-test-btn" onClick={removeHeard} disabled={!view || !(view.heardWaiting?.periods ?? 0)}>
             {t('osn.settings.heard.delete')}
