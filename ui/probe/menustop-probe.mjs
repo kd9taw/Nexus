@@ -67,6 +67,13 @@
 // THE CONTROL: that menu planted over part of Stop TX AND marked `data-over-stops` must come out red by the same
 // verdict, or the exemption could swallow another menu.
 //
+// MENUS OPENED FROM A ROW OR A CHIP (a station's right-click menu, a band button's Hide menu) open from a button the row
+// draws only while the menu is open, and the fit measures that button: one of no width was skipped, and the menu stood
+// over Stop TX. So, at 1366×768, 1920×1080 and 2560×1440, FT's Band Activity row and Phone's first band button are each
+// stood just above Stop TX and right-clicked for real, and:
+//   9. checks 4 and 6 hold for the menu that opens: Stop TX clear by the 90 % rule, and no item of it under a stop
+//      control. (Checks 5 and 6's controls are what show those two can fail.)
+//
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 a page never drew Stop TX
 import { createServer } from 'vite'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -526,6 +533,76 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
   }
 }
 
+/** CHECK 9: THE MENUS THAT OPEN FROM A ROW OR A CHIP (a call row's right-click menu, a band chip's Hide menu). Their
+ *  button is a span the row draws only while its menu is open, and the fit measures that button: one of no width is
+ *  skipped, and the menu is left where Radix put it. So the row or the chip is stood just above Stop TX, at its left
+ *  (planted: a row the list scrolled there, a chip whose bar wrapped there), the menu is opened by a REAL right-click
+ *  on it, and checks 4 and 6 are held: Stop TX clear by the 90 % rule, and no item of the menu under a stop control.
+ *  `kind` is 'row' (Band Activity's, with heard decodes pushed in) or 'chip' (the first band chip on screen). */
+const ANCHORED = {
+  row: { screen: 'operate', host: `.operate-decodes .decode-row[aria-haspopup="menu"]`, cell: '.decode-msg', menu: '[role="menu"].call-row-menu' },
+  chip: { screen: 'phone', host: `.rw-band, button.band-chip-counted`, cell: null, menu: '[role="menu"].band-hide-menu' },
+}
+const ANCHOR_SIZES = [FLOOR, FHD, QHD]
+const HEARD = ['W1AW', 'TN8GD', 'KC4WQ', 'NM3B', 'K0PT', 'KB2DJJ'].map((from, i) => ({ from, snr: 10 - i, dtSec: 0.1, freqHz: 300 + i * 60,
+  message: `CQ ${from} EM28`, isCq: true, directedToMe: false, worked: false, country: 'United States', tier: 'FT8', rv: 0 }))
+async function anchored(win, kind) {
+  const { screen, host, cell, menu } = ANCHORED[kind]
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  const until = async (expression, tries = 80) => {
+    for (let i = 0; i < tries; i++) {
+      await sleep(200)
+      const v = await evaluate(expression).catch(() => null)
+      if (v) return v
+    }
+    return null
+  }
+  try {
+    await call('Emulation.setDeviceMetricsOverride', metrics(win))
+    await call('Page.navigate', { url: `${origin}/probe-blank` })
+    await sleep(300)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus.shell.osnSeen', '1'); localStorage.setItem('nexus.shell.lookSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); 1`)
+    await call('Page.navigate', { url: `${origin}/#${screen}` })
+    if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
+    await sleep(800)
+    if (kind === 'row') await evaluate(`window.__push({ recentDecodes: ${JSON.stringify(HEARD)} })`)
+    const pick = `[...document.querySelectorAll(${JSON.stringify(host)})].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null)`
+    if (!(await until(`!!${pick}`, 20))) return { error: `no ${kind} on ${screen} (${host})` }
+    // Stood just above Stop TX, on top of what is there, with the cell the menu opens from (a row's message, where its
+    // menu's button is drawn; a chip's own box) at Stop TX's left: where its menu, opened below it, meets Stop TX.
+    const at = await evaluate(`(() => {
+      const e = ${pick}
+      const b = [...document.querySelectorAll(${JSON.stringify(STOP)})].find((x) => x.getBoundingClientRect().width > 0 && x.closest('[hidden]') == null)
+      const q = b.getBoundingClientRect(), h = e.getBoundingClientRect()
+      const into = (${JSON.stringify(cell)} ? e.querySelector(${JSON.stringify(cell)}).getBoundingClientRect().left : h.left) - h.left
+      e.style.cssText += '; position: fixed !important; left: ' + (q.left - into) + 'px !important; top: ' + (q.top - h.height - 2) + 'px !important; width: ' + h.width + 'px !important; z-index: 2 !important; margin: 0 !important'
+      const r = e.getBoundingClientRect()
+      const x = r.left + Math.min(12, r.width / 2), y = r.top + r.height / 2
+      const t = document.elementFromPoint(x, y)
+      return { point: [x, y], onTop: t != null && (t === e || e.contains(t)), host: [r.left, r.top, r.width, r.height].map(Math.round), stop: [q.left, q.top, q.width, q.height].map(Math.round) }
+    })()`)
+    if (!at.onTop) return { error: `the ${kind} stood over Stop TX is not on top where it is right-clicked`, at }
+    const [x, y] = at.point
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', clickCount: 1 })
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', clickCount: 1 })
+    if (!(await until(`document.querySelector(${JSON.stringify(menu)}) != null`, 20))) return { error: `the ${kind}'s menu did not open on a right-click`, at }
+    await sleep(600)
+    const placed = await evaluate(`(() => { const m = document.querySelector(${JSON.stringify(menu)}); const q = m.getBoundingClientRect(); const id = m.getAttribute('aria-labelledby'); const t = id ? document.getElementById(id) : null; const k = t?.getBoundingClientRect()
+      return { menu: [q.left, q.top, q.width, q.height].map(Math.round), button: k ? [k.left, k.top, k.width, k.height].map(Math.round) : null, name: m.getAttribute('aria-label'), translate: m.parentElement?.style.translate || '' } })()`)
+    return { at, placed, stops: await evaluate(COVERAGE), under: await evaluate(UNDER) }
+  } finally {
+    await browser.call('Target.closeTarget', { targetId })
+  }
+}
+
 let code = 0
 let ran = 0
 try {
@@ -693,6 +770,26 @@ try {
     if (ov.error || !ov.over || ov.over.exempt || !ovRed.length || !ov.under?.length) {
       console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — a menu that keeps clear, marked as opening over the stops, planted over Stop TX, was not red by checks 6 and 8 (${ov.error ?? JSON.stringify({ over: ov.over, reds: ovRed, under: ov.under?.length })}); the exemption could swallow another menu`)
       code = code || 1
+    }
+  }
+  // Check 9: the menus that open from a row or a chip, with the row or the chip stood just above Stop TX.
+  let anchors = 0
+  for (const win of ANCHOR_SIZES) {
+    for (const kind of Object.keys(ANCHORED)) {
+      const r = await anchored(win, kind)
+      const tag = `${win.name} ${kind} menu`
+      console.log(`menustop-probe: ANCHORED ${tag}: ${JSON.stringify(r)}`)
+      if (r.error) {
+        console.error(`menustop-probe: RED at ${tag} — ${r.error}`)
+        code = code || 1
+        continue
+      }
+      anchors += 1
+      const bad = r.stops.filter((s) => !clear(s))
+      if (bad.length || r.under.length) {
+        console.error(`menustop-probe: RED at ${tag}, opened from a ${kind} just above Stop TX — ${[...bad.map((s) => `${s.stop} ${s.own} % its own, centre ${s.centre ? 'its own' : 'lost'}`), ...r.under.slice(0, 4).map((u) => `"${u.item}" ${JSON.stringify(u.box)} under ${u.stop} ${JSON.stringify(u.stopBox)}`)].join('; ')}`)
+        code = code || 1
+      }
     }
   }
   // Check 7: each exemption is exercised, or it is dead (a renamed trigger) and proves nothing.

@@ -138,15 +138,15 @@ function BandHideMenuCard({ band, shownHere, onClose }: { band: string; shownHer
   return (
     <span className="call-row-menu-anchor" onClick={stop} onDoubleClick={stop} onKeyDown={stop} onContextMenu={stop}>
       <MenuRoot open onOpenChange={(o) => !o && onClose()}>
+        {/* The menu is named by this button (Radix points the menu at it), and the fit that keeps the menu clear of the
+            stop controls finds the button the same way, so the button carries the menu's name. */}
         <RM.Trigger asChild>
-          <span aria-hidden="true" />
+          <span aria-hidden="true" aria-label={t('myBands.menu.aria', { band })} />
         </RM.Trigger>
         <RM.Portal>
           <MenuContent
             className="ui-menu box-menu band-hide-menu"
             aria-label={t('myBands.menu.aria', { band })}
-            // The anchor is an empty span; name the menu itself rather than point at it.
-            aria-labelledby={undefined}
             sideOffset={2}
             align="start"
             collisionPadding={8}
