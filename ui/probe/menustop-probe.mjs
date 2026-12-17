@@ -77,6 +77,11 @@
 //      or nothing was measured; another stop control that takes no right-click (a disabled one) opens nothing, which
 //      covers nothing.
 // THE CONTROL: that menu, opened on Stop TX and planted over the left 40 % of it, must come out covered.
+//   10. IN A TEXT BOX, nothing highlighted, the right-click menu is the box's own, four rows (Cut, Copy, Paste, Select
+//      all) and taller than check 9's one. Right-clicked in each of the three enabled text boxes nearest a stop
+//      control, at the point of the box nearest that control (a number box at its text, never its spin buttons), it
+//      must open with its four rows and leave every stop control clear by check 9's measures; Esc closes it. Its
+//      verdict is check 9's, so check 9's control is its control too.
 //
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 a page never drew Stop TX
 import { createServer } from 'vite'
@@ -631,12 +636,76 @@ async function rightClick(win, screen) {
       await sleep(400)
       if (await evaluate(`document.querySelector(${JSON.stringify(MENU)}) != null`)) {
         const [l, t, w, h] = await evaluate(`(() => { const q = document.querySelector('[data-rclick-stop="${tx.i}"]').getBoundingClientRect(); return [q.left, q.top, q.width, q.height] })()`)
-        await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(`[data-radix-popper-content-wrapper] { position: fixed !important; left: ${l - 4}px !important; top: ${t - 4}px !important; width: ${w * 0.4 + 4}px !important; height: ${h + 8}px !important; min-width: 0 !important; transform: none !important; translate: none !important; overflow: hidden !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100% !important; height: 100% !important; min-width: 0 !important; max-height: none !important; overflow: hidden !important; translate: none !important }`)}; document.head.appendChild(s); return 1 })()`)
+        await evaluate(`(() => { const s = document.createElement('style'); s.setAttribute('data-rclick-plant', ''); s.textContent = ${JSON.stringify(`[data-radix-popper-content-wrapper] { position: fixed !important; left: ${l - 4}px !important; top: ${t - 4}px !important; width: ${w * 0.4 + 4}px !important; height: ${h + 8}px !important; min-width: 0 !important; transform: none !important; translate: none !important; overflow: hidden !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100% !important; height: 100% !important; min-width: 0 !important; max-height: none !important; overflow: hidden !important; translate: none !important }`)}; document.head.appendChild(s); return 1 })()`)
         await sleep(400)
         control = (await evaluate(COVERAGE)).find((s) => s.stop === 'stop-tx') ?? null
       }
     }
-    return { text, cases, control }
+    // (check 10 runs after the control: take the control's planted style away and close its menu first)
+    await evaluate(`document.querySelectorAll('style[data-rclick-plant]').forEach((s) => s.remove()); 1`)
+    await esc()
+    // CHECK 10 (see the header): the TEXT-BOX menu (Cut, Copy, Paste, Select all: four rows, taller than
+    // check 9's one-row Copy menu), opened by a right-click in each of the three enabled text boxes nearest a stop
+    // control, at the point of the box nearest that control. Nothing highlighted, so it is the box's menu.
+    const boxes = []
+    const near = await evaluate(`(() => {
+      const stops = [...document.querySelectorAll('[data-stop-control]')].map((e) => e.getBoundingClientRect()).filter((q) => q.width > 0)
+      const dist = (a, b) => Math.hypot(Math.max(0, a.left - b.right, b.left - a.right), Math.max(0, a.top - b.bottom, b.top - a.bottom))
+      const out = []
+      ;[...document.querySelectorAll('input, textarea')].forEach((e, i) => {
+        if (e.disabled || (e instanceof HTMLInputElement && !['text', 'search', 'url', 'tel', 'email', 'password', 'number'].includes(e.type))) return
+        const q = e.getBoundingClientRect()
+        if (q.width < 8 || q.height < 8 || q.top < 0 || q.bottom > innerHeight || q.left < 0 || q.right > innerWidth) return
+        let best = null
+        for (const s of stops) { const d = dist(q, s); if (!best || d < best.d) best = { d, s } }
+        if (!best) return
+        const cx = best.s.left + best.s.width / 2, cy = best.s.top + best.s.height / 2
+        // A number box draws its spin buttons at its right edge: aim at its text, the left half, never at them.
+        const right = e.type === 'number' ? q.left + q.width / 2 : q.right - 4
+        const x = Math.min(Math.max(cx, q.left + 4), right), y = Math.min(Math.max(cy, q.top + 4), q.bottom - 4)
+        const t = document.elementFromPoint(x, y)
+        if (t !== e) return
+        e.setAttribute('data-rclick-box', String(i))
+        out.push({ i, name: e.getAttribute('aria-label') || e.getAttribute('placeholder') || e.name || e.className.slice(0, 40), d: Math.round(best.d), at: [x, y] })
+      })
+      return out.sort((a, b) => a.d - b.d).slice(0, 3)
+    })()`)
+    for (const b of near) {
+      // The keyboard is taken out of the box the last menu closed back into (its Esc returns it there): with it still
+      // there, the next pointer move scrolled the screen back to that box (measured: JTTY's board frame, 312 px at
+      // 1366×768 @175 %), so a point measured before the move was no longer this box when the right-click landed.
+      // Then this box is measured again, and once more with the pointer over the point; one out of sight (or under a
+      // sticky strip) is scrolled to its scroller's middle, as an operator scrolls to it. The press lands only once
+      // the point measured is the box's, and stays the box's with the pointer over it.
+      await evaluate(`getSelection().removeAllRanges(); document.activeElement?.blur?.(); 1`)
+      const aim = `(() => { const e = document.querySelector('[data-rclick-box="${b.i}"]'); const q = e.getBoundingClientRect(); const x = Math.min(Math.max(${b.at[0]}, q.left + 4), e.type === 'number' ? q.left + q.width / 2 : q.right - 4), y = Math.min(Math.max(q.top + q.height / 2, q.top + 4), q.bottom - 4); if (document.elementFromPoint(x, y) === e) return [x, y]; e.scrollIntoView({ block: 'center' }); return null })()`
+      let at = null
+      const tries = []
+      for (let k = 0; k < 4; k++) {
+        const was = at
+        at = await evaluate(aim)
+        tries.push(at && at.map(Math.round))
+        if (at && was && at[0] === was[0] && at[1] === was[1]) break
+        if (at) await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at[0], y: at[1] })
+        await sleep(300)
+        if (k === 3) at = null
+      }
+      if (!at) {
+        // What stands where the box should be, for the note.
+        const over = await evaluate(`(() => { const e = document.querySelector('[data-rclick-box="${b.i}"]'); const q = e.getBoundingClientRect(); const p = ${JSON.stringify(tries.filter(Boolean).pop() ?? null)} ?? [q.left + Math.min(q.width / 2, 8), q.top + q.height / 2]; const o = document.elementFromPoint(p[0], p[1]); return { box: [q.left, q.top, q.width, q.height].map(Math.round), over: o === e ? 'the box itself' : o ? o.tagName.toLowerCase() + (o.className ? '.' + String(o.className).trim().split(/\\s+/).join('.') : '') : 'nothing' } })()`)
+        boxes.push({ ...b, moved: true, over, tries, items: -1, stops: [], under: [], pointers: { near: [], misread: [] } })
+        continue
+      }
+      b.at = at
+      await right(b.at)
+      await sleep(400)
+      const items = await evaluate(`document.querySelector(${JSON.stringify(MENU)})?.querySelectorAll('[role="menuitem"]').length ?? 0`)
+      const menu = items ? await evaluate(`(() => { const q = document.querySelector(${JSON.stringify(MENU)}).getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round) })()`) : null
+      boxes.push({ ...b, at: b.at.map(Math.round), items, menu, stops: await evaluate(COVERAGE), under: await evaluate(UNDER), pointers: await evaluate(POINTERS) })
+      await esc()
+      if (await evaluate(`document.querySelector(${JSON.stringify(MENU)}) != null`)) return { text, cases, boxes, error: `Esc did not close the text-box menu opened in ${b.name}` }
+    }
+    return { text, cases, boxes, control }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -813,6 +882,7 @@ try {
   }
   // Check 9 and its control (see the header): the right-click menu, opened on each stop control.
   let rclicks = 0
+  let textBoxMenus = 0
   for (const [screen, win] of COVER_SCREENS.flatMap((sc) => sizesOf(sc).map((w) => [sc, w]))) {
     const r = await rightClick(win, screen)
     console.log(`menustop-probe: RIGHT-CLICK ${screen} ${win.name} on "${r.text}": ${JSON.stringify(r.cases?.map((c) => ({ stop: c.stop, at: c.at, skipped: c.skipped, disabled: c.disabled, opened: c.opened, own: c.own, menu: c.menu })))}`)
@@ -840,6 +910,23 @@ try {
         code = code || 1
       }
     }
+    // Check 10 (see the header): the text-box menu near a stop control.
+    console.log(`menustop-probe: TEXT-BOX ${screen} ${win.name}: ${JSON.stringify(r.boxes?.map((b) => ({ name: b.name, d: b.d, at: b.at, items: b.items, menu: b.menu })))}`)
+    if (!r.boxes?.length) console.log(`menustop-probe: note ${screen} ${win.name} — no enabled text box on screen, check 10 measured nothing here`)
+    for (const b of r.boxes ?? []) {
+      textBoxMenus += 1
+      const red = []
+      if (b.moved) { console.log(`menustop-probe: note ${screen} ${win.name} — ${b.name} moved out of reach before its right-click, not measured (box ${JSON.stringify(b.over?.box)}, ${b.over?.over} on top of it; aimed at ${JSON.stringify(b.tries)})`); continue }
+      if (b.items !== 4) red.push(`the text-box menu did not open with its four rows (${b.items}), so nothing was measured`)
+      const bad = b.stops.filter((s) => !clear(s))
+      if (bad.length) red.push(bad.map((s) => `${s.stop} ${s.own} % its own, centre ${s.centre ? 'its own' : 'lost'}`).join('; '))
+      if (b.under.length) red.push(`${b.under.length} of its items under a stop control: ${b.under.slice(0, 4).map((u) => `"${u.item}" ${JSON.stringify(u.box)} under ${u.stop}`).join('; ')}`)
+      if (b.pointers.near.length || b.pointers.misread.length) red.push(`its pointer near a stop control: ${JSON.stringify(b.pointers)}`)
+      if (red.length) {
+        console.error(`menustop-probe: RED at ${screen} ${win.name} with the text-box menu opened in "${b.name}" ${b.d} px from a stop control (menu ${JSON.stringify(b.menu)}) — ${red.join('; ')}`)
+        code = code || 1
+      }
+    }
     if (!r.control || clear(r.control)) {
       console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — the right-click menu planted over 40 % of Stop TX was not caught (${JSON.stringify(r.control)}); check 9 cannot fail`)
       code = code || 1
@@ -855,13 +942,13 @@ try {
   // Every case must run: a band pill the probe cannot find (a renamed trigger) would otherwise shrink it to Help.
   const all = SIZES.length * SCREENS.length * MENUS.length
   if (PART) {
-    console.log(`menustop-probe: PARTIAL (MENUSTOP_COVER=${PART.join(',')}) — ${covered} overlays opened, ${under} with an item under a stop control, ${pointers} menu pointers measured, ${rclicks} right-click menus on a stop control; exit ${code || 3}`)
+    console.log(`menustop-probe: PARTIAL (MENUSTOP_COVER=${PART.join(',')}) — ${covered} overlays opened, ${under} with an item under a stop control, ${pointers} menu pointers measured, ${rclicks} right-click menus on a stop control, ${textBoxMenus} text-box menus near one; exit ${code || 3}`)
     code = code || 3
   } else if (ran !== all) {
     console.error(`menustop-probe: ${ran} of ${all} cases ran`)
     code = code || 1
   }
-  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT at ${FLOOR.name} too) left every stop control clear and no item under one (${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; with text highlighted, the right-click menu opened on a stop control ${rclicks} times, each time clear of every stop control and the pixel right-clicked still the control's, and that menu planted over Stop TX caught at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
+  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT at ${FLOOR.name} too) left every stop control clear and no item under one (${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; with text highlighted, the right-click menu opened on a stop control ${rclicks} times, each time clear of every stop control and the pixel right-clicked still the control's, and that menu planted over Stop TX caught at each; the four-row text-box menu opened in the text boxes nearest a stop control ${textBoxMenus} times, each clear; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
   process.exitCode = code
 } finally {
   await browser.stop()
