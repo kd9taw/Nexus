@@ -367,13 +367,16 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
     for (const s of spots) set.add(s.submode ?? s.mode)
     // So does a hidden mode, for the same reason, whether or not the feed holds it right now.
     for (const m of hiddenModes) set.add(m)
+    // And an allowed mode on a pane that names its modes: its lit chip is what explains a board
+    // with none of it yet (#686: the Phone pane lost its Phone chip after a restart).
+    if (allowModes) for (const m of shownModes) set.add(m)
     const order = ['CW', 'Phone', 'FT8', 'FT4', 'RTTY', 'PSK', 'Digital']
     const rank = (m: string) => {
       const i = order.indexOf(m)
       return i < 0 ? order.length : i
     }
     return [...set].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-  }, [spots, hiddenModes])
+  }, [spots, hiddenModes, allowModes, shownModes])
   // US states present (resolved for stations heard before with a grid).
   const availableStates = useMemo(() => presentStates(spots), [spots])
 

@@ -213,4 +213,19 @@ describe('a pane of the board keeps its filters for the run, as before', () => {
     expect(isLit(after, '40m'), 'gone at exit').toBe(false)
     expect(calls(after)).toEqual(['K3SSB'])
   })
+
+  // #686: after a restart the Phone pane's mode row showed CW, FT8, FT4 and Digital but no Phone
+  // until a phone spot arrived, though the pane still showed only Phone. An allowed mode always
+  // has its chip, lit, whatever the feed holds right now.
+  it.each([
+    ['Phone', 'phone', ['Phone']],
+    ['CW', 'cw', ['CW']],
+  ])('the %s pane with none of its mode in the feed still shows that chip, lit', (mode, scope, modes) => {
+    const feed = SPOTS.filter((s) => s.mode !== mode)
+    const root = board(feed, { scope, modes, band: '20m' })
+    if (!root.querySelector('.np-filters')) openDrawer(root)
+    expect(chip(root, mode), `the ${mode} chip is on screen`).toBeDefined()
+    expect(isLit(root, mode)).toBe(true)
+    expect(calls(root)).toEqual([])
+  })
 })
