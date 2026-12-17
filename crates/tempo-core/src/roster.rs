@@ -23,9 +23,9 @@ pub enum MsgKind {
     /// A signal report, with or without the R (Tx2, Tx3), or a Field Day exchange, which
     /// stands in the report's place.
     Report,
-    /// `RRR` or `RR73`.
+    /// `RRR`: the report is rogered and a 73 is still to come, so the contact is not over.
     Roger,
-    /// `73`.
+    /// `RR73` or `73`: the frames that END a contact, exactly as `Msg::is_signoff` counts them.
     Signoff,
     /// Free text, or anything the parser could not place; also a WSPR/FST4W beacon, which
     /// answers no one and cannot be answered as a CQ.
@@ -39,8 +39,8 @@ impl MsgKind {
             Msg::Cq { .. } => Self::Cq,
             Msg::Grid { .. } => Self::Call,
             Msg::Report { .. } | Msg::RReport { .. } | Msg::FieldDay { .. } => Self::Report,
-            Msg::Rrr { .. } | Msg::Rr73 { .. } => Self::Roger,
-            Msg::Bye73 { .. } => Self::Signoff,
+            Msg::Rrr { .. } => Self::Roger,
+            Msg::Rr73 { .. } | Msg::Bye73 { .. } => Self::Signoff,
             Msg::Other(_) => Self::Other,
         }
     }
@@ -86,6 +86,12 @@ pub struct HeardStation {
     /// and `cq_dir`. Free-text attribution ([`mark_heard`](Roster::mark_heard)) is a frame
     /// too, and reads [`MsgKind::Other`], so a station known only that way no longer looks
     /// like a CQ. `None` only before any frame has been classified.
+    ///
+    /// Strictly it is the last frame the roster could PLACE: a frame with no sender is skipped
+    /// whole, as it is for `calling`. Contest exchanges other than Field Day (RTTY Roundup
+    /// `W9XYZ K2DEF 579 WI`, EU VHF `W9XYZ K2DEF 570123 IO91`, NA VHF `W9XYZ K2DEF R FN31`)
+    /// parse as free text with no sender, so they leave this field at its older value — a
+    /// station that sent `CQ TEST` keeps reading `cq` through those exchanges until its RR73.
     pub last_kind: Option<MsgKind>,
 }
 
@@ -412,14 +418,82 @@ mod tests {
     }
 
     #[test]
-    fn rrr_and_rr73_read_roger() {
+    fn rrr_reads_roger() {
         assert_eq!(kind_of("W9XYZ K2DEF RRR", "K2DEF"), Some(MsgKind::Roger));
-        assert_eq!(kind_of("W9XYZ K2DEF RR73", "K2DEF"), Some(MsgKind::Roger));
     }
 
     #[test]
-    fn a_73_reads_signoff() {
+    fn rr73_and_73_read_signoff() {
+        assert_eq!(kind_of("W9XYZ K2DEF RR73", "K2DEF"), Some(MsgKind::Signoff));
         assert_eq!(kind_of("W9XYZ K2DEF 73", "K2DEF"), Some(MsgKind::Signoff));
+    }
+
+    /// `signoff` must mean exactly what the parser's `is_signoff` means (RR73 and 73 end a
+    /// QSO, RRR does not), or the roster and Band Activity would disagree about who has
+    /// finished. The corpus covers every `Msg` variant: the exhaustive match below stops
+    /// compiling when a variant is added, and the final assert fails if one has no example.
+    #[test]
+    fn signoff_agrees_with_the_parsers_is_signoff() {
+        let corpus = [
+            "CQ K2DEF FN31",
+            "CQ DX K2DEF FN31",
+            "CQ TEST K2DEF FN31",
+            "W9XYZ K2DEF FN31",
+            "W9XYZ K2DEF -07",
+            "W9XYZ K2DEF R-07",
+            "W9XYZ K2DEF RRR",
+            "W9XYZ K2DEF RR73",
+            "W9XYZ K2DEF 73",
+            "W9XYZ K2DEF 3A WI",
+            "W9XYZ K2DEF R 3A WI",
+            "W9XYZ K2DEF 579 WI",
+            "W9XYZ K2DEF 570123 IO91",
+            "W9XYZ K2DEF R FN31",
+            "HPE CUAGN 73",
+            "TNX FER QSO",
+        ];
+        let mut seen = [false; 9];
+        for text in corpus {
+            let m = Msg::parse(text);
+            seen[match m {
+                Msg::Cq { .. } => 0,
+                Msg::Grid { .. } => 1,
+                Msg::Report { .. } => 2,
+                Msg::RReport { .. } => 3,
+                Msg::Rr73 { .. } => 4,
+                Msg::Rrr { .. } => 5,
+                Msg::Bye73 { .. } => 6,
+                Msg::FieldDay { .. } => 7,
+                Msg::Other(_) => 8,
+            }] = true;
+            assert_eq!(
+                MsgKind::of(&m) == MsgKind::Signoff,
+                m.is_signoff(),
+                "{text:?} parsed as {m:?}"
+            );
+        }
+        assert!(
+            seen.iter().all(|&s| s),
+            "every Msg variant needs an example: {seen:?}"
+        );
+    }
+
+    /// The `last_kind` doc's honest limit: contest exchanges other than Field Day carry no
+    /// sender the roster can place, so they leave the older kind standing.
+    #[test]
+    fn a_non_field_day_contest_exchange_leaves_the_kind_alone() {
+        for exch in [
+            "W9XYZ K2DEF 579 WI",
+            "W9XYZ K2DEF 570123 IO91",
+            "W9XYZ K2DEF R FN31",
+        ] {
+            let mut r = Roster::new();
+            r.observe(&dec("CQ TEST K2DEF FN31", -12), 1);
+            r.observe(&dec(exch, -12), 2);
+            let s = r.get("K2DEF").unwrap();
+            assert_eq!(s.last_kind, Some(MsgKind::Cq), "{exch}");
+            assert_eq!(s.last_heard_slot, 1, "{exch}: the frame was skipped whole");
+        }
     }
 
     #[test]

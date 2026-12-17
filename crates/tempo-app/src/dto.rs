@@ -103,8 +103,10 @@ pub struct Station {
     #[serde(default)]
     pub cq_dir: Option<String>,
     /// The kind of this station's last frame: `cq`, `call` (a grid answer, Tx1), `report`
-    /// (with or without R), `roger` (RRR/RR73), `signoff` (73) or `other` (free text, a
-    /// beacon). `None` (null) when unknown. Read-only: it describes what was heard.
+    /// (with or without R), `roger` (RRR), `signoff` (RR73/73, the parser's `is_signoff`) or
+    /// `other` (free text, a beacon). `None` (null) when unknown. Read-only: it describes
+    /// what was heard. A contest exchange the parser files as free text (anything but Field
+    /// Day) is skipped by the roster, so it leaves this at its older value.
     #[serde(default)]
     pub last_kind: Option<tempo_core::roster::MsgKind>,
     /// Primary administrative subdivision — a US state or a Canadian province, as the ADIF
