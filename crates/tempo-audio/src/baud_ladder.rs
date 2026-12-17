@@ -188,6 +188,47 @@ pub struct RigCaps {
     /// natively but cannot report its VFO at all, the TS-570D the other way round. So this is
     /// genuinely a second capability and never a restatement of [`Self::split_detect`].
     pub vfo_read_native: bool,
+    /// The rig's IF SHIFT (Hamlib level `IF`, signed Hz), when the backend declares it can both
+    /// READ and SET it: `Get level: … IF(-1200..1200/20) …` and the same on `Set level:`. `None`
+    /// is "this radio offers no shift here", and the cockpit then draws no control and the loop
+    /// sends nothing. Range and step are the rig's own (see [`IfShiftCaps`]).
+    pub if_shift: Option<IfShiftCaps>,
+}
+
+/// What a rig declares about its IF shift, read off `\dump_caps` and never off a model list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IfShiftCaps {
+    pub min_hz: i32,
+    pub max_hz: i32,
+    /// One step of the − and + buttons. A typed shift is not rounded to it: the radio does that.
+    pub step_hz: u32,
+}
+
+/// The step a rig that declares its shift but no step gets (`IF(-2000..2000/0)`): ten hertz, the
+/// finest step any rig in Hamlib's list that does declare one uses for a ±1 kHz-class shift.
+const IF_SHIFT_DEFAULT_STEP_HZ: u32 = 10;
+
+/// `IF(-1200..1200/20)` out of one `Get level:`/`Set level:` line: (min, max, step). Matched on the
+/// WHOLE token, so `IF(` inside a longer name can never answer for it.
+fn level_gran(line: &str, name: &str) -> Option<(f64, f64, f64)> {
+    let tok = line
+        .split_whitespace()
+        .find_map(|t| t.strip_prefix(name)?.strip_prefix('('))?;
+    let (range, step) = tok.trim_end_matches(')').split_once('/')?;
+    let (lo, hi) = range.split_once("..")?;
+    Some((lo.parse().ok()?, hi.parse().ok()?, step.parse().ok()?))
+}
+
+/// `Max IF-SHIFT: -1.200kHz/+1.200kHz` → 1200.
+fn max_if_shift_hz(rest: &str) -> Option<i32> {
+    let hi = rest
+        .trim()
+        .split('/')
+        .nth(1)?
+        .trim()
+        .trim_start_matches('+');
+    let khz: f64 = hi.strip_suffix("kHz")?.parse().ok()?;
+    Some((khz * 1000.0).round() as i32)
 }
 
 impl RigCaps {
@@ -233,7 +274,19 @@ pub fn parse_caps(dump_caps: &str) -> RigCaps {
     let mut in_rx = false;
     // The three facts that together decide whether split may be READ (see `SplitDetect`).
     let (mut get_vfo, mut get_freq, mut targetable_freq) = (None::<char>, None::<char>, false);
+    // The IF shift: both lists must carry it, and the range is the level's own or, where that
+    // says nothing (`IF(0..0/0)`), the rig's `Max IF-SHIFT`.
+    let (mut if_get, mut if_set, mut if_max) = (None, None, None);
     for line in dump_caps.lines() {
+        if let Some(rest) = line.trim().strip_prefix("Max IF-SHIFT:") {
+            if_max = max_if_shift_hz(rest);
+        }
+        if let Some(rest) = line.trim().strip_prefix("Get level:") {
+            if_get = level_gran(rest, "IF");
+        }
+        if let Some(rest) = line.trim().strip_prefix("Set level:") {
+            if_set = level_gran(rest, "IF");
+        }
         let line = line.trim_end_matches('\r');
         let indented = line.starts_with([' ', '\t']);
         if !indented {
@@ -302,6 +355,23 @@ pub fn parse_caps(dump_caps: &str) -> RigCaps {
         (Some('Y'), Some('Y')) => SplitDetect::Emulated,
         _ => SplitDetect::Absent,
     };
+    if let (Some(_), Some((lo, hi, step))) = (if_get, if_set) {
+        let (lo, hi) = (lo.round() as i32, hi.round() as i32);
+        let range = if hi > lo {
+            Some((lo, hi))
+        } else {
+            if_max.filter(|m| *m > 0).map(|m| (-m, m))
+        };
+        caps.if_shift = range.map(|(min_hz, max_hz)| IfShiftCaps {
+            min_hz,
+            max_hz,
+            step_hz: if step >= 1.0 {
+                step.round() as u32
+            } else {
+                IF_SHIFT_DEFAULT_STEP_HZ
+            },
+        });
+    }
 
     caps
 }
@@ -331,11 +401,20 @@ pub fn render_caps(caps: &RigCaps) -> String {
         "Can get VFO: {}\n",
         if caps.vfo_read_native { 'Y' } else { 'N' }
     ));
+    let shift = caps
+        .if_shift
+        .map(|c| format!(" IF({}..{}/{})", c.min_hz, c.max_hz, c.step_hz))
+        .unwrap_or_default();
     if let Some(milli) = caps.rfpower_floor_milli {
         out.push_str(&format!(
-            "Get level: RFPOWER({:.6}..1.000000/0.010000)\n",
+            "Get level: RFPOWER({:.6}..1.000000/0.010000){shift}\n",
             f64::from(milli) / 1000.0
         ));
+    } else if !shift.is_empty() {
+        out.push_str(&format!("Get level:{shift}\n"));
+    }
+    if !shift.is_empty() {
+        out.push_str(&format!("Set level:{shift}\n"));
     }
     out
 }
@@ -1602,14 +1681,24 @@ mod tests {
         ] {
             for rfpower_floor_milli in [None, Some(0), Some(50)] {
                 for vfo_read_native in [false, true] {
-                    let caps = RigCaps {
-                        serial_rates: None,
-                        rx_coverage: vec![(30_000, 54_000_000), (135_000_000, 165_000_000)],
-                        split_detect,
-                        rfpower_floor_milli,
-                        vfo_read_native,
-                    };
-                    assert_eq!(parse_caps(&render_caps(&caps)), caps, "{caps:?}");
+                    for if_shift in [
+                        None,
+                        Some(IfShiftCaps {
+                            min_hz: -1200,
+                            max_hz: 1200,
+                            step_hz: 20,
+                        }),
+                    ] {
+                        let caps = RigCaps {
+                            serial_rates: None,
+                            rx_coverage: vec![(30_000, 54_000_000), (135_000_000, 165_000_000)],
+                            split_detect,
+                            rfpower_floor_milli,
+                            vfo_read_native,
+                            if_shift,
+                        };
+                        assert_eq!(parse_caps(&render_caps(&caps)), caps, "{caps:?}");
+                    }
                 }
             }
         }
@@ -3114,5 +3203,52 @@ mod tests {
         // A dump we could not read, and one from a Hamlib with no such line, claim nothing.
         assert!(!parse_caps("").vfo_read_native);
         assert!(!parse_caps("Can get Split VFO:\tY\n").vfo_read_native);
+    }
+
+    /// THE IF SHIFT is offered only where the backend declares it can read AND set it, with the
+    /// rig's own range and step — never a model list.
+    #[test]
+    fn the_if_shift_comes_from_the_rigs_own_get_and_set_lists() {
+        let ft710 = include_str!("../tests/fixtures/rigctld/caps_ft710.log");
+        let ts570d = include_str!("../tests/fixtures/rigctld/caps_ts570d.log");
+        let ft847 = include_str!("../tests/fixtures/rigctld/caps_ft847.log");
+        assert_eq!(
+            parse_caps(ft710).if_shift,
+            Some(IfShiftCaps {
+                min_hz: -1200,
+                max_hz: 1200,
+                step_hz: 20
+            })
+        );
+        // Neither of these declares an IF level: no shift, so no control.
+        assert_eq!(parse_caps(ts570d).if_shift, None);
+        assert_eq!(parse_caps(ft847).if_shift, None);
+        // Read only, or set only: not offered. A control that cannot show what the radio took,
+        // or cannot send, is not built.
+        let get_only = "Get level: IF(-1200..1200/20)\nSet level: NR(0..1/0.1)\n";
+        assert_eq!(parse_caps(get_only).if_shift, None);
+        let set_only = "Get level: NR(0..1/0.1)\nSet level: IF(-1200..1200/20)\n";
+        assert_eq!(parse_caps(set_only).if_shift, None);
+        // A longer name ending in IF is not the IF level.
+        let other = "Get level: NOTIF(-5..5/1)\nSet level: NOTIF(-5..5/1)\n";
+        assert_eq!(parse_caps(other).if_shift, None);
+        // A level with no range takes the rig's Max IF-SHIFT, and a missing step the default.
+        let no_range =
+            "Max IF-SHIFT: -2.0kHz/+2.0kHz\nGet level: IF(0..0/0)\nSet level: IF(0..0/0)\n";
+        assert_eq!(
+            parse_caps(no_range).if_shift,
+            Some(IfShiftCaps {
+                min_hz: -2000,
+                max_hz: 2000,
+                step_hz: IF_SHIFT_DEFAULT_STEP_HZ
+            })
+        );
+        // …and with neither, nothing: a range nobody declared is not guessed.
+        let nothing =
+            "Max IF-SHIFT: -0.0kHz/+0.0kHz\nGet level: IF(0..0/0)\nSet level: IF(0..0/0)\n";
+        assert_eq!(parse_caps(nothing).if_shift, None);
+        // An authored dump says the same thing back.
+        let caps = parse_caps(ft710);
+        assert_eq!(parse_caps(&render_caps(&caps)).if_shift, caps.if_shift);
     }
 }

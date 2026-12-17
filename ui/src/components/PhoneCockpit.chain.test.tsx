@@ -125,6 +125,8 @@ const FULL_RIG = {
   micGain: 0.5,
   nrLevel: 0.3,
   notchFreqHz: 1500,
+  ifShiftHz: 0,
+  ifShiftRange: { minHz: -1200, maxHz: 1200, stepHz: 20 },
   compLevel: 0.35,
   agc: 'fast',
   nb: false,
@@ -175,7 +177,7 @@ describe('one region per question', () => {
     // ATT and PRE joined on 2026-09-22 and they sit where the SIGNAL puts them — ahead of
     // RF gain, because the pad and the preamp act on the antenna before anything else in
     // this pane does, and an operator fighting a strong neighbour reaches for ATT first.
-    ).toEqual(['BW', 'ATT', 'PRE', 'RF', 'NB', 'NR', 'NRLVL', 'ANF', 'MN', 'NOTCHF', 'AGC', 'AF', 'SQL'])
+    ).toEqual(['BW', 'SHIFT', 'ATT', 'PRE', 'RF', 'NB', 'NR', 'NRLVL', 'ANF', 'MN', 'NOTCHF', 'AGC', 'AF', 'SQL'])
   })
 
   it('the TRANSMIT chain holds the controls that shape what goes out — MON included', () => {

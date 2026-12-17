@@ -118,6 +118,7 @@ import {
   setRfGain,
   setSquelch,
   setFilterWidth,
+  setIfShift,
   setRigFunc,
   setTxBw,
   setAgc,
@@ -196,6 +197,8 @@ const RF = 'RF'
 const SQL = 'SQL'
 const HZ = 'Hz'
 const BW = 'BW'
+/** The IF shift's plate: SHIFT on a Yaesu front panel, named IF here so it is never read as the repeater shift. */
+const SHIFT = 'IF SHIFT'
 /** The transmit monitor's own plate, as it is printed on a front panel. */
 const MON = 'MON'
 const DB = 'dB'
@@ -2114,6 +2117,22 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     onSnap,
     onError: () => pushToast(t('phone.filter.failed'), 'error'),
   })
+  // THE IF SHIFT (#674, #659). Range and step are the radio's own, from its capability list; a step or a typed number
+  // is held to that range here and again by the station, and the number drawn is the one the radio reports. Dead
+  // while the radio is in a DATA mode, where the station sends no shift: that filter is FT8's.
+  const shiftRange = snap.radio.ifShiftRange ?? null
+  const shiftHz = snap.radio.ifShiftHz ?? null
+  const shiftDead = dead('SHIFT') || shiftRange == null || bwInData
+  const sendShift = (hz: number) => {
+    if (shiftRange == null) return
+    void setIfShift(Math.min(shiftRange.maxHz, Math.max(shiftRange.minHz, Math.round(hz))))
+      .then((s) => s && onSnap?.(s))
+      .catch(() => pushToast(t('phone.shift.failed'), 'error'))
+  }
+  const stepShift = (dir: 1 | -1) => {
+    if (shiftRange != null) sendShift((shiftHz ?? 0) + dir * shiftRange.stepHz)
+  }
+  const shiftText = shiftDead || shiftHz == null ? '—' : `${shiftHz > 0 ? '+' : shiftHz < 0 ? '−' : ''}${Math.abs(shiftHz)} ${HZ}`
   /** One id per pane, so a row can point `aria-describedby` at the banner that explains it
    *  rather than repeating one sentence thirteen times. */
   const NOCAT = { rx: 'ph-nocat-rx', tx: 'ph-nocat-tx' } as const
@@ -2614,6 +2633,56 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   mark={commandedMode}
                   title={t('phone.unavail.notOnMode', { plate: BW, mode: commandedMode })}
                 />
+              )}
+            </div>
+            )}
+            {/* ── IF SHIFT: the passband moved without moving the dial (#674, #659). Drawn only for a
+                radio that declared one; − and + step by the radio's own step, and the number can be
+                typed, by the width's rules (Enter or Tab sends, nothing while typing). */}
+            {show('SHIFT') && (
+            <div className="ph-chain-item" data-chain="SHIFT">
+              <div className="ph-filter" title={t('phone.shift.title')}>
+                <span className="ph-filter-lbl">{SHIFT}</span>
+                <button disabled={shiftDead}
+                  aria-describedby={describedBy('rx')}
+                  type="button"
+                  className="ph-filter-step"
+                  aria-label={t('phone.shift.down.aria')}
+                  onClick={() => stepShift(-1)}
+                  title={bwInData ? t('phone.shift.data.title') : t('phone.shift.down.title', { step: shiftRange?.stepHz ?? 0 })}
+                >
+                  −
+                </button>
+                {/* The width's cell, so the box and the number's click target stand on this cell alone. */}
+                <span className="ph-filter-val mono">
+                  <HzEntry
+                    key={filterOf}
+                    hz={shiftHz}
+                    text={shiftText}
+                    minHz={shiftRange?.minHz ?? 0}
+                    maxHz={shiftRange?.maxHz ?? 0}
+                    signed
+                    onCommit={sendShift}
+                    disabled={shiftDead}
+                    label={t('phone.shift.aria')}
+                    openLabel={t('phone.shift.entry.open', { value: shiftText })}
+                    title={bwInData ? t('phone.shift.data.title') : t('phone.shift.entry.title')}
+                    describedBy={describedBy('rx')}
+                  />
+                </span>
+                <button disabled={shiftDead}
+                  aria-describedby={describedBy('rx')}
+                  type="button"
+                  className="ph-filter-step"
+                  aria-label={t('phone.shift.up.aria')}
+                  onClick={() => stepShift(1)}
+                  title={bwInData ? t('phone.shift.data.title') : t('phone.shift.up.title', { step: shiftRange?.stepHz ?? 0 })}
+                >
+                  +
+                </button>
+              </div>
+              {causeFor(control_('SHIFT'), chainState) === 'notOnMode' && (
+                <Unavailable mark={commandedMode} title={t('phone.unavail.notOnMode', { plate: SHIFT, mode: commandedMode })} />
               )}
             </div>
             )}
@@ -3694,7 +3763,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         <FilterShape
           mode={snap.radio.rigMode ?? snap.radio.sideband}
           widthHz={filterHz}
-          shiftHz={null}
+          shiftHz={snap.radio.ifShiftHz ?? null}
           notchHz={snap.radio.manualNotch ? (snap.radio.notchFreqHz ?? null) : null}
         />
         <div className="ph-chain" role="group" aria-label={t('phone.chain.receiver.aria')}>

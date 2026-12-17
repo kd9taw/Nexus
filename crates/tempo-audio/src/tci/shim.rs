@@ -227,6 +227,8 @@ pub fn authored_caps(rx_coverage: Vec<(u64, u64)>) -> RigCaps {
         split_detect: SplitDetect::Absent,
         rfpower_floor_milli: Some(0),
         vfo_read_native: true,
+        // No IF shift through this client yet: moving both filter edges would be one, not built.
+        if_shift: None,
     }
 }
 

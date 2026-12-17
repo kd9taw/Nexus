@@ -35301,6 +35301,15 @@ fn set_filter_width(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsh
     Ok(eng.snapshot())
 }
 
+/// Set the rig's IF shift in signed Hz, held to the range the radio declared; the radio loop
+/// applies it at its next mode read. On a radio that declared no shift nothing is queued.
+#[tauri::command(async)]
+fn set_if_shift(state: State<'_, SharedEngine>, hz: i32) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_if_shift(hz);
+    Ok(eng.snapshot())
+}
+
 /// Set the FT-710 scope POSITION — CENTER, CURSOR or FIX.
 ///
 /// The caller sends the position by name; the display family (3DSS / W-F EXPAND / W-F NORMAL) is
@@ -61914,6 +61923,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_rig_func,
         set_sideband_override,
         set_filter_width,
+        set_if_shift,
         set_scope_span,
         set_yaesu_scope_mode,
         set_scope_ref,

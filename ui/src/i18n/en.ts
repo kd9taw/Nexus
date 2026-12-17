@@ -13151,6 +13151,8 @@ export const EN = {
   'operate.strip.narrowFilter.label': 'filter {{hz}} Hz',
   'operate.strip.narrowFilter.title':
     "The radio's receive filter is {{hz}} Hz — far narrower than an FT8/FT4 window. Signals outside it are not reaching the decoder at all. Widen the filter at the radio (2.4-3 kHz is normal).",
+  'operate.strip.ifShift.label': 'IF shift {{hz}} Hz',
+  'operate.strip.ifShift.title': "The radio's IF shift is {{hz}} Hz, so FT8 may be hearing through a moved filter. Nexus never sets a shift in DATA, so it does not put this one back: set it to 0 on the Phone screen (in USB or LSB) or on the radio.",
 
   'operate.strip.autoCq.title':
     'Auto CQ is running — calling CQ continuously, working each station that answers, then returning to CQ for the next one. Click S&P to stop.',
@@ -15122,7 +15124,17 @@ export const EN = {
   'phone.filter.narrower.title': 'Narrower (−{{step}} Hz)',
   'phone.filter.wider.title': 'Wider (+{{step}} Hz)',
   'phone.filter.failed': 'Could not set filter width',
+  'phone.shift.title': 'IF shift: moves the receive passband without moving the dial (CAT)',
+  'phone.shift.down.aria': 'Shift the passband down',
+  'phone.shift.down.title': 'Shift down (−{{step}} Hz)',
+  'phone.shift.up.aria': 'Shift the passband up',
+  'phone.shift.up.title': 'Shift up (+{{step}} Hz)',
+  'phone.shift.aria': 'IF shift in hertz',
+  'phone.shift.entry.open': 'IF shift {{value}}, type a new shift',
+  'phone.shift.entry.title': 'Click to type a shift in Hz, with a minus sign for down; 0 centres it. Enter sets it, Esc cancels.',
+  'phone.shift.failed': 'Could not set IF shift',
   'phone.filter.data.title': 'No width here: the radio is in DATA, and that filter is the one FT8 uses. Turn DATA off on the radio to set a Phone filter width.',
+  'phone.shift.data.title': 'No shift here: the radio is in DATA, and that filter is the one FT8 uses. Turn DATA off on the radio to shift a Phone filter.',
   'phone.record.start.aria': 'Record QSO audio',
   'phone.record.stop.aria': 'Stop recording this QSO',
   'phone.record.off.title': 'Record the received audio to a WAV in the recordings folder',

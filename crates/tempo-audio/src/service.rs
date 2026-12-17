@@ -1423,6 +1423,7 @@ enum HeavyRead {
     MicGain,
     Comp,
     NotchF,
+    IfShift,
     Af,
     Rf,
     Sql,
@@ -2701,10 +2702,12 @@ const LVL_MONITOR_GAIN: usize = 9;
 /// — `0` (pad off) is inside the range — so it would look healthy until first use.
 const LVL_ATT: usize = 10;
 const LVL_PREAMP: usize = 11;
+/// IF SHIFT, signed Hz (raw reader, like `NOTCHF`). Asked only of a radio that declared it.
+const LVL_IF_SHIFT: usize = 12;
 /// Per-level slot count, derived from the highest index above for the same reason
 /// [`N_FUNCS`] is derived — these arrays grew from 4 to 6 in the same change, and from 6 to
 /// 9 when the analog levels landed.
-const N_LEVELS: usize = LVL_PREAMP + 1;
+const N_LEVELS: usize = LVL_IF_SHIFT + 1;
 /// ⚠️ AND THE DERIVATION IS HELD DOWN AT COMPILE TIME. "Highest index plus one" is only
 /// correct while the reader knows which index is highest, and the crash [`N_FUNCS`] documents
 /// came from exactly that kind of by-hand agreement: an array index is a RUNTIME bound, so a
@@ -2722,7 +2725,8 @@ const _: () = assert!(
         && LVL_SQL < N_LEVELS
         && LVL_MONITOR_GAIN < N_LEVELS
         && LVL_ATT < N_LEVELS
-        && LVL_PREAMP < N_LEVELS,
+        && LVL_PREAMP < N_LEVELS
+        && LVL_IF_SHIFT < N_LEVELS,
     "a level index is outside the derived slot count — widen N_LEVELS"
 );
 
@@ -6313,6 +6317,9 @@ struct RadioLoop {
     /// answer" inherited by a TS-570D would leave the new rig's A/B press invisible for the
     /// rest of the session.
     vfo_read_native: Option<bool>,
+    /// The IF shift this radio declared, off the same `\dump_caps` as [`Self::vfo_read_native`]
+    /// and reset with it. `None` = none, or not asked yet: no shift is read or written.
+    if_shift_caps: Option<crate::baud_ladder::IfShiftCaps>,
     /// The radio's VFO B, read for the Phone and CW screens while split is off (`crate::vfo_b`).
     /// Reset with [`Self::vfo_read_native`].
     vfo_b: crate::vfo_b::VfoBReader,
@@ -7022,6 +7029,7 @@ impl RadioLoop {
             split_detect: None,
             rfpower_floor: None,
             vfo_read_native: None,
+            if_shift_caps: None,
             vfo_b: Default::default(),
             split_writes_seen: 0,
             vfo_select_unread: None,
@@ -11422,6 +11430,7 @@ impl RadioLoop {
         // A watch for a late key is the old radio's: the new one's own PTT is not its business.
         self.key_watch_until = None;
         self.vfo_read_native = None; // the new rig answers `v` or not on its own account
+        self.if_shift_caps = None; // …and has a shift or not on its own account
         self.vfo_b = Default::default();
         self.split_detect = None; // …and its split read is native or not on its own account
         self.level_supported = [None; N_LEVELS];
@@ -12520,6 +12529,7 @@ impl RadioLoop {
                 // confirms CAT at once skips the confirmation reset, and the last radio's answer
                 // would dress this one's cached VFO up as a reading.
                 self.vfo_read_native = None;
+                self.if_shift_caps = None;
                 self.vfo_b = Default::default();
                 self.cat_dead_probes = 0;
                 if !only_silence {
@@ -13919,6 +13929,7 @@ impl RadioLoop {
                     self.func_state = [None; N_FUNCS];
                     self.tuner_probed = false;
                     self.vfo_read_native = None;
+                    self.if_shift_caps = None;
                     self.vfo_b = Default::default();
                     self.split_detect = None;
                     self.level_supported = [None; N_LEVELS];
@@ -14108,6 +14119,7 @@ impl RadioLoop {
                             self.func_state = [None; N_FUNCS];
                             self.tuner_probed = false;
                             self.vfo_read_native = None;
+                            self.if_shift_caps = None;
                             self.vfo_b = Default::default();
                             self.split_detect = None;
                             self.level_supported = [None; N_LEVELS];
@@ -14386,6 +14398,30 @@ impl RadioLoop {
                                 ok,
                             );
                         }
+                        // THE IF SHIFT: the range this radio declared goes to the engine every
+                        // poll (a new radio's, or none, within one), and the shift is read only
+                        // from a radio that declared it — signed Hz, so the raw reader.
+                        engine_lock(engine).observe_rig_if_shift_range(self.if_shift_caps.map(
+                            |c| tempo_app::dto::IfShiftRange {
+                                min_hz: c.min_hz,
+                                max_hz: c.max_hz,
+                                step_hz: c.step_hz,
+                            },
+                        ));
+                        if self.if_shift_caps.is_some()
+                            && self.level_supported[LVL_IF_SHIFT] != Some(false)
+                            && self.read_turns.take(HeavyRead::IfShift, have_budget())
+                        {
+                            let read = rig.read_if_shift_hz();
+                            if let Some(hz) = read {
+                                engine_lock(engine).observe_rig_if_shift(hz);
+                            }
+                            note_ext_read(
+                                &mut self.level_supported[LVL_IF_SHIFT],
+                                &mut self.level_misses[LVL_IF_SHIFT],
+                                read.is_some(),
+                            );
+                        }
                         // The three analog levels. Same capability cache as everything else
                         // here (3 consecutive misses and the loop stops asking), so a rig that
                         // reports none of them never pays a CAT timeout for the question.
@@ -14589,9 +14625,10 @@ impl RadioLoop {
                         // read, so a width dragged on the scope would reach the radio up to three
                         // polls late; owed now, the radio follows the edge on the next poll. Still
                         // one read and at most one width per poll, and still budgeted.
-                        if self.rig_poll_ticks.is_multiple_of(4)
-                            || engine_lock(engine).passband_request_pending()
-                        {
+                        if self.rig_poll_ticks.is_multiple_of(4) || {
+                            let eng = engine_lock(engine);
+                            eng.passband_request_pending() || eng.if_shift_request_pending()
+                        } {
                             self.read_turns.owe(HeavyRead::Mode);
                         }
                         if self.read_turns.take_owed(HeavyRead::Mode, have_budget()) {
@@ -14783,6 +14820,46 @@ impl RadioLoop {
                                             }
                                         }
                                     },
+                                }
+                                // THE IF SHIFT, by the width's rules: receive time only, and only
+                                // one asked for in what THIS tick commanded.
+                                let shift_req = {
+                                    let mut eng = engine_lock(engine);
+                                    (eng.passband_context() == width_context)
+                                        .then(|| eng.take_if_shift_request())
+                                        .flatten()
+                                };
+                                if let Some((hz, asked)) = shift_req {
+                                    // ⛔ NEVER IN A DATA MODE, by the width's own rule
+                                    // (`width_refused_by_data_mode`): commanded now or when it was
+                                    // asked, or the radio still in one because the change out of
+                                    // it has not landed. FT8 decodes through that filter. And
+                                    // never to a radio that declared none.
+                                    let data = width_refused_by_data_mode(&self.last_mode, mode)
+                                        .or_else(|| width_refused_by_data_mode(&asked.mode, mode));
+                                    let refused = if self.if_shift_caps.is_none() {
+                                        Some("the radio has no IF shift on this link".to_string())
+                                    } else {
+                                        data.map(|d| format!("{d} is a DATA mode"))
+                                    };
+                                    let note = match refused {
+                                        Some(why) => Some(why),
+                                        None => rig
+                                            .set_if_shift_hz(hz)
+                                            .err()
+                                            .map(|e| format!("the radio did not take it ({e})")),
+                                    };
+                                    // Not sent, or not taken: dropped, and the number asked for
+                                    // leaves the screen at once — the radio's last reading stands
+                                    // in its place, or unknown on a radio whose reads have never
+                                    // answered, so nothing would ever correct it.
+                                    if let Some(why) = note {
+                                        tempo_core::applog::info(
+                                            "cat",
+                                            &format!("an IF shift of {hz} Hz was not set: {why}"),
+                                        );
+                                        engine_lock(engine).if_shift_not_taken();
+                                    }
                                 }
                             }
                         }
@@ -15196,8 +15273,11 @@ impl RadioLoop {
                             match self.vfo_read_native {
                                 None => {
                                     // Could not ask → "cannot". Silence is not permission.
+                                    // The same reply says whether the radio has an IF shift.
+                                    let caps = rig.read_caps();
                                     self.vfo_read_native =
-                                        Some(rig.read_vfo_capability().unwrap_or(false));
+                                        Some(caps.as_ref().is_some_and(|c| c.vfo_read_native));
+                                    self.if_shift_caps = caps.and_then(|c| c.if_shift);
                                 }
                                 Some(true) => {
                                     // `None` = a reply that is not plainly VFO A or B (a
@@ -25623,6 +25703,7 @@ mod tests {
     mod ic905_ten_ghz;
     mod icom_lan;
     mod icom_split_vfo;
+    mod if_shift;
     mod js8_frames;
     mod js8_retune;
     mod js8_tx_delay;
@@ -28081,6 +28162,7 @@ mod tests {
             ("MONITOR_GAIN", LVL_MONITOR_GAIN),
             ("ATT", LVL_ATT),
             ("PREAMP", LVL_PREAMP),
+            ("IF", LVL_IF_SHIFT),
         ] {
             assert!(idx < st.level_supported.len(), "level_supported {name}");
             assert!(idx < st.level_misses.len(), "level_misses {name}");

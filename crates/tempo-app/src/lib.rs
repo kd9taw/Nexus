@@ -370,6 +370,8 @@ impl AppState {
                 atu_start_tune_unsupported: false, // …and with it, whether it can be STARTED
                 atu_switch_out: false, // …and whether it can be switched out
                 filter_width_hz: None, // engine fills from the CAT `m` passband read-back
+                if_shift_hz: None, // engine fills from the CAT `l IF` read
+                if_shift_range: None, // and the radio's own capability list
                 rit_hz: 0,
                 xit_hz: 0,
                 xit_unsupported: false, // engine fills from the active radio's model

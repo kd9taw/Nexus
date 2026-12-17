@@ -96,6 +96,7 @@ const required = (s, view, layout) => s.id.startsWith('digit') || (layout === 'f
 const stub = `
 export async function setFilterWidth(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
 export async function setNotchFreq(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
+export async function setIfShift(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
 export async function setFrequency(dialMhz: number, band: string, mode: string): Promise<any> { ((globalThis as any).__sf ??= []).push([dialMhz, band, mode]); return snapshot }
 export function subscribeSnapshot(fn: any): () => void {
   const g = globalThis as any
@@ -230,7 +231,11 @@ const CONTROLS = `JSON.stringify([...document.querySelectorAll('button, input, s
 const ENTRIES = [
   { id: 'filter width', host: '.ph-filter-val', typed: { Phone: 1950, CW: 1250 }, step: { Phone: 2500, CW: 550 } },
   { id: 'notch', host: '.ph-power-val:has(.hz-entry)', typed: { Phone: 1234 } },
+  // The IF shift (#674): signed, so a minus is typed too. Drawn because the radio below declares a shift.
+  { id: 'IF shift', host: '[data-chain="SHIFT"] .ph-filter-val', typed: { Phone: -300 } },
 ]
+/** A radio that declares an IF shift, as an FTDX10 does on Hamlib: Phone draws its row. */
+const SHIFT_RADIO = { ifShiftHz: 0, ifShiftRange: { minHz: -1200, maxHz: 1200, stepHz: 20 } }
 async function key(page, k, text) {
   const code = { key: k, code: k, windowsVirtualKeyCode: k === 'Enter' ? 13 : 0, ...(text ? { text } : {}) }
   await page.call('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...code })
@@ -277,7 +282,7 @@ async function runEntries([label, route], locale) {
   const tag = `${label} filter entry ${locale} ${css(FLOOR)}`
   const out = []
   const red = (msg) => { reds.push(`${tag}: ${msg}`); out.push(`  RED  ${msg}`) }
-  const radio = { filterWidthHz: label === 'CW' ? 500 : 2400, manualNotch: true, notchFreqHz: 1500, nr: true, nrLevel: 0.3 }
+  const radio = { filterWidthHz: label === 'CW' ? 500 : 2400, manualNotch: true, notchFreqHz: 1500, nr: true, nrLevel: 0.3, ...SHIFT_RADIO }
   const page = await app.openPage(route, FLOOR, { 'nexus-layout': 'full', 'nexus.locale': locale, 'probe.radio': JSON.stringify(radio) })
   try {
     await page.call('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -343,7 +348,7 @@ async function runLeave([label, route]) {
   const tag = `${label} leaving a filter box ${css(FHD)}`
   const out = []
   const red = (msg) => { reds.push(`${tag}: ${msg}`); out.push(`  RED  ${msg}`) }
-  const radio = { filterWidthHz: label === 'CW' ? 500 : 2400, manualNotch: true, notchFreqHz: 1500, nr: true, nrLevel: 0.3 }
+  const radio = { filterWidthHz: label === 'CW' ? 500 : 2400, manualNotch: true, notchFreqHz: 1500, nr: true, nrLevel: 0.3, ...SHIFT_RADIO }
   const page = await app.openPage(route, FHD, { 'nexus-layout': 'full', 'probe.radio': JSON.stringify(radio) })
   const sent = () => page.evaluate('JSON.stringify(globalThis.__hz)')
   const isOpen = () => page.evaluate(`!!document.querySelector('.hz-entry-input')`)

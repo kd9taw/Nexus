@@ -90,6 +90,8 @@
     "holdTxFreq": false,
     "hrdLinkUp": null,
     "hrdQueued": 0,
+    "ifShiftHz": null,
+    "ifShiftRange": null,
     "keyboardMode": "PSK31",
     "manualNotch": null,
     "micGain": null,
