@@ -1464,7 +1464,7 @@ principal third-party components, not a substitute for that gate:
   BSL-1.0 file of its repository at the commit the package was published from. On Linux it
   arrives with **x11rb** and **x11rb-protocol** — MIT OR Apache-2.0 (© 2019 x11rb Contributers,
   as their licence file spells it), and **gethostname** — Apache-2.0 (© Sebastian Wiesner). On
-  macOS it arrives with **objc2-core-graphics** — Zlib OR Apache-2.0 OR MIT (the objc2 project;
+  macOS it arrives with **objc2-core-graphics** — Zlib OR Apache-2.0 OR MIT (by the objc2 project;
   MIT elected, its package carrying no licence file, so the text is the objc2 repository's at the
   commit the package was published from); the rest of the objc2 family it uses is already in the
   tree through Tauri.
