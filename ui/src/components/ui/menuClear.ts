@@ -203,7 +203,10 @@ function buttonBox(el: HTMLElement): Rect | null {
  *  offset, and every move this file makes is decided from it as from the button. Two things are lost, and neither is a
  *  stop: the pointer back at the button (never drawn: the fit does not know where the button is), and the few px of
  *  the offset. It fails safe, rather than throwing in a development build, because a missed throw ships the menu over
- *  Stop TX, and a fit that does not depend on how the menu is named cannot. */
+ *  Stop TX, and a fit that does not depend on how the menu is named cannot.
+ *  It is taken ONCE, as the menu opens, with the side (see the file's header): worked out again from where Radix later
+ *  re-places the menu, it would follow Radix to the other side of the button (a capped menu may fit there), and the fit
+ *  could then stand the menu over its own button, where the release of the press that opened it chooses an item. */
 function placedEdge(side: Side, at: Rect): Rect {
   if (side === 'bottom') return { left: at.left, right: at.right, top: at.top, bottom: at.top }
   if (side === 'top') return { left: at.left, right: at.right, top: at.bottom, bottom: at.bottom }
@@ -225,6 +228,8 @@ export function keepClearOfStops(el: HTMLElement): () => void {
   let dx = 0
   let dy = 0
   let opened: { side: Side; offset: number; top: number } | null = null
+  // The stand-in for a button the fit cannot find, as the menu opened (latched with the side: `placedEdge`).
+  let standIn: Rect | null = null
   let shown = false
   // What is moved is Radix's wrapper, the menu's box in the window: moved alone, the menu would leave the wrapper
   // behind, unseen, taking the clicks aimed at whatever it stood over (Stop TX among them).
@@ -259,7 +264,8 @@ export function keepClearOfStops(el: HTMLElement): () => void {
     if (r.width <= 0 || r.height <= 0 || (!opened && r.bottom <= 0)) return
     const side = opened?.side ?? (el.dataset.side as Side | undefined) ?? 'bottom'
     const found = buttonBox(el)
-    const t = found ?? placedEdge(side, { left: r.left - dx, top: r.top - dy, right: r.right - dx, bottom: r.bottom - dy })
+    standIn ??= placedEdge(side, { left: r.left - dx, top: r.top - dy, right: r.right - dx, bottom: r.bottom - dy })
+    const t = found ?? standIn
     if (!opened) {
       opened = { side, offset: Math.max(0, side === 'bottom' ? r.top - t.bottom : side === 'top' ? t.top - r.bottom : 0), top: r.top - t.top }
     }

@@ -99,3 +99,43 @@ describe('the fit keeps a menu clear of Stop TX however its button is drawn', ()
     }
   })
 })
+
+describe('a menu whose button cannot be found keeps the stand-in it opened with', () => {
+  // The stand-in for an unknown button is the edge of the menu's own box, as Radix placed it, that faces the button.
+  // It is taken once, as the menu opens: Radix may later re-place the menu on the other side of its button (a capped
+  // menu may fit there), and a stand-in worked out again from there would follow it across, and the fit could stand the
+  // menu over its own button, where the release of the right-click that opened it chooses an item.
+  it('Radix re-placing the menu on the other side moves nothing: the fit lands where it did', async () => {
+    // The button (20×20 at 100,200; named by nothing), the menu (150×120) Radix places below it at 100,224, and Stop TX
+    // (96×32 at 100,260) in the menu's column under it.
+    const button = document.createElement('span')
+    boxed(button, () => rect(100, 200, 20, 20))
+    document.body.appendChild(button)
+    const stop = document.createElement('button')
+    stop.setAttribute('data-stop-control', 'stop-tx')
+    boxed(stop, () => rect(100, 260, 96, 32))
+    document.body.appendChild(stop)
+    const wrapper = document.createElement('div')
+    wrapper.setAttribute('data-radix-popper-content-wrapper', '')
+    const menu = document.createElement('div')
+    menu.dataset.side = 'bottom'
+    wrapper.appendChild(menu)
+    document.body.appendChild(wrapper)
+    const radix = { left: 100, top: 224 }
+    boxed(menu, () => {
+      const [x, y] = (wrapper.style.translate || '0px 0px').split(' ').map((v) => parseFloat(v) || 0)
+      const h = menu.style.maxHeight ? Math.min(120, parseFloat(menu.style.maxHeight)) : 120
+      return rect(radix.left + x, radix.top + (y ?? 0), 150, h)
+    })
+    release = keepClearOfStops(menu)
+    const first = menu.getBoundingClientRect()
+    expect(meets(first, { left: 100, top: 260, right: 196, bottom: 292 }), 'the fit moved it off Stop TX').toBe(false)
+    // Radix flips it above its button (as Radix does, by the wrapper's style and the side it marks).
+    radix.top = 200 - 4 - 120
+    menu.dataset.side = 'top'
+    wrapper.style.transform = 'translate(100px, 76px)'
+    await new Promise((r) => setTimeout(r, 0))
+    const after = menu.getBoundingClientRect()
+    expect([after.left, after.top, after.height]).toEqual([first.left, first.top, first.height])
+  })
+})

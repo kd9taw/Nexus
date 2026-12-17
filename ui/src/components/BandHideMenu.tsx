@@ -26,7 +26,7 @@
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { MenuContent, MenuRoot } from './ui/MenuParts'
-import { isMenuKey, useMenuFocusReturn } from './CallRowMenu'
+import { isMenuKey, useAnchorOverHost, useMenuFocusReturn } from './CallRowMenu'
 import { hideBand, showAllBands, useMyBands } from '../features/myBands'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
@@ -135,8 +135,11 @@ function BandHideMenuCard({ band, shownHere, onClose }: { band: string; shownHer
   const onIt = band === my.rigBand
   const last = !shownHere.some((b) => b !== band)
   const why = onIt ? t('myBands.menu.onIt', { band }) : last ? t('myBands.menu.last', { band }) : undefined
+  // As tall as the band's own button, so the menu never stands over the point right-clicked (CallRowMenu says why).
+  const anchor = useRef<HTMLSpanElement>(null)
+  useAnchorOverHost(anchor, (a) => a.closest<HTMLElement>('[data-band]') ?? a.parentElement)
   return (
-    <span className="call-row-menu-anchor" onClick={stop} onDoubleClick={stop} onKeyDown={stop} onContextMenu={stop}>
+    <span ref={anchor} className="call-row-menu-anchor" onClick={stop} onDoubleClick={stop} onKeyDown={stop} onContextMenu={stop}>
       <MenuRoot open onOpenChange={(o) => !o && onClose()}>
         {/* The menu is named by this button (Radix points the menu at it), and the fit that keeps the menu clear of the
             stop controls finds the button the same way, so the button carries the menu's name. */}

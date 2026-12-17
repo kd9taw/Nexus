@@ -72,6 +72,6 @@ export function useCallMenu(): CallMenu {
     },
   })
   const at = (key: string) =>
-    open && open.key === key ? <CallRowMenu call={open.call} band={open.band} country={open.country} onClose={close} /> : null
+    open && open.key === key ? <CallRowMenu call={open.call} band={open.band} country={open.country} host={open.from} onClose={close} /> : null
   return { on, at, open: start }
 }

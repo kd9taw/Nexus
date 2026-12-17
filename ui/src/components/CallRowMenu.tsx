@@ -12,9 +12,10 @@
 // what it transmits. The watch list is the one the Settings manager edits, written the same way.
 //
 // The menu is Radix's, portalled out of the pane (the pane clips), re-applying --ui-zoom like every
-// portalled menu. Its anchor is a one-px span that takes no press (styles.css says why it is not zero), out of
-// the row's flow, which the row renders only while the menu is open, so a
-// closed menu costs a row nothing. React events from inside a portal bubble through the React tree,
+// portalled menu. Its anchor is a span one px wide that takes no press, out of the row's flow, which the row renders
+// only while the menu is open, so a closed menu costs a row nothing. It stands as tall as the row it was opened on
+// (`useAnchorOverHost`), so the menu opens above or below the whole row, never over the point right-clicked.
+// React events from inside a portal bubble through the React tree,
 // so the anchor stops them: a click or a key in the menu must never reach the row (select / work)
 // or the list's roving keys.
 //
@@ -22,7 +23,7 @@
 // callsign, the band and the country are data.
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { MenuContent, MenuRoot } from './ui/MenuParts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { t } from '../i18n'
 import { Entries, type Js8MenuEntry } from './Js8ListMenu'
 import { addCallToWatchlist, exactCallEntry, loadWatchlist, removeWatchEntry } from '../watchlist'
@@ -40,6 +41,47 @@ export function isMenuKey(e: { key: string; shiftKey: boolean }): boolean {
 }
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
+
+/**
+ * A MENU NEVER STANDS OVER THE POINT RIGHT-CLICKED TO OPEN IT. Radix chooses a menu item on any pointer-up that was
+ * not pressed on that item, whatever the button, and where the menu opens on the press (Linux, macOS) the release of
+ * that same right-click is the next pointer-up. A row's or a band button's anchor was one px at the top of its host,
+ * so a menu standing above it (Radix flips it there near the foot of a list, and the fit moves it there off Stop TX)
+ * reached down over the top of the row, and letting go of the right-click there chose its last item ("CQ DX from ▸",
+ * "Hide every station from …"). So the anchor stands as tall as its `host`, the element right-clicked: a menu opens
+ * above or below its button, and is only moved across it (Radix's and the fit's moves alike), so it can never cover
+ * the host, wherever the pointer was on it. Across, it stays where it was (one px, where the row draws it), so the
+ * menu lines up as it always has. Measured from the boxes the browser lays out: an unlaid-out host (jsdom, a hidden
+ * pane) leaves the anchor at its one px. Kept as tall as the host while it is open.
+ */
+export function useAnchorOverHost(anchor: RefObject<HTMLElement | null>, host: (anchor: HTMLElement) => HTMLElement | null): void {
+  const hostOf = useRef(host)
+  hostOf.current = host
+  useLayoutEffect(() => {
+    const a = anchor.current
+    const h = a ? hostOf.current(a) : null
+    if (!a || !h) return
+    const fit = () => {
+      a.style.translate = ''
+      const box = h.getBoundingClientRect()
+      if (box.height <= 0 || h.offsetHeight <= 0) {
+        a.style.height = ''
+        return
+      }
+      // Its height first: where it stands can depend on it (in a flex box that centres it). Then moved up by a
+      // translate, which moves nothing else. Screen px to layout px: the app may be zoomed, the anchor's lengths are
+      // layout px.
+      a.style.height = `${h.offsetHeight}px`
+      const k = h.offsetHeight / box.height
+      a.style.translate = `0px ${(box.top - a.getBoundingClientRect().top) * k}px`
+    }
+    fit()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(fit)
+    ro.observe(h)
+    return () => ro.disconnect()
+  }, [anchor])
+}
 
 /**
  * Where the keyboard goes when a row's menu closes: back to the row, or — when the choice took the
@@ -89,6 +131,7 @@ export function CallRowMenu({
   band,
   country,
   cqDxHome,
+  host,
   onClose,
 }: {
   call: string
@@ -101,6 +144,9 @@ export function CallRowMenu({
    *  entity's cty.dat continent code, or null while not known (no continent entry then). Absent: a
    *  pane that does not apply the choice, which offers none. */
   cqDxHome?: { entity: string | null; continent: string | null }
+  /** The element right-clicked (or keyed) to open the menu, which the anchor stands as tall as. Absent: the row
+   *  that draws the anchor (the nearest `aria-haspopup="menu"` element), else the anchor's own parent. */
+  host?: HTMLElement | null
   /** The menu closed (chosen, Escape, or a click away). The host clears its open row and puts the
    *  keyboard back on the row. */
   onClose: () => void
@@ -108,6 +154,7 @@ export function CallRowMenu({
   const countries = useCountryExclude()
   const cqDx = useCqDxHome()
   const anchor = useRef<HTMLSpanElement>(null)
+  useAnchorOverHost(anchor, (a) => host ?? a.parentElement?.closest<HTMLElement>('[aria-haspopup="menu"]') ?? a.parentElement)
   const entries = (): Js8MenuEntry[] => {
     // Each end is worked out when the item is CHOSEN, not when the menu opened.
     const durations = (scope: string | null): Js8MenuEntry[] => [
