@@ -95,7 +95,9 @@ export default defineConfig({
   base: './',
   server: {
     port: 5173,
-    host: true,
+    // No `host`: Vite's default binds `localhost` only, which is what src-tauri/tauri.conf.json's
+    // devUrl names. Nothing needs the dev server on the LAN, and exposing it there let any machine
+    // on the network reach a dev server that has carried code-execution advisories.
   },
   // Vitest: see src/test-setup.ts — Node 25's built-in `localStorage` shadows jsdom's
   // and breaks every suite that clears storage between cases.
