@@ -88,7 +88,8 @@
 //      all) and taller than check 10's one. Right-clicked in each of the three enabled text boxes nearest a stop
 //      control, at the point of the box nearest that control (a number box at its text, never its spin buttons), it
 //      must open with its four rows and leave every stop control clear by check 10's measures; Esc closes it. Its
-//      verdict is check 10's, so check 10's control is its control too.
+//      verdict is check 10's, so check 10's control is its control too. A box that moves out of reach before its
+//      right-click is not measured and is counted apart; a screen with text boxes none of which was measured is red.
 //
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 a page never drew Stop TX
 import { createServer } from 'vite'
@@ -748,9 +749,10 @@ async function rightClick(win, screen) {
       return out.sort((a, b) => a.d - b.d).slice(0, 3)
     })()`)
     for (const b of near) {
-      // The keyboard is taken out of the box the last menu closed back into (its Esc returns it there): with it still
-      // there, the next pointer move scrolled the screen back to that box (measured: JTTY's board frame, 312 px at
-      // 1366×768 @175 %), so a point measured before the move was no longer this box when the right-click landed.
+      // The keyboard is taken out of the box the last menu closed back into (its Esc returns it there), as a
+      // precaution: one diagnostic run once saw the next pointer move scroll the screen back to that box, so that a
+      // point measured before the move was no longer this box when the right-click landed. No clean run has
+      // reproduced it, on this branch or without it; the blur only keeps each box's case independent of the last.
       // Then this box is measured again, and once more with the pointer over the point; one out of sight (or under a
       // sticky strip) is scrolled to its scroller's middle, as an operator scrolls to it. The press lands only once
       // the point measured is the box's, and stays the box's with the pointer over it.
@@ -980,6 +982,7 @@ try {
   // Check 10 and its control (see the header): the right-click menu, opened on each stop control.
   let rclicks = 0
   let textBoxMenus = 0
+  let textBoxesMoved = 0
   for (const [screen, win] of COVER_SCREENS.flatMap((sc) => sizesOf(sc).map((w) => [sc, w]))) {
     const r = await rightClick(win, screen)
     console.log(`menustop-probe: RIGHT-CLICK ${screen} ${win.name} on "${r.text}": ${JSON.stringify(r.cases?.map((c) => ({ stop: c.stop, at: c.at, skipped: c.skipped, disabled: c.disabled, opened: c.opened, own: c.own, menu: c.menu })))}`)
@@ -1011,9 +1014,13 @@ try {
     console.log(`menustop-probe: TEXT-BOX ${screen} ${win.name}: ${JSON.stringify(r.boxes?.map((b) => ({ name: b.name, d: b.d, at: b.at, items: b.items, menu: b.menu })))}`)
     if (!r.boxes?.length) console.log(`menustop-probe: note ${screen} ${win.name} — no enabled text box on screen, check 11 measured nothing here`)
     for (const b of r.boxes ?? []) {
-      textBoxMenus += 1
       const red = []
-      if (b.moved) { console.log(`menustop-probe: note ${screen} ${win.name} — ${b.name} moved out of reach before its right-click, not measured (box ${JSON.stringify(b.over?.box)}, ${b.over?.over} on top of it; aimed at ${JSON.stringify(b.tries)})`); continue }
+      if (b.moved) {
+        textBoxesMoved += 1
+        console.log(`menustop-probe: note ${screen} ${win.name} — ${b.name} moved out of reach before its right-click, not measured (box ${JSON.stringify(b.over?.box)}, ${b.over?.over} on top of it; aimed at ${JSON.stringify(b.tries)})`)
+        continue
+      }
+      textBoxMenus += 1
       if (b.items !== 4) red.push(`the text-box menu did not open with its four rows (${b.items}), so nothing was measured`)
       const bad = b.stops.filter((s) => !clear(s))
       if (bad.length) red.push(bad.map((s) => `${s.stop} ${s.own} % its own, centre ${s.centre ? 'its own' : 'lost'}`).join('; '))
@@ -1024,10 +1031,21 @@ try {
         code = code || 1
       }
     }
+    // A screen with text boxes near the stops, none of which was right-clicked, measured nothing: not a pass.
+    if (r.boxes?.length && r.boxes.every((b) => b.moved)) {
+      console.error(`menustop-probe: RED at ${screen} ${win.name} — every one of its ${r.boxes.length} text boxes nearest a stop control moved out of reach, so check 11 measured nothing here`)
+      code = code || 1
+    }
     if (!r.control || clear(r.control)) {
       console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — the right-click menu planted over 40 % of Stop TX was not caught (${JSON.stringify(r.control)}); check 10 cannot fail`)
       code = code || 1
     }
+  }
+  // Check 11 measured nothing anywhere: no text box was right-clicked on any screen, so it proved nothing. (A partial
+  // run may cover only screens with no text box, SSTV's; the per-screen red above still holds there.)
+  if (!PART && textBoxMenus === 0) {
+    console.error(`menustop-probe: RED — no text box near a stop control was right-clicked on any screen (${textBoxesMoved} moved out of reach), so check 11 measured nothing`)
+    code = code || 1
   }
   // Check 7: each exemption is exercised, or it is dead (a renamed trigger) and proves nothing.
   for (const [name, sel] of OVER_MENUS) {
@@ -1039,13 +1057,13 @@ try {
   // Every case must run: a band pill the probe cannot find (a renamed trigger) would otherwise shrink it to Help.
   const all = SIZES.length * SCREENS.length * MENUS.length
   if (PART) {
-    console.log(`menustop-probe: PARTIAL (MENUSTOP_COVER=${PART.join(',')}) — ${covered} overlays opened, ${under} with an item under a stop control, ${pointers} menu pointers measured, ${rclicks} right-click menus on a stop control, ${textBoxMenus} text-box menus near one; exit ${code || 3}`)
+    console.log(`menustop-probe: PARTIAL (MENUSTOP_COVER=${PART.join(',')}) — ${covered} overlays opened, ${under} with an item under a stop control, ${pointers} menu pointers measured, ${rclicks} right-click menus on a stop control, ${textBoxMenus} text-box menus near one (${textBoxesMoved} boxes moved out of reach, not measured); exit ${code || 3}`)
     code = code || 3
   } else if (ran !== all) {
     console.error(`menustop-probe: ${ran} of ${all} cases ran`)
     code = code || 1
   }
-  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT at ${FLOOR.name} too) left every stop control clear and no item under one (${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; with text highlighted, the right-click menu opened on a stop control ${rclicks} times, each time clear of every stop control and the pixel right-clicked still the control's, and that menu planted over Stop TX caught at each; the four-row text-box menu opened in the text boxes nearest a stop control ${textBoxMenus} times, each clear; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
+  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT at ${FLOOR.name} too) left every stop control clear and no item under one (${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; with text highlighted, the right-click menu opened on a stop control ${rclicks} times, each time clear of every stop control and the pixel right-clicked still the control's, and that menu planted over Stop TX caught at each; the four-row text-box menu opened in the text boxes nearest a stop control ${textBoxMenus} times, each clear (${textBoxesMoved} boxes moved out of reach and were not measured); ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
   process.exitCode = code
 } finally {
   await browser.stop()
