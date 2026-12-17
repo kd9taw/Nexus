@@ -161,9 +161,10 @@ class Renderer implements SpectrumRenderer {
   /** The probe found canvas-2D faster: it takes over for good, drawing the same history.
    *
    *  No verdict: the probe had nothing to draw on, because the renderer that lent it WebGL2 was gone
-   *  before it ran (React's StrictMode builds every renderer twice and destroys the first, and every
-   *  renderer made before the probe answers shares it). This renderer, still drawing, asks once more,
-   *  on its own; without that it kept WebGL2 for good, never timed (#670). */
+   *  before it ran (every renderer made before the probe answers shares it). That is rare in a release
+   *  build, where it takes a waterfall unmounted before its first paint; in a development build React's
+   *  StrictMode builds every renderer twice and destroys the first. This renderer, still drawing, asks
+   *  once more, on its own; without that it kept WebGL2 for good, never timed (#670). */
   private readonly onVerdict = (v: Verdict | null) => {
     if (v === null && this.gl && this.probesAsked < 2) {
       this.askProbe(this.gl)
