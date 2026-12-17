@@ -67,10 +67,11 @@ export function HideCallsPicker({ chipClass = 'od-chip' }: { chipClass?: string 
                 onChange={(e) => setText(e.target.value)}
                 onBlur={commit}
                 onKeyDown={(e) => {
+                  // Keys stay in the box (Radix's typeahead, the app's shortcuts on window). Stopped in the
+                  // bubble phase so Enter still commits; a capture-phase stop swallowed it too.
+                  e.stopPropagation()
                   if (e.key === 'Enter') commit()
                 }}
-                // Radix would treat typing as a typeahead over menu items; keep keys local.
-                onKeyDownCapture={(e) => e.stopPropagation()}
                 style={{ width: '16rem', maxWidth: '70vw' }}
               />
             </div>

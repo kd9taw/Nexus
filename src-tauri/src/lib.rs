@@ -78574,6 +78574,49 @@ mod tests {
         assert!(first.evidence.is_some(), "and it says who heard it");
     }
 
+    /// A COUNTRY PICKED IN THE WATCH LIST'S PICKER RANKS ITS STATIONS AS WATCH LIST. The pickers save
+    /// the name the Logbook's entity table gives entity 522 (`dxcc_entities`, the list they search),
+    /// and a Z6 station heard leads the board under it. The control is the silent failure the
+    /// pickers replaced: "Kosovo", typed into the old plain box, never matched anything.
+    #[test]
+    fn a_country_picked_by_its_table_name_ranks_its_station_as_watch_list() {
+        use tempo_app::watchlist::WatchKind;
+        let rows = crate::dxcc_entities();
+        let kosovo = &rows
+            .iter()
+            .find(|r| r.code == 522)
+            .expect("entity 522 is in the table")
+            .name;
+        assert_eq!(
+            kosovo, "Republic of Kosovo",
+            "premise: the name the picker saves"
+        );
+        let station = BoardStation::on_the_air(w1aw_worked(), &["Z61DX", "VK9XX"], &[]);
+
+        station.watching(&[(WatchKind::Dxcc, "Kosovo")]);
+        let typed = station.board();
+        assert!(
+            !typed
+                .iter()
+                .any(|a| a.call == "Z61DX" && a.tags.contains(&propagation::NeedTag::Wanted)),
+            "control: the name the old box saved matches nothing: {typed:?}"
+        );
+
+        station.watching(&[(WatchKind::Dxcc, kosovo.as_str())]);
+        let picked = station.board();
+        let first = &picked[0];
+        assert_eq!(
+            first.call, "Z61DX",
+            "the watched country's station leads: {picked:?}"
+        );
+        assert_eq!(first.tags[0], propagation::NeedTag::Wanted);
+        assert!(
+            first.headline.starts_with("Watch list"),
+            "{}",
+            first.headline
+        );
+    }
+
     /// The control: a station nothing needs, that the watch list does not name, stays off — while
     /// the list names others, a GRID entry among them that is W1AW's grid in the log: a cluster
     /// spot carries no grid, and a grid-less station is unknown to a grid entry, never a hit.

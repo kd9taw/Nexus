@@ -460,6 +460,7 @@ const MIGRATED = [
   // The one-time notice that the retired "Wanted watch list" joined the watch list (2026-09-24).
   'features/watchlistFold.ts',
   'components/HideCallsPicker.tsx',
+  'components/CountryWantPicker.tsx',
   'components/CountryExclude.tsx',
   'components/RoamPanel.tsx',
   'alerts.ts',

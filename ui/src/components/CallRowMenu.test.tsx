@@ -200,6 +200,37 @@ for (const pane of PANES) {
       expect(loadScopedHides()).toEqual([])
     })
 
+    it('Watch <country> puts the row’s DXCC entity on the watch list, and Stop watching takes it off', async () => {
+      saveWatchlist([{ id: 'keep', kind: 'call', value: 'W1AW' }])
+      pane.mount()
+      await choose(pane.row('DL1ABC')!, /^Watch Fed\. Rep\. of Germany$/)
+      expect(loadWatchlist().map((f) => [f.kind, f.value])).toEqual([
+        ['call', 'W1AW'],
+        ['dxcc', 'Fed. Rep. of Germany'],
+      ])
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+      const menu = await openMenu(pane.row('DL1ABC')!)
+      expect(within(menu).queryByRole('menuitem', { name: /^Watch Fed\. Rep\. of Germany$/ }), 'offered once').toBeNull()
+      fireEvent.click(item(menu, /^Stop watching Fed\. Rep\. of Germany$/))
+      expect(loadWatchlist().map((f) => f.value), 'the call entry is kept').toEqual(['W1AW'])
+    })
+
+    it('Stop watching <country> takes off every entry naming it, so the row is no longer watched', async () => {
+      // Two entries for one country (Settings' box allows it, as older lists may have it), in any case.
+      saveWatchlist([
+        { id: 'one', kind: 'dxcc', value: 'Fed. Rep. of Germany' },
+        { id: 'keep', kind: 'call', value: 'W1AW' },
+        { id: 'two', kind: 'dxcc', value: ' fed. rep. of germany ' },
+        { id: 'other', kind: 'dxcc', value: 'Bouvet' },
+      ])
+      pane.mount()
+      await choose(pane.row('DL1ABC')!, /^Stop watching Fed\. Rep\. of Germany$/)
+      expect(loadWatchlist().map((f) => f.id), 'the call and the other country are kept').toEqual(['keep', 'other'])
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+      const menu = await openMenu(pane.row('DL1ABC')!)
+      expect(item(menu, /^Watch Fed\. Rep\. of Germany$/), 'offered again').toBeTruthy()
+    })
+
     it('hide its country adds the entity to the country exclusion', async () => {
       pane.mount()
       await choose(pane.row('DL1ABC')!, /Hide every station in Fed\. Rep\. of Germany/)

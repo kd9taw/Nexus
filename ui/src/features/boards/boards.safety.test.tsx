@@ -518,6 +518,9 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
    *  and its focus guard, by the chip that opens it. Any other portal, or this one from another opener, is a red. */
   const FT_FILTER_MENU_PORTALS = [
     ...[t('hideCalls.chip.label')].flatMap((n) => [`bandActivity: div.- under "${n.slice(0, 20)}"`, `bandActivity: span.- under "${n.slice(0, 20)}"`]),
+    // The Needed board's Countries chip (its filter bar, in both of the board's widgets): the countries on the watch
+    // list, the same non-modal menu as Hide calls.
+    ...['neededBoard', 'neededTable'].flatMap((w) => [t('needed.countries.label')].flatMap((n) => [`${w}: div.- under "${n.slice(0, 20)}"`, `${w}: span.- under "${n.slice(0, 20)}"`])),
     // FT's radio line: its More modes ▾ and its More ▾, the same non-modal menu.
     ...[t('radioLine.moreModes.label'), t('radioLine.more.label')].flatMap((n) => [`radioLine: div.- under "${n.slice(0, 20)}"`, `radioLine: span.- under "${n.slice(0, 20)}"`]),
   ].sort()
@@ -579,9 +582,11 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
     const reachable = PANEL_TX_REVIEWED.filter((r) => !r.calls.some((c) => OUT_OF_REACH.includes(c))).flatMap((r) => r.widgets.flatMap((w) => r.calls.map((c) => `${w} called ${c}`)))
     expect([...reviewedSeen].sort()).toEqual(reachable.sort())
     // A portal that appears is a red here until it is opened over Stop TX in Chrome and listed. The ones listed:
-    // FT Band Activity's Hide calls filter menu and the radio line's two menus (each a Radix menu with its focus
+    // FT Band Activity's Hide calls filter menu, the Needed board's Countries menu and the radio line's two menus (each a Radix menu with its focus
     // guard), opened through the app's one non-modal menu (components/ui/MenuParts: menu-stop-click.test.tsx, and
-    // in Chrome the menustop probe).
+    // in Chrome the menustop probe, whose coverage opens every menu on its screens; for the Countries menu it opens
+    // each visible Needed filter bar first, measures it on the Needed section at 780×438, 1366×768, 1920×1080 and
+    // 2560×1440 and wherever else a Needed board stands on its screens, and goes red if it opened none).
     expect([...portals].sort()).toEqual(FT_FILTER_MENU_PORTALS)
   })
 

@@ -162,13 +162,20 @@ export function watchMatcher(filters: readonly WatchFilter[]): (s: WatchSubject)
  * remount, no second copy.
  */
 export function useWatchMatch(): (s: WatchSubject) => WatchFilter | null {
+  const list = useWatchlist()
+  return useMemo(() => watchMatcher(list), [list])
+}
+
+/** The operator's watch list as it is now, re-read on every writer's announcement — for a control
+ *  that shows the entries (the Needed board's Countries chip). */
+export function useWatchlist(): WatchFilter[] {
   const [list, setList] = useState<WatchFilter[]>(loadWatchlist)
   useEffect(() => {
     const resync = () => setList(loadWatchlist())
     window.addEventListener(WATCHLIST_CHANGED, resync)
     return () => window.removeEventListener(WATCHLIST_CHANGED, resync)
   }, [])
-  return useMemo(() => watchMatcher(list), [list])
+  return list
 }
 
 /** A short human label for a matched filter, for the alert toast. */
@@ -242,6 +249,35 @@ export function addCallToWatchlist(call: string): void {
   const c = call.trim().toUpperCase()
   if (!c || exactCallEntry(list, c)) return
   commitWatchlist([...list, newWatchFilter('call', c)])
+}
+
+/** The country entry that names exactly this entity (case and outer spaces aside, as the matchers
+ *  compare), or null: the one the Needed board's Countries chip and a row's menu take off again. */
+export function entityEntry(list: readonly WatchFilter[], entity: string): WatchFilter | null {
+  const e = entity.trim().toUpperCase()
+  if (!e) return null
+  return list.find((f) => f.kind === 'dxcc' && f.value.trim().toUpperCase() === e) ?? null
+}
+
+/** Put one DXCC entity on the watch list, under the name given — the country file's own, as the
+ *  pickers and a row's country give it, since an entry matches by that name whole. Read from
+ *  storage at the moment of the edit; an entity already on it is left alone. */
+export function addEntityToWatchlist(entity: string): void {
+  const list = loadWatchlist()
+  const e = entity.trim()
+  if (!e || entityEntry(list, e)) return
+  commitWatchlist([...list, newWatchFilter('dxcc', e)])
+}
+
+/** Take a DXCC entity off the watch list: EVERY country entry naming it (case and outer spaces aside, as
+ *  the matchers compare), since one left behind keeps the station watched. Two can exist: the Settings
+ *  box adds without checking, and older lists may carry both. Every other entry is kept as stored. */
+export function removeEntityFromWatchlist(entity: string): void {
+  const e = entity.trim().toUpperCase()
+  if (!e) return
+  const list = loadWatchlist()
+  const next = list.filter((f) => !(f.kind === 'dxcc' && f.value.trim().toUpperCase() === e))
+  if (next.length !== list.length) commitWatchlist(next)
 }
 
 /** #346 — take one entry off the watch list by its id; every other entry is kept as stored. */
