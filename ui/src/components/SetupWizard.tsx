@@ -1085,6 +1085,9 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
               </span>
             </label>
           </div>
+          {/* PSK Reporter spotting is on by default and public: the callsign and grid typed just
+              above go up with every station heard. Said here, where they are typed. */}
+          <p className="wizard-field-hint">{t('setup.station.pskReporter')}</p>
         </>
       )}
 

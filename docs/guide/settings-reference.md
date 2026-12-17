@@ -2312,7 +2312,10 @@ carry no upload history at all.
 
 *Spot sources in Nexus 1.26.0-beta.7, with the cluster nodes picked automatically. On **Use my list**, which nodes you list is a matter of coverage, not correctness.*
 
-- **PSK Reporter** — "upload spots to the global map." While a contest whose rules
+- **PSK Reporter** — "On by default. Sends the stations you hear to PSK Reporter’s
+  public map, with your callsign and grid." Anyone can see that map, so turn this off
+  if you would rather not share them; the first-run setup says the same where you type
+  your callsign and grid. While a contest whose rules
   allow spotting only over amateur RF is running (Winter Field Day 2027), no reports
   are sent whatever this switch says, and a note beside it says so; they resume when
   the event ends.
