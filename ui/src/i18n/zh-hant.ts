@@ -11729,7 +11729,17 @@ export const ZH_HANT: PartialCatalog = {
   // A yes starts the notices: MACHINE TRANSLATION, for a native speaker to check.
   "osn.consent.notices": "你第一次同意使用波段資料時，開通和關閉通知即為開啟狀態。",
   "osn.consent.stop.settings.figures": "如要停止，請關閉下方的兩個開關：「分享我的呼叫結果」和「顯示評分」。只要其中任一開啟，Nexus 就會大約每分鐘請求一次評分，如果你使用波段資料，也會請求波段資料；兩者都關閉時，不傳送任何內容。如只想停止波段資料，請按「停止使用波段資料」並儲存。",
-  "osn.step.scores.figures": "你能得到什麼：在 Needed 面板、電台清單和 Band Activity 中，每個電台旁會顯示一個評分，即呼叫它最終完成通聯的機率，幫你挑選較可能通聯的電台。評分仍在學習中，會隨著網路的壯大逐漸出現。它還會在「傳播」中提供波段資料：未來一小時從你所在地區可能開通的波段、那裡聽到的實體，以及你可能在哪裡被聽到。",
+  // The Open Spotting Network invitation: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.invite.value.h": "你能得到什麼",
+  "osn.invite.value": "在 FT8 和 FT4 電台旁顯示一個評分：呼叫該電台最終完成通聯的機率，幫你挑選較可能通聯的電台。在「傳播」中顯示波段資料：未來一小時從你所在地區可能開通的波段、那裡聽到的 DXCC 實體，以及你可能在哪裡被聽到。這一切都是為了幫你通聯更多電台，少浪費呼叫。",
+  "osn.invite.where.h": "在 Nexus 中的位置",
+  "osn.invite.where": "評分顯示在頻段活動、呼號名冊和需求中的呼號旁。波段資料填入「傳播」中的方框，並作為分頁出現在 DX 追逐、波段觀察、傳播和 POTA/SOTA 面板上。當通往你關注地區的某個波段可能在一小時內開通或關閉時，Nexus 還可能用一則低調的提示告訴你。",
+  "osn.invite.new.h": "全新功能",
+  "osn.invite.new": "這是一項內建於 Nexus 的新功能：評分是從空中真實呼叫的結果中學習而來的。",
+  "osn.invite.better.h": "電台越多越準確",
+  "osn.invite.better": "每個分享自己呼叫結果的電台，都會讓評分對所有人更準確，就像 PSK Reporter 隨著每個回報的電台而壯大一樣。",
+  "osn.invite.early": "目前仍處於早期：評分仍在學習中，伺服器會保留約一半已有評分不予顯示，而且目前大多數電台還沒有評分。",
+  "osn.invite.notNow": "以後再說",
   "osn.settings.figures.on": "「傳播」中的波段資料：使用中。",
   "osn.settings.figures.off": "「傳播」中的波段資料：未使用。使用它們會傳送你網格定位的前兩個字母；對於「誰可能聽到我」，還會傳送波段；不帶呼號。",
   "osn.settings.figures.use": "使用波段資料",

@@ -11773,7 +11773,17 @@ export const ES: PartialCatalog = {
   // A yes starts the notices: MACHINE TRANSLATION, for a native speaker to check.
   "osn.consent.notices": "Los avisos de apertura y cierre se activan la primera vez que aceptas los datos de bandas.",
   "osn.consent.stop.settings.figures": "Para dejarlo, desactiva los dos interruptores de abajo, «Compartir cómo terminan mis llamadas» y «Mostrar puntuaciones». Mientras cualquiera esté activado, Nexus pide puntuaciones aproximadamente una vez por minuto y, si los usas, los datos de bandas; con los dos desactivados, no se envía nada. Para dejar solo los datos de bandas, pulsa «Dejar de usar los datos de bandas» y guarda.",
-  "osn.step.scores.figures": "Lo que te aporta: junto a cada estación en el tablero Needed, la lista de estaciones y Band Activity, una puntuación con la probabilidad de que llamarla termine en un contacto, para que puedas elegir las estaciones que probablemente trabajarás. Las puntuaciones aún se están aprendiendo, así que irán apareciendo a medida que crezca la red. También te da datos de bandas en Condiciones: las bandas probablemente abiertas desde tu zona en la próxima hora, las entidades que se oyen allí y dónde podrían oírte.",
+  // The Open Spotting Network invitation: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.invite.value.h": "Lo que obtienes",
+  "osn.invite.value": "Junto a las estaciones FT8 y FT4, una puntuación: la probabilidad de que una llamada a esa estación termine en un contacto, para que elijas las que probablemente trabajarás. En Condiciones, datos de bandas: las bandas que probablemente se abrirán desde tu zona en la próxima hora, las entidades DXCC que se oyen allí y dónde podrían oírte. Todo ello para ayudarte a trabajar más estaciones y desperdiciar menos llamadas.",
+  "osn.invite.where.h": "Dónde aparece en Nexus",
+  "osn.invite.where": "Las puntuaciones aparecen junto a los indicativos en Actividad de banda, Estaciones y Necesarios. Los datos de bandas llenan recuadros en Condiciones, como pestañas en los tableros Caza de DX, Vigilar bandas, Propagación y POTA/SOTA. Nexus también puede avisarte con una nota discreta cuando es probable que una banda se abra o se cierre en la próxima hora hacia una zona que vigilas.",
+  "osn.invite.new.h": "Algo nuevo",
+  "osn.invite.new": "Es una capacidad nueva, integrada en Nexus: las puntuaciones se aprenden de cómo terminaron llamadas reales en el aire.",
+  "osn.invite.better.h": "Mejor con cada estación",
+  "osn.invite.better": "Cada estación que comparte cómo terminan sus llamadas hace las puntuaciones más precisas para todos, igual que PSK Reporter crece con cada estación que informa.",
+  "osn.invite.early": "Estamos al principio: las puntuaciones aún se están aprendiendo, el servidor retiene aproximadamente la mitad de las que tiene y, por ahora, la mayoría de las estaciones no muestra ninguna.",
+  "osn.invite.notNow": "Ahora no",
   "osn.settings.figures.on": "Datos de bandas en Condiciones: en uso.",
   "osn.settings.figures.off": "Datos de bandas en Condiciones: no están en uso. Usarlos envía las dos primeras letras de tu locator y, para «Quién podría oírme», la banda, sin indicativo.",
   "osn.settings.figures.use": "Usar los datos de bandas",

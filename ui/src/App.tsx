@@ -131,7 +131,7 @@ import { feedTxMeters } from './components/TxMeters'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
-import { OSN_JOIN, askForFigures } from './shell/osnRule'
+import { askForFigures, osnInvitePatch } from './shell/osnRule'
 import { noteOsnSettings } from './features/osnFigures'
 import { openingDetectorHas, osnNoticesWanted, watchOsnNotices } from './features/osnNotices'
 import { welcomeChanges } from './shell/welcomeChanges'
@@ -3271,11 +3271,11 @@ function App() {
     if (saved) setSettings(await getSettings())
   }, [])
 
-  // The Open Spotting Network step's yes (shell/osnRule.ts): both settings on, saved over the settings
-  // as the backend holds them (the patch seam), then read back. Only its Continue with the box ticked
-  // calls this; a failed save says so, and both stay off. Answers whether it was saved.
-  const joinOsn = useCallback(async () => {
-    const saved = await withErrorToast(() => patchSettings((now) => ({ osn: { ...now.osn, ...OSN_JOIN.osn } })), t('settings.save.failed'))
+  // The Open Spotting Network step's yes (shell/osnRule.ts): the ticked boxes' settings on, saved over the
+  // settings as the backend holds them (the patch seam), then read back. Only its Continue with a box
+  // ticked calls this; a failed save says so, and they stay off. Answers whether it was saved.
+  const joinOsn = useCallback(async (ticked: readonly string[]) => {
+    const saved = await withErrorToast(() => patchSettings((now) => ({ osn: { takePart: false, showScores: false, ...now.osn, ...osnInvitePatch(ticked) } })), t('settings.save.failed'))
     if (saved) reloadSettings()
     return !!saved
   }, [reloadSettings])
@@ -4739,6 +4739,7 @@ function App() {
           held: showWizard || showGuide || showWalk || view === 'settings',
           // As the station's own rule has it (`Settings::osn_switches`); a running session the shell sees itself (its mode).
           paused: settings == null ? null : settings.fdActive || settings.unassistedMode === true,
+          consented: settings == null ? null : settings.osn?.consented === true,
           figures: { due: settings == null ? null : askForFigures(settings.osn), used: settings?.osn?.figures === true, onUse: acceptOsnFigures },
         },
       }}

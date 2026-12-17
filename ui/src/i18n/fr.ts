@@ -11773,7 +11773,17 @@ export const FR: PartialCatalog = {
   // A yes starts the notices: MACHINE TRANSLATION, for a native speaker to check.
   "osn.consent.notices": "Les avis d’ouverture et de fermeture sont activés la première fois que tu acceptes les données de bande.",
   "osn.consent.stop.settings.figures": "Pour arrêter, désactive les deux interrupteurs ci-dessous, « Partager l’issue de mes appels » et « Afficher les scores ». Tant que l’un d’eux est activé, Nexus demande des scores environ une fois par minute et, si tu les utilises, les données de bande ; quand les deux sont désactivés, rien n’est envoyé. Pour arrêter seulement les données de bande, appuie sur « Ne plus utiliser les données de bande » et enregistre.",
-  "osn.step.scores.figures": "Ce que tu y gagnes : à côté de chaque station dans le tableau Needed, la liste des stations et Band Activity, un score donnant la probabilité qu’un appel à cette station aboutisse à un contact, pour choisir les stations que tu as de bonnes chances de contacter. Les scores sont encore en cours d’apprentissage : ils apparaîtront à mesure que le réseau grandit. Il te donne aussi des données de bande dans Conditions : les bandes probablement ouvertes depuis ta zone dans l’heure qui vient, les entités qui y sont entendues, et où tu pourrais être entendu.",
+  // The Open Spotting Network invitation: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.invite.value.h": "Ce que tu y gagnes",
+  "osn.invite.value": "À côté des stations FT8 et FT4, un score : la probabilité qu’un appel à cette station aboutisse à un contact, pour choisir celles que tu as de bonnes chances de contacter. Dans Conditions, des données de bande : les bandes qui devraient s’ouvrir depuis ta zone dans l’heure qui vient, les entités DXCC qui y sont entendues, et où tu pourrais être entendu. Le tout pour t’aider à contacter plus de stations et à perdre moins d’appels.",
+  "osn.invite.where.h": "Où cela apparaît dans Nexus",
+  "osn.invite.where": "Les scores s’affichent à côté des indicatifs dans Activité bande, Stations et Manquants. Les données de bande remplissent des cases dans Conditions, sous forme d’onglets sur les tableaux Chasse au DX, Veille des bandes, Propagation et POTA/SOTA. Nexus peut aussi te prévenir par une note discrète quand une bande devrait s’ouvrir ou se fermer dans l’heure vers une zone que tu surveilles.",
+  "osn.invite.new.h": "Quelque chose de nouveau",
+  "osn.invite.new": "C’est une capacité nouvelle, intégrée à Nexus : les scores sont appris à partir de la façon dont de vrais appels sur l’air se sont terminés.",
+  "osn.invite.better.h": "Meilleur avec chaque station",
+  "osn.invite.better": "Chaque station qui partage la façon dont ses appels se terminent rend les scores plus précis pour tous, comme PSK Reporter grandit avec chaque station qui envoie ses rapports.",
+  "osn.invite.early": "C’est le début : les scores sont encore en cours d’apprentissage, le serveur retient environ la moitié de ceux dont il dispose, et pour l’instant la plupart des stations n’en affichent aucun.",
+  "osn.invite.notNow": "Pas maintenant",
   "osn.settings.figures.on": "Données de bande dans Conditions : utilisées.",
   "osn.settings.figures.off": "Données de bande dans Conditions : non utilisées. Les utiliser envoie les deux premières lettres de ton locator et, pour « Qui pourrait m’entendre », la bande, sans indicatif.",
   "osn.settings.figures.use": "Utiliser les données de bande",

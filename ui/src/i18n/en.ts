@@ -17534,7 +17534,17 @@ export const EN = {
   // Where the consent page and Settings describe the notices: a yes to the band figures starts them.
   'osn.consent.notices': 'Opening and closing notices start on the first time you say yes to the band figures.',
   'osn.consent.stop.settings.figures': 'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures” and save.',
-  'osn.step.scores.figures': 'What it gives you: beside each station on the Needed board, the station list and Band Activity, a score for the chance that calling it ends in a contact, so you can pick the stations you are likely to work. The scores are still being learned, so they appear as the network grows. It also gives you band figures in Conditions: the bands likely open from your area in the next hour, the entities heard there, and where you may be heard.',
+  // The Open Spotting Network invitation: why take part, above what taking part sends.
+  'osn.invite.value.h': 'What you get',
+  'osn.invite.value': 'Beside FT8 and FT4 stations, a score: the chance that a call to that station ends in a contact, so you can pick the ones you are likely to work. In Conditions, band figures: the bands likely to open from your area in the next hour, the DXCC entities being heard there, and where you may be heard. All of it is there to help you work more stations and waste fewer calls.',
+  'osn.invite.where.h': 'Where it shows in Nexus',
+  'osn.invite.where': 'The scores sit beside the calls in Band Activity, the Call Roster and the Needed board. The band figures fill boxes in Conditions, as tabs on the DX chase, Band watch, Propagation and POTA/SOTA boards. Nexus can also tell you with a quiet note when a band is likely to open or close within the hour to an area you watch.',
+  'osn.invite.new.h': 'Something new',
+  'osn.invite.new': 'This is a new capability, built into Nexus: the scores are learned from how real calls on the air ended.',
+  'osn.invite.better.h': 'Better with every station',
+  'osn.invite.better': 'Each station that shares how its calls end makes the scores more accurate for everyone, much as PSK Reporter grows with every station that reports.',
+  'osn.invite.early': 'It is early days: the scores are still being learned, the server withholds about half of the ones it has, and most stations show none for now.',
+  'osn.invite.notNow': 'Not now',
   'osn.settings.figures.on': 'Band figures in Conditions: in use.',
   'osn.settings.figures.off': 'Band figures in Conditions: not in use. Using them sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign.',
   'osn.settings.figures.use': 'Use the band figures',

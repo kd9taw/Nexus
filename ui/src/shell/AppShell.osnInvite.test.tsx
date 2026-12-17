@@ -1,0 +1,207 @@
+// @vitest-environment jsdom
+//
+// THE OPEN SPOTTING NETWORK INVITATION (shell/osnRule.ts, shell/OsnStep.tsx): the step, as 1.27 asks it of an
+// operator who never answered. It is shown ONCE, and only to an operator who has neither turned the network on
+// from a screen that shows what is sent (`osn.consented`) nor answered the step before (its mark); it waits
+// during a contest, Field Day or an Unassisted entry; its boxes open unticked; "Not now" answers it for good;
+// and nothing is turned on until a box is ticked and Continue pressed. Above the boxes it says what the
+// operator gets, where it shows in Nexus, that it is new, and how sharing makes it better; then the approved
+// points of what is sent, unchanged.
+//
+// This mounts the REAL AppShell with the chrome slice it reads staged per case, as AppShell.osn.test.tsx does;
+// `onJoin` stands for App's save of the ticked boxes.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { EN } from '../i18n'
+import { OSN_INVITE_BOXES, OSN_JOIN, osnInvitePatch, readOsnSeen } from './osnRule'
+
+interface Chrome {
+  mode: string
+  view: string
+  mycall: string
+  mygrid: string
+  radio: { transmitting: boolean; txBusyReason: string | null; rigKeyed: boolean }
+  onOpenGuide: () => void
+}
+const QUIET: Chrome = {
+  mode: 'Normal',
+  view: 'awards',
+  mycall: 'W9XYZ',
+  mygrid: 'EN52wa',
+  radio: { transmitting: false, txBusyReason: null, rigKeyed: false },
+  onOpenGuide: () => {},
+}
+let chrome: Chrome | undefined = QUIET
+
+vi.mock('../features/selfFed/shell', () => ({ useShellChrome: () => chrome }))
+vi.mock('../features/durableStore', async (actual) => ({ ...(await actual<typeof import('../features/durableStore')>()), drivesAnotherStation: () => false }))
+vi.mock('./ShellBars', () => ({
+  GlobalBar: () => null,
+  SectionRow: ({ onOpenWelcome }: { onOpenWelcome?: () => void }) => (
+    <button type="button" onClick={onOpenWelcome}>
+      help-welcome
+    </button>
+  ),
+}))
+vi.mock('./SideStage', () => ({ SideStage: () => null }))
+
+import { AppShell } from './AppShell'
+
+const WIZARD = 'nexus.features.wizardSeen'
+const WELCOME = 'nexus.shell.welcomeSeen'
+
+const join = vi.fn(async (_ticked: readonly string[]) => true)
+let paused: boolean | null = false
+let consented: boolean | null = false
+const shell = () => (
+  <AppShell tx={{} as never} welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held: false, paused, consented } }}>
+    <div />
+  </AppShell>
+)
+const invite = () => screen.queryByRole('dialog', { name: EN['osn.step.title'] })
+const welcome = () => screen.queryByRole('dialog', { name: EN['frame.welcome.title'] })
+const boxes = () => screen.queryAllByRole('checkbox') as HTMLInputElement[]
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const relaunch = () => {
+  cleanup()
+  return render(shell())
+}
+/** An install set up and past the welcome (a 1.26 operator updating to 1.27). */
+const updater = () => {
+  localStorage.setItem(WIZARD, '1')
+  localStorage.setItem(WELCOME, '1')
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  chrome = QUIET
+  paused = false
+  consented = false
+  join.mockClear()
+})
+afterEach(cleanup)
+
+describe('who is invited', () => {
+  it('an operator who never answered sees it once, and not at the next launch', () => {
+    updater()
+    render(shell())
+    expect(invite()).not.toBeNull()
+    press(EN['osn.invite.notNow'])
+    expect(invite()).toBeNull()
+    relaunch()
+    expect(invite()).toBeNull()
+  })
+
+  it('never an operator who turned the network on from Settings, though the step was never answered', () => {
+    updater()
+    consented = true
+    render(shell())
+    expect(invite()).toBeNull()
+    expect(readOsnSeen()).toBe(false)
+    // CONTROL: the same install, not consented, is invited.
+    consented = false
+    relaunch()
+    expect(invite()).not.toBeNull()
+  })
+
+  it('never inside the welcome either, for an operator who already said yes', () => {
+    localStorage.setItem(WIZARD, '1')
+    consented = true
+    render(shell())
+    expect(welcome()).not.toBeNull()
+    expect(boxes()).toEqual([])
+  })
+
+  it('waits while the settings that say whether it was answered are unread', () => {
+    updater()
+    consented = null
+    paused = null
+    const { rerender } = render(shell())
+    expect(invite()).toBeNull()
+    consented = true
+    paused = false
+    rerender(shell())
+    expect(invite()).toBeNull()
+  })
+
+  it('waits during a contest, Field Day or an Unassisted entry, and comes at the next launch without one', () => {
+    updater()
+    paused = true
+    render(shell())
+    expect(invite()).toBeNull()
+    chrome = { ...QUIET, mode: 'fieldDay' }
+    paused = false
+    relaunch()
+    expect(invite()).toBeNull()
+    chrome = QUIET
+    relaunch()
+    expect(invite()).not.toBeNull()
+  })
+})
+
+describe('the answer', () => {
+  it('opens with every box unticked', () => {
+    updater()
+    render(shell())
+    expect(boxes().length).toBe(OSN_INVITE_BOXES.length)
+    expect(boxes().map((b) => b.checked)).toEqual(OSN_INVITE_BOXES.map(() => false))
+  })
+
+  it('"Not now" turns nothing on, even with a box ticked, and it never asks again', () => {
+    updater()
+    render(shell())
+    fireEvent.click(boxes()[0])
+    press(EN['osn.invite.notNow'])
+    expect(join).not.toHaveBeenCalled()
+    expect(readOsnSeen()).toBe(true)
+    relaunch()
+    expect(invite()).toBeNull()
+  })
+
+  it('"Not now" inside the welcome answers the invitation and the rest of the welcome follows', () => {
+    localStorage.setItem(WIZARD, '1')
+    render(shell())
+    press(EN['osn.invite.notNow'])
+    expect(join).not.toHaveBeenCalled()
+    expect(readOsnSeen()).toBe(true)
+    expect(screen.getByRole('button', { name: EN['frame.welcome.start'] })).toBeTruthy()
+  })
+
+  it('nothing is turned on until a box is ticked and Continue pressed; then the ticked boxes are the yes', async () => {
+    updater()
+    render(shell())
+    fireEvent.click(boxes()[0])
+    expect(join).not.toHaveBeenCalled()
+    await act(async () => press(EN['osn.step.continue']))
+    expect(join).toHaveBeenCalledTimes(1)
+    expect(join).toHaveBeenCalledWith([OSN_INVITE_BOXES[0].id])
+  })
+
+  it('the yes is the ticked boxes\' settings and the consent, and with none ticked nothing at all', () => {
+    expect(osnInvitePatch(['join'])).toEqual(OSN_JOIN.osn)
+    expect(osnInvitePatch([])).toEqual({})
+  })
+})
+
+describe('the page: why first, then what is sent', () => {
+  const VALUE = ['osn.invite.value.h', 'osn.invite.value', 'osn.invite.where.h', 'osn.invite.where', 'osn.invite.new.h', 'osn.invite.new', 'osn.invite.better.h', 'osn.invite.better', 'osn.invite.early'] as const
+
+  it('says what you get, where it shows, that it is new and how sharing makes it better, ABOVE the consent points', () => {
+    updater()
+    render(shell())
+    const text = (invite() as HTMLElement).querySelector('.shell-osn')?.textContent ?? ''
+    const at = [...VALUE.map((k) => text.indexOf(EN[k])), text.indexOf(EN['osn.consent.heading']), text.indexOf(EN['osn.consent.removal'])]
+    expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true)
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
+  })
+
+  it('the value text never claims Nexus alone has it until that is confirmed', () => {
+    for (const k of VALUE) expect(EN[k], k).not.toMatch(/\bonly\b|exclusive/i)
+  })
+
+  it('stays honest that the scores are early: still learned, about half withheld, most stations none', () => {
+    expect(EN['osn.invite.early']).toMatch(/still being learned/)
+    expect(EN['osn.invite.early']).toMatch(/about half/)
+    expect(EN['osn.invite.early']).toMatch(/most stations show none/i)
+  })
+})

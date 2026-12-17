@@ -515,7 +515,8 @@ describe('the page: the value first, then what taking part sends, then the box',
     upgrader()
     render(shell())
     const page = (welcome() as HTMLElement).querySelector('.shell-osn') as HTMLElement
-    const words = [EN['osn.step.what'], EN['osn.step.scores.figures'], EN['osn.consent.heading'], ...POINTS]
+    const value = (['value.h', 'value', 'where.h', 'where', 'new.h', 'new', 'better.h', 'better', 'early'] as const).map((k) => EN[`osn.invite.${k}`])
+    const words = [EN['osn.step.what'], ...value, EN['osn.consent.heading'], ...POINTS]
     const text = page.textContent ?? ''
     const at = words.map((w) => text.indexOf(w))
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true)

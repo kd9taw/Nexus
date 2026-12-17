@@ -11763,7 +11763,17 @@ export const DE: PartialCatalog = {
   // A yes starts the notices: MACHINE TRANSLATION, for a native speaker to check.
   "osn.consent.notices": "Hinweise auf Öffnen und Schließen sind eingeschaltet, wenn du den Banddaten zum ersten Mal zustimmst.",
   "osn.consent.stop.settings.figures": "Um aufzuhören, schalte beide Schalter unten aus, „Teilen, wie meine Anrufe enden“ und „Werte anzeigen“. Solange einer davon eingeschaltet ist, fragt Nexus etwa einmal pro Minute Werte ab und, wenn du sie nutzt, die Banddaten; sind beide aus, wird nichts gesendet. Um nur die Banddaten zu beenden, drücke „Banddaten nicht mehr nutzen“ und speichere.",
-  "osn.step.scores.figures": "Was du davon hast: neben jeder Station im Needed-Board, in der Stationsliste und in Band Activity einen Wert für die Wahrscheinlichkeit, dass ein Anruf bei ihr mit einer Verbindung endet, damit du die Stationen wählen kannst, die du wahrscheinlich arbeitest. Die Werte werden noch erlernt und erscheinen, wenn das Netzwerk wächst. Außerdem bekommst du Banddaten in „Bedingungen“: die Bänder, die aus deiner Region in der nächsten Stunde wahrscheinlich offen sind, die dort gehörten Gebiete und wo du gehört werden könntest.",
+  // The Open Spotting Network invitation: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.invite.value.h": "Was du davon hast",
+  "osn.invite.value": "Neben FT8- und FT4-Stationen ein Wert: die Wahrscheinlichkeit, dass ein Anruf bei dieser Station mit einer Verbindung endet, damit du die Stationen wählen kannst, die du wahrscheinlich arbeitest. In „Bedingungen“ Banddaten: die Bänder, die aus deiner Region in der nächsten Stunde wahrscheinlich öffnen, die dort gehörten DXCC-Gebiete und wo du gehört werden könntest. All das soll dir helfen, mehr Stationen zu arbeiten und weniger Anrufe zu verschwenden.",
+  "osn.invite.where.h": "Wo es in Nexus erscheint",
+  "osn.invite.where": "Die Werte stehen neben den Rufzeichen in „Bandaktivität“, im „Call Roster“ und unter „Benötigt“. Die Banddaten füllen Felder in „Bedingungen“, als Reiter auf den Boards „DX-Jagd“, „Bandbeobachtung“, „Ausbreitung“ und „POTA/SOTA“. Nexus kann dir außerdem mit einem leisen Hinweis sagen, wenn ein Band zu einer Region, die du beobachtest, innerhalb der Stunde wahrscheinlich öffnet oder schließt.",
+  "osn.invite.new.h": "Etwas Neues",
+  "osn.invite.new": "Das ist eine neue Fähigkeit, in Nexus eingebaut: Die Werte werden daraus gelernt, wie echte Anrufe auf dem Band ausgegangen sind.",
+  "osn.invite.better.h": "Besser mit jeder Station",
+  "osn.invite.better": "Jede Station, die teilt, wie ihre Anrufe enden, macht die Werte für alle genauer, so wie PSK Reporter mit jeder meldenden Station wächst.",
+  "osn.invite.early": "Es ist noch früh: Die Werte werden noch erlernt, der Server hält etwa die Hälfte der vorhandenen zurück, und die meisten Stationen zeigen vorerst keinen.",
+  "osn.invite.notNow": "Nicht jetzt",
   "osn.settings.figures.on": "Banddaten in „Bedingungen“: in Gebrauch.",
   "osn.settings.figures.off": "Banddaten in „Bedingungen“: nicht in Gebrauch. Ihre Nutzung sendet die ersten zwei Buchstaben deines Locators und für „Wer mich hören könnte“ das Band, ohne Rufzeichen.",
   "osn.settings.figures.use": "Banddaten nutzen",
