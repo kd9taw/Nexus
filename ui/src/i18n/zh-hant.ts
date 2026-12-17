@@ -12481,6 +12481,7 @@ export const ZH_HANT: PartialCatalog = {
   "guided.call.worksNobody": "此模式不呼叫電台。",
   "guided.heardYou.title": "聽到你（PSK Reporter，最近 15 分鐘）",
   "guided.row.title": "單擊選擇 {{call}}；雙擊呼叫",
+  "guided.row.aria": "{{call}}, {{meta}}",
   "guided.worked.label": "已通聯",
   "guided.worked.title": "已在此波段通聯過",
   "guided.now.cq": "正在呼叫 CQ",

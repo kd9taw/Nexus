@@ -12508,6 +12508,7 @@ export const JA: PartialCatalog = {
   "guided.call.worksNobody": "このモードでは局を呼びません。",
   "guided.heardYou.title": "あなたを受信（PSK Reporter、過去15分）",
   "guided.row.title": "クリックで {{call}} を選択、ダブルクリックで呼出し",
+  "guided.row.aria": "{{call}}, {{meta}}",
   "guided.worked.label": "交信済",
   "guided.worked.title": "このバンドで交信済み",
   "guided.now.cq": "CQ 中",

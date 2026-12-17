@@ -12525,6 +12525,7 @@ export const FR: PartialCatalog = {
   "guided.call.worksNobody": "Ce mode n’appelle aucune station.",
   "guided.heardYou.title": "Vous a entendu (PSK Reporter, 15 dernières min)",
   "guided.row.title": "Clic pour sélectionner {{call}} ; double-clic pour l’appeler",
+  "guided.row.aria": "{{call}}, {{meta}}",
   "guided.worked.label": "CONTACTÉ",
   "guided.worked.title": "Déjà contacté sur cette bande",
   "guided.now.cq": "Appelle CQ",

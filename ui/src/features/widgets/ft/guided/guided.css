@@ -312,6 +312,7 @@
   gap: 4px;
 }
 .gd-caller {
+  padding: 2px 6px;
   display: grid;
   grid-template-columns: minmax(5em, auto) minmax(0, 1fr) auto auto auto;
   align-items: center;

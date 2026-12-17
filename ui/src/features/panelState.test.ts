@@ -426,6 +426,16 @@ describe('cockpit vocabularies (TX-safety: the STOP line)', () => {
     ])
   }
 
+  it('the Guided board’s four are in FT’s vocabulary (so the name check above reads them), and none is named for a stop control', () => {
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
+    for (const id of GUIDED_PANEL_IDS) {
+      expect(OPERATE_PANELS.panelIds, id).toContain(id)
+      expect((STOP_CONTROL_WORDS as readonly string[]).includes(norm(id)), id).toBe(false)
+    }
+    // Control: the same check names a planted stop control.
+    expect((STOP_CONTROL_WORDS as readonly string[]).includes(norm('stopTx'))).toBe(true)
+  })
+
   it('every id ⊞ Arrange can place is a vocabulary id, and none is named for a stop control (layout L3)', () => {
     const arranging = ALL_PANEL_VOCABULARIES.filter((v) => v.arrange)
     expect(arranging.map((v) => v.view), 'no vocabulary arranges: this guard would be reading nothing').toContain('phone')

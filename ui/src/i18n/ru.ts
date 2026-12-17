@@ -12488,6 +12488,7 @@ export const RU: PartialCatalog = {
   "guided.call.worksNobody": "Этот режим не зовёт станции.",
   "guided.heardYou.title": "Слышал вас (PSK Reporter, последние 15 мин)",
   "guided.row.title": "Щелчок выбирает {{call}}; двойной щелчок зовёт",
+  "guided.row.aria": "{{call}}, {{meta}}",
   "guided.worked.label": "БЫЛА СВЯЗЬ",
   "guided.worked.title": "Связь на этом диапазоне уже была",
   "guided.now.cq": "Зовёт CQ",

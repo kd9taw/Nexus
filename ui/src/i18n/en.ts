@@ -18181,6 +18181,7 @@ export const EN = {
   'guided.call.worksNobody': 'This mode calls no station.',
   'guided.heardYou.title': 'Heard you (PSK Reporter, last 15 min)',
   'guided.row.title': 'Click to select {{call}}; double-click to call it',
+  'guided.row.aria': '{{call}}, {{meta}}',
   'guided.worked.label': 'WORKED',
   'guided.worked.title': 'Worked on this band before',
   'guided.now.cq': 'Calling CQ',

@@ -12479,6 +12479,7 @@ export const ZH: PartialCatalog = {
   "guided.call.worksNobody": "此模式不呼叫电台。",
   "guided.heardYou.title": "听到你（PSK Reporter，最近 15 分钟）",
   "guided.row.title": "单击选择 {{call}}；双击呼叫",
+  "guided.row.aria": "{{call}}, {{meta}}",
   "guided.worked.label": "已通联",
   "guided.worked.title": "已在此波段通联过",
   "guided.now.cq": "正在呼叫 CQ",

@@ -333,6 +333,7 @@ function StationList({ kind }: { kind: 'workable' | 'watching' }) {
                   select(row.call)
                 }}
                 title={t('guided.row.title', { call: row.call })}
+                aria-label={t('guided.row.aria', { call: row.call, meta: (workable ? [row.country, snrText(row.snr), nowWords(row.now)] : [whyWords(row.why)]).filter(Boolean).join(' · ') })}
               >
                 {workable && (
                   <span className={`gd-mark${row.heardYou ? ' on' : ''}`} title={row.heardYou ? t('guided.heardYou.title') : undefined} aria-label={row.heardYou ? t('guided.heardYou.title') : undefined} />
