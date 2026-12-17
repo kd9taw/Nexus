@@ -6951,6 +6951,17 @@ export interface OsnSettings {
   notices?: boolean
   /** The areas (two-letter fields) the notices watch; null or absent = the station's own default list. */
   watchFields?: string[] | null
+  /** "Share what my radio decodes": while taking part, every FT8 and FT4 message the radio decodes is
+   *  sent, period by period. Its own yes, given on a screen that says what it sends (the welcome's step,
+   *  where it follows taking part; the page for those already taking part; its switch in Settings).
+   *  Absent or false: none is sent. An earlier `consented` never counts as it. */
+  sendHeard?: boolean
+}
+
+/** Periods, and decoded messages in them, of what the radio decodes (`OsnView`). */
+export interface OsnHeardCount {
+  periods: number
+  messages: number
 }
 
 /** One score the operator may see (`osn_scores`): the station's base callsign, the band and mode it was
@@ -6981,6 +6992,10 @@ export interface OsnView {
   /** The operator's callsign while nothing is sent because the network does not take it as an amateur
    *  callsign; the status line then says so in the operator's language. */
   stoppedFor?: string | null
+  /** What the radio decodes that the server has taken, a running count. Absent from an older station. */
+  heardSent?: OsnHeardCount
+  /** What the radio decodes waiting to be sent. Absent from an older station. */
+  heardWaiting?: OsnHeardCount
 }
 
 /** Mirrors the Rust `ExperienceLevel`. */

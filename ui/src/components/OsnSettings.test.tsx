@@ -18,12 +18,21 @@ const FILE =
   '{"v":1,"kind":"call","call":"Q0TEST","dx":"K1ABC/P","t":1796400000,"note":"a  b é"}\n' +
   '{"v":1,"kind":"qsy","call":"Q0TEST","dx":"JA1XYZ","surface":"needed","rule":"nearRx","t":1796400060}\n'
 // 1796392920 is 14:02 UTC.
-let view: OsnView = { status: 'Last sent 14:02 UTC', statusAt: 1796392920, countedSent: 1234, outbox: FILE }
+let view: OsnView = {
+  status: 'Last sent 14:02 UTC',
+  statusAt: 1796392920,
+  countedSent: 1234,
+  outbox: FILE,
+  heardSent: { periods: 1200, messages: 34567 },
+  heardWaiting: { periods: 3, messages: 41 },
+}
 const deleted = vi.fn(async () => (view = { ...view, outbox: '' }))
+const deletedHeard = vi.fn(async () => (view = { ...view, heardWaiting: { periods: 0, messages: 0 } }))
 vi.mock('../api', () => ({
   getOsnView: vi.fn(async () => view),
   getOsnScores: vi.fn(async () => ({ scores: [], attribution: 'Data from PSK Reporter.' })),
   deleteOsnUnsent: () => deleted(),
+  deleteOsnUnsentHeard: () => deletedHeard(),
   getOsnStationPreview: vi.fn(async () => station),
 }))
 let station: string | null = null
@@ -88,7 +97,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     const show = sw(EN['osn.settings.showScores.label'])
     expect([take.getAttribute('aria-checked'), show.getAttribute('aria-checked')]).toEqual(['false', 'false'])
     fireEvent.click(take)
-    expect(onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: false, consented: true, figures: true })
+    expect(onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: false, consented: true, figures: true, sendHeard: true })
     cleanup()
     const again = await mount({ takePart: true, showScores: false, consented: true })
     fireEvent.click(sw(EN['osn.settings.showScores.label']))
@@ -107,9 +116,10 @@ describe('Settings ▸ Open Spotting Network', () => {
       EN['osn.consent.linkable'],
       EN['osn.consent.scores'],
       EN['osn.consent.figures'] + ' ' + EN['osn.consent.notices'],
+      EN['osn.consent.heard'],
       EN['osn.consent.address'],
       EN['osn.consent.notSent'],
-      EN['osn.consent.stop.settings.figures'],
+      EN['osn.consent.stop.settings.figures'] + ' ' + EN['osn.consent.stop.heard.settings'],
       EN['osn.consent.full'] + ' openspotting.org/your-data',
       EN['osn.consent.removal'],
     ])
@@ -122,7 +132,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     expect(block.compareDocumentPosition(take) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Turning a switch on here is the answer; turning it off takes nothing back.
     fireEvent.click(sw(EN['osn.settings.showScores.label']))
-    expect(onChange).toHaveBeenLastCalledWith({ takePart: false, showScores: true, consented: true, figures: true })
+    expect(onChange).toHaveBeenLastCalledWith({ takePart: false, showScores: true, consented: true, figures: true, sendHeard: false })
     cleanup()
     const on = await mount({ takePart: true, showScores: true, consented: true })
     fireEvent.click(sw(EN['osn.settings.takePart.label']))
@@ -161,6 +171,90 @@ describe('Settings ▸ Open Spotting Network', () => {
     expect(container.querySelector('pre.osn-outbox')).toBeNull()
     expect(screen.getByText(EN['osn.settings.outbox.empty'])).toBeTruthy()
     expect((screen.getByRole('button', { name: EN['osn.settings.delete'] }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  describe('what the radio decodes', () => {
+    const YES = { takePart: true, showScores: true, consented: true, figures: true }
+    const heard = () => sw(EN['osn.settings.heard.label'])
+
+    it('its switch needs "Share how my calls end": off and not pressable without it, and says why', async () => {
+      await mount({ ...YES, takePart: false, sendHeard: true })
+      expect([heard().getAttribute('aria-checked'), (heard() as HTMLButtonElement).disabled]).toEqual(['false', true])
+      expect(screen.getByText(`${EN['osn.settings.heard.short']} ${EN['osn.settings.heard.needsTakePart']}`)).toBeTruthy()
+      cleanup()
+      const { onChange } = await mount(YES)
+      expect([heard().getAttribute('aria-checked'), (heard() as HTMLButtonElement).disabled]).toEqual(['false', false])
+      fireEvent.click(heard())
+      expect(onChange.mock.calls).toEqual([[{ ...YES, sendHeard: true }]])
+      cleanup()
+      const on = await mount({ ...YES, sendHeard: true })
+      expect(heard().getAttribute('aria-checked')).toBe('true')
+      fireEvent.click(heard())
+      expect(on.onChange.mock.calls).toEqual([[{ ...YES, sendHeard: false }]])
+    })
+
+    it('a fresh start follows "Share how my calls end", in either order; a switch turned on beside the other leaves it', async () => {
+      for (const [first, then] of [['takePart', 'showScores'], ['showScores', 'takePart']] as const) {
+        let form: OsnSettings = { takePart: false, showScores: false, consented: false }
+        const onChange = vi.fn((next: OsnSettings) => (form = next))
+        const out = render(<OsnSettingsSection value={form} saved={form} onChange={onChange} />)
+        await act(async () => {})
+        fireEvent.click(sw(EN[`osn.settings.${first}.label`]))
+        expect(form.sendHeard, first).toBe(first === 'takePart')
+        out.rerender(<OsnSettingsSection value={form} saved={{ takePart: false, showScores: false, consented: false }} onChange={onChange} />)
+        fireEvent.click(sw(EN[`osn.settings.${then}.label`]))
+        expect(form.sendHeard, `${first} then ${then}`).toBe(true)
+        cleanup()
+      }
+      // Not a fresh start: the operator said no to the decodes and turns "Share how my calls end" on beside "Show scores".
+      const { onChange } = await mount({ ...YES, takePart: false, sendHeard: false })
+      fireEvent.click(sw(EN['osn.settings.takePart.label']))
+      expect(onChange.mock.calls).toEqual([[{ ...YES, sendHeard: false }]])
+    })
+
+    it('both switches off ends the yes, as for the band figures', async () => {
+      const { onChange, rerender } = await mount({ ...YES, showScores: false, sendHeard: true })
+      fireEvent.click(sw(EN['osn.settings.takePart.label']))
+      expect(onChange.mock.calls[0][0]).toMatchObject({ takePart: false, showScores: false, sendHeard: false })
+      // CONTROL: one switch off beside the other leaves it.
+      rerender(<OsnSettingsSection value={{ ...YES, sendHeard: true }} saved={{ ...YES, sendHeard: true }} onChange={onChange} />)
+      fireEvent.click(sw(EN['osn.settings.showScores.label']))
+      expect(onChange.mock.calls[1][0]).toMatchObject({ takePart: true, showScores: false, sendHeard: true })
+    })
+
+    it('counts periods and messages sent and waiting, and "Delete unsent decodes" empties what waits, the records untouched', async () => {
+      const before = view
+      view = { ...view, outbox: FILE, heardSent: { periods: 1200, messages: 34567 }, heardWaiting: { periods: 3, messages: 41 } }
+      const records = deleted.mock.calls.length
+      try {
+        const { container } = await mount({ ...YES, sendHeard: true })
+        expect(container.querySelector('.osn-heard-sent')?.textContent).toBe('Sent: 1,200 periods, 34,567 messages')
+        expect(container.querySelector('.osn-heard-waiting')?.textContent).toBe('Waiting to be sent: 3 periods, 41 messages')
+        const del = () => screen.getByRole('button', { name: EN['osn.settings.heard.delete'] }) as HTMLButtonElement
+        expect(del().disabled).toBe(false)
+        await act(async () => fireEvent.click(del()))
+        expect(deletedHeard).toHaveBeenCalledTimes(1)
+        expect(deleted.mock.calls.length).toBe(records)
+        expect(container.querySelector('.osn-heard-waiting')?.textContent).toBe('Waiting to be sent: 0 periods, 0 messages')
+        expect(container.querySelector('.osn-heard-sent')?.textContent).toBe('Sent: 1,200 periods, 34,567 messages')
+        expect(container.querySelector('pre.osn-outbox')?.textContent).toBe(FILE)
+        expect(del().disabled).toBe(true)
+      } finally {
+        view = before
+      }
+    })
+
+    it('an older station that sends no counts reads as none, and nothing can be deleted', async () => {
+      const before = view
+      view = { status: '', countedSent: 0, outbox: '' }
+      try {
+        const { container } = await mount(YES)
+        expect(container.querySelector('.osn-heard-sent')?.textContent).toBe('Sent: 0 periods, 0 messages')
+        expect((screen.getByRole('button', { name: EN['osn.settings.heard.delete'] }) as HTMLButtonElement).disabled).toBe(true)
+      } finally {
+        view = before
+      }
+    })
   })
 
   describe('the band figures', () => {
@@ -229,17 +323,17 @@ describe('Settings ▸ Open Spotting Network', () => {
       flip('takePart')
       fireEvent.click(screen.getByRole('button', { name: 'save the form' }))
       flip('takePart')
-      expect(form).toEqual({ ...YES, showScores: false, figures: true })
+      expect(form).toEqual({ ...YES, showScores: false, figures: true, sendHeard: true })
     })
 
     it('without the network’s consent no switch reads on, nothing is in use, and a click starts that switch alone', async () => {
       for (const key of ['takePart', 'showScores'] as const) {
         const { onChange } = await mount({ takePart: true, showScores: true, consented: false, figures: true })
-        expect(screen.getAllByRole('switch').map((s) => s.getAttribute('aria-checked'))).toEqual(['false', 'false'])
+        expect(screen.getAllByRole('switch').map((s) => s.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false'])
         expect(screen.getByText(EN['osn.settings.figures.needsSwitch'])).toBeTruthy()
         expect([screen.queryByText(EN['osn.settings.figures.on']), use(), notices()]).toEqual([null, null, null])
         fireEvent.click(sw(EN[`osn.settings.${key}.label`]))
-        expect(onChange.mock.calls).toEqual([[{ takePart: false, showScores: false, [key]: true, consented: true, figures: true }]])
+        expect(onChange.mock.calls).toEqual([[{ takePart: false, showScores: false, [key]: true, consented: true, figures: true, sendHeard: key === 'takePart' }]])
         cleanup()
       }
     })
@@ -288,7 +382,7 @@ describe('Settings ▸ Open Spotting Network', () => {
         expect(form).toEqual({ takePart: false, showScores: false, consented: true, figures: false })
         fireEvent.click(screen.getByRole('button', { name: 'save the form' }))
         flip(key)
-        expect(form).toEqual({ takePart: false, showScores: false, consented: true, figures: true, [key]: true })
+        expect(form).toEqual({ takePart: false, showScores: false, consented: true, figures: true, [key]: true, sendHeard: key === 'takePart' })
         cleanup()
       }
     })
@@ -430,8 +524,8 @@ describe('Settings ▸ Open Spotting Network', () => {
       render(<OsnSettingsSection value={{ ...YES, figures: true }} saved={{ ...YES, figures: true }} onChange={() => {}} locked setAtStation={<i>at the station</i>} />)
       await act(async () => {})
       expect((notices() as HTMLButtonElement).disabled).toBe(true)
-      // Both switches, the figures' line and the notices each say so.
-      expect(screen.getAllByText('at the station')).toHaveLength(4)
+      // The three switches, the figures' line and the notices each say so.
+      expect(screen.getAllByText('at the station')).toHaveLength(5)
     })
   })
 })

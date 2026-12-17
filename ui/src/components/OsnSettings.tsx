@@ -26,14 +26,21 @@
 //   · AND IT IS TAKEN BACK AS EASILY: "Stop using the band figures" stands where "Use" was and leaves the two
 //     switches alone, and both switches off ends it. A switch tried and turned off again before Save leaves
 //     the network's table as it is saved, the consent included.
+//   · "SHARE WHAT MY RADIO DECODES" IS A THIRD SWITCH, under "Share how my calls end", which it needs: without
+//     it the switch is drawn off and cannot be pressed, and says why. What it sends is one of the consent
+//     points above it. A switch turned on where BOTH were off as SAVED (a fresh start) sets it to follow
+//     "Share how my calls end" (an operator ruling: on where outcomes are on); otherwise it is the
+//     operator's own, and both switches off ends it, as the band figures' yes. Its batches are too many
+//     to show, so they are counted, periods and messages, sent and waiting, and "Delete unsent decodes"
+//     removes those waiting at once, the outcome records untouched.
 //   · SET AT THE STATION ONLY: from a computer driving the station both switches are read-only and say
 //     so. Taking part is consent given at the shack, and a save from afar keeps the shack's switches.
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { deleteOsnUnsent, getOsnScores, getOsnStationPreview, getOsnView } from '../api'
+import { deleteOsnUnsent, deleteOsnUnsentHeard, getOsnScores, getOsnStationPreview, getOsnView } from '../api'
 import { documentLang, getLocale, t } from '../i18n'
 import { utcClock, zonePair } from '../features/zoneTime'
 import { OsnConsentPoints } from '../shell/OsnStep'
-import type { OsnSettings as OsnSwitches, OsnView } from '../types'
+import type { OsnHeardCount, OsnSettings as OsnSwitches, OsnView } from '../types'
 
 /** The outbox as drawn: each record whose `shown` is false with its `p` as •••, every other line as
  *  it is. Only the screen changes; the file is posted untouched. */
@@ -52,6 +59,12 @@ function maskHidden(file: string): string {
       return line.replace(/(?<=[{,])"p":\s*-?[0-9.eE+-]+/, '"p":•••')
     })
     .join('\n')
+}
+
+/** A count of what the radio decodes, as the section's lines name it, in the operator's own digits. */
+function heardCount(n: OsnHeardCount | undefined): { periods: string; messages: string } {
+  const lang = documentLang(getLocale())
+  return { periods: (n?.periods ?? 0).toLocaleString(lang), messages: (n?.messages ?? 0).toLocaleString(lang) }
 }
 
 /** How often the open section reads the status line and the outbox again. */
@@ -90,6 +103,7 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
   const [credit, setCredit] = useState('')
   const [station, setStation] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
+  const [heardFailed, setHeardFailed] = useState(false)
   const read = useCallback(() => {
     // A read that cannot be made (no station to ask) leaves the section as it is: quiet.
     try {
@@ -109,24 +123,38 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
     setFailed(false)
     deleteOsnUnsent().then(setView, () => setFailed(true))
   }
+  const removeHeard = () => {
+    setHeardFailed(false)
+    deleteOsnUnsentHeard().then(setView, () => setHeardFailed(true))
+  }
   const eitherOn = osn.takePart || osn.showScores
   const inUse = eitherOn && osn.figures === true
+  const heardOn = osn.takePart && osn.sendHeard === true
   const flip = (key: 'takePart' | 'showScores'): OsnSwitches => {
     const next = { ...osn, [key]: !osn[key] }
     // Turned on here, with what is sent on screen above it: the operator has seen it (consented). From both off
-    // it starts the figures too where that is a fresh start; before a Save it puts back what is saved.
-    if (next[key]) return { ...next, consented: true, ...(eitherOn ? {} : { figures: savedOff || saved?.figures }) }
+    // it starts the figures too where that is a fresh start; before a Save it puts back what is saved. In a
+    // fresh start the decodes follow "Share how my calls end", whichever switch is turned on first.
+    if (next[key]) {
+      const heard = savedOff ? { sendHeard: next.takePart } : eitherOn ? {} : { sendHeard: saved?.sendHeard }
+      return { ...next, consented: true, ...(eitherOn ? {} : { figures: savedOff || saved?.figures }), ...heard }
+    }
     if (next.takePart || next.showScores) return next
     // Both off ends the yes. Where they were off as saved, nothing was turned on: the table as it is saved.
     const { takePart, showScores, consented } = saved ?? OFF
-    return { ...next, ...(savedOff ? { takePart, showScores, consented } : {}), figures: saved?.figures ? false : saved?.figures }
+    return {
+      ...next,
+      ...(savedOff ? { takePart, showScores, consented } : {}),
+      figures: saved?.figures ? false : saved?.figures,
+      sendHeard: saved?.sendHeard ? false : saved?.sendHeard,
+    }
   }
-  const toggle = (on: boolean, next: OsnSwitches, label: string, hint: string) => (
+  const toggle = (on: boolean, next: OsnSwitches, label: string, hint: string, off = false) => (
     <div className="settings-field">
       <label className="settings-toggle">
         <span className="settings-label">{label}</span>
         <button
-          disabled={locked}
+          disabled={locked || off}
           data-setting="osn"
           type="button"
           role="switch"
@@ -149,6 +177,13 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
         <OsnConsentPoints on="settings" />
         {toggle(osn.takePart, flip('takePart'), t('osn.settings.takePart.label'), t('osn.settings.takePart.short'))}
         {toggle(osn.showScores, flip('showScores'), t('osn.settings.showScores.label'), t('osn.settings.showScores.short'))}
+        {toggle(
+          heardOn,
+          { ...osn, sendHeard: !heardOn },
+          t('osn.settings.heard.label'),
+          osn.takePart ? t('osn.settings.heard.short') : `${t('osn.settings.heard.short')} ${t('osn.settings.heard.needsTakePart')}`,
+          !osn.takePart,
+        )}
         <div className="settings-field">
           <span className="settings-hint">
             {!eitherOn ? t('osn.settings.figures.needsSwitch') : inUse ? t('osn.settings.figures.on') : t('osn.settings.figures.off')}
@@ -187,6 +222,7 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
         <p className="settings-hint">{t('osn.settings.takePart.hint')}</p>
         <p className="settings-hint">{t('osn.settings.showScores.hint')}</p>
         <p className="settings-hint">{t('osn.settings.figures.hint')}</p>
+        <p className="settings-hint">{t('osn.settings.heard.hint')}</p>
         <p className="settings-hint">{t('osn.settings.counts')}</p>
         <p className="settings-hint">{t('osn.settings.marker')}</p>
         <p className="settings-hint">{t('osn.settings.limit')}</p>
@@ -227,6 +263,23 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
             <span className="settings-hint" role="alert">
               {' '}
               {t('osn.settings.delete.failed')}
+            </span>
+          )}
+        </div>
+      </div>
+      {/* WHAT THE RADIO DECODES: counted, not shown (a batch a minute is too many lines to read). */}
+      <div className="settings-field">
+        <span className="settings-label">{t('osn.settings.heard.counts.label')}</span>
+        <span className="settings-hint osn-heard-sent">{t('osn.settings.heard.sent', heardCount(view?.heardSent))}</span>
+        <span className="settings-hint osn-heard-waiting">{t('osn.settings.heard.waiting', heardCount(view?.heardWaiting))}</span>
+        <div>
+          <button type="button" className="settings-test-btn" onClick={removeHeard} disabled={!view || !(view.heardWaiting?.periods ?? 0)}>
+            {t('osn.settings.heard.delete')}
+          </button>
+          {heardFailed && (
+            <span className="settings-hint" role="alert">
+              {' '}
+              {t('osn.settings.heard.delete.failed')}
             </span>
           )}
         </div>

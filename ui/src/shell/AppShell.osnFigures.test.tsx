@@ -91,7 +91,7 @@ describe('who is asked (askForFigures)', () => {
     expect(askForFigures({ ...yes, figures: true })).toBe(false)
   })
   it('the welcome step’s yes includes the figures, which its text names, so it is never asked again', () => {
-    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true, figures: true } })
+    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true, figures: true, sendHeard: true } })
     expect(askForFigures(OSN_JOIN.osn)).toBe(false)
   })
   it('the mark is its own', () => {

@@ -4511,6 +4511,10 @@ export function getOsnNotices(after: number): Promise<import('./features/osnFigu
 export function deleteOsnUnsent(): Promise<import('./types').OsnView> {
   return invoke('osn_delete_unsent')
 }
+/** "Delete unsent decodes": removes what the radio decoded and is not sent yet. Answers as `getOsnView` does. */
+export function deleteOsnUnsentHeard(): Promise<import('./types').OsnView> {
+  return invoke('osn_delete_unsent_heard')
+}
 
 /** Where a (band, mode class) WOULD route right now — the rule editor's "test" affordance.
  * Read-only: it never moves a rig. */

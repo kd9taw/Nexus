@@ -104,7 +104,7 @@ describe('the rule (osnRule.ts)', () => {
   })
 
   it('turns BOTH settings on with a yes, and the mark is its own', () => {
-    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true, figures: true } })
+    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true, figures: true, sendHeard: true } })
     expect(readOsnSeen()).toBe(false)
     markOsnSeen()
     expect(readOsnSeen()).toBe(true)
@@ -504,9 +504,10 @@ describe('the page: the value first, then what taking part sends, then the box',
     EN['osn.consent.linkable'],
     EN['osn.consent.scores'],
     EN['osn.consent.figures'] + ' ' + EN['osn.consent.notices'],
+    EN['osn.consent.heard'],
     EN['osn.consent.address'],
     EN['osn.consent.notSent'],
-    EN['osn.consent.stop.step'],
+    EN['osn.consent.stop.step'] + ' ' + EN['osn.consent.stop.heard.step'],
     EN['osn.consent.full'] + ' openspotting.org/your-data',
     EN['osn.consent.removal'],
   ]

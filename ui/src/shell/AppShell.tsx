@@ -23,7 +23,7 @@ import { GlobalBar, SectionRow, type ShellTx } from './ShellBars'
 import { SideStage } from './SideStage'
 import { Welcome, type WelcomeChange } from './Welcome'
 import { markWelcomeSeen, readWelcomeState, shouldOfferWelcome } from './welcomeRule'
-import { markOsnFiguresSeen, markOsnSeen, osnIdentified, readOsnFiguresSeen, readOsnSeen, shouldOfferOsnStep } from './osnRule'
+import { markOsnFiguresSeen, markOsnHeardSeen, markOsnSeen, osnIdentified, readOsnFiguresSeen, readOsnHeardSeen, readOsnSeen, shouldOfferOsnStep } from './osnRule'
 
 /** What App hands the welcome screen (Welcome.tsx): what changed on this computer at this launch, and
  *  the ways on that are App's to open. */
@@ -47,6 +47,9 @@ export interface WelcomeHere {
      *  (`askForFigures`), null while the settings are not read yet. `used`: the figures are in use now. `onUse`: the figures on and nothing
      *  else, called only for a Continue with the box ticked; answers whether it was saved. */
     figures?: { due: boolean | null; used: boolean; onUse: () => Promise<boolean> }
+    /** The decodes page, for an operator already sharing how their calls end, the same way: `due` is
+     *  `askForHeard`, `used` that the decodes are shared now, `onUse` sharing them and nothing else. */
+    heard?: { due: boolean | null; used: boolean; onUse: () => Promise<boolean> }
   }
 }
 
@@ -86,7 +89,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // THE WELCOME SCREEN (welcomeRule.ts): by itself once, at launch, for an operator who used Nexus
   // before this layout; never over a running contest or a transmission (it waits for the next launch).
   // From Help at any time. `auto` is "opened by itself": only that one is taken away by operating.
-  const [shown, setShown] = useState<'auto' | 'help' | 'osn' | 'figures' | null>(null)
+  const [shown, setShown] = useState<'auto' | 'help' | 'osn' | 'figures' | 'heard' | null>(null)
   const [asked, setAsked] = useState(false)
   const ready = c != null
   const contestRunning = c?.mode === 'fieldDay'
@@ -120,6 +123,20 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     markOsnFiguresSeen()
     setFiguresSeen(true)
   }, [figuresUsed])
+  // THE DECODES PAGE (osnRule.ts): the same, and alone: never in a launch where the step or the band
+  // figures page came, nor while the figures page is still to come (it goes first).
+  const [heardSeen, setHeardSeen] = useState(readOsnHeardSeen)
+  const [heardTried, setHeardTried] = useState(false)
+  const heard = welcome?.osn?.heard
+  const figuresPending = figuresMay && figures.due !== false
+  const heardMay = heard != null && osnSeenBefore && !heardSeen && !heardTried && !osnTried && !figuresTried && !figuresPending && osnReady
+  const heardDue = heardMay && heard.due === true
+  const heardUsed = heard?.used === true
+  useEffect(() => {
+    if (!heardUsed || drivesAnotherStation()) return
+    markOsnHeardSeen()
+    setHeardSeen(true)
+  }, [heardUsed])
   useEffect(() => {
     if (!ready || asked) return
     // Never by itself on a computer driving another station (the Remote page among them): what it
@@ -147,7 +164,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // offers it again. Opened from Help it stays, over Stop TX until it is closed (Esc closes it).
   // The step alone and the band figures page go the same way for a contest that is not entered yet.
   useEffect(() => {
-    const osnAlone = shown === 'osn' || shown === 'figures'
+    const osnAlone = shown === 'osn' || shown === 'figures' || shown === 'heard'
     if (shown == null || shown === 'help' || !(contestRunning || onAir || (osnAlone && osnPaused !== false))) return
     setShown(null)
     if (shown === 'auto') onWelcomeClose?.('taken')
@@ -178,10 +195,17 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     if (!shouldOfferOsnStep({ seen: false, identified: true, contestRunning: osnPaused, onAir, held: false })) return
     setShown('figures')
   }, [asked, shown, figuresDue, osnPaused, onAir, osnHeld])
+  // The decodes page, decided once the same way.
+  useEffect(() => {
+    if (!asked || shown != null || osnHeld || !heardDue || osnPaused == null || drivesAnotherStation()) return
+    setHeardTried(true)
+    if (!shouldOfferOsnStep({ seen: false, identified: true, contestRunning: osnPaused, onAir, held: false })) return
+    setShown('heard')
+  }, [asked, shown, heardDue, osnPaused, onAir, osnHeld])
   // QUIET once the welcome is decided and nothing of it is up or still to come: the step, while it is
   // due and not yet tried at this launch (held by the first run or Settings, it is still to come), and the
   // band figures page the same, or while the settings that decide it are unread.
-  const toCome = (osnDue && !osnTried) || (figuresMay && figures.due !== false)
+  const toCome = (osnDue && !osnTried) || figuresPending || (heardMay && heard.due !== false)
   const launchQuiet = asked && shown == null && !(toCome && !drivesAnotherStation())
   useEffect(() => {
     onLaunchQuiet?.(launchQuiet)
@@ -192,10 +216,14 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // a failed save, which App reports, leaves the page to be offered at the next launch, not again at this one.
   const answerOsn = (join: boolean) => {
     const onFigures = shown === 'figures'
+    const onHeard = shown === 'heard'
     const answered = () => {
       if (onFigures) {
         markOsnFiguresSeen()
         setFiguresSeen(true)
+      } else if (onHeard) {
+        markOsnHeardSeen()
+        setHeardSeen(true)
       } else {
         markOsnSeen()
         setOsnSeen(true)
@@ -203,7 +231,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     }
     if (!join) return answered()
     setOsnTried(true)
-    const save = onFigures ? figures?.onUse() : welcome?.osn?.onJoin()
+    const save = onFigures ? figures?.onUse() : onHeard ? heard?.onUse() : welcome?.osn?.onJoin()
     void save?.then((saved) => saved && answered())
   }
   /** Help ▸ Welcome: the step leads it too while the step is still unanswered and no contest pauses it. */
@@ -214,7 +242,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   }
   const closeWelcome = () => {
     if (shown == null) return
-    // The step alone, or the band figures page, is not the welcome: closing it marks only itself
+    // The step alone, the band figures page or the decodes page, is not the welcome: closing it marks only itself
     // (answerOsn has).
     if (shown === 'auto' || shown === 'help') markWelcomeSeen()
     setShown(null)
@@ -244,7 +272,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
         onOpenGuide={() => c?.onOpenGuide()}
         onOpenWalk={c?.onOpenWalk}
         onOpenReport={c?.onOpenReport}
-        osn={shown == null ? null : shown === 'figures' ? 'figures' : osnPage}
+        osn={shown == null ? null : shown === 'figures' || shown === 'heard' ? shown : osnPage}
         onOsnAnswer={answerOsn}
       />
     </div>

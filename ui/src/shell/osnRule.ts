@@ -30,15 +30,27 @@
 // answered, which named the figures itself. Its yes sets `figures` and nothing else; every other way off
 // the page changes nothing and marks it seen. Figures in use, whichever screen the yes was given on, mark
 // it seen too: an operator who stops them in Settings is not asked again.
+//
+// THE DECODES PAGE ("Share what my radio decodes") is the same again, for an operator already sharing how
+// their calls end, whose yes was given to a text that did not say what the radio decodes is sent: that yes
+// never counts as this one, so they send none of it until they tick and continue here. It is offered where
+// the network was agreed to, "Share how my calls end" is on and the decodes are not shared (`askForHeard`),
+// once per install by a mark of its own, with the step's manners, and alone: not in a launch where the
+// step or the band figures page came (the figures page, where both are due, comes first, and this one at a
+// later launch). Its yes sets `sendHeard` and nothing else; every other way off the page changes nothing and
+// marks it seen, and decodes shared, whichever screen the yes was given on, mark it seen too.
+// The step's own yes includes them: its text says what they send, and they follow "Share how my calls end".
 import type { OsnSettings } from '../types'
 
 const SEEN_KEY = 'nexus.shell.osnSeen'
 const FIGURES_SEEN_KEY = 'nexus.shell.osnFiguresSeen'
+const HEARD_SEEN_KEY = 'nexus.shell.osnHeardSeen'
 
 /** The yes: BOTH settings on, "Share how my calls end" and "Show scores" (one box covers both), and the
  *  consent the station waits for before it sends anything: this step showed what is sent, the band
- *  figures' requests included. */
-export const OSN_JOIN = { osn: { takePart: true, showScores: true, consented: true, figures: true } } as const
+ *  figures' requests and what the radio decodes included. Sharing the decodes follows "Share how my
+ *  calls end", which this yes turns on (an operator ruling: on where outcomes are on). */
+export const OSN_JOIN = { osn: { takePart: true, showScores: true, consented: true, figures: true, sendHeard: true } } as const
 
 function readMark(key: string): boolean {
   try {
@@ -60,10 +72,18 @@ export const readOsnSeen = (): boolean => readMark(SEEN_KEY)
 export const markOsnSeen = (): void => writeMark(SEEN_KEY)
 export const readOsnFiguresSeen = (): boolean => readMark(FIGURES_SEEN_KEY)
 export const markOsnFiguresSeen = (): void => writeMark(FIGURES_SEEN_KEY)
+export const readOsnHeardSeen = (): boolean => readMark(HEARD_SEEN_KEY)
+export const markOsnHeardSeen = (): void => writeMark(HEARD_SEEN_KEY)
 
 /** Whether the band figures page concerns this station: it takes part, and the figures are not in use. */
 export function askForFigures(osn: OsnSettings | undefined): boolean {
   return osn?.consented === true && (osn.takePart || osn.showScores) && osn.figures !== true
+}
+
+/** Whether the decodes page concerns this station: it agreed to the network, shares how its calls end, and
+ *  does not share what its radio decodes. */
+export function askForHeard(osn: OsnSettings | undefined): boolean {
+  return osn?.consented === true && osn.takePart === true && osn.sendHeard !== true
 }
 
 /** A callsign and a locator of at least four characters, as the network needs them (the station's

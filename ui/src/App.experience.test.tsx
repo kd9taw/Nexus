@@ -186,7 +186,7 @@ describe('the first-run experience question in the app', () => {
     expect(calls(setSettings).some(([s]) => (s as { osn?: unknown }).osn != null)).toBe(false)
     fireEvent.click(within(step).getByRole('button', { name: EN['osn.step.continue'] }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await waitFor(() => expect((calls(setSettings)[calls(setSettings).length - 1]?.[0] as { osn?: unknown }).osn).toEqual({ takePart: true, showScores: true, consented: true, figures: true }))
+    await waitFor(() => expect((calls(setSettings)[calls(setSettings).length - 1]?.[0] as { osn?: unknown }).osn).toEqual({ takePart: true, showScores: true, consented: true, figures: true, sendHeard: true }))
     // Done is recorded in the settings file, its one writer.
     expect(calls(markSetupWizardSeen).length).toBe(1)
   })
@@ -292,7 +292,7 @@ describe('the first-run experience question in the app', () => {
       const step = await screen.findByRole('dialog', { name: EN['osn.step.title'] })
       fireEvent.click(within(step).getByRole('checkbox'))
       fireEvent.click(within(step).getByRole('button', { name: EN['osn.step.continue'] }))
-      await waitFor(() => expect((saves()[saves().length - 1] as { osn?: unknown } | undefined)?.osn).toEqual({ takePart: true, showScores: true, consented: true, figures: true, notices: false, watchFields: ['JO'] }))
+      await waitFor(() => expect((saves()[saves().length - 1] as { osn?: unknown } | undefined)?.osn).toEqual({ takePart: true, showScores: true, consented: true, figures: true, sendHeard: true, notices: false, watchFields: ['JO'] }))
     })
     it('once they were in use, stopping them in Settings does not bring it, at this launch or the next', async () => {
       const used = { ...osn, figures: true }
@@ -320,6 +320,42 @@ describe('the first-run experience question in the app', () => {
       await waitFor(() => expect(screen.queryByRole('dialog', { name: EN['osn.step.figures.title'] })).toBeNull())
       expect(haltTx).toHaveBeenCalled()
       expect(saves().length).toBe(before)
+    })
+  })
+
+  describe('the decodes page, for a station already sharing how its calls end', () => {
+    const osn = { takePart: true, showScores: true, consented: true, figures: true, notices: false, watchFields: ['JO'] }
+    const saves = () => calls(setSettings).map(([s]) => s)
+    const open = async () => {
+      settingsAnswer = { ...defaultSettings, setupWizardSeen: true, mycall: 'KD9TAW', mygrid: 'EN52', osn }
+      for (const k of ['features.wizardSeen', 'shell.welcomeSeen', 'shell.movedSeen', 'shell.lookSeen', 'shell.osnSeen', 'shell.osnFiguresSeen']) localStorage.setItem(`nexus.${k}`, '1')
+      await mount()
+      return screen.findByRole('dialog', { name: EN['osn.step.heard.title'] })
+    }
+    it('nothing is saved before a tick and Continue; then the decodes and nothing else', async () => {
+      const page = await open()
+      fireEvent.click(within(page).getByRole('checkbox'))
+      expect(saves().some((s) => (s as { osn?: { sendHeard?: boolean } }).osn?.sendHeard)).toBe(false)
+      const before = saves().length
+      fireEvent.click(within(page).getByRole('button', { name: EN['osn.step.continue'] }))
+      await waitFor(() => expect(saves().length).toBe(before + 1))
+      expect(saves()[before]).toEqual({ ...(settingsAnswer as object), osn: { ...osn, sendHeard: true } })
+    })
+    it('Continue unticked saves nothing and marks it answered', async () => {
+      const page = await open()
+      const before = saves().length
+      fireEvent.click(within(page).getByRole('button', { name: EN['osn.step.continue'] }))
+      await waitFor(() => expect(localStorage.getItem('nexus.shell.osnHeardSeen')).toBe('1'))
+      expect(saves().length).toBe(before)
+    })
+    it('its yes changes nothing where the station stopped sharing how its calls end meanwhile', async () => {
+      const page = await open()
+      fireEvent.click(within(page).getByRole('checkbox'))
+      const left = { ...osn, takePart: false }
+      settingsAnswer = { ...(settingsAnswer as object), osn: left } as typeof settingsAnswer
+      fireEvent.click(within(page).getByRole('button', { name: EN['osn.step.continue'] }))
+      await waitFor(() => expect(localStorage.getItem('nexus.shell.osnHeardSeen')).toBe('1'))
+      expect(saves().map((s) => (s as { osn?: { sendHeard?: boolean } }).osn?.sendHeard).filter(Boolean)).toEqual([])
     })
   })
 
