@@ -147,6 +147,15 @@ for (const pane of PANES) {
       expect(await screen.findByRole('menu')).not.toBeNull()
     })
 
+    it('a screen reader hears the menu named for the station', async () => {
+      pane.mount()
+      fireEvent.contextMenu(pane.row('W1AW')!)
+      const menu = await screen.findByRole('menu', { name: 'Actions for W1AW' })
+      // Radix names the menu by the button it opens from; that button stays the one the menu points at.
+      const id = menu.getAttribute('aria-labelledby')
+      expect(id && document.getElementById(id), 'the menu points at its button').toBeTruthy()
+    })
+
     it('Add puts exactly the call on the watch list, and Remove takes it off again', async () => {
       saveWatchlist([{ id: 'keep', kind: 'dxcc', value: 'Bouvet' }])
       pane.mount()

@@ -80,7 +80,16 @@ export function CountryExcludePicker({
   onHideNeededChange,
 }: PickerProps) {
   const n = keys.size + (entities?.size ?? 0) + (continents?.size ?? 0)
-  const active = n > 0 && !paused
+  const face = {
+    active: n > 0 && !paused,
+    label: `${t('hideCountries.chip.label')}${n > 0 ? ` · ${paused ? t('hideCountries.chip.paused') : n}` : ''}`,
+  }
+  // The chip keeps the face it had as its menu opened until the menu closes. Its label and its lit
+  // weight change its width, and in a full chip row that wraps it onto the next line: the menu,
+  // anchored to it, then leapt with it (770 px across a 1920-wide window on the first tick). The
+  // ticks in the menu, and the pane behind it, show each change at once.
+  const [held, setHeld] = useState<typeof face | null>(null)
+  const shown = held ?? face
   const [allEntities, setAllEntities] = useState<string[]>([])
   const [q, setQ] = useState('')
   // Load the full table lazily on first open (small, cached after).
@@ -102,15 +111,14 @@ export function CountryExcludePicker({
     // NOT modal: a modal menu marks the rest of the page aria-hidden and locks body
     // scroll, which would hide the very thing the operator is judging — they tick a
     // country and watch the pane behind thin out.
-    <MenuRoot>
+    <MenuRoot onOpenChange={(open) => setHeld(open ? face : null)}>
       <RM.Trigger asChild>
         <button
           type="button"
-          className={`od-chip${active ? ' active' : ''}`}
+          className={`od-chip${shown.active ? ' active' : ''}`}
           title={t('hideCountries.chip.title')}
         >
-          {t('hideCountries.chip.label')}
-          {n > 0 ? ` · ${paused ? t('hideCountries.chip.paused') : n}` : ''}
+          {shown.label}
         </button>
       </RM.Trigger>
       <RM.Portal>

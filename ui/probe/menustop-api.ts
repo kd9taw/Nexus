@@ -17,7 +17,14 @@ let halts = 0
 ;(window as any).__probeHalts = () => halts
 
 export function isTauri(): boolean { return false }
-export function subscribeSnapshot(): () => void { return () => {} }
+// The snapshot's subscription made real, for the anchored menus' check (menustop-probe.mjs): `__push(top)` merges
+// `top` into the snapshot (heard decodes, say) and hands it to every subscriber.
+const subs: ((s: any) => void)[] = []
+;(window as any).__push = (top: any) => { Object.assign(snapshot, top); subs.forEach((f) => f({ ...snapshot })); return subs.length }
+export function subscribeSnapshot(fn: (s: any) => void): () => void {
+  subs.push(fn)
+  return () => { const i = subs.indexOf(fn); if (i >= 0) subs.splice(i, 1) }
+}
 export async function getSnapshot(): Promise<any> { return snapshot }
 export async function haltTx(): Promise<any> { halts += 1; return snapshot }
 export async function setOperatingMode(): Promise<any> { return snapshot }

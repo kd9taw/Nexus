@@ -9770,6 +9770,10 @@ export const EN = {
     'Not a Maidenhead locator — 4 or 6 characters, like {{short}} or {{long}}.',
   'setup.station.grid.hint':
     'Maidenhead locator (qrz.com shows yours). Give all 6 — 4 characters pins you to the middle of a ~100-mile square, and every distance and bearing is measured from there.',
+  // PSK Reporter spotting is on by default and public. The path is the screen's own labels
+  // (Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources), each as its catalogue has it.
+  'setup.station.pskReporter':
+    'Nexus reports the stations you hear to PSK Reporter’s public map, with your callsign and grid. You can turn this off in Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.',
 
   // Step 2 — rig & audio. `{{radio}}`, `{{port}}`, `{{ip}}`, `{{chip}}` and `{{device}}` are
   // names the OS or the radio reported; `{{error}}` and the probe's own `detail` line are raw
@@ -11110,7 +11114,9 @@ export const EN = {
   'settings.integrations.saveWav.hint':
     'WAVs land in recordings/periods (12 kHz mono, ~360 KB each). "All" writes ~2 GB/day of continuous monitoring — use for decoder debugging, not always-on.',
   'settings.integrations.spotSources.title': 'Spot Sources',
-  'settings.integrations.pskreporter.hint': 'upload spots to the global map',
+  // PSK Reporter is on by default and what it carries is public, so the hint says both.
+  'settings.integrations.pskreporter.hint':
+    'On by default. Sends the stations you hear to PSK Reporter’s public map, with your callsign and grid.',
   'settings.integrations.pskreporter.rfOnly': 'While {{event}} runs, its rules allow spots only over amateur RF, so no reports are sent; they resume when it ends.',
   'settings.integrations.clusterSpots.label': 'DX Cluster / RBN spots',
   'settings.integrations.clusterSpots.hint':
