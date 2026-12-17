@@ -7,7 +7,8 @@
 //   2. Nothing highlighted, outside a text box and outside any menu of the app's own: no menu at all, and the
 //      webview's own menu (Back, Reload…) is cancelled, so it never opens.
 //   3. A text box: Cut, Copy and Select all, each acting on the box; Cut and Copy are off with nothing selected in
-//      it, Cut is off in a read-only box, and a React-controlled box hears the change (its onChange runs).
+//      it, Cut is off in a read-only box, and a React-controlled box hears the change (its onChange runs). In a
+//      password box Cut and Copy are off even with a selection: a password never reaches the clipboard from here.
 //   4. A row that has its own right-click menu keeps it; with text highlighted that menu also offers Copy.
 //   5. Esc closes the menu and still reaches the screen's Esc stop (useEscStop) on the same press.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -202,6 +203,26 @@ describe('a text box', () => {
     expect(off('Cut')).toBe(true)
     expect(off('Copy')).toBe(false)
     expect(off('Select all')).toBe(false)
+  })
+
+  it('a password box: Cut and Copy are off even with a selection, and nothing reaches the clipboard', async () => {
+    render(
+      <>
+        <TextMenu />
+        <input aria-label="pw" type="password" defaultValue="hunter22" />
+      </>,
+    )
+    const pw = screen.getByLabelText<HTMLInputElement>('pw')
+    pw.setSelectionRange(0, 8)
+    expect(rightClick(pw)).toBe(false)
+    expect(items().map((i) => i.textContent)).toEqual(['Cut', 'Copy', 'Select all'])
+    expect(off('Cut')).toBe(true)
+    expect(off('Copy')).toBe(true)
+    expect(off('Select all')).toBe(false)
+    await choose('Copy')
+    await choose('Cut')
+    expect(writeText).not.toHaveBeenCalled()
+    expect(pw.value).toBe('hunter22')
   })
 
   it('a textarea gets the same menu', () => {
