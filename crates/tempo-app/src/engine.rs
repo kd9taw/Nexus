@@ -23541,8 +23541,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Kept aside for the period still decoding, if one is (`fold_late`).
         self.late_early_seen = self.early_seen.take();
         // The live feed is the context being left: shown on after the change, its lines read as
-        // the new band's (the panes wipe on the change and take the feed in again). A period
-        // still decoding comes back as `late`, under what it was heard on.
+        // the new band's. The panes keep what they already showed, marked with the band and mode
+        // it was heard on and never worked from (or empty it, when the operator's "Erase decodes
+        // after band change" is on and the band changed); either way they must take nothing more
+        // from this feed. A period still decoding comes back as `late`, under what it was heard on.
         self.last_decodes.clear();
         self.shown_pass = None;
         self.held_pass = None;

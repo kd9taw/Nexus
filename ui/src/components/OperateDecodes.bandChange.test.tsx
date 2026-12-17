@@ -58,7 +58,7 @@ describe('a band change, "Erase decodes after band change" off (the default)', (
     const kept = rowFor('CQ W9XYZ EN52')
     expect(kept, 'the old band row is still shown').toBeDefined()
     expect(kept!.classList.contains('heard')).toBe(true)
-    expect(kept!.querySelector('.decode-marker-heard')?.textContent).toBe('20m')
+    expect(kept!.querySelector('.decode-marker-heard')?.textContent).toBe('20m · FT8')
     expect(kept!.title).toBe(
       'Heard on 20m FT8 before the band or mode change. Shown only: it cannot be worked from here.',
     )
@@ -74,7 +74,13 @@ describe('a band change, "Erase decodes after band change" off (the default)', (
     fireEvent.doubleClick(kept)
     fireEvent.doubleClick(kept, { ctrlKey: true })
     fireEvent.doubleClick(kept, { altKey: true })
+    // The keyboard acts on the focused row (useRovingList): focus it first, or the keys reach no
+    // row and the check below could not fail.
+    kept.focus()
+    fireEvent.focus(kept)
     fireEvent.keyDown(kept, { key: 'Enter', shiftKey: true })
+    fireEvent.keyDown(kept, { key: 'Enter' })
+    fireEvent.keyDown(kept, { key: 'Enter', altKey: true })
     expect(onCall).not.toHaveBeenCalled()
     expect(onSelectDecode).not.toHaveBeenCalled()
     expect(onSetRx).not.toHaveBeenCalled()
@@ -89,6 +95,13 @@ describe('a band change, "Erase decodes after band change" off (the default)', (
     fireEvent.click(now)
     fireEvent.doubleClick(now, { altKey: true })
     expect(onToggleIgnore).toHaveBeenCalledWith('JA1XYZ')
+    // And the keyboard: Shift+Enter on the live row, focused the same way, calls it.
+    onCall.mockClear()
+    now.focus()
+    fireEvent.focus(now)
+    fireEvent.keyDown(now, { key: 'Enter', shiftKey: true })
+    expect(onCall).toHaveBeenCalledTimes(1)
+    expect(onCall.mock.calls[0][0]).toBe('JA1XYZ')
   })
 })
 

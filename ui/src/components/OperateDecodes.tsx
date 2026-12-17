@@ -1381,7 +1381,9 @@ const DecodeRowView = memo(function DecodeRowView({
           {menuOpen && d.from && (
             <CallRowMenu call={d.from} band={d.heard?.band ?? band} country={d.country} cqDxHome={cqDxHome} onClose={actions.closeMenu} />
           )}
-          {d.message}
+          {/* A kept row's message is its own element, so it can recede while the row's band · mode
+              tag stands at full strength (an opacity on the row would dim the tag with it). */}
+          {d.heard ? <span className="decode-msg-text">{d.message}</span> : d.message}
           {/* WSJT-X AP / low-confidence markers: dim trailing annotations.
               Both can appear on the same decode (AP-assisted but uncertain). */}
           {(d.lowConf || d.ap || d.unchecked) && (
@@ -1412,9 +1414,9 @@ const DecodeRowView = memo(function DecodeRowView({
               )}
             </span>
           )}
-          {/* A row heard before a band or mode change names its band on the row too: a sort other
-              than Time draws no period separator to say so. */}
-          {d.heard?.band && <span className="decode-marker decode-marker-heard">{d.heard.band}</span>}
+          {/* A row heard before a band or mode change names its band and mode on the row too: a
+              sort other than Time draws no period separator to say so. */}
+          {d.heard?.band && <span className="decode-marker-heard">{`${d.heard.band} · ${d.heard.tier}`}</span>}
           {/* Need chips: WHY this station is worth working (new DXCC/zone/band/mode/
               grid, DXpedition, worked-but-unconfirmed) — the SAME labelled text chips
               the Needed panel uses, so the two views read as one. Capped, with +N. */}
