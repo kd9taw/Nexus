@@ -18,8 +18,8 @@ pub struct JtdxKnobs {
     /// QSO RX-frequency sensitivity 1..=3 (`nft8rxfsens`): how hard FT8S tries for the expected
     /// message on the RX frequency.
     pub rx_freq_sensitivity: u8,
-    /// Threads: 0 = WSJT-X's automatic count, 1..=12 (`nmt`; never more than the machine's
-    /// logical cores).
+    /// Threads: 0 = automatic (WSJT-X's count, at most two fewer than the cores on 4 or fewer),
+    /// 1..=12 (`nmt`; never the machine's last logical core).
     pub threads: u8,
     /// The band-wide DX-call search (`lwidedxcsearch`).
     pub wide_dx_search: bool,
@@ -77,7 +77,8 @@ pub fn reset() {
     ft8::var_reset()
 }
 
-/// The thread count WSJT-X would use for `requested` (0 = automatic) on this machine.
+/// The thread count the decoder runs on for `requested` (0 = automatic) on this machine
+/// (`ft8::var_threads`).
 pub fn threads_for(requested: u8) -> i32 {
     ft8::var_threads(i32::from(requested))
 }
