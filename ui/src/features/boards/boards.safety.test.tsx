@@ -584,7 +584,9 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
     // A portal that appears is a red here until it is opened over Stop TX in Chrome and listed. The ones listed:
     // FT Band Activity's Hide calls filter menu, the Needed board's Countries menu and the radio line's two menus (each a Radix menu with its focus
     // guard), opened through the app's one non-modal menu (components/ui/MenuParts: menu-stop-click.test.tsx, and
-    // in Chrome the menustop probe).
+    // in Chrome the menustop probe, whose coverage opens every menu on its screens; for the Countries menu it opens
+    // each visible Needed filter bar first, measures it on the Needed section at 780×438, 1366×768, 1920×1080 and
+    // 2560×1440 and wherever else a Needed board stands on its screens, and goes red if it opened none).
     expect([...portals].sort()).toEqual(FT_FILTER_MENU_PORTALS)
   })
 

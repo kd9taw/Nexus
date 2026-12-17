@@ -42,6 +42,9 @@ export async function logActivations(): Promise<any> { return [] }
 export async function radioLaunchInfo(): Promise<any> { return { showPicker: false } }
 export async function uiStateLoad(): Promise<any> { return {} }
 export async function getPropagation(): Promise<any> { return null }
+// The band outlook is an object read as `.bands` (the Needed section's detail column, wide enough at 1920 and up):
+// the generated `[]` threw there, so the section drew its error page and none of its menus.
+export async function getBandOutlook(): Promise<any> { return null }
 export async function getFeedHealth(): Promise<any> { return null }
 export async function getXrayNow(): Promise<any> { return null }
 export async function getSatTrackStatus(): Promise<any> { return null }

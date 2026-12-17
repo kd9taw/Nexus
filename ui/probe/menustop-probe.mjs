@@ -259,7 +259,8 @@ async function run([win], screen, [, trigger], plant) {
 
 /** COVERAGE: the sizes and the screen of checks 4 and 5. */
 const COVER_SIZES = [BELOW_FLOOR, FHD, QHD]
-const ALL_COVER_SCREENS = ['operate', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'sstv', 'js8']
+// `needed`: the Needed section, its board's filter bar open (its Countries menu), under the shell's Stop TX.
+const ALL_COVER_SCREENS = ['operate', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'sstv', 'js8', 'needed']
 /** MENUSTOP_COVER=operate,cw runs checks 4 to 6 on those screens alone, for working on one: such a run never says PASS. */
 const PART = process.env.MENUSTOP_COVER ? process.env.MENUSTOP_COVER.split(',') : null
 const COVER_SCREENS = PART ? ALL_COVER_SCREENS.filter((s) => PART.includes(s)) : ALL_COVER_SCREENS
@@ -267,10 +268,12 @@ const COVER_SCREENS = PART ? ALL_COVER_SCREENS.filter((s) => PART.includes(s)) :
  *  for, every menu and popover AND every Simple sheet (each `[data-sheet-button]`: ⋯ Radio, ⚙, the strip's ⋯, Tx ▴). */
 const SIMPLE_COVER_SIZES = [{ w: 1280, h: 720, scale: 1, name: '1280×720 Simple' }, { w: 1366, h: 768, scale: 1, name: '1366×768 Simple' }]
 const SIMPLE_COVER_SCREENS = ['operate', 'cw', 'phone']
-/** FT at 1366×768 too: where the band menu was reported standing under Stop TX. */
-const sizesOf = (screen) => (screen === 'operate' ? [BELOW_FLOOR, FLOOR, FHD, QHD] : COVER_SIZES)
-/** What an operator can open over a screen: a menu, a popover, the ⊞ Panels sheet. */
-const OVERLAYS = '[role="menu"], [role="dialog"], [role="group"].panels-menu-pop'
+/** FT at 1366×768 too: where the band menu was reported standing under Stop TX. The Needed section too: its board
+ *  stands in a wider frame from 1920 (the detail column beside it), so the floor and the wide sizes differ. */
+const sizesOf = (screen) => (screen === 'operate' || screen === 'needed' ? [BELOW_FLOOR, FLOOR, FHD, QHD] : COVER_SIZES)
+/** What an operator can open over a screen: a menu, a popover, the ⊞ Panels sheet, the map bar's Layers ▾ list (a
+ *  plain box, no role; the Needed section draws its map from 2560 wide). */
+const OVERLAYS = '[role="menu"], [role="dialog"], [role="group"].panels-menu-pop, .map-bar-layers-pop'
 /** CHECK 6: the items of every open overlay that stand under a stop control's box. An item is anything the overlay
  *  offers (a menu's rows, a popover's controls), taken as the part of it in sight: cut to the window and to every
  *  ancestor that clips it, so a row scrolled out of a capped menu is not one. Half a px of tolerance: boxes that only
@@ -436,6 +439,9 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
     await call('Page.navigate', { url: `${origin}/#${screen}` })
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
     await sleep(800)
+    // Every Needed board's filter bar is opened first, so the menus in it (Countries) are among the triggers.
+    await evaluate(`(() => { for (const b of document.querySelectorAll('.np-filter-toggle')) if (b.getBoundingClientRect().width > 0 && b.closest('[hidden]') == null && b.getAttribute('aria-expanded') !== 'true') b.click(); return 1 })()`)
+    await sleep(500)
     const names = await evaluate(`${TRIGGERS}.map((e) => (e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || e.className).trim().slice(0, 40))`)
     // The plant's menu is one that keeps clear of the stops: the screen's band menu (the digital screens' pill, Phone's
     // and CW's band picker), else Help — never FT's band menu, which opens over the stops by the ruling (check 7).
@@ -467,7 +473,7 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
           point = seen()
         }
       }
-      return { point, onTop: point != null }
+      return { point, onTop: point != null, countries: e.matches('[data-testid="needed-countries"]') }
     })()`)
     await sleep(300)
     if (!at) return { names, absent: true }
@@ -520,7 +526,7 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
       const closed = !(await evaluate(`!!document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]') || document.body.style.pointerEvents === 'none'`))
       return { names, name: names[k], opened, modal, open, closed, stops: await evaluate(COVERAGE) }
     }
-    return { names, name: names[k], opened, over: await evaluate(OVER), stops: await evaluate(COVERAGE), under: await evaluate(UNDER), pointers: await evaluate(POINTERS) }
+    return { names, name: names[k], opened, countries: at.countries, over: await evaluate(OVER), stops: await evaluate(COVERAGE), under: await evaluate(UNDER), pointers: await evaluate(POINTERS) }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -595,6 +601,9 @@ try {
   let pointers = 0
   let exempted = 0
   let modals = 0
+  // The Needed board's Countries menus opened (its filter bar opened first): none would mean that opener left the
+  // triggers (renamed, or the bar no longer opened), and the boards safety sweep's listing of it rests on this.
+  let countries = 0
   const exemptedBy = Object.fromEntries(OVER_MENUS.map(([name]) => [name, 0]))
   const skipped = []
   // FT, and the four digital screens in their board frames: every overlay each offers, with every stop control clear.
@@ -627,6 +636,7 @@ try {
         continue
       }
       covered += 1
+      if (r.countries) countries += 1
       // A modal dialog: nothing held while it is open; closed with Esc, every stop control clear.
       if (r.modal) {
         modals += 1
@@ -702,6 +712,10 @@ try {
       code = code || 1
     }
   }
+  if (COVER_SCREENS.includes('needed') && countries === 0) {
+    console.error(`menustop-probe: RED — the Needed board's Countries menu was never opened, so it was never measured over the stops`)
+    code = code || 1
+  }
   // Every case must run: a band pill the probe cannot find (a renamed trigger) would otherwise shrink it to Help.
   const all = SIZES.length * SCREENS.length * MENUS.length
   if (PART) {
@@ -711,7 +725,7 @@ try {
     console.error(`menustop-probe: ${ran} of ${all} cases ran`)
     code = code || 1
   }
-  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT at ${FLOOR.name} too) left every stop control clear and no item under one (${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
+  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT and Needed at ${FLOOR.name} too) left every stop control clear and no item under one (the Needed board's Countries menu ${countries} times among them; ${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
   process.exitCode = code
 } finally {
   await browser.stop()
