@@ -1,6 +1,6 @@
 // THE OPEN SPOTTING NETWORK'S SCORE CHIP AND CREDIT LINE — beside stations on the Needed board, the
-// station list, Band Activity, the Spots board and DXpeditions' On the air now (features/osnScores.ts
-// holds the scores and the rules).
+// station list, Band Activity, the Spots board, DXpeditions' On the air now and the station card
+// (features/osnScores.ts holds the scores and the rules).
 //
 // What it guarantees:
 //   · NO SCORE, NO CHIP. A station with no score and one whose score is hidden draw exactly the same
