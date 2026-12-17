@@ -49,6 +49,7 @@ import {
 } from './ft/FtWidgets'
 import { RadioLineWidget } from './ft/RadioLine'
 import { NeededBandWidget } from './ft/NeededBand'
+import { GuidedCallersWidget, GuidedContactWidget, GuidedWatchingWidget, GuidedWorkableWidget } from './ft/guided/GuidedWidgets'
 import { RADIO_WIDGETS } from './radio/radioWidgetEntries'
 import { DIGITAL_WIDGETS } from './digital/digitalWidgets'
 import { ConditionsMapWidget } from './conditions/ConditionsMapWidget'
@@ -150,6 +151,12 @@ export const COCKPIT_WIDGETS = [
   { id: 'bandActivity', title: () => t('operate.panel.bandActivity'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: BandActivityWidget },
   { id: 'rxfreq', title: () => t('operate.panel.rxfreq'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RxFrequencyWidget },
   { id: 'neededBand', title: () => t('neededBand.title'), role: 'fill', weight: 1, minWidthEm: 15, minHeightEm: 8, usefulWidthEm: 24, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: NeededBandWidget },
+  // The Guided board's four (features/widgets/ft/guided): FT as stations, not messages. Senders like the roster (Call,
+  // Answer and a row's double-click are the roster's own call; Send again is the strip's Resend), in the FT frame only.
+  { id: 'guidedContact', title: () => t('guided.panel.contact'), role: 'content', minWidthEm: 24, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: GuidedContactWidget },
+  { id: 'guidedCallers', title: () => t('guided.panel.callers'), role: 'content', minWidthEm: 18, usefulWidthEm: 36, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: GuidedCallersWidget },
+  { id: 'guidedWorkable', title: () => t('guided.panel.workable'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 60, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: GuidedWorkableWidget },
+  { id: 'guidedWatching', title: () => t('guided.panel.watching'), role: 'fill', weight: 1, minWidthEm: 18, minHeightEm: 8, usefulWidthEm: 40, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: GuidedWatchingWidget },
   { id: 'stations', title: () => t('operate.panel.stations'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 8, usefulWidthEm: 30, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: StationsWidget },
   { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget, ownFrame: true },
   { id: 'stats', title: () => t('callStats.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallStatsWidget, ownFrame: true },

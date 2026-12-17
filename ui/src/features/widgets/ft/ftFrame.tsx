@@ -15,13 +15,18 @@
 //     snapshot applied); none keys a transmitter.
 //   · NOTHING HERE STOPS A TRANSMISSION OR ARMS ONE. There is no Stop TX, no TX enable, no Tune, no Tx row:
 //     those are the frame's own strip and dock. Working a station is the one sender here, and it is
-//     App's handler unchanged.
+//     App's handler unchanged. The Guided card's two are the strip's and the dock's own handlers, unchanged:
+//     Resend (sends the queued message again, as ↻ does) and Clear (ends the contact; not a stop).
 import { createContext, useContext, type ReactNode } from 'react'
 import type { AppSnapshot, Settings, SourceKind, Tier } from '../../../types'
 
 export interface FtFrameActions {
   /** Work a decoded station (a double-click): App's handler, unchanged. THE ONE SENDER. */
   onCall: (call: string, grid?: string, message?: string, snr?: number, freq?: number) => void
+  /** The Guided board's contact card: Send again is the strip's Resend (↻), and End contact the dock's Clear (F4,
+   *  `clear_dx_call`), each App's or the dock's handler unchanged. Absent: the card draws neither button. */
+  onResend?: () => void
+  onClearContact?: () => void
   /** A single click on a station in the roster or the Stations list: the cockpit's own selection, which sets the
    *  backend's active peer (as the cockpit's roster always did), beside the widgets' selection bus. */
   onSelectStation?: (call: string) => void

@@ -295,7 +295,10 @@ describe('the fence: styles.css never names a structural class', () => {
     // The edit layer over a board (features/boards/BoardEditLayer): a cap over a widget's own box, its one line, the
     // guide over the canvas. A styles.css rule naming one could put a cap in flow (edit mode would then move the
     // transmit strip) or let it out of its widget's box.
-    'board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette', 'board-edit-handle', 'board-edit-ghost']) {
+    'board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette', 'board-edit-handle', 'board-edit-ghost',
+    // The Guided board's fixed card and Calling-you heights, its rows and its Call button (THE GUIDED BOARD below): a
+    // styles.css height on the card would let a list move under the pointer between two clicks.
+    'gd-contact', 'gd-callers', 'gd-contact-narrow', 'gd-callers-narrow', 'gd-row', 'gd-row-narrow', 'gd-call-btn', 'gd-call-btn-narrow']) {
     it(`styles.css declares no .${cls} rule`, () => {
       const hits = STYLES_RULES
         .map((r) => r.selector)
@@ -2323,5 +2326,47 @@ describe('THE BAND GRID HOLDS ITS STOCK HEIGHT: more bands than the stock twelve
     expect(Math.ceil(CHIP_BANDS.length / cols(radio, '.rw-bands'))).toBe(3)
     const stripBody = screen.slice(screen.indexOf(`${strip} {`)).split('}')[0]
     expect(Number(/--rw-bands-rows:\s*(\d+)/.exec(stripBody)?.[1])).toBe(Math.ceil(CHIP_BANDS.length / cols(screen, strip)))
+  })
+})
+
+describe('THE GUIDED BOARD: the contact card and Calling you never change height', () => {
+  // A list that moved down when a contact started would put another station under the pointer between two clicks,
+  // and a click on the Guided board transmits. So the card and the slot are one fixed height in every state: a
+  // `height` in em, never a floor that content could push past, clipped, and the two level with each other.
+  const GUIDED = parseRules(read('features/widgets/ft/guided/guided.css').replace(/\/\*[\s\S]*?\*\//g, ''))
+  const sizeProps = ['height', 'min-height', 'max-height', 'flex', 'flex-basis', 'block-size']
+  const declares = (body: string, prop: string) => body.split(';').some((d) => new RegExp(`^\\s*${prop}\\s*:`).test(d))
+  const orderOf = (sel: string) => RULES.find((r) => r.selector === sel)?.order ?? -1
+
+  it.each(['gd-contact', 'gd-callers'])('.%s: a fixed height in em, clipped, and no floor or ceiling of its own', (cls) => {
+    const h = classWinner(cls, blockDecl('height'))
+    expect(h?.sheet, `.${cls} has no height in cockpit-panes.css`).toBe('cockpit-panes.css')
+    expect(h!.value).toMatch(/^\d+(\.\d+)?em$/)
+    expect(classWinner(cls, blockDecl('overflow'))?.value).toBe('hidden')
+    expect(classWinner(cls, blockDecl('min-height'))).toBeNull()
+    expect(classWinner(cls, blockDecl('max-height'))).toBeNull()
+  })
+
+  it('the card and Calling you are the same height, so the two lists under them start level', () => {
+    expect(classWinner('gd-contact', blockDecl('height'))!.value).toBe(classWinner('gd-callers', blockDecl('height'))!.value)
+  })
+
+  it('each phone-size height comes after its base, so it wins by order alone, and is a length too', () => {
+    for (const cls of ['gd-contact', 'gd-callers', 'gd-row', 'gd-call-btn']) {
+      expect(orderOf(`.${cls}-narrow`), cls).toBeGreaterThan(orderOf(`.${cls}`))
+    }
+    expect(classWinner('gd-contact-narrow', blockDecl('height'))!.value).toMatch(/^\d+(\.\d+)?em$/)
+    expect(classWinner('gd-callers-narrow', blockDecl('height'))!.value).toMatch(/^\d+(\.\d+)?em$/)
+  })
+
+  it('the widgets’ own sheet sizes neither box: no height, floor, ceiling or flex on the card, the slot or their states', () => {
+    const hits = GUIDED.filter((r) => /\.gd-(contact|callers)(-narrow)?(?![a-z-])/.test(r.selector.split(' ').pop()!) && sizeProps.some((p) => declares(r.body, p)))
+    expect(hits.map((r) => r.selector)).toEqual([])
+  })
+
+  it('a phone-size Call button is a 44 px target and a row is two lines tall', () => {
+    expect(classWinner('gd-call-btn-narrow', blockDecl('height'))!.value).toBe('max(var(--touch), 44px)')
+    expect(classWinner('gd-call-btn-narrow', blockDecl('min-width'))!.value).toBe('84px')
+    expect(classWinner('gd-row-narrow', blockDecl('height'))!.value).toBe('56px')
   })
 })

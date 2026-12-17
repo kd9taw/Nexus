@@ -53,8 +53,9 @@ afterEach(() => {
 const html = (el: Element) => el.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:')
 
 describe('every FT widget renders alone, from the stores', () => {
-  it('the twelve are registered, each a cockpit widget with its component', () => {
-    expect(FT_IDS).toEqual(['radioLine', 'waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations', 'recall', 'stats', 'recent', 'txMetersPane'])
+  it('the sixteen are registered, each a cockpit widget with its component', () => {
+    // The Guided board's four stand after Needed on this band.
+    expect(FT_IDS).toEqual(['radioLine', 'waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching', 'stations', 'recall', 'stats', 'recent', 'txMetersPane'])
     for (const id of FT_IDS) expect(widgetById(id)?.source, id).toBe('cockpit')
   })
 
@@ -241,7 +242,7 @@ describe('only an FT frame makes one send', () => {
   it('the senders stand in the FT frame only; the card, the stats and the recent list anywhere', () => {
     // FT's own; the digital frames' senders (Tempo's stations and band activity) are held to their frame below.
     const senders = WIDGETS.filter((w) => w.transmits === 'starts' && !DIGITAL_WIDGETS.some((d) => d.id === w.id)).map((w) => w.id)
-    expect(senders).toEqual(['callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations'])
+    expect(senders).toEqual(['callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching', 'stations'])
     for (const d of DIGITAL_WIDGETS.filter((w) => w.transmits === 'starts')) {
       const spec = WIDGET_CATALOG.get(d.id)!
       for (const f of d.frames) expect(widgetAllowed(spec, f), `${d.id} in ${f}`).toBe(true)
