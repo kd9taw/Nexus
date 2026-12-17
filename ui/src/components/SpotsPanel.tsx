@@ -120,9 +120,11 @@ export interface SpotsPanelProps {
  * The board as a PANE of another screen (#345: the Phone cockpit's Spots pane). A second host of
  * the same component, and everything it needs to be a board of its own:
  *
- *  - `scope` names this host's copy of every filter: `nexus.spots.bands` becomes the session key
- *    `nexus.spots.bands.<scope>`, so neither host's chips can move the other's. A pane's copy goes
- *    at exit, modes and bands too: only the view remembers those (`REMEMBERED_FILTERS`).
+ *  - `scope` names this host's copy of every filter: `nexus.spots.bands` becomes the key
+ *    `nexus.spots.bands.<scope>`, so neither host's chips can move the other's. A pane that names its
+ *    modes (a cockpit's) remembers its bands and allowed modes across a restart, each pane its own copy,
+ *    as the view remembers its own (operator, 2026-12-17: #686); the rest of its copy goes at exit, and
+ *    so does all of Connect's box's, which names no modes.
  *  - `modes` are the modes it opens on, and they are an ALLOW-list: a mode that first appears
  *    later stays hidden until its chip is ticked. The view's HIDDEN set does the opposite (a new
  *    mode shows) — right for a firehose, wrong for Phone's "SSB/AM/FM spots on the band you're
@@ -288,9 +290,14 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   // modes stores the SHOWN set instead — it opens on them, and a new one must not widen it by
   // arriving. One key per semantic, each kept by the host it belongs to; a chip toggles membership
   // in whichever this host keeps, which flips that chip either way.
+  // A cockpit's pane (one that names its modes) remembers its allowed modes and bands across a restart; the band
+  // the rig is on is followed afresh each run, as `followBand` below starts on.
   const [hiddenModes, setHiddenModes] = useRememberedList('nexus.spots.hiddenModes', allowModes ? null : host, isModeName)
-  const [shownModes, setShownModes] = useSessionState<string[]>('nexus.spots.shownModes', [...(pane?.modes ?? [])], allowModes ? host : null)
-  const [bands, setBands] = useRememberedList('nexus.spots.bands', host, isBandName) // empty = all
+  const [shownModes, setShownModes] = useRememberedList('nexus.spots.shownModes', allowModes ? host : null, isModeName, {
+    remember: true,
+    init: pane?.modes,
+  })
+  const [bands, setBands] = useRememberedList('nexus.spots.bands', host, isBandName, { remember: allowModes }) // empty = all
   // My bands: a hidden band's rows leave the board (features/myBands `hiddenBandRows`) until its note is pressed.
   const my = useMyBands()
   const [showHiddenBands, setShowHiddenBands] = useSessionState('nexus.spots.hiddenBandRows', false, host)

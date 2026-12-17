@@ -174,7 +174,7 @@ describe('the Spots view after a restart', () => {
   })
 })
 
-describe('a pane of the board keeps its filters for the run, as before', () => {
+describe('a pane of the board after a restart', () => {
   beforeEach(() => {
     sessionStorage.clear()
     localStorage.clear()
@@ -199,19 +199,70 @@ describe('a pane of the board keeps its filters for the run, as before', () => {
     expect(isLit(after, 'Phone'), 'gone at exit').toBe(true)
   })
 
-  it('a cockpit pane: its band pick goes at exit, and it still opens on its own modes', () => {
-    const pane: SpotsPane = { scope: 'phone', modes: ['Phone'], band: '20m' }
-    const before = board(SPOTS, pane)
-    openDrawer(before)
-    fireEvent.click(chip(before, '40m')!)
-    expect(JSON.parse(sessionStorage.getItem('nexus.spots.bands.phone')!)).toEqual(['40m'])
-    expect(localStorage.getItem('nexus.spots.bands.phone')).toBeNull()
+  // #686, the operator's decision of 2026-12-17: a cockpit's pane remembers its own band picks and allowed modes
+  // across a restart, each pane its own copy, and still lights the band the rig is on.
+  const PANE_SPOTS: SpotRow[] = [
+    spot({ call: 'K1CW', band: '20m', mode: 'CW', freqMhz: 14.025 }),
+    spot({ call: 'K3SSB', band: '20m', mode: 'Phone', freqMhz: 14.25 }),
+    spot({ call: 'K4SSB', band: '40m', mode: 'Phone', freqMhz: 7.2 }),
+    spot({ call: 'K5SSB', band: '15m', mode: 'Phone', freqMhz: 21.3 }),
+    spot({ call: 'K6SSB', band: '10m', mode: 'Phone', freqMhz: 28.4 }),
+    spot({ call: 'K7SSB', band: '17m', mode: 'Phone', freqMhz: 18.13 }),
+    spot({ call: 'K8CW', band: '40m', mode: 'CW', freqMhz: 7.03 }),
+    spot({ call: 'K9CW', band: '15m', mode: 'CW', freqMhz: 21.03 }),
+  ]
+  const shown = (root: HTMLElement) => {
+    if (!root.querySelector('.np-filters')) openDrawer(root)
+    return root
+  }
+  /** The band and mode chips lit, by name (the chips that start on are not these). */
+  const lit = (root: HTMLElement) => ['40m', '20m', '17m', '15m', '10m', 'CW', 'Phone'].filter((n) => isLit(root, n))
+
+  it('the Phone pane comes back on its band picks and Phone, with the rig band lit', () => {
+    const before = shown(board(PANE_SPOTS, { scope: 'phone', modes: ['Phone'], band: '20m' }))
+    for (const b of ['40m', '15m', '10m']) fireEvent.click(chip(before, b)!)
+    expect(calls(before), 'the picks apply').toEqual(['K3SSB', 'K4SSB', 'K5SSB', 'K6SSB'])
 
     restart()
-    const after = board(SPOTS, pane)
-    openDrawer(after)
-    expect(isLit(after, '40m'), 'gone at exit').toBe(false)
-    expect(calls(after)).toEqual(['K3SSB'])
+    const after = shown(board(PANE_SPOTS, { scope: 'phone', modes: ['Phone'], band: '20m' }))
+    for (const b of ['40m', '20m', '15m', '10m']) expect(isLit(after, b), `${b} is lit`).toBe(true)
+    expect(isLit(after, '17m')).toBe(false)
+    expect(isLit(after, 'Phone')).toBe(true)
+    expect(isLit(after, 'CW')).toBe(false)
+    expect(calls(after)).toEqual(['K3SSB', 'K4SSB', 'K5SSB', 'K6SSB'])
+
+    // The rig on another band after the restart: that band is lit beside the picks, and 20 m, only ever followed, is not.
+    restart()
+    const moved = shown(board(PANE_SPOTS, { scope: 'phone', modes: ['Phone'], band: '17m' }))
+    expect(isLit(moved, '17m'), 'the rig band is followed').toBe(true)
+    expect(isLit(moved, '20m')).toBe(false)
+    expect(calls(moved)).toEqual(['K4SSB', 'K5SSB', 'K6SSB', 'K7SSB'])
+  })
+
+  it('the pane remembers the modes it allows', () => {
+    const before = shown(board(PANE_SPOTS, { scope: 'phone', modes: ['Phone'], band: '20m' }))
+    fireEvent.click(chip(before, 'CW')!)
+    restart()
+    const after = shown(board(PANE_SPOTS, { scope: 'phone', modes: ['Phone'], band: '20m' }))
+    expect(isLit(after, 'CW'), 'the ticked mode is still allowed').toBe(true)
+    expect(isLit(after, 'Phone')).toBe(true)
+    expect(calls(after)).toEqual(['K1CW', 'K3SSB'])
+  })
+
+  it("each pane keeps its own picks: Phone's never move CW's, and neither moves the view's", () => {
+    fireEvent.click(chip(shown(board(PANE_SPOTS, { scope: 'phone', modes: ['Phone'], band: '20m' })), '40m')!)
+    cleanup()
+    fireEvent.click(chip(shown(board(PANE_SPOTS, { scope: 'cw', modes: ['CW'], band: '20m' })), '15m')!)
+
+    restart()
+    const cw = shown(board(PANE_SPOTS, { scope: 'cw', modes: ['CW'], band: '20m' }))
+    expect(lit(cw)).toEqual(['20m', '15m', 'CW'])
+    expect(calls(cw)).toEqual(['K1CW', 'K9CW'])
+    cleanup()
+    const phone = shown(board(PANE_SPOTS, { scope: 'phone', modes: ['Phone'], band: '20m' }))
+    expect(lit(phone)).toEqual(['40m', '20m', 'Phone'])
+    expect(calls(phone)).toEqual(['K3SSB', 'K4SSB'])
+    expect(localStorage.getItem('nexus.spots.bands'), "the view's own picks are untouched").toBeNull()
   })
 
   // #686: after a restart the Phone pane's mode row showed CW, FT8, FT4 and Digital but no Phone
