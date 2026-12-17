@@ -11636,6 +11636,8 @@ export const JA: PartialCatalog = {
   "dxped.detail.needNow": "まだ必要なバンド",
   "dxped.detail.bestDays": "今週のベストな日",
   "dxped.detail.today": "今日のバンド × 時間 (UTC)",
+  "dxped.detail.spots": "最近のスポット",
+  "dxped.detail.spots.none": "過去{{mins}}分間にスポットはありません。",
   "dxped.detail.chase.on": "★ チェイス中",
   "dxped.detail.chase.off": "☆ チェイス",
   "dxped.detail.alarm.on": "⏰ 窓の {{mins}} 分前にお知らせ",

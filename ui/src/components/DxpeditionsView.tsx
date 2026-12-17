@@ -8,7 +8,7 @@
 // window-open alert (features/dxpedChase).
 import { useCallMenu } from './useCallMenu'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CalendarEntry, DxpedWindow, PropagationSnapshot } from '../types'
+import type { CalendarEntry, DxpedWindow, PropagationSnapshot, SpotRow } from '../types'
 import { StateBlock } from './StateBlock'
 import { DxpedOnAir } from './dxped/DxpedOnAir'
 import { DxpedTimeline } from './dxped/DxpedTimeline'
@@ -34,6 +34,9 @@ interface Props {
   onShowOnMap?: (call: string) => void
   /** Open DXpeditions in its own window (omit when already standalone). */
   onPopOut?: () => void
+  /** The station's spot feed, for the selected operation's recent spots. Omitted where the page has
+   *  none (the hosted observation page), and the detail then leaves that part out. */
+  spots?: readonly SpotRow[]
 }
 
 /** Announced modes → the work-routing mode (mirrors MapView/ConnectView's rule). */
@@ -57,7 +60,7 @@ function provenance(source: PropagationSnapshot['source'], asOf: number): { labe
   return { label: t('dxped.prov.none'), cls: 'offline' }
 }
 
-export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, onPopOut }: Props) {
+export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, onPopOut, spots }: Props) {
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
   // "Your Window" data: server-cached climatology — a 10-min poll is generous.
@@ -236,6 +239,7 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
           onWork={onWork}
           onShowOnMap={observation ? undefined : onShowOnMap}
           onOpenPage={openPage}
+          spots={spots}
         />
       </div>
     </div>

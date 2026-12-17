@@ -11609,6 +11609,8 @@ export const ZH_HANT: PartialCatalog = {
   "dxped.detail.needNow": "您仍需要的波段",
   "dxped.detail.bestDays": "本週最佳日期",
   "dxped.detail.today": "今日各波段逐小時 (UTC)",
+  "dxped.detail.spots": "最近報點",
+  "dxped.detail.spots.none": "最近 {{mins}} 分鐘內沒有報點。",
   "dxped.detail.chase.on": "★ 追蹤中",
   "dxped.detail.chase.off": "☆ 追蹤",
   "dxped.detail.alarm.on": "⏰ 窗口前 {{mins}} 分鐘提醒您",

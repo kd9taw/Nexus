@@ -14,7 +14,11 @@
 //   · the Calendar/Details switch is gone, and a filter that matches nothing says so.
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, act } from '@testing-library/react'
-import type { BandOutlook, CalendarEntry, DxpedWindow, NeedKind, PropagationSnapshot, WorkableCard } from '../types'
+import type { BandOutlook, CalendarEntry, DxpedWindow, NeedKind, PropagationSnapshot, SpotRow, WorkableCard } from '../types'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { needMeta } from '../propViz'
+import { BASE_MODES, MODES, contrast, expandWith, parseRules, rgbHex, rootTokensFrom, toRgb } from '../cssCascade'
 
 // Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
 // and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
@@ -288,7 +292,8 @@ describe('the selected operation', () => {
 })
 
 describe('Coming up', () => {
-  it('is a time line that starts at what is coming; the operations on the air join it on request; the calendar switch is gone', async () => {
+  it('is a time line that starts at what is coming once the operations on the air are turned off; the calendar switch is gone', async () => {
+    localStorage.setItem('nexus.dxped.withOnAir.v1', '0')
     await mount()
     const calls = () => Array.from(document.querySelectorAll('.dxt-call')).map((n) => n.textContent)
     // The ones on the air have their table above: the first row here is the next to start.
@@ -302,6 +307,26 @@ describe('Coming up', () => {
     expect(coming().getByRole('button', { name: /VP8G/ }).textContent).toContain('on the air')
     expect(screen.queryAllByRole('tab')).toEqual([])
     expect(screen.queryAllByRole('tablist')).toEqual([])
+  })
+
+  it('shows the operations on the air too by default (#683), and remembers the operator’s choice', async () => {
+    const calls = () => Array.from(document.querySelectorAll('.dxt-call')).map((n) => n.textContent)
+    const r = await mount()
+    const too = () => coming().getByRole('button', { name: 'On the air too' })
+    expect(too().getAttribute('aria-pressed')).toBe('true')
+    expect(calls()).toEqual(['VP8G', '3Y0K', 'J8W', 'FT4GL', '5X1XA'])
+    fireEvent.click(too())
+    expect(too().getAttribute('aria-pressed')).toBe('false')
+    expect(calls()).toEqual(['FT4GL', '5X1XA'])
+    // Another visit to the screen (or the pop-out) opens on the choice, not on the default.
+    r.unmount()
+    await mount()
+    expect(too().getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(too())
+    r.unmount()
+    cleanup()
+    await mount()
+    expect(too().getAttribute('aria-pressed')).toBe('true')
   })
 
   it('every bar stands inside its track, and the track shows eight weeks from a 1600 px window, six below', async () => {
@@ -320,6 +345,7 @@ describe('Coming up', () => {
   })
 
   it('the filters: only what I need drops the worked ones, and a filter that matches nothing says so', async () => {
+    localStorage.setItem('nexus.dxped.withOnAir.v1', '0') // the operations still to start alone
     await mount()
     fireEvent.click(coming().getByRole('button', { name: 'Only what I need' }))
     const calls = () => Array.from(document.querySelectorAll('.dxt-call')).map((n) => n.textContent)
@@ -332,5 +358,103 @@ describe('Coming up', () => {
     await mount(snap({ active: [], workableNow: [], onAir: [], upcoming: [entry('5X1XA', 'Uganda', NOW + 20 * DAY, NOW + 30 * DAY, 'Satisfied')] }))
     fireEvent.click(coming().getByRole('button', { name: 'Only what I need' }))
     expect(coming().getByText('No operation matches this filter.')).toBeTruthy()
+  })
+})
+
+const spot = (call: string, ageSecs: number, extra: Partial<SpotRow> = {}): SpotRow => ({
+  call,
+  entity: 'Bouvet',
+  zone: 38,
+  band: '20m',
+  freqMhz: 14.024,
+  mode: 'CW',
+  spotter: 'ZS6XX',
+  corroborators: [],
+  ageSecs,
+  comment: '',
+  licensed: true,
+  ...extra,
+})
+
+describe('recent spots of the selected operation (#683)', () => {
+  const recent = () => within(detail().getByRole('region', { name: 'Recent spots' }))
+  it('lists the newest spots of its call and of its portable forms, under the band-by-hour chart', async () => {
+    const spots = [
+      spot('3Y0K', 600, { spotter: 'DL1AA' }),
+      spot('3Y0K/P', 60, { band: '15m', freqMhz: 21.074, mode: 'Digital', submode: 'FT8', spotter: 'W1AW' }),
+      spot('LA/3Y0K', 1200, { spotter: 'G4XX' }),
+      spot('3Y0KA', 30, { spotter: 'NOPE1' }),
+      spot('VP8G', 10, { spotter: 'NOPE2' }),
+    ]
+    await mount(snap(), { spots })
+    fireEvent.click(onAir().getByRole('button', { name: '3Y0K' }))
+    const rows = recent().getAllByRole('row').slice(1) // the header row first
+    expect(rows.map((r) => Array.from(r.querySelectorAll('td')).map((c) => c.textContent))).toEqual([
+      ['15m', '21.074', 'FT8', 'W1AW', '1m'],
+      ['20m', '14.024', 'CW', 'DL1AA', '10m'],
+      ['20m', '14.024', 'CW', 'G4XX', '20m'],
+    ])
+    expect(detail().queryByText('NOPE1')).toBeNull()
+    // Under the propagation prediction.
+    const chart = detail().getByText('Today, band by hour (UTC)')
+    expect(chart.compareDocumentPosition(detail().getByRole('region', { name: 'Recent spots' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows at most five, newest first', async () => {
+    const spots = Array.from({ length: 8 }, (_, i) => spot('3Y0K', (8 - i) * 60, { spotter: `K${i}AA` }))
+    await mount(snap(), { spots })
+    fireEvent.click(onAir().getByRole('button', { name: '3Y0K' }))
+    const spotters = recent().getAllByRole('row').slice(1).map((r) => r.querySelectorAll('td')[3].textContent)
+    expect(spotters).toEqual(['K7AA', 'K6AA', 'K5AA', 'K4AA', 'K3AA'])
+  })
+
+  it('says so honestly when the call has no spot in the window', async () => {
+    await mount(snap(), { spots: [spot('VP8G', 10)] })
+    fireEvent.click(onAir().getByRole('button', { name: '3Y0K' }))
+    expect(recent().getByText('No spots in the last 20 minutes.')).toBeTruthy()
+  })
+
+  it('is left out where the page has no spots at all (the hosted observation page)', async () => {
+    await mount()
+    fireEvent.click(onAir().getByRole('button', { name: '3Y0K' }))
+    expect(detail().queryByRole('region', { name: 'Recent spots' })).toBeNull()
+  })
+})
+
+describe('Never worked is red on this screen (#683)', () => {
+  const read = (name: string) => readFileSync(resolve(process.cwd(), 'src', name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+  const RULES = parseRules(read('styles.css') + '\n' + read('cockpit-panes.css'))
+  it('the table, the time line, its legend and the detail mark Never worked in red', async () => {
+    localStorage.setItem('nexus.dxped.withOnAir.v1', '1')
+    await mount()
+    fireEvent.click(onAir().getByRole('button', { name: '3Y0K' }))
+    const legend = Array.from(document.querySelectorAll('.dxt-legend li')).find((li) => li.textContent === 'Never worked')!
+    expect((legend.querySelector('.dxt-swatch') as HTMLElement).style.background).toBe('var(--snr-weak)')
+    const marks = Array.from(document.querySelectorAll<HTMLElement>('.dxped-need')).filter((n) => n.textContent?.includes('Never worked'))
+    expect(marks.length).toBeGreaterThanOrEqual(2) // its row in the table and the detail
+    for (const m of marks) expect(m.style.color).toBe('var(--snr-weak)')
+    const bar = Array.from(document.querySelectorAll<HTMLElement>('.dxt-row')).find((r) => r.textContent?.includes('3Y0K'))!.querySelector<HTMLElement>('.dxt-span')!
+    expect(bar.style.background).toBe('var(--snr-weak)')
+    // Only here: the app's own all-time-new colour is unchanged everywhere else.
+    expect(needMeta('Atno').cssVar).toBe('--status-new-entity')
+  })
+
+  it('that red is a red in every theme, and reads on the screen and on a selected row in each base theme', () => {
+    const rgb = (raw: Map<string, string>, v: string) => toRgb(expandWith(raw, v).trim(), [0, 0, 0])
+    for (const mode of MODES) {
+      const red = rgb(rootTokensFrom(RULES, mode), 'var(--snr-weak)')
+      expect(red, `${mode}: --snr-weak is not declared`).toBeTruthy()
+      const [r, g, b] = red!
+      expect(r, `${mode}: --snr-weak ${rgbHex(red!)} is not a red`).toBeGreaterThan(2 * Math.max(g, b)) // not orange, not magenta
+    }
+    // The word is lettered in it on the page and on the table's selected row. The 4.5:1 floor is held
+    // in the base themes; a skin's own page is not measured here (no need colour of this screen is).
+    for (const mode of BASE_MODES) {
+      const raw = rootTokensFrom(RULES, mode)
+      const red = rgb(raw, 'var(--snr-weak)')!
+      for (const under of ['var(--bg)', 'color-mix(in srgb, var(--accent) 12%, var(--bg))']) {
+        expect(contrast(red, rgb(raw, under)!), `${mode}: on ${under}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
   })
 })

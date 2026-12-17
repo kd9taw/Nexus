@@ -22,7 +22,11 @@
 //     first), then by how soon the window opens, then the ones with no opening today.
 //   · A BAR NEVER LEAVES ITS TRACK. A time line clips each operation to the weeks it shows and says
 //     on which side it was cut; an operation wholly outside them has no bar and keeps its row.
-import type { BandOutlook, CalendarEntry, DxpedDashboard, DxpedWindow, NeedKind, WorkableCard } from '../types'
+//   · AN OPERATION'S RECENT SPOTS ARE THE SPOTS OF ITS STATION, under any of its portable forms
+//     (3Y0K/P, LA/3Y0K): the engine's own same-station rule (callsign `sameCall`), never a prefix
+//     match, so 3Y0KA is not 3Y0K. Newest first, as the call card takes the latest one.
+import type { BandOutlook, CalendarEntry, DxpedDashboard, DxpedWindow, NeedKind, SpotRow, WorkableCard } from '../types'
+import { baseCall } from '../callsign'
 import { OPEN_THRESHOLD } from '../propViz'
 
 const HOUR = 3600
@@ -263,4 +267,15 @@ export function timeline(entries: readonly CalendarEntry[], nowUnix: number, wee
     })
   const ticks = Array.from({ length: weeks }, (_, i) => today + i * 7 * DAY).map((unix) => ({ unix, at: at(unix) }))
   return { startUnix, endUnix, now: at(nowUnix), ticks, rows }
+}
+
+/** The newest `limit` spots of the station `call` names, its portable forms included; a spot of
+ *  unknown age (−1) after every one whose age is known. */
+export function recentSpotsOf(spots: readonly SpotRow[], call: string, limit = 5): SpotRow[] {
+  const key = baseCall(call)
+  const age = (s: SpotRow) => (s.ageSecs < 0 ? Number.MAX_SAFE_INTEGER : s.ageSecs)
+  return spots
+    .filter((s) => baseCall(s.call) === key)
+    .sort((a, b) => age(a) - age(b))
+    .slice(0, limit)
 }

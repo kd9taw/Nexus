@@ -430,8 +430,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
 
   // Band-map pop-out: poll the live spot feed. (The worked set follows the log above.) The
   // dashboard window polls it too, at the main window's 15 s, for its Spots box: the board's feed;
-  // and so does the Spots window, for the board itself.
-  const pollsSpots = isBandMap || panel === 'connect' || panel === 'spots'
+  // and so does the Spots window, for the board itself, and the DXpeditions window, for the selected
+  // operation's recent spots.
+  const pollsSpots = isBandMap || panel === 'connect' || panel === 'spots' || panel === 'dxped'
   useEffect(() => {
     if (!pollsSpots) return
     let live = true
@@ -990,7 +991,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   if (panel === 'dxped') {
     return (
       <DetachedShell>
-        <DxpeditionsView snap={prop} onWorkSpot={onWorkSpot} onShowOnMap={onSelect} />
+        <DxpeditionsView snap={prop} spots={allSpots} onWorkSpot={onWorkSpot} onShowOnMap={onSelect} />
       </DetachedShell>
     )
   }

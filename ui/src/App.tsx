@@ -4398,6 +4398,7 @@ function App() {
         <main className="layout single">
           <DxpeditionsView
             snap={prop}
+            spots={allSpots}
             onWorkSpot={handleWorkMapSpot}
             onShowOnMap={(call) => {
               // Hand off to Connect with the expedition selected on the map.

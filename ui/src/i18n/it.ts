@@ -11448,6 +11448,8 @@ export const IT: PartialCatalog = {
   "dxped.detail.needNow": "Bande che ti mancano",
   "dxped.detail.bestDays": "Giorni migliori della settimana",
   "dxped.detail.today": "Oggi, banda per ora (UTC)",
+  "dxped.detail.spots": "Spot recenti",
+  "dxped.detail.spots.none": "Nessuno spot negli ultimi {{mins}} minuti.",
   "dxped.detail.chase.on": "★ In caccia",
   "dxped.detail.chase.off": "☆ Insegui",
   "dxped.detail.alarm.on": "⏰ Ti sveglia {{mins}} min prima della finestra",
