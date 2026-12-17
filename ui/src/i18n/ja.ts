@@ -9675,6 +9675,7 @@ export const JA: PartialCatalog = {
   "phone.split.lower.title": "TXを{{step}} kHz下へ",
   "phone.split.higher.title": "TXを{{step}} kHz上へ",
   "phone.split.offset.title": "RXダイヤルからのTXオフセット (kHz)",
+  "phone.split.waiting.title": "まだ無線機に反映されていません。このスプリット変更は、無線機の送信が終わると送られます。",
   "phone.split.setFailed": "スプリットを設定できませんでした",
   "phone.split.clearFailed": "スプリットを解除できませんでした",
   "phone.noCat.label": "⚠ 無線機制御なし",

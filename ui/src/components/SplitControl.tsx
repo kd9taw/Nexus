@@ -61,6 +61,11 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
   const [splitOffsetKhz, setSplitOffsetKhz] = useState(5)
   const splitTxMhz = snap.radio.splitTxMhz ?? null
   const splitOn = splitTxMhz != null
+  // A change the station is keeping until the radio stops transmitting. The buttons go on from what was
+  // asked for; the SPLIT light stays on what the radio has, and the readout is marked as not sent yet.
+  const waiting = snap.radio.splitWaiting ?? null
+  const askedTxMhz = waiting ? waiting.txMhz : splitTxMhz
+  const askedOn = askedTxMhz != null
   // What a refusal resets the readout from: the radio as last rendered.
   const latestRadio = useRef(snap.radio)
   latestRadio.current = snap.radio
@@ -69,11 +74,11 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
   // offset so the readout and the next bump start from the truth, not a stale default.
   const wasSplitOn = useRef(false)
   useEffect(() => {
-    if (splitOn && !wasSplitOn.current && splitTxMhz != null) {
-      setSplitOffsetKhz(Math.round((splitTxMhz - snap.radio.dialMhz) * 1000))
+    if (askedOn && !wasSplitOn.current && askedTxMhz != null) {
+      setSplitOffsetKhz(Math.round((askedTxMhz - snap.radio.dialMhz) * 1000))
     }
-    wasSplitOn.current = splitOn
-  }, [splitOn, splitTxMhz, snap.radio.dialMhz])
+    wasSplitOn.current = askedOn
+  }, [askedOn, askedTxMhz, snap.radio.dialMhz])
 
   // A press the licence refuses (outside the operator's privileges, past a band edge) is refused
   // by the backend with its reason, which is shown as it is; and the readout goes back to the
@@ -86,13 +91,12 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
         // The LATEST snapshot, not the one this press was made from: after an accepted press
         // and a refused one in quick succession, the radio is on the accepted one.
         const radio = latestRadio.current
-        if (radio.splitTxMhz != null) {
-          setSplitOffsetKhz(Math.round((radio.splitTxMhz - radio.dialMhz) * 1000))
-        }
+        const asked = radio.splitWaiting ? radio.splitWaiting.txMhz : radio.splitTxMhz
+        if (asked != null) setSplitOffsetKhz(Math.round((asked - radio.dialMhz) * 1000))
       })
 
   const toggleSplit = () =>
-    splitOn
+    askedOn
       ? setSplit(null)
           .then((s) => onSnap?.(s))
           .catch(failed(t('phone.split.clearFailed')))
@@ -103,7 +107,7 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
   const bumpSplit = (delta: number) =>
     setSplitOffsetKhz((prev) => {
       const next = Math.max(-SPLIT_LIMIT_KHZ, Math.min(SPLIT_LIMIT_KHZ, prev + delta))
-      if (splitOn) void applySplitTx(next)
+      if (askedOn) void applySplitTx(next)
       return next
     })
 
@@ -128,8 +132,9 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
       >
         −
       </button>
-      <span className="ph-split-amt mono" title={t('phone.split.offset.title')}>
+      <span className="ph-split-amt mono" title={waiting ? t('phone.split.waiting.title') : t('phone.split.offset.title')}>
         {splitOffsetKhz >= 0 ? `+${splitOffsetKhz}` : `${splitOffsetKhz}`}
+        {waiting && '…'}
       </span>
       <button disabled={!allowed}
         className="ph-split-step"

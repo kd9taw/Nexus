@@ -37,11 +37,21 @@
 //! server object; `Freq` (Hz, `Integer`), `Mode`, `Tx`, `Split`, `Status`, `StatusStr` on
 //! the rig object; and the `PM_*`/`ST_*` values in [`param`] and [`OmniStatus`]. **v1 only**
 //! (operator ruling) — there is no v2 path here.
+//!
+//! **Split (#676).** The split TX dial goes out as WSJT-X 3.0.2 sends it, OmniRig's
+//! `SetSplitMode(rx, tx)`, and again before every over ([`OmniBackend`]'s `S 1`). ⚠️ OmniRig
+//! only QUEUES a write: its "done" is never the radio's, so no answer here says the radio has
+//! moved. It also skips a write equal to the value it last POLLED (its `TCustomRig.SetFreqA`,
+//! `SetFreqB`, `SetSplit`), so a write sent before the poll caught up with the one before it can be
+//! dropped without a word. Such a write is held until the reading shows the one before it, for at
+//! most [`HOLD`], and is refused after that; it is never answered as done ([`Written`]).
 
 #[cfg(windows)]
 pub mod com;
+#[cfg(test)]
+pub(crate) mod drops;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -76,16 +86,63 @@ const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
 /// every subsequent call, so a wedged server can never hang the radio loop.
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// How long after split on a split off is refused while OmniRig's polled copy of the radio still
-/// reads split off: OmniRig's slowest poll (its settings accept at most 2000 ms) and the
-/// radio's answer to it, with room to spare.
-///
-/// ⛔ A TIME BOUND, NOT A READING. OmniRig gives no way to see that it dropped a write, so from
-/// here on a split off is sent and OmniRig's answer believed. A poll still behind by then (a radio
-/// that dropped out and came back just as split went on) drops the split off unseen, it is
-/// answered as done, and the radio is left in split for the next key. That limit is accepted and
-/// stated in the release note; a longer bound would narrow it, never close it.
-const SPLIT_POLL_SETTLE: Duration = Duration::from_secs(5);
+/// How long OmniRig's polled copy of the radio may go on showing what was there before a write, where
+/// the copy is only read (the dial, PTT). Its poll can be set as slow as every 2000 ms, and the
+/// radio's answer comes after that. A reading that shows the write ends the wait sooner
+/// ([`Written::unread`]).
+const SETTLE: Duration = Duration::from_secs(5);
+
+/// The same where OmniRig would drop a write against the copy and say it was done
+/// ([`Written::may_drop`]). Longer: a slow radio's round of questions, each waited for up to 4 s, has
+/// no certain end, and a wait costs a refusal where a drop keys the wrong frequency. After this the
+/// radio really is there: put back by hand, or the write never took.
+const DROP_WINDOW: Duration = Duration::from_secs(30);
+
+/// How often the daemon looks whether OmniRig has read the last writes ([`OmniBackend::confirm`]).
+const CONFIRM_EVERY: Duration = Duration::from_millis(200);
+
+/// How long a write OmniRig would drop is held for its reading to catch up, before it is refused.
+/// The slowest poll and a little over, and short of the deadline `Rig` gives these writes
+/// ([`ANSWER_BY`]), so the answer is never late. Never while a key is down. Counted from when the
+/// write was asked for, a wait behind another connection's write included, and no write is sent
+/// after it ([`Go`]).
+const HOLD: Duration = Duration::from_millis(2_200);
+
+/// How long the radio loop waits for the answer to a dial or split write
+/// ([`crate::rig::Rig::set_writes_held`]). After it, the write is taken as not done.
+const ANSWER_BY: Duration = Duration::from_millis(crate::rig::SLOW_LINK_DEADLINE_MS);
+
+/// How much sooner than [`ANSWER_BY`] an answer is taken as one the radio loop may not have had
+/// ([`Go::lost`]). The loop's 2.5 s starts at its own write, and it never stops waiting sooner: it
+/// looks at its deadline after each 500 ms socket read, so it gives up when the first read ends past
+/// 2.5 s, which is 2.5 s and a few ms, and 3.0 s at most. The shim's clock starts later, when it reads
+/// the line, and stops before the answer is written back: the loopback hop and two thread wake-ups,
+/// well under a millisecond on an idle machine, a few of Windows' 15.6 ms scheduler ticks under load.
+/// 100 ms covers that six times over, and stays above [`HOLD`] (2.2 s). So an answer given before
+/// 2.4 s is always the loop's; one given from 2.4 s on may not be, and is taken as not.
+const ANSWER_MARGIN: Duration = Duration::from_millis(100);
+
+/// ⭐ WHAT NEXUS SENT TO AN OMNIRIG SLOT OUTLIVES ITS CONNECTION TO IT, as OmniRig's polled copy of the
+/// radio does. A reconnect (Test CAT, a settings change, a CAT recovery) started with nothing sent, so
+/// inside one poll a step back to the earlier split TX dial was answered as done while OmniRig dropped
+/// it against its old reading, and the key went out on the later one. One per slot, for the whole
+/// process: the slot is OmniRig's, whichever connection writes to it. ⛔ It ends with OmniRig.exe
+/// itself, as that copy does ([`Sent::server_lost`]): a new OmniRig reads the radio afresh.
+fn slot_memory(slot: RigSlot) -> Arc<Mutex<Sent>> {
+    static SLOTS: Mutex<[Option<Arc<Mutex<Sent>>>; 2]> = Mutex::new([None, None]);
+    let i = match slot {
+        RigSlot::Rig1 => 0,
+        RigSlot::Rig2 => 1,
+    };
+    locked(&SLOTS)[i].get_or_insert_with(Arc::default).clone()
+}
+
+/// How often a held write looks at OmniRig's reading again.
+const HOLD_STEP: Duration = Duration::from_millis(20);
+
+/// An `S 1` this soon after `SetSplitMode` belongs to the same set of split writes: split is
+/// already on its way, and sending the pair again would only lengthen OmniRig's queue ahead of a key.
+const SAME_SPLIT_WRITES: Duration = Duration::from_millis(250);
 
 /// OmniRig's `RigParamX` bit values, verbatim from `OmniRig_TLB.pas`. They are a BITMASK,
 /// so every value is a distinct power of two and `PM_UNKNOWN` is 1, not 0 — a detail worth
@@ -101,10 +158,10 @@ pub mod param {
     pub const PM_VFOBB: i32 = 0x0000_0400;
     pub const PM_VFOA: i32 = 0x0000_0800;
     pub const PM_VFOB: i32 = 0x0000_1000;
+    pub const PM_VFOEQUAL: i32 = 0x0000_2000;
+    pub const PM_VFOSWAP: i32 = 0x0000_4000;
     pub const PM_SPLITON: i32 = 0x0000_8000;
     pub const PM_SPLITOFF: i32 = 0x0001_0000;
-    /// The params a rig file reads split from: split itself, or the VFO pair that says it.
-    pub const SPLIT_READ: i32 = PM_SPLITON | PM_VFOAB | PM_VFOBA;
     pub const PM_RX: i32 = 0x0020_0000;
     pub const PM_TX: i32 = 0x0040_0000;
     pub const PM_CW_U: i32 = 0x0080_0000;
@@ -174,6 +231,9 @@ pub enum OmniError {
     NeedsElevation,
     /// A COM call failed, or answered something we cannot read.
     Com(String),
+    /// A COM call failed because OmniRig.exe itself has gone (the RPC server unavailable, or the
+    /// object disconnected): its polled copy of the radio went with it.
+    ServerGone(String),
     /// OmniRig can carry the call but the rig file cannot do it: a dial write with no command for
     /// the VFO the radio is on (#161). The sentence is shown as it is.
     RigFileCannot(String),
@@ -216,13 +276,25 @@ impl std::fmt::Display for OmniError {
                  station application permanently elevated to work around a flag that should \
                  not be set."
             ),
-            OmniError::Com(s) => write!(f, "OmniRig COM call failed: {s}"),
+            OmniError::Com(s) | OmniError::ServerGone(s) => {
+                write!(f, "OmniRig COM call failed: {s}")
+            }
             OmniError::RigFileCannot(s) => write!(f, "{s}"),
         }
     }
 }
 
 impl std::error::Error for OmniError {}
+
+/// Whether a COM call's HRESULT means OmniRig's server process has gone, and with it its polled copy
+/// of the radio: the RPC server is unavailable (`RPC_S_SERVER_UNAVAILABLE`, 0x800706BA), the object
+/// was disconnected from its clients (`RPC_E_DISCONNECTED`, 0x80010108), or is no longer connected
+/// (`CO_E_OBJNOTCONNECTED`, 0x800401FD). Anything else, a call turned away while the server is busy
+/// among them, may come from a server still running, which keeps its copy.
+#[cfg(any(windows, test))]
+pub(crate) fn server_gone(hresult: u32) -> bool {
+    matches!(hresult, 0x8007_06BA | 0x8001_0108 | 0x8004_01FD)
+}
 
 impl From<OmniError> for std::io::Error {
     fn from(e: OmniError) -> Self {
@@ -418,7 +490,6 @@ pub(crate) enum DialWrite {
 /// Does OmniRig's `Vfo` reading (`None` = unreadable) say the radio receives on VFO B? `VfoB`,
 /// `VfoBB` and `VfoBA` (receive B, transmit A) do; everything else, unreadable included, is A, as
 /// WSJT-X's OmniRig driver assumes.
-#[cfg(any(windows, test))]
 pub(crate) fn vfo_is_b(vfo: Option<i32>) -> bool {
     vfo.is_some_and(|v| v & (param::PM_VFOB | param::PM_VFOBB | param::PM_VFOBA) != 0)
 }
@@ -519,11 +590,15 @@ pub(crate) const NO_DIAL_COMMAND: &str =
     "OmniRig's rig file for this radio has no command to set the frequency of the VFO the radio \
      is on";
 
+/// The params a rig file may read split from: the split itself, or a VFO pair that says it.
+const SPLIT_PARAMS: i32 = param::PM_SPLITON | param::PM_VFOAB | param::PM_VFOBA;
+
 /// ⛔ OMNIRIG'S `Split` AS READ: on for `PM_SPLITON`, off for `PM_SPLITOFF`, and anything else no
 /// answer, as [`OmniRigClient::mode`] answers `None` for `PM_UNKNOWN`. OmniRig sets `Split` only
-/// from a rig file's `pmSplitOn`/`pmSplitOff` status flags, so a newly started OmniRig.exe holds an
-/// unread one until the status command that carries it is answered. [`OmniBackend`]'s `s` answers
-/// that as on where the rig file reads split, so Split Operation Fake It does not key on VFO B.
+/// from a rig file's `pmSplitOn`/`pmSplitOff` status flags (`RigCmds.pas`, `RigObj.pas`), so a
+/// newly started OmniRig.exe holds an unread one until the status command that carries it is
+/// answered, after it has gone online. Read as off, it let a radio still in split key on VFO B
+/// ([`OmniBackend::split_reads_off`]).
 #[cfg(any(windows, test))]
 pub(crate) fn split_from_param(v: i32) -> Result<bool, OmniError> {
     match v {
@@ -532,6 +607,336 @@ pub(crate) fn split_from_param(v: i32) -> Result<bool, OmniError> {
         _ => Err(OmniError::Com(
             "OmniRig has not read the radio's split yet".into(),
         )),
+    }
+}
+
+/// ⛔ CAN THIS RIG FILE PUT THE RADIO IN SPLIT ON A TX FREQUENCY, AND TAKE IT OUT AGAIN? OmniRig's
+/// `SetSplitMode` (`AutoRig.pas`) tries five ways to set both dials, writes only those the rig file
+/// has commands for, and returns success having written neither dial when it has none. Keyed on
+/// that answer, the over goes out of wherever VFO B was left. So a rig file is refused unless:
+///
+/// * it has one of those five ways; and
+/// * it turns split on: a `pmSplitOn` command, or the first way, whose `pmVfoAB` is itself split; and
+/// * split can be turned off: a `pmSplitOff` command, or a readable `pmVfoAB`, from which OmniRig's
+///   `SetSplit` goes to `pmVfoAA`.
+///
+/// WSJT-X 3.0.2 does not check. `None` (the params would not read) is refused too.
+pub(crate) fn rig_file_takes_split(readable: Option<i32>, writeable: Option<i32>) -> bool {
+    use param::*;
+    let Some(w) = writeable else {
+        return false;
+    };
+    let has = |bits: i32| w & bits == bits;
+    let by_vfo_pair = has(PM_FREQA | PM_FREQB | PM_VFOAB);
+    let by_split_command = has(PM_FREQ | PM_VFOEQUAL)
+        || has(PM_VFOB | PM_FREQ | PM_VFOA)
+        || has(PM_FREQ | PM_VFOSWAP)
+        || has(PM_FREQA | PM_FREQB | PM_VFOA)
+        || (has(PM_FREQ | PM_FREQB) && !has(PM_FREQA));
+    let on = by_vfo_pair || (by_split_command && has(PM_SPLITON));
+    let off = has(PM_SPLITOFF)
+        || (by_vfo_pair && has(PM_VFOAA) && readable.is_some_and(|r| r & PM_VFOAB != 0));
+    on && off
+}
+
+/// [`rig_file_takes_split`] for a client that has the params, as the refusal it becomes.
+fn split_rig_file(params: Option<VfoParams>) -> Result<(), OmniError> {
+    match params {
+        Some(p) if !rig_file_takes_split(p.readable, p.writeable) => Err(OmniError::RigFileCannot(
+            "OmniRig's rig file for this radio has no commands to set a split transmit frequency \
+             and to turn split on and off"
+                .into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// `SetSplitMode`'s two arguments as `IDispatch::Invoke` takes them, LAST FIRST: `[tx, rx]`. The
+/// wrong way round would transmit on the receive dial and receive on the transmit one. OmniRig
+/// carries each as a 32-bit Hz value, so a dial past that is refused rather than wrapped.
+#[cfg(any(windows, test))]
+pub(crate) fn split_mode_args(rx_hz: u64, tx_hz: u64) -> Result<[i32; 2], OmniError> {
+    let carry = |hz: u64| {
+        i32::try_from(hz).map_err(|_| {
+            OmniError::Com(format!(
+                "{hz} Hz is outside the range OmniRig can carry (its dial is a 32-bit Hz value)"
+            ))
+        })
+    };
+    Ok([carry(tx_hz)?, carry(rx_hz)?])
+}
+
+/// Whether OmniRig's `SetSplitMode` may drop the receive dial, and the transmit dial: only where the
+/// rig file's way writes `FreqA` and `FreqB`, which OmniRig skips when they equal its reading, and
+/// only a dial the rig file reads. `Freq` is never skipped. The ways in `SetSplitMode`'s own order
+/// (`AutoRig.pas`). Params that would not read are taken as droppable.
+fn split_dials_may_drop(params: Option<VfoParams>) -> (bool, bool) {
+    use param::*;
+    let reads = |bit| params.and_then(|p| p.readable).is_none_or(|r| r & bit != 0);
+    let (a, b) = match params.and_then(|p| p.writeable) {
+        None => (true, true),
+        Some(w) => {
+            let has = |bits: i32| w & bits == bits;
+            if has(PM_FREQA | PM_FREQB | PM_VFOAB) {
+                (true, true)
+            } else if has(PM_FREQ | PM_VFOEQUAL)
+                || has(PM_VFOB | PM_FREQ | PM_VFOA)
+                || has(PM_FREQ | PM_VFOSWAP)
+            {
+                (false, false)
+            } else if has(PM_FREQA | PM_FREQB | PM_VFOA) {
+                (true, true)
+            } else {
+                (false, true)
+            }
+        }
+    };
+    (a && reads(PM_FREQA), b && reads(PM_FREQB))
+}
+
+/// Whether the rig file reads split, so OmniRig may skip a split write against its reading.
+fn split_may_drop(params: Option<VfoParams>) -> bool {
+    params
+        .and_then(|p| p.readable)
+        .is_none_or(|r| r & SPLIT_PARAMS != 0)
+}
+
+/// ⭐ THE LAST VALUE SENT TO ONE THING OMNIRIG READS BACK (a dial, split), and what its reading may
+/// still show from before it. OmniRig queues a write, reads the radio from its own poll, and skips a
+/// write equal to that reading. So +5, +10 and +5 again inside one poll leaves the radio on +10 with
+/// every write answered as done.
+#[derive(Debug, Clone)]
+struct Written<T> {
+    last: T,
+    at: Instant,
+    /// Never holds `last`. Emptied once a reading has shown `last` ([`Self::confirm`]).
+    before: Vec<T>,
+    /// The reading already showed `last` when it was sent, so showing it proves nothing.
+    read_already: bool,
+}
+
+impl<T: Copy + PartialEq> Written<T> {
+    /// `value` was just sent; `read` is what OmniRig showed right before it.
+    fn note(slot: &mut Option<Self>, value: T, read: Option<T>) {
+        let mut before = Vec::new();
+        if let Some(w) = slot.take().filter(|w| w.unread(read, DROP_WINDOW)) {
+            before = w.before;
+            before.push(w.last);
+        }
+        before.extend(read);
+        before.retain(|b| *b != value);
+        *slot = Some(Written {
+            last: value,
+            at: Instant::now(),
+            before,
+            read_already: read == Some(value),
+        });
+    }
+
+    /// Whether the reading may still be from before the last write, `window` long at most.
+    fn unread(&self, read: Option<T>, window: Duration) -> bool {
+        read != Some(self.last) && self.at.elapsed() < window
+    }
+
+    /// `read` was taken after the last write, the one sent at `at`. Once it shows that write, the
+    /// older values are the radio's own when they are read again.
+    fn confirm(slot: &mut Option<Self>, at: Option<Instant>, read: Option<T>) {
+        if let Some(w) = slot {
+            if Some(w.at) == at && !w.read_already && read == Some(w.last) {
+                w.before.clear();
+            }
+        }
+    }
+
+    /// Whether OmniRig may skip a write of `value`: its reading shows, or may yet show, that value
+    /// from before the last write, while the radio has been sent another.
+    fn may_drop(slot: &Option<Self>, value: T, read: Option<T>) -> bool {
+        slot.as_ref()
+            .is_some_and(|w| w.unread(read, DROP_WINDOW) && w.before.contains(&value))
+    }
+}
+
+impl Written<bool> {
+    /// A split write of `on` was just sent; `read` is OmniRig's reading of the split right before
+    /// it, `None` while OmniRig has not read it ([`split_from_param`]). An unread split is no
+    /// reading, but OmniRig's first one may still be from before this write, and it can then only
+    /// show the other value: noted as if read so, a write of that value inside the window is held
+    /// ([`Self::may_drop`]), never dropped by OmniRig and answered as done.
+    fn note_split(slot: &mut Option<Self>, on: bool, read: Option<bool>) {
+        Self::note(slot, on, read.or(Some(!on)));
+    }
+}
+
+impl Written<u64> {
+    /// The receive dial, given OmniRig's reading now: the reading, unless it is missing or is only
+    /// a dial from before the last write. Handed to `SetSplitMode`, that one would take the radio
+    /// back to the band it just left.
+    fn receive_dial(&self, read: Option<u64>) -> u64 {
+        match read {
+            Some(hz) if !(self.unread(read, SETTLE) && self.before.contains(&hz)) => hz,
+            _ => self.last,
+        }
+    }
+}
+
+/// What [`OmniBackend`] last sent.
+#[derive(Debug, Default, Clone)]
+struct Sent {
+    /// The receive dial, against OmniRig's one dial reading.
+    dial: Option<Written<u64>>,
+    /// VFO A's and VFO B's dials, against the readings OmniRig compares a write with.
+    a: Option<Written<u64>>,
+    b: Option<Written<u64>>,
+    split: Option<Written<bool>>,
+    /// The receive and transmit dials of the last `SetSplitMode`, until a dial write or split off.
+    pair: Option<(u64, u64)>,
+    /// When the pair last went out.
+    pair_at: Option<Instant>,
+    /// ⛔ A split write was refused with split still on at the radio, so VFO B may be anywhere and
+    /// whoever asked believes the split was not set; or a split on went out and was answered no, or
+    /// too late for the asker to be sure of ([`Go::lost`]); or a split off kept during a transmission
+    /// did not go out ([`OmniBackend::send_held_split`]). No key until a pair is taken, a split off
+    /// is answered yes, OmniRig reads the radio on the pair asked for again
+    /// ([`OmniBackend::write_split_dial`]), or reads it with split off after the last split write
+    /// ([`OmniBackend::split_reads_off`]).
+    tx_dial_unknown: bool,
+    /// OmniRig had the radio off line: its readings are from before that.
+    was_offline: bool,
+    /// OmniRig's server failed a status read with an error that says OmniRig.exe has ended
+    /// ([`OmniBackend::status`], [`OmniError::ServerGone`]), and no status read has been answered
+    /// since. Its polled copy, which the readings here are kept against, went with it, so the next
+    /// connection starts without them ([`Sent::server_restarted`]).
+    server_lost: bool,
+}
+
+impl Sent {
+    /// A new OmniRig.exe reads the radio afresh: nothing sent to the old one may stand in for a reading
+    /// (a dial it lost in its queue would be shown as the radio's). What the radio itself may be doing
+    /// stays: a split whose transmit dial is unknown, and the pair that is sent again before a key.
+    fn server_restarted(&mut self) {
+        *self = Sent {
+            pair: self.pair,
+            tx_dial_unknown: self.tx_dial_unknown,
+            ..Sent::default()
+        };
+    }
+
+    /// The radio is back on line: every reading has yet to be refreshed, however long ago the last
+    /// write was.
+    fn back_online(&mut self) {
+        if std::mem::take(&mut self.was_offline) {
+            let now = Instant::now();
+            for w in [&mut self.dial, &mut self.a, &mut self.b]
+                .into_iter()
+                .flatten()
+            {
+                w.at = now;
+            }
+            if let Some(w) = &mut self.split {
+                w.at = now;
+            }
+        }
+    }
+}
+
+/// A split change asked for while the radio transmits, kept until it stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeldSplit {
+    Off,
+    On,
+    /// Split on, with this transmit dial.
+    Dial(u64),
+}
+
+/// Why a write did not go out.
+enum NotSent {
+    /// The write gate's own answer ([`OmniBackend::write_gate`]).
+    Gate(SetFault),
+    Omni(OmniError),
+}
+
+impl From<OmniError> for NotSent {
+    fn from(e: OmniError) -> Self {
+        NotSent::Omni(e)
+    }
+}
+
+impl NotSent {
+    fn fault(self) -> SetFault {
+        match self {
+            NotSent::Gate(fault) => fault,
+            NotSent::Omni(_) => SetFault::Refused,
+        }
+    }
+}
+
+/// Whether `at` is less than `span` ago.
+fn within(at: Option<Instant>, span: Duration) -> bool {
+    at.is_some_and(|at| at.elapsed() < span)
+}
+
+/// ⭐ ONE WRITE'S GO-AHEAD, between whoever waits for its answer and the COM thread that sends it. The
+/// radio loop takes a dial or split write it has no answer to within [`ANSWER_BY`] as not done; one
+/// that reached the radio after that would leave it in a split Nexus believes was never set. So a write
+/// is sent only within [`HOLD`] of being asked for, and never once the asker has been answered no: a
+/// call that outran its budget leaves its job queued on the COM thread, to run later.
+#[derive(Clone)]
+struct Go {
+    asked: Instant,
+    /// Someone waits for the answer: not so for a split change kept during a transmission, answered
+    /// when it was asked for.
+    answered: bool,
+    state: Arc<AtomicU8>,
+}
+
+impl Go {
+    const WAITING: u8 = 0;
+    const SENT: u8 = 1;
+    const GIVEN_UP: u8 = 2;
+
+    fn new(answered: bool) -> Go {
+        Go {
+            asked: Instant::now(),
+            answered,
+            state: Arc::new(AtomicU8::new(Self::WAITING)),
+        }
+    }
+
+    /// The last moment the write may be sent.
+    fn by(&self) -> Instant {
+        self.asked + HOLD
+    }
+
+    /// On the COM thread, right before the write: whether it may go.
+    fn send(&self) -> Result<(), OmniError> {
+        let to = |from, to| {
+            self.state
+                .compare_exchange(from, to, Ordering::AcqRel, Ordering::Acquire)
+        };
+        if Instant::now() < self.by() && to(Self::WAITING, Self::SENT).is_ok() {
+            return Ok(());
+        }
+        Err(OmniError::Com(
+            "asked for too long ago: the answer would come after the radio loop stopped waiting"
+                .into(),
+        ))
+    }
+
+    /// The request is over, answered `yes` or no; nothing of it is sent after this. Whether the radio
+    /// may now have a write the asker believes it does not: one answered no although it went out, or
+    /// answered too near or past [`ANSWER_BY`] ([`ANSWER_MARGIN`]).
+    fn lost(&self, yes: bool) -> bool {
+        let sent = self
+            .state
+            .compare_exchange(
+                Self::WAITING,
+                Self::GIVEN_UP,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .err()
+            == Some(Self::SENT);
+        sent && self.answered && (!yes || self.asked.elapsed() >= ANSWER_BY - ANSWER_MARGIN)
     }
 }
 
@@ -557,8 +962,21 @@ pub trait OmniRigClient {
     fn set_mode(&self, m: OmniMode) -> Result<(), OmniError>;
     fn ptt(&self) -> Result<bool, OmniError>;
     fn set_ptt(&self, on: bool) -> Result<(), OmniError>;
+    /// `Err` also for a split OmniRig has not read yet ([`split_from_param`]): never "off".
     fn split(&self) -> Result<bool, OmniError>;
     fn set_split(&self, on: bool) -> Result<(), OmniError>;
+    /// OmniRig's `SetSplitMode(RxFreq, TxFreq)`: both dials and split on, the way the rig file does
+    /// it. ⚠️ It succeeds even where the rig file can do nothing: ask [`rig_file_takes_split`] first.
+    fn set_split_mode(&self, _rx_hz: u64, _tx_hz: u64) -> Result<(), OmniError> {
+        Err(OmniError::Com(
+            "this client cannot set a split transmit frequency".into(),
+        ))
+    }
+    /// OmniRig's polled `FreqA` and `FreqB`, which it compares a write of them with. `None` = the rig
+    /// file does not read it, or it has not been read yet.
+    fn vfo_dials(&self) -> (Option<u64>, Option<u64>) {
+        (None, None)
+    }
     /// OmniRig's `Vfo`, `ReadableParams` and `WriteableParams`, for the one VFO-A selection
     /// ([`pin_vfo_a`]). `None` for a client without them, which never selects a VFO.
     fn vfo_params(&self) -> Option<VfoParams> {
@@ -658,7 +1076,7 @@ impl OmniLink {
 /// joinable even while a client connection thread still holds an [`OmniLink`] clone — a
 /// browser-tab-shaped logger can sit on a socket for minutes, and the COM object must not
 /// wait for it.
-struct OmniWorker {
+pub(crate) struct OmniWorker {
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
@@ -749,7 +1167,8 @@ impl Drop for OmniWorker {
 
 /// rigctld-protocol backend that translates every verb into an OmniRig COM call.
 ///
-/// Serves the CORE verb set only (freq / mode / PTT / VFO / split). The extended verbs
+/// Serves the CORE verb set (freq / mode / PTT / VFO / split) and the split TX dial (`I`, #676).
+/// The other extended verbs
 /// (levels, funcs, morse, RIT/XIT, repeater) stay at the trait's `None` default → `RPRT -11`,
 /// exactly like the pre-extension broker, because OmniRig's v1 interface does not expose
 /// them in a way we could answer honestly.
@@ -770,12 +1189,30 @@ pub struct OmniBackend {
     /// The one VFO-A selection ([`Self::select_vfo_a_once`]) is decided: sent, found not needed,
     /// or failed. Until then it is tried before each dial write.
     vfo_a_settled: AtomicBool,
-    /// When split was last turned on ([`SPLIT_POLL_SETTLE`]).
-    split_on_at: Mutex<Option<Instant>>,
+    /// What was last sent to this OmniRig slot ([`Sent`], [`slot_memory`]).
+    sent: Arc<Mutex<Sent>>,
+    /// Held across a dial or split write, its wait included: what was sent before it stays what it
+    /// was judged against. ⛔ Never taken by a key or an unkey.
+    writing: Mutex<()>,
+    /// A key is down: through this shim, or by the radio loop on another line
+    /// ([`OmniDaemon::set_on_air`]). No write is held meanwhile, as the unkey waits behind it.
+    keyed: AtomicBool,
+    on_air: AtomicBool,
+    /// When a key was last let go: OmniRig's PTT reading may still show it for [`SETTLE`].
+    key_up: Mutex<Option<Instant>>,
+    /// The last split change asked for while the radio transmits ([`Self::hold_split`]).
+    held: Mutex<Option<HeldSplit>>,
+    /// When Nexus was last seen transmitting ([`OmniDaemon::set_tx_intent`]).
+    last_tx: Mutex<Option<Instant>>,
     /// The last `s` answered on only because OmniRig has not read the radio's split yet
     /// ([`Self::split`]). The rigctld answer can only say `1`, so the radio loop reads it here
     /// ([`OmniDaemon::split_unread`]) to tell the operator why Fake It did not key.
     split_unread: AtomicBool,
+}
+
+/// `m` locked, whatever a panicking holder left.
+fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl OmniBackend {
@@ -787,9 +1224,435 @@ impl OmniBackend {
             last_mode: Mutex::new(None),
             dial_refusal: Mutex::new(None),
             vfo_a_settled: AtomicBool::new(false),
-            split_on_at: Mutex::new(None),
+            sent: Arc::default(),
+            writing: Mutex::new(()),
+            keyed: AtomicBool::new(false),
+            on_air: AtomicBool::new(false),
+            key_up: Mutex::new(None),
+            held: Mutex::new(None),
+            last_tx: Mutex::new(None),
             split_unread: AtomicBool::new(false),
         }
+    }
+
+    /// What was sent to this slot is remembered in `sent`, which outlives this connection.
+    fn remembering(mut self, sent: Arc<Mutex<Sent>>) -> Self {
+        self.sent = sent;
+        self
+    }
+
+    /// The receive dial and the transmit dials (the last one, and any before it OmniRig may still
+    /// show) of a split over on the air or just ended. A radio whose one
+    /// `Freq` follows the transmitter shows the split TX dial during an over, and OmniRig goes on
+    /// showing it until its next poll: never the receive dial, which the radio loop would take for
+    /// the operator's QSY. WSJT-X 3.0.2 takes no `Freq` while PTT is on
+    /// (`Transceiver/OmniRigTransceiver.cpp:537`).
+    fn over_dials(&self) -> Option<(u64, Vec<u64>)> {
+        let last_tx = *locked(&self.last_tx);
+        let sent = locked(&self.sent);
+        let (rx, tx) = sent.pair.filter(|_| within(last_tx, SETTLE))?;
+        let mut txs = vec![tx];
+        if let Some(b) = sent.b.as_ref().filter(|b| b.at.elapsed() < SETTLE) {
+            txs.extend(&b.before);
+        }
+        Some((rx, txs))
+    }
+
+    /// Run `attempt` until it sends its write (`Some`). `None` = OmniRig would drop it now, so it is
+    /// held for the reading to catch up, until `give_up` ([`Go::by`]), then refused. The radio on line
+    /// is asked for before every try: OmniRig takes a write to one that is not, and drops it.
+    fn send_when_kept<T>(
+        &self,
+        give_up: Instant,
+        mut attempt: impl FnMut(Sent) -> Result<Option<T>, OmniError>,
+    ) -> Result<T, NotSent> {
+        loop {
+            self.write_gate().map_err(NotSent::Gate)?;
+            let sent = locked(&self.sent).clone();
+            if let Some(done) = attempt(sent)? {
+                return Ok(done);
+            }
+            if self.keyed.load(Ordering::Relaxed)
+                || self.on_air.load(Ordering::Relaxed)
+                || Instant::now() >= give_up
+            {
+                return Err(NotSent::Omni(OmniError::Com(
+                    "OmniRig has not read the radio's last change yet, and would drop this one"
+                        .into(),
+                )));
+            }
+            std::thread::sleep(HOLD_STEP);
+        }
+    }
+
+    /// ⭐ #676 — THE SPLIT TX DIAL, AS WSJT-X SENDS IT: 3.0.2 `Transceiver/OmniRigTransceiver.cpp:776`,
+    /// `rig_->SetSplitMode (state ().frequency (), tx)`, the receive dial with it, which OmniRig
+    /// turns into the rig file's own sequence (VFO A, both dials, split on).
+    ///
+    /// ⛔ `Err` means the over must not key. Besides a shut gate and a failed call, that is: a rig
+    /// file that cannot do it ([`rig_file_takes_split`]); no receive dial to send; and a dial or a
+    /// split on that OmniRig would drop against a reading from before the last one sent
+    /// ([`Written::may_drop`]), which would leave the radio keying another frequency than the one
+    /// Nexus was told it has.
+    fn send_split_pair(&self, tx_hz: u64, go: &Go) -> Result<(), SetFault> {
+        let went_out = Arc::new(Mutex::new(None));
+        let sent = self.send_when_kept(go.by(), |sent| {
+            let over = self.over_dials();
+            let go = go.clone();
+            let went_out = went_out.clone();
+            self.link.call(move |c| {
+                let params = c.vfo_params();
+                split_rig_file(params)?;
+                let read = c.freq_hz().ok().filter(|&hz| hz > 0);
+                let read = match (over, read) {
+                    (Some((rx, txs)), Some(hz)) if txs.contains(&hz) => Some(rx),
+                    _ => read,
+                };
+                let rx_hz = match &sent.dial {
+                    Some(d) => d.receive_dial(read),
+                    None => read.ok_or_else(|| {
+                        OmniError::Com("OmniRig reports no receive frequency to split from".into())
+                    })?,
+                };
+                let (a, b) = c.vfo_dials();
+                let split = c.split().ok();
+                let (a_may, b_may) = split_dials_may_drop(params);
+                if (a_may && Written::may_drop(&sent.a, rx_hz, a))
+                    || (b_may && Written::may_drop(&sent.b, tx_hz, b))
+                    || (split_may_drop(params) && Written::may_drop(&sent.split, true, split))
+                {
+                    return Ok(None);
+                }
+                go.send()?;
+                *locked(&went_out) = Some((rx_hz, a, b, split));
+                c.set_split_mode(rx_hz, tx_hz)?;
+                Ok(Some((rx_hz, a, b, split)))
+            })
+        });
+        let note = |(rx_hz, a, b, split)| {
+            let mut sent = locked(&self.sent);
+            Written::note(&mut sent.a, rx_hz, a);
+            Written::note(&mut sent.b, tx_hz, b);
+            Written::note_split(&mut sent.split, true, split);
+        };
+        match sent {
+            Ok(went) => {
+                note(went);
+                let mut sent = locked(&self.sent);
+                sent.pair = Some((went.0, tx_hz));
+                sent.pair_at = Some(Instant::now());
+                sent.tx_dial_unknown = go.lost(true);
+                Ok(())
+            }
+            Err(e) => {
+                if let NotSent::Omni(e) = &e {
+                    // The caller hears only `RPRT -1`; the reason is for the log.
+                    tempo_core::applog::info("cat", &format!("split transmit frequency: {e}"));
+                }
+                let lost = go.lost(false);
+                // ⛔ ONE THAT WENT OUT IS NOTED AS ONE ANSWERED YES IS, whatever OmniRig answered: still
+                // on its way (its call ran past the budget), or failed after OmniRig may have queued
+                // it. A write after it that OmniRig would drop against its old reading (a split off)
+                // is then held, not called done. Only one that never went out is not.
+                let went = locked(&went_out).take();
+                if let Some(went) = went {
+                    note(went);
+                }
+                self.split_refused(lost);
+                Err(e.fault())
+            }
+        }
+    }
+
+    /// The split write itself ([`RigBackend::try_set_split`]).
+    fn write_split(&self, on: bool, go: &Go) -> Result<(), SetFault> {
+        let pair = {
+            let sent = locked(&self.sent);
+            sent.pair
+                .map(|(_, tx)| (tx, within(sent.pair_at, SAME_SPLIT_WRITES)))
+        };
+        if let Some((tx_hz, just_sent)) = pair.filter(|_| on) {
+            return match self.write_gate() {
+                Ok(()) if just_sent => Ok(()),
+                _ => self.send_split_pair(tx_hz, go),
+            };
+        }
+        let went = Arc::new(Mutex::new(None));
+        let result = self.send_when_kept(go.by(), |sent| {
+            let go = go.clone();
+            let went = went.clone();
+            self.link.call(move |c| {
+                let params = c.vfo_params();
+                if on {
+                    split_rig_file(params)?;
+                }
+                let read = c.split().ok();
+                if split_may_drop(params) && Written::may_drop(&sent.split, on, read) {
+                    return Ok(None);
+                }
+                go.send()?;
+                *locked(&went) = Some(read);
+                // A split off OmniRig failed is not noted; a split on is (below).
+                c.set_split(on).inspect_err(|_| {
+                    if !on {
+                        *locked(&went) = None;
+                    }
+                })?;
+                Ok(Some(read))
+            })
+        });
+        // ⭐ A SPLIT OFF ANSWERED YES ENDS AN UNKNOWN SPLIT, in time or not: with split off, VFO B does
+        // not transmit, and a radio left in split transmits where whoever asked believed. One answered
+        // no ends nothing (below). The radio loop holds its own keys for a split off it has no answer
+        // to, and sends it again.
+        match result {
+            Ok(read) => {
+                let lost = go.lost(true);
+                let mut sent = locked(&self.sent);
+                Written::note_split(&mut sent.split, on, read);
+                if on {
+                    sent.tx_dial_unknown |= lost;
+                } else {
+                    sent.pair = None;
+                    sent.tx_dial_unknown = false;
+                }
+                Ok(())
+            }
+            Err(e) => {
+                if let NotSent::Omni(e) = &e {
+                    let what = if on { "on" } else { "off" };
+                    tempo_core::applog::info("cat", &format!("split {what}: {e}"));
+                }
+                let lost = go.lost(false);
+                // ⛔ ONE THAT WENT OUT AND IS STILL ON ITS WAY (its call ran past the budget) IS NOTED
+                // AS ONE ANSWERED YES IS: OmniRig would drop the opposite write after it against a
+                // reading from before, and say it was done. A split off OmniRig failed is not.
+                //
+                // ⛔ NOR IS A SPLIT ON THAT WENT OUT EVER LEFT UNNOTED, whatever came back and whoever
+                // waits for it: OmniRig may fail the call after it has queued the write (its `safecall`
+                // chain can report an error past `AddWriteCommand`), and the radio is then in split.
+                // Left unnoted, the split off right behind it was sent against OmniRig's stale reading
+                // of off, dropped, answered yes, and the key went out on VFO B. Noted, that split off
+                // is held and refused until OmniRig reads the radio, and keys wait for it; the cost,
+                // after a split on that truly never reached the radio, is a refused split off for up
+                // to [`DROP_WINDOW`].
+                let went = locked(&went).take().filter(|_| lost || on);
+                if let Some(read) = went {
+                    let mut sent = locked(&self.sent);
+                    Written::note_split(&mut sent.split, on, read);
+                    // ⛔ A split off still on its way ends no unknown split: OmniRig may yet fail it,
+                    // and the radio stay in split on a VFO B nobody asked for, where a key from any
+                    // program on the port would go out. Noted, it lets the radio loop's resend go
+                    // out unheld, and that one answered yes ends it.
+                    if !on {
+                        sent.pair = None;
+                    }
+                }
+                if on {
+                    self.split_refused(lost);
+                }
+                Err(e.fault())
+            }
+        }
+    }
+
+    /// The split TX dial itself ([`RigBackend::try_set_split_freq`]).
+    fn write_split_dial(&self, hz: u64, go: &Go) -> Result<(), SetFault> {
+        if self.split_reads_as_sent(hz) {
+            // ⭐ The radio reads in this split on this dial, which the asker now believes: where it
+            // transmits is known again. The radio loop sends this before every Phone or CW key, so
+            // a split write answered too late for it to be sure of ends here, at the next key.
+            locked(&self.sent).tx_dial_unknown = false;
+            return Ok(());
+        }
+        self.send_split_pair(hz, go)
+    }
+
+    /// Whether the radio is transmitting: keyed from here, or as OmniRig reads it (its own
+    /// microphone, another OmniRig program), except where that reading may be from before the last
+    /// key up.
+    fn transmitting(&self) -> bool {
+        self.keyed.load(Ordering::Relaxed)
+            || self.on_air.load(Ordering::Relaxed)
+            || (!within(*locked(&self.key_up), SETTLE)
+                && self.link.call(|c| c.ptt()).unwrap_or(false))
+    }
+
+    /// ⭐ A SPLIT CHANGE ASKED FOR WHILE THE RADIO TRANSMITS WAITS FOR THE KEY TO GO UP: it would
+    /// move the transmitter in the middle of an over. Only the last one asked for is kept, and
+    /// [`Self::send_held_split`] sends it. `None` = the radio is not transmitting, and the change
+    /// goes now, in place of any still kept.
+    ///
+    /// The program is answered `RPRT 0`, as Hamlib answers a write a radio takes and does later. A
+    /// refusal reads as a fault of the radio: WSJT-X stops on one. It loses nothing by it, because
+    /// no key is taken until the change has gone out ([`Self::set_ptt`]), and `s` goes on answering
+    /// what the radio has. What can be refused now is: the radio off line, or a rig file that cannot
+    /// split.
+    fn hold_split(&self, change: HeldSplit) -> Option<Result<(), SetFault>> {
+        if !self.transmitting() {
+            *locked(&self.held) = None;
+            return None;
+        }
+        if let Err(fault) = self.write_gate() {
+            return Some(Err(fault));
+        }
+        if change != HeldSplit::Off && self.link.call(|c| split_rig_file(c.vfo_params())).is_err() {
+            return Some(Err(SetFault::Refused));
+        }
+        let mut held = locked(&self.held);
+        *held = Some(match (change, *held) {
+            (HeldSplit::On, Some(HeldSplit::Dial(hz))) => HeldSplit::Dial(hz),
+            _ => change,
+        });
+        Some(Ok(()))
+    }
+
+    /// Note which of the last writes OmniRig has now read back. Asked for only while one is open.
+    fn confirm(&self) {
+        let sent = locked(&self.sent).clone();
+        let open = |w: &Option<Written<u64>>| w.as_ref().is_some_and(|w| !w.before.is_empty());
+        if !(open(&sent.dial)
+            || open(&sent.a)
+            || open(&sent.b)
+            || sent.split.as_ref().is_some_and(|w| !w.before.is_empty()))
+            || self.require_online().is_err()
+        {
+            return;
+        }
+        let Ok((dial, (a, b), split)) = self
+            .link
+            .call(|c| Ok((c.freq_hz().ok(), c.vfo_dials(), c.split().ok())))
+        else {
+            return;
+        };
+        let mut now = locked(&self.sent);
+        Written::confirm(&mut now.dial, sent.dial.map(|w| w.at), dial);
+        Written::confirm(&mut now.a, sent.a.map(|w| w.at), a);
+        Written::confirm(&mut now.b, sent.b.map(|w| w.at), b);
+        Written::confirm(&mut now.split, sent.split.map(|w| w.at), split);
+    }
+
+    /// Send the split change [`Self::hold_split`] kept, once the radio has stopped transmitting. One
+    /// that does not go out is said in the log, as any refused split write is; it is not kept on. A
+    /// split off that does not go out leaves where the radio transmits unknown.
+    fn send_held_split(&self) {
+        if locked(&self.held).is_none() || self.transmitting() {
+            return;
+        }
+        let _writing = locked(&self.writing);
+        // Read again: a change asked for meanwhile went out in its place.
+        let Some(change) = *locked(&self.held) else {
+            return;
+        };
+        let go = Go::new(false);
+        let result = match change {
+            HeldSplit::Off => self.write_split(false, &go),
+            HeldSplit::On => self.write_split(true, &go),
+            HeldSplit::Dial(hz) => self.write_split_dial(hz, &go),
+        };
+        // ⛔ A KEPT SPLIT OFF THAT DID NOT GO OUT LEAVES THE TRANSMIT DIAL UNKNOWN: its asker was
+        // answered yes, and the radio may still be in split, on a VFO B nobody now believes in. No
+        // key until a split off is answered yes or OmniRig reads split off ([`Self::set_ptt`]). A
+        // kept split on that did not go out leaves the radio where its asker believes it is not:
+        // `write_split` marks that where the last split write was on, and where it was off the radio
+        // is simplex, and the radio loop sends its pair again before its own keys.
+        if result.is_err() && change == HeldSplit::Off {
+            locked(&self.sent).tx_dial_unknown = true;
+        }
+        let mut held = locked(&self.held);
+        if *held == Some(change) {
+            *held = None;
+        }
+    }
+
+    /// A split write did not go out, or went out unanswered (`lost`, [`Go::lost`]). With split on at
+    /// the radio, or perhaps on, where it transmits is unknown.
+    fn split_refused(&self, lost: bool) {
+        let mut sent = locked(&self.sent);
+        sent.pair = None;
+        sent.tx_dial_unknown |= lost || sent.split.as_ref().is_some_and(|s| s.last);
+    }
+
+    /// ⭐ SPLIT TURNED OFF AT THE RADIO ENDS A SPLIT WHOSE TRANSMIT DIAL IS UNKNOWN
+    /// ([`Sent::tx_dial_unknown`], cleared here when true): OmniRig reads split off, from a rig file
+    /// that reads split, and that reading cannot be one from before the last split write. That is the
+    /// judgment a split off is sent on ([`Written::may_drop`]): a split on that may not have been read
+    /// yet keeps a reading of off from proving anything, until OmniRig has read the radio in it.
+    ///
+    /// Nothing is proved:
+    /// * with no split write remembered (a new OmniRig.exe that Nexus saw start, whose copy may not
+    ///   have read the radio yet);
+    /// * by a split OmniRig has not read ([`split_from_param`]), nor from a rig file whose status
+    ///   flags never set OmniRig's `Split` (`pmSplitOn`/`pmSplitOff`: one that reads split only
+    ///   as a VFO pair leaves it unread for good);
+    /// * when the last split write noted was a split off OmniRig already read off as it went out,
+    ///   whether or not it was answered yes: a reading of off is then the one it was sent against,
+    ///   however old. The unknown split is then either that split off itself, still on its way
+    ///   (OmniRig may yet fail it), or a split on after it that never went out, which is
+    ///   never noted. Split turned off at the radio
+    ///   does not end it; a split off answered yes does, as SPLIT in Nexus or the radio loop's own
+    ///   resend sends one;
+    /// * when a split write was noted while the split was being read (another program on the port):
+    ///   the reading is judged against a record that no longer stands, and the next key judges
+    ///   afresh.
+    fn split_reads_off(&self) -> bool {
+        let Some(split) = locked(&self.sent).split.clone() else {
+            return false;
+        };
+        if !split.last && split.read_already {
+            return false;
+        }
+        let at = split.at;
+        let off = self
+            .link
+            .call(move |c| {
+                let reads = c
+                    .vfo_params()
+                    .and_then(|p| p.readable)
+                    .is_some_and(|r| r & (param::PM_SPLITON | param::PM_SPLITOFF) != 0);
+                let read = c.split().ok();
+                Ok(reads && read == Some(false) && !Written::may_drop(&Some(split), false, read))
+            })
+            .unwrap_or(false);
+        let off = off && {
+            let mut sent = locked(&self.sent);
+            let unchanged = sent.split.as_ref().is_some_and(|w| w.at == at);
+            if unchanged {
+                sent.tx_dial_unknown = false;
+            }
+            unchanged
+        };
+        if off {
+            tempo_core::applog::info(
+                "cat",
+                "the radio reads split off: where it transmits is known again",
+            );
+        }
+        off
+    }
+
+    /// Whether OmniRig's own readings show the radio in the split last sent, on this TX dial: there
+    /// is nothing to write again. Never true where the rig file does not read both.
+    fn split_reads_as_sent(&self, tx_hz: u64) -> bool {
+        let sent = locked(&self.sent).clone();
+        if sent.pair.is_none_or(|(_, tx)| tx != tx_hz) || self.write_gate().is_err() {
+            return false;
+        }
+        self.link
+            .call(move |c| {
+                let params = c.vfo_params();
+                let reads = |bit| {
+                    params
+                        .and_then(|p| p.readable)
+                        .is_some_and(|r| r & bit != 0)
+                };
+                Ok(reads(param::PM_FREQB)
+                    && reads(SPLIT_PARAMS)
+                    && !params.is_some_and(|p| vfo_is_b(p.vfo))
+                    && c.vfo_dials().1 == Some(tx_hz)
+                    && c.split()?)
+            })
+            .unwrap_or(false)
     }
 
     /// ⭐ #161 — WHEN THE RIG FILE CANNOT READ THE VFO, SELECT VFO A ONCE, AS WSJT-X DOES
@@ -857,10 +1720,11 @@ impl OmniBackend {
     /// radio" failure this project keeps paying for.
     pub fn require_online(&self) -> Result<(), OmniError> {
         let slot = self.slot;
-        let (st, text) = self.link.call(|c| c.status())?;
+        let (st, text) = self.status()?;
         if st.online() {
             return Ok(());
         }
+        locked(&self.sent).was_offline = true;
         let text = if text.trim().is_empty() {
             st.describe(slot)
         } else {
@@ -869,17 +1733,38 @@ impl OmniBackend {
         Err(OmniError::RigOffline(text))
     }
 
+    /// OmniRig's status for this slot, noting in the slot's memory whether OmniRig's server itself
+    /// has gone ([`Sent::server_lost`], [`OmniError::ServerGone`]). A call that ran out of its budget,
+    /// a link already stopped, or any other COM failure (a server still running may turn a call away
+    /// while busy) says nothing either way about OmniRig.exe and changes nothing.
+    fn status(&self) -> Result<(OmniStatus, String), OmniError> {
+        let read = self.link.call(|c| Ok(c.status()))?;
+        let mut sent = locked(&self.sent);
+        match &read {
+            Ok(_) => sent.server_lost = false,
+            Err(OmniError::ServerGone(_)) => sent.server_lost = true,
+            // A failure from a server that may still be running says nothing about its copy.
+            Err(_) => {}
+        }
+        read
+    }
+
     /// [`Self::require_online`] for a dial, mode or split write, as the rigctld answer it becomes.
     /// OmniRig saying the rig is not responding is the radio not answering (`RPRT -5`), which the
     /// radio loop words and counts as silence; every other "no" (not configured, switched off in
     /// OmniRig, its port held by another program, a status read that failed) stays the refusal
     /// it always was (`RPRT -1`). Either way nothing is written.
     fn write_gate(&self) -> Result<(), SetFault> {
-        match self.link.call(|c| c.status()) {
-            Ok((st, _)) if st.online() => Ok(()),
-            Ok((OmniStatus::NotResponding, _)) => Err(SetFault::NoAnswer),
-            _ => Err(SetFault::Refused),
-        }
+        let fault = match self.status() {
+            Ok((st, _)) if st.online() => {
+                locked(&self.sent).back_online();
+                return Ok(());
+            }
+            Ok((OmniStatus::NotResponding, _)) => SetFault::NoAnswer,
+            _ => SetFault::Refused,
+        };
+        locked(&self.sent).was_offline = true;
+        Err(fault)
     }
 }
 
@@ -895,7 +1780,17 @@ impl RigBackend for OmniBackend {
         if self.require_online().is_err() {
             return 0;
         }
-        self.link.call(|c| c.freq_hz()).unwrap_or(0)
+        let read = self.link.call(|c| c.freq_hz()).unwrap_or(0);
+        match self.over_dials() {
+            Some((rx, txs)) if txs.contains(&read) => rx,
+            // A dial from before the last write is not the operator's knob: taken for one, it undid
+            // a spot or a satellite picked with a split, whose write is followed by this read.
+            _ if read > 0 => locked(&self.sent)
+                .dial
+                .as_ref()
+                .map_or(read, |d| d.receive_dial(Some(read))),
+            _ => read,
+        }
     }
 
     fn mode(&self) -> (String, u32) {
@@ -957,22 +1852,58 @@ impl RigBackend for OmniBackend {
         self.try_set_freq(hz).is_ok()
     }
 
-    /// The dial write, behind [`OmniBackend::write_gate`]. A COM write that fails is a refusal.
+    /// The dial write, behind [`OmniBackend::write_gate`]. A COM write that fails is a refusal, and
+    /// so is one OmniRig would drop ([`OmniBackend::send_when_kept`]): only a rig file with no
+    /// command for `Freq` writes a VFO's own dial, which OmniRig skips against its reading.
     fn try_set_freq(&self, hz: u64) -> Result<(), SetFault> {
+        let go = Go::new(true);
+        let _writing = locked(&self.writing);
         // A refusal at the gate has its own cause: never let an older reason stand in for it.
         *self
             .dial_refusal
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        self.write_gate()?;
-        self.select_vfo_a_once();
-        let result = self.link.call(move |c| c.set_freq_hz(hz));
-        *self
-            .dial_refusal
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            result.as_ref().err().map(|e| e.to_string());
-        result.map_err(|_| SetFault::Refused)
+        let result = self.send_when_kept(go.by(), |sent| {
+            self.select_vfo_a_once();
+            let go = go.clone();
+            self.link.call(move |c| {
+                let params = c.vfo_params();
+                let on_b = params.is_some_and(|p| vfo_is_b(p.vfo));
+                let (a, b) = c.vfo_dials();
+                let (vfo, vfo_read, bit) = if on_b {
+                    (&sent.b, b, param::PM_FREQB)
+                } else {
+                    (&sent.a, a, param::PM_FREQA)
+                };
+                let skips = params.is_some_and(|p| {
+                    p.writeable.is_some_and(|w| w & param::PM_FREQ == 0)
+                        && p.readable.is_none_or(|r| r & bit != 0)
+                });
+                if skips && Written::may_drop(vfo, hz, vfo_read) {
+                    return Ok(None);
+                }
+                let read = c.freq_hz().ok().filter(|&hz| hz > 0);
+                go.send()?;
+                c.set_freq_hz(hz)?;
+                Ok(Some((read, on_b, vfo_read)))
+            })
+        });
+        // Nothing is sent after this. A dial that went out unanswered is read back as the radio's.
+        let _ = go.lost(result.is_ok());
+        if let Ok((read, on_b, vfo_read)) = &result {
+            let mut sent = locked(&self.sent);
+            Written::note(&mut sent.dial, hz, *read);
+            let vfo = if *on_b { &mut sent.b } else { &mut sent.a };
+            Written::note(vfo, hz, *vfo_read);
+            // A split TX dial belongs to the receive dial it was sent with.
+            sent.pair = None;
+        }
+        result.map(|_| ()).map_err(|e| {
+            if let NotSent::Omni(e) = &e {
+                *locked(&self.dial_refusal) = Some(e.to_string());
+            }
+            e.fault()
+        })
     }
 
     fn set_mode(&self, mode: &str, passband_hz: u32) -> bool {
@@ -1026,7 +1957,33 @@ impl RigBackend for OmniBackend {
         if on && self.require_online().is_err() {
             return false;
         }
-        self.link.call(move |c| c.set_ptt(on)).is_ok()
+        // ⛔ Nor a key while split is on at the radio and the transmit dial last asked for was
+        // refused: it would go out of wherever VFO B was left. Split turned off at the radio since,
+        // and read so by OmniRig, ends that.
+        if on && locked(&self.sent).tx_dial_unknown && !self.split_reads_off() {
+            tempo_core::applog::info(
+                "cat",
+                "not keyed: the radio is in split and did not take its last transmit frequency",
+            );
+            return false;
+        }
+        // Nor one that would overtake a split change kept from the over before it.
+        if on && locked(&self.held).is_some() {
+            tempo_core::applog::info(
+                "cat",
+                "not keyed: a split change asked for during the last transmission has not gone out",
+            );
+            return false;
+        }
+        if on {
+            self.keyed.store(true, Ordering::Relaxed);
+        }
+        let taken = self.link.call(move |c| c.set_ptt(on)).is_ok();
+        if !on && taken {
+            *locked(&self.key_up) = Some(Instant::now());
+            self.keyed.store(false, Ordering::Relaxed);
+        }
+        taken
     }
 
     fn set_split(&self, on: bool, tx_vfo: &str) -> Option<bool> {
@@ -1035,45 +1992,44 @@ impl RigBackend for OmniBackend {
 
     /// The split write, behind [`OmniBackend::write_gate`]. A COM write that fails is a refusal.
     ///
-    /// ⛔ SO IS A SPLIT OFF OMNIRIG DROPS. It skips a split write equal to the split it last POLLED
-    /// and reports success (`TCustomRig.SetSplit`, `CustRig.pas`), so split off right behind split
-    /// on, before a poll has read the on, never reaches the radio. Within [`SPLIT_POLL_SETTLE`] of
-    /// the split on it is answered as refused, and the radio loop sends it again. After that it is
-    /// sent and OmniRig's answer believed, so a poll still behind then drops it unseen (the limit
-    /// that constant names). A rig file that cannot read split drops nothing.
+    /// ⭐ SPLIT ON SENDS THE TX DIAL AGAIN when one was set for this receive dial (#676). The radio
+    /// loop sends `S 1` last before every over and skips an `I` this shim has already answered, but
+    /// that answer was OmniRig's, not the radio's: a write lost on the way, or skipped against a
+    /// poll that had not caught up, would leave every later over on a stale VFO B. WSJT-X 3.0.2
+    /// sends the pair before every key (`Transceiver/TransceiverBase.cpp:167`, "or about to tx
+    /// split").
+    ///
+    /// ⛔ SPLIT ON IS REFUSED AT ONCE WHERE THE RIG FILE CANNOT SPLIT ([`rig_file_takes_split`]). Its
+    /// `I` would be, and the radio would be left in split on whatever VFO B holds.
+    ///
+    /// ⛔ SPLIT OFF IS SENT AS ALWAYS, `Split = PM_SPLITOFF`, which moves no dial. While OmniRig's
+    /// poll does not yet show the split just turned on it would drop that write, so it is held for
+    /// the reading, as split on is against a split just turned off, then refused: the radio loop
+    /// then still owes the split off, keys nothing, and sends it again.
     fn try_set_split(&self, on: bool, _tx_vfo: &str) -> Option<Result<(), SetFault>> {
-        if let Err(fault) = self.write_gate() {
-            return Some(Err(fault));
-        }
-        let mut on_at = self
-            .split_on_at
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let on_unread = !on && on_at.is_some_and(|at| at.elapsed() < SPLIT_POLL_SETTLE);
-        let taken = self.link.call(move |c| {
-            let reads_split = || {
-                let params = c.vfo_params().and_then(|p| p.readable);
-                params.is_none_or(|r| r & param::SPLIT_READ != 0)
-            };
-            let dropped = on_unread && !c.split().unwrap_or(false) && reads_split();
-            c.set_split(on).map(|()| !dropped)
-        });
-        Some(match taken {
-            Ok(true) => {
-                *on_at = on.then(Instant::now);
-                Ok(())
-            }
-            Ok(false) => Err(SetFault::Refused),
-            // A split on whose call failed may still have gone out (a COM call past its budget is
-            // answered no while OmniRig still runs it): a split off behind it is held as after one
-            // taken, until OmniRig has read it.
-            Err(_) => {
-                if on {
-                    *on_at = Some(Instant::now());
-                }
-                Err(SetFault::Refused)
-            }
-        })
+        let go = Go::new(true);
+        let _writing = locked(&self.writing);
+        let change = if on { HeldSplit::On } else { HeldSplit::Off };
+        Some(
+            self.hold_split(change)
+                .unwrap_or_else(|| self.write_split(on, &go)),
+        )
+    }
+
+    fn set_split_freq(&self, hz: u64) -> Option<bool> {
+        self.try_set_split_freq(hz).map(|r| r.is_ok())
+    }
+
+    /// The split TX dial ([`OmniBackend::send_split_pair`]), with nothing written when OmniRig
+    /// already reads the radio on it: the radio loop asks for the dial it has before a Phone or CW
+    /// key, and `SetSplitMode` also turns RIT off.
+    fn try_set_split_freq(&self, hz: u64) -> Option<Result<(), SetFault>> {
+        let go = Go::new(true);
+        let _writing = locked(&self.writing);
+        Some(
+            self.hold_split(HeldSplit::Dial(hz))
+                .unwrap_or_else(|| self.write_split_dial(hz, &go)),
+        )
     }
 
     /// UNKNOWN: the shim reads no receive range through its COM boundary ([`OmniRigClient`]),
@@ -1102,6 +2058,9 @@ pub struct OmniDaemon {
     local_addr: std::net::SocketAddr,
     stop: Arc<AtomicBool>,
     tcp_thread: Option<std::thread::JoinHandle<()>>,
+    /// Sends a split change kept during a transmission ([`OmniBackend::send_held_split`]), and
+    /// notes what OmniRig has read back ([`OmniBackend::confirm`]).
+    held_thread: Option<std::thread::JoinHandle<()>>,
     /// Held for its `Drop` alone: it stops and joins the COM apartment thread. Never read.
     _worker: OmniWorker,
     backend: Arc<OmniBackend>,
@@ -1110,18 +2069,37 @@ pub struct OmniDaemon {
 
 impl OmniDaemon {
     /// Start against a caller-supplied COM client factory. The factory runs on the worker
-    /// thread — this is the seam the Linux tests drive with a mock.
-    pub fn start_with(
+    /// thread — this is the seam the Linux tests drive with a mock. Tests only: it starts with a
+    /// memory of its own ([`slot_memory`] is the production one, through [`Self::start_on_slot`]).
+    #[cfg(test)]
+    pub(crate) fn start_with(
         factory: Box<dyn FnOnce() -> Result<Box<dyn OmniRigClient>, OmniError> + Send>,
         slot: RigSlot,
         tcp_port: u16,
     ) -> std::io::Result<OmniDaemon> {
+        Self::start_remembering(factory, slot, tcp_port, Arc::default())
+    }
+
+    /// [`Self::start_with`], remembering what was sent to the slot in `sent`.
+    fn start_remembering(
+        factory: Box<dyn FnOnce() -> Result<Box<dyn OmniRigClient>, OmniError> + Send>,
+        slot: RigSlot,
+        tcp_port: u16,
+        sent: Arc<Mutex<Sent>>,
+    ) -> std::io::Result<OmniDaemon> {
+        // OmniRig.exe ended under the connection before: a new one reads the radio afresh.
+        {
+            let mut sent = locked(&sent);
+            if sent.server_lost {
+                sent.server_restarted();
+            }
+        }
         let (link, worker) = OmniWorker::start(factory).map_err(std::io::Error::from)?;
         let listener = std::net::TcpListener::bind(("127.0.0.1", tcp_port))?;
         let local_addr = listener.local_addr()?;
         listener.set_nonblocking(true)?;
         let tx_intent = Arc::new(AtomicBool::new(false));
-        let backend = Arc::new(OmniBackend::new(link, slot, tx_intent.clone()));
+        let backend = Arc::new(OmniBackend::new(link, slot, tx_intent.clone()).remembering(sent));
         // At connect, as WSJT-X does, when OmniRig already has the radio online.
         backend.select_vfo_a_once();
         let served: Arc<dyn RigBackend> = backend.clone();
@@ -1154,11 +2132,29 @@ impl OmniDaemon {
                 })
                 .map_err(std::io::Error::other)?
         };
+        let held_thread = {
+            let (stop, backend) = (stop.clone(), backend.clone());
+            std::thread::Builder::new()
+                .name("omnirig-split".into())
+                .spawn(move || {
+                    let mut looked = Instant::now();
+                    while !stop.load(Ordering::Relaxed) {
+                        backend.send_held_split();
+                        if looked.elapsed() >= CONFIRM_EVERY {
+                            backend.confirm();
+                            looked = Instant::now();
+                        }
+                        std::thread::sleep(HOLD_STEP);
+                    }
+                })
+                .map_err(std::io::Error::other)?
+        };
         Ok(OmniDaemon {
             slot,
             local_addr,
             stop,
             tcp_thread: Some(tcp_thread),
+            held_thread: Some(held_thread),
             _worker: worker,
             backend,
             tx_intent,
@@ -1167,7 +2163,17 @@ impl OmniDaemon {
 
     /// Start against the real OmniRig COM server (the production entry).
     pub fn start(slot: RigSlot, tcp_port: u16) -> std::io::Result<OmniDaemon> {
-        Self::start_with(Box::new(move || connect(slot)), slot, tcp_port)
+        Self::start_on_slot(Box::new(move || connect(slot)), slot, tcp_port)
+    }
+
+    /// [`Self::start_with`], carrying what was sent to this OmniRig slot over from the connection
+    /// before ([`slot_memory`]).
+    fn start_on_slot(
+        factory: Box<dyn FnOnce() -> Result<Box<dyn OmniRigClient>, OmniError> + Send>,
+        slot: RigSlot,
+        tcp_port: u16,
+    ) -> std::io::Result<OmniDaemon> {
+        Self::start_remembering(factory, slot, tcp_port, slot_memory(slot))
     }
 
     /// False once the COM worker has gone (OmniRig closed / the object died).
@@ -1196,6 +2202,13 @@ impl OmniDaemon {
         self.backend.split_unread()
     }
 
+    /// Whether a key is refused because the radio may be in a split whose transmit dial is unknown
+    /// ([`Sent::tx_dial_unknown`]), so the PTT line can say it is the split. The rigctld answer only
+    /// says `RPRT -1`.
+    pub fn split_unknown(&self) -> bool {
+        locked(&self.backend.sent).tx_dial_unknown
+    }
+
     /// OmniRig's own status sentence for this slot — what the CAT pill shows when the shim is
     /// up but the radio is not. `Ok(())` when it is online.
     pub fn health(&self) -> Result<(), OmniError> {
@@ -1207,6 +2220,18 @@ impl OmniDaemon {
     /// `CivDaemon::set_tx_intent`.
     pub fn set_tx_intent(&self, on: bool) {
         self.tx_intent.store(on, Ordering::Relaxed);
+        if on {
+            *locked(&self.backend.last_tx) = Some(Instant::now());
+        }
+    }
+
+    /// Tell the shim whether the radio loop has a key down, on whatever line keys the radio: a write
+    /// is then refused rather than held, so nothing waits in front of the unkey. Unlike
+    /// [`Self::set_tx_intent`], never ahead of a key: a split write before one may wait.
+    pub fn set_on_air(&self, on: bool) {
+        if self.backend.on_air.swap(on, Ordering::Relaxed) && !on {
+            *locked(&self.backend.key_up) = Some(Instant::now());
+        }
     }
 }
 
@@ -1219,7 +2244,10 @@ impl Drop for OmniDaemon {
             let _ = self.backend.link.call(|c| c.set_ptt(false));
         }
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = self.tcp_thread.take() {
+        for t in [self.tcp_thread.take(), self.held_thread.take()]
+            .into_iter()
+            .flatten()
+        {
             let _ = t.join();
         }
         // `OmniWorker`'s own Drop stops and joins the COM thread — it does not wait for the
@@ -1544,6 +2572,14 @@ pub(crate) mod tests {
         pub split_on_fails: StdMutex<bool>,
         /// OmniRig has not read the radio's split yet: `Split` holds `PM_UNKNOWN`, whatever `split` is.
         pub split_unread: StdMutex<bool>,
+        /// Every split off fails before it reaches the radio, as a COM error would.
+        pub split_off_fails: AtomicBool,
+        /// VFO B's dial, as OmniRig reads it.
+        pub tx_dial: StdMutex<Option<u64>>,
+        /// `set_split_mode` fails, as a COM error would.
+        pub split_mode_fails: AtomicBool,
+        /// OmniRig's poll has not run: writes are taken and noted, and the readings stay put.
+        pub poll_behind: AtomicBool,
         /// What `vfo_params` answers; `None` = a client without the VFO properties.
         pub vfo_params: StdMutex<Option<VfoParams>>,
         /// What `rig_type` answers: OmniRig's `RigType`, the rig file in use; `None` = unread.
@@ -1564,6 +2600,10 @@ pub(crate) mod tests {
                 split_polled: StdMutex::new(None),
                 split_on_fails: StdMutex::new(false),
                 split_unread: StdMutex::new(false),
+                split_off_fails: AtomicBool::new(false),
+                tx_dial: StdMutex::new(None),
+                split_mode_fails: AtomicBool::new(false),
+                poll_behind: AtomicBool::new(false),
                 vfo_params: StdMutex::new(None),
                 rig_type: StdMutex::new(None),
                 calls: StdMutex::new(Vec::new()),
@@ -1583,7 +2623,9 @@ pub(crate) mod tests {
         }
         fn set_freq_hz(&self, hz: u64) -> Result<(), OmniError> {
             self.note(&format!("set_freq {hz}"));
-            *self.freq.lock().unwrap() = hz;
+            if !self.poll_behind.load(Ordering::Relaxed) {
+                *self.freq.lock().unwrap() = hz;
+            }
             Ok(())
         }
         fn mode(&self) -> Result<Option<OmniMode>, OmniError> {
@@ -1621,7 +2663,12 @@ pub(crate) mod tests {
         }
         fn set_split(&self, on: bool) -> Result<(), OmniError> {
             self.note(&format!("set_split {on}"));
-            if *self.split_polled.lock().unwrap() != Some(on) {
+            if !on && self.split_off_fails.load(Ordering::Relaxed) {
+                return Err(OmniError::Com("the split off failed".into()));
+            }
+            if !self.poll_behind.load(Ordering::Relaxed)
+                && *self.split_polled.lock().unwrap() != Some(on)
+            {
                 *self.split.lock().unwrap() = on;
             }
             if on && *self.split_on_fails.lock().unwrap() {
@@ -1629,11 +2676,28 @@ pub(crate) mod tests {
             }
             Ok(())
         }
+        fn set_split_mode(&self, rx_hz: u64, tx_hz: u64) -> Result<(), OmniError> {
+            if self.split_mode_fails.load(Ordering::Relaxed) {
+                return Err(OmniError::Com("SetSplitMode failed".into()));
+            }
+            self.note(&format!("set_split_mode rx={rx_hz} tx={tx_hz}"));
+            if !self.poll_behind.load(Ordering::Relaxed) {
+                *self.split.lock().unwrap() = true;
+                *self.tx_dial.lock().unwrap() = Some(tx_hz);
+            }
+            Ok(())
+        }
+        fn vfo_dials(&self) -> (Option<u64>, Option<u64>) {
+            (
+                Some(*self.freq.lock().unwrap()),
+                *self.tx_dial.lock().unwrap(),
+            )
+        }
     }
 
     /// A backend wired to `mock`, with the worker thread in between — the real link, not a
     /// direct call.
-    fn backend_over(mock: Arc<MockOmni>) -> (OmniBackend, OmniWorker) {
+    pub(crate) fn backend_over(mock: Arc<MockOmni>) -> (OmniBackend, OmniWorker) {
         let m = mock.clone();
         let (link, worker) =
             OmniWorker::start(Box::new(move || Ok(Box::new(m) as Box<dyn OmniRigClient>)))
@@ -1644,7 +2708,7 @@ pub(crate) mod tests {
         )
     }
 
-    fn reply(line: &str, b: &dyn RigBackend) -> String {
+    pub(crate) fn reply(line: &str, b: &dyn RigBackend) -> String {
         match handle_command(line, b) {
             Handled::Reply(r) => r,
             Handled::Close => "\0CLOSE".into(),
@@ -1653,46 +2717,6 @@ pub(crate) mod tests {
 
     /// The core verbs, end to end through the SHARED rigctld encoder — no second protocol
     /// implementation exists here, and this is what proves it.
-    /// ⛔ A SPLIT OFF OMNIRIG DROPS IS NOT ANSWERED AS DONE. OmniRig skips a split write equal to
-    /// what it last polled, so split off right behind split on reaches no radio: refused, within
-    /// `SPLIT_POLL_SETTLE`, until a poll has read the split. Taken at once where nothing is
-    /// dropped: a rig file that cannot read split, and a split on long enough ago that the poll's
-    /// "off" is taken as the radio's.
-    #[test]
-    fn a_split_off_omnirig_would_drop_is_refused_until_it_has_read_the_split() {
-        let files = [None, Some(param::PM_FREQA), Some(param::PM_SPLITON)];
-        let replies = files.map(|readable| {
-            let mock = Arc::new(MockOmni::online());
-            *mock.vfo_params.lock().unwrap() = Some(VfoParams {
-                vfo: None,
-                readable,
-                writeable: None,
-            });
-            let (b, _worker) = backend_over(mock.clone());
-            *mock.split_polled.lock().unwrap() = Some(false);
-            assert_eq!(reply("S 1 VFOB", &b), "RPRT 0\n");
-            let behind = reply("S 0 VFOA", &b);
-            *mock.split_polled.lock().unwrap() = Some(true);
-            let read = reply("S 0 VFOA", &b);
-            (behind, read)
-        });
-        let (done, refused) = ("RPRT 0\n".to_string(), "RPRT -1\n".to_string());
-        assert_eq!(
-            replies,
-            [
-                (refused.clone(), done.clone()),
-                (done.clone(), done.clone()),
-                (refused, done.clone()),
-            ]
-        );
-        let mock = Arc::new(MockOmni::online());
-        let (b, _worker) = backend_over(mock.clone());
-        *mock.split_polled.lock().unwrap() = Some(false);
-        assert_eq!(reply("S 1 VFOB", &b), "RPRT 0\n");
-        *b.split_on_at.lock().unwrap() = Instant::now().checked_sub(SPLIT_POLL_SETTLE);
-        assert_eq!(reply("S 0 VFOA", &b), done, "the poll has had its time");
-    }
-
     /// STARTING a COM server and CALLING one are different questions, and one budget served
     /// both until 2026-08-21. A property read hits a server that is already up (microseconds);
     /// creating the object may make Windows LAUNCH OmniRig.exe, which loads a Delphi runtime,
@@ -2277,5 +3301,311 @@ pub(crate) mod tests {
                 "only 4 is ST_ONLINE, not {code}"
             );
         }
+    }
+
+    // ── The split TX dial (#676) ─────────────────────────────────────────────────────────────
+
+    /// An FT-1000MP's rig file, as OmniRig's params: VFO A and B dials, VFO A/B selection and
+    /// split on/off, all of it readable too.
+    pub(crate) fn ft1000mp() -> VfoParams {
+        use param::*;
+        VfoParams {
+            vfo: Some(PM_VFOAA),
+            readable: Some(
+                PM_FREQ | PM_FREQA | PM_FREQB | PM_VFOAA | PM_VFOBB | PM_SPLITOFF | SPLIT_PARAMS,
+            ),
+            writeable: Some(PM_FREQA | PM_FREQB | PM_VFOA | PM_VFOB | PM_SPLITON | PM_SPLITOFF),
+        }
+    }
+
+    /// The writes since the last call. A repeat counts once: the second of two split writes a busy
+    /// machine spread out past [`SAME_SPLIT_WRITES`] says the same thing again.
+    pub(crate) fn calls(mock: &MockOmni) -> Vec<String> {
+        let mut calls = std::mem::take(&mut *mock.calls.lock().unwrap());
+        calls.dedup();
+        calls
+    }
+
+    /// Make everything `b` remembers `by` older, as if that long had passed.
+    pub(crate) fn age(b: &OmniBackend, by: Duration) {
+        let mut sent = locked(&b.sent);
+        let sent = &mut *sent;
+        for w in [&mut sent.dial, &mut sent.a, &mut sent.b]
+            .into_iter()
+            .flatten()
+        {
+            w.at -= by;
+        }
+        if let Some(w) = &mut sent.split {
+            w.at -= by;
+        }
+        if let Some(at) = &mut sent.pair_at {
+            *at -= by;
+        }
+        if let Some(at) = locked(&b.last_tx).as_mut() {
+            *at -= by;
+        }
+    }
+
+    #[test]
+    fn the_split_tx_dial_goes_out_through_set_split_mode_with_the_receive_dial() {
+        let mock = Arc::new(MockOmni::online());
+        *mock.vfo_params.lock().unwrap() = Some(ft1000mp());
+        let (b, _w) = backend_over(mock.clone());
+        for (line, answer) in [
+            ("S 1 VFOB", "RPRT 0\n"),
+            ("I 14075000", "RPRT 0\n"),
+            ("X PKTUSB -1", "RPRT -11\n"),
+            ("S 1 VFOB", "RPRT 0\n"),
+        ] {
+            assert_eq!(reply(line, &b), answer, "{line}");
+        }
+        assert_eq!(
+            calls(&mock),
+            ["set_split true", "set_split_mode rx=14074000 tx=14075000"]
+        );
+        // The next over's `S 1`, its `I` skipped as already answered: the pair goes out again.
+        age(&b, Duration::from_secs(15));
+        assert_eq!(reply("S 1 VFOB", &b), "RPRT 0\n");
+        assert_eq!(calls(&mock), ["set_split_mode rx=14074000 tx=14075000"]);
+    }
+
+    #[test]
+    fn a_split_tx_dial_omnirig_does_not_take_is_refused_and_split_on_after_it_sends_no_old_one() {
+        let mock = Arc::new(MockOmni::online());
+        *mock.vfo_params.lock().unwrap() = Some(ft1000mp());
+        let (b, _w) = backend_over(mock.clone());
+        for (status, answer) in [
+            (OmniStatus::NotResponding, "RPRT -5\n"),
+            (OmniStatus::PortBusy, "RPRT -1\n"),
+        ] {
+            *mock.status.lock().unwrap() = (status, String::new());
+            assert_eq!(reply("I 14075000", &b), answer, "{status:?}");
+            assert!(calls(&mock).is_empty(), "{status:?}: written");
+        }
+        *mock.status.lock().unwrap() = (OmniStatus::Online, String::new());
+        assert_eq!(reply("I 14075000", &b), "RPRT 0\n");
+        mock.split_mode_fails.store(true, Ordering::Relaxed);
+        assert_eq!(reply("I 14076000", &b), "RPRT -1\n");
+        mock.split_mode_fails.store(false, Ordering::Relaxed);
+        calls(&mock);
+        // ⛔ The failed pair may still have been queued (an error can come after OmniRig took it), so
+        // the old dial OmniRig would drop against its reading is refused, not called done.
+        assert_eq!(reply("I 14075000", &b), "RPRT -1\n");
+        assert!(calls(&mock).is_empty(), "written against a stale reading");
+        age(&b, DROP_WINDOW);
+        calls(&mock);
+        assert_eq!(reply("S 1 VFOB", &b), "RPRT 0\n");
+        assert_eq!(calls(&mock), ["set_split true"]);
+        // …and the pair sent again ahead of a key that fails is refused too.
+        assert_eq!(reply("I 14075000", &b), "RPRT 0\n");
+        age(&b, Duration::from_secs(15));
+        mock.split_mode_fails.store(true, Ordering::Relaxed);
+        assert_eq!(reply("S 1 VFOB", &b), "RPRT -1\n");
+        // No receive dial to send with it: refused.
+        let deaf = Arc::new(MockOmni::online());
+        *deaf.freq.lock().unwrap() = 0;
+        let (b, _w) = backend_over(deaf.clone());
+        assert_eq!(reply("I 14075000", &b), "RPRT -1\n");
+        assert!(calls(&deaf).is_empty());
+    }
+
+    #[test]
+    fn split_off_moves_no_dial_and_forgets_the_split_tx_dial() {
+        let mock = Arc::new(MockOmni::online());
+        *mock.vfo_params.lock().unwrap() = Some(ft1000mp());
+        let (b, _w) = backend_over(mock.clone());
+        // With no split of Nexus's own, the writes are the ones they always were.
+        for line in ["S 0 VFOA", "F 14076000", "S 1 VFOB"] {
+            assert_eq!(reply(line, &b), "RPRT 0\n", "{line}");
+        }
+        assert_eq!(
+            calls(&mock),
+            ["set_split false", "set_freq 14076000", "set_split true"]
+        );
+        age(&b, Duration::from_secs(15));
+        assert_eq!(reply("I 14075000", &b), "RPRT 0\n");
+        calls(&mock);
+        for line in ["S 0 VFOA", "S 1 VFOB"] {
+            assert_eq!(reply(line, &b), "RPRT 0\n", "{line}");
+        }
+        assert_eq!(calls(&mock), ["set_split false", "set_split true"]);
+        // A dial write ends the pair too: its TX dial was for the dial before.
+        age(&b, Duration::from_secs(15));
+        assert_eq!(reply("I 14075000", &b), "RPRT 0\n");
+        age(&b, Duration::from_secs(15));
+        assert_eq!(reply("F 7074000", &b), "RPRT 0\n");
+        calls(&mock);
+        assert_eq!(reply("S 1 VFOB", &b), "RPRT 0\n");
+        assert_eq!(calls(&mock), ["set_split true"]);
+    }
+
+    #[test]
+    fn a_reading_omnirig_has_not_refreshed_is_never_sent_as_the_receive_dial() {
+        let mock = Arc::new(MockOmni::online());
+        let (b, _w) = backend_over(mock.clone());
+        let split_from = |line: &str, sent: &str| {
+            assert_eq!(reply(line, &b), "RPRT 0\n", "{line}");
+            assert_eq!(calls(&mock).last().unwrap(), sent);
+        };
+        // Two dial writes, and OmniRig still shows the dial before them.
+        mock.poll_behind.store(true, Ordering::Relaxed);
+        for line in ["F 10136000", "F 7074000"] {
+            assert_eq!(reply(line, &b), "RPRT 0\n", "{line}");
+        }
+        split_from("I 7075000", "set_split_mode rx=7074000 tx=7075000");
+        // The first write only, read between the two: still behind.
+        *mock.freq.lock().unwrap() = 10_136_000;
+        split_from("I 7075000", "set_split_mode rx=7074000 tx=7075000");
+        // Any other reading is the operator's own knob, believed at once.
+        *mock.freq.lock().unwrap() = 7_076_000;
+        split_from("I 7077000", "set_split_mode rx=7076000 tx=7077000");
+        // And a reading that has had time to catch up is the radio's: it never moved. Until OmniRig
+        // can no longer be dropping the write against it, refused.
+        *mock.freq.lock().unwrap() = 14_074_000;
+        age(&b, SETTLE);
+        assert_eq!(reply("I 14075000", &b), "RPRT -1\n");
+        age(&b, DROP_WINDOW);
+        split_from("I 14075000", "set_split_mode rx=14074000 tx=14075000");
+    }
+
+    #[test]
+    fn a_split_write_omnirig_would_drop_against_its_old_reading_is_not_called_done() {
+        let mock = Arc::new(MockOmni::online());
+        *mock.vfo_params.lock().unwrap() = Some(ft1000mp());
+        let (b, _w) = backend_over(mock.clone());
+        // Split on, the poll not yet showing it: a split off now would be dropped.
+        mock.poll_behind.store(true, Ordering::Relaxed);
+        assert_eq!(reply("I 14075000", &b), "RPRT 0\n");
+        assert_eq!(reply("S 0 VFOA", &b), "RPRT -1\n", "not yet read on");
+        mock.poll_behind.store(false, Ordering::Relaxed);
+        *mock.split.lock().unwrap() = true;
+        assert_eq!(reply("S 0 VFOA", &b), "RPRT 0\n", "read on");
+        // Split off, the poll not yet showing it: a split on now would be dropped.
+        *mock.split.lock().unwrap() = true;
+        calls(&mock);
+        assert_eq!(reply("I 14075000", &b), "RPRT -1\n", "not yet read off");
+        assert!(calls(&mock).is_empty());
+        *mock.split.lock().unwrap() = false;
+        assert_eq!(reply("I 14075000", &b), "RPRT 0\n", "read off");
+        // A radio OmniRig cannot read split from is never dropped against: off is done at once.
+        *mock.split.lock().unwrap() = false;
+        *mock.vfo_params.lock().unwrap() = Some(VfoParams {
+            readable: Some(param::PM_FREQ),
+            ..ft1000mp()
+        });
+        assert_eq!(reply("S 0 VFOA", &b), "RPRT 0\n", "split unreadable");
+    }
+
+    /// A radio whose one `Freq` follows the transmitter, and OmniRig's poll after the unkey.
+    #[test]
+    fn the_split_tx_dial_is_never_read_as_the_dial_during_an_over_or_just_after() {
+        let mock = Arc::new(MockOmni::online());
+        let m = mock.clone();
+        let d = OmniDaemon::start_with(
+            Box::new(move || Ok(Box::new(m) as Box<dyn OmniRigClient>)),
+            RigSlot::Rig1,
+            0,
+        )
+        .unwrap();
+        let b = d.backend.clone();
+        assert_eq!(reply("I 14075000", b.as_ref()), "RPRT 0\n");
+        d.set_tx_intent(true);
+        *mock.freq.lock().unwrap() = 14_075_000;
+        assert_eq!(reply("f", b.as_ref()), "14074000\n", "on the air");
+        d.set_tx_intent(false);
+        assert_eq!(reply("f", b.as_ref()), "14074000\n", "just after");
+        calls(&mock);
+        assert_eq!(reply("I 14073500", b.as_ref()), "RPRT 0\n");
+        assert_eq!(calls(&mock), ["set_split_mode rx=14074000 tx=14073500"]);
+        assert_eq!(reply("I 14075000", b.as_ref()), "RPRT 0\n");
+        assert_eq!(calls(&mock), ["set_split_mode rx=14074000 tx=14075000"]);
+        // Any other reading, and that one once the poll has had its time, is the radio's dial.
+        *mock.freq.lock().unwrap() = 14_076_000;
+        assert_eq!(reply("f", b.as_ref()), "14076000\n");
+        *mock.freq.lock().unwrap() = 14_075_000;
+        age(&b, SETTLE);
+        assert_eq!(reply("f", b.as_ref()), "14075000\n");
+    }
+
+    /// OmniRig's `SetSplitMode` answers success for a rig file it can do nothing with, so the shim
+    /// asks first. The params are those of rig files in circulation.
+    #[test]
+    fn a_rig_file_that_cannot_split_is_refused_before_anything_is_written() {
+        use param::*;
+        let on_off = PM_SPLITON | PM_SPLITOFF;
+        let pair = PM_FREQA | PM_FREQB | PM_VFOAA | PM_VFOAB;
+        for (what, readable, writeable, takes) in [
+            ("FT-1000MP", None, ft1000mp().writeable, true),
+            ("FT-991", None, Some(pair | on_off), true),
+            ("TS-2000", Some(PM_VFOAB), Some(pair), true),
+            ("its split unreadable", Some(PM_FREQ), Some(pair), false),
+            ("IC-746", None, Some(PM_FREQ | PM_VFOEQUAL | on_off), true),
+            (
+                "FT-100D",
+                None,
+                Some(PM_FREQ | PM_VFOA | PM_VFOB | on_off),
+                true,
+            ),
+            ("FT-817", None, Some(PM_FREQ | PM_VFOSWAP | on_off), true),
+            (
+                "a marine Icom",
+                None,
+                Some(PM_FREQ | PM_FREQB | on_off),
+                true,
+            ),
+            // No way to write VFO B: split alone would key wherever it was left.
+            ("FT-891", None, Some(PM_FREQ | on_off), false),
+            // VFO B written and split never turned on.
+            ("IC-735", None, Some(PM_FREQ | PM_VFOA | PM_VFOB), false),
+            // Every way to set both dials, and no split-on command.
+            (
+                "split never turned on",
+                None,
+                Some(PM_FREQ | PM_VFOEQUAL | PM_SPLITOFF),
+                false,
+            ),
+            (
+                "no way out of it",
+                None,
+                Some(PM_FREQ | PM_VFOEQUAL | PM_SPLITON),
+                false,
+            ),
+            ("params unread", None, None, false),
+        ] {
+            assert_eq!(rig_file_takes_split(readable, writeable), takes, "{what}");
+            let mock = Arc::new(MockOmni::online());
+            *mock.vfo_params.lock().unwrap() = Some(VfoParams {
+                vfo: Some(PM_VFOAA),
+                readable,
+                writeable,
+            });
+            let (b, _w) = backend_over(mock.clone());
+            let answer = if takes { "RPRT 0\n" } else { "RPRT -1\n" };
+            assert_eq!(reply("I 14075000", &b), answer, "{what}");
+            assert_eq!(calls(&mock).len(), usize::from(takes), "{what}");
+            // Nor is split alone turned on, which would leave it on with VFO B anywhere.
+            let mock = Arc::new(MockOmni::online());
+            *mock.vfo_params.lock().unwrap() = Some(VfoParams {
+                vfo: Some(PM_VFOAA),
+                readable,
+                writeable,
+            });
+            let (b, _w) = backend_over(mock.clone());
+            assert_eq!(reply("S 1 VFOB", &b), answer, "{what}: split on");
+            assert_eq!(calls(&mock).len(), usize::from(takes), "{what}: split on");
+            // Split off goes out whatever the rig file can do.
+            assert_eq!(reply("S 0 VFOA", &b), "RPRT 0\n", "{what}: split off");
+        }
+    }
+
+    #[test]
+    fn set_split_modes_arguments_go_to_com_last_first_and_never_wrap() {
+        assert_eq!(
+            split_mode_args(14_074_000, 14_075_000),
+            Ok([14_075_000, 14_074_000])
+        );
+        assert!(split_mode_args(14_074_000, 2_200_000_000).is_err());
+        assert!(split_mode_args(2_200_000_000, 14_074_000).is_err());
     }
 }

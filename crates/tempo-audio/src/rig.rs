@@ -851,6 +851,9 @@ pub struct Rig {
     /// uses a much shorter per-command deadline — a stalled serial read then can't hold the radio
     /// loop (and the fast dial poll) for 2.5 s. Default false (serial / local).
     slow_transport: bool,
+    /// True when this link's daemon may hold a dial or split write before it answers
+    /// ([`Self::set_writes_held`]): those then wait [`SLOW_LINK_DEADLINE_MS`].
+    writes_held: bool,
     /// True when the CAT link reaches the radio over the network (a NET rigctl chain, a Flex): a
     /// key-down that waits for the link ([`Self::key_awaiting_answer`]) waits
     /// [`NETWORK_KEY_DEADLINE_MS`] for its answer instead of [`PTT_DEADLINE_MS`].
@@ -1201,6 +1204,7 @@ impl Rig {
             split_off_confirmed: false,
             split_unreadable: false,
             slow_transport: false,
+            writes_held: false,
             network_chain: false,
             unkey_retried: false,
             tx_gate: None,
@@ -1237,6 +1241,14 @@ impl Rig {
     /// slow reply isn't cut off; leave default (false) for serial rigs so a stalled read is bounded.
     pub fn set_slow_transport(&mut self, slow: bool) {
         self.slow_transport = slow;
+    }
+    /// Mark this link's daemon as one that may hold a dial, a split or a split dial write before it
+    /// answers: Nexus's OmniRig client, which waits for OmniRig to have read the radio's last change
+    /// ([`crate::omnirig`]). Only those writes get the long deadline; every read, every meter and
+    /// the PTT keep theirs.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the CAT open (service.rs, device)
+    pub(crate) fn set_writes_held(&mut self, held: bool) {
+        self.writes_held = held;
     }
     /// Whether this link was marked a slow transport ([`Self::set_slow_transport`]).
     #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
@@ -1552,6 +1564,8 @@ impl Rig {
         deadline_ms: Option<u64>,
         permission: Option<&WritePermission>,
     ) -> std::io::Result<String> {
+        let held = self.writes_held && line.starts_with(['F', 'S', 'I']);
+        let deadline_ms = deadline_ms.or(held.then_some(SLOW_LINK_DEADLINE_MS));
         self.command_lines(line, deadline_ms, permission, 1, false, false)
     }
 

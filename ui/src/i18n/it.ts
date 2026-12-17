@@ -7819,6 +7819,7 @@ export const IT: PartialCatalog = {
   "phone.split.lower.title": "TX {{step}} kHz più in basso",
   "phone.split.higher.title": "TX {{step}} kHz più in alto",
   "phone.split.offset.title": "Scostamento del TX dalla tua frequenza RX (kHz)",
+  "phone.split.waiting.title": "Non ancora sulla radio: questa modifica dello split viene inviata quando la radio smette di trasmettere.",
   "phone.split.setFailed": "Impossibile impostare lo split",
   "phone.split.clearFailed": "Impossibile disattivare lo split",
   "phone.noCat.label": "⚠ nessun controllo radio",

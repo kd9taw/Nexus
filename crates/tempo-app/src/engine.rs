@@ -5371,6 +5371,12 @@ pub struct Engine {
     split_tx_mhz: Option<f64>,
     /// One-shot "apply the split state now" flag for the radio loop.
     split_dirty: bool,
+    /// The radio loop's word that the radio is transmitting and takes no split change until it stops
+    /// ([`Self::hold_split_changes`]).
+    split_changes_held: bool,
+    /// The last split asked for meanwhile, with [`Self::split_qsy_gen`] when it was: a QSY since
+    /// then is the newer change, and drops it.
+    split_held: Option<(Option<f64>, u64)>,
     /// One-shot voice-memory relay from the CAT broker (`\send_voice_mem` /
     /// `\stop_voice_mem`), consumed by the radio loop's next tick — `take_split_request`'s
     /// one-shot shape. ⚠️ PLAYBACK TRANSMITS, and the RIG keys itself (a front-panel PB
@@ -8719,6 +8725,8 @@ impl Engine {
             observed_split: None,
             observed_split_held_since: None,
             split_dirty: false,
+            split_changes_held: false,
+            split_held: None,
             pending_voice_mem: None,
             pending_voice_mem_stand_down: 0,
             voice_mem_halt: false,
@@ -12840,10 +12848,11 @@ impl Engine {
         // entry, so it keeps that cluster SPLIT-on-Work.
         if entry.mode == OperatingMode::Digital
             && !was_digital
-            && (self.split_tx_mhz.is_some() || self.split_unknown)
+            && (self.split_tx_mhz.is_some() || self.split_unknown || self.split_held.is_some())
             && self.sat_tune.is_none()
             && self.sat_dial_owner.is_none()
         {
+            self.split_held = None; // …and one still waiting for the key to go up
             self.split_tx_mhz = None;
             self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
             self.split_dirty = true;
@@ -13123,8 +13132,7 @@ impl Engine {
             // stands; the CAT status says why the split was not set.
             let tx = freq_mhz + up / 1000.0 - off;
             if self.split_tx_allowed(tx, crate::dualrx::ReceiverId::Main) {
-                self.split_tx_mhz = Some(tx);
-                self.split_dirty = true;
+                self.queue_split(Some(tx));
             } else {
                 let ok = self.cat_status.0;
                 self.set_cat_status(ok, SPLIT_REFUSED_PRIVILEGES.to_string());
@@ -13428,6 +13436,14 @@ impl Engine {
         self.split_tx_mhz.is_some() && self.split_tx_on_vfo_a_hz.is_none() && !self.active_vfo_b
     }
 
+    /// The split TX dial the radio acknowledged and the licence gate judges
+    /// ([`Self::rig_split_applied_on`]), while the radio receives on VFO A and transmits on it
+    /// ([`Self::split_receives_on_vfo_a`]); `None` otherwise.
+    pub fn split_tx_acknowledged_hz(&self) -> Option<u64> {
+        self.tx_split_confirmed_hz
+            .filter(|_| self.split_receives_on_vfo_a())
+    }
+
     /// Queue a voice-memory playback (`\send_voice_mem ch`, the FT-991A DVS ask). Whether it was
     /// accepted, which the CAT broker answers the client with: refused while a clock repair holds
     /// transmit ([`Self::hold_tx_for_clock_repair`]), because the playback keys the rig.
@@ -13614,14 +13630,7 @@ impl Engine {
                 self.split_tx_mhz = standing.map(|s| s.hz as f64 / 1e6);
             }
         }
-        self.tx_split_confirmed_hz = standing.map(|s| s.hz);
-        if standing.is_none() {
-            self.split_tx_on_vfo_a_hz = None;
-        }
-        if let Some(s) = standing {
-            self.tx_split_confirmed_rx = s.rx;
-            self.sat_uplink_acked_hz = s.sat_uplink_acked_hz;
-        }
+        self.acknowledge_standing_split();
         if let Some(b) = self.sat_binding.as_mut() {
             if b.pending_uplink_mhz
                 .is_some_and(|p| (tx_mhz - p).abs() < 1e-9)
@@ -13629,6 +13638,18 @@ impl Engine {
                 b.pending_uplink_mhz = None;
                 b.note = Some(SPLIT_REFUSED_PRIVILEGES.to_string());
             }
+        }
+    }
+
+    /// The split the radio has is what the licence gate judges again: it did not move.
+    fn acknowledge_standing_split(&mut self) {
+        self.tx_split_confirmed_hz = self.split_standing.map(|s| s.hz);
+        match self.split_standing {
+            Some(s) => {
+                self.tx_split_confirmed_rx = s.rx;
+                self.sat_uplink_acked_hz = s.sat_uplink_acked_hz;
+            }
+            None => self.split_tx_on_vfo_a_hz = None,
         }
     }
 
@@ -13669,14 +13690,23 @@ impl Engine {
     /// returns to simplex. Marks the request dirty so `take_split_request` picks it up.
     pub fn request_split(&mut self, tx_mhz: Option<f64>) {
         self.remote_actuation.revoke();
+        if self.split_changes_held {
+            // The radio goes on transmitting on the split it has, and that one stays judged.
+            self.queue_split(tx_mhz);
+            return;
+        }
+        self.apply_split_request(tx_mhz);
+    }
+
+    /// [`Self::request_split`] for a radio that takes it now.
+    fn apply_split_request(&mut self, tx_mhz: Option<f64>) {
         if tx_mhz.is_none() {
             // No split, so no split TX frequency for a keyed rig to report.
             self.split_inferred_keyed = false;
             self.split_tx_read_unkeyed = false;
             self.split_knob_pending = None;
         }
-        self.split_tx_mhz = tx_mhz;
-        self.split_dirty = true;
+        self.queue_split(tx_mhz);
         // A NEW request retires the old acknowledgement immediately — the rig has not answered
         // this one yet, so between here and the ack there is nothing confirmed to judge. TX
         // locks for that gap, which is the correct direction.
@@ -28147,7 +28177,58 @@ Pick the one you operate from on the Contesting tab in Settings.",
 
     /// A split write is waiting for the radio loop (`take_split_request` has not taken it).
     pub fn split_request_pending(&self) -> bool {
-        self.split_dirty
+        self.split_dirty || self.held_split().is_some()
+    }
+
+    /// The split waiting for the radio to stop transmitting ([`Self::hold_split_changes`]):
+    /// `Some(None)` is split off.
+    fn held_split(&self) -> Option<Option<f64>> {
+        self.split_held
+            .filter(|(_, gen)| *gen == self.split_qsy_gen)
+            .map(|(tx_mhz, _)| tx_mhz)
+    }
+
+    /// ⭐ A SPLIT CHANGE ASKED FOR WHILE THE RADIO TRANSMITS IS KEPT AND SENT WHEN IT STOPS (operator
+    /// decision; the radio loop asks for it on an OmniRig radio only). Told on every tick: `on` while
+    /// the radio transmits.
+    ///
+    /// Meanwhile [`Self::split_tx_mhz`], the acknowledgement and the licence gate stay on the split
+    /// the radio is transmitting on, so the screen shows that one, the over is judged on it, and a
+    /// contact is logged on it. Only the last change asked for is kept, and it is judged again when
+    /// it goes out, as every split is.
+    pub fn hold_split_changes(&mut self, on: bool) {
+        self.split_changes_held = on;
+        // One asked for just before the loop saw the key waits as well. A QSY's own return to simplex
+        // is left as the QSY made it, with the loop, which takes no split change now either.
+        if on
+            && self.split_dirty
+            && !self.split_unknown
+            && self
+                .split_standing
+                .is_none_or(|s| s.qsy_gen == self.split_qsy_gen)
+        {
+            self.split_dirty = false;
+            self.split_held = Some((self.split_tx_mhz, self.split_qsy_gen));
+            self.split_tx_mhz = self.split_standing.map(|s| s.hz as f64 / 1e6);
+            self.acknowledge_standing_split();
+        }
+        if !on {
+            let held = self.held_split();
+            self.split_held = None;
+            if let Some(tx_mhz) = held {
+                self.apply_split_request(tx_mhz);
+            }
+        }
+    }
+
+    /// Ask the radio loop for this split, now or when the radio stops transmitting.
+    fn queue_split(&mut self, tx_mhz: Option<f64>) {
+        if self.split_changes_held {
+            self.split_held = Some((tx_mhz, self.split_qsy_gen));
+        } else {
+            self.split_tx_mhz = tx_mhz;
+            self.split_dirty = true;
+        }
     }
 
     /// Is the tracked pass UP? The radio loop mirrors this per tick — see
@@ -28408,8 +28489,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
                 // The uplink rides the SPLIT TX dial — the same mechanism a
                 // cluster "work split" uses, so the radio loop applies it through
                 // the existing one-shot rather than a second parallel path.
-                self.split_tx_mhz = Some(mhz);
-                self.split_dirty = true;
+                self.queue_split(Some(mhz));
                 self.mark_sat_left_at();
             } else if let Some(b) = self.sat_binding.as_mut() {
                 b.note = Some(SPLIT_REFUSED_PRIVILEGES.to_string());
@@ -35947,6 +36027,10 @@ contact yourself."
         s.radio.keyboard_mode = self.keyboard_mode_name().to_string();
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
+        s.radio.split_waiting = self
+            .held_split()
+            .or((self.split_changes_held && self.split_dirty).then_some(self.split_tx_mhz))
+            .map(|tx_mhz| crate::dto::SplitWaiting { tx_mhz });
         s.radio.vfo_b = self.vfo_b_status();
         s.radio.cw_keyer = match self.settings.cw_keyer {
             crate::settings::CwKeyerBackend::Cat => "cat",

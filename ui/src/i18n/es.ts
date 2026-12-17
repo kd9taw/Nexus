@@ -6162,6 +6162,7 @@ export const ES: PartialCatalog = {
   "phone.split.lower.title": "TX {{step}} kHz más abajo",
   "phone.split.off.title": "Trabajar en Split — TX fuera de tu frecuencia de RX (p. ej. up 5)",
   "phone.split.offset.title": "Offset de TX respecto a tu dial de RX (kHz)",
+  "phone.split.waiting.title": "Aún no está en la radio: este cambio de Split se envía cuando la radio deja de transmitir.",
   "phone.split.on.title": "Split activo — TX {{freq}} MHz. Pulsa para simplex.",
   "phone.split.setFailed": "No se pudo activar el Split",
   "phone.tx.locked": "TX bloqueado — esta frecuencia o modo está fuera de tus privilegios de licencia",

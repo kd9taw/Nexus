@@ -297,3 +297,22 @@ fn a_radio_with_no_xit_refuses_a_browser_xit_and_queues_nothing() {
         assert_eq!(s.engine.take_xit_apply(), queued, "model {model}");
     }
 }
+
+/// While a split change waits for the radio to stop transmitting, going back to the split the radio has
+/// is a change, and takes its place.
+#[test]
+fn going_back_to_the_standing_split_replaces_a_change_that_waits() {
+    let mut s = Station::new(OperatingMode::Digital);
+    let connection = link(&s);
+    let permit = s.authority.permit(unexpired_deadline()).unwrap();
+    let e = &mut s.engine;
+    e.hold_split_changes(true);
+    e.queue_remote_split(None, Some(14.076), connection, &permit)
+        .unwrap();
+    let permit = s.authority.permit(unexpired_deadline()).unwrap();
+    let e = &mut s.engine;
+    e.queue_remote_split(None, None, connection, &permit)
+        .unwrap();
+    e.hold_split_changes(false);
+    assert_eq!(e.take_split_request(), Some(None));
+}

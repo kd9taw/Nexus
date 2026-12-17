@@ -15087,6 +15087,7 @@ export const EN = {
   'phone.split.lower.title': 'TX {{step}} kHz lower',
   'phone.split.higher.title': 'TX {{step}} kHz higher',
   'phone.split.offset.title': 'TX offset from your RX dial (kHz)',
+  'phone.split.waiting.title': 'Not on the radio yet: this split change is sent when the radio stops transmitting.',
   'phone.split.setFailed': 'Could not set split',
   'phone.split.clearFailed': 'Could not clear split',
   'phone.noCat.label': '⚠ no rig control',
