@@ -938,6 +938,16 @@ impl Go {
             == Some(Self::SENT);
         sent && self.answered && (!yes || self.asked.elapsed() >= ANSWER_BY - ANSWER_MARGIN)
     }
+
+    /// Whether the COM thread took the go-ahead ([`Self::send`]), so the write went out or is on its
+    /// way. Final once [`Self::lost`] has been asked: nothing is sent after that.
+    ///
+    /// ⛔ This, not a mark the COM thread sets after the go-ahead, is what says a write went out: a
+    /// caller whose budget ran out between the go-ahead and that mark would find no mark, and the
+    /// write would still reach the radio unnoted.
+    fn went_out(&self) -> bool {
+        self.state.load(Ordering::Acquire) == Self::SENT
+    }
 }
 
 /// **The COM boundary.** Everything Nexus asks of OmniRig, and nothing else.
@@ -991,6 +1001,10 @@ pub trait OmniRigClient {
     fn rig_type(&self) -> Option<String> {
         None
     }
+    /// Tests only: runs on the COM thread right after a split write's go-ahead ([`Go::send`]), so
+    /// a test can stage the caller's budget running out between the go-ahead and the write.
+    #[cfg(test)]
+    fn after_go(&self) {}
 }
 
 /// What [`OmniRigClient::vfo_params`] reads: each field `None` when that property would not read.
@@ -1323,8 +1337,12 @@ impl OmniBackend {
                 {
                     return Ok(None);
                 }
-                go.send()?;
+                // Marked before the go-ahead, and taken as gone out only by the go-ahead's own state
+                // ([`Go::went_out`]), so no timing between the two leaves a write unnoted.
                 *locked(&went_out) = Some((rx_hz, a, b, split));
+                go.send()?;
+                #[cfg(test)]
+                c.after_go();
                 c.set_split_mode(rx_hz, tx_hz)?;
                 Ok(Some((rx_hz, a, b, split)))
             })
@@ -1354,7 +1372,7 @@ impl OmniBackend {
                 // on its way (its call ran past the budget), or failed after OmniRig may have queued
                 // it. A write after it that OmniRig would drop against its old reading (a split off)
                 // is then held, not called done. Only one that never went out is not.
-                let went = locked(&went_out).take();
+                let went = locked(&went_out).take().filter(|_| go.went_out());
                 if let Some(went) = went {
                     note(went);
                 }
@@ -1390,8 +1408,11 @@ impl OmniBackend {
                 if split_may_drop(params) && Written::may_drop(&sent.split, on, read) {
                     return Ok(None);
                 }
-                go.send()?;
+                // Marked before the go-ahead, as in the pair ([`Self::send_split_pair`]).
                 *locked(&went) = Some(read);
+                go.send()?;
+                #[cfg(test)]
+                c.after_go();
                 // A split off OmniRig failed is not noted; a split on is (below).
                 c.set_split(on).inspect_err(|_| {
                     if !on {
@@ -1436,7 +1457,9 @@ impl OmniBackend {
                 // is held and refused until OmniRig reads the radio, and keys wait for it; the cost,
                 // after a split on that truly never reached the radio, is a refused split off for up
                 // to [`DROP_WINDOW`].
-                let went = locked(&went).take().filter(|_| lost || on);
+                let went = locked(&went)
+                    .take()
+                    .filter(|_| go.went_out() && (lost || on));
                 if let Some(read) = went {
                     let mut sent = locked(&self.sent);
                     Written::note_split(&mut sent.split, on, read);
@@ -2580,6 +2603,8 @@ pub(crate) mod tests {
         pub split_mode_fails: AtomicBool,
         /// OmniRig's poll has not run: writes are taken and noted, and the readings stay put.
         pub poll_behind: AtomicBool,
+        /// How long the COM thread stops right after a split write's go-ahead ([`Go::send`]).
+        pub pause_after_go: StdMutex<Duration>,
         /// What `vfo_params` answers; `None` = a client without the VFO properties.
         pub vfo_params: StdMutex<Option<VfoParams>>,
         /// What `rig_type` answers: OmniRig's `RigType`, the rig file in use; `None` = unread.
@@ -2604,6 +2629,7 @@ pub(crate) mod tests {
                 tx_dial: StdMutex::new(None),
                 split_mode_fails: AtomicBool::new(false),
                 poll_behind: AtomicBool::new(false),
+                pause_after_go: StdMutex::new(Duration::ZERO),
                 vfo_params: StdMutex::new(None),
                 rig_type: StdMutex::new(None),
                 calls: StdMutex::new(Vec::new()),
@@ -2692,6 +2718,10 @@ pub(crate) mod tests {
                 Some(*self.freq.lock().unwrap()),
                 *self.tx_dial.lock().unwrap(),
             )
+        }
+        fn after_go(&self) {
+            let pause = *self.pause_after_go.lock().unwrap();
+            std::thread::sleep(pause);
         }
     }
 
@@ -3607,5 +3637,83 @@ pub(crate) mod tests {
         );
         assert!(split_mode_args(14_074_000, 2_200_000_000).is_err());
         assert!(split_mode_args(2_200_000_000, 14_074_000).is_err());
+    }
+
+    /// ⛔ A SPLIT ON WHOSE CALL RAN OUT RIGHT AFTER ITS GO-AHEAD IS NOTED, through `S 1` and through
+    /// the pair (`SetSplitMode`). The COM thread has passed [`Go::send`] when the caller's budget
+    /// ([`CALL_TIMEOUT`]) runs out, and only then writes the split on. Left unnoted, the split off
+    /// behind it went out against OmniRig's stale reading of off, was dropped, answered yes, and the
+    /// key went out on VFO B.
+    #[test]
+    fn a_split_on_whose_budget_ran_out_after_its_go_ahead_never_keys_on_vfo_b() {
+        for via in ["S 1 VFOB", "I 14075000"] {
+            let mock = Arc::new(MockOmni::online());
+            *mock.vfo_params.lock().unwrap() = Some(ft1000mp());
+            let (b, _worker) = backend_over(mock.clone());
+            // OmniRig's poll has not read the split on: it still reads off.
+            *mock.split_polled.lock().unwrap() = Some(false);
+            *mock.pause_after_go.lock().unwrap() = CALL_TIMEOUT + Duration::from_millis(300);
+            assert_eq!(reply(via, &b), "RPRT -1\n", "{via}: the call ran out");
+            // The COM thread goes on and writes the split on.
+            let by = Instant::now() + Duration::from_secs(3);
+            while !*mock.split.lock().unwrap() && Instant::now() < by {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            *mock.pause_after_go.lock().unwrap() = Duration::ZERO;
+            assert!(*mock.split.lock().unwrap(), "{via}: the radio is in split");
+            assert_eq!(
+                reply("S 0 VFOA", &b),
+                "RPRT -1\n",
+                "{via}: a split off OmniRig would drop is held, not answered yes"
+            );
+            assert_eq!(reply("T 1", &b), "RPRT -1\n", "{via}: no key on VFO B");
+            let calls = mock.calls.lock().unwrap().clone();
+            assert!(
+                !calls.iter().any(|c| c == "set_ptt true"),
+                "{via}: keyed with the radio in split (VFO B): {calls:?}"
+            );
+            assert!(*mock.split.lock().unwrap(), "{via}: the scene held");
+        }
+    }
+
+    /// A split off right behind a split on OmniRig has not read is refused, per rig file: one that
+    /// reads split (`SPLIT_PARAMS`, or none named), until OmniRig reads the split on or
+    /// [`DROP_WINDOW`] has passed; one that reads split only as a VFO pair (`PM_FREQA` here) is not
+    /// held, since OmniRig never compares a write with a split it does not read.
+    #[test]
+    fn a_split_off_omnirig_would_drop_is_refused_until_it_has_read_the_split() {
+        let files = [None, Some(param::PM_FREQA), Some(param::PM_SPLITON)];
+        let replies = files.map(|readable| {
+            let mock = Arc::new(MockOmni::online());
+            *mock.vfo_params.lock().unwrap() = Some(VfoParams {
+                vfo: None,
+                readable,
+                writeable: ft1000mp().writeable,
+            });
+            let (b, _worker) = backend_over(mock.clone());
+            *mock.split_polled.lock().unwrap() = Some(false);
+            assert_eq!(reply("S 1 VFOB", &b), "RPRT 0\n");
+            let behind = reply("S 0 VFOA", &b);
+            *mock.split_polled.lock().unwrap() = Some(true);
+            let read = reply("S 0 VFOA", &b);
+            (behind, read)
+        });
+        let (done, refused) = ("RPRT 0\n".to_string(), "RPRT -1\n".to_string());
+        assert_eq!(
+            replies,
+            [
+                (refused.clone(), done.clone()),
+                (done.clone(), done.clone()),
+                (refused.clone(), done.clone())
+            ]
+        );
+        let mock = Arc::new(MockOmni::online());
+        *mock.vfo_params.lock().unwrap() = Some(ft1000mp());
+        let (b, _worker) = backend_over(mock.clone());
+        *mock.split_polled.lock().unwrap() = Some(false);
+        assert_eq!(reply("S 1 VFOB", &b), "RPRT 0\n");
+        assert_eq!(reply("S 0 VFOA", &b), refused, "behind");
+        age(&b, DROP_WINDOW);
+        assert_eq!(reply("S 0 VFOA", &b), done, "the poll has had its time");
     }
 }

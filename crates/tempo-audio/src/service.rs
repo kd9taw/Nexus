@@ -64,8 +64,8 @@ const SPLIT_OFF_UNCONFIRMED: &str = "The radio did not confirm split OFF, so tra
 const REFUSED_SPLIT_STILL_ON: &str =
     "The radio did not confirm the split, so Nexus shows SPLIT off, \
      but the radio has not confirmed split OFF either and may still be in split: transmit is held \
-     while Nexus sends split OFF again. If this stays, turn SPLIT off on the radio, then change \
-     frequency in Nexus.";
+     while Nexus sends split OFF again. If this stays, press SPLIT in Nexus to set the split again, \
+     or turn SPLIT off on the radio, then change frequency in Nexus.";
 /// The same for a satellite uplink the radio refused: no split off is sent, because simplex there
 /// is the bird's own downlink.
 const REFUSED_SAT_UPLINK: &str = "The radio did not take the satellite uplink and may be in split \
@@ -16403,10 +16403,11 @@ impl RadioLoop {
                                     Some(owed_split_off_line(rig).to_string())
                                 }
                                 // The hold's line comes down with the hold.
-                                None if off_owed => Some(
-                                    "the radio confirmed split OFF — work the pile-up manually"
-                                        .to_string(),
-                                ),
+                                // Neutral: the split off owed may be a plain one OmniRig did not
+                                // take (below), with no refused split and no pile-up behind it.
+                                None if off_owed => {
+                                    Some("the radio confirmed split OFF".to_string())
+                                }
                                 // ⭐ ON OMNIRIG, A SPLIT OFF IT DID NOT TAKE IS OWED AND SENT AGAIN,
                                 // as a refused split's is, by the one resend above. OmniRig drops
                                 // one sent before its poll has read the split just turned on, the
