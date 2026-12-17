@@ -1005,6 +1005,10 @@ pub trait OmniRigClient {
     /// a test can stage the caller's budget running out between the go-ahead and the write.
     #[cfg(test)]
     fn after_go(&self) {}
+    /// Tests only: runs on the COM thread right before a split write's go-ahead, after its mark, so
+    /// a test can stage the caller's budget running out before the go-ahead, which then refuses.
+    #[cfg(test)]
+    fn before_go(&self) {}
 }
 
 /// What [`OmniRigClient::vfo_params`] reads: each field `None` when that property would not read.
@@ -1340,6 +1344,8 @@ impl OmniBackend {
                 // Marked before the go-ahead, and taken as gone out only by the go-ahead's own state
                 // ([`Go::went_out`]), so no timing between the two leaves a write unnoted.
                 *locked(&went_out) = Some((rx_hz, a, b, split));
+                #[cfg(test)]
+                c.before_go();
                 go.send()?;
                 #[cfg(test)]
                 c.after_go();
@@ -1410,6 +1416,8 @@ impl OmniBackend {
                 }
                 // Marked before the go-ahead, as in the pair ([`Self::send_split_pair`]).
                 *locked(&went) = Some(read);
+                #[cfg(test)]
+                c.before_go();
                 go.send()?;
                 #[cfg(test)]
                 c.after_go();
@@ -2605,6 +2613,8 @@ pub(crate) mod tests {
         pub poll_behind: AtomicBool,
         /// How long the COM thread stops right after a split write's go-ahead ([`Go::send`]).
         pub pause_after_go: StdMutex<Duration>,
+        /// How long the COM thread stops right before a split write's go-ahead, after its mark.
+        pub pause_before_go: StdMutex<Duration>,
         /// What `vfo_params` answers; `None` = a client without the VFO properties.
         pub vfo_params: StdMutex<Option<VfoParams>>,
         /// What `rig_type` answers: OmniRig's `RigType`, the rig file in use; `None` = unread.
@@ -2630,6 +2640,7 @@ pub(crate) mod tests {
                 split_mode_fails: AtomicBool::new(false),
                 poll_behind: AtomicBool::new(false),
                 pause_after_go: StdMutex::new(Duration::ZERO),
+                pause_before_go: StdMutex::new(Duration::ZERO),
                 vfo_params: StdMutex::new(None),
                 rig_type: StdMutex::new(None),
                 calls: StdMutex::new(Vec::new()),
@@ -2721,6 +2732,10 @@ pub(crate) mod tests {
         }
         fn after_go(&self) {
             let pause = *self.pause_after_go.lock().unwrap();
+            std::thread::sleep(pause);
+        }
+        fn before_go(&self) {
+            let pause = *self.pause_before_go.lock().unwrap();
             std::thread::sleep(pause);
         }
     }
@@ -3673,6 +3688,46 @@ pub(crate) mod tests {
                 "{via}: keyed with the radio in split (VFO B): {calls:?}"
             );
             assert!(*mock.split.lock().unwrap(), "{via}: the scene held");
+        }
+    }
+
+    /// A SPLIT ON THAT NEVER WENT OUT IS NOT NOTED, through `S 1` and through the pair. The caller's
+    /// budget runs out after the write's mark and before its go-ahead, which then refuses: the radio
+    /// stays simplex. Noted, the split off behind it would be refused for up to [`DROP_WINDOW`] with
+    /// nothing to wait for; only the go-ahead's own state ([`Go::went_out`]) tells the two apart.
+    #[test]
+    fn a_split_on_refused_at_its_go_ahead_does_not_hold_the_split_off_behind_it() {
+        for via in ["S 1 VFOB", "I 14075000"] {
+            let mock = Arc::new(MockOmni::online());
+            *mock.vfo_params.lock().unwrap() = Some(ft1000mp());
+            let (b, _worker) = backend_over(mock.clone());
+            *mock.split_polled.lock().unwrap() = Some(false);
+            let pause = CALL_TIMEOUT + Duration::from_millis(300);
+            *mock.pause_before_go.lock().unwrap() = pause;
+            let asked = Instant::now();
+            assert_eq!(reply(via, &b), "RPRT -1\n", "{via}: the call ran out");
+            // Let the COM thread wake, find the go-ahead given up, and write nothing.
+            std::thread::sleep(
+                (asked + pause + Duration::from_millis(200))
+                    .saturating_duration_since(Instant::now()),
+            );
+            *mock.pause_before_go.lock().unwrap() = Duration::ZERO;
+            assert!(
+                !*mock.split.lock().unwrap(),
+                "{via}: the radio stayed simplex"
+            );
+            assert_eq!(
+                reply("S 0 VFOA", &b),
+                "RPRT 0\n",
+                "{via}: a split off behind a split on that never went out is not held"
+            );
+            let calls = mock.calls.lock().unwrap().clone();
+            assert!(
+                !calls
+                    .iter()
+                    .any(|c| c.starts_with("set_split_mode") || c == "set_split true"),
+                "{via}: a split on reached the radio: {calls:?}"
+            );
         }
     }
 
