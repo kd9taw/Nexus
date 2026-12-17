@@ -34,8 +34,9 @@ interface Props {
   onShowOnMap?: (call: string) => void
   /** Open DXpeditions in its own window (omit when already standalone). */
   onPopOut?: () => void
-  /** The station's spot feed, for the selected operation's recent spots. Omitted where the page has
-   *  none (the hosted observation page), and the detail then leaves that part out. */
+  /** The station's spot feed, for the selected operation's recent spots. Omitted where there is none
+   *  (the hosted observation page, or a station whose feed is off: `hasSpotFeed`), and the detail then
+   *  leaves that part out. */
   spots?: readonly SpotRow[]
 }
 

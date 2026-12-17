@@ -414,6 +414,31 @@ describe('recent spots of the selected operation (#683)', () => {
     expect(recent().getByText('No spots in the last 20 minutes.')).toBeTruthy()
   })
 
+  it('reads the feed once per feed and selection, not on every redraw (a contest weekend holds ~30k spots)', async () => {
+    let passes = 0
+    const counted = (rows: SpotRow[]): SpotRow[] => {
+      const arr = [...rows]
+      Object.defineProperty(arr, 'filter', {
+        value(this: SpotRow[], ...args: Parameters<SpotRow[]['filter']>) {
+          passes++
+          return Array.prototype.filter.apply(this, args)
+        },
+      })
+      return arr
+    }
+    const spots = counted([spot('3Y0K', 60), spot('VP8G', 10)])
+    const r = await mount(snap(), { spots })
+    fireEvent.click(onAir().getByRole('button', { name: '3Y0K' }))
+    const afterPick = passes
+    expect(afterPick).toBeGreaterThan(0)
+    // The 300 ms snapshot redraws the screen with the same feed: no new pass over it.
+    for (let i = 0; i < 3; i++) r.rerender(<DxpeditionsView snap={snap()} spots={spots} />)
+    expect(passes).toBe(afterPick)
+    // Another operation selected: one pass.
+    fireEvent.click(onAir().getByRole('button', { name: 'VP8G' }))
+    expect(passes).toBe(afterPick + 1)
+  })
+
   it('is left out where the page has no spots at all (the hosted observation page)', async () => {
     await mount()
     fireEvent.click(onAir().getByRole('button', { name: '3Y0K' }))

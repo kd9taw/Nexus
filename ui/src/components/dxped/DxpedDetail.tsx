@@ -13,8 +13,10 @@
 //   · A PART WITH NO DATA IS LEFT OUT, never drawn empty or guessed.
 //   · ITS RECENT SPOTS STAND UNDER THE BAND-BY-HOUR CHART (#683): the model says when the path should
 //     open, the spots say whether anyone is hearing the operation now. The newest few, of its call and
-//     of its portable forms; none in the window says so. Where the page has no spot feed at all (the
-//     hosted observation page) the part is left out, by the rule above.
+//     of its portable forms; none in the window says so. Where there is no spot feed at all (the hosted
+//     observation page, or a station whose feed is off: features/dxpedBoard `hasSpotFeed`) the part is
+//     left out, by the rule above.
+import { useMemo } from 'react'
 import type { CalendarEntry, DxpedDayBest } from '../../types'
 import type { OnAirRow, WorkTarget } from '../../features/dxpedBoard'
 import { announcedOutlook, nextWindow, recentSpotsOf } from '../../features/dxpedBoard'
@@ -174,6 +176,11 @@ export function DxpedDetail({
   spots?: readonly SpotRow[]
 }) {
   const units = useUnits()
+  // The feed is read once per feed and per selected call, not on every redraw: the screen redraws on
+  // every 300 ms snapshot, and a contest weekend's feed holds ~30k spots. Above the early return (a
+  // hook may not follow one).
+  const call = pick?.call
+  const recent = useMemo(() => (spots && call ? recentSpotsOf(spots, call) : null), [spots, call])
   if (!pick) {
     return (
       <section className="pane-frame dxped-detail" aria-label={t('dxped.detail.aria')}>
@@ -307,7 +314,7 @@ export function DxpedDetail({
             {win?.storm && <ModelBasis engine={win.engine} storm={win.storm} className="wn-how" />}
           </div>
         )}
-        {spots && <RecentSpots spots={recentSpotsOf(spots, pick.call)} />}
+        {recent && <RecentSpots spots={recent} />}
         <div className="dxv-acts">
           {onWork && extraWork && (
             <button type="button" className="wn-work" onClick={() => onWork(extraWork)} title={t('dxped.card.work.title', { band: extraWork.band })}>

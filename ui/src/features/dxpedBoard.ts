@@ -25,7 +25,10 @@
 //   · AN OPERATION'S RECENT SPOTS ARE THE SPOTS OF ITS STATION, under any of its portable forms
 //     (3Y0K/P, LA/3Y0K): the engine's own same-station rule (callsign `sameCall`), never a prefix
 //     match, so 3Y0KA is not 3Y0K. Newest first, as the call card takes the latest one.
-import type { BandOutlook, CalendarEntry, DxpedDashboard, DxpedWindow, NeedKind, SpotRow, WorkableCard } from '../types'
+//   · THOSE SPOTS ARE SHOWN ONLY WHILE THE STATION HAS A SPOT FEED: spot networks on, Unassisted mode
+//     off, and the feed running (it starts once a real callsign is set). Without one an empty list
+//     would read as "nobody is hearing the operation", so the part is left out instead.
+import type { BandOutlook, CalendarEntry, DxpedDashboard, DxpedWindow, FeedHealth, NeedKind, Settings, SpotRow, WorkableCard } from '../types'
 import { baseCall } from '../callsign'
 import { OPEN_THRESHOLD } from '../propViz'
 
@@ -278,4 +281,14 @@ export function recentSpotsOf(spots: readonly SpotRow[], call: string, limit = 5
     .filter((s) => baseCall(s.call) === key)
     .sort((a, b) => age(a) - age(b))
     .slice(0, limit)
+}
+
+/** Whether the station has a spot feed to read an operation's recent spots from. The feed's running
+ *  flag stays up after the spot networks are switched off (its daemon runs until exit), so the setting
+ *  is read as well; unread settings or health count as no feed. */
+export function hasSpotFeed(
+  settings: Pick<Settings, 'clusterEnabled' | 'unassistedMode'> | null | undefined,
+  health: FeedHealth | null | undefined,
+): boolean {
+  return settings?.clusterEnabled === true && settings.unassistedMode !== true && health?.cluster.enabled === true
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import type { BandOutlook, CalendarEntry, DxpedWindow, NeedKind, SpotRow, WorkableCard } from '../types'
-import { announcedOutlook, dayStrip, nextWindow, onAirRows, passesFilter, recentSpotsOf, strongestNeed, timeline } from './dxpedBoard'
+import type { BandOutlook, CalendarEntry, DxpedWindow, FeedHealth, NeedKind, SpotRow, WorkableCard } from '../types'
+import { announcedOutlook, dayStrip, hasSpotFeed, nextWindow, onAirRows, passesFilter, recentSpotsOf, strongestNeed, timeline } from './dxpedBoard'
 
 // 2026-11-25 15:11 UTC.
 const NOW = Date.UTC(2026, 10, 25, 15, 11) / 1000
@@ -225,5 +225,19 @@ describe('the recent spots of one operation (#683)', () => {
     const rows = [spot('3Y0K', 300), spot('3Y0K', -1), spot('3Y0K', 60), spot('3Y0K', 120)]
     expect(recentSpotsOf(rows, '3Y0K').map((s) => s.ageSecs)).toEqual([60, 120, 300, -1])
     expect(recentSpotsOf(rows, '3Y0K', 2).map((s) => s.ageSecs)).toEqual([60, 120])
+  })
+})
+
+describe('hasSpotFeed', () => {
+  const health = (enabled: boolean) => ({ cluster: { enabled, lastEventSecs: null, state: enabled ? 'live' : 'off' } }) as FeedHealth
+  const on = { clusterEnabled: true, unassistedMode: false }
+  it('is on only with spot networks on, Unassisted mode off and the feed running', () => {
+    expect(hasSpotFeed(on, health(true))).toBe(true)
+    expect(hasSpotFeed({ ...on, clusterEnabled: false }, health(true)), 'networks switched off; the daemon still runs').toBe(false)
+    expect(hasSpotFeed({ ...on, unassistedMode: true }, health(true)), 'Unassisted').toBe(false)
+    expect(hasSpotFeed(on, health(false)), 'no callsign yet: the feed never started').toBe(false)
+    expect(hasSpotFeed(null, health(true)), 'settings not read yet').toBe(false)
+    expect(hasSpotFeed(on, null), 'health not read yet').toBe(false)
+    expect(hasSpotFeed({ clusterEnabled: true }, health(true)), 'a station that never set Unassisted').toBe(true)
   })
 })

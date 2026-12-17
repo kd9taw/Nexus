@@ -87,7 +87,8 @@ Under the band-by-hour chart, **Recent spots** lists the newest spots of the sel
 operation's call, up to five, with its portable forms (such as `/P`, `/MM` or a prefix before a
 slash): the band, frequency, mode, spotter and how long ago. The chart is a forecast; the
 spots show whether anyone is hearing the operation now. With none in the last 20 minutes it
-says so.
+says so. It is left out while Nexus has no spot feed: **Connect to spot networks** off,
+Unassisted mode on, or no callsign set yet.
 
 **Best days this week** is a strip of seven chips, one per day from today, coloured by *your*
 modelled best shot that day. Dimmed chips are days the operation is not on the air. Hover a

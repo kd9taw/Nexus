@@ -36,6 +36,7 @@ import type {
   AppSnapshot,
   BandChannel,
   Conversation as Conv,
+  FeedHealth,
   ModeRequest,
   NeedAlert,
   PropagationSnapshot,
@@ -50,6 +51,7 @@ import {
   getPropagation,
   getSettings,
   getAllSpots,
+  getFeedHealth,
   clickTciSpot,
   selectPeer,
   archiveConversation,
@@ -106,6 +108,7 @@ import { ConnectView } from './components/ConnectView'
 import { DashboardBar, StayBehindToggle } from './components/DashboardBar'
 import { MapView } from './components/MapView'
 import { DxpeditionsView } from './components/DxpeditionsView'
+import { hasSpotFeed } from './features/dxpedBoard'
 import { SatellitesView } from './components/SatellitesView'
 import { SstvViewer } from './components/SstvViewer'
 import { Toasts } from './components/Toasts'
@@ -446,6 +449,23 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       clearInterval(id)
     }
   }, [pollsSpots])
+  // The DXpeditions window shows an operation's recent spots only while the station has a spot feed
+  // (features/dxpedBoard `hasSpotFeed`): it reads the feed's health on the spot poll's tick, beside the
+  // settings this window already polls.
+  const [feedHealth, setFeedHealth] = useState<FeedHealth | null>(null)
+  useEffect(() => {
+    if (panel !== 'dxped') return
+    let live = true
+    const load = () => {
+      getFeedHealth().then((h) => live && setFeedHealth(h)).catch(() => {})
+    }
+    load()
+    const id = setInterval(load, 15_000)
+    return () => {
+      live = false
+      clearInterval(id)
+    }
+  }, [panel])
 
   // Band-map pop-out: the station's frequency markers (features/freqMarkers.ts), asked for and never
   // in the snapshot. Read every 5 s (a marker whose call was logged is gone at the next read), and at
@@ -991,7 +1011,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   if (panel === 'dxped') {
     return (
       <DetachedShell>
-        <DxpeditionsView snap={prop} spots={allSpots} onWorkSpot={onWorkSpot} onShowOnMap={onSelect} />
+        <DxpeditionsView snap={prop} spots={hasSpotFeed(settings, feedHealth) ? allSpots : undefined} onWorkSpot={onWorkSpot} onShowOnMap={onSelect} />
       </DetachedShell>
     )
   }
