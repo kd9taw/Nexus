@@ -37,7 +37,7 @@ use tempo_app::osn::{
     lock, score_pass, server_url, station_pass, Context, Osn, OsnShared, Poster, Reply,
     StationFacts, REQUEST_TIMEOUT_S,
 };
-use tempo_app::osn_heard::{heard_tick_pass, heard_upload_pass, HeardOutbox};
+use tempo_app::osn_heard::{heard_tick_pass, heard_upload_pass, HeardCount, HeardOutbox};
 use tempo_app::osn_outbox::{tick_pass, upload_pass, Outbox};
 use tempo_app::osn_outcome::TICK_S;
 
@@ -275,7 +275,8 @@ pub struct OsnScores {
 }
 
 /// What the Settings section shows: the status line, how many records the server has accepted,
-/// and the outbox exactly as it is on disk (the file that is posted).
+/// the outbox exactly as it is on disk (the file that is posted), and what the radio decodes
+/// counted as periods and messages, sent and waiting (too many lines to show).
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OsnView {
@@ -288,6 +289,10 @@ pub struct OsnView {
     /// The operator's callsign while nothing is sent because the network does not take it: the
     /// screen says so in the operator's language in place of `status`.
     pub stopped_for: Option<String>,
+    /// Periods and decoded messages the server has taken, a running count.
+    pub heard_sent: HeardCount,
+    /// Periods and decoded messages waiting in the heard outbox.
+    pub heard_waiting: HeardCount,
 }
 
 fn scores_at(osn: &Mutex<Osn>, now: u64) -> OsnScores {
@@ -308,7 +313,7 @@ fn scores_at(osn: &Mutex<Osn>, now: u64) -> OsnScores {
     }
 }
 
-fn view_of(osn: &Mutex<Osn>, outbox: &Outbox) -> OsnView {
+fn view_of(osn: &Mutex<Osn>, outbox: &Outbox, heard: &HeardOutbox) -> OsnView {
     let (status, status_at, stopped_for) = {
         let o = lock(osn);
         (
@@ -323,6 +328,8 @@ fn view_of(osn: &Mutex<Osn>, outbox: &Outbox) -> OsnView {
         counted_sent: outbox.counted_sent(),
         outbox: outbox.contents(),
         stopped_for,
+        heard_sent: heard.counted_sent(),
+        heard_waiting: heard.waiting(),
     }
 }
 
@@ -335,14 +342,22 @@ pub fn osn_scores() -> OsnScores {
 /// The Settings section's status line, count of records sent and outbox. Reads; sends nothing.
 #[tauri::command(async)]
 pub fn osn_view() -> OsnView {
-    view_of(shared(), outbox())
+    view_of(shared(), outbox(), heard_outbox())
 }
 
 /// "Delete unsent records": removes the outbox, then answers as [`osn_view`] does.
 #[tauri::command(async)]
 pub fn osn_delete_unsent() -> Result<OsnView, String> {
     outbox().clear().map_err(|e| e.to_string())?;
-    Ok(view_of(shared(), outbox()))
+    Ok(view_of(shared(), outbox(), heard_outbox()))
+}
+
+/// "Delete unsent decodes": removes the heard outbox (what the radio decoded and is not sent
+/// yet), then answers as [`osn_view`] does. The outcome records are not touched.
+#[tauri::command(async)]
+pub fn osn_delete_unsent_heard() -> Result<OsnView, String> {
+    heard_outbox().clear().map_err(|e| e.to_string())?;
+    Ok(view_of(shared(), outbox(), heard_outbox()))
 }
 
 /// One wake of the records thread: take in the engine's state if it could be read, keep what has
@@ -777,15 +792,48 @@ mod tests {
         ];
         outbox.append(&lines).unwrap();
         let osn = client(true, false);
-        let view = view_of(&osn, &outbox);
+        let view = view_of(&osn, &outbox, &HeardOutbox::new(&d));
         let file = std::fs::read(d.join(tempo_app::osn_outbox::FILE_NAME)).unwrap();
         assert_eq!(view.outbox.as_bytes(), &file[..]);
         assert!(view.outbox.contains("JA1XYZ"));
         assert_eq!(view.counted_sent, 0);
         outbox.clear().unwrap();
-        let view = view_of(&osn, &outbox);
+        let view = view_of(&osn, &outbox, &HeardOutbox::new(&d));
         assert_eq!(view.outbox, "");
         assert!(!d.join(tempo_app::osn_outbox::FILE_NAME).exists());
+    }
+
+    /// The Settings section counts what the radio decodes, sent and waiting, as periods and
+    /// messages; deleting the unsent decodes empties their file and leaves the outcome records.
+    #[test]
+    fn the_settings_view_counts_the_decodes_and_deletes_them_alone() {
+        let d = dir("view-heard");
+        let outbox = Outbox::new(&d);
+        outbox
+            .append(&[r#"{"v":1,"kind":"call","dx":"K1ABC","t":1}"#.to_string()])
+            .unwrap();
+        let t = 1_800_000_000;
+        let osn = heard_client(t);
+        let heard = HeardOutbox::new(&d);
+        heard_tick_pass(&osn, &heard, t + 60);
+        let view = view_of(&osn, &outbox, &heard);
+        let one = HeardCount {
+            periods: 1,
+            messages: 1,
+        };
+        assert_eq!(
+            (view.heard_waiting, view.heard_sent),
+            (one, HeardCount::default())
+        );
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(
+            json["heardWaiting"],
+            serde_json::json!({"periods": 1, "messages": 1})
+        );
+        heard.clear().unwrap();
+        let view = view_of(&osn, &outbox, &heard);
+        assert_eq!(view.heard_waiting, HeardCount::default());
+        assert!(view.outbox.contains("K1ABC"), "the outcome records stay");
     }
 
     /// ⛔ NOTHING LEAVES BEFORE A CONSENT SCREEN WAS ANSWERED. A station whose file has both switches

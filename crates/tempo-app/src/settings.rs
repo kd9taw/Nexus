@@ -4905,9 +4905,13 @@ pub struct OsnSettings {
     /// ([`lenient_watch_fields`]): a wrong entry costs that entry, never the file.
     #[serde(deserialize_with = "lenient_watch_fields")]
     pub watch_fields: Option<Vec<String>>,
-    /// "Share what my radio decodes": while taking part, send every FT8 and FT4 message the radio
-    /// decodes, period by period ([`crate::osn_heard`]). Its own yes, off by default, and off in a
-    /// file from before it.
+    /// ⛔ "Share what my radio decodes": while taking part, send every FT8 and FT4 message the radio
+    /// decodes, period by period ([`crate::osn_heard`]). Its own yes, given only on a screen that
+    /// says what it sends: the welcome's step (where it follows taking part), the page for those
+    /// already taking part, or its switch in Settings ▸ App ▸ Open Spotting Network. Off by
+    /// default, off in a file from before it, and never taken from an earlier yes to the network
+    /// ([`Settings::count_an_earlier_osn_yes`]) or from a backup
+    /// ([`crate::engine::Engine::apply_restored_settings`]).
     pub send_heard: bool,
 }
 
@@ -8238,10 +8242,12 @@ impl Settings {
     /// alone, and by the backup restore for such a backup (it counts there too, by the same ruling),
     /// so it runs once: the next save writes the key, and a key that is there, true or false,
     /// is never overruled. A file whose switches are both off gains no consent. ⛔ It was never a
-    /// yes to the band figures ([`OsnSettings::figures`]), whose text came later.
+    /// yes to the band figures ([`OsnSettings::figures`]), whose text came later, nor to sending
+    /// what the radio decodes ([`OsnSettings::send_heard`]), whose text came later still.
     pub fn count_an_earlier_osn_yes(&mut self) {
         self.osn.consented = self.osn.take_part || self.osn.show_scores;
         self.osn.figures = false;
+        self.osn.send_heard = false;
     }
 
     /// The one-time move to P.533, in memory: every "heuristic" moves and is due the note; "p533"

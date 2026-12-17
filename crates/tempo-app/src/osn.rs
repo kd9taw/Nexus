@@ -1854,6 +1854,57 @@ pub(crate) mod tests {
         assert!(on.send_heard, "the wire key is osn.sendHeard");
     }
 
+    /// ⛔ An earlier yes to the network, counted for a file from before the consent screen, was
+    /// never a yes to sending what the radio decodes: its text came later.
+    #[test]
+    fn an_earlier_yes_never_sends_what_the_radio_decodes() {
+        let mut s: crate::settings::Settings = serde_json::from_str(
+            r#"{"mycall":"W9XYZ","mygrid":"EN52","osn":{"takePart":true,"showScores":true,"sendHeard":true}}"#,
+        )
+        .unwrap();
+        s.count_an_earlier_osn_yes();
+        let on = s.osn_switches(false);
+        assert!(
+            on.take_part && on.show_scores,
+            "CONTROL: the earlier yes counts for the rest"
+        );
+        assert!(!s.osn.send_heard && !on.heard);
+    }
+
+    /// ⛔ The yes to sending what the radio decodes is this station's own: a restored backup
+    /// neither gives it nor takes it, and it ends where the backup leaves the network off.
+    #[test]
+    fn a_restored_backup_never_gives_or_takes_the_decodes_yes() {
+        let settings = |heard: bool, take_part: bool| {
+            let mut s = crate::settings::Settings {
+                mycall: "W9XYZ".into(),
+                mygrid: "EN52".into(),
+                ..Default::default()
+            };
+            s.osn = crate::settings::OsnSettings {
+                take_part,
+                consented: true,
+                send_heard: heard,
+                ..Default::default()
+            };
+            s
+        };
+        for station in [false, true] {
+            for backup in [false, true] {
+                let mut e = crate::engine::Engine::with_settings(settings(station, true));
+                e.apply_restored_settings(settings(backup, true));
+                assert_eq!(e.settings().osn.send_heard, station, "{station} {backup}");
+                assert_eq!(e.settings().osn_switches(false).heard, station);
+            }
+        }
+        let mut e = crate::engine::Engine::with_settings(settings(true, true));
+        e.apply_restored_settings(settings(true, false));
+        assert!(
+            !e.settings().osn.send_heard,
+            "the backup leaves the network off"
+        );
+    }
+
     #[test]
     fn only_the_four_character_locator_and_the_callsign_leave_the_machine() {
         assert_eq!(

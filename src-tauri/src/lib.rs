@@ -61620,6 +61620,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         osn::osn_scores,
         osn::osn_view,
         osn::osn_delete_unsent,
+        osn::osn_delete_unsent_heard,
         osn::osn_antenna_kind,
         osn::osn_station_preview,
         osn_figures::osn_figures_state,

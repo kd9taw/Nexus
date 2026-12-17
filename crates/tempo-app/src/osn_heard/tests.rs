@@ -1450,3 +1450,114 @@ fn the_message_goes_with_its_locator_at_four_and_matches_the_schema() {
     assert_eq!(posted["batches"][0]["slots"][0]["msg"], "Q0TEST Q2DX JO22");
     check(&schema(), &posted).unwrap();
 }
+
+// ---- the counts Settings shows, and "Delete unsent" ----
+
+/// A batch line whose periods hold `decodes` decoded messages each (`None`: a transmitting period).
+fn counted_line(t: u64, periods: &[Option<usize>]) -> String {
+    let slots: Vec<Value> = periods
+        .iter()
+        .enumerate()
+        .map(|(n, p)| {
+            let t = t + 15 * n as u64;
+            match p {
+                Some(k) => json!({"t": t, "dec": (0..*k)
+                    .map(|i| json!({"df": 1000 + i, "snr": -10, "dt": 0.1, "msg": "CQ K1ABC FN42"}))
+                    .collect::<Vec<_>>()}),
+                None => json!({"t": t, "tx": true}),
+            }
+        })
+        .collect();
+    json!({"v":1,"kind":"heard","call":"W9XYZ","me":"EN52","app":APP,"src":SRC,"band":"20m",
+        "dial":DIAL,"mode":"FT8","slots":slots})
+    .to_string()
+}
+
+fn count(periods: u64, messages: u64) -> HeardCount {
+    HeardCount { periods, messages }
+}
+
+/// Settings shows how many periods, and decoded messages in them, were sent and are waiting.
+/// Sent is what the server took (a refused batch and one a limit held back are not sent), a
+/// running total that outlives a restart; waiting is what the file holds now.
+#[test]
+fn the_counts_are_periods_and_decoded_messages_sent_and_waiting() {
+    let d = dir("counts");
+    let o = HeardOutbox::new(&d);
+    assert_eq!((o.waiting(), o.counted_sent()), (count(0, 0), count(0, 0)));
+    let a = counted_line(T0, &[Some(3), None]);
+    let b = counted_line(T0 + 30, &[Some(0)]);
+    let c = counted_line(T0 + 45, &[Some(2)]);
+    o.append(&[a, b, c]).unwrap();
+    assert_eq!(
+        o.waiting(),
+        count(4, 5),
+        "a transmitting period counts, its message is no decode"
+    );
+    let m = Mutex::new(client(true, true));
+    let mock = Mock::answering(vec![reply(
+        200,
+        r#"{"accepted":2,"refused":[{"i":1,"why":"dial: no"}]}"#,
+        None,
+    )]);
+    heard_upload_pass(&m, &o, &mock, "http://mock", || T0 + 60);
+    assert_eq!(
+        o.counted_sent(),
+        count(3, 5),
+        "the refused batch is not counted"
+    );
+    assert_eq!(o.waiting(), count(0, 0));
+    // A limit holds the first back and takes the second.
+    let held = counted_line(T0 + 60, &[Some(1)]);
+    let taken = counted_line(T0 + 75, &[Some(4), Some(1)]);
+    o.append(&[held.clone(), taken]).unwrap();
+    let mock = Mock::answering(vec![reply(
+        429,
+        r#"{"accepted":1,"refused":[{"i":0,"why":"limit: hour"}]}"#,
+        Some(60),
+    )]);
+    heard_upload_pass(&m, &o, &mock, "http://mock", || T0 + 200);
+    assert_eq!(o.counted_sent(), count(5, 10));
+    assert_eq!(o.waiting(), count(1, 1));
+    assert_eq!(o.contents(), format!("{held}\n"));
+    // Kept unsent: no count moves.
+    let mock = Mock::answering(vec![reply(500, "", None)]);
+    heard_upload_pass(&m, &o, &mock, "http://mock", || T0 + 2000);
+    assert_eq!(mock.asked.borrow().len(), 1, "CONTROL: it was posted");
+    assert_eq!((o.waiting(), o.counted_sent()), (count(1, 1), count(5, 10)));
+    let again = HeardOutbox::new(&d);
+    assert_eq!(
+        (again.waiting(), again.counted_sent()),
+        (count(1, 1), count(5, 10)),
+        "a restart"
+    );
+}
+
+/// "Delete unsent" empties the heard outbox at once, and nothing else: what was sent stays
+/// counted, and the outcome records are untouched.
+#[test]
+fn delete_unsent_empties_the_heard_outbox_and_only_it() {
+    let d = dir("delete");
+    let outcomes = crate::osn_outbox::Outbox::new(&d);
+    outcomes
+        .append(&["{\"kind\":\"call\"}".to_string()])
+        .unwrap();
+    let o = HeardOutbox::new(&d);
+    o.append(&[counted_line(T0, &[Some(2)])]).unwrap();
+    let m = Mutex::new(client(true, true));
+    let mock = Mock::answering(vec![reply(200, r#"{"accepted":1,"refused":[]}"#, None)]);
+    heard_upload_pass(&m, &o, &mock, "http://mock", || T0 + 60);
+    o.append(&[
+        counted_line(T0 + 60, &[Some(1)]),
+        counted_line(T0 + 75, &[Some(3)]),
+    ])
+    .unwrap();
+    assert_eq!(o.waiting(), count(2, 4), "CONTROL: something waits");
+    o.clear().unwrap();
+    assert!(o.is_empty() && o.contents().is_empty());
+    assert_eq!((o.waiting(), o.counted_sent()), (count(0, 0), count(1, 2)));
+    assert_eq!(outcomes.contents(), "{\"kind\":\"call\"}\n", "untouched");
+    let mock = Mock::answering(vec![]);
+    heard_upload_pass(&m, &o, &mock, "http://mock", || T0 + 5000);
+    assert!(mock.asked.borrow().is_empty(), "nothing left to post");
+}

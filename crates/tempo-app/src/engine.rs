@@ -9285,6 +9285,8 @@ impl Engine {
         // Stop pressed while the restore waited stands.
         let on = |o: &crate::settings::OsnSettings| o.consented && (o.take_part || o.show_scores);
         s.osn.figures = self.settings.osn.figures && on(&self.settings.osn) && on(&s.osn);
+        // The yes to sending what the radio decodes is the station's own the same way.
+        s.osn.send_heard = self.settings.osn.send_heard && on(&self.settings.osn) && on(&s.osn);
         // A restore is not a form: a backup's own move is due its note.
         let note_due = s.prop_engine_note_due;
         self.apply_settings_inner(s, false);

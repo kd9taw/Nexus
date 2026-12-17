@@ -34,6 +34,10 @@
 //!   minute it would push the outcome records out. At most [`MAX_BATCHES`] lines (the oldest go
 //!   first), none older than [`MAX_AGE_S`], posted [`PER_REQUEST`] at a time under [`MAX_BODY`]
 //!   bytes, byte for byte as they stand in the file ([`body`]). It outlives a restart.
+//! - **Counted for the operator.** Settings shows the periods, and the decoded messages in
+//!   them, the server took (a running total in [`COUNT_NAME`] beside the outbox, as the outcome
+//!   records' count is kept) and those waiting in the file ([`HeardOutbox::waiting`]). "Delete
+//!   unsent" empties the file and leaves the count of what was sent ([`HeardOutbox::clear`]).
 //! - **The same reply rules as the outcome records** ([`HeardOutbox::finish`]): a 200 removes the
 //!   batch, a 400 or 413 removes it as malformed, a 429 keeps only what it held back for a limit
 //!   and holds the next post until its `Retry-After`, anything else and no reply keep it.
@@ -52,7 +56,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::osn::{lock, Osn, Poster, Reply, Sent};
 
@@ -81,6 +85,8 @@ const POWER_W: std::ops::RangeInclusive<f64> = 0.01..=2000.0;
 
 /// The outbox, in the data folder beside the outcome outbox.
 pub const FILE_NAME: &str = "osn-heard.jsonl";
+/// The running count of what the server took, beside the outbox.
+pub const COUNT_NAME: &str = "osn-heard-sent-counted.json";
 /// The most batches kept waiting; past it the oldest are dropped.
 pub const MAX_BATCHES: usize = 2_000;
 /// A batch holding a period older than this is dropped unsent: the server refuses anything over
@@ -695,9 +701,35 @@ fn oldest(line: &str) -> Option<Option<f64>> {
     })
 }
 
-/// The heard batches waiting to be sent, one JSON line each.
+/// How many periods, and decoded messages in them, some batches hold: what Settings counts. A
+/// transmitting period is a period; the message it sent is no decoded message.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeardCount {
+    pub periods: u64,
+    pub messages: u64,
+}
+
+impl HeardCount {
+    /// The count of the batch lines `lines` (a line that is not a batch counts nothing).
+    fn of<'a>(lines: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut n = HeardCount::default();
+        for line in lines {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            for slot in v["slots"].as_array().into_iter().flatten() {
+                n.periods += 1;
+                n.messages += slot["dec"].as_array().map_or(0, |d| d.len() as u64);
+            }
+        }
+        n
+    }
+}
+
+/// The heard batches waiting to be sent, one JSON line each, and the count of those sent.
 pub struct HeardOutbox {
     file: PathBuf,
+    count_file: PathBuf,
     guard: Mutex<()>,
 }
 
@@ -705,8 +737,46 @@ impl HeardOutbox {
     pub fn new(dir: &Path) -> Self {
         Self {
             file: dir.join(FILE_NAME),
+            count_file: dir.join(COUNT_NAME),
             guard: Mutex::new(()),
         }
+    }
+
+    /// What the server has taken so far, a running total. Unreadable reads as none.
+    pub fn counted_sent(&self) -> HeardCount {
+        std::fs::read_to_string(&self.count_file)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    /// What waits in the file now.
+    pub fn waiting(&self) -> HeardCount {
+        HeardCount::of(self.contents().lines())
+    }
+
+    /// Adds the lines of `batch` the server took (every index but `refused`) to the count.
+    /// Called with the lock held.
+    fn count_taken(&self, batch: &[String], refused: &[usize]) -> io::Result<()> {
+        let taken = HeardCount::of(
+            batch
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| !refused.contains(i))
+                .map(|(_, l)| l.as_str()),
+        );
+        if taken == HeardCount::default() {
+            return Ok(());
+        }
+        let was = self.counted_sent();
+        let total = HeardCount {
+            periods: was.periods + taken.periods,
+            messages: was.messages + taken.messages,
+        };
+        std::fs::write(
+            &self.count_file,
+            serde_json::to_string(&total).expect("plain data"),
+        )
     }
 
     fn hold(&self) -> std::sync::MutexGuard<'_, ()> {
@@ -736,7 +806,7 @@ impl HeardOutbox {
         self.write(&all[from..])
     }
 
-    /// Deletes every unsent batch.
+    /// "Delete unsent": deletes every unsent batch. The count of what was sent stays.
     pub fn clear(&self) -> io::Result<()> {
         let _held = self.hold();
         self.remove()
@@ -803,6 +873,8 @@ impl HeardOutbox {
             Ok(r) if r.status == 200 => {
                 let named = refused(&r.body).unwrap_or_default();
                 let _held = self.hold();
+                let not_taken: Vec<usize> = named.iter().map(|(i, _)| *i).collect();
+                self.count_taken(batch, &not_taken)?;
                 self.settle_keeping(batch, &[])?;
                 Ok(Sent::Accepted {
                     accepted: (0..batch.len())
@@ -830,6 +902,9 @@ impl HeardOutbox {
                         .map(|i| batch[i].as_str())
                         .collect();
                     let _held = self.hold();
+                    // The server took every batch it did not name.
+                    let not_taken: Vec<usize> = named.iter().map(|(i, _)| *i).collect();
+                    self.count_taken(batch, &not_taken)?;
                     self.settle_keeping(batch, &keep)?;
                 }
                 Ok(Sent::Kept {
