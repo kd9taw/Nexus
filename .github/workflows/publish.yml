@@ -365,23 +365,40 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Gate — the tag is on main and matches the shipped version
+      - name: Gate — the tag is on main or one release branch, and matches the shipped version
         run: |
           set -euo pipefail
-          git fetch --quiet --tags --force origin main
+          git fetch --quiet --tags --force origin main \
+            '+refs/heads/release/*:refs/remotes/origin/release/*'
           # Mirror the CURRENT main. If main moved between the release and this run, the
           # mirror script's own HEAD==origin/main gate would fail; align here so that gate
           # fires only for a genuine race (a push landing mid-run), not for a normal one.
           git checkout --quiet -B main origin/main
 
-          # The released source must be present in the tree we are about to mirror.
-          # Otherwise SourceForge would carry source that does not correspond to the
-          # binaries uploaded to it in the next step, which is the GPL obligation.
-          git merge-base --is-ancestor "$TAG" main || {
-            echo "::error::$TAG is not an ancestor of main — the released source is not in"
-            echo "the tree that would be mirrored. Merge the tag's branch to main first."
+          # The released source must be on a published branch. A tag on main mirrors main to
+          # SourceForge as it always has, so SF carries source that contains the binaries
+          # uploaded to it in the next step (the GPL obligation). A stable tag cut on a patch
+          # branch (release/1.26 while main moved on to 1.27, first done for 1.26.2) is
+          # accepted when exactly one origin/release/* holds it, and then the SF git mirror is
+          # SKIPPED: SF's main only moves forward to the newest main, whose tree is newer
+          # source than these binaries, and that must never be offered as their source. The
+          # tag is public on GitHub; FRS and the site still run. Also refused here, before
+          # anything is uploaded: a tag older than the `latest` the live feed serves, which
+          # only a patch branch can produce and which would move every operator's update
+          # check backwards. The rules and their tests: scripts/publish-tag-base{,.test.sh}.
+          live=$(curl -fsSL --max-time 20 -H 'Cache-Control: no-cache' \
+                   "${VERSION_URL}?cb=${GITHUB_RUN_ID}-gate" \
+                 | python3 -c 'import json,sys;print(json.load(sys.stdin)["latest"])') || {
+            echo "::error::cannot read ${VERSION_URL} — refusing to publish without knowing"
+            echo "what the feed serves. Check that hamradiotools.io is up, then re-run."
             exit 1
           }
+          base=$(scripts/publish-tag-base "$TAG" --feed-latest "$live") || {
+            echo "::error::$TAG refused by scripts/publish-tag-base (reason above). Nothing has been published."
+            exit 1
+          }
+          printf '%s\n' "$base" >> "$GITHUB_ENV"
+          printf '%s\n' "$base"
 
           # The same cross-check release.yml makes, re-made against the tag's own blob:
           # catches a tag cut before the version bump landed. Via a file, not a pipe:
@@ -390,7 +407,8 @@ jobs:
           git show "$TAG:src-tauri/tauri.conf.json" > "$WORK/tauri.conf.json"
           conf=$(grep -m1 '"version"' "$WORK/tauri.conf.json" | sed -E 's/.*"version": *"([^"]+)".*/\1/')
           [ "$conf" = "$VER" ] || { echo "$TAG says $VER but tauri.conf.json at that tag says $conf"; exit 1; }
-          echo "tag $TAG ($VER) is an ancestor of main @ $(git rev-parse --short main)"
+          tag_base=$(printf '%s\n' "$base" | sed -n 's/^TAG_BASE=//p')
+          echo "tag $TAG ($VER) is an ancestor of $tag_base @ $(git rev-parse --short "origin/$tag_base")"
 
       # release.yml creates the release the instant Windows + Linux are ready, then its
       # publish-pi job attaches the two Raspberry Pi .debs and REWRITES SHA256SUMS.txt.
@@ -478,6 +496,18 @@ jobs:
           SF_SSH_KEY: ${{ secrets.SF_SSH_KEY }}
         run: |
           set -euo pipefail
+          # A tag on a release branch: no mirror, said out loud (see the gate step for why).
+          if [ "$SF_MIRROR" != yes ]; then
+            echo "::warning::$TAG was released from $TAG_BASE, not main — the SourceForge git mirror is skipped"
+            {
+              echo "### SourceForge git mirror skipped for $TAG"
+              echo
+              echo "\`$TAG\` was released from \`$TAG_BASE\`, and main has moved past it. The mirror"
+              echo "copies main's tree, which is newer source than these installers, so nothing was"
+              echo "mirrored. The release's source is the tag on GitHub. FRS and the site still run."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           # The mirror script hardcodes this path: ssh must be told which identity to offer
           # or SourceForge answers "Too many authentication failures". printf supplies the
@@ -939,6 +969,9 @@ jobs:
             echo "   \`notes\` field. Put operator prose in \`docs/RELEASE_NOTES-${VER}.md\`"
             echo "   before tagging to control it."
             echo "3. The site's copy of the operator manual is not synced by CI."
+            if [ "${SF_MIRROR:-yes}" = no ]; then
+              echo "4. The SourceForge git mirror did not run: \`$TAG\` is on \`${TAG_BASE}\`, not main."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------------------
