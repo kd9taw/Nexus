@@ -171,7 +171,8 @@ export function CallRowMenu({
     <span ref={anchor} className="call-row-menu-anchor" onClick={stop} onDoubleClick={stop} onKeyDown={stop} onContextMenu={stop}>
       <MenuRoot open onOpenChange={(open) => !open && onClose()}>
         {/* Radix names the menu by this button (aria-labelledby wins over the menu's own aria-label), so the
-            button carries the menu's name: an empty one left the menu nameless to a screen reader. */}
+            button carries the menu's name. Chromium falls back to aria-label when aria-labelledby comes out
+            empty, but engines that don't (jsdom among them) would otherwise leave the menu unnamed. */}
         <RM.Trigger asChild>
           <span aria-hidden="true" aria-label={t('callMenu.aria', { call })} />
         </RM.Trigger>
