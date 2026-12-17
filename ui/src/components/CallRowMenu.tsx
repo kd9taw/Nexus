@@ -25,7 +25,7 @@ import { MenuContent, MenuRoot } from './ui/MenuParts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { Entries, type Js8MenuEntry } from './Js8ListMenu'
-import { addCallToWatchlist, addEntityToWatchlist, entityEntry, exactCallEntry, loadWatchlist, removeWatchEntry } from '../watchlist'
+import { addCallToWatchlist, addEntityToWatchlist, entityEntry, exactCallEntry, loadWatchlist, removeEntityFromWatchlist, removeWatchEntry } from '../watchlist'
 import { endOfUtcDay, hideCall } from '../features/hideCalls'
 import { useCountryExclude } from '../features/countryExclude'
 import { useCqDxHome, type CqDxHomeMode, type CqDxHomeScope } from '../features/cqDxHome'
@@ -118,8 +118,9 @@ export function CallRowMenu({
     ]
     const watching = loadWatchlist()
     const exact = exactCallEntry(watching, call)
-    // The station's country, watched or not: the entry that names exactly it, under the name the row
-    // carries (the country file's, which is what a country entry matches by).
+    // The station's country, watched or not: an entry that names exactly it, under the name the row
+    // carries (the country file's, which is what a country entry matches by). Stop watching takes off
+    // every such entry, not just this one: one left behind keeps the row watched.
     const countryEntry = country ? entityEntry(watching, country) : null
     // The row the menu was opened on, for the card to stand beside (the anchor sits inside it).
     const row = () => anchor.current?.parentElement ?? document.body
@@ -136,7 +137,7 @@ export function CallRowMenu({
     if (country)
       out.push(
         countryEntry
-          ? { kind: 'item', label: t('callMenu.unwatch.country', { country }), onSelect: () => removeWatchEntry(countryEntry.id) }
+          ? { kind: 'item', label: t('callMenu.unwatch.country', { country }), onSelect: () => removeEntityFromWatchlist(country) }
           : { kind: 'item', label: t('callMenu.watch.country', { country }), onSelect: () => addEntityToWatchlist(country) },
       )
     out.push({ kind: 'sep' })

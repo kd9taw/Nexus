@@ -10,6 +10,7 @@ import { NeededPanel } from './NeededPanel'
 import { t } from '../i18n'
 import { loadWatchlist, saveWatchlist } from '../watchlist'
 import { resetCountryTable } from '../features/countryPick'
+import { resolveEntity } from '../api'
 import type { DxccEntityOption } from '../types'
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -106,5 +107,43 @@ describe('the Needed board’s Countries chip', () => {
       target: { value: 'Bouvet' },
     })
     expect(await within(menu).findByRole('menuitem', { name: t('needed.countries.add', { country: 'Bouvet (24)' }) })).toBeTruthy()
+  })
+
+  // The box's Enter adds the first country found, as the Settings box's does. A capture-phase stop on
+  // the box once swallowed the box's own Enter with every other key, so it did nothing.
+  for (const typed of ['Kosovo', 'Z6', '522']) {
+    it(`typing "${typed}" then Enter adds Republic of Kosovo and clears the box`, async () => {
+      vi.mocked(resolveEntity).mockImplementation(async (p: string) => (p === 'Z6' ? 'Republic of Kosovo' : null))
+      panel()
+      openBar()
+      const menu = await openPicker()
+      const box = within(menu).getByRole('textbox', { name: t('watchlist.add.country.aria') }) as HTMLInputElement
+      fireEvent.change(box, { target: { value: typed } })
+      await within(menu).findByRole('menuitem', { name: t('needed.countries.add', { country: 'Republic of Kosovo (522)' }) })
+      fireEvent.keyDown(box, { key: 'Enter' })
+      expect(loadWatchlist().map((f) => [f.kind, f.value])).toEqual([['dxcc', 'Republic of Kosovo']])
+      expect(box.value).toBe('')
+    })
+  }
+
+  it('keys typed in the box stay in it: none reaches the app’s shortcuts; Esc still closes the menu', async () => {
+    panel()
+    openBar()
+    const menu = await openPicker()
+    const box = within(menu).getByRole('textbox', { name: t('watchlist.add.country.aria') })
+    const seen: string[] = []
+    const listen = (e: KeyboardEvent) => seen.push(e.key)
+    window.addEventListener('keydown', listen)
+    try {
+      for (const key of ['k', ' ', 'Enter']) fireEvent.keyDown(box, { key })
+      expect(seen, 'an app shortcut on window never hears them').toEqual([])
+      // The control: the same listener hears a key pressed outside the box.
+      fireEvent.keyDown(document.body, { key: 'k' })
+      expect(seen).toEqual(['k'])
+    } finally {
+      window.removeEventListener('keydown', listen)
+    }
+    fireEvent.keyDown(box, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
   })
 })

@@ -95,13 +95,16 @@ export function CountryWantPicker({ chipClass = 'np-chip' }: { chipClass?: strin
                 spellCheck={false}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
+                  // Keys stay in the box: Radix would read typing as a typeahead over the menu's items, and
+                  // the app's shortcuts listen on window. Stopped here, in the bubble phase, so this
+                  // handler still runs; a capture-phase stop swallowed Enter too. Esc is unaffected: the
+                  // menu's dismiss and the shared stop both listen in the capture phase, before this.
+                  e.stopPropagation()
                   if (e.key === 'Enter' && found[0]) {
                     addEntityToWatchlist(found[0].name)
                     setQuery('')
                   }
                 }}
-                // Radix would treat typing as a typeahead over the menu's items; keep keys local.
-                onKeyDownCapture={(e) => e.stopPropagation()}
                 style={{ width: '16rem', maxWidth: '70vw' }}
               />
             </div>
