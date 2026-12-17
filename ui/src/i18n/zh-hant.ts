@@ -9627,6 +9627,8 @@ export const ZH_HANT: PartialCatalog = {
   "settings.digital.preferRrr.compound": "{{call}} 是複合呼號，且不在 WSJT-X 的前綴/後綴短清單中，因此與 WSJT-X 相同，一律發送 RRR（FT4 仍發送 RR73）。",
   "settings.digital.clearDxAfterLog.label": "記錄後清除 DX 呼號",
   "settings.digital.clearDxAfterLog.hint": "聯絡記錄後清空 DX Call / DX Grid 欄位（WSJT-X 選項，預設關閉）。",
+  "settings.digital.eraseDecodesAfterBandChange.label": "換頻段後清除解碼",
+  "settings.digital.eraseDecodesAfterBandChange.hint": "換頻段時清空頻段活動和接收頻率（WSJT-X 選項，預設關閉）。關閉時：已收到的內容保留，變暗並標註收到它的頻段，且不能從那裡應答。切換模式永遠不會清空它們。",
   "settings.digital.decoder.title": "解碼器",
   "settings.digital.decodeDepth.label": "解碼深度",
   "settings.digital.decodeDepth.fast": "快",

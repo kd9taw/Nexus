@@ -57805,6 +57805,37 @@ mod tests {
         );
     }
 
+    /// THE DECODE PANES MAY KEEP THE OLD BAND'S ROWS; THE ENGINE NEVER DOES (WSJT-X's "Erase decodes
+    /// after band change", off by default). Keeping is display only: on every band change, with the
+    /// setting off, the engine still forgets what it answers from. The live feed is empty (nothing of
+    /// the old band reaches the panes as a new band's line), the decode history is gone, and the
+    /// old band's caller is not answered from what was heard there.
+    #[test]
+    fn a_band_change_clears_the_decode_context_when_the_panes_keep_their_rows() {
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        assert!(
+            !e.settings.erase_decodes_after_band_change,
+            "precondition: the panes keep their rows"
+        );
+        e.ingest_decodes_for_test(&[dec_snr("W9XYZ K1ABC FN42", -8)], 5);
+        assert!(
+            !e.snapshot().recent_decodes.is_empty(),
+            "precondition: heard on 20 m"
+        );
+        e.set_frequency(7.074, "40m", "USB");
+        assert!(
+            e.snapshot().recent_decodes.is_empty(),
+            "the old band's decodes left the live feed"
+        );
+        assert!(e.decode_history.is_empty(), "the answer context is gone");
+        e.call_station("K1ABC");
+        let next = e.snapshot().qso.unwrap().tx_now.unwrap_or_default();
+        assert!(
+            next.contains("EN37"),
+            "no stale context: a fresh grid start, not a report for the old band's call, got {next:?}"
+        );
+    }
+
     #[test]
     fn cq_cap_setting_flows_into_a_cq_run() {
         // The opt-in "stop CQ after N calls" must travel settings -> station.

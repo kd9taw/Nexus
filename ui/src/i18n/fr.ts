@@ -8222,6 +8222,8 @@ export const FR: PartialCatalog = {
   "settings.digital.beacon.hint": "Désactivé = passif (chasse) : Nexus écoute et n'émet que sur votre action. Activé = lance périodiquement CQ pour signaler votre présence sur la fréquence.",
   "settings.digital.beacon.label": "Balise — annoncer sa présence (CQ)",
   "settings.digital.clearDxAfterLog.hint": "Vide les champs Indicatif DX / Locator DX dès qu'un contact est enregistré (option WSJT-X, désactivée par défaut).",
+  "settings.digital.eraseDecodesAfterBandChange.label": "Effacer les décodages après un changement de bande",
+  "settings.digital.eraseDecodesAfterBandChange.hint": "Vide Activité bande et Fréquence Rx quand vous changez de bande (option WSJT-X, désactivée par défaut). Désactivée : ce que vous avez entendu reste, estompé et marqué de la bande où il a été entendu, et on ne peut pas y répondre de là. Un changement de mode ne les vide jamais.",
   "settings.digital.clearDxAfterLog.label": "Effacer l'indicatif DX après enregistrement",
   "settings.digital.clockCheck.hint": "Mesure l'horloge du PC face à des serveurs NTP publics et CORRIGE en conséquence : TempoFast/TempoDeep sont calés sur des créneaux UTC, et Nexus décale ses propres fenêtres d'émission et de décodage du décalage mesuré pour qu'elles tombent sur la vraie grille UTC, même si l'horloge est fausse. La barre du haut montre ce qui est appliqué. Désactivez pour un fonctionnement entièrement hors ligne (aucun appel réseau) — la dernière mesure continue alors de guider jusqu'à son expiration.",
   "settings.digital.clockCheck.label": "Contrôle de l'horloge (NTP)",

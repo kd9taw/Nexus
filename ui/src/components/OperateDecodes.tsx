@@ -15,6 +15,7 @@ import { NEED_VISUALS, type NeedCat } from '../features/needVisuals'
 import {
   DECODE_FILTERS,
   DecodeHistory,
+  eraseDecodesAfterBandChange,
   fmtUtc,
   missedBetween,
   orderEntries,
@@ -97,11 +98,12 @@ interface Props {
   slot: number
   /** Current RX audio offset (Hz), for the "On RX freq" filter. */
   rxOffsetHz: number
-  /** Current band (e.g. "20m") — a band change WIPES the pane (stale old-band
-   * rows are a mis-operation hazard) and labels the period separators. */
+  /** Current band (e.g. "20m") — labels the period separators. A band change keeps the rows,
+   * marked as heard on the band left and never worked from, unless the station's "Erase decodes
+   * after band change" is on, which wipes them (DecodeHistory.setScope). */
   band: string
-  /** Active mode/tier — sets the T/R period for separator UTC times; a tier
-   * change wipes the pane like a band change. */
+  /** Active mode/tier — sets the T/R period for separator UTC times; a tier change keeps the
+   * rows, marked as a band change's are, whatever that setting says. */
   tier: Tier
   /** The live T/R period in seconds (`snap.link.periodSecs`): MSK144, FST4, Q65 and JS8 make it a
    *  setting, so the tier alone cannot date a row. Absent or 0 (a station that sends none), the
@@ -112,7 +114,7 @@ interface Props {
    *  in; absent, none is applied. */
   clockOffsetMs?: number | null
   /** The period a band or mode change caught while it was decoding (the snapshot's
-   * `lateDecodes`): shown after the wipe, as WSJT-X shows it, under the band and mode it was
+   * `lateDecodes`): shown after the rows from before the change, as WSJT-X shows it, under the band and mode it was
    * heard on, and never worked from. */
   late?: LateDecodes | null
   /** Session count of IR-HARQ rescues (decodes recovered by combining). */
@@ -667,10 +669,10 @@ export function OperateDecodes({
     repin()
   }
 
-  // Band/tier change wipes the pane BEFORE this poll's decodes are ingested
-  // (effect order = declaration order).
+  // A band/tier change marks (or, by the operator's setting, wipes) the pane's rows BEFORE this
+  // poll's decodes are ingested (effect order = declaration order).
   useEffect(() => {
-    if (histRef.current.setScope(band, tier)) {
+    if (histRef.current.setScope(band, tier, eraseDecodesAfterBandChange())) {
       repin()
       setTick((t) => t + 1)
     }
@@ -1153,11 +1155,14 @@ export function OperateDecodes({
                 >
                   <span className="od-sep-utc">{fmtUtc(d.heard.periodStartMs)}</span>
                   <span className="od-sep-band">
-                    {t('operate.decodes.period.heard', {
-                      band: d.heard.band,
-                      mode: d.heard.tier,
-                      dial: d.heard.dialMhz.toFixed(3),
-                    })}
+                    {/* A row the pane kept across the change has no dial: the pane never knew it. */}
+                    {d.heard.dialMhz != null
+                      ? t('operate.decodes.period.heard', {
+                          band: d.heard.band,
+                          mode: d.heard.tier,
+                          dial: d.heard.dialMhz.toFixed(3),
+                        })
+                      : `${d.heard.band} · ${d.heard.tier}`}
                   </span>
                 </div>
               )}
@@ -1292,7 +1297,7 @@ const DecodeRowView = memo(function DecodeRowView({
   const azText = azimuthLabel(az)
   return (
       <div
-        className={`decode-row ${rowClass(d, needs.rowNeed)}${selected ? ' selected' : ''}${ignored ? ' ignored' : ''}${d.refilled ? ' refilled' : ''}`}
+        className={`decode-row ${rowClass(d, needs.rowNeed)}${selected ? ' selected' : ''}${ignored ? ' ignored' : ''}${d.refilled ? ' refilled' : ''}${d.heard ? ' heard' : ''}`}
         role="option"
         data-pin-key={d.id}
         data-signal={signal ?? undefined}
@@ -1407,6 +1412,9 @@ const DecodeRowView = memo(function DecodeRowView({
               )}
             </span>
           )}
+          {/* A row heard before a band or mode change names its band on the row too: a sort other
+              than Time draws no period separator to say so. */}
+          {d.heard?.band && <span className="decode-marker decode-marker-heard">{d.heard.band}</span>}
           {/* Need chips: WHY this station is worth working (new DXCC/zone/band/mode/
               grid, DXpedition, worked-but-unconfirmed) — the SAME labelled text chips
               the Needed panel uses, so the two views read as one. Capped, with +N. */}

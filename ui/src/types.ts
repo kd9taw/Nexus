@@ -6331,6 +6331,10 @@ export interface Settings {
   /** WSJT-X "CW ID after 73" — key MYCALL in CW after the final over (default off). */
   cwIdAfter73?: boolean
   clearDxAfterLog?: boolean
+  /** WSJT-X "Erase decodes after band change" (default off): on, a band change wipes Band Activity
+   *  and Rx Frequency; off, their rows stay, marked with the band they were heard on and never worked
+   *  from. A mode change never wipes them. The engine's own answer context is cleared either way. */
+  eraseDecodesAfterBandChange?: boolean
   doubleClickSetsTx?: boolean
   /** Tune carrier auto-release (seconds). */
   tuneTimeoutSecs?: number

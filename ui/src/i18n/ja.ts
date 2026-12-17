@@ -6327,6 +6327,8 @@ export const JA: PartialCatalog = {
   "settings.digital.preferRrr.compound": "{{call}}はWSJT-Xの短いプレフィックス/サフィックス一覧にない複合コールサインのため、WSJT-Xと同じく常にRRRを送信します（FT4では引き続きRR73）。",
   "settings.digital.clearDxAfterLog.label": "記録後にDXコールをクリア",
   "settings.digital.clearDxAfterLog.hint": "交信を記録したらDX Call / DX Grid欄を消去します（WSJT-Xのオプション。デフォルトはオフ）。",
+  "settings.digital.eraseDecodesAfterBandChange.label": "バンド変更後にデコードを消去",
+  "settings.digital.eraseDecodesAfterBandChange.hint": "バンドを変更したときにバンドアクティビティと受信周波数を消去します（WSJT-Xのオプション。デフォルトはオフ）。オフの場合、受信した行は残り、受信したバンドの印を付けて薄く表示され、そこから応答することはできません。モード変更で消去されることはありません。",
   "settings.digital.decoder.title": "デコーダー",
   "settings.digital.decodeDepth.label": "デコード深度",
   "settings.digital.decodeDepth.fast": "高速",

@@ -19723,6 +19723,12 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .decode-row.refilled .decode-utc {
   font-style: italic;
 }
+/* #684: a row heard before a band or mode change — shown under the band it was heard on, never
+   worked from here. It recedes, so it never reads as the band now selected in a sort that draws no
+   period separators. */
+.decode-row.heard {
+  opacity: 0.6;
+}
 .decode-tag {
   font-size: calc(10px * var(--text-scale));
   font-weight: 800;

@@ -6988,6 +6988,8 @@ export const DE: PartialCatalog = {
   "settings.digital.preferRrr.compound": "{{call}} ist ein zusammengesetztes Rufzeichen, das nicht auf der Kurzliste der Präfixe und Suffixe von WSJT-X steht; daher sendet es wie in WSJT-X immer RRR (FT4 sendet weiterhin RR73).",
   "settings.digital.clearDxAfterLog.label": "DX-Rufzeichen nach dem Loggen leeren",
   "settings.digital.clearDxAfterLog.hint": "Leert die Felder für DX-Rufzeichen und DX-Locator, sobald ein QSO geloggt ist (WSJT-X-Option, standardmäßig aus).",
+  "settings.digital.eraseDecodesAfterBandChange.label": "Dekodierungen nach Bandwechsel löschen",
+  "settings.digital.eraseDecodesAfterBandChange.hint": "Leert Bandaktivität und RX-Frequenz, wenn Sie das Band wechseln (WSJT-X-Option, standardmäßig aus). Aus: Das Gehörte bleibt stehen, abgeblendet und mit dem Band markiert, auf dem es gehört wurde, und lässt sich von dort nicht beantworten. Ein Betriebsartwechsel leert sie nie.",
   "settings.digital.decoder.title": "Dekoder",
   "settings.digital.decodeDepth.label": "Dekodiertiefe",
   "settings.digital.decodeDepth.fast": "Schnell",
