@@ -8212,8 +8212,8 @@ mod logbook_startup_tests {
         let quit = body_of(src, "fn quit_cleanup(");
         assert!(
             quit.contains(
-                "    if attached {\n        persist_journals(app_handle);\n    } else {\n        \
-                 flush_logbook("
+                "times.logbook_steps = if attached {\n        persist_journals(app_handle)\n    } \
+                 else {\n        flush_logbook("
             ),
             "the journals are written only by a quit after the attach; the log is flushed on every one"
         );
@@ -9393,20 +9393,28 @@ const LOG_FLUSH_ON_EXIT: std::time::Duration = std::time::Duration::from_secs(10
 /// ([`quit::flush_logbook_unlocked`]). A change the database refused for a reason that can pass
 /// is sent again from memory first, inside the same cap, unless a held quit already settled
 /// the logbook with the operator.
-fn flush_logbook(engine: &SharedEngine, cap: std::time::Duration) {
+fn flush_logbook(engine: &SharedEngine, cap: std::time::Duration) -> LogbookTimes {
+    let mut times = LogbookTimes::default();
     // On the 1.13 path, a `log.adi` another computer wrote since is taken in first, read with the
     // Engine lock released: its lane does not replace a file it cannot account for, and this is
     // the last chance to.
+    let step = std::time::Instant::now();
     tempo_app::engine::sync_shared_log(engine);
+    times.shared_log = step.elapsed();
     let flushed = {
+        let step = std::time::Instant::now();
         let mut eng = engine_lock(engine);
+        times.lock_wait = step.elapsed();
+        let step = std::time::Instant::now();
         // A change the database refused for a reason that can pass gets one more chance — sent
         // again from memory, inside the same cap — unless a held quit already settled the
         // logbook with the operator (a Cmd+Q or an OS shutdown never asked).
         if !quit::the_quit_settled_the_logbook() {
             eng.log_resend_all();
         }
-        eng.flush_log_store(cap)
+        let flushed = eng.flush_log_store(cap);
+        times.store = step.elapsed();
+        flushed
     };
     if let Err(e) = flushed {
         tempo_core::applog::error(
@@ -9414,6 +9422,21 @@ fn flush_logbook(engine: &SharedEngine, cap: std::time::Duration) {
             &format!("the logbook was not all on disk when Nexus exited: {e}"),
         );
     }
+    times
+}
+
+/// How long [`flush_logbook`]'s steps took — and [`persist_journals`]'s other journals — for the
+/// quit's `clean shutdown` line.
+#[derive(Default)]
+struct LogbookTimes {
+    /// Taking in a `log.adi` another computer wrote (the 1.13 path).
+    shared_log: std::time::Duration,
+    /// Waiting for the Engine lock.
+    lock_wait: std::time::Duration,
+    /// Under the lock: the resend and the store's flush.
+    store: std::time::Duration,
+    /// The conversations, the Field Day log and the openings, when they were written.
+    journals: Option<std::time::Duration>,
 }
 
 /// The LEGACY (pre-club-sync) Field Day journal location — kept only so the
@@ -10061,16 +10084,22 @@ fn flush_all_txt(lines: &[String]) {
 /// ALL.TXT's and DIRECTED.TXT's last lines, at quit: what the window's poll (`get_snapshot`) had
 /// not drained yet, with our own FT `Tx` line still held for the end of its over. Taken under the
 /// lock and written after releasing it, as the poll writes them.
-fn flush_decode_logs_on_quit(engine: &SharedEngine) {
-    let (all_txt, directed_txt) = {
+///
+/// Answers how long it waited for the Engine lock, for the quit's `clean shutdown` line.
+fn flush_decode_logs_on_quit(engine: &SharedEngine) -> std::time::Duration {
+    let started = std::time::Instant::now();
+    let (lock_wait, all_txt, directed_txt) = {
         let mut eng = engine_lock(engine);
+        let lock_wait = started.elapsed();
         (
+            lock_wait,
             eng.take_all_txt_pending_on_quit(),
             eng.take_js8_directed_pending(),
         )
     };
     flush_all_txt(&all_txt);
     flush_directed_txt(&directed_txt);
+    lock_wait
 }
 
 #[cfg(test)]
@@ -58472,47 +58501,257 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     if QUIT_CLEANUP_RAN.swap(true, Ordering::SeqCst) {
         return;
     }
+    // Each step is timed for the `clean shutdown` line at the end: a slow quit says in the
+    // operator's log where the time went. Timing only — the order and the steps are unchanged.
+    tempo_core::applog::info("startup", "quit: started");
+    let quit_started = std::time::Instant::now();
+    let mut times = QuitTimes::default();
     // Window geometry FIRST, while the windows still exist — once the launch got that far (see
     // `LAUNCH_ATTACHED`).
     let attached = LAUNCH_ATTACHED.load(Ordering::SeqCst);
+    let step = std::time::Instant::now();
     if attached {
         capture_all_window_geometry(app_handle);
     }
+    times.geometry = step.elapsed();
     // Unkey the transmitter before the process dies (see `stop_the_radio`). A quit the logbook
     // held has already done it, before it waited on anything; the second run finds the loop gone
     // and returns at once, and sweeps any daemon started since.
+    let step = std::time::Instant::now();
     stop_the_radio();
+    times.radio = step.elapsed();
     // The contact port's listeners log what they hold (a contact another program logged, still
     // in its 2 s wait for the fuller second message) and let go: before the log's last flush
     // below, so it is in the log the quit writes. Bounded: a listener lets go within a quarter
     // second.
+    let step = std::time::Instant::now();
     if !tempo_app::log_intake::stop_for_quit(std::time::Duration::from_secs(2)) {
         tempo_core::applog::warn(
             "log-intake",
             "a contact listener did not stop in time at the quit",
         );
     }
+    times.intake = step.elapsed();
     // Programs on JS8Call's API hear that the station is closing, as JS8Call tells them. After the
     // unkey, and bounded: it never delays taking the transmitter off the air.
+    let step = std::time::Instant::now();
     js8_api::closing();
+    times.js8 = step.elapsed();
     // ALL.TXT's last lines, our own Tx line held for the end of its over among them: after the
     // unkey, so a line for an over the quit cut short is still filed.
-    flush_decode_logs_on_quit(app_handle.state::<SharedEngine>().inner());
+    let step = std::time::Instant::now();
+    times.decode_logs_lock = flush_decode_logs_on_quit(app_handle.state::<SharedEngine>().inner());
+    times.decode_logs = step.elapsed();
     // The last settings change, still on its way to `settings.json` on the writer's thread. On
     // every quit, attached or not: it is only what the operator changed, written late.
+    let step = std::time::Instant::now();
     flush_settings();
-    if attached {
-        persist_journals(app_handle);
+    times.settings = step.elapsed();
+    let step = std::time::Instant::now();
+    times.logbook_steps = if attached {
+        persist_journals(app_handle)
     } else {
         flush_logbook(
             app_handle.state::<SharedEngine>().inner(),
             LOG_FLUSH_ON_EXIT,
+        )
+    };
+    times.logbook = step.elapsed();
+    // LAST: a clean exit is itself diagnostic — its absence in the file says the process
+    // died rather than quit. Bounded wait; a wedged writer can never hold up an exit. The line
+    // must keep starting `clean shutdown`: the problem report's last-run check looks for it.
+    tempo_core::applog::info(
+        "startup",
+        &clean_shutdown_line(quit_started.elapsed(), &times),
+    );
+    tempo_core::applog::flush();
+}
+
+/// How long each of [`quit_cleanup`]'s steps took, for its `clean shutdown` line.
+#[derive(Default)]
+struct QuitTimes {
+    geometry: std::time::Duration,
+    radio: std::time::Duration,
+    intake: std::time::Duration,
+    js8: std::time::Duration,
+    decode_logs: std::time::Duration,
+    /// Of `decode_logs`, the wait for the Engine lock.
+    decode_logs_lock: std::time::Duration,
+    settings: std::time::Duration,
+    logbook: std::time::Duration,
+    logbook_steps: LogbookTimes,
+}
+
+/// An Engine lock wait shorter than this is not worth a word in the quit's line.
+const QUIT_LOCK_WAIT_WORTH_NAMING: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// The quit's last line: `clean shutdown (quit 1840 ms: radio 1620 ms, …)`.
+///
+/// ⛔ It STARTS `clean shutdown`, always: the problem report decides whether the last run quit
+/// cleanly by looking for `  startup: clean shutdown` in it (`problem_report::last_run`), so the
+/// timing only ever follows.
+fn clean_shutdown_line(total: std::time::Duration, t: &QuitTimes) -> String {
+    let ms = |d: std::time::Duration| d.as_millis();
+    let lock = |d: std::time::Duration| {
+        if d >= QUIT_LOCK_WAIT_WORTH_NAMING {
+            format!(", engine lock {} ms", ms(d))
+        } else {
+            String::new()
+        }
+    };
+    let l = &t.logbook_steps;
+    let journals = l
+        .journals
+        .map(|d| format!(", journals {} ms", ms(d)))
+        .unwrap_or_default();
+    let decode_lock = if t.decode_logs_lock >= QUIT_LOCK_WAIT_WORTH_NAMING {
+        format!(" (engine lock {} ms)", ms(t.decode_logs_lock))
+    } else {
+        String::new()
+    };
+    format!(
+        "clean shutdown (quit {} ms: geometry {} ms, radio {} ms, intake {} ms, js8 {} ms, \
+         decode logs {} ms{decode_lock}, settings {} ms, logbook {} ms [shared log {} ms{}, \
+         store {} ms{journals}])",
+        ms(total),
+        ms(t.geometry),
+        ms(t.radio),
+        ms(t.intake),
+        ms(t.js8),
+        ms(t.decode_logs),
+        ms(t.settings),
+        ms(t.logbook),
+        ms(l.shared_log),
+        lock(l.lock_wait),
+        ms(l.store),
+    )
+}
+
+/// Wait for the radio loop to confirm it has unkeyed (`done`) until `deadline`, polling every
+/// 20 ms. `None` when it confirmed (or there was nothing to wait for: `never_ran`); otherwise
+/// the warning the quit writes, since an expired wait is otherwise silent.
+#[cfg(any(feature = "radio", test))]
+fn await_radio_unkey(
+    never_ran: bool,
+    deadline: std::time::Instant,
+    done: impl Fn() -> bool,
+) -> Option<&'static str> {
+    while !never_ran && !done() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    (!never_ran && !done()).then_some("quit: the radio loop did not confirm shutdown within 3 s")
+}
+
+#[cfg(test)]
+mod quit_timing_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn times() -> QuitTimes {
+        QuitTimes {
+            geometry: Duration::from_millis(2),
+            radio: Duration::from_millis(1620),
+            intake: Duration::from_millis(3),
+            js8: Duration::from_millis(0),
+            decode_logs: Duration::from_millis(12),
+            decode_logs_lock: Duration::from_millis(5),
+            settings: Duration::from_millis(4),
+            logbook: Duration::from_millis(180),
+            logbook_steps: LogbookTimes {
+                shared_log: Duration::from_millis(1),
+                lock_wait: Duration::from_millis(40),
+                store: Duration::from_millis(170),
+                journals: Some(Duration::from_millis(9)),
+            },
+        }
+    }
+
+    /// ⭐ The quit's last line carries where the time went, and still reads as a clean shutdown to
+    /// the problem report, which matches its start.
+    #[test]
+    fn the_clean_shutdown_line_carries_the_timing_and_still_reads_as_clean() {
+        let line = clean_shutdown_line(Duration::from_millis(1840), &times());
+        assert_eq!(
+            line,
+            "clean shutdown (quit 1840 ms: geometry 2 ms, radio 1620 ms, intake 3 ms, js8 0 ms, \
+             decode logs 12 ms, settings 4 ms, logbook 180 ms [shared log 1 ms, store 170 ms, \
+             journals 9 ms])"
+        );
+        // As the diagnostic log writes it, in the session before this one.
+        let log = format!(
+            "2026-12-01 18:00:00Z  INFO   startup: Nexus 1.26.2 starting on macos (aarch64)\n\
+             2026-12-01 19:00:00Z  INFO   startup: quit: started\n\
+             2026-12-01 19:00:02Z  INFO   startup: {line}\n\
+             2026-12-02 21:12:03Z  INFO   startup: Nexus 1.26.2 starting on macos (aarch64)"
+        );
+        let r = crate::problem_report::last_run(&log, None);
+        assert_eq!((r.kind, r.crashed), ("clean", false), "{log}");
+        // The control: without the line the same session did not quit cleanly.
+        let cut: String = log
+            .lines()
+            .filter(|l| !l.contains("clean shutdown"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            crate::problem_report::last_run(&cut, None).kind,
+            "no-clean-shutdown"
         );
     }
-    // LAST: a clean exit is itself diagnostic — its absence in the file says the process
-    // died rather than quit. Bounded wait; a wedged writer can never hold up an exit.
-    tempo_core::applog::info("startup", "clean shutdown");
-    tempo_core::applog::flush();
+
+    /// An Engine lock wait is named only when it is long enough to matter, and the journals only
+    /// when they were written (a quit before the attach flushes the log alone).
+    #[test]
+    fn a_long_engine_lock_wait_is_named_and_a_short_one_is_not() {
+        let mut t = times();
+        t.decode_logs_lock = Duration::from_millis(1200);
+        t.logbook_steps.lock_wait = Duration::from_millis(100);
+        t.logbook_steps.journals = None;
+        let line = clean_shutdown_line(Duration::from_millis(3000), &t);
+        assert!(
+            line.contains("decode logs 12 ms (engine lock 1200 ms),"),
+            "{line}"
+        );
+        assert!(
+            line.contains("[shared log 1 ms, engine lock 100 ms, store 170 ms])"),
+            "{line}"
+        );
+        let quiet = clean_shutdown_line(Duration::from_millis(3000), &times());
+        assert!(!quiet.contains("engine lock"), "{quiet}");
+    }
+
+    /// ⭐ A radio loop that never confirms its unkey is named when the wait expires; one that does,
+    /// or a loop that never ran, is not — and the wait still ends at its deadline.
+    #[test]
+    fn an_expired_unkey_wait_is_warned_and_a_confirmed_one_is_not() {
+        let started = Instant::now();
+        let warning = await_radio_unkey(false, started + Duration::from_millis(100), || false);
+        assert_eq!(
+            warning,
+            Some("quit: the radio loop did not confirm shutdown within 3 s")
+        );
+        assert!(started.elapsed() >= Duration::from_millis(100), "it waited");
+
+        let started = Instant::now();
+        let warning = await_radio_unkey(false, started + Duration::from_secs(3), || {
+            started.elapsed() >= Duration::from_millis(40)
+        });
+        assert_eq!(warning, None);
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "it returned on the confirmation"
+        );
+
+        let started = Instant::now();
+        assert_eq!(
+            await_radio_unkey(true, started + Duration::from_secs(3), || false),
+            None,
+            "a loop that never ran has nothing to confirm"
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(50),
+            "and nothing to wait for"
+        );
+    }
 }
 
 /// Take the transmitter off the air and stop the radio loop — a quit's FIRST act.
@@ -58540,11 +58779,10 @@ fn stop_the_radio() {
         // in tens of ms while the worst case still flushes the
         // un-key before we let the process exit.
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(3_000);
-        while !never_ran
-            && !tempo_audio::service::SHUTDOWN_DONE.load(Ordering::Relaxed)
-            && std::time::Instant::now() < deadline
-        {
-            std::thread::sleep(std::time::Duration::from_millis(20));
+        if let Some(warning) = await_radio_unkey(never_ran, deadline, || {
+            tempo_audio::service::SHUTDOWN_DONE.load(Ordering::Relaxed)
+        }) {
+            tempo_core::applog::warn("startup", warning);
         }
         // The radio loop has unkeyed (or the wait expired with it wedged in a CAT read).
         // Either way the process is about to exit: TERM any daemon whose handle was never
@@ -58587,12 +58825,15 @@ fn capture_all_window_geometry(app_handle: &tauri::AppHandle) {
 /// Split out of [`quit_cleanup`] so the Windows self-update path can reach it — see
 /// [`prepare_update_install`]. Every call is a plain overwrite of the same files, so running it
 /// twice costs a second write and changes nothing.
-fn persist_journals(app_handle: &tauri::AppHandle) {
-    flush_logbook(
+fn persist_journals(app_handle: &tauri::AppHandle) -> LogbookTimes {
+    let mut times = flush_logbook(
         app_handle.state::<SharedEngine>().inner(),
         LOG_FLUSH_ON_EXIT,
     );
+    let step = std::time::Instant::now();
     persist_other_journals(app_handle);
+    times.journals = Some(step.elapsed());
+    times
 }
 
 /// Every journal [`persist_journals`] writes but the log: the conversations, the Field Day log,
