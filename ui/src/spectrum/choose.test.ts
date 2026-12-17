@@ -52,6 +52,14 @@ describe('rendererName', () => {
     expect(rendererName(context(ext, ''))).toBeNull()
     expect(rendererName(context(ext, null))).toBeNull()
   })
+
+  // WebKit masks the string by answering a placeholder rather than nothing: WebKitGTK 2.52.6 answers it on a machine
+  // whose WebGL2 is software-rendered, where the probe picks canvas-2D by twenty times (#670). Read as a GPU's name it
+  // put every Linux operator on WebGL2 and the probe never ran.
+  it("is null for WebKit's placeholder, so the probe decides", () => {
+    expect(rendererName(context(ext, 'Apple GPU'))).toBeNull()
+    expect(rendererName(context(ext, 'Apple M1'))).toBe('Apple M1')
+  })
 })
 
 describe('byTimes', () => {
