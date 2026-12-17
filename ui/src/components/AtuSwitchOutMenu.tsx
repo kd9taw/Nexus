@@ -6,8 +6,8 @@
 //
 // Nothing here transmits: the switch-out keys nothing, and the backend refuses it on the air.
 //
-// The menu is anchored on an empty span INSIDE the button, so the strip's row gains no item and
-// no gap. That has one consequence the handlers below answer: React bubbles events from a portal
+// The menu is anchored on an empty span INSIDE the button, over its whole box and taking no press,
+// so the strip's row gains no item and no gap, and the menu opens off the button, never on it. That has one consequence the handlers below answer: React bubbles events from a portal
 // through the component tree, so a click on the menu's item would also reach the button's own
 // onClick and run a tune-up. Every handler the button takes from here ignores an event whose
 // target is not inside the button's DOM.
@@ -106,16 +106,16 @@ export function AtuSwitchOutMenu({
   const content = useRef<HTMLDivElement>(null)
   return (
     <MenuRoot open={open} onOpenChange={onOpenChange}>
+      {/* The menu is named by this anchor (Radix points the menu at it), and the fit that keeps the menu clear of the
+          stop controls finds its button the same way, so the anchor carries the menu's name. */}
       <RM.Trigger asChild>
-        <span className="atu-menu-anchor" aria-hidden="true" tabIndex={-1} />
+        <span className="atu-menu-anchor" aria-hidden="true" aria-label={t('operate.strip.atu.menu.aria')} tabIndex={-1} />
       </RM.Trigger>
       <RM.Portal>
         <MenuContent
           ref={content}
           className="ui-menu box-menu"
           aria-label={t('operate.strip.atu.menu.aria')}
-          // The anchor is an empty span; name the menu itself rather than point at it.
-          aria-labelledby={undefined}
           sideOffset={4}
           align="start"
           collisionPadding={8}

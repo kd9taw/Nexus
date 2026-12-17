@@ -21,6 +21,8 @@ export function isTauri(): boolean { return false }
 // `top` into the snapshot (heard decodes, say) and hands it to every subscriber.
 const subs: ((s: any) => void)[] = []
 ;(window as any).__push = (top: any) => { Object.assign(snapshot, top); subs.forEach((f) => f({ ...snapshot })); return subs.length }
+// The snapshot as it stands, so a push can change one field of the radio (its tuner in line, say) and keep the rest.
+;(window as any).__snapshot = () => snapshot
 export function subscribeSnapshot(fn: (s: any) => void): () => void {
   subs.push(fn)
   return () => { const i = subs.indexOf(fn); if (i >= 0) subs.splice(i, 1) }

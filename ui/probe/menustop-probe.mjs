@@ -67,12 +67,22 @@
 // THE CONTROL: that menu planted over part of Stop TX AND marked `data-over-stops` must come out red by the same
 // verdict, or the exemption could swallow another menu.
 //
-// MENUS OPENED FROM A ROW OR A CHIP (a station's right-click menu, a band button's Hide menu) open from a button the row
-// draws only while the menu is open, and the fit measures that button: one of no width was skipped, and the menu stood
-// over Stop TX. So, at 1366×768, 1920×1080 and 2560×1440, FT's Band Activity row and Phone's first band button are each
-// stood just above Stop TX and right-clicked for real, and:
+// MENUS OPENED FROM A ROW, A CHIP OR THE ATU BUTTON (a station's right-click menu, a band button's Hide menu, ATU's
+// "Switch tuner out") open from an anchor span, and the fit places the menu from that button's box: one of no width, or
+// a menu that named no button, was skipped, and the menu stood over Stop TX. So, at 1366×768, 1920×1080 and 2560×1440,
+// FT's Band Activity row, Phone's first band button, and the ATU button on FT and on Phone (the tuner reported in line,
+// pushed in) are each stood just above Stop TX, at its left, and right-clicked for real, and:
 //   9. checks 4 and 6 hold for the menu that opens: Stop TX clear by the 90 % rule, and no item of it under a stop
 //      control. (Checks 5 and 6's controls are what show those two can fail.)
+//   9b. THE RELEASE OF THE RIGHT-CLICK CHOOSES NOTHING. Radix chooses a menu item on any pointer-up that was not pressed
+//      on it, and the press that opens these menus is on the row or the chip, so a menu standing over the point
+//      pressed was handed the release (FT's Band Activity: "CQ DX from ▸"; elsewhere "Hide every station from …").
+//      So each is opened again by a right-click held 150 ms and let go at the same point, near the host's top edge,
+//      across its middle and near its foot: the menu must still be open, alone (no submenu), nothing chosen (Radix's
+//      own select event, counted), and not standing over the point let go. The row is also stood at the window's foot,
+//      where Radix flips the menu above it (a list scrolled to its last row), for this check alone. (Phone's band
+//      buttons cannot be: the transmit dock stands along the foot.) THE CONTROL, at every case: the same right-click,
+//      the pointer moved onto an item while held and let go there, must be counted as chosen.
 //
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 a page never drew Stop TX
 import { createServer } from 'vite'
@@ -547,13 +557,24 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
  *  `kind` is 'row' (Band Activity's, with heard decodes pushed in) or 'chip' (the first band chip on screen). */
 const ANCHORED = {
   row: { screen: 'operate', host: `.operate-decodes .decode-row[aria-haspopup="menu"]`, cell: '.decode-msg', menu: '[role="menu"].call-row-menu' },
-  chip: { screen: 'phone', host: `.rw-band, button.band-chip-counted`, cell: null, menu: '[role="menu"].band-hide-menu' },
+  // The band buttons' grid clips them, and the scope stands over the place they are planted: lifted out of the one and
+  // the other hidden, the planted chip is shown whole (`unclip`), so check 9b can let go anywhere on it.
+  chip: { screen: 'phone', host: `.rw-band, button.band-chip-counted`, cell: null, menu: '[role="menu"].band-hide-menu', unclip: true },
+  // ATU's menu opens from a span over the button's box, offered only while the radio reports its tuner in line and its
+  // path can switch it out (pushed in): the strip's ATU on FT, and the shared strip's on Phone. A menu moved over ATU
+  // itself is red here too: the release of the right-click picks its item, the app's stub answers that with no
+  // snapshot, and the menu is never found open.
+  atu: { screen: 'operate', host: `button.op-btn.atu.on`, cell: null, menu: '[role="menu"][aria-label="ATU options"]', tuner: true },
+  'atu-phone': { screen: 'phone', host: `button.op-btn.atu.on`, cell: null, menu: '[role="menu"][aria-label="ATU options"]', tuner: true },
 }
 const ANCHOR_SIZES = [FLOOR, FHD, QHD]
 const HEARD = ['W1AW', 'TN8GD', 'KC4WQ', 'NM3B', 'K0PT', 'KB2DJJ'].map((from, i) => ({ from, snr: 10 - i, dtSec: 0.1, freqHz: 300 + i * 60,
   message: `CQ ${from} EM28`, isCq: true, directedToMe: false, worked: false, country: 'United States', tier: 'FT8', rv: 0 }))
-async function anchored(win, kind) {
-  const { screen, host, cell, menu } = ANCHORED[kind]
+/** The points of the host let go at in check 9b: 1 px inside its top edge, its middle, 1 px inside its foot (of the part
+ *  of it on top in the column its menu lines up with). */
+const RELEASE_AT = [0, 0.5, 1]
+async function anchored(win, kind, place = 'stop') {
+  const { screen, host, cell, menu, tuner, unclip } = ANCHORED[kind]
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -579,6 +600,7 @@ async function anchored(win, kind) {
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
     await sleep(800)
     if (kind === 'row') await evaluate(`window.__push({ recentDecodes: ${JSON.stringify(HEARD)} })`)
+    if (tuner) await evaluate(`window.__push({ radio: { ...window.__snapshot().radio, atu: true, atuSwitchOut: true } })`)
     const pick = `[...document.querySelectorAll(${JSON.stringify(host)})].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null)`
     if (!(await until(`!!${pick}`, 20))) return { error: `no ${kind} on ${screen} (${host})` }
     // Stood just above Stop TX, on top of what is there, with the cell the menu opens from (a row's message, where its
@@ -586,15 +608,57 @@ async function anchored(win, kind) {
     const at = await evaluate(`(() => {
       const e = ${pick}
       const b = [...document.querySelectorAll(${JSON.stringify(STOP)})].find((x) => x.getBoundingClientRect().width > 0 && x.closest('[hidden]') == null)
-      const q = b.getBoundingClientRect(), h = e.getBoundingClientRect()
+      const h = e.getBoundingClientRect()
       const into = (${JSON.stringify(cell)} ? e.querySelector(${JSON.stringify(cell)}).getBoundingClientRect().left : h.left) - h.left
-      e.style.cssText += '; position: fixed !important; left: ' + (q.left - into) + 'px !important; top: ' + (q.top - h.height - 2) + 'px !important; width: ' + h.width + 'px !important; z-index: 2 !important; margin: 0 !important'
+      // Placed again from where Stop TX then stands (a button lifted out of Stop TX's own strip, ATU, lets it move) and
+      // from where it then stands itself (a fixed box inside a transformed one is placed from that box, not the window).
+      // At the foot (check 9b alone): at the window's left, as near its foot as it is on top (a bar along the foot
+      // stands over anything planted under it), clear of every stop.
+      const foot = ${JSON.stringify(place)} === 'foot'
+      if (${!!unclip}) for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) p.style.cssText += '; overflow: visible !important; contain: none !important'
+      let q = b.getBoundingClientRect()
+      const plant = (wantX, wantY) => {
+        let fx = 0, fy = 0
+        for (let i = 0; i < 4; i++) {
+          e.style.cssText += '; position: fixed !important; left: ' + (wantX() + fx) + 'px !important; top: ' + (wantY() + fy) + 'px !important; width: ' + h.width + 'px !important; height: ' + h.height + 'px !important; z-index: 2 !important; margin: 0 !important; transition: none !important'
+          const g = e.getBoundingClientRect()
+          q = b.getBoundingClientRect()
+          fx += wantX() - g.left
+          fy += wantY() - g.top
+        }
+      }
+      const mine = (x, y) => { const t = document.elementFromPoint(x, y); return t != null && (t === e || e.contains(t)) }
+      const cellX = () => (${JSON.stringify(cell)} ? e.querySelector(${JSON.stringify(cell)}).getBoundingClientRect().left : e.getBoundingClientRect().left) + 6
+      if (!foot) plant(() => q.left - into, () => q.top - h.height - 2)
+      else for (let up = 4; up < 400; up += 6) {
+        plant(() => 16, () => innerHeight - h.height - up)
+        const g = e.getBoundingClientRect()
+        if (mine(cellX(), g.top + g.height / 2)) break
+      }
+      // Lifted out of what stands over it there (\`unclip\`): the boxes drawn over it are hidden (never one holding a stop
+      // control), not the chip.
+      if (${!!unclip}) {
+        e.style.cssText += '; visibility: visible !important'
+        const g = e.getBoundingClientRect()
+        for (let yy = Math.ceil(g.top); yy < g.bottom; yy += 1) {
+          const u = document.elementFromPoint(cellX(), yy)
+          if (u && u !== e && !e.contains(u) && !u.contains(e) && !u.querySelector('[data-stop-control]')) u.style.cssText += '; visibility: hidden !important'
+        }
+      }
       const r = e.getBoundingClientRect()
       const x = r.left + Math.min(12, r.width / 2), y = r.top + r.height / 2
       const t = document.elementFromPoint(x, y)
-      return { point: [x, y], onTop: t != null && (t === e || e.contains(t)), host: [r.left, r.top, r.width, r.height].map(Math.round), stop: [q.left, q.top, q.width, q.height].map(Math.round) }
+      // Printed with the result: the part of the host's height on top in its cell's column (an ancestor may clip it).
+      const rx = cellX()
+      let first = null, last = null
+      for (let yy = Math.ceil(r.top); yy < r.bottom; yy += 0.5) if (mine(rx, yy)) { first ??= yy; last = yy }
+      const what = (yy) => { const u = document.elementFromPoint(rx, yy); return u ? (u.className || u.tagName) + '' : null }
+      const meets = [...document.querySelectorAll('[data-stop-control]')].some((s) => { const k = s.getBoundingClientRect(); return k.width > 0 && k.left < r.right && k.right > r.left && k.top < r.bottom && k.bottom > r.top })
+      return { point: [x, y], onTop: t != null && (t === e || e.contains(t)), meets, host: [r.left, r.top, r.width, r.height].map(Math.round), stop: [q.left, q.top, q.width, q.height].map(Math.round),
+        column: { x: rx, first, last, aboveIt: what(r.top + 0.5), belowIt: what(r.bottom - 0.5) }, below: innerHeight - r.bottom }
     })()`)
-    if (!at.onTop) return { error: `the ${kind} stood over Stop TX is not on top where it is right-clicked`, at }
+    if (place === 'foot' && at.meets) return { error: `the ${kind} stood at the window's foot meets a stop control`, at }
+    if (!at.onTop) return { error: `the ${kind} stood ${place === 'foot' ? "at the window's foot" : 'over Stop TX'} is not on top where it is right-clicked`, at }
     const [x, y] = at.point
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
     await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', clickCount: 1 })
@@ -603,7 +667,63 @@ async function anchored(win, kind) {
     await sleep(600)
     const placed = await evaluate(`(() => { const m = document.querySelector(${JSON.stringify(menu)}); const q = m.getBoundingClientRect(); const id = m.getAttribute('aria-labelledby'); const t = id ? document.getElementById(id) : null; const k = t?.getBoundingClientRect()
       return { menu: [q.left, q.top, q.width, q.height].map(Math.round), button: k ? [k.left, k.top, k.width, k.height].map(Math.round) : null, name: m.getAttribute('aria-label'), translate: m.parentElement?.style.translate || '' } })()`)
-    return { at, placed, stops: await evaluate(COVERAGE), under: await evaluate(UNDER) }
+    const stops = await evaluate(COVERAGE)
+    const under = await evaluate(UNDER)
+    // Check 9b: closed with Esc, opened again by a right-click held and let go at the same point, at each height.
+    const released = []
+    // At the foot Radix must have stood the menu above the host, or the case shows nothing.
+    if (place === 'foot' && !(placed.menu[1] + placed.menu[3] <= at.host[1] + at.host[3] / 2)) return { error: `the ${kind}'s menu did not open above it at the window's foot`, at, placed }
+    const esc = async () => {
+      await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      return until(`document.querySelector('[role="menu"]') == null`, 20)
+    }
+    if (!(await esc())) return { error: `the ${kind}'s menu did not close on Esc`, at }
+    // The column let go in: the menu's own left as it opened (where it lines up), inside the host, and the part of the
+    // host's height on top there.
+    const rx = Math.min(Math.max(placed.menu[0] + 4, at.host[0] + 1), at.host[0] + at.host[2] - 1)
+    const { first, last } = await evaluate(`(() => { const e = ${pick}; const r = e.getBoundingClientRect(); let first = null, last = null
+      for (let y = Math.ceil(r.top); y < r.bottom; y += 0.5) { const t = document.elementFromPoint(${rx}, y); if (t && (t === e || e.contains(t))) { first ??= y; last = y } }
+      return { first, last } })()`)
+    if (first == null || last - first < 4) return { error: `the ${kind} is not on top in the column its menu lines up with (x ${rx})`, at, placed }
+    for (const f of RELEASE_AT) {
+      if (released.length && !(await esc())) return { error: `the ${kind}'s menu did not close on Esc`, at }
+      const ry = f === 0.5 ? (first + last) / 2 : f < 0.5 ? first + 1 : last - 1
+      const ok = await evaluate(`(() => { const e = ${pick}; const t = document.elementFromPoint(${rx}, ${ry}); window.__picked = 0
+        if (!window.__pickCount) { window.__pickCount = true; document.addEventListener('menu.itemSelect', () => { window.__picked += 1 }, true) }
+        return t != null && (t === e || e.contains(t)) })()`)
+      if (!ok) {
+        released.push({ at: f, point: [rx, ry], skipped: 'the host is not on top there' })
+        continue
+      }
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rx, y: ry })
+      await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: rx, y: ry, button: 'right', clickCount: 1 })
+      await sleep(150)
+      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rx, y: ry, button: 'right', clickCount: 1 })
+      await sleep(500)
+      released.push({ at: f, point: [rx, ry], ...(await evaluate(`(() => { const m = document.querySelector(${JSON.stringify(menu)}); const t = document.elementFromPoint(${rx}, ${ry})
+        const q = m?.getBoundingClientRect()
+        return { open: m != null, menus: document.querySelectorAll('[role="menu"]').length, picked: window.__picked, over: t?.closest('[role="menu"]') != null, menu: q ? [q.left, q.top, q.width, q.height].map(Math.round) : null } })()`)) })
+    }
+    // Check 9b's control: the same right-click let go over an item of the menu (the pointer moved onto it while held)
+    // must be counted as chosen, or the count could not see a release choose one.
+    if (!(await esc())) return { error: `the ${kind}'s menu did not close on Esc`, at }
+    const cy = (first + last) / 2
+    await evaluate('window.__picked = 0')
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rx, y: cy })
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: rx, y: cy, button: 'right', buttons: 2, clickCount: 1 })
+    await sleep(500)
+    const item = await evaluate(`(() => { const m = document.querySelector(${JSON.stringify(menu)}); const i = m && [...m.querySelectorAll('[role="menuitem"]:not([aria-haspopup]):not([data-disabled])')].find((x) => x.getBoundingClientRect().height > 0)
+      if (!i) return null; const q = i.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
+    let control = { item: null, picked: 0 }
+    if (item) {
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: item[0], y: item[1], button: 'right', buttons: 2 })
+      await sleep(100)
+      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: item[0], y: item[1], button: 'right', clickCount: 1 })
+      await sleep(500)
+      control = { item, picked: await evaluate('window.__picked') }
+    } else await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rx, y: cy, button: 'right', clickCount: 1 })
+    return { at, placed, stops, under, released, control }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -784,10 +904,12 @@ try {
   }
   // Check 9: the menus that open from a row or a chip, with the row or the chip stood just above Stop TX.
   let anchors = 0
+  let releases = 0
+  const ANCHOR_CASES = [...Object.keys(ANCHORED).map((kind) => [kind, 'stop']), ['row', 'foot']]
   for (const win of ANCHOR_SIZES) {
-    for (const kind of Object.keys(ANCHORED)) {
-      const r = await anchored(win, kind)
-      const tag = `${win.name} ${kind} menu`
+    for (const [kind, place] of ANCHOR_CASES) {
+      const r = await anchored(win, kind, place)
+      const tag = `${win.name} ${kind} menu${place === 'foot' ? ' at the window foot' : ''}`
       console.log(`menustop-probe: ANCHORED ${tag}: ${JSON.stringify(r)}`)
       if (r.error) {
         console.error(`menustop-probe: RED at ${tag} — ${r.error}`)
@@ -795,6 +917,19 @@ try {
         continue
       }
       anchors += 1
+      // Check 9b: the release that opened it chose nothing and fell outside it, at every height let go at.
+      const done = r.released.filter((u) => !u.skipped)
+      releases += done.length
+      const picks = done.filter((u) => !u.open || u.menus !== 1 || u.picked !== 0 || u.over)
+      if (!r.control.item || r.control.picked < 1) {
+        console.error(`menustop-probe: CONTROL FAILED at ${tag} — a right-click let go over an item of its menu was not counted as chosen (${JSON.stringify(r.control)}); check 9b cannot fail`)
+        code = code || 1
+      }
+      if (done.length < 2 || picks.length) {
+        console.error(`menustop-probe: RED at ${tag} — ${done.length < 2 ? `only ${done.length} of ${r.released.length} release points had the ${kind} on top` : picks.map((u) => `let go ${u.at === 0 ? 'at its top edge' : u.at === 1 ? 'at its foot' : 'across its middle'} ${JSON.stringify(u.point)}: ${[!u.open && 'the menu closed', u.menus !== 1 && `${u.menus} menus open`, u.picked && `${u.picked} item(s) chosen`, u.over && 'the menu stands over that point'].filter(Boolean).join(', ')}`).join('; ')}`)
+        code = code || 1
+      }
+      if (place === 'foot') continue
       const bad = r.stops.filter((s) => !clear(s))
       if (bad.length || r.under.length) {
         console.error(`menustop-probe: RED at ${tag}, opened from a ${kind} just above Stop TX — ${[...bad.map((s) => `${s.stop} ${s.own} % its own, centre ${s.centre ? 'its own' : 'lost'}`), ...r.under.slice(0, 4).map((u) => `"${u.item}" ${JSON.stringify(u.box)} under ${u.stop} ${JSON.stringify(u.stopBox)}`)].join('; ')}`)
@@ -822,7 +957,7 @@ try {
     console.error(`menustop-probe: ${ran} of ${all} cases ran`)
     code = code || 1
   }
-  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT and Needed at ${FLOOR.name} too) left every stop control clear and no item under one (the Needed board's Countries menu ${countries} times among them; ${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
+  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT and Needed at ${FLOOR.name} too) left every stop control clear and no item under one (the Needed board's Countries menu ${countries} times among them; ${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), ${anchors} menus opened from a row, a chip or ATU, ${releases} right-click releases on them choosing nothing, the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

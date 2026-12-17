@@ -288,6 +288,18 @@ describe('every Radix menu in ui/src opens through MenuParts', () => {
     expect(own).toEqual([])
   })
 
+  it('no menu clears the aria-labelledby that names its button: the stop-clearance fit finds the button by it', () => {
+    // An `aria-labelledby={undefined}` on a MenuContent left the fit no button to place the menu from (the ATU menu,
+    // a band button's Hide menu). The fit now keeps such a menu clear all the same, from its own box, but loses its
+    // pointer and the offset; the menu is named by giving its button the name instead (BandHideMenu's pattern).
+    const CLEARED = /aria-labelledby=\{\s*(undefined|''|"")\s*\}|aria-labelledby=""/
+    // The pattern catches the shape it was written against, so it cannot pass everything for matching nothing.
+    expect(CLEARED.test("aria-label={t('x')}\n          aria-labelledby={undefined}\n")).toBe(true)
+    const users = files.filter(({ src }) => /<Menu(Sub)?Content\b/.test(src))
+    expect(users.length).toBeGreaterThanOrEqual(12)
+    expect(users.filter(({ src }) => CLEARED.test(src)).map(({ p }) => relative(SRC, p))).toEqual([])
+  })
+
   it("renders no DropdownMenu SubContent of its own: MenuParts' keeps clear of the stop controls", () => {
     const own = files
       .filter(({ p, src }) => p !== PARTS && /<\w+\.SubContent\b|\bDropdownMenuSubContent\b/.test(src))
