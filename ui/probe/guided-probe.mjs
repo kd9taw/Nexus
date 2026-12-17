@@ -15,6 +15,13 @@
 //       centre its own and 90 % of 45 points across it);
 //   (c) A CALL BUTTON TAKES THE CLICK: the first Workable row's Call, brought into view in its own list, is whole and
 //       topmost, and a real mouse click at its centre reaches the frame's onCall with that row's call, once;
+//   (e) A ROW THAT MOVED UNDER THE POINTER DOES NOT CALL ANOTHER STATION: the Call buttons' boxes are read, the rows
+//       are moved (a contact starts and the card grows; a contact ends and it shrinks; a station leaves Workable), and
+//       at once a real click lands on a point that was one station's Call and is now another's: it must call nobody,
+//       and that row must say "moved, press again"; the same click half a second later must call the station now under
+//       it (so the point really changed stations, and the ignored press was the guard's). And with the pointer already
+//       resting on one station's Call when a station above it leaves, the row holds its place and the click calls
+//       the station it rested on;
 //   (d) THE SLIMMER BOARD (the operator's picks): in every state the strip draws no RX line (state cell), no free text,
 //       no Hold Tx, S&P or ATU, and the radio line no band chip beside its band menu; the TX meters are drawn only on
 //       the air; behind the dock's Tx messages key Hold Tx, S&P and the free text box are whole and topmost and a real
@@ -24,7 +31,8 @@
 //   · the Call button made to let the pointer through must fail (c);
 //   · the strip pushed off the window's top (`margin-top: -400px`) must fail (b);
 //   · the idle card given the full card's height must fail (a);
-//   · a state cell put back in the strip must fail (d).
+//   · a state cell put back in the strip must fail (d);
+//   · (e) carries its own: the same click after the window must call the station now under the point.
 // Screenshots of each size and theme in the idle, contact and calling states go to GUIDED_SHOTS (a folder; default
 // none).
 //
@@ -132,6 +140,30 @@ const CALL_AT = `(() => {
   return { why: window.__reach.whole(btn), x: q.left + q.width / 2, y: q.top + q.height / 2, w: Math.round(q.width), h: Math.round(q.height), call: row.querySelector('.gd-call').textContent }
 })()`
 
+/** In the page: every enabled Workable Call that is whole and topmost, by call, with its box. */
+const CALL_BOXES = `(() => {
+  const out = {}
+  for (const b of document.querySelectorAll('.gd-workable .gd-row .gd-call-btn:not(:disabled)')) {
+    if (window.__reach.whole(b)) continue
+    const q = b.getBoundingClientRect()
+    out[b.closest('.gd-row').querySelector('.gd-call').textContent] = { l: q.left, t: q.top, r: q.right, b: q.bottom }
+  }
+  return out
+})()`
+/** In the page, after a change: a point inside one station's Call before (window.__before) and another's now. */
+const MOVED_POINT = `(async () => {
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const now = ${CALL_BOXES}
+  for (const [b, q] of Object.entries(now)) {
+    const x = (q.l + q.r) / 2
+    for (const y of [q.t + (q.b - q.t) * 0.3, (q.t + q.b) / 2, q.t + (q.b - q.t) * 0.7]) {
+      const a = Object.entries(window.__before).find(([, w]) => x > w.l + 1 && x < w.r - 1 && y > w.t + 1 && y < w.b - 1)
+      if (a && a[0] !== b) return { x, y, was: a[0], now: b }
+    }
+  }
+  return null
+})()`
+
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-guided-probe-'))
 const server = await createServer({ root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn', server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } })
 await server.listen()
@@ -165,7 +197,8 @@ async function openPage(size, theme, css, js) {
   const click = async (x, y) => {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
   }
-  return { drawn, evaluate, shot, click, close: () => browser.call('Target.closeTarget', { targetId }) }
+  const mouse = (x, y) => call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  return { drawn, evaluate, shot, click, mouse, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
 async function setState(p, name) {
   await p.evaluate(`(window.__guided.set(${JSON.stringify(name)}), 1)`)
@@ -221,6 +254,8 @@ async function run(size, theme, css = null, shots = false, js = null) {
     const stopBad = seen.filter(([, m]) => m.topOk || m.endOk).map(([s, m]) => `${s}: ${m.topOk ? 'top ' + m.topOk : ''}${m.endOk ? ' end ' + m.endOk : ''}`)
     // (c) Call, at the idle state.
     await setState(p, 'idle')
+    // A press within ~400 ms of a row moving is not taken (e): the click comes after the last state's move settles.
+    await sleep(600)
     const before = await p.evaluate(`window.__guided.counts.call`)
     const c = await p.evaluate(CALL_AT)
     let callBad = c.why ? `Call on ${c.call ?? '?'}: ${c.why}` : ''
@@ -230,6 +265,59 @@ async function run(size, theme, css = null, shots = false, js = null) {
       const after = await p.evaluate(`({ n: window.__guided.counts.call, last: window.__guided.last.call })`)
       if (after.n !== before + 1) callBad = `a click at Call's centre reached onCall ${after.n - before} times`
       else if (after.last?.[0] !== c.call) callBad = `a click on ${c.call}'s Call called ${after.last?.[0]}`
+    }
+    // (e) Rows that moved under the pointer.
+    const shiftBad = []
+    const settle = async (state) => {
+      await setState(p, state)
+      await sleep(700)
+    }
+    const counted = async () => p.evaluate(`({ n: window.__guided.counts.call, last: window.__guided.last.call?.[0] ?? null })`)
+    const movedCase = async (what, start, change) => {
+      await p.mouse(2, 2)
+      await settle(start)
+      await p.evaluate(`(window.__before = ${CALL_BOXES}, 1)`)
+      const n0 = (await counted()).n
+      await p.evaluate(change)
+      const pt = await p.evaluate(MOVED_POINT)
+      if (!pt) return shiftBad.push(`${what}: no point went from one station's Call to another's (nothing to test)`)
+      await p.click(pt.x, pt.y)
+      await sleep(60)
+      const a = await counted()
+      const mark = await p.evaluate(`[...document.querySelectorAll('.gd-workable .gd-row[data-moved]')].map((r) => r.querySelector('.gd-call').textContent)`)
+      if (a.n !== n0) shiftBad.push(`${what}: a click aimed at ${pt.was}'s Call just after the move called ${a.last}`)
+      else if (!mark.includes(pt.now)) shiftBad.push(`${what}: the ignored press did not mark ${pt.now}'s row (marked: ${mark.join(', ') || 'none'})`)
+      if (shots && SHOTS && theme === 'dark' && what === 'a station leaves') await p.shot(join(SHOTS, `ft-guided-slim-${size.name.replace(/[^0-9×a-z-]/g, '')}-${theme}-moved-press-again.png`))
+      await sleep(600)
+      await p.click(pt.x, pt.y)
+      await sleep(100)
+      const b = await counted()
+      if (b.n !== a.n + 1 || b.last !== pt.now) shiftBad.push(`${what}: the same click after the window reached ${b.last} ${b.n - a.n} time(s), not ${pt.now} once`)
+    }
+    await movedCase('a contact starts', 'idle', `(window.__guided.set('step1'), 1)`)
+    await movedCase('a contact ends', 'step3', `(window.__guided.set('idle'), 1)`)
+    await movedCase('a station leaves', 'idle', `(window.__guided.drop([document.querySelector('.gd-workable .gd-row .gd-call').textContent]), 1)`)
+    // The pointer resting on a Call when a station above it leaves: the rows hold, the click calls that station.
+    {
+      await settle('idle')
+      const boxes = await p.evaluate(CALL_BOXES)
+      const names = Object.keys(boxes)
+      if (names.length < 2) shiftBad.push(`held: fewer than two whole Call buttons (${names.length})`)
+      else {
+        const aim = names[1]
+        const q = boxes[aim]
+        const x = (q.l + q.r) / 2, y = (q.t + q.b) / 2
+        await p.mouse(x, y)
+        await sleep(100)
+        const n0 = (await counted()).n
+        await p.evaluate(`(window.__guided.drop([document.querySelector('.gd-workable .gd-row .gd-call').textContent]), 1)`)
+        await sleep(80)
+        await p.click(x, y)
+        await sleep(100)
+        const a = await counted()
+        if (a.n !== n0 + 1 || a.last !== aim) shiftBad.push(`held: the pointer rested on ${aim}'s Call as a station above left; the click reached ${a.last} ${a.n - n0} time(s)`)
+      }
+      await p.mouse(2, 2)
     }
     // (d) Behind the dock's key, and in ⋯ Radio: each whole and topmost, and a real click reaches its handler.
     const reach = async (toggle, controls, clicks) => {
@@ -271,7 +359,7 @@ async function run(size, theme, css = null, shots = false, js = null) {
     const tuckBad = (await reach('.ftdock-txbtn', TUCKED, [['Hold Tx', 'hold'], ['S&P', 'sandp']])).map((w) => `Tx messages: ${w}`)
     const atuBad = (await reach('.rl-radio-btn', RADIO_ATU, [['ATU', 'atu']])).map((w) => `⋯ Radio: ${w}`)
     slimBad.push(...tuckBad, ...atuBad)
-    return { at, vp: base.vp, card: base.card, contactCard: inContact.card, callers: base.callers, call: c.w ? `${c.w}×${c.h}` : '', strip: `${base.slim.lines} line(s), ${base.slim.stripH} px`, heightBad, listBad, stopBad, callBad, slimBad }
+    return { at, vp: base.vp, card: base.card, contactCard: inContact.card, callers: base.callers, call: c.w ? `${c.w}×${c.h}` : '', strip: `${base.slim.lines} line(s), ${base.slim.stripH} px`, heightBad, listBad, stopBad, callBad, slimBad, shiftBad }
   } finally {
     await p.close()
   }
@@ -285,7 +373,7 @@ const report = (r) => {
     return 'never'
   }
   checks++
-  const bad = [...r.heightBad, ...r.listBad, ...r.stopBad, ...(r.callBad ? [r.callBad] : []), ...r.slimBad]
+  const bad = [...r.heightBad, ...r.listBad, ...r.stopBad, ...(r.callBad ? [r.callBad] : []), ...r.slimBad, ...r.shiftBad]
   console.log(`${bad.length ? 'RED ' : 'ok  '} ${r.at} [${r.vp}] card ${r.card} px idle / ${r.contactCard} px in a contact, Calling you ${r.callers} px, Call ${r.call}, strip ${r.strip}${bad.length ? '\n      ' + bad.join('\n      ') : ''}`)
   if (bad.length) reds.push(r.at)
   return bad.length ? 'red' : 'ok'

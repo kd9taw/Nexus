@@ -117,4 +117,17 @@ describe('the Guided station rule', () => {
     const r = guidedStations(input([st('N1', { workedBand: true })], { needed: [card('N1', 10)] }))
     expect(r.workable[0]).toMatchObject({ call: 'N1', needed: true, dim: false })
   })
+
+  it('a station whose last frame to the operator was a sign-off (RR73 or 73) is not calling the operator; an RRR still is', () => {
+    const r = guidedStations(
+      input(
+        [st('RR73A', { calling: 'W9TST', lastKind: 'signoff' }), st('RRRA', { calling: 'W9TST', lastKind: 'roger' }), st('LIVE', { calling: 'W9TST', lastKind: 'report' }), st('SAID73')],
+        { decodes: [decode('SAID73', 'W9TST SAID73 73', { directedToMe: true, signoff: true })] },
+      ),
+    )
+    expect(calls(r.callers)).toEqual(['LIVE', 'RRRA'])
+    // Finished: free again, as any station that has just signed off.
+    expect(r.workable.find((w) => w.call === 'RR73A')!.now).toEqual({ kind: 'finished', with: 'W9TST' })
+    expect(r.workable.find((w) => w.call === 'SAID73')!.now).toEqual({ kind: 'finished', with: 'W9TST' })
+  })
 })

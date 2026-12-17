@@ -12491,6 +12491,8 @@ export const RU: PartialCatalog = {
   "guided.row.aria": "{{call}}, {{meta}}",
   "guided.worked.label": "БЫЛА СВЯЗЬ",
   "guided.worked.title": "Связь на этом диапазоне уже была",
+  "guided.moved": "Строка сдвинулась: нажмите ещё раз",
+  "guided.leaving.title": "{{call}} покинул этот список. Его место сохраняется, пока указатель здесь, чтобы строки ниже не сдвигались.",
   "guided.now.cq": "Зовёт CQ",
   "guided.now.cqDir": "Зовёт CQ {{dir}}",
   "guided.now.finished": "Только что закончил с {{call}}",

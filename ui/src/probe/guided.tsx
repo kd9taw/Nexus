@@ -8,7 +8,8 @@
 // REAL strip (components/OperateQsoStrip, Stop TX in its first line) and FT's REAL dock (components/FtDock over the
 // cockpit's Tx machine, with the six rows behind one key as on Guided). The widgets read FT's self-fed slices, which the
 // page publishes for each named state (`window.__guided.set(name)`); every handler the FT frame hands its widgets is
-// counted, never sent (`window.__guided.counts`).
+// counted, never sent (`window.__guided.counts`). `window.__guided.drop(calls)` takes stations off the band in the state
+// shown, so a row leaves a list under a real pointer.
 import '../styles.css'
 import { setLayout } from '../features/layout'
 import '../cockpit-panes.css'
@@ -92,9 +93,12 @@ const STATES: Record<string, [QsoStatus | null, number, boolean]> = {
 /** The states drawn with the station on the air (the TX meters show only then, on the Guided board). */
 const ON_AIR = new Set(['onair'])
 
+/** Stations taken off the band (`window.__guided.drop`): a station leaving a list, for the rows-moving check. */
+let dropped: string[] = []
+
 function slicesFor(name: string): FtSlices {
   const [qso, callers, txOn] = STATES[name] ?? STATES.idle
-  const stations = name === 'empty' ? [] : [...BAND.filter((s) => qso?.dxcall || s.call !== 'DL1XYZ'), ...CALLERS.slice(0, callers)]
+  const stations = name === 'empty' ? [] : [...BAND.filter((s) => (qso?.dxcall || s.call !== 'DL1XYZ') && !dropped.includes(s.call)), ...CALLERS.slice(0, callers)]
   const r = { ...radio, txEnabled: txOn, transmitting: ON_AIR.has(name) } as RadioStatus
   const decodes: DecodeRow[] = []
   return {
@@ -117,10 +121,17 @@ const probe = {
   last,
   refused: () => [...refused],
   set: (name: string) => {
-    if (name === shown) return
+    if (name === shown && dropped.length === 0) return
+    dropped = []
     probe.ready = ''
     publishFtSlices(slicesFor(name))
     setName(name)
+    if (name === shown) requestAnimationFrame(() => requestAnimationFrame(() => (probe.ready = name)))
+  },
+  /** Take these stations off the band in the state shown (a station leaving Workable); `set` puts them back. */
+  drop: (calls: string[]) => {
+    dropped = [...calls]
+    publishFtSlices(slicesFor(shown))
   },
 }
 ;(window as unknown as { __guided: typeof probe }).__guided = probe

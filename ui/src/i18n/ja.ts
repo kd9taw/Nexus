@@ -12511,6 +12511,8 @@ export const JA: PartialCatalog = {
   "guided.row.aria": "{{call}}, {{meta}}",
   "guided.worked.label": "交信済",
   "guided.worked.title": "このバンドで交信済み",
+  "guided.moved": "移動しました。もう一度押してください",
+  "guided.leaving.title": "{{call}} はこの一覧から外れました。ポインターがここにある間は場所を残し、下の行が動かないようにします。",
   "guided.now.cq": "CQ 中",
   "guided.now.cqDir": "CQ {{dir}} 中",
   "guided.now.finished": "{{call}} との交信を終えたところ",

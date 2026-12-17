@@ -12518,6 +12518,8 @@ export const DE: PartialCatalog = {
   "guided.row.aria": "{{call}}, {{meta}}",
   "guided.worked.label": "GEARBEITET",
   "guided.worked.title": "Auf diesem Band schon gearbeitet",
+  "guided.moved": "Verschoben: erneut drücken",
+  "guided.leaving.title": "{{call}} hat diese Liste verlassen. Sein Platz bleibt, solange der Zeiger hier ist, damit die Zeilen darunter stehen bleiben.",
   "guided.now.cq": "Ruft CQ",
   "guided.now.cqDir": "Ruft CQ {{dir}}",
   "guided.now.finished": "Gerade fertig mit {{call}}",

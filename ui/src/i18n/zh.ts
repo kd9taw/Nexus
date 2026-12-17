@@ -12482,6 +12482,8 @@ export const ZH: PartialCatalog = {
   "guided.row.aria": "{{call}}, {{meta}}",
   "guided.worked.label": "已通联",
   "guided.worked.title": "已在此波段通联过",
+  "guided.moved": "位置已移动：请再按一次",
+  "guided.leaving.title": "{{call}} 已离开此列表。指针停在这里时保留其位置，下方各行不会移动。",
   "guided.now.cq": "正在呼叫 CQ",
   "guided.now.cqDir": "正在呼叫 CQ {{dir}}",
   "guided.now.finished": "刚与 {{call}} 结束通联",

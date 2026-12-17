@@ -20,11 +20,16 @@
 //     and up once when it ends, and never within one; a list that moved mid-contact would put another station under
 //     the pointer between two clicks, and a click here transmits. Long sentences clamp, the full text in the tooltip.
 //   · ROWS HOLD STILL: a list takes a new order only when a period's decodes arrive and never while the pointer is
-//     over it or a row has focus; a double-click works the row its first click landed on (useFirstClick).
+//     over it or a row has focus, and a station that leaves meanwhile keeps its slot, dimmed with its Call off,
+//     until the pointer leaves (or focus goes) or `LEAVING_MS` pass, so the rows under it do not slide up; a
+//     double-click works the row its first click landed on (useFirstClick).
+//   · A PRESS ON A ROW THAT HAS JUST MOVED IS NOT TAKEN (pressGuard): Call and Answer ignore a press on a row whose
+//     place on the screen changed within the last ~400 ms (a station left above it, the card changed height), and the
+//     row says "moved, press again". The handler and its arguments are the same as ever; only that press is dropped.
 //   · ANSWER IS OFFERED ONLY WHILE NOBODY HAS ANSWERED THE OPERATOR YET (contactSteps `answerOffered`); after that
 //     it is greyed with the reason until the contact ends.
 //   · NEVER A BLANK BOX: each list says so in words when it is empty.
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { t } from '../../../../i18n'
 import { NEED_CHIP } from '../../../needVisuals'
 import { sameCall } from '../../../../callsign'
@@ -43,6 +48,7 @@ import { useNeededCards } from '../NeededBand'
 import { guidedStations, type GuidedLists, type GuidedRow, type NowState, type WatchReason } from './guidedStations'
 import { answerOffered, contactCard, stepNames, type CardState, type ContactOrder, type StepName, type StepSentence } from './contactSteps'
 import { useFrameInfo } from '../../../boards/BoardFrame'
+import { useShiftGuard } from './pressGuard'
 import './guided.css'
 
 const NO_LISTS: GuidedLists = { workable: [], watching: [], callers: [] }
@@ -133,28 +139,56 @@ function useCallRefusal(): string | null {
   return null
 }
 
+/** How long a station that left a held list keeps its slot under a still pointer (ms). */
+export const LEAVING_MS = 2000
+
 /** A list's rows in an order that holds still (see the header): a new order only when `slot` moves, and never while
- *  the pointer is over the list or a row has focus. Rows that came meanwhile join at the foot; rows gone leave. */
-function useHeldOrder(rows: GuidedRow[], slot: number): { rows: GuidedRow[]; holdProps: Record<string, () => void> } {
+ *  the pointer is over the list or a row has focus. Rows that came meanwhile join at the foot; a row gone meanwhile
+ *  keeps its slot (`leaving`) until the hold ends or `LEAVING_MS` pass, then leaves. */
+function useHeldOrder(rows: GuidedRow[], slot: number): { rows: GuidedRow[]; leaving: ReadonlySet<string>; holdProps: Record<string, () => void> } {
   const [held, setHeld] = useState(false)
+  const [, wake] = useState(0)
   const kept = useRef<{ slot: number; order: string[] }>({ slot: Number.NaN, order: [] })
+  const last = useRef(new Map<string, GuidedRow>())
+  const gone = useRef(new Map<string, { row: GuidedRow; since: number }>())
   if (!held && kept.current.slot !== slot) kept.current = { slot, order: rows.map((r) => r.call) }
+  if (!held) gone.current.clear()
+  const now = Date.now()
   const byCall = new Map(rows.map((r) => [r.call, r]))
   const out: GuidedRow[] = []
+  const leaving = new Set<string>()
   for (const c of kept.current.order) {
     const row = byCall.get(c)
     if (row) {
       out.push(row)
       byCall.delete(c)
+      gone.current.delete(c)
+      continue
     }
+    if (!held) continue
+    let g = gone.current.get(c)
+    const prev = last.current.get(c)
+    if (!g && prev) gone.current.set(c, (g = { row: prev, since: now }))
+    if (!g || now - g.since >= LEAVING_MS) continue
+    out.push(g.row)
+    leaving.add(c)
   }
   for (const row of byCall.values()) out.push(row)
+  last.current = new Map(rows.map((r) => [r.call, r]))
+  // A leaving slot goes when its time is up, under a still pointer too.
+  const soonest = Math.min(...[...leaving].map((c) => gone.current.get(c)!.since + LEAVING_MS))
+  useEffect(() => {
+    if (!Number.isFinite(soonest)) return
+    const t = setTimeout(() => wake((n) => n + 1), Math.max(0, soonest - Date.now()) + 1)
+    return () => clearTimeout(t)
+  }, [soonest])
   const release = () => {
     setHeld(false)
     kept.current = { ...kept.current, slot: Number.NaN }
   }
   return {
     rows: out,
+    leaving,
     holdProps: {
       onPointerEnter: () => setHeld(true),
       onPointerLeave: release,
@@ -267,13 +301,15 @@ function StationList({ kind }: { kind: 'workable' | 'watching' }) {
   const { narrow, sm } = useNarrow()
   const held = useHeldOrder(lists[kind], r?.slot ?? 0)
   const rows = held.rows
+  const live = (row: GuidedRow | undefined) => (row && !held.leaving.has(row.call) ? row : undefined)
+  const guard = useShiftGuard()
   const select = (call: string) => {
     selectStation(call)
     frame.onSelectStation?.(call)
   }
-  const firstClick = useFirstClick((call) => rows.find((x) => x.call === call))
+  const firstClick = useFirstClick((call) => live(rows.find((x) => x.call === call)))
   const roving = useRovingList(rows.length, (i, mods) => {
-    const row = rows[i]
+    const row = live(rows[i])
     if (!row) return
     if (mods.shift) workRow(frame, row)
     else select(row.call)
@@ -283,10 +319,10 @@ function StationList({ kind }: { kind: 'workable' | 'watching' }) {
   const title = workable ? t('guided.panel.workable') : t('guided.panel.watching')
   const id = workable ? 'guidedWorkable' : 'guidedWatching'
   return (
-    <div className={`gd-list gd-${kind}${narrow ? ' gd-list-narrow' : ''}${sm ? ' gd-list-sm' : ''}`} data-guided={kind}>
+    <div ref={guard.ref} className={`gd-list gd-${kind}${narrow ? ' gd-list-narrow' : ''}${sm ? ' gd-list-sm' : ''}`} data-guided={kind}>
       <div className="panel-header">
         <h2>{title}</h2>
-        <span className="count-badge">{rows.length}</span>
+        <span className="count-badge">{rows.length - held.leaving.size}</span>
         <span className="gd-legend">{workable ? t('guided.workable.legend') : t('guided.watching.legend')}</span>
         <PaneCloseButton title={title} {...frame.paneClose?.(id)} />
       </div>
@@ -319,13 +355,16 @@ function StationList({ kind }: { kind: 'workable' | 'watching' }) {
         >
           {rows.map((row, i) => {
             const rp = roving.rowProps(i)
+            const leaving = held.leaving.has(row.call)
             return (
               <div
                 key={row.call}
                 {...firstClickRow(row.call)}
+                {...guard.rowProps(row.call)}
+                data-moved={guard.marked === row.call ? t('guided.moved') : undefined}
                 role="option"
                 aria-selected={row.call === station}
-                className={`gd-row${narrow ? ' gd-row-narrow' : ''}${row.dim ? ' gd-dim' : ''}${row.call === station ? ' selected' : ''}`}
+                className={`gd-row${narrow ? ' gd-row-narrow' : ''}${row.dim ? ' gd-dim' : ''}${leaving ? ' gd-leaving' : ''}${row.call === station ? ' selected' : ''}`}
                 tabIndex={rp.tabIndex}
                 ref={rp.ref as (el: HTMLDivElement | null) => void}
                 onFocus={rp.onFocus}
@@ -358,10 +397,11 @@ function StationList({ kind }: { kind: 'workable' | 'watching' }) {
                   <button
                     type="button"
                     className={`gd-call-btn${narrow ? ' gd-call-btn-narrow' : ''}`}
-                    disabled={refusal != null}
-                    title={refusal ?? t('guided.call.title', { call: row.call })}
+                    disabled={refusal != null || leaving}
+                    title={refusal ?? (leaving ? t('guided.leaving.title', { call: row.call }) : t('guided.call.title', { call: row.call }))}
                     aria-label={t('guided.call.aria', { call: row.call })}
-                    onClick={() => workRow(frame, row)}
+                    onPointerDown={() => guard.onPress(row.call)}
+                    onClick={() => guard.allow(row.call) && workRow(frame, row)}
                   >
                     {t('guided.call.label')}
                   </button>
@@ -502,6 +542,7 @@ export function GuidedCallersWidget(_: CockpitWidgetProps) {
   const dismissed = useDismissed()
   const refusal = useCallRefusal()
   const { narrow } = useNarrow()
+  const guard = useShiftGuard()
   if (!lists.ready) return null
   const callers = lists.callers.filter((c) => !dismissed.has(c))
   const offered = answerOffered(card)
@@ -515,7 +556,7 @@ export function GuidedCallersWidget(_: CockpitWidgetProps) {
   const title = t('guided.panel.callers')
   const answerTitle = (call: string): string => refusal ?? (offered ? t('guided.callers.answer.title', { call }) : t('guided.callers.answer.busy', { call: busyWith }))
   return (
-    <div className={`gd-callers${narrow ? ' gd-callers-narrow' : ''}`} data-calling={callers.length > 0 ? '' : undefined}>
+    <div ref={guard.ref} className={`gd-callers${narrow ? ' gd-callers-narrow' : ''}`} data-calling={callers.length > 0 ? '' : undefined}>
       <div className="panel-header">
         <h2>{title}</h2>
         {callers.length > 0 && <span className="count-badge">{callers.length}</span>}
@@ -526,11 +567,11 @@ export function GuidedCallersWidget(_: CockpitWidgetProps) {
       ) : (
         <div className="gd-caller-rows">
           {callers.map((row): ReactNode => (
-            <div key={row.call} className="gd-caller">
+            <div key={row.call} className="gd-caller" {...guard.rowProps(row.call)} data-moved={guard.marked === row.call ? t('guided.moved') : undefined}>
               <span className="gd-call mono">{row.call}</span>
               <span className="gd-meta">{[row.country, snrText(row.snr)].filter(Boolean).join(' · ')}</span>
               <NeedChips tags={row.tags} />
-              <button type="button" className="gd-answer" disabled={!offered || refusal != null} title={answerTitle(row.call)} aria-label={t('guided.callers.answer.aria', { call: row.call })} onClick={() => answer(row)}>
+              <button type="button" className="gd-answer" disabled={!offered || refusal != null} title={answerTitle(row.call)} aria-label={t('guided.callers.answer.aria', { call: row.call })} onPointerDown={() => guard.onPress(row.call)} onClick={() => guard.allow(row.call) && answer(row)}>
                 {t('guided.callers.answer')}
               </button>
               <button type="button" className="gd-dismiss" title={t('guided.callers.dismiss.title', { call: row.call })} onClick={() => dismissed.add(row)}>

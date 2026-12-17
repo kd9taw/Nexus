@@ -8,7 +8,11 @@
 //     operator's own call, the station of the contact in progress, or a call put away (blocked, hidden: Needed on
 //     this band's own `putAway`).
 //   · CALLING YOU: its last frame addressed the operator (`Station.calling`, base calls compared as the engine's
-//     `same_call`), or one of this period's decodes from it is directed to the operator. Oldest first.
+//     `same_call`), or one of this period's decodes from it is directed to the operator. Oldest first. NOT a station
+//     whose last frame to the operator was a sign-off (RR73 or 73: `lastKind` 'signoff', or this period's decode
+//     `signoff`): it has finished with the operator, and Answer would start the contact again. It is free, so it reads
+//     as any station that has just signed off (Workable, "Just finished with"). An RRR ('roger') still calls: it
+//     waits for the operator's 73.
 //   · WORKABLE: heard within the last `RECENT_SLOTS` periods, and its last frame addressed nobody (a CQ) and that CQ
 //     is not directed away from the operator, or it has just signed off (`DecodeRow.signoff` this period, or a
 //     sign-off as its last frame where the engine sends the kind). A CQ to a zone, a state, POTA or TEST stays
@@ -101,10 +105,11 @@ export function guidedStations(i: GuidedInput): GuidedLists {
   // This period's decodes, by the sender's call.
   const signedOff = new Map<string, string | null>()
   const calledMe = new Set<string>()
+  const doneWithMe = new Set<string>()
   for (const d of i.decodes) {
     if (!d.from || d.mine) continue
     const from = d.from.toUpperCase()
-    if (d.directedToMe) calledMe.add(from)
+    if (d.directedToMe) (d.signoff ? doneWithMe : calledMe).add(from)
     if (d.signoff) signedOff.set(from, addressee(d.message))
   }
   const workable: GuidedRow[] = []
@@ -133,7 +138,8 @@ export function guidedStations(i: GuidedInput): GuidedLists {
       heardYou: i.heardYou.has(up) || i.heardYou.has(baseCall(up)),
       lastHeardSlot: s.lastHeardSlot,
     }
-    const callingMe = (s.calling != null && i.myCall !== '' && sameCall(s.calling, i.myCall)) || calledMe.has(up)
+    const signedOffToMe = s.lastKind === 'signoff' || doneWithMe.has(up)
+    const callingMe = (!signedOffToMe && s.calling != null && i.myCall !== '' && sameCall(s.calling, i.myCall)) || calledMe.has(up)
     if (callingMe && age <= RECENT_SLOTS) {
       callers.push(row)
       continue

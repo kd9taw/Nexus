@@ -74,6 +74,29 @@
 .gd-row.gd-dim {
   opacity: 0.55;
 }
+/* A station that left while the list was held keeps its slot, faded, its Call off (GuidedWidgets, useHeldOrder). */
+.gd-row.gd-leaving {
+  opacity: 0.35;
+}
+/* A press the guard ignored (pressGuard): the row says so over itself, out of flow, letting the next press through. */
+.gd-row,
+.gd-caller {
+  position: relative;
+}
+.gd-row[data-moved]::after,
+.gd-caller[data-moved]::after {
+  content: attr(data-moved);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 12px;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  color: var(--state-warn);
+  font-weight: 700;
+  pointer-events: none;
+}
 .gd-row > span {
   min-width: 0;
   overflow: hidden;

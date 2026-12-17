@@ -12,9 +12,10 @@ vi.mock('../../../../api', async (importOriginal) => (await import('../../widget
 
 import type { DecodeRow, QsoStatus, Station } from '../../../../types'
 import { WidgetView } from '../../WidgetView'
+import { MARK_MS, SHIFT_MS } from './pressGuard'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../../widgets.testkit'
 import { FtFrameProvider, type FtFrameActions } from '../ftFrame'
-import { publishFtHeardYou, type FtSlices } from '../../../selfFed/ft'
+import { publishFtHeardYou, publishFtSlices, type FtSlices } from '../../../selfFed/ft'
 import { t } from '../../../../i18n'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -161,6 +162,13 @@ describe('Calling you', () => {
   const caller = st('K1ABC', { calling: 'KD9TAW', snr: -11, freqHz: 900 })
   const line = { from: 'K1ABC', message: 'KD9TAW K1ABC R-09', snr: -11, dtSec: 0, freqHz: 905, isCq: false, directedToMe: true, worked: false } as DecodeRow
 
+  it('a station whose last frame to the operator was RR73 or 73 is not listed, so there is no Answer to start the contact again', async () => {
+    const r = await draw('guidedCallers', { onCall: vi.fn() }, slices([st('K2DEF', { calling: 'KD9TAW', lastKind: 'signoff' })]))
+    expect([...r.container.querySelectorAll('.gd-caller .gd-call')].map((e) => e.textContent)).toEqual([])
+    expect(r.container.querySelector('.gd-answer')).toBeNull()
+    expect(r.container.textContent).toContain(t('guided.callers.none'))
+  })
+
   it('nobody calling: says so', async () => {
     const r = await draw('guidedCallers', { onCall: vi.fn() }, slices([st('OTHER')]))
     expect(r.container.textContent).toContain(t('guided.callers.none'))
@@ -265,5 +273,190 @@ describe('the contact card', () => {
       expect(card.querySelector('.gd-contact-body, .gd-contact-head')).toBeNull()
       r.unmount()
     }
+  })
+})
+
+// ROWS THAT MOVE UNDER THE POINTER. jsdom lays nothing out, so the boxes the press guard reads are a model of the real
+// layout: a row stands at its index in its list times ROW_H, everything 84 px lower while the card above the lists is
+// the full contact card (its height at the comfort floor) or the test's own tall sibling is drawn. Time is Date.now,
+// stepped by hand. The real-browser half (real boxes, real clicks) is the guided probe's.
+describe('a press on a row that has just moved', () => {
+  const ROW_H = 30
+  let clock = 1_000_000
+  const realRect = HTMLElement.prototype.getBoundingClientRect
+  beforeEach(() => {
+    clock = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (!this.hasAttribute('data-gd-key')) return realRect.call(this)
+      const shift = document.querySelector('.gd-contact[data-state="contact"], .test-tall') ? 84 : 0
+      const top = [...this.parentElement!.children].indexOf(this) * ROW_H + shift
+      return { left: 0, top, right: 600, bottom: top + ROW_H, width: 600, height: ROW_H, x: 0, y: top, toJSON() {} } as DOMRect
+    }
+  })
+  afterEach(() => {
+    HTMLElement.prototype.getBoundingClientRect = realRect
+    vi.restoreAllMocks()
+  })
+  const later = async (ms: number) => {
+    clock += ms
+    // An animation frame or two, for the samples the observers ask for.
+    await act(async () => void (await new Promise((r) => setTimeout(r, 40))))
+  }
+  const callBtn = (r: ReturnType<typeof render>, i: number) => r.container.querySelectorAll<HTMLButtonElement>('.gd-workable .gd-row .gd-call-btn')[i]
+  const press = async (btn: HTMLElement) => {
+    await act(async () => void fireEvent.pointerDown(btn))
+    await act(async () => void fireEvent.click(btn, { detail: 1 }))
+  }
+  const period = (stations: Station[], slot: number): FtSlices => {
+    const s = slices(stations)
+    return { ...s, roster: { ...s.roster, slot } }
+  }
+  const three = (slot: number, aaaBusy = false) => [
+    st('AAA', { snr: 0, lastHeardSlot: slot, ...(aaaBusy ? { calling: 'W1XX', lastKind: 'call' as const } : {}) }),
+    st('BBB', { snr: -5, lastHeardSlot: slot }),
+    st('CCC', { snr: -9, lastHeardSlot: slot }),
+  ]
+
+  it('while the pointer is over Workable a station that leaves keeps its slot, dimmed, its Call off; the rows under it hold still', async () => {
+    const onCall = vi.fn()
+    const r = await draw('guidedWorkable', { onCall }, period(three(0), 0))
+    const list = r.container.querySelector('.gd-rows')!
+    await act(async () => void fireEvent.pointerEnter(list))
+    await later(1000)
+    // The next period: AAA answers someone else (Watching).
+    await act(async () => void publishFtSlices(period(three(1, true), 1)))
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    expect(rowCalls(r)).toEqual(['AAA', 'BBB', 'CCC'])
+    expect(rowOf(r, 'AAA').classList.contains('gd-leaving')).toBe(true)
+    expect(callBtn(r, 0).disabled).toBe(true)
+    expect(r.container.querySelector('.count-badge')!.textContent).toBe('2')
+    // The press aimed at BBB calls BBB.
+    await press(callBtn(r, 1))
+    expect(onCall.mock.calls.map((c) => c[0])).toEqual(['BBB'])
+    // The pointer leaves: the slot goes.
+    await act(async () => void fireEvent.pointerLeave(list))
+    expect(rowCalls(r)).toEqual(['BBB', 'CCC'])
+  })
+
+  it('the leaving slot lasts about two seconds under a still pointer', async () => {
+    const r = await draw('guidedWorkable', { onCall: vi.fn() }, period(three(0), 0))
+    await act(async () => void fireEvent.pointerEnter(r.container.querySelector('.gd-rows')!))
+    await act(async () => void publishFtSlices(period(three(1, true), 1)))
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    expect(rowCalls(r)).toEqual(['AAA', 'BBB', 'CCC'])
+    // The ghost's expiry is a real timer; Date.now is the guard's and the ghost's clock.
+    clock += 2100
+    await act(async () => void (await new Promise((res) => setTimeout(res, 2200))))
+    expect(rowCalls(r)).toEqual(['BBB', 'CCC'])
+  })
+
+  it('a row that slid under the pointer (a station left, no pointer over the list) does not take the press within the window; it says so; a press after it does', async () => {
+    const onCall = vi.fn()
+    const r = await draw('guidedWorkable', { onCall }, period(three(0), 0))
+    await later(1000)
+    await act(async () => void publishFtSlices(period(three(1, true), 1)))
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    expect(rowCalls(r)).toEqual(['BBB', 'CCC'])
+    // Aimed at BBB's old place, index 1: now CCC's Call.
+    await later(100)
+    await press(callBtn(r, 1))
+    expect(onCall).not.toHaveBeenCalled()
+    expect(rowOf(r, 'CCC').getAttribute('data-moved')).toBe(t('guided.moved'))
+    // Seen where it is now, pressed again: it calls.
+    await later(SHIFT_MS)
+    await press(callBtn(r, 1))
+    expect(onCall.mock.calls.map((c) => c[0])).toEqual(['CCC'])
+    // The mark's timer is a real one.
+    await act(async () => void (await new Promise((res) => setTimeout(res, MARK_MS + 50))))
+    expect(rowOf(r, 'CCC').hasAttribute('data-moved')).toBe(false)
+  })
+
+  it('a contact starting moves the list down: a press within the window is ignored; a row that has not moved takes the press', async () => {
+    const onCall = vi.fn()
+    const stations = [st('DL1XYZ', { snr: -1 }), ...three(0)]
+    resetWidgetStores(FULL_LENT, FULL_FEEDS, period(stations, 0))
+    let r!: ReturnType<typeof render>
+    await act(async () => {
+      r = render(
+        <FtFrameProvider actions={{ onCall }}>
+          <div className="board-frame">
+            <WidgetView id="guidedContact" instance="ft.guidedContact" />
+            <WidgetView id="guidedWorkable" instance="ft.guidedWorkable" />
+          </div>
+        </FtFrameProvider>,
+      )
+    })
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    await later(1000)
+    await press(callBtn(r, 0))
+    expect(onCall).toHaveBeenCalledTimes(1)
+    onCall.mockClear()
+    await later(1000)
+    // The contact starts: the card grows, the list moves 84 px down.
+    const inContact = slices(stations, { qso: qso('AwaitReport', { dxcall: 'DL1XYZ' }) })
+    await act(async () => void publishFtSlices(inContact))
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    expect(r.container.querySelector('.gd-contact')!.getAttribute('data-state')).toBe('contact')
+    await later(50)
+    await press(callBtn(r, 0))
+    expect(onCall).not.toHaveBeenCalled()
+    await later(SHIFT_MS)
+    await press(callBtn(r, 0))
+    expect(onCall).toHaveBeenCalledTimes(1)
+  })
+
+  it('a move another widget caused is seen when it happens, not at the press: a press long after it acts', async () => {
+    const onCall = vi.fn()
+    resetWidgetStores(FULL_LENT, FULL_FEEDS, period(three(0), 0))
+    let r!: ReturnType<typeof render>
+    await act(async () => {
+      r = render(
+        <FtFrameProvider actions={{ onCall }}>
+          <div className="board-frame">
+            <div className="sibling" />
+            <WidgetView id="guidedWorkable" instance="ft.guidedWorkable" />
+          </div>
+        </FtFrameProvider>,
+      )
+    })
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    await later(1000)
+    // A sibling grows (the list does not re-render): the list moves.
+    await act(async () => void r.container.querySelector('.sibling')!.classList.add('test-tall'))
+    await later(10)
+    await press(callBtn(r, 0))
+    expect(onCall, 'just after the move').not.toHaveBeenCalled()
+    // It shrinks back: the move is sampled when it happens (an animation frame later), and the press comes 5 s on.
+    await act(async () => void r.container.querySelector('.sibling')!.classList.remove('test-tall'))
+    await later(0)
+    await later(5000)
+    await press(callBtn(r, 0))
+    expect(onCall, 'long after the move').toHaveBeenCalledTimes(1)
+  })
+
+  it('the keyboard is never refused: Enter on a focused Call is a click with no press', async () => {
+    const onCall = vi.fn()
+    const r = await draw('guidedWorkable', { onCall }, period(three(0), 0))
+    await act(async () => void publishFtSlices(period(three(1, true), 1)))
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    await act(async () => void fireEvent.click(callBtn(r, 0)))
+    expect(onCall.mock.calls.map((c) => c[0])).toEqual(['BBB'])
+  })
+
+  it('Answer: a caller row that slid under the pointer does not take the press within the window', async () => {
+    const onCall = vi.fn()
+    const callers = (n: number) => ['K1ABC', 'K2ABC', 'K3ABC'].slice(3 - n).map((c, i) => st(c, { calling: 'KD9TAW', lastHeardSlot: i }))
+    const r = await draw('guidedCallers', { onCall }, period(callers(3), 2))
+    await later(1000)
+    await act(async () => void publishFtSlices(period(callers(2), 2)))
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    const answer = () => r.container.querySelectorAll<HTMLButtonElement>('.gd-answer')[0]
+    await press(answer())
+    expect(onCall).not.toHaveBeenCalled()
+    expect(r.container.querySelector('.gd-caller')!.getAttribute('data-moved')).toBe(t('guided.moved'))
+    await later(SHIFT_MS)
+    await press(answer())
+    expect(onCall).toHaveBeenCalledTimes(1)
   })
 })

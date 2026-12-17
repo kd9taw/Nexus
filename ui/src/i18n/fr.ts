@@ -12528,6 +12528,8 @@ export const FR: PartialCatalog = {
   "guided.row.aria": "{{call}}, {{meta}}",
   "guided.worked.label": "CONTACTÉ",
   "guided.worked.title": "Déjà contacté sur cette bande",
+  "guided.moved": "Déplacé : appuyez à nouveau",
+  "guided.leaving.title": "{{call}} a quitté cette liste. Sa place est gardée tant que le pointeur est ici, pour que les lignes en dessous ne bougent pas.",
   "guided.now.cq": "Appelle CQ",
   "guided.now.cqDir": "Appelle CQ {{dir}}",
   "guided.now.finished": "Vient de finir avec {{call}}",

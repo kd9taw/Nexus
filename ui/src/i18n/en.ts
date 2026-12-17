@@ -18184,6 +18184,8 @@ export const EN = {
   'guided.row.aria': '{{call}}, {{meta}}',
   'guided.worked.label': 'WORKED',
   'guided.worked.title': 'Worked on this band before',
+  'guided.moved': 'Moved: press again',
+  'guided.leaving.title': '{{call}} has left this list. Its place is kept while the pointer is here, so the rows below stay put.',
   'guided.now.cq': 'Calling CQ',
   'guided.now.cqDir': 'Calling CQ {{dir}}',
   'guided.now.finished': 'Just finished with {{call}}',
