@@ -15,7 +15,7 @@ import '../cockpit-panes.css'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useViewport } from '../useViewport'
-import { OperateQsoStrip } from '../components/OperateQsoStrip'
+import { FtTuckedControls, OperateQsoStrip } from '../components/OperateQsoStrip'
 import { FtDock, dockHasMeters } from '../components/FtDock'
 import { useFtTxMachine } from '../components/useFtTxMachine'
 import { TxMetersCell } from '../components/TxMeters'
@@ -46,7 +46,7 @@ window.__TAURI_INTERNALS__ = {
 }
 
 const noop = () => {}
-const counts = { call: 0, resend: 0, clear: 0, stopTx: 0 }
+const counts = { call: 0, resend: 0, clear: 0, stopTx: 0, atu: 0, hold: 0, sandp: 0, free: 0 }
 const last: { call: unknown[] | null } = { call: null }
 
 const radio = {
@@ -87,12 +87,15 @@ const STATES: Record<string, [QsoStatus | null, number, boolean]> = {
   calling1: [null, 1, true],
   calling3: [contact('AwaitReport', { txCount: 1 }), 3, true],
   everything: [contact('AwaitRr73', { txCount: 8, stalled: true }), 3, true],
+  onair: [contact('AwaitReport', { txCount: 1 }), 0, true],
 }
+/** The states drawn with the station on the air (the TX meters show only then, on the Guided board). */
+const ON_AIR = new Set(['onair'])
 
 function slicesFor(name: string): FtSlices {
   const [qso, callers, txOn] = STATES[name] ?? STATES.idle
   const stations = name === 'empty' ? [] : [...BAND.filter((s) => qso?.dxcall || s.call !== 'DL1XYZ'), ...CALLERS.slice(0, callers)]
-  const r = { ...radio, txEnabled: txOn } as RadioStatus
+  const r = { ...radio, txEnabled: txOn, transmitting: ON_AIR.has(name) } as RadioStatus
   const decodes: DecodeRow[] = []
   return {
     decodes: { decodes, slot: 100, rxOffsetHz: 1500, band: '20m', tier: 'FT8', periodSecs: 15, clockOffsetMs: 0, harqRescues: 0, clearTick: 0, rxFreqClearTick: 0, myGrid: 'EN52', myCall: 'KD9TAW' },
@@ -127,15 +130,20 @@ function FtStrip({ r, qso }: { r: RadioStatus; qso: QsoStatus | null }) {
   const { tier } = useFrameInfo()
   return (
     <OperateQsoStrip qso={qso} radio={r} onSetMode={noop} onCallCq={noop} onResend={noop} onFreetext={noop} onSetTxEnabled={noop} onSetTune={noop} onAtuTune={noop}
-      onHaltTx={() => counts.stopTx++} onSetHoldTxFreq={noop} alarms={[]} telemetry={<TxMetersCell radio={r} />} metersInDock={dockHasMeters(tier)} />
+      onHaltTx={() => counts.stopTx++} onSetHoldTxFreq={noop} alarms={[]} telemetry={<TxMetersCell radio={r} onAirOnly />} metersInDock={dockHasMeters(tier)} guided />
   )
 }
 
-/** FT's REAL dock over the cockpit's Tx machine, the six rows behind one key as on the Guided board. */
+/** FT's REAL dock over the cockpit's Tx machine, the six rows behind one key as on the Guided board, with the strip's
+ *  Hold Tx, S&P and free text behind the same key (each press counted). */
 function GuidedDock({ r, qso }: { r: RadioStatus; qso: QsoStatus | null }) {
   const snap = { mycall: 'KD9TAW', mygrid: 'EN52', stations: [], qso, radio: r } as unknown as AppSnapshot
   const tx = useFtTxMachine({ snap, tier: 'FT8' as never, preferRrr: false, dxClearTick: 0, onOverrideTx: noop })
-  return <FtDock tx={tx} qso={qso} qsoMacros={[]} meters={<TxMetersCell radio={r} />} onLog={noop} rowsBehindKey />
+  const [free, setFree] = useState('')
+  const tucked = (
+    <FtTuckedControls qso={qso} radio={r} onSetMode={() => counts.sandp++} onSetHoldTxFreq={() => counts.hold++} onFreetext={() => counts.free++} free={free} onFree={setFree} />
+  )
+  return <FtDock tx={tx} qso={qso} qsoMacros={[]} meters={<TxMetersCell radio={r} onAirOnly />} onLog={noop} rowsBehindKey tucked={tucked} />
 }
 
 const actions: FtFrameActions = {
@@ -146,6 +154,9 @@ const actions: FtFrameActions = {
   onResend: () => counts.resend++,
   onClearContact: () => counts.clear++,
   onSelectStation: noop,
+  guided: true,
+  onAtuTune: () => counts.atu++,
+  onAtuBypass: noop,
 }
 
 function Probe() {

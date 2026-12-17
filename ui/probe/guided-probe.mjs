@@ -5,18 +5,26 @@
 // jsdom lays nothing out, so at the comfort floor (1366×768), at 1920×1080 and at a phone-sized window (400×860, off
 // the matrix: the main window's own minimum is larger, so it is reached by zoom on a scaled screen or a streamed
 // window), in both themes, this asserts:
-//   (a) THE CARD AND CALLING YOU HOLD THEIR HEIGHT through every state (STATES: no band, idle, calling CQ, each of the
-//       five steps, answering, the watchdog, the stall, TX off, one caller, three callers, everything at once), to
-//       0.5 px, and the Workable list's first row does not move: a list that moved under the pointer between two
-//       clicks would call another station;
+//   (a) CALLING YOU HOLDS ITS HEIGHT through every state (STATES: no band, idle, calling CQ, each of the five steps,
+//       answering, the watchdog, the stall, TX off, one caller, three callers, everything at once, on the air), to
+//       0.5 px; THE CARD HAS TWO: ONE LINE while not in a contact (under half the full card) and the full card during
+//       one, each the same in every state of its kind, and the Workable list's top moves only between the two (once
+//       when a contact starts and once when it ends, the operator's pick): a list that moved under the pointer
+//       between two clicks within a contact would call another station;
 //   (b) STOP TX IS WHOLE IN THE WINDOW AND TOPMOST in every state, at the top and at the end of the frame's scroll (its
 //       centre its own and 90 % of 45 points across it);
 //   (c) A CALL BUTTON TAKES THE CLICK: the first Workable row's Call, brought into view in its own list, is whole and
-//       topmost, and a real mouse click at its centre reaches the frame's onCall with that row's call, once.
+//       topmost, and a real mouse click at its centre reaches the frame's onCall with that row's call, once;
+//   (d) THE SLIMMER BOARD (the operator's picks): in every state the strip draws no RX line (state cell), no free text,
+//       no Hold Tx, S&P or ATU, and the radio line no band chip beside its band menu; the TX meters are drawn only on
+//       the air; behind the dock's Tx messages key Hold Tx, S&P and the free text box are whole and topmost and a real
+//       click reaches Hold Tx's and S&P's handlers; in ⋯ Radio's drawer ATU is whole and topmost and a click reaches it.
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the card's height let go (`height: auto`) must make it change height between states (a);
 //   · the Call button made to let the pointer through must fail (c);
-//   · the strip pushed off the window's top (`margin-top: -400px`) must fail (b).
+//   · the strip pushed off the window's top (`margin-top: -400px`) must fail (b);
+//   · the idle card given the full card's height must fail (a);
+//   · a state cell put back in the strip must fail (d).
 // Screenshots of each size and theme in the idle, contact and calling states go to GUIDED_SHOTS (a folder; default
 // none).
 //
@@ -33,7 +41,9 @@ const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const PHONE = offMatrix(400, 860)
 const SIZES = [FLOOR, FHD, PHONE]
-const STATES = ['empty', 'idle', 'cq', 'step1', 'step2', 'step3', 'step4', 'step5', 'answering', 'confirming', 'watchdog', 'stalled', 'txoff', 'calling1', 'calling3', 'everything']
+const STATES = ['empty', 'idle', 'cq', 'step1', 'step2', 'step3', 'step4', 'step5', 'answering', 'confirming', 'watchdog', 'stalled', 'txoff', 'calling1', 'calling3', 'everything', 'onair']
+/** The states drawn on the air (src/probe/guided.tsx `ON_AIR`): the only ones with the TX meters. */
+const ON_AIR = new Set(['onair'])
 const SHOTS = process.env.GUIDED_SHOTS || ''
 
 /** In the page, once: `whole(el)`: '' when el is wholly in the window and topmost, else why not. */
@@ -77,8 +87,40 @@ const MEASURE = `(() => {
   frame.scrollTop = max
   const endOk = window.__reach.whole(stop)
   frame.scrollTop = saved
-  return { card: r1(cardBox.height), callers: r1(callersBox.height), rowsTop, topOk, endOk, state: card.dataset.state, step: card.dataset.step ?? '', vp: document.documentElement.getAttribute('data-viewport'), max: Math.round(max) }
+  // The slimmer board (d): what the strip and the radio line draw.
+  const strip = document.querySelector('.cockpit-ftstrip')
+  const names = [...strip.querySelectorAll('button')].map((b) => (b.getAttribute('aria-label') || b.textContent || '').trim())
+  const slim = {
+    state: !!strip.querySelector('[data-cell="state"]'),
+    free: !!strip.querySelector('[data-cell="free"], input[type="text"]'),
+    moved: names.filter((n) => /^(hold tx|s&p|atu( on)?)$/i.test(n)),
+    bandTag: !!document.querySelector('.radio-line .freq-band-tag'),
+    meters: !!document.querySelector('.txmeters-open'),
+    lines: strip.querySelectorAll(':scope > .ftstrip-line').length,
+    stripH: r1(strip.getBoundingClientRect().height),
+  }
+  return { card: r1(cardBox.height), callers: r1(callersBox.height), rowsTop, topOk, endOk, state: card.dataset.state, step: card.dataset.step ?? '', vp: document.documentElement.getAttribute('data-viewport'), max: Math.round(max), slim }
 })()`
+
+/** In the page: open a toggle (the dock's Tx messages key, or ⋯ Radio), then each named control: whole and topmost, and
+ *  where it is to be clicked, its centre. */
+const OPEN_AND_READ = (toggle, controls) => `(async () => {
+  const key = document.querySelector(${JSON.stringify(toggle)})
+  if (!key) return { why: 'no ' + ${JSON.stringify(toggle)} }
+  key.click()
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const out = {}
+  for (const [name, sel] of ${JSON.stringify(controls)}) {
+    const el = document.querySelector(sel)
+    if (!el) { out[name] = { why: 'not drawn' }; continue }
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const q = el.getBoundingClientRect()
+    out[name] = { why: window.__reach.whole(el), x: q.left + q.width / 2, y: q.top + q.height / 2 }
+  }
+  return out
+})()`
+const TUCKED = [['Hold Tx', '.ftdock-tucked .op-btn.hold'], ['S&P', '.ftdock-tucked .cq-role'], ['free text', '.ftdock-tucked .cq-free > input'], ['Send', '.ftdock-tucked .cq-free > button']]
+const RADIO_ATU = [['ATU', '.rl-drawer .op-btn.atu']]
 
 /** In the page: the first Call button, brought into view in its own list, and whether it is whole and topmost. */
 const CALL_AT = `(() => {
@@ -96,7 +138,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function openPage(size, theme, css) {
+async function openPage(size, theme, css, js) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -114,6 +156,7 @@ async function openPage(size, theme, css) {
   }
   await evaluate(HELPERS)
   if (css) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+  if (js) await evaluate(js)
   await sleep(200)
   const shot = async (file) => {
     const { data } = await call('Page.captureScreenshot', { format: 'png' })
@@ -142,9 +185,9 @@ async function setState(p, name) {
 }
 
 /** One size and theme: every state measured, then the Call click. */
-async function run(size, theme, css = null, shots = false) {
+async function run(size, theme, css = null, shots = false, js = null) {
   const at = `${size.name} ${theme}`
-  const p = await openPage(size, theme, css)
+  const p = await openPage(size, theme, css, js)
   try {
     if (!p.drawn) return { at, error: 'the page never drew' }
     const seen = []
@@ -154,13 +197,27 @@ async function run(size, theme, css = null, shots = false) {
       seen.push([s, m])
       if (shots && SHOTS && ['idle', 'step3', 'calling1', 'empty', 'txoff'].includes(s)) {
         const tag = { idle: 'idle', step3: 'contact', calling1: 'calling', empty: 'empty', txoff: 'alarm' }[s]
-        if (theme === 'dark' || ['idle', 'contact', 'calling'].includes(tag)) await p.shot(join(SHOTS, `ft-guided-built-${size.name.replace(/[^0-9×a-z-]/g, '')}-${theme}-${tag}.png`))
+        if (theme === 'dark' || ['idle', 'contact', 'calling'].includes(tag)) await p.shot(join(SHOTS, `ft-guided-slim-${size.name.replace(/[^0-9×a-z-]/g, '')}-${theme}-${tag}.png`))
       }
     }
-    // The heights and the list's place against the idle state's (a).
+    // The heights and the list's place (a): Calling you against the idle state's; the card and the list against the
+    // first state of their kind (not in a contact: idle; in one: step 3), and the idle card one line.
     const base = seen.find(([s]) => s === 'idle')[1]
-    const heightBad = seen.filter(([, m]) => Math.abs(m.card - base.card) > 0.5 || Math.abs(m.callers - base.callers) > 0.5).map(([s, m]) => `${s}: card ${m.card} / callers ${m.callers} vs ${base.card} / ${base.callers}`)
-    const listBad = seen.filter(([, m]) => m.rowsTop != null && base.rowsTop != null && Math.abs(m.rowsTop - base.rowsTop) > 0.5).map(([s, m]) => `${s}: Workable starts at ${m.rowsTop} vs ${base.rowsTop}`)
+    const inContact = seen.find(([s]) => s === 'step3')[1]
+    const kindOf = (m) => (m.state === 'contact' ? inContact : base)
+    const heightBad = seen
+      .filter(([, m]) => Math.abs(m.card - kindOf(m).card) > 0.5 || Math.abs(m.callers - base.callers) > 0.5)
+      .map(([s, m]) => `${s}: card ${m.card} / callers ${m.callers} vs ${kindOf(m).card} / ${base.callers}`)
+    if (!(base.card < inContact.card / 2)) heightBad.push(`the idle card is not one line: ${base.card} px against the contact card's ${inContact.card}`)
+    const listBad = seen.filter(([, m]) => m.rowsTop != null && kindOf(m).rowsTop != null && Math.abs(m.rowsTop - kindOf(m).rowsTop) > 0.5).map(([s, m]) => `${s}: Workable starts at ${m.rowsTop} vs ${kindOf(m).rowsTop}`)
+    // (d) the slimmer board, in every state.
+    const slimBad = seen.flatMap(([s, m]) => [
+      ...(m.slim.state ? [`${s}: the strip draws its RX line`] : []),
+      ...(m.slim.free ? [`${s}: the strip draws the free text`] : []),
+      ...(m.slim.moved.length ? [`${s}: the strip draws ${m.slim.moved.join(', ')}`] : []),
+      ...(m.slim.bandTag ? [`${s}: two band pickers`] : []),
+      ...(m.slim.meters !== ON_AIR.has(s) ? [`${s}: the TX meters ${m.slim.meters ? 'drawn off the air' : 'not drawn on the air'}`] : []),
+    ])
     const stopBad = seen.filter(([, m]) => m.topOk || m.endOk).map(([s, m]) => `${s}: ${m.topOk ? 'top ' + m.topOk : ''}${m.endOk ? ' end ' + m.endOk : ''}`)
     // (c) Call, at the idle state.
     await setState(p, 'idle')
@@ -174,7 +231,47 @@ async function run(size, theme, css = null, shots = false) {
       if (after.n !== before + 1) callBad = `a click at Call's centre reached onCall ${after.n - before} times`
       else if (after.last?.[0] !== c.call) callBad = `a click on ${c.call}'s Call called ${after.last?.[0]}`
     }
-    return { at, vp: base.vp, card: base.card, callers: base.callers, call: c.w ? `${c.w}×${c.h}` : '', heightBad, listBad, stopBad, callBad }
+    // (d) Behind the dock's key, and in ⋯ Radio: each whole and topmost, and a real click reaches its handler.
+    const reach = async (toggle, controls, clicks) => {
+      const bad = []
+      const got = await p.evaluate(OPEN_AND_READ(toggle, controls))
+      if (got.why) return [got.why]
+      for (const [name] of controls) if (got[name].why) bad.push(`${name}: ${got[name].why}`)
+      for (const [name, counter] of clicks) {
+        if (got[name].why) continue
+        const n0 = await p.evaluate(`window.__guided.counts.${counter}`)
+        await p.click(got[name].x, got[name].y)
+        await sleep(120)
+        const n1 = await p.evaluate(`window.__guided.counts.${counter}`)
+        if (n1 !== n0 + 1) bad.push(`a click at ${name}'s centre reached its handler ${n1 - n0} times`)
+      }
+      await p.evaluate(`(document.querySelector(${JSON.stringify(toggle)}).click(), 1)`)
+      await sleep(120)
+      return bad
+    }
+    if (shots && SHOTS && theme === 'dark') {
+      const tag = size.name.replace(/[^0-9×a-z-]/g, '')
+      for (const [state, what] of [['idle', 'idle'], ['step3', 'contact']]) {
+        await setState(p, state)
+        await p.evaluate(`(document.querySelector('.ftdock-txbtn').click(), 1)`)
+        await sleep(250)
+        await p.shot(join(SHOTS, `ft-guided-slim-${tag}-${theme}-${what}-txmessages.png`))
+        await p.evaluate(`(document.querySelector('.ftdock-txbtn').click(), 1)`)
+      }
+      await setState(p, 'onair')
+      await p.shot(join(SHOTS, `ft-guided-slim-${tag}-${theme}-onair.png`))
+      await setState(p, 'idle')
+      await p.evaluate(`(document.querySelector('.rl-radio-btn').click(), 1)`)
+      await sleep(250)
+      await p.shot(join(SHOTS, `ft-guided-slim-${tag}-${theme}-idle-radio.png`))
+      await p.evaluate(`(document.querySelector('.rl-radio-btn').click(), 1)`)
+      await sleep(150)
+    }
+    await setState(p, 'idle')
+    const tuckBad = (await reach('.ftdock-txbtn', TUCKED, [['Hold Tx', 'hold'], ['S&P', 'sandp']])).map((w) => `Tx messages: ${w}`)
+    const atuBad = (await reach('.rl-radio-btn', RADIO_ATU, [['ATU', 'atu']])).map((w) => `⋯ Radio: ${w}`)
+    slimBad.push(...tuckBad, ...atuBad)
+    return { at, vp: base.vp, card: base.card, contactCard: inContact.card, callers: base.callers, call: c.w ? `${c.w}×${c.h}` : '', strip: `${base.slim.lines} line(s), ${base.slim.stripH} px`, heightBad, listBad, stopBad, callBad, slimBad }
   } finally {
     await p.close()
   }
@@ -188,8 +285,8 @@ const report = (r) => {
     return 'never'
   }
   checks++
-  const bad = [...r.heightBad, ...r.listBad, ...r.stopBad, ...(r.callBad ? [r.callBad] : [])]
-  console.log(`${bad.length ? 'RED ' : 'ok  '} ${r.at} [${r.vp}] card ${r.card} px, Calling you ${r.callers} px, Call ${r.call}${bad.length ? '\n      ' + bad.join('\n      ') : ''}`)
+  const bad = [...r.heightBad, ...r.listBad, ...r.stopBad, ...(r.callBad ? [r.callBad] : []), ...r.slimBad]
+  console.log(`${bad.length ? 'RED ' : 'ok  '} ${r.at} [${r.vp}] card ${r.card} px idle / ${r.contactCard} px in a contact, Calling you ${r.callers} px, Call ${r.call}, strip ${r.strip}${bad.length ? '\n      ' + bad.join('\n      ') : ''}`)
   if (bad.length) reds.push(r.at)
   return bad.length ? 'red' : 'ok'
 }
@@ -204,9 +301,16 @@ try {
     ['the card let go', '.gd-contact, .gd-callers { height: auto !important }', (r) => r.heightBad.length > 0 || r.listBad.length > 0],
     ['Call lets the pointer through', '.gd-call-btn { pointer-events: none !important }', (r) => !!r.callBad],
     ['the strip pushed off the top', '.cockpit-ftstrip { margin-top: -400px !important }', (r) => r.stopBad.length > 0],
+    ['the idle card given the full height', '.gd-contact-idle { height: 8.6em !important }', (r) => r.heightBad.length > 0],
+    [
+      'a state cell put back in the strip',
+      null,
+      (r) => r.slimBad.some((w) => /RX line/.test(w)),
+      `(() => { const d = document.createElement('div'); d.setAttribute('data-cell', 'state'); document.querySelector('.cockpit-ftstrip').appendChild(d); return 1 })()`,
+    ],
   ]
-  for (const [name, css, caught] of controls) {
-    const r = await run(FLOOR, 'dark', css)
+  for (const [name, css, caught, js] of controls) {
+    const r = await run(FLOOR, 'dark', css, false, js ?? null)
     const ok = !r.error && caught(r)
     console.log(`control ${ok ? 'caught' : 'NOT CAUGHT'}: ${name}`)
     if (!ok) reds.push(`control: ${name}`)

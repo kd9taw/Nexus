@@ -2508,6 +2508,12 @@
 .gd-callers-narrow {
   height: 3.4em;
 }
+/* NOT IN A CONTACT the card is ONE LINE (the operator's pick, 2026-12-16): idle or calling CQ, at every width class.
+   After both card heights, so it wins by order alone; one fixed height in em too, so a CQ, a heard count or a caller
+   never moves it. The full height above is the card during a contact, the same through all five steps. */
+.gd-contact-idle {
+  height: 2.6em;
+}
 .gd-row {
   flex: 0 0 auto;
   height: max(var(--roster-row-h), calc(var(--touch) + 4px));

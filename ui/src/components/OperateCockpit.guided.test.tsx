@@ -166,11 +166,11 @@ describe('the Guided board in the FT screen’s layout picker', () => {
 })
 
 describe('the dock on the Guided board: Tx1 to Tx6 behind one key', () => {
-  it('folded by default: the key, no row; the key opens the same six rows; every other transmit control once, as ever', async () => {
+  it('folded by default: the key, no row and no Hold Tx; the key opens the same six rows and Hold Tx (OperateCockpit.guidedSlim); Stop TX and Tune once, as ever', async () => {
     showBoard('ft', FT_GUIDED_BOARD.id)
     await ft()
     const key = screen.getByRole('button', { name: new RegExp(`^${t('guided.dock.tx.label').replace(/[▴]/g, '.')}`) })
-    expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [0, 0, 0, 0, 0, 0], generate: 0 })
+    expect(census()).toEqual({ stop: 1, tune: 1, hold: 0, rows: [0, 0, 0, 0, 0, 0], generate: 0 })
     await act(async () => void fireEvent.click(key))
     expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
   })

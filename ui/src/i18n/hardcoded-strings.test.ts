@@ -1213,6 +1213,10 @@ const PARTIAL = [
   'components/SetupHealth.tsx',
   'components/AprsCockpit.tsx',
   'components/OperateQsoStrip.tsx',
+  // FtAtuButton.tsx (2026-12-16) — the strip's ATU button and its faces, moved out of OperateQsoStrip.tsx unchanged so
+  // FT's radio line can draw it on the Guided board without importing the strip. Here for the strip's one deferral: ATU
+  // keys the rig's tuning carrier, and its label and tooltips move with the transmit-path batch.
+  'components/FtAtuButton.tsx',
   'components/RttyCockpit.tsx',
   'components/PskCockpit.tsx',
   'components/Js8Cockpit.tsx',

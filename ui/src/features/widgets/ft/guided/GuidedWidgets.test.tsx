@@ -241,11 +241,28 @@ describe('the contact card', () => {
     expect(r.container.textContent).toContain(t('guided.contact.cq'))
   })
 
-  it('every state draws in the same box (the class whose fixed height cockpit-panes.css holds)', async () => {
-    const states = [null, qso('CallingCq', { dxcall: null }), qso('AwaitReport'), qso('AwaitRr73', { txCount: 1 }), qso('Done'), qso('AwaitReport', { watchdogStopped: true })]
+  it('every step of a contact draws in the same box (the class whose fixed height cockpit-panes.css holds)', async () => {
+    const states = [qso('AwaitReport'), qso('AwaitRr73', { txCount: 1 }), qso('Done'), qso('AwaitReport', { watchdogStopped: true })]
     for (const q of states) {
       const r = await draw('guidedContact', { onCall: vi.fn() }, slices([st('DL1XYZ')], { qso: q }))
       expect(r.container.querySelector('.board-pane > .gd-contact, .gd-contact')!.className).toBe('gd-contact')
+      r.unmount()
+    }
+  })
+
+  it('not in a contact (idle, or calling CQ) the card is ONE LINE: its own fixed-height class, the kicker, the sentence, the figures and ✕ on one row, no body', async () => {
+    for (const q of [null, qso('CallingCq', { dxcall: null, cqRunning: true })]) {
+      const r = await draw('guidedContact', { onCall: vi.fn(), paneClose: () => ({ onRemove: () => {} }) }, slices([st('DL1XYZ')], { qso: q }))
+      const card = r.container.querySelector<HTMLElement>('.gd-contact')!
+      expect(card.className, String(q?.state)).toBe('gd-contact gd-contact-idle')
+      // One row: the card's only child is the line, and the line holds every part of it.
+      expect([...card.children].map((c) => c.className)).toEqual(['gd-contact-line'])
+      const line = card.firstElementChild!
+      expect(line.querySelector('.gd-kicker')).not.toBeNull()
+      expect(line.querySelector('.gd-sentence')).not.toBeNull()
+      expect(line.querySelector('.gd-figures')).not.toBeNull()
+      expect(line.querySelector('button'), 'the card’s ✕').not.toBeNull()
+      expect(card.querySelector('.gd-contact-body, .gd-contact-head')).toBeNull()
       r.unmount()
     }
   })

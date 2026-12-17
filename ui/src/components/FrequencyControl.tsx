@@ -32,6 +32,9 @@ interface Props {
   /** FT's radio line alone: its band menu drops straight below the button and may be drawn over Stop TX while it is
    *  open, by the operator's ruling (ui/MenuParts.tsx). Every other screen's band menu keeps clear of the stops. */
   overStops?: boolean
+  /** Draw the band chip beside the menu (default). Off on FT's Guided board, whose radio line shows one band picker:
+   *  the menu's own button already reads the band. */
+  showBandTag?: boolean
   onSet: (dialMhz: number, band: string, mode: string) => void
 }
 
@@ -78,6 +81,7 @@ export function FrequencyControl({
   showModeToggle = true,
   flush = false,
   overStops = false,
+  showBandTag = true,
   onSet,
 }: Props) {
   const active = useMemo(
@@ -193,9 +197,11 @@ export function FrequencyControl({
         </div>
       )}
 
-      <div className="freq-band-tag" title={active ? active.note : t('freq.band.title')}>
-        <span className={`band-chip${active ? ' active' : ''}`}>{band || bandLabelForMhz(dialMhz) || '—'}</span>
-      </div>
+      {showBandTag && (
+        <div className="freq-band-tag" title={active ? active.note : t('freq.band.title')}>
+          <span className={`band-chip${active ? ' active' : ''}`}>{band || bandLabelForMhz(dialMhz) || '—'}</span>
+        </div>
+      )}
 
       {showModeToggle && (
         <div className="freq-mode-toggle" role="group" aria-label={t('freq.mode.aria')}>

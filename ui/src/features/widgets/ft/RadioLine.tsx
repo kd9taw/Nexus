@@ -12,9 +12,14 @@
 //     and the rows are a function of the frame's width class (`data-rows`).
 //   · ONE HOME PER TOOL (toolHomes): the decode and station tools stand in the line, the waterfall's title
 //     bar, the shell's second row or the line's More ▾, never two of those at once.
-//   · NOTHING HERE KEYS OR STOPS A TRANSMISSION. The tier, the dial, the step, Split, the decode tools,
-//     Rec, Hound, the source and Spot move the rig or the screen at most; their handlers are App's,
-//     handed over by the FT frame (ftFrame), or the cockpit's own api calls, moved here unchanged.
+//   · NOTHING HERE STOPS A TRANSMISSION, AND ONE THING KEYS ONE. The tier, the dial, the step, Split, the decode
+//     tools, Rec, Hound, the source and Spot move the rig or the screen at most; their handlers are App's,
+//     handed over by the FT frame (ftFrame), or the cockpit's own api calls, moved here unchanged. The one that
+//     keys: on FT's Guided board only, ⋯ Radio's drawer holds ATU (the operator's pick, 2026-12-16), the strip's
+//     own button (components/OperateQsoStrip `FtAtuButton`) with the strip's handlers, which runs the rig's own
+//     tuner and its carrier exactly as it does in the strip. It stops nothing; Stop TX and Tune stay in the strip.
+//   · THE GUIDED BOARD SHOWS ONE BAND PICKER: the band menu without the band chip beside it (FrequencyControl
+//     `showBandTag`), which says the band the menu's button already says. Every other board: as it was.
 //   · Outside an FT frame (a test host) it draws with no handlers: every control is there and moves nothing.
 //   · WHAT A ROW CLIPS, THE KEYBOARD CANNOT REACH (useClippedInert): a row that cannot hold its groups cuts
 //     them at its right end (radioLine.css, contract 1), and a control whose CENTRE is past the cut (more
@@ -37,6 +42,7 @@ import { bandLabelForMhz } from '../../../band'
 import { redecode, setDecodeDepth, setMsk144Period, setRit, setXit, startQsoRecording, stopQsoRecording } from '../../../api'
 import { pushToast } from '../../../toast'
 import { CockpitDial } from '../../../components/CockpitHeader'
+import { FtAtuButton } from '../../../components/FtAtuButton'
 import { FrequencyControl } from '../../../components/FrequencyControl'
 import { RIT, TuningStrip, XIT, fmtOffset } from '../../../components/TuningStrip'
 import { showWhenDriving } from '../../drivingRefusal'
@@ -631,6 +637,7 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
         variant="compact"
         showReadout={false}
         showModeToggle={false}
+        showBandTag={!frame.guided}
         onSet={(mhz, b, mode) => frame.onSetFrequency?.(mhz, b, mode)}
       />
     </div>
@@ -684,6 +691,11 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
         {sheets.open === 'radio' && (
           <CanvasDrawer id={drawerId} label={t('simple.radio.aria')} className="rl-drawer">
             <FtTierGroup part="rest" tier={wf.tier} periodSecs={decodes?.periodSecs ?? 15} onTierChange={frame.onTierChange} onSnap={frame.onSnap} />
+            {frame.guided && (
+              <div className="rl-atu op-controls cq-txctl">
+                <FtAtuButton radio={radio} noTx={isRxOnly(wf.tier)} onAtuTune={frame.onAtuTune} onAtuBypass={frame.onAtuBypass} />
+              </div>
+            )}
             {step}
             {split}
             {homes.decode === 'drawer' && <DecodeTools />}

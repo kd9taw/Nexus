@@ -36,6 +36,9 @@
 //     frame folds the dock (below md, or a short window), the same key opens the keys and the rows in place, in the
 //     folded flow (a folded dock is no box a sheet could stand on). The same elements, the same handlers: nothing is
 //     lost, each row is one press away. The one exception to "never a board" in features/boards/simpleForm.
+//     Behind the same key, before the keys, the strip's Hold Tx, S&P and free text with Send (`tucked`, the operator's
+//     pick, 2026-12-16): the strip's own elements and handlers (OperateQsoStrip `FtTuckedControls`), drawn there on
+//     this board only.
 import { useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import { openQrzPage } from '../api'
@@ -114,9 +117,12 @@ interface Props {
   lookup?: ReactNode
   /** The Guided board: the six rows behind one key at every width (see the header). */
   rowsBehindKey?: boolean
+  /** The Guided board: Hold Tx, S&P and the free text box with Send (components/OperateQsoStrip `FtTuckedControls`),
+   *  drawn behind the same key, before the keys and the rows. Drawn only with `rowsBehindKey`. */
+  tucked?: ReactNode
 }
 
-export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false, onLog, logWaiting = 0, onOpenLogForm, lookup, rowsBehindKey = false }: Props) {
+export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false, onLog, logWaiting = 0, onOpenLogForm, lookup, rowsBehindKey = false, tucked }: Props) {
   const { tier, fold } = useFrameInfo()
   // THE SIMPLE LAYOUT'S FORM (see the header): by the layout and the frame's width class alone.
   const simple = useSimpleForm()
@@ -326,6 +332,7 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
           {logEl}
           {sheetOpen && (
             <AnchoredSheet sheet="tx" id={sheetId} edge="bottom" label={t('simple.dock.tx.aria')} className="ftdock-sheet">
+              {rowsBehindKey && tucked}
               {keysEl}
               {rowsEl}
             </AnchoredSheet>
@@ -336,6 +343,7 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
           <button type="button" className="ftdock-txbtn" aria-expanded={rowsOpen} onClick={() => setRowsOpen((o) => !o)} title={t('simple.dock.tx.title')}>
             {t('guided.dock.tx.label')}
           </button>
+          {rowsOpen && tucked}
           {rowsOpen && keysEl}
           {rowsOpen && rowsEl}
           {metersEl}

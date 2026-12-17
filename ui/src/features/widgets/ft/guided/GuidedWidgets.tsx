@@ -14,9 +14,11 @@
 //       End contact (card)    the dock's Clear (F4), `onClearContact`. It ends the contact; it is NOT a stop control
 //                             and is on no stop-line list. Stop TX, Tune and Esc are the frame's strip and keys.
 //     No new transmission, no retry limit, no automatic stop, no auto-call.
-//   · THE CARD AND THE CALLING-YOU SLOT NEVER CHANGE HEIGHT (cockpit-panes.css, the Guided sizes): a list that moved
-//     down when a contact started would put another station under the pointer between two clicks, and a click here
-//     transmits. Every state draws in the same fixed box; long sentences clamp, the full text in the tooltip.
+//   · THE CALLING-YOU SLOT NEVER CHANGES HEIGHT, AND THE CARD HAS TWO (cockpit-panes.css, the Guided sizes): one line
+//     while not in a contact (idle, or calling CQ), and the full card during a contact, one height through every step
+//     and notice (the operator's pick, 2026-12-16). So Workable, under the card, moves down ONCE when a contact starts
+//     and up once when it ends, and never within one; a list that moved mid-contact would put another station under
+//     the pointer between two clicks, and a click here transmits. Long sentences clamp, the full text in the tooltip.
 //   · ROWS HOLD STILL: a list takes a new order only when a period's decodes arrive and never while the pointer is
 //     over it or a row has focus; a double-click works the row its first click landed on (useFirstClick).
 //   · ANSWER IS OFFERED ONLY WHILE NOBODY HAS ANSWERED THE OPERATOR YET (contactSteps `answerOffered`); after that
@@ -395,20 +397,22 @@ export function GuidedContactWidget(_: CockpitWidgetProps) {
   if (card.kind !== 'contact') {
     const line = card.kind === 'cq' ? t('guided.contact.cq') : lists.heard === 0 ? t('guided.contact.idle.empty', { band }) : t('guided.contact.idle')
     const needed = lists.workable.filter((w) => w.needed).length + lists.watching.filter((w) => w.needed).length
+    const words = `${line}${card.kind === 'cq' && card.count > 0 ? ` ${t('guided.contact.sent', { count: card.count })}` : ''}`
+    // NOT IN A CONTACT (idle, or calling CQ): ONE LINE (the operator's pick, 2026-12-16), its own fixed height
+    // (cockpit-panes.css `.gd-contact-idle`); the full card only during a contact, one height through all its steps.
     return (
-      <div className={cls} data-state={card.kind}>
-        <div className="gd-contact-head">
+      <div className={`${cls} gd-contact-idle`} data-state={card.kind}>
+        <div className="gd-contact-line">
           <span className="gd-kicker">{t('guided.panel.contact')}</span>
+          <p className="gd-sentence" title={words}>
+            {words}
+          </p>
+          <div className="gd-figures">
+            <span className="gd-figure"><b>{lists.heard}</b> {t('guided.contact.figure.heard')}</span>
+            <span className="gd-figure"><b>{needed}</b> {t('guided.contact.figure.needed')}</span>
+            <span className="gd-figure"><b>{lists.heardYou}</b> {t('guided.contact.figure.heardYou')}</span>
+          </div>
           {close}
-        </div>
-        <p className="gd-sentence" title={line}>
-          {line}
-          {card.kind === 'cq' && card.count > 0 ? ` ${t('guided.contact.sent', { count: card.count })}` : ''}
-        </p>
-        <div className="gd-figures">
-          <span className="gd-figure"><b>{lists.heard}</b> {t('guided.contact.figure.heard')}</span>
-          <span className="gd-figure"><b>{needed}</b> {t('guided.contact.figure.needed')}</span>
-          <span className="gd-figure"><b>{lists.heardYou}</b> {t('guided.contact.figure.heardYou')}</span>
         </div>
       </div>
     )

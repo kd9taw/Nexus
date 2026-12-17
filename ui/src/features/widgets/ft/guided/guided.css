@@ -294,6 +294,31 @@
   font-size: 1.3em;
 }
 
+/* Not in a contact: the kicker, the sentence, the figures and ✕ on one line (`.gd-contact-idle`); the sentence takes
+   what is left and ends in an ellipsis, its whole text the tooltip. */
+.gd-contact-line {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.gd-contact-line .gd-kicker {
+  flex: none;
+  margin-right: 0;
+}
+.gd-contact-line .gd-sentence {
+  flex: 1 1 0;
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gd-contact-line .gd-figures {
+  flex: none;
+  white-space: nowrap;
+}
+
 /* ── CALLING YOU ── */
 .gd-callers {
   display: flex;
@@ -335,6 +360,10 @@
 .gd-contact-narrow .gd-contact-body {
   grid-template-columns: minmax(0, 1fr);
   row-gap: 4px;
+}
+/* A phone-sized card, not in a contact: the kicker and the sentence; the figures would leave the sentence no room. */
+.gd-contact-narrow .gd-contact-line .gd-figures {
+  display: none;
 }
 .gd-contact-narrow .gd-actions {
   flex-direction: row;

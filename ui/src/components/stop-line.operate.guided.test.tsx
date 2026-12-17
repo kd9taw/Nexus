@@ -50,6 +50,13 @@ const STOPS: Array<[string, RegExp]> = [
   ['Stop TX', /^stop tx$/i],
   ['Tune', /^tune$|^tuning…$/i],
 ]
+/** NOT stop controls on this screen (Operate's ruling: TX Off lets an over in flight finish), but the operator's picks
+ *  for the slimmed Guided board keep them in the strip whatever the board holds: the TX-enable latch and Call CQ. The
+ *  sweep reads them as it reads the stops, without making them part of the line. */
+const STRIP_KEEPS: Array<[string, RegExp]> = [
+  ['TX On/Off', /^tx (on|off)$/i],
+  ['Call CQ', new RegExp(`^${t('operate.strip.callCq.label')}$`, 'i')],
+]
 /** Every part of a board: a stop control inside any of them could go with a widget. */
 const BOARD_PARTS = '.board-head, .board-canvas, .board-cell, .board-widget, .board-pane'
 
@@ -129,9 +136,9 @@ async function mount(hide: readonly OperatePanelId[]) {
 }
 
 /** Each stop control by label: whether any is on screen and enabled, and where each stands. */
-function readStops(where: string): Map<string, boolean> {
+function readStops(where: string, list: Array<[string, RegExp]> = STOPS): Map<string, boolean> {
   const out = new Map<string, boolean>()
-  for (const [label, name] of STOPS) {
+  for (const [label, name] of list) {
     const found = screen.queryAllByRole('button', { name }) as HTMLButtonElement[]
     expect(found.length, `${where}: "${label}" is not on screen`).toBeGreaterThan(0)
     for (const b of found) expect(b.closest(BOARD_PARTS), `${where}: "${label}" stands inside a part of the board`).toBeNull()
@@ -156,6 +163,7 @@ describe('THE STOP LINE ON FT’S GUIDED BOARD', () => {
   it('every vocabulary id hidden singly and all at once: Stop TX and Tune still there, outside the board, no more disabled', async () => {
     await mount([])
     const base = readStops('the Guided board as it ships')
+    const baseKeeps = readStops('the Guided board as it ships', STRIP_KEEPS)
     cleanup()
     const runs: OperatePanelId[][] = [...OPERATE_PANEL_IDS.map((id) => [id]), [...OPERATE_PANEL_IDS]]
     for (const hide of runs) {
@@ -165,6 +173,8 @@ describe('THE STOP LINE ON FT’S GUIDED BOARD', () => {
       const where = hide.length > 1 ? 'every id hidden' : `"${hide[0]}" hidden`
       const now = readStops(where)
       for (const [label, enabled] of base) if (enabled) expect(now.get(label), `${where}: "${label}" became disabled`).toBe(true)
+      const keeps = readStops(where, STRIP_KEEPS)
+      for (const [label, enabled] of baseKeeps) if (enabled) expect(keeps.get(label), `${where}: "${label}" became disabled`).toBe(true)
       cleanup()
     }
   })

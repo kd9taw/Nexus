@@ -447,10 +447,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         (ui/probe/simplestop-probe.mjs; it builds nothing)
   --desktop guided      FT's Guided board (ui/probe/guided.html: the real frame, board, strip and dock over published
                         FT slices) at 1366×768, 1920×1080 and a phone-sized 400×860, dark and light, through
-                        sixteen states (no band, idle, CQ, the five steps, answering, watchdog, stall, TX off,
-                        callers): the contact card and Calling you hold their height and the Workable list does
-                        not move, Stop TX is whole and topmost at both ends of the scroll, and a real click on a
-                        Call button reaches onCall with its row's call once; three planted controls it must catch
+                        seventeen states (no band, idle, CQ, the five steps, answering, watchdog, stall, TX off,
+                        callers, on the air): Calling you holds its height, the contact card is one line out of a
+                        contact and one height within one, the Workable list moves only between the two, Stop TX
+                        is whole and topmost at both ends of the scroll, a real click on a Call button reaches
+                        onCall with its row's call once; the strip draws no RX line, free text, Hold Tx, S&P or
+                        ATU, one band picker, meters only on the air, and Hold Tx, S&P and the free text behind
+                        Tx messages and ATU in ⋯ Radio are whole and take a click; five planted controls it must catch
                         (ui/probe/guided-probe.mjs; it builds nothing; GUIDED_SHOTS=<dir> keeps screenshots)
   --desktop cardcell    an empty callsign card on a board of the operator's own in the real app, at 1366×768 and
                         1920×1080: on FT, with the card in a column of its own and no station, its column takes no

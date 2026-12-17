@@ -298,7 +298,7 @@ describe('the fence: styles.css never names a structural class', () => {
     'board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette', 'board-edit-handle', 'board-edit-ghost',
     // The Guided board's fixed card and Calling-you heights, its rows and its Call button (THE GUIDED BOARD below): a
     // styles.css height on the card would let a list move under the pointer between two clicks.
-    'gd-contact', 'gd-callers', 'gd-contact-narrow', 'gd-callers-narrow', 'gd-row', 'gd-row-narrow', 'gd-call-btn', 'gd-call-btn-narrow']) {
+    'gd-contact', 'gd-callers', 'gd-contact-narrow', 'gd-callers-narrow', 'gd-contact-idle', 'gd-row', 'gd-row-narrow', 'gd-call-btn', 'gd-call-btn-narrow']) {
     it(`styles.css declares no .${cls} rule`, () => {
       const hits = STYLES_RULES
         .map((r) => r.selector)
@@ -2360,8 +2360,21 @@ describe('THE GUIDED BOARD: the contact card and Calling you never change height
   })
 
   it('the widgets’ own sheet sizes neither box: no height, floor, ceiling or flex on the card, the slot or their states', () => {
-    const hits = GUIDED.filter((r) => /\.gd-(contact|callers)(-narrow)?(?![a-z-])/.test(r.selector.split(' ').pop()!) && sizeProps.some((p) => declares(r.body, p)))
+    const hits = GUIDED.filter((r) => /\.gd-(contact|callers)(-narrow|-idle)?(?![a-z-])/.test(r.selector.split(' ').pop()!) && sizeProps.some((p) => declares(r.body, p)))
     expect(hits.map((r) => r.selector)).toEqual([])
+  })
+
+  it('not in a contact the card is one line: a fixed height in em of its own, after both card heights so it wins by order at every width class, and well under the full card', () => {
+    const idle = classWinner('gd-contact-idle', blockDecl('height'))
+    expect(idle?.sheet, '.gd-contact-idle has no height in cockpit-panes.css').toBe('cockpit-panes.css')
+    expect(idle!.value).toMatch(/^\d+(\.\d+)?em$/)
+    expect(orderOf('.gd-contact-idle')).toBeGreaterThan(orderOf('.gd-contact'))
+    expect(orderOf('.gd-contact-idle')).toBeGreaterThan(orderOf('.gd-contact-narrow'))
+    // One line: at most three em (a line of the card's text and its padding), and less than half the full card.
+    const em = (v: string) => parseFloat(v)
+    expect(em(idle!.value)).toBeLessThanOrEqual(3)
+    expect(em(idle!.value)).toBeLessThan(em(classWinner('gd-contact', blockDecl('height'))!.value) / 2)
+    expect(classWinner('gd-contact-idle', blockDecl('min-height'))).toBeNull()
   })
 
   it('a phone-size Call button is a 44 px target and a row is two lines tall', () => {
