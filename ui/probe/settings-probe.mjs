@@ -32,6 +32,7 @@
 //
 // exit: 0 the promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
 import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { startApp, sleep } from './realapp.mjs'
 import { BELOW_FLOOR, FHD, FLOOR, MID, QHD, UWQHD } from './sizes.mjs'
 
@@ -246,7 +247,7 @@ try {
       }
       return out
     }
-    const IN_USE = { takePart: true, showScores: true, consented: true, figures: true }
+    const IN_USE = { takePart: true, showScores: true, consented: true, figures: true, sendHeard: true }
     const cases = [FLOOR, MID, FHD, QHD, UWQHD].flatMap((size) => [[size, 'en', null], [size, 'en', IN_USE]])
     for (const locale of ['de', 'ru']) for (const size of [FLOOR, FHD]) cases.push([size, locale, IN_USE])
     for (const [size, locale, osn] of cases) {
@@ -256,7 +257,17 @@ try {
       await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'app')}].click(); 1`)
       const m = await app.settle(p, CONSENT, 40, 300)
       if (!m) { never(`${where}: the Open Spotting Network section never drew`); await p.close(); continue }
-      if (m.switches.length !== (osn ? 3 : 2)) red(`${where}: ${m.switches.length} switches in the section`)
+      // Take part, Show scores and Share what my radio decodes; the notices' switch too while the figures are in use.
+      if (m.switches.length !== (osn ? 4 : 3)) red(`${where}: ${m.switches.length} switches in the section`)
+      // SETTINGS_SHOTS=<dir> keeps pictures of the section at the floor in English, in use, for the operator to read.
+      if (process.env.SETTINGS_SHOTS && size === FLOOR && locale === 'en' && osn) {
+        for (const [at, el] of [['top', '#settings-open-spotting-network'], ['switches', '#settings-open-spotting-network .osn-choice [role=switch]'], ['counts', '#settings-open-spotting-network .osn-heard-sent']]) {
+          await p.evaluate(`(() => { document.querySelector(${JSON.stringify(el)})?.scrollIntoView({ block: 'start' }); return 1 })()`)
+          await sleep(400)
+          const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
+          await writeFile(join(process.env.SETTINGS_SHOTS, `settings-osn-en-${size.w}x${size.h}-${at}.png`), Buffer.from(data, 'base64'))
+        }
+      }
       const bad = faults(m)
       if (bad.length) red(`${where}: ${bad.join('; ')}`)
       if (size === FHD && locale === 'en' && !osn) {
