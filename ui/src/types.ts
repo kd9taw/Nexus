@@ -2239,6 +2239,10 @@ export interface RadioStatus {
   atuSwitchOut?: boolean
   /** Rig RX passband / filter width in Hz over CAT; null/absent = unknown or the rig's default. */
   filterWidthHz?: number | null
+  /** The rig's IF shift in signed Hz: read back, or the one just asked for. null/absent = unknown. */
+  ifShiftHz?: number | null
+  /** The IF shift range and step this radio declared. null/absent = no shift on this radio: no control. */
+  ifShiftRange?: { minHz: number; maxHz: number; stepHz: number } | null
   /** RIT (receive incremental tuning) offset in Hz — last commanded (0 = off). */
   ritHz?: number
   /** XIT (transmit incremental tuning) offset in Hz — last commanded (0 = off). */

@@ -95,7 +95,7 @@ import { stationPictureBytes, useStationPicture } from '../features/shackFiles'
 import { ShackFilesSave } from './ShackFilesSave'
 import { pollSingleFlight } from '../singleFlight'
 import { t } from '../i18n'
-// The 15 transmittable modes, their rasters and their exact key-down seconds. A pure
+// The 17 transmittable modes, their rasters and their exact key-down seconds. A pure
 // module because Settings ▸ SSTV picks the DEFAULT mode from the same rows —
 // see its header for why that is not a second hand-written table.
 import { fskIdSeconds, MODE_BY_SLUG, SSTV_RX_MODES, SSTV_TX_MODES, TX_MODE_GROUPS } from '../sstvModes'

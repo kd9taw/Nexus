@@ -253,8 +253,12 @@ Keychain, or the Secret Service keyring on Linux and the Pi), never in a plainte
 config file.
 Journey/achievement progress never leaves your computer. Nexus has no analytics and no
 phone-home about how you use the program. The outbound traffic is the connectors you turn on,
-PSK Reporter spot uploads (on by default, and you can disable them), and the Open Spotting
-Network below if you take part.
+PSK Reporter spot uploads, and the Open Spotting Network below if you take part.
+
+PSK Reporter uploads are **on by default**, and what they send is public: the stations you
+hear, with your callsign and grid, go to PSK Reporter's public map, where anyone can see
+them. Turn them off in Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources
+(**PSK Reporter**).
 
 ### What is the Open Spotting Network, and what does it send?
 

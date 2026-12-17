@@ -5859,6 +5859,18 @@ pub struct Engine {
     /// Pending RX filter-width set (Hz) from the UI, with what it was asked for; the loop drains +
     /// applies it via set_mode.
     pending_passband: Option<(u32, PassbandContext)>,
+    /// The rig's IF SHIFT in signed Hz: the last reading, or the shift just asked for until the
+    /// radio's own answer replaces it. `None` = unknown.
+    rig_if_shift_hz: Option<i32>,
+    /// The rig's IF shift as it last REPORTED it, never one asked for: what the screen goes back
+    /// to when a shift is not taken. `None` = never read.
+    rig_if_shift_read: Option<i32>,
+    /// The IF shift range and step the radio declared (`\dump_caps`). `None` = this radio offers
+    /// no shift on this link: no control, and nothing is sent.
+    rig_if_shift_range: Option<crate::dto::IfShiftRange>,
+    /// Pending IF shift (Hz) from the UI, with what it was asked for, exactly like
+    /// [`Self::pending_passband`]: dropped when the radio, section or mode changes.
+    pending_if_shift: Option<(i32, PassbandContext)>,
     /// Pending native-scope control one-shots from the UI (native Icom CI-V only): span in Hz
     /// (± half-width), reference level in tenths of a dB, and center(false)/fixed(true) mode. The
     /// radio loop drains each and calls the CivDaemon while not keyed.
@@ -8816,6 +8828,10 @@ impl Engine {
             pending_atu_tune_stand_down: 0,
             rig_passband: None,
             pending_passband: None,
+            rig_if_shift_hz: None,
+            rig_if_shift_read: None,
+            rig_if_shift_range: None,
+            pending_if_shift: None,
             pending_scope_span: None,
             pending_yaesu_scope_mode: None,
             pending_scope_ref: None,
@@ -16595,6 +16611,10 @@ impl Engine {
     }
 
     /// Drop the RX passband width (→ display shows unknown) on a breaker trip.
+    ///
+    /// ⚠️ NOT THE IF SHIFT. This runs on every retune, and a shift waiting for the next poll must
+    /// go or stay by its own rule ([`Self::drop_stale_passband_request`]), not because the dial
+    /// moved. Its range follows the radio loop's capability read, which a new link asks again.
     pub fn clear_rig_passband(&mut self) {
         self.rig_passband = None;
     }
@@ -16636,6 +16656,18 @@ impl Engine {
                 ),
             );
         }
+        // ⛔ AND THE IF SHIFT, by the same rule and for the same reason.
+        if let Some((hz, asked)) = self.pending_if_shift.take_if(|(_, asked)| *asked != now) {
+            self.rig_if_shift_hz = None; // the shift asked for, not one the radio has
+            tempo_core::applog::info(
+                "cat",
+                &format!(
+                    "an IF shift of {hz} Hz asked for in {:?} ({}) was not sent: the radio or its \
+                     mode changed first",
+                    asked.section, asked.mode
+                ),
+            );
+        }
     }
 
     /// Drain a pending filter-width request for the radio loop.
@@ -16658,6 +16690,62 @@ impl Engine {
     /// owe the mode read the width's apply rides on.
     pub fn passband_request_pending(&self) -> bool {
         self.pending_passband.is_some()
+    }
+
+    /// The IF shift range and step this radio declared, adopted from the radio loop's capability
+    /// read. `None` (no shift on this radio, or not known yet) also drops a shift still waiting.
+    pub fn observe_rig_if_shift_range(&mut self, range: Option<crate::dto::IfShiftRange>) {
+        if range.is_none() {
+            self.rig_if_shift_hz = None;
+            self.rig_if_shift_read = None;
+            self.pending_if_shift = None;
+        }
+        self.rig_if_shift_range = range;
+    }
+
+    /// Adopt the radio's IF shift reading. Not while a shift waits to be sent: that reading is
+    /// from before it, and would put the old number back on the screen until the write lands.
+    pub fn observe_rig_if_shift(&mut self, hz: i32) {
+        self.rig_if_shift_read = Some(hz);
+        if self.pending_if_shift.is_none() {
+            self.rig_if_shift_hz = Some(hz);
+        }
+    }
+
+    /// Queue an IF shift (Hz) from the UI, held to the range the radio declared, and show it at
+    /// once (the next reading confirms it). False, and nothing queued, on a radio that declared
+    /// no shift.
+    pub fn request_if_shift(&mut self, hz: i32) -> bool {
+        let Some(range) = self.rig_if_shift_range else {
+            return false;
+        };
+        self.remote_actuation.revoke();
+        let hz = hz.clamp(range.min_hz, range.max_hz);
+        self.pending_if_shift = Some((hz, self.passband_context()));
+        self.rig_if_shift_hz = Some(hz);
+        true
+    }
+
+    /// The radio loop did not send the shift it drained, or the radio did not take it: the number
+    /// asked for leaves the screen, and the radio's last reading stands in its place (unknown on
+    /// a radio that never answered one — it may never answer, so nothing would correct the asked
+    /// number). Not over a newer shift asked for meanwhile.
+    pub fn if_shift_not_taken(&mut self) {
+        if self.pending_if_shift.is_none() {
+            self.rig_if_shift_hz = self.rig_if_shift_read;
+        }
+    }
+
+    /// Drain a pending IF shift for the radio loop, with what it was asked for. One whose radio,
+    /// section or mode changed is dropped first.
+    pub fn take_if_shift_request(&mut self) -> Option<(i32, PassbandContext)> {
+        self.drop_stale_passband_request();
+        self.pending_if_shift.take()
+    }
+
+    /// Is an IF shift waiting for the radio loop? The loop owes the mode read its write rides on.
+    pub fn if_shift_request_pending(&self) -> bool {
+        self.pending_if_shift.is_some()
     }
 
     /// Queue a native-scope SPAN change (Hz, ± half-width) from the UI. Native Icom CI-V only;
@@ -35982,6 +36070,8 @@ contact yourself."
         s.radio.atu_start_tune_unsupported = !self.rig_atu_start_tune;
         s.radio.atu_switch_out = self.atu_switch_out_supported();
         s.radio.filter_width_hz = self.rig_passband;
+        s.radio.if_shift_hz = self.rig_if_shift_hz;
+        s.radio.if_shift_range = self.rig_if_shift_range;
         s.radio.rit_hz = self.rit_hz;
         s.radio.xit_hz = self.xit_hz_effective();
         s.radio.xit_unsupported = !self.xit_supported();

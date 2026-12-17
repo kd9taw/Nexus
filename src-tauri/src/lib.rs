@@ -35304,6 +35304,15 @@ fn set_filter_width(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsh
     Ok(eng.snapshot())
 }
 
+/// Set the rig's IF shift in signed Hz, held to the range the radio declared; the radio loop
+/// applies it at its next mode read. On a radio that declared no shift nothing is queued.
+#[tauri::command(async)]
+fn set_if_shift(state: State<'_, SharedEngine>, hz: i32) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_if_shift(hz);
+    Ok(eng.snapshot())
+}
+
 /// Set the FT-710 scope POSITION — CENTER, CURSOR or FIX.
 ///
 /// The caller sends the position by name; the display family (3DSS / W-F EXPAND / W-F NORMAL) is
@@ -58768,12 +58777,12 @@ fn rebuild_after_setting_webview_data_aside(
         match build_app(deps) {
             Ok(app) => {
                 tempo_core::applog::info("webview", "second build attempt succeeded");
-                return Some(app);
+                Some(app)
             }
             Err(second) => {
                 tempo_core::applog::error("webview", &format!("second build failed: {second}"));
                 show_startup_failure(&format!("{second}"));
-                return None;
+                None
             }
         }
     }
@@ -61918,6 +61927,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_rig_func,
         set_sideband_override,
         set_filter_width,
+        set_if_shift,
         set_scope_span,
         set_yaesu_scope_mode,
         set_scope_ref,
@@ -72341,10 +72351,23 @@ mod tests {
         }
 
         /// A rotctld that answers each command line with `answer(line)`.
-        fn serve(mut answer: impl FnMut(&str) -> String + Send + 'static) -> FakeRotctld {
+        fn serve(answer: impl FnMut(&str) -> String + Send + 'static) -> FakeRotctld {
             let listener =
                 std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port for rotctld");
+            FakeRotctld::serve_on(listener, answer)
+        }
+
+        /// [`FakeRotctld::serve`] on a listener the test bound itself.
+        fn serve_on(
+            listener: std::net::TcpListener,
+            mut answer: impl FnMut(&str) -> String + Send + 'static,
+        ) -> FakeRotctld {
             let addr = listener.local_addr().expect("bound address").to_string();
+            // A new server: nothing an earlier test's server said on this port number is its.
+            // `declared_limits` remembers per address, process-wide, so without this a fake
+            // that answered `RPRT 0` to `\dump_state` leaves a later one on the same port
+            // taken for a rotator that declares nothing, unasked, for five minutes.
+            tempo_audio::rotator::forget_controller(&addr);
             let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let (log, halt) = (seen.clone(), stop.clone());
@@ -72418,6 +72441,39 @@ mod tests {
                 _ => "RPRT 0\n".into(),
             }
         })
+    }
+
+    /// The port number one test's fake answered on comes round again for another's. A fake that
+    /// answers `RPRT 0` to everything leaves "declares nothing" remembered for its address, and
+    /// the mount after it on that port must still be asked what it declares, or a test of it
+    /// reads assumed ranges instead of its own.
+    #[test]
+    fn a_fake_rotctld_inherits_nothing_an_earlier_one_on_its_port_said() {
+        let port = tempo_app::test_ports::launch_port();
+        let l = std::net::TcpListener::bind(("127.0.0.1", port)).expect("a loopback port");
+        let earlier = FakeRotctld::serve_on(l, |_| "RPRT 0\n".into());
+        let addr = earlier.addr.clone();
+        assert_eq!(
+            tempo_audio::rotator::declared_limits(&addr).expect("an answer"),
+            None,
+            "`RPRT 0` declares nothing"
+        );
+        drop(earlier);
+        let l = std::net::TcpListener::bind(("127.0.0.1", port)).expect("the same port again");
+        let mount = FakeRotctld::serve_on(l, |cmd| {
+            if cmd == "\\dump_state" {
+                "1\n603\nmin_az=0.000000\nmax_az=360.000000\nmin_el=0.000000\n\
+                 max_el=90.000000\nsouth_zero=0\nrot_type=AzEl\ndone\n"
+                    .into()
+            } else {
+                "RPRT 0\n".into()
+            }
+        });
+        let said = tempo_audio::rotator::declared_limits(&mount.addr)
+            .expect("an answer")
+            .expect("the new server is asked, and declares");
+        assert_eq!(said.model, 603);
+        assert_eq!(mount.commands(), vec!["\\dump_state"]);
     }
 
     /// The elevation of every `P` line a fake rotctld was sent.

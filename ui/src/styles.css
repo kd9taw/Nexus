@@ -24541,11 +24541,20 @@ button.cq-skiptx1.on {
   color: var(--text);
   font-weight: 700;
 }
-/* #346 — the anchor a row's menu opens from: no box of its own, so it moves nothing in the row. */
+/* #346 — the anchor a row's menu opens from: out of the flow, so it moves nothing in the row. Its button is one px,
+   not zero, because the fit that keeps every menu clear of the stop controls (ui/menuClear.ts) measures the button
+   and leaves a menu whose button has no width where Radix put it, which over a row just above Stop TX is over Stop TX.
+   It takes no press: a click on that pixel lands on what is under it. */
 .call-row-menu-anchor {
   position: absolute;
-  width: 0;
-  height: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.call-row-menu-anchor > span {
+  display: block;
+  width: 1px;
+  height: 1px;
 }
 /* A station calling CQ is the one to work — say so quietly rather than with a chip;
    --text is defined in both themes. */

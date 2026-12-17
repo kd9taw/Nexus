@@ -158,12 +158,11 @@ mod crashlog {
         let mut path = [0u16; 260];
         let n = GetModuleFileNameW(module, path.as_mut_ptr(), 260) as usize;
         // Basename only: everything after the last backslash.
-        let mut start = 0;
-        for i in 0..n {
-            if path[i] == b'\\' as u16 {
-                start = i + 1;
-            }
-        }
+        let start = path
+            .iter()
+            .take(n)
+            .rposition(|&c| c == b'\\' as u16)
+            .map_or(0, |i| i + 1);
         for &wide in path.iter().take(n).skip(start) {
             // Module file names are ASCII in practice; the low byte is the char.
             put(&[(wide & 0xFF) as u8]);
@@ -214,12 +213,11 @@ mod crashlog {
         let mut path = [0u16; 260];
         let n = GetModuleFileNameW(ptr::null_mut(), path.as_mut_ptr(), 260) as usize;
         if n > 0 {
-            let mut cut = 0;
-            for i in 0..n {
-                if path[i] == b'\\' as u16 {
-                    cut = i + 1;
-                }
-            }
+            let cut = path
+                .iter()
+                .take(n)
+                .rposition(|&c| c == b'\\' as u16)
+                .map_or(0, |i| i + 1);
             if try_write(&mut path, cut) {
                 return;
             }

@@ -168,6 +168,7 @@ export const EN = {
   "remote.billing.chargedNow": "Your trial has less than 48 hours left, so subscribing now takes the first payment at once and the plan starts now.",
   "remote.billing.manage": "Manage subscription",
   "remote.billing.manageHint": "Change plan, change the card, read invoices or cancel, on the payment provider's page.",
+  "remote.billing.disabledManage": "Service access for this account is switched off, but its subscription is still in place: you can still manage or cancel it here.",
   "remote.billing.alreadySubscribed": "This account already has a subscription. Use Manage subscription to change it.",
   "remote.billing.noSubscription": "This account has no subscription to manage yet.",
   "remote.billing.notAvailable": "Subscriptions are not available yet.",
@@ -9776,6 +9777,10 @@ export const EN = {
     'Not a Maidenhead locator — 4 or 6 characters, like {{short}} or {{long}}.',
   'setup.station.grid.hint':
     'Maidenhead locator (qrz.com shows yours). Give all 6 — 4 characters pins you to the middle of a ~100-mile square, and every distance and bearing is measured from there.',
+  // PSK Reporter spotting is on by default and public. The path is the screen's own labels
+  // (Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources), each as its catalogue has it.
+  'setup.station.pskReporter':
+    'Nexus reports the stations you hear to PSK Reporter’s public map, with your callsign and grid. You can turn this off in Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.',
 
   // Step 2 — rig & audio. `{{radio}}`, `{{port}}`, `{{ip}}`, `{{chip}}` and `{{device}}` are
   // names the OS or the radio reported; `{{error}}` and the probe's own `detail` line are raw
@@ -11116,7 +11121,9 @@ export const EN = {
   'settings.integrations.saveWav.hint':
     'WAVs land in recordings/periods (12 kHz mono, ~360 KB each). "All" writes ~2 GB/day of continuous monitoring — use for decoder debugging, not always-on.',
   'settings.integrations.spotSources.title': 'Spot Sources',
-  'settings.integrations.pskreporter.hint': 'upload spots to the global map',
+  // PSK Reporter is on by default and what it carries is public, so the hint says both.
+  'settings.integrations.pskreporter.hint':
+    'On by default. Sends the stations you hear to PSK Reporter’s public map, with your callsign and grid.',
   'settings.integrations.pskreporter.rfOnly': 'While {{event}} runs, its rules allow spots only over amateur RF, so no reports are sent; they resume when it ends.',
   'settings.integrations.clusterSpots.label': 'DX Cluster / RBN spots',
   'settings.integrations.clusterSpots.hint':
@@ -13157,6 +13164,8 @@ export const EN = {
   'operate.strip.narrowFilter.label': 'filter {{hz}} Hz',
   'operate.strip.narrowFilter.title':
     "The radio's receive filter is {{hz}} Hz — far narrower than an FT8/FT4 window. Signals outside it are not reaching the decoder at all. Widen the filter at the radio (2.4-3 kHz is normal).",
+  'operate.strip.ifShift.label': 'IF shift {{hz}} Hz',
+  'operate.strip.ifShift.title': "The radio's IF shift is {{hz}} Hz, so FT8 may be hearing through a moved filter. Nexus never sets a shift in DATA, so it does not put this one back: set it to 0 on the Phone screen (in USB or LSB) or on the radio.",
 
   'operate.strip.autoCq.title':
     'Auto CQ is running — calling CQ continuously, working each station that answers, then returning to CQ for the next one. Click S&P to stop.',
@@ -15128,7 +15137,17 @@ export const EN = {
   'phone.filter.narrower.title': 'Narrower (−{{step}} Hz)',
   'phone.filter.wider.title': 'Wider (+{{step}} Hz)',
   'phone.filter.failed': 'Could not set filter width',
+  'phone.shift.title': 'IF shift: moves the receive passband without moving the dial (CAT)',
+  'phone.shift.down.aria': 'Shift the passband down',
+  'phone.shift.down.title': 'Shift down (−{{step}} Hz)',
+  'phone.shift.up.aria': 'Shift the passband up',
+  'phone.shift.up.title': 'Shift up (+{{step}} Hz)',
+  'phone.shift.aria': 'IF shift in hertz',
+  'phone.shift.entry.open': 'IF shift {{value}}, type a new shift',
+  'phone.shift.entry.title': 'Click to type a shift in Hz, with a minus sign for down; 0 centres it. Enter sets it, Esc cancels.',
+  'phone.shift.failed': 'Could not set IF shift',
   'phone.filter.data.title': 'No width here: the radio is in DATA, and that filter is the one FT8 uses. Turn DATA off on the radio to set a Phone filter width.',
+  'phone.shift.data.title': 'No shift here: the radio is in DATA, and that filter is the one FT8 uses. Turn DATA off on the radio to shift a Phone filter.',
   'phone.record.start.aria': 'Record QSO audio',
   'phone.record.stop.aria': 'Stop recording this QSO',
   'phone.record.off.title': 'Record the received audio to a WAV in the recordings folder',

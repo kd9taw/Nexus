@@ -3,7 +3,8 @@
 //
 // The station ID is proved legible in Rust: `crates/tempo-sstv/tests/id_legibility.rs`
 // renders the plate, runs it through the production encoder, decodes it with the real
-// decoder and reads the callsign back out of the pixels, for all 15 modes at three SNRs.
+// decoder and reads the callsign back out of the pixels, for 15 of the 17 transmit modes
+// at three SNRs.
 // That proof covers the glyphs and geometry IN RUST. The webview draws the operator's
 // preview with its own copy, and a copy that drifts is a preview that lies about what
 // went on the air.

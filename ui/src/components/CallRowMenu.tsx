@@ -12,7 +12,8 @@
 // what it transmits. The watch list is the one the Settings manager edits, written the same way.
 //
 // The menu is Radix's, portalled out of the pane (the pane clips), re-applying --ui-zoom like every
-// portalled menu. Its anchor is a zero-size span the row renders only while the menu is open, so a
+// portalled menu. Its anchor is a one-px span that takes no press (styles.css says why it is not zero), out of
+// the row's flow, which the row renders only while the menu is open, so a
 // closed menu costs a row nothing. React events from inside a portal bubble through the React tree,
 // so the anchor stops them: a click or a key in the menu must never reach the row (select / work)
 // or the list's roving keys.
@@ -169,8 +170,11 @@ export function CallRowMenu({
   return (
     <span ref={anchor} className="call-row-menu-anchor" onClick={stop} onDoubleClick={stop} onKeyDown={stop} onContextMenu={stop}>
       <MenuRoot open onOpenChange={(open) => !open && onClose()}>
+        {/* Radix names the menu by this button (aria-labelledby wins over the menu's own aria-label), so the
+            button carries the menu's name. Chromium falls back to aria-label when aria-labelledby comes out
+            empty, but engines that don't (jsdom among them) would otherwise leave the menu unnamed. */}
         <RM.Trigger asChild>
-          <span aria-hidden="true" />
+          <span aria-hidden="true" aria-label={t('callMenu.aria', { call })} />
         </RM.Trigger>
         <RM.Portal>
           <MenuContent

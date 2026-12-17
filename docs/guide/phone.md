@@ -164,7 +164,22 @@ then reaches further, until your radio moves. That can take up to five presses, 
 may pass over a width your radio has; type that width to get it. BW's **−**, **+** and the number between them are greyed out
 while the radio reports a DATA mode (DATA pressed on the radio), and the mouse wheel over the
 number does nothing: that filter is the one FT8 uses, so Nexus does not change it. Turn DATA
-off on the radio to set a Phone filter width. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
+off on the radio to set a Phone filter width.
+
+**IF SHIFT**, under **BW**, moves the passband up or down without moving the dial, to slide
+an interfering signal out of it. It is there only when your radio says over CAT that it can
+be shifted, as most Yaesu radios on Hamlib do; otherwise IF SHIFT is listed among what your
+radio does not have. **−** and **+** step by your radio's own step (20 Hz on an FTDX10), and
+the number can be typed in Hz the same way as the width, with a minus sign for down: −300
+moves the passband 300 Hz down, and 0 centres it again. The filter picture moves with the
+shift. The range is your radio's own
+(±1200 Hz on an FTDX10). The shift is never sent while the radio is in a data mode (its
+**−**, **+** and number are greyed out there, as BW's are), and a
+shift you asked for just before changing mode, band or radio is dropped rather than sent
+there. The radio keeps the shift until you change it, so put it back to 0 when you are done.
+While it is not 0 the FT8 screen says so in its note line ("IF shift +600 Hz"), because a
+radio may use the same shift in its data mode. A shift your radio does not take goes back off
+the screen at once. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
 attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
 slider tracks it, and your drags win while you are dragging. Both panels only ever offer

@@ -1897,6 +1897,16 @@ pub struct ScopeRate {
     pub speed: Option<String>,
 }
 
+/// The IF shift a radio declared it can be set to, in Hz, read off its own capability list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IfShiftRange {
+    pub min_hz: i32,
+    pub max_hz: i32,
+    /// One step of the − and + buttons. A typed shift is not rounded to it; the radio does that.
+    pub step_hz: u32,
+}
+
 /// Current radio / slot-timing status.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2156,6 +2166,13 @@ pub struct RadioStatus {
     /// Rig RX passband / filter width in Hz from CAT; `None` = unknown or the rig's own default.
     #[serde(default)]
     pub filter_width_hz: Option<u32>,
+    /// The rig's IF SHIFT in signed Hz: read back, or the shift just asked for. `None` = unknown.
+    #[serde(default)]
+    pub if_shift_hz: Option<i32>,
+    /// The IF shift range and step this radio declared. `None` = it offers no shift on this
+    /// link, and the UI draws no control.
+    #[serde(default)]
+    pub if_shift_range: Option<IfShiftRange>,
     /// RIT (receive incremental tuning) offset in Hz — last commanded (0 = off). Optimistic.
     #[serde(default)]
     pub rit_hz: i32,

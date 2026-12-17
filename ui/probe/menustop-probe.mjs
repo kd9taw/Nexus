@@ -67,21 +67,28 @@
 // THE CONTROL: that menu planted over part of Stop TX AND marked `data-over-stops` must come out red by the same
 // verdict, or the exemption could swallow another menu.
 //
+// MENUS OPENED FROM A ROW OR A CHIP (a station's right-click menu, a band button's Hide menu) open from a button the row
+// draws only while the menu is open, and the fit measures that button: one of no width was skipped, and the menu stood
+// over Stop TX. So, at 1366×768, 1920×1080 and 2560×1440, FT's Band Activity row and Phone's first band button are each
+// stood just above Stop TX and right-clicked for real, and:
+//   9. checks 4 and 6 hold for the menu that opens: Stop TX clear by the 90 % rule, and no item of it under a stop
+//      control. (Checks 5 and 6's controls are what show those two can fail.)
+//
 // THE RIGHT-CLICK MENU (src/components/TextMenu.tsx) opens at the pointer wherever text is highlighted, a stop control
 // included. Its button is the pointer's pixel, one px wide, because the fit that keeps a menu clear of the stops
 // measures the button and leaves a menu whose button has no width where Radix put it: at 0 px a right-click on Stop TX
 // opened the menu over Stop TX. So, on the screens and at the sizes of check 4 (not the Simple rows):
-//   9. WITH TEXT HIGHLIGHTED, A RIGHT-CLICK ON EACH STOP CONTROL on screen and on top opens a menu that leaves every
+//   10. WITH TEXT HIGHLIGHTED, A RIGHT-CLICK ON EACH STOP CONTROL on screen and on top opens a menu that leaves every
 //      stop control clear by check 4's rule, with no item under one (check 6) and no pointer near one (check 6b), and
 //      the pixel right-clicked is still the stop control's, so a click there reaches it. On Stop TX the menu must open,
 //      or nothing was measured; another stop control that takes no right-click (a disabled one) opens nothing, which
 //      covers nothing.
 // THE CONTROL: that menu, opened on Stop TX and planted over the left 40 % of it, must come out covered.
-//   10. IN A TEXT BOX, nothing highlighted, the right-click menu is the box's own, four rows (Cut, Copy, Paste, Select
-//      all) and taller than check 9's one. Right-clicked in each of the three enabled text boxes nearest a stop
+//   11. IN A TEXT BOX, nothing highlighted, the right-click menu is the box's own, four rows (Cut, Copy, Paste, Select
+//      all) and taller than check 10's one. Right-clicked in each of the three enabled text boxes nearest a stop
 //      control, at the point of the box nearest that control (a number box at its text, never its spin buttons), it
-//      must open with its four rows and leave every stop control clear by check 9's measures; Esc closes it. Its
-//      verdict is check 9's, so check 9's control is its control too.
+//      must open with its four rows and leave every stop control clear by check 10's measures; Esc closes it. Its
+//      verdict is check 10's, so check 10's control is its control too.
 //
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 a page never drew Stop TX
 import { createServer } from 'vite'
@@ -542,7 +549,77 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
   }
 }
 
-/** CHECK 9: THE RIGHT-CLICK MENU (src/components/TextMenu.tsx) on each stop control. With text highlighted, a
+/** CHECK 9: THE MENUS THAT OPEN FROM A ROW OR A CHIP (a call row's right-click menu, a band chip's Hide menu). Their
+ *  button is a span the row draws only while its menu is open, and the fit measures that button: one of no width is
+ *  skipped, and the menu is left where Radix put it. So the row or the chip is stood just above Stop TX, at its left
+ *  (planted: a row the list scrolled there, a chip whose bar wrapped there), the menu is opened by a REAL right-click
+ *  on it, and checks 4 and 6 are held: Stop TX clear by the 90 % rule, and no item of the menu under a stop control.
+ *  `kind` is 'row' (Band Activity's, with heard decodes pushed in) or 'chip' (the first band chip on screen). */
+const ANCHORED = {
+  row: { screen: 'operate', host: `.operate-decodes .decode-row[aria-haspopup="menu"]`, cell: '.decode-msg', menu: '[role="menu"].call-row-menu' },
+  chip: { screen: 'phone', host: `.rw-band, button.band-chip-counted`, cell: null, menu: '[role="menu"].band-hide-menu' },
+}
+const ANCHOR_SIZES = [FLOOR, FHD, QHD]
+const HEARD = ['W1AW', 'TN8GD', 'KC4WQ', 'NM3B', 'K0PT', 'KB2DJJ'].map((from, i) => ({ from, snr: 10 - i, dtSec: 0.1, freqHz: 300 + i * 60,
+  message: `CQ ${from} EM28`, isCq: true, directedToMe: false, worked: false, country: 'United States', tier: 'FT8', rv: 0 }))
+async function anchored(win, kind) {
+  const { screen, host, cell, menu } = ANCHORED[kind]
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  const until = async (expression, tries = 80) => {
+    for (let i = 0; i < tries; i++) {
+      await sleep(200)
+      const v = await evaluate(expression).catch(() => null)
+      if (v) return v
+    }
+    return null
+  }
+  try {
+    await call('Emulation.setDeviceMetricsOverride', metrics(win))
+    await call('Page.navigate', { url: `${origin}/probe-blank` })
+    await sleep(300)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus.shell.osnSeen', '1'); localStorage.setItem('nexus.shell.lookSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); 1`)
+    await call('Page.navigate', { url: `${origin}/#${screen}` })
+    if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
+    await sleep(800)
+    if (kind === 'row') await evaluate(`window.__push({ recentDecodes: ${JSON.stringify(HEARD)} })`)
+    const pick = `[...document.querySelectorAll(${JSON.stringify(host)})].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null)`
+    if (!(await until(`!!${pick}`, 20))) return { error: `no ${kind} on ${screen} (${host})` }
+    // Stood just above Stop TX, on top of what is there, with the cell the menu opens from (a row's message, where its
+    // menu's button is drawn; a chip's own box) at Stop TX's left: where its menu, opened below it, meets Stop TX.
+    const at = await evaluate(`(() => {
+      const e = ${pick}
+      const b = [...document.querySelectorAll(${JSON.stringify(STOP)})].find((x) => x.getBoundingClientRect().width > 0 && x.closest('[hidden]') == null)
+      const q = b.getBoundingClientRect(), h = e.getBoundingClientRect()
+      const into = (${JSON.stringify(cell)} ? e.querySelector(${JSON.stringify(cell)}).getBoundingClientRect().left : h.left) - h.left
+      e.style.cssText += '; position: fixed !important; left: ' + (q.left - into) + 'px !important; top: ' + (q.top - h.height - 2) + 'px !important; width: ' + h.width + 'px !important; z-index: 2 !important; margin: 0 !important'
+      const r = e.getBoundingClientRect()
+      const x = r.left + Math.min(12, r.width / 2), y = r.top + r.height / 2
+      const t = document.elementFromPoint(x, y)
+      return { point: [x, y], onTop: t != null && (t === e || e.contains(t)), host: [r.left, r.top, r.width, r.height].map(Math.round), stop: [q.left, q.top, q.width, q.height].map(Math.round) }
+    })()`)
+    if (!at.onTop) return { error: `the ${kind} stood over Stop TX is not on top where it is right-clicked`, at }
+    const [x, y] = at.point
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', clickCount: 1 })
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', clickCount: 1 })
+    if (!(await until(`document.querySelector(${JSON.stringify(menu)}) != null`, 20))) return { error: `the ${kind}'s menu did not open on a right-click`, at }
+    await sleep(600)
+    const placed = await evaluate(`(() => { const m = document.querySelector(${JSON.stringify(menu)}); const q = m.getBoundingClientRect(); const id = m.getAttribute('aria-labelledby'); const t = id ? document.getElementById(id) : null; const k = t?.getBoundingClientRect()
+      return { menu: [q.left, q.top, q.width, q.height].map(Math.round), button: k ? [k.left, k.top, k.width, k.height].map(Math.round) : null, name: m.getAttribute('aria-label'), translate: m.parentElement?.style.translate || '' } })()`)
+    return { at, placed, stops: await evaluate(COVERAGE), under: await evaluate(UNDER) }
+  } finally {
+    await browser.call('Target.closeTarget', { targetId })
+  }
+}
+
+/** CHECK 10: THE RIGHT-CLICK MENU (src/components/TextMenu.tsx) on each stop control. With text highlighted, a
  *  right-click anywhere opens that menu at the pointer, so a right-click ON a stop control opens it there. On `screen`
  *  at `win`: highlight a plain text, then for every stop control on screen and on top at its centre, right-click that
  *  centre and measure what checks 4, 6 and 6b measure, and whether the pixel right-clicked is still the stop control's
@@ -641,11 +718,11 @@ async function rightClick(win, screen) {
         control = (await evaluate(COVERAGE)).find((s) => s.stop === 'stop-tx') ?? null
       }
     }
-    // (check 10 runs after the control: take the control's planted style away and close its menu first)
+    // (check 11 runs after the control: take the control's planted style away and close its menu first)
     await evaluate(`document.querySelectorAll('style[data-rclick-plant]').forEach((s) => s.remove()); 1`)
     await esc()
-    // CHECK 10 (see the header): the TEXT-BOX menu (Cut, Copy, Paste, Select all: four rows, taller than
-    // check 9's one-row Copy menu), opened by a right-click in each of the three enabled text boxes nearest a stop
+    // CHECK 11 (see the header): the TEXT-BOX menu (Cut, Copy, Paste, Select all: four rows, taller than
+    // check 10's one-row Copy menu), opened by a right-click in each of the three enabled text boxes nearest a stop
     // control, at the point of the box nearest that control. Nothing highlighted, so it is the box's menu.
     const boxes = []
     const near = await evaluate(`(() => {
@@ -880,7 +957,27 @@ try {
       code = code || 1
     }
   }
-  // Check 9 and its control (see the header): the right-click menu, opened on each stop control.
+  // Check 9: the menus that open from a row or a chip, with the row or the chip stood just above Stop TX.
+  let anchors = 0
+  for (const win of ANCHOR_SIZES) {
+    for (const kind of Object.keys(ANCHORED)) {
+      const r = await anchored(win, kind)
+      const tag = `${win.name} ${kind} menu`
+      console.log(`menustop-probe: ANCHORED ${tag}: ${JSON.stringify(r)}`)
+      if (r.error) {
+        console.error(`menustop-probe: RED at ${tag} — ${r.error}`)
+        code = code || 1
+        continue
+      }
+      anchors += 1
+      const bad = r.stops.filter((s) => !clear(s))
+      if (bad.length || r.under.length) {
+        console.error(`menustop-probe: RED at ${tag}, opened from a ${kind} just above Stop TX — ${[...bad.map((s) => `${s.stop} ${s.own} % its own, centre ${s.centre ? 'its own' : 'lost'}`), ...r.under.slice(0, 4).map((u) => `"${u.item}" ${JSON.stringify(u.box)} under ${u.stop} ${JSON.stringify(u.stopBox)}`)].join('; ')}`)
+        code = code || 1
+      }
+    }
+  }
+  // Check 10 and its control (see the header): the right-click menu, opened on each stop control.
   let rclicks = 0
   let textBoxMenus = 0
   for (const [screen, win] of COVER_SCREENS.flatMap((sc) => sizesOf(sc).map((w) => [sc, w]))) {
@@ -910,9 +1007,9 @@ try {
         code = code || 1
       }
     }
-    // Check 10 (see the header): the text-box menu near a stop control.
+    // Check 11 (see the header): the text-box menu near a stop control.
     console.log(`menustop-probe: TEXT-BOX ${screen} ${win.name}: ${JSON.stringify(r.boxes?.map((b) => ({ name: b.name, d: b.d, at: b.at, items: b.items, menu: b.menu })))}`)
-    if (!r.boxes?.length) console.log(`menustop-probe: note ${screen} ${win.name} — no enabled text box on screen, check 10 measured nothing here`)
+    if (!r.boxes?.length) console.log(`menustop-probe: note ${screen} ${win.name} — no enabled text box on screen, check 11 measured nothing here`)
     for (const b of r.boxes ?? []) {
       textBoxMenus += 1
       const red = []
@@ -928,7 +1025,7 @@ try {
       }
     }
     if (!r.control || clear(r.control)) {
-      console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — the right-click menu planted over 40 % of Stop TX was not caught (${JSON.stringify(r.control)}); check 9 cannot fail`)
+      console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — the right-click menu planted over 40 % of Stop TX was not caught (${JSON.stringify(r.control)}); check 10 cannot fail`)
       code = code || 1
     }
   }
