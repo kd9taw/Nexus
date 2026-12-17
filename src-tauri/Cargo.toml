@@ -106,6 +106,13 @@ minisign-verify = "0.2"
 # (`updater_leftovers.rs`). NOT A NEW PACKAGE: already in this tree through tauri (whose
 # `PackageInfo::version` is this type), MIT OR Apache-2.0.
 semver = "1"
+# Paste on the right-click menu of a text box (`src/clipboard.rs`): this computer's clipboard,
+# read in Rust, since a page reading it asks for permission in WebView2. Text only: no default
+# features, so no image support and no `image` crate. arboard is MIT OR Apache-2.0; on Linux it
+# brings x11rb (MIT OR Apache-2.0) and gethostname (Apache-2.0), on Windows clipboard-win and
+# error-code (BSL-1.0, allowed in deny.toml for these by the operator's decision), on macOS
+# objc2 crates already in the tree. All compatible with our GPL-3.0-only; NOTICE lists them.
+arboard = { version = "3.7.0", default-features = false }
 # `raw_value`: a relay lane's proof covers an operation request exactly as the relay wrote it
 # (remote_service/lanes.rs). Already compiled in through tauri; named here so nothing leans on that.
 serde_json = { version = "1", features = ["raw_value"] }

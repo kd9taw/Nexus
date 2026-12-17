@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ClientInput } from './components/ClientBanner'
+import { TextMenu } from './components/TextMenu'
 import { DetachedPanel } from './DetachedPanel'
 import { redockAllStalePopouts } from './features/panelState'
 import { followContestTableChanges, reloadContestTable } from './features/contestTable'
@@ -106,10 +107,13 @@ const tree = (
         {/* Driving a station over the internet, input here answers "Still there?" too. */}
         <ClientInput />
         <DetachedPanel panel={panel} />
+        {/* Right-click: Copy on highlighted text, Cut/Copy/Paste/Select all in a text box; never the webview's menu. */}
+        <TextMenu />
       </ErrorBoundary>
     ) : (
       <ErrorBoundary label={APP_NAME} action={reload} report>
         <App />
+        <TextMenu />
       </ErrorBoundary>
     )}
   </StrictMode>

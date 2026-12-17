@@ -105,6 +105,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("client_status",                  RunsHere,    "Whether this computer drives a station, and how its link stands."),
     ("client_still_here",              RunsHere,    "The operator's input here, for the internet road's \"Still there?\"."),
     ("client_take_control",            RunsHere,    "Takes control here from the device holding the station."),
+    ("clipboard_read_text",            RunsHere,    "This computer's clipboard text, for Paste on a text box's right-click menu; never the shack's."),
     ("close_panel_window",             RunsHere,    "A window on this computer."),
     ("cloudlog_station_info",          RunsAtShack, "The Cloudlog Test: spends the stored key at the shack; answers its station list or an error, never the key."),
     ("club_firewall_press",            RefusedHere, "Opens an administrator prompt for the shack's firewall, which waits on the shack's own screen."),

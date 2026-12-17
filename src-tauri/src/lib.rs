@@ -60,6 +60,9 @@ mod chains;
 /// Client mode: this computer's Nexus driving a paired station's over this network, with its own
 /// station off. Every command its screens make goes where its class says, and fails closed.
 mod client_mode;
+/// Paste on the right-click menu of a text box: this computer's clipboard text, read in Rust,
+/// never logged, never from afar.
+mod clipboard;
 /// This station's club key for Field Day club sync (kept beside settings.json, never logged or
 /// shown), and the SHA-256 a club host pins position keys by.
 mod club_key;
@@ -61714,6 +61717,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_title_bar_theme,
         open_dxped_page,
         open_external_url,
+        clipboard::clipboard_read_text,
         open_qsl_labels,
         os_notify,
         app_version,
