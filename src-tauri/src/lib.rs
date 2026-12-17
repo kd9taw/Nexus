@@ -69377,6 +69377,7 @@ mod tests {
             freq_hz: None,
             calling: None,
             cq_dir: None,
+            last_kind: None,
             state: None,
         };
         let spots = |stations: &[tempo_app::dto::Station], clock: &SlotClock, period: f64| {
@@ -69451,6 +69452,7 @@ mod tests {
             freq_hz: None,
             calling: None,
             cq_dir: None,
+            last_kind: None,
             state: None,
         };
         let credited: std::collections::HashMap<String, String> =
@@ -69526,6 +69528,7 @@ mod tests {
             freq_hz: None,
             calling: None,
             cq_dir: None,
+            last_kind: None,
             state: None,
         };
         // The renumbering, measured rather than asserted from memory: the FT4 index of

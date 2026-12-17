@@ -1027,6 +1027,7 @@ impl AppState {
             freq_hz: h.freq_hz,
             calling: h.calling.clone(),
             cq_dir: h.cq_dir.clone(),
+            last_kind: h.last_kind,
             // Stamped by the engine from the subdivision resolver; None at this layer.
             state: None,
         }
