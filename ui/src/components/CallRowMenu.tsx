@@ -170,8 +170,10 @@ export function CallRowMenu({
   return (
     <span ref={anchor} className="call-row-menu-anchor" onClick={stop} onDoubleClick={stop} onKeyDown={stop} onContextMenu={stop}>
       <MenuRoot open onOpenChange={(open) => !open && onClose()}>
+        {/* Radix names the menu by this button (aria-labelledby wins over the menu's own aria-label), so the
+            button carries the menu's name: an empty one left the menu nameless to a screen reader. */}
         <RM.Trigger asChild>
-          <span aria-hidden="true" />
+          <span aria-hidden="true" aria-label={t('callMenu.aria', { call })} />
         </RM.Trigger>
         <RM.Portal>
           <MenuContent
