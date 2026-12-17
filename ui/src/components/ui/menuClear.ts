@@ -186,6 +186,31 @@ export function stopBoxes(within?: Element | null): Rect[] {
   return stops
 }
 
+/** The box of the button the open menu `el` hangs from (Radix names the menu by it: `aria-labelledby`), or null where
+ *  it names none, or none in the page. A button of NO SIZE is still its button: a 0×0 span marks the very point Radix
+ *  anchors the menu to, so its box, a point, is what the fit places the menu from. */
+function buttonBox(el: HTMLElement): Rect | null {
+  const id = el.getAttribute('aria-labelledby')
+  const button = id ? document.getElementById(id) : null
+  return button ? button.getBoundingClientRect() : null
+}
+
+/** A MENU WHOSE BUTTON CANNOT BE FOUND IS STILL KEPT CLEAR (fail safe). A menu that names no button (an
+ *  `aria-labelledby` cleared to name the menu itself), or one no longer in the page, used to be skipped: left where
+ *  Radix put it, over Stop TX if that is where it fell, and nothing said so. So the fit stands in for the button with
+ *  the edge of the menu's own box, as Radix placed it, that faces the button: the top edge of a menu opened below its
+ *  button, the bottom of one opened above, the near side of a submenu. That edge is where its button is, less Radix's
+ *  offset, and every move this file makes is decided from it as from the button. Two things are lost, and neither is a
+ *  stop: the pointer back at the button (never drawn: the fit does not know where the button is), and the few px of
+ *  the offset. It fails safe, rather than throwing in a development build, because a missed throw ships the menu over
+ *  Stop TX, and a fit that does not depend on how the menu is named cannot. */
+function placedEdge(side: Side, at: Rect): Rect {
+  if (side === 'bottom') return { left: at.left, right: at.right, top: at.top, bottom: at.top }
+  if (side === 'top') return { left: at.left, right: at.right, top: at.bottom, bottom: at.bottom }
+  const x = side === 'right' ? at.left : at.right
+  return { left: x, right: x, top: at.top, bottom: at.top }
+}
+
 /** The pointer's length in the menu's em, and its half width as a part of that length. */
 const POINTER_EM = 0.75
 const POINTER_HALF = 0.7
@@ -229,14 +254,13 @@ export function keepClearOfStops(el: HTMLElement): () => void {
   const placed = new MutationObserver(() => fit())
 
   const fit = () => {
-    const id = el.getAttribute('aria-labelledby')
-    const button = id ? document.getElementById(id) : null
     const r = el.getBoundingClientRect()
-    const t = button?.getBoundingClientRect()
     // Not laid out (jsdom), or not yet placed: Radix holds a menu above the window until it has measured it.
-    if (!t || t.width <= 0 || r.width <= 0 || r.height <= 0 || (!opened && r.bottom <= 0)) return
+    if (r.width <= 0 || r.height <= 0 || (!opened && r.bottom <= 0)) return
+    const side = opened?.side ?? (el.dataset.side as Side | undefined) ?? 'bottom'
+    const found = buttonBox(el)
+    const t = found ?? placedEdge(side, { left: r.left - dx, top: r.top - dy, right: r.right - dx, bottom: r.bottom - dy })
     if (!opened) {
-      const side = (el.dataset.side as Side | undefined) ?? 'bottom'
       opened = { side, offset: Math.max(0, side === 'bottom' ? r.top - t.bottom : side === 'top' ? t.top - r.bottom : 0), top: r.top - t.top }
     }
     const stops = stopBoxes(el)
@@ -288,7 +312,7 @@ export function keepClearOfStops(el: HTMLElement): () => void {
     const length = POINTER_EM * em
     const half = length * POINTER_HALF
     const inset = (parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0) + 1.5 * half + 2
-    point(mover !== el && dx !== 0 ? pointerTo({ side: opened.side, menu: el.getBoundingClientRect(), trigger: t, stops, length, half, inset }) : null, length, half)
+    point(found && mover !== el && dx !== 0 ? pointerTo({ side: opened.side, menu: el.getBoundingClientRect(), trigger: t, stops, length, half, inset }) : null, length, half)
     // As it is first capped, the row that is ticked (the band the radio is on) is brought into what is left of it.
     if (capped && !shown) {
       shown = true

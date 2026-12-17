@@ -67,10 +67,11 @@
 // THE CONTROL: that menu planted over part of Stop TX AND marked `data-over-stops` must come out red by the same
 // verdict, or the exemption could swallow another menu.
 //
-// MENUS OPENED FROM A ROW OR A CHIP (a station's right-click menu, a band button's Hide menu) open from a button the row
-// draws only while the menu is open, and the fit measures that button: one of no width was skipped, and the menu stood
-// over Stop TX. So, at 1366×768, 1920×1080 and 2560×1440, FT's Band Activity row and Phone's first band button are each
-// stood just above Stop TX and right-clicked for real, and:
+// MENUS OPENED FROM A ROW, A CHIP OR THE ATU BUTTON (a station's right-click menu, a band button's Hide menu, ATU's
+// "Switch tuner out") open from an anchor span, and the fit places the menu from that button's box: one of no width, or
+// a menu that named no button, was skipped, and the menu stood over Stop TX. So, at 1366×768, 1920×1080 and 2560×1440,
+// FT's Band Activity row, Phone's first band button, and the ATU button on FT and on Phone (the tuner reported in line,
+// pushed in) are each stood just above Stop TX, at its left, and right-clicked for real, and:
 //   9. checks 4 and 6 hold for the menu that opens: Stop TX clear by the 90 % rule, and no item of it under a stop
 //      control. (Checks 5 and 6's controls are what show those two can fail.)
 //
@@ -542,12 +543,18 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
 const ANCHORED = {
   row: { screen: 'operate', host: `.operate-decodes .decode-row[aria-haspopup="menu"]`, cell: '.decode-msg', menu: '[role="menu"].call-row-menu' },
   chip: { screen: 'phone', host: `.rw-band, button.band-chip-counted`, cell: null, menu: '[role="menu"].band-hide-menu' },
+  // ATU's menu opens from a span over the button's box, offered only while the radio reports its tuner in line and its
+  // path can switch it out (pushed in): the strip's ATU on FT, and the shared strip's on Phone. A menu moved over ATU
+  // itself is red here too: the release of the right-click picks its item, the app's stub answers that with no
+  // snapshot, and the menu is never found open.
+  atu: { screen: 'operate', host: `button.op-btn.atu.on`, cell: null, menu: '[role="menu"][aria-label="ATU options"]', tuner: true },
+  'atu-phone': { screen: 'phone', host: `button.op-btn.atu.on`, cell: null, menu: '[role="menu"][aria-label="ATU options"]', tuner: true },
 }
 const ANCHOR_SIZES = [FLOOR, FHD, QHD]
 const HEARD = ['W1AW', 'TN8GD', 'KC4WQ', 'NM3B', 'K0PT', 'KB2DJJ'].map((from, i) => ({ from, snr: 10 - i, dtSec: 0.1, freqHz: 300 + i * 60,
   message: `CQ ${from} EM28`, isCq: true, directedToMe: false, worked: false, country: 'United States', tier: 'FT8', rv: 0 }))
 async function anchored(win, kind) {
-  const { screen, host, cell, menu } = ANCHORED[kind]
+  const { screen, host, cell, menu, tuner } = ANCHORED[kind]
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -573,6 +580,7 @@ async function anchored(win, kind) {
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
     await sleep(800)
     if (kind === 'row') await evaluate(`window.__push({ recentDecodes: ${JSON.stringify(HEARD)} })`)
+    if (tuner) await evaluate(`window.__push({ radio: { ...window.__snapshot().radio, atu: true, atuSwitchOut: true } })`)
     const pick = `[...document.querySelectorAll(${JSON.stringify(host)})].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null)`
     if (!(await until(`!!${pick}`, 20))) return { error: `no ${kind} on ${screen} (${host})` }
     // Stood just above Stop TX, on top of what is there, with the cell the menu opens from (a row's message, where its
@@ -580,9 +588,18 @@ async function anchored(win, kind) {
     const at = await evaluate(`(() => {
       const e = ${pick}
       const b = [...document.querySelectorAll(${JSON.stringify(STOP)})].find((x) => x.getBoundingClientRect().width > 0 && x.closest('[hidden]') == null)
-      const q = b.getBoundingClientRect(), h = e.getBoundingClientRect()
+      const h = e.getBoundingClientRect()
       const into = (${JSON.stringify(cell)} ? e.querySelector(${JSON.stringify(cell)}).getBoundingClientRect().left : h.left) - h.left
-      e.style.cssText += '; position: fixed !important; left: ' + (q.left - into) + 'px !important; top: ' + (q.top - h.height - 2) + 'px !important; width: ' + h.width + 'px !important; z-index: 2 !important; margin: 0 !important'
+      // Placed again from where Stop TX then stands (a button lifted out of Stop TX's own strip, ATU, lets it move) and
+      // from where it then stands itself (a fixed box inside a transformed one is placed from that box, not the window).
+      let q = b.getBoundingClientRect(), fx = 0, fy = 0
+      for (let i = 0; i < 4; i++) {
+        e.style.cssText += '; position: fixed !important; left: ' + (q.left - into + fx) + 'px !important; top: ' + (q.top - h.height - 2 + fy) + 'px !important; width: ' + h.width + 'px !important; height: ' + h.height + 'px !important; z-index: 2 !important; margin: 0 !important; transition: none !important'
+        const g = e.getBoundingClientRect()
+        q = b.getBoundingClientRect()
+        fx += q.left - into - g.left
+        fy += q.top - h.height - 2 - g.top
+      }
       const r = e.getBoundingClientRect()
       const x = r.left + Math.min(12, r.width / 2), y = r.top + r.height / 2
       const t = document.elementFromPoint(x, y)

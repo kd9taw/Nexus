@@ -8063,25 +8063,26 @@ select optgroup {
 }
 /* ATU ON (#344): the radio reports its tuner in line. Lit like Hold Tx's latch, from variables
    both themes define. The menu that switches it out is anchored on an empty span inside the
-   button (AtuSwitchOutMenu.tsx); it takes no room. */
+   button (AtuSwitchOutMenu.tsx); it takes no room and no press. */
 .op-btn.atu.on {
   background: color-mix(in srgb, var(--accent) 22%, var(--bg-elev));
   color: var(--text);
   /* The accent at full strength: a button's 3:1 outline while lit (#455). */
   border-color: var(--accent);
 }
-/* The anchor sits on the button's bottom-left corner, so the menu opens below (or, without room, above)
-   the strip's row and never over Stop TX beside it (measured by `scripts/browser-probe --desktop atu`). */
+/* The anchor covers the button's box, so the menu opens below the button (or, without room, above it) and never
+   over the button itself or over Stop TX beside it (measured by `scripts/browser-probe --desktop atu`). */
 .op-btn.atu {
   position: relative;
 }
+/* The ATU menu's anchor, inside the button: the button's whole box, which the stop-clearance fit (ui/menuClear.ts)
+   places the menu from. It takes no press: a click anywhere on it is the button's. An anchor at the button's foot
+   let a menu moved above it stand over ATU, where the release of the right-click that opened it chose its item. */
 .atu-menu-anchor {
   position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 0;
-  height: 0;
+  inset: 0;
   overflow: hidden;
+  pointer-events: none;
 }
 .op-btn.tune.keyed {
   background: var(--state-ok);
@@ -24542,9 +24543,10 @@ button.cq-skiptx1.on {
   font-weight: 700;
 }
 /* #346 — the anchor a row's menu opens from: out of the flow, so it moves nothing in the row. Its button is one px,
-   not zero, because the fit that keeps every menu clear of the stop controls (ui/menuClear.ts) measures the button
-   and leaves a menu whose button has no width where Radix put it, which over a row just above Stop TX is over Stop TX.
-   It takes no press: a click on that pixel lands on what is under it. */
+   not zero: the fit that keeps every menu clear of the stop controls (ui/menuClear.ts) places the menu from that
+   button's box. The fit takes a zero-size button as the point it is, and keeps a menu whose button it cannot find
+   clear too, but a real box keeps this menu right on its own. It takes no press: a click on that pixel lands on what
+   is under it. */
 .call-row-menu-anchor {
   position: absolute;
   width: 1px;
