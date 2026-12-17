@@ -144,6 +144,15 @@ describe('the band buttons and my bands', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('the menu is named for its band, by the button it opens from (the stop-clearance fit finds the button that way)', async () => {
+    render(<BandButtons current="20m" condition={cond} onPick={() => {}} />)
+    fireEvent.contextMenu(cell('17m'))
+    const menu = await screen.findByRole('menu', { name: t('myBands.menu.aria', { band: '17m' }) })
+    const id = menu.getAttribute('aria-labelledby')
+    expect(id && document.getElementById(id), 'the menu points at its button').toBeTruthy()
+    expect(cell('17m').contains(document.getElementById(id!)), 'the button is in the band the menu is about').toBe(true)
+  })
+
   it('the menu cannot hide the band the radio is on, and says why', async () => {
     setRigBand('20m')
     render(<BandButtons current="20m" condition={cond} onPick={() => {}} />)

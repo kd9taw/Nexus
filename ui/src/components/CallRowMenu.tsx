@@ -12,7 +12,8 @@
 // what it transmits. The watch list is the one the Settings manager edits, written the same way.
 //
 // The menu is Radix's, portalled out of the pane (the pane clips), re-applying --ui-zoom like every
-// portalled menu. Its anchor is a zero-size span the row renders only while the menu is open, so a
+// portalled menu. Its anchor is a one-px span that takes no press (styles.css says why it is not zero), out of
+// the row's flow, which the row renders only while the menu is open, so a
 // closed menu costs a row nothing. React events from inside a portal bubble through the React tree,
 // so the anchor stops them: a click or a key in the menu must never reach the row (select / work)
 // or the list's roving keys.
