@@ -1803,6 +1803,9 @@ pub const JTDX_STEP_DOWN_LIMIT: std::time::Duration = std::time::Duration::from_
 struct JtdxPlan {
     preset: crate::settings::JtdxPreset,
     knobs: crate::settings::JtdxCustom,
+    /// Easy on one thread fewer than its own: the step under Easy
+    /// ([`crate::adaptive::KeptPreset::fewer_threads`]).
+    fewer_threads: bool,
 }
 
 /// What a JTDX-style FT8 full pass ran, and the preset chosen in Settings when it was planned.
@@ -37929,13 +37932,35 @@ contact yourself."
             (Some(rung), Some(l)) => rung.knobs(crate::adaptive::preset_threads(rung, &l)),
             _ => preset.knobs(&self.settings.jtdx_custom),
         };
-        JtdxPlan { preset, knobs }
+        JtdxPlan {
+            preset,
+            knobs,
+            fewer_threads: false,
+        }
+    }
+
+    /// What `kept`'s preset runs ([`Self::jtdx_plan_on`]), on one thread fewer than its own
+    /// resolved count when the step under Easy is taken, never under one.
+    fn jtdx_plan_kept(&self, kept: &crate::adaptive::KeptPreset) -> JtdxPlan {
+        let plan = self.jtdx_plan_on(kept.preset());
+        if !kept.fewer_threads() {
+            return plan;
+        }
+        let own = modes::jtdx::threads_for(plan.knobs.threads).max(1);
+        JtdxPlan {
+            knobs: crate::settings::JtdxCustom {
+                threads: (own - 1).max(1) as u8,
+                ..plan.knobs
+            },
+            fewer_threads: true,
+            ..plan
+        }
     }
 
     /// What the next JTDX-style full pass runs, unless the key waits behind it
     /// ([`Self::key_wait_plan`]).
     fn jtdx_plan(&self) -> JtdxPlan {
-        self.jtdx_plan_on(self.jtdx_preset_running())
+        self.jtdx_plan_kept(&self.adaptive_ctl().kept)
     }
 
     /// What the next pass runs if the key waits behind it: the same, or something lighter, so
@@ -37945,7 +37970,7 @@ contact yourself."
     /// Custom, Easy from the first such pass counted until the operator picks a preset.
     fn key_wait_plan(&self) -> JtdxPlan {
         let ctl = self.adaptive_ctl();
-        let kept = self.jtdx_plan_on(ctl.kept.preset());
+        let kept = self.jtdx_plan_kept(&ctl.kept);
         let (Some(limits), Some(state)) = (self.adaptive_limits(), &ctl.key_wait) else {
             return if ctl.custom_waits_on_easy {
                 self.jtdx_plan_on(crate::settings::JtdxPreset::Easy)
@@ -37958,6 +37983,7 @@ contact yourself."
             JtdxPlan {
                 preset: rung_preset(plan.rung),
                 knobs: plan.rung.knobs(plan.threads),
+                fewer_threads: false,
             }
         } else {
             kept
@@ -37967,11 +37993,13 @@ contact yourself."
     /// The controller under the operator's chosen preset (#583). A JTDX-style FT8 full pass past
     /// [`JTDX_FULL_PASS_BUDGET`] is said once on the preset that ran it and changes nothing; passes
     /// past [`JTDX_STEP_DOWN_LIMIT`], or one that had a period dropped behind it, step the decoder
-    /// down one preset (Easy is the floor; the standard decoder is never chosen by itself), and the
-    /// chosen preset is tried again later ([`crate::adaptive::KeptPreset`] has the rules). Both are
-    /// said on the screen (`ft8_step_down`); every change is a line in the diagnostic log. Only a
-    /// pass of the preset now running counts, so two late results in flight step down once; a pass
-    /// the key waited behind is not counted. Decode depth and threads only: nothing here reaches TX.
+    /// down one preset (under Easy, one thread fewer, which is the floor; the standard decoder is
+    /// never chosen by itself), and the chosen preset is tried again later
+    /// ([`crate::adaptive::KeptPreset`] has the rules). A step of preset is said on the screen
+    /// (`ft8_step_down`), a thread fewer as a late pass on Easy is; every change is a line in the
+    /// diagnostic log. Only a pass of the preset (and threads) now running counts, so two late
+    /// results in flight step down once; a pass the key waited behind is not counted. Decode depth
+    /// and threads only: nothing here reaches TX.
     fn adaptive_step(&mut self, took: std::time::Duration, ran: JtdxRan, deferred: bool) {
         use crate::adaptive::{KeptChange, Observation};
         let chosen = ran.chosen;
@@ -38001,16 +38029,25 @@ contact yourself."
             ctl.custom_waits_on_easy = true;
         }
         let before = ctl.kept.preset();
+        // A pass of what runs now: its preset, and on Easy its threads (the step under Easy).
+        let running = ran.preset == before && ran.fewer_threads == ctl.kept.fewer_threads();
         let mut change = None;
         // The first pass after a start or a change, late, is not told about, on Easy as on the
         // presets above it (#583). A deferred pass is not counted either, but a late one is said.
         let forgiven = !deferred && ctl.kept.first();
-        if ran.preset == before && !deferred {
-            change = ctl.kept.pass(late, dropped && late);
+        if running && !deferred {
+            // Under Easy one step more, one thread fewer, when Easy has more than one.
+            let easy_own = modes::jtdx::threads_for(
+                self.jtdx_plan_on(crate::settings::JtdxPreset::Easy)
+                    .knobs
+                    .threads,
+            );
+            change = ctl.kept.pass(late, dropped && late, easy_own > 1);
         }
         let after = ctl.kept.preset();
+        let after_plan = self.jtdx_plan_kept(&ctl.kept);
         self.adaptive = Some(ctl);
-        if ran.preset != before {
+        if !running {
             return;
         }
         let ms = |d: std::time::Duration| d.as_millis().min(u128::from(u32::MAX)) as u32;
@@ -38023,7 +38060,7 @@ contact yourself."
                     before,
                     threads(ran.knobs),
                     after,
-                    threads(self.jtdx_plan_on(after).knobs),
+                    threads(after_plan.knobs),
                     change,
                     ms(took),
                     ms(JTDX_STEP_DOWN_LIMIT),
@@ -38031,7 +38068,8 @@ contact yourself."
                 ),
             );
         }
-        let to = if change == Some(KeptChange::SteppedDown) {
+        // One thread fewer under Easy is no new preset: said as a late pass on Easy is.
+        let to = if change == Some(KeptChange::SteppedDown) && after != before {
             Some(after)
         } else if !forgiven && warn {
             None

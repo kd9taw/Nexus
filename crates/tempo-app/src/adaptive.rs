@@ -210,12 +210,15 @@ pub enum CoresFree {
     Half,
 }
 
-/// WSJT-X's automatic thread count for `cores` logical cores (ft8var's table): 1 on 1 core, one
-/// fewer up to 4, two fewer up to 8, three fewer up to 15, 12 from 16.
+/// The automatic thread count for `cores` logical cores: WSJT-X's (ft8var's table: two fewer up
+/// to 8, three fewer up to 15, 12 from 16) above 4, and on 4 or fewer two fewer, never under one,
+/// where the table takes one fewer. Nexus decodes in the window's own process at normal priority,
+/// so on a 4-thread computer the table's 3 left the window one thread and it starved; the decoder
+/// resolves its own automatic count the same way (`ft8::leave_a_core`).
 pub fn auto_threads(cores: u32) -> u32 {
     match cores {
-        0 | 1 => 1,
-        2..=4 => cores - 1,
+        0..=3 => 1,
+        4 => 2,
         5..=8 => cores - 2,
         9..=15 => cores - 3,
         _ => 12,
@@ -729,7 +732,7 @@ const KEPT_RETRY_MAX: u32 = 160;
 /// What a pass changed in a [`KeptPreset`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeptChange {
-    /// Down one preset: late passes, or a dropped period.
+    /// Down one preset, or on Easy one thread fewer: late passes, or a dropped period.
     SteppedDown,
     /// Back on the chosen preset.
     TriedAgain,
@@ -737,17 +740,21 @@ pub enum KeptChange {
 
 /// The preset the operator chose, kept (#583). It is left, one preset down at a time to Easy
 /// ([`JtdxPreset::step_down`]: Custom goes straight there), only when 2 of the last 4 passes on the preset running were late, or
-/// when one ran so long that the next period was dropped. After 40 passes on time in a row the
-/// chosen preset itself runs again; each time it is left again within 40 passes of that, twice as
-/// many are asked for, up to 160. What is late is the caller's to say
+/// when one ran so long that the next period was dropped. Under Easy there is one step more, by
+/// the same rule: Easy on one thread fewer ([`Self::fewer_threads`]), when the caller says Easy
+/// has a thread to give; that is the floor. After 40 passes on time in a row the chosen preset
+/// itself runs again, on its own threads; each time it is left again within 40 passes of that,
+/// twice as many are asked for, up to 160. What is late is the caller's to say
 /// ([`crate::engine::JTDX_STEP_DOWN_LIMIT`]).
 ///
 /// The first pass after a start or a band, mode or radio change is not counted when it is late.
-/// Such a change also starts the counts over, and keeps the preset running.
+/// Such a change also starts the counts over, and keeps the preset (and its threads) running.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptPreset {
     chosen: JtdxPreset,
     preset: JtdxPreset,
+    /// Easy runs on one thread fewer than its own: the step under Easy.
+    fewer_threads: bool,
     grace: bool,
     /// Whether each of the last passes on this preset was late.
     recent: VecDeque<bool>,
@@ -763,6 +770,7 @@ impl KeptPreset {
         Self {
             chosen,
             preset: chosen,
+            fewer_threads: false,
             grace: true,
             recent: VecDeque::new(),
             on_time: 0,
@@ -776,6 +784,11 @@ impl KeptPreset {
         self.preset
     }
 
+    /// Whether the next pass runs on one thread fewer than its preset's own (Easy only).
+    pub fn fewer_threads(&self) -> bool {
+        self.fewer_threads
+    }
+
     /// Whether the next pass is the first since a start or a change.
     pub fn first(&self) -> bool {
         self.grace
@@ -785,13 +798,14 @@ impl KeptPreset {
     pub fn context_changed(&mut self) {
         *self = Self {
             preset: self.preset,
+            fewer_threads: self.fewer_threads,
             ..Self::new(self.chosen)
         };
     }
 
-    /// Fold one pass of the preset running: whether it was `late`, and whether a period was
-    /// `dropped` behind it.
-    pub fn pass(&mut self, late: bool, dropped: bool) -> Option<KeptChange> {
+    /// Fold one pass of the preset running: whether it was `late`, whether a period was
+    /// `dropped` behind it, and whether Easy, on its own threads, has one to give (more than one).
+    pub fn pass(&mut self, late: bool, dropped: bool, easy_can_shed: bool) -> Option<KeptChange> {
         let late = late || dropped;
         if std::mem::take(&mut self.grace) && late {
             return None;
@@ -802,16 +816,23 @@ impl KeptPreset {
         self.recent.push_back(late);
         let lates = self.recent.iter().filter(|l| **l).count();
         if dropped || lates >= KEPT_LATE {
-            // Easy is the floor: there is nothing under it.
-            if let Some(to) = self.preset.step_down() {
-                if self.preset == self.chosen && self.since_retry.take().is_some() {
+            // Under Easy, one thread fewer; under that, nothing: Easy on one thread fewer is the floor.
+            let to = self.preset.step_down();
+            if to.is_some() || (easy_can_shed && !self.fewer_threads) {
+                if self.running_chosen() && self.since_retry.take().is_some() {
                     self.retry_after = (self.retry_after * 2).min(KEPT_RETRY_MAX);
                 }
-                self.enter(to);
+                match to {
+                    Some(to) => self.enter(to),
+                    None => {
+                        self.enter(self.preset);
+                        self.fewer_threads = true;
+                    }
+                }
                 return Some(KeptChange::SteppedDown);
             }
         }
-        if self.preset == self.chosen {
+        if self.running_chosen() {
             self.since_retry = self.since_retry.map(|n| n + 1);
             if self.since_retry.is_some_and(|n| n >= KEPT_RETRY) {
                 self.since_retry = None;
@@ -828,8 +849,14 @@ impl KeptPreset {
         None
     }
 
+    /// The chosen preset runs, on its own threads.
+    fn running_chosen(&self) -> bool {
+        self.preset == self.chosen && !self.fewer_threads
+    }
+
     fn enter(&mut self, to: JtdxPreset) {
         self.preset = to;
+        self.fewer_threads = false;
         self.recent.clear();
         self.on_time = 0;
     }

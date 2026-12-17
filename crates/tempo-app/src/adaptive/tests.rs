@@ -209,13 +209,14 @@ fn the_cost_table_is_pinned() {
 #[test]
 fn the_budgets_follow_the_cores_and_the_operators_choice() {
     let b = |c, f| budgets(c, f, 0);
-    // Automatic: room 3 on 4, 7 on 8, 10 on 12, 12 on 16+; base is WSJT-X's table.
+    // Automatic: room 3 on 4, 7 on 8, 10 on 12, 12 on 16+; base is the automatic count
+    // (`auto_threads`), which leaves the window a core on 4 threads.
     assert_eq!(
         (
             b(4, CoresFree::Automatic).room,
             b(4, CoresFree::Automatic).base
         ),
-        (3, 3)
+        (3, 2)
     );
     assert_eq!(
         (
@@ -253,6 +254,25 @@ fn the_budgets_follow_the_cores_and_the_operators_choice() {
     // Never the last core.
     for c in 2..64 {
         assert!(b(c, CoresFree::Automatic).ceiling < c);
+    }
+}
+
+#[test]
+fn automatic_leaves_the_window_a_core_on_four_threads_or_fewer() {
+    // At most two fewer than the threads on 4 or fewer (never none); WSJT-X's table above.
+    assert_eq!(
+        [1, 2, 3, 4].map(auto_threads),
+        [1, 1, 1, 2],
+        "a 2-core/4-thread machine decodes on 2, leaving the window a core"
+    );
+    for c in 5..=8 {
+        assert_eq!(auto_threads(c), c - 2, "{c}: WSJT-X's table");
+    }
+    for c in 9..=15 {
+        assert_eq!(auto_threads(c), c - 3, "{c}: WSJT-X's table");
+    }
+    for c in 16..=64 {
+        assert_eq!(auto_threads(c), 12, "{c}: WSJT-X's table");
     }
 }
 
@@ -950,10 +970,11 @@ fn a_mid_size_box_does_not_lock_at_light_on_one_thread() {
 
 #[test]
 fn light_only_when_easy_on_its_whole_base_budget_is_tight_and_light_is_faster() {
-    // A 4-core Pi-class box: Easy on its whole base budget (3 threads) is still Tight, but Light
-    // on one thread would be slower still, so it stays at Easy on 3.
+    // A 4-core Pi-class box: Easy on its whole base budget (2 threads: automatic leaves the
+    // window a core) is still Tight, but Light on one thread would be slower still, so it stays
+    // at Easy on 2.
     let (st, trace) = run(&mut Sim::new(4, 25_000.0), 80);
-    assert_eq!((st.rung, st.threads), (Rung::Easy, 3));
+    assert_eq!((st.rung, st.threads), (Rung::Easy, 2));
     assert!(trace.iter().all(|t| t.plan.rung >= Rung::Easy));
     // Two cores (Easy's base budget is one thread): Light is faster, so it goes there.
     let (st, _) = run(&mut Sim::new(2, 25_000.0), 80);
@@ -1695,7 +1716,7 @@ fn clean_adds_wind_the_strain_backoff_back_down() {
 
 #[test]
 fn the_ratio_is_learned_from_the_fastest_easy_pass_of_the_visit() {
-    // 4 cores, Keen 5 s: Light/1 1.25 s, Easy/2 1.5 s. The first Easy pass after the return is
+    // 5 cores (Easy's base budget 3), Keen 5 s: Light/1 1.25 s, Easy/2 1.5 s. The first Easy pass after the return is
     // spiked 2.5x; the visit's next pass (Easy/3, which strains) is not.
     let mut st = light();
     let up = feed_until(
@@ -1703,17 +1724,17 @@ fn the_ratio_is_learned_from_the_fastest_easy_pass_of_the_visit() {
         8,
         1_250.0,
         Screen::Clear,
-        &lim(4),
+        &lim(5),
         Reason::WentDeeper,
     );
     assert!(up && (st.rung, st.threads) == (Rung::Easy, 2));
-    feed(&mut st, 3_750.0, Screen::Clear, &lim(4));
+    feed(&mut st, 3_750.0, Screen::Clear, &lim(5));
     assert_eq!(
         (st.rung, st.threads),
         (Rung::Easy, 3),
         "Easy adds a thread first"
     );
-    feed(&mut st, 1_167.0, Screen::Strained, &lim(4));
+    feed(&mut st, 1_167.0, Screen::Strained, &lim(5));
     assert_eq!(
         st.rung,
         Rung::Light,
@@ -1729,7 +1750,7 @@ fn the_ratio_is_learned_from_the_fastest_easy_pass_of_the_visit() {
         60,
         1_250.0,
         Screen::Clear,
-        &lim(4),
+        &lim(5),
         Reason::WentDeeper,
     );
     assert!(back);
@@ -2136,4 +2157,73 @@ fn issue_583_the_fail_safe_still_fires_on_three_late_passes_after_the_grace() {
     assert_ne!(step(&mut st, &late, &l), Some(Reason::FellBackToEasy));
     assert_eq!(step(&mut st, &late, &l), Some(Reason::FellBackToEasy));
     assert_eq!((st.rung, st.threads), (Rung::Easy, 1));
+}
+
+#[test]
+fn under_easy_late_passes_take_one_thread_and_on_time_passes_give_it_back() {
+    let (late, on_time) = ((true, false), (false, false));
+    let fold = |k: &mut KeptPreset, (l, d): (bool, bool)| k.pass(l, d, true);
+    let mut k = KeptPreset::new(JtdxPreset::Easy);
+    assert_eq!(fold(&mut k, on_time), None, "the first pass");
+    assert_eq!(
+        fold(&mut k, late),
+        None,
+        "one late pass of four steps nothing"
+    );
+    assert_eq!(fold(&mut k, late), Some(KeptChange::SteppedDown));
+    assert_eq!((k.preset(), k.fewer_threads()), (JtdxPreset::Easy, true));
+    for _ in 0..8 {
+        assert_eq!(fold(&mut k, late), None, "one thread fewer is the floor");
+    }
+    // The same hysteresis as a preset: 40 on time in a row give the thread back.
+    for n in 0..39 {
+        assert_eq!(fold(&mut k, on_time), None, "on-time pass {n}");
+    }
+    assert_eq!(fold(&mut k, on_time), Some(KeptChange::TriedAgain));
+    assert_eq!((k.preset(), k.fewer_threads()), (JtdxPreset::Easy, false));
+    // Taken again within 40 passes: twice as many are asked for.
+    assert_eq!(fold(&mut k, late), None);
+    assert_eq!(fold(&mut k, late), Some(KeptChange::SteppedDown));
+    assert!(k.fewer_threads());
+    for _ in 0..79 {
+        assert_eq!(fold(&mut k, on_time), None);
+    }
+    assert_eq!(fold(&mut k, on_time), Some(KeptChange::TriedAgain));
+    assert!(!k.fewer_threads());
+    // A dropped period takes it at once, as it steps a preset.
+    assert_eq!(k.pass(true, true, true), Some(KeptChange::SteppedDown));
+    assert!(k.fewer_threads());
+    // A band change keeps it, as it keeps a stepped-down preset.
+    k.context_changed();
+    assert!(k.fewer_threads());
+}
+
+#[test]
+fn under_easy_on_one_thread_late_passes_step_nothing() {
+    let mut k = KeptPreset::new(JtdxPreset::Easy);
+    k.pass(false, false, false);
+    for _ in 0..8 {
+        assert_eq!(k.pass(true, false, false), None, "never under one thread");
+    }
+    assert_eq!(k.pass(true, true, false), None);
+    assert!(!k.fewer_threads());
+}
+
+#[test]
+fn from_keen_the_thread_step_comes_after_easy_and_the_retry_restores_keen_whole() {
+    let mut k = KeptPreset::new(JtdxPreset::Keen);
+    k.pass(false, false, true);
+    for _ in 0..2 {
+        k.pass(true, false, true);
+    }
+    assert_eq!((k.preset(), k.fewer_threads()), (JtdxPreset::Easy, false));
+    for _ in 0..2 {
+        k.pass(true, false, true);
+    }
+    assert_eq!((k.preset(), k.fewer_threads()), (JtdxPreset::Easy, true));
+    for _ in 0..39 {
+        assert_eq!(k.pass(false, false, true), None);
+    }
+    assert_eq!(k.pass(false, false, true), Some(KeptChange::TriedAgain));
+    assert_eq!((k.preset(), k.fewer_threads()), (JtdxPreset::Keen, false));
 }
