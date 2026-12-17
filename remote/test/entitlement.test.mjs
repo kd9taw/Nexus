@@ -645,6 +645,10 @@ test('with the billing Worker bound, checkout and the portal pass only the signe
     assert.equal((await session(banned)).state, 'disabled')
     assert.deepEqual((await banned.post('billing/portal', {})).value, { url: 'https://billing.stripe.com/p/session/fixture' })
     assert.deepEqual(calls, [{ method: 'portal', args: [banned.accountId] }])
+    // It cannot start a new checkout, though: a ban outranks anything paid, so a payment would buy
+    // nothing. The refusal comes before the billing Worker is reached.
+    assert.deepEqual((await banned.post('billing/checkout', { plan: 'monthly', country: 'US' }, 403)).value, { error: 'trialDisabled' })
+    assert.deepEqual(calls, [{ method: 'portal', args: [banned.accountId] }])
 
     // The page cannot name another account, or a plan that is not ours; nothing reaches the billing Worker.
     calls.length = 0
