@@ -19,6 +19,8 @@ import { useEntityCentroids } from '../features/entityCentroids'
 import { alertsByCall, alertsForSurface, isActivityTag } from '../features/needs'
 import { CONTINENT_CODES } from '../features/dxccGeo'
 import { bandOk, presentStates, privilegeOk, searchMatcher, stateOk } from '../spotFilters'
+import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
+import { scoreFor, useOsnScores } from '../features/osnScores'
 import { FilterSearch, PrivilegesChip, StateChips } from './SharedFilterChips'
 import { HideCallsPicker } from './HideCallsPicker'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
@@ -255,6 +257,9 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   const marker = useContestSpotMarker(fieldDay)
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
+  // The Open Spotting Network's scores, beside FT8 and FT4 spots (features/osnScores.ts): the ones the
+  // station already holds for stations its radio decoded; the board asks the network for nothing.
+  const osn = useOsnScores()
   // What that menu's Hide puts away (#599): the FT lists' hide lists, read the same way — the call, and the
   // row's band where a hide names one. Display only; the Hide calls chip in the head is the way back.
   const hides = useHideCalls()
@@ -609,7 +614,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
     </div>
   )
   return (
-    <Root data-form={compact ? 'compact' : undefined} className={pane ? 'np-board' : section ? 'panel needed-panel spots-panel section-lead np-section' : 'layout single needed-panel spots-panel'}>
+    <Root data-form={compact ? 'compact' : undefined} className={pane ? 'np-board sp-board' : section ? 'panel needed-panel spots-panel section-lead np-section sp-board' : 'layout single needed-panel spots-panel sp-board'}>
       {pane?.compact && pane.headHost ? createPortal(headEl, pane.headHost) : headEl}
 
       {/* `barOpen`: the funnel's choice, else (on the view) open for an active filter. */}
@@ -838,6 +843,10 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
                   >
                     {s.call}
                   </button>
+                  {/* Last in the cell, so a long call clips the chip, never the call. Scores are for FT8
+                      and FT4 stations: a spot whose skimmer named one of those modes, on its own band (a
+                      human spot names no exact mode, so it has none). */}
+                  {(s.submode === 'FT8' || s.submode === 'FT4') && <OsnScoreChip p={scoreFor(osn, s.call, s.band, s.submode)} />}
                 </span>
                 {/* Entity then heading, same cell shape as the Needed board — the two
                     boards sit one click apart and have to read as one thing. */}
@@ -937,6 +946,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
         )}
         {capped && <div ref={moreRef} className="sp-more" aria-hidden="true" />}
       </div>
+      <OsnCredit book={osn} />
       {/* The row Spot popup — one instance for the board, seeded from whichever row's
           button was pressed (SpotDialog re-seeds each time `open` goes true). Portals out, so it
           is fine in the view, in a cockpit pane and in a box alike. */}

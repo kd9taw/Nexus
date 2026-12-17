@@ -12,11 +12,15 @@
 //   · THE WINDOW IS THE MODEL'S, and its column says so.
 //   · THE CALL MENU IS THE ROW'S, as it was the card's: a right-click or the menu key on a row.
 //   · A row with no window to work (no band opens today) has no Work button, never a dead one.
+//   · THE OPEN SPOTTING NETWORK'S SCORE stands beside the call when the station holds one for it on the
+//     band the row works, in FT8 or FT4 (the chip of the Spots and Needed boards); none otherwise.
 import type { OnAirRow, WorkTarget } from '../../features/dxpedBoard'
 import type { CallMenu } from '../useCallMenu'
 import { OPEN_THRESHOLD } from '../../propViz'
 import { t } from '../../i18n'
 import { lastDay, needChip, windowWords } from './dxpedWords'
+import { OsnCredit, OsnScoreChip } from '../OsnScoreChip'
+import { scoreFor, useOsnScores } from '../../features/osnScores'
 
 /** The day's 24 UTC hours as one strip: an open hour deepens toward the open-band colour. */
 export function DayStrip({ strip, nowUnix, label }: { strip: number[]; nowUnix: number; label: string }) {
@@ -59,6 +63,10 @@ export function DxpedOnAir({
   /** The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row. */
   menu?: CallMenu
 }) {
+  // The Open Spotting Network's scores the station already holds (features/osnScores.ts): only for stations
+  // its radio decoded in FT8 or FT4, so a row shows one only while the operation is on the air in one of
+  // those modes on the row's band. Nothing more is asked of the network for this screen.
+  const osn = useOsnScores()
   return (
     <section className="pane-frame dxped-onair" aria-label={t('dxped.onAir.head')}>
       <div className="pane-head">
@@ -112,6 +120,8 @@ export function DxpedOnAir({
                       <button type="button" className="dxo-pick" aria-pressed={isSel} title={t('dxped.onAir.pick.title', { call: r.call })} onClick={() => onSelect(r.call)}>
                         {r.call}
                       </button>
+                      {/* The band the row works, in FT8 or FT4, whichever the station holds a score in. */}
+                      {r.work && <OsnScoreChip p={scoreFor(osn, r.call, r.work.band, 'FT8') ?? scoreFor(osn, r.call, r.work.band, 'FT4')} />}
                     </th>
                     {/* The row's own controls: a press on one is not a press on the row. */}
                     <td className="dxo-acts" onClick={(e) => e.stopPropagation()}>
@@ -164,6 +174,7 @@ export function DxpedOnAir({
             </tbody>
           </table>
         )}
+        <OsnCredit book={osn} />
       </div>
     </section>
   )
