@@ -3645,6 +3645,13 @@ export async function openExternalUrl(url: string): Promise<void> {
   await invoke('open_external_url', { url })
 }
 
+/** This computer's clipboard text, at most 64 KiB of it, for Paste on a text box's right-click menu
+ *  (TextMenu) and nothing else: read in Rust (src-tauri/src/clipboard.rs), because a page reading the
+ *  clipboard asks the operator for permission in WebView2. Rejects when the clipboard holds no text. */
+export async function clipboardReadText(): Promise<string> {
+  return invoke<string>('clipboard_read_text')
+}
+
 // ── Report a problem (src-tauri/src/problem_report.rs) ─────────────────────────────────────────
 // One text file built from what Nexus writes about itself, scrubbed, shown whole before it is
 // saved. Build and render WRITE NOTHING; save is the one call that writes a file, and it writes

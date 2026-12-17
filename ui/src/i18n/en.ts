@@ -5418,6 +5418,7 @@ export const EN = {
   // Right-click over highlighted text or in a text box (TextMenu).
   'textMenu.cut': 'Cut',
   'textMenu.copy': 'Copy',
+  'textMenu.paste': 'Paste',
   'textMenu.selectAll': 'Select all',
   'textMenu.aria': 'Copy and edit text',
   'bestTimes.card.aria': 'Best times for {{call}}',

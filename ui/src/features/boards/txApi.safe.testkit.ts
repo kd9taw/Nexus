@@ -27,7 +27,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'clearCallHistory', 'clearClublogPassword', 'clearDataFolder', 'clearEqslPassword', 'clearEqslSentMarks',
   'clearHamqthPassword', 'clearHrdlogCode', 'clearHuntTarget', 'clearIcomLanPassword', 'clearLotwPassword',
   'clearQrzPassword', 'clickTciSpot', 'clientAudio', 'clientAudioLevel', 'clientAudioTest', 'clientStatus',
-  'clientStillHere', 'closePanelWindow', 'clubFirewallPress', 'clubFirewallStatus', 'clublogPushQso',
+  'clientStillHere', 'clipboardReadText', 'closePanelWindow', 'clubFirewallPress', 'clubFirewallStatus', 'clublogPushQso',
   'clublogTestConnection', 'clusterSelfSpot', 'confirmPendingLog', 'confirmationCheck', 'connectWebStatus',
   'contactPathDay', 'contestClear', 'contestEdit', 'contestEntryPut', 'contestEntryReset', 'contestIMoved',
   'contestLogManual', 'contestLogManualRows', 'contestLogSatellite', 'contestLoggedQth', 'contestMergeUnmerged',

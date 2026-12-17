@@ -17,7 +17,7 @@ const KEYS = Object.keys(EN).filter((k) => k.startsWith('textMenu.'))
 
 describe('the right-click menu — strings', () => {
   it('has its strings (the control: an empty list would pass everything below)', () => {
-    expect(KEYS.sort()).toEqual(['textMenu.aria', 'textMenu.copy', 'textMenu.cut', 'textMenu.selectAll'])
+    expect(KEYS.sort()).toEqual(['textMenu.aria', 'textMenu.copy', 'textMenu.cut', 'textMenu.paste', 'textMenu.selectAll'])
   })
 
   it.each(Object.keys(CATALOGUES))('%s has every textMenu.* key, translated', (lang) => {

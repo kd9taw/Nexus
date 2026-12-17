@@ -5627,6 +5627,7 @@ export const ES: PartialCatalog = {
   "callMenu.bestTimes": "Mejores horas",
   "textMenu.cut": "Cortar",
   "textMenu.copy": "Copiar",
+  "textMenu.paste": "Pegar",
   "textMenu.selectAll": "Seleccionar todo",
   "textMenu.aria": "Copiar y editar texto",
   "bestTimes.card.aria": "Mejores horas para {{call}}",

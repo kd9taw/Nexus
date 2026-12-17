@@ -3,9 +3,11 @@
 //
 //   · Highlighted text, anywhere outside a text box: a small menu at the pointer with Copy, which puts exactly
 //     that text on the clipboard.
-//   · A text box (an input that takes text, a textarea): Cut, Copy and Select all, acting on the box. Cut and Copy
-//     are off with nothing selected in it (and in a password box, so a password is never copied out); Cut is off in
-//     a read-only box. Cut takes the text out only once the clipboard has it, and the box hears it as typing (its
+//   · A text box (an input that takes text, a textarea): Cut, Copy, Paste and Select all, acting on the box. Cut
+//     and Copy are off with nothing selected in it (and in a password box, so a password is never copied out); Cut
+//     and Paste are off in a read-only box, and a disabled box gets no menu. Cut takes the text out only once the
+//     clipboard has it; Paste puts the clipboard's text at the caret or over the selection, within the box's
+//     maxLength (a one-line box drops line breaks, as its value would). Either way the box hears it as typing (its
 //     `input` event), so a React-controlled box's onChange runs.
 //   · A place with a right-click of its own (a call row's menu, a JS8 list's, a band chip's Hide, the waterfall's
 //     TX click, the band map's mark…): untouched. Its handler cancels the event, and that is how it is told apart.
@@ -20,9 +22,10 @@
 // a page handler's own cancel is recorded on the event instead (`claimed`), which is what decides whether the
 // event was the page's.
 //
-// No Paste: reading the clipboard from the page asks the operator for permission in WebView2 (Windows), and
-// Linux's and macOS's webviews refuse it or ask likewise, unless the windows are built with clipboard access,
-// which no window here is. Ctrl+V pastes as before.
+// Paste reads the clipboard in Rust (api.clipboardReadText, src-tauri/src/clipboard.rs), not from the page:
+// reading it from the page asks the operator for permission in WebView2 (Windows), and Linux's and macOS's
+// webviews refuse it or ask likewise. The text goes into the box and nowhere else; nothing here logs it.
+// Ctrl+V pastes as before.
 //
 // Stop TX: this menu is a MenuContent like every other, so it lays itself out clear of the stop controls and is
 // not modal (MenuParts.tsx): a click on Stop TX with it open lands. Esc closes it and still reaches the screen's
@@ -34,6 +37,7 @@
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { clipboardReadText } from '../api'
 import { t } from '../i18n'
 import { isStreamInput } from '../remote-native/stream-input'
 import { MenuContent, MenuRoot } from './ui/MenuParts'
@@ -62,16 +66,22 @@ function selectionOf(box: TextBox): [number, number] | null {
 function typeInto(box: TextBox, value: string, caret: number) {
   const proto = box instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
   Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(box, value)
-  box.setSelectionRange?.(caret, caret)
+  // A number or email box has no caret to place (and throws if asked to).
+  if (box.selectionStart != null) box.setSelectionRange(caret, caret)
   box.dispatchEvent(new Event('input', { bubbles: true }))
 }
+
+/** What a number box takes: HTML's valid floating-point number. */
+const NUMBER = /^-?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/
 
 interface Open {
   x: number
   y: number
-  /** The text box right-clicked, with what was selected in it; or the highlighted text outside one. */
+  /** The text box right-clicked, with what was selected in it and where its caret was; or the highlighted text
+   *  outside one. */
   box: TextBox | null
   range: [number, number] | null
+  caret: number
   text: string
 }
 
@@ -98,7 +108,14 @@ export function TextMenu() {
       // This menu draws its own Copy; the held text would give it a second.
       holdRightClickText('')
       outside.current = false
-      setOpen({ x: e.clientX, y: e.clientY, box, range: box ? selectionOf(box) : null, text })
+      setOpen({
+        x: e.clientX,
+        y: e.clientY,
+        box,
+        range: box ? selectionOf(box) : null,
+        caret: box ? (box.selectionStart ?? box.value.length) : 0,
+        text,
+      })
     }
     window.addEventListener('contextmenu', capture, true)
     window.addEventListener('contextmenu', bubble)
@@ -118,6 +135,22 @@ export function TextMenu() {
     void copyText(picked).then((ok) => {
       if (ok && box.isConnected) typeInto(box, box.value.slice(0, s) + box.value.slice(e), s)
     })
+  }
+  const paste = () => {
+    if (!box) return
+    const [s, e] = range ?? [open.caret, open.caret]
+    void clipboardReadText().then(
+      (clip) => {
+        let text = clip.replace(/\r\n?/g, '\n')
+        if (box instanceof HTMLInputElement) text = text.replace(/\n/g, '')
+        if (box.maxLength >= 0) text = text.slice(0, Math.max(0, box.maxLength - (box.value.length - (e - s))))
+        const next = box.value.slice(0, s) + text + box.value.slice(e)
+        // A number box would take anything else as empty, and its onChange would clear the box.
+        if (box.type === 'number' && !NUMBER.test(next)) return
+        if (text && box.isConnected) typeInto(box, next, s + text.length)
+      },
+      () => {},
+    )
   }
   return createPortal(
     // The menu's button is the pointer's pixel: one px, not zero, because the fit that keeps every menu clear of the
@@ -154,6 +187,9 @@ export function TextMenu() {
                 </RM.Item>
                 <RM.Item className="ui-menu-item" disabled={!canCopy} onSelect={() => void copyText(picked)}>
                   {t('textMenu.copy')}
+                </RM.Item>
+                <RM.Item className="ui-menu-item" disabled={box.readOnly} onSelect={paste}>
+                  {t('textMenu.paste')}
                 </RM.Item>
                 <RM.Item
                   className="ui-menu-item"

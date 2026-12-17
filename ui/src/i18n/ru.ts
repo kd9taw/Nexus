@@ -5218,6 +5218,7 @@ export const RU: PartialCatalog = {
   "callMenu.bestTimes": "Лучшее время",
   "textMenu.cut": "Вырезать",
   "textMenu.copy": "Копировать",
+  "textMenu.paste": "Вставить",
   "textMenu.selectAll": "Выделить всё",
   "textMenu.aria": "Копирование и правка текста",
   "bestTimes.card.aria": "Лучшее время для {{call}}",

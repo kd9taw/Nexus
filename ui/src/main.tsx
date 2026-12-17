@@ -107,7 +107,7 @@ const tree = (
         {/* Driving a station over the internet, input here answers "Still there?" too. */}
         <ClientInput />
         <DetachedPanel panel={panel} />
-        {/* Right-click: Copy on highlighted text, Cut/Copy/Select all in a text box; never the webview's menu. */}
+        {/* Right-click: Copy on highlighted text, Cut/Copy/Paste/Select all in a text box; never the webview's menu. */}
         <TextMenu />
       </ErrorBoundary>
     ) : (

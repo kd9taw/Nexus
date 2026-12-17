@@ -509,6 +509,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   checkForUpdate: 'read',
   checkLogbook: 'read',
   civDiagnosticStatus: 'read',
+  clipboardReadText: 'read', // this computer's clipboard text, for Paste; changes nothing
   clientAudio: 'read',
   clientStatus: 'read',
   clubFirewallStatus: 'read',

@@ -10720,6 +10720,7 @@ export const ZH: PartialCatalog = {
   "callMenu.bestTimes": "最佳时段",
   "textMenu.cut": "剪切",
   "textMenu.copy": "复制",
+  "textMenu.paste": "粘贴",
   "textMenu.selectAll": "全选",
   "textMenu.aria": "复制和编辑文本",
   "bestTimes.card.aria": "{{call}} 的最佳时段",

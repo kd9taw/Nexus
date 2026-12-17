@@ -3599,6 +3599,7 @@ export const JA: PartialCatalog = {
   "callMenu.bestTimes": "ベストタイム",
   "textMenu.cut": "切り取り",
   "textMenu.copy": "コピー",
+  "textMenu.paste": "貼り付け",
   "textMenu.selectAll": "すべて選択",
   "textMenu.aria": "テキストのコピーと編集",
   "bestTimes.card.aria": "{{call}} のベストタイム",

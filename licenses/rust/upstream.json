@@ -1,5 +1,6 @@
 {
   "sha256": {
+    "DoumanAsh-clipboard-win-LICENSE": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
     "OpenByteDev-dlopen2-LICENSE": "39fa265207450e77c62e90c5594a06c085b655d8374c7ced4bf7894b6bd95dd2",
     "algesten-str0m-LICENSE-MIT.txt": "5b460f37be48ac4cf2181596181cc6cae432fc2caae05944873f380730829a4b",
     "apache-LICENSE-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
@@ -44,6 +45,15 @@
         [
           "spdx-MIT.txt",
           "https://raw.githubusercontent.com/spdx/license-list-data/v3.29.0/text/MIT.txt"
+        ]
+      ]
+    },
+    "clipboard-win 5.5.0": {
+      "license": "BSL-1.0",
+      "texts": [
+        [
+          "DoumanAsh-clipboard-win-LICENSE",
+          "https://raw.githubusercontent.com/DoumanAsh/clipboard-win/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE"
         ]
       ]
     },
