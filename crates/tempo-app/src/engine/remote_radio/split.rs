@@ -100,7 +100,8 @@ impl Engine {
         if expected != self.split_tx_mhz.map(|m| (m * 1e6).round() as u64) {
             return Err(Reason::ContextChanged);
         }
-        if expected == target {
+        // Back to the split the radio has is a change while another waits for the key to go up.
+        if expected == target && !self.split_request_pending() {
             return Err(Reason::InvalidAction);
         }
         if let Some(hz) = target {

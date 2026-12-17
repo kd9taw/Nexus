@@ -84,17 +84,27 @@ fn an_omnirig_radios_range_is_unknown_to_the_engine() {
 }
 
 /// The radio loop on Nexus's OmniRig shim in front of `mock`, settled: its range probed, ten ticks more.
-struct OmniScene {
-    engine: Arc<Mutex<Engine>>,
-    state: RadioLoop,
-    rig: Rig,
-    backend: MockBackend,
-    mock: Arc<MockOmni>,
+pub(super) struct OmniScene<M = MockOmni> {
+    pub engine: Arc<Mutex<Engine>>,
+    pub state: RadioLoop,
+    pub rig: Rig,
+    pub backend: MockBackend,
+    pub mock: Arc<M>,
     rebuilt: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl OmniScene {
     fn new() -> OmniScene {
+        OmniScene::over(Arc::new(MockOmni::online()))
+    }
+}
+
+impl<M> OmniScene<M>
+where
+    M: Send + Sync + 'static,
+    Arc<M>: OmniRigClient,
+{
+    pub fn over(mock: Arc<M>) -> OmniScene<M> {
         let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
         let settings = {
             let mut e = engine.lock().unwrap();
@@ -106,7 +116,6 @@ impl OmniScene {
             e.set_frequency(14.074, "20m", "USB");
             e.settings().clone()
         };
-        let mock = Arc::new(MockOmni::online());
         let m = mock.clone();
         let daemon = OmniDaemon::start_with(
             Box::new(move || Ok(Box::new(m) as Box<dyn OmniRigClient>)),
@@ -114,7 +123,8 @@ impl OmniScene {
             0,
         )
         .unwrap();
-        let rig = Rig::rigctld(&format!("127.0.0.1:{}", daemon.local_addr().port()));
+        let mut rig = Rig::rigctld(&format!("127.0.0.1:{}", daemon.local_addr().port()));
+        rig.set_writes_held(true); // as `open_cat` sets it on an OmniRig link
         let cfg = RadioConfig {
             rig_model: settings.rig_model,
             ..RadioConfig::default()
@@ -145,7 +155,7 @@ impl OmniScene {
         s
     }
 
-    fn step(&mut self) {
+    pub fn step(&mut self) {
         let sinks = no_sinks();
         let mut station = StationSinks::new();
         let mut reopen_audio = mock_reopen_audio();
@@ -296,7 +306,7 @@ fn rtty_afsk_follows_the_sideband_setting_through_omnirig() {
 }
 
 /// ⛔ A REFUSED SPLIT THROUGH OMNIRIG NEVER LEAVES THE RADIO KEYING VFO B. OmniRig takes split on
-/// and has no way here to set its transmit frequency, so the split is refused. OmniRig also drops
+/// and fails the transmit frequency (`SetSplitMode`), so the split is refused. OmniRig also drops
 /// a split off while its last poll still reads off, and says it was done: the split off sent right
 /// behind the split on is one. So transmit is held, the split off goes out again once OmniRig has
 /// read the split, and only then does the PTT key, in simplex on the receive dial.
@@ -305,6 +315,9 @@ fn a_refused_split_through_omnirig_is_off_at_the_radio_before_the_ptt_keys() {
     for poll_behind in [false, true] {
         let mut s = OmniScene::new();
         *s.mock.split_polled.lock().unwrap() = poll_behind.then_some(false);
+        s.mock
+            .split_mode_fails
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         let run = |s: &mut OmniScene, ms: u64| {
             let end = Instant::now() + Duration::from_millis(ms);
             while Instant::now() < end {
@@ -446,6 +459,70 @@ fn a_split_on_omnirig_failed_with_its_poll_behind_never_keys_in_split() {
     s.engine.lock().unwrap().set_ptt(true);
     run(&mut s, 200);
     assert!(*s.mock.ptt.lock().unwrap(), "{}", s.told().0);
+}
+
+/// ⛔ A SPLIT OFF OMNIRIG FAILS IS SENT AGAIN BY ONE TIMER, ONCE EVERY 2 S. The refused split's
+/// resend (`RadioLoop::refused_split_off_at`) is the only one: a second, OmniRig-only timer for the
+/// same owed split off sent each one twice, a tick apart. Transmit stays held throughout, and the
+/// split off taken at last ends the hold.
+#[test]
+fn a_split_off_omnirig_fails_is_sent_again_by_one_timer() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut s = OmniScene::new();
+    let run = |s: &mut OmniScene, ms: u64| {
+        let end = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < end {
+            s.step();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut st = e.settings().clone();
+        st.license_class = tempo_app::settings::LicenseClass::Extra;
+        e.apply_settings(st);
+        e.set_frequency(14.250, "20m", "USB");
+        e.set_tx_enabled(true);
+    }
+    run(&mut s, 400);
+    s.engine.lock().unwrap().request_split(Some(14.255));
+    run(&mut s, 400);
+    assert!(*s.mock.split.lock().unwrap(), "scene: split on");
+    s.mock.split_off_fails.store(true, Relaxed);
+    s.mock.calls.lock().unwrap().clear();
+    s.engine.lock().unwrap().request_split(None);
+    run(&mut s, 5_000);
+    let offs = |s: &OmniScene| {
+        s.mock
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| *c == "set_split false")
+            .count()
+    };
+    // The split off at once, then one resend every 2 s: at about 0, 2 and 4 s.
+    assert_eq!(offs(&s), 3, "{:?}", s.mock.calls.lock().unwrap());
+    s.engine.lock().unwrap().set_ptt(true);
+    run(&mut s, 200);
+    assert!(
+        !*s.mock.ptt.lock().unwrap(),
+        "keyed with the radio in split"
+    );
+    s.engine.lock().unwrap().set_ptt(false);
+    run(&mut s, 200);
+    // OmniRig takes the next one: split off, and the key is simplex.
+    s.mock.split_off_fails.store(false, Relaxed);
+    run(&mut s, 2_500);
+    assert!(
+        !*s.mock.split.lock().unwrap(),
+        "split off reached the radio"
+    );
+    s.engine.lock().unwrap().set_ptt(true);
+    run(&mut s, 200);
+    assert!(*s.mock.ptt.lock().unwrap(), "{}", s.told().0);
+    s.engine.lock().unwrap().set_ptt(false);
+    run(&mut s, 200);
 }
 
 /// Split Operation Fake It on the digital screen with the radio in split, through the shim in front

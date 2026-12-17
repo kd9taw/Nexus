@@ -81,6 +81,32 @@ describe('the split control', () => {
     await waitFor(() => expect(screen.getByText('+5')).toBeTruthy())
   })
 
+  /// While the radio transmits the station keeps a split change and sends it after. The screen must not
+  /// say the radio has it: the light stays on the split the radio has, the readout is marked, and the
+  /// buttons go on from what was asked for.
+  it('marks a change the radio does not have yet', () => {
+    const waiting = (splitTxMhz: number | null, txMhz: number | null) =>
+      ({ radio: { dialMhz: 14.015, splitTxMhz, splitWaiting: { txMhz }, catOk: true } }) as unknown as AppSnapshot
+    const lit = () => document.querySelector('.ph-split')!.classList.contains('on')
+    const lastAsked = () => setSplit.mock.calls[setSplit.mock.calls.length - 1][0]
+    // Split asked for on a simplex radio.
+    const { rerender } = render(<SplitControl snap={waiting(null, 14.02)} />)
+    expect(lit()).toBe(false)
+    expect(screen.getByText('+5…').title).toMatch(/not on the radio yet/i)
+    fireEvent.click(screen.getByRole('button', { name: '+' }))
+    expect(lastAsked()).toBeCloseTo(14.021, 6)
+    fireEvent.click(screen.getByRole('button', { name: 'SPLIT' }))
+    expect(lastAsked()).toBeNull()
+    // Split off asked for on a radio in split.
+    rerender(<SplitControl snap={waiting(14.02, null)} />)
+    expect(lit()).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'SPLIT' }))
+    expect(lastAsked()).not.toBeNull()
+    // Sent: the mark is gone.
+    rerender(<SplitControl snap={snapWith(14.02)} />)
+    expect(document.querySelector('.ph-split-amt')!.textContent).not.toContain('…')
+  })
+
   /// Two quick presses, the first accepted (the radio moves to +6) and the second refused: the
   /// readout lands on +6, the radio's offset, not on the +5 the refused press was made from.
   it('a refusal after an accepted press shows the accepted offset', async () => {

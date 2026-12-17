@@ -8277,6 +8277,7 @@ export const RU: PartialCatalog = {
   "phone.split.lower.title": "TX {{step}} kHz ниже",
   "phone.split.higher.title": "TX {{step}} kHz выше",
   "phone.split.offset.title": "Смещение TX от частоты настройки RX (kHz)",
+  "phone.split.waiting.title": "Ещё не на трансивере: это изменение сплита отправится, когда трансивер закончит передачу.",
   "phone.split.setFailed": "Не удалось включить сплит",
   "phone.split.clearFailed": "Не удалось выключить сплит",
   "phone.noCat.label": "⚠ нет управления трансивером",

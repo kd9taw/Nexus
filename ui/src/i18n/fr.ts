@@ -6172,6 +6172,7 @@ export const FR: PartialCatalog = {
   "phone.split.lower.title": "TX {{step}} kHz plus bas",
   "phone.split.off.title": "Trafiquer en Split — TX décalé de votre fréquence RX (ex. up 5)",
   "phone.split.offset.title": "Décalage du TX par rapport à votre VFO RX (kHz)",
+  "phone.split.waiting.title": "Pas encore sur la radio : ce changement de Split est envoyé quand la radio cesse d'émettre.",
   "phone.split.on.title": "Split ON — TX {{freq}} MHz. Cliquez pour le simplex.",
   "phone.split.setFailed": "Impossible d'activer le Split",
   "phone.tx.locked": "TX verrouillé — cette fréquence ou ce mode est hors de vos privilèges de licence",

@@ -7743,6 +7743,7 @@ export const ZH_HANT: PartialCatalog = {
   "phone.split.lower.title": "發射降低 {{step}} kHz",
   "phone.split.higher.title": "發射提高 {{step}} kHz",
   "phone.split.offset.title": "發射相對接收頻率的偏移（kHz）",
+  "phone.split.waiting.title": "尚未寫入電台：此異頻變更會在電台停止發射後送出。",
   "phone.split.setFailed": "無法設定異頻",
   "phone.split.clearFailed": "無法取消異頻",
   "phone.noCat.label": "⚠ 無電台控制",

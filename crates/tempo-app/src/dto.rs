@@ -1800,6 +1800,14 @@ pub enum VoiceDropCause {
     Keyed,
 }
 
+/// A split change waiting for the radio to stop transmitting ([`RadioStatus::split_waiting`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitWaiting {
+    /// The split TX dial (MHz) asked for; `None` = split off.
+    pub tx_mhz: Option<f64>,
+}
+
 /// What Nexus knows of the radio's VFO B with split off ([`RadioStatus::vfo_b`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2393,6 +2401,11 @@ pub struct RadioStatus {
     /// spots), `None` = simplex. Drives the SPLIT badge.
     #[serde(default)]
     pub split_tx_mhz: Option<f64>,
+    /// A split change the radio does not have yet: it was asked for while the radio transmits, and
+    /// goes out when it stops. [`Self::split_tx_mhz`] is then still the split the radio has.
+    /// ABSENT otherwise, so every snapshot without it is byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_waiting: Option<SplitWaiting>,
     /// The radio's VFO B while split is OFF, as the radio reports it (display only:
     /// [`Self::split_tx_mhz`] alone names a split TX dial).
     /// ABSENT until there is something to say, so every snapshot without it is byte-identical.

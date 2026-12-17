@@ -8946,6 +8946,7 @@ export const DE: PartialCatalog = {
   "phone.split.lower.title": "TX {{step}} kHz tiefer",
   "phone.split.higher.title": "TX {{step}} kHz höher",
   "phone.split.offset.title": "TX-Ablage von Ihrer RX-Frequenz (kHz)",
+  "phone.split.waiting.title": "Noch nicht am Funkgerät: Diese Split-Änderung wird gesendet, sobald das Funkgerät nicht mehr sendet.",
   "phone.split.setFailed": "Split konnte nicht gesetzt werden",
   "phone.split.clearFailed": "Split konnte nicht aufgehoben werden",
   "phone.noCat.label": "⚠ keine Steuerung",
