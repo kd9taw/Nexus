@@ -434,8 +434,8 @@ describe('the Spots pane: phone spots on the radio’s band', () => {
     expect(viewKeys(), 'the pane wrote the Spots view’s filters').toEqual(before)
     expect(viewCalls().sort()).toEqual(viewRows.sort())
     // …into its own copies (so "untouched" above is not just "nothing was written").
-    expect(JSON.parse(sessionStorage.getItem('nexus.spots.shownModes.phone')!)).toEqual(['Phone', 'CW'])
-    expect(JSON.parse(sessionStorage.getItem('nexus.spots.bands.phone')!)).toEqual(['40m'])
+    expect(JSON.parse(localStorage.getItem('nexus.spots.shownModes.phone')!)).toEqual(['Phone', 'CW'])
+    expect(JSON.parse(localStorage.getItem('nexus.spots.bands.phone')!)).toEqual(['40m'])
 
     // …and the view's chips move the view only.
     const paneBefore = callsIn(pane('spots')).sort()
