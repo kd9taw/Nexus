@@ -230,6 +230,7 @@ export const ES: PartialCatalog = {
   "remote.billing.chargedNow": "A tu periodo de prueba le quedan menos de 48 horas, así que al suscribirte ahora el primer pago se cobra de inmediato y el plan empieza ya.",
   "remote.billing.manage": "Gestionar suscripción",
   "remote.billing.manageHint": "Cambia de plan, cambia la tarjeta, consulta las facturas o cancela, en la página del proveedor de pagos.",
+  "remote.billing.disabledManage": "El acceso al servicio de esta cuenta está desactivado, pero su suscripción sigue vigente: aún puedes gestionarla o cancelarla aquí.",
   "remote.billing.alreadySubscribed": "Esta cuenta ya tiene una suscripción. Usa Gestionar suscripción para cambiarla.",
   "remote.billing.noSubscription": "Esta cuenta aún no tiene ninguna suscripción que gestionar.",
   "remote.billing.notAvailable": "Las suscripciones aún no están disponibles.",

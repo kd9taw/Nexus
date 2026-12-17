@@ -220,6 +220,7 @@ export const JA: PartialCatalog = {
   "remote.billing.chargedNow": "試用期間の残りが48時間未満のため、今申し込むと最初の支払いがすぐに行われ、プランは今から始まります。",
   "remote.billing.manage": "サブスクリプションの管理",
   "remote.billing.manageHint": "プランの変更、カードの変更、請求書の確認、解約は、決済事業者のページで行えます。",
+  "remote.billing.disabledManage": "このアカウントのサービス利用は停止されていますが、サブスクリプションは継続しています。ここから引き続き管理または解約できます。",
   "remote.billing.alreadySubscribed": "このアカウントにはすでにサブスクリプションがあります。変更するには「サブスクリプションの管理」を使ってください。",
   "remote.billing.noSubscription": "このアカウントには管理するサブスクリプションがまだありません。",
   "remote.billing.notAvailable": "サブスクリプションはまだご利用いただけません。",

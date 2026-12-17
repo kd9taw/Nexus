@@ -116,6 +116,37 @@ it('a live subscription gets Manage and no Subscribe; an ended one gets both; a 
   expect(screen.queryByRole('heading', { name: 'Paid plan' })).toBeNull()
 })
 
+it('a switched-off account that is still being billed can still manage or cancel, and never subscribe', async () => {
+  const disabled = (plan: Plan) => {
+    const value = account('disabled', plan)
+    return { ...value, entitlement: { ...value.entitlement, enabled: false, access: 'none' as const } }
+  }
+  for (const status of ['active', 'trialing', 'past_due', 'unpaid', 'incomplete']) {
+    const service = client(disabled(subscription(status)), true)
+    render(<RemoteApp />)
+    const manage = await screen.findByRole('button', { name: 'Manage subscription' })
+    expect(manage.closest('section')!.textContent).toContain(t('remote.billing.disabledManage'))
+    expect(screen.queryByRole('button', { name: /Subscribe/ })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Billing country' })).toBeNull()
+    fireEvent.click(manage)
+    await waitFor(() => expect(service.billingPage).toHaveBeenCalledWith('portal', {}))
+    cleanup()
+  }
+  // A subscription that has ended bills nothing: a switched-off account then gets no card at all.
+  for (const status of ['canceled', 'incomplete_expired']) {
+    client(disabled(subscription(status)), true)
+    render(<RemoteApp />)
+    await screen.findByRole('heading', { name: 'Your stations' })
+    expect(screen.queryByRole('heading', { name: 'Paid plan' })).toBeNull()
+    cleanup()
+  }
+  // An account that is not switched off never sees the line.
+  client(account('active', subscription('active')), true)
+  render(<RemoteApp />)
+  await screen.findByRole('button', { name: 'Manage subscription' })
+  expect(screen.queryByText(t('remote.billing.disabledManage'))).toBeNull()
+})
+
 it('names the billing refusals the page can meet', async () => {
   const service = client(account('ended', trialPlan, -HOUR), true)
   render(<RemoteApp />)

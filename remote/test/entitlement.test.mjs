@@ -637,6 +637,15 @@ test('with the billing Worker bound, checkout and the portal pass only the signe
     // Opening a checkout buys nothing: only the webhook's write, read by the one entitlement read, does.
     assert.equal((await session(owner)).state, 'none')
 
+    // A switched-off account that is still being billed reaches the portal: it is the only way to cancel.
+    calls.length = 0
+    const banned = await person(app)
+    await app.db.prepare('INSERT INTO trials(account_id,enabled,expires_at) VALUES(?,0,?)').bind(banned.accountId, Date.now() + DAY).run()
+    await subscribe(app, banned.accountId, 'active', Date.now() + 20 * DAY)
+    assert.equal((await session(banned)).state, 'disabled')
+    assert.deepEqual((await banned.post('billing/portal', {})).value, { url: 'https://billing.stripe.com/p/session/fixture' })
+    assert.deepEqual(calls, [{ method: 'portal', args: [banned.accountId] }])
+
     // The page cannot name another account, or a plan that is not ours; nothing reaches the billing Worker.
     calls.length = 0
     assert.deepEqual((await owner.post('billing/checkout', { plan: 'weekly', country: 'US' }, 400)).value, { error: 'invalidRequest' })

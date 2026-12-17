@@ -395,8 +395,10 @@ export function RemoteApp() {
         {lanOnly && session.stations.length > 0 && <p className="remote-site-status" role="status">{t('remote.lanFree')}</p>}
         {session.stations.length === 0 && !session.pending && <AddStation />}
         {/* No price here: the provider's checkout shows it, with the tax, before anything is paid. The
-            renewal terms sit beside Subscribe, and checkout repeats them beside its own pay button. */}
-        {client?.billing && trial && trial.state !== 'disabled' && <section className="rm-card remote-section remote-billing">
+            renewal terms sit beside Subscribe, and checkout repeats them beside its own pay button. A
+            switched-off account gets no Subscribe, but one still being billed keeps Manage: it is the only
+            way to cancel, and the relay's portal route sits above the entitlement for exactly that. */}
+        {client?.billing && trial && (trial.state !== 'disabled' || subscribed) && <section className="rm-card remote-section remote-billing">
           <h2>{t('remote.billing.title')}</h2>
           {!subscribed && <>
             <BillingCountryField choice={billingCountry} disabled={busy}
@@ -410,6 +412,7 @@ export function RemoteApp() {
             {trialLeft !== null && <p>{trialLeft >= TRIAL_KEPT_MS ? t('remote.billing.trialKept') : t('remote.billing.chargedNow')}</p>}
           </>}
           {plan?.kind === 'subscription' && <>
+            {trial.state === 'disabled' && <p>{t('remote.billing.disabledManage')}</p>}
             <p>{t('remote.billing.manageHint')}</p>
             <div className="remote-actions">
               <button className="remote-button" disabled={busy} onClick={() => goToBilling('portal')}>{t('remote.billing.manage')}</button>

@@ -8076,6 +8076,7 @@ export const ZH_HANT: PartialCatalog = {
   "remote.billing.chargedNow": "你的試用期不足 48 小時，因此現在訂閱會立即扣除首次款項，方案即刻開始。",
   "remote.billing.manage": "管理訂閱",
   "remote.billing.manageHint": "在支付服務商的頁面上更改方案、更換銀行卡、檢視發票或取消。",
+  "remote.billing.disabledManage": "此帳戶的服務存取已關閉，但訂閱仍然有效：您仍可在此管理或取消訂閱。",
   "remote.billing.alreadySubscribed": "該帳戶已有訂閱。請用「管理訂閱」進行更改。",
   "remote.billing.noSubscription": "該帳戶尚無訂閱可管理。",
   "remote.billing.notAvailable": "訂閱功能尚未開放。",
