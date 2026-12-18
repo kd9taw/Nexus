@@ -23574,8 +23574,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Kept aside for the period still decoding, if one is (`fold_late`).
         self.late_early_seen = self.early_seen.take();
         // The live feed is the context being left: shown on after the change, its lines read as
-        // the new band's (the panes wipe on the change and take the feed in again). A period
-        // still decoding comes back as `late`, under what it was heard on.
+        // the new band's. The panes keep what they already showed, marked with the band and mode
+        // it was heard on and never worked from (or empty it, when the operator's "Erase decodes
+        // after band change" is on and the band changed); either way they must take nothing more
+        // from this feed. A period still decoding comes back as `late`, under what it was heard on.
         self.last_decodes.clear();
         self.shown_pass = None;
         self.held_pass = None;
@@ -57924,6 +57926,37 @@ mod tests {
         assert!(
             next.contains("EN37"),
             "no stale context → fresh grid start, got {next:?}"
+        );
+    }
+
+    /// THE DECODE PANES MAY KEEP THE OLD BAND'S ROWS; THE ENGINE NEVER DOES (WSJT-X's "Erase decodes
+    /// after band change", off by default). Keeping is display only: on every band change, with the
+    /// setting off, the engine still forgets what it answers from. The live feed is empty (nothing of
+    /// the old band reaches the panes as a new band's line), the decode history is gone, and the
+    /// old band's caller is not answered from what was heard there.
+    #[test]
+    fn a_band_change_clears_the_decode_context_when_the_panes_keep_their_rows() {
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        assert!(
+            !e.settings.erase_decodes_after_band_change,
+            "precondition: the panes keep their rows"
+        );
+        e.ingest_decodes_for_test(&[dec_snr("W9XYZ K1ABC FN42", -8)], 5);
+        assert!(
+            !e.snapshot().recent_decodes.is_empty(),
+            "precondition: heard on 20 m"
+        );
+        e.set_frequency(7.074, "40m", "USB");
+        assert!(
+            e.snapshot().recent_decodes.is_empty(),
+            "the old band's decodes left the live feed"
+        );
+        assert!(e.decode_history.is_empty(), "the answer context is gone");
+        e.call_station("K1ABC");
+        let next = e.snapshot().qso.unwrap().tx_now.unwrap_or_default();
+        assert!(
+            next.contains("EN37"),
+            "no stale context: a fresh grid start, not a report for the old band's call, got {next:?}"
         );
     }
 

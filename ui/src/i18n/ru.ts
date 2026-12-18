@@ -10205,6 +10205,8 @@ export const RU: PartialCatalog = {
   "settings.digital.preferRrr.compound": "{{call}} — составной позывной, которого нет в коротком списке префиксов и суффиксов WSJT-X, поэтому, как в WSJT-X, он всегда передаёт RRR (FT4 по-прежнему передаёт RR73).",
   "settings.digital.clearDxAfterLog.label": "Очищать позывной DX после записи",
   "settings.digital.clearDxAfterLog.hint": "Очищать поля DX Call / DX Grid после записи связи (опция WSJT-X, по умолчанию выключена).",
+  "settings.digital.eraseDecodesAfterBandChange.label": "Стирать декодирования при смене диапазона",
+  "settings.digital.eraseDecodesAfterBandChange.hint": "Очищать «Активность диапазона» и «Частоту приёма» при смене диапазона (опция WSJT-X, по умолчанию выключена). Выключено: услышанное остаётся, приглушённым и с отметкой диапазона, на котором оно принято, и ответить на него оттуда нельзя. Смена вида связи их никогда не очищает.",
   "settings.digital.decoder.title": "Декодер",
   "settings.digital.decodeDepth.label": "Глубина декодирования",
   "settings.digital.decodeDepth.fast": "Быстрое",

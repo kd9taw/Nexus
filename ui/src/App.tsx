@@ -133,6 +133,7 @@ import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
 import { OSN_JOIN, askForFigures } from './shell/osnRule'
 import { noteOsnSettings } from './features/osnFigures'
+import { noteEraseDecodesAfterBandChange } from './decodeHistory'
 import { openingDetectorHas, osnNoticesWanted, watchOsnNotices } from './features/osnNotices'
 import { welcomeChanges } from './shell/welcomeChanges'
 import { StationList, type StationFilter } from './components/StationList'
@@ -1798,6 +1799,9 @@ function App() {
   // The band figures' boxes in this window follow the saved settings at once (features/osnFigures).
   const contestSessionNow = snap?.mode === 'fieldDay'
   useEffect(() => noteOsnSettings(settings, contestSessionNow), [settings, contestSessionNow])
+  // The decode panes in this window keep or wipe their rows on a band change by the saved setting (#684).
+  const eraseDecodesOnBand = settings?.eraseDecodesAfterBandChange
+  useEffect(() => noteEraseDecodesAfterBandChange(eraseDecodesOnBand), [eraseDecodesOnBand])
   // Their opening and closing notices pop up here, quietly; an opening notice is skipped for a band the opening
   // alert above already has, a closing one never is (features/osnNotices). The station's list is read only while the notices are wanted.
   const propRef = useRef(prop)

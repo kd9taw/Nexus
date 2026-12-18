@@ -2,7 +2,7 @@ import type { DecodeRefill, DecodeRow, LateDecodes, Tier } from './types'
 
 // Pure model behind the Band Activity / Rx Frequency panes (OperateDecodes).
 // Kept DOM-free so the WSJT-X-critical behaviors — chronological flow, the
-// Rx-Frequency pane filter, and the band/tier history wipe — are unit-testable.
+// Rx-Frequency pane filter, and what a band or mode change keeps — are unit-testable.
 
 export type DecodeFilter = 'all' | 'cq' | 'cq73' | 'me' | 'rx' | 'b4' | 'new'
 /** The filter chips in bar order. A runtime list so the bar OperateDecodes renders and the
@@ -19,13 +19,50 @@ export interface DecodeEntry extends DecodeRow {
   at: number
   /** Stable dedupe key (slot-scoped) — doubles as the React row key. */
   id: string
-  /** Set on a row of a period heard before a band or mode change ({@link DecodeHistory.ingestLate}):
-   *  what it was received on. Such a row is shown under these and never worked. */
-  heard?: Omit<LateDecodes, 'slot' | 'rows'>
+  /** Set on a row heard before a band or mode change — the period the change caught decoding
+   *  ({@link DecodeHistory.ingestLate}), or a row the pane kept across the change
+   *  ({@link DecodeHistory.setScope}): what it was received on. Such a row is shown under these
+   *  and never worked. */
+  heard?: HeardOn
+  /** Which run of the pane between band or mode changes the row arrived in ({@link DecodeHistory.setScope}).
+   *  Time order sorts by it first: each mode numbers its slots by its own period, so a slot number
+   *  from before a mode change cannot be compared with one from after it. Absent counts as 0. */
+  era?: number
   /** #452: a row of a period this pane missed, filled in afterwards from the station's decode
    *  history ({@link DecodeHistory.applyRefill}). History, drawn as such: it never reached the
    *  snapshot's live feed late, so nothing that reacts to a new decode ever sees it. */
   refilled?: true
+}
+
+/** What a row heard before a band or mode change was received on. The dial is known for the period
+ *  a change caught decoding (the station sends it); a row the pane kept has none, as the pane never
+ *  knew it. */
+export type HeardOn = Omit<LateDecodes, 'slot' | 'rows' | 'dialMhz'> & { dialMhz?: number }
+
+/**
+ * WSJT-X's "Erase decodes after band change" (`settings.eraseDecodesAfterBandChange`, default off)
+ * as this window last read its settings: App and each pop-out note it whenever their settings load
+ * or change. Read by a pane at the moment its band changes, never on a timer.
+ */
+let eraseAfterBandChange = false
+
+/** Note the station's "Erase decodes after band change" (absent = off, WSJT-X's default). */
+export function noteEraseDecodesAfterBandChange(on: boolean | undefined): void {
+  eraseAfterBandChange = on === true
+}
+
+/** Whether a band change wipes the decode panes ({@link noteEraseDecodesAfterBandChange}). */
+export function eraseDecodesAfterBandChange(): boolean {
+  return eraseAfterBandChange
+}
+;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => {
+  eraseAfterBandChange = false
+})
+
+/** The key of a row heard before a band or mode change: the period it was heard in, not a slot, so
+ *  a row the pane kept and the same line in the period the change caught decoding are ONE row. */
+function heardId(periodStart: number, d: DecodeRow): string {
+  return `late|${periodStart}|${d.message}|${Math.round(d.freqHz / 5)}`
 }
 
 /** A run of periods (ingest slots, inclusive) this pane missed that the station no longer held,
@@ -99,7 +136,8 @@ export const RX_TOL_HZ = 50
 const SLOT_MS = 15_000
 
 /** Same fields, same values. Every DecodeEntry field is a primitive except `heard`, which only
- *  late rows carry and which {@link DecodeHistory.ingest} never builds. */
+ *  rows heard before a band or mode change carry, and which {@link DecodeHistory.ingest} only ever
+ *  hands on as the same object. */
 function sameEntry(a: DecodeEntry, b: DecodeEntry): boolean {
   const ka = Object.keys(a) as (keyof DecodeEntry)[]
   if (ka.length !== Object.keys(b).length) return false
@@ -236,7 +274,12 @@ export function orderEntries(list: DecodeEntry[], sort: DecodeSort): DecodeEntry
       case 'dt':
         return a.dtSec - b.dtSec
       default:
-        return a.slot - b.slot || Number(!!a.mine) - Number(!!b.mine) || a.at - b.at
+        return (
+          (a.era ?? 0) - (b.era ?? 0) ||
+          a.slot - b.slot ||
+          Number(!!a.mine) - Number(!!b.mine) ||
+          a.at - b.at
+        )
     }
   })
   return out
@@ -246,8 +289,10 @@ export function orderEntries(list: DecodeEntry[], sort: DecodeSort): DecodeEntry
  * The per-pane rolling history. WSJT-X flow: every period appends its decodes
  * as new lines (a station re-heard NEXT period gets a NEW row — "I see him
  * calling every cycle"); within one period, snapshot re-polls of the same
- * decode list dedupe to a single row (slot-scoped keys). Changing band or tier
- * wipes the pane — stale other-band rows are a mis-operation hazard.
+ * decode list dedupe to a single row (slot-scoped keys). A band or mode change
+ * keeps the rows, each marked with what it was heard on and never worked from;
+ * a band change wipes them instead when the operator asks for it (WSJT-X's
+ * "Erase decodes after band change").
  */
 export class DecodeHistory {
   private map = new Map<string, DecodeEntry>()
@@ -271,6 +316,12 @@ export class DecodeHistory {
   private erasedThroughSec: number | null = null
   /** The last NAMED band this pane was bound to — what an off-band dial keeps pointing at. */
   private lastBand = ''
+  /** The mode the pane is bound to, and its live period (ms) as the last poll gave it: what a row
+   *  kept across a change is dated by. */
+  private tier: Tier | null = null
+  private periodMs: number | null = null
+  /** See {@link DecodeEntry.era}: bumped by every band or mode change. */
+  private era = 0
   /**
    * Bumped by every change to what {@link entries} returns, and only then.
    *
@@ -300,7 +351,17 @@ export class DecodeHistory {
   }
 
   /**
-   * Bind the history to a band+tier; a change WIPES it. Returns true if reset.
+   * Bind the history to a band+tier. Returns true if the scope changed.
+   *
+   * WHAT A CHANGE DOES (#684, operator ruling 2026-12-17, "Match WSJT-X"). WSJT-X keeps Band
+   * Activity and Rx Frequency across a band change unless Settings ▸ General ▸ "Erase decodes
+   * after band change" is ticked (default off), and a mode change erases nothing. So a change
+   * KEEPS the rows, and a band change with `eraseAfterBandChange` wipes them as this pane always
+   * used to. A kept row is marked with what it was heard on (`heard`, as the period a change
+   * catches decoding always was): the pane draws it under that band and never works it, so a
+   * double-click cannot start a QSO with a station on a band or mode the radio has left. The
+   * engine forgets what it answers from on every change whatever the panes keep
+   * (`clear_decode_context`): keeping is display only.
    *
    * AN OFF-BAND EXCURSION IS NOT A BAND CHANGE (operator ruling 2026-08-13: listening off the
    * ham bands is a first-class use case). Off the bands the backend sends `radio.band` as the
@@ -310,21 +371,47 @@ export class DecodeHistory {
    * (`off_band_from`) so returning to it is a return, not a QSY. So the band component ignores an
    * empty label and keeps the last named band, which makes every off-band frequency one scope —
    * the same treatment tuning WITHIN a band already gets, and an off-band excursion is the same
-   * kind of move. A TIER change still wipes regardless of where the dial is.
+   * kind of move. A TIER change is still a change regardless of where the dial is.
    */
-  setScope(band: string, tier: Tier): boolean {
+  setScope(band: string, tier: Tier, eraseAfterBandChange = false): boolean {
     const named = band.trim() ? band : this.lastBand
+    const was = { band: this.lastBand, tier: this.tier }
     this.lastBand = named
+    this.tier = tier
     const key = `${named}|${tier}`
     if (this.scope === key) return false
+    const first = this.scope == null
     this.scope = key
-    this.map.clear()
+    if (!first && was.tier && !(eraseAfterBandChange && was.band !== named)) {
+      this.keepAcrossChange(was.band, was.tier)
+    } else {
+      this.map.clear()
+      // A wipe is a fresh pane, not an erase: the new band's own-TX rows are all still to come,
+      // and carrying a watermark across would silently hide the first overs on it.
+      this.erasedThroughSec = null
+    }
     this.forgetSlots()
+    this.era++
     this.ver++
-    // A scope change is a fresh pane, not an erase: the new band's own-TX rows are all still
-    // to come, and carrying a watermark across would silently hide the first overs on it.
-    this.erasedThroughSec = null
     return true
+  }
+
+  /** Mark every row not already marked as heard on the band and mode being left (see
+   *  {@link setScope}). A received row is re-keyed by its period ({@link heardId}); an own over
+   *  keeps its key, so the engine's ring re-sending it finds it and leaves it marked. */
+  private keepAcrossChange(band: string, tier: Tier): void {
+    const periodSecs = this.periodMs != null ? this.periodMs / 1000 : undefined
+    const kept = new Map<string, DecodeEntry>()
+    for (const d of this.map.values()) {
+      if (d.heard) {
+        kept.set(d.id, d)
+        continue
+      }
+      const periodStart = d.mine ? d.at : periodStartMs(d.slot - 1, tier, periodSecs)
+      const id = d.mine ? d.id : heardId(periodStart, d)
+      kept.set(id, { ...d, id, heard: { band, tier, periodStartMs: periodStart } })
+    }
+    this.map = kept
   }
 
   /** A new transport observation session cannot inherit rows or an erase watermark. */
@@ -342,6 +429,7 @@ export class DecodeHistory {
    * new one.
    */
   ingest(decodes: DecodeRow[], slot: number, now: number = Date.now(), clock?: SlotClock): boolean {
+    if (clock) this.periodMs = clock.periodMs
     const m = this.map
     let changed = false
     for (const d of decodes) {
@@ -382,7 +470,10 @@ export class DecodeHistory {
             ? ownTxSlot(d.txAt, clock)
             : slot - Math.max(0, Math.round((now - d.txAt * 1000) / SLOT_MS))
           : slot)
-      const next: DecodeEntry = { ...d, slot: slotFor, at, id }
+      // An own over the pane kept across a band or mode change stays marked, in its run.
+      const next: DecodeEntry = prev?.heard
+        ? { ...d, slot: slotFor, at, id, era: prev.era, heard: prev.heard }
+        : { ...d, slot: slotFor, at, id, era: prev?.era ?? this.era }
       if (prev && sameEntry(prev, next)) continue
       m.set(id, next)
       changed = true
@@ -422,7 +513,7 @@ export class DecodeHistory {
       if (row.mine || slot < ask.from || slot > ask.to) continue
       const id = receivedId(slot, row)
       if (this.map.has(id)) continue
-      this.map.set(id, { ...row, slot, at: atOf(slot), id, refilled: true })
+      this.map.set(id, { ...row, slot, at: atOf(slot), id, era: this.era, refilled: true })
       changed = true
     }
     this.cap()
@@ -460,17 +551,20 @@ export class DecodeHistory {
 
   /**
    * Ingest the period a band or mode change caught while it was decoding (the snapshot's
-   * `lateDecodes`), as WSJT-X shows it: after the wipe the change made, under its own slot, with
-   * the band, mode, dial and period it was heard on kept on every row. Returns whether the
-   * history changed; an unchanged re-poll keeps each entry object, as {@link ingest} does.
+   * `lateDecodes`), as WSJT-X shows it: after the rows from before the change, under its own slot,
+   * with the band, mode, dial and period it was heard on kept on every row. A line of it the pane
+   * already showed (an early pass, or a decode streamed before the change) and kept is that same
+   * row, now with the dial. Returns whether the history changed; an unchanged re-poll keeps each
+   * entry object, as {@link ingest} does.
    */
   ingestLate(late: LateDecodes, now: number = Date.now()): boolean {
     const heard = { band: late.band, dialMhz: late.dialMhz, tier: late.tier, periodStartMs: late.periodStartMs }
     let changed = false
     for (const d of late.rows) {
-      const id = `late|${late.slot}|${d.message}|${Math.round(d.freqHz / 5)}`
+      const id = heardId(late.periodStartMs, d)
       const prev = this.map.get(id)
-      const next: DecodeEntry = { ...d, slot: late.slot, at: prev?.at ?? now, id, heard }
+      // A kept row of this period moves into the run the late period belongs to: after the change.
+      const next: DecodeEntry = { ...d, slot: late.slot, at: prev?.at ?? now, id, era: this.era, heard }
       // `heard` is a fresh object per call: compare it by its fields, then the rest by value.
       if (
         prev?.heard &&

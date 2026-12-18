@@ -15,6 +15,7 @@
 // is the router's because it is about a panel that ISN'T mounted: it names the Settings route
 // that would fill the board, and the board component never renders in that state.
 import { noteOsnSettings } from './features/osnFigures'
+import { noteEraseDecodesAfterBandChange } from './decodeHistory'
 import { BestTimesCardHost } from './components/BestTimesCard'
 import { ContestSetupHost } from './components/ContestSetupWizard'
 import { listenForHandoff, noteRadioMode } from './features/bestTimesAsk'
@@ -418,6 +419,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   // The band figures' boxes in this window follow the settings it polls (features/osnFigures).
   const contestSessionNow = snap?.mode === 'fieldDay'
   useEffect(() => noteOsnSettings(settings, contestSessionNow), [settings, contestSessionNow])
+  // The decode panes in this window keep or wipe their rows on a band change by the saved setting (#684).
+  const eraseDecodesOnBand = settings?.eraseDecodesAfterBandChange
+  useEffect(() => noteEraseDecodesAfterBandChange(eraseDecodesOnBand), [eraseDecodesOnBand])
   // #391: this window's toast host follows the pop-up setting too, from the settings it polls.
   useEffect(() => {
     setPopupNotifications(settings?.popupNotifications !== false)
