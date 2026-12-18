@@ -199,9 +199,26 @@ describe('the page: why first, then what is sent', () => {
     for (const k of VALUE) expect(EN[k], k).not.toMatch(/\bonly\b|exclusive/i)
   })
 
-  it('stays honest that the scores are early: still learned, about half withheld, most stations none', () => {
-    expect(EN['osn.invite.early']).toMatch(/still being learned/)
-    expect(EN['osn.invite.early']).toMatch(/about half/)
-    expect(EN['osn.invite.early']).toMatch(/most stations show none/i)
+  it('nor calls anything built into Nexus as if Nexus alone had it, and says the band figures are on openspotting.org too', () => {
+    for (const k of VALUE) expect(EN[k], k).not.toMatch(/built into Nexus/i)
+    expect(EN['osn.invite.new']).toMatch(/openspotting\.org/)
+  })
+
+  it('stays honest that no scores show yet: OSN shows none to anyone until they pass a public test', () => {
+    // The server withholds every score until its public go/no-go test passes, so no program shows one yet.
+    expect(EN['osn.invite.early']).toMatch(/shows no scores to anyone until they pass a public test/)
+    expect(EN['osn.invite.early']).toMatch(/band figures work now/i)
+    // The old line said only part was withheld, which read as if some scores show now.
+    for (const k of VALUE) expect(EN[k], k).not.toMatch(/about half|most stations show none/i)
+  })
+
+  it('every sentence that names the scores says they come after the public test, not now', () => {
+    // A sentence about the scores must carry the condition; one that does not would promise them today.
+    // CONTROL: the old wording of `osn.invite.where` ("The scores sit beside the calls ...") trips the check.
+    const unconditional = (s: string) =>
+      s.split(/(?<=[.;])\s+/).filter((x) => /\bscores?\b/.test(x) && !/public test|starts showing/.test(x))
+    expect(unconditional('The scores sit beside the calls in Band Activity, the Call Roster and the Needed board.')).toHaveLength(1)
+    for (const k of ['osn.invite.value', 'osn.invite.where', 'osn.invite.new', 'osn.invite.early'] as const)
+      expect(unconditional(EN[k]), k).toEqual([])
   })
 })
