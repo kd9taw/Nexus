@@ -102,6 +102,13 @@ pub struct Station {
     /// 2026-08-21: he clicked one from CONUS and only then saw the DX in Band Activity).
     #[serde(default)]
     pub cq_dir: Option<String>,
+    /// The kind of this station's last frame: `cq`, `call` (a grid answer, Tx1), `report`
+    /// (with or without R), `roger` (RRR), `signoff` (RR73/73, the parser's `is_signoff`) or
+    /// `other` (free text, a beacon). `None` (null) when unknown. Read-only: it describes
+    /// what was heard. A contest exchange the parser files as free text (anything but Field
+    /// Day) is skipped by the roster, so it leaves this at its older value.
+    #[serde(default)]
+    pub last_kind: Option<tempo_core::roster::MsgKind>,
     /// Primary administrative subdivision — a US state or a Canadian province, as the ADIF
     /// `STATE` code either way. From the callsign (the FCC index / the Canadian regional
     /// numeral) or the heard grid: the SAME hint the needed board and WAS use, never a
@@ -6063,6 +6070,53 @@ fn is_zero_u32(n: &u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The roster's `lastKind` goes to the UI as one of six lowercase words, or null.
+    #[test]
+    fn station_last_kind_serialises_as_lowercase_words_or_null() {
+        use tempo_core::roster::MsgKind;
+        let st = |k: Option<MsgKind>| Station {
+            call: "K2DEF".into(),
+            grid: None,
+            snr: -10,
+            last_heard_slot: 1,
+            heard_count: 1,
+            presence: Presence::Active,
+            worked: false,
+            worked_band: false,
+            worked_ago_secs: None,
+            worked_today_utc: false,
+            country: None,
+            tier: None,
+            grid_rarity: None,
+            lotw_user: false,
+            freq_hz: None,
+            calling: None,
+            cq_dir: None,
+            last_kind: k,
+            state: None,
+        };
+        let json = |k| serde_json::to_value(st(k)).unwrap()["lastKind"].clone();
+        for (k, word) in [
+            (MsgKind::Cq, "cq"),
+            (MsgKind::Call, "call"),
+            (MsgKind::Report, "report"),
+            (MsgKind::Roger, "roger"),
+            (MsgKind::Signoff, "signoff"),
+            (MsgKind::Other, "other"),
+        ] {
+            assert_eq!(json(Some(k)), serde_json::json!(word));
+        }
+        assert_eq!(json(None), serde_json::Value::Null);
+        assert!(
+            serde_json::to_value(st(None))
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .contains_key("lastKind"),
+            "null, not absent"
+        );
+    }
 
     /// ⭐ **A received slot tells the strip its bounds and what it MEANS.** A CQ zone box
     /// had no way to refuse 41, and the country file's zone hint had no way to find the
