@@ -11693,10 +11693,12 @@ export const ZH_HANT: PartialCatalog = {
   "osn.settings.legend": "Open Spotting Network",
   "osn.settings.takePart.label": "分享我的呼叫結果",
   "osn.settings.takePart.hint": "開啟期間，Nexus 大約每分鐘向伺服器請求一次評分，傳送你的呼號、四位網格定位、波段和模式，以及你正在解碼的呼號和每個呼號的接收強度；伺服器會將每次回覆的副本保留八天，此後只保留與你呼叫過的電台有關的部分，保留時間與該次呼叫的記錄相同。副本包含你的呼號、波段和模式、被評分的電台及你接收它們的強度，以及時間。檢驗評分能否預測通聯時使用的就是這份副本，因此事後無人能修改評分。每當你呼叫某個電台至少兩次，Nexus 會寫入一筆紀錄並稍後傳送：你首次呼叫的時間、波段和模式、你的四位網格定位、你呼叫的電台、你最後一次解碼對方的訊號強度、你發射的次數、誰發起了通聯、你對該電台持有的評分以及你是否能看到它、十分鐘內是否完成通聯以及是否記入日誌，還有 Nexus 的名稱和版本。它還會傳送取自你電台設定的電台資訊：電台功率，以及目前電台設定檔中的天線、其增益和能否轉動。關閉期間不會記錄任何新內容。已在等待傳送的紀錄會留在此電腦上，直到你將其刪除。如果你再次開啟，其中不超過六天的紀錄會被傳送。",
+  // Show scores, its hint and its short line below: MACHINE TRANSLATION, for a native speaker to check.
   "osn.settings.showScores.label": "顯示評分",
-  "osn.settings.showScores.hint": "在 Needed 面板、電台清單和 Band Activity 中的 FT8 和 FT4 電台旁，依各自所在波段，以百分比顯示評分，即呼叫該電台最終完成通聯的估計機率。開啟期間，Nexus 大約每分鐘向伺服器傳送一次你的呼號、四位網格定位、波段和模式，以及你正在解碼的呼號和每個呼號的接收強度。如果「分享我的呼叫結果」也已開啟，伺服器會保留每次回覆的副本，如上文所述。如果只開啟了此開關，伺服器不會保留其中任何內容，只有你的位址的加擾標記（最長保留一小時，用於限制同一位址的請求頻率）和 Cloudflare 的請求記錄檔除外。評分仍在學習中，因此目前大多數電台不顯示評分。伺服器會保留約一半已有評分不予顯示，以便比較有評分和無評分時的呼叫；被保留的評分看起來與沒有評分完全相同。",
+  // The last two sentences of the hint below, and of the short line two below it: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.settings.showScores.hint": "在 Needed 面板、電台清單和 Band Activity 中的 FT8 和 FT4 電台旁，依各自所在波段，以百分比顯示評分，即呼叫該電台最終完成通聯的估計機率。開啟期間，Nexus 大約每分鐘向伺服器傳送一次你的呼號、四位網格定位、波段和模式，以及你正在解碼的呼號和每個呼號的接收強度。如果「分享我的呼叫結果」也已開啟，伺服器會保留每次回覆的副本，如上文所述。如果只開啟了此開關，伺服器不會保留其中任何內容，只有你的位址的加擾標記（最長保留一小時，用於限制同一位址的請求頻率）和 Cloudflare 的請求記錄檔除外。目前伺服器不向任何人顯示評分：評分仍在學習中，準備好後才會顯示。從那時起，伺服器會保留一部分電台的評分不予顯示，以便比較有評分和無評分時的呼叫；被保留的評分看起來與沒有評分完全相同。",
   "osn.settings.takePart.short": "Nexus 大約每分鐘向伺服器請求一次評分，伺服器會保留其回覆；每當你呼叫某個電台至少兩次，Nexus 會傳送一筆紀錄，說明這次呼叫的結果。比賽期間不進行任何操作。",
-  "osn.settings.showScores.short": "在 FT8 和 FT4 電台旁依各自所在波段以百分比顯示評分。目前大多數電台不顯示評分，伺服器還會保留約一半已有評分不予顯示。",
+  "osn.settings.showScores.short": "在 FT8 和 FT4 電台旁依各自所在波段以百分比顯示評分。目前還沒有顯示任何評分：評分仍在學習中，準備好後才會顯示。即使那時，一部分電台也不顯示評分。",
   "osn.settings.details": "傳送和保留的全部內容",
   "osn.settings.counts": "通聯在記入日誌時計為完成，或者在對方以發給你的 RR73、RRR 或 73 結束交換時計為完成；紀錄會註明是哪一種。每筆紀錄都帶有你的呼號，因此會顯示你何時在線、呼叫了誰。正是呼號讓一名操作員無論使用多少個程式或電腦都只被計一次。",
   "osn.settings.marker": "與任何伺服器一樣，伺服器能看到你的網路位址。它不儲存位址本身：每筆紀錄附帶儲存的是由位址產生的加擾標記，同一位址在同一天相同，以便能夠發現以同一呼號從許多地方傳送的紀錄。不過，在大約一個月內，伺服器的營運者能夠將標記與其來源位址對應起來。託管該伺服器的 Cloudflare 也會在其請求記錄檔中保留該位址，最長七天。",
@@ -11733,7 +11735,17 @@ export const ZH_HANT: PartialCatalog = {
   // A yes starts the notices: MACHINE TRANSLATION, for a native speaker to check.
   "osn.consent.notices": "你第一次同意使用波段資料時，開通和關閉通知即為開啟狀態。",
   "osn.consent.stop.settings.figures": "如要停止，請關閉下方的兩個開關：「分享我的呼叫結果」和「顯示評分」。只要其中任一開啟，Nexus 就會大約每分鐘請求一次評分，如果你使用波段資料，也會請求波段資料；兩者都關閉時，不傳送任何內容。如只想停止波段資料，請按「停止使用波段資料」並儲存。",
-  "osn.step.scores.figures": "你能得到什麼：在 Needed 面板、電台清單和 Band Activity 中，每個電台旁會顯示一個評分，即呼叫它最終完成通聯的機率，幫你挑選較可能通聯的電台。評分仍在學習中，會隨著網路的壯大逐漸出現。它還會在「傳播」中提供波段資料：未來一小時從你所在地區可能開通的波段、那裡聽到的實體，以及你可能在哪裡被聽到。",
+  // The Open Spotting Network invitation: MACHINE TRANSLATION, for a native speaker to check.
+  "osn.invite.value.h": "你能得到什麼",
+  "osn.invite.value": "在「傳播」中，今天就能用的波段資料：未來一小時從你所在地區可能開通的波段、那裡聽到的 DXCC 實體，以及你可能在哪裡被聽到。電台評分仍在學習中，準備好後會顯示在 FT8 和 FT4 電台旁：每個評分是呼叫該電台最終完成通聯的機率，幫你挑選較可能通聯的電台。這一切都是為了幫你通聯更多電台，少浪費呼叫。",
+  "osn.invite.where.h": "在 Nexus 中的位置",
+  "osn.invite.where": "波段資料填入「傳播」中的方框，並作為分頁出現在 DX 追逐、波段觀察、傳播和 POTA/SOTA 面板上。當通往你關注地區的某個波段可能在一小時內開通或關閉時，Nexus 還可能用一則低調的提示告訴你。評分準備好後，將顯示在頻段活動、呼號名冊和需求中的呼號旁。",
+  "osn.invite.new.h": "全新功能",
+  "osn.invite.new": "Nexus 是第一個把 OSN 的波段資料直接帶進軟體、放在你的解碼旁邊的程式；電台評分準備好後隨之而來。同樣的波段資料也可以在 openspotting.org 上看到。",
+  "osn.invite.better.h": "電台越多越準確",
+  "osn.invite.better": "每個分享自己呼叫結果的電台，都會讓評分對所有人更準確，就像 PSK Reporter 隨著每個回報的電台而壯大一樣。",
+  "osn.invite.early": "目前仍處於早期：波段資料現在就能用，電台評分仍在學習中，所以還不顯示。",
+  "osn.invite.notNow": "以後再說",
   "osn.settings.figures.on": "「傳播」中的波段資料：使用中。",
   "osn.settings.figures.off": "「傳播」中的波段資料：未使用。使用它們會傳送你網格定位的前兩個字母；對於「誰可能聽到我」，還會傳送波段；不帶呼號。",
   "osn.settings.figures.use": "使用波段資料",
