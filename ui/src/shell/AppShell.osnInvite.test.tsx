@@ -212,6 +212,18 @@ describe('the page: why first, then what is sent', () => {
     for (const k of VALUE) expect(EN[k], k).not.toMatch(/about half|most stations show none/i)
   })
 
+  it('and Settings says the same: no scores show until the public test, then a share of stations sees none', () => {
+    // The Show scores switch, its hint and its short line still said "most stations show none for now" and that
+    // the server withholds "about half of the scores it has". CONTROL: that old short line trips the check.
+    const stale = /about half|most stations show none|for now most stations/i
+    expect('Most stations show none for now, and the server withholds about half of the scores it has.').toMatch(stale)
+    for (const k of ['osn.settings.showScores.hint', 'osn.settings.showScores.short'] as const) {
+      expect(EN[k], k).not.toMatch(stale)
+      expect(EN[k], k).toMatch(/public test/)
+      expect(EN[k], k).toMatch(/a share of stations/)
+    }
+  })
+
   it('every sentence that names the scores says they come after the public test, not now', () => {
     // A sentence about the scores must carry the condition; one that does not would promise them today.
     // CONTROL: the old wording of `osn.invite.where` ("The scores sit beside the calls ...") trips the check.
