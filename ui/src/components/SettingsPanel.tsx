@@ -1564,7 +1564,7 @@ export function SettingsPanel({
   // as the form does: the network's section is drawn only while the App tab shows, and an answer it kept itself
   // was forgotten on leaving the tab while the form's unsaved no lived on, so another switch re-ticked it. And no
   // longer: every place that loads the whole form and its saved copy from disk (first load, Restore, Reset, the
-  // active radio changing, Make active) clears it, so an answer given to one form never acts on another.
+  // active radio changing, Make active, Load profile) clears it, so an answer given to one form never acts on another.
   const [osnHeardChoice, setOsnHeardChoice] = useState<boolean | null>(null)
   // The RTTY Low tone box's text while it is being edited (null = show the form's value): lets the
   // operator clear it to type a new number while only a valid tone ever reaches the form.
@@ -4015,6 +4015,7 @@ export function SettingsPanel({
     // saved before those fields existed.
     const merged = mergeProfile(await getSettings(), p.settings)
     setForm(merged)
+    setOsnHeardChoice(null)
     // A profile is a whole-station config, so the form no longer describes whichever radio was
     // being edited — drop back to the active radio (the MACHINE's, never the profile's).
     setEditingRadioId(merged.activeRadio)

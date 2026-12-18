@@ -3,9 +3,9 @@
 // THE ANSWER ON "SHARE WHAT MY RADIO DECODES" LIVES EXACTLY AS LONG AS THE FORM. SettingsPanel keeps the operator's
 // own answer on the decodes switch beside the form, so that a no given there is not re-ticked by another switch.
 // Several places replace the whole form and its saved copy from disk: Restore a backup, Reset all settings, the
-// active radio changing under Settings, and Make active. An answer that survived them acted on a form it was
-// never given to: a yes given before "Reset all settings" was stored by the next Save of the factory form, and a
-// no given before a restore unticked the restored yes as soon as Show scores was pressed. Each case below gives
+// active radio changing under Settings, Make active, and Load profile. An answer that survived them acted on a
+// form it was never given to: a yes given before "Reset all settings" was stored by the next Save of the factory
+// form, and a no given before a restore unticked the restored yes as soon as Show scores was pressed. Each case gives
 // an answer, reloads the form, and checks the answer is gone; each has a control without the earlier answer.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
@@ -150,6 +150,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  localStorage.removeItem('nexus.profiles')
   vi.restoreAllMocks()
 })
 
@@ -277,6 +278,53 @@ describe('the decodes answer does not outlive the form', () => {
       await reloadedTo(before, true)
       scoresOffAndOn()
       expect(heard().getAttribute('aria-checked'), 'a no from the replaced form acted on the reloaded one').toBe('true')
+    })
+  }
+
+  // Load profile. A profile never imports the network's table, so the loaded form's is the station's as on disk
+  // (an unsaved edit to it is dropped): a wholesale reload of that table like the ones above.
+  const loadProfile = async () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
+    const sel = (await screen.findByRole('option', { name: 'Home' })).closest('select') as HTMLSelectElement
+    fireEvent.change(sel, { target: { value: 'Home' } })
+    const before = api.get('getSettings').mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }))
+    await waitFor(() => expect(api.get('getSettings').mock.calls.length).toBeGreaterThan(before))
+    await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
+    await toApp()
+  }
+  const seedProfile = () =>
+    localStorage.setItem('nexus.profiles', JSON.stringify([{ name: 'Home', settings: { ...defaultSettings, osn: YESH } }]))
+
+  for (const giveYes of [false, true]) {
+    it(`Load profile, then Show scores and Save: no yes is stored (${giveYes ? 'after a yes in the old form' : 'CONTROL'})`, async () => {
+      seedProfile()
+      await openApp(NEVER)
+      if (giveYes) {
+        fireEvent.click(osnSwitch('Share how my calls end'))
+        fireEvent.click(heard())
+        fireEvent.click(heard())
+        expect(heard().getAttribute('aria-checked'), 'the yes took').toBe('true')
+      }
+      await loadProfile()
+      expect(screen.queryByRole('switch', { name: 'Share what my radio decodes' }), 'form osn back to disk (outcomes off)').toBeNull()
+      fireEvent.click(osnSwitch('Show scores'))
+      await save()
+      expect.soft((station.osn as Settings['osn'])?.sendHeard, 'a yes from before the profile load was stored').not.toBe(true)
+      fireEvent.click(osnSwitch('Share how my calls end'))
+      expect.soft(heard().getAttribute('aria-checked'), 'later outcomes-on finds decodes ticked').toBe('false')
+    })
+  }
+
+  for (const giveNo of [false, true]) {
+    it(`Load profile: the loaded yes survives Show scores off and on (${giveNo ? 'after a no in the old form' : 'CONTROL'})`, async () => {
+      seedProfile()
+      await openApp(YESH)
+      if (giveNo) sayNo()
+      await loadProfile()
+      expect(heard().getAttribute('aria-checked'), 'form osn back to disk yes').toBe('true')
+      scoresOffAndOn()
+      expect(heard().getAttribute('aria-checked'), 'a no from before the profile load acted on the loaded form').toBe('true')
     })
   }
 })
