@@ -11,7 +11,8 @@
 //  1. The renderer string (WEBGL_debug_renderer_info), read once per page from a context of its own.
 //     A software rasteriser's name means canvas-2D, decided before a program is compiled; any other
 //     name means a GPU, and WebGL2.
-//  2. Where the string is masked (WebKitGTK masks it by default, so most Linux operators and the Pi),
+//  2. Where the string is masked (WebKitGTK masks it by default, so most Linux operators and the Pi;
+//     it answers the placeholder `Apple GPU` rather than nothing, which on Linux reads as masked too),
 //     a timed probe, after the first paint. The same representative frame, a row committed and a full
 //     waterfall band redrawn (the frame's dominant cost), is drawn over and over by each backend and
 //     read back every STEP frames, so the time is the drawing's and not only the calls'. A real frame
@@ -67,11 +68,20 @@ export function askedFor(): Choice | null {
 
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render|software/i
 
+/** What WebKit answers in place of the renderer string while it masks it. On Linux it is a
+ *  placeholder, not a GPU's name: WebKitGTK 2.52.6 answers it over a software rasteriser too, where the
+ *  probe picks canvas-2D by twenty times; read as a name, it put every Linux operator on WebGL2 and the
+ *  probe never ran (#670). On a Mac (the app's WKWebView, Safari on Remote) every GPU is a real one and
+ *  answers the same words, so there it stays a name and means WebGL2: the probe has not been measured
+ *  on a Mac, and a wrong canvas-2D pick would cost the 3-D view tens of ms a frame. */
+const WEBKIT_MASKED = 'Apple GPU'
+
 /** The renderer string, unmasked; null where the browser masks it. */
 export function rendererName(gl: WebGL2RenderingContext): string | null {
   const dbg = gl.getExtension('WEBGL_debug_renderer_info')
   const name: unknown = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null
-  return typeof name === 'string' && name !== '' ? name : null
+  if (typeof name !== 'string' || name === '') return null
+  return name === WEBKIT_MASKED && /Linux/.test(navigator.userAgent) ? null : name
 }
 
 /** What a renderer string decides: canvas-2D for a software rasteriser, WebGL2 for any other name,
