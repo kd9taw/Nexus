@@ -239,7 +239,7 @@ import is the thing to check first — Awards counts the local log and nothing
 else.
 
 **The keyboard you know.** The FT screen answers WSJT-X's keys: `Esc`, `F4`, `F6`,
-`F11` and `F12`, `Alt+1`–`Alt+6` and `Ctrl+1`–`Ctrl+6` for the Tx rows, and the `Alt` and
+`F11` and `F12` (with `Shift` or `Ctrl` too), `Alt+1`–`Alt+6` and `Ctrl+1`–`Ctrl+6` for the Tx rows, and the `Alt` and
 `Ctrl` letter keys (`Alt+N` TX On / TX Off, `Alt+H` Stop TX, `Alt+T` Tune, `Alt+D`,
 `Alt+E`, `Alt+G`, `Alt+Q`, `Alt+R`, `Ctrl+R`, `Ctrl+L`, `Ctrl+E`, `Shift+E`, `Ctrl+F`).
 `F4` clears the DX call even with the cursor in a box. The

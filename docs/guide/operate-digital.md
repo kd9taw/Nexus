@@ -303,7 +303,8 @@ end) is not implemented.
   `Alt+D` decodes again, `Alt+E` erases, `Alt+G` generates the messages, `Alt+Q` logs,
   `Alt+R` and `Ctrl+R` make Tx4 RR73 or RRR, `Ctrl+L` opens the QRZ page, `Ctrl+E` and
   `Shift+E` pick the 1st or 2nd period, `Ctrl+F` goes to the free-text box, `F11` and `F12`
-  move the Rx offset by 1 Hz, and `Ctrl+1` to `Ctrl+6` send the Tx messages. A favourite
+  move the Rx offset by 1 Hz (with `Ctrl`, Tx too when it sits on Rx), `Shift+F11` and
+  `Shift+F12` move the Tx offset by 60 Hz (90 Hz in FT4), and `Ctrl+1` to `Ctrl+6` send the Tx messages. A favourite
   memory is recalled with `Ctrl+Shift+1` to `Ctrl+Shift+9`. A key does what clicking its
   control does, so a greyed-out control is a key that does nothing.
 
