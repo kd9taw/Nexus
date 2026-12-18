@@ -1,7 +1,7 @@
 // FT'S KEYS, THE TABLE (components/ftKeys): one row per binding, the exact modifiers, the typing rule and the
 // macOS rule, and Erase's once-or-twice timing. The keys' effect on the screen is OperateCockpit.keys.test.tsx.
 import { describe, expect, it } from 'vitest'
-import { ERASE_TWICE_MS, eraseWindows, ftKeyAction, type EraseGesture, type FtKey } from './ftKeys'
+import { ERASE_TWICE_MS, eraseWindows, ftKeyAction, type FtKey } from './ftKeys'
 import type { Tier } from '../types'
 
 const key = (code: string, mods: Partial<Omit<FtKey, 'code'>> = {}): FtKey => ({ code, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...mods })
@@ -74,46 +74,34 @@ describe('the bindings', () => {
   })
 })
 
-// WSJT-X 3.0.2's Erase (widgets/mainwindow.cpp:7612-7631 on_EraseButton_clicked, 10175-10178 its right-click):
-// Alt+E is that button's mnemonic, so the key is its click. Each Nexus window's own Erase starts with its window.
-describe('Erase: WSJT-X 3.0.2, in each mode', () => {
-  const run = (alternate: boolean, steps: [EraseGesture, number][], tier: Tier = 'FT8') => {
+// WSJT-X 3.0.2's Erase button (widgets/mainwindow.cpp:7612-7631 on_EraseButton_clicked): Alt+E is that button's
+// mnemonic, so the key is its click, and the double press is the key's alone. Each window's own Erase is the other
+// Erase WSJT-X has, its window's right-click menu one (widgets/displaytext.cpp:63-78), never a press of this button.
+describe('Erase: WSJT-X 3.0.2’s button, in each mode', () => {
+  const run = (alternate: boolean, presses: number[], tier: Tier = 'FT8') => {
     let last: number | null = null
-    return steps.map(([g, now]) => {
-      const r = eraseWindows(g, alternate, now, last, tier)
+    return presses.map((now) => {
+      const r = eraseWindows(alternate, now, last, tier)
       last = r.last
       return r.windows
     })
   }
-  const key: EraseGesture = { by: 'key' }
   it('alternate (the default): a first press is Band Activity, a second within 500 ms both, a third quick one both again', () => {
-    expect(run(true, [[key, 1000], [key, 1400], [key, 1800]])).toEqual([['band'], ['band', 'rx'], ['band', 'rx']])
-  })
-  it('alternate: a right-click is Rx Frequency alone, and is no first press of a pair', () => {
-    expect(run(true, [[{ by: 'right' }, 1000], [key, 1200]])).toEqual([['rx'], ['band']])
+    expect(run(true, [1000, 1400, 1800])).toEqual([['band'], ['band', 'rx'], ['band', 'rx']])
   })
   it('classic: a first press is Rx Frequency, a second within 500 ms both, a third quick one both again', () => {
-    expect(run(false, [[key, 1000], [key, 1400], [key, 1800]])).toEqual([['rx'], ['rx', 'band'], ['rx', 'band']])
+    expect(run(false, [1000, 1400, 1800])).toEqual([['rx'], ['rx', 'band'], ['rx', 'band']])
   })
   it('classic, in WSPR and FST4W: every press is both windows (mainwindow.cpp:7621-7622); alternate there is as anywhere', () => {
     for (const tier of ['WSPR', 'FST4W'] as const) {
-      expect(run(false, [[key, 1000], [key, 5000]], tier)).toEqual([['rx', 'band'], ['rx', 'band']])
-      expect(run(true, [[key, 1000], [key, 5000]], tier)).toEqual([['band'], ['band']])
+      expect(run(false, [1000, 5000], tier)).toEqual([['rx', 'band'], ['rx', 'band']])
+      expect(run(true, [1000, 5000], tier)).toEqual([['band'], ['band']])
     }
     for (const tier of ['FT8', 'FT4', 'FST4', 'Q65', 'MSK144', 'JT65'] as const)
-      expect(run(false, [[key, 1000], [key, 5000]], tier)).toEqual([['rx'], ['rx']])
-  })
-  it('classic: a right-click erases nothing', () => {
-    expect(run(false, [[{ by: 'right' }, 1000]])).toEqual([[]])
+      expect(run(false, [1000, 5000], tier)).toEqual([['rx'], ['rx']])
   })
   it('500 ms is already too late (the source says < 500), in both modes', () => {
-    expect(run(true, [[key, 1000], [key, 1000 + ERASE_TWICE_MS]])).toEqual([['band'], ['band']])
-    expect(run(false, [[key, 1000], [key, 1000 + ERASE_TWICE_MS - 1]])).toEqual([['rx'], ['rx', 'band']])
-  })
-  it('a window’s own Erase starts with that window in either mode, and a second click within 500 ms is both', () => {
-    for (const alt of [true, false]) {
-      expect(run(alt, [[{ by: 'click', window: 'rx' }, 1000], [{ by: 'click', window: 'rx' }, 1300]])).toEqual([['rx'], ['rx', 'band']])
-      expect(run(alt, [[{ by: 'click', window: 'band' }, 1000], [{ by: 'click', window: 'band' }, 1300]])).toEqual([['band'], ['band', 'rx']])
-    }
+    expect(run(true, [1000, 1000 + ERASE_TWICE_MS])).toEqual([['band'], ['band']])
+    expect(run(false, [1000, 1000 + ERASE_TWICE_MS - 1])).toEqual([['rx'], ['rx', 'band']])
   })
 })

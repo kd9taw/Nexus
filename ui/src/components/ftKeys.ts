@@ -88,31 +88,25 @@ export const ERASE_TWICE_MS = 500
 /** A decode window: Band Activity (WSJT-X's left window) or Rx Frequency (its right one). */
 export type EraseWindow = 'band' | 'rx'
 
-/** What asked for an Erase. `key` is Alt+E, which in WSJT-X is the Erase button's own mnemonic (`&Erase`), so it is
- *  that button's click. `click` is a Nexus window's own Erase, clicked; `right` is one right-clicked. */
-export type EraseGesture = { by: 'key' } | { by: 'click'; window: EraseWindow } | { by: 'right' }
-
-/** Which windows an Erase empties, and when the last press was (pass it back in as `last` next time): WSJT-X 3.0.2's
- *  Erase, `on_EraseButton_clicked` (widgets/mainwindow.cpp:7612-7631) and its right-click (10175-10178).
+/** Which windows Alt+E empties, and when the last press was (pass it back in as `last` next time): WSJT-X 3.0.2's
+ *  Erase button, `on_EraseButton_clicked` (widgets/mainwindow.cpp:7612-7631), whose mnemonic (`&Erase`) Alt+E is.
  *    · `alternate`, Settings' "Alternate Erase button behavior" (3.0.2's default, Configuration.cpp:2580): a press
- *      empties Band Activity, and one within 500 ms of the last press Rx Frequency as well; a right-click empties
- *      Rx Frequency alone and is not a press (it leaves `last` as it was).
- *    · Classic: a press empties Rx Frequency, and one within 500 ms of the last press Band Activity as well; a
- *      right-click does nothing. In WSPR and FST4W (`tier`) every press empties both (7621-7622; 3.0.2's third such
- *      mode, Echo, is not one Nexus runs), and the alternate behaviour has no such case.
- *  Every press is the last press, so a third quick one empties both again. A window's own Erase starts with its own
- *  window whichever the mode, and is a press like the others: Nexus draws one per window where WSJT-X has one. The
- *  WSPR/FST4W rule is the button's, so it is Alt+E's; a window's own Erase keeps starting with its own window. */
+ *      empties Band Activity, and one within 500 ms of the last press Rx Frequency as well.
+ *    · Classic: a press empties Rx Frequency, and one within 500 ms of the last press Band Activity as well. In WSPR
+ *      and FST4W (`tier`) every press empties both (7621-7622; 3.0.2's third such mode, Echo, is not one Nexus runs),
+ *      and the alternate behaviour has no such case.
+ *  Every press is the last press, so a third quick one empties both again. Only Alt+E is a press: each window's own
+ *  Erase is WSJT-X's other Erase, the one on that window's right-click menu (widgets/displaytext.cpp:63-78), which
+ *  empties its window alone and never touches the button's last press. 3.0.2's button also takes a right-click
+ *  (mainwindow.cpp:10175-10178), which a key cannot have; Nexus has no such right-click. */
 export function eraseWindows(
-  g: EraseGesture,
   alternate: boolean,
   now: number,
   last: number | null,
   tier: Tier,
-): { windows: EraseWindow[]; last: number | null } {
-  if (g.by === 'right') return { windows: alternate ? ['rx'] : [], last }
-  const first: EraseWindow = g.by === 'click' ? g.window : alternate ? 'band' : 'rx'
-  const always = g.by === 'key' && !alternate && (tier === 'WSPR' || tier === 'FST4W')
+): { windows: EraseWindow[]; last: number } {
+  const first: EraseWindow = alternate ? 'band' : 'rx'
+  const always = !alternate && (tier === 'WSPR' || tier === 'FST4W')
   const both = always || (last != null && now - last < ERASE_TWICE_MS)
   return { windows: both ? [first, first === 'band' ? 'rx' : 'band'] : [first], last: now }
 }

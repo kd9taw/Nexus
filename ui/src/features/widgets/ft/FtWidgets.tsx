@@ -66,7 +66,7 @@ export function ftHistory(which: 'band' | 'rx'): DecodeHistory {
   histories = null
 })
 
-// ── The frame's Erase (Alt+E and each window's own, components/ftKeys `eraseWindows`) ────────────────
+// ── The frame's Erase (Alt+E, components/ftKeys `eraseWindows`, and each window's own) ─────────────────
 // The cockpit empties a window here, whether or not its Erase is on screen: a short or one-line window folds it
 // behind Filters, and a window taken off the board draws none. The history is wiped here, so a window that is not
 // drawn is emptied too; a window on screen also wipes, re-pins and redraws through its Clear path (`clearTick`),

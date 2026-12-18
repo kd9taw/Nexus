@@ -6548,8 +6548,9 @@ export interface Settings {
   apCqOnly?: boolean
   /** Decode only near the RX offset (± 25 Hz) instead of the full passband. Stock off. */
   singleDecode?: boolean
-  /** WSJT-X 3.0.2's "Alternate Erase button behavior": Alt+E erases Band Activity first and a right-click on Erase
-   *  erases Rx Frequency (components/ftKeys `eraseWindows`). On unless false, as 3.0.2 ships it. */
+  /** WSJT-X 3.0.2's "Alternate Erase button behavior": Alt+E (its Erase button) erases Band Activity first, off Rx
+   *  Frequency first (components/ftKeys `eraseWindows`). Each window's own Erase is untouched by it. On unless false,
+   *  as 3.0.2 ships it. */
   alternateEraseButton?: boolean
   // --- coordinated QSY ("move together") — separate, opt-in, off by default ---
   /** Master opt-in for coordinated QSY (announced-in-the-clear roaming). */

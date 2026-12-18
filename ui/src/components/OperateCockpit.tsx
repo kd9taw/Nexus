@@ -100,7 +100,7 @@ import { TuningStrip } from './TuningStrip'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
-import { eraseWindows, ftKeyAction, type EraseGesture, type EraseWindow, type FtKeyAction } from './ftKeys'
+import { eraseWindows, ftKeyAction, type EraseWindow, type FtKeyAction } from './ftKeys'
 import { tx4AfterKey } from './tx4Final'
 import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
 import { useSignalHighlights } from '../features/signalHighlights'
@@ -200,9 +200,9 @@ interface Props {
   preferRrr?: boolean
   /** Saves Settings preferRrr (the board frame's Alt+R / Ctrl+R: Tx4 RR73 / RRR, components/tx4Final). */
   onSetPreferRrr?: (on: boolean) => void
-  /** Settings' "Alternate Erase button behavior" (alternateEraseButton): which window Alt+E empties first, and
-   *  whether a right-click on Erase empties Rx Frequency (components/ftKeys `eraseWindows`). On unless false, as
-   *  WSJT-X 3.0.2 ships it. */
+  /** Settings' "Alternate Erase button behavior" (alternateEraseButton): which window Alt+E empties first
+   *  (components/ftKeys `eraseWindows`). On unless false, as WSJT-X 3.0.2 ships it. Each window's own Erase is
+   *  untouched by it. */
   alternateErase?: boolean
   /** Bumps when a QSO was logged with "Clear DX call after logging" on — the
    * panel's DX fields wipe (stock WSJT-X option). */
@@ -1156,32 +1156,34 @@ export function OperateCockpit({
   // THE FRAME'S KEYS (components/ftKeys, WSJT-X's keyboard), in the board frame only: each one a control's click on
   // this screen, done by clicking that control (so a control that is disabled is a key that does nothing) or by
   // calling the handler its click calls. Nothing here is a new way to key the transmitter.
-  // THE ERASE (WSJT-X 3.0.2's, components/ftKeys `eraseWindows`): Alt+E and each decode window's own Erase share
-  // one "last press", as WSJT-X's key and button are one button. A window is emptied through its history and its
-  // Clear path (`clearTick`), so a window folded behind Filters, hidden, or off the board is emptied too, and the
+  // THE ERASE (WSJT-X 3.0.2's two): Alt+E is its Erase button (components/ftKeys `eraseWindows`), the first window by
+  // the mode set and, pressed again within 500 ms, both. Each decode window's own Erase is the Erase on that window's
+  // right-click menu (widgets/displaytext.cpp:63-78): its window alone, every time, and never half of Alt+E's double
+  // press (it leaves `lastErase` alone, as WSJT-X's leaves `m_msErase`). A window is emptied through its history and
+  // its Clear path (`clearTick`), so a window folded behind Filters, hidden, or off the board is emptied too, and the
   // loggers hear a Clear only when Band Activity is emptied: WSJT-X connects only that window's `erased` to
   // `band_activity_cleared` → `decodes_cleared` (widgets/mainwindow.cpp:833, 7633-7638); Rx Frequency's
   // (`rx_frequency_activity_cleared`, 7640-7644) sends nothing.
   const lastErase = useRef<number | null>(null)
   const [ownErased, setOwnErased] = useState({ band: 0, rx: 0 })
-  const eraseWindow = (w: EraseWindow) => {
-    if (framed) return eraseFtWindow(w)
-    ;(w === 'band' ? bandHistRef : rxHistRef).current.erase()
-    setOwnErased((n) => ({ ...n, [w]: n[w] + 1 }))
+  const emptyWindows = (windows: EraseWindow[]) => {
+    for (const w of windows) {
+      if (framed) eraseFtWindow(w)
+      else {
+        ;(w === 'band' ? bandHistRef : rxHistRef).current.erase()
+        setOwnErased((n) => ({ ...n, [w]: n[w] + 1 }))
+      }
+    }
+    if (windows.includes('band')) void notifyErase(0).catch(() => {})
   }
-  const erase = (g: EraseGesture) => {
-    const r = eraseWindows(g, alternateErase, Date.now(), lastErase.current, tier)
+  const eraseKey = () => {
+    const r = eraseWindows(alternateErase, Date.now(), lastErase.current, tier)
     lastErase.current = r.last
-    for (const w of r.windows) eraseWindow(w)
-    if (r.windows.includes('band')) void notifyErase(0).catch(() => {})
+    emptyWindows(r.windows)
   }
   const eraseProps = (w: EraseWindow) => ({
-    onErase: () => erase({ by: 'click', window: w }),
-    onEraseRight: alternateErase ? () => erase({ by: 'right' }) : undefined,
-    eraseTitle:
-      w === 'band'
-        ? alternateErase ? t('operate.decodes.erase.title.band.alternate') : t('operate.decodes.erase.title.band.classic')
-        : alternateErase ? t('operate.decodes.erase.title.rx.alternate') : t('operate.decodes.erase.title.rx.classic'),
+    onErase: () => emptyWindows([w]),
+    eraseTitle: w === 'band' ? t('operate.decodes.erase.title.band') : t('operate.decodes.erase.title.rx'),
   })
   const frameKey = (a: FtKeyAction) => {
     const frame = document.querySelector<HTMLElement>('main.board-frame[data-frame="ft"]')
@@ -1197,7 +1199,7 @@ export function OperateCockpit({
         return handleRedecode()
       case 'erase':
         // WSJT-X's Alt+E is its Erase button's mnemonic: that button's click (components/ftKeys `eraseWindows`).
-        return erase({ by: 'key' })
+        return eraseKey()
       case 'generate':
         return click('.ft-dock .ftdock-keys .ftdock-key')
       case 'log':

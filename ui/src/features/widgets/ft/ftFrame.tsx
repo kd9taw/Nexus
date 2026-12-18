@@ -27,10 +27,10 @@ export interface FtFrameActions {
   onSelectStation?: (call: string) => void
   /** A single click on a decode: fills the dock's DX call (WSJT-X's behaviour). */
   onSelectDecode?: (call: string, grid?: string, message?: string, snr?: number) => void
-  /** A decode window's Erase: the cockpit's (components/ftKeys `eraseWindows`, WSJT-X 3.0.2's Erase), which empties
-   *  the windows the click empties and tells the loggers; its right-click, when the mode has one; its tooltip, which
-   *  says what each does in the mode set. Absent: the window's Erase wipes that window alone. */
-  eraseProps?: (window: 'band' | 'rx') => { onErase: () => void; onEraseRight?: () => void; eraseTitle: string }
+  /** A decode window's Erase: the cockpit's (WSJT-X 3.0.2's Erase on that window's right-click menu), which empties
+   *  that window alone and tells the loggers when it is Band Activity; and its tooltip. Absent: the window's Erase
+   *  wipes that window alone, with no Clear. */
+  eraseProps?: (window: 'band' | 'rx') => { onErase: () => void; eraseTitle: string }
   /** Click-to-tune: moves the RX and/or TX audio offset; keys nothing. */
   onTune?: (freqHz: number, target: 'tx' | 'rx' | 'both') => void
   /** The dock's DX call: the row the decode windows and the waterfall's labels mark. */

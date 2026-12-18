@@ -195,15 +195,12 @@ interface Props {
   needScopes?: NeedBandScopes
   /**
    * The pane's Erase, when its host owns it (FT's two decode windows): a click is handed here and
-   * the host empties whichever windows WSJT-X's Erase empties (components/ftKeys `eraseWindows`),
-   * this one through `clearTick`, and tells the loggers. Absent, the Erase wipes this pane alone.
-   * Only an operator's Erase calls it, never `clearTick` (no echo loop).
+   * the host empties this pane (WSJT-X's Erase on a decode window's right-click menu, which empties
+   * that window alone) through `clearTick`, and tells the loggers when it is Band Activity. Absent,
+   * the Erase wipes this pane itself. Only an operator's Erase calls it, never `clearTick` (no echo loop).
    */
   onErase?: () => void
-  /** A right-click on the Erase, when it erases (WSJT-X's "Alternate Erase button behavior": Rx
-   *  Frequency alone). Absent, a right-click on it is left alone. */
-  onEraseRight?: () => void
-  /** The Erase's tooltip, when the host's Erase does more than wipe this pane. */
+  /** The Erase's tooltip, when its host names the window it empties. */
   eraseTitle?: string
   /**
    * Bumped by an inbound UDP Clear of this pane (snap.clearTick for Band Activity,
@@ -327,7 +324,6 @@ export function OperateDecodes({
   needAlertsByCall = NO_NEEDS,
   needScopes,
   onErase,
-  onEraseRight,
   eraseTitle,
   clearTick = 0,
   history,
@@ -757,7 +753,7 @@ export function OperateDecodes({
   const showChips = !folded || chipsOpen
 
   // Wipe this pane (WSJT-X "Erase") and re-pin to the bottom, or hand the Erase to its host, which
-  // wipes this pane (and maybe the other window) through `clearTick`.
+  // wipes this pane through `clearTick`.
   const erase = () => {
     if (onErase) return onErase()
     histRef.current.erase()
@@ -848,13 +844,6 @@ export function OperateDecodes({
       type="button"
       className="od-chip od-clear"
       onClick={erase}
-      onContextMenu={
-        onEraseRight &&
-        ((e) => {
-          e.preventDefault()
-          onEraseRight()
-        })
-      }
       title={eraseTitle ?? t('operate.decodes.erase.title')}
     >
       {t('operate.decodes.erase.label')}

@@ -3691,9 +3691,10 @@ pub struct Settings {
     /// deliberate Nexus improvement, not parity. Emits as `singleDecode`.
     #[serde(default)]
     pub single_decode: bool,
-    /// WSJT-X 3.0.2 "Alternate Erase button behavior" (Settings ▸ General there). On: Erase
-    /// (Alt+E) empties Band Activity first and a right-click on it empties Rx Frequency; off, the
-    /// classic way: Rx Frequency first. A second press within 500 ms empties both either way.
+    /// WSJT-X 3.0.2 "Alternate Erase button behavior" (Settings ▸ General there). On: its Erase
+    /// button (Alt+E in Nexus) empties Band Activity first; off, the classic way: Rx Frequency
+    /// first. A second press within 500 ms empties both either way. Each window's own Erase (3.0.2's
+    /// right-click-menu Erase) empties that window alone, whatever this is set to.
     /// Display only: the UI's (`ui/src/components/ftKeys.ts`, `eraseWindows`). ON is 3.0.2's
     /// default, and for a settings file without the key too, as 3.0.2 reads its own
     /// (`value("AlternateEraseButtonBehavior", true)`, Configuration.cpp:2580).
