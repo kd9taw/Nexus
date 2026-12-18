@@ -17,7 +17,7 @@ import { NEEDLE_KEYS, TxNeedles, type NeedleKey, type NeedleRow } from './TxNeed
 import { useFocusReturn } from '../focusReturn'
 import { Dialog } from './ui/Dialog'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
-import { useLiveRadio } from './LiveMeters'
+import { useLiveTxRadio } from './LiveMeters'
 
 /** The rig's own meter names, as they are printed on a radio's front panel — technical tokens
  *  exactly as a mode name is, gathered here so the catalog guard reads them as the deliberate
@@ -331,8 +331,10 @@ export function TxMeters({
   const inline = inlineProp || strip
   // The transmit meters off the live meter bus, laid over the snapshot's radio here and not in a
   // cockpit, so a keyed reading draws this panel (its bars and needles) and nothing around it
-  // (LiveMeters `useLiveRadio`). Where the bus does not answer, the snapshot's, as before.
-  const radio = useLiveRadio(snapshotRadio)
+  // (LiveMeters `useLiveTxRadio`). Where the bus does not answer, the snapshot's, as before. The
+  // transmit block ONLY: this panel draws no S-meter, so the S-meter moving while receiving must
+  // never render it.
+  const radio = useLiveTxRadio(snapshotRadio)
   // Retain the last live readings so the pinned strip has something to show between overs.
   // A plain ref (not state): the poll re-renders us anyway, and retention must never
   // itself cause a render. Unconditional hook — declared before any early return.

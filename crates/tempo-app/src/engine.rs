@@ -5806,7 +5806,7 @@ pub struct Engine {
     swr_over_count: u8,
     rig_tx_alc: Option<f32>,
     /// Where the radio's own ALC zone ends on `rig_tx_alc`'s bar, as the reading came: see
-    /// [`Self::observe_rig_tx_alc_zone`]. `None` = 1.0 is the top of the zone.
+    /// [`Self::observe_rig_tx_alc`]. `None` = 1.0 is the top of the zone.
     rig_tx_alc_zone: Option<f32>,
     rig_tx_po_w: Option<f32>,
     /// `rig_tx_po_w` is derived from a share of the radio's meter, not the radio's own watts:
@@ -16333,11 +16333,14 @@ impl Engine {
         }
     }
 
-    /// Where the radio's own ALC zone ends on the bar of the ALC reading just observed, as the
-    /// radio loop read it: `Some(0.5)` on a Yaesu read on its own full-bar scale, whose zone ends
-    /// at half scale. Called right after [`Self::observe_rig_tx_meters`] for that reading, which
-    /// resets it. Display only: the bar's colours follow it, nothing else does.
-    pub fn observe_rig_tx_alc_zone(&mut self, zone_top: Option<f32>) {
+    /// An ALC reading together with where the radio's own ALC zone ends on its bar, as the radio
+    /// loop read it: `Some(0.5)` on a Yaesu read on its own full-bar scale, whose zone ends at half
+    /// scale; `None` where 1.0 is the zone's top. Both are taken and published to the meter bus
+    /// ONCE, so a `get_meters` never sees the new reading with the previous reading's zone (or
+    /// none). An ALC reading with no zone of its own goes through [`Self::observe_rig_tx_meters`],
+    /// which clears the edge. Display only: the bar's colours follow the zone, nothing else does.
+    pub fn observe_rig_tx_alc(&mut self, alc: f32, zone_top: Option<f32>) {
+        self.rig_tx_alc = Some(alc);
         self.rig_tx_alc_zone = zone_top;
         self.publish_tx_meters();
     }
@@ -80135,12 +80138,11 @@ mod tests {
     #[test]
     fn an_alc_reading_without_a_zone_clears_the_last_one() {
         let mut e = Engine::new("W9XYZ", "EN61", 0);
-        e.observe_rig_tx_meters(None, Some(0.5), None, None);
-        e.observe_rig_tx_alc_zone(Some(0.5));
+        e.observe_rig_tx_alc(0.5, Some(0.5));
         let yaesu = e.snapshot().radio.tx_alc_zone;
         e.observe_rig_tx_meters(None, Some(0.7), None, None);
         let flex = e.snapshot().radio.tx_alc_zone;
-        e.observe_rig_tx_alc_zone(Some(0.5));
+        e.observe_rig_tx_alc(0.6, Some(0.5));
         e.clear_rig_tx_meters();
         let unkeyed = e.snapshot().radio.tx_alc_zone;
         assert_eq!((yaesu, flex, unkeyed), (Some(0.5), None, None));
@@ -86712,9 +86714,11 @@ mod tests {
                 e.observe_rig_tx_meters(Some(1.3), None, None, None)
             }),
             ("ALC", |e| {
-                e.observe_rig_tx_meters(None, Some(0.4), None, None)
+                e.observe_rig_tx_meters(None, Some(0.3), None, None)
             }),
-            ("ALC zone", |e| e.observe_rig_tx_alc_zone(Some(0.5))),
+            ("ALC with its zone", |e| {
+                e.observe_rig_tx_alc(0.4, Some(0.5))
+            }),
             ("Po", |e| {
                 e.observe_rig_tx_meters(None, None, Some(48.0), None)
             }),

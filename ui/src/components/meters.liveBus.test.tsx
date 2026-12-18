@@ -217,4 +217,21 @@ describe('a bus reading renders the meter and nothing around it', () => {
     for (let i = 0; i < 10; i++) await advance(100)
     expect(commits.n).toBe(settled)
   })
+
+  it('the S-meter moving on the bus while receiving renders no transmit meter (it draws no S)', async () => {
+    let s = -30
+    mocked.mockImplementation(async () => readout((s += 3), {}))
+    const commits = { n: 0 }
+    render(
+      <Profiler id="tx" onRender={() => commits.n++}>
+        <TxMeters radio={radio(false)} pinned />
+      </Profiler>,
+    )
+    // Settled as above, then ten polls each carrying a new S-meter reading.
+    for (let i = 0; i < 5; i++) await advance(100)
+    const settled = commits.n
+    for (let i = 0; i < 10; i++) await advance(100)
+    expect(mocked.mock.calls.length).toBeGreaterThanOrEqual(15)
+    expect(commits.n).toBe(settled)
+  })
 })

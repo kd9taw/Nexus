@@ -187,9 +187,20 @@ export const LiveMetersActive = createContext(true)
  *  snapshot's, unchanged. The same object back when nothing is laid over, so a memo keyed on the
  *  radio holds. Display only. */
 export function useLiveRadio<R extends RadioStatus | undefined>(radio: R, active = true): R {
+  return useOverlay(radio, active, true)
+}
+
+/** [`useLiveRadio`] for a meter that draws the transmit meters and NOT the S-meter (the TX meters
+ *  panel): only the transmit block is laid over, and only it is subscribed to, so the S-meter moving
+ *  while receiving never renders it. `smeterDb` stays the snapshot's. */
+export function useLiveTxRadio<R extends RadioStatus | undefined>(radio: R): R {
+  return useOverlay(radio, true, false)
+}
+
+function useOverlay<R extends RadioStatus | undefined>(radio: R, active: boolean, withSmeter: boolean): R {
   const on = useContext(LiveMetersActive) && active && radio != null
-  // undefined = the bus is not answering: read the snapshot.
-  const sDb = useMeterValue((m) => (m.live ? m.smeterDb : undefined), on)
+  // undefined = the bus is not answering (or the S-meter is not wanted): read the snapshot.
+  const sDb = useMeterValue((m) => (m.live ? m.smeterDb : undefined), on && withSmeter)
   const tx = useMeterValue((m) => (m.live ? m.tx : undefined), on)
   return useMemo(() => {
     if (radio == null || (sDb === undefined && tx === undefined)) return radio
