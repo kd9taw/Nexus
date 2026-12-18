@@ -2851,6 +2851,30 @@ pub struct MeterReadout {
     ///
     /// ⛔ A DISPLAY ONLY. No command consumes this to move a radio, and none may.
     pub cw_tone_hz: Option<f32>,
+    /// The transmit meters, as the snapshot's `RadioStatus` carries them (`tx_swr`, `tx_alc`,
+    /// `tx_alc_zone`, `tx_po_w`, `tx_po_derived`, `tx_comp_db`): the same values, published by the
+    /// engine the moment they change, so a keyed needle need not wait for the next snapshot.
+    /// All blank while receiving. ⛔ A DISPLAY ONLY, like the rest of this readout.
+    pub tx: TxMeterReadout,
+}
+
+/// The transmit meters on the live meter bus ([`MeterReadout::tx`]). Each field means exactly
+/// what its namesake on `RadioStatus` means; `None` is "no reading", never a zero.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TxMeterReadout {
+    /// SWR ratio.
+    pub swr: Option<f32>,
+    /// ALC, 0..1.
+    pub alc: Option<f32>,
+    /// Where the radio's own ALC zone ends on the ALC bar; `None` = 1.0.
+    pub alc_zone: Option<f32>,
+    /// Forward power, watts.
+    pub po_w: Option<f32>,
+    /// `po_w` is derived from a share of the radio's meter, not the radio's own watts.
+    pub po_derived: bool,
+    /// Speech-processor compression, dB.
+    pub comp_db: Option<f32>,
 }
 
 /// The four values `AmpStatusDto::reason` can carry, and the whole vocabulary.
@@ -6063,6 +6087,33 @@ fn is_zero_u32(n: &u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The live meter readout's transmit meters on the wire, in the names the UI reads
+    /// (`ui/src/types.ts` `TxMeterReadout`): a rename on either side would leave every keyed
+    /// needle silently on the snapshot.
+    #[test]
+    fn the_meter_readout_carries_the_transmit_meters_in_the_names_the_ui_reads() {
+        let r = MeterReadout {
+            rx_level: 0.0,
+            smeter_db: None,
+            cw_tone_hz: None,
+            tx: TxMeterReadout {
+                swr: Some(1.5),
+                alc: Some(0.25),
+                alc_zone: Some(0.5),
+                po_w: Some(50.0),
+                po_derived: true,
+                comp_db: None,
+            },
+        };
+        let v = serde_json::to_value(r).unwrap();
+        assert_eq!(
+            v["tx"],
+            serde_json::json!({
+                "swr": 1.5, "alc": 0.25, "alcZone": 0.5, "poW": 50.0, "poDerived": true, "compDb": null
+            })
+        );
+    }
 
     /// ⭐ **A received slot tells the strip its bounds and what it MEANS.** A CQ zone box
     /// had no way to refuse 41, and the country file's zone hint had no way to find the
