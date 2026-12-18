@@ -23,7 +23,7 @@
 // because the canvas is swapped while a context is away.
 
 import { Canvas2dBackend } from './canvas2d'
-import { askedFor, probeOnce, settled, type Verdict } from './choose'
+import { askedFor, noteChoice, probeOnce, settled, type Verdict } from './choose'
 import { SpectrumRing } from './ring'
 import type {
   Backend,
@@ -92,6 +92,7 @@ class Renderer implements SpectrumRenderer {
       const made = WebGl2Backend.create(canvas, this.ring)
       if (typeof made === 'string') {
         this.reason = made
+        noteChoice('canvas2d', 'failed', made)
       } else {
         this.gl = made
         canvas.addEventListener('webglcontextlost', this.onLost)
@@ -102,6 +103,10 @@ class Renderer implements SpectrumRenderer {
         if (!asked && !known) this.askProbe(made)
       }
     }
+    // The diagnostic log hears the choice once per window (a failed WebGL2 has said so above, and the first
+    // word stands); a probe still to run says it when it answers.
+    if (asked) noteChoice(asked, 'asked')
+    else if (known) noteChoice(known.pick, known.probe ? 'probe' : 'name', '', known.probe)
     if (!this.gl) this.standIn()
   }
 
@@ -170,6 +175,7 @@ class Renderer implements SpectrumRenderer {
       this.askProbe(this.gl)
       return
     }
+    if (this.gl) noteChoice(v?.pick ?? 'webgl2', v ? 'probe' : 'untimed', '', v?.probe)
     if (!this.gl || v?.pick !== 'canvas2d') return
     this.reason = v.why
     this.dropGl()
