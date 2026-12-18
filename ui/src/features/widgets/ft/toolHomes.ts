@@ -23,6 +23,9 @@
 //   · ON MSK144 THE WATERFALL HAS NO TITLE BAR: the Fast Graph stands in its place, whole (a graph of two periods,
 //     each a frequency picture over a power trace, has no rows to give a bar). The decode tools, which there are Rx,
 //     F Tol and Decode, then stand where they stand on a board with no waterfall: More ▾, or the drawer.
+//   · NOR WHILE IT IS POPPED OUT: its slot holds the re-dock bar alone (the board keeps the slot while transmit is armed,
+//     so it can still be on the board). The decode tools then stand in More ▾, or the drawer; the popped-out window
+//     draws its own copy in its title bar, so the Rx and Tx boxes are always somewhere on screen.
 // A tool has exactly one home at a time: what is not drawn in a home is not drawn there at all.
 import type { BoardTier } from '../../boards/boardGrid'
 
@@ -44,8 +47,9 @@ const CLARIFIER_MORE_TIERS: ReadonlySet<BoardTier> = new Set<BoardTier>(['md', '
 /** Where the station tools stand in the shell's row when it offers its slot. */
 export const SHELL_TIERS: ReadonlySet<BoardTier> = new Set<BoardTier>(['md', 'lg'])
 
-/** Whether the waterfall widget draws a title bar on this mode: not on MSK144, where it is the Fast Graph. */
-export const waterfallHasBar = (mode: string | undefined): boolean => mode !== 'MSK144'
+/** Whether the waterfall widget draws a title bar: not on MSK144, where it is the Fast Graph, and not while it is
+ *  popped out, where its slot holds the re-dock bar. */
+export const waterfallHasBar = (mode: string | undefined, state?: 'docked' | 'popped' | 'removed'): boolean => mode !== 'MSK144' && state !== 'popped'
 
 /** The homes of the radio line's two tool groups (see the header). An unknown width class is the
  *  narrowest reading: nothing is placed on a line that may not hold it. */

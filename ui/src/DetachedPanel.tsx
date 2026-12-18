@@ -118,6 +118,7 @@ import { ContestLogger } from './components/ContestLogger'
 import { ContestScreenWindow } from './components/ContestScreenWindow'
 import { clubSyncRefusal, clubSyncRefusalText, contestName, isFieldDay } from './fdEvent'
 import { Waterfall } from './components/Waterfall'
+import { DecodeToolsGroup } from './features/widgets/ft/RadioLine'
 import { FT_PALETTE_SCOPE } from './waterfallPalette'
 import { StationList } from './components/StationList'
 import { visibleNeeds, boardNeeds, modeClassOf, workTarget, alertsByCall, activityTypeByCall, topNeedByCall, ownScreen, workTier, pskSubmode, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
@@ -775,6 +776,10 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // load-bearing: zoom lives on `.app` (styles.css), and this was the ONE branch
     // missing it — the window ignored the operator's UI scale while its Toasts measured
     // a --vh-eff computed for a zoom that never applied.
+    const tune = (hz: number, target: 'rx' | 'tx' | 'both') => {
+      if (target === 'rx' || target === 'both') void setRxOffset(hz)
+      if (target === 'tx' || target === 'both') void setTxOffset(hz)
+    }
     return (
       <DetachedShell className="detached-waterfall">
         <Waterfall
@@ -784,10 +789,11 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           rxOffsetHz={snap?.radio.rxOffsetHz ?? 1500}
           txOffsetHz={snap?.radio.txOffsetHz ?? 1500}
           theme={theme}
-          onTune={(hz, target) => {
-            if (target === 'rx' || target === 'both') void setRxOffset(hz)
-            if (target === 'tx' || target === 'both') void setTxOffset(hz)
-          }}
+          onTune={tune}
+          // The decode tools the docked waterfall's title bar holds on a narrow window (depth, the Rx and Tx
+          // boxes, F Tol on MSK144, Decode) travel with it: torn off, the main window's slot has no title bar,
+          // and WSJT-X never hides its Rx and Tx boxes. Same group, same commands as docked.
+          headerExtra={snap && <DecodeToolsGroup radio={snap.radio} msk={snap.link.tier === 'MSK144'} onTune={tune} onSnap={setSnap} />}
           active
           paletteScope={FT_PALETTE_SCOPE}
           // #101: the torn-off copy shows WSPR's sub-band too, like the docked one.
