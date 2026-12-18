@@ -318,6 +318,7 @@ import { radioModeOf } from './features/bestTimes'
 import { useRadioSwitchNotice } from './useRadioSwitchNotice'
 import { useFt8StepDownNotice } from './useFt8StepDownNotice'
 import { useWebviewProbe } from './useWebviewProbe'
+import { LiveMetersActive } from './components/LiveMeters'
 
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). It is the shell: it
 // renders no cockpit control of its own, so what moved is its OWN prose — the loading line,
@@ -4944,6 +4945,9 @@ function App() {
             host is display:contents when shown (so the inner <main> flexes exactly
             as before) and display:none when hidden. */}
         <div className="operate-host" hidden={effectiveView !== 'operate'}>
+          {/* Each keep-alive host tells the meters under it whether they are on screen: a hidden
+              cockpit's meters take no live meter readings (LiveMeters `LiveMetersActive`). */}
+          <LiveMetersActive.Provider value={effectiveView === 'operate'}>
           <OperateCockpit
             onOpenLogbook={openLogbookFor}
             companionAddr={settings?.companionAddr}
@@ -5003,6 +5007,7 @@ function App() {
             // The FT screen stands in its board frame, here and in the pop-out (DetachedPanel).
             framed
           />
+          </LiveMetersActive.Provider>
         </div>
         {/* RTTY + SSTV keep-alive hosts (same pattern as .operate-host): the decoded
             RTTY stream and the always-armed SSTV VIS receiver keep accumulating in
@@ -5011,6 +5016,7 @@ function App() {
             feature toggle so a disabled section mounts nothing. */}
         {isViewEnabled('rtty') && (
           <div className="rtty-host" hidden={effectiveView !== 'rtty'}>
+            <LiveMetersActive.Provider value={effectiveView === 'rtty'}>
             <RttyCockpit
               esmSetting={esmSettingFor('rtty')}
               onOpenLogbook={openLogbookFor}
@@ -5030,10 +5036,12 @@ function App() {
               // The window's RTTY screen stands in its board frame (the hosted page and the tests keep the cockpit).
               framed
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {isViewEnabled('psk') && (
           <div className="psk-host" hidden={effectiveView !== 'psk'}>
+            <LiveMetersActive.Provider value={effectiveView === 'psk'}>
             <PskCockpit
               onOpenLogbook={openLogbookFor}
               onEntryCall={reportEntry.psk}
@@ -5052,6 +5060,7 @@ function App() {
               // The window's PSK screen stands in its board frame (the hosted page and the tests keep the cockpit).
               framed
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {/* JTTY keep-alive host — the .psk-host contract: the engine keeps decoding while the
@@ -5059,6 +5068,7 @@ function App() {
             rising edge. */}
         {isViewEnabled('jtty') && (
           <div className="jtty-host" hidden={effectiveView !== 'jtty'}>
+            <LiveMetersActive.Provider value={effectiveView === 'jtty'}>
             <JttyCockpit
               onOpenLogbook={openLogbookFor}
               snap={snap}
@@ -5072,10 +5082,12 @@ function App() {
               // The window's JTTY screen stands in its board frame (the hosted page and the tests keep the cockpit).
               framed
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {isViewEnabled('sstv') && (
           <div className="sstv-host" hidden={effectiveView !== 'sstv'}>
+            <LiveMetersActive.Provider value={effectiveView === 'sstv'}>
             <SstvView
               snap={snap}
               theme={theme}
@@ -5100,10 +5112,12 @@ function App() {
               // The window's SSTV screen stands in its board frame (the tests that mount the view keep it).
               framed
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {isViewEnabled('aprs') && (
           <div className="aprs-host" hidden={effectiveView !== 'aprs'}>
+            <LiveMetersActive.Provider value={effectiveView === 'aprs'}>
             <AprsCockpit
               theme={theme}
               myGrid={snap.mygrid}
@@ -5138,6 +5152,7 @@ function App() {
                 contestRunning: snap.fieldDay?.running === true,
               }}
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {/* JS8 keep-alive host — same contract as .rtty-host/.psk-host: the engine keeps
@@ -5147,6 +5162,7 @@ function App() {
             `onSetTxEnabled` is the header pill — the only TX latch in this view. */}
         {isViewEnabled('js8') && (
           <div className="js8-host" hidden={effectiveView !== 'js8'}>
+            <LiveMetersActive.Provider value={effectiveView === 'js8'}>
             <Js8Cockpit
               onOpenLogbook={openLogbookFor}
               onEntryCall={reportEntry.js8}
@@ -5171,6 +5187,7 @@ function App() {
               // The window's JS8 screen stands in its board frame (the hosted page and the tests keep the cockpit).
               framed
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {/* JS8Call's sounds from whichever screen is showing (Js8SoundPlayer): beside the JS8 host,
