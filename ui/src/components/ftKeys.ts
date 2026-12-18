@@ -18,6 +18,8 @@
 //     up; Shift, the Tx box down / up by `txKeyStepHz`; Ctrl, Rx 1 Hz and Tx with it when the two were equal.
 //     Each moves a box exactly as typing the number into it does (the same call, the same 200–4000 Hz clamp), so
 //     none keys the transmitter or touches the sequence. WSJT-X's Ctrl+Shift (the dial ±1000 Hz) is not bound.
+//     On WSPR and FST4W the cockpit answers Shift and Ctrl with nothing: there the Tx box is the beacon's own
+//     transmit frequency, which WSJT-X's keys never move.
 
 import type { Tier } from '../types'
 

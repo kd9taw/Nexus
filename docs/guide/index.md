@@ -300,8 +300,8 @@ the cursor.
 | `Ctrl+E` / `Shift+E` | FT — `Ctrl+E` **fires while typing too** | Transmit in the 1st (even) / the 2nd (odd) period. |
 | `Ctrl+F` | FT — **fires while typing too** | Put the cursor in the free-text box. |
 | `F11` / `F12` | FT — **fire while typing too** | Move the Rx offset down / up by 1 Hz. |
-| `Shift+F11` / `Shift+F12` | FT — **fire while typing too** | Move the Tx offset down / up by 60 Hz in FT8, 90 Hz in FT4 and 60 Hz in the other modes, as WSJT-X does. It stops at the Tx box's 200 and 4000 Hz. It moves the box exactly as typing the number does, and never keys the transmitter. |
-| `Ctrl+F11` / `Ctrl+F12` | FT — **fire while typing too** | Move the Rx offset down / up by 1 Hz, and the Tx offset with it when the two are the same, as WSJT-X does. |
+| `Shift+F11` / `Shift+F12` | FT — **fire while typing too** | Move the Tx offset down / up by 60 Hz in FT8, 90 Hz in FT4 and 60 Hz in the other modes, as WSJT-X does. It stops at the Tx box's 200 and 4000 Hz. It moves the box exactly as typing the number does, and never keys the transmitter. On WSPR and FST4W it does nothing: there the Tx box is the beacon's transmit frequency, which WSJT-X's key does not move. |
+| `Ctrl+F11` / `Ctrl+F12` | FT — **fire while typing too** | Move the Rx offset down / up by 1 Hz, and the Tx offset with it when the two are the same, as WSJT-X does. On WSPR and FST4W it does nothing. |
 | `Esc` | Tempo, JTTY, SSTV, APRS, Satellites, Conditions — **fires while typing too** | Stop TX, as the transmit strip's **Stop TX** does. Satellites and Conditions draw no **Stop TX**; this is their stop. |
 | `F1`–`F8` | CW — **fire while typing too** | Send that macro (not while its editor is open). `F9`–`F12` too when the dock is set to 12 or 16 keys. Held down, a key sends once; with Alt, Ctrl or Cmd held it is left to the system. |
 | `Esc` | CW — **fires while typing too** | Abort keying: clears the queue and stops the rig. With a macro's editor open and nothing on the air, it closes the editor and leaves TX on. |

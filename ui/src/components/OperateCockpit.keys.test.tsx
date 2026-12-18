@@ -108,7 +108,7 @@ function spies() {
 }
 type Spies = ReturnType<typeof spies>
 
-function screenOf(s: Spies, opts: { framed?: boolean; active?: boolean; snap?: Record<string, unknown>; tier?: 'FT8' | 'FT4' } = {}) {
+function screenOf(s: Spies, opts: { framed?: boolean; active?: boolean; snap?: Record<string, unknown>; tier?: 'FT8' | 'FT4' | 'WSPR' | 'FST4W' } = {}) {
   return render(
     <OperateCockpit
       snap={snapOf(opts.snap)}
@@ -340,6 +340,39 @@ describe('each key is its control’s click, once, and nothing else', () => {
       [1501, 'rx'],
     ])
     expect(called(t)).toEqual({ onTune: 2 })
+  })
+
+  // On WSPR and FST4W the Tx box is the beacon's own transmit frequency, which WSJT-X's Shift/Ctrl+F11/F12 never
+  // move (there its Tx box is hidden and is not the WSPR one), so here those four keys do nothing. Bare F11/F12
+  // still move Rx; FT8 is the control.
+  it('Shift+F11 / F12 and Ctrl+F11 / F12 do nothing on WSPR and FST4W; bare F11 / F12 still move Rx', async () => {
+    for (const tier of ['WSPR', 'FST4W', 'FT8'] as const) {
+      const s = spies()
+      screenOf(s, { tier, snap: { link: { tier, periodSecs: tier === 'FT8' ? 15 : 120 }, ...radioAt(1500, 1500) } })
+      await act(async () => {})
+      await press('F11', { shift: true })
+      await press('F12', { shift: true })
+      await press('F11', { ctrl: true })
+      await press('F12', { ctrl: true })
+      if (tier === 'FT8') {
+        expect(s.onTune.mock.calls, tier).toEqual([
+          [1440, 'tx'],
+          [1560, 'tx'],
+          [1499, 'both'],
+          [1501, 'both'],
+        ])
+      } else {
+        expect(called(s), tier).toEqual({})
+        await press('F11')
+        await press('F12')
+        expect(s.onTune.mock.calls, tier).toEqual([
+          [1499, 'rx'],
+          [1501, 'rx'],
+        ])
+        expect(called(s), tier).toEqual({ onTune: 2 })
+      }
+      cleanup()
+    }
   })
 
   it('Shift+F12 on the air with Hold Tx Freq on does what the Tx box does: the same move, through the same call', async () => {
