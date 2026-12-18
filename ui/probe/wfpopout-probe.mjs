@@ -19,6 +19,12 @@
 //       no waterfall, no re-dock card, no empty block in the canvas); the shell's re-dock chip: exactly A again;
 //   (c) on the same board, TX On, then its ⧉: nothing moves (every cell's box and Stop TX's top as A, the re-dock card
 //       in the waterfall's cell); then TX Off and nothing else: within two seconds the board is U.
+//   (e) THE Rx AND Tx BOXES ARE ALWAYS ON SCREEN (#693). On a window narrower than lg they stand in the docked
+//       waterfall's title bar. (i) The main window at the floor (1366×768) and at 2560×1600 at 175 %, the waterfall popped
+//       out, TX On and TX Off: they are in More ▾, each box drawn, inside the window and topmost at its centre. (ii) The
+//       popped-out window itself (its opening size, its smallest, a maximised one; at 100 % and 175 %): both boxes in its
+//       title bar, drawn, inside the window and topmost; a typed Rx and a click on Tx's up arrow reach the station's
+//       set_rx_offset / set_tx_offset. CONTROL: a title bar with the boxes hidden is caught.
 //   (d) NO HIDDEN WRITE (FHD Roster, the board of (b), a station picked so the callsign card is drawn): popped with TX
 //       Off, the canvas offers no live drag (no `data-board-live`, no handle on Band Activity), and a real drag down
 //       from Band Activity's top edge leaves the SAVED board byte-identical through the re-dock. The board drawn then is
@@ -29,7 +35,7 @@
 //
 // exit: 0 every check held · 1 a red (a screen that never drew is one), or a control that could not fail
 import { startApp, sleep, ALL_FEATURES } from './realapp.mjs'
-import { FHD, UHD } from './sizes.mjs'
+import { FHD, UHD, FLOOR, at as sizeAt } from './sizes.mjs'
 
 const STUB = `
 const radioNow = () => ({ ...snapshot.radio, ...JSON.parse(localStorage.getItem('probe.radio') ?? '{}') })
@@ -38,6 +44,8 @@ export function subscribeSnapshot(fn: any): () => void {
   return () => clearInterval(id)
 }
 export async function getSnapshot(): Promise<any> { return { ...snapshot, radio: radioNow() } }
+export async function setRxOffset(hz: number): Promise<any> { localStorage.setItem('probe.setRx', String(hz)); return { ...snapshot, radio: radioNow() } }
+export async function setTxOffset(hz: number): Promise<any> { localStorage.setItem('probe.setTx', String(hz)); return { ...snapshot, radio: radioNow() } }
 `
 const app = await startApp('wfpopout', { stub: STUB })
 const reds = []
@@ -234,6 +242,79 @@ for (const size of [UHD, FHD]) for (const layout of ['roster', 'classic']) {
     const lib3 = await p.evaluate(LIB)
     if (!c?.handle || lib3 === lib2) red(`CONTROL ${tag}: the drag on the docked board's live handle wrote nothing (handle ${!!c?.handle}), so the hidden-write check cannot fail`)
     else console.log(`  CONTROL: the same drag on the docked board writes the saved board`)
+    await p.close()
+  }
+}
+// (e) THE Rx AND Tx BOXES ARE ALWAYS ON SCREEN.
+{
+  /** Each offset box (Rx, Tx) found inside `root`: drawn, wholly inside the window, and the topmost thing at its centre. */
+  const BOXES = (root) => `(() => { const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' }
+    const R = (${root}); if (!R) return null
+    return ['Rx', 'Tx'].map((n) => { const e = [...R.querySelectorAll('input[type="number"]')].find((i) => vis(i) && i.getAttribute('aria-label') === n + ' offset in Hz')
+      if (!e) return { n, ok: false, why: 'not drawn' }
+      const r = e.getBoundingClientRect(), inside = r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return { n, ok: inside && (top === e || e.contains(top)), why: !inside ? 'outside the window ' + JSON.stringify([r.left, r.top, r.right, r.bottom].map(Math.round)) + ' of ' + innerWidth + 'x' + innerHeight : top === e ? '' : 'covered by ' + (top?.className || top?.tagName) }
+    }) })()`
+  const judge = (tag, b) => {
+    if (!b) return red(`${tag}: no place to look for the boxes`)
+    for (const x of b) if (!x.ok) red(`${tag}: the ${x.n} box ${x.why}`)
+    console.log(`  ${tag}: ${b.map((x) => `${x.n} ${x.ok ? 'on screen' : 'MISSING (' + x.why + ')'}`).join(', ')}`)
+  }
+  // (i) The main window, md: popped, TX On and TX Off, the boxes are in More ▾.
+  for (const size of [FLOOR, sizeAt(2560, 1600, 175)]) for (const tx of [true, false]) {
+    const tag = `${size.name}, main window, popped, TX ${tx ? 'On' : 'Off'}`
+    const p = await open(size, 'roster')
+    if (!p) { red(`${tag}: FT never drew`); continue }
+    if (tx) {
+      await p.evaluate(`localStorage.setItem('probe.radio', JSON.stringify({ txEnabled: true })); 1`)
+      await sleep(1000)
+    }
+    if (!(await click(p, POPOUT))) red(`${tag}: no ⧉ on the waterfall`)
+    const inBar = await p.evaluate(`(() => { ${FRAME} return [...(F?.querySelectorAll('.board-widget[data-widget="waterfall"] input[type="number"]') ?? [])].filter(vis).length })()`)
+    if (inBar) red(`${tag}: the popped waterfall's slot still draws ${inBar} offset boxes`)
+    if (!(await click(p, `[...document.querySelectorAll('.radio-line .rl-more')].find(vis)`))) red(`${tag}: no More ▾ on the radio line`)
+    judge(tag + ', More ▾', await p.evaluate(BOXES(`[...document.querySelectorAll('[role="menu"]')].find((m) => m.getBoundingClientRect().width > 0)`)))
+    if (tx) await shot(p, `main-${size.w}x${size.h}-popped-tx-on-more`)
+    await p.close()
+  }
+  // (ii) The popped-out window itself: its opening size (900×300), its smallest (380×180), and maximised on the two screens.
+  const POP = (w, h, scale, name) => ({ w, h, scale, name })
+  const pops = [POP(900, 300, 1, '900x300 @100%'), POP(380, 180, 1, '380x180 @100%'), POP(1366, 728, 1, '1366x768 maximised'),
+    POP(900, 300, 1.75, '900x300 @175%'), POP(1462, 880, 1.75, '2560x1600 @175% maximised')]
+  const WFHEAD = `document.querySelector('.detached-waterfall .waterfall-wrap > .panel-header')`
+  for (const size of pops) {
+    const tag = `pop-out ${size.name}`
+    const p = await app.openPage('operate', size, { ...BASE, 'probe.radio': JSON.stringify({ txEnabled: true, transmitting: true }) })
+    await p.call('Page.navigate', { url: `${app.origin}/?panel=waterfall` })
+    let b = null
+    for (let i = 0; i < 120 && !(b = await p.evaluate(BOXES(WFHEAD)).catch(() => null))?.every((x) => x.ok); i++) await sleep(250)
+    judge(`${tag}, TX on the air`, b)
+    await shot(p, `popout-${size.name.replace(/[^0-9a-z]+/gi, '-')}`)
+    if (size.w === 900 && size.scale === 1) {
+      // A typed Rx (select, type, Enter) and a real click on Tx's up arrow reach the station's two commands.
+      const rx = await p.evaluate(`(() => { const e = ${WFHEAD}.querySelector('input[aria-label="Rx offset in Hz"]'); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+      await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: rx.x, y: rx.y, button: 'left', clickCount: 3 })
+      await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rx.x, y: rx.y, button: 'left', clickCount: 3 })
+      await p.call('Input.insertText', { text: '1234' })
+      for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+      await sleep(500)
+      const tx = await p.evaluate(`(() => { const e = ${WFHEAD}.querySelector('input[aria-label="Tx offset in Hz"]'); const r = e.getBoundingClientRect(); return { x: r.right - 5, y: r.top + r.height / 4 } })()`)
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: tx.x, y: tx.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 })
+      await sleep(200)
+      // The box commits on blur, as docked.
+      await p.evaluate(`document.activeElement?.blur(); 1`)
+      await sleep(500)
+      const got = await p.evaluate(`({ rx: localStorage.getItem('probe.setRx'), tx: localStorage.getItem('probe.setTx') })`)
+      if (got.rx !== '1234') red(`${tag}: a typed Rx of 1234 did not reach set_rx_offset (${got.rx})`)
+      if (got.tx !== '1501') red(`${tag}: a click on Tx's up arrow did not reach set_tx_offset as 1501 (${got.tx})`)
+      console.log(`  ${tag}: typed Rx -> set_rx_offset(${got.rx}); Tx's up arrow -> set_tx_offset(${got.tx})`)
+      // THE CONTROL: the boxes hidden in the title bar must be caught.
+      await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.detached-waterfall .cockpit-offsets { visibility: hidden }'; document.head.appendChild(s); return 1 })()`)
+      const c = await p.evaluate(BOXES(WFHEAD))
+      if (c?.some((x) => !x.ok)) console.log(`  CONTROL: a title bar with its boxes hidden is caught`)
+      else red(`CONTROL ${tag}: hidden boxes were judged on screen; the check cannot fail`)
+    }
     await p.close()
   }
 }

@@ -377,7 +377,7 @@ export function WaterfallWidget({ settings }: CockpitWidgetProps) {
   // a board with no radio line has none to give. A compact line always hands them here (its own row has none).
   const info = useFrameInfo()
   const lineCompact = boardFormOf(info, 'radioLine') === 'compact'
-  const decodeHere = info.widgets.has('radioLine') && toolHomes(info.tier, info.widgets, false, lineCompact, waterfallHasBar(wf?.tier)).decode === 'waterfall'
+  const decodeHere = info.widgets.has('radioLine') && toolHomes(info.tier, info.widgets, false, lineCompact, waterfallHasBar(wf?.tier, frame.waterfall?.state)).decode === 'waterfall'
   const overlay = useMemo(
     () => (radio && d ? ftOverlay(d.decodes ?? [], radio.rxOffsetHz, radio.txOffsetHz, radio.sideband) : null),
     [d, radio],

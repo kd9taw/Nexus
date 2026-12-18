@@ -103,6 +103,27 @@ describe('one home per tool group', () => {
     expect(screen.queryByRole('group', { name: DECODE() })).toBeNull()
   })
 
+  it('the waterfall popped out while TX is armed (still on the board as drawn): the decode tools are in More ▾, never in the re-dock bar', async () => {
+    const popped = { waterfall: { state: 'popped' as const, onPopOut: () => {}, onRedock: () => {} } }
+    line('md', popped, ON_BOARD, true)
+    expect(groups()).not.toContain(DECODE())
+    fireEvent.pointerDown(lineEl().querySelector<HTMLElement>('.rl-more')!, { button: 0, ctrlKey: false })
+    const menu = await screen.findByRole('menu')
+    const decode = within(menu).getByRole('group', { name: DECODE() })
+    expect(within(decode).getAllByRole('spinbutton').length, 'Rx and Tx').toBe(2)
+    cleanup()
+    // The waterfall's slot draws the re-dock bar and nothing else: no copy there.
+    render(
+      <FrameInfoProvider value={{ tier: 'md', widgets: ON_BOARD }}>
+        <FtFrameProvider actions={{ onCall: () => {}, ...popped }}>
+          <WaterfallWidget instance="w" />
+        </FtFrameProvider>
+      </FrameInfoProvider>,
+    )
+    expect(document.querySelector('.wf-redock')).not.toBeNull()
+    expect(screen.queryByRole('group', { name: DECODE() })).toBeNull()
+  })
+
   it('at md with no shell slot (a pop-out) and no waterfall, both groups are in More ▾, and nowhere else', () => {
     line('md', {}, new Set(['radioLine']), false)
     expect(groups()).not.toContain(DECODE())

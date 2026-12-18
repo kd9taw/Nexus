@@ -37,7 +37,7 @@ import { createPortal } from 'react-dom'
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { ChevronDown } from 'lucide-react'
 import { t } from '../../../i18n'
-import { isRxOnly, type AppSnapshot, type Settings, type SourceKind, type Tier } from '../../../types'
+import { isRxOnly, type AppSnapshot, type RadioStatus, type Settings, type SourceKind, type Tier } from '../../../types'
 import { bandLabelForMhz } from '../../../band'
 import { redecode, setDecodeDepth, setMsk144Period, setRit, setXit, startQsoRecording, stopQsoRecording } from '../../../api'
 import { pushToast } from '../../../toast'
@@ -230,11 +230,7 @@ export function DecodeTools() {
           </button>
         ))}
       </div>
-      <div className="cockpit-offsets" role="group" aria-label={t('operate.header.offsets.aria')}>
-        <DfField key="rx" label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} {...(msk ? msk144RxProps() : {})} />
-        {/* MSK144 keys 1500 Hz whatever the Tx offset says, and WSJT-X hides its Tx box there: F Tol has its place. */}
-        {msk ? <FtolField key="ftol" hz={radio.msk144FtolHz} onSnap={frame.onSnap} /> : <DfField key="tx" label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />}
-      </div>
+      <OffsetFields radio={radio} msk={msk} onTune={tune} onSnap={frame.onSnap} />
       <button
         type="button"
         className="cockpit-decode-btn"
@@ -247,6 +243,29 @@ export function DecodeTools() {
       >
         {t('operate.header.decode.label')}
       </button>
+    </div>
+  )
+}
+
+/** The Rx and Tx boxes (Rx and F Tol on MSK144), drawn from what they are handed rather than from FT's frame: the
+ *  popped-out waterfall's window has no frame, and draws them in its own title bar (the rest of the decode tools
+ *  would cost its picture a row at its opening size). */
+export function OffsetFields({
+  radio,
+  msk,
+  onTune: tune,
+  onSnap,
+}: {
+  radio: RadioStatus
+  msk: boolean
+  onTune?: (hz: number, target: 'rx' | 'tx') => void
+  onSnap?: (s: AppSnapshot) => void
+}) {
+  return (
+    <div className="cockpit-offsets" role="group" aria-label={t('operate.header.offsets.aria')}>
+      <DfField key="rx" label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} {...(msk ? msk144RxProps() : {})} />
+      {/* MSK144 keys 1500 Hz whatever the Tx offset says, and WSJT-X hides its Tx box there: F Tol has its place. */}
+      {msk ? <FtolField key="ftol" hz={radio.msk144FtolHz} onSnap={onSnap} /> : <DfField key="tx" label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />}
     </div>
   )
 }
@@ -612,7 +631,7 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
   // Every control there is the line's own element with its own handler: none is added, and none keys anything.
   const compact = formOf('radioLine', settings) === 'compact'
   const slot = useShellSlot('modeTools', !compact && info.tier != null && SHELL_TIERS.has(info.tier) && frame.active !== false)
-  const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available, compact, waterfallHasBar(wf?.tier))
+  const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available, compact, waterfallHasBar(wf?.tier, frame.waterfall?.state))
   const sheets = useFrameSheets()
   const drawerId = useSheetDomId()
   useSheetOwner('radio')
