@@ -169,6 +169,8 @@ mod shack_files;
 mod shipped_without_the_road_switch;
 /// `get_solar_regions`: NOAA's numbered active regions for the sun disc, held only while current.
 mod solar_regions;
+/// `spectrum_backend_note`: which backend draws a window's waterfall, and why, to the diagnostic log.
+mod spectrum_note;
 /// Pins `assetProtocol.scope` to where SSTV images are actually written — they are one fact in
 /// two files, and when they drifted every gallery preview silently went blank.
 #[cfg(test)]
@@ -61933,6 +61935,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         diag_log_location,
         reveal_diag_log,
         webview_probe,
+        spectrum_note::spectrum_backend_note,
         recordings_location,
         sstv_delete_image,
         sstv_delete_images,

@@ -36,6 +36,7 @@
 // `backend: 'webgl2' | 'canvas2d'` skips the choice (never the self-test), and so does the hidden
 // setting below. The spectrum harness keeps testing WebGL2 that way on its software-rendered Chrome.
 
+import { spectrumBackendNote } from '../api'
 import { Canvas2dBackend } from './canvas2d'
 import { SpectrumRing } from './ring'
 import type { SpectrumFrame, SpectrumScene } from './types'
@@ -76,11 +77,16 @@ const SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render|software/i
  *  on a Mac, and a wrong canvas-2D pick would cost the 3-D view tens of ms a frame. */
 const WEBKIT_MASKED = 'Apple GPU'
 
-/** The renderer string, unmasked; null where the browser masks it. */
-export function rendererName(gl: WebGL2RenderingContext): string | null {
+/** The renderer string as the browser reports it, placeholder and all; null where it reports none. */
+function reportedName(gl: WebGL2RenderingContext): string | null {
   const dbg = gl.getExtension('WEBGL_debug_renderer_info')
   const name: unknown = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null
-  if (typeof name !== 'string' || name === '') return null
+  return typeof name === 'string' && name !== '' ? name : null
+}
+
+/** The renderer string, unmasked; null where the browser masks it. */
+export function rendererName(gl: WebGL2RenderingContext): string | null {
+  const name = reportedName(gl)
   return name === WEBKIT_MASKED && /Linux/.test(navigator.userAgent) ? null : name
 }
 
@@ -127,6 +133,8 @@ export function decisive(glMs: number, cpuMs: number): boolean {
 let verdict: Verdict | null = null
 /** The renderer string has been read (masked or not). */
 let named = false
+/** The renderer string as reported, for the diagnostic log: undefined until read, null for none. */
+let reported: string | null | undefined
 let pending: Promise<Verdict | null> | null = null
 
 /** The page's verdict, reading the renderer string the first time a context can be had. Null:
@@ -141,6 +149,7 @@ export function settled(): Verdict | null {
     }
     if (gl) {
       named = true
+      reported = reportedName(gl)
       verdict = byName(rendererName(gl))
       gl.getExtension('WEBGL_lose_context')?.loseContext()
     }
@@ -284,4 +293,51 @@ function run(r: Rig): void {
     t = performance.now()
   } while (t - t0 < SPAN_MS)
   r.ms += t - t0
+}
+
+/** How the choice was made: the hidden setting or an explicit backend; the renderer string; the probe;
+ *  WebGL2 failing to start (`detail` says why); or the probe never drawing, so WebGL2 stays untimed. */
+export type How = 'asked' | 'name' | 'probe' | 'failed' | 'untimed'
+
+const LABEL: Record<Choice, string> = { webgl2: 'WebGL2', canvas2d: 'canvas-2D' }
+
+/** The diagnostic log's line for the choice: what draws, why, the renderer string as reported, and the
+ *  probe's times when it ran. The renderer string names the graphics hardware, nothing about the
+ *  operator. */
+export function choiceLine(
+  pick: Choice,
+  how: How,
+  detail: string,
+  renderer: string | null | undefined,
+  probe?: Verdict['probe'],
+): string {
+  const why = {
+    asked: 'it was asked for',
+    name: 'by the renderer string',
+    probe: 'by the probe',
+    failed: `WebGL2 could not be used (${detail})`,
+    untimed: 'the probe had nothing to draw on, so WebGL2 stays untimed',
+  }[how]
+  const name = renderer === undefined ? 'not read' : renderer === null ? 'none reported' : `"${renderer}"`
+  const timed = probe
+    ? `; probe: WebGL2 ${probe.glMs.toFixed(2)} ms a frame, canvas-2D ${probe.cpuMs.toFixed(2)} ms, ` +
+      `${probe.tookMs.toFixed(0)} ms over ${probe.glFrames} WebGL2 frames`
+    : ''
+  return `the waterfall draws with ${LABEL[pick]}, ${why}; renderer string ${name}${timed}`
+}
+
+/** The choice has gone to the diagnostic log. */
+let noted = false
+
+/** Says the choice to the diagnostic log, once per page: a window is one page, and its first renderer
+ *  to settle speaks for every renderer after it, which share the page's verdict. Never per frame. */
+export function noteChoice(pick: Choice, how: How, detail = '', probe?: Verdict['probe']): void {
+  if (noted) return
+  noted = true
+  try {
+    // Outside the app (a test, the spectrum harness) there is no backend; the log is not worth an error.
+    void spectrumBackendNote(choiceLine(pick, how, detail, reported, probe)).catch(() => {})
+  } catch {
+    // A test's stand-in for the API that does not answer this command.
+  }
 }

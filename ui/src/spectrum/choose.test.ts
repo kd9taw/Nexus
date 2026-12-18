@@ -4,7 +4,7 @@
 // setting. The probe itself draws, so it is proved in a real browser (ui/spectrum-harness,
 // `capability`); how the renderer acts on all of this is in index.test.ts.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { askedFor, byName, byTimes, decisive, rendererName } from './choose'
+import { askedFor, byName, byTimes, choiceLine, decisive, rendererName } from './choose'
 
 describe('byName', () => {
   it.each([
@@ -136,5 +136,39 @@ describe('askedFor (the hidden setting)', () => {
     expect(askedFor()).toBe('canvas2d')
     localStorage.setItem('nexus.spectrum.backend', 'WebGL2')
     expect(askedFor()).toBeNull()
+  })
+})
+
+// The diagnostic log's line: which backend, why, the renderer string as reported, and the probe's times.
+describe('choiceLine', () => {
+  it('says a choice by the renderer string, with the string', () => {
+    expect(choiceLine('canvas2d', 'name', '', 'llvmpipe (LLVM 15.0.7, 256 bits)')).toBe(
+      'the waterfall draws with canvas-2D, by the renderer string; renderer string "llvmpipe (LLVM 15.0.7, 256 bits)"',
+    )
+  })
+
+  it("says the probe's times when the probe decided, and the placeholder the browser reported", () => {
+    const probe = { glMs: 2.064, cpuMs: 0.031, tookMs: 9.4, glFrames: 2 }
+    expect(choiceLine('canvas2d', 'probe', '', 'Apple GPU', probe)).toBe(
+      'the waterfall draws with canvas-2D, by the probe; renderer string "Apple GPU"; ' +
+        'probe: WebGL2 2.06 ms a frame, canvas-2D 0.03 ms, 9 ms over 2 WebGL2 frames',
+    )
+    expect(choiceLine('webgl2', 'probe', '', null, { glMs: 0.1, cpuMs: 0.3, tookMs: 21, glFrames: 14 })).toBe(
+      'the waterfall draws with WebGL2, by the probe; renderer string none reported; ' +
+        'probe: WebGL2 0.10 ms a frame, canvas-2D 0.30 ms, 21 ms over 14 WebGL2 frames',
+    )
+  })
+
+  it('says why WebGL2 failed, a choice asked for, and a probe that never drew', () => {
+    expect(choiceLine('canvas2d', 'failed', 'the self-test failed', 'Mesa Intel(R) UHD Graphics 620')).toBe(
+      'the waterfall draws with canvas-2D, WebGL2 could not be used (the self-test failed); ' +
+        'renderer string "Mesa Intel(R) UHD Graphics 620"',
+    )
+    expect(choiceLine('canvas2d', 'asked', '', undefined)).toBe(
+      'the waterfall draws with canvas-2D, it was asked for; renderer string not read',
+    )
+    expect(choiceLine('webgl2', 'untimed', '', null)).toBe(
+      'the waterfall draws with WebGL2, the probe had nothing to draw on, so WebGL2 stays untimed; renderer string none reported',
+    )
   })
 })
