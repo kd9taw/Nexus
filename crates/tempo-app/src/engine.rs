@@ -86706,7 +86706,8 @@ mod tests {
             "receiving: blank"
         );
 
-        let steps: [(&str, fn(&mut Engine)); 6] = [
+        type Step = (&'static str, fn(&mut Engine));
+        let steps: [Step; 6] = [
             ("SWR", |e| {
                 e.observe_rig_tx_meters(Some(1.3), None, None, None)
             }),
