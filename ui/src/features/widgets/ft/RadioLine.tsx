@@ -200,22 +200,7 @@ export function DecodeTools() {
   const frame = useFtFrame()
   const msk = useFtWaterfall()?.tier === 'MSK144'
   if (!radio) return null
-  return <DecodeToolsGroup radio={radio} msk={msk} onTune={frame.onTune} onSnap={frame.onSnap} />
-}
-
-/** The decode tools drawn from what they are handed rather than from FT's frame: the popped-out waterfall's
- *  window has no frame, and draws the same group in its own title bar. */
-export function DecodeToolsGroup({
-  radio,
-  msk,
-  onTune: tune,
-  onSnap,
-}: {
-  radio: RadioStatus
-  msk: boolean
-  onTune?: (hz: number, target: 'rx' | 'tx') => void
-  onSnap?: (s: AppSnapshot) => void
-}) {
+  const tune = frame.onTune
   return (
     <div className="rl-decode" role="group" aria-label={t('radioLine.decodeTools.aria')}>
       <div className="cockpit-decode-depth" role="group" aria-label={t('operate.header.decodeDepth.aria')} title={t('operate.header.decodeDepth.title')}>
@@ -231,7 +216,7 @@ export function DecodeToolsGroup({
             aria-pressed={radio.decodeDepth === d}
             onClick={() => {
               void setDecodeDepth(d)
-                .then((s) => onSnap?.(s))
+                .then((s) => frame.onSnap?.(s))
                 .catch(() => {})
             }}
           >
@@ -239,23 +224,42 @@ export function DecodeToolsGroup({
           </button>
         ))}
       </div>
-      <div className="cockpit-offsets" role="group" aria-label={t('operate.header.offsets.aria')}>
-        <DfField key="rx" label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} {...(msk ? msk144RxProps() : {})} />
-        {/* MSK144 keys 1500 Hz whatever the Tx offset says, and WSJT-X hides its Tx box there: F Tol has its place. */}
-        {msk ? <FtolField key="ftol" hz={radio.msk144FtolHz} onSnap={onSnap} /> : <DfField key="tx" label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />}
-      </div>
+      <OffsetFields radio={radio} msk={msk} onTune={tune} onSnap={frame.onSnap} />
       <button
         type="button"
         className="cockpit-decode-btn"
         onClick={() => {
           redecode()
-            .then((s) => onSnap?.(s))
+            .then((s) => frame.onSnap?.(s))
             .catch(() => {})
         }}
         title={IS_MAC ? t('operate.header.decode.title.mac', { hint: FN_KEY_HINT }) : t('operate.header.decode.title')}
       >
         {t('operate.header.decode.label')}
       </button>
+    </div>
+  )
+}
+
+/** The Rx and Tx boxes (Rx and F Tol on MSK144), drawn from what they are handed rather than from FT's frame: the
+ *  popped-out waterfall's window has no frame, and draws them in its own title bar (the rest of the decode tools
+ *  would cost its picture a row at its opening size). */
+export function OffsetFields({
+  radio,
+  msk,
+  onTune: tune,
+  onSnap,
+}: {
+  radio: RadioStatus
+  msk: boolean
+  onTune?: (hz: number, target: 'rx' | 'tx') => void
+  onSnap?: (s: AppSnapshot) => void
+}) {
+  return (
+    <div className="cockpit-offsets" role="group" aria-label={t('operate.header.offsets.aria')}>
+      <DfField key="rx" label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} {...(msk ? msk144RxProps() : {})} />
+      {/* MSK144 keys 1500 Hz whatever the Tx offset says, and WSJT-X hides its Tx box there: F Tol has its place. */}
+      {msk ? <FtolField key="ftol" hz={radio.msk144FtolHz} onSnap={onSnap} /> : <DfField key="tx" label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />}
     </div>
   )
 }

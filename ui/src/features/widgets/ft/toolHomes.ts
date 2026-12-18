@@ -25,7 +25,7 @@
 //     F Tol and Decode, then stand where they stand on a board with no waterfall: More ▾, or the drawer.
 //   · NOR WHILE IT IS POPPED OUT: its slot holds the re-dock bar alone (the board keeps the slot while transmit is armed,
 //     so it can still be on the board). The decode tools then stand in More ▾, or the drawer; the popped-out window
-//     draws its own copy in its title bar, so the Rx and Tx boxes are always somewhere on screen.
+//     draws the Rx and Tx boxes in its own title bar as well, so they are always on screen somewhere.
 // A tool has exactly one home at a time: what is not drawn in a home is not drawn there at all.
 import type { BoardTier } from '../../boards/boardGrid'
 
