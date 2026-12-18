@@ -10545,10 +10545,11 @@ export const JA: PartialCatalog = {
   "fastGraph.aria": "Fast Graph — 上は0–3 kHzの周波数表示（Rxの中心とF Tolの範囲つき）、下はT/R周期にわたる信号強度。ピングはスパイクとして描かれます",
   "meters.rx.label": "RXレベル",
   "meters.rx.title": "{{label}}:{{level}}(目安は約30 dB、WSJT-Xと同じ)",
-  // The rig's rated power. English until translated: the
+  // The rig's rated power. The label: MACHINE TRANSLATION, for a native speaker to check. The hint is
+  // English until translated: the
   // completeness guard requires every locale to DEFINE every key, and the runtime's
   // English fallback is a safety net for a blank value, not a licence to omit one.
-  "settings.rigControl.ratedWatts.label": "Rated power (W)",
+  "settings.rigControl.ratedWatts.label": "定格出力 (W)",
   "settings.rigControl.ratedWatts.hint": "What this radio puts out at full drive. It sets the top of the Phone meter’s power scale, so a QRP set reads across the whole dial instead of sitting on the first mark. It is the radio’s rating, not your power limit — the limit is a share of this and shows as a mark on the scale.",
   "meters.tx.aria": "送信メーター",
   "meters.tx.idle": "送信メーター — {{when}}",
@@ -11766,7 +11767,7 @@ export const JA: PartialCatalog = {
   "osn.settings.notices.hint": "ウォッチリストの地域に向けて、バンドが1時間以内に開きそうなとき、または閉じそうなときの短いお知らせです。オンの間、Nexus は動作中、コンテスト中を除き、約15分ごとにバンドデータを問い合わせます。応答が失敗したり遅れたりした後は、それより早く問い合わせます。",
   "osn.settings.figures.hint": "バンドデータの問い合わせは3つあり、コールサインは含まれません。「地域別の次の1時間」とお知らせは、ロケーターの先頭の英字2文字を約15分おきに送信します。「ここで聞こえるエンティティ」は同じ英字2文字を約1時間おきに送信します。「自局が聞こえそうな場所」はその英字2文字と画面のバンドを、バンドごとに約15分おきに送信します。応答が失敗したり遅れたりした場合、Nexus は通常それより早く、最初は1分後に、その後は間隔を空けながら問い合わせ直します。サーバーがより長い待ち時間を求めた場合は、その間待ちます。それぞれ、そのパネルが画面にある間とその後最長1分半の間問い合わせます。お知らせがオンの間は1つ目の問い合わせが続きます。サーバーにはあなたのインターネットアドレスが見えます。サーバーをホストしている Cloudflare は、そのアドレスを、英字2文字と、「自局が聞こえそうな場所」ではバンドとともに、リクエストログに最長7日間保管します。ログブックに関するものは何も送信しません。",
   // "Share what my radio decodes": MACHINE TRANSLATION, for a native speaker to check.
-  "osn.consent.heard": "「無線機のデコード内容を共有する」（「呼び出しの結果を共有する」に従います）：約1分ごとに、Nexus は無線機がデコードした FT8 と FT4 のすべてのメッセージを、あなたのコールサインと4文字のロケーターとともに送信します。各ピリオドの開始時刻、バンドとダイヤル周波数、デコードされたままの各メッセージとその信号レポート、時間オフセット、オーディオオフセットです。無線機が何もデコードしなかったピリオドと送信していたピリオドも伝え、送信していたピリオドについては、送信したメッセージ（含まれるロケーターは4文字に短縮）、そのオーディオオフセット、そして無線機の定格出力を入力している場合に限りその出力を送ります。これらは期限なく保管され、PSK Reporter が誰が誰を聞いたかを示すのと同じように、あなたのコールサインを受信者として公開されることがあります。",
+  "osn.consent.heard": "「無線機のデコード内容を共有する」（「呼び出しの結果を共有する」に従います）：約1分ごとに、Nexus は無線機がデコードした FT8 と FT4 のすべてのメッセージを、あなたのコールサインと4文字のロケーターとともに送信します。各ピリオドの開始時刻、バンドとダイヤル周波数、デコードされたままの各メッセージとその信号レポート、時間オフセット、オーディオオフセットです。無線機が何もデコードしなかったピリオドと送信していたピリオドも伝え、送信していたピリオドについては、送信したメッセージ（含まれるロケーターは4文字に短縮）、そのオーディオオフセット、そして無線機の定格出力を入力していて、無線機がレベルを報告している場合に限りその出力を送ります。これらは期限なく保管され、PSK Reporter が誰が誰を聞いたかを示すのと同じように、あなたのコールサインを受信者として公開されることがあります。",
   "osn.consent.stop.heard.step": "無線機のデコード内容の送信だけをやめるには、そこで「無線機のデコード内容を共有する」をオフにします。",
   "osn.consent.stop.heard.settings": "無線機のデコード内容の送信だけをやめるには、「無線機のデコード内容を共有する」をオフにして保存します。",
   "osn.step.heard.title": "Open Spotting Network：無線機のデコード内容",
