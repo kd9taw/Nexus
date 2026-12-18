@@ -277,6 +277,23 @@ fn automatic_leaves_the_window_a_core_on_four_threads_or_fewer() {
 }
 
 #[test]
+fn automatic_threads_match_the_table_the_settings_form_reads() {
+    // Settings' Keen warning counts cores by its own copy of this table (`autoThreads`); both
+    // tests read this file, so the two cannot drift apart.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Table {
+        cores_to_threads: Vec<(u32, u32)>,
+    }
+    let table: Table =
+        serde_json::from_str(include_str!("../../tests/fixtures/auto_threads.json")).unwrap();
+    assert!(!table.cores_to_threads.is_empty());
+    for (cores, threads) in table.cores_to_threads {
+        assert_eq!(auto_threads(cores), threads, "{cores} cores");
+    }
+}
+
+#[test]
 fn the_free_cap_leaves_a_core_and_never_reaches_zero() {
     assert_eq!(free_cap(Some(6.0)), Some(5));
     assert_eq!(free_cap(Some(6.9)), Some(5));
