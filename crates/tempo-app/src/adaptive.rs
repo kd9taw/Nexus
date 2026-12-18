@@ -208,12 +208,15 @@ pub enum CoresFree {
     Half,
 }
 
-/// WSJT-X's automatic thread count for `cores` logical cores (ft8var's table): 1 on 1 core, one
-/// fewer up to 4, two fewer up to 8, three fewer up to 15, 12 from 16.
+/// The automatic thread count for `cores` logical cores: WSJT-X's (ft8var's table: two fewer up
+/// to 8, three fewer up to 15, 12 from 16) above 4, and on 4 or fewer two fewer, never under one,
+/// where the table takes one fewer. Nexus decodes in the window's own process at normal priority,
+/// so on a 4-thread computer the table's 3 left the window one thread and it starved; the decoder
+/// resolves its own automatic count the same way (`ft8::leave_a_core`).
 pub fn auto_threads(cores: u32) -> u32 {
     match cores {
-        0 | 1 => 1,
-        2..=4 => cores - 1,
+        0..=3 => 1,
+        4 => 2,
         5..=8 => cores - 2,
         9..=15 => cores - 3,
         _ => 12,

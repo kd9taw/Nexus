@@ -206,3 +206,15 @@ fn rv583_a_deferred_late_pass_on_easy_is_still_said() {
         "a deferred late pass on Easy was not said: {said:?}"
     );
 }
+
+#[test]
+fn the_decoders_automatic_count_is_the_ladders() {
+    // Two places resolve automatic: the decoder for a `0` (Custom, and Easy under Custom), and the
+    // presets' ladder (`auto_threads`). Run under `taskset -c 0-3` this is the 4-thread case.
+    assert_eq!(
+        modes::jtdx::threads_for(0) as u32,
+        auto_threads(logical_cores()),
+        "{} logical cores",
+        logical_cores()
+    );
+}
