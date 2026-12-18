@@ -242,7 +242,7 @@ const ENTRIES = [
 /** A radio that declares an IF shift and a contour, as an FTDX10 does on Hamlib: Phone draws both rows. */
 const SHIFT_RADIO = {
   ifShiftHz: 0, ifShiftRange: { minHz: -1200, maxHz: 1200, stepHz: 20 },
-  contour: { on: true, freqHz: 1000, levelDb: -10, freqRange: { min: 10, max: 3200, step: 1 }, levelRange: { min: -40, max: 20, step: 1 } },
+  contour: { on: true, freqHz: 1000, levelDb: 0, freqRange: { min: 10, max: 3200, step: 1 }, levelRange: { min: -40, max: 20, step: 1 } },
 }
 async function key(page, k, text) {
   const code = { key: k, code: k, windowsVirtualKeyCode: k === 'Enter' ? 13 : 0, ...(text ? { text } : {}) }
