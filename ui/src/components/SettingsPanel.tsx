@@ -1555,6 +1555,10 @@ export function SettingsPanel({
     if (a.txMeterStyle) setTxMeterStyle(a.txMeterStyle)
   }
   const [form, setForm] = useState<Settings | null>(null)
+  // The operator's own answer on the network's decodes switch in this form, or null before one. It lives as long
+  // as the form does: the network's section is drawn only while the App tab shows, and an answer it kept itself
+  // was forgotten on leaving the tab while the form's unsaved no lived on, so another switch re-ticked it.
+  const [osnHeardChoice, setOsnHeardChoice] = useState<boolean | null>(null)
   // The RTTY Low tone box's text while it is being edited (null = show the form's value): lets the
   // operator clear it to type a new number while only a valid tone ever reaches the form.
   const [lowToneText, setLowToneText] = useState<string | null>(null)
@@ -6006,6 +6010,8 @@ export function SettingsPanel({
               setAtStation={setAtStation('osn')}
               value={form.osn}
               saved={savedRef.current?.osn}
+              heardChoice={osnHeardChoice}
+              onHeardChoice={setOsnHeardChoice}
               onChange={(osn) => {
                 markDirty()
                 setForm((prev) => (prev ? { ...prev, osn } : prev))

@@ -5,7 +5,7 @@
 // was not shown, drawn as ••• (src-tauri osn.rs tests that the
 // station's read IS the file); "Delete unsent records" removes it; the status line (in both clocks), the count and
 // the credit line come from the station.
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { EN } from '../i18n'
@@ -39,10 +39,16 @@ let station: string | null = null
 
 import { OsnSettingsSection } from './OsnSettings'
 
+/** The section as Settings holds it: the answer on the decodes switch kept beside the form, across re-renders. */
+function Section(props: Omit<ComponentProps<typeof OsnSettingsSection>, 'heardChoice' | 'onHeardChoice'>) {
+  const [choice, setChoice] = useState<boolean | null>(null)
+  return <OsnSettingsSection {...props} heardChoice={choice} onHeardChoice={setChoice} />
+}
+
 afterEach(cleanup)
 
 async function mount(value: OsnSettings | undefined = undefined, onChange = vi.fn()) {
-  const out = render(<OsnSettingsSection value={value} saved={value} onChange={onChange} />)
+  const out = render(<Section value={value} saved={value} onChange={onChange} />)
   await act(async () => {})
   return { ...out, onChange }
 }
@@ -152,7 +158,7 @@ describe('Settings ▸ Open Spotting Network', () => {
   it('station details are shown read-only from the Station settings, with the way there, and no field to type in', async () => {
     const open = vi.fn()
     station = '{"v":1,"call":"Q0TEST","power":100}'
-    const { container } = render(<OsnSettingsSection value={undefined} saved={undefined} onChange={() => {}} onOpenStation={open} />)
+    const { container } = render(<Section value={undefined} saved={undefined} onChange={() => {}} onOpenStation={open} />)
     await act(async () => {})
     expect(screen.getByText(station)).toBeTruthy()
     expect(container.querySelectorAll('input, textarea, select')).toHaveLength(0)
@@ -198,11 +204,11 @@ describe('Settings ▸ Open Spotting Network', () => {
       for (const [first, then] of [['takePart', 'showScores'], ['showScores', 'takePart']] as const) {
         let form: OsnSettings = { takePart: false, showScores: false, consented: false }
         const onChange = vi.fn((next: OsnSettings) => (form = next))
-        const out = render(<OsnSettingsSection value={form} saved={form} onChange={onChange} />)
+        const out = render(<Section value={form} saved={form} onChange={onChange} />)
         await act(async () => {})
         fireEvent.click(sw(EN[`osn.settings.${first}.label`]))
         expect(form.sendHeard, first).toBe(first === 'takePart')
-        out.rerender(<OsnSettingsSection value={form} saved={{ takePart: false, showScores: false, consented: false }} onChange={onChange} />)
+        out.rerender(<Section value={form} saved={{ takePart: false, showScores: false, consented: false }} onChange={onChange} />)
         fireEvent.click(sw(EN[`osn.settings.${then}.label`]))
         expect(form.sendHeard, `${first} then ${then}`).toBe(true)
         cleanup()
@@ -219,13 +225,13 @@ describe('Settings ▸ Open Spotting Network', () => {
       const run = async (saved: OsnSettings, clicks: ('takePart' | 'showScores' | 'heard')[]) => {
         let form: OsnSettings = saved
         const onChange = vi.fn((next: OsnSettings) => (form = next))
-        const out = render(<OsnSettingsSection value={form} saved={saved} onChange={onChange} />)
+        const out = render(<Section value={form} saved={saved} onChange={onChange} />)
         await act(async () => {})
         const seen: (boolean | undefined)[] = []
         for (const key of clicks) {
           fireEvent.click(sw(EN[`osn.settings.${key}.label`]))
           seen.push(form.sendHeard)
-          out.rerender(<OsnSettingsSection value={form} saved={saved} onChange={onChange} />)
+          out.rerender(<Section value={form} saved={saved} onChange={onChange} />)
         }
         cleanup()
         return seen
@@ -249,14 +255,14 @@ describe('Settings ▸ Open Spotting Network', () => {
       const saved: OsnSettings = { takePart: false, showScores: false, consented: false }
       let form: OsnSettings = saved
       const onChange = vi.fn((next: OsnSettings) => (form = next))
-      const out = render(<OsnSettingsSection value={form} saved={saved} onChange={onChange} />)
+      const out = render(<Section value={form} saved={saved} onChange={onChange} />)
       await act(async () => {})
       fireEvent.click(sw(EN['osn.settings.takePart.label']))
       expect(form.sendHeard).toBe(true) // control: the fresh-start default
-      out.rerender(<OsnSettingsSection value={form} saved={saved} onChange={onChange} />)
+      out.rerender(<Section value={form} saved={saved} onChange={onChange} />)
       fireEvent.click(heard())
       expect(form.sendHeard).toBe(false) // the operator says no
-      out.rerender(<OsnSettingsSection value={form} saved={saved} onChange={onChange} />)
+      out.rerender(<Section value={form} saved={saved} onChange={onChange} />)
       fireEvent.click(sw(EN['osn.settings.showScores.label']))
       expect(form.sendHeard, 'turning Show scores on re-ticked the decodes').toBe(false)
     })
@@ -266,7 +272,7 @@ describe('Settings ▸ Open Spotting Network', () => {
       fireEvent.click(sw(EN['osn.settings.takePart.label']))
       expect(onChange.mock.calls[0][0]).toMatchObject({ takePart: false, showScores: false, sendHeard: false })
       // CONTROL: one switch off beside the other leaves it.
-      rerender(<OsnSettingsSection value={{ ...YES, sendHeard: true }} saved={{ ...YES, sendHeard: true }} onChange={onChange} />)
+      rerender(<Section value={{ ...YES, sendHeard: true }} saved={{ ...YES, sendHeard: true }} onChange={onChange} />)
       fireEvent.click(sw(EN['osn.settings.showScores.label']))
       expect(onChange.mock.calls[1][0]).toMatchObject({ takePart: true, showScores: false, sendHeard: true })
     })
@@ -332,7 +338,7 @@ describe('Settings ▸ Open Spotting Network', () => {
       form = value
       return (
         <>
-          <OsnSettingsSection value={value} saved={saved} onChange={setValue} />
+          <Section value={value} saved={saved} onChange={setValue} />
           <button type="button" onClick={() => setSaved(value)}>
             save the form
           </button>
@@ -566,11 +572,11 @@ describe('Settings ▸ Open Spotting Network', () => {
     })
 
     it('set at the station only: from another computer neither can be pressed', async () => {
-      render(<OsnSettingsSection value={YES} saved={YES} onChange={() => {}} locked setAtStation={<i>at the station</i>} />)
+      render(<Section value={YES} saved={YES} onChange={() => {}} locked setAtStation={<i>at the station</i>} />)
       await act(async () => {})
       expect((use() as HTMLButtonElement).disabled).toBe(true)
       cleanup()
-      render(<OsnSettingsSection value={{ ...YES, figures: true }} saved={{ ...YES, figures: true }} onChange={() => {}} locked setAtStation={<i>at the station</i>} />)
+      render(<Section value={{ ...YES, figures: true }} saved={{ ...YES, figures: true }} onChange={() => {}} locked setAtStation={<i>at the station</i>} />)
       await act(async () => {})
       expect((notices() as HTMLButtonElement).disabled).toBe(true)
       // The three switches, the figures' line and the notices each say so.

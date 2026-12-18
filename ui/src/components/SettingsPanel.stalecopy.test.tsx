@@ -306,6 +306,36 @@ describe('the yes to the band figures, through the real Settings', () => {
     await save()
     expect(station.osn).toEqual({ ...YES, takePart: false, showScores: false, figures: false })
   })
+
+  // A no on "Share what my radio decodes" is the operator's own answer, and the form keeps it until Save. The
+  // section is drawn only while the App tab shows, and the form outlives it: leaving the tab (the section's own
+  // "Station settings" link does) and coming back must not forget that the no was given, or another switch
+  // turns it back into a yes and Save sends the decodes. Fresh start, and from a saved yes.
+  it.each([
+    ['fresh start', { takePart: false, showScores: false, consented: false }, ['Show scores']],
+    [
+      'saved yes',
+      { takePart: true, showScores: false, consented: true, figures: true, sendHeard: true },
+      ['Share how my calls end', 'Show scores', 'Share how my calls end'],
+    ],
+  ] as const)('a no on the decodes survives leaving the App tab and coming back (%s)', async (_, osn, clicks) => {
+    await openApp(osn)
+    if (!osn.takePart) fireEvent.click(osnSwitch('Share how my calls end'))
+    const heard = () => osnSwitch('Share what my radio decodes')
+    expect(heard().getAttribute('aria-checked'), 'control: decodes on before the no').toBe('true')
+    fireEvent.click(heard())
+    expect(heard().getAttribute('aria-checked'), 'control: the no').toBe('false')
+    // Leave the App tab and come back: the section is drawn again, the form keeps its edits.
+    fireEvent.click(screen.getByRole('tab', { name: 'Station' }))
+    await loaded()
+    expect(screen.queryByRole('switch', { name: 'Show scores' }), 'control: the section left the screen').toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    await screen.findByRole('switch', { name: 'Show scores' })
+    for (const name of clicks) fireEvent.click(osnSwitch(name))
+    expect(heard().getAttribute('aria-checked'), 'the no was re-ticked after the section was drawn again').toBe('false')
+    await save()
+    expect((station.osn as Settings['osn'])?.sendHeard, 'Save sent the decodes after a no').not.toBe(true)
+  })
 })
 
 describe('what the operator changed in the form is what is saved', () => {

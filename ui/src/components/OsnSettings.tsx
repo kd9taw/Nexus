@@ -86,6 +86,12 @@ interface Props {
   /** The value as it is saved, which the form's edits have not reached: what decides a fresh start. */
   saved: OsnSwitches | undefined
   onChange: (next: OsnSwitches) => void
+  /** The operator's own answer on the decodes switch in this form, or null before one. It is held with the form,
+   *  by whoever holds the form, never in this section: Settings draws the section only while the App tab shows,
+   *  and an answer kept here would be forgotten on leaving the tab while the form's unsaved edits live on, so
+   *  another switch would turn a no back into a yes. */
+  heardChoice: boolean | null
+  onHeardChoice: (choice: boolean | null) => void
   /** Settings ▸ Station, where the station details come from. */
   onOpenStation?: () => void
   /** From a computer driving the station: both switches are set at the station only (taking part is
@@ -94,7 +100,16 @@ interface Props {
   setAtStation?: ReactNode
 }
 
-export function OsnSettingsSection({ value, saved, onChange, onOpenStation, locked = false, setAtStation }: Props) {
+export function OsnSettingsSection({
+  value,
+  saved,
+  onChange,
+  heardChoice,
+  onHeardChoice,
+  onOpenStation,
+  locked = false,
+  setAtStation,
+}: Props) {
   const held = value ?? OFF
   // Without the network's consent the station sends nothing: both switches are off, whatever is stored.
   const osn = held.consented ? held : { ...held, takePart: false, showScores: false }
@@ -104,9 +119,8 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
   const [station, setStation] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [heardFailed, setHeardFailed] = useState(false)
-  // The operator's own answer on the decodes switch in this form, or null before one: a no given there is never
-  // turned back into a yes by another switch. A yes given there is ended by both switches off, as every yes is.
-  const [heardChoice, setHeardChoice] = useState<boolean | null>(null)
+  // `heardChoice`: a no given on the decodes switch is never turned back into a yes by another switch. A yes given
+  // there is ended by both switches off, as every yes is.
   const read = useCallback(() => {
     // A read that cannot be made (no station to ask) leaves the section as it is: quiet.
     try {
@@ -163,7 +177,7 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
   // Both switches off ends a yes given on the decodes switch; a no given there stands.
   const endsYes = (key: 'takePart' | 'showScores') => () => {
     const next = { ...osn, [key]: !osn[key] }
-    if (!next.takePart && !next.showScores && heardChoice) setHeardChoice(null)
+    if (!next.takePart && !next.showScores && heardChoice) onHeardChoice(null)
   }
   const toggle = (on: boolean, next: OsnSwitches, label: string, hint: string, pressed?: () => void) => (
     <div className="settings-field">
@@ -200,7 +214,7 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
         {toggle(osn.showScores, flip('showScores'), t('osn.settings.showScores.label'), t('osn.settings.showScores.short'), endsYes('showScores'))}
         {osn.takePart ? (
           toggle(heardOn, { ...osn, sendHeard: !heardOn }, t('osn.settings.heard.label'), t('osn.settings.heard.short'), () =>
-            setHeardChoice(!heardOn),
+            onHeardChoice(!heardOn),
           )
         ) : (
           <div className="settings-field osn-heard-needs">
