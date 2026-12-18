@@ -530,6 +530,45 @@ test('a step that mixes provisioning with a gate keeps the gate, and never runs 
   assert.ok(!/mixes machine provisioning/.test(setE.out), '`set -e` was read as an installer');
 });
 
+test('dropping one apt source before apt-get update is provisioning, and any other rm is not', () => {
+  // ci.yml removes the runner image's Microsoft apt source in front of `apt-get update`. That
+  // must stay a setup step (never run here, never a mixed step), while the pattern stays narrow
+  // enough that an `rm` anywhere else still counts as a gate.
+  const step = (body) =>
+    MINIMAL.replace(
+      '      - name: alpha gate\n',
+      `      - name: provision\n        run: |\n${body}\n      - name: alpha gate\n`
+    );
+  const file = scratch(
+    'apt-source.yml',
+    step('          sudo rm -f /etc/apt/sources.list.d/scratch-marker.list\n          sudo apt-get update')
+  );
+  const setup = gates(['--list', '--workflow', file]);
+  assert.equal(gateCount(setup), 1, `the apt-source step was counted as a gate:\n${setup.out}`);
+  assert.ok(!/mixes machine provisioning/.test(setup.out), 'the apt-source step was read as mixed');
+  const run = gates(['--workflow', file]);
+  assert.equal(run.code, 0, run.out);
+  assert.ok(/^ran 1 /m.test(run.out), `only the real gate may run:\n${run.out}`);
+  assert.ok(run.out.includes('alpha-ran'), 'the real gate did not run');
+
+  // CONTROL: an rm outside sources.list.d is not provisioning — the step is mixed.
+  const other = gates([
+    '--list',
+    '--workflow',
+    scratch('rm-other.yml', step('          sudo rm -f /tmp/scratch-marker\n          sudo apt-get update')),
+  ]);
+  assert.equal(gateCount(other), 2, `an rm outside sources.list.d was swallowed as setup:\n${other.out}`);
+  assert.ok(/mixes machine provisioning/.test(other.out), 'no reason was given');
+
+  // CONTROL: a glob is not one named source.
+  const glob = gates([
+    '--list',
+    '--workflow',
+    scratch('rm-glob.yml', step('          sudo rm -f /etc/apt/sources.list.d/*\n          sudo apt-get update')),
+  ]);
+  assert.equal(gateCount(glob), 2, `a glob rm was swallowed as setup:\n${glob.out}`);
+});
+
 test('workflow-level and job-level env, and working-directory, reach the gate', () => {
   // Dropped without a word before this. A job-level RUSTFLAGS or feature var
   // makes the local gate STRICTLY WEAKER than CI's while looking identical.
