@@ -205,6 +205,22 @@ describe('each key is its control’s click, once, and nothing else', () => {
     expect(called(s)).toEqual({ notifyErase: 2 })
   })
 
+  // What the operator sees, not what was sent: the key had only ever sent the logger's Clear, and both windows
+  // stayed full on screen.
+  it('Alt+E empties the windows themselves: once Rx Frequency, twice quickly Band Activity', async () => {
+    const s = spies()
+    const r = screenOf(s)
+    await act(async () => {})
+    const rows = (widget: string) => r.container.querySelector(`[data-widget="${widget}"]`)?.textContent ?? ''
+    expect(rows('rxfreq')).toContain('CQ K1CW FN42')
+    expect(rows('bandActivity')).toContain('CQ K1CW FN42')
+    await press('KeyE', { alt: true })
+    expect(rows('rxfreq')).not.toContain('CQ K1CW FN42')
+    expect(rows('bandActivity')).toContain('CQ K1CW FN42')
+    await press('KeyE', { alt: true })
+    expect(rows('bandActivity')).not.toContain('CQ K1CW FN42')
+  })
+
   it('Alt+G: Generate (the dock’s button)', async () => {
     const s = spies()
     const r = screenOf(s)

@@ -118,6 +118,7 @@ import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftHeadWithout, ftTabLabel, re
 import { useBoardEdit } from '../features/boards/boardEditMode'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
+import { eraseFtWindow } from '../features/widgets/ft/FtWidgets'
 import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
 import { FtDock } from './FtDock'
 import { FtBoardTools, FtFrameStrip, FtPower, useFtHeadFill, withHeadFill } from './ftScreen'
@@ -1164,10 +1165,12 @@ export function OperateCockpit({
       case 'decode':
         return handleRedecode()
       case 'erase': {
-        // The two decode windows' own Erase (features/widgets/ft/FtWidgets): Rx Frequency, then Band Activity.
+        // The two decode windows' own Erase (features/widgets/ft/FtWidgets): Rx Frequency, then Band Activity. The
+        // window itself is emptied (`eraseFtWindow`), and the loggers are sent the Clear its Erase sends.
         const now = Date.now()
         const w = eraseTarget(now, lastErase.current)
         lastErase.current = w === 1 ? now : null
+        eraseFtWindow(w === 1 ? 'rx' : 'band')
         return void notifyErase(w).catch(() => {})
       }
       case 'generate':

@@ -525,6 +525,87 @@ describe('erase and the engine own-TX ring', () => {
   })
 })
 
+// WSJT-X's Erase clears the window's text (DisplayText::erase is `clear ()`), and only lines the decoder
+// prints afterwards are added to it. The snapshot re-offers the current period's decode list at 4 Hz, so
+// the pane has to remember which received rows it erased, or the next poll paints them straight back.
+describe('an erase sticks for received decodes', () => {
+  const cq = row({ message: 'CQ W9XYZ EN52', freqHz: 1200 })
+  const call = row({ message: 'KD9TAW W9XYZ EN52', freqHz: 1228, directedToMe: true })
+  const msgs = (h: DecodeHistory) => h.entries().map((e) => e.message)
+
+  it('the erased period does not come back on the next poll', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8')
+    h.ingest([cq], 100)
+    h.erase()
+    h.ingest([cq], 100)
+    expect(msgs(h)).toEqual([])
+  })
+
+  it('a decode of the same period first heard after the erase (a later pass) shows', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8')
+    h.ingest([cq], 100)
+    h.erase()
+    h.ingest([cq, call], 100)
+    expect(msgs(h)).toEqual([call.message])
+  })
+
+  it('the next period shows normally, the same station heard again included', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8')
+    h.ingest([cq], 100)
+    h.erase()
+    h.ingest([cq], 100)
+    h.ingest([cq, call], 101)
+    expect(msgs(h)).toEqual([cq.message, call.message])
+  })
+
+  it('a second erase keeps the first one’s rows out too', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8')
+    h.ingest([cq], 100)
+    h.erase()
+    h.ingest([cq, call], 100)
+    h.erase()
+    h.ingest([cq, call], 100)
+    expect(msgs(h)).toEqual([])
+  })
+
+  it('a period caught by a band change, erased, does not come back either', () => {
+    const h = new DecodeHistory()
+    h.setScope('40m', 'FT8')
+    const late: LateDecodes = { band: '20m', dialMhz: 14.074, tier: 'FT8', periodStartMs: 0, slot: 99, rows: [cq] }
+    h.ingestLate(late)
+    h.erase()
+    h.ingestLate(late)
+    expect(msgs(h)).toEqual([])
+  })
+
+  it('a refill of missed periods never brings back an erased row', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8')
+    h.ingest([cq], 100)
+    h.erase()
+    h.ingest([cq], 100)
+    h.ingest([], 104)
+    const ask = h.takeRefill()!
+    expect(ask).toMatchObject({ from: 100, to: 104 })
+    h.applyRefill(ask, { coveredFrom: 0, rows: [{ slot: 100, row: cq }, { slot: 102, row: call }] }, () => 0)
+    expect(msgs(h)).toEqual([call.message])
+  })
+
+  it('a band change is a fresh pane: nothing it is offered is held back', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8')
+    h.ingest([cq], 100)
+    h.erase()
+    h.setScope('40m', 'FT8')
+    h.ingest([cq], 100)
+    expect(msgs(h)).toEqual([cq.message])
+  })
+})
+
 // The snapshot re-offers the same decode list at 4 Hz for a whole period. A poll that changes
 // nothing must SAY so (the pane skips its re-render and its filter/sort pass on it) and must leave
 // every entry the same object (the pane's memoised rows compare by identity).
