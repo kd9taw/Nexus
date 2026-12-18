@@ -5,7 +5,8 @@
 // server's log keeps them up to seven days.
 //
 // Two of the messages (`osn.step.scores.figures`, `osn.consent.stop.settings.figures`) took the place of
-// wording that did not name the figures; the last describe holds that the old wording is gone.
+// wording that did not name the figures; the first has since given way to the invitation's own account of
+// what taking part gives (`osn.invite.value`). The last describe holds that the old wording is gone.
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -51,8 +52,6 @@ const CONSENT: Record<string, string> = {
     'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures” and save.',
   'osn.consent.stop.step':
     'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ App ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there and save.',
-  'osn.step.scores.figures':
-    'What it gives you: beside each station on the Needed board, the station list and Band Activity, a score for the chance that calling it ends in a contact, so you can pick the stations you are likely to work. The scores are still being learned, so they appear as the network grows. It also gives you band figures in Conditions: the bands likely open from your area in the next hour, the entities heard there, and where you may be heard.',
   'osn.settings.figures.on': 'Band figures in Conditions: in use.',
   'osn.settings.figures.off':
     'Band figures in Conditions: not in use. Using them sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign.',
@@ -294,12 +293,17 @@ describe('every translation of the consent text states what the English states',
 })
 
 describe('the wording from before the figures is gone', () => {
-  // The welcome step and Settings now say `osn.step.scores.figures` and `osn.consent.stop.settings.figures`. The
-  // sentences they replaced said nothing about the figures, so no catalogue may keep them to be drawn again.
+  // The welcome step now says `osn.invite.value` and Settings `osn.consent.stop.settings.figures`. The sentences
+  // they replaced said nothing about the figures, or less than the step now says, so no catalogue may keep them
+  // to be drawn again.
   it.each(Object.entries(CATALOGS))('%s', (_lang, cat) => {
-    for (const key of ['osn.step.scores', 'osn.consent.stop.settings']) {
-      expect(text(cat, `${key}.figures`), key).not.toBe('')
-      expect(key in cat, key).toBe(false)
+    for (const [old, now] of [
+      ['osn.step.scores', 'osn.invite.value'],
+      ['osn.step.scores.figures', 'osn.invite.value'],
+      ['osn.consent.stop.settings', 'osn.consent.stop.settings.figures'],
+    ]) {
+      expect(text(cat, now), now).not.toBe('')
+      expect(old in cat, old).toBe(false)
     }
   })
 })

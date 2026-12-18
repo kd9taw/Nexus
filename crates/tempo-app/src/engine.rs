@@ -1464,12 +1464,25 @@ impl SpectrumFeed {
 /// the S-meter is stored by EVERY site that observes/clears the engine's snapshot mirror —
 /// the radio loop's polls/clears AND the Flex native meter stream (`flexspectrum::route_meters`,
 /// withdrawn on its teardown) — so the two mirrors can never disagree. Reader: `get_meters`,
-/// no engine mutex, atomics only.
+/// no engine mutex (atomics, and the transmit meters' own tiny lock, below).
+///
+/// THE TRANSMIT METERS RIDE IT TOO (Po, ALC, SWR, COMP, with the ALC zone and the derived-Po
+/// mark), for the needles' sake: through the snapshot alone a keyed reading waited up to 300 ms
+/// more, and froze behind the engine mutex. They are written by the ENGINE and nothing else
+/// ([`Engine::attach_meter_feed`]): every method that changes its transmit-meter mirror copies the
+/// whole mirror here before it returns, under the lock it already holds, so the bus can never
+/// disagree with the snapshot, never fill while the snapshot is blank (the keyed-only gate is the
+/// engine's), and is blanked by the same unkey. ⛔ DISPLAY ONLY: nothing reads these cells back to
+/// act on them; the high-SWR cutoff reads the reading it is handed, never the bus.
 #[derive(Clone, Default)]
 pub struct MeterFeed {
     inner: Arc<MeterCells>,
     /// The fast-mode power trace (MSK144's Fast Graph) — see [`MeterFeed::push_fast_power`].
     fast: Arc<Mutex<FastPowerRing>>,
+    /// The transmit meters as the engine last held them — see [`MeterFeed::set_tx_meters`]. A
+    /// mutex, not atomics, so a reader never sees half of one write (a Po with the previous Po's
+    /// derived mark); it is held only to copy six small values in or out.
+    tx: Arc<Mutex<crate::dto::TxMeterReadout>>,
 }
 
 /// Raw 20 ms RMS power samples, retained — the data behind the MSK144 Fast Graph.
@@ -1687,6 +1700,18 @@ impl MeterFeed {
         use std::sync::atomic::Ordering;
         let v = f32::from_bits(self.inner.cw_tone_hz.load(Ordering::Relaxed));
         (v > 0.0).then_some(v)
+    }
+
+    /// Store the transmit meters — the engine, from its own mirror, and nothing else (see the
+    /// type's header).
+    fn set_tx_meters(&self, tx: crate::dto::TxMeterReadout) {
+        if let Ok(mut g) = self.tx.lock() {
+            *g = tx;
+        }
+    }
+    /// The transmit meters as the engine last held them: all blank while receiving.
+    pub fn tx_meters(&self) -> crate::dto::TxMeterReadout {
+        self.tx.lock().map(|g| *g).unwrap_or_default()
     }
 }
 
@@ -5781,7 +5806,7 @@ pub struct Engine {
     swr_over_count: u8,
     rig_tx_alc: Option<f32>,
     /// Where the radio's own ALC zone ends on `rig_tx_alc`'s bar, as the reading came: see
-    /// [`Self::observe_rig_tx_alc_zone`]. `None` = 1.0 is the top of the zone.
+    /// [`Self::observe_rig_tx_alc`]. `None` = 1.0 is the top of the zone.
     rig_tx_alc_zone: Option<f32>,
     rig_tx_po_w: Option<f32>,
     /// `rig_tx_po_w` is derived from a share of the radio's meter, not the radio's own watts:
@@ -5792,6 +5817,10 @@ pub struct Engine {
     /// past the unkey, unlike `rig_tx_po_w`.
     measured_over: Option<MeasuredOver>,
     rig_tx_comp_db: Option<f32>,
+    /// The live meter bus the transmit-meter mirror above is copied to on every change
+    /// ([`Self::attach_meter_feed`]). A private one until the app attaches the shared one, so an
+    /// engine built for a test or a tool publishes to nothing anyone reads.
+    meter_bus: MeterFeed,
     /// The radio's own PA (finals) temperature and its SSB transmit-bandwidth setting: see
     /// [`tx_extras`]. Neither is a transmit meter, so neither is blanked on unkey.
     tx_extras: tx_extras::TxExtras,
@@ -8824,6 +8853,7 @@ impl Engine {
             rig_tx_po_derived: false,
             measured_over: None,
             rig_tx_comp_db: None,
+            meter_bus: MeterFeed::default(),
             tx_extras: tx_extras::TxExtras::default(),
             rig_mode: None,
             gate_rig_mode: None,
@@ -16012,6 +16042,33 @@ impl Engine {
         if let Some(v) = swr {
             self.observe_swr_for_cutoff(v);
         }
+        // After the cutoff, which may have halted the over: the bus shows what the snapshot will.
+        self.publish_tx_meters();
+    }
+
+    /// Point the transmit meters at the app's live meter bus (the one `get_meters` reads) and
+    /// publish the mirror there at once. See [`MeterFeed`]'s header: the engine is the bus's only
+    /// writer of these cells, so the two can never disagree.
+    pub fn attach_meter_feed(&mut self, feed: MeterFeed) {
+        self.meter_bus = feed;
+        self.publish_tx_meters();
+    }
+
+    /// The transmit-meter mirror, exactly as the snapshot carries it.
+    fn tx_meter_readout(&self) -> crate::dto::TxMeterReadout {
+        crate::dto::TxMeterReadout {
+            swr: self.rig_tx_swr,
+            alc: self.rig_tx_alc,
+            alc_zone: self.rig_tx_alc_zone,
+            po_w: self.rig_tx_po_w,
+            po_derived: self.rig_tx_po_derived,
+            comp_db: self.rig_tx_comp_db,
+        }
+    }
+
+    /// Copy the transmit-meter mirror onto the bus. Called by every method that changes it.
+    fn publish_tx_meters(&self) {
+        self.meter_bus.set_tx_meters(self.tx_meter_readout());
     }
 
     /// Forward power from a radio whose Hamlib backend gives no watts (#489): `share` is its
@@ -16033,6 +16090,7 @@ impl Engine {
     pub fn observe_rig_tx_po_estimate(&mut self, watts: f32) {
         self.rig_tx_po_w = Some(watts);
         self.rig_tx_po_derived = true;
+        self.publish_tx_meters();
     }
 
     /// The ACTIVE radio's rated output in watts, 100 until the operator says otherwise.
@@ -16129,6 +16187,7 @@ impl Engine {
         self.rig_tx_po_w = None;
         self.rig_tx_po_derived = false;
         self.rig_tx_comp_db = None;
+        self.publish_tx_meters();
         // The over is over: the next reading starts another. Its power is kept for the log.
         if let Some(over) = &mut self.measured_over {
             over.open = false;
@@ -16274,12 +16333,16 @@ impl Engine {
         }
     }
 
-    /// Where the radio's own ALC zone ends on the bar of the ALC reading just observed, as the
-    /// radio loop read it: `Some(0.5)` on a Yaesu read on its own full-bar scale, whose zone ends
-    /// at half scale. Called right after [`Self::observe_rig_tx_meters`] for that reading, which
-    /// resets it. Display only: the bar's colours follow it, nothing else does.
-    pub fn observe_rig_tx_alc_zone(&mut self, zone_top: Option<f32>) {
+    /// An ALC reading together with where the radio's own ALC zone ends on its bar, as the radio
+    /// loop read it: `Some(0.5)` on a Yaesu read on its own full-bar scale, whose zone ends at half
+    /// scale; `None` where 1.0 is the zone's top. Both are taken and published to the meter bus
+    /// ONCE, so a `get_meters` never sees the new reading with the previous reading's zone (or
+    /// none). An ALC reading with no zone of its own goes through [`Self::observe_rig_tx_meters`],
+    /// which clears the edge. Display only: the bar's colours follow the zone, nothing else does.
+    pub fn observe_rig_tx_alc(&mut self, alc: f32, zone_top: Option<f32>) {
+        self.rig_tx_alc = Some(alc);
         self.rig_tx_alc_zone = zone_top;
+        self.publish_tx_meters();
     }
 
     /// Drop the rig's read-back mode so the mismatch tag hides — called on a breaker trip
@@ -23574,8 +23637,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Kept aside for the period still decoding, if one is (`fold_late`).
         self.late_early_seen = self.early_seen.take();
         // The live feed is the context being left: shown on after the change, its lines read as
-        // the new band's (the panes wipe on the change and take the feed in again). A period
-        // still decoding comes back as `late`, under what it was heard on.
+        // the new band's. The panes keep what they already showed, marked with the band and mode
+        // it was heard on and never worked from (or empty it, when the operator's "Erase decodes
+        // after band change" is on and the band changed); either way they must take nothing more
+        // from this feed. A period still decoding comes back as `late`, under what it was heard on.
         self.last_decodes.clear();
         self.shown_pass = None;
         self.held_pass = None;
@@ -57927,6 +57992,37 @@ mod tests {
         );
     }
 
+    /// THE DECODE PANES MAY KEEP THE OLD BAND'S ROWS; THE ENGINE NEVER DOES (WSJT-X's "Erase decodes
+    /// after band change", off by default). Keeping is display only: on every band change, with the
+    /// setting off, the engine still forgets what it answers from. The live feed is empty (nothing of
+    /// the old band reaches the panes as a new band's line), the decode history is gone, and the
+    /// old band's caller is not answered from what was heard there.
+    #[test]
+    fn a_band_change_clears_the_decode_context_when_the_panes_keep_their_rows() {
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        assert!(
+            !e.settings.erase_decodes_after_band_change,
+            "precondition: the panes keep their rows"
+        );
+        e.ingest_decodes_for_test(&[dec_snr("W9XYZ K1ABC FN42", -8)], 5);
+        assert!(
+            !e.snapshot().recent_decodes.is_empty(),
+            "precondition: heard on 20 m"
+        );
+        e.set_frequency(7.074, "40m", "USB");
+        assert!(
+            e.snapshot().recent_decodes.is_empty(),
+            "the old band's decodes left the live feed"
+        );
+        assert!(e.decode_history.is_empty(), "the answer context is gone");
+        e.call_station("K1ABC");
+        let next = e.snapshot().qso.unwrap().tx_now.unwrap_or_default();
+        assert!(
+            next.contains("EN37"),
+            "no stale context: a fresh grid start, not a report for the old band's call, got {next:?}"
+        );
+    }
+
     #[test]
     fn cq_cap_setting_flows_into_a_cq_run() {
         // The opt-in "stop CQ after N calls" must travel settings -> station.
@@ -80075,12 +80171,11 @@ mod tests {
     #[test]
     fn an_alc_reading_without_a_zone_clears_the_last_one() {
         let mut e = Engine::new("W9XYZ", "EN61", 0);
-        e.observe_rig_tx_meters(None, Some(0.5), None, None);
-        e.observe_rig_tx_alc_zone(Some(0.5));
+        e.observe_rig_tx_alc(0.5, Some(0.5));
         let yaesu = e.snapshot().radio.tx_alc_zone;
         e.observe_rig_tx_meters(None, Some(0.7), None, None);
         let flex = e.snapshot().radio.tx_alc_zone;
-        e.observe_rig_tx_alc_zone(Some(0.5));
+        e.observe_rig_tx_alc(0.6, Some(0.5));
         e.clear_rig_tx_meters();
         let unkeyed = e.snapshot().radio.tx_alc_zone;
         assert_eq!((yaesu, flex, unkeyed), (Some(0.5), None, None));
@@ -86617,6 +86712,134 @@ mod tests {
     /// are `None` on this cycle).
     fn swr_reading(e: &mut Engine, v: f32) {
         e.observe_rig_tx_meters(Some(v), None, None, None);
+    }
+
+    /// The transmit-meter mirror as the snapshot carries it, for comparing with the bus.
+    fn snapshot_tx_meters(e: &Engine) -> crate::dto::TxMeterReadout {
+        let r = e.snapshot().radio;
+        crate::dto::TxMeterReadout {
+            swr: r.tx_swr,
+            alc: r.tx_alc,
+            alc_zone: r.tx_alc_zone,
+            po_w: r.tx_po_w,
+            po_derived: r.tx_po_derived,
+            comp_db: r.tx_comp_db,
+        }
+    }
+
+    /// THE TRANSMIT METERS RIDE THE METER BUS, the moment the engine takes them: a keyed needle
+    /// reads them off `get_meters` without waiting for a snapshot. After every change the bus
+    /// holds exactly what the snapshot would, and the unkey blanks both.
+    #[test]
+    fn the_transmit_meters_reach_the_meter_bus_as_the_engine_takes_them() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        let bus = MeterFeed::default();
+        e.attach_meter_feed(bus.clone());
+        assert_eq!(
+            bus.tx_meters(),
+            crate::dto::TxMeterReadout::default(),
+            "receiving: blank"
+        );
+
+        type Step = (&'static str, fn(&mut Engine));
+        let steps: [Step; 6] = [
+            ("SWR", |e| {
+                e.observe_rig_tx_meters(Some(1.3), None, None, None)
+            }),
+            ("ALC", |e| {
+                e.observe_rig_tx_meters(None, Some(0.3), None, None)
+            }),
+            ("ALC with its zone", |e| {
+                e.observe_rig_tx_alc(0.4, Some(0.5))
+            }),
+            ("Po", |e| {
+                e.observe_rig_tx_meters(None, None, Some(48.0), None)
+            }),
+            ("COMP", |e| {
+                e.observe_rig_tx_meters(None, None, None, Some(6.0))
+            }),
+            ("derived Po", |e| e.observe_rig_tx_po_share(0.25)),
+        ];
+        for (what, step) in steps {
+            step(&mut e);
+            assert_eq!(
+                bus.tx_meters(),
+                snapshot_tx_meters(&e),
+                "after the {what} reading the bus must hold what the snapshot does"
+            );
+        }
+        let keyed = bus.tx_meters();
+        assert_eq!(keyed.swr, Some(1.3));
+        assert_eq!(keyed.alc, Some(0.4));
+        assert_eq!(keyed.alc_zone, Some(0.5));
+        assert_eq!(
+            keyed.po_w,
+            Some(25.0),
+            "a share of the meter, of the rated 100 W"
+        );
+        assert!(keyed.po_derived);
+        assert_eq!(keyed.comp_db, Some(6.0));
+
+        e.clear_rig_tx_meters();
+        assert_eq!(
+            bus.tx_meters(),
+            crate::dto::TxMeterReadout::default(),
+            "the unkey blanks the bus as it blanks the snapshot: no needle frozen at the last over"
+        );
+    }
+
+    /// An engine attached late publishes what it already holds, so a bus never starts out
+    /// disagreeing with the snapshot.
+    #[test]
+    fn attaching_the_meter_bus_publishes_the_mirror_at_once() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.observe_rig_tx_meters(Some(1.1), None, Some(10.0), None);
+        let bus = MeterFeed::default();
+        e.attach_meter_feed(bus.clone());
+        assert_eq!(bus.tx_meters(), snapshot_tx_meters(&e));
+    }
+
+    /// THE HIGH-SWR CUTOFF READS WHAT IT READ BEFORE THE BUS: the reading it is handed, never the
+    /// bus. Whatever the bus holds cannot trip it or hold it off, and with the bus attached it
+    /// fires on exactly the readings it fires on without one.
+    #[test]
+    fn the_swr_cutoff_never_reads_the_meter_bus() {
+        let bus = MeterFeed::default();
+        let mut e = swr_engine(2.5);
+        e.attach_meter_feed(bus.clone());
+        // A bus that says 9:1 while the readings say 1.2:1 halts nothing.
+        for _ in 0..4 {
+            bus.set_tx_meters(crate::dto::TxMeterReadout {
+                swr: Some(9.0),
+                ..Default::default()
+            });
+            swr_reading(&mut e, 1.2);
+            assert!(
+                e.tx_enabled(),
+                "a high SWR on the bus alone halted transmit"
+            );
+        }
+        // The same high pair halts with the bus as without it, on the second reading.
+        let mut bare = swr_engine(2.5);
+        for (i, v) in [3.0f32, 3.2].into_iter().enumerate() {
+            bus.set_tx_meters(crate::dto::TxMeterReadout::default());
+            swr_reading(&mut e, v);
+            swr_reading(&mut bare, v);
+            assert_eq!(
+                e.tx_enabled(),
+                bare.tx_enabled(),
+                "reading {i}: the cutoff decided differently with the bus attached"
+            );
+        }
+        assert!(
+            !e.tx_enabled(),
+            "control: two readings over the cutoff still halt"
+        );
+        assert_eq!(
+            bus.tx_meters().swr,
+            Some(3.2),
+            "and the bus shows the reading that did it"
+        );
     }
 
     #[test]

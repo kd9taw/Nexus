@@ -9,6 +9,10 @@
 //   · A CONTACT STILL TO BE CONFIRMED IS PENDING, NOT DONE: a hollow mark in the neutral pending ink,
 //     never the green tick the status table gives a confirmed one.
 //   · A STATION THAT DID NOT JUDGE AN OPERATION gets no chip: unknown is not drawn as "worked".
+//   · NEVER WORKED IS RED ON THIS SCREEN (#683), and only here: the app's all-time-new colour stays
+//     what it is everywhere else. The red is the theme's weak-signal red, a token both themes define
+//     (and one that reads at 4.5:1 on the page in each); the TX red and the critical-alert token do not
+//     (the first reads under 4:1 on the dark page, the second is orange in the dark theme).
 import type { NeedKind } from '../../types'
 import type { NextWindow } from '../../features/dxpedBoard'
 import { needMeta } from '../../propViz'
@@ -95,5 +99,6 @@ export function needChip(need: NeedKind | null | undefined): { glyph: string; la
   if (!need) return null
   const m = needMeta(need)
   if (need === 'Confirm') return { glyph: '◌', label: needWord(need), cssVar: '--state-pending' }
+  if (need === 'Atno') return { glyph: m.glyph, label: needWord(need), cssVar: '--snr-weak' }
   return { glyph: m.glyph, label: needWord(need), cssVar: m.cssVar }
 }

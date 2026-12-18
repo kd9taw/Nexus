@@ -402,6 +402,9 @@ const SHARED = [
   // station's screen, so every window agrees it was said; only the main window says it.
   'nexus-below-floor-seen',
   'nexus.connect.chaseDefault.v1',
+  // DXpeditions' "On the air too" on its time line (components/dxped/DxpedTimeline): how the operator reads the
+  // calendar, not how a window is shaped, so the pop-out opens on the main window's choice and changes it for both.
+  'nexus.dxped.withOnAir.v1',
   // See full day's hand-off to the Conditions window (features/bestTimesAsk): written by one window for
   // ANOTHER to read, so it cannot be scoped to either.
   'nexus.bestTimes.handoff',

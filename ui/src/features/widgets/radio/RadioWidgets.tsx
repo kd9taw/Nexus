@@ -19,6 +19,7 @@ import { pollSingleFlight } from '../../../singleFlight'
 import { ROTATOR_POLL_MS } from '../../rotorTargets'
 import { useCallBearings } from '../../callBearing'
 import { useRadio } from '../../selfFed/radio'
+import { useLiveRadio } from '../../../components/LiveMeters'
 import { useShellChrome } from '../../selfFed/shell'
 import { useWidgetSelection } from '../selectionBus'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
@@ -36,7 +37,9 @@ const setWatts = (r: RadioStatus) => (r.rfPower == null ? null : r.rfPower * rat
 
 /** The bar stack. */
 export function MeterBarsWidget(_: CockpitWidgetProps) {
-  const radio = useRadio()
+  // The S-meter and transmit meters off the live meter bus, the snapshot's where it does not answer
+  // (LiveMeters `useLiveRadio`): a new reading draws these bars and nothing else.
+  const radio = useLiveRadio(useRadio())
   const swrCutoff = useSwrCutoff()
   if (!radio) return null
   const onAir = isOnAir(radio)
@@ -65,7 +68,8 @@ export function MeterBarsWidget(_: CockpitWidgetProps) {
 
 /** The needle face. */
 export function MeterNeedleWidget(_: CockpitWidgetProps) {
-  const radio = useRadio()
+  // As the bars: the needle waits on no snapshot for a reading the bus already has.
+  const radio = useLiveRadio(useRadio())
   if (!radio) return null
   return <NeedleMeter sDb={radio.smeterDb ?? null} poW={radio.txPoW ?? null} onAir={isOnAir(radio)} ratedW={rated(radio)} setW={setWatts(radio)} />
 }

@@ -3600,6 +3600,13 @@ pub struct Settings {
     /// Consumed by the UI's DX-target fields.
     #[serde(default)]
     pub clear_dx_after_log: bool,
+    /// WSJT-X: "Erase decodes after band change" (stock default off). Off = Band Activity and
+    /// Rx Frequency keep what they showed across a band change, each such row marked with the band
+    /// it was heard on and never worked from; on = both wipe, as they always did here. A mode change
+    /// never wipes either. Consumed by the UI's decode panes only: the engine forgets what it
+    /// answers from on every band change (`clear_decode_context`) whatever this says.
+    #[serde(default)]
+    pub erase_decodes_after_band_change: bool,
     /// WSJT-X: "Double-click on call sets Tx enable" (stock default ON). Off =
     /// a double-click sets everything up but the operator arms TX themselves.
     #[serde(default = "default_on")]
@@ -8037,6 +8044,7 @@ impl Default for Settings {
             band_edge_tones: true,
             cw_id_after_73: false,
             clear_dx_after_log: false,
+            erase_decodes_after_band_change: false,
             double_click_sets_tx: true,
             tune_timeout_secs: 12,
             tune_power_pct: None, // None = never touch the operator's power
@@ -10786,6 +10794,41 @@ mod tests {
         assert!(
             !Settings::load_at(&path, KEPT_AT).log_space_weather,
             "a file that does not read is not a new install"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **"Erase decodes after band change" is off unless the operator turns it on, and stays as
+    /// set.** WSJT-X's default is off (the decode panes keep their rows across a band change), so a
+    /// new install, and a file from before the key, read off. CONTROL: turned on, it saves and
+    /// reads back on.
+    #[test]
+    fn erase_decodes_after_band_change_is_off_by_default_and_persists() {
+        let dir = scratch_dir("erase_decodes_after_band_change");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let fresh = Settings::load_at(&path, KEPT_AT);
+        assert!(!fresh.erase_decodes_after_band_change, "a new install: off");
+        let mut on = fresh;
+        on.erase_decodes_after_band_change = true;
+        on.save(&path).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            saved.contains("\"eraseDecodesAfterBandChange\": true"),
+            "saved under the key the UI reads"
+        );
+        assert!(Settings::load_at(&path, KEPT_AT).erase_decodes_after_band_change);
+
+        let full = include_str!("../../../ui/src/components/__fixtures__/defaultSettings.json");
+        assert!(
+            !full.contains("eraseDecodesAfterBandChange"),
+            "fixture predates the key"
+        );
+        std::fs::write(&path, full).unwrap();
+        assert!(
+            !Settings::load_at(&path, KEPT_AT).erase_decodes_after_band_change,
+            "a file from before the key: off"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

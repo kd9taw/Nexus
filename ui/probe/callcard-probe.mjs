@@ -28,6 +28,12 @@
 // body). Not at xs: the page's fixed Card button falls under the TX dock in a 600 px window at the app's
 // 175 %, so xs is held by the Best times card above.
 //
+// THE SCORE ON THE CARD: the page answers an Open Spotting Network score for the call, so the station card is
+// measured as tall as it gets with one. Before the clearance counts, the probe asserts the score chip and the
+// network's credit line are there, drawn (a box of their own, not hidden) and inside the card's box; a card that
+// stopped drawing them would otherwise pass shorter. Its planted control, `CALLCARD_PLANT=no-score` (no score
+// answered) or `CALLCARD_PLANT=hidden` (both drawn and hidden by a style), must turn the probe red.
+//
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 the page never drew the card
 import { createServer } from 'vite'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -42,6 +48,10 @@ const SIZES = [LAPTOP, BELOW_FLOOR]
 const CASES = ['strip', 'qso', 'folded']
 /** The station card, then the Best times card (`&card=best`), each against the same boxes. */
 const CARDS = [{ name: 'station card', q: '' }, { name: 'Best times card', q: '&card=best' }]
+/** The planted control for the score check: `no-score` or `hidden`, as the page's `&osn=` (see the header). */
+const PLANT = process.env.CALLCARD_PLANT ?? ''
+const OSN_PLANT = { '': '', 'no-score': '&osn=none', hidden: '&osn=hidden' }[PLANT]
+if (OSN_PLANT == null) throw new Error(`callcard-probe: CALLCARD_PLANT=${PLANT} is not a planted control (no-score, hidden)`)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The card's box and whether it is drawn, and for each transmit box whether the card covers any of nine
@@ -65,8 +75,19 @@ const MEASURE = `(() => {
     }
     covered[el.dataset.tx] = hit
   }
+  // The score chip and the credit line: there, a box of their own, not hidden, and inside the card's box.
+  const shown = (sel) => {
+    const e = card.querySelector(sel)
+    if (!e) return 'absent'
+    const r = e.getBoundingClientRect()
+    if (r.width < 1 || r.height < 1) return 'no box'
+    if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return 'hidden'
+    if (r.left < c.left - 1 || r.top < c.top - 1 || r.right > c.right + 1 || r.bottom > c.bottom + 1) return 'outside the card'
+    return 'drawn'
+  }
   return {
     card: { left: Math.round(c.left), top: Math.round(c.top), w: Math.round(c.width), h: Math.round(c.height) },
+    osn: { chip: shown('.osn-chip'), credit: shown('.osn-credit') },
     drawn: mid != null && card.contains(mid),
     covered,
     refused: window.__refused(),
@@ -148,11 +169,15 @@ try {
     // At 175% the page's fixed boxes scale with the app, and the floor's window is 438 px tall: either way the
     // strip case's call (top 560) would stand below the window, so only the QSO strip case is drawn there.
     for (const which of zoom || size.h < 700 ? ['qso', 'folded'] : CASES) {
-      const m = await measure(size, which, true, card.q + z)
+      const m = await measure(size, which, true, card.q + z + OSN_PLANT)
       console.log(`callcard-probe: ${card.name}, ${which}, window ${where}: ${JSON.stringify(m)}`)
       if (!m || !m.drawn) {
         console.error(`callcard-probe: the ${card.name} was never drawn for the ${which} case at ${where}`)
         code = 2
+      } else if (!card.q && (m.osn.chip !== 'drawn' || m.osn.credit !== 'drawn')) {
+        // The station card only: the Best times card draws no score.
+        console.error(`callcard-probe: RED ${card.name} ${which} at ${where} — the Open Spotting Network score is not on the card (chip: ${m.osn.chip}, credit: ${m.osn.credit}); its clearance was measured without it`)
+        code = code || 1
       } else if (Object.keys(m.covered).length === 0 || Object.values(m.covered).some(Boolean) || m.txMoved) {
         console.error(`callcard-probe: RED ${card.name} ${which} at ${where} — it covers a transmit control (see "covered") or one moved (txMoved: ${m.txMoved})`)
         code = code || 1
@@ -186,7 +211,9 @@ try {
       code = code || 1
     }
   }
-  if (code === 0) console.log(`callcard-probe: PASS — the station card and the Best times card clear of the TX strip, Stop TX, the TX dock, the QSO strip and a folded dock's Abort and keep row at ${SIZES.map((s) => s.name).join(', ')}; each control covered with the transmit classes removed; from Phone's Card button the photo shows and the text takes the card's width`)
+  if (code === 0 && PLANT) console.log(`callcard-probe: the planted control CALLCARD_PLANT=${PLANT} did NOT turn the probe red; the score check cannot fail`)
+  if (code === 0 && PLANT) code = 1
+  if (code === 0) console.log(`callcard-probe: PASS — the station card (with its score chip and credit drawn) and the Best times card clear of the TX strip, Stop TX, the TX dock, the QSO strip and a folded dock's Abort and keep row at ${SIZES.map((s) => s.name).join(', ')}; each control covered with the transmit classes removed; from Phone's Card button the photo shows and the text takes the card's width`)
   process.exitCode = code
 } finally {
   await browser.stop()

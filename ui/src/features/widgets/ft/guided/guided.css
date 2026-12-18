@@ -1,0 +1,503 @@
+/* THE GUIDED BOARD'S WIDGETS — the contact card, Calling you, Workable and Watching (GuidedWidgets.tsx, which imports
+   this sheet, so it is loaded wherever they are drawn). Every rule is under the widgets' own classes.
+
+   THE CONTRACT
+   1. THE PANE BOX SIZES THEM. The card and Calling you are fixed heights, and those heights are structural: they live
+      in cockpit-panes.css (THE GUIDED BOARD), never here. Workable and Watching fill the track `.board-pane` gives
+      them; each lays out its head over its rows, and the rows scroll inside (one scroller per pane).
+   2. NO STATE CHANGES A BOX. A sentence that does not fit clamps to two lines (its full text is the tooltip); a
+      selection, a hover, a lit step or a tint changes colours only.
+   3. COLOUR IS TOKENS ONLY, present in both themes. Plain rows, badges and text: FT is a digital mode. */
+.gd-list {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.gd-list .panel-header,
+.gd-callers .panel-header {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.gd-legend {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+  font-size: 0.85em;
+}
+.gd-colhead,
+.gd-row {
+  display: grid;
+  grid-template-columns: var(--gd-cols);
+  align-items: center;
+  column-gap: 10px;
+  min-width: 0;
+  padding: 0 6px;
+}
+.gd-workable {
+  --gd-cols: 1.1em minmax(6.5em, 1fr) minmax(5em, 1.1fr) minmax(5em, 1.3fr) 3em minmax(6em, 1.5fr) auto;
+}
+.gd-watching {
+  --gd-cols: minmax(6.5em, 1fr) minmax(5em, 1.1fr) minmax(8em, 2.4fr);
+}
+.gd-colhead {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: 0.78em;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.gd-rows {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.gd-row {
+  cursor: pointer;
+  border-bottom: 1px solid var(--border-soft);
+}
+.gd-row:hover {
+  background: var(--sel-bg);
+}
+.gd-row.selected {
+  background: var(--sel-bg);
+  color: var(--sel-ink);
+}
+.gd-row.gd-dim {
+  opacity: 0.55;
+}
+/* A station that left while the list was held keeps its slot, faded, its Call off (GuidedWidgets, useHeldOrder). */
+.gd-row.gd-leaving {
+  opacity: 0.35;
+}
+/* A press the guard ignored (pressGuard): the row says so over itself, out of flow, letting the next press through. */
+.gd-row,
+.gd-caller {
+  position: relative;
+}
+.gd-row[data-moved]::after,
+.gd-caller[data-moved]::after {
+  content: attr(data-moved);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 12px;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  color: var(--state-warn);
+  font-weight: 700;
+  pointer-events: none;
+}
+.gd-row > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gd-call {
+  font-weight: 700;
+}
+.gd-country,
+.gd-now,
+.gd-meta {
+  color: var(--text-dim);
+}
+.gd-needs {
+  display: inline-flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+.gd-needcol {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.gd-worked {
+  font-size: 0.75em;
+  font-weight: 700;
+  color: var(--text-faint);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.gd-db {
+  text-align: right;
+}
+.gd-db.snr-strong {
+  color: var(--snr-strong);
+}
+.gd-db.snr-marginal {
+  color: var(--snr-marginal);
+}
+.gd-db.snr-weak {
+  color: var(--snr-weak);
+}
+.gd-mark {
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  border: 1px dashed var(--text-faint);
+}
+.gd-colhead .gd-mark {
+  border: 0;
+}
+.gd-mark.on {
+  border: 0;
+  background: var(--rx);
+}
+.gd-call-btn,
+.gd-act,
+.gd-answer,
+.gd-dismiss {
+  background: var(--ctl-bg);
+  color: var(--ctl-ink);
+  border: 1px solid var(--ctl-border);
+  border-radius: 6px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gd-call-btn,
+.gd-answer {
+  border-color: var(--accent);
+}
+.gd-call-btn:hover:not(:disabled),
+.gd-act:hover,
+.gd-answer:hover:not(:disabled),
+.gd-dismiss:hover {
+  background: var(--ctl-hover-bg);
+  border-color: var(--ctl-hover-border);
+}
+.gd-call-btn:disabled,
+.gd-answer:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.gd-act.gd-lit {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.gd-empty {
+  margin: auto;
+  padding: 8px;
+  text-align: center;
+  color: var(--text-dim);
+}
+
+/* ── THE CONTACT CARD ── */
+.gd-contact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gd-contact-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.gd-kicker {
+  color: var(--text-dim);
+  font-size: 0.8em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-right: auto;
+}
+.gd-contact-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(7em, auto) minmax(0, 1fr) auto;
+  column-gap: 14px;
+  align-items: start;
+}
+.gd-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.gd-who > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gd-dx {
+  font-size: 1.7em;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.gd-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.gd-steps {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.gd-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-dim);
+  font-size: 0.85em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.gd-step[data-step-state='todo'] {
+  border-style: dashed;
+  color: var(--text-faint);
+}
+.gd-step[data-step-state='now'] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.gd-step-no {
+  flex: 0 0 auto;
+}
+.gd-sentence {
+  margin: 0;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.gd-notice {
+  color: var(--alert-warning);
+}
+.gd-count {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.85em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gd-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gd-act {
+  padding: 4px 10px;
+}
+.gd-figures {
+  display: flex;
+  gap: 18px;
+  color: var(--text-dim);
+}
+.gd-figure b {
+  color: var(--text);
+  font-size: 1.3em;
+}
+
+/* Not in a contact: the kicker, the sentence, the figures and ✕ on one line (`.gd-contact-idle`); the sentence takes
+   what is left and ends in an ellipsis, its whole text the tooltip. */
+.gd-contact-line {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.gd-contact-line .gd-kicker {
+  flex: none;
+  margin-right: 0;
+}
+.gd-contact-line .gd-sentence {
+  flex: 1 1 0;
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gd-contact-line .gd-figures {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* ── CALLING YOU ── */
+.gd-callers {
+  display: flex;
+  flex-direction: column;
+}
+.gd-callers[data-calling] {
+  box-shadow: inset 0 0 0 1px var(--alert-warning);
+  border-radius: 4px;
+}
+.gd-caller-rows {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gd-caller {
+  padding: 2px 6px;
+  display: grid;
+  grid-template-columns: minmax(5em, auto) minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  column-gap: 8px;
+  min-width: 0;
+}
+.gd-caller > .gd-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gd-answer,
+.gd-dismiss {
+  padding: 3px 10px;
+}
+
+/* ── NARROW (the frame's xs class: a phone-sized window) ── one column; the card in a contact is two lines
+   (`.gd-contact-compact`: the call, the steps as dots, Send again, End contact and ✕; the sentence under them), so
+   Workable keeps about four rows under a live contact; a Workable row is two lines with the country under the call.
+   Classes the widgets add by the frame's width class (useFrameInfo), never a size query. */
+.gd-compact-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.gd-compact-line .gd-dx {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 1.15em;
+}
+.gd-dots {
+  display: flex;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: none;
+}
+.gd-dot {
+  position: relative;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  border: 1px dashed var(--text-faint);
+}
+.gd-dot[data-step-state='done'] {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+}
+.gd-dot[data-step-state='now'] {
+  border: 2px solid var(--accent);
+}
+.gd-compact-line .gd-actions {
+  flex-direction: row;
+  margin-left: auto;
+}
+.gd-compact-line .gd-act {
+  padding: 2px 8px;
+}
+.gd-contact-compact > .gd-sentence {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A phone-sized card, not in a contact: the kicker and the sentence; the figures would leave the sentence no room. */
+.gd-contact-narrow .gd-contact-line .gd-figures {
+  display: none;
+}
+.gd-list-narrow .gd-colhead {
+  display: none;
+}
+.gd-list-narrow.gd-workable .gd-row {
+  grid-template-columns: 1.1em minmax(0, 1fr) auto auto;
+  grid-template-areas: 'mark call needs btn' 'mark country db btn';
+}
+.gd-list-narrow.gd-workable .gd-mark {
+  grid-area: mark;
+}
+.gd-list-narrow.gd-workable .gd-row .gd-call {
+  grid-area: call;
+}
+.gd-list-narrow.gd-workable .gd-row .gd-country {
+  grid-area: country;
+}
+.gd-list-narrow.gd-workable .gd-row .gd-needcol {
+  grid-area: needs;
+  justify-self: end;
+}
+.gd-list-narrow.gd-workable .gd-row .gd-db {
+  grid-area: db;
+}
+.gd-list-narrow.gd-workable .gd-row .gd-now {
+  display: none;
+}
+.gd-list-narrow.gd-workable .gd-row .gd-call-btn {
+  grid-area: btn;
+}
+.gd-list-narrow.gd-watching .gd-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'call needs' 'why why';
+}
+.gd-list-narrow.gd-watching .gd-row .gd-call {
+  grid-area: call;
+}
+.gd-list-narrow.gd-watching .gd-row .gd-needcol {
+  grid-area: needs;
+}
+.gd-list-narrow.gd-watching .gd-row .gd-now {
+  grid-area: why;
+}
+.gd-callers-narrow {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.gd-callers-narrow .panel-header {
+  flex: 0 0 auto;
+  max-width: 7em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.gd-callers-narrow .gd-caller-rows {
+  align-self: stretch;
+  overflow-y: auto;
+}
+.gd-callers-narrow .gd-caller {
+  grid-template-columns: minmax(4em, auto) minmax(0, 1fr) auto auto;
+}
+.gd-callers-narrow .gd-caller .gd-needs {
+  display: none;
+}
+/* The country column gives way where the frame is narrower than the comfort floor (sm): the callsign card names it. */
+.gd-list-sm .gd-country {
+  display: none;
+}
+.gd-list-sm.gd-workable {
+  --gd-cols: 1.1em minmax(6.5em, 1fr) minmax(5em, 1.3fr) 3em minmax(6em, 1.5fr) auto;
+}

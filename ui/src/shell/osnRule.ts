@@ -16,12 +16,18 @@
 //     transmitting, and never by itself on a computer driving another station (the Remote page among
 //     them). Taken away by operating that begins, it is unmarked and waits for the next launch.
 //   · NOTHING IS TURNED ON UNTIL THE OPERATOR TICKS ITS BOX AND CONTINUES: the box opens unticked
-//     (opt-in, an operator ruling of 2026-12-06), and only a tick and Continue turns both settings on. Continued with the box unticked, or closed any other way (Escape, the close
-//     button), nothing is turned on, and it is marked as answered. Its stored settings stay off as
+//     (opt-in, an operator ruling of 2026-12-06), and only a tick and Continue turns both settings on. Continued with the box unticked, answered "Not now", or closed any other way
+//     (Escape, the close button), nothing is turned on, and it is marked as answered. Its stored settings stay off as
 //     they ship, so an install that never sees it (a settings reset, the Remote page) is not in.
 //   · A YES IS AN ANSWER ONLY ONCE IT IS SAVED: where the save fails, the step is unmarked and offered again
 //     at the next launch.
 //   · A store that cannot be read or written counts as answered: never nag.
+//   · NEVER FOR AN OPERATOR WHO ALREADY ANSWERED (1.27's invitation, an operator ruling of 2026-12-17): one
+//     who turned the network on from a screen that shows what is sent (`osn.consented`, set by this step's
+//     yes and by a switch turned on in Settings, and never put back) is not asked, mark or no mark; nor is
+//     one who answered the step before (its mark). "Not now" is a no, and marks it like any other.
+//   · ITS BOXES ARE A LIST (`OSN_INVITE_BOXES`), each with the settings its tick turns on, so
+//     another can be added beside the first; a yes is the ticked boxes together (`osnInvitePatch`).
 //
 // THE BAND FIGURES PAGE is the same for an operator ALREADY TAKING PART, whose earlier yes was given to a
 // text that did not name the figures: that yes never counts as this one. It is offered where the network
@@ -39,6 +45,17 @@ const FIGURES_SEEN_KEY = 'nexus.shell.osnFiguresSeen'
  *  consent the station waits for before it sends anything: this step showed what is sent, the band
  *  figures' requests included. */
 export const OSN_JOIN = { osn: { takePart: true, showScores: true, consented: true, figures: true } } as const
+
+/** The invitation's boxes, in the order drawn, each UNTICKED as the page opens: its id and the settings a
+ *  tick turns on (its words are OsnStep.tsx's `INVITE_LABEL`, which a new id must be given). "Take part" covers both switches and the band figures, as the step always has. */
+export const OSN_INVITE_BOXES = [{ id: 'join', yes: OSN_JOIN.osn }] as const
+
+export type OsnInviteBoxId = (typeof OSN_INVITE_BOXES)[number]['id']
+
+/** What a Continue with these boxes ticked turns on: each ticked box's settings, and nothing for none. */
+export function osnInvitePatch(ticked: readonly string[]): Partial<OsnSettings> {
+  return Object.assign({}, ...OSN_INVITE_BOXES.filter((b) => ticked.includes(b.id)).map((b) => b.yes))
+}
 
 function readMark(key: string): boolean {
   try {

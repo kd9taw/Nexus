@@ -229,6 +229,7 @@ export const SETTINGS_KEYS = [
   'bandEdgeTones',
   'cwIdAfter73',
   'clearDxAfterLog',
+  'eraseDecodesAfterBandChange',
   'doubleClickSetsTx',
   'tuneTimeoutSecs',
   'swrStopEnabled',
@@ -429,6 +430,9 @@ export const NEWER_SETTINGS = {
   // A station that predates WSJT-X 3.0.2's "Alternate Erase button behavior" erased the classic way
   // with Alt+E (Rx Frequency first): that setting off.
   alternateEraseButton: false,
+  // A station that predates "Erase decodes after band change" emptied its decode panes on every
+  // band change: that setting on.
+  eraseDecodesAfterBandChange: true,
 } as const
 /** The per-radio withheld list, mirroring Rust RADIO_WITHHELD_KEYS. Empty today by design: it
  *  exists so the first per-radio credential has somewhere to go that is not the wire, and so the
@@ -700,6 +704,7 @@ export const SETTINGS_SHAPES = {
   "bandEdgeTones": "boolean",
   "cwIdAfter73": "boolean",
   "clearDxAfterLog": "boolean",
+  "eraseDecodesAfterBandChange": "boolean",
   "doubleClickSetsTx": "boolean",
   "tuneTimeoutSecs": "number",
   "swrStopEnabled": "boolean",

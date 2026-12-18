@@ -632,6 +632,9 @@ jobs:
 
       - name: Install MinGW-w64 cross toolchain + NSIS
         run: |
+          # Drop the runner image's Microsoft apt source first: it has answered 403 to
+          # `apt-get update` and failed a job (ci.yml's `test` job install step says more).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 gfortran-mingw-w64-x86-64 \
@@ -1904,6 +1907,9 @@ jobs:
       - name: Tools (pandoc + the CDP websockets client; Chrome is preinstalled)
         run: |
           set -euo pipefail
+          # Drop the runner image's Microsoft apt source first: it has answered 403 to
+          # `apt-get update` and failed a job (ci.yml's `test` job install step says more).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends pandoc
           # websockets: CDP for the PDF (build-manual-pdf.py needs websockets.sync, from 11 on, so not

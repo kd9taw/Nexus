@@ -782,6 +782,30 @@
 .dxv-bands > li > .wn-work {
   margin-left: auto;
 }
+/* The selected operation's recent spots (#683): a small table under the band-by-hour chart, as many rows as
+   there are spots (five at most), so it is content height and never a scroller of its own. */
+.dxv-spots {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-feed);
+}
+.dxv-spots th {
+  text-align: left;
+  font-size: var(--label-size, var(--fs-micro));
+  font-weight: var(--label-weight, 700);
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.04em);
+  color: var(--label-color, var(--text-dim));
+  padding: 0 var(--space-2) 2px 0;
+}
+.dxv-spots td {
+  padding: 2px var(--space-2) 2px 0;
+  border-top: var(--hairline, 1px) solid color-mix(in srgb, var(--border) 60%, transparent);
+  white-space: nowrap;
+}
+.dxv-spots .num {
+  font-variant-numeric: tabular-nums;
+}
 .dxv-acts {
   display: flex;
   flex-wrap: wrap;

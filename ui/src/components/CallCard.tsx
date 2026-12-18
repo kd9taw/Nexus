@@ -10,7 +10,12 @@
 //     mode grid of worked and confirmed, and the last one;
 //   · needs: the NEW ONE / NEW BAND / NEW MODE answer the Stats pane asks (`get_call_stats`) for the
 //     band and mode on the radio now, and the need chips the Needed board holds for the call;
-//   · the newest spot of the call on the Spots board.
+//   · the newest spot of the call on the Spots board;
+//   · the Open Spotting Network's score for the call on the band and mode on the radio now (FT8 and FT4
+//     only), from the scores the station already holds, as Band Activity, the Call Roster and the Needed
+//     board show it (OsnScoreChip, features/osnScores), with the network's credit line under the card
+//     exactly while the chip stands. No score, a withheld one, Show scores off and a contest pause all
+//     draw nothing.
 //
 // FAST, AND NOTHING NEW ON THE WIRE. Opening the card asks nothing that leaves the computer: every
 // block is an answer the station already holds, and until the callbook has been asked the who-block
@@ -58,6 +63,8 @@ import { fmtDistanceKm, useUnits } from '../units'
 import { t } from '../i18n'
 import { lookupCall } from '../callsign'
 import { TX_AVOID } from '../features/txSurfaces'
+import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
+import { scoreFor, useOsnScores } from '../features/osnScores'
 import { openBestTimesFrom, registerFloatingCard } from '../features/floatingCard'
 import { displayUtcDay } from '../features/dateFormat'
 import { useWatchMatch, watchColorStyle } from '../watchlist'
@@ -386,6 +393,9 @@ export function CallCardView({ data, onClose }: { data: CallCardData; onClose: (
   const grid = hist && hist.count > 0 ? historyGrid(hist) : null
   const flags = stats ? [stats.newOne && t('callStats.flag.newOne'), stats.newBand && t('callStats.flag.newBand'), stats.newMode && t('callStats.flag.newMode')].filter(Boolean) : []
   const chips = data.needs.filter((n) => NEED_CHIP[n])
+  // The network scores FT8 and FT4 only; the card is about one call, so its credit goes with its chip.
+  const osn = useOsnScores()
+  const osnP = data.mode === 'FT8' || data.mode === 'FT4' ? scoreFor(osn, call, data.band, data.mode) : null
   return (
     <>
       {/* The text column takes the whole width beside the photo: Look up and the callbook page sit on
@@ -396,6 +406,7 @@ export function CallCardView({ data, onClose }: { data: CallCardData; onClose: (
         <div className="callcard-id">
           <div className="callcard-title">
             <span className="callcard-call mono">{call}</span>
+            <OsnScoreChip p={osnP} />
             <FlagMark call={call} entity={stats?.dxcc?.label} named={country !== stats?.dxcc?.label} />
             {name && <span className="callcard-name">{name}</span>}
           </div>
@@ -526,6 +537,8 @@ export function CallCardView({ data, onClose }: { data: CallCardData; onClose: (
           })}
         </div>
       )}
+
+      {osnP != null && <OsnCredit book={osn} />}
     </>
   )
 }

@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { useState } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { JtdxDecoderFields, PRESET_KNOBS, autoThreads, ludicrousThreads } from './JtdxDecoderFields'
 import type { Settings } from '../types'
+
+/** The engine's automatic thread table (`adaptive::auto_threads`); its Rust test reads the same file. */
+const AUTO_THREADS = (
+  JSON.parse(
+    readFileSync(resolve(process.cwd(), '../crates/tempo-app/tests/fixtures/auto_threads.json'), 'utf8'),
+  ) as { coresToThreads: [number, number][] }
+).coresToThreads
 
 /** The fields over a live form, the way SettingsPanel holds it; `seen` gets every form. */
 function Harness({ start, seen, cores }: { start: Partial<Settings>; seen: Settings[]; cores: number }) {
@@ -58,10 +67,13 @@ describe('Settings ▸ FT8 decoder', () => {
   it('warns on Keen too, with the threads WSJT-X picks for this computer', () => {
     const { container } = render(<Harness start={{ jtdxPreset: 'keen' }} seen={[]} cores={4} />)
     expect(container.querySelector('[data-cpu-warning]')?.textContent).toBe(
-      'Keen decodes on 3 cores (WSJT-X picks the count from this computer); this computer has 4. On a Raspberry Pi or a small laptop, decodes may arrive too late to answer.',
+      'Keen decodes on 2 cores (WSJT-X picks the count from this computer); this computer has 4. On a Raspberry Pi or a small laptop, decodes may arrive too late to answer.',
     )
-    // WSJT-X's automatic count: 1 core 1; 2-4 one less; 5-8 two less; 9-15 three less; then 12.
-    expect([1, 2, 4, 5, 8, 9, 15, 16, 32].map(autoThreads)).toEqual([1, 1, 3, 3, 6, 6, 12, 12, 12])
+  })
+
+  it("counts Keen's cores by the engine's automatic table, the one the decode-load readout reports", () => {
+    expect(AUTO_THREADS.length).toBeGreaterThan(0)
+    for (const [cores, threads] of AUTO_THREADS) expect(autoThreads(cores), `${cores} cores`).toBe(threads)
   })
 
   it('shows the CPU warning on Keen and Ludicrous and none on Easy', () => {

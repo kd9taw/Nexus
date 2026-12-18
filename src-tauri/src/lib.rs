@@ -169,6 +169,8 @@ mod shack_files;
 mod shipped_without_the_road_switch;
 /// `get_solar_regions`: NOAA's numbered active regions for the sun disc, held only while current.
 mod solar_regions;
+/// `spectrum_backend_note`: which backend draws a window's waterfall, and why, to the diagnostic log.
+mod spectrum_note;
 /// Pins `assetProtocol.scope` to where SSTV images are actually written — they are one fact in
 /// two files, and when they drifted every gallery preview silently went blank.
 #[cfg(test)]
@@ -20373,7 +20375,7 @@ fn get_fast_power(
     Ok(meters.fast_power_since(since_seq))
 }
 
-/// The live meters (RX audio level + CAT S-meter), read lock-free off the meter bus — never
+/// The live meters (RX audio level, CAT S-meter, transmit meters), read off the meter bus — never
 /// the engine mutex, which the radio loop holds across blocking CAT (the same stall that used
 /// to freeze the waterfall would freeze a snapshot-fed needle). The meter widgets poll this at
 /// ~100 ms so the needle tracks the audio instead of the 300 ms snapshot cadence.
@@ -20383,6 +20385,7 @@ fn get_meters(meters: State<'_, tempo_app::engine::MeterFeed>) -> Result<MeterRe
         rx_level: meters.rx_level(),
         smeter_db: meters.smeter_db(),
         cw_tone_hz: meters.cw_tone_hz(),
+        tx: meters.tx_meters(),
     })
 }
 
@@ -59693,6 +59696,10 @@ pub fn run() {
         launched.set_launch_port_notes(launch_port_notes);
         launched
     };
+    // The transmit meters ride the live meter bus `get_meters` reads, written by the engine itself
+    // (tempo_app::engine::MeterFeed): a keyed needle then waits on no snapshot.
+    let mut launched = launched;
+    launched.attach_meter_feed(meter_feed.clone());
     // Stop TX counted without the engine's lock reaches this engine (`StopTx`).
     tempo_app::engine::register_station_stop_tx(launched.stop_tx_handle());
     let engine: SharedEngine = Arc::new(Mutex::new(launched));
@@ -61933,6 +61940,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         diag_log_location,
         reveal_diag_log,
         webview_probe,
+        spectrum_note::spectrum_backend_note,
         recordings_location,
         sstv_delete_image,
         sstv_delete_images,
@@ -69622,6 +69630,7 @@ mod tests {
             freq_hz: None,
             calling: None,
             cq_dir: None,
+            last_kind: None,
             state: None,
         };
         let spots = |stations: &[tempo_app::dto::Station], clock: &SlotClock, period: f64| {
@@ -69696,6 +69705,7 @@ mod tests {
             freq_hz: None,
             calling: None,
             cq_dir: None,
+            last_kind: None,
             state: None,
         };
         let credited: std::collections::HashMap<String, String> =
@@ -69771,6 +69781,7 @@ mod tests {
             freq_hz: None,
             calling: None,
             cq_dir: None,
+            last_kind: None,
             state: None,
         };
         // The renumbering, measured rather than asserted from memory: the FT4 index of

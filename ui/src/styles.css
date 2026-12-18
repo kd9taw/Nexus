@@ -1731,6 +1731,13 @@ main:has(.operate-roster > .osn-credit:not([hidden] *)) .operate-decodes > .osn-
 main:has(.operate-decodes:not(.compact) > .osn-credit:not([hidden] *)) .operate-decodes.compact > .osn-credit {
   display: none;
 }
+/* A SPOTS BOARD GIVES WAY TO THE OTHERS. As a pane it stands beside the Needed board (Phone, CW and the keyboard
+   cockpits), and as a board's section it can stand beside FT's panes or a Needed section; the credit is the same
+   line wherever it is drawn, so while any of those draws it the Spots board's copy goes. The Spots screen, its
+   window and a Spots board alone keep theirs. */
+main:has(:is(.operate-roster, .operate-decodes, .np-board:not(.sp-board), .needed-section) > .osn-credit:not([hidden] *)) .sp-board > .osn-credit {
+  display: none;
+}
 /* What taking part sends (shell/OsnStep.tsx OsnConsentPoints), on the welcome's step and in Settings ▸
    Open Spotting Network: a heading and its plain points, always open, the whole width of its section. */
 .osn-consent {
@@ -19779,6 +19786,40 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 /* #452: a row filled in afterwards from the station's history — its time reads as history. */
 .decode-row.refilled .decode-utc {
   font-style: italic;
+}
+/* #684: a row heard before a band or mode change — shown under the band it was heard on, never
+   worked from here. It must be unmistakable in every sort, and SNR, frequency and DT draw no period
+   separator, so the row says it itself: its cells recede, its message is italic, its left edge is
+   dashed (a worked row only dims, so the two never read alike), and its band · mode tag stands at
+   full strength. The dimming is on the cells, never on the row: an opacity on the row would dim the
+   tag with it. Scoped off an ignored row, which keeps its own 0.3 for every part — a kept row is
+   never lifted above an ignored one. */
+.decode-row.heard:not(.ignored) {
+  opacity: 1;
+  border-left-style: dashed;
+}
+.decode-row.heard:not(.ignored) > *:not(.decode-msg),
+.decode-row.heard:not(.ignored) .decode-msg > *:not(.decode-marker-heard):not(.call-row-menu-anchor) {
+  opacity: 0.55;
+}
+.decode-row.heard .decode-msg-text {
+  font-style: italic;
+}
+.decode-marker-heard {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  /* Its box stays inside the feed line: a kept row is no taller than any other. */
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: 1px solid var(--text-dim);
+  user-select: none;
 }
 .decode-tag {
   font-size: calc(10px * var(--text-scale));

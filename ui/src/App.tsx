@@ -125,14 +125,15 @@ import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRai
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
 import { stageAppWidgetData } from './features/widgets/appLent'
-import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
+import { ftSlicesFrom, heardYouCalls, stageFtHeardYou, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
 import { feedTxMeters } from './components/TxMeters'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
-import { OSN_JOIN, askForFigures } from './shell/osnRule'
+import { askForFigures, osnInvitePatch } from './shell/osnRule'
 import { noteOsnSettings } from './features/osnFigures'
+import { noteEraseDecodesAfterBandChange } from './decodeHistory'
 import { openingDetectorHas, osnNoticesWanted, watchOsnNotices } from './features/osnNotices'
 import { welcomeChanges } from './shell/welcomeChanges'
 import { StationList, type StationFilter } from './components/StationList'
@@ -164,6 +165,7 @@ import { OTA_TITLE, PotaSotaView, type OtaSpotClickArg } from './components/Pota
 import { MailView } from './components/MailView'
 import { StatsView } from './components/StatsView'
 import { DxpeditionsView } from './components/DxpeditionsView'
+import { hasSpotFeed } from './features/dxpedBoard'
 import { SatellitesView } from './components/SatellitesView'
 import { RadioProgView } from './components/RadioProgView'
 import { MemoriesView } from './components/MemoriesView'
@@ -316,6 +318,7 @@ import { radioModeOf } from './features/bestTimes'
 import { useRadioSwitchNotice } from './useRadioSwitchNotice'
 import { useFt8StepDownNotice } from './useFt8StepDownNotice'
 import { useWebviewProbe } from './useWebviewProbe'
+import { LiveMetersActive } from './components/LiveMeters'
 
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). It is the shell: it
 // renders no cockpit control of its own, so what moved is its OWN prose — the loading line,
@@ -1797,6 +1800,9 @@ function App() {
   // The band figures' boxes in this window follow the saved settings at once (features/osnFigures).
   const contestSessionNow = snap?.mode === 'fieldDay'
   useEffect(() => noteOsnSettings(settings, contestSessionNow), [settings, contestSessionNow])
+  // The decode panes in this window keep or wipe their rows on a band change by the saved setting (#684).
+  const eraseDecodesOnBand = settings?.eraseDecodesAfterBandChange
+  useEffect(() => noteEraseDecodesAfterBandChange(eraseDecodesOnBand), [eraseDecodesOnBand])
   // Their opening and closing notices pop up here, quietly; an opening notice is skipped for a band the opening
   // alert above already has, a closing one never is (features/osnNotices). The station's list is read only while the notices are wanted.
   const propRef = useRef(prop)
@@ -3271,11 +3277,11 @@ function App() {
     if (saved) setSettings(await getSettings())
   }, [])
 
-  // The Open Spotting Network step's yes (shell/osnRule.ts): both settings on, saved over the settings
-  // as the backend holds them (the patch seam), then read back. Only its Continue with the box ticked
-  // calls this; a failed save says so, and both stay off. Answers whether it was saved.
-  const joinOsn = useCallback(async () => {
-    const saved = await withErrorToast(() => patchSettings((now) => ({ osn: { ...now.osn, ...OSN_JOIN.osn } })), t('settings.save.failed'))
+  // The Open Spotting Network step's yes (shell/osnRule.ts): the ticked boxes' settings on, saved over the
+  // settings as the backend holds them (the patch seam), then read back. Only its Continue with a box
+  // ticked calls this; a failed save says so, and they stay off. Answers whether it was saved.
+  const joinOsn = useCallback(async (ticked: readonly string[]) => {
+    const saved = await withErrorToast(() => patchSettings((now) => ({ osn: { takePart: false, showScores: false, ...now.osn, ...osnInvitePatch(ticked) } })), t('settings.save.failed'))
     if (saved) reloadSettings()
     return !!saved
   }, [reloadSettings])
@@ -3838,6 +3844,8 @@ function App() {
   // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
   // them. The FT cockpit still reads its props; nothing reads these yet.
   stageFtSlices(ftSlicesFrom(snap, tier, { needByCall, needAlertsByCall, needScopes }, { markerWidthHz: ftMarkerWidthHz, theme }, settings?.fdActive ?? false, { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 }))
+  // The Guided board's ● mark: who heard this station on the dial's band (the propagation poll's own spots).
+  stageFtHeardYou(heardYouCalls(prop, snap.radio.band))
   const cockpitBoxes = boxSource
   // ONCE PER SCREEN, ACROSS THE COCKPIT AND THE RAIL BESIDE IT (the operator's "Once per screen"): one reading
   // of what the two show, made here, where both records live. The cockpit's own Spots and Needed panes come
@@ -4398,6 +4406,7 @@ function App() {
         <main className="layout single">
           <DxpeditionsView
             snap={prop}
+            spots={hasSpotFeed(settings, feedHealth) ? allSpots : undefined}
             onWorkSpot={handleWorkMapSpot}
             onShowOnMap={(call) => {
               // Hand off to Connect with the expedition selected on the map.
@@ -4739,6 +4748,7 @@ function App() {
           held: showWizard || showGuide || showWalk || view === 'settings',
           // As the station's own rule has it (`Settings::osn_switches`); a running session the shell sees itself (its mode).
           paused: settings == null ? null : settings.fdActive || settings.unassistedMode === true,
+          consented: settings == null ? null : settings.osn?.consented === true,
           figures: { due: settings == null ? null : askForFigures(settings.osn), used: settings?.osn?.figures === true, onUse: acceptOsnFigures },
         },
       }}
@@ -4936,6 +4946,9 @@ function App() {
             host is display:contents when shown (so the inner <main> flexes exactly
             as before) and display:none when hidden. */}
         <div className="operate-host" hidden={effectiveView !== 'operate'}>
+          {/* Each keep-alive host tells the meters under it whether they are on screen: a hidden
+              cockpit's meters take no live meter readings (LiveMeters `LiveMetersActive`). */}
+          <LiveMetersActive.Provider value={effectiveView === 'operate'}>
           <OperateCockpit
             onOpenLogbook={openLogbookFor}
             companionAddr={settings?.companionAddr}
@@ -4996,6 +5009,7 @@ function App() {
             // The FT screen stands in its board frame, here and in the pop-out (DetachedPanel).
             framed
           />
+          </LiveMetersActive.Provider>
         </div>
         {/* RTTY + SSTV keep-alive hosts (same pattern as .operate-host): the decoded
             RTTY stream and the always-armed SSTV VIS receiver keep accumulating in
@@ -5004,6 +5018,7 @@ function App() {
             feature toggle so a disabled section mounts nothing. */}
         {isViewEnabled('rtty') && (
           <div className="rtty-host" hidden={effectiveView !== 'rtty'}>
+            <LiveMetersActive.Provider value={effectiveView === 'rtty'}>
             <RttyCockpit
               esmSetting={esmSettingFor('rtty')}
               onOpenLogbook={openLogbookFor}
@@ -5023,10 +5038,12 @@ function App() {
               // The window's RTTY screen stands in its board frame (the hosted page and the tests keep the cockpit).
               framed
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {isViewEnabled('psk') && (
           <div className="psk-host" hidden={effectiveView !== 'psk'}>
+            <LiveMetersActive.Provider value={effectiveView === 'psk'}>
             <PskCockpit
               onOpenLogbook={openLogbookFor}
               onEntryCall={reportEntry.psk}
@@ -5045,6 +5062,7 @@ function App() {
               // The window's PSK screen stands in its board frame (the hosted page and the tests keep the cockpit).
               framed
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {/* JTTY keep-alive host — the .psk-host contract: the engine keeps decoding while the
@@ -5052,6 +5070,7 @@ function App() {
             rising edge. */}
         {isViewEnabled('jtty') && (
           <div className="jtty-host" hidden={effectiveView !== 'jtty'}>
+            <LiveMetersActive.Provider value={effectiveView === 'jtty'}>
             <JttyCockpit
               onOpenLogbook={openLogbookFor}
               snap={snap}
@@ -5065,10 +5084,12 @@ function App() {
               // The window's JTTY screen stands in its board frame (the hosted page and the tests keep the cockpit).
               framed
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {isViewEnabled('sstv') && (
           <div className="sstv-host" hidden={effectiveView !== 'sstv'}>
+            <LiveMetersActive.Provider value={effectiveView === 'sstv'}>
             <SstvView
               snap={snap}
               theme={theme}
@@ -5093,10 +5114,12 @@ function App() {
               // The window's SSTV screen stands in its board frame (the tests that mount the view keep it).
               framed
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {isViewEnabled('aprs') && (
           <div className="aprs-host" hidden={effectiveView !== 'aprs'}>
+            <LiveMetersActive.Provider value={effectiveView === 'aprs'}>
             <AprsCockpit
               theme={theme}
               myGrid={snap.mygrid}
@@ -5131,6 +5154,7 @@ function App() {
                 contestRunning: snap.fieldDay?.running === true,
               }}
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {/* JS8 keep-alive host — same contract as .rtty-host/.psk-host: the engine keeps
@@ -5140,6 +5164,7 @@ function App() {
             `onSetTxEnabled` is the header pill — the only TX latch in this view. */}
         {isViewEnabled('js8') && (
           <div className="js8-host" hidden={effectiveView !== 'js8'}>
+            <LiveMetersActive.Provider value={effectiveView === 'js8'}>
             <Js8Cockpit
               onOpenLogbook={openLogbookFor}
               onEntryCall={reportEntry.js8}
@@ -5164,6 +5189,7 @@ function App() {
               // The window's JS8 screen stands in its board frame (the hosted page and the tests keep the cockpit).
               framed
             />
+            </LiveMetersActive.Provider>
           </div>
         )}
         {/* JS8Call's sounds from whichever screen is showing (Js8SoundPlayer): beside the JS8 host,

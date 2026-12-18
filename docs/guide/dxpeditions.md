@@ -69,17 +69,26 @@ the window**, **◎ show on map** (open Conditions with that expedition selected
 *Coming up in Nexus 1.26, on made-up operations.*
 
 **Coming up** is a time line of the next eight weeks: one row and one bar per announced
-operation, the first row the next to start, and a line at now. A bar's colour is what the
-operation is for you, as the legend names it. An operation that starts after the last week
+operation, and a line at now. A bar's colour is what the operation is for you, as the legend
+names it; on this screen **Never worked** is red. An operation that starts after the last week
 shown keeps its row and says in how many days it starts.
 
 The filters above the track narrow the rows: **All**, **Only what I need**, **Starting within
-7 days**, and **On the air too**, which puts the operations already on the air back on the
-track. A filter that matches nothing says so.
+7 days**, and **On the air too**. **On the air too** is on at first, so the operations already
+on the air are on the track as well, with the week before today; turn it off and the track
+starts today, its first row the next operation to start. Nexus remembers your choice. A filter
+that matches nothing says so.
 
 A row's name is the button that selects it: click it and the detail panel shows that
 operation, with the planning controls — **Best days this week**, the band-by-hour chart, the
 chase star, the alarm and the link to the expedition's page.
+
+Under the band-by-hour chart, **Recent spots** lists the newest spots of the selected
+operation's call, up to five, with its portable forms (such as `/P`, `/MM` or a prefix before a
+slash): the band, frequency, mode, spotter and how long ago. The chart is a forecast; the
+spots show whether anyone is hearing the operation now. With none in the last 20 minutes it
+says so. It is left out while Nexus has no spot feed: **Connect to spot networks** off,
+Unassisted mode on, or no callsign set yet.
 
 **Best days this week** is a strip of seven chips, one per day from today, coloured by *your*
 modelled best shot that day. Dimmed chips are days the operation is not on the air. Hover a

@@ -314,7 +314,9 @@ Eight of those files carry a `MODIFIED FOR NEXUS` note: `lib/77bit/packjt77.f90`
 `lib/ft8/ft8_a7.f90` gain, unchanged and between markers, the parts of their WSJT-X 3.0.2 versions
 the decoder calls (the `*var` half of packjt77, and `getmsg`); `lib/ft8var/ft8apsetvar.f90` has its
 cache keys moved to module scope so each radio keeps its own; `lib/ft8var/subtractft8var.f90` keeps
-its filter buffer on the decoding thread's stack instead of in every thread's;
+its filter buffer on the decoding thread's stack instead of in every thread's, and (2026-12-17)
+subtracts each decode from the shared audio buffer under a lock, where upstream's threads
+subtract with none and lose decodes when two collide;
 `lib/ft8var/ft8_decodevar.f90` says which decodes were not error-checked; and `ft8_decodevar.f90`,
 `sync8var.f90`, `ft8bvar.f90`, `subtractft8var.f90` and `cwfilter.f90` gain JTDX's SWL mode.
 `ft8_decodevar.f90` and `ft8bvar.f90` also bound the period's decode list (`allmessages(200)`) and

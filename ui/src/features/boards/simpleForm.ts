@@ -7,6 +7,10 @@
 //     options or a stored record: a board cannot ask for the Simple form and cannot refuse it. A Simple board picked
 //     while the layout is Full is drawn under Full's strip and dock; a board of the operator's own in Simple is
 //     drawn under Simple's.
+//     ONE EXCEPTION, AND IT IS NOT HERE: FT's Guided factory board shows Tx1 to Tx6 behind one key at every width (the
+//     operator's ruling, 2026-12-16), which the FT cockpit passes to its dock by the board's id (components/FtDock
+//     `rowsBehindKey`). It changes where the six rows stand, never what they send; the strip's form and everything
+//     this module decides stay the layout's and the width's.
 //   · BELOW md SIMPLE DRAWS FULL'S FORMS, unchanged: 1280×720 is the smallest size Simple is designed for, and the
 //     fold and park machinery under it is not touched.
 //   · A FRAME THAT FOLDS ITS DOCK DRAWS FULL'S FORMS TOO (`useSimpleForm`). The fold is the frame's own, by size

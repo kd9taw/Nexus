@@ -1775,6 +1775,11 @@ export interface Station {
    *  number. Null for a plain CQ or a station working somebody. Shown beside "CQ" so a
    *  directed call is not mistaken for one you can answer. */
   cqDir?: string | null
+  /** The kind of the station's last decoded frame: a CQ, a call to someone (grid), a report, a rogered
+   *  report (R-12, or RRR: `roger`), a sign-off (RR73 or 73), or anything else (free text). Read-only; absent
+   *  from an engine that does not send it, and null where it is not known. The Guided board's words tell
+   *  "Calling K1ABC" from "In a contact with K1ABC" by it, and fall back to "Busy with K1ABC" without it. */
+  lastKind?: 'cq' | 'call' | 'report' | 'roger' | 'signoff' | 'other' | null
   /** Primary administrative subdivision as its ADIF `STATE` code — a US state from the
    * callsign (FCC index) or the heard grid, or a Canadian province from the regional
    * numeral. The same hint the needed board uses. Null elsewhere in the world, or when
@@ -3314,6 +3319,22 @@ export interface MeterReadout {
    * stands above the noise, and the indicator reads "nothing to tune to". A DISPLAY ONLY:
    * nothing consumes this to move a radio. */
   cwToneHz: number | null
+  /** The transmit meters, the same values as the snapshot's `RadioStatus` tx fields, published the
+   * moment the engine takes them, so a keyed needle waits on no snapshot. All blank while receiving.
+   * Absent from a station too old to send them (and from a test or probe that mocks the readout):
+   * the meters then read the snapshot, as they always did. A DISPLAY ONLY. */
+  tx?: TxMeterReadout
+}
+
+/** The transmit meters on the live meter bus (`MeterReadout.tx`); each field means what its namesake
+ * on `RadioStatus` means (`swr` = `txSwr`, `poW` = `txPoW`, …). null = no reading, never a zero. */
+export interface TxMeterReadout {
+  swr: number | null
+  alc: number | null
+  alcZone: number | null
+  poW: number | null
+  poDerived: boolean
+  compDb: number | null
 }
 
 /** The period a band or mode change caught while it was being decoded, which WSJT-X shows and so
@@ -6334,6 +6355,10 @@ export interface Settings {
   /** WSJT-X "CW ID after 73" — key MYCALL in CW after the final over (default off). */
   cwIdAfter73?: boolean
   clearDxAfterLog?: boolean
+  /** WSJT-X "Erase decodes after band change" (default off): on, a band change wipes Band Activity
+   *  and Rx Frequency; off, their rows stay, marked with the band they were heard on and never worked
+   *  from. A mode change never wipes them. The engine's own answer context is cleared either way. */
+  eraseDecodesAfterBandChange?: boolean
   doubleClickSetsTx?: boolean
   /** Tune carrier auto-release (seconds). */
   tuneTimeoutSecs?: number

@@ -26,10 +26,12 @@ export function knobsOf(preset: JtdxPreset, custom: JtdxKnobs | undefined): Jtdx
   return preset === 'custom' ? (custom ?? PRESET_KNOBS.easy) : PRESET_KNOBS[preset]
 }
 
-/** WSJT-X's automatic thread count for `cores` logical cores (`decoder.f90`, ft8var_threads): Keen's. */
+/** The engine's automatic thread count for `cores` logical cores (`adaptive::auto_threads`): Keen's.
+ *  WSJT-X's table (`decoder.f90`, ft8var_threads) from 5 up; on 4 or fewer two fewer, never under one,
+ *  so the window keeps a core. Both sides read `crates/tempo-app/tests/fixtures/auto_threads.json`. */
 export function autoThreads(cores: number): number {
-  if (cores <= 1) return 1
-  if (cores < 5) return cores - 1
+  if (cores <= 3) return 1
+  if (cores === 4) return 2
   if (cores < 9) return cores - 2
   if (cores < 16) return cores - 3
   return JTDX_MAX_THREADS
