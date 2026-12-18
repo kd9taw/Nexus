@@ -83,6 +83,10 @@ pub struct Work {
     pub snr: i32,
     pub freq_hz: f32,
     pub tier: Tier,
+    /// The row's worked-before flags, so the pop-up can say so as Band Activity's B4 mark does:
+    /// `worked` in the log at all, `worked_band` on this band (`DecodeRow`'s two B4 scopes).
+    pub worked: bool,
+    pub worked_band: bool,
 }
 
 impl Work {
@@ -92,6 +96,8 @@ impl Work {
             snr: d.snr,
             freq_hz: d.freq_hz,
             tier: d.tier,
+            worked: d.worked,
+            worked_band: d.worked_band,
         })
     }
 }
