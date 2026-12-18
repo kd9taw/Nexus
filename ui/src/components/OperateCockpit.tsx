@@ -50,7 +50,7 @@ import { PaneSeam } from './PaneSeam'
 import { TX_SPLIT_MAX, TX_SPLIT_MIN, WATERFALL_SPLIT_MIN } from '../features/paneSeam'
 import { buildHighlightMap, OperateDecodes } from './OperateDecodes'
 import { DecodeHistory, type DecodeSort } from '../decodeHistory'
-import { OperateQsoStrip } from './OperateQsoStrip'
+import { FtTuckedControls, OperateQsoStrip } from './OperateQsoStrip'
 import { TxMetersCell, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
 import { SpotDialog } from './SpotDialog'
 import { DEFAULT_ROSTER_SORT, OperateRoster, type RosterSort } from './OperateRoster'
@@ -67,6 +67,7 @@ import { CockpitBox, boxLabels, foldedRailBoxes, pickForBox, useBoxSelection, ty
 import { paneRoleStyle } from './panes/CockpitPaneFrame'
 import {
   BOX_IDS,
+  GUIDED_PANEL_IDS,
   OPERATE_ARRANGE,
   OPERATE_PANELS,
   WATERFALL_DETACHED_KEY,
@@ -114,7 +115,7 @@ import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, typ
 import { restoreTarget } from '../features/boards/boardLibrary'
 import { isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import type { BoardLock } from './BoardControl'
-import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftHeadWithout, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { FT_GUIDED_BOARD, FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftHeadWithout, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { useBoardEdit } from '../features/boards/boardEditMode'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
@@ -348,6 +349,10 @@ const panelLabels = (): Record<Exclude<OperatePanelId, BoxId>, string> => ({
   recall: t('operate.panel.recall'),
   stats: t('callStats.pane.title'),
   recent: t('recentQsos.pane.title'),
+  guidedContact: t('guided.panel.contact'),
+  guidedCallers: t('guided.panel.callers'),
+  guidedWorkable: t('guided.panel.workable'),
+  guidedWatching: t('guided.panel.watching'),
 })
 
 /** What each layout can render — the menu lists only these, so a panel the current layout has no
@@ -683,6 +688,9 @@ export function OperateCockpit({
   // Spot-to-cluster popup: open state + the call to pre-fill (from the toolbar button or a roster row).
   const [spotOpen, setSpotOpen] = useState(false)
   const [spotSeedCall, setSpotSeedCall] = useState('')
+  // The Guided board's free text box, behind the dock's Tx messages key (OperateQsoStrip `FtTuckedControls`): held
+  // here, so closing the key keeps what was typed, as the strip's own box keeps it.
+  const [guidedFree, setGuidedFree] = useState('')
   const openSpot = (call: string) => {
     setSpotSeedCall(call)
     setSpotOpen(true)
@@ -801,7 +809,9 @@ export function OperateCockpit({
   // THE SIMPLE BOARD (features/widgets/ft/ftBoards `FT_SIMPLE_BOARD`) IS A FACTORY BOARD DRAWN AS IT IS: this window's
   // panel record takes nothing off it and puts nothing on it, so its ⊞ Panels ticks read the board, as an own
   // board's do. It is never changed: the first tick makes the operator's own board from it, as on Roster or Classic.
-  const fixedBoard = framed && boardInUse && isSimpleBoardId('ft', boardInUse.id) ? boardInUse : null
+  // THE GUIDED BOARD (`FT_GUIDED_BOARD`) is drawn as it is too, for the same reason.
+  const guidedOn = framed === true && boardInUse?.id === FT_GUIDED_BOARD.id
+  const fixedBoard = framed && boardInUse && (isSimpleBoardId('ft', boardInUse.id) || guidedOn) ? boardInUse : null
   /** The board whose own widgets are what is on screen: the operator's own, or the Simple board. */
   const asStored = ownBoard ?? fixedBoard
   const boardHolds = (id: OperatePanelId) => asStored != null && FT_TOGGLED.includes(id)
@@ -848,9 +858,14 @@ export function OperateCockpit({
   // hidden; the frame draws a box's body only while FT is on screen (`renderKeptBox`).
   const keptBoxes = boxes ? boxEntries(OPERATE_PANELS, panels.layout, stateOf, boxes.rail?.shows) : {}
   const labels = { ...panelLabels(), ...boxLabels(entries) }
+  // Guided's four are in the ⊞ Panels list where the board on screen is Guided or was made from it, or holds one.
+  const guidedShown = guidedOn || (ownBoard != null && (ownBoard.base === FT_GUIDED_BOARD.id || GUIDED_PANEL_IDS.some((id) => boardHas(ownBoard, id))))
   const panelSpec: PanelHostSpec<OperatePanelId> = {
     // The frame's menu also lists Needed on this band, after the decode windows; the cockpit draws it nowhere.
-    menu: framed ? LAYOUT_PANELS[layoutMode].flatMap((id) => (id === 'rxfreq' ? [id, 'neededBand' as const] : [id])) : LAYOUT_PANELS[layoutMode],
+    // On the Guided board, or a board of the operator's own made from it, the list also offers Guided's four, first.
+    menu: framed
+      ? [...(guidedShown ? GUIDED_PANEL_IDS : []), ...LAYOUT_PANELS[layoutMode].flatMap((id) => (id === 'rxfreq' ? [id, 'neededBand' as const] : [id]))]
+      : LAYOUT_PANELS[layoutMode],
     side: sidePanels,
     main: layoutMode === 'roster' ? 'callRoster' : 'bandActivity',
     labels,
@@ -1712,8 +1727,19 @@ export function OperateCockpit({
         stacked={false}
       />
     ) : null
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox }
+  // The radio's ATU: the strip's ATU button, and ⋯ Radio's on the Guided board (the same handlers).
+  const onAtuTune = () =>
+    // A control that keys the transmitter must never fail silently: the backend
+    // returns every refusal (TX off, busy, lockout) WITH ITS REASON — show it.
+    void atuTune()
+      .then((s) => onSnap?.(s))
+      .catch((e) => pushToast(String(e), 'error'))
+  const onAtuBypass = () =>
+    void atuBypass()
+      .then((s) => onSnap?.(s))
+      .catch((e) => pushToast(String(e), 'error'))
+  const frameLive = useRef({ onAtuTune, onAtuBypass, onCall, onResend, clearDxAndContact, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox })
+  frameLive.current = { onAtuTune, onAtuBypass, onCall, onResend, clearDxAndContact, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox }
   const hasLogbook = onOpenLogbook != null
   const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
@@ -1742,16 +1768,23 @@ export function OperateCockpit({
       // The waterfall's window: the cockpit's record and listeners above, as the cockpit's own waterfall has them.
       // On an own board the waterfall's presence is the board's; the record still says whether it is out in a window.
       waterfall: { state: ownsBoard && wfState !== 'popped' ? 'docked' : wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
+      // The Guided card's Send again and End contact: the strip's Resend and the dock's Clear (F4), unchanged.
+      onResend: () => frameLive.current.onResend(),
+      onClearContact: () => frameLive.current.clearDxAndContact(),
       // Hound: the cockpit's one state and its one handler, so the strip's HOUND badge follows a toggle made anywhere.
       specialOp,
       onSpecialOp: (op) => frameLive.current.handleSpecialOp(op),
+      // The Guided board: one band picker, and ATU in ⋯ Radio with the strip's handlers (RadioLine).
+      guided: guidedOn,
+      onAtuTune: () => frameLive.current.onAtuTune(),
+      onAtuBypass: () => frameLive.current.onAtuBypass(),
     }),
-    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp, ownsBoard],
+    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp, ownsBoard, guidedOn],
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
   const [headFill] = useFtHeadFill()
-  const boardName = fixedBoard ? t('layout.simple') : layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
+  const boardName = guidedOn ? t('operate.header.layout.guided.label') : fixedBoard ? t('layout.simple') : layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
   // THE FEEDS' COLOURS (features/signalOrder): in the frame they mark each row with the meaning that colours it,
   // in the highlight list's order, calm or Classic as the list says; the old cockpit's feeds keep their look.
   const signalOrder = useHighlightOrder()
@@ -1846,7 +1879,7 @@ export function OperateCockpit({
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
   // and whether the dock draws the meters instead (the frame below lg).
-  const renderStrip = (extra: Pick<ComponentProps<typeof OperateQsoStrip>, 'onLog' | 'telemetry' | 'power' | 'metersInDock' | 'nextSlotSec'>) => (
+  const renderStrip = (extra: Pick<ComponentProps<typeof OperateQsoStrip>, 'onLog' | 'telemetry' | 'power' | 'metersInDock' | 'nextSlotSec' | 'guided'>) => (
     <OperateQsoStrip
       // The note cell (one line, the highest first): the transmitter alarms, and what the header said
       // before (SuperFox on the air, the contest's no-credit chip, the contest chip).
@@ -1867,18 +1900,8 @@ export function OperateCockpit({
       beacon={isBeacon(tier)}
       onSetTxEnabled={onSetTxEnabled}
       onSetTune={onSetTune}
-      onAtuTune={() =>
-        // A control that keys the transmitter must never fail silently: the backend
-        // returns every refusal (TX off, busy, lockout) WITH ITS REASON — show it.
-        void atuTune()
-          .then((s) => onSnap?.(s))
-          .catch((e) => pushToast(String(e), 'error'))
-      }
-      onAtuBypass={() =>
-        void atuBypass()
-          .then((s) => onSnap?.(s))
-          .catch((e) => pushToast(String(e), 'error'))
-      }
+      onAtuTune={onAtuTune}
+      onAtuBypass={onAtuBypass}
       onHaltTx={onHaltTx}
       onSetHoldTxFreq={onSetHoldTxFreq}
       onSetMode={onSetModeFromStrip}
@@ -1940,6 +1963,8 @@ export function OperateCockpit({
     const ftMeters = shown('txmeters') ? (
       <TxMetersCell
         radio={snap.radio}
+        // The Guided board shows the meters only while on the air (the operator's pick).
+        onAirOnly={guidedOn}
         pane={{ shown: shown('txMetersPane'), onToggle: () => layoutSetPanelState('txMetersPane', shown('txMetersPane') ? 'removed' : 'docked') }}
       />
     ) : undefined
@@ -1962,7 +1987,7 @@ export function OperateCockpit({
               render={(metersInDock) => (
                 <SlotCountdown anchor={slotBase} active={active}>
                   {(nextSlotSec) =>
-                    renderStrip({ telemetry: ftMeters, power: <FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />, metersInDock, nextSlotSec })
+                    renderStrip({ telemetry: ftMeters, power: <FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />, metersInDock, nextSlotSec, guided: guidedOn })
                   }
                 </SlotCountdown>
               )}
@@ -1971,6 +1996,25 @@ export function OperateCockpit({
           dock={
             <FtDock
               tx={txMachine}
+              // The Guided board shows Tx1 to Tx6 behind one key at every width (FtDock `rowsBehindKey`).
+              rowsBehindKey={guidedOn}
+              // …with the strip's Hold Tx, S&P and free text (the operator's pick): the strip's elements and handlers.
+              tucked={
+                guidedOn ? (
+                  <FtTuckedControls
+                    qso={snap.qso}
+                    contestRunning={snap.fieldDay?.running}
+                    radio={snap.radio}
+                    rxOnly={isRxOnly(tier)}
+                    beacon={isBeacon(tier)}
+                    onSetMode={onSetModeFromStrip}
+                    onSetHoldTxFreq={onSetHoldTxFreq}
+                    onFreetext={onFreetext}
+                    free={guidedFree}
+                    onFree={setGuidedFree}
+                  />
+                ) : undefined
+              }
               qso={snap.qso}
               qsoMacros={qsoMacros}
               meters={ftMeters}

@@ -1,5 +1,5 @@
 // FT'S FACTORY BOARDS AND HOW FT DRAWS A WIDGET — the boards the FT screen ships with (Roster, the stock
-// one, Classic, and the Simple layout's), and the one way a widget is drawn in FT's board frame, shared by the cockpit and the
+// one, Classic, the Simple layout's and Guided), and the one way a widget is drawn in FT's board frame, shared by the cockpit and the
 // probe pages so neither draws a pane differently.
 //
 // WHAT IT GUARANTEES
@@ -111,6 +111,32 @@ export const FT_SIMPLE_BOARD: Board = {
   settings: { radioLine: { form: 'compact' }, waterfall: { form: 'compact' }, bandActivity: { form: 'compact' }, rxfreq: { form: 'compact' } },
 }
 
+/** THE GUIDED BOARD (features/widgets/ft/guided): FT shown as stations, not messages, for an operator who wants to be
+ *  shown who to call. Under the Simple board's short head: the contact card over Workable, Calling you over Watching,
+ *  and from lg the callsign card over Band Activity (compact) as a third column, so the raw decodes are in view for
+ *  anyone who wants them. At xs one column, Workable and Watching as tabs. The card and Calling you are fixed heights of
+ *  their own (cockpit-panes.css), so nothing under them moves when a contact starts. Drawn AS IT IS, like the Simple
+ *  board: this window's panel record takes nothing off it, and a first ⊞ Panels tick makes a board of the operator's
+ *  own from it. It shows the six Tx rows behind one key at the foot (components/FtDock `rowsBehindKey`), the one
+ *  thing about the dock a board decides (features/boards/simpleForm says why). Listed in both layouts. */
+export const FT_GUIDED_BOARD: Board = {
+  v: 1,
+  id: 'factory:ft-guided',
+  name: '',
+  frame: 'ft',
+  head: FT_HEAD,
+  headFill: FT_SIMPLE_HEAD_FILL,
+  layouts: {
+    xs: { cols: 1, cells: [cell(0, 0, [item('guidedContact')]), cell(0, 1, [item('guidedCallers')]), cell(0, 2, [item('guidedWorkable'), item('guidedWatching')], true)] },
+    sm: layout([cell(0, 0, [item('guidedContact'), item('guidedWorkable')]), cell(1, 0, [item('guidedCallers'), item('guidedWatching')])], [1.55, 1]),
+    lg: layout(
+      [cell(0, 0, [item('guidedContact'), item('guidedWorkable')]), cell(1, 0, [item('guidedCallers'), item('guidedWatching')]), cell(2, 0, [item('recall'), item('bandActivity')])],
+      [1.5, 1, 0.95],
+    ),
+  },
+  settings: { radioLine: { form: 'compact' }, waterfall: { form: 'compact' }, bandActivity: { form: 'compact' } },
+}
+
 /** The FT screen's two layouts, by the name the operator picks them by. */
 export type FtLayoutMode = 'roster' | 'classic'
 
@@ -122,7 +148,7 @@ export function ftFactoryBoard(mode: FtLayoutMode): Board {
 }
 
 /** The widgets FT's ⊞ Panels list shows and hides (its ticks and each pane's ✕), by the ids the board names. */
-export const FT_TOGGLED: readonly string[] = ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations', 'recall', 'stats', 'recent', 'txMetersPane']
+export const FT_TOGGLED: readonly string[] = ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations', 'recall', 'stats', 'recent', 'txMetersPane', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching']
 /** The widgets that follow the factory board where the operator has made no choice (Needed on this band, which no
  *  factory board holds: it once stood at some width classes, and a record that never named it must not bring it
  *  back). Ticked on, they stand at every width, as an extra where the board lacks them; unticked, nowhere. So

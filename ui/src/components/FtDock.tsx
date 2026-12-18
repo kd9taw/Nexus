@@ -31,7 +31,15 @@
 //     controls are the strip's ⋯ in both. The keys of the FT screen (Ctrl+1 to 6, Alt+1 to 6, Alt+G, Alt+Q) call the
 //     Tx machine directly (components/ftKeys), so they fire the same with the sheet open or closed. FULL'S FORMS AND
 //     `dockForm` ARE NOT TOUCHED: in the Full layout the dock draws the same elements in the same order.
-import type { ReactNode } from 'react'
+//   · THE GUIDED BOARD SHOWS THE SIX ROWS BEHIND ONE KEY AT EVERY WIDTH (`rowsBehindKey`, the operator's ruling): the
+//     `simple` form's key and sheet in either layout, the meters where that layout's own form has them; and where the
+//     frame folds the dock (below md, or a short window), the same key opens the keys and the rows in place, in the
+//     folded flow (a folded dock is no box a sheet could stand on). The same elements, the same handlers: nothing is
+//     lost, each row is one press away. The one exception to "never a board" in features/boards/simpleForm.
+//     Behind the same key, before the keys, the strip's Hold Tx, S&P and free text with Send (`tucked`, the operator's
+//     pick, 2026-12-16): the strip's own elements and handlers (OperateQsoStrip `FtTuckedControls`), drawn there on
+//     this board only.
+import { useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import { openQrzPage } from '../api'
 import type { QsoStatus } from '../types'
@@ -107,14 +115,21 @@ interface Props {
   onOpenLogForm?: () => void
   /** The callbook and worked-before line for the DX call (one line, ellipsis). */
   lookup?: ReactNode
+  /** The Guided board: the six rows behind one key at every width (see the header). */
+  rowsBehindKey?: boolean
+  /** The Guided board: Hold Tx, S&P and the free text box with Send (components/OperateQsoStrip `FtTuckedControls`),
+   *  drawn behind the same key, before the keys and the rows. Drawn only with `rowsBehindKey`. */
+  tucked?: ReactNode
 }
 
-export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false, onLog, logWaiting = 0, onOpenLogForm, lookup }: Props) {
+export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false, onLog, logWaiting = 0, onOpenLogForm, lookup, rowsBehindKey = false, tucked }: Props) {
   const { tier, fold } = useFrameInfo()
   // THE SIMPLE LAYOUT'S FORM (see the header): by the layout and the frame's width class alone.
   const simple = useSimpleForm()
   const simpleRows = useSimpleRows()
-  const form: DockForm | SimpleDockForm = simple ? (simpleRows ? 'simpleRows' : 'simple') : dockForm(tier)
+  const form: DockForm | SimpleDockForm = rowsBehindKey && !fold ? 'simple' : simple ? (simpleRows ? 'simpleRows' : 'simple') : dockForm(tier)
+  // Guided, folded: the key opens the keys and the rows in place (see the header).
+  const [rowsOpen, setRowsOpen] = useState(false)
   const sheets = useFrameSheets()
   const sheetId = useSheetDomId()
   useSheetOwner('tx')
@@ -307,7 +322,7 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
         <>
           {/* Tx ▴ opens the six rows' sheet and fires nothing else; the readout beside it is words, never a button. */}
           <SheetButton sheet="tx" controls={sheetId} className="ftdock-txbtn" title={t('simple.dock.tx.title')}>
-            {t('simple.dock.tx.label')}
+            {rowsBehindKey ? t('guided.dock.tx.label') : t('simple.dock.tx.label')}
           </SheetButton>
           <span className="ftdock-next" title={t('operate.tx.next.title')}>
             <span className="ftdock-next-label">{t('simple.dock.next')}</span>
@@ -317,10 +332,22 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
           {logEl}
           {sheetOpen && (
             <AnchoredSheet sheet="tx" id={sheetId} edge="bottom" label={t('simple.dock.tx.aria')} className="ftdock-sheet">
+              {rowsBehindKey && tucked}
               {keysEl}
               {rowsEl}
             </AnchoredSheet>
           )}
+        </>
+      ) : rowsBehindKey ? (
+        <>
+          <button type="button" className="ftdock-txbtn" aria-expanded={rowsOpen} onClick={() => setRowsOpen((o) => !o)} title={t('simple.dock.tx.title')}>
+            {t('guided.dock.tx.label')}
+          </button>
+          {rowsOpen && tucked}
+          {rowsOpen && keysEl}
+          {rowsOpen && rowsEl}
+          {metersEl}
+          {logEl}
         </>
       ) : (
         <>
