@@ -271,20 +271,24 @@ fn every_alert_works_the_decode_it_is_about() {
                 message: "CQ K1ABC FN42".into(),
                 snr: -7,
                 freq_hz: 1234.0,
-                tier: Tier::Ft8
+                tier: Tier::Ft8,
+                worked: false,
+                worked_band: false,
             }),
             Some(Work {
                 message: "CQ JA1XYZ PM95".into(),
                 snr: -10,
                 freq_hz: 1500.0,
-                tier: Tier::Ft4
+                tier: Tier::Ft4,
+                worked: false,
+                worked_band: false,
             }),
             None,
         ]
     );
     assert_eq!(
         serde_json::to_value(&alerts[0]).unwrap()["work"],
-        json!({"message": "CQ K1ABC FN42", "snr": -7, "freqHz": 1234.0, "tier": "FT8"})
+        json!({"message": "CQ K1ABC FN42", "snr": -7, "freqHz": 1234.0, "tier": "FT8", "worked": false, "workedBand": false})
     );
 }
 
@@ -326,4 +330,46 @@ fn the_geographic_scope_resolves_to_entity_names_and_never_fails_closed() {
         None,
         "a continent nothing is on"
     );
+}
+
+/// ★ A CQ's pop-up can say whether the station was worked before, the way Band Activity's B4 mark
+/// does: the alert's decode carries the row's two worked flags, worked on this band and worked on
+/// another band. CONTROL: a station never worked carries neither.
+#[test]
+fn an_alert_carries_whether_its_station_was_worked_before() {
+    let switches = Switches {
+        alert_cq: true,
+        ..Switches::default()
+    };
+    let qso = QsoContext::default();
+    let scene = Scene {
+        switches: &switches,
+        qso: &qso,
+        watch: &[],
+        dial_mhz: None,
+        geo_scope: None,
+        now_ms: 0,
+    };
+    let mut here = row("K1ABC", "CQ K1ABC FN42");
+    here.worked = true;
+    here.worked_band = true;
+    let mut elsewhere = row("JA1XYZ", "CQ JA1XYZ PM95");
+    elsewhere.worked = true;
+    let never = row("G4ABC", "CQ G4ABC IO91");
+    let alerts = NeededAlerts::new().decide(&[here, elsewhere, never], &scene);
+    let flags: Vec<_> = alerts
+        .iter()
+        .map(|a| a.work.as_ref().map(|w| (w.worked, w.worked_band)))
+        .collect();
+    assert_eq!(
+        flags,
+        vec![
+            Some((true, true)),
+            Some((true, false)),
+            Some((false, false))
+        ]
+    );
+    let shown = serde_json::to_value(&alerts[0]).unwrap();
+    assert_eq!(shown["work"]["worked"], json!(true));
+    assert_eq!(shown["work"]["workedBand"], json!(true));
 }
