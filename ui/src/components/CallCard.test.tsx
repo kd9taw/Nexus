@@ -295,7 +295,8 @@ describe('opening and closing', () => {
     expect(card()).not.toBeNull()
     await waitFor(() => expect(sent).toContain('get_call_stats'))
     expect(sent).not.toContain('qrz_lookup')
-    expect(sent.every((c) => ['ask_log', 'get_call_stats', 'rotator_bearing_to_call'].includes(c)), sent.join()).toBe(true)
+    // `osn_scores` reads the Open Spotting Network scores the station already holds; it asks no server.
+    expect(sent.every((c) => ['ask_log', 'get_call_stats', 'rotator_bearing_to_call', 'osn_scores'].includes(c)), sent.join()).toBe(true)
   })
 
   it("the header's Look up asks the callbook once, and its QRZ button opens the call's page", async () => {

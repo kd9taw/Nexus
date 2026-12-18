@@ -1731,6 +1731,13 @@ main:has(.operate-roster > .osn-credit:not([hidden] *)) .operate-decodes > .osn-
 main:has(.operate-decodes:not(.compact) > .osn-credit:not([hidden] *)) .operate-decodes.compact > .osn-credit {
   display: none;
 }
+/* A SPOTS BOARD GIVES WAY TO THE OTHERS. As a pane it stands beside the Needed board (Phone, CW and the keyboard
+   cockpits), and as a board's section it can stand beside FT's panes or a Needed section; the credit is the same
+   line wherever it is drawn, so while any of those draws it the Spots board's copy goes. The Spots screen, its
+   window and a Spots board alone keep theirs. */
+main:has(:is(.operate-roster, .operate-decodes, .np-board:not(.sp-board), .needed-section) > .osn-credit:not([hidden] *)) .sp-board > .osn-credit {
+  display: none;
+}
 /* What taking part sends (shell/OsnStep.tsx OsnConsentPoints), on the welcome's step and in Settings ▸
    Open Spotting Network: a heading and its plain points, always open, the whole width of its section. */
 .osn-consent {

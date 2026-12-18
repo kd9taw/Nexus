@@ -14,7 +14,7 @@ import { DxpedOnAir } from './dxped/DxpedOnAir'
 import { DxpedTimeline } from './dxped/DxpedTimeline'
 import { DxpedDetail, type DxpedPick } from './dxped/DxpedDetail'
 import { onAirRows, type WorkTarget } from '../features/dxpedBoard'
-import { modeClassOf } from '../features/needs'
+import { dxpedWorkMode } from './connect/paneFormat'
 import { getDxpedWindows, openDxpedPage } from '../api'
 import { withErrorToast } from '../toast'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
@@ -38,17 +38,6 @@ interface Props {
    *  (the hosted observation page, or a station whose feed is off: `hasSpotFeed`), and the detail then
    *  leaves that part out. */
   spots?: readonly SpotRow[]
-}
-
-/** Announced modes → the work-routing mode (mirrors MapView/ConnectView's rule). */
-function dxpedWorkMode(modes?: string[]): string | null {
-  if (!modes || modes.length === 0) return null
-  const classes = new Set(modes.map((m) => modeClassOf(m)))
-  if (classes.size === 1) {
-    if (classes.has('CW')) return 'CW'
-    if (classes.has('Phone')) return 'SSB'
-  }
-  return null
 }
 
 function provenance(source: PropagationSnapshot['source'], asOf: number): { label: string; cls: string } {

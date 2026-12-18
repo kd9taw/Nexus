@@ -60,6 +60,9 @@ const answers: Record<string, () => unknown> = {
     dxcc: null, wasFamily: false, was: null, waz: null, countryQsl: null, callQsl: {},
   }),
   rotator_bearing_to_call: () => ({ pointed: { bearing: 227.4, to: 'grid', grid: 'IN52TK', country: null }, km: 1530.6 }),
+  // An Open Spotting Network score for the call on the band and mode the page's radio is on, so the card is drawn
+  // with its score chip and the network's credit line under it, as tall as it gets with one.
+  osn_scores: () => ({ scores: [{ call: 'EC1DD', band: '20m', mode: 'FT8', p: 0.62, leftS: 3600 }], attribution: 'Data from PSK Reporter by Philip Gladstone.' }),
   ...(which === 'phone' ? { qrz_lookup: () => BOOK } : {}),
   // A full Best times answer: five windows, the week's lines and every footnote, so the card is as tall
   // as it gets.
