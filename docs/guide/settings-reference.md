@@ -1284,8 +1284,9 @@ All Decoder settings drive the *native* decoder. On a WSJT-X UDP source
 - **Alternate Erase button behavior** — WSJT-X 3.0.2's switch, under its own
   name. On by default, as 3.0.2 ships, and for a station set up before it came:
   `Alt+E` erases Band Activity, and a right-click on either window's **Erase**
-  erases Rx Frequency. Off, the classic way: `Alt+E` erases Rx Frequency, and a
-  right-click on **Erase** does nothing. Either way a second press within half a
+  erases Rx Frequency. Off, the classic way: `Alt+E` erases Rx Frequency (in
+  WSPR and FST4W both windows, as in WSJT-X), and a right-click on **Erase**
+  does nothing. Either way a second press within half a
   second erases both windows (a third quick one both again), and each window's
   own **Erase** starts with that window. Your logging programs are told (a UDP
   Clear) only when Band Activity is erased, as WSJT-X does.

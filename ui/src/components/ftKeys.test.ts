@@ -2,6 +2,7 @@
 // macOS rule, and Erase's once-or-twice timing. The keys' effect on the screen is OperateCockpit.keys.test.tsx.
 import { describe, expect, it } from 'vitest'
 import { ERASE_TWICE_MS, eraseWindows, ftKeyAction, type EraseGesture, type FtKey } from './ftKeys'
+import type { Tier } from '../types'
 
 const key = (code: string, mods: Partial<Omit<FtKey, 'code'>> = {}): FtKey => ({ code, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...mods })
 const ALT = { altKey: true }
@@ -76,10 +77,10 @@ describe('the bindings', () => {
 // WSJT-X 3.0.2's Erase (widgets/mainwindow.cpp:7612-7631 on_EraseButton_clicked, 10175-10178 its right-click):
 // Alt+E is that button's mnemonic, so the key is its click. Each Nexus window's own Erase starts with its window.
 describe('Erase: WSJT-X 3.0.2, in each mode', () => {
-  const run = (alternate: boolean, steps: [EraseGesture, number][]) => {
+  const run = (alternate: boolean, steps: [EraseGesture, number][], tier: Tier = 'FT8') => {
     let last: number | null = null
     return steps.map(([g, now]) => {
-      const r = eraseWindows(g, alternate, now, last)
+      const r = eraseWindows(g, alternate, now, last, tier)
       last = r.last
       return r.windows
     })
@@ -93,6 +94,14 @@ describe('Erase: WSJT-X 3.0.2, in each mode', () => {
   })
   it('classic: a first press is Rx Frequency, a second within 500 ms both, a third quick one both again', () => {
     expect(run(false, [[key, 1000], [key, 1400], [key, 1800]])).toEqual([['rx'], ['rx', 'band'], ['rx', 'band']])
+  })
+  it('classic, in WSPR and FST4W: every press is both windows (mainwindow.cpp:7621-7622); alternate there is as anywhere', () => {
+    for (const tier of ['WSPR', 'FST4W'] as const) {
+      expect(run(false, [[key, 1000], [key, 5000]], tier)).toEqual([['rx', 'band'], ['rx', 'band']])
+      expect(run(true, [[key, 1000], [key, 5000]], tier)).toEqual([['band'], ['band']])
+    }
+    for (const tier of ['FT8', 'FT4', 'FST4', 'Q65', 'MSK144', 'JT65'] as const)
+      expect(run(false, [[key, 1000], [key, 5000]], tier)).toEqual([['rx'], ['rx']])
   })
   it('classic: a right-click erases nothing', () => {
     expect(run(false, [[{ by: 'right' }, 1000]])).toEqual([[]])

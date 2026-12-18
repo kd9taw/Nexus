@@ -595,6 +595,20 @@ describe('an erase sticks for received decodes', () => {
     expect(msgs(h)).toEqual([call.message])
   })
 
+  it('an erased row stays gone when a second poll lands before the refill answer does', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8')
+    h.ingest([cq], 100)
+    h.erase()
+    h.ingest([cq], 100)
+    h.ingest([], 104)
+    const ask = h.takeRefill()!
+    // The pane's next 4 Hz poll, while the refill is still in flight.
+    h.ingest([], 104)
+    h.applyRefill(ask, { coveredFrom: 0, rows: [{ slot: 100, row: cq }, { slot: 102, row: call }] }, () => 0)
+    expect(msgs(h)).toEqual([call.message])
+  })
+
   it('a band change is a fresh pane: nothing it is offered is held back', () => {
     const h = new DecodeHistory()
     h.setScope('20m', 'FT8')

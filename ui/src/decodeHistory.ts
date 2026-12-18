@@ -278,7 +278,8 @@ export class DecodeHistory {
    * only what the decoder prints after it appears, so here a row erased stays gone, and a row first
    * offered after the Erase (a later decoding pass of the same period, the next period) shows. By id,
    * not by slot, for exactly that later pass. Kept until the station can no longer offer it: dropped
-   * once the pane has ingested past its slot (see {@link ingest}), and by a band change or a reset.
+   * once the pane has ingested past its slot and no refill still owed or in flight reaches back to it
+   * (see {@link ingest}), and by a band change or a reset.
    */
   private erasedRows = new Map<string, number>()
   /** The same for a period a band or mode change caught ({@link ingestLate}): kept until the next one. */
@@ -304,6 +305,14 @@ export class DecodeHistory {
    */
   private lastSlot: number | null = null
   private ask: { from: number; to: number } | null = null
+  /**
+   * The first slot of each refill taken ({@link takeRefill}) and not yet answered ({@link applyRefill}).
+   * The pane keeps polling while one is in flight, and an erased row of a slot the answer will cover
+   * must stay held back until it arrives, or the answer paints it back (#689). A read that fails never
+   * answers, so its entry stays until the next wipe; that only keeps erased ids, which are slot-scoped
+   * and so never match a later row.
+   */
+  private inFlight: number[] = []
   /** Bumped by every wipe: a refill asked before one is answered into a pane it no longer fits. */
   private epoch = 0
   private gapList: HistoryGap[] = []
@@ -417,8 +426,12 @@ export class DecodeHistory {
       }
     }
     // An erased row of a slot before the last one ingested can no longer be offered: the live list
-    // is one period, and a refill starts from the last slot ingested.
-    if (this.lastSlot != null) for (const [id, s] of this.erasedRows) if (s < this.lastSlot) this.erasedRows.delete(id)
+    // is one period, and a refill starts from the last slot ingested. Unless a refill owed or still in
+    // flight reaches back to it: its answer offers it again.
+    if (this.lastSlot != null) {
+      const floor = Math.min(this.lastSlot, this.ask?.from ?? Infinity, ...this.inFlight)
+      for (const [id, s] of this.erasedRows) if (s < floor) this.erasedRows.delete(id)
+    }
     if (this.lastSlot == null || slot > this.lastSlot) this.lastSlot = slot
     if (changed) this.ver++
     return changed
@@ -428,6 +441,7 @@ export class DecodeHistory {
   takeRefill(): RefillAsk | null {
     const ask = this.ask
     this.ask = null
+    if (ask) this.inFlight.push(ask.from)
     return ask && { ...ask, epoch: this.epoch }
   }
 
@@ -440,6 +454,8 @@ export class DecodeHistory {
    */
   applyRefill(ask: RefillAsk, refill: DecodeRefill, atOf: (slot: number) => number): boolean {
     if (ask.epoch !== this.epoch) return false
+    const i = this.inFlight.indexOf(ask.from)
+    if (i >= 0) this.inFlight.splice(i, 1)
     let changed = false
     for (const { slot, row } of refill.rows) {
       if (row.mine || slot < ask.from || slot > ask.to) continue
@@ -468,6 +484,7 @@ export class DecodeHistory {
   private forgetSlots(): void {
     this.lastSlot = null
     this.ask = null
+    this.inFlight = []
     this.gapList = []
     this.epoch++
   }

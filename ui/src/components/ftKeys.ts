@@ -15,6 +15,8 @@
 //     field (a digit and an E are typed there). Esc, F4, F6 and Alt+1–6 are the cockpit's own, unchanged.
 //   · NO KEY HERE IS NEW TO THE ENGINE: Ctrl+1–6 fire the Tx row exactly as clicking it (and Alt+1–6) does.
 
+import type { Tier } from '../types'
+
 /** What a key asks for. `tx` carries the Tx row (1–6). */
 export type FtKeyAction =
   | { kind: 'txEnable' }
@@ -96,17 +98,21 @@ export type EraseGesture = { by: 'key' } | { by: 'click'; window: EraseWindow } 
  *      empties Band Activity, and one within 500 ms of the last press Rx Frequency as well; a right-click empties
  *      Rx Frequency alone and is not a press (it leaves `last` as it was).
  *    · Classic: a press empties Rx Frequency, and one within 500 ms of the last press Band Activity as well; a
- *      right-click does nothing.
+ *      right-click does nothing. In WSPR and FST4W (`tier`) every press empties both (7621-7622; 3.0.2's third such
+ *      mode, Echo, is not one Nexus runs), and the alternate behaviour has no such case.
  *  Every press is the last press, so a third quick one empties both again. A window's own Erase starts with its own
- *  window whichever the mode, and is a press like the others: Nexus draws one per window where WSJT-X has one. */
+ *  window whichever the mode, and is a press like the others: Nexus draws one per window where WSJT-X has one. The
+ *  WSPR/FST4W rule is the button's, so it is Alt+E's; a window's own Erase keeps starting with its own window. */
 export function eraseWindows(
   g: EraseGesture,
   alternate: boolean,
   now: number,
   last: number | null,
+  tier: Tier,
 ): { windows: EraseWindow[]; last: number | null } {
   if (g.by === 'right') return { windows: alternate ? ['rx'] : [], last }
   const first: EraseWindow = g.by === 'click' ? g.window : alternate ? 'band' : 'rx'
-  const both = last != null && now - last < ERASE_TWICE_MS
+  const always = g.by === 'key' && !alternate && (tier === 'WSPR' || tier === 'FST4W')
+  const both = always || (last != null && now - last < ERASE_TWICE_MS)
   return { windows: both ? [first, first === 'band' ? 'rx' : 'band'] : [first], last: now }
 }

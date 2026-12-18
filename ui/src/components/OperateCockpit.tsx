@@ -1170,7 +1170,7 @@ export function OperateCockpit({
     setOwnErased((n) => ({ ...n, [w]: n[w] + 1 }))
   }
   const erase = (g: EraseGesture) => {
-    const r = eraseWindows(g, alternateErase, Date.now(), lastErase.current)
+    const r = eraseWindows(g, alternateErase, Date.now(), lastErase.current, tier)
     lastErase.current = r.last
     for (const w of r.windows) eraseWindow(w)
     if (r.windows.includes('band')) void notifyErase(0).catch(() => {})
