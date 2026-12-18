@@ -1533,11 +1533,89 @@ fn delete_unsent_empties_the_heard_outbox_and_only_it() {
     ])
     .unwrap();
     assert_eq!(o.waiting(), count(2, 4), "CONTROL: something waits");
-    o.clear().unwrap();
+    heard_delete_unsent(&m, &o).unwrap();
     assert!(o.is_empty() && o.contents().is_empty());
     assert_eq!((o.waiting(), o.counted_sent()), (count(0, 0), count(1, 2)));
     assert_eq!(outcomes.contents(), "{\"kind\":\"call\"}\n", "untouched");
     let mock = Mock::answering(vec![]);
     heard_upload_pass(&m, &o, &mock, "http://mock", || T0 + 5000);
     assert!(mock.asked.borrow().is_empty(), "nothing left to post");
+}
+
+/// "Delete unsent decodes" also forgets what is still held in memory, so nothing collected before
+/// the press is sent after it: periods finished but not yet ticked into the file, a period still
+/// waiting for its full decode pass, and evidence for those periods that arrives after the press.
+#[test]
+fn delete_unsent_forgets_what_is_held_in_memory_too() {
+    let run = |delete: bool| {
+        let o = HeardOutbox::new(&dir(&format!("forget-{delete}")));
+        let mut c = client(true, true);
+        feed(&mut c);
+        // A period whose full pass is still to come at the press.
+        c.on_heard(
+            h(T0 + 45),
+            "20m",
+            DIAL,
+            "FT8",
+            &[dec("CQ K2DEF FN31", -5, 0.1, 900.0)],
+        );
+        let m = Mutex::new(c);
+        if delete {
+            heard_delete_unsent(&m, &o).unwrap();
+        }
+        // After the press: the late pass of that period, then the minute's tick and a post.
+        lock(&m).on_heard_done(h(T0 + 45), "20m", DIAL, "FT8");
+        heard_tick_pass(&m, &o, T0 + 120);
+        let mock = Mock::answering(vec![reply(200, r#"{"accepted":1,"refused":[]}"#, None)]);
+        heard_upload_pass(&m, &o, &mock, "http://mock", || T0 + 120);
+        let asked = mock.asked.borrow().len();
+        // A period that starts after the press is collected and sent as ever.
+        lock(&m).on_heard(
+            h(T0 + 150),
+            "20m",
+            DIAL,
+            "FT8",
+            &[dec("CQ K3GHI FN20", -7, 0.3, 1500.0)],
+        );
+        lock(&m).on_heard_done(h(T0 + 150), "20m", DIAL, "FT8");
+        heard_tick_pass(&m, &o, T0 + 240);
+        (asked, o.waiting())
+    };
+    assert_eq!(
+        run(false),
+        (1, count(1, 1)),
+        "CONTROL: without the press, what was held is posted"
+    );
+    assert_eq!(
+        run(true),
+        (0, count(1, 1)),
+        "nothing from before the press is posted; a later period is"
+    );
+}
+
+/// A batch the server took leaves the outbox even when the running count cannot be written: the
+/// count is for display, and a batch left behind would be posted again.
+#[test]
+fn a_count_that_cannot_be_written_never_sends_a_batch_twice() {
+    let d = dir("count-fails");
+    std::fs::create_dir_all(d.join(COUNT_NAME)).unwrap();
+    for (status, body) in [
+        (200, r#"{"accepted":1,"refused":[]}"#),
+        (429, r#"{"accepted":1,"refused":[]}"#),
+    ] {
+        let o = HeardOutbox::new(&d);
+        o.append(&[counted_line(T0, &[Some(2)])]).unwrap();
+        let m = Mutex::new(client(true, true));
+        let mock = Mock::answering(vec![reply(status, body, Some(60))]);
+        heard_upload_pass(&m, &o, &mock, "http://mock", || T0 + 60);
+        assert_eq!(
+            mock.asked.borrow().len(),
+            1,
+            "{status}: CONTROL: it was posted"
+        );
+        assert!(
+            o.is_empty(),
+            "{status}: the taken batch is still in the outbox"
+        );
+    }
 }

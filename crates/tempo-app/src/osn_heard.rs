@@ -413,6 +413,8 @@ struct Slot {
     tx: Vec<TxFacts>,
     /// The decoder's full pass of the period was folded.
     done: bool,
+    /// Settled: given to a batch, or deleted unsent ([`HeardBuilder::forget_unsent`]). Later
+    /// evidence for the period is dropped, so it is never sent (again).
     sent: bool,
     /// The dial moved inside the period, or its evidence disagrees on it: what was heard where is
     /// not known, and the period is never sent.
@@ -528,6 +530,19 @@ impl HeardBuilder {
         if let Some(slot) = self.slot(t_half, band, Some(dial_hz), mode) {
             if !slot.tx.contains(&over) {
                 slot.tx.push(over);
+            }
+        }
+    }
+
+    /// "Delete unsent decodes": every period held and not yet sent is dropped unsent, and later
+    /// evidence for it (a full pass still to come) is dropped too, so nothing collected before the
+    /// press is sent after it. Periods that start later are collected as ever.
+    pub fn forget_unsent(&mut self) {
+        for s in self.slots.values_mut().flat_map(|m| m.values_mut()) {
+            if !s.sent {
+                s.sent = true;
+                s.dec = Vec::new();
+                s.tx = Vec::new();
             }
         }
     }
@@ -784,21 +799,20 @@ impl HeardOutbox {
 
     /// Adds batches, one line each, dropping the oldest past [`MAX_BATCHES`].
     pub fn append(&self, lines: &[String]) -> io::Result<()> {
+        let _held = self.hold();
+        self.append_held(lines)
+    }
+
+    /// [`Self::append`], called with the lock held.
+    fn append_held(&self, lines: &[String]) -> io::Result<()> {
         if lines.is_empty() {
             return Ok(());
         }
-        let _held = self.hold();
         let text = self.contents();
         let mut all: Vec<&str> = text.lines().collect();
         all.extend(lines.iter().map(String::as_str));
         let from = all.len().saturating_sub(MAX_BATCHES);
         self.write(&all[from..])
-    }
-
-    /// "Delete unsent": deletes every unsent batch. The count of what was sent stays.
-    pub fn clear(&self) -> io::Result<()> {
-        let _held = self.hold();
-        self.remove()
     }
 
     /// Drops lines that are not a batch (only a damaged file holds one: it would make the whole
@@ -863,8 +877,10 @@ impl HeardOutbox {
                 let named = refused(&r.body).unwrap_or_default();
                 let _held = self.hold();
                 let not_taken: Vec<usize> = named.iter().map(|(i, _)| *i).collect();
-                self.count_taken(batch, &not_taken)?;
+                // Out of the file first: a count that cannot be written must not leave a taken batch
+                // to be posted again.
                 self.settle_keeping(batch, &[])?;
+                self.count_taken(batch, &not_taken)?;
                 Ok(Sent::Accepted {
                     accepted: (0..batch.len())
                         .filter(|i| !named.iter().any(|(n, _)| n == i))
@@ -893,8 +909,8 @@ impl HeardOutbox {
                     let _held = self.hold();
                     // The server took every batch it did not name.
                     let not_taken: Vec<usize> = named.iter().map(|(i, _)| *i).collect();
-                    self.count_taken(batch, &not_taken)?;
                     self.settle_keeping(batch, &keep)?;
+                    self.count_taken(batch, &not_taken)?;
                 }
                 Ok(Sent::Kept {
                     status: r.status,
@@ -952,12 +968,26 @@ impl HeardOutbox {
 /// Time passing: the batches due go into the outbox. Taken under the client's lock (memory only),
 /// made into lines and written with it released, so the decode fold that waits on that lock
 /// never waits on the encoding. A write that fails is said on the status line.
+///
+/// The outbox's lock is held from the take to the write, so "Delete unsent decodes"
+/// ([`heard_delete_unsent`]) comes wholly before or wholly after: never between, where batches
+/// taken before the press would be written after it.
 pub fn heard_tick_pass(osn: &Mutex<Osn>, outbox: &HeardOutbox, now: u64) {
+    let _held = outbox.hold();
     let batches = lock(osn).heard_tick(now);
     let lines = lines(batches);
-    if let Err(e) = outbox.append(&lines) {
+    if let Err(e) = outbox.append_held(&lines) {
         lock(osn).outbox_failed(&e.to_string());
     }
+}
+
+/// "Delete unsent decodes": what the client holds unsent in memory is forgotten and every unsent
+/// batch in the file is deleted, under the outbox's lock ([`heard_tick_pass`]). Nothing collected
+/// before it is sent after it, but for a batch already in flight. The count of what was sent stays.
+pub fn heard_delete_unsent(osn: &Mutex<Osn>, outbox: &HeardOutbox) -> io::Result<()> {
+    let _held = outbox.hold();
+    lock(osn).heard_forget_unsent();
+    outbox.remove()
 }
 
 /// One pass of the heard uploader: when a post is due and the outbox holds something, drop what

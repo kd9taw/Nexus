@@ -37,7 +37,9 @@ use tempo_app::osn::{
     lock, score_pass, server_url, station_pass, Context, Osn, OsnShared, Poster, Reply,
     StationFacts, REQUEST_TIMEOUT_S,
 };
-use tempo_app::osn_heard::{heard_tick_pass, heard_upload_pass, HeardCount, HeardOutbox};
+use tempo_app::osn_heard::{
+    heard_delete_unsent, heard_tick_pass, heard_upload_pass, HeardCount, HeardOutbox,
+};
 use tempo_app::osn_outbox::{tick_pass, upload_pass, Outbox};
 use tempo_app::osn_outcome::TICK_S;
 
@@ -352,11 +354,12 @@ pub fn osn_delete_unsent() -> Result<OsnView, String> {
     Ok(view_of(shared(), outbox(), heard_outbox()))
 }
 
-/// "Delete unsent decodes": removes the heard outbox (what the radio decoded and is not sent
-/// yet), then answers as [`osn_view`] does. The outcome records are not touched.
+/// "Delete unsent decodes": removes the heard outbox and forgets what is held in memory (what the
+/// radio decoded and is not sent yet, [`heard_delete_unsent`]), then answers as [`osn_view`] does.
+/// The outcome records are not touched.
 #[tauri::command(async)]
 pub fn osn_delete_unsent_heard() -> Result<OsnView, String> {
-    heard_outbox().clear().map_err(|e| e.to_string())?;
+    heard_delete_unsent(shared(), heard_outbox()).map_err(|e| e.to_string())?;
     Ok(view_of(shared(), outbox(), heard_outbox()))
 }
 
@@ -830,7 +833,7 @@ mod tests {
             json["heardWaiting"],
             serde_json::json!({"periods": 1, "messages": 1})
         );
-        heard.clear().unwrap();
+        heard_delete_unsent(&osn, &heard).unwrap();
         let view = view_of(&osn, &outbox, &heard);
         assert_eq!(view.heard_waiting, HeardCount::default());
         assert!(view.outbox.contains("K1ABC"), "the outcome records stay");

@@ -1350,6 +1350,14 @@ impl Osn {
         b.tick(now)
     }
 
+    /// "Delete unsent decodes": forgets every period held and not yet sent
+    /// ([`crate::osn_heard::HeardBuilder::forget_unsent`]).
+    pub fn heard_forget_unsent(&mut self) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.forget_unsent();
+        }
+    }
+
     /// Whether to post heard batches at `now`: sending them is on, none in flight, the last post
     /// at least [`crate::osn_heard::SEND_EVERY_S`] ago (after a failure [`UPLOAD_EVERY_S`]), and
     /// no 429 holding them. `true` starts one.
