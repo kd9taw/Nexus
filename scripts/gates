@@ -645,6 +645,10 @@ const INSTALLER = [
   /^python3?\s+-m\s+pip\s+install\b/,
   /^pip3?\s+install\b/,
   /^cargo\s+install\b/,
+  // Dropping ONE named apt source before `apt-get update` (the runner image's Microsoft source,
+  // see ci.yml) changes the machine and nothing in the repo. Exactly one file under
+  // sources.list.d, no glob: any other `rm` is still read as a command of its own.
+  /^sudo\s+rm\s+-f\s+\/etc\/apt\/sources\.list\.d\/[\w.-]+$/,
 ];
 
 // Shell bookkeeping: neither a gate nor provisioning, so it must not vote. This
