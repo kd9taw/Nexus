@@ -139,6 +139,9 @@ const MIGRATED = [
   // FT's Needed on this band (features/widgets/ft/NeededBand): born migrated. The call, the grid, the entity,
   // the SNR and the need tags are data.
   'features/widgets/ft/NeededBand.tsx',
+  // FT's Guided board (features/widgets/ft/guided): born migrated. Calls, grids, countries, reports and need tags
+  // are data; ✓ and — are glyphs.
+  'features/widgets/ft/guided/GuidedWidgets.tsx',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',
@@ -1214,6 +1217,10 @@ const PARTIAL = [
   'components/SetupHealth.tsx',
   'components/AprsCockpit.tsx',
   'components/OperateQsoStrip.tsx',
+  // FtAtuButton.tsx (2026-12-16) — the strip's ATU button and its faces, moved out of OperateQsoStrip.tsx unchanged so
+  // FT's radio line can draw it on the Guided board without importing the strip. Here for the strip's one deferral: ATU
+  // keys the rig's tuning carrier, and its label and tooltips move with the transmit-path batch.
+  'components/FtAtuButton.tsx',
   'components/RttyCockpit.tsx',
   'components/PskCockpit.tsx',
   'components/Js8Cockpit.tsx',

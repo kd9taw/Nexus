@@ -1775,6 +1775,11 @@ export interface Station {
    *  number. Null for a plain CQ or a station working somebody. Shown beside "CQ" so a
    *  directed call is not mistaken for one you can answer. */
   cqDir?: string | null
+  /** The kind of the station's last decoded frame: a CQ, a call to someone (grid), a report, a rogered
+   *  report (R-12, or RRR: `roger`), a sign-off (RR73 or 73), or anything else (free text). Read-only; absent
+   *  from an engine that does not send it, and null where it is not known. The Guided board's words tell
+   *  "Calling K1ABC" from "In a contact with K1ABC" by it, and fall back to "Busy with K1ABC" without it. */
+  lastKind?: 'cq' | 'call' | 'report' | 'roger' | 'signoff' | 'other' | null
   /** Primary administrative subdivision as its ADIF `STATE` code — a US state from the
    * callsign (FCC index) or the heard grid, or a Canadian province from the regional
    * numeral. The same hint the needed board uses. Null elsewhere in the world, or when

@@ -23,6 +23,9 @@
 //   · `log` — what the callsign card, the stats and the recent contacts read beside the roster and the
 //     radio: the log tick, the contest (its log and its switch), worked-before's mode match, the hunt
 //     and the activation.
+//   · `heardYou` — the calls a receiver reported hearing the operator from, on the dial's band, in the last
+//     `HEARD_YOU_SECS` (the propagation poll's spots marked `heardMe`): the Guided board's ● mark. Staged on
+//     its own (`stageFtHeardYou`), since App builds it from the propagation snapshot, not the radio's.
 // Each slice is a small object built from the snapshot: a new object per App render is not a change
 // (the commit compares by value), so a hidden reader wakes only when its own slice changed.
 //
@@ -32,7 +35,7 @@
 //
 // Nothing reads these yet: the FT cockpit keeps reading its props, unchanged.
 import type { NeedBandScopes } from '../needs'
-import type { AppSnapshot, BandChannel, DecodeRow, LateDecodes, NeedAlert, NeedTag, QsoStatus, RadioStatus, Station, Tier } from '../../types'
+import type { AppSnapshot, BandChannel, PropagationSnapshot, DecodeRow, LateDecodes, NeedAlert, NeedTag, QsoStatus, RadioStatus, Station, Tier } from '../../types'
 import { sliceStore } from './sliceStore'
 
 export interface FtDecodeFeed {
@@ -155,6 +158,16 @@ export function ftSlicesFrom(
   }
 }
 
+/** How recent a "heard you" report must be to mark a station (seconds). */
+export const HEARD_YOU_SECS = 900
+
+/** The calls heard-you reports name on a band, upper case and sorted (a value, so an equal poll wakes nobody). */
+export function heardYouCalls(prop: Pick<PropagationSnapshot, 'spots'> | null | undefined, band: string): string[] {
+  const out = new Set<string>()
+  for (const s of prop?.spots ?? []) if (s.heardMe && s.band === band && s.ageSecs <= HEARD_YOU_SECS) out.add(s.call.trim().toUpperCase())
+  return [...out].sort()
+}
+
 const decodes = sliceStore<FtDecodeFeed>()
 const roster = sliceStore<FtRosterFeed>()
 const qso = sliceStore<QsoStatus | null>()
@@ -163,6 +176,22 @@ const needs = sliceStore<FtNeeds>()
 const waterfall = sliceStore<FtWaterfallFeed>()
 const log = sliceStore<FtLogFeed>()
 const line = sliceStore<FtLineFeed>()
+const heardYou = sliceStore<string[]>()
+
+/** App, during its render: the heard-you calls (`heardYouCalls`). */
+export function stageFtHeardYou(calls: string[] | undefined): void {
+  heardYou.stage(calls)
+}
+
+/** Outside a render (a test host, a probe page). */
+export function publishFtHeardYou(calls: string[] | undefined): void {
+  heardYou.publish(calls)
+}
+
+/** The calls that heard the operator on this band; undefined before App stages them. */
+export function useFtHeardYou(): string[] | undefined {
+  return heardYou.use()
+}
 
 /** App, during its render, where it has built the values (see sliceStore `stage`). */
 export function stageFtSlices(s: FtSlices | undefined): void {
@@ -174,6 +203,8 @@ export function stageFtSlices(s: FtSlices | undefined): void {
   waterfall.stage(s?.waterfall)
   log.stage(s?.log)
   line.stage(s?.line)
+  // Gone with the rest when App goes; staged on its own while it is here.
+  if (!s) heardYou.stage(undefined)
 }
 
 /** Outside a render (a test host, a probe page): the slices, readers told at once. */
@@ -186,6 +217,7 @@ export function publishFtSlices(s: FtSlices | undefined): void {
   waterfall.publish(s?.waterfall)
   log.publish(s?.log)
   line.publish(s?.line)
+  if (!s) heardYou.publish(undefined)
 }
 
 /** The decode windows' feed. Undefined before App stages it. */

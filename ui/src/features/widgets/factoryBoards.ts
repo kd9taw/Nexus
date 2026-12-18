@@ -20,12 +20,12 @@ import type { FrameId } from '../boards/frames'
 import { homeFrame, type HomeId } from '../boards/homes'
 import { APRS_BOARD, JS8_BOARD, JTTY_BOARD, PSK_BOARD, RTTY_BOARD, SSTV_BOARD, TEMPO_BOARD } from './digital/digitalBoards'
 import { currentLayout, type Layout } from '../layout'
-import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_SIMPLE_BOARD } from './ft/ftBoards'
+import { FT_CLASSIC_BOARD, FT_GUIDED_BOARD, FT_ROSTER_BOARD, FT_SIMPLE_BOARD } from './ft/ftBoards'
 import { CW_BOARD, CW_SIMPLE_BOARD, PHONE_BOARD, PHONE_SIMPLE_BOARD, RADIO_ARRANGEMENTS, radioBoardArranged } from './radio/radioBoards'
 
 const BY_HOME: Readonly<Partial<Record<HomeId, readonly Board[]>>> = {
-  // Roster is FT's stock board; Classic is one click away.
-  ft: [FT_ROSTER_BOARD, FT_CLASSIC_BOARD, FT_SIMPLE_BOARD],
+  // Roster is FT's stock board; Classic is one click away, and so is Guided (stations first), in both layouts.
+  ft: [FT_ROSTER_BOARD, FT_CLASSIC_BOARD, FT_SIMPLE_BOARD, FT_GUIDED_BOARD],
   phone: [PHONE_BOARD, PHONE_SIMPLE_BOARD],
   cw: [CW_BOARD, CW_SIMPLE_BOARD],
   rtty: [RTTY_BOARD],

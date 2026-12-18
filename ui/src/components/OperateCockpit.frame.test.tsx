@@ -998,7 +998,8 @@ describe('the Simple layout’s board on the FT screen (features/layout): a fact
     screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode })
     await act(async () => {})
     const segments = [...document.querySelectorAll('.board-tools .cockpit-layout-toggle .clt-opt')].map((b) => b.textContent)
-    expect(segments).toEqual([t('operate.header.layout.classic.label'), t('operate.header.layout.roster.label')])
+    // Guided is the one drawn-as-it-is board that is also a segment (OperateCockpit.guided.test.tsx).
+    expect(segments).toEqual([t('operate.header.layout.classic.label'), t('operate.header.layout.roster.label'), t('operate.header.layout.guided.label')])
     const menu = await openBoards()
     await act(async () => void fireEvent.click(within(menu).getByRole('menuitem', { name: exact(t('layout.simple')) })))
     expect(loadBoardPlaces().places.ft).toBe('factory:ft-simple')

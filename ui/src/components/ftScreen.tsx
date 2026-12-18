@@ -26,7 +26,7 @@ import { openPanelWindow } from '../api'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import { BOARD_TIERS, type BoardTier } from '../features/boards/boardGrid'
 import { headFillValue, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
-import { FT_SIMPLE_BOARD, type FtLayoutMode } from '../features/widgets/ft/ftBoards'
+import { FT_GUIDED_BOARD, FT_SIMPLE_BOARD, type FtLayoutMode } from '../features/widgets/ft/ftBoards'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useShellSlot } from '../shell/shellSlots'
 import { dockDrawsMeters } from './FtDock'
@@ -160,6 +160,9 @@ export function FtBoardTools({
           { id: 'factory:ft-roster', label: t('operate.header.layout.roster.label'), title: t('operate.header.layout.roster.title') },
           // The Simple layout's board (features/layout): a default entry of the library, in both layouts.
           { id: FT_SIMPLE_BOARD.id, label: t('layout.simple'), title: t('layout.board.simple.title'), fixed: true },
+          // Guided (stations first): drawn as it is, like the Simple board, and a segment beside Classic and Roster. Its head
+          // is the Simple board's, so a switch to or from it is a board switch, refused on the air like any other.
+          { id: FT_GUIDED_BOARD.id, label: t('operate.header.layout.guided.label'), title: t('operate.header.layout.guided.title'), fixed: true, segment: true },
         ]}
         // Classic and Roster stand under one head (features/widgets/ft/ftBoards; its test holds the two heads equal), so
         // a pick between them moves nothing above the strip and stays live, on the air too, as it always was.

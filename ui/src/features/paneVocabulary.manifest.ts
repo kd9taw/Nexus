@@ -19,7 +19,7 @@
 
 /** Every pane id, by its vocabulary's view. Frozen: nothing adds to it at run time. */
 export const PANE_VOCABULARY: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  operate: ['waterfall', 'rfScope', 'bandActivity', 'callRoster', 'rxfreq', 'neededBand', 'stations', 'txmeters', 'txMetersPane', 'recall', 'stats', 'recent', 'box1', 'box2', 'box3', 'box4', 'box5', 'box6'],
+  operate: ['waterfall', 'rfScope', 'bandActivity', 'callRoster', 'rxfreq', 'neededBand', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching', 'stations', 'txmeters', 'txMetersPane', 'recall', 'stats', 'recent', 'box1', 'box2', 'box3', 'box4', 'box5', 'box6'],
   sstv: ['scope', 'rfScope', 'txMetersPane', 'txcompose', 'gallery'],
   phone: ['scope', 'rigscope', 'txmeters', 'txMetersPane', 'receiver', 'transmitter', 'bandActivity', 'spots', 'needed', 'recent', 'stats', 'freedv', 'box1', 'box2', 'box3', 'box4', 'box5', 'box6'],
   cw: ['scope', 'scopeCtl', 'dsp', 'txmeters', 'txMetersPane', 'turnCue', 'rxdsp', 'bandActivity', 'copilot', 'decode', 'sent', 'spots', 'needed', 'recent', 'stats', 'box1', 'box2', 'box3', 'box4', 'box5', 'box6'],

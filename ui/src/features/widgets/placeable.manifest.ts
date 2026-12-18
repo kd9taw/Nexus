@@ -90,6 +90,12 @@ const LIST = [
   { id: 'bandActivity', transmits: 'starts', frames: ['ft'] },
   { id: 'rxfreq', transmits: 'starts', frames: ['ft'] },
   { id: 'neededBand', transmits: 'starts', frames: ['ft'] },
+  // The Guided board's four (features/widgets/ft/guided): Call, Answer and a row's double-click are the roster's own call,
+  // Send again the strip's Resend. End contact is the dock's Clear. None is a stop control.
+  { id: 'guidedContact', transmits: 'starts', frames: ['ft'] },
+  { id: 'guidedCallers', transmits: 'starts', frames: ['ft'] },
+  { id: 'guidedWorkable', transmits: 'starts', frames: ['ft'] },
+  { id: 'guidedWatching', transmits: 'starts', frames: ['ft'] },
   { id: 'stations', transmits: 'starts', frames: ['ft'] },
   { id: 'recall', transmits: 'never', frames: 'any' },
   { id: 'stats', transmits: 'never', frames: 'any' },

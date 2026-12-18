@@ -415,6 +415,7 @@ const TRANSMIT_PLACES: readonly { selector: string; why: string }[] = [
   { selector: '.tempo-keys', why: "is a key of Tempo's dock (a quick reply or a band key), which sends its text (sendMessage, broadcast)" },
   { selector: '.mem-chip, .mv-row-main, .mv-row-tune', why: "recalls a memory, which works it on its screen (workSpot arms Phone's and CW's Enable TX)" },
   { selector: '.roam-enable button, .roam-controls button:first-child', why: 'turns on coordinated QSY or announces a move, on the air (qsySetEnabled, qsyMoveNow)' },
+  { selector: '.gd-call-btn, .gd-answer', why: "is the Guided board's Call or Answer, which works the station as a roster double-click does (callStation)" },
 ]
 
 /** Whether `el` is one of the shell's own area buttons: in the global bar's nav, carrying a real
