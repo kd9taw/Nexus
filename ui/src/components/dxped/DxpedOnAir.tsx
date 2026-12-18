@@ -13,7 +13,9 @@
 //   · THE CALL MENU IS THE ROW'S, as it was the card's: a right-click or the menu key on a row.
 //   · A row with no window to work (no band opens today) has no Work button, never a dead one.
 //   · THE OPEN SPOTTING NETWORK'S SCORE stands beside the call when the station holds one for it on the
-//     band the row works, in FT8 or FT4 (the chip of the Spots and Needed boards); none otherwise.
+//     band the row works, in FT8 or FT4 (the chip of the Spots and Needed boards), and only on a row whose
+//     Work opens the FT screen: the announced modes are read by Work's own rule (`dxpedWorkMode`), so a
+//     CW-only or phone-only operation, which Work opens in CW or SSB, never shows one. None otherwise.
 import type { OnAirRow, WorkTarget } from '../../features/dxpedBoard'
 import type { CallMenu } from '../useCallMenu'
 import { OPEN_THRESHOLD } from '../../propViz'
@@ -21,6 +23,7 @@ import { t } from '../../i18n'
 import { lastDay, needChip, windowWords } from './dxpedWords'
 import { OsnCredit, OsnScoreChip } from '../OsnScoreChip'
 import { scoreFor, useOsnScores } from '../../features/osnScores'
+import { dxpedWorkMode } from '../connect/paneFormat'
 
 /** The day's 24 UTC hours as one strip: an open hour deepens toward the open-band colour. */
 export function DayStrip({ strip, nowUnix, label }: { strip: number[]; nowUnix: number; label: string }) {
@@ -120,8 +123,11 @@ export function DxpedOnAir({
                       <button type="button" className="dxo-pick" aria-pressed={isSel} title={t('dxped.onAir.pick.title', { call: r.call })} onClick={() => onSelect(r.call)}>
                         {r.call}
                       </button>
-                      {/* The band the row works, in FT8 or FT4, whichever the station holds a score in. */}
-                      {r.work && <OsnScoreChip p={scoreFor(osn, r.call, r.work.band, 'FT8') ?? scoreFor(osn, r.call, r.work.band, 'FT4')} />}
+                      {/* Only where Work opens the FT screen (a mode of null: mixed, digital or none announced),
+                          on the band it works: FT8 first, the FT screen's default, then FT4. */}
+                      {r.work && dxpedWorkMode(r.work.modes) === null && (
+                        <OsnScoreChip p={scoreFor(osn, r.call, r.work.band, 'FT8') ?? scoreFor(osn, r.call, r.work.band, 'FT4')} />
+                      )}
                     </th>
                     {/* The row's own controls: a press on one is not a press on the row. */}
                     <td className="dxo-acts" onClick={(e) => e.stopPropagation()}>

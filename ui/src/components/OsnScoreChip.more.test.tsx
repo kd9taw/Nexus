@@ -31,10 +31,10 @@ function spots(rows: SpotRow[]) {
   return { chips, credit: container.querySelector('.osn-credit')?.textContent ?? null }
 }
 
-const onAir = (call: string, band: string | null): OnAirRow => ({
+const onAir = (call: string, band: string | null, modes: string[] = ['FT8']): OnAirRow => ({
   call, entry: null, entity: 'Somewhere', need: null, cards: [], window: undefined, outlook: [],
   next: { kind: 'unknown' } as OnAirRow['next'],
-  strip: null, work: band ? { call, band, modes: ['FT8'] } : null,
+  strip: null, work: band ? { call, band, modes } : null,
 })
 
 function dxped(rows: OnAirRow[]) {
@@ -104,5 +104,35 @@ describe('DXpeditions, On the air now', () => {
     const { chips, credit } = dxped([onAir('3Y0K', '20m')])
     expect(chips.get('3Y0K')).toBeNull()
     expect(credit).toBeNull()
+  })
+
+  // A score stands only beside a row whose Work button opens the FT screen: the announced modes are read
+  // the way Work reads them (`dxpedWorkMode`), so a CW-only or phone-only operation, whose Work opens CW
+  // or SSB, never shows an FT8 or FT4 percentage, even while the station holds one for its call and band.
+  it('draws the chip only on a row whose Work opens the FT screen, read from its announced modes', () => {
+    const calls = ['CW1', 'SSB1', 'MIX1', 'FT41', 'DIGI1', 'NONE1', 'FH1', 'VOX1']
+    publishOsnScores({
+      scores: [...calls.filter((c) => c !== 'FT41').map((c) => score(c)), score('FT41', '20m', 'FT4', 0.4)],
+      attribution: CREDIT,
+    })
+    const { chips, credit } = dxped([
+      onAir('CW1', '20m', ['CW']), // Work opens CW
+      onAir('SSB1', '20m', ['SSB']), // Work opens SSB
+      onAir('VOX1', '20m', ['USB', 'phone']), // phone, however it is spelled: Work opens SSB
+      onAir('MIX1', '20m', ['CW', 'FT8']), // mixed: Work opens the FT screen
+      onAir('FT41', '20m', ['FT4']),
+      onAir('DIGI1', '20m', ['DIGI']), // free text of the digital class
+      onAir('FH1', '20m', ['FT8 F/H']),
+      onAir('NONE1', '20m', []), // no modes announced: Work opens the FT screen
+    ])
+    expect(chips.get('CW1')).toBeNull()
+    expect(chips.get('SSB1')).toBeNull()
+    expect(chips.get('VOX1')).toBeNull()
+    expect(chips.get('MIX1')).toBe('62%')
+    expect(chips.get('FT41')).toBe('40%')
+    expect(chips.get('DIGI1')).toBe('62%')
+    expect(chips.get('FH1')).toBe('62%')
+    expect(chips.get('NONE1')).toBe('62%')
+    expect(credit).toBe(CREDIT)
   })
 })
