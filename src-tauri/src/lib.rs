@@ -75703,6 +75703,92 @@ mod tests {
         assert!(!restored(&shipped, Some(false)), "…either way");
     }
 
+    /// A backup from before Rated power had its typed mark restores, and loads, with no radio's
+    /// rating marked typed: a stored 100 W keeps reading as a rating nobody entered (the decodes
+    /// record then sends no power), and any other figure still reads as entered by the figure
+    /// alone. CONTROL: a backup that carries the mark keeps it, on the radio and in the flat mirror.
+    #[test]
+    fn a_restored_backup_from_before_the_typed_rating_marks_nothing_typed() {
+        let dir = std::env::temp_dir().join(format!("nexus-rated-restore-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        let both = |watts: [u32; 2], mark: Option<bool>| {
+            let radio = |id: u32, rated_watts: u32| tempo_app::settings::RadioProfile {
+                id,
+                rated_watts,
+                rated_watts_typed: true,
+                ..Default::default()
+            };
+            let s = tempo_app::settings::Settings {
+                radios: vec![radio(0, watts[0]), radio(1, watts[1])],
+                active_radio: 0,
+                rated_watts: watts[0],
+                rated_watts_typed: true,
+                ..Default::default()
+            };
+            let mut v = serde_json::to_value(&s).unwrap();
+            let fields = v.as_object_mut().unwrap();
+            let mut objects = vec![fields.clone()];
+            objects.extend(
+                fields["radios"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|r| r.as_object().unwrap().clone()),
+            );
+            assert!(
+                objects.iter().all(|o| o.contains_key("ratedWattsTyped")),
+                "the mark's stored name, on the flat mirror and on every radio"
+            );
+            let strip = |o: &mut serde_json::Map<String, serde_json::Value>| match mark {
+                Some(m) => {
+                    o.insert("ratedWattsTyped".into(), m.into());
+                }
+                None => {
+                    o.remove("ratedWattsTyped");
+                }
+            };
+            strip(fields);
+            for r in fields.get_mut("radios").unwrap().as_array_mut().unwrap() {
+                strip(r.as_object_mut().unwrap());
+            }
+            std::fs::write(&file, serde_json::to_string(&v).unwrap()).unwrap();
+            let marks = |s: tempo_app::settings::Settings| {
+                (
+                    s.rated_watts_typed,
+                    s.radios
+                        .iter()
+                        .map(|r| r.rated_watts_typed)
+                        .collect::<Vec<_>>(),
+                    s.radios.iter().map(|r| r.rated_watts).collect::<Vec<_>>(),
+                )
+            };
+            (
+                marks(super::settings_from_bundle(v).unwrap()),
+                marks(tempo_app::settings::Settings::load(&file)),
+            )
+        };
+        let old = (
+            (false, vec![false, false], vec![100, 10]),
+            (false, vec![false, false], vec![100, 10]),
+        );
+        assert_eq!(
+            both([100, 10], None),
+            old,
+            "an old backup: nothing typed, figures kept"
+        );
+        let kept = (
+            (true, vec![true, true], vec![100, 10]),
+            (true, vec![true, true], vec![100, 10]),
+        );
+        assert_eq!(
+            both([100, 10], Some(true)),
+            kept,
+            "CONTROL: a saved mark is kept"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A backup from before JS8 heartbeat networking restores as the same settings file loads: a
     /// heartbeat user (HB ACK on, or an HB repeat interval set) keeps the HB button, everyone else
     /// gets JS8Call's default, off, and a backup that carries the switch keeps it. A restore runs

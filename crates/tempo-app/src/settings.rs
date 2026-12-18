@@ -2393,6 +2393,9 @@ pub struct Settings {
     /// is. Full scale for the Phone cockpit's analog PO arc.
     #[serde(default = "default_rated_watts")]
     pub rated_watts: u32,
+    /// The flat mirror of [`RadioProfile::rated_watts_typed`], kept in step with `rated_watts`.
+    #[serde(default)]
+    pub rated_watts_typed: bool,
     /// Rig connection type: "serial" (default; rigctld talks to `serial_port`/`baud`) or
     /// "network" (rigctld talks to `rig_addr` over TCP — e.g. a FlexRadio via SmartSDR).
     /// Empty is treated as "serial". `#[serde(default)]` so older settings files still load.
@@ -5947,6 +5950,14 @@ pub struct RadioProfile {
     /// makes the cap placeable as a mark ON this scale rather than able to define it.
     #[serde(default = "default_rated_watts")]
     pub rated_watts: u32,
+    /// Whether the operator typed [`Self::rated_watts`] into Settings ▸ Radio ▸ Rated power.
+    /// The field shows 100 W on every radio before anyone touches it, so 100 alone cannot say
+    /// whether this radio's rating was entered; this mark does. It only ever matters at 100:
+    /// any other figure was entered by someone. Absent in every file written before it existed,
+    /// so it loads false, and a stored 100 nobody typed keeps reading as not entered (what the
+    /// decodes record sends with an over depends on it: less, never more).
+    #[serde(default)]
+    pub rated_watts_typed: bool,
     pub rig_conn: String,
     pub rig_addr: String,
     /// Which OmniRig slot this radio drives when `rig_conn == "omnirig"`: **1 = RIG 1**
@@ -6306,6 +6317,9 @@ pub struct RadioProfilePatch {
     /// the field fails the whole Save loudly, and
     /// `the_typescript_patch_carries_every_field_the_rust_patch_does` catches it in CI first.
     pub rated_watts: u32,
+    /// See `RadioProfile::rated_watts_typed`. No `#[serde(default)]`, for `rated_watts`'s
+    /// reason: a UI that forgot to send it would quietly clear a typed rating on every Save.
+    pub rated_watts_typed: bool,
     pub rig_conn: String,
     pub rig_addr: String,
     /// See `RadioProfile::omnirig_slot` — RIG 1 / RIG 2. `#[serde(default)]` like
@@ -6502,6 +6516,7 @@ impl RadioProfilePatch {
         // added field from being dropped the same way.
         p.ptt_serial_port = self.ptt_serial_port;
         p.rated_watts = self.rated_watts;
+        p.rated_watts_typed = self.rated_watts_typed;
         p.rig_model = self.rig_model;
         p.rig_model_name = self.rig_model_name;
         p.serial_port = self.serial_port;
@@ -6734,6 +6749,7 @@ impl Default for RadioProfile {
             ptt_serial_port: String::new(),
             baud: 38400,
             rated_watts: 100,
+            rated_watts_typed: false,
             rig_conn: "serial".to_string(),
             rig_addr: String::new(),
             omnirig_slot: 1,
@@ -7798,6 +7814,7 @@ impl Default for Settings {
             cat_ptt_line_state: default_cat_auto(),
             baud: 38400,
             rated_watts: 100,
+            rated_watts_typed: false,
             rig_conn: "serial".to_string(),
             rig_addr: String::new(),
             omnirig_slot: 1,
@@ -8398,6 +8415,7 @@ impl Settings {
             ptt_serial_port: self.ptt_serial_port.clone(),
             baud: self.baud,
             rated_watts: self.rated_watts,
+            rated_watts_typed: self.rated_watts_typed,
             rig_conn: self.rig_conn.clone(),
             rig_addr: self.rig_addr.clone(),
             omnirig_slot: self.omnirig_slot,
@@ -8967,6 +8985,7 @@ impl Settings {
         self.ptt_serial_port = p.ptt_serial_port;
         self.baud = p.baud;
         self.rated_watts = p.rated_watts;
+        self.rated_watts_typed = p.rated_watts_typed;
         self.rig_conn = p.rig_conn;
         self.rig_addr = p.rig_addr;
         self.omnirig_slot = p.omnirig_slot;
@@ -9039,6 +9058,7 @@ impl Settings {
             ptt_serial_port,
             baud,
             rated_watts,
+            rated_watts_typed,
             rig_conn,
             rig_addr,
             omnirig_slot,
@@ -9092,6 +9112,7 @@ impl Settings {
             self.ptt_serial_port.clone(),
             self.baud,
             self.rated_watts,
+            self.rated_watts_typed,
             self.rig_conn.clone(),
             self.rig_addr.clone(),
             self.omnirig_slot,
@@ -9146,6 +9167,7 @@ impl Settings {
             p.ptt_serial_port = ptt_serial_port;
             p.baud = baud;
             p.rated_watts = rated_watts;
+            p.rated_watts_typed = rated_watts_typed;
             p.rig_conn = rig_conn;
             p.rig_addr = rig_addr;
             p.omnirig_slot = omnirig_slot;
@@ -11043,6 +11065,7 @@ mod tests {
             ptt_serial_port: "COM9".into(),
             baud: 115_200,
             rated_watts: 100,
+            rated_watts_typed: false,
             rig_conn: "network".into(),
             rig_addr: "192.0.2.10:4992".into(),
             omnirig_slot: 2,
@@ -11544,6 +11567,7 @@ mod tests {
             ptt_serial_port: String::new(),
             baud: 0,
             rated_watts: 100,
+            rated_watts_typed: false,
             rig_conn: String::new(),
             rig_addr: String::new(),
             omnirig_slot: 0,
@@ -11715,6 +11739,7 @@ mod tests {
             ptt_serial_port: String::new(),
             baud: 0,
             rated_watts: 100,
+            rated_watts_typed: false,
             rig_conn: String::new(),
             rig_addr: String::new(),
             omnirig_slot: 0,
@@ -11818,7 +11843,7 @@ mod tests {
         let json = r#"{
             "pttMethod": "cat", "rigModel": 1049, "rigModelName": "Yaesu FT-710",
             "serialPort": "/dev/cu.usbserial-01AF7FED0", "pttSerialPort": "", "baud": 38400,
-            "ratedWatts": 100,
+            "ratedWatts": 100, "ratedWattsTyped": false,
             "rigConn": "serial", "rigAddr": "", "omnirigSlot": 0, "rigctldPort": 4533,
             "icomNativeCat": false, "dataModesPlainSsb": false, "sstvHoldDataSubmode": false,
             "txAudioSource": "front", "civAddr": "",
@@ -12073,6 +12098,7 @@ mod tests {
             ptt_serial_port: p.ptt_serial_port.clone(),
             baud: p.baud,
             rated_watts: 100,
+            rated_watts_typed: p.rated_watts_typed,
             rig_conn: p.rig_conn.clone(),
             rig_addr: p.rig_addr.clone(),
             omnirig_slot: p.omnirig_slot,

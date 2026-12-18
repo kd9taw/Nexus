@@ -39107,14 +39107,18 @@ contact yourself."
     }
 
     /// The active radio's rated output where the operator entered it: `None` while it is the
-    /// rating every radio starts with ([`crate::settings::RadioProfile::rated_watts`], 100 W),
-    /// which says nothing about this radio. No mark records that a rating was typed, so a rating
-    /// typed as that same figure reads as not entered. Nor is 0, what an emptied field saves.
+    /// rating every radio starts with ([`crate::settings::RadioProfile::rated_watts`], 100 W)
+    /// and nobody typed it ([`crate::settings::RadioProfile::rated_watts_typed`]), which says
+    /// nothing about this radio; a typed 100 W is entered. Nor is 0, what an emptied field saves.
     fn rated_watts_entered(&self) -> Option<u32> {
         self.settings
             .active_profile()
+            .filter(|p| {
+                p.rated_watts_typed
+                    || p.rated_watts != crate::settings::RadioProfile::default().rated_watts
+            })
             .map(|p| p.rated_watts)
-            .filter(|&w| w > 0 && w != crate::settings::RadioProfile::default().rated_watts)
+            .filter(|&w| w > 0)
     }
 
     /// The active mode's period in half seconds, as the trial's heard record stamps a period: a
@@ -77487,6 +77491,7 @@ mod tests {
             rig_model_name: p.rig_model_name.clone(),
             serial_port: port.to_string(),
             rated_watts: p.rated_watts,
+            rated_watts_typed: p.rated_watts_typed,
             ptt_serial_port: p.ptt_serial_port.clone(),
             baud: p.baud,
             rig_conn: p.rig_conn.clone(),

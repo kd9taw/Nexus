@@ -950,6 +950,77 @@ fn a_cleared_rating_sends_no_power() {
     );
 }
 
+/// The power an over is told with, the radio reporting a quarter of its rating, on a station
+/// whose one radio is `profile`.
+fn power_told_with(
+    profile: crate::settings::RadioProfile,
+) -> (serde_json::Value, serde_json::Value) {
+    let (mut e, osn) = station(true);
+    e.settings.radios = vec![crate::settings::RadioProfile {
+        id: e.settings.active_radio,
+        ..profile
+    }];
+    e.observe_rig_power(0.25);
+    e.settings.station_power_w = Some(40.0);
+    key_a_cq(&mut e);
+    let out = batches(&osn, T0 + 60);
+    (
+        out[0]["slots"][0]["powerW"].clone(),
+        out[0]["slots"][0]["powerSrc"].clone(),
+    )
+}
+
+/// A rating of 100 W the operator typed is a rating entered, though it is the figure the field
+/// shows before anyone touches it: the radio's level goes as watts of it. Untouched, the same
+/// 100 is no rating, and nothing is said.
+#[test]
+fn a_typed_100_w_rating_is_entered_and_an_untouched_one_is_not() {
+    let typed = crate::settings::RadioProfile {
+        rated_watts: 100,
+        rated_watts_typed: true,
+        ..Default::default()
+    };
+    assert_eq!(power_told_with(typed), (json!(25.0), json!("radio")));
+    let untouched = crate::settings::RadioProfile {
+        rated_watts: 100,
+        ..Default::default()
+    };
+    assert_eq!(power_told_with(untouched), (json!(null), json!(null)));
+    // A typed mark on an emptied field is still no rating.
+    let emptied = crate::settings::RadioProfile {
+        rated_watts: 0,
+        rated_watts_typed: true,
+        ..Default::default()
+    };
+    assert_eq!(power_told_with(emptied), (json!(null), json!(null)));
+}
+
+/// A radio stored before the typed mark existed (an existing install, or an old backup
+/// restored) loads without it: its 100 W keeps reading as not entered, and any other rating it
+/// carries keeps reading as entered, exactly as before.
+#[test]
+fn a_radio_stored_before_the_typed_mark_keeps_its_old_reading() {
+    let stored = |watts: u32| {
+        let mut v = serde_json::to_value(crate::settings::RadioProfile {
+            rated_watts: watts,
+            rated_watts_typed: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let obj = v.as_object_mut().unwrap();
+        assert!(
+            obj.remove("ratedWattsTyped").is_some(),
+            "the mark's stored name, so removing it is a file that predates it"
+        );
+        assert_eq!(obj["ratedWatts"], json!(watts));
+        serde_json::from_value::<crate::settings::RadioProfile>(v).unwrap()
+    };
+    let old_100 = stored(100);
+    assert!(!old_100.rated_watts_typed);
+    assert_eq!(power_told_with(old_100), (json!(null), json!(null)));
+    assert_eq!(power_told_with(stored(10)), (json!(2.5), json!("radio")));
+}
+
 /// With nothing folded and nothing keyed (no decoder running), Tune pressed again and
 /// again holds no more than [`OSN_CARRIERS_HELD`] carriers for the record, and the latest is
 /// still handed over at the next fold.

@@ -1145,6 +1145,9 @@ export function radioPatch(s: Partial<RadioProfilePatch>): RadioProfilePatch {
     // silently resetting a QRP operator's 5 W rating to 100 on every rig-form edit. That
     // loudness is deliberate; see `RadioProfilePatch::rated_watts`.
     ratedWatts: s.ratedWatts ?? 100,
+    // Whether the operator typed that rating: the field shows 100 before anyone does, and only
+    // this tells a typed 100 from an untouched one. Carried, never invented, like the rating.
+    ratedWattsTyped: s.ratedWattsTyped ?? false,
     rigConn: s.rigConn ?? 'serial',
     rigAddr: s.rigAddr ?? '',
     // ⚠️ PER-RADIO, so it MUST be here — see the Flex note below. Which radio inside OmniRig
@@ -7761,7 +7764,11 @@ export function SettingsPanel({
                   step={1}
                   inputMode="numeric"
                   value={String(form.ratedWatts ?? 100)}
-                  onChange={(e) => updateNum('ratedWatts', Number(e.target.value))}
+                  onChange={(e) => {
+                    updateNum('ratedWatts', Number(e.target.value))
+                    // Typed by the operator, so a rating of 100 W counts as entered too.
+                    setForm((prev) => (prev ? { ...prev, ratedWattsTyped: true } : prev))
+                  }}
                 />
                 <span className="settings-hint">{t('settings.rigControl.ratedWatts.hint')}</span>
               </label>

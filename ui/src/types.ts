@@ -5966,6 +5966,8 @@ export interface Settings {
    *  `RadioProfilePatch.ratedWatts`, kept in step by the backend's `sync_flat_from_active`
    *  exactly as `baud` is. Full scale for the Phone cockpit's analog PO arc. */
   ratedWatts?: number
+  /** The flat mirror of `RadioProfilePatch.ratedWattsTyped`: the operator typed `ratedWatts`. */
+  ratedWattsTyped?: boolean
   /** Rig connection: "serial" (default), "network" (rigctld → rigAddr over TCP, e.g. a
    * FlexRadio via SmartSDR), "omnirig" (VE3NEA's Windows COM rig-control server drives the
    * radio; Nexus serves the rigctld protocol over it — Windows only), "icomlan" (the Icom
