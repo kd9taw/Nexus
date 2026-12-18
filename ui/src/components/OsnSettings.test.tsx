@@ -213,6 +213,54 @@ describe('Settings ▸ Open Spotting Network', () => {
       expect(onChange.mock.calls).toEqual([[{ ...YES, sendHeard: false }]])
     })
 
+    // Only the operator's own act on the decodes switch answers it: a no given there is never turned back
+    // into a yes by another switch, whatever the order of the clicks before Save.
+    it('a no on the decodes switch survives every other switch, in a fresh start and not', async () => {
+      const run = async (saved: OsnSettings, clicks: ('takePart' | 'showScores' | 'heard')[]) => {
+        let form: OsnSettings = saved
+        const onChange = vi.fn((next: OsnSettings) => (form = next))
+        const out = render(<OsnSettingsSection value={form} saved={saved} onChange={onChange} />)
+        await act(async () => {})
+        const seen: (boolean | undefined)[] = []
+        for (const key of clicks) {
+          fireEvent.click(sw(EN[`osn.settings.${key}.label`]))
+          seen.push(form.sendHeard)
+          out.rerender(<OsnSettingsSection value={form} saved={saved} onChange={onChange} />)
+        }
+        cleanup()
+        return seen
+      }
+      const FRESH: OsnSettings = { takePart: false, showScores: false, consented: false }
+      // The reviewer's case: "Show scores" turned on after the no.
+      expect(await run(FRESH, ['takePart', 'heard', 'showScores'])).toEqual([true, false, false])
+      // "Share how my calls end" off beside "Show scores", then on again.
+      expect(await run(FRESH, ['takePart', 'showScores', 'heard', 'takePart', 'takePart'])).toEqual([true, true, false, false, false])
+      // Both off, then on again, in a fresh start and from a saved yes.
+      expect(await run(FRESH, ['takePart', 'heard', 'takePart', 'takePart'])).toEqual([true, false, undefined, false])
+      const SAVED = { ...YES, showScores: false, sendHeard: true }
+      expect(await run(SAVED, ['heard', 'takePart', 'takePart'])).toEqual([false, false, false])
+      // CONTROLS: untouched, the decodes still follow as ruled; a yes on the switch is ended by both off.
+      expect(await run(FRESH, ['showScores', 'takePart'])).toEqual([false, true])
+      expect(await run(FRESH, ['takePart', 'takePart', 'showScores'])).toEqual([true, undefined, false])
+      expect(await run(SAVED, ['takePart', 'takePart'])).toEqual([false, true])
+    })
+
+    it('an unticked decodes switch is not re-ticked by turning on Show scores (fresh start)', async () => {
+      const saved: OsnSettings = { takePart: false, showScores: false, consented: false }
+      let form: OsnSettings = saved
+      const onChange = vi.fn((next: OsnSettings) => (form = next))
+      const out = render(<OsnSettingsSection value={form} saved={saved} onChange={onChange} />)
+      await act(async () => {})
+      fireEvent.click(sw(EN['osn.settings.takePart.label']))
+      expect(form.sendHeard).toBe(true) // control: the fresh-start default
+      out.rerender(<OsnSettingsSection value={form} saved={saved} onChange={onChange} />)
+      fireEvent.click(heard())
+      expect(form.sendHeard).toBe(false) // the operator says no
+      out.rerender(<OsnSettingsSection value={form} saved={saved} onChange={onChange} />)
+      fireEvent.click(sw(EN['osn.settings.showScores.label']))
+      expect(form.sendHeard, 'turning Show scores on re-ticked the decodes').toBe(false)
+    })
+
     it('both switches off ends the yes, as for the band figures', async () => {
       const { onChange, rerender } = await mount({ ...YES, showScores: false, sendHeard: true })
       fireEvent.click(sw(EN['osn.settings.takePart.label']))

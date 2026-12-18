@@ -104,6 +104,9 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
   const [station, setStation] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [heardFailed, setHeardFailed] = useState(false)
+  // The operator's own answer on the decodes switch in this form, or null before one: a no given there is never
+  // turned back into a yes by another switch. A yes given there is ended by both switches off, as every yes is.
+  const [heardChoice, setHeardChoice] = useState<boolean | null>(null)
   const read = useCallback(() => {
     // A read that cannot be made (no station to ask) leaves the section as it is: quiet.
     try {
@@ -134,9 +137,17 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
     const next = { ...osn, [key]: !osn[key] }
     // Turned on here, with what is sent on screen above it: the operator has seen it (consented). From both off
     // it starts the figures too where that is a fresh start; before a Save it puts back what is saved. In a
-    // fresh start the decodes follow "Share how my calls end", whichever switch is turned on first.
+    // fresh start the decodes follow "Share how my calls end", whichever switch is turned on first, until the
+    // operator answers the decodes switch; a no given there stays a no.
     if (next[key]) {
-      const heard = savedOff ? { sendHeard: next.takePart } : eitherOn ? {} : { sendHeard: saved?.sendHeard }
+      const heard =
+        heardChoice === false
+          ? { sendHeard: false }
+          : savedOff
+            ? { sendHeard: heardChoice ?? next.takePart }
+            : eitherOn
+              ? {}
+              : { sendHeard: saved?.sendHeard }
       return { ...next, consented: true, ...(eitherOn ? {} : { figures: savedOff || saved?.figures }), ...heard }
     }
     if (next.takePart || next.showScores) return next
@@ -149,7 +160,12 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
       sendHeard: saved?.sendHeard ? false : saved?.sendHeard,
     }
   }
-  const toggle = (on: boolean, next: OsnSwitches, label: string, hint: string) => (
+  // Both switches off ends a yes given on the decodes switch; a no given there stands.
+  const endsYes = (key: 'takePart' | 'showScores') => () => {
+    const next = { ...osn, [key]: !osn[key] }
+    if (!next.takePart && !next.showScores && heardChoice) setHeardChoice(null)
+  }
+  const toggle = (on: boolean, next: OsnSwitches, label: string, hint: string, pressed?: () => void) => (
     <div className="settings-field">
       <label className="settings-toggle">
         <span className="settings-label">{label}</span>
@@ -160,7 +176,10 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
           role="switch"
           aria-checked={on}
           className={`toggle${on ? ' on' : ''}`}
-          onClick={() => onChange(next)}
+          onClick={() => {
+            pressed?.()
+            onChange(next)
+          }}
         >
           <span className="toggle-knob" />
         </button>
@@ -177,10 +196,12 @@ export function OsnSettingsSection({ value, saved, onChange, onOpenStation, lock
       <p className="settings-hint">{t('osn.intro')}</p>
       <div className="settings-grid osn-choice">
         <OsnConsentPoints on="settings" />
-        {toggle(osn.takePart, flip('takePart'), t('osn.settings.takePart.label'), t('osn.settings.takePart.short'))}
-        {toggle(osn.showScores, flip('showScores'), t('osn.settings.showScores.label'), t('osn.settings.showScores.short'))}
+        {toggle(osn.takePart, flip('takePart'), t('osn.settings.takePart.label'), t('osn.settings.takePart.short'), endsYes('takePart'))}
+        {toggle(osn.showScores, flip('showScores'), t('osn.settings.showScores.label'), t('osn.settings.showScores.short'), endsYes('showScores'))}
         {osn.takePart ? (
-          toggle(heardOn, { ...osn, sendHeard: !heardOn }, t('osn.settings.heard.label'), t('osn.settings.heard.short'))
+          toggle(heardOn, { ...osn, sendHeard: !heardOn }, t('osn.settings.heard.label'), t('osn.settings.heard.short'), () =>
+            setHeardChoice(!heardOn),
+          )
         ) : (
           <div className="settings-field osn-heard-needs">
             <span className="settings-label">{t('osn.settings.heard.label')}</span>
