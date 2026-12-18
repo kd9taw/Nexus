@@ -13,6 +13,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { EN } from '../i18n'
+import { DE } from '../i18n/de'
+import { ES } from '../i18n/es'
+import { FR } from '../i18n/fr'
+import { IT } from '../i18n/it'
+import { JA } from '../i18n/ja'
+import { RU } from '../i18n/ru'
+import { ZH } from '../i18n/zh'
+import { ZH_HANT } from '../i18n/zh-hant'
 import { OSN_INVITE_BOXES, OSN_JOIN, osnInvitePatch, readOsnSeen } from './osnRule'
 
 interface Chrome {
@@ -32,6 +40,8 @@ const QUIET: Chrome = {
   onOpenGuide: () => {},
 }
 let chrome: Chrome | undefined = QUIET
+/** Every catalogue but English, by its language: the wording checks below hold in each. */
+const OTHERS: Record<string, Record<string, unknown>> = { de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT }
 
 vi.mock('../features/selfFed/shell', () => ({ useShellChrome: () => chrome }))
 vi.mock('../features/durableStore', async (actual) => ({ ...(await actual<typeof import('../features/durableStore')>()), drivesAnotherStation: () => false }))
@@ -204,33 +214,80 @@ describe('the page: why first, then what is sent', () => {
     expect(EN['osn.invite.new']).toMatch(/openspotting\.org/)
   })
 
-  it('stays honest that no scores show yet: OSN shows none to anyone until they pass a public test', () => {
-    // The server withholds every score until its public go/no-go test passes, so no program shows one yet.
-    expect(EN['osn.invite.early']).toMatch(/shows no scores to anyone until they pass a public test/)
+  it('stays honest that no scores show yet: they are still being learned, and the band figures work now', () => {
+    // The server withholds every score while it is still learning, so no program shows one yet.
+    expect(EN['osn.invite.early']).toMatch(/station scores are still being learned, so none show yet/)
     expect(EN['osn.invite.early']).toMatch(/band figures work now/i)
     // The old line said only part was withheld, which read as if some scores show now.
     for (const k of VALUE) expect(EN[k], k).not.toMatch(/about half|most stations show none/i)
   })
 
-  it('and Settings says the same: no scores show until the public test, then a share of stations sees none', () => {
-    // The Show scores switch, its hint and its short line still said "most stations show none for now" and that
+  it('leads with what works today: the band figures come before the scores in each paragraph that names both', () => {
+    for (const k of ['osn.invite.value', 'osn.invite.where', 'osn.invite.new', 'osn.invite.early'] as const) {
+      const figures = EN[k].search(/band figures/i)
+      expect(figures, k).toBeGreaterThanOrEqual(0)
+      expect(figures, k).toBeLessThan(EN[k].search(/\bscores?\b/i))
+    }
+  })
+
+  it('and Settings says the same: no scores show yet, and once they do a share of stations sees none', () => {
+    // The Show scores switch, its hint and its short line once said "most stations show none for now" and that
     // the server withholds "about half of the scores it has". CONTROL: that old short line trips the check.
     const stale = /about half|most stations show none|for now most stations/i
     expect('Most stations show none for now, and the server withholds about half of the scores it has.').toMatch(stale)
     for (const k of ['osn.settings.showScores.hint', 'osn.settings.showScores.short'] as const) {
       expect(EN[k], k).not.toMatch(stale)
-      expect(EN[k], k).toMatch(/public test/)
+      expect(EN[k], k).toMatch(/still being learned and will appear when they are ready/)
       expect(EN[k], k).toMatch(/a share of stations/)
     }
   })
 
-  it('every sentence that names the scores says they come after the public test, not now', () => {
+  it('every sentence that names the scores says they are not here yet', () => {
     // A sentence about the scores must carry the condition; one that does not would promise them today.
     // CONTROL: the old wording of `osn.invite.where` ("The scores sit beside the calls ...") trips the check.
     const unconditional = (s: string) =>
-      s.split(/(?<=[.;])\s+/).filter((x) => /\bscores?\b/.test(x) && !/public test|starts showing/.test(x))
+      s.split(/(?<=[.;])\s+/).filter((x) => /\bscores?\b/.test(x) && !/still being learned|when they are ready|When the scores are ready/.test(x))
     expect(unconditional('The scores sit beside the calls in Band Activity, the Call Roster and the Needed board.')).toHaveLength(1)
     for (const k of ['osn.invite.value', 'osn.invite.where', 'osn.invite.new', 'osn.invite.early'] as const)
       expect(unconditional(EN[k]), k).toEqual([])
+  })
+
+  it('never features a test of the scores: no "public test", "14-day" or "go/no-go", in any language', () => {
+    // The invitation and the Show scores text say the scores are still being learned, and nothing about how or
+    // when they are judged. English is matched by its phrases; every catalogue by its own word for a test.
+    const SAID = [...VALUE, 'osn.invite.notNow', 'osn.settings.showScores.hint', 'osn.settings.showScores.short'] as const
+    const featured = /public test|14[- ]day|fourteen[- ]day|go\/no-go|\btests?\b/i
+    // CONTROL: each wording this replaced trips the check.
+    expect('shows no scores to anyone until they pass a public test').toMatch(featured)
+    expect("until they pass OSN's 14-day test").toMatch(featured)
+    for (const k of SAID) expect(EN[k], k).not.toMatch(featured)
+    const WORDS: Record<string, RegExp> = {
+      de: /\bTests?\b|14 Tage/i,
+      es: /prueba|14 días/i,
+      fr: /\btests?\b|14 jours/i,
+      it: /\btest\b|\bprov[ae]\b|14 giorni/i,
+      ja: /テスト|試験|14\s*日/,
+      ru: /проверк|тест|испытан|14 дн/i,
+      zh: /测试|测验|14\s*天/,
+      'zh-hant': /測試|測驗|14\s*天/,
+    }
+    const WAS: Record<string, string> = {
+      de: 'bis sie einen öffentlichen Test bestanden haben',
+      es: 'hasta que superen una prueba pública',
+      fr: 'tant qu’ils n’ont pas réussi un test public',
+      it: 'finché non superano un test pubblico',
+      ja: 'スコアが公開テストに合格するまで',
+      ru: 'пока они не пройдут публичную проверку',
+      zh: '在评分通过公开测试之前',
+      'zh-hant': '在評分通過公開測試之前',
+    }
+    expect(Object.keys(WORDS).sort()).toEqual(Object.keys(OTHERS).sort())
+    for (const [lang, cat] of Object.entries(OTHERS)) {
+      expect(WAS[lang], lang).toMatch(WORDS[lang])
+      for (const k of SAID) {
+        expect(cat[k], `${lang} ${k}`).toBeTruthy()
+        expect(cat[k], `${lang} ${k}`).not.toMatch(WORDS[lang])
+      }
+    }
   })
 })

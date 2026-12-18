@@ -3429,8 +3429,8 @@ and only FT8 and FT4 calls are recorded.
 - **Show scores** — the score, the estimated chance as a percentage that a call ends in a contact,
   beside FT8 and FT4 stations on the Needed board, the station list and Band Activity, for the band
   each one is on, with the data's credit line under the list. Right now the server shows no scores
-  to anyone: they are still being learned, and none are shown until they pass a public test. After
-  that, the server withholds the scores of a fifth of stations so that calls with and without a
+  to anyone: they are still being learned and will appear when they are ready. From then on, the
+  server withholds the scores of a fifth of stations so that calls with and without a
   score can keep being compared, and a withheld score looks exactly like no score. A chip never sorts, filters, alerts or picks a station. If only this switch is on, the
   server keeps no copy of its replies, only a scrambled marker of your address for up to an hour, to
   limit how often one address can ask, and Cloudflare's request logs.
