@@ -57148,6 +57148,87 @@ mod tests {
         );
     }
 
+    /// AO-91's FM repeater (RadFxSat / Fox-1B) — 70 cm up, 2 m down. Its own satellite record
+    /// says it needs no CTCSS any longer.
+    const AO91: tempo_core::doppler::Transponder = tempo_core::doppler::Transponder {
+        uplink_centre_hz: 435_250_000,
+        downlink_centre_hz: 145_960_000,
+        invert: false,
+        half_width_hz: 0,
+    };
+
+    /// AO-91 no longer uses a CTCSS tone, and the bundled tone table still gave it 67.0 Hz, so
+    /// holding it put a tone on the radio the operator could not take off. Driven through the
+    /// real loop, because the question is what the RADIO is told: after SO-50 (which does want
+    /// 67.0 Hz), holding AO-91 has to send the tone OFF, not leave SO-50's on.
+    #[test]
+    fn holding_ao_91_after_so_50_turns_the_tone_off_on_the_radio() {
+        let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        let mut backend = MockBackend::new();
+        let (addr, log) = lagging_rigctld_stub(0);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state();
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut station = StationSinks::new();
+        let mut tick = 0.0f64;
+        let mut run = |state: &mut RadioLoop, rig: &mut Rig, backend: &mut MockBackend| {
+            for _ in 0..4 {
+                tick += 400.0;
+                state
+                    .step(
+                        &engine,
+                        backend,
+                        rig,
+                        &sinks,
+                        tick,
+                        &mut ra,
+                        &mut rr,
+                        &mut station,
+                    )
+                    .unwrap();
+            }
+        };
+        let tones = |from: usize| -> Vec<String> {
+            log.lock().unwrap()[from..]
+                .iter()
+                .filter(|l| l.starts_with("C "))
+                .cloned()
+                .collect()
+        };
+        let hold = |label: &str, tp: tempo_core::doppler::Transponder| {
+            let mut e = engine.lock().unwrap();
+            e.set_sat_transponder(Some((label.into(), 0, tp)));
+            e.sat_tune_nominal(FM_BIRD, 1_000_000);
+        };
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_operating_mode("phone", false);
+            let mut s = e.settings().clone();
+            s.phone_mode = "fm".into();
+            e.apply_settings(s);
+        }
+
+        // CONTROL: SO-50 does want 67.0 Hz, and it reaches the radio. Without this the
+        // assertion below could pass on a loop that never sends a tone at all.
+        hold("SO-50|FM repeater", SO50);
+        run(&mut state, &mut rig, &mut backend);
+        assert_eq!(tones(0), ["C 670"], "scene: SO-50's tone reached the radio");
+
+        let mark = log.lock().unwrap().len();
+        hold("AO-91|FM", AO91);
+        run(&mut state, &mut rig, &mut backend);
+        assert!(
+            commanded_freqs(&log).contains(&145_960_000),
+            "scene: AO-91's downlink reached the radio: {:?}",
+            commanded_freqs(&log)
+        );
+        assert_eq!(
+            tones(mark),
+            ["C 0"],
+            "AO-91 needs no tone, so the radio is told the tone is off"
+        );
+    }
+
     /// An FM V/V pass — BOTH legs on 2 m. The shape matters: same-band means
     /// the split is the ordinary A/B kind, which is the one the operator was
     /// running when this broke.
