@@ -5,6 +5,16 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **The diagnostic log now times each step of a quit.** When Nexus took a long time to close, the log did not say where the time went. Each quit now logs when it starts, and its last line says how long the whole quit took and how long each step took (saving the window's place, the radio, the decode logs, the settings, the logbook and the rest), so a slow quit can be traced to the step that held it up. Nothing about how Nexus quits has changed.
+
+### Fixed
+- **FT8: on a computer with 4 or fewer processor threads, the JTDX-style decoder leaves the window a core.** With Threads on automatic, the decoder used WSJT-X's count, one fewer than the computer's threads, so on a 2-core, 4-thread computer it took 3 of the 4 and the window could stall while a period decoded. On 4 or fewer threads automatic now uses two fewer, never under one (2 on a 4-thread computer, 1 on 2 or 3). Computers with more threads keep WSJT-X's count exactly, and a thread count you set yourself is unchanged.
+- **Weak FT8 decodes are no longer lost at random when the JTDX-style decoder runs on several threads.** Each thread takes what it decodes out of the shared audio, and two threads doing it at the same moment could spoil each other's work, leaving a strong signal behind to hide weak ones: on 2 to 12 threads a few decodes went missing in up to one period in nine, a different few each time, and now and then a false one appeared. The threads now take turns at that step, which costs a few percent of decode time on four or more threads (about 70 ms a period on twelve). Decoding on one thread is unchanged.
+- **Linux: the FT screen asks much less of the processor (#670).** On slower Linux computers the window could freeze while operating FT8, with the web engine busy on a whole processor core. Two things the waterfall did cost far more there than they looked: it rewrote its dB reading eight times a second even when the number had not changed, and each rewrite made the web engine lay out the whole screen again; and it always drew with WebGL, even where that is slow, because the web engine answers with a stand-in name for the graphics card. The reading now changes only when the number does, and Nexus now times the two ways of drawing there and uses the faster one. Elsewhere the graphics card's name decides, and the timing runs only where the name is hidden, as it already did. Measured on FT's screen with a busy Band Activity, on a computer without graphics acceleration, the web engine's load fell by about a third. Nothing on the screen looks different.
+
 ## [1.26.2] — 2026-12-16
 
 ### Added
