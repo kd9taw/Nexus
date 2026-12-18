@@ -5,7 +5,7 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.26.3] — 2026-12-18
 
 ### Changed
 - **The diagnostic log now times each step of a quit.** When Nexus took a long time to close, the log did not say where the time went. Each quit now logs when it starts, and its last line says how long the whole quit took and how long each step took (saving the window's place, the radio, the decode logs, the settings, the logbook and the rest), so a slow quit can be traced to the step that held it up. Nothing about how Nexus quits has changed.
