@@ -21,13 +21,20 @@
 //       and that row must say "moved, press again"; the same click half a second later must call the station now under
 //       it (so the point really changed stations, and the ignored press was the guard's). And with the pointer already
 //       resting on one station's Call when a station above it leaves, the row holds its place and the click calls
-//       the station it rested on. On the phone a contact starting or ending moves the rows by one line of the card,
-//       less than the gap between two Calls, so no point changes station there; that is accepted (a move of zero is not);
+//       the station it rested on. Every pixel row of each Call is tried for such a point, at every size: on the phone a
+//       contact starting or ending moves the rows by about one line of the card, more than the gap between two Calls,
+//       so a point in the top of a Call lands on the station above (three heights per Call missed it);
 //   (f) A SCROLL OF A LIST IS NOT A MOVE: Workable (idle), and Calling you where it has its own scroller (three callers),
 //       is wheel-scrolled by a real mouse; a second later a real click on the first whole Call (Answer) in it must call
 //       that station, once. The operator moved the list and saw it move; refusing the press would teach "press twice";
 //   (g) WORKABLE HAS ROOM DURING A CONTACT: at the phone-sized window, in a contact, at least four whole Workable rows
 //       show in the list's own box (the other sizes report their count);
+//   (h) A SCROLL THE BROWSER MADE IS A MOVE: in a contact, Workable scrolled 20 px short of its end, the card above it
+//       shrinks by a change that brings no render of the list (a class, with layout read in the same task, as a fit
+//       hook reads it: a pane hidden, the window grown). The list grows, the browser clamps its scroll and fires a scroll
+//       event before the guard's next frame, and the rows move under the pointer. As in (e): a click at once on a point
+//       that changed station calls nobody and marks the row; the same click after the window calls the station now
+//       under it, once. Required at the comfort floor and the phone; at 1920×1080 only where the list scrolls;
 //   (d) THE SLIMMER BOARD (the operator's picks): in every state the strip draws no RX line (state cell), no free text,
 //       no Hold Tx, S&P or ATU, and the radio line no band chip beside its band menu; the TX meters are drawn only on
 //       the air; behind the dock's Tx messages key Hold Tx, S&P and the free text box are whole and topmost and a real
@@ -38,7 +45,10 @@
 //   · the strip pushed off the window's top (`margin-top: -400px`) must fail (b);
 //   · the idle card given the full card's height must fail (a);
 //   · a state cell put back in the strip must fail (d);
-//   · (e) carries its own: the same click after the window must call the station now under the point.
+//   · the guard kept from seeing a scroll of a list (the list's scroll events stopped before they reach it, so the
+//     press itself is the first to see the rows moved) must fail (f);
+//   · Workable's rows made taller at the phone-sized window must fail (g);
+//   · (e) and (h) carry their own: the same click after the window must call the station now under the point.
 // Screenshots of each size and theme in the idle, contact and calling states go to GUIDED_SHOTS (a folder; default
 // none).
 //
@@ -184,21 +194,52 @@ const WHOLE_ROWS = `(() => {
   return { n, h: Math.round(box.height) }
 })()`
 
-/** In the page, after a change: a point inside one station's Call before (window.__before) and another's now. */
+/** In the page, after a change: a point inside one station's Call before (window.__before) and another's now, tried at
+ *  every pixel row of each Call (a move a little larger than the gap between two Calls leaves such a point only in a
+ *  thin band at a Call's edge). */
 const MOVED_POINT = `(async () => {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   const now = ${CALL_BOXES}
   for (const [b, q] of Object.entries(now)) {
     const x = (q.l + q.r) / 2
-    for (const y of [q.t + (q.b - q.t) * 0.3, (q.t + q.b) / 2, q.t + (q.b - q.t) * 0.7]) {
+    for (let y = Math.floor(q.t) + 1.5; y < q.b - 1; y += 1) {
       const a = Object.entries(window.__before).find(([, w]) => x > w.l + 1 && x < w.r - 1 && y > w.t + 1 && y < w.b - 1)
-      if (a && a[0] !== b) return { x, y, was: a[0], now: b }
+      if (!a || a[0] === b) continue
+      // The point is on b's Call now, by hit-testing, not only by its box.
+      const hit = document.elementFromPoint(x, y)?.closest('.gd-call-btn')
+      if (hit && hit.closest('.gd-row').querySelector('.gd-call').textContent === b) return { x, y, was: a[0], now: b }
     }
   }
-  // None: how far a station's Call moved, if any did (a move smaller than the gap between two Calls puts none under
-  // another station's old place).
+  // None: how far a station's Call moved, if any did.
   const k = Object.keys(now).find((c) => window.__before[c])
   return { none: true, dy: k ? Math.round(now[k].t - window.__before[k].t) : 0 }
+})()`
+
+/** (h): in a contact, Workable scrolled 20 px short of its end (less than the card's shrink, so the browser clamps it) (or '' and why not). The card's shrink rule rides along. */
+const SCROLL_NEAR_END = `(() => {
+  const s = document.querySelector('.gd-workable .gd-rows')
+  const card = document.querySelector('.gd-contact')
+  if (!s || !card) return 'no list or card'
+  const max = s.scrollHeight - s.clientHeight
+  if (max < 40) return 'the list does not scroll here (room ' + Math.round(max) + ' px): nothing to test'
+  if (!document.getElementById('probe-shrink')) {
+    const st = document.createElement('style')
+    st.id = 'probe-shrink'
+    st.textContent = '.gd-contact.probe-shrink { height: 1.9em !important; min-height: 0 !important }'
+    document.head.appendChild(st)
+  }
+  s.scrollTop = max - 20
+  window.__scrolled = s.scrollTop
+  return ''
+})()`
+/** (h): the card shrinks by a class, and layout is read in the same task (as a fit hook reads it). */
+const SHRINK_CARD = `(document.querySelector('.gd-contact').classList.add('probe-shrink'), void document.body.offsetHeight, 1)`
+/** (h): the card back; whether the list's scroll was clamped by the shrink. */
+const UNSHRINK_CARD = `(() => {
+  const s = document.querySelector('.gd-workable .gd-rows')
+  const top = s ? s.scrollTop : null
+  document.querySelector('.gd-contact')?.classList.remove('probe-shrink')
+  return { was: Math.round(window.__scrolled ?? -1), top: top == null ? null : Math.round(top), clamped: top != null && top < (window.__scrolled ?? 0) - 0.5 }
 })()`
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-guided-probe-'))
@@ -316,19 +357,19 @@ async function run(size, theme, css = null, shots = false, js = null) {
       await sleep(700)
     }
     const counted = async () => p.evaluate(`({ n: window.__guided.counts.call, last: window.__guided.last.call?.[0] ?? null })`)
-    const movedCase = async (what, start, change) => {
+    const movedCase = async (what, start, change, prep = null) => {
       await p.mouse(2, 2)
       await settle(start)
+      if (prep) {
+        const why = await p.evaluate(prep)
+        if (why) return why
+        await sleep(700)
+      }
       await p.evaluate(`(window.__before = ${CALL_BOXES}, 1)`)
       const n0 = (await counted()).n
       await p.evaluate(change)
       const pt = await p.evaluate(MOVED_POINT)
-      if (pt.none) {
-        // On the phone the card grows by one line when a contact starts: the rows move less than the gap between two
-        // Calls, so no Call comes under another station's old place, which is the safety this case is about.
-        if (size === PHONE && pt.dy !== 0 && what !== 'a station leaves') return
-        return shiftBad.push(`${what}: no point went from one station's Call to another's (nothing to test; moved ${pt.dy} px)`)
-      }
+      if (pt.none) return shiftBad.push(`${what}: no point went from one station's Call to another's (nothing to test; moved ${pt.dy} px)`)
       await p.click(pt.x, pt.y)
       await sleep(60)
       const a = await counted()
@@ -345,6 +386,13 @@ async function run(size, theme, css = null, shots = false, js = null) {
     await movedCase('a contact starts', 'idle', `(window.__guided.set('step1'), 1)`)
     await movedCase('a contact ends', 'step3', `(window.__guided.set('idle'), 1)`)
     await movedCase('a station leaves', 'idle', `(window.__guided.drop([document.querySelector('.gd-workable .gd-row .gd-call').textContent]), 1)`)
+    // (h) The list grows while scrolled near its end: the browser's own scroll moves the rows.
+    {
+      const why = await movedCase('the list grew while scrolled (a scroll the browser made)', 'step3', SHRINK_CARD, SCROLL_NEAR_END)
+      if (typeof why === 'string' && size !== FHD) shiftBad.push(`the list grew while scrolled: ${why}`)
+      const clamp = await p.evaluate(UNSHRINK_CARD)
+      if (typeof why !== 'string' && !clamp.clamped) shiftBad.push(`the list grew while scrolled: the browser did not clamp its scroll (${clamp.was} → ${clamp.top}): nothing to test`)
+    }
     // The pointer resting on a Call when a station above it leaves: the rows hold, the click calls that station.
     {
       await settle('idle')
@@ -471,9 +519,16 @@ try {
       (r) => r.slimBad.some((w) => /RX line/.test(w)),
       `(() => { const d = document.createElement('div'); d.setAttribute('data-cell', 'state'); document.querySelector('.cockpit-ftstrip').appendChild(d); return 1 })()`,
     ],
+    [
+      'the guard kept from seeing a scroll of a list',
+      null,
+      (r) => r.shiftBad.some((w) => /^Workable scrolled: a click/.test(w)),
+      `(window.addEventListener('scroll', (e) => { if (e.target instanceof Element && e.target.matches('.gd-rows, .gd-caller-rows')) e.stopImmediatePropagation() }, true), 1)`,
+    ],
+    ['Workable rows made taller on the phone', '.gd-workable .gd-row { min-height: 90px !important }', (r) => r.roomBad.length > 0, null, PHONE],
   ]
-  for (const [name, css, caught, js] of controls) {
-    const r = await run(FLOOR, 'dark', css, false, js ?? null)
+  for (const [name, css, caught, js, size] of controls) {
+    const r = await run(size ?? FLOOR, 'dark', css, false, js ?? null)
     const ok = !r.error && caught(r)
     console.log(`control ${ok ? 'caught' : 'NOT CAUGHT'}: ${name}`)
     if (!ok) reds.push(`control: ${name}`)

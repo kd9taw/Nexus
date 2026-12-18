@@ -25,9 +25,15 @@
 //     observer sees is still caught at the press (the safe direction: one press refused, never a wrong station).
 // Scrolling re-takes the boxes WITHOUT stamping, whichever scroller moved: the list's own (inside it: the rows are in
 // a scroller of their own) or one that holds it (a phone-sized frame). The operator moved it and sees it move; a
-// press after a scroll of the list itself was refused once, every time, until this was said. A row seen for the
-// first time after the first sample is stamped as moved (it appeared under the pointer); the first sample stamps
-// nothing.
+// press after a scroll of the list itself was refused once, every time, until this was said. BUT NOT EVERY SCROLL IS
+// THE OPERATOR'S: the browser scrolls a scroller itself when its range shrinks under its scroll position (the list
+// grows while scrolled near its end: the card above shrinks, a pane is hidden, the window or the UI scale grows) and
+// fires a scroll event for it, in the frame's scroll steps, before this guard's animation frame. Taken as the
+// operator's, that scroll would record the rows it moved as settled, and the station that slid under the pointer
+// would be called. So a scroll counts as the operator's only when the scroller's own place, viewport and content are
+// what the last sample saw (`scrollBox`); a scroll with any of them changed, or of a scroller the last sample did not
+// see, stamps what moved (one press refused, never a wrong station). A row seen for the first time after the first
+// sample is stamped as moved (it appeared under the pointer); the first sample stamps nothing.
 //
 // A DOUBLE-CLICK ON A ROW is the same press: the gesture works the row its first press landed on (useFirstClick), so
 // a first press on a row that had just moved drops the double-click and marks the row, as Call does.
@@ -39,6 +45,16 @@ export const SHIFT_MS = 400
 export const MARK_MS = 1500
 /** The attribute a guarded row carries its key in. */
 const ATTR = 'data-gd-key'
+
+/** What a scroller's scroll position rests on: its place on the screen, its viewport and its content. An operator's
+ *  scroll changes none of them; a scroll the browser made by clamping follows a change in one. The document's
+ *  scroller is read without its place (its box moves with its own scroll). */
+const scrollBox = (el: Element): string => {
+  const sizes = `${el.clientWidth},${el.clientHeight},${el.scrollWidth},${el.scrollHeight}`
+  if (el === document.scrollingElement) return sizes
+  const q = el.getBoundingClientRect()
+  return `${q.left},${q.top},${sizes}`
+}
 
 export interface ShiftGuard {
   /** On the list's outer element (it holds every guarded row). */
@@ -69,6 +85,7 @@ export function useShiftGuard(): ShiftGuard {
   const seen = useRef(new Map<string, { x: number; y: number }>())
   const moved = useRef(new Map<string, number>())
   const sampled = useRef(false)
+  const scrollers = useRef(new Map<Element, string>())
   const pressed = useRef<Press | null>(null)
   const first = useRef<Press | null>(null)
   const [marked, setMarked] = useState<string | null>(null)
@@ -78,7 +95,10 @@ export function useShiftGuard(): ShiftGuard {
       if (!root) return
       const now = Date.now()
       const next = new Map<string, { x: number; y: number }>()
+      // Every element a row's box can be scrolled by (each ancestor of a row, up to the document), as it stands now.
+      const boxes = new Map<Element, string>()
       for (const row of root.querySelectorAll<HTMLElement>(`[${ATTR}]`)) {
+        for (let el = row.parentElement; el && !boxes.has(el); el = el.parentElement) boxes.set(el, scrollBox(el))
         const key = row.getAttribute(ATTR) ?? ''
         const q = row.getBoundingClientRect()
         const at = { x: q.left, y: q.top }
@@ -87,6 +107,7 @@ export function useShiftGuard(): ShiftGuard {
         next.set(key, at)
       }
       seen.current = next
+      scrollers.current = boxes
       sampled.current = true
     },
     [root],
@@ -110,8 +131,10 @@ export function useShiftGuard(): ShiftGuard {
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later)
     ro?.observe(root)
     const onScroll = (e: Event) => {
-      const t = e.target
-      if (t === document || (t instanceof Node && (t.contains(root) || root.contains(t)))) sample(false)
+      const t = e.target === document ? document.scrollingElement : e.target
+      if (!(t instanceof Element) || !(t.contains(root) || root.contains(t))) return
+      const was = scrollers.current.get(t)
+      sample(was === undefined || was !== scrollBox(t))
     }
     document.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', later)

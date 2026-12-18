@@ -299,8 +299,10 @@ describe('a press on a row that has just moved', () => {
       if (!this.hasAttribute('data-gd-key')) return realRect.call(this)
       rects++
       const shift = document.querySelector('.gd-contact[data-state="contact"], .test-tall') ? 84 : 0
-      // A scrolled list: its rows' boxes move up by its scrollTop (jsdom keeps the number, never lays out).
-      const top = [...this.parentElement!.children].indexOf(this) * ROW_H + shift - this.parentElement!.scrollTop
+      // A scrolled list, or a scrolled frame holding it: its rows' boxes move up by the scrollTop (jsdom keeps the number,
+      // never lays out).
+      const held = this.closest<HTMLElement>('.board-frame')?.scrollTop ?? 0
+      const top = [...this.parentElement!.children].indexOf(this) * ROW_H + shift - this.parentElement!.scrollTop - held
       return { left: 0, top, right: 600, bottom: top + ROW_H, width: 600, height: ROW_H, x: 0, y: top, toJSON() {} } as DOMRect
     }
   })
@@ -519,6 +521,70 @@ describe('a press on a row that has just moved', () => {
     await later(1000)
     await press(r.container.querySelectorAll<HTMLButtonElement>('.gd-answer')[1])
     expect(onCall).toHaveBeenCalledTimes(1)
+  })
+
+  /** A scroller's viewport and content heights, which jsdom keeps at 0: the test's own, changed by hand. */
+  const sized = (el: HTMLElement, view: () => number, content: () => number) => {
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: view })
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: content })
+  }
+
+  it('a scroll the browser made (the list grew while scrolled to its end, so its scroll was clamped) is a move: a press at once calls nobody; one after the window calls the station under it', async () => {
+    const onCall = vi.fn()
+    const r = await draw('guidedWorkable', { onCall }, period(three(0), 0))
+    const s = r.container.querySelector<HTMLElement>('.gd-rows')!
+    let view = 2 * ROW_H
+    sized(s, () => view, () => 3 * ROW_H)
+    await later(1000)
+    // The operator scrolls to the end: BBB's Call stands where AAA's was.
+    await scrollBy(s, ROW_H)
+    await later(1000)
+    // The list grows a row (a pane above it hidden, the window taller): the browser clamps its scroll to 0 and fires the
+    // scroll in the frame's scroll steps, before any animation frame. AAA's Call now stands where BBB's was.
+    await act(async () => {
+      view = 3 * ROW_H
+      s.scrollTop = 0
+      s.dispatchEvent(new Event('scroll'))
+    })
+    await press(callBtn(r, 0))
+    expect(onCall, 'a press aimed at BBB, at once').not.toHaveBeenCalled()
+    expect(rowOf(r, 'AAA').getAttribute('data-moved')).toBe(t('guided.moved'))
+    await later(SHIFT_MS)
+    await press(callBtn(r, 0))
+    expect(onCall.mock.calls.map((c) => c[0])).toEqual(['AAA'])
+  })
+
+  it('a scroll the browser made of what holds the list (a phone-sized frame clamped as the card above shrank) is a move too', async () => {
+    const onCall = vi.fn()
+    resetWidgetStores(FULL_LENT, FULL_FEEDS, period(three(0), 0))
+    let r!: ReturnType<typeof render>
+    await act(async () => {
+      r = render(
+        <FtFrameProvider actions={{ onCall }}>
+          <div className="board-frame">
+            <WidgetView id="guidedWorkable" instance="ft.guidedWorkable" />
+          </div>
+        </FtFrameProvider>,
+      )
+    })
+    for (let i = 0; i < 4; i++) await act(async () => {})
+    const frame = r.container.querySelector<HTMLElement>('.board-frame')!
+    let content = 6 * ROW_H
+    sized(frame, () => 3 * ROW_H, () => content)
+    await later(1000)
+    await scrollBy(frame, ROW_H)
+    await later(1000)
+    // The frame's content shrinks a row: its scroll clamps to 0, and the rows move down by a row.
+    await act(async () => {
+      content = 3 * ROW_H
+      frame.scrollTop = 0
+      frame.dispatchEvent(new Event('scroll'))
+    })
+    await press(callBtn(r, 1))
+    expect(onCall).not.toHaveBeenCalled()
+    await later(SHIFT_MS)
+    await press(callBtn(r, 1))
+    expect(onCall.mock.calls.map((c) => c[0])).toEqual(['BBB'])
   })
 
   it('a double-click whose first press landed on a row that had just moved calls nobody and marks the row; one after the window calls', async () => {
