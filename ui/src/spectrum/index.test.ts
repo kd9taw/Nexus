@@ -6,6 +6,14 @@
 // What it draws is proved in a real browser (ui/spectrum-harness).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSpectrumRenderer } from './index'
+
+/** The lines the diagnostic log was sent (`spectrumBackendNote`). */
+const noted = vi.hoisted(() => [] as string[])
+vi.mock('../api', () => ({
+  spectrumBackendNote: async (line: string) => {
+    noted.push(line)
+  },
+}))
 import type { SpectrumRendererOptions, SpectrumScene } from './types'
 
 const scene = (): SpectrumScene => ({
@@ -82,6 +90,7 @@ describe('choosing a backend', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     localStorage.clear()
+    noted.length = 0
   })
 
   it('turns down a software rasteriser by its renderer string, before building WebGL2', async () => {
@@ -114,5 +123,37 @@ describe('choosing a backend', () => {
     // Anything else is ignored: the automatic choice stands.
     localStorage.setItem('nexus.spectrum.backend', 'gpu')
     expect((await choose()).reason).toMatch(/^WebGL2 is software-rendered here/)
+  })
+
+  // The diagnostic log hears the choice once per window, from its first renderer: never per frame or per renderer.
+  describe('the diagnostic log', () => {
+    it('hears a choice by the renderer string once per window, however many renderers follow', async () => {
+      contexts(SWIFTSHADER)
+      vi.resetModules()
+      const { createSpectrumRenderer: create } = await import('./index')
+      for (let i = 0; i < 3; i++) {
+        const r = create(document.createElement('div'))
+        r.draw(scene())
+        r.destroy()
+      }
+      expect(noted).toEqual([
+        `the waterfall draws with canvas-2D, by the renderer string; renderer string "${SWIFTSHADER}"`,
+      ])
+    })
+
+    it('hears why WebGL2 could not be used, with the GPU the browser named', async () => {
+      contexts(GPU)
+      await choose()
+      expect(noted).toEqual([
+        `the waterfall draws with canvas-2D, WebGL2 could not be used (the context is lost); renderer string "${GPU}"`,
+      ])
+    })
+
+    it('hears a backend asked for by the hidden setting', async () => {
+      contexts(SWIFTSHADER)
+      localStorage.setItem('nexus.spectrum.backend', 'canvas2d')
+      await choose()
+      expect(noted).toEqual(['the waterfall draws with canvas-2D, it was asked for; renderer string not read'])
+    })
   })
 })

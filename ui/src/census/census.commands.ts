@@ -448,6 +448,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setWinlinkPassword: 'outward', // stores the Winlink password in the keychain
   setWrlKey: 'outward',
   shackFileSave: 'outward',
+  spectrumBackendNote: 'outward', // which backend draws the window's waterfall, and why, to the diagnostic log
   sstvArm: 'outward',
   sstvAutoArm: 'outward',
   sstvAutoDisarm: 'outward',
