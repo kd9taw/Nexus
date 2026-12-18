@@ -1460,6 +1460,7 @@ export function SettingsPanel({
       setEditingRadioId(fresh.activeRadio)
       dirtyRef.current = false
       savedRef.current = fresh
+      setOsnHeardChoice(null)
       onSaved?.()
       pushToast(t('settings.backup.restore.done'), 'success')
       // ⛔ A restore keeps the licence class and the transmit safety as this station has them
@@ -1499,6 +1500,7 @@ export function SettingsPanel({
       setEditingRadioId(fresh.activeRadio)
       dirtyRef.current = false
       savedRef.current = fresh
+      setOsnHeardChoice(null)
       onSaved?.()
       pushToast(t('settings.backup.reset.done'), 'success')
     }
@@ -1557,7 +1559,9 @@ export function SettingsPanel({
   const [form, setForm] = useState<Settings | null>(null)
   // The operator's own answer on the network's decodes switch in this form, or null before one. It lives as long
   // as the form does: the network's section is drawn only while the App tab shows, and an answer it kept itself
-  // was forgotten on leaving the tab while the form's unsaved no lived on, so another switch re-ticked it.
+  // was forgotten on leaving the tab while the form's unsaved no lived on, so another switch re-ticked it. And no
+  // longer: every place that loads the whole form and its saved copy from disk (first load, Restore, Reset, the
+  // active radio changing, Make active) clears it, so an answer given to one form never acts on another.
   const [osnHeardChoice, setOsnHeardChoice] = useState<boolean | null>(null)
   // The RTTY Low tone box's text while it is being edited (null = show the form's value): lets the
   // operator clear it to type a new number while only a valid tone ever reaches the form.
@@ -2393,6 +2397,7 @@ export function SettingsPanel({
         setForm(withValidLowTone(s))
         dirtyRef.current = false
       savedRef.current = s
+        setOsnHeardChoice(null)
         setEditingRadioId(activeRadioId) // form now mirrors the (new) active radio
       })
       .catch(() => {})
@@ -2407,6 +2412,7 @@ export function SettingsPanel({
           setForm(withValidLowTone(s))
           dirtyRef.current = false
       savedRef.current = s
+          setOsnHeardChoice(null)
           setStatus('idle')
         }
       })
@@ -3597,6 +3603,7 @@ export function SettingsPanel({
         setForm(full)
         dirtyRef.current = false
       savedRef.current = full
+        setOsnHeardChoice(null)
         setEditingRadioId(id)
       })
       onSaved?.()
