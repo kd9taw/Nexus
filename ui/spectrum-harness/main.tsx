@@ -137,6 +137,9 @@ type Answer = { json: string; seq: number; tMs: number; tail: string } | 'unchan
 /** The sweep the caller last drew, on a frame ask; `undefined` on a row ask. */
 type Drawn = number | undefined
 const unexpected: string[] = []
+/** The lines the renderer sent to the diagnostic log (`spectrum_backend_note`): one per page, saying
+ *  which backend draws and why. Recorded, never logged; run.mjs checks the pixel probe's. */
+const backendNotes: string[] = []
 /** Per answered row: the JSON parse, and the component's own work up to the next task. */
 const rowCost: { parseMs: number; rowMs: number }[] = []
 let collectRowCost = false
@@ -154,6 +157,14 @@ function installIpc(answer: (drawn: Drawn) => Answer, extra: Record<string, (arg
   after.port1.onmessage = () => afterQ.shift()?.()
   const invoke = <T,>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
     if (Object.prototype.hasOwnProperty.call(extra, cmd)) return Promise.resolve(extra[cmd](args) as T)
+    if (cmd === 'spectrum_backend_note') {
+      if (typeof args?.line !== 'string') {
+        unexpected.push(`${cmd} without a line`)
+        return Promise.reject(new Error(`harness: ${cmd} needs a line`))
+      }
+      backendNotes.push(args.line)
+      return Promise.resolve(undefined as T)
+    }
     const asksFrame = cmd === 'get_scope_frame'
     if (!asksFrame && cmd !== 'get_scope_row' && cmd !== 'get_spectrum_row') {
       unexpected.push(cmd)
@@ -337,7 +348,7 @@ async function pixel() {
   // The waterfall draws a committed row on the next frame (it draws nothing in between).
   await frame()
   await frame()
-  return { served, rows: total, ...capture(rowCanvas()), drawnBy: drawnBy(), unexpected }
+  return { served, rows: total, ...capture(rowCanvas()), drawnBy: drawnBy(), unexpected, backendNotes }
 }
 
 /** Map a canvas pixel back to the palette index it was painted with. */
