@@ -21,6 +21,10 @@
 // without a Look up of its own, and its text must use the card's width, not the callsign's.
 // `&zoom=<n>` sets the app's UI scale (`--ui-zoom`).
 //
+// `&osn=none` and `&osn=hidden` are the PLANTED CONTROLS for the score check (the probe's `CALLCARD_PLANT`):
+// no score is answered, so the card draws no chip and no credit; or both are drawn and hidden by a style. Under
+// either the probe must go red, or its check that the chip and the credit are on the card cannot fail.
+//
 // `&card=best`: the same cases with the BEST TIMES card (BestTimesCard), opened as a call menu's Best
 // times item opens it, beside the call: it is placed by the same rule and must keep off the same boxes.
 import '../styles.css'
@@ -36,12 +40,14 @@ const params = new URLSearchParams(location.search)
 const which = params.get('case') ?? 'strip'
 const avoid = params.get('avoid') !== 'off'
 const best = params.get('card') === 'best'
+const osnPlant = params.get('osn')
 /** The class a box has in a cockpit, or none in the control. */
 const tx = (cls: string) => (avoid ? cls : 'probe-not-tx')
 /** A stop control's marker (`data-stop-control`), or none in the control. */
 const stopMark = (value: string) => (avoid ? { 'data-stop-control': value } : {})
 
 document.documentElement.setAttribute('data-theme', 'dark')
+if (osnPlant === 'hidden') document.head.insertAdjacentHTML('beforeend', '<style>.osn-chip, .osn-credit { visibility: hidden }</style>')
 if (params.get('zoom')) document.documentElement.style.setProperty('--ui-zoom', params.get('zoom')!)
 localStorage.clear()
 
@@ -62,7 +68,10 @@ const answers: Record<string, () => unknown> = {
   rotator_bearing_to_call: () => ({ pointed: { bearing: 227.4, to: 'grid', grid: 'IN52TK', country: null }, km: 1530.6 }),
   // An Open Spotting Network score for the call on the band and mode the page's radio is on, so the card is drawn
   // with its score chip and the network's credit line under it, as tall as it gets with one.
-  osn_scores: () => ({ scores: [{ call: 'EC1DD', band: '20m', mode: 'FT8', p: 0.62, leftS: 3600 }], attribution: 'Data from PSK Reporter by Philip Gladstone.' }),
+  osn_scores: () => ({
+    scores: osnPlant === 'none' ? [] : [{ call: 'EC1DD', band: '20m', mode: 'FT8', p: 0.62, leftS: 3600 }],
+    attribution: 'Data from PSK Reporter by Philip Gladstone.',
+  }),
   ...(which === 'phone' ? { qrz_lookup: () => BOOK } : {}),
   // A full Best times answer: five windows, the week's lines and every footnote, so the card is as tall
   // as it gets.
