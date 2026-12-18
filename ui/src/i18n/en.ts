@@ -10182,6 +10182,9 @@ export const EN = {
   'settings.digital.clearDxAfterLog.label': 'Clear DX call after logging',
   'settings.digital.clearDxAfterLog.hint':
     'Wipe the DX Call / DX Grid fields once a contact is logged (WSJT-X option, off by default).',
+  'settings.digital.eraseDecodesAfterBandChange.label': 'Erase decodes after band change',
+  'settings.digital.eraseDecodesAfterBandChange.hint':
+    'Clear Band Activity and Rx Frequency when you change band (WSJT-X option, off by default). Off: what you heard stays, dimmed and marked with the band it was heard on, and cannot be answered from there. A mode change never clears them.',
 
   // Decoder. The depth chips and the DXpedition chips are a radio group whose accessible name
   // is the field's own label, so each pair reads from ONE entry rather than two identical ones.

@@ -9644,6 +9644,8 @@ export const ZH: PartialCatalog = {
   "settings.digital.preferRrr.compound": "{{call}} 是复合呼号，且不在 WSJT-X 的前缀/后缀短列表中，因此与 WSJT-X 相同，始终发送 RRR（FT4 仍发送 RR73）。",
   "settings.digital.clearDxAfterLog.label": "记录后清除 DX 呼号",
   "settings.digital.clearDxAfterLog.hint": "联络记录后清空 DX Call / DX Grid 字段（WSJT-X 选项，默认关闭）。",
+  "settings.digital.eraseDecodesAfterBandChange.label": "换频段后清除解码",
+  "settings.digital.eraseDecodesAfterBandChange.hint": "换频段时清空频段活动和接收频率（WSJT-X 选项，默认关闭）。关闭时：已收到的内容保留，变暗并标注收到它的频段，且不能从那里应答。切换模式永远不会清空它们。",
   "settings.digital.decoder.title": "解码器",
   "settings.digital.decodeDepth.label": "解码深度",
   "settings.digital.decodeDepth.fast": "快",

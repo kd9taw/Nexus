@@ -9957,6 +9957,8 @@ export const IT: PartialCatalog = {
   "settings.digital.preferRrr.compound": "{{call}} è un nominativo composto che non è nella lista breve di prefissi e suffissi di WSJT-X, quindi, come in WSJT-X, invia sempre RRR (FT4 invia comunque RR73).",
   "settings.digital.clearDxAfterLog.label": "Svuota il nominativo DX dopo la registrazione",
   "settings.digital.clearDxAfterLog.hint": "Svuota i campi DX Call / DX Grid dopo la registrazione di un collegamento (opzione WSJT-X, disattivata per impostazione predefinita).",
+  "settings.digital.eraseDecodesAfterBandChange.label": "Cancella le decodifiche dopo il cambio di banda",
+  "settings.digital.eraseDecodesAfterBandChange.hint": "Svuota Attività di banda e Frequenza RX quando cambi banda (opzione WSJT-X, disattivata per impostazione predefinita). Disattivata: ciò che hai ascoltato resta, attenuato e segnato con la banda in cui è stato ascoltato, e da lì non si può rispondere. Un cambio di modo non le svuota mai.",
   "settings.digital.decoder.title": "Decodificatore",
   "settings.digital.decodeDepth.label": "Profondità di decodifica",
   "settings.digital.decodeDepth.fast": "Veloce",
