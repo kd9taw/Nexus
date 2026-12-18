@@ -5802,6 +5802,9 @@ export const JA: PartialCatalog = {
   "settings.rigControl.netRigctl.notConnected": "無線機モデルがNET rigctlになっています。これはネットワーク上のrigctldを通じて無線機に接続するもので、{{port}}を自分で開くことはできず、応答したrigctldもありません。Nexusで{{port}}の無線機を操作するには、無線機モデルをお使いの無線機に設定してください。別のプログラムがrigctldを動かしている場合は、そのプログラムを起動するか、接続をネットワークにして、そのアドレスをhost:portで入力してください。",
   "settings.rigControl.catSilentTxOff": "無線機とのCAT接続が失われたため、送信をオフにしました。無線機とCATケーブルを確認してください。Nexusは再試行を続けます。再び送信するにはTX Onを押してください。",
   "settings.rigControl.catBackTxOff": "無線機とのCAT接続が失われたため、送信をオフにしました。CATは復旧しました。送信するにはTX Onを押してください。",
+  // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.rigControl.satSplitToneChanged": "トーンを{{tone}} Hzに変更しました。衛星が開かない場合は、無線機のアップリンクVFOのトーンを確認してください。",
+  "settings.rigControl.satSplitToneOff": "トーンをオフにしました。衛星が開かない場合は、無線機のアップリンクVFOのトーンを確認してください。",
   "settings.rigControl.serialHandshake.rtsKeys": "このポートではRTSが送信機をキーイングするため、シリアルハンドシェイクを「ハードウェア」にはできません — 「自動」か「なし」に設定してください。",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexusはシリアルポートを開きませんでした。このHamlibがRTSとDTRの信号線をLowに保てることを確認できませんでした。確認せずにポートを開くと、どちらかの信号線でキーイングする送信機が送信状態になるおそれがあります。もう一度お試しください。繰り返し起きる場合は、Hamlibを更新するか、Nexusに同梱のHamlibを使用してください。",
   "settings.rigControl.pttLineState.label": "起動時のキーイングライン",

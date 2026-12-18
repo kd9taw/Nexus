@@ -91,6 +91,33 @@ const SPLIT_KEYED_OUTSIDE_PRIVILEGES: &str =
     "Split not set while transmitting: that transmit frequency is outside your license \
      privileges.";
 
+/// What the CAT status says when Nexus changes the CTCSS tone while a satellite split stands
+/// ([`sat_split_tone_note`]), with the new tone in `{{tone}}`. Display only: what is sent is not
+/// changed by it.
+///
+/// Why it is said at all: the tone goes out as one `C` with no VFO, so it lands on the receive
+/// VFO. Some radios (an FT-991 through Hamlib) get the tone onto the uplink VFO only by the VFO
+/// copy inside the split's TX-mode write, and that write is sent once per mode answer (and Hamlib
+/// caches it too), so a bird whose tone differs from the last one's, held with the split already
+/// standing, can leave the uplink VFO on the old tone. Nexus cannot reach that register on every
+/// radio, so it says so, for every radio, rather than branch per model.
+///
+/// ⚠️ The UI matches these exact sentences to show them in the operator's language
+/// (`ui/src/features/catDetail.ts`, whose test reads these constants) — change both together.
+const SAT_SPLIT_TONE_CHANGED: &str = "Tone changed to {{tone}} Hz: if the satellite doesn't open, check the uplink VFO's tone on the radio.";
+/// [`SAT_SPLIT_TONE_CHANGED`] for a tone turned off.
+const SAT_SPLIT_TONE_OFF: &str =
+    "Tone turned off: if the satellite doesn't open, check the uplink VFO's tone on the radio.";
+
+/// The CAT status line for a CTCSS tone changed to `tone_hz` (0 = off) under a satellite split.
+fn sat_split_tone_note(tone_hz: f32) -> String {
+    if tone_hz > 0.0 {
+        SAT_SPLIT_TONE_CHANGED.replace("{{tone}}", &format!("{tone_hz:.1}"))
+    } else {
+        SAT_SPLIT_TONE_OFF.to_string()
+    }
+}
+
 /// The daemon serving the rigctld protocol on a radio's TCP port: Hamlib's spawned
 /// `rigctld` (classic), or Nexus's own native CI-V daemon (`icom_native_cat` — same
 /// protocol on the same port, plus the scope waveform + transceive the Hamlib path
@@ -13671,6 +13698,9 @@ impl RadioLoop {
             // What the split off sent ahead of the dial said (SmartSDR CAT, below), shown where the
             // split's own note is.
             let mut split_off_note: Option<String> = None;
+            // A CTCSS tone Nexus changed while a satellite split stands ([`sat_split_tone_note`]).
+            // Its own slot, so the split's note later in this tick cannot bury it.
+            let mut tone_note: Option<String> = None;
             if force_retune {
                 // New native intent (including local TX arming's existing
                 // assert) owns this work; an observation never sets this flag.
@@ -13957,7 +13987,19 @@ impl RadioLoop {
                 && self.rig_asserted
             {
                 if self.last_fm.as_ref() != Some(&fm) {
+                    // The tone the radio had from Nexus before this push: none known on the first
+                    // push of an FM stretch, which is the hold whose split (and its TX-mode write)
+                    // is still to come.
+                    let tone_was = self.last_fm.as_ref().map(|f| f.2);
                     if rig.set_fm_repeater(&fm.0, fm.1, fm.2) {
+                        // The tone CHANGED with a satellite split already standing: the split's
+                        // TX-mode write is not sent again for it, so on some radios the uplink
+                        // VFO keeps the old tone. Say so; nothing else changes.
+                        if tone_was.is_some_and(|t| t != fm.2)
+                            && matches!(engine_lock(engine).standing_split(), Some((_, true)))
+                        {
+                            tone_note = Some(sat_split_tone_note(fm.2));
+                        }
                         self.last_fm = Some(fm);
                         self.fm_push_misses = 0;
                         // Only a push the rig TOOK is evidence the link is alive: `retuned`
@@ -16464,7 +16506,12 @@ impl RadioLoop {
             // the rig was commanded into (and any rejection) — emitted only on a real change
             // or failure, so it never spams. A success implies CAT is alive (Some(true)).
             let showing_dial = dial_note.is_some();
-            if let Some(note) = dial_note.or(retune_note) {
+            // The tone note leads whatever else this tick says, which follows it.
+            let note = match (tone_note, dial_note.or(retune_note)) {
+                (Some(tone), Some(note)) => Some(format!("{tone} {note}")),
+                (tone, note) => tone.or(note),
+            };
+            if let Some(note) = note {
                 // The note rides along; the VERDICT is the breaker's. This used to promote any
                 // note starting "rig set to" to `Some(true)` — including "rig set to … (mode
                 // read-back unavailable)", the wording for a read-back that FAILED — which is
@@ -57227,6 +57274,138 @@ mod tests {
             ["C 0"],
             "AO-91 needs no tone, so the radio is told the tone is off"
         );
+    }
+
+    /// The ISS's FM voice repeater: 2 m up, 70 cm down, 67.0 Hz like SO-50.
+    const ISS_FM: tempo_core::doppler::Transponder = tempo_core::doppler::Transponder {
+        uplink_centre_hz: 145_990_000,
+        downlink_centre_hz: 437_800_000,
+        invert: false,
+        half_width_hz: 0,
+    };
+
+    /// Hold each `(label, transponder)` in turn on an FT-991A (Hamlib 1035, one A/B pair) through
+    /// the real loop, with the A/B uplink mapping confirmed (`split`) or not, and answer, per
+    /// hold, the tone lines the radio was sent and the CAT status after it.
+    fn sat_tone_holds(
+        split: bool,
+        holds: &[(&str, tempo_core::doppler::Transponder)],
+    ) -> Vec<(Vec<String>, String)> {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            let mut s = e.settings().clone();
+            s.rig_model = 1035;
+            e.apply_settings(s);
+            e.set_operating_mode("phone", false);
+            if split {
+                e.confirm_sat_uplink(None, Some(tempo_app::settings::SatVfoMap::ADownBUp));
+            }
+        }
+        let mut backend = MockBackend::new();
+        let (addr, log) = lagging_rigctld_stub(0);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut station = StationSinks::new();
+        let mut tick = 0.0f64;
+        let mut out = Vec::new();
+        for (label, tp) in holds {
+            let mark = log.lock().unwrap().len();
+            {
+                let mut e = engine.lock().unwrap();
+                e.set_sat_transponder(Some(((*label).into(), 0, *tp)));
+                e.set_sat_single_channel_fm(false);
+                e.sat_tune_nominal(FM_BIRD, 1_000_000);
+            }
+            for _ in 0..4 {
+                tick += 400.0;
+                state
+                    .step(
+                        &engine,
+                        &mut backend,
+                        &mut rig,
+                        &sinks,
+                        tick,
+                        &mut ra,
+                        &mut rr,
+                        &mut station,
+                    )
+                    .unwrap();
+            }
+            let lines = log.lock().unwrap()[mark..].to_vec();
+            let e = engine.lock().unwrap();
+            assert_eq!(
+                e.standing_split().is_some_and(|(_, sat)| sat),
+                split,
+                "scene: the satellite split stands exactly when the uplink is mapped \
+                 ({label}): {lines:?}"
+            );
+            let tones = lines.into_iter().filter(|l| l.starts_with("C ")).collect();
+            out.push((tones, e.snapshot().radio.cat_detail.clone()));
+        }
+        out
+    }
+
+    /// ⭐ A TONE CHANGED UNDER A STANDING SATELLITE SPLIT IS SAID IN THE CAT STATUS. The tone goes
+    /// out on the receive VFO; on an FT-991 it reaches the uplink VFO only through the split's
+    /// TX-mode write, which is not sent again when the next bird is FM too. So AO-91 (no tone)
+    /// then SO-50 (67.0 Hz) can leave the uplink toneless, and Nexus cannot fix that for every
+    /// radio: it tells the operator, on every radio, both ways, and only when the tone changed
+    /// with the split held. What is sent is the same either way.
+    #[test]
+    fn a_tone_changed_while_the_satellite_split_stands_is_said() {
+        let changed = SAT_SPLIT_TONE_CHANGED.replace("{{tone}}", "67.0");
+        let r = sat_tone_holds(
+            true,
+            &[
+                ("AO-91|FM", AO91),
+                ("SO-50|FM repeater", SO50),
+                ("ISS|FM voice", ISS_FM),
+                ("AO-91|FM", AO91),
+            ],
+        );
+        // The first hold of the stretch: its split's TX-mode write is still to come.
+        assert_eq!(r[0].0, ["C 0"], "scene: AO-91 turns the tone off");
+        assert!(
+            !r[0].1.contains("Tone "),
+            "no tone CHANGED on the first hold: {:?}",
+            r[0].1
+        );
+        // Off → on.
+        assert_eq!(r[1].0, ["C 670"], "scene: SO-50's tone reached the radio");
+        assert!(
+            r[1].1.contains(&changed),
+            "off → 67.0 Hz is said: {:?}",
+            r[1].1
+        );
+        // The same tone: nothing to say (and nothing re-sent).
+        assert!(
+            r[2].0.is_empty(),
+            "scene: the ISS's 67.0 Hz is SO-50's: {:?}",
+            r[2].0
+        );
+        assert!(
+            !r[2].1.contains("Tone "),
+            "an unchanged tone says nothing: {:?}",
+            r[2].1
+        );
+        // On → off.
+        assert_eq!(r[3].0, ["C 0"], "scene: AO-91 turns the tone off again");
+        assert!(
+            r[3].1.contains(SAT_SPLIT_TONE_OFF),
+            "67.0 Hz → off is said: {:?}",
+            r[3].1
+        );
+    }
+
+    /// …and with no split held (the uplink unmapped), the same tone change says nothing: the
+    /// radio transmits on the VFO the tone went to.
+    #[test]
+    fn a_tone_changed_with_no_satellite_split_says_nothing() {
+        let r = sat_tone_holds(false, &[("AO-91|FM", AO91), ("SO-50|FM repeater", SO50)]);
+        assert_eq!(r[1].0, ["C 670"], "scene: the tone did change on the radio");
+        assert!(!r[1].1.contains("Tone "), "no split, no note: {:?}", r[1].1);
     }
 
     /// An FM V/V pass — BOTH legs on 2 m. The shape matters: same-band means

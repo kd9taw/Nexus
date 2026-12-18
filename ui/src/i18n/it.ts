@@ -9695,6 +9695,9 @@ export const IT: PartialCatalog = {
   "settings.rigControl.netRigctl.notConnected": "Il Modello radio è NET rigctl, che raggiunge una radio tramite un rigctld in rete e non può aprire {{port}} da solo, e nessun rigctld ha risposto. Perché Nexus gestisca la radio su {{port}}, imposta Modello radio sulla tua radio. Se un altro programma esegue un rigctld per essa, avvia quel programma, oppure imposta Connessione su Rete con il suo indirizzo come host:porta.",
   "settings.rigControl.catSilentTxOff": "La trasmissione è stata disattivata perché il CAT con la radio si è perso. Controlla la radio e il suo cavo CAT; Nexus continua a riprovare. Premi TX On per trasmettere di nuovo.",
   "settings.rigControl.catBackTxOff": "Il CAT con la radio si era perso e la trasmissione è stata disattivata. Il CAT è tornato; premi TX On per trasmettere.",
+  // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.rigControl.satSplitToneChanged": "Tono cambiato a {{tone}} Hz: se il satellite non si apre, controlla sulla radio il tono del VFO di uplink.",
+  "settings.rigControl.satSplitToneOff": "Tono disattivato: se il satellite non si apre, controlla sulla radio il tono del VFO di uplink.",
   "settings.rigControl.serialHandshake.rtsKeys": "RTS manda in trasmissione il tuo trasmettitore su questa porta, quindi Handshake seriale non può essere Hardware — impostalo su Automatico o Nessuno.",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus non ha aperto la porta seriale: non ha potuto confermare che questa versione di Hamlib terrà basse le linee RTS e DTR, e aprire la porta senza questa garanzia può mandare in trasmissione un trasmettitore collegato a una delle due linee. Riprova e, se continua a succedere, aggiorna Hamlib o usa l'Hamlib incluso in Nexus.",
   "settings.rigControl.pttLineState.label": "Linea di commutazione all'avvio",

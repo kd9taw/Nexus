@@ -9221,6 +9221,9 @@ export const ES: PartialCatalog = {
   "settings.rigControl.netRigctl.notConnected": "Modelo de equipo es NET rigctl, que llega al equipo a través de un rigctld en la red y no puede abrir {{port}} por sí mismo, y ningún rigctld ha respondido. Para que Nexus maneje el equipo en {{port}}, pon en Modelo de equipo tu equipo. Si otro programa ejecuta un rigctld para él, inicia ese programa, o pon Conexión en Red con su dirección como host:puerto.",
   "settings.rigControl.catSilentTxOff": "Se ha desactivado la transmisión porque se ha perdido el CAT con el equipo. Comprueba el equipo y su cable CAT; Nexus sigue intentándolo. Pulsa TX On para volver a transmitir.",
   "settings.rigControl.catBackTxOff": "Se perdió el CAT con el equipo y se desactivó la transmisión. CAT ha vuelto; pulsa TX On para transmitir.",
+  // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.rigControl.satSplitToneChanged": "Tono cambiado a {{tone}} Hz: si el satélite no abre, comprueba en el equipo el tono del VFO de subida.",
+  "settings.rigControl.satSplitToneOff": "Tono desactivado: si el satélite no abre, comprueba en el equipo el tono del VFO de subida.",
   "settings.rigControl.serialHandshake.rtsKeys": "En este puerto RTS pone tu transmisor en emisión, así que el control de flujo serie no puede ser Hardware — ponlo en Automático o Ninguno.",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus no abrió el puerto serie: no pudo confirmar que esta versión de Hamlib mantendrá RTS y DTR en bajo, y abrir el puerto sin eso puede poner en emisión un transmisor conectado a cualquiera de esas líneas. Vuelve a intentarlo y, si sigue pasando, actualiza Hamlib o usa el Hamlib que viene con Nexus.",
   "settings.rigControl.pttLineState.label": "Línea de manipulación al arrancar",

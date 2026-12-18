@@ -9218,6 +9218,12 @@ export const EN = {
     'Transmit was turned off because CAT to the radio was lost. Check the radio and its CAT cable; Nexus keeps trying. Press TX On to transmit again.',
   'settings.rigControl.catBackTxOff':
     'CAT to the radio was lost and transmit was turned off. CAT is back; press TX On to transmit.',
+  // A CTCSS tone Nexus changed while a satellite split stands. The backend sends these exact
+  // sentences (crates/tempo-audio/src/service.rs, SAT_SPLIT_TONE_CHANGED / SAT_SPLIT_TONE_OFF).
+  'settings.rigControl.satSplitToneChanged':
+    "Tone changed to {{tone}} Hz: if the satellite doesn't open, check the uplink VFO's tone on the radio.",
+  'settings.rigControl.satSplitToneOff':
+    "Tone turned off: if the satellite doesn't open, check the uplink VFO's tone on the radio.",
   'settings.rigControl.serialHandshake.rtsKeys':
     "RTS keys your transmitter on this port, so Serial handshake can't be Hardware — set it to Auto or None.",
   // The launch Nexus refuses when this Hamlib cannot confirm the RTS/DTR holds: the backend sends
