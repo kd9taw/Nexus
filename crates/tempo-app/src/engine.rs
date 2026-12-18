@@ -93,6 +93,9 @@ pub mod contest_unmerged;
 /// what it held, once and paced, and LoTW's automatic upload waits for it.
 #[cfg(test)]
 mod contest_upload_hold_tests;
+/// The contour: asked only of a radio that declared it, held to its ranges, shown until read back.
+#[cfg(test)]
+mod contour_tests;
 /// The Decode head's speed is offered only while it is fresh.
 #[cfg(test)]
 mod cw_decode_speed_tests;
@@ -4423,6 +4426,15 @@ pub fn press_station_stop_tx() {
     }
 }
 
+/// The radio's contour, part by part (#696): on/off, frequency in Hz, level in dB. A part that is
+/// `None` was not read, or is not being asked for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ContourValues {
+    pub on: Option<bool>,
+    pub freq_hz: Option<i32>,
+    pub level_db: Option<i32>,
+}
+
 /// What a filter width was asked for: the radio, the section and the mode Nexus commands there.
 /// A width still waiting when any of them has changed is dropped
 /// ([`Engine::drop_stale_passband_request`]).
@@ -5880,6 +5892,15 @@ pub struct Engine {
     /// Pending IF shift (Hz) from the UI, with what it was asked for, exactly like
     /// [`Self::pending_passband`]: dropped when the radio, section or mode changes.
     pending_if_shift: Option<(i32, PassbandContext)>,
+    /// The contour this radio declared (#696): its frequency and level ranges, each `None` where
+    /// the radio gave that part no range. `None` = no contour on this link: no control, and
+    /// nothing read or sent.
+    rig_contour_caps: Option<crate::dto::ContourCaps>,
+    /// The contour as the radio last REPORTED it, part by part. A part never read is `None`.
+    rig_contour_read: ContourValues,
+    /// The contour parts the operator asked for and the radio loop has not sent yet: shown in
+    /// place of the reading until the loop sends them.
+    pending_contour: ContourValues,
     /// Pending native-scope control one-shots from the UI (native Icom CI-V only): span in Hz
     /// (± half-width), reference level in tenths of a dB, and center(false)/fixed(true) mode. The
     /// radio loop drains each and calls the CivDaemon while not keyed.
@@ -8843,6 +8864,9 @@ impl Engine {
             rig_if_shift_read: None,
             rig_if_shift_range: None,
             pending_if_shift: None,
+            rig_contour_caps: None,
+            rig_contour_read: ContourValues::default(),
+            pending_contour: ContourValues::default(),
             pending_scope_span: None,
             pending_yaesu_scope_mode: None,
             pending_scope_ref: None,
@@ -16779,6 +16803,93 @@ impl Engine {
     /// Is an IF shift waiting for the radio loop? The loop owes the mode read its write rides on.
     pub fn if_shift_request_pending(&self) -> bool {
         self.pending_if_shift.is_some()
+    }
+
+    /// The contour this radio declared, adopted from the radio loop's capability read every heavy
+    /// poll. A different answer (another radio, or none) forgets the old readings and drops a
+    /// contour still waiting: it was asked of a radio that is not this one.
+    pub fn observe_rig_contour_caps(&mut self, caps: Option<crate::dto::ContourCaps>) {
+        if caps != self.rig_contour_caps {
+            self.rig_contour_read = ContourValues::default();
+            self.pending_contour = ContourValues::default();
+        }
+        self.rig_contour_caps = caps;
+    }
+
+    /// Adopt the parts of the contour the radio just reported; a part it did not answer keeps
+    /// its last reading.
+    pub fn observe_rig_contour(&mut self, read: ContourValues) {
+        let last = &mut self.rig_contour_read;
+        last.on = read.on.or(last.on);
+        last.freq_hz = read.freq_hz.or(last.freq_hz);
+        last.level_db = read.level_db.or(last.level_db);
+    }
+
+    /// Queue the contour on or off from the UI. False, and nothing queued, on a radio that
+    /// declared no contour.
+    pub fn request_contour_on(&mut self, on: bool) -> bool {
+        if self.rig_contour_caps.is_none() {
+            return false;
+        }
+        self.remote_actuation.revoke();
+        self.pending_contour.on = Some(on);
+        true
+    }
+
+    /// Queue a contour frequency (Hz), held to the range the radio declared for it. False, and
+    /// nothing queued, where the radio declared no contour frequency range.
+    pub fn request_contour_freq(&mut self, hz: i32) -> bool {
+        let Some(r) = self.rig_contour_caps.and_then(|c| c.freq_range) else {
+            return false;
+        };
+        self.remote_actuation.revoke();
+        self.pending_contour.freq_hz = Some(hz.clamp(r.min, r.max));
+        true
+    }
+
+    /// Queue a contour level (dB), held to the range the radio declared for it. False, and
+    /// nothing queued, where the radio declared no contour level range.
+    pub fn request_contour_level(&mut self, db: i32) -> bool {
+        let Some(r) = self.rig_contour_caps.and_then(|c| c.level_range) else {
+            return false;
+        };
+        self.remote_actuation.revoke();
+        self.pending_contour.level_db = Some(db.clamp(r.min, r.max));
+        true
+    }
+
+    /// Drain the contour parts waiting for the radio loop, with the ranges they must be held to.
+    /// `None` when nothing waits or the radio declared no contour.
+    pub fn take_contour_request(&mut self) -> Option<(ContourValues, crate::dto::ContourCaps)> {
+        let caps = self.rig_contour_caps?;
+        let asked = std::mem::take(&mut self.pending_contour);
+        (asked != ContourValues::default()).then_some((asked, caps))
+    }
+
+    /// Is a contour part waiting for the radio loop?
+    pub fn contour_request_pending(&self) -> bool {
+        self.pending_contour != ContourValues::default()
+    }
+
+    /// The radio took these contour parts: they stand as its reading until the next read, so the
+    /// screen does not fall back to the old number for the length of a poll. A part it did not
+    /// take is simply not passed here, and the last reading shows again.
+    pub fn contour_written(&mut self, taken: ContourValues) {
+        self.observe_rig_contour(taken);
+    }
+
+    /// The contour for the snapshot: on a radio that declared one, each part as asked for while
+    /// it waits, else as last read.
+    fn contour_status(&self) -> Option<crate::dto::ContourStatus> {
+        let caps = self.rig_contour_caps?;
+        let (asked, read) = (&self.pending_contour, &self.rig_contour_read);
+        Some(crate::dto::ContourStatus {
+            on: asked.on.or(read.on),
+            freq_hz: caps.freq_range.and(asked.freq_hz.or(read.freq_hz)),
+            level_db: caps.level_range.and(asked.level_db.or(read.level_db)),
+            freq_range: caps.freq_range,
+            level_range: caps.level_range,
+        })
     }
 
     /// Queue a native-scope SPAN change (Hz, ± half-width) from the UI. Native Icom CI-V only;
@@ -36161,6 +36272,7 @@ contact yourself."
         s.radio.filter_width_hz = self.rig_passband;
         s.radio.if_shift_hz = self.rig_if_shift_hz;
         s.radio.if_shift_range = self.rig_if_shift_range;
+        s.radio.contour = self.contour_status();
         s.radio.rit_hz = self.rit_hz;
         s.radio.xit_hz = self.xit_hz_effective();
         s.radio.xit_unsupported = !self.xit_supported();

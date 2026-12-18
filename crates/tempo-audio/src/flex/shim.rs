@@ -636,6 +636,7 @@ pub fn authored_caps() -> RigCaps {
         vfo_read_native: true,
         // No IF shift through this client yet: moving both filter edges would be one, not built.
         if_shift: None,
+        contour: None,
     }
 }
 

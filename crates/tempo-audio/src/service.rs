@@ -1424,6 +1424,9 @@ enum HeavyRead {
     Comp,
     NotchF,
     IfShift,
+    Contour,
+    ContourFreq,
+    ContourLevel,
     Af,
     Rf,
     Sql,
@@ -2704,10 +2707,15 @@ const LVL_ATT: usize = 10;
 const LVL_PREAMP: usize = 11;
 /// IF SHIFT, signed Hz (raw reader, like `NOTCHF`). Asked only of a radio that declared it.
 const LVL_IF_SHIFT: usize = 12;
+/// The CONTOUR's three extra levels — on/off, frequency (Hz), level (signed dB) — through the
+/// signed raw reader. Asked only of a radio that declared each one.
+const LVL_CONTOUR: usize = 13;
+const LVL_CONTOUR_FREQ: usize = 14;
+const LVL_CONTOUR_LEVEL: usize = 15;
 /// Per-level slot count, derived from the highest index above for the same reason
 /// [`N_FUNCS`] is derived — these arrays grew from 4 to 6 in the same change, and from 6 to
 /// 9 when the analog levels landed.
-const N_LEVELS: usize = LVL_IF_SHIFT + 1;
+const N_LEVELS: usize = LVL_CONTOUR_LEVEL + 1;
 /// ⚠️ AND THE DERIVATION IS HELD DOWN AT COMPILE TIME. "Highest index plus one" is only
 /// correct while the reader knows which index is highest, and the crash [`N_FUNCS`] documents
 /// came from exactly that kind of by-hand agreement: an array index is a RUNTIME bound, so a
@@ -2726,7 +2734,10 @@ const _: () = assert!(
         && LVL_MONITOR_GAIN < N_LEVELS
         && LVL_ATT < N_LEVELS
         && LVL_PREAMP < N_LEVELS
-        && LVL_IF_SHIFT < N_LEVELS,
+        && LVL_IF_SHIFT < N_LEVELS
+        && LVL_CONTOUR < N_LEVELS
+        && LVL_CONTOUR_FREQ < N_LEVELS
+        && LVL_CONTOUR_LEVEL < N_LEVELS,
     "a level index is outside the derived slot count — widen N_LEVELS"
 );
 
@@ -6344,6 +6355,9 @@ struct RadioLoop {
     /// The IF shift this radio declared, off the same `\dump_caps` as [`Self::vfo_read_native`]
     /// and reset with it. `None` = none, or not asked yet: no shift is read or written.
     if_shift_caps: Option<crate::baud_ladder::IfShiftCaps>,
+    /// The contour this radio declared (#696), off the same `\dump_caps` and reset with it.
+    /// `None` = none, or not asked yet: no contour is read or written.
+    contour_caps: Option<crate::baud_ladder::ContourCaps>,
     /// The radio's VFO B, read for the Phone and CW screens while split is off (`crate::vfo_b`).
     /// Reset with [`Self::vfo_read_native`].
     vfo_b: crate::vfo_b::VfoBReader,
@@ -7062,6 +7076,7 @@ impl RadioLoop {
             rfpower_floor: None,
             vfo_read_native: None,
             if_shift_caps: None,
+            contour_caps: None,
             vfo_b: Default::default(),
             split_writes_seen: 0,
             vfo_select_unread: None,
@@ -11541,6 +11556,7 @@ impl RadioLoop {
         self.key_watch_until = None;
         self.vfo_read_native = None; // the new rig answers `v` or not on its own account
         self.if_shift_caps = None; // …and has a shift or not on its own account
+        self.contour_caps = None; // …and a contour
         self.vfo_b = Default::default();
         self.split_detect = None; // …and its split read is native or not on its own account
         self.level_supported = [None; N_LEVELS];
@@ -12661,6 +12677,7 @@ impl RadioLoop {
                 // would dress this one's cached VFO up as a reading.
                 self.vfo_read_native = None;
                 self.if_shift_caps = None;
+                self.contour_caps = None;
                 self.vfo_b = Default::default();
                 self.cat_dead_probes = 0;
                 if !only_silence {
@@ -14062,6 +14079,7 @@ impl RadioLoop {
                     self.tuner_probed = false;
                     self.vfo_read_native = None;
                     self.if_shift_caps = None;
+                    self.contour_caps = None;
                     self.vfo_b = Default::default();
                     self.split_detect = None;
                     self.level_supported = [None; N_LEVELS];
@@ -14252,6 +14270,7 @@ impl RadioLoop {
                             self.tuner_probed = false;
                             self.vfo_read_native = None;
                             self.if_shift_caps = None;
+                            self.contour_caps = None;
                             self.vfo_b = Default::default();
                             self.split_detect = None;
                             self.level_supported = [None; N_LEVELS];
@@ -14553,6 +14572,72 @@ impl RadioLoop {
                                 &mut self.level_misses[LVL_IF_SHIFT],
                                 read.is_some(),
                             );
+                        }
+                        // THE CONTOUR (#696), by the shift's rule: what this radio declared goes
+                        // to the engine every poll, and each part is read only from a radio that
+                        // declared it. Signed, so the signed reader (the level is −40..+20 dB on
+                        // an FTDX10).
+                        engine_lock(engine).observe_rig_contour_caps(self.contour_caps.map(|c| {
+                            let range =
+                                |r: crate::baud_ladder::ExtRange| tempo_app::dto::ContourRange {
+                                    min: r.min,
+                                    max: r.max,
+                                    step: r.step,
+                                };
+                            tempo_app::dto::ContourCaps {
+                                freq_range: c.freq.map(range),
+                                level_range: c.level.map(range),
+                            }
+                        }));
+                        if let Some(c) = self.contour_caps {
+                            type Put = fn(i32) -> tempo_app::engine::ContourValues;
+                            for (declared, slot, turn, token, put) in [
+                                (
+                                    true,
+                                    LVL_CONTOUR,
+                                    HeavyRead::Contour,
+                                    crate::rig::CONTOUR,
+                                    (|v| tempo_app::engine::ContourValues {
+                                        on: Some(v != 0),
+                                        ..Default::default()
+                                    }) as Put,
+                                ),
+                                (
+                                    c.freq.is_some(),
+                                    LVL_CONTOUR_FREQ,
+                                    HeavyRead::ContourFreq,
+                                    crate::rig::CONTOUR_FREQ,
+                                    |v| tempo_app::engine::ContourValues {
+                                        freq_hz: Some(v),
+                                        ..Default::default()
+                                    },
+                                ),
+                                (
+                                    c.level.is_some(),
+                                    LVL_CONTOUR_LEVEL,
+                                    HeavyRead::ContourLevel,
+                                    crate::rig::CONTOUR_LEVEL,
+                                    |v| tempo_app::engine::ContourValues {
+                                        level_db: Some(v),
+                                        ..Default::default()
+                                    },
+                                ),
+                            ] {
+                                if declared
+                                    && self.level_supported[slot] != Some(false)
+                                    && self.read_turns.take(turn, have_budget())
+                                {
+                                    let read = rig.read_signed_level(token);
+                                    if let Some(v) = read {
+                                        engine_lock(engine).observe_rig_contour(put(v));
+                                    }
+                                    note_ext_read(
+                                        &mut self.level_supported[slot],
+                                        &mut self.level_misses[slot],
+                                        read.is_some(),
+                                    );
+                                }
+                            }
                         }
                         // The three analog levels. Same capability cache as everything else
                         // here (3 consecutive misses and the loop stops asking), so a rig that
@@ -15409,6 +15494,7 @@ impl RadioLoop {
                                     let caps = rig.read_caps();
                                     self.vfo_read_native =
                                         Some(caps.as_ref().is_some_and(|c| c.vfo_read_native));
+                                    self.contour_caps = caps.as_ref().and_then(|c| c.contour);
                                     self.if_shift_caps = caps.and_then(|c| c.if_shift);
                                 }
                                 Some(true) => {
@@ -19283,6 +19369,66 @@ impl RadioLoop {
                         }
                         Err(_) => self.notch_freq_giveup = Some(hz),
                     }
+                }
+            }
+            // THE CONTOUR (#696): the parts the operator asked for, each sent once, held to the
+            // range the radio declared for it, and only to a radio that declared it. Never while
+            // the station is keyed by anyone: on the Yaesus that declare it Hamlib writes the
+            // level as a radio menu item, and no reference says one is safe mid-over — the
+            // parts wait for receive. A part the radio did not take leaves the screen, and its
+            // last reading shows again.
+            let keyed = self.tx_until_ms.is_some()
+                || self.tuning_keyed
+                || self.manual_ptt_applied
+                || now < self.cw_keying_until
+                || self.operator_keyed();
+            let contour = if keyed || self.contour_caps.is_none() {
+                None
+            } else {
+                engine_lock(engine).take_contour_request()
+            };
+            if let Some((asked, caps)) = contour {
+                let mut taken = tempo_app::engine::ContourValues::default();
+                let mut refused = Vec::new();
+                if let Some(on) = asked.on {
+                    match rig.set_contour(on) {
+                        Ok(()) => taken.on = Some(on),
+                        Err(e) => refused.push(format!("on/off ({e})")),
+                    }
+                }
+                type Put = fn(&mut tempo_app::engine::ContourValues, i32);
+                for (value, range, token, what, put) in [
+                    (
+                        asked.freq_hz,
+                        caps.freq_range,
+                        crate::rig::CONTOUR_FREQ,
+                        "frequency",
+                        (|t, v| t.freq_hz = Some(v)) as Put,
+                    ),
+                    (
+                        asked.level_db,
+                        caps.level_range,
+                        crate::rig::CONTOUR_LEVEL,
+                        "level",
+                        |t, v| t.level_db = Some(v),
+                    ),
+                ] {
+                    // No declared range, nothing sent: the engine queues none, and this holds it.
+                    let (Some(v), Some(r)) = (value, range) else {
+                        continue;
+                    };
+                    let v = v.clamp(r.min, r.max);
+                    match rig.set_contour_value(token, v) {
+                        Ok(()) => put(&mut taken, v),
+                        Err(e) => refused.push(format!("{what} {v} ({e})")),
+                    }
+                }
+                engine_lock(engine).contour_written(taken);
+                if !refused.is_empty() {
+                    tempo_core::applog::info(
+                        "cat",
+                        &format!("the radio did not take the contour {}", refused.join(", ")),
+                    );
                 }
             }
             if let Some(n) = nr {
@@ -25837,6 +25983,7 @@ mod tests {
     mod contest_logged;
     mod contest_reply;
     mod contest_status;
+    mod contour;
     mod cut_sites;
     mod cw_cat_text;
     mod cw_shared_port;
@@ -28318,6 +28465,9 @@ mod tests {
             ("ATT", LVL_ATT),
             ("PREAMP", LVL_PREAMP),
             ("IF", LVL_IF_SHIFT),
+            ("CONTOUR", LVL_CONTOUR),
+            ("CONTOUR_FREQ", LVL_CONTOUR_FREQ),
+            ("CONTOUR_LEVEL", LVL_CONTOUR_LEVEL),
         ] {
             assert!(idx < st.level_supported.len(), "level_supported {name}");
             assert!(idx < st.level_misses.len(), "level_misses {name}");
