@@ -164,6 +164,7 @@ import { OTA_TITLE, PotaSotaView, type OtaSpotClickArg } from './components/Pota
 import { MailView } from './components/MailView'
 import { StatsView } from './components/StatsView'
 import { DxpeditionsView } from './components/DxpeditionsView'
+import { hasSpotFeed } from './features/dxpedBoard'
 import { SatellitesView } from './components/SatellitesView'
 import { RadioProgView } from './components/RadioProgView'
 import { MemoriesView } from './components/MemoriesView'
@@ -4398,6 +4399,7 @@ function App() {
         <main className="layout single">
           <DxpeditionsView
             snap={prop}
+            spots={hasSpotFeed(settings, feedHealth) ? allSpots : undefined}
             onWorkSpot={handleWorkMapSpot}
             onShowOnMap={(call) => {
               // Hand off to Connect with the expedition selected on the map.

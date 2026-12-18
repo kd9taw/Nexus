@@ -11631,6 +11631,8 @@ export const ZH: PartialCatalog = {
   "dxped.detail.needNow": "您仍需要的波段",
   "dxped.detail.bestDays": "本周最佳日期",
   "dxped.detail.today": "今日各波段逐小时 (UTC)",
+  "dxped.detail.spots": "最近报点",
+  "dxped.detail.spots.none": "最近 {{mins}} 分钟内没有报点。",
   "dxped.detail.chase.on": "★ 追踪中",
   "dxped.detail.chase.off": "☆ 追踪",
   "dxped.detail.alarm.on": "⏰ 窗口前 {{mins}} 分钟提醒您",

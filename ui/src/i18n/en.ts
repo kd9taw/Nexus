@@ -4744,6 +4744,8 @@ export const EN = {
   'dxped.detail.needNow': 'Bands you still need',
   'dxped.detail.bestDays': 'Best days this week',
   'dxped.detail.today': 'Today, band by hour (UTC)',
+  'dxped.detail.spots': 'Recent spots',
+  'dxped.detail.spots.none': 'No spots in the last {{mins}} minutes.',
   'dxped.detail.chase.on': '★ Chasing',
   'dxped.detail.chase.off': '☆ Chase',
   'dxped.detail.alarm.on': '⏰ Waking you {{mins}} min before the window',

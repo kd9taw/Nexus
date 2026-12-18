@@ -11,9 +11,15 @@
 //     Show on map and the operation's page.
 //   · WORK, CHASE AND THE ALARM ARE THE SAME HANDLERS the cards and the list had. None keys anything.
 //   · A PART WITH NO DATA IS LEFT OUT, never drawn empty or guessed.
+//   · ITS RECENT SPOTS STAND UNDER THE BAND-BY-HOUR CHART (#683): the model says when the path should
+//     open, the spots say whether anyone is hearing the operation now. The newest few, of its call and
+//     of its portable forms; none in the window says so. Where there is no spot feed at all (the hosted
+//     observation page, or a station whose feed is off: features/dxpedBoard `hasSpotFeed`) the part is
+//     left out, by the rule above.
+import { useMemo } from 'react'
 import type { CalendarEntry, DxpedDayBest } from '../../types'
 import type { OnAirRow, WorkTarget } from '../../features/dxpedBoard'
-import { announcedOutlook, nextWindow } from '../../features/dxpedBoard'
+import { announcedOutlook, nextWindow, recentSpotsOf } from '../../features/dxpedBoard'
 import { workabilityVar } from '../../propViz'
 import { azimuthLabel, azimuthTitle, backendAzimuth } from '../../grid'
 import { fmtDistanceKm, useUnits } from '../../units'
@@ -21,7 +27,8 @@ import { LikelihoodHeatmap } from '../prop/LikelihoodHeatmap'
 import { ModelBasis } from '../prop/ModelBasis'
 import { dxpedLink, dxpedLinkTitle } from '../prop/dxpedLink'
 import { t } from '../../i18n'
-import type { DxpedWindow, NeedKind } from '../../types'
+import type { DxpedWindow, NeedKind, SpotRow } from '../../types'
+import { ageLabel } from '../SpotsPanel'
 import { needChip, runDates, utcDate } from './dxpedWords'
 import { zonePair } from '../../features/zoneTime'
 
@@ -31,6 +38,9 @@ const ENGINE_P533 = 'P.533'
 const LEADS = [5, 15, 30, 60]
 // Weekday names are DATE FORMATTING, not catalogue prose.
 const WEEKDAY = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
+/** How far back the station's spot feed reaches, in minutes: the window the station reads its spots
+ *  over (`SPOTS_WINDOW` in the app's backend, 20 minutes). The empty state says it. */
+const SPOTS_WINDOW_MIN = 20
 
 /** What an operation is for the operator, as a sentence. A new mode is named when the station
  *  said which ("A new mode for you: FT4."), so the FT8 calling hint below it never reads as the new one. */
@@ -102,6 +112,43 @@ function WeekStrip({ days, entry }: { days: DxpedDayBest[]; entry: CalendarEntry
   )
 }
 
+/** The operation's newest spots, one row each: band, frequency, mode, spotter, age. */
+function RecentSpots({ spots }: { spots: SpotRow[] }) {
+  return (
+    <section className="dxv-block" aria-labelledby="dxv-spots-h">
+      <h3 className="dxv-h" id="dxv-spots-h">
+        {t('dxped.detail.spots')}
+      </h3>
+      {spots.length === 0 ? (
+        <p className="dx-none">{t('dxped.detail.spots.none', { mins: SPOTS_WINDOW_MIN })}</p>
+      ) : (
+        <table className="dxv-spots">
+          <thead>
+            <tr>
+              <th scope="col">{t('spots.column.band')}</th>
+              <th scope="col">{t('spots.column.freq')}</th>
+              <th scope="col">{t('spots.column.mode')}</th>
+              <th scope="col">{t('spots.column.spotter')}</th>
+              <th scope="col">{t('spots.column.age')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {spots.map((s) => (
+              <tr key={`${s.call}|${s.freqMhz}|${s.spotter}|${s.ageSecs}`} title={s.comment || undefined}>
+                <td>{s.band || '—'}</td>
+                <td className="num">{s.freqMhz.toFixed(3)}</td>
+                <td>{s.submode ?? s.mode}</td>
+                <td>{s.spotter || '—'}</td>
+                <td className="num">{ageLabel(s.ageSecs)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}
+
 export function DxpedDetail({
   pick,
   nowUnix,
@@ -113,6 +160,7 @@ export function DxpedDetail({
   onWork,
   onShowOnMap,
   onOpenPage,
+  spots,
 }: {
   pick: DxpedPick | null
   nowUnix: number
@@ -124,8 +172,15 @@ export function DxpedDetail({
   onWork?: (target: WorkTarget) => void
   onShowOnMap?: (call: string) => void
   onOpenPage?: (entry: Pick<CalendarEntry, 'call'> & { website?: string | null }) => void
+  /** The station's spot feed; absent where the page has none (the part is then left out). */
+  spots?: readonly SpotRow[]
 }) {
   const units = useUnits()
+  // The feed is read once per feed and per selected call, not on every redraw: the screen redraws on
+  // every 300 ms snapshot, and a contest weekend's feed holds ~30k spots. Above the early return (a
+  // hook may not follow one).
+  const call = pick?.call
+  const recent = useMemo(() => (spots && call ? recentSpotsOf(spots, call) : null), [spots, call])
   if (!pick) {
     return (
       <section className="pane-frame dxped-detail" aria-label={t('dxped.detail.aria')}>
@@ -259,6 +314,7 @@ export function DxpedDetail({
             {win?.storm && <ModelBasis engine={win.engine} storm={win.storm} className="wn-how" />}
           </div>
         )}
+        {recent && <RecentSpots spots={recent} />}
         <div className="dxv-acts">
           {onWork && extraWork && (
             <button type="button" className="wn-work" onClick={() => onWork(extraWork)} title={t('dxped.card.work.title', { band: extraWork.band })}>

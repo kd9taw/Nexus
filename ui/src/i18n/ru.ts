@@ -11640,6 +11640,8 @@ export const RU: PartialCatalog = {
   "dxped.detail.needNow": "Диапазоны, которые вам ещё нужны",
   "dxped.detail.bestDays": "Лучшие дни этой недели",
   "dxped.detail.today": "Сегодня: диапазоны по часам (UTC)",
+  "dxped.detail.spots": "Последние споты",
+  "dxped.detail.spots.none": "За последние {{mins}} минут спотов нет.",
   "dxped.detail.chase.on": "★ Отслеживается",
   "dxped.detail.chase.off": "☆ Отслеживать",
   "dxped.detail.alarm.on": "⏰ Разбудит за {{mins}} мин до окна",

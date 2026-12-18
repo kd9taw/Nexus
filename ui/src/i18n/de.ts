@@ -11667,6 +11667,8 @@ export const DE: PartialCatalog = {
   "dxped.detail.needNow": "Bänder, die dir noch fehlen",
   "dxped.detail.bestDays": "Beste Tage dieser Woche",
   "dxped.detail.today": "Heute, Band nach Stunde (UTC)",
+  "dxped.detail.spots": "Neueste Spots",
+  "dxped.detail.spots.none": "Keine Spots in den letzten {{mins}} Minuten.",
   "dxped.detail.chase.on": "★ Wird verfolgt",
   "dxped.detail.chase.off": "☆ Verfolgen",
   "dxped.detail.alarm.on": "⏰ Weckt dich {{mins}} min vor dem Fenster",
