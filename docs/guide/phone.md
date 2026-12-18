@@ -179,7 +179,18 @@ shift you asked for just before changing mode, band or radio is dropped rather t
 there. The radio keeps the shift until you change it, so put it back to 0 when you are done.
 While it is not 0 the FT8 screen says so in its note line ("IF shift +600 Hz"), because a
 radio may use the same shift in its data mode. A shift your radio does not take goes back off
-the screen at once. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
+the screen at once.
+
+**CONTOUR**, under the notch, is your radio's contour: a gentle cut or lift in one part of
+the receive audio, to bring a voice up out of the noise. It is there only when your radio
+says over CAT that it has one, as the FTDX10, FTDX101 and FT-710 do on Hamlib; otherwise
+CONTOUR is listed among what your radio does not have. Press **CONTOUR** to switch it on or
+off. Under it, the frequency (where it acts, 10 to 3200 Hz on an FTDX10) and the level (how
+much, −40 to +20 dB on an FTDX10, a minus number for a cut) step with **−** and **+** or can
+be typed the same way as the width; **−** and **+** move the frequency 10 Hz at a time and
+wait until the radio has reported a number. Each number is the one your radio reports, and
+one your radio gives no range for is not shown. Nothing is sent while you transmit. The
+contour's width is set on the radio's own menu. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
 attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
 slider tracks it, and your drags win while you are dragging. Both panels only ever offer

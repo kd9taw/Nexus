@@ -127,6 +127,7 @@ const FULL_RIG = {
   notchFreqHz: 1500,
   ifShiftHz: 0,
   ifShiftRange: { minHz: -1200, maxHz: 1200, stepHz: 20 },
+  contour: { on: false, freqHz: 1000, levelDb: 0, freqRange: { min: 10, max: 3200, step: 1 }, levelRange: { min: -40, max: 20, step: 1 } },
   compLevel: 0.35,
   agc: 'fast',
   nb: false,
@@ -177,7 +178,7 @@ describe('one region per question', () => {
     // ATT and PRE joined on 2026-09-22 and they sit where the SIGNAL puts them — ahead of
     // RF gain, because the pad and the preamp act on the antenna before anything else in
     // this pane does, and an operator fighting a strong neighbour reaches for ATT first.
-    ).toEqual(['BW', 'SHIFT', 'ATT', 'PRE', 'RF', 'NB', 'NR', 'NRLVL', 'ANF', 'MN', 'NOTCHF', 'AGC', 'AF', 'SQL'])
+    ).toEqual(['BW', 'SHIFT', 'ATT', 'PRE', 'RF', 'NB', 'NR', 'NRLVL', 'ANF', 'MN', 'NOTCHF', 'CONTOUR', 'AGC', 'AF', 'SQL'])
   })
 
   it('the TRANSMIT chain holds the controls that shape what goes out — MON included', () => {
@@ -350,7 +351,9 @@ describe('a control the radio cannot drive does not simply disappear', () => {
     expect(mark, 'BW is dead on FM and says nothing').not.toBeNull()
     expect(mark!.textContent, 'the mark does not name the mode').toContain('FM')
     expect(mark!.getAttribute('title')).toMatch(/does not apply on FM/i)
-    expect([...document.querySelectorAll<HTMLButtonElement>('.ph-filter-step')].every((b) => b.disabled)).toBe(true)
+    // BW's steps and its shift's. CONTOUR's are not FM's to judge: whether the radio's contour acts on FM is the
+    // radio's own business, and Nexus claims nothing about it.
+    expect([...document.querySelectorAll<HTMLButtonElement>('[data-chain="BW"] .ph-filter-step, [data-chain="SHIFT"] .ph-filter-step')].every((b) => b.disabled)).toBe(true)
   })
 
   // #403 (FTX-1): the radio reports its notch switches ON in FM, where they do nothing, and

@@ -119,6 +119,9 @@ import {
   setSquelch,
   setFilterWidth,
   setIfShift,
+  setContour,
+  setContourFreq,
+  setContourLevel,
   setRigFunc,
   setTxBw,
   setAgc,
@@ -199,6 +202,11 @@ const HZ = 'Hz'
 const BW = 'BW'
 /** The IF shift's plate: SHIFT on a Yaesu front panel, named IF here so it is never read as the repeater shift. */
 const SHIFT = 'IF SHIFT'
+/** The contour's plate, as a Yaesu front panel prints it. */
+const CONTOUR = 'CONTOUR'
+/** The contour frequency's − and + step. The radio declares 1 Hz, which would take three thousand presses to cross its
+ *  range; ten moves it audibly, and any other number can be typed. */
+const CONTOUR_FREQ_STEP_HZ = 10
 /** The transmit monitor's own plate, as it is printed on a front panel. */
 const MON = 'MON'
 const DB = 'dB'
@@ -2133,6 +2141,29 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     if (shiftRange != null) sendShift((shiftHz ?? 0) + dir * shiftRange.stepHz)
   }
   const shiftText = shiftDead || shiftHz == null ? '—' : `${shiftHz > 0 ? '+' : shiftHz < 0 ? '−' : ''}${Math.abs(shiftHz)} ${HZ}`
+  // THE CONTOUR (#696). Only on a radio that declared one among its Hamlib extra levels; its frequency and its level only
+  // where the radio gave each a range, held to that range here and again by the station. Every number drawn is the one
+  // the radio reports, and − and + wait for that reading: they step from the radio's number, never from a guess.
+  const contour = snap.radio.contour ?? null
+  const contourDead = dead('CONTOUR') || contour == null
+  const contourOn = !contourDead && contour?.on === true
+  const contourFreqRange = contour?.freqRange ?? null
+  const contourLevelRange = contour?.levelRange ?? null
+  const contourFreqHz = contourDead ? null : (contour?.freqHz ?? null)
+  const contourLevelDb = contourDead ? null : (contour?.levelDb ?? null)
+  const sendContour = (sent: Promise<AppSnapshot>) =>
+    void sent.then((s) => s && onSnap?.(s)).catch(() => pushToast(t('phone.contour.failed'), 'error'))
+  const sendContourFreq = (hz: number) => {
+    if (contourFreqRange) sendContour(setContourFreq(Math.min(contourFreqRange.max, Math.max(contourFreqRange.min, Math.round(hz)))))
+  }
+  const sendContourLevel = (db: number) => {
+    if (contourLevelRange) sendContour(setContourLevel(Math.min(contourLevelRange.max, Math.max(contourLevelRange.min, Math.round(db)))))
+  }
+  const contourFreqStep = Math.max(contourFreqRange?.step ?? 1, CONTOUR_FREQ_STEP_HZ)
+  const contourLevelStep = contourLevelRange?.step ?? 1
+  const contourFreqText = contourFreqHz == null ? '—' : `${contourFreqHz} ${HZ}`
+  const contourLevelText =
+    contourLevelDb == null ? '—' : `${contourLevelDb > 0 ? '+' : contourLevelDb < 0 ? '−' : ''}${Math.abs(contourLevelDb)} ${DB}`
   /** One id per pane, so a row can point `aria-describedby` at the banner that explains it
    *  rather than repeating one sentence thirteen times. */
   const NOCAT = { rx: 'ph-nocat-rx', tx: 'ph-nocat-tx' } as const
@@ -2823,6 +2854,106 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               </label>
               {causeFor(control_('NOTCHF'), chainState) === 'notOnMode' && (
                 <Unavailable mark={commandedMode} title={t('phone.unavail.notOnMode', { plate: NOTCH, mode: commandedMode })} />
+              )}
+            </div>
+            )}
+
+            {/* ── CONTOUR (#696): a gentle dip or lift in the receive audio, to dig a voice out. Drawn only for a
+                radio that declared one; its on/off, then its frequency and its level where the radio gave each a
+                range, stepped or typed by the IF shift's rules. */}
+            {show('CONTOUR') && (
+            <div className="ph-chain-item" data-chain="CONTOUR">
+              <button
+                {...(contourDead ? deadControlProps('button', describedBy('rx')) : {})}
+                type="button"
+                className={`ph-dsp-btn${contourOn ? ' on' : ''}${contourDead ? ' dead' : ''}`}
+                // UNKNOWN IS NOT "OFF", as for the DSP switches: no reading, nothing announced.
+                aria-pressed={contourDead || contour?.on == null ? undefined : contourOn}
+                title={t('phone.contour.title')}
+                onClick={guard(contourDead, () => sendContour(setContour(!contourOn)))}
+              >
+                {CONTOUR}
+              </button>
+              {contourFreqRange && (
+                <div className="ph-filter" title={t('phone.contour.freq.title')}>
+                  <span className="ph-filter-lbl">{t('phone.contour.freq.label')}</span>
+                  <button disabled={contourFreqHz == null}
+                    aria-describedby={describedBy('rx')}
+                    type="button"
+                    className="ph-filter-step"
+                    aria-label={t('phone.contour.freq.down.aria')}
+                    onClick={() => contourFreqHz != null && sendContourFreq(contourFreqHz - contourFreqStep)}
+                    title={t('phone.contour.freq.down.title', { step: contourFreqStep })}
+                  >
+                    −
+                  </button>
+                  <span className="ph-filter-val mono">
+                    <HzEntry
+                      key={filterOf}
+                      hz={contourFreqHz}
+                      text={contourFreqText}
+                      minHz={contourFreqRange.min}
+                      maxHz={contourFreqRange.max}
+                      onCommit={sendContourFreq}
+                      disabled={contourDead}
+                      label={t('phone.contour.freq.aria')}
+                      openLabel={t('phone.contour.freq.entry.open', { value: contourFreqText })}
+                      title={t('phone.contour.freq.entry.title')}
+                      describedBy={describedBy('rx')}
+                    />
+                  </span>
+                  <button disabled={contourFreqHz == null}
+                    aria-describedby={describedBy('rx')}
+                    type="button"
+                    className="ph-filter-step"
+                    aria-label={t('phone.contour.freq.up.aria')}
+                    onClick={() => contourFreqHz != null && sendContourFreq(contourFreqHz + contourFreqStep)}
+                    title={t('phone.contour.freq.up.title', { step: contourFreqStep })}
+                  >
+                    +
+                  </button>
+                </div>
+              )}
+              {contourLevelRange && (
+                <div className="ph-filter" title={t('phone.contour.level.title')}>
+                  <span className="ph-filter-lbl">{t('phone.contour.level.label')}</span>
+                  <button disabled={contourLevelDb == null}
+                    aria-describedby={describedBy('rx')}
+                    type="button"
+                    className="ph-filter-step"
+                    aria-label={t('phone.contour.level.down.aria')}
+                    onClick={() => contourLevelDb != null && sendContourLevel(contourLevelDb - contourLevelStep)}
+                    title={t('phone.contour.level.down.title', { step: contourLevelStep })}
+                  >
+                    −
+                  </button>
+                  <span className="ph-filter-val mono">
+                    <HzEntry
+                      key={filterOf}
+                      hz={contourLevelDb}
+                      text={contourLevelText}
+                      minHz={contourLevelRange.min}
+                      maxHz={contourLevelRange.max}
+                      signed
+                      onCommit={sendContourLevel}
+                      disabled={contourDead}
+                      label={t('phone.contour.level.aria')}
+                      openLabel={t('phone.contour.level.entry.open', { value: contourLevelText })}
+                      title={t('phone.contour.level.entry.title')}
+                      describedBy={describedBy('rx')}
+                    />
+                  </span>
+                  <button disabled={contourLevelDb == null}
+                    aria-describedby={describedBy('rx')}
+                    type="button"
+                    className="ph-filter-step"
+                    aria-label={t('phone.contour.level.up.aria')}
+                    onClick={() => contourLevelDb != null && sendContourLevel(contourLevelDb + contourLevelStep)}
+                    title={t('phone.contour.level.up.title', { step: contourLevelStep })}
+                  >
+                    +
+                  </button>
+                </div>
               )}
             </div>
             )}
