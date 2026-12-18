@@ -335,9 +335,8 @@ decoding, and after each station you call at least twice it sends one record of 
 ended; your station power and antenna go from your Station settings, never asked again. With **Show scores** on, a small percentage beside a station in Band Activity, the station
 list and the Needed board is the server's estimate that a call to it on that band ends in a
 contact. Right now the server shows no scores to anyone: they are still being learned, and none
-are shown until they pass a public test. After that, the server withholds the scores of a share of
-stations (half during that test, a fifth afterwards) so the score can keep being checked, so a
-station with no chip may simply have one hidden.
+are shown until they pass a public test. After that, the server withholds the scores of a fifth of
+stations so the score can keep being checked, so a station with no chip may simply have one hidden.
 A chip never sorts, filters, alerts or picks: you choose whom to call. Nothing is asked or sent
 during a contest. Both switches, the full list of what is sent and the records waiting to go are
 in [Settings ▸ App ▸ Open Spotting Network](settings-reference.md#open-spotting-network).
