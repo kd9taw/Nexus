@@ -8333,6 +8333,9 @@ export const JA: PartialCatalog = {
   "operate.strip.narrowFilter.title": "無線機の受信フィルターが {{hz}} Hz です — FT8/FT4 の帯域よりはるかに狭く、その外側の信号はデコーダーに全く届いていません。無線機側でフィルターを広げてください（2.4-3 kHz が普通です）。",
   "operate.strip.ifShift.label": "IFシフト {{hz}} Hz",
   "operate.strip.ifShift.title": "無線機のIFシフトが {{hz}} Hz になっているため、FT8 はずれたフィルターを通して受信している可能性があります。Nexus は DATA ではシフトを設定しないので、これを元に戻しません。Phone 画面 (USB または LSB) か無線機で 0 にしてください。",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.strip.contour.label": "コンツアー オン",
+  "operate.strip.contour.title": "無線機のコンツアーがオンになっているため、FT8 は音声の一部が下げられた、または持ち上げられた状態で受信している可能性があります。Nexus は DATA ではコンツアーを設定しないので、これをオフにしません。Phone 画面 (USB または LSB) か無線機でオフにしてください。",
   "operate.strip.autoCq.title": "自動 CQ 実行中 — CQ を出し続け、応答局と交信しては次の CQ に戻ります。停止するには S&P をクリックしてください。",
   "operate.strip.autoCq.contestTitle": "コンテストのランニングで CQ を出しています — 応答局と交信し、交信後に停止します。再び CQ を出すまで（TX On、ランニング、FT8・FT4 では CQ 呼出し）TX はオフになります。停止するには S&P をクリックしてください。",
   "operate.strip.report.title": "自局の信号について受け取ったレポート",
@@ -9756,6 +9759,8 @@ export const JA: PartialCatalog = {
   "phone.contour.level.entry.title": "クリックしてレベルを dB で入力します。下げるときはマイナス記号を付けます。Enter で設定、Esc で取り消し。",
   "phone.filter.data.title": "ここでは幅を設定しません: 無線機がDATAになっており、そのフィルターはFT8が使うものです。Phoneのフィルター幅を設定するには、無線機でDATAをオフにしてください。",
   "phone.shift.data.title": "ここではシフトを設定しません: 無線機がDATAになっており、そのフィルターはFT8が使うものです。Phoneのフィルターをシフトするには、無線機でDATAをオフにしてください。",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "phone.contour.data.title": "ここではコンツアーを設定しません: 無線機がDATAになっており、そのフィルターはFT8が使うものです。コンツアーを設定するには、無線機でDATAをオフにしてください。",
   "phone.record.start.aria": "QSO音声を録音",
   "phone.record.stop.aria": "このQSOの録音を停止",
   "phone.record.off.title": "受信音声を録音フォルダー内のWAVファイルに録音します",

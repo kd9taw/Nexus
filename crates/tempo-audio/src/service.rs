@@ -7237,6 +7237,20 @@ impl RadioLoop {
         self.rig_keyed || self.sat_inferred_keyed || self.split_inferred_keyed
     }
 
+    /// ⛔ IS THE STATION KEYED BY ANYONE? Nexus's own over or stream (`tx_until_ms`: slot overs,
+    /// and through [`Self::extend_hold`] RTTY's continuous TX — its latch included, with nothing
+    /// typed — PSK, JTTY, the voice keyer, SSTV and the remote mic), a tune, the app's PTT, a CW
+    /// message, or the operator at the radio ([`Self::operator_keyed`]). The one guard for the
+    /// receive-time writes no reference says are safe mid-over — the IF shift, the contour and
+    /// the transmit extras: each waits for receive while this holds.
+    fn station_keyed(&self, now: f64) -> bool {
+        self.tx_until_ms.is_some()
+            || self.tuning_keyed
+            || self.manual_ptt_applied
+            || now < self.cw_keying_until
+            || self.operator_keyed()
+    }
+
     /// The radio's Sub on the BUNDLED Hamlib (`crate::hamlib_sub`): only while this loop's own
     /// spawned `rigctld` serves the radio, whose version and model it knows — never a `rigctld`
     /// someone else runs, or any other daemon.
@@ -14844,7 +14858,9 @@ impl RadioLoop {
                         // one read and at most one width per poll, and still budgeted.
                         if self.rig_poll_ticks.is_multiple_of(4) || {
                             let eng = engine_lock(engine);
-                            eng.passband_request_pending() || eng.if_shift_request_pending()
+                            eng.passband_request_pending()
+                                || eng.if_shift_request_pending()
+                                || eng.contour_request_pending()
                         } {
                             self.read_turns.owe(HeavyRead::Mode);
                         }
@@ -15039,21 +15055,26 @@ impl RadioLoop {
                                     },
                                 }
                                 // THE IF SHIFT, by the width's rules: receive time only, and only
-                                // one asked for in what THIS tick commanded.
+                                // one asked for in what THIS tick commanded. Keyed by anyone
+                                // (`station_keyed`), it waits for receive.
+                                let keyed = self.station_keyed(now);
                                 let shift_req = {
                                     let mut eng = engine_lock(engine);
-                                    (eng.passband_context() == width_context)
+                                    (!keyed && eng.passband_context() == width_context)
                                         .then(|| eng.take_if_shift_request())
                                         .flatten()
                                 };
                                 if let Some((hz, asked)) = shift_req {
-                                    // ⛔ NEVER IN A DATA MODE, by the width's own rule
-                                    // (`width_refused_by_data_mode`): commanded now or when it was
-                                    // asked, or the radio still in one because the change out of
-                                    // it has not landed. FT8 decodes through that filter. And
-                                    // never to a radio that declared none.
-                                    let data = width_refused_by_data_mode(&self.last_mode, mode)
-                                        .or_else(|| width_refused_by_data_mode(&asked.mode, mode));
+                                    // ⛔ NEVER IN A DATA MODE (`shift_refused_by_data_mode`, the
+                                    // width's own rule): commanded now or when it was asked, or
+                                    // the radio still in one because the change out of it has not
+                                    // landed. FT8 decodes through that filter. And never to a
+                                    // radio that declared none.
+                                    let data = shift_refused_by_data_mode(
+                                        &self.last_mode,
+                                        &asked.mode,
+                                        mode,
+                                    );
                                     let refused = if self.if_shift_caps.is_none() {
                                         Some("the radio has no IF shift on this link".to_string())
                                     } else {
@@ -15077,6 +15098,41 @@ impl RadioLoop {
                                         );
                                         engine_lock(engine).if_shift_not_taken();
                                     }
+                                }
+                                // THE CONTOUR (#696), by the shift's rules and on its path: the
+                                // parts the operator asked for in what THIS tick commanded, each
+                                // sent once, held to the range the radio declared for it, and only
+                                // to a radio that declared it. Never while the station is keyed:
+                                // on the Yaesus that declare it Hamlib writes the level as a radio
+                                // menu item, and no reference says one is safe mid-over — the parts
+                                // wait for receive. A part not sent, or not taken, leaves the
+                                // screen, and its last reading shows again.
+                                let contour_req = {
+                                    let mut eng = engine_lock(engine);
+                                    (!keyed && eng.passband_context() == width_context)
+                                        .then(|| eng.take_contour_request())
+                                        .flatten()
+                                };
+                                if let Some((asked, caps, ctx)) = contour_req {
+                                    // ⛔ NEVER IN A DATA MODE, by the IF shift's own rule: a radio
+                                    // may apply its contour in DATA too, and FT8 decodes there.
+                                    let refused = if self.contour_caps.is_none() {
+                                        Some("the radio has no contour on this link".to_string())
+                                    } else {
+                                        shift_refused_by_data_mode(&self.last_mode, &ctx.mode, mode)
+                                            .map(|d| format!("{d} is a DATA mode"))
+                                    };
+                                    let taken = match refused {
+                                        Some(why) => {
+                                            tempo_core::applog::info(
+                                                "cat",
+                                                &format!("the contour was not set: {why}"),
+                                            );
+                                            tempo_app::engine::ContourValues::default()
+                                        }
+                                        None => write_contour(rig, asked, caps),
+                                    };
+                                    engine_lock(engine).contour_written(taken);
                                 }
                             }
                         }
@@ -19353,11 +19409,7 @@ impl RadioLoop {
             // and no vendor reference says one is safe mid-over, so it never goes out while the
             // station is keyed by anyone — the engine refuses the pick then too.
             {
-                let keyed = self.tx_until_ms.is_some()
-                    || self.tuning_keyed
-                    || self.manual_ptt_applied
-                    || now < self.cw_keying_until
-                    || self.operator_keyed();
+                let keyed = self.station_keyed(now);
                 self.tx_extras.write_pending(rig, engine, keyed);
             }
             if let Some(hz) = notchf {
@@ -19369,66 +19421,6 @@ impl RadioLoop {
                         }
                         Err(_) => self.notch_freq_giveup = Some(hz),
                     }
-                }
-            }
-            // THE CONTOUR (#696): the parts the operator asked for, each sent once, held to the
-            // range the radio declared for it, and only to a radio that declared it. Never while
-            // the station is keyed by anyone: on the Yaesus that declare it Hamlib writes the
-            // level as a radio menu item, and no reference says one is safe mid-over — the
-            // parts wait for receive. A part the radio did not take leaves the screen, and its
-            // last reading shows again.
-            let keyed = self.tx_until_ms.is_some()
-                || self.tuning_keyed
-                || self.manual_ptt_applied
-                || now < self.cw_keying_until
-                || self.operator_keyed();
-            let contour = if keyed || self.contour_caps.is_none() {
-                None
-            } else {
-                engine_lock(engine).take_contour_request()
-            };
-            if let Some((asked, caps)) = contour {
-                let mut taken = tempo_app::engine::ContourValues::default();
-                let mut refused = Vec::new();
-                if let Some(on) = asked.on {
-                    match rig.set_contour(on) {
-                        Ok(()) => taken.on = Some(on),
-                        Err(e) => refused.push(format!("on/off ({e})")),
-                    }
-                }
-                type Put = fn(&mut tempo_app::engine::ContourValues, i32);
-                for (value, range, token, what, put) in [
-                    (
-                        asked.freq_hz,
-                        caps.freq_range,
-                        crate::rig::CONTOUR_FREQ,
-                        "frequency",
-                        (|t, v| t.freq_hz = Some(v)) as Put,
-                    ),
-                    (
-                        asked.level_db,
-                        caps.level_range,
-                        crate::rig::CONTOUR_LEVEL,
-                        "level",
-                        |t, v| t.level_db = Some(v),
-                    ),
-                ] {
-                    // No declared range, nothing sent: the engine queues none, and this holds it.
-                    let (Some(v), Some(r)) = (value, range) else {
-                        continue;
-                    };
-                    let v = v.clamp(r.min, r.max);
-                    match rig.set_contour_value(token, v) {
-                        Ok(()) => put(&mut taken, v),
-                        Err(e) => refused.push(format!("{what} {v} ({e})")),
-                    }
-                }
-                engine_lock(engine).contour_written(taken);
-                if !refused.is_empty() {
-                    tempo_core::applog::info(
-                        "cat",
-                        &format!("the radio did not take the contour {}", refused.join(", ")),
-                    );
                 }
             }
             if let Some(n) = nr {
@@ -24561,7 +24553,59 @@ impl Transport {
 // the filter width rule (`width_refused_by_data_mode`) also uses. The Icom tune path skips its
 // temporary DATA-mode flip for these — an FT8 operator is already in DATA-U and must stay
 // there through tune (else the release turns DATA off and strands the rig in plain USB).
-use tempo_app::engine::{mode_is_data, width_refused_by_data_mode};
+use tempo_app::engine::{mode_is_data, shift_refused_by_data_mode, width_refused_by_data_mode};
+
+/// Send the contour parts the operator asked for (#696), each held to the range the radio declared
+/// for it; a part with no declared range is never sent (the engine queues none, and this holds
+/// it). The parts the radio took; one it refused is logged once and left out, so its last reading
+/// shows again. The caller has already refused a keyed station and a DATA mode.
+fn write_contour(
+    rig: &mut Rig,
+    asked: tempo_app::engine::ContourValues,
+    caps: tempo_app::dto::ContourCaps,
+) -> tempo_app::engine::ContourValues {
+    let mut taken = tempo_app::engine::ContourValues::default();
+    let mut refused = Vec::new();
+    if let Some(on) = asked.on {
+        match rig.set_contour(on) {
+            Ok(()) => taken.on = Some(on),
+            Err(e) => refused.push(format!("on/off ({e})")),
+        }
+    }
+    type Put = fn(&mut tempo_app::engine::ContourValues, i32);
+    for (value, range, token, what, put) in [
+        (
+            asked.freq_hz,
+            caps.freq_range,
+            crate::rig::CONTOUR_FREQ,
+            "frequency",
+            (|t, v| t.freq_hz = Some(v)) as Put,
+        ),
+        (
+            asked.level_db,
+            caps.level_range,
+            crate::rig::CONTOUR_LEVEL,
+            "level",
+            |t, v| t.level_db = Some(v),
+        ),
+    ] {
+        let (Some(v), Some(r)) = (value, range) else {
+            continue;
+        };
+        let v = v.clamp(r.min, r.max);
+        match rig.set_contour_value(token, v) {
+            Ok(()) => put(&mut taken, v),
+            Err(e) => refused.push(format!("{what} {v} ({e})")),
+        }
+    }
+    if !refused.is_empty() {
+        tempo_core::applog::info(
+            "cat",
+            &format!("the radio did not take the contour {}", refused.join(", ")),
+        );
+    }
+    taken
+}
 
 /// Is the mode Nexus commanded one whose over is a CONTINUOUS carrier for its whole length?
 ///

@@ -5454,6 +5454,9 @@ export const ES: PartialCatalog = {
   "operate.strip.narrowFilter.title": "El filtro de recepción del equipo está en {{hz}} Hz — mucho más estrecho que una ventana de FT8/FT4. Las señales de fuera no llegan al decodificador. Abre el filtro en el equipo (2.4-3 kHz es lo normal).",
   "operate.strip.ifShift.label": "Desplaz. FI {{hz}} Hz",
   "operate.strip.ifShift.title": "El desplazamiento de FI del equipo está en {{hz}} Hz, así que FT8 puede estar escuchando por un filtro desplazado. Nexus nunca fija un desplazamiento en DATA, así que no lo devuelve: póngalo a 0 en la pantalla de fonía (en USB o LSB) o en el equipo.",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.strip.contour.label": "Contour activado",
+  "operate.strip.contour.title": "El contour del equipo está activado, así que FT8 puede estar escuchando a través de un hundimiento o realce en el audio. Nexus nunca fija el contour en DATA, así que no lo apaga: apáguelo en la pantalla de fonía (en USB o LSB) o en el equipo.",
   "operate.strip.nextSlot.label": "próx. {{secs}}s",
   "operate.strip.nextSlot.title": "Tiempo hasta el próximo slot",
   "operate.strip.now.beacon": "— baliza: transmite según horario",
@@ -5983,6 +5986,8 @@ export const ES: PartialCatalog = {
   "phone.contour.level.entry.title": "Haga clic para escribir un nivel en dB, con signo menos para atenuar. Intro lo fija, Esc cancela.",
   "phone.filter.data.title": "Aquí no hay ancho: el equipo está en DATA, y ese filtro es el que usa FT8. Apague DATA en el equipo para fijar un ancho de filtro de fonía.",
   "phone.shift.data.title": "Aquí no hay desplazamiento: el equipo está en DATA, y ese filtro es el que usa FT8. Apague DATA en el equipo para desplazar un filtro de fonía.",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "phone.contour.data.title": "Aquí no hay contour: el equipo está en DATA, y ese filtro es el que usa FT8. Apague DATA en el equipo para ajustar el contour.",
   "phone.filter.narrower.title": "Más estrecho (−{{step}} Hz)",
   "phone.filter.title": "Filtro de RX / ancho de banda de paso (CAT)",
   "phone.filter.wider.title": "Más ancho (+{{step}} Hz)",

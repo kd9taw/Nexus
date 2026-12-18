@@ -188,9 +188,14 @@ CONTOUR is listed among what your radio does not have. Press **CONTOUR** to swit
 off. Under it, the frequency (where it acts, 10 to 3200 Hz on an FTDX10) and the level (how
 much, −40 to +20 dB on an FTDX10, a minus number for a cut) step with **−** and **+** or can
 be typed the same way as the width; **−** and **+** move the frequency 10 Hz at a time and
-wait until the radio has reported a number. Each number is the one your radio reports, and
-one your radio gives no range for is not shown. Nothing is sent while you transmit. The
-contour's width is set on the radio's own menu. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
+wait until the radio has reported a number. A typed frequency goes to the nearest step your
+radio takes (100 Hz on an FTDX5000). Each number is the one your radio reports, and one your
+radio gives no range for is not shown. Nothing is sent while you transmit, nor while the radio
+is in a data mode, the same as the IF shift: there the controls are greyed out and say why. The
+radio keeps the contour, so while it is on the FT8 screen says so in its note line ("Contour
+on"). The contour's width is set on the radio's own menu.
+
+**Levels** has two groups. **Receive** holds AF, SQL, RF, the
 attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
 slider tracks it, and your drags win while you are dragging. Both panels only ever offer

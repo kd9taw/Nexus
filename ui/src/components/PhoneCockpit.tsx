@@ -2143,9 +2143,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const shiftText = shiftDead || shiftHz == null ? '—' : `${shiftHz > 0 ? '+' : shiftHz < 0 ? '−' : ''}${Math.abs(shiftHz)} ${HZ}`
   // THE CONTOUR (#696). Only on a radio that declared one among its Hamlib extra levels; its frequency and its level only
   // where the radio gave each a range, held to that range here and again by the station. Every number drawn is the one
-  // the radio reports, and − and + wait for that reading: they step from the radio's number, never from a guess.
+  // the radio reports, and − and + wait for that reading: they step from the radio's number, never from a guess. Dead
+  // in a DATA mode by the IF shift's rule, where the station sends no contour: that filter is FT8's.
   const contour = snap.radio.contour ?? null
-  const contourDead = dead('CONTOUR') || contour == null
+  const contourDead = dead('CONTOUR') || contour == null || bwInData
   const contourOn = !contourDead && contour?.on === true
   const contourFreqRange = contour?.freqRange ?? null
   const contourLevelRange = contour?.levelRange ?? null
@@ -2869,7 +2870,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 className={`ph-dsp-btn${contourOn ? ' on' : ''}${contourDead ? ' dead' : ''}`}
                 // UNKNOWN IS NOT "OFF", as for the DSP switches: no reading, nothing announced.
                 aria-pressed={contourDead || contour?.on == null ? undefined : contourOn}
-                title={t('phone.contour.title')}
+                title={bwInData ? t('phone.contour.data.title') : t('phone.contour.title')}
                 onClick={guard(contourDead, () => sendContour(setContour(!contourOn)))}
               >
                 {CONTOUR}
@@ -2883,7 +2884,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                     className="ph-filter-step"
                     aria-label={t('phone.contour.freq.down.aria')}
                     onClick={() => contourFreqHz != null && sendContourFreq(contourFreqHz - contourFreqStep)}
-                    title={t('phone.contour.freq.down.title', { step: contourFreqStep })}
+                    title={bwInData ? t('phone.contour.data.title') : t('phone.contour.freq.down.title', { step: contourFreqStep })}
                   >
                     −
                   </button>
@@ -2898,7 +2899,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                       disabled={contourDead}
                       label={t('phone.contour.freq.aria')}
                       openLabel={t('phone.contour.freq.entry.open', { value: contourFreqText })}
-                      title={t('phone.contour.freq.entry.title')}
+                      title={bwInData ? t('phone.contour.data.title') : t('phone.contour.freq.entry.title')}
                       describedBy={describedBy('rx')}
                     />
                   </span>
@@ -2908,7 +2909,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                     className="ph-filter-step"
                     aria-label={t('phone.contour.freq.up.aria')}
                     onClick={() => contourFreqHz != null && sendContourFreq(contourFreqHz + contourFreqStep)}
-                    title={t('phone.contour.freq.up.title', { step: contourFreqStep })}
+                    title={bwInData ? t('phone.contour.data.title') : t('phone.contour.freq.up.title', { step: contourFreqStep })}
                   >
                     +
                   </button>
@@ -2923,7 +2924,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                     className="ph-filter-step"
                     aria-label={t('phone.contour.level.down.aria')}
                     onClick={() => contourLevelDb != null && sendContourLevel(contourLevelDb - contourLevelStep)}
-                    title={t('phone.contour.level.down.title', { step: contourLevelStep })}
+                    title={bwInData ? t('phone.contour.data.title') : t('phone.contour.level.down.title', { step: contourLevelStep })}
                   >
                     −
                   </button>
@@ -2939,7 +2940,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                       disabled={contourDead}
                       label={t('phone.contour.level.aria')}
                       openLabel={t('phone.contour.level.entry.open', { value: contourLevelText })}
-                      title={t('phone.contour.level.entry.title')}
+                      title={bwInData ? t('phone.contour.data.title') : t('phone.contour.level.entry.title')}
                       describedBy={describedBy('rx')}
                     />
                   </span>
@@ -2949,7 +2950,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                     className="ph-filter-step"
                     aria-label={t('phone.contour.level.up.aria')}
                     onClick={() => contourLevelDb != null && sendContourLevel(contourLevelDb + contourLevelStep)}
-                    title={t('phone.contour.level.up.title', { step: contourLevelStep })}
+                    title={bwInData ? t('phone.contour.data.title') : t('phone.contour.level.up.title', { step: contourLevelStep })}
                   >
                     +
                   </button>

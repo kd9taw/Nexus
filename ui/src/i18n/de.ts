@@ -7718,6 +7718,9 @@ export const DE: PartialCatalog = {
   "operate.strip.narrowFilter.title": "Das Empfangsfilter des Funkgeräts steht auf {{hz}} Hz — viel schmaler als ein FT8/FT4-Fenster. Signale außerhalb erreichen den Dekoder überhaupt nicht. Das Filter am Gerät weiter öffnen (2.4-3 kHz sind normal).",
   "operate.strip.ifShift.label": "ZF-Shift {{hz}} Hz",
   "operate.strip.ifShift.title": "Der ZF-Shift des Funkgeräts steht auf {{hz}} Hz, FT8 hört also womöglich durch ein verschobenes Filter. Nexus setzt in DATA nie einen Shift und stellt diesen daher auch nicht zurück: auf dem Phone-Bildschirm (in USB oder LSB) oder am Funkgerät auf 0 stellen.",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.strip.contour.label": "Contour ein",
+  "operate.strip.contour.title": "Die Contour des Funkgeräts ist eingeschaltet, FT8 hört also womöglich durch eine Absenkung oder Anhebung im Audio. Nexus setzt in DATA nie die Contour und schaltet diese daher auch nicht aus: auf dem Phone-Bildschirm (in USB oder LSB) oder am Funkgerät ausschalten.",
   "operate.strip.autoCq.title": "Auto-CQ läuft — ruft ununterbrochen CQ, arbeitet jede antwortende Station und kehrt danach für die nächste zu CQ zurück. Zum Beenden auf S&P klicken.",
   "operate.strip.autoCq.contestTitle": "Das Running des Contests ruft CQ — es arbeitet die antwortende Station und stoppt nach der Verbindung: TX geht aus, bis wieder CQ gerufen wird (TX On, Running oder, auf FT8 und FT4, CQ rufen). Zum Beenden auf S&P klicken.",
   "operate.strip.report.title": "Empfangener Rapport über Ihr Signal",
@@ -9007,6 +9010,8 @@ export const DE: PartialCatalog = {
   "phone.contour.level.entry.title": "Klicken, um einen Pegel in dB einzugeben, mit Minuszeichen für eine Absenkung. Enter übernimmt, Esc bricht ab.",
   "phone.filter.data.title": "Hier keine Breite: Das Funkgerät ist auf DATA, und dieses Filter nutzt FT8. Für eine Phone-Filterbreite DATA am Funkgerät ausschalten.",
   "phone.shift.data.title": "Hier kein Shift: Das Funkgerät ist auf DATA, und dieses Filter nutzt FT8. Für einen ZF-Shift im Phone-Betrieb DATA am Funkgerät ausschalten.",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "phone.contour.data.title": "Hier keine Contour: Das Funkgerät ist auf DATA, und dieses Filter nutzt FT8. Für die Contour DATA am Funkgerät ausschalten.",
   "phone.record.start.aria": "QSO-Audio aufzeichnen",
   "phone.record.stop.aria": "Aufzeichnung dieses QSOs beenden",
   "phone.record.off.title": "Das Empfangsaudio als WAV in den Aufnahmeordner mitschneiden",

@@ -2933,6 +2933,9 @@ export const IT: PartialCatalog = {
   "operate.strip.narrowFilter.title": "Il filtro di ricezione della radio è {{hz}} Hz — molto più stretto di una finestra FT8/FT4. I segnali fuori da esso non arrivano affatto al decodificatore. Allarga il filtro sulla radio (2.4-3 kHz è normale).",
   "operate.strip.ifShift.label": "IF shift {{hz}} Hz",
   "operate.strip.ifShift.title": "L'IF shift della radio è a {{hz}} Hz, quindi FT8 potrebbe ascoltare attraverso un filtro spostato. Nexus non imposta mai uno shift in DATA, quindi non lo riporta indietro: impostalo a 0 nella schermata fonia (in USB o LSB) o sulla radio.",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.strip.contour.label": "Contour attivo",
+  "operate.strip.contour.title": "Il contour della radio è attivo, quindi FT8 potrebbe ascoltare attraverso un'attenuazione o un'esaltazione nell'audio. Nexus non imposta mai il contour in DATA, quindi non lo spegne: spegnilo nella schermata fonia (in USB o LSB) o sulla radio.",
   "operate.strip.autoCq.title": "CQ automatico attivo — chiama CQ di continuo, collega ogni stazione che risponde, poi torna a chiamare CQ per la successiva. Clic su S&P per fermare.",
   "operate.strip.autoCq.contestTitle": "Il Running del contest sta chiamando CQ — collega la stazione che risponde, poi si ferma dopo il collegamento: il TX si spegne finché non chiami di nuovo CQ (TX On, Running o Chiama CQ in FT8 e FT4). Clic su S&P per fermare.",
   "operate.strip.report.title": "Rapporto ricevuto sul tuo segnale",
@@ -7890,6 +7893,8 @@ export const IT: PartialCatalog = {
   "phone.contour.level.entry.title": "Clic per digitare un livello in dB, con il segno meno per attenuare. Invio lo imposta, Esc annulla.",
   "phone.filter.data.title": "Nessuna larghezza qui: la radio è in DATA, e quel filtro è quello che usa FT8. Spegni DATA sulla radio per impostare una larghezza del filtro fonia.",
   "phone.shift.data.title": "Nessuno shift qui: la radio è in DATA, e quel filtro è quello che usa FT8. Spegni DATA sulla radio per spostare un filtro fonia.",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "phone.contour.data.title": "Nessun contour qui: la radio è in DATA, e quel filtro è quello che usa FT8. Spegni DATA sulla radio per regolare il contour.",
   "phone.record.start.aria": "Registra l'audio del QSO",
   "phone.record.stop.aria": "Ferma la registrazione di questo QSO",
   "phone.record.off.title": "Registra l'audio ricevuto in un WAV nella cartella delle registrazioni",

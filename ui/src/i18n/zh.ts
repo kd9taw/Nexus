@@ -3011,6 +3011,9 @@ export const ZH: PartialCatalog = {
   "operate.strip.narrowFilter.title": "电台的接收滤波器为 {{hz}} Hz — 远窄于 FT8/FT4 窗口。其外的信号根本无法抵达解码器。请在电台端加宽滤波器（2.4–3 kHz 为正常）。",
   "operate.strip.ifShift.label": "中频移位 {{hz}} Hz",
   "operate.strip.ifShift.title": "电台的中频移位为 {{hz}} Hz，FT8 可能正通过一个移动过的滤波器接收。Nexus 在 DATA 下从不设置移位，因此不会把它恢复：请在话音界面（USB 或 LSB 下）或电台上将其设为 0。",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.strip.contour.label": "轮廓已开",
+  "operate.strip.contour.title": "电台的轮廓已开启，FT8 可能正通过音频中的一段衰减或提升接收。Nexus 在 DATA 下从不设置轮廓，因此不会把它关闭：请在话音界面（USB 或 LSB 下）或电台上关闭。",
   "operate.strip.autoCq.title": "自动 CQ 运行中 — 持续呼叫 CQ，通联每个应答的电台，然后回到 CQ 呼叫下一个。点击 S&P 停止。",
   "operate.strip.autoCq.contestTitle": "竞赛中的定点呼叫正在呼叫 CQ — 它通联应答的电台，然后在通联后停止：在再次呼叫 CQ 之前 TX 保持关闭（TX On（开启 TX）、定点呼叫或呼叫 CQ，FT8 与 FT4）。点击 S&P 停止。",
   "operate.strip.report.title": "收到关于你信号的报告",
@@ -7795,6 +7798,8 @@ export const ZH: PartialCatalog = {
   "phone.contour.level.entry.title": "点击以 dB 输入电平，衰减用负号。Enter 设置，Esc 取消。",
   "phone.filter.data.title": "此处不设置宽度：电台处于 DATA，而该滤波器是 FT8 使用的。要设置话音滤波器宽度，请在电台上关闭 DATA。",
   "phone.shift.data.title": "此处不设置移位：电台处于 DATA，而该滤波器是 FT8 使用的。要移动话音滤波器，请在电台上关闭 DATA。",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "phone.contour.data.title": "此处不设置轮廓：电台处于 DATA，而该滤波器是 FT8 使用的。要设置轮廓，请在电台上关闭 DATA。",
   "phone.record.start.aria": "录制 QSO 音频",
   "phone.record.stop.aria": "停止录制本次 QSO",
   "phone.record.off.title": "把接收音频录成 WAV 存到录音文件夹",

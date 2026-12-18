@@ -58,6 +58,11 @@ impl Radio {
 }
 
 fn radio(caps: &'static str, refuse: Option<&'static str>) -> Radio {
+    radio_in(caps, "USB", refuse)
+}
+
+/// [`radio`], starting in `mode`: it takes a mode write (`M`) unless `refuse` names it.
+fn radio_in(caps: &'static str, mode: &'static str, refuse: Option<&'static str>) -> Radio {
     use std::io::{BufRead, BufReader, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -67,6 +72,7 @@ fn radio(caps: &'static str, refuse: Option<&'static str>) -> Radio {
     let ptt2 = Arc::clone(&ptt);
     std::thread::spawn(move || {
         let (mut on, mut freq, mut level) = (0i32, 1000i32, 0i32);
+        let mut mode = mode.to_string();
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { break };
             let Ok(r) = stream.try_clone() else { continue };
@@ -91,7 +97,11 @@ fn radio(caps: &'static str, refuse: Option<&'static str>) -> Radio {
                         "{}\n",
                         u8::from(ptt2.load(std::sync::atomic::Ordering::SeqCst))
                     ),
-                    (Some("m"), _, _) => "USB\n2400\n".to_string(),
+                    (Some("m"), _, _) => format!("{mode}\n2400\n"),
+                    (Some("M"), Some(md), _) => {
+                        mode = md.to_string();
+                        "RPRT 0\n".to_string()
+                    }
                     (Some("l"), Some("CONTOUR"), _) => format!("{on}\n"),
                     // rigctld prints a NUMERIC extra level as a float.
                     (Some("l"), Some("CONTOUR_FREQ"), _) => format!("{freq}.000000\n"),
@@ -398,4 +408,180 @@ fn a_refused_contour_does_not_stay_on_the_screen() {
         "premise: the write went out"
     );
     assert_eq!(shown(&engine).unwrap().on, Some(false), "the radio's own");
+}
+
+/// ⛔ NEVER IN A DATA MODE, by the IF shift's own rule (`shift_refused_by_data_mode`): a radio may
+/// apply its contour in DATA too, and FT8 decodes through that filter. Asked for on FT8's section,
+/// or on Phone while the radio is still in PKTUSB because it has not answered the change to USB,
+/// nothing goes out, and the radio's own reading shows again. CONTROL: once the radio takes USB,
+/// a contour asked for then goes out.
+#[test]
+fn no_contour_is_written_in_a_data_mode() {
+    // Asked for on FT8's own screen.
+    let on_ft8 = radio_in(DECLARES, "PKTUSB", None);
+    let engine = phone_engine();
+    engine.lock().unwrap().set_operating_mode("digital", true);
+    let (mut state, mut rig, mut t) = connected(&on_ft8, &engine);
+    assert!(steps_until(
+        &engine,
+        &mut state,
+        &mut rig,
+        12,
+        &mut t,
+        |e| { e.snapshot().radio.contour.is_some_and(|c| c.on.is_some()) }
+    ));
+    let from = on_ft8.log.lock().unwrap().len();
+    {
+        let mut e = engine.lock().unwrap();
+        assert!(e.request_contour_on(true));
+        assert!(e.request_contour_level(-40));
+    }
+    steps(&engine, &mut state, &mut rig, 8, &mut t);
+    assert!(
+        on_ft8.log.lock().unwrap()[from..].iter().any(|l| l == "m"),
+        "premise: a mode read ran, the one a contour is written behind"
+    );
+    assert_eq!(on_ft8.contour_writes(from), Vec::<String>::new(), "on FT8");
+    assert!(!engine.lock().unwrap().contour_request_pending(), "dropped");
+    let c = shown(&engine).unwrap();
+    assert_eq!(
+        (c.on, c.level_db),
+        (Some(false), Some(0)),
+        "the radio's own"
+    );
+
+    // On Phone, with the radio stuck in PKTUSB: `M USB` is never answered.
+    let stuck = radio_in(DECLARES, "PKTUSB", Some("M USB"));
+    let engine = phone_engine();
+    let (mut state, mut rig, mut t) = connected(&stuck, &engine);
+    let from = stuck.log.lock().unwrap().len();
+    engine.lock().unwrap().request_contour_on(true);
+    steps(&engine, &mut state, &mut rig, 8, &mut t);
+    assert!(
+        stuck.log.lock().unwrap()[from..].iter().any(|l| l == "m"),
+        "premise: a mode read ran"
+    );
+    assert_eq!(
+        stuck.contour_writes(from),
+        Vec::<String>::new(),
+        "radio in PKTUSB"
+    );
+
+    // CONTROL: the same loop on a radio that takes USB.
+    let fine = radio_in(DECLARES, "PKTUSB", None);
+    let engine = phone_engine();
+    let (mut state, mut rig, mut t) = connected(&fine, &engine);
+    let from = fine.log.lock().unwrap().len();
+    engine.lock().unwrap().request_contour_on(true);
+    steps_until(&engine, &mut state, &mut rig, 12, &mut t, |e| {
+        !e.contour_request_pending()
+    });
+    assert_eq!(fine.contour_writes(from), vec!["L CONTOUR 1".to_string()]);
+}
+
+/// ⛔ THE ONE KEYED GUARD (`RadioLoop::station_keyed`), which the IF shift, the contour and the
+/// transmit extras all write behind, one row per way the station is keyed. Each row alone keys
+/// it, and with none it is not keyed (both directions, so a term deleted from the guard turns a
+/// row red). RTTY's latch and every stream (PSK, JTTY, the voice keyer, SSTV, the remote mic)
+/// hold the station through the same `extend_hold`, so they are rows of that one term.
+#[test]
+fn the_keyed_guard_holds_every_way_the_station_is_keyed() {
+    let now = 50_000.0;
+    type Key = fn(&mut RadioLoop, f64);
+    let rows: [(&str, Key); 9] = [
+        ("the operator's mic at the radio (PTT read-back)", |s, _| {
+            s.rig_keyed = true
+        }),
+        ("a satellite pass's inferred key", |s, _| {
+            s.sat_inferred_keyed = true
+        }),
+        ("a terrestrial split's inferred key", |s, _| {
+            s.split_inferred_keyed = true
+        }),
+        ("the app's PTT", |s, _| s.manual_ptt_applied = true),
+        ("a tune", |s, _| s.tuning_keyed = true),
+        ("a CW message", |s, now| s.cw_keying_until = now + 2_000.0),
+        ("RTTY's continuous TX latch, nothing typed", |s, now| {
+            s.extend_hold(now + 1_500.0)
+        }),
+        (
+            "a stream (PSK, JTTY, voice keyer, SSTV, remote mic)",
+            |s, now| s.extend_hold(now + 500.0),
+        ),
+        ("an FT slot over", |s, now| {
+            s.tx_until_ms = Some(now + 12_000.0)
+        }),
+    ];
+    let idle = loop_state();
+    assert!(
+        !idle.station_keyed(now),
+        "CONTROL: nothing keys an idle station"
+    );
+    let mut cw_over = loop_state();
+    cw_over.cw_keying_until = now - 1.0;
+    assert!(
+        !cw_over.station_keyed(now),
+        "CONTROL: a CW message that has ended"
+    );
+    let mut wrong = Vec::new();
+    for (name, key) in rows {
+        let mut s = loop_state();
+        key(&mut s, now);
+        if !s.station_keyed(now) {
+            wrong.push(name);
+        }
+    }
+    assert!(wrong.is_empty(), "not held while keyed by: {wrong:#?}");
+}
+
+/// ⛔ NEITHER THE IF SHIFT NOR THE CONTOUR GOES OUT UNDER THE APP'S PTT, and both go once after
+/// the release: the guard's wiring on the loop, a row the mic test above does not reach.
+#[test]
+fn no_contour_or_shift_is_written_under_the_apps_ptt() {
+    let radio = radio(DECLARES, None);
+    let engine = phone_engine();
+    let (mut state, mut rig, mut t) = connected(&radio, &engine);
+    assert!(
+        steps_until(&engine, &mut state, &mut rig, 12, &mut t, |e| {
+            e.snapshot().radio.if_shift_range.is_some()
+        }),
+        "premise: the FT-710 declares an IF shift as well"
+    );
+    let from = radio.log.lock().unwrap().len();
+    engine.lock().unwrap().set_ptt(true);
+    steps(&engine, &mut state, &mut rig, 2, &mut t);
+    assert!(
+        radio.log.lock().unwrap()[from..].iter().any(|l| l == "T 1"),
+        "premise: Nexus keyed the radio: {:?}",
+        &radio.log.lock().unwrap()[from..]
+    );
+    {
+        let mut e = engine.lock().unwrap();
+        assert!(e.request_contour_level(-20));
+        assert!(e.request_if_shift(200));
+    }
+    steps(&engine, &mut state, &mut rig, 6, &mut t);
+    let writes = |from: usize| -> Vec<String> {
+        radio.log.lock().unwrap()[from..]
+            .iter()
+            .filter(|l| l.starts_with("L CONTOUR") || l.starts_with("L IF "))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(writes(from), Vec::<String>::new(), "keyed");
+    {
+        let e = engine.lock().unwrap();
+        assert!(
+            e.contour_request_pending() && e.if_shift_request_pending(),
+            "they wait"
+        );
+    }
+    engine.lock().unwrap().set_ptt(false);
+    steps_until(&engine, &mut state, &mut rig, 12, &mut t, |e| {
+        !e.contour_request_pending() && !e.if_shift_request_pending()
+    });
+    assert_eq!(
+        writes(from),
+        vec!["L IF 200".to_string(), "L CONTOUR_LEVEL -20".to_string()]
+    );
 }

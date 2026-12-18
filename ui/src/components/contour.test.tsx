@@ -208,6 +208,20 @@ describe('a radio that declared a contour', () => {
     expect(sent()).toEqual({ on: [], freq: [], level: [] })
   })
 
+  it('dead, and sends nothing, while the radio is in a DATA mode, and says why, as the IF shift does', async () => {
+    const all = () => [toggle(), freqDown(), freqUp(), freqNumber(), levelDown(), levelUp(), levelNumber()]
+    await station({ rigMode: 'PKTUSB' })
+    await act(async () => fireEvent.click(toggle()))
+    expect(toggle().getAttribute('aria-disabled')).toBe('true')
+    expect(all().slice(1).every((el) => el.disabled), 'a step or a number still live in DATA').toBe(true)
+    for (const el of all()) expect(el.title, el.outerHTML).toMatch(/^No contour here: the radio is in DATA/)
+    expect(sent()).toEqual({ on: [], freq: [], level: [] })
+    cleanup()
+    // CONTROL: out of DATA, none of them says so.
+    await station()
+    for (const el of all()) expect(el.title, el.outerHTML).not.toMatch(/DATA/)
+  })
+
   it('a number the radio declared no range for is not offered', async () => {
     await station({ contour: { ...FTDX10, freqRange: null, levelRange: null, freqHz: null, levelDb: null } })
     expect(row()).not.toBeNull()

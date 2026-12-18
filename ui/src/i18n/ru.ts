@@ -3192,6 +3192,9 @@ export const RU: PartialCatalog = {
   "operate.strip.narrowFilter.title": "Приемный фильтр трансивера {{hz}} Hz — намного уже окна FT8/FT4. Сигналы за его пределами вообще не попадают в декодер. Расширьте фильтр на трансивере (обычно 2.4-3 kHz).",
   "operate.strip.ifShift.label": "Сдвиг ПЧ {{hz}} Hz",
   "operate.strip.ifShift.title": "Сдвиг ПЧ трансивера {{hz}} Hz, поэтому FT8 может слушать через смещённый фильтр. Nexus никогда не задаёт сдвиг в режиме DATA и потому не вернёт его: установите 0 на экране телефона (в USB или LSB) или на трансивере.",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.strip.contour.label": "Контур вкл.",
+  "operate.strip.contour.title": "Контур трансивера включён, поэтому FT8 может слушать с провалом или подъёмом в части звука. Nexus никогда не задаёт контур в режиме DATA и потому не выключит его: выключите его на экране телефона (в USB или LSB) или на трансивере.",
   "operate.strip.autoCq.title": "Авто CQ работает — непрерывно даёт CQ, проводит связь с каждой ответившей станцией и возвращается к CQ для следующей. Нажмите S&P, чтобы остановить.",
   "operate.strip.autoCq.contestTitle": "RUN соревнования даёт CQ — вызывает ответившую станцию, а после связи останавливается: TX выключается, пока вы снова не дадите CQ (TX On, RUN или «Дать CQ» в FT8 и FT4). Нажмите S&P, чтобы остановить.",
   "operate.strip.report.title": "Принятый рапорт о вашем сигнале",
@@ -8336,6 +8339,8 @@ export const RU: PartialCatalog = {
   "phone.contour.level.entry.title": "Нажмите, чтобы ввести уровень в дБ, со знаком минус для провала. Enter устанавливает, Esc отменяет.",
   "phone.filter.data.title": "Здесь ширина не задаётся: трансивер в режиме DATA, а этот фильтр использует FT8. Чтобы задать ширину фильтра для телефона, выключите DATA на трансивере.",
   "phone.shift.data.title": "Здесь сдвиг не задаётся: трансивер в режиме DATA, а этот фильтр использует FT8. Чтобы сдвинуть фильтр для телефона, выключите DATA на трансивере.",
+  // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
+  "phone.contour.data.title": "Здесь контур не задаётся: трансивер в режиме DATA, а этот фильтр использует FT8. Чтобы задать контур, выключите DATA на трансивере.",
   "phone.record.start.aria": "Записать аудио QSO",
   "phone.record.stop.aria": "Остановить запись этого QSO",
   "phone.record.off.title": "Записывать принятый звук в файл WAV в папке записей",
