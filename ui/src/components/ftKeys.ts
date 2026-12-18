@@ -79,12 +79,34 @@ export function ftKeyAction(e: FtKey, typing: boolean, mac: boolean): FtKeyActio
   return null
 }
 
-/** How long after one Alt+E a second one erases both windows (WSJT-X's Erase: once the Rx Frequency window, twice
- *  quickly both). */
+/** How soon after one Erase a second one erases both windows: WSJT-X 3.0.2's `(ms-m_msErase)<500`
+ *  (widgets/mainwindow.cpp:7617, 7625), so a second press exactly 500 ms later is a first press again. */
 export const ERASE_TWICE_MS = 500
 
-/** Which window an Erase clears: the Rx Frequency window (1), or, a second time within `ERASE_TWICE_MS`, Band
- *  Activity too (0, the other one). `last` is when the previous Erase was, in ms. */
-export function eraseTarget(now: number, last: number | null): 0 | 1 {
-  return last != null && now - last <= ERASE_TWICE_MS ? 0 : 1
+/** A decode window: Band Activity (WSJT-X's left window) or Rx Frequency (its right one). */
+export type EraseWindow = 'band' | 'rx'
+
+/** What asked for an Erase. `key` is Alt+E, which in WSJT-X is the Erase button's own mnemonic (`&Erase`), so it is
+ *  that button's click. `click` is a Nexus window's own Erase, clicked; `right` is one right-clicked. */
+export type EraseGesture = { by: 'key' } | { by: 'click'; window: EraseWindow } | { by: 'right' }
+
+/** Which windows an Erase empties, and when the last press was (pass it back in as `last` next time): WSJT-X 3.0.2's
+ *  Erase, `on_EraseButton_clicked` (widgets/mainwindow.cpp:7612-7631) and its right-click (10175-10178).
+ *    · `alternate`, Settings' "Alternate Erase button behavior" (3.0.2's default, Configuration.cpp:2580): a press
+ *      empties Band Activity, and one within 500 ms of the last press Rx Frequency as well; a right-click empties
+ *      Rx Frequency alone and is not a press (it leaves `last` as it was).
+ *    · Classic: a press empties Rx Frequency, and one within 500 ms of the last press Band Activity as well; a
+ *      right-click does nothing.
+ *  Every press is the last press, so a third quick one empties both again. A window's own Erase starts with its own
+ *  window whichever the mode, and is a press like the others: Nexus draws one per window where WSJT-X has one. */
+export function eraseWindows(
+  g: EraseGesture,
+  alternate: boolean,
+  now: number,
+  last: number | null,
+): { windows: EraseWindow[]; last: number | null } {
+  if (g.by === 'right') return { windows: alternate ? ['rx'] : [], last }
+  const first: EraseWindow = g.by === 'click' ? g.window : alternate ? 'band' : 'rx'
+  const both = last != null && now - last < ERASE_TWICE_MS
+  return { windows: both ? [first, first === 'band' ? 'rx' : 'band'] : [first], last: now }
 }

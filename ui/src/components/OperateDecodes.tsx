@@ -194,11 +194,17 @@ interface Props {
    */
   needScopes?: NeedBandScopes
   /**
-   * Called AFTER the internal erase() wipe so the cockpit can mirror the
-   * operator's clear gesture to cooperating loggers via notifyErase (UDP Clear).
-   * Only called on operator-initiated Erase, NOT on snap.clearTick (no echo loop).
+   * The pane's Erase, when its host owns it (FT's two decode windows): a click is handed here and
+   * the host empties whichever windows WSJT-X's Erase empties (components/ftKeys `eraseWindows`),
+   * this one through `clearTick`, and tells the loggers. Absent, the Erase wipes this pane alone.
+   * Only an operator's Erase calls it, never `clearTick` (no echo loop).
    */
   onErase?: () => void
+  /** A right-click on the Erase, when it erases (WSJT-X's "Alternate Erase button behavior": Rx
+   *  Frequency alone). Absent, a right-click on it is left alone. */
+  onEraseRight?: () => void
+  /** The Erase's tooltip, when the host's Erase does more than wipe this pane. */
+  eraseTitle?: string
   /**
    * Bumped by an inbound UDP Clear of this pane (snap.clearTick for Band Activity,
    * snap.rxFreqClearTick for Rx Frequency). When the value CHANGES (skipping mount),
@@ -321,6 +327,8 @@ export function OperateDecodes({
   needAlertsByCall = NO_NEEDS,
   needScopes,
   onErase,
+  onEraseRight,
+  eraseTitle,
   clearTick = 0,
   history,
   sort: keptSort,
@@ -748,13 +756,13 @@ export function OperateDecodes({
   const folded = chipsFolded || oneLine
   const showChips = !folded || chipsOpen
 
-  // Wipe this pane (WSJT-X "Erase") and re-pin to the bottom.
-  // Also calls onErase so the cockpit can mirror the gesture to loggers.
+  // Wipe this pane (WSJT-X "Erase") and re-pin to the bottom, or hand the Erase to its host, which
+  // wipes this pane (and maybe the other window) through `clearTick`.
   const erase = () => {
+    if (onErase) return onErase()
     histRef.current.erase()
     repin()
     setTick((t) => t + 1)
-    onErase?.()
   }
 
   const selectedUp = selectedCall?.trim().toUpperCase() || null
@@ -840,7 +848,14 @@ export function OperateDecodes({
       type="button"
       className="od-chip od-clear"
       onClick={erase}
-      title={t('operate.decodes.erase.title')}
+      onContextMenu={
+        onEraseRight &&
+        ((e) => {
+          e.preventDefault()
+          onEraseRight()
+        })
+      }
+      title={eraseTitle ?? t('operate.decodes.erase.title')}
     >
       {t('operate.decodes.erase.label')}
     </button>

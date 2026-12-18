@@ -10555,6 +10555,22 @@ export function SettingsPanel({
                 </div>
 
                 <div className="settings-field">
+                  <label className="settings-toggle">
+                    <span className="settings-label">{t('settings.digital.alternateErase.label')}</span>
+                    <button disabled={locked('alternateEraseButton')}
+                      type="button"
+                      role="switch"
+                      aria-checked={form.alternateEraseButton !== false}
+                      className={`toggle${form.alternateEraseButton !== false ? ' on' : ''}`}
+                      onClick={() => updateBool('alternateEraseButton', form.alternateEraseButton === false)}
+                    >
+                      <span className="toggle-knob" />
+                    </button>
+                  </label>
+                  <span className="settings-hint">{t('settings.digital.alternateErase.hint')}</span>
+                </div>
+
+                <div className="settings-field">
                   <span className="settings-label">{t('settings.digital.dxpedition.label')}</span>
                   <div
                     className="theme-switcher"

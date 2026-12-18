@@ -2967,6 +2967,11 @@ export const IT: PartialCatalog = {
   "operate.decodes.rxFreq.title": "Frequenza RX · {{hz}} Hz",
   "operate.decodes.erase.label": "Cancella",
   "operate.decodes.erase.title": "Cancella questo riquadro (Erase di WSJT-X)",
+  // The two decode windows' Erase, by Settings' "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band.alternate": "Cancella Band Activity. Due clic rapidi cancellano entrambe le finestre; clic destro cancella Rx Frequency. Alt+E cancella Band Activity, due volte rapide entrambe.",
+  "operate.decodes.erase.title.band.classic": "Cancella Band Activity. Due clic rapidi cancellano entrambe le finestre. Alt+E cancella Rx Frequency, due volte rapide entrambe.",
+  "operate.decodes.erase.title.rx.alternate": "Cancella Rx Frequency (anche con clic destro). Due clic rapidi cancellano entrambe le finestre. Alt+E cancella Band Activity, due volte rapide entrambe.",
+  "operate.decodes.erase.title.rx.classic": "Cancella Rx Frequency. Due clic rapidi cancellano entrambe le finestre. Alt+E cancella Rx Frequency, due volte rapide entrambe.",
   "operate.decodes.filters.aria": "Filtra le decodifiche",
   "operate.decodes.fold.label": "Filtri",
   "operate.decodes.fold.labelLit": "Filtri · {{count}}",
@@ -10027,6 +10032,9 @@ export const IT: PartialCatalog = {
   "settings.digital.apCqOnly.hint": "Limita l'AP all'ipotesi «CQ»: nessuna ipotesi MyCall/DxCall (FT8 e FT4). WSJT-X passa a questo da solo dopo 5 minuti senza trasmettere, come protezione dalle false decodifiche dovute a un contesto superato; qui è una tua scelta esplicita. Off = AP completo, il comportamento standard.",
   "settings.digital.singleDecode.label": "Decodifica singola",
   "settings.digital.singleDecode.hint": "Decodifica solo entro ±25 Hz dal tuo marcatore RX verde (la stessa finestra a stazione singola che WSJT-X usa per la ridecodifica con doppio clic) invece che in tutta la banda passante: isola una stazione debole e risparmia CPU. Solo FT8 e FT4: 50 Hz è meno di un singolo segnale JT65, Q65 o MSK144, quindi quei modi mantengono l'intera banda passante. Si applica mentre il marcatore RX è dentro la banda passante qui sopra; off = intera banda passante, il comportamento standard.",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Comportamento alternativo del pulsante Erase",
+  "settings.digital.alternateErase.hint": "Attivo, come esce WSJT-X 3.0.2: Alt+E cancella Band Activity e un clic destro su Cancella cancella Rx Frequency. Disattivo, alla maniera classica: Alt+E cancella Rx Frequency. In entrambi i casi una seconda pressione entro mezzo secondo cancella tutte e due le finestre, e il Cancella di ogni finestra parte da quella finestra. Solo la cancellazione di Band Activity viene comunicata ai tuoi programmi di log (un Clear UDP).",
   "settings.digital.dxpedition.label": "Modo DXpedition",
   "settings.digital.dxpedition.off": "Disattivato",
   "settings.digital.dxpedition.hint": "Off = normale funzionamento FT8/FT4. Hound = disciplina da pile-up di DXpedition (chiamate sopra 1000 Hz; il tuo rapporto si sposta automaticamente sulla frequenza della Fox).",

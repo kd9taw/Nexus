@@ -5232,6 +5232,11 @@ export const ES: PartialCatalog = {
   "operate.decodes.emptyFiltered.title": "Nada coincide con “{{filter}}”",
   "operate.decodes.erase.label": "Borrar",
   "operate.decodes.erase.title": "Borrar este panel (Erase de WSJT-X)",
+  // The two decode windows' Erase, by Settings' "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band.alternate": "Borrar Band Activity. Dos clics rápidos borran las dos ventanas; clic derecho borra Rx Frequency. Alt+E borra Band Activity; dos veces rápido, ambas.",
+  "operate.decodes.erase.title.band.classic": "Borrar Band Activity. Dos clics rápidos borran las dos ventanas. Alt+E borra Rx Frequency; dos veces rápido, ambas.",
+  "operate.decodes.erase.title.rx.alternate": "Borrar Rx Frequency (también con clic derecho). Dos clics rápidos borran las dos ventanas. Alt+E borra Band Activity; dos veces rápido, ambas.",
+  "operate.decodes.erase.title.rx.classic": "Borrar Rx Frequency. Dos clics rápidos borran las dos ventanas. Alt+E borra Rx Frequency; dos veces rápido, ambas.",
   "operate.decodes.filter.all": "Todo",
   "operate.decodes.filter.me": "A mí",
   "operate.decodes.filter.new": "Nuevo",
@@ -8325,6 +8330,9 @@ export const ES: PartialCatalog = {
   "settings.digital.reportsToComments.hint": "Escribir los reportes intercambiados en el comentario del QSO registrado, p. ej. «FT8  Sent: -07  Rcvd: -12» — el mismo formato que usa WSJT-X.",
   "settings.digital.promptToLog.label": "Preguntar antes de anotar",
   "settings.digital.singleDecode.hint": "Decodifica solo dentro de ±25 Hz de tu marcador RX verde (la misma ventana de una estación que usa WSJT-X al redecodificar con doble clic) en vez de toda la banda de paso — aísla una estación débil y ahorra CPU. Solo FT8 y FT4: 50 Hz es más estrecho que una sola señal JT65, Q65 o MSK144, así que esos modos mantienen la banda de paso completa. Se aplica mientras el marcador RX esté dentro de la banda de paso de arriba; desactivado = banda de paso completa, el comportamiento de serie.",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Comportamiento alternativo del botón Erase",
+  "settings.digital.alternateErase.hint": "Activado, como viene WSJT-X 3.0.2: Alt+E borra Band Activity y un clic derecho en Borrar borra Rx Frequency. Desactivado, el modo clásico: Alt+E borra Rx Frequency. En ambos casos, una segunda pulsación en menos de medio segundo borra las dos ventanas, y el Borrar de cada ventana empieza por esa ventana. Solo borrar Band Activity avisa a tus programas de registro (un Clear por UDP).",
   "settings.digital.singleDecode.label": "Decodificación única",
   "settings.digital.stationPower.hint": "Tu potencia de transmisión en vatios — se anota en cada contacto como su potencia (ADIF TX_PWR) y desbloquea los logros de millas por vatio y QRP de Journey. Déjalo vacío si no la sabes.",
   "settings.digital.stationPowerWithAmp.label": "Hay un amplificador que Nexus no puede leer: registrar mi potencia de estación",

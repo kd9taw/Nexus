@@ -100,7 +100,7 @@ import { TuningStrip } from './TuningStrip'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
-import { eraseTarget, ftKeyAction, type FtKeyAction } from './ftKeys'
+import { eraseWindows, ftKeyAction, type EraseGesture, type EraseWindow, type FtKeyAction } from './ftKeys'
 import { tx4AfterKey } from './tx4Final'
 import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
 import { useSignalHighlights } from '../features/signalHighlights'
@@ -200,6 +200,10 @@ interface Props {
   preferRrr?: boolean
   /** Saves Settings preferRrr (the board frame's Alt+R / Ctrl+R: Tx4 RR73 / RRR, components/tx4Final). */
   onSetPreferRrr?: (on: boolean) => void
+  /** Settings' "Alternate Erase button behavior" (alternateEraseButton): which window Alt+E empties first, and
+   *  whether a right-click on Erase empties Rx Frequency (components/ftKeys `eraseWindows`). On unless false, as
+   *  WSJT-X 3.0.2 ships it. */
+  alternateErase?: boolean
   /** Bumps when a QSO was logged with "Clear DX call after logging" on — the
    * panel's DX fields wipe (stock WSJT-X option). */
   dxClearTick?: number
@@ -481,6 +485,7 @@ export function OperateCockpit({
   onSnap,
   preferRrr = false,
   onSetPreferRrr,
+  alternateErase = true,
   dxClearTick = 0,
   qsoMacros = NO_MACROS,
   roster,
@@ -1151,7 +1156,33 @@ export function OperateCockpit({
   // THE FRAME'S KEYS (components/ftKeys, WSJT-X's keyboard), in the board frame only: each one a control's click on
   // this screen, done by clicking that control (so a control that is disabled is a key that does nothing) or by
   // calling the handler its click calls. Nothing here is a new way to key the transmitter.
+  // THE ERASE (WSJT-X 3.0.2's, components/ftKeys `eraseWindows`): Alt+E and each decode window's own Erase share
+  // one "last press", as WSJT-X's key and button are one button. A window is emptied through its history and its
+  // Clear path (`clearTick`), so a window folded behind Filters, hidden, or off the board is emptied too, and the
+  // loggers hear a Clear only when Band Activity is emptied: WSJT-X connects only that window's `erased` to
+  // `band_activity_cleared` → `decodes_cleared` (widgets/mainwindow.cpp:833, 7633-7638); Rx Frequency's
+  // (`rx_frequency_activity_cleared`, 7640-7644) sends nothing.
   const lastErase = useRef<number | null>(null)
+  const [ownErased, setOwnErased] = useState({ band: 0, rx: 0 })
+  const eraseWindow = (w: EraseWindow) => {
+    if (framed) return eraseFtWindow(w)
+    ;(w === 'band' ? bandHistRef : rxHistRef).current.erase()
+    setOwnErased((n) => ({ ...n, [w]: n[w] + 1 }))
+  }
+  const erase = (g: EraseGesture) => {
+    const r = eraseWindows(g, alternateErase, Date.now(), lastErase.current)
+    lastErase.current = r.last
+    for (const w of r.windows) eraseWindow(w)
+    if (r.windows.includes('band')) void notifyErase(0).catch(() => {})
+  }
+  const eraseProps = (w: EraseWindow) => ({
+    onErase: () => erase({ by: 'click', window: w }),
+    onEraseRight: alternateErase ? () => erase({ by: 'right' }) : undefined,
+    eraseTitle:
+      w === 'band'
+        ? alternateErase ? t('operate.decodes.erase.title.band.alternate') : t('operate.decodes.erase.title.band.classic')
+        : alternateErase ? t('operate.decodes.erase.title.rx.alternate') : t('operate.decodes.erase.title.rx.classic'),
+  })
   const frameKey = (a: FtKeyAction) => {
     const frame = document.querySelector<HTMLElement>('main.board-frame[data-frame="ft"]')
     const click = (sel: string) => frame?.querySelector<HTMLButtonElement>(sel)?.click()
@@ -1164,15 +1195,9 @@ export function OperateCockpit({
         return click('[data-cell="arm"] .op-btn.tune')
       case 'decode':
         return handleRedecode()
-      case 'erase': {
-        // The two decode windows' own Erase (features/widgets/ft/FtWidgets): Rx Frequency, then Band Activity. The
-        // window itself is emptied (`eraseFtWindow`), and the loggers are sent the Clear its Erase sends.
-        const now = Date.now()
-        const w = eraseTarget(now, lastErase.current)
-        lastErase.current = w === 1 ? now : null
-        eraseFtWindow(w === 1 ? 'rx' : 'band')
-        return void notifyErase(w).catch(() => {})
-      }
+      case 'erase':
+        // WSJT-X's Alt+E is its Erase button's mnemonic: that button's click (components/ftKeys `eraseWindows`).
+        return erase({ by: 'key' })
       case 'generate':
         return click('.ft-dock .ftdock-keys .ftdock-key')
       case 'log':
@@ -1429,8 +1454,8 @@ export function OperateCockpit({
             myCall={snap.mycall}
             {...decodeClickProps}
             partnerCall={partnerCall}
-            onErase={() => notifyErase(0)}
-            clearTick={snap.clearTick ?? 0}
+            {...eraseProps('band')}
+            clearTick={(snap.clearTick ?? 0) + ownErased.band}
             {...(layoutMode === 'roster' ? { title: t('operate.decodes.title') } : {})}
           />,
         )
@@ -1456,8 +1481,8 @@ export function OperateCockpit({
             myGrid={snap.mygrid}
             {...decodeClickProps}
             partnerCall={partnerCall}
-            onErase={() => notifyErase(1)}
-            clearTick={snap.rxFreqClearTick ?? 0}
+            {...eraseProps('rx')}
+            clearTick={(snap.rxFreqClearTick ?? 0) + ownErased.rx}
             lockedFilter="rx"
             hideExcludedCountries={false}
             compact
@@ -1715,8 +1740,8 @@ export function OperateCockpit({
         stacked={false}
       />
     ) : null
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox }
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox, eraseProps })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox, eraseProps }
   const hasLogbook = onOpenLogbook != null
   const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
@@ -1727,6 +1752,8 @@ export function OperateCockpit({
       onSelectDecode: (call, grid) => frameLive.current.selectDecode(call, grid),
       onSelectStation: (call) => frameLive.current.handleSelectStation(call),
       onTune: (hz, target) => frameLive.current.onTune(hz, target),
+      // The decode windows' Erase: the cockpit's one (above), redrawn when the mode changes (its tooltip, its right-click).
+      eraseProps: (w) => frameLive.current.eraseProps(w),
       dxCall,
       ignoredCalls: ignored,
       onToggleIgnore: (call) => frameLive.current.handleToggleIgnore(call),
@@ -1749,7 +1776,7 @@ export function OperateCockpit({
       specialOp,
       onSpecialOp: (op) => frameLive.current.handleSpecialOp(op),
     }),
-    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp, ownsBoard],
+    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp, ownsBoard, alternateErase],
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
@@ -2586,8 +2613,8 @@ export function OperateCockpit({
                         myCall={snap.mycall}
                         {...decodeClickProps}
                     partnerCall={partnerCall}
-                        onErase={() => notifyErase(0)}
-                        clearTick={snap.clearTick ?? 0}
+                        {...eraseProps('band')}
+                        clearTick={(snap.clearTick ?? 0) + ownErased.band}
                         title={t('operate.decodes.title')}
                       />
                     </div>
@@ -2624,8 +2651,8 @@ export function OperateCockpit({
                         myGrid={snap.mygrid}
                         {...decodeClickProps}
                     partnerCall={partnerCall}
-                        onErase={() => notifyErase(1)}
-                        clearTick={snap.rxFreqClearTick ?? 0}
+                        {...eraseProps('rx')}
+                        clearTick={(snap.rxFreqClearTick ?? 0) + ownErased.rx}
                         lockedFilter="rx"
                         // This pane is situational awareness, not a chase list: a station
                         // from an excluded country sitting on OUR frequency is exactly what
@@ -2679,8 +2706,8 @@ export function OperateCockpit({
                     myCall={snap.mycall}
                     {...decodeClickProps}
                     partnerCall={partnerCall}
-                    onErase={() => notifyErase(0)}
-                    clearTick={snap.clearTick ?? 0}
+                    {...eraseProps('band')}
+                    clearTick={(snap.clearTick ?? 0) + ownErased.band}
                   />
                 </div>
               )}
@@ -2712,8 +2739,8 @@ export function OperateCockpit({
                         myGrid={snap.mygrid}
                         {...decodeClickProps}
                     partnerCall={partnerCall}
-                        onErase={() => notifyErase(1)}
-                        clearTick={snap.rxFreqClearTick ?? 0}
+                        {...eraseProps('rx')}
+                        clearTick={(snap.rxFreqClearTick ?? 0) + ownErased.rx}
                         lockedFilter="rx"
                         // This pane is situational awareness, not a chase list: a station
                         // from an excluded country sitting on OUR frequency is exactly what

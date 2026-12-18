@@ -23,7 +23,6 @@ import { useLocale } from '../../../i18n/useLocale'
 import { quietlyEqual } from '../../../keepAliveProps'
 import { engagedInQso } from '../../../alerts'
 import { lookupCall } from '../../../callsign'
-import { notifyErase } from '../../../api'
 import { DecodeHistory, type DecodeSort } from '../../../decodeHistory'
 import { WSPR_WATERFALL_WINDOW } from '../../../waterfall'
 import { ftOverlay } from '../../../spectrum/overlays'
@@ -67,11 +66,11 @@ export function ftHistory(which: 'band' | 'rx'): DecodeHistory {
   histories = null
 })
 
-// ── The frame's Erase key (Alt+E, components/ftKeys) ───────────────────────────────────────────────
-// The key empties the window itself, as the window's own Erase does, whether or not that Erase is on screen: a
-// short or one-line window folds it behind Filters, and a window taken off the board draws none. The history is
-// wiped here, so a window that is not drawn is emptied too; a window on screen also wipes, re-pins and redraws
-// through its Clear path (`clearTick`), which never tells the loggers again: the key's caller sends that Clear.
+// ── The frame's Erase (Alt+E and each window's own, components/ftKeys `eraseWindows`) ────────────────
+// The cockpit empties a window here, whether or not its Erase is on screen: a short or one-line window folds it
+// behind Filters, and a window taken off the board draws none. The history is wiped here, so a window that is not
+// drawn is emptied too; a window on screen also wipes, re-pins and redraws through its Clear path (`clearTick`),
+// which never tells the loggers again: the cockpit sends that Clear.
 const keyErases = { band: 0, rx: 0 }
 const keyEraseReaders = new Set<() => void>()
 const readKeyErases = (l: () => void) => {
@@ -81,14 +80,14 @@ const readKeyErases = (l: () => void) => {
   }
 }
 
-/** Erase one decode window from the frame's key: Band Activity's or Rx Frequency's. */
+/** Erase one decode window for the frame's Erase: Band Activity's or Rx Frequency's. */
 export function eraseFtWindow(which: 'band' | 'rx'): void {
   ftHistory(which).erase()
   keyErases[which]++
   for (const l of [...keyEraseReaders]) l()
 }
 
-/** How many times the frame's key has erased this window: added to the window's Clear count. */
+/** How many times the frame's Erase has erased this window: added to the window's Clear count. */
 function useKeyErases(which: 'band' | 'rx'): number {
   return useSyncExternalStore(readKeyErases, () => keyErases[which])
 }
@@ -150,7 +149,7 @@ export function BandActivityWidget({ settings }: CockpitWidgetProps) {
       myGrid={d.myGrid}
       myCall={d.myCall}
       {...shared}
-      onErase={() => notifyErase(0)}
+      {...frame.eraseProps?.('band')}
       clearTick={d.clearTick + keyErased}
       oneLine={formOf('bandActivity', settings) === 'compact'}
     />
@@ -178,7 +177,7 @@ export function RxFrequencyWidget({ settings }: CockpitWidgetProps) {
       harqRescues={d.harqRescues}
       myGrid={d.myGrid}
       {...shared}
-      onErase={() => notifyErase(1)}
+      {...frame.eraseProps?.('rx')}
       clearTick={d.rxFreqClearTick + keyErased}
       lockedFilter="rx"
       hideExcludedCountries={false}

@@ -245,6 +245,7 @@ export const SETTINGS_KEYS = [
   'apDecode',
   'apCqOnly',
   'singleDecode',
+  'alternateEraseButton',
   'specialOp',
   'workingFrequencies',
   'qsyEnabled',
@@ -425,6 +426,9 @@ export const NEWER_SETTINGS = {
   // A station that predates the Open Spotting Network neither asks for scores nor sends a record:
   // both of its switches off, as they ship.
   osn: { takePart: false, showScores: false },
+  // A station that predates WSJT-X 3.0.2's "Alternate Erase button behavior" erased the classic way
+  // with Alt+E (Rx Frequency first): that setting off.
+  alternateEraseButton: false,
 } as const
 /** The per-radio withheld list, mirroring Rust RADIO_WITHHELD_KEYS. Empty today by design: it
  *  exists so the first per-radio credential has somewhere to go that is not the wire, and so the
@@ -712,6 +716,7 @@ export const SETTINGS_SHAPES = {
   "apDecode": "boolean",
   "apCqOnly": "boolean",
   "singleDecode": "boolean",
+  "alternateEraseButton": "boolean",
   "specialOp": "string",
   "workingFrequencies": "array",
   "qsyEnabled": "boolean",

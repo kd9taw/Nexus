@@ -3045,6 +3045,11 @@ export const ZH: PartialCatalog = {
   "operate.decodes.rxFreq.title": "接收频率 · {{hz}} Hz",
   "operate.decodes.erase.label": "擦除",
   "operate.decodes.erase.title": "擦除此面板（WSJT-X 擦除）",
+  // The two decode windows' Erase, by Settings' "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band.alternate": "擦除 Band Activity。快速点击两次擦除两个窗口；右键单击擦除 Rx Frequency。Alt+E 擦除 Band Activity，快速按两次擦除两个。",
+  "operate.decodes.erase.title.band.classic": "擦除 Band Activity。快速点击两次擦除两个窗口。Alt+E 擦除 Rx Frequency，快速按两次擦除两个。",
+  "operate.decodes.erase.title.rx.alternate": "擦除 Rx Frequency（右键单击也可）。快速点击两次擦除两个窗口。Alt+E 擦除 Band Activity，快速按两次擦除两个。",
+  "operate.decodes.erase.title.rx.classic": "擦除 Rx Frequency。快速点击两次擦除两个窗口。Alt+E 擦除 Rx Frequency，快速按两次擦除两个。",
   "operate.decodes.filters.aria": "筛选解码",
   "operate.decodes.fold.label": "筛选",
   "operate.decodes.fold.labelLit": "筛选 · {{count}}",
@@ -9714,6 +9719,9 @@ export const ZH: PartialCatalog = {
   "settings.digital.apCqOnly.hint": "把 AP 限制在“CQ”猜测上 — 不使用 MyCall/DxCall 假设（FT8 与 FT4）。WSJT-X 在 5 分钟未发射后会自行切到此模式，以防上下文过期造成的误解码；这里由你显式选择。关闭 = 完整 AP，即原始行为。",
   "settings.digital.singleDecode.label": "单信号解码",
   "settings.digital.singleDecode.hint": "仅在你的绿色 RX 标记 ±25 Hz 范围内解码（即 WSJT-X 双击重解码所用的单台窗口），而不是整个通带 — 可隔离单个弱信号并节省 CPU。仅 FT8 与 FT4：50 Hz 比单个 JT65、Q65 或 MSK144 信号还窄，因此那些模式仍用完整通带。仅当 RX 标记落在上方通带内时生效；关闭 = 完整通带，即原始行为。",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Erase 按钮的替代行为",
+  "settings.digital.alternateErase.hint": "开启（WSJT-X 3.0.2 的默认设置）：Alt+E 擦除 Band Activity，右键单击擦除按钮擦除 Rx Frequency。关闭（经典方式）：Alt+E 擦除 Rx Frequency。两种方式下，半秒内再按一次都会擦除两个窗口，每个窗口自己的擦除按钮先擦除该窗口。只有擦除 Band Activity 时才会通知你的日志程序（UDP Clear）。",
   "settings.digital.dxpedition.label": "DXpedition 模式",
   "settings.digital.dxpedition.off": "关闭",
   "settings.digital.dxpedition.hint": "关闭 = 常规 FT8/FT4 操作。Hound = DXpedition 堆叠纪律（在 1000 Hz 以上呼叫；你的报告会自动移到 Fox 的频率）。",

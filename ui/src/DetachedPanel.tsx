@@ -1319,6 +1319,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           onSetHoldTxFreq={(on: boolean) => apply(setHoldTxFreq(on))}
           onSnap={setSnap}
           preferRrr={settings?.preferRrr ?? false}
+          alternateErase={settings?.alternateEraseButton !== false}
           qsoMacros={settings?.macros.qso ?? []}
           roster={roster}
           needByCall={needByCall}

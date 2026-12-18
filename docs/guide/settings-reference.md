@@ -1281,6 +1281,14 @@ All Decoder settings drive the *native* decoder. On a WSJT-X UDP source
   of the whole passband. Isolates one weak station and saves CPU. FT8 and FT4
   only: 50 Hz is narrower than a single JT65, Q65 or MSK144 signal, so those
   modes keep the full passband.
+- **Alternate Erase button behavior** — WSJT-X 3.0.2's switch, under its own
+  name. On by default, as 3.0.2 ships, and for a station set up before it came:
+  `Alt+E` erases Band Activity, and a right-click on either window's **Erase**
+  erases Rx Frequency. Off, the classic way: `Alt+E` erases Rx Frequency, and a
+  right-click on **Erase** does nothing. Either way a second press within half a
+  second erases both windows (a third quick one both again), and each window's
+  own **Erase** starts with that window. Your logging programs are told (a UDP
+  Clear) only when Band Activity is erased, as WSJT-X does.
 - **DXpedition mode** — Off or **Hound**. "Hound = DXpedition pile-up discipline
   (calls above 1000 Hz; your report auto-moves to the Fox's frequency)."
 

@@ -3226,6 +3226,11 @@ export const RU: PartialCatalog = {
   "operate.decodes.rxFreq.title": "Частота Rx · {{hz}} Hz",
   "operate.decodes.erase.label": "Стереть",
   "operate.decodes.erase.title": "Очистить эту панель (Erase в WSJT-X)",
+  // The two decode windows' Erase, by Settings' "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band.alternate": "Очистить Band Activity. Два быстрых щелчка очищают оба окна; правый щелчок очищает Rx Frequency. Alt+E очищает Band Activity, дважды быстро — оба.",
+  "operate.decodes.erase.title.band.classic": "Очистить Band Activity. Два быстрых щелчка очищают оба окна. Alt+E очищает Rx Frequency, дважды быстро — оба.",
+  "operate.decodes.erase.title.rx.alternate": "Очистить Rx Frequency (и правым щелчком). Два быстрых щелчка очищают оба окна. Alt+E очищает Band Activity, дважды быстро — оба.",
+  "operate.decodes.erase.title.rx.classic": "Очистить Rx Frequency. Два быстрых щелчка очищают оба окна. Alt+E очищает Rx Frequency, дважды быстро — оба.",
   "operate.decodes.filters.aria": "Фильтр декодов",
   "operate.decodes.fold.label": "Фильтры",
   "operate.decodes.fold.labelLit": "Фильтры · {{count}}",
@@ -10275,6 +10280,9 @@ export const RU: PartialCatalog = {
   "settings.digital.apCqOnly.hint": "Ограничивает AP гипотезой «CQ» — без гипотез MyCall/DxCall (FT8 и FT4). WSJT-X переходит на это сам через 5 минут без передачи, как защиту от ложных декодов из-за устаревшего контекста; здесь это ваш явный выбор. Выкл = полный AP, стандартное поведение.",
   "settings.digital.singleDecode.label": "Декодирование одной станции",
   "settings.digital.singleDecode.hint": "Декодировать только в пределах ±25 Hz от зелёного маркера RX (то же окно одной станции, что WSJT-X использует для повторного декодирования по двойному щелчку), а не во всей полосе пропускания, — выделяет одну слабую станцию и экономит CPU. Только FT8 и FT4: 50 Hz уже одного сигнала JT65, Q65 или MSK144, поэтому эти режимы сохраняют полную полосу. Действует, пока маркер RX внутри полосы пропускания выше; выкл = вся полоса, стандартное поведение.",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Альтернативное поведение кнопки Erase",
+  "settings.digital.alternateErase.hint": "Вкл., как в WSJT-X 3.0.2 по умолчанию: Alt+E очищает Band Activity, а щелчок правой кнопкой по «Очистить» очищает Rx Frequency. Выкл., по-старому: Alt+E очищает Rx Frequency. В обоих случаях второе нажатие в течение полусекунды очищает оба окна, а кнопка очистки каждого окна начинает со своего окна. Программам журнала сообщается только об очистке Band Activity (UDP Clear).",
   "settings.digital.dxpedition.label": "Режим DXpedition",
   "settings.digital.dxpedition.off": "Выкл",
   "settings.digital.dxpedition.hint": "Выкл = обычная работа FT8/FT4. Hound = дисциплина пайлапа DXpedition (вызовы выше 1000 Hz; ваш рапорт автоматически переходит на частоту Fox).",
