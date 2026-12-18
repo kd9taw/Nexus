@@ -797,7 +797,7 @@ fn what_the_server_would_refuse_is_left_out() {
         let v = sent(TxFacts {
             power: Some(TxPower {
                 watts,
-                src: PowerSrc::Typed,
+                src: PowerSrc::Radio,
             }),
             ..over()
         });
@@ -809,68 +809,48 @@ fn what_the_server_would_refuse_is_left_out() {
     let v = sent(TxFacts {
         power: Some(TxPower {
             watts: 0.01,
-            src: PowerSrc::Typed,
+            src: PowerSrc::Radio,
         }),
         ..over()
     });
     assert_eq!(
         (&v["powerW"], &v["powerSrc"]),
-        (&json!(0.01), &json!("typed")),
+        (&json!(0.01), &json!("radio")),
         "CONTROL: the lowest power"
     );
 }
 
-/// Where the power comes from: the level the radio reports as set, as watts of its rating, only
-/// where the operator entered that rating; otherwise the typed Station power; a radio reporting
-/// zero gives none.
+/// Power goes only with a rating the operator entered: the level the radio reports as set, as
+/// watts of that rating. No rating entered, no reading, or a radio reporting zero: no power at all.
 #[test]
-fn the_power_and_where_it_came_from() {
+fn the_power_only_with_a_rating() {
     let radio = |watts| {
         Some(TxPower {
             watts,
             src: PowerSrc::Radio,
         })
     };
-    let typed = Some(TxPower {
-        watts: 25.0,
-        src: PowerSrc::Typed,
-    });
+    assert_eq!(TxPower::of_station(Some(0.5), Some(100)), radio(50.0));
+    assert_eq!(TxPower::of_station(Some(0.333), Some(10)), radio(3.33));
     assert_eq!(
-        TxPower::of_station(Some(0.5), Some(100), Some(25.0)),
-        radio(50.0)
-    );
-    assert_eq!(
-        TxPower::of_station(Some(0.333), Some(10), None),
-        radio(3.33)
-    );
-    assert_eq!(
-        TxPower::of_station(Some(0.5), None, Some(25.0)),
-        typed,
-        "no rating entered: the typed figure"
-    );
-    assert_eq!(
-        TxPower::of_station(Some(0.5), None, None),
+        TxPower::of_station(Some(0.5), None),
         None,
-        "no rating entered, nothing typed"
+        "no rating entered"
     );
     assert_eq!(
-        TxPower::of_station(None, Some(100), Some(25.0)),
-        typed,
+        TxPower::of_station(None, Some(100)),
+        None,
         "the radio reports nothing"
     );
     assert_eq!(
-        TxPower::of_station(Some(f32::NAN), Some(100), Some(25.0)).map(|p| p.src),
-        Some(PowerSrc::Typed),
+        TxPower::of_station(Some(f32::NAN), Some(100)),
+        None,
         "a reading that is no number is none"
     );
     for rated in [Some(100), None] {
-        assert_eq!(
-            TxPower::of_station(Some(0.0), rated, Some(25.0)),
-            None,
-            "zero"
-        );
+        assert_eq!(TxPower::of_station(Some(0.0), rated), None, "zero");
     }
-    assert_eq!(TxPower::of_station(None, None, None), None, "nothing known");
+    assert_eq!(TxPower::of_station(None, None), None, "nothing known");
 }
 
 /// The dial a period was received on: evidence for one period stamped with two dials, or a pass

@@ -3443,9 +3443,9 @@ and only FT8 and FT4 calls are recorded.
   dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal
   report, time offset, audio offset and the decoder's marks for a-priori and low-confidence decodes.
   A period in which nothing was decoded is sent as such. A period you transmitted in carries the
-  message you sent, any locator in it cut to four characters, its audio offset and, where Nexus
-  knows it, its power (the level your radio reports at the rated output you entered for it, or else
-  the power in your Station settings) and which of the two it came from. A period Nexus did not
+  message you sent, any locator in it cut to four characters, its audio offset and, only if you
+  entered your radio's **Rated power** in Settings ▸ Radio, its power: the level your radio reports,
+  at that rated power, never the power in your Station settings. A period Nexus did not
   finish decoding, or in which the dial moved, is left out, and so are decodes no error check
   accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to
   Nexus is not sent. These are kept with no time limit and may be published with your callsign as

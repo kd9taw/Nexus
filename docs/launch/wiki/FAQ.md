@@ -307,8 +307,8 @@ While it is on, about once a minute Nexus sends every FT8 and FT4 message your r
 your callsign and four-character locator: the start of each period, the band and dial frequency, and
 each message as decoded with its signal report, time offset and audio offset. It also says in which
 periods your radio decoded nothing and in which you were transmitting, and for those the message you
-sent, with any locator in it cut to four characters, its audio offset and, where Nexus knows it, its
-power. Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. These are kept
+sent, with any locator in it cut to four characters, its audio offset and, only if you entered your
+radio's rated power, its power (never the power in your Station settings). Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. These are kept
 with no time limit and may be published with your callsign as the receiver, much as PSK Reporter
 shows who heard whom. Nothing is sent during a contest, Field Day or an Unassisted entry. To stop
 only this, turn off “Share what my radio decodes” in Settings ▸ App ▸ Open Spotting Network.

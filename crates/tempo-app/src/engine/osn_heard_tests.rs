@@ -380,8 +380,9 @@ fn the_late_answer_to_a_partner_left_goes_whole_with_the_dx_box_empty() {
 }
 
 /// A rating nobody entered (every radio starts at 100 W) is no figure for this radio: the radio's
-/// level is not turned into watts with it. The typed Station power is said instead, as typed, and
-/// with none typed no power at all. A radio reporting zero still gives none.
+/// level is not turned into watts with it, and no power is said at all. The typed Station power is
+/// never said in its place: power goes only with a rating the operator entered. A radio reporting
+/// zero still gives none.
 #[test]
 fn a_rating_nobody_entered_never_makes_the_radios_power() {
     let told = |e: &mut Engine, osn: &OsnShared| {
@@ -411,8 +412,8 @@ fn a_rating_nobody_entered_never_makes_the_radios_power() {
         e.settings.station_power_w = Some(40.0);
         assert_eq!(
             told(&mut e, &osn),
-            (json!(40.0), json!("typed")),
-            "profile {profile}: the typed power"
+            (json!(null), json!(null)),
+            "profile {profile}: no rating entered, a Station power typed"
         );
     }
     // CONTROL: the rating entered, the radio's own.
@@ -429,11 +430,12 @@ fn a_rating_nobody_entered_never_makes_the_radios_power() {
     assert_eq!(told(&mut e, &osn), (json!(null), json!(null)));
 }
 
-/// No reading from the radio: Settings ▸ Station power, said as typed. A radio reporting zero: no
-/// power at all.
+/// No reading from the radio: no power, even with a rating entered and a Station power typed.
+/// A radio reporting zero: no power at all.
 #[test]
-fn without_the_radios_reading_the_typed_power_and_at_zero_none() {
+fn without_the_radios_reading_no_power_and_at_zero_none() {
     let (mut e, osn) = station(true);
+    rated(&mut e, 10);
     e.settings.station_power_w = Some(40.0);
     key_a_cq(&mut e);
     let out = batches(&osn, T0 + 60);
@@ -442,7 +444,7 @@ fn without_the_radios_reading_the_typed_power_and_at_zero_none() {
             &out[0]["slots"][0]["powerW"],
             &out[0]["slots"][0]["powerSrc"]
         ),
-        (&json!(40.0), &json!("typed"))
+        (&json!(null), &json!(null))
     );
     let (mut e, osn) = station(true);
     e.settings.station_power_w = Some(40.0);
@@ -891,7 +893,7 @@ fn keying_is_the_same_with_no_trial_heard_off_and_heard_on() {
 // ---- the power an over is told with ----
 
 /// After a switch to another radio, the level the last radio reported is not this radio's: until
-/// this one reports its own, the typed Station power is said, or none. CONTROL: once it reports,
+/// this one reports its own, no power is said, whatever Station power is typed. CONTROL: once it reports,
 /// its own level times its own rating.
 #[test]
 fn after_a_switch_the_last_radios_level_is_never_this_radios_power() {
@@ -920,7 +922,7 @@ fn after_a_switch_the_last_radios_level_is_never_this_radios_power() {
             out[0]["slots"][0]["powerSrc"].clone(),
         )
     };
-    assert_eq!(switched(Some(40.0), None), (json!(40.0), json!("typed")));
+    assert_eq!(switched(Some(40.0), None), (json!(null), json!(null)));
     assert_eq!(switched(None, None), (json!(null), json!(null)));
     assert_eq!(
         switched(Some(40.0), Some(0.25)),
@@ -929,9 +931,10 @@ fn after_a_switch_the_last_radios_level_is_never_this_radios_power() {
     );
 }
 
-/// A rating field emptied (it saves 0) is no rating: the typed Station power is still said.
+/// A rating field emptied (it saves 0) is no rating: no power is said, and the typed Station power
+/// is not said in its place.
 #[test]
-fn a_cleared_rating_never_stops_the_typed_power() {
+fn a_cleared_rating_sends_no_power() {
     let (mut e, osn) = station(true);
     rated(&mut e, 0);
     e.observe_rig_power(0.5);
@@ -943,7 +946,7 @@ fn a_cleared_rating_never_stops_the_typed_power() {
             &out[0]["slots"][0]["powerW"],
             &out[0]["slots"][0]["powerSrc"]
         ),
-        (&json!(40.0), &json!("typed"))
+        (&json!(null), &json!(null))
     );
 }
 
@@ -1008,10 +1011,10 @@ fn a_reading_of_the_last_radio_applied_after_the_switch_is_never_this_radios_pow
     };
     assert_eq!(
         switched(|a, _| Some(a)),
-        (json!(40.0), json!("typed")),
+        (json!(null), json!(null)),
         "the last radio's level, applied after the switch"
     );
-    assert_eq!(switched(|_, _| None), (json!(40.0), json!("typed")));
+    assert_eq!(switched(|_, _| None), (json!(null), json!(null)));
     assert_eq!(
         switched(|_, b| Some(b)),
         (json!(5.0), json!("radio")),

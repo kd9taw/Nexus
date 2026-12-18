@@ -14,7 +14,8 @@
 //!   pass of it was folded ([`HeardBuilder::finished`]): `dec` holds what it decoded, an empty
 //!   list when it found nothing. A period the operator transmitted in goes as `tx: true`, with
 //!   what Nexus knows of the over ([`tx_slot`]): its audio offset as the operator set it, the
-//!   power it went out at and where that figure came from, and the message itself with every
+//!   power it went out at only where the operator entered the radio's rating ([`TxPower`]), and
+//!   the message itself with every
 //!   locator in it cut to four characters, never a callsign of a locator's shape
 //!   ([`SEND_TRANSMITTED_MESSAGE`]); a tune carrier, Nexus's
 //!   or the radio's tuner's, makes a transmitting period with nothing known of the over. A period
@@ -232,15 +233,14 @@ pub struct HeardSlot {
     pub power_src: Option<PowerSrc>,
 }
 
-/// Where a transmitting period's power figure came from.
+/// Where a transmitting period's power figure came from. The server also takes `typed` (Settings ▸
+/// Station power), which Nexus never sends: power goes only with a rating the operator entered.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PowerSrc {
     /// The level the radio reports it is set to (read over CAT) as watts of its rated output:
     /// neither a measured output nor counting an amplifier.
     Radio,
-    /// Settings ▸ Station power, the figure the operator typed.
-    Typed,
 }
 
 /// The power an over went out at.
@@ -253,31 +253,20 @@ pub struct TxPower {
 impl TxPower {
     /// The power from what Nexus holds as an over is handed to the radio: `radio_level`, the level
     /// the radio last reported it is set to (0 to 1 of its output; `None` when it reports none),
-    /// `rated_by_hand`, the radio's rated output only when the operator entered it (`None` for the
-    /// rating Nexus assumes for every radio, which is no figure for this one), and `typed_w`,
-    /// Settings ▸ Station power.
+    /// and `rated_by_hand`, the radio's rated output only when the operator entered it (`None` for
+    /// the rating Nexus assumes for every radio, which is no figure for this one).
     ///
-    /// The whole rule is here, so a different answer is a change to this function alone:
-    /// - the radio reports zero: no figure at all, what it put on the air is not known;
-    /// - the radio reports a level and its rating was entered by hand: that share of the rating,
-    ///   said as the radio's;
-    /// - otherwise the typed figure, said as typed, or none.
-    pub fn of_station(
-        radio_level: Option<f32>,
-        rated_by_hand: Option<u32>,
-        typed_w: Option<f64>,
-    ) -> Option<Self> {
-        let typed = typed_w.map(|watts| TxPower {
-            watts,
-            src: PowerSrc::Typed,
-        });
+    /// The whole rule is here, so a different answer is a change to this function alone. Power is
+    /// sent only with a rating the operator entered: the radio reports a level above zero and its
+    /// rating was entered by hand, and the figure is that share of the rating, said as the radio's.
+    /// Anything else is no figure at all; Settings ▸ Station power is never a stand-in.
+    pub fn of_station(radio_level: Option<f32>, rated_by_hand: Option<u32>) -> Option<Self> {
         match (radio_level.filter(|l| l.is_finite()), rated_by_hand) {
-            (Some(l), _) if l <= 0.0 => None,
-            (Some(l), Some(rated_w)) => Some(TxPower {
+            (Some(l), Some(rated_w)) if l > 0.0 => Some(TxPower {
                 watts: (f64::from(l) * f64::from(rated_w) * 100.0).round() / 100.0,
                 src: PowerSrc::Radio,
             }),
-            _ => typed,
+            _ => None,
         }
     }
 }

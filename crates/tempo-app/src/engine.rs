@@ -39056,8 +39056,8 @@ contact yourself."
     /// [`crate::osn_heard::TxPower::of_station`] from the level the radio last reported as set
     /// by the active radio (a reading under the radio's own declared floor, or one taken before a
     /// switch to another radio, is no reading), the active radio's rating
-    /// only where the operator entered one ([`Self::rated_watts_entered`]), and Settings ▸
-    /// Station power. `late` is the late answer this over is, when it is one
+    /// only where the operator entered one ([`Self::rated_watts_entered`]); Settings ▸ Station
+    /// power is never sent here. `late` is the late answer this over is, when it is one
     /// ([`CountedStep::Owed`]): its calls go whole too.
     fn osn_heard_over(&self, text: &str, late: Option<&Msg>) -> Option<crate::osn_heard::TxFacts> {
         self.osn_heard_decoder().then(|| crate::osn_heard::TxFacts {
@@ -39069,7 +39069,6 @@ contact yourself."
                     .filter(|_| !self.rig_rf_power_is_below_its_own_floor())
                     .map(|l| if l <= ZERO_RF_POWER { 0.0 } else { l }),
                 self.rated_watts_entered(),
-                self.settings.station_power_w,
             ),
             calls: self.osn_heard_calls(late),
         })
