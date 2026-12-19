@@ -40,13 +40,15 @@ use crate::frames::RxRing;
 use crate::rig::tuning::{
     hamlib_mode_width, newcat_split_tx_write, passband_for, retune_passband, same_named_band,
 };
-use crate::rig::{FuncSet, PttMode, Rig, SerialLine};
+use crate::rig::{FuncSet, PttMode, Rig, SerialLine, VfoAnswer};
 use crate::rigctld_proc::RigctldProc;
 
 mod js8_lead;
 mod monitor_claims;
 /// The diagnostic log's PTT lines (who keyed, how, and the radio keyed by something else). Log only.
 mod ptt_diag;
+/// Which receiver the dial belongs to, and the check ahead of a retune.
+mod receiver_follow;
 mod remote_radio;
 mod remote_selection;
 mod repeat_guard;
@@ -6353,6 +6355,8 @@ struct RadioLoop {
     /// The loop selected VFO A or B (`Some(true)` = B) and has not read the dial since: the next
     /// read is that VFO's frequency, not a knob QSY ([`Engine::observe_rig_freq_after_vfo_select`]).
     vfo_select_unread: Option<bool>,
+    /// The receiver the radio says is selected. Reset with [`Self::vfo_read_native`].
+    receiver: receiver_follow::ReceiverFollow,
     /// Last time we ran the FULL rig read-back (dial + RF power + S-meter + mode + funcs), ms.
     last_rig_poll: f64,
     /// Last time we read the TRANSMIT meters (ms). 0.0 when the bars are blanked (not keyed), so
@@ -7065,6 +7069,7 @@ impl RadioLoop {
             vfo_b: Default::default(),
             split_writes_seen: 0,
             vfo_select_unread: None,
+            receiver: Default::default(),
             last_rig_poll: now_unix_ms(),
             last_tx_meter_poll: 0.0,
             tx_rf: TxRfWatch::default(),
@@ -11542,6 +11547,7 @@ impl RadioLoop {
         self.vfo_read_native = None; // the new rig answers `v` or not on its own account
         self.if_shift_caps = None; // …and has a shift or not on its own account
         self.vfo_b = Default::default();
+        self.receiver.forget();
         self.split_detect = None; // …and its split read is native or not on its own account
         self.level_supported = [None; N_LEVELS];
         self.level_misses = [0; N_LEVELS];
@@ -11971,6 +11977,7 @@ impl RadioLoop {
         }
 
         self.apply_remote_radio(engine, rig, now);
+        self.check_receiver_before_retune(engine, rig, now);
 
         // --- Live rig/PTT/audio reconfiguration (operator hit Save) + Test-CAT
         // re-probe. Read settings under a short lock, do the slow rig/audio
@@ -12662,6 +12669,7 @@ impl RadioLoop {
                 self.vfo_read_native = None;
                 self.if_shift_caps = None;
                 self.vfo_b = Default::default();
+                self.receiver.forget();
                 self.cat_dead_probes = 0;
                 if !only_silence {
                     self.cat_rebuild_backoff_ms = CAT_REBUILD_BACKOFF_MS;
@@ -14063,6 +14071,7 @@ impl RadioLoop {
                     self.vfo_read_native = None;
                     self.if_shift_caps = None;
                     self.vfo_b = Default::default();
+                    self.receiver.forget();
                     self.split_detect = None;
                     self.level_supported = [None; N_LEVELS];
                     self.level_misses = [0; N_LEVELS];
@@ -14253,6 +14262,7 @@ impl RadioLoop {
                             self.vfo_read_native = None;
                             self.if_shift_caps = None;
                             self.vfo_b = Default::default();
+                            self.receiver.forget();
                             self.split_detect = None;
                             self.level_supported = [None; N_LEVELS];
                             self.level_misses = [0; N_LEVELS];
@@ -14299,7 +14309,7 @@ impl RadioLoop {
                             eng.rig_freq_read(hz);
                             self.split_written_unread = None;
                             if let (true, Some(tx_on_a)) = (adopt, after_select) {
-                                eng.observe_rig_freq_after_vfo_select(hz, tx_on_a);
+                                self.observe_dial_after_select(&mut eng, hz, tx_on_a);
                             } else if adopt {
                                 self.observe_dial_moved_at_the_radio(&mut eng, hz);
                                 self.split_tx_held(&eng, dial_before);
@@ -15364,6 +15374,9 @@ impl RadioLoop {
                                 self.note_split_reselected_vfo_a(engine, rig);
                                 if rig.set_vfo(if vfo_b { "VFOB" } else { "VFOA" }).is_ok() {
                                     self.vfo_select_unread = Some(vfo_b);
+                                    if self.receiver.selected_by_nexus() {
+                                        self.read_turns.owe(HeavyRead::Vfo);
+                                    }
                                     // Optimistic, and load-bearing for the READ-BACK below —
                                     // the same discipline as `observe_rig_passband` and the
                                     // DSP funcs ("optimistic; a GET confirms").
@@ -15412,12 +15425,17 @@ impl RadioLoop {
                                     self.if_shift_caps = caps.and_then(|c| c.if_shift);
                                 }
                                 Some(true) => {
-                                    // `None` = a reply that is not plainly VFO A or B (a
-                                    // Main/Sub rig, `MEM`, a rejection, a link hiccup). It
-                                    // leaves the indicator alone rather than inventing a
-                                    // selection — absent is not "A".
-                                    if let Some(vfo_b) = rig.read_vfo() {
-                                        engine_lock(engine).observe_rig_vfo(vfo_b);
+                                    // `None` = a reply that names neither (`MEM`, a rejection,
+                                    // a link hiccup). It leaves the indicator alone rather than
+                                    // inventing a selection — absent is not "A".
+                                    match rig.read_vfo() {
+                                        Some(VfoAnswer::Vfo(vfo_b)) => {
+                                            engine_lock(engine).observe_rig_vfo(vfo_b);
+                                        }
+                                        Some(VfoAnswer::Receiver(on)) => {
+                                            self.receiver_answered(engine, rig, on, now);
+                                        }
+                                        None => {}
                                     }
                                 }
                                 Some(false) => {}
@@ -15699,7 +15717,7 @@ impl RadioLoop {
                         eng.rig_freq_read(hz);
                         self.split_written_unread = None;
                         if let (true, Some(tx_on_a)) = (adopt, after_select) {
-                            eng.observe_rig_freq_after_vfo_select(hz, tx_on_a);
+                            self.observe_dial_after_select(&mut eng, hz, tx_on_a);
                         } else if adopt {
                             self.observe_dial_moved_at_the_radio(&mut eng, hz);
                             self.split_tx_held(&eng, dial_before);
@@ -25878,6 +25896,7 @@ mod tests {
     mod radio_loop_pins;
     mod readback_coverage;
     mod receive_source;
+    mod receiver_follow;
     mod refused_key;
     mod refused_split;
     mod remote_radio;

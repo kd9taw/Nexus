@@ -8464,6 +8464,7 @@ export const EN = {
   // measurements built in the component and never here. `megahertz` IS spelled out below: it is
   // what a screen reader must say, and `MHz` is read as three letters.
   'freq.readout.dial.label': 'Dial frequency (MHz)',
+  'freq.readout.receiver.title': 'The radio’s {{receiver}} receiver is selected, and this is its frequency',
   'freq.readout.title.editable': 'Click to type a frequency (MHz), then press Enter. Esc cancels.',
   'freq.readout.title.digitTune':
     'Scroll a digit, or click its top half to step it up and its bottom half to step it down (100 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click MHz, or press Enter, to type a frequency',
@@ -15764,6 +15765,7 @@ export const EN = {
   'shell.source.switchFailed': 'Could not switch signal source',
   'shell.roam.toggle.failed': 'Could not toggle Roam',
   'shell.qsy.failed': 'Could not QSY to {{band}}',
+  'shell.receiver.moved': 'The radio is on its {{receiver}} receiver now, so your change was not sent. Make it again to change {{receiver}}.',
   'shell.qsy.noChannel': 'No channel for {{band}} in the band plan',
   'shell.qsy.done': 'QSY {{dial}} MHz — listening',
   // `{{section}}` is CW or Phone — a mode name, so it is a token the sentence carries.

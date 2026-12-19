@@ -70,6 +70,7 @@ import { useCrashReportNotice } from './useCrashReportNotice'
 import { ReportProblemDialog } from './components/ReportProblemDialog'
 import type { ReportSectionId } from './api'
 import { t } from './i18n'
+import { RECEIVER_NAME } from './components/FrequencyReadout'
 import { resolveUnits, setUnitsMirror } from './units'
 import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
 import { setScaleDigitsMirror } from './features/scaleDigits'
@@ -1099,6 +1100,18 @@ function App() {
       }
     }
   }, [snap?.uploadTick, snap?.uploadNote, snap?.uploadOk])
+
+  // A retune that was not sent, because the receiver had been changed at the radio since the operator
+  // last saw its dial (`radio.receiverMovedTick`). The first value is adopted, as above a fresh window is no event.
+  const receiverMovedRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!snap) return
+    const tick = snap.radio.receiverMovedTick ?? 0
+    if (receiverMovedRef.current != null && tick > receiverMovedRef.current && snap.radio.receiver) {
+      pushToast(t('shell.receiver.moved', { receiver: RECEIVER_NAME[snap.radio.receiver] }), 'error', 8000)
+    }
+    receiverMovedRef.current = tick
+  }, [snap?.radio.receiverMovedTick, snap?.radio.receiver])
 
   // A contact another program logged into Nexus through the contact port (WSJT-X, N1MM, the
   // S.A.T. box, FreeDV: `tempo_app::log_intake`): "Logged K1ABC from WSJT-X", once per contact.

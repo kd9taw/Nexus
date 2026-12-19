@@ -2205,6 +2205,15 @@ pub struct RadioStatus {
     /// Active VFO ("A" / "B") — last commanded. Optimistic (no read-back).
     #[serde(default)]
     pub active_vfo: String,
+    /// Which receiver the dial belongs to, "main" or "sub", on a radio that says which one is
+    /// selected. ABSENT on every other, so every snapshot without it is byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver: Option<String>,
+    /// Goes up each time a retune was not sent because the receiver had been changed at the radio
+    /// ([`crate::engine::Engine::drop_retune_for_receiver`]): the UI says so once per step. ABSENT
+    /// while none has been, so every snapshot without it is byte-identical.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub receiver_moved_tick: u32,
     /// RX input audio level (0.0–1.0), a decaying peak meter for the UI.
     #[serde(default)]
     pub rx_level: f32,

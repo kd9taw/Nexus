@@ -386,6 +386,7 @@ export function CockpitDial({
         onCommit={onCommitDial}
         digitTune={digitTune}
         onTuneHz={tuneBy}
+        receiver={radio.receiver}
         // THE optimistic dial, and the only readout in the app that gets one: the main dial of
         // a remote cockpit. Passed explicitly rather than read from the context inside the
         // readout, because every other readout in the tree (the top bar, Settings, the memory

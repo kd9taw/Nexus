@@ -20,6 +20,19 @@ describe('FrequencyReadout', () => {
     expect(container.querySelector('.band-chip')).toBeNull()
   })
 
+  it('names the receiver only when the radio said which one, and leaves the digits alone', () => {
+    const { container, rerender } = render(<FrequencyReadout dialMhz={14.074} />)
+    const plain = container.innerHTML
+    expect(container.querySelector('.readout-receiver')).toBeNull()
+    for (const [receiver, name] of [['main', 'Main'], ['sub', 'Sub']] as const) {
+      rerender(<FrequencyReadout dialMhz={14.074} receiver={receiver} />)
+      expect(container.querySelector('.readout-receiver')?.textContent).toBe(name)
+      expect(container.querySelector('.readout-val')?.textContent).toBe('14.0740')
+    }
+    rerender(<FrequencyReadout dialMhz={14.074} receiver={null} />)
+    expect(container.innerHTML).toBe(plain)
+  })
+
   it('applies size + blocked classes', () => {
     const { container, rerender } = render(<FrequencyReadout dialMhz={14.074} size="hero" />)
     expect(container.querySelector('.readout')?.className).toContain('hero')

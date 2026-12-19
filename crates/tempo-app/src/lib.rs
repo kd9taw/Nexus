@@ -376,6 +376,8 @@ impl AppState {
                 xit_hz: 0,
                 xit_unsupported: false, // engine fills from the active radio's model
                 active_vfo: String::new(), // engine fills ("A"/"B")
+                receiver: None,         // engine fills
+                receiver_moved_tick: 0, // engine fills
                 rx_level: 0.0,
                 tx_level: 0.9,
                 tx_enabled: true,

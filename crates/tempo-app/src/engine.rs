@@ -4672,6 +4672,9 @@ pub struct Engine {
     /// lowers the latch (plan_tx refuses the NEXT over) WITHOUT arming this, and
     /// the over in flight plays to its frame end. Mirrors `cw_abort`.
     slot_tx_abort: bool,
+    /// The stop now pending ([`Self::stop_tx_pending`]) came with a change of band, mode or radio
+    /// ([`Self::halt_tx_for_context_change`]), and nobody pressed Stop TX.
+    halt_for_context: bool,
     /// Skip Tx1 (WSJT-X parity): when answering a CQ, open the QSO with the report
     /// (Tx2) instead of the grid (Tx1). A SESSION flag — deliberately not persisted, so
     /// it resets to off every launch exactly like WSJT-X's control. Set by the UI via
@@ -5507,6 +5510,12 @@ pub struct Engine {
     /// which is the commanded value wearing a read's clothes. `None` = never asked or never
     /// answered, which must degrade to exactly the old write-only behaviour.
     observed_vfo: Option<(bool, u64)>,
+    /// The receiver the radio last said is selected, so whose frequency the dial is. `None` on a
+    /// radio that names none ([`Self::observe_rig_receiver`]).
+    rig_receiver: Option<crate::dualrx::ReceiverId>,
+    /// Retunes not sent because the receiver had been changed at the radio
+    /// ([`Self::drop_retune_for_receiver`]).
+    receiver_moved_tick: u32,
     rit_dirty: bool,
     xit_dirty: bool,
     vfo_dirty: bool,
@@ -8568,6 +8577,7 @@ impl Engine {
             tx_stop_hold: false,
             tx_on_held: false,
             slot_tx_abort: false,
+            halt_for_context: false,
             skip_tx1: false,
             tuning: false,
             tx_watchdog: false,
@@ -8766,6 +8776,8 @@ impl Engine {
             xit_hz: 0,
             active_vfo_b: false,
             observed_vfo: None,
+            rig_receiver: None,
+            receiver_moved_tick: 0,
             rit_dirty: false,
             xit_dirty: false,
             vfo_dirty: false,
@@ -13407,6 +13419,37 @@ impl Engine {
     /// later.
     pub fn observe_rig_vfo(&mut self, vfo_b: bool) {
         self.observed_vfo = Some((vfo_b, now_unix_secs()));
+    }
+
+    /// The radio loop's report of which receiver the radio says is selected, `None` when it names
+    /// none or is no longer known. For the screen: every frequency is judged from the dial, which
+    /// the loop has read from that receiver.
+    pub fn observe_rig_receiver(&mut self, receiver: Option<crate::dualrx::ReceiverId>) {
+        self.rig_receiver = receiver;
+    }
+
+    pub fn rig_receiver(&self) -> Option<crate::dualrx::ReceiverId> {
+        self.rig_receiver
+    }
+
+    /// The radio loop found another receiver selected than the one this dial was asked for: the
+    /// retune waiting to be sent is dropped, and the dial is `hz`, the selected receiver's own, as
+    /// after a VFO select. Nothing of the retune may reach the radio later either, so with it go
+    /// the "apply now", a Phone mode picked with it (`mode_waiting`), and a split it asked for.
+    ///
+    /// ⛔ A split the RADIO is in is another matter. A retune returns it to simplex, and that is
+    /// still owed: kept back, the radio would transmit on a split Nexus no longer shows.
+    pub fn drop_retune_for_receiver(&mut self, hz: u64, mode_waiting: bool) {
+        self.immediate_retune = false;
+        if mode_waiting {
+            self.sideband_override = None;
+        }
+        if self.split_dirty && self.split_tx_mhz.is_some() {
+            self.split_tx_mhz = None;
+            self.split_dirty = self.split_standing.is_some() || self.split_unknown;
+        }
+        self.observe_rig_freq_after_vfo_select(hz, false);
+        self.receiver_moved_tick = self.receiver_moved_tick.wrapping_add(1);
     }
 
     /// The radio loop's report that a split command put the radio back on VFO A by itself: on an
@@ -25264,6 +25307,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // (2026-07-31): "TX Off should disable TX for the next cycle, but allow
         // any ongoing TX to complete."
         self.slot_tx_abort = true;
+        self.halt_for_context = false;
         self.tuning = false;
         // Drop any LATCHED key intent too (manual PTT-lock / a broker client holding
         // T 1): Stop TX and a radio switch must release PTT, not merely mask it until
@@ -25455,7 +25499,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // came to nothing, and nothing the operator did said so: it is told, with the cause. An
         // operator's own Stop TX drops it too and says nothing, since the operator asked for that.
         let atu_press_dropped = self.pending_atu_tune.is_some();
+        let stopping = self.stop_tx_pending();
         self.halt_tx();
+        self.halt_for_context = !stopping;
         if atu_press_dropped {
             self.note_atu_failed(
                 crate::dto::AtuFailCause::Dropped,
@@ -26569,6 +26615,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// phantom-kill a later over. A plain TX-disable never arms it (the over
     /// completes; see [`Engine::set_tx_enabled`]).
     pub fn take_slot_tx_abort(&mut self) -> bool {
+        self.halt_for_context = false;
         std::mem::take(&mut self.slot_tx_abort)
     }
 
@@ -26599,6 +26646,23 @@ Pick the one you operate from on the Contesting tab in Settings.",
         let v = self.immediate_retune;
         self.immediate_retune = false;
         v
+    }
+
+    /// Non-consuming check of [`Self::take_immediate_retune`].
+    pub fn peek_immediate_retune(&self) -> bool {
+        self.immediate_retune
+    }
+
+    /// A Stop TX, or one cockpit's own stop, that the radio loop has yet to act on. A band, mode or
+    /// radio change stops what is on the air through the same one-shots and is not one: what it
+    /// cuts is seen in [`Self::on_air`] and in the loop's own holds.
+    pub fn stop_tx_pending(&self) -> bool {
+        (self.slot_tx_abort || self.cw_abort) && !self.halt_for_context
+    }
+
+    /// A tune-up of the radio's own tuner, pressed and not yet sent ([`Self::take_atu_tune`]).
+    pub fn atu_tune_pending(&self) -> bool {
+        self.pending_atu_tune.is_some()
     }
 
     /// Approximate on-air duration of one transmit over for the active tier (s) —
@@ -36235,6 +36299,14 @@ contact yourself."
             "A"
         }
         .to_string();
+        s.radio.receiver = self.rig_receiver.map(|r| {
+            match r {
+                crate::dualrx::ReceiverId::Main => "main",
+                crate::dualrx::ReceiverId::Sub => "sub",
+            }
+            .to_string()
+        });
+        s.radio.receiver_moved_tick = self.receiver_moved_tick;
         s.radio.hold_tx_freq = self.hold_tx_freq;
         s.radio.skip_tx1 = self.skip_tx1;
         // ⭐ THE RECEIVERS, beside the flat fields above — built from the engine's one receiver
@@ -53663,6 +53735,30 @@ mod tests {
             "section entry re-arms and the mic keys on the downlink — the shipped behaviour, \
              reachable with or without the context-halt restore"
         );
+    }
+
+    /// The radio loop puts nothing ahead of a Stop TX, and a band change, which stops what is on
+    /// the air the same way, is no Stop TX: a retune's own halt must not read as one, nor hide one.
+    #[test]
+    fn a_stop_is_pending_until_the_loop_takes_it_and_a_band_changes_own_halt_is_not_one() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        assert!(!e.stop_tx_pending());
+        e.halt_tx_for_context_change("band change");
+        assert!(!e.stop_tx_pending(), "a band change");
+        e.halt_tx();
+        assert!(e.stop_tx_pending(), "Stop TX on top of it");
+        e.halt_tx_for_context_change("band change");
+        assert!(e.stop_tx_pending(), "a band change does not hide it");
+        assert!(e.take_slot_tx_abort());
+        assert!(e.take_cw_abort());
+        assert!(!e.stop_tx_pending(), "acted on");
+        e.halt_tx_for_context_change("band change");
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        e.stop_cw();
+        assert!(e.stop_tx_pending(), "the CW screen's own stop");
     }
 
     #[test]

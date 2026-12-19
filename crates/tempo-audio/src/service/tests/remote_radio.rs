@@ -470,6 +470,47 @@ fn frequency_crosses_the_actual_worker_once_then_persists_without_native_replay(
     }
 }
 
+/// On a radio that names its receivers, a dial picked from a Remote page that still showed the
+/// other one's is refused, and nothing of it is written (#698). With no change it goes.
+#[test]
+fn a_frequency_picked_for_the_other_receiver_is_refused() {
+    use tempo_app::dualrx::ReceiverId;
+    for (answer, changed) in [("Sub\n", true), ("Main\n", false)] {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let on_the_wire = Arc::clone(&asked);
+        let peer = retuning_peer(14_074_000, "PKTUSB", move |line, _| match line.trim() {
+            "v" => {
+                on_the_wire.fetch_add(1, Ordering::Relaxed);
+                Some(answer.into())
+            }
+            "f" if changed && on_the_wire.load(Ordering::Relaxed) > 0 => Some("7030000\n".into()),
+            _ => None,
+        });
+        let mut s = Station::new(&peer);
+        s.state
+            .receiver_answered(&s.engine, &mut s.rig, ReceiverId::Main, -5_000.0);
+        // The scene's own TX Off, which the loop takes as it takes any stop.
+        s.step();
+        s.read_now();
+        let receipt = s.queue_dial(10.0, "");
+        s.step();
+        assert_eq!(asked.load(Ordering::Relaxed), 1, "{answer:?}: asked once");
+        if changed {
+            assert_eq!(
+                receipt.outcome(),
+                Outcome::Rejected {
+                    reason: Reason::ContextChanged
+                }
+            );
+            assert!(writes(&peer).is_empty(), "{:?}", writes(&peer));
+            assert_eq!(engine_lock(&s.engine).settings().dial_hz(), 7_030_000);
+        } else {
+            assert!(matches!(receipt.outcome(), Outcome::Applied { .. }));
+            assert_eq!(writes(&peer), ["M PKTUSB -1", "F 10000000"]);
+        }
+    }
+}
+
 #[test]
 fn failed_frequency_does_not_leave_a_target_for_ordinary_worker_retries() {
     let peer = retuning_peer(14_074_000, "PKTUSB", |line, _| {
