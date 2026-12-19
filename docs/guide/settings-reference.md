@@ -3493,8 +3493,8 @@ and only FT8 and FT4 calls are recorded.
 - **Last activity**, **Records sent** — what happened last, its time in UTC and on your own clock
   (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server; trying again in
   10 minutes"; a lost connection is never a dialog), and how many records the server has accepted.
-- **Waiting to be sent** — the outbox file, `osn-outbox.jsonl` in Nexus's data folder, shown
-  exactly as it is: what you see is what is posted. **Delete unsent records** removes it. With **Share how my calls
+- **Waiting to be sent** — the outbox file, `osn-calls.jsonl` in the radio window's own settings
+  folder (each radio window has its own), shown exactly as it is: what you see is what is posted. **Delete unsent records** removes it. With **Share how my calls
   end** off, nothing new is recorded, and records already waiting stay until you delete them; turn it
   on again and those no more than six days old are sent.
 - **Station details sent** — what is sent about your station, read-only, exactly as it would be
