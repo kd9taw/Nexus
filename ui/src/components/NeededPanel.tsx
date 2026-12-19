@@ -27,6 +27,7 @@
 import { useCallMenu } from './useCallMenu'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRovingList } from '../useRovingList'
+import { useScreenShown } from './LiveMeters'
 import type { BandChannel, FeedStatus, NeedAlert, NeedTag } from '../types'
 import {
   filterAlerts,
@@ -622,13 +623,18 @@ export function NeededPanel({
   }, [shownAlerts, sort, filters, query, my, showHiddenBands])
 
   // Keyboard: arrow through rows, Enter selects + works/QSYs (same as a click).
-  const roving = useRovingList(rows.length, (i) => {
-    const a = rows[i]
-    if (!a) return
-    onSelect(a.call)
-    if (onWork) onWork(a)
-    else onQsy(a)
-  })
+  const shown = useScreenShown()
+  const roving = useRovingList(
+    rows.length,
+    (i) => {
+      const a = rows[i]
+      if (!a) return
+      onSelect(a.call)
+      if (onWork) onWork(a)
+      else onQsy(a)
+    },
+    { shown, keyOf: (i) => `${rows[i].call}|${rows[i].band}|${rows[i].mode}` },
+  )
 
   const th = (key: SortKey, label: string) => (
     <button
