@@ -4,6 +4,7 @@
  * tag the next logged QSO with the park/summit reference.
  */
 import { useCallMenu } from './useCallMenu'
+import { useScreenShown } from './LiveMeters'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useActivateSlot } from '../features/sections/activateSlot'
@@ -131,6 +132,9 @@ function truncName(name: string, max = 28): string {
   if (name.length <= max) return name
   return name.slice(0, max - 1) + '…'
 }
+
+/** The list of a board on a hidden screen. */
+const NO_SPOTS: OtaSpot[] = []
 
 /** Derive a unique, stable spot key for React list rendering. */
 function spotKey(s: OtaSpot): string {
@@ -283,7 +287,9 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
   // A log change re-reads THIS board's rows from the station's cache (below), over the answer it was
   // read against; the next answer replaces it.
   const [reread, setReread] = useState<{ over: OtaSpot[]; spots: OtaSpot[] } | null>(null)
-  const spots = observation
+  // A box on a kept-alive screen that is hidden lists nothing until the screen is back (#670).
+  const shown = useScreenShown()
+  const spots = !shown ? NO_SPOTS : observation
     ? observation.feeds.flatMap(f => f.spots)
     : reread && reread.over === fetched
       ? reread.spots

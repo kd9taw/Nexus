@@ -180,6 +180,12 @@ export function useSmeterDb(active = true): number | null {
  *  snapshot, which a hidden cockpit already sits out (keepAliveProps). On screen by default. */
 export const LiveMetersActive = createContext(true)
 
+/** Whether the screen this stands in is on screen, for a feed pane: inside a kept-alive cockpit's hidden
+ *  host it holds no rows and works none out (#670; features/selfFed/feeds). True everywhere else. */
+export function useScreenShown(): boolean {
+  return useContext(LiveMetersActive)
+}
+
 /** The snapshot's radio with the bus's newer readings laid over it — the S-meter and the transmit
  *  meters, exactly the fields the bus mirrors — for a meter COMPONENT to call on the radio it was
  *  handed: a new reading then renders that component and nothing around it. Where the bus is not

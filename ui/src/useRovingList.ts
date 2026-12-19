@@ -41,6 +41,29 @@ export function useSpaceIsPtt(): void {
   }, [])
 }
 
+/**
+ * A list that draws no rows while its screen is hidden (features/selfFed/feeds): the row that held the tab
+ * stop when the screen was left holds it again on return, wherever the list has it now. `keyOf` names row `i`
+ * by what it IS; a row no longer listed leaves the list with none chosen, as a fresh one has.
+ */
+export function useKeptTabStop(roving: RovingList, count: number, keyOf: (i: number) => string, shown: boolean): void {
+  const held = useRef<string | null>(null)
+  const away = useRef(!shown)
+  useLayoutEffect(() => {
+    if (!shown) {
+      away.current = true
+      return
+    }
+    if (away.current) {
+      away.current = false
+      for (let i = 0; held.current != null && i < count; i++) {
+        if (keyOf(i) === held.current) return roving.setActive(i)
+      }
+    }
+    held.current = roving.active >= 0 ? keyOf(roving.active) : null
+  })
+}
+
 export interface RovingList {
   /** Index that currently holds the tab stop (-1 = none focused yet). */
   active: number
