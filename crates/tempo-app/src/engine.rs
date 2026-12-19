@@ -30324,6 +30324,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.tx_owner_with(self.voice_tx.is_some() || self.voice_on_air)
     }
 
+    /// Whether anything waits to be keyed, or is on the air: [`Self::tx_owner`]'s, an FT over due in
+    /// this period, or an APRS frame.
+    pub fn key_waiting(&self) -> bool {
+        self.tx_owner().is_some() || self.immediate_tx || !self.aprs_tx_queue.is_empty()
+    }
+
     /// [`Self::tx_owner`] apart from the voice keyer's own message, pending or playing: what ELSE
     /// holds the transmitter. Asked for a message that waits for Nexus's own Flex client to switch
     /// the radio to DAX, at its send and while it waits: anything here refuses or drops it.

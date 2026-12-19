@@ -3,7 +3,7 @@
 // LIVE METER POLLING CONTRACT (display-liveliness round 2).
 //
 // Three pins on the meter fast lane:
-// - ONE shared subscription: however many meter widgets are mounted, exactly one 33 ms
+// - ONE shared subscription: however many meter widgets are mounted, exactly one
 //   `get_meters` poll runs (TopBar + cockpit + Settings used to stack 3-4 concurrent
 //   10 Hz IPC pollers — one interval, many subscribers, the subscribeSnapshot idiom).
 // - Hidden hosts cost nothing: the kept-alive [hidden] host rule — a widget told
@@ -54,8 +54,25 @@ describe('the shared meter poll', () => {
       </>,
     )
     await advance(1000)
-    // One shared 33 ms interval → 30 fetches. Per-widget intervals would be ~90.
-    expect(mocked.mock.calls.length).toBe(30)
+    // One shared 100 ms interval → 10 fetches. Per-widget intervals would be ~30.
+    expect(mocked.mock.calls.length).toBe(10)
+  })
+
+  it('polls every 33 ms only while an S-meter is on screen', async () => {
+    mocked.mockResolvedValue({ rxLevel: 0.1, smeterDb: -5, cwToneHz: null })
+    const Needle = ({ active }: { active: boolean }) => <>{useSmeterDb(active)}</>
+    const polls = async (active: boolean | null) => {
+      view.rerender(<><LiveLevelMeter />{active !== null && <Needle active={active} />}</>)
+      mocked.mockClear()
+      await advance(1000)
+      return mocked.mock.calls.length
+    }
+    const view = render(<LiveLevelMeter />)
+    expect(await polls(null)).toBe(10)
+    expect(await polls(true)).toBe(30)
+    expect(await polls(false)).toBe(10) // its screen kept alive, off screen
+    expect(await polls(true)).toBe(30)
+    expect(await polls(null)).toBe(10)
   })
 
   it('costs nothing for an inactive (hidden-host) widget', async () => {

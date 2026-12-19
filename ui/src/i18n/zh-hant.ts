@@ -3322,7 +3322,7 @@ export const ZH_HANT: PartialCatalog = {
   "meters.stats.path.otherLink": "獨立連線：關，此類 CAT 鏈路不使用。",
   "meters.stats.path.noMeter": "獨立連線：關，電台未回報 S 表。",
   "meters.stats.path.linkDown": "獨立連線：關，沒有 CAT 鏈路。",
-  "settings.station.debugLog.meterStats": "開啟時，Phone 的 S 表下方和此開關下方會有一行顯示 S 表的讀取頻率。",
+  "settings.station.debugLog.meterStats": "開啟時，此開關下方會有一行顯示 S 表的讀取頻率。",
   "meters.tx.aria": "發射表",
   "meters.tx.idle": "TX 表 — {{when}}",
   "meters.tx.swr.title": "天線匹配 — 保持在 2:1 以下",

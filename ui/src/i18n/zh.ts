@@ -3320,7 +3320,7 @@ export const ZH: PartialCatalog = {
   "meters.stats.path.otherLink": "独立连接：关，此类 CAT 链路不使用。",
   "meters.stats.path.noMeter": "独立连接：关，电台未报告 S 表。",
   "meters.stats.path.linkDown": "独立连接：关，没有 CAT 链路。",
-  "settings.station.debugLog.meterStats": "开启时，Phone 的 S 表下方和此开关下方会有一行显示 S 表的读取频率。",
+  "settings.station.debugLog.meterStats": "开启时，此开关下方会有一行显示 S 表的读取频率。",
   "meters.tx.aria": "发射表",
   "meters.tx.idle": "TX 表 — {{when}}",
   "meters.tx.swr.title": "天线匹配 — 保持在 2:1 以下",

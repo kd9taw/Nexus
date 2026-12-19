@@ -16499,7 +16499,7 @@ export const EN = {
   'meters.stats.path.otherLink': 'Own connection: off, not used on this kind of CAT link.',
   'meters.stats.path.noMeter': 'Own connection: off, the radio has reported no S-meter.',
   'meters.stats.path.linkDown': 'Own connection: off, no CAT link.',
-  'settings.station.debugLog.meterStats': 'While it is on, a line under the Phone S-meter and below this switch shows how often the S-meter is read.',
+  'settings.station.debugLog.meterStats': 'While it is on, a line below this switch shows how often the S-meter is read.',
   'meters.tx.aria': 'Transmit meters',
   // `{{when}}` is `TX_METERS_WHEN`, the one string the ⊞ Panels menu shows for this panel —
   // interpolated rather than repeated so the panel and the menu cannot drift. It is still

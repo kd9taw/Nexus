@@ -3306,7 +3306,7 @@ export interface SpectrumFrameWire {
   bins: number[]
 }
 
-/** Live meter readout (`get_meters`) — polled fast (~33 ms); lock-free backend-side, so a
+/** Live meter readout (`get_meters`) — polled fast; lock-free backend-side, so a
  * CAT stall can never freeze it (unlike the snapshot, whose engine lock the radio loop holds
  * across blocking CAT). */
 export interface MeterReadout {

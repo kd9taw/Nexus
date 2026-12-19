@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering::SeqCst};
 #[derive(Clone, Debug)]
 pub(crate) struct Served {
     pub began: Instant,
+    /// Which connection asked, in the order they came.
+    pub client: u64,
     pub line: String,
 }
 
@@ -21,11 +23,18 @@ pub(crate) struct Daemon {
     pub meter_ms: AtomicU64,
     pub meter_once: AtomicBool,
     pub no_meter: AtomicBool,
+    /// The next read of the S-meter finds a radio that has stopped answering, for this long (ms)…
+    pub deaf_ms: AtomicU64,
+    /// …until then. Each command served meanwhile takes [`DEAF_COMMAND`] and ends unanswered.
+    pub deaf_until: Mutex<Option<Instant>>,
     /// Every S-meter reading is one more than the last, so none is mistaken for another.
     reading: AtomicI32,
     pub served: Mutex<Vec<Served>>,
     pub clients: AtomicU64,
 }
+
+/// What rigctld waits on a radio that does not answer, shortened.
+const DEAF_COMMAND: Duration = Duration::from_millis(900);
 
 impl Daemon {
     pub(crate) fn start(took_ms: u64) -> (SocketAddr, Arc<Daemon>) {
@@ -37,19 +46,19 @@ impl Daemon {
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let d = Arc::clone(&d);
-                d.clients.fetch_add(1, SeqCst);
-                std::thread::spawn(move || d.serve(stream));
+                let client = d.clients.fetch_add(1, SeqCst);
+                std::thread::spawn(move || d.serve(stream, client));
             }
         });
         (addr, daemon)
     }
 
-    fn serve(&self, mut stream: TcpStream) {
-        self.command("(is it on?)");
+    fn serve(&self, mut stream: TcpStream, client: u64) {
+        self.command("(is it on?)", client);
         let mut lines = BufReader::new(stream.try_clone().unwrap());
         let mut line = String::new();
         while matches!(lines.read_line(&mut line), Ok(n) if n > 0) {
-            let reply = self.command(line.trim());
+            let reply = self.command(line.trim(), client);
             if stream.write_all(reply.as_bytes()).is_err() {
                 return;
             }
@@ -57,12 +66,25 @@ impl Daemon {
         }
     }
 
-    fn command(&self, line: &str) -> String {
+    fn command(&self, line: &str, client: u64) -> String {
         let _radio = self.radio.lock().unwrap();
         self.served.lock().unwrap().push(Served {
             began: Instant::now(),
+            client,
             line: line.to_string(),
         });
+        if line == "l STRENGTH" {
+            let deaf = self.deaf_ms.swap(0, SeqCst);
+            if deaf > 0 {
+                *self.deaf_until.lock().unwrap() =
+                    Some(Instant::now() + Duration::from_millis(deaf));
+            }
+        }
+        let deaf_until = *self.deaf_until.lock().unwrap();
+        if deaf_until.is_some_and(|t| Instant::now() < t) {
+            std::thread::sleep(DEAF_COMMAND);
+            return "RPRT -5\n".into();
+        }
         let mut ms = self.took_ms.load(SeqCst);
         if line == "l STRENGTH" {
             ms += self.meter_ms.load(SeqCst);
@@ -76,6 +98,7 @@ impl Daemon {
             "l STRENGTH" => format!("{}\n", self.reading.fetch_add(1, SeqCst) % 60 - 50),
             "f" => "14074000\n".into(),
             "t" => "0\n".into(),
+            "u TUNER" => "1\n".into(),
             _ => "RPRT 0\n".into(),
         }
     }
@@ -301,4 +324,75 @@ fn a_link_earns_its_reader_and_earns_it_harder_each_time_it_loses_one() {
         pace.observe(10.0, true);
         assert!(pace.is_fast(), "after {want}");
     }
+}
+
+/// ⛔ What the radio owes: the read on its way, through the reader's end, until the radio answers
+/// something asked after that.
+#[test]
+fn the_gate_knows_what_the_radio_owes() {
+    let (addr, daemon) = Daemon::start(1);
+    let (reader, _feed) = reader(addr);
+    let gate = Arc::clone(reader.gate());
+    gate.open();
+    wait_until("a read", || !daemon.reads().is_empty());
+    assert!(!gate.pause(), "answered");
+    // One that takes longer than a key waits in one tick, and is answered after all.
+    daemon.meter_ms.store(300, SeqCst);
+    daemon.meter_once.store(true, SeqCst);
+    let before = daemon.reads().len();
+    gate.open();
+    wait_until("the slow read", || daemon.reads().len() > before);
+    let asked = Instant::now();
+    assert!(gate.pause());
+    assert!(asked.elapsed() < ANSWER_WAIT + Duration::from_millis(60));
+    wait_until("its answer", || !gate.owes());
+    // One that is never answered.
+    daemon.meter_ms.store(3_000, SeqCst);
+    let before = daemon.reads().len();
+    let earlier = Instant::now();
+    wait_until("the last read", || {
+        gate.open();
+        daemon.reads().len() > before
+    });
+    wait_until("the reader's end", || reader.ended().is_some());
+    drop(reader);
+    assert!(gate.pause());
+    gate.heard(earlier);
+    assert!(gate.owes(), "an answer to something asked before it");
+    gate.heard(Instant::now());
+    assert!(!gate.pause());
+}
+
+/// Paused, the gate begins no read, and takes nothing back of the one before.
+#[test]
+fn a_paused_gate_begins_no_read() {
+    let (addr, daemon) = Daemon::start(1);
+    let (reader, feed) = reader(addr);
+    reader.gate().open();
+    wait_until("a reading", || feed.smeter_db().is_some());
+    reader.gate().pause();
+    let before = daemon.reads().len();
+    rest(200);
+    assert_eq!(daemon.reads().len(), before);
+    reader.gate().open();
+    wait_until("the next read", || daemon.reads().len() > before);
+}
+
+/// In the loop's full read-back the reader asks less often, and at its own pace again after it.
+#[test]
+fn the_loops_read_back_is_left_room() {
+    let (addr, daemon) = Daemon::start(1);
+    let (reader, _feed) = reader(addr);
+    let count = |readback: bool| {
+        let _readback = readback.then(|| reader.gate().readback());
+        let before = daemon.reads().len();
+        for _ in 0..40 {
+            reader.gate().open();
+            rest(25);
+        }
+        daemon.reads().len() - before
+    };
+    let (alone, beside) = (count(false), count(true));
+    assert!(beside <= 8, "{beside} in a second of read-back");
+    assert!(alone >= 11 && count(false) >= 11, "{alone} in a second");
 }

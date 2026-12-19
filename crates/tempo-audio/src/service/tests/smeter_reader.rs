@@ -5,19 +5,19 @@ use super::*;
 use crate::smeter_reader::tests::Daemon;
 use std::sync::atomic::Ordering::SeqCst;
 
-struct Bench {
-    engine: Arc<Mutex<Engine>>,
-    state: RadioLoop,
-    rig: Rig,
-    backend: MockBackend,
-    station: StationSinks,
-    daemon: Arc<Daemon>,
+pub(super) struct Bench {
+    pub(super) engine: Arc<Mutex<Engine>>,
+    pub(super) state: RadioLoop,
+    pub(super) rig: Rig,
+    pub(super) backend: MockBackend,
+    pub(super) station: StationSinks,
+    pub(super) daemon: Arc<Daemon>,
     started: Instant,
 }
 
 impl Bench {
     /// A radio behind a rigctld of Nexus's own whose every command takes `took_ms`.
-    fn new(took_ms: u64) -> Self {
+    pub(super) fn new(took_ms: u64) -> Self {
         Self::on_port(took_ms, "/dev/ttyUSB0", 38_400)
     }
 
@@ -37,7 +37,7 @@ impl Bench {
         state.applied = Transport::from_settings(engine.lock().unwrap().settings());
         state.rigctld_proc = Some(CatDaemon::Spawned(
             crate::rigctld_proc::RigctldProc::from_child_for_test(
-                std::process::Command::new("sleep")
+                tempo_core::process::command("sleep")
                     .arg("300")
                     .spawn()
                     .unwrap(),
@@ -54,12 +54,12 @@ impl Bench {
         }
     }
 
-    fn now(&self) -> f64 {
+    pub(super) fn now(&self) -> f64 {
         // Five seconds into a period, with ten seconds of it to go.
         5_000.0 + self.started.elapsed().as_secs_f64() * 1000.0
     }
 
-    fn step(&mut self) {
+    pub(super) fn step(&mut self) {
         let now = self.now();
         let (mut audio, mut rig) = (mock_reopen_audio(), mock_reopen_rig());
         self.state
@@ -77,7 +77,7 @@ impl Bench {
         std::thread::sleep(Duration::from_millis(20));
     }
 
-    fn run(&mut self, ms: u64) {
+    pub(super) fn run(&mut self, ms: u64) {
         let until = Instant::now() + Duration::from_millis(ms);
         while Instant::now() < until {
             self.step();
@@ -85,7 +85,7 @@ impl Bench {
     }
 
     /// Run until the reader has brought a reading in.
-    fn until_reading(&mut self) {
+    pub(super) fn until_reading(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while !self
             .state

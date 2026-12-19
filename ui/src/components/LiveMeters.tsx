@@ -6,7 +6,8 @@
 // accurate, but slow", operator report 2026-07-30). `get_meters` reads a lock-free meter bus
 // (see src-tauri `get_meters` / tempo_app::engine::MeterFeed).
 //
-// ONE SHARED POLL. A single module-level 33 ms interval feeds every subscriber (the
+// ONE SHARED POLL. A single module-level interval, 33 ms while an S-meter is on screen and 100 ms
+// otherwise, feeds every subscriber (the
 // `subscribeSnapshot` idiom: one interval, many subscribers) — TopBar + a cockpit + Settings
 // no longer stack 3-4 concurrent IPC pollers. The interval runs only while at least one
 // ACTIVE subscriber is mounted and the document is visible; a widget in a kept-alive [hidden]
@@ -43,10 +44,13 @@ import { t } from '../i18n'
 /** The unit symbol on the text readout — a unit, not a word. */
 const DB = 'dB'
 
-/** Meter poll cadence (ms). The RX level is produced every 20 ms and the CAT S-meter, on a link
- * that has a reader of its own (tempo-audio `smeter_reader`), every 50 ms: polled at 100 the
- * screen drew every second reading, late. Two screen frames, and one lock-free read. */
-const METER_POLL_MS = 33
+/** Meter poll cadence (ms): fine for the level bar that stands on every screen. */
+const METER_POLL_MS = 100
+
+/** …and while an S-meter is on screen. On a link that has a reader of its own (tempo-audio
+ * `smeter_reader`) the S-meter is read every 50 ms: polled at 100 the screen drew every second
+ * reading, late. */
+const SMETER_POLL_MS = 33
 
 /** How long a failing `get_meters` may show its last reading before the meter falls to rest
  * (ms). Transient IPC hiccups survive; a dead backend reads as silence
@@ -97,7 +101,10 @@ function quantizedTone(hz: number | null): number | null {
 let current: BusReading = REST
 let lastOkAt = 0
 const subscribers = new Set<() => void>()
+/** Those of them that draw the S-meter. */
+const smeters = new Set<() => void>()
 let timer: number | null = null
+let timerMs = 0
 
 function publish(next: BusReading) {
   if (sameReading(current, next)) return
@@ -130,10 +137,16 @@ function tick() {
  * document. Called on every subscribe/unsubscribe and visibility flip. */
 function reconcilePolling() {
   const wanted = subscribers.size > 0 && document.visibilityState !== 'hidden'
-  if (wanted && timer === null) timer = window.setInterval(tick, METER_POLL_MS)
-  if (!wanted && timer !== null) {
+  const ms = smeters.size > 0 ? SMETER_POLL_MS : METER_POLL_MS
+  if (timer !== null && (!wanted || ms !== timerMs)) {
     window.clearInterval(timer)
     timer = null
+  }
+  if (wanted && timer === null) {
+    timer = window.setInterval(tick, ms)
+    timerMs = ms
+  }
+  if (!wanted) {
     // Nobody is measuring now: the next meter to mount must not adopt these readings as live.
     current = REST
   }
@@ -149,8 +162,8 @@ if (typeof document !== 'undefined') {
 
 /** Subscribe to ONE selected meter value. Re-renders the caller only when that value
  * changes; `active=false` (a hidden kept-alive host) unsubscribes entirely and reads
- * at-rest. */
-function useMeterValue<T>(select: (m: BusReading) => T, active: boolean): T {
+ * at-rest. `smeter`: what it draws is the S-meter, which is polled faster. */
+function useMeterValue<T>(select: (m: BusReading) => T, active: boolean, smeter = false): T {
   const [value, setValue] = useState<T>(() => select(active ? current : REST))
   const selectRef = useRef(select)
   selectRef.current = select
@@ -165,13 +178,15 @@ function useMeterValue<T>(select: (m: BusReading) => T, active: boolean): T {
         return Object.is(prev, next) ? prev : next
       })
     subscribers.add(notify)
+    if (smeter) smeters.add(notify)
     reconcilePolling()
     notify() // adopt what the bus already holds (mounted after another subscriber's poll)
     return () => {
       subscribers.delete(notify)
+      smeters.delete(notify)
       reconcilePolling()
     }
-  }, [active])
+  }, [active, smeter])
   return value
 }
 
@@ -179,7 +194,7 @@ function useMeterValue<T>(select: (m: BusReading) => T, active: boolean): T {
  * smeterDb-only subscription: the host re-renders only when the S-meter value itself
  * changes, never on RX-level churn. */
 export function useSmeterDb(active = true): number | null {
-  return useMeterValue((m) => m.smeterDb, active)
+  return useMeterValue((m) => m.smeterDb, active, true)
 }
 
 /** Whether the meters under it are on screen: false inside a kept-alive cockpit's hidden host
@@ -207,7 +222,7 @@ export function useLiveTxRadio<R extends RadioStatus | undefined>(radio: R): R {
 function useOverlay<R extends RadioStatus | undefined>(radio: R, active: boolean, withSmeter: boolean): R {
   const on = useContext(LiveMetersActive) && active && radio != null
   // undefined = the bus is not answering (or the S-meter is not wanted): read the snapshot.
-  const sDb = useMeterValue((m) => (m.live ? m.smeterDb : undefined), on && withSmeter)
+  const sDb = useMeterValue((m) => (m.live ? m.smeterDb : undefined), on && withSmeter, true)
   const tx = useMeterValue((m) => (m.live ? m.tx : undefined), on)
   return useMemo(() => {
     if (radio == null || (sDb === undefined && tx === undefined)) return radio
@@ -228,7 +243,7 @@ function useOverlay<R extends RadioStatus | undefined>(radio: R, active: boolean
 /** The S-meter alone, [`useLiveRadio`]'s way: the bus's reading while it answers, else `snapshotDb`,
  *  the snapshot's. For a meter that draws S and nothing else, so a transmit reading never renders it. */
 export function useLiveSmeterDb(snapshotDb: number | null | undefined, active = true): number | null | undefined {
-  const sDb = useMeterValue((m) => (m.live ? m.smeterDb : undefined), useContext(LiveMetersActive) && active)
+  const sDb = useMeterValue((m) => (m.live ? m.smeterDb : undefined), useContext(LiveMetersActive) && active, true)
   return sDb === undefined ? snapshotDb : sDb
 }
 
@@ -293,8 +308,8 @@ function pathWords(path: SmeterPath): string {
 }
 
 /** THE METER STATS: how often the S-meter really moved over the last ten seconds, what its reads
- *  took and the gaps between them. Under the Phone S-meter and under the switch that turns it on
- *  (Settings, "Extra detail in the diagnostic log"); nothing at all while that is off. */
+ *  took and the gaps between them. Under the switch that turns it on (Settings, "Extra detail in the
+ *  diagnostic log"); nothing at all while that is off. */
 export function SmeterStatsLine() {
   const on = useContext(LiveMetersActive)
   const s = useMeterValue((m) => m.stats, on)

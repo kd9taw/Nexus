@@ -25,6 +25,11 @@
 //! queue of them. The loop's own reads, quick again, are what brings a reader back
 //! ([`LinkPace`]).
 //!
+//! ⛔ AND NO KEY BEHIND ONE THE RADIO HAS NOT ANSWERED ([`Gate::pause`]). A key handed to rigctld
+//! while a read waits there cannot be taken back: it went out 2 to 4 seconds later, after the
+//! operator had let go. So the gate knows what the radio owes, through the reader's end and until
+//! the radio has answered something asked since, and the loop keys nothing over CAT meanwhile.
+//!
 //! ⛔ IT ENDS WITH ITS RADIO. Dropping the [`SmeterReader`] closes the gate for good, shuts the
 //! socket (which wakes a read waiting on it) and lets the thread go. A reading is put on the meter
 //! bus under the gate's lock and only while the gate stands open, so nothing the old radio said can
@@ -49,6 +54,13 @@ pub const LEASE: Duration = Duration::from_millis(500);
 /// A read is given up on, and the reader with it, after this long: the loop's own deadline on a
 /// local link.
 pub const READ_DEADLINE: Duration = Duration::from_millis(crate::rig::FAST_LINK_DEADLINE_MS);
+/// How long after a read went out a key may wait for its answer within one tick ([`Gate::pause`]).
+/// A link with a reader answers in [`QUICK_READ_MS`]; past this the loop goes on and looks again
+/// on its next tick.
+const ANSWER_WAIT: Duration = Duration::from_millis(100);
+/// Start to start of two reads while the loop is in its full read-back, which has a quarter of a
+/// second for all it asks: room for one or two of these, and the loop keeps its own pace.
+const READBACK_INTERVAL: Duration = Duration::from_millis(150);
 /// Longest wait to connect to a daemon on this computer.
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(1_000);
 /// This many answers without a reading in a row end the reader: the loop's read-back goes on
@@ -128,9 +140,21 @@ impl std::fmt::Display for Ended {
     }
 }
 
+/// A read the radio has not answered.
+#[derive(Clone, Copy)]
+struct Owed {
+    asked: Instant,
+    /// When it was given up on. The radio may still be busy with it.
+    given_up: Option<Instant>,
+}
+
 #[derive(Default)]
 struct State {
     open_until: Option<Instant>,
+    /// The loop is about to key or to look for something to key ([`Gate::pause`]).
+    paused: bool,
+    owed: Option<Owed>,
+    last_start: Option<Instant>,
     /// Counts closings, so a read can tell that the gate closed and opened again under it.
     closings: u64,
     retired: bool,
@@ -147,6 +171,14 @@ impl State {
     fn open(&self, now: Instant) -> bool {
         !self.retired && self.open_until.is_some_and(|t| now < t)
     }
+
+    /// When the next read may begin, for a reader that would begin it at `due`.
+    fn due(&self, due: Instant) -> Instant {
+        match self.last_start {
+            Some(last) if self.in_readback => due.max(last + READBACK_INTERVAL),
+            _ => due,
+        }
+    }
 }
 
 /// The loop's word to the reader, and the one place a read may begin.
@@ -154,6 +186,7 @@ impl State {
 pub struct Gate {
     state: Mutex<State>,
     wake: Condvar,
+    answered: Condvar,
 }
 
 /// What [`Gate::start`] did.
@@ -177,6 +210,7 @@ pub struct Readback(Arc<Gate>);
 impl Drop for Readback {
     fn drop(&mut self) {
         self.0.lock().in_readback = false;
+        self.0.wake.notify_all();
     }
 }
 
@@ -192,8 +226,9 @@ impl Gate {
         if s.retired {
             return;
         }
-        let was_open = s.open(now);
+        let was_open = s.open(now) && !s.paused;
         s.open_until = Some(now + LEASE);
+        s.paused = false;
         drop(s);
         if !was_open {
             self.wake.notify_all();
@@ -205,6 +240,63 @@ impl Gate {
         let mut s = self.lock();
         s.open_until = None;
         s.closings += 1;
+    }
+
+    /// ⛔ A key may be next: no read begins until [`Self::open`], and the one on its way, if any,
+    /// is waited for, [`ANSWER_WAIT`] from its start at most. Says whether the radio still owes an
+    /// answer, and then nothing may be keyed over this link. A reading already out is still shown.
+    pub fn pause(&self) -> bool {
+        let mut s = self.lock();
+        s.paused = true;
+        loop {
+            let Some(owed) = s.owed else { return false };
+            let left = (owed.asked + ANSWER_WAIT).saturating_duration_since(Instant::now());
+            if owed.given_up.is_some() || left.is_zero() {
+                return true;
+            }
+            let waited = self.answered.wait_timeout(s, left);
+            s = waited.unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+
+    /// The loop's own connection had an answer from the radio to a command sent at `sent`. One sent
+    /// after a read was given up on shows the radio is past it.
+    pub fn heard(&self, sent: Instant) {
+        let mut s = self.lock();
+        if s.owed
+            .and_then(|o| o.given_up)
+            .is_some_and(|given_up| sent >= given_up)
+        {
+            s.owed = None;
+        }
+    }
+
+    /// Tests: a read the radio never answered.
+    #[cfg(test)]
+    pub(crate) fn owe(&self) {
+        let now = Instant::now();
+        self.lock().owed = Some(Owed {
+            asked: now,
+            given_up: Some(now),
+        });
+    }
+
+    /// Whether the radio owes an answer to a read.
+    pub fn owes(&self) -> bool {
+        self.lock().owed.is_some()
+    }
+
+    /// The read on its way is over: `answered` by the radio, or given up on (no reply, or the
+    /// daemon's own word that the radio said nothing).
+    fn read_over(&self, answered: bool) {
+        let mut s = self.lock();
+        if answered {
+            s.owed = None;
+        } else if let Some(owed) = s.owed.as_mut() {
+            owed.given_up = Some(Instant::now());
+        }
+        drop(s);
+        self.answered.notify_all();
     }
 
     /// Whether a read may begin now.
@@ -242,7 +334,8 @@ impl Gate {
                 return false;
             }
             let now = Instant::now();
-            let open = s.open(now);
+            let open = s.open(now) && !s.paused;
+            let due = s.due(due);
             if open && now >= due {
                 return true;
             }
@@ -259,18 +352,25 @@ impl Gate {
     /// Put one read on the wire, if the gate is open. Under the lock [`Self::close`] takes; the
     /// write is a dozen bytes into the empty buffer of a local socket, so a key never waits for it.
     fn start(&self, stream: &mut TcpStream) -> Start {
-        let s = self.lock();
+        let mut s = self.lock();
         let at = Instant::now();
-        if !s.open(at) {
+        if !s.open(at) || s.paused {
             return Start::NotOpen;
         }
         match stream.write_all(b"l STRENGTH\n") {
-            Ok(()) => Start::Sent(Sent {
-                at,
-                closings: s.closings,
-                in_readback: s.in_readback,
-                readbacks: s.readbacks,
-            }),
+            Ok(()) => {
+                s.last_start = Some(at);
+                s.owed = Some(Owed {
+                    asked: at,
+                    given_up: None,
+                });
+                Start::Sent(Sent {
+                    at,
+                    closings: s.closings,
+                    in_readback: s.in_readback,
+                    readbacks: s.readbacks,
+                })
+            }
             Err(_) => Start::Broken,
         }
     }
@@ -408,8 +508,12 @@ fn run(
         };
         let reply = match read_line(&mut stream, sent.at + READ_DEADLINE) {
             Ok(reply) => reply,
-            Err(why) => return Some(why),
+            Err(why) => {
+                gate.read_over(false);
+                return Some(why);
+            }
         };
+        gate.read_over(crate::rig::radio_answered(&reply));
         let took_ms = sent.at.elapsed().as_secs_f64() * 1000.0;
         let reading = crate::rig::parse_smeter_db(&reply);
         // Asked again: another radio may have been chosen, or a key pressed, while it was out.

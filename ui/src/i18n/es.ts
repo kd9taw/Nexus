@@ -4804,7 +4804,7 @@ export const ES: PartialCatalog = {
   "meters.stats.path.otherLink": "Conexión propia: desactivada, no se usa en este tipo de enlace CAT.",
   "meters.stats.path.noMeter": "Conexión propia: desactivada, la radio no ha informado de un S-meter.",
   "meters.stats.path.linkDown": "Conexión propia: desactivada, sin enlace CAT.",
-  "settings.station.debugLog.meterStats": "Mientras está activado, una línea bajo el S-meter de Phone y debajo de este interruptor muestra con qué frecuencia se lee el S-meter.",
+  "settings.station.debugLog.meterStats": "Mientras está activado, una línea debajo de este interruptor muestra con qué frecuencia se lee el S-meter.",
   "meters.tx.aria": "Medidores de transmisión",
   "meters.tx.comp.title": "Compresión de voz",
   "meters.tx.comp.level.aria": "Nivel del procesador de voz",

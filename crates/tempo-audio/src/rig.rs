@@ -511,6 +511,11 @@ pub fn rprt_is_link_fault(code: i32) -> bool {
     matches!(code, -5 | -6 | -13 | -14)
 }
 
+/// Did the radio answer, whatever it said? Not when rigctld reports a [`rprt_is_link_fault`].
+pub(crate) fn radio_answered(reply: &str) -> bool {
+    !rprt_code(reply).is_some_and(rprt_is_link_fault)
+}
+
 /// Turn a non-OK rigctld reply into the error the radio loop can act on: a link fault is
 /// `TimedOut` (so the loop's "no reply from the rig" wording and its circuit breaker apply);
 /// anything else stays `Other` — a genuine refusal.
@@ -1681,6 +1686,9 @@ impl Rig {
         }
         match result {
             Ok(reply) => {
+                if let Some(gate) = self.smeter_gate.as_ref().filter(|_| radio_answered(&reply)) {
+                    gate.heard(sent);
+                }
                 self.owed_since = None;
                 // A key confirmed behind a late one is the key the radio holds now.
                 if key_down == Some(true) {

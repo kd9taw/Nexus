@@ -4804,7 +4804,7 @@ export const FR: PartialCatalog = {
   "meters.stats.path.otherLink": "Connexion dédiée : inactive, non utilisée sur ce type de liaison CAT.",
   "meters.stats.path.noMeter": "Connexion dédiée : inactive, la radio n’a signalé aucun S-mètre.",
   "meters.stats.path.linkDown": "Connexion dédiée : inactive, pas de liaison CAT.",
-  "settings.station.debugLog.meterStats": "Tant que c’est activé, une ligne sous le S-mètre de Phone et sous cet interrupteur indique à quelle fréquence le S-mètre est lu.",
+  "settings.station.debugLog.meterStats": "Tant que c’est activé, une ligne sous cet interrupteur indique à quelle fréquence le S-mètre est lu.",
   "meters.tx.aria": "Mesures d'émission",
   "meters.tx.comp.title": "Compression de parole",
   "meters.tx.comp.level.aria": "Niveau du processeur de parole",

@@ -3249,7 +3249,7 @@ export const IT: PartialCatalog = {
   "meters.stats.path.otherLink": "Connessione propria: non attiva, non usata su questo tipo di collegamento CAT.",
   "meters.stats.path.noMeter": "Connessione propria: non attiva, la radio non ha segnalato un S-meter.",
   "meters.stats.path.linkDown": "Connessione propria: non attiva, nessun collegamento CAT.",
-  "settings.station.debugLog.meterStats": "Finché è attivo, una riga sotto l’S-meter di Phone e sotto questo interruttore mostra quante volte viene letto l’S-meter.",
+  "settings.station.debugLog.meterStats": "Finché è attivo, una riga sotto questo interruttore mostra quante volte viene letto l’S-meter.",
   "meters.tx.aria": "Strumenti di trasmissione",
   "meters.tx.enlarge.aria": "Mostra più grandi gli strumenti di trasmissione",
   "meters.tx.enlarge.title": "Strumenti di trasmissione",

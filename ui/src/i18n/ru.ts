@@ -3508,7 +3508,7 @@ export const RU: PartialCatalog = {
   "meters.stats.path.otherLink": "Отдельное соединение: выключено, не используется для такого типа связи CAT.",
   "meters.stats.path.noMeter": "Отдельное соединение: выключено, радиостанция не сообщила о S-метре.",
   "meters.stats.path.linkDown": "Отдельное соединение: выключено, нет связи CAT.",
-  "settings.station.debugLog.meterStats": "Пока это включено, строка под S-метром экрана Phone и под этим переключателем показывает, как часто считывается S-метр.",
+  "settings.station.debugLog.meterStats": "Пока это включено, строка под этим переключателем показывает, как часто считывается S-метр.",
   "meters.tx.aria": "Индикаторы передачи",
   "meters.tx.idle": "Индикаторы TX — {{when}}",
   "meters.tx.swr.title": "Согласование антенны — держите ниже 2:1",

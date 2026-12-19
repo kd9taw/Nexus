@@ -10563,7 +10563,7 @@ export const JA: PartialCatalog = {
   "meters.stats.path.otherLink": "専用接続：オフ、この種類のCAT接続では使いません。",
   "meters.stats.path.noMeter": "専用接続：オフ、無線機がSメーターを報告していません。",
   "meters.stats.path.linkDown": "専用接続：オフ、CAT接続がありません。",
-  "settings.station.debugLog.meterStats": "オンの間、PhoneのSメーターの下とこのスイッチの下に、Sメーターを読み取る頻度が1行で表示されます。",
+  "settings.station.debugLog.meterStats": "オンの間、このスイッチの下に、Sメーターを読み取る頻度が1行で表示されます。",
   "meters.tx.aria": "送信メーター",
   "meters.tx.idle": "送信メーター — {{when}}",
   "meters.tx.swr.title": "アンテナ整合 — 2:1以下に保ってください",

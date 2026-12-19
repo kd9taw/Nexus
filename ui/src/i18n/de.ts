@@ -10745,7 +10745,7 @@ export const DE: PartialCatalog = {
   "meters.stats.path.otherLink": "Eigene Verbindung: aus, bei dieser Art von CAT-Verbindung nicht verwendet.",
   "meters.stats.path.noMeter": "Eigene Verbindung: aus, das Funkgerät hat kein S-Meter gemeldet.",
   "meters.stats.path.linkDown": "Eigene Verbindung: aus, keine CAT-Verbindung.",
-  "settings.station.debugLog.meterStats": "Solange es eingeschaltet ist, zeigt eine Zeile unter dem Phone-S-Meter und unter diesem Schalter, wie oft das S-Meter gelesen wird.",
+  "settings.station.debugLog.meterStats": "Solange es eingeschaltet ist, zeigt eine Zeile unter diesem Schalter, wie oft das S-Meter gelesen wird.",
   "meters.tx.aria": "Sendeanzeigen",
   "meters.tx.idle": "TX-Anzeigen — {{when}}",
   "meters.tx.swr.title": "Antennenanpassung — unter 2:1 halten",
