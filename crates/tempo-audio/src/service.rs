@@ -15435,7 +15435,7 @@ impl RadioLoop {
                                         Some(VfoAnswer::Receiver(on)) => {
                                             self.receiver_answered(engine, rig, on, now);
                                         }
-                                        None => {}
+                                        None => self.receiver.no_answer_to_the_poll(),
                                     }
                                 }
                                 Some(false) => {}

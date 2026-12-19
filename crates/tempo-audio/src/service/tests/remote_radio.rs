@@ -475,7 +475,7 @@ fn frequency_crosses_the_actual_worker_once_then_persists_without_native_replay(
 #[test]
 fn a_frequency_picked_for_the_other_receiver_is_refused() {
     use tempo_app::dualrx::ReceiverId;
-    for (answer, changed) in [("Sub\n", true), ("Main\n", false)] {
+    for (answer, changed) in [("Sub\n", true), ("Main\n", false), ("RPRT -11\n", false)] {
         let asked = Arc::new(AtomicUsize::new(0));
         let on_the_wire = Arc::clone(&asked);
         let peer = retuning_peer(14_074_000, "PKTUSB", move |line, _| match line.trim() {
@@ -495,7 +495,21 @@ fn a_frequency_picked_for_the_other_receiver_is_refused() {
         let receipt = s.queue_dial(10.0, "");
         s.step();
         assert_eq!(asked.load(Ordering::Relaxed), 1, "{answer:?}: asked once");
-        if changed {
+        if answer.starts_with("RPRT") {
+            // The radio did not say: refused, and so is the next one, without asking again.
+            let next = s.queue_dial(10.0, "");
+            s.step();
+            for receipt in [receipt, next] {
+                assert_eq!(
+                    receipt.outcome(),
+                    Outcome::Rejected {
+                        reason: Reason::ReadingUnavailable
+                    }
+                );
+            }
+            assert_eq!(asked.load(Ordering::Relaxed), 1);
+            assert!(writes(&peer).is_empty(), "{:?}", writes(&peer));
+        } else if changed {
             assert_eq!(
                 receipt.outcome(),
                 Outcome::Rejected {

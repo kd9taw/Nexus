@@ -17,7 +17,7 @@ import { bandLabelForMhz, bandRangeForLabel } from '../band'
 import { pushToast } from '../toast'
 import { FrequencyReadout } from './FrequencyReadout'
 import { useWheelTune } from '../useWheelTune'
-import { wheelTuneOpen } from '../wheelTuningPolicy'
+import { wheelDialOf, wheelTuneOpen } from '../wheelTuningPolicy'
 import { t } from '../i18n'
 import { catDetailText } from '../features/catDetail'
 
@@ -325,6 +325,7 @@ export function CockpitDial({
   // Do NOT re-derive this from flags. Ask the arbiter; it ships the reason with the answer.
   const tuneBy = useWheelTune(readoutRef, {
     dialMhz: dial,
+    dialOf: wheelDialOf(radio),
     sideband: radio.sideband || 'USB',
     // The one gate every wheel-tune surface shares (`wheelTuneOpen`): CAT up, the arbiter free,
     // and the radio-side key (mic/straight key, #57) and the tune carrier down.

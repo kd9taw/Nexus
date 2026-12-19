@@ -52,10 +52,12 @@ impl RadioLoop {
             request
         };
         let retuning = request.retuning();
-        // The caller chose its dial looking at the other receiver's.
-        if retuning && self.receiver_changed_under_a_retune(engine, rig, now) {
-            request.refuse(Reason::ContextChanged);
-            return;
+        // The caller chose its dial looking at the other receiver's, or nobody knows whose.
+        if retuning {
+            if let Some(reason) = self.receiver_changed_under_a_retune(engine, rig, now) {
+                request.refuse(reason);
+                return;
+            }
         }
         let result = (|| {
             let (hz, mode) = request.expected();

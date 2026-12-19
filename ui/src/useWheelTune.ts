@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { AppSnapshot } from './types'
 import { setFrequency } from './api'
@@ -26,6 +26,9 @@ const MAX_HZ_PER_EVENT = 500_000
 interface WheelTuneOpts {
   /** Current rig dial (MHz) from the snapshot — the seed for a fresh wheel burst. */
   dialMhz: number
+  /** Whose dial that is (`wheelDialOf`). When it changes, the target of the burst in flight is forgotten: it is a
+   * frequency of the other receiver, and the next notch steps from the dial now on screen. */
+  dialOf?: string
   /** Sideband to preserve so an in-band wheel never flips the mode. */
   sideband: string
   /** Only tune when CAT is up AND we're not transmitting (never move the VFO under a live over). */
@@ -98,6 +101,15 @@ export function useWheelTune(
    *  coalescer last flushed. A step OFF the band plan is allowed only from here — see
    *  `clampToBand`, which is the whole of what keeps the runaway guard alive. */
   const committedHzRef = useRef<number | null>(null)
+
+  // Undefined is "not known just now", not a change: the last receiver named stands until another is.
+  const dialOfRef = useRef(opts.dialOf)
+  useLayoutEffect(() => {
+    if (opts.dialOf === undefined || opts.dialOf === dialOfRef.current) return
+    const known = dialOfRef.current !== undefined
+    dialOfRef.current = opts.dialOf
+    if (known) targetHzRef.current = null // the next `seed()` starts again; a flush already timed sends nothing
+  }, [opts.dialOf])
 
   // Hoisted out of the effect so the keyboard applier below shares the ONE flush — a second
   // copy is a second coalescer, which is the whole failure mode this hook exists to avoid.

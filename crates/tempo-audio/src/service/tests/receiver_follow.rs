@@ -28,6 +28,8 @@ struct Stub {
     pick_during_the_read: Option<Arc<Mutex<Engine>>>,
     /// The radio's own PTT, as `t` reads it.
     keyed: bool,
+    /// How long `v` takes to answer. Nothing else is served meanwhile, as in rigctld.
+    v_takes_ms: u64,
     log: Vec<String>,
 }
 
@@ -46,6 +48,7 @@ impl Stub {
                  Targetable features: FREQ MODE\nCan get Split VFO:\tY\nCan get Split Freq:\tY\n"
                 .to_string(),
             ["v"] => {
+                std::thread::sleep(std::time::Duration::from_millis(self.v_takes_ms));
                 let (a, b) = self.names?;
                 self.aimed_at_sub = self.on_sub;
                 format!("{}\n", if self.on_sub { b } else { a })
@@ -104,6 +107,7 @@ impl Scene {
             split_off_selects_main: false,
             pick_during_the_read: None,
             keyed: false,
+            v_takes_ms: 0,
             log: Vec::new(),
         }));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -223,12 +227,34 @@ impl Scene {
         let r = self.engine.lock().unwrap().snapshot().radio;
         (r.receiver, r.receiver_moved_tick)
     }
+    /// How many times the screen was told that the radio did not say which receiver it is on.
+    fn unsaid(&self) -> u32 {
+        let e = self.engine.lock().unwrap();
+        e.snapshot().radio.receiver_unsaid_tick
+    }
+    /// The scene with the radio on the receiver the operator is about to leave.
+    fn before_the_press(to_sub: bool) -> Self {
+        let mut s = Self::two_receivers();
+        if !to_sub {
+            s.press_at_the_radio(true);
+            s.run_ms(5_000);
+            assert_eq!(s.dial(), SUB_HZ, "scene: on Sub");
+        }
+        s.run_past_a_read_of_the_vfo();
+        s
+    }
+    /// What the screens' wheel, a digit key and a program sharing the radio send: a dial.
+    fn tune_to(&self, hz: u64) {
+        let mhz = hz as f64 / 1e6;
+        let band = tempo_app::bandplan::band_for_dial(mhz).unwrap();
+        self.pick(mhz, band, "USB");
+    }
     /// The commands that move something on the radio.
     fn writes(&self) -> Vec<String> {
         self.lines()
             .into_iter()
             .filter(|l| {
-                ["F ", "M ", "S ", "I ", "X ", "V "]
+                ["F ", "M ", "S ", "I ", "X ", "V ", "R ", "O ", "C "]
                     .iter()
                     .any(|w| l.starts_with(w))
             })
@@ -460,30 +486,6 @@ fn a_retune_with_no_change_of_receiver_always_goes() {
 }
 
 #[test]
-fn a_check_the_radio_does_not_answer_lets_the_retune_go_and_is_not_repeated() {
-    let mut s = Scene::two_receivers();
-    s.run_past_a_read_of_the_vfo();
-    s.stub.lock().unwrap().names = None;
-    s.pick(7.200, "40m", "LSB");
-    let asked = std::time::Instant::now();
-    s.run_ms(20);
-    assert!(asked.elapsed().as_millis() < 1_500, "{:?}", asked.elapsed());
-    assert_eq!(s.radio().0, [7_200_000, SUB_HZ], "{:?}", s.lines());
-    assert_eq!(s.lines().iter().filter(|l| *l == "v").count(), 1);
-    s.clear();
-    s.run_ms(600);
-    s.pick(7.210, "40m", "LSB");
-    s.run_ms(20);
-    assert_eq!(s.radio().0[0], 7_210_000);
-    assert!(
-        !s.lines().iter().any(|l| l == "v"),
-        "not asked again: {:?}",
-        s.lines()
-    );
-    assert_eq!(s.shown().1, 0);
-}
-
-#[test]
 fn a_new_receiver_whose_dial_cannot_be_read_still_stops_the_retune() {
     let mut s = Scene::two_receivers();
     s.run_past_a_read_of_the_vfo();
@@ -535,6 +537,7 @@ fn a_receiver_selected_by_a_split_command_of_nexus_drops_no_retune() {
     s.press_at_the_radio(true);
     s.run_past_a_read_of_the_vfo();
     assert_eq!(s.shown().0.as_deref(), Some("sub"));
+    s.run_ms(600);
     s.rig.set_split(false, "VFOA").unwrap();
     s.clear();
     s.pick(14.260, "20m", "USB");
@@ -694,4 +697,361 @@ fn main_and_sub_are_receivers_and_never_vfo_a_or_b() {
         "A",
         "the A/B button is the last one pressed"
     );
+}
+
+// ---- 7. What is still coming for the receiver before ------------------------------------------
+
+/// The screens' wheel steps its own target and sends it every 120 ms or so until it rests, so one
+/// spin goes on asking for the old receiver's frequencies after the receiver changed. Whichever
+/// read finds the change, and whenever in the spin it came, none of them may reach the new one.
+#[test]
+fn a_spin_still_under_way_never_moves_the_receiver_just_selected() {
+    for to_sub in [true, false] {
+        // The notch the press comes before; `None` = the three-second read finds it, at rest.
+        for at in [Some(0u64), Some(1), Some(6), None] {
+            let mut s = Scene::before_the_press(to_sub);
+            let new = usize::from(to_sub);
+            let (start, before) = (s.dial(), s.radio());
+            if at.is_none() {
+                s.press_at_the_radio(to_sub);
+                while s.dial() == start {
+                    s.run_ms(20);
+                }
+            }
+            for i in 0..25 {
+                if at == Some(i) {
+                    s.press_at_the_radio(to_sub);
+                }
+                s.tune_to(start + (i + 1) * 100);
+                s.run_ms(120);
+            }
+            s.run_ms(4_000);
+            let what = format!("to_sub {to_sub}, press at {at:?}");
+            assert_eq!(s.radio().0[new], before.0[new], "{what}: {:?}", s.writes());
+            assert_eq!(s.radio().1[new], before.1[new], "{what}: {:?}", s.writes());
+            assert_eq!(s.dial(), before.0[new], "{what}");
+            assert_eq!(s.shown().1, 1, "{what}: said once for the spin");
+        }
+    }
+}
+
+/// The first retune dropped also ends a split the radio is in, and that command makes the receiver
+/// unknown for a moment (Hamlib's FTDX101 selects Main behind it). The spin is as old as before.
+#[test]
+fn a_spin_that_ends_a_split_never_moves_the_receiver_just_selected() {
+    for selects_main in [false, true] {
+        let mut s = Scene::two_receivers();
+        s.stub.lock().unwrap().split_off_selects_main = selects_main;
+        s.engine.lock().unwrap().request_split(Some(14.260));
+        s.run_ms(1_000);
+        s.run_past_a_read_of_the_vfo();
+        let before = s.radio();
+        s.press_at_the_radio(true);
+        for i in 1..=25 {
+            s.tune_to(MAIN_HZ + i * 100);
+            s.run_ms(120);
+        }
+        s.run_ms(4_000);
+        assert_eq!(
+            s.radio(),
+            before,
+            "selects_main {selects_main}: {:?}",
+            s.writes()
+        );
+    }
+}
+
+/// A program sharing the radio that sends the same frequency again and again.
+#[test]
+fn a_program_repeating_the_old_frequency_never_moves_the_receiver_just_selected() {
+    for to_sub in [true, false] {
+        let mut s = Scene::before_the_press(to_sub);
+        let (start, before) = (s.dial(), s.radio());
+        s.press_at_the_radio(to_sub);
+        for _ in 0..60 {
+            s.tune_to(start + 1_000);
+            s.run_ms(200);
+        }
+        assert_eq!(s.radio(), before, "to_sub {to_sub}: {:?}", s.writes());
+        assert_eq!(
+            s.shown().1,
+            2,
+            "to_sub {to_sub}: said again once the notice has gone from the screen"
+        );
+        s.run_ms(600);
+        s.tune_to(start + 1_000);
+        s.run_ms(20);
+        assert_eq!(
+            s.radio().0[usize::from(to_sub)],
+            start + 1_000,
+            "to_sub {to_sub}: after a rest it is a new retune"
+        );
+    }
+}
+
+/// A loop held up by a slow radio sees the spin's next notch late: that is no rest.
+#[test]
+fn a_loop_held_up_in_the_middle_of_a_spin_is_not_the_spin_resting() {
+    let mut s = Scene::before_the_press(true);
+    let before = s.radio();
+    s.press_at_the_radio(true);
+    for i in 1..=6 {
+        s.tune_to(MAIN_HZ + i * 100);
+        s.run_ms(40);
+        s.now += 900.0;
+    }
+    s.run_ms(2_000);
+    assert_eq!(s.radio(), before, "{:?}", s.writes());
+}
+
+/// The wheel on the new receiver, stepping from the dial now on screen, goes at once, also when
+/// the old spin ended a moment ago.
+#[test]
+fn a_tune_made_on_the_new_receiver_goes_out_at_once() {
+    for to_sub in [true, false] {
+        let new = usize::from(to_sub);
+        let mut s = Scene::before_the_press(to_sub);
+        let start = s.dial();
+        s.press_at_the_radio(to_sub);
+        for i in 1..=3 {
+            s.tune_to(start + i * 100);
+            s.run_ms(120);
+        }
+        let there = s.dial();
+        for i in 1..=5 {
+            s.tune_to(there + i * 100);
+            s.run_ms(20);
+            assert_eq!(
+                s.radio().0[new],
+                there + i * 100,
+                "to_sub {to_sub}, notch {i}: {:?}",
+                s.writes()
+            );
+            s.run_ms(100);
+        }
+        assert_eq!(s.shown().1, 1, "to_sub {to_sub}");
+
+        // …and a band picked once the old spin has rested.
+        let mut s = Scene::before_the_press(to_sub);
+        s.press_at_the_radio(to_sub);
+        s.tune_to(start + 100);
+        s.run_ms(540);
+        s.pick(7.200, "40m", "LSB");
+        s.run_ms(20);
+        assert_eq!(s.radio().0[new], 7_200_000, "to_sub {to_sub}");
+        assert_eq!(s.shown().1, 1, "to_sub {to_sub}");
+    }
+}
+
+// ---- 8. A pick dropped takes all of itself back -----------------------------------------------
+
+type Fm = (String, String, i64, f32);
+fn fm_settings(e: &Engine) -> Fm {
+    let s = e.settings();
+    (
+        s.phone_mode.clone(),
+        s.rptr_shift.clone(),
+        s.rptr_offset_override_hz,
+        s.ctcss_tone_hz,
+    )
+}
+
+/// A repeater, an APRS or an SSTV channel sets more than a dial: FM is held there, and a repeater's
+/// shift, offset and tone are in the settings. None of it may reach the other receiver, whatever
+/// that one is on, nor may a key that follows at once carry it there.
+#[test]
+fn a_dropped_fm_channel_leaves_nothing_behind_not_even_for_the_next_key() {
+    type Pick = fn(&mut Engine);
+    let picks: [(&str, Pick); 3] = [
+        ("repeater", |e| {
+            e.repeater_tune(146.940, "minus", 600_000, 100.0).unwrap()
+        }),
+        ("APRS", |e| e.aprs_tune(144.390).unwrap()),
+        ("SSTV", |e| e.sstv_tune(144.500, "2m", "FM")),
+    ];
+    for (what, pick) in picks {
+        for (hz, mode) in [(SUB_HZ, "FM"), (50_125_000, "USB"), (144_200_000, "USB")] {
+            for waits in [0, 2_000] {
+                let mut s = Scene::two_receivers();
+                {
+                    let mut stub = s.stub.lock().unwrap();
+                    stub.hz[1] = hz;
+                    stub.mode[1] = mode.into();
+                }
+                s.run_past_a_read_of_the_vfo();
+                let before = (s.radio(), fm_settings(&s.engine.lock().unwrap()));
+                s.press_at_the_radio(true);
+                pick(&mut s.engine.lock().unwrap());
+                s.run_ms(20);
+                let what = format!("{what}, Sub on {hz}, key after {waits} ms");
+                assert_eq!(s.shown().1, 1, "{what}");
+                s.run_ms(waits);
+                assert!(s.writes().is_empty(), "{what}: {:?}", s.writes());
+                assert_eq!(fm_settings(&s.engine.lock().unwrap()), before.1, "{what}");
+                s.clear();
+                {
+                    let mut e = s.engine.lock().unwrap();
+                    e.set_tx_enabled(true);
+                    e.set_ptt(true);
+                    assert!(e.tx_allowed(), "{what}: judged where the radio is");
+                }
+                s.run_ms(400);
+                assert!(
+                    s.lines().iter().any(|l| l.starts_with("T 1")),
+                    "{what}: keyed: {:?}",
+                    s.lines()
+                );
+                let w = s.writes();
+                assert!(
+                    !w.iter().any(|l| {
+                        l.starts_with("M FM") || ["R ", "O ", "C "].iter().any(|c| l.starts_with(c))
+                    }),
+                    "{what}: {w:?}"
+                );
+                assert_eq!(s.radio().0, before.0 .0, "{what}: {w:?}");
+            }
+        }
+    }
+}
+
+/// The machine the operator was on before comes back, not a blank.
+#[test]
+fn a_dropped_repeater_puts_the_one_before_it_back() {
+    let mut s = Scene::two_receivers();
+    s.engine
+        .lock()
+        .unwrap()
+        .repeater_tune(145.310, "plus", 500_000, 88.5)
+        .unwrap();
+    s.run_ms(1_000);
+    s.run_past_a_read_of_the_vfo();
+    let was = fm_settings(&s.engine.lock().unwrap());
+    let held = s.engine.lock().unwrap().fm_repeater_config();
+    s.press_at_the_radio(true);
+    {
+        let mut e = s.engine.lock().unwrap();
+        // Two picks before the loop looks: both go.
+        e.repeater_tune(146.940, "minus", 600_000, 100.0).unwrap();
+        e.repeater_tune(146.760, "minus", 700_000, 123.0).unwrap();
+    }
+    s.run_ms(1_000);
+    assert_eq!(s.shown().1, 1);
+    let e = s.engine.lock().unwrap();
+    assert_eq!(fm_settings(&e), was);
+    assert_eq!(e.fm_repeater_config(), held);
+    drop(e);
+    assert!(s.writes().is_empty(), "{:?}", s.writes());
+}
+
+// ---- 9. A radio that does not say ----------------------------------------------------------------
+
+/// The answer comes after the wait for it has ended: rigctld has asked the radio all the same, and
+/// its aim is on the new receiver from then on. At 600 ms the three-second read still gets it; at
+/// 900 ms that one gives up too, and only the dial says that the receiver is another.
+#[test]
+fn an_answer_that_comes_too_late_never_lands_the_retune_on_the_new_receiver() {
+    for (to_sub, takes) in [(true, 600), (false, 600), (true, 900), (false, 900)] {
+        let what = format!("to_sub {to_sub}, {takes} ms");
+        let new = usize::from(to_sub);
+        let mut s = Scene::before_the_press(to_sub);
+        let before = s.radio();
+        s.press_at_the_radio(to_sub);
+        s.stub.lock().unwrap().v_takes_ms = takes;
+        s.pick(14.260, "20m", "USB");
+        let asked = std::time::Instant::now();
+        s.run_ms(20);
+        assert!(asked.elapsed().as_millis() < 1_500, "{:?}", asked.elapsed());
+        assert_eq!(s.radio(), before, "{what}");
+        assert_eq!((s.unsaid(), s.shown().1), (1, 0), "{what}: said");
+        // Asked again straight away: not sent either, for nobody knows yet.
+        s.pick(14.265, "20m", "USB");
+        s.run_ms(20);
+        assert_eq!(s.radio(), before, "{what}");
+        s.run_ms(3_000);
+        assert_eq!(s.radio(), before, "{what}: {:?}", s.writes());
+        assert_eq!(s.dial(), before.0[new], "{what}: the dial is the new one's");
+        s.pick(14.260, "20m", "USB");
+        s.run_ms(20);
+        assert_eq!(s.radio().0[new], 14_260_000, "{what}: then it goes");
+        assert_eq!(s.shown().1, 0, "{what}");
+    }
+}
+
+/// The same with the wheel still turning when the answer is given up on.
+#[test]
+fn a_spin_under_way_while_the_radio_does_not_say_never_moves_the_new_receiver() {
+    for (to_sub, takes) in [(true, 600), (false, 600), (true, 900), (false, 900)] {
+        let what = format!("to_sub {to_sub}, {takes} ms");
+        let mut s = Scene::before_the_press(to_sub);
+        let (start, before) = (s.dial(), s.radio());
+        s.press_at_the_radio(to_sub);
+        s.stub.lock().unwrap().v_takes_ms = takes;
+        for i in 1..=25 {
+            s.tune_to(start + i * 100);
+            s.run_ms(120);
+        }
+        s.run_ms(2_000);
+        assert_eq!(s.radio(), before, "{what}: {:?}", s.writes());
+        assert_eq!(s.dial(), before.0[usize::from(to_sub)], "{what}");
+        assert!(s.unsaid() >= 1, "{what}: said");
+    }
+}
+
+#[test]
+fn a_radio_that_stops_answering_which_receiver_can_still_be_tuned() {
+    let mut s = Scene::two_receivers();
+    s.run_past_a_read_of_the_vfo();
+    s.stub.lock().unwrap().names = None;
+    s.pick(7.200, "40m", "LSB");
+    s.run_ms(20);
+    assert_eq!(s.radio().0, [MAIN_HZ, SUB_HZ], "{:?}", s.lines());
+    assert_eq!((s.dial(), s.unsaid()), (MAIN_HZ, 1), "dropped, and said");
+    // The three-second read gets no answer either, and from then on nothing waits for one.
+    s.run_ms(3_000);
+    s.clear();
+    for khz in [7_200u64, 7_210, 14_100] {
+        s.tune_to(khz * 1_000);
+        s.run_ms(20);
+        assert_eq!(s.radio().0[0], khz * 1_000, "{:?}", s.lines());
+        assert_eq!(s.lines().iter().filter(|l| *l == "v").count(), 0);
+        s.run_ms(600);
+        s.clear();
+    }
+    assert_eq!((s.unsaid(), s.shown().1), (1, 0), "nothing more is dropped");
+}
+
+/// …and if that read never comes round, five seconds are the limit.
+#[test]
+fn a_radio_that_did_not_say_is_tunable_again_after_five_seconds_whatever_the_poll_does() {
+    let mut s = Scene::two_receivers();
+    s.run_past_a_read_of_the_vfo();
+    s.stub.lock().unwrap().names = None;
+    s.pick(7.200, "40m", "LSB");
+    s.run_ms(20);
+    for _ in 0..51 {
+        s.state.last_rig_poll = s.now + 1_000.0;
+        s.run_ms(100);
+    }
+    s.pick(7.200, "40m", "LSB");
+    s.state.last_rig_poll = s.now + 1_000.0;
+    s.run_ms(20);
+    assert_eq!(s.radio().0[0], 7_200_000, "{:?}", s.lines());
+}
+
+// ---- 10. What is no retune -------------------------------------------------------------------------
+
+/// TX On has the mode set ahead of the first key. It is no retune: it goes as ever, and nothing is
+/// said to have been dropped.
+#[test]
+fn tx_on_just_after_the_press_is_not_called_a_change_that_was_not_sent() {
+    let mut s = Scene::two_receivers();
+    s.engine.lock().unwrap().set_tx_enabled(false);
+    s.run_ms(100);
+    s.run_past_a_read_of_the_vfo();
+    s.press_at_the_radio(true);
+    s.engine.lock().unwrap().set_tx_enabled(true);
+    s.run_ms(20);
+    assert_eq!(s.writes(), ["M USB -1"], "as ever");
+    s.run_ms(4_000);
+    assert_eq!((s.shown(), s.unsaid()), ((Some("sub".into()), 0), 0));
 }

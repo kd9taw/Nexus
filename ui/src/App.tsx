@@ -1107,11 +1107,23 @@ function App() {
   useEffect(() => {
     if (!snap) return
     const tick = snap.radio.receiverMovedTick ?? 0
-    if (receiverMovedRef.current != null && tick > receiverMovedRef.current && snap.radio.receiver) {
+    if (receiverMovedRef.current != null && tick > receiverMovedRef.current) {
+      // Not known for a moment (the radio was just taken out of split): said when the radio names it again.
+      if (!snap.radio.receiver) return
       pushToast(t('shell.receiver.moved', { receiver: RECEIVER_NAME[snap.radio.receiver] }), 'error', 8000)
     }
     receiverMovedRef.current = tick
   }, [snap?.radio.receiverMovedTick, snap?.radio.receiver])
+  // …and one not sent because the radio did not say which receiver it is on.
+  const receiverUnsaidRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!snap) return
+    const tick = snap.radio.receiverUnsaidTick ?? 0
+    if (receiverUnsaidRef.current != null && tick > receiverUnsaidRef.current) {
+      pushToast(t('shell.receiver.unsaid'), 'error', 8000)
+    }
+    receiverUnsaidRef.current = tick
+  }, [snap?.radio.receiverUnsaidTick])
 
   // A contact another program logged into Nexus through the contact port (WSJT-X, N1MM, the
   // S.A.T. box, FreeDV: `tempo_app::log_intake`): "Logged K1ABC from WSJT-X", once per contact.

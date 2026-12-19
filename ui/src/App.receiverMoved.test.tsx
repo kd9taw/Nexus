@@ -153,4 +153,26 @@ describe('a retune dropped because the receiver changed at the radio', () => {
     act(() => state.push?.(on('sub', 3)))
     expect(toasts).toHaveLength(0)
   })
+
+  it('is said when the receiver is named again, if it was not known for a moment', async () => {
+    state.snap = on('main')
+    await openApp()
+    act(() => state.push?.(on(undefined, 1)))
+    expect(toasts).toHaveLength(0)
+    act(() => state.push?.(on('sub', 1)))
+    act(() => state.push?.(on('sub', 1)))
+    expect(said('Sub')).toHaveLength(1)
+  })
+})
+
+describe('a retune dropped because the radio did not say which receiver it is on', () => {
+  it('is said once, and not again by a window opened later', async () => {
+    const unsaid = (n: number) => ({ ...base, radio: { ...base.radio, receiver: 'main', receiverUnsaidTick: n } })
+    state.snap = unsaid(1)
+    await openApp()
+    expect(toasts).toHaveLength(0)
+    act(() => state.push?.(unsaid(2)))
+    act(() => state.push?.(unsaid(2)))
+    expect(toasts.map((x) => x.message)).toEqual([t('shell.receiver.unsaid')])
+  })
 })

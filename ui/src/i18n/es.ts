@@ -10228,6 +10228,7 @@ export const ES: PartialCatalog = {
   "shell.qsy.done": "QSY {{dial}} MHz — escuchando",
   "shell.qsy.failed": "No se pudo QSY a {{band}}",
   "shell.receiver.moved": "La radio está ahora en su receptor {{receiver}}, así que tu cambio no se envió. Repítelo para cambiar {{receiver}}.",
+  "shell.receiver.unsaid": "La radio no ha indicado cuál de sus receptores está seleccionado, así que tu cambio no se envió. Repítelo.",
   "shell.qsy.noChannel": "No hay canal para {{band}} en el plan de bandas",
   "shell.radio.switch.failed": "No se pudo cambiar de equipo",
   "shell.stationProfile.failed": "No se pudo cambiar el perfil de estación",

@@ -688,6 +688,7 @@ export const ZH_HANT: PartialCatalog = {
   "shell.roam.toggle.failed": "無法切換漫遊",
   "shell.qsy.failed": "無法 QSY 到 {{band}}",
   "shell.receiver.moved": "電台現在使用 {{receiver}} 接收機，因此您的變更未送出。若要變更 {{receiver}}，請再操作一次。",
+  "shell.receiver.unsaid": "電台沒有回答目前選擇的是哪個接收機，因此您的變更未送出。請再操作一次。",
   "shell.qsy.noChannel": "波段規劃中沒有 {{band}} 的頻道",
   "shell.qsy.done": "QSY {{dial}} MHz — 守聽中",
   "shell.recall.sectionOff": "在設定中啟用 {{section}} 部分，才能呼叫此記憶",

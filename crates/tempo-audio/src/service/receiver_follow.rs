@@ -16,11 +16,25 @@
 //!    ([`RadioLoop::adopt_receiver`]).
 //! 2. A RETUNE IS CHECKED BEFORE IT GOES ([`RadioLoop::check_receiver_before_retune`]). When the
 //!    receiver changed since the last answer, the retune was meant for the other one: it is
-//!    dropped, the new dial is shown and the operator is told. A spin of the wheel is one retune
-//!    after another, so it is checked as it starts and then once a second ([`SPIN_ASK_MS`]).
-//!    No answer in [`ANSWER_WITHIN_MS`] lets the retune go, aimed as it always was, and nothing is
-//!    asked again until the three-second read has been answered: a radio that has stopped
-//!    answering one question must still tune.
+//!    dropped with everything it set ([`Engine::drop_retune_for_receiver`]), the new dial is shown
+//!    and the operator is told. A spin of the wheel is one retune after another, so it is checked
+//!    as it starts and then once a second ([`SPIN_ASK_MS`]).
+//!
+//! The retunes a change finds under way do not stop with the first one dropped. The wheel and the
+//! digit keys send absolute frequencies from a target of their own, and a program may repeat its
+//! one, so for a while more keep coming for the receiver before ([`Strays`]). They are dropped too,
+//! until none has come for [`SPIN_GAP_MS`]. A small step from the dial now on screen is a tune of
+//! the new receiver and goes at once.
+//!
+//! ⛔ NO ANSWER IS NOT "NO CHANGE". rigctld goes on asking the radio after [`ANSWER_WITHIN_MS`] has
+//! passed, and the late answer moves Hamlib's aim, so a retune sent then can land on the new
+//! receiver unseen. It is dropped, and the operator is told that the radio did not say. It is not
+//! held back to go later: that would mean asking again and again ahead of a key, and a pick that
+//! moves the radio seconds after it was made. The three-second read, which waits longer, settles
+//! which receiver it is. When that gets no answer either, or has not come round in
+//! [`UNSAID_MS`], retunes go unchecked until the radio names a receiver again: a radio that has
+//! stopped answering one question must still tune. They go where the dial on screen is read from;
+//! if that moved in the meantime, the spin under way is seen out first, as after a change.
 //!
 //! ⛔ RECEIVE TIME ONLY, AND NOWHERE NEAR A KEY ([`RadioLoop::receiver_check_may_go`]). Nothing is
 //! asked while anything is keyed, due to key, or being stopped, nor with FT transmit armed (its
@@ -30,14 +44,83 @@
 use super::*;
 use crate::rig::VfoAnswer;
 use tempo_app::dualrx::ReceiverId;
+use tempo_app::engine::RetuneDropped;
+use tempo_app::remote_control::Reason;
 
 /// Retunes closer together than this are one spin of the wheel (the screens send one about every
 /// 120 ms).
 const SPIN_GAP_MS: f64 = 500.0;
 /// How old an answer a spin under way goes on.
 const SPIN_ASK_MS: f64 = 1_000.0;
-/// How long a retune waits for the answer. One exchange at 4,800 baud takes under 100 ms.
+/// How long a retune waits for the answer. One exchange at 4,800 baud takes under 100 ms. A radio
+/// that once took longer is given what the three-second read gives it ([`ReceiverFollow::slow`]):
+/// one that always needs a little more would otherwise lose every retune.
 const ANSWER_WITHIN_MS: u64 = 500;
+/// How long retunes are dropped because the radio has not said which receiver it is on.
+const UNSAID_MS: f64 = 5_000.0;
+/// No retune this soon after a change was made for the new receiver: no screen has shown it yet.
+const SEEN_MS: f64 = 100.0;
+/// The largest step of the wheel or a digit key that is taken for a tune from the dial on screen
+/// (the screens' own limit for one turn).
+const STEP_HZ: u64 = 500_000;
+/// How long the notice of a dropped retune stays on screen. While more are dropped it is given
+/// again after this, so one is always up.
+const NOTICE_MS: f64 = 8_000.0;
+/// The most one tick counts for. A tick the radio held up longer is no rest: what came meanwhile
+/// has not been looked at.
+const TICK_MS: f64 = 100.0;
+
+/// Retunes that may still be coming for the receiver before the last change, or for nobody knows
+/// which.
+#[derive(Debug)]
+struct Strays {
+    /// The radio was asked and did not say: every retune is dropped until it does.
+    unsaid: bool,
+    /// What the notice says.
+    why: RetuneDropped,
+    /// The new receiver's dial has been read, so a step can be told from it.
+    dial_read: bool,
+    /// The last dial asked for the receiver before.
+    hz: u64,
+    /// Ticks counted, in ms: since this began, and since the last retune dropped.
+    age: f64,
+    rest: f64,
+    /// When the operator was last told.
+    told: Option<f64>,
+    /// When the last tick was counted; the first is the one after the change was found.
+    at: Option<f64>,
+}
+
+impl Strays {
+    fn new(why: RetuneDropped, dial_read: bool, hz: u64, told: Option<f64>) -> Self {
+        Self {
+            unsaid: why == RetuneDropped::ReceiverUnsaid,
+            why,
+            dial_read,
+            hz,
+            age: 0.0,
+            rest: 0.0,
+            told,
+            at: None,
+        }
+    }
+
+    fn tick(&mut self, now: f64) {
+        let ms = (now - self.at.replace(now).unwrap_or(now)).clamp(0.0, TICK_MS);
+        self.age += ms;
+        self.rest += ms;
+    }
+
+    /// Is `dial` a step from `shown`, the new receiver's dial, and not the next one from the old?
+    fn is_a_step_from(&self, shown: u64, dial: u64) -> bool {
+        let step = dial.abs_diff(shown);
+        self.dial_read
+            && self.age >= SEEN_MS
+            && step != 0
+            && step <= STEP_HZ
+            && step < dial.abs_diff(self.hz)
+    }
+}
 
 /// What the radio has said about its receivers on this connection.
 #[derive(Debug, Default)]
@@ -53,12 +136,16 @@ pub(super) struct ReceiverFollow {
     retune_at: f64,
     /// [`Rig::split_writes`] when [`Self::last`] was said.
     split_writes: u64,
+    strays: Option<Strays>,
+    /// An answer did not come in [`ANSWER_WITHIN_MS`] on this connection.
+    slow: bool,
 }
 
 impl ReceiverFollow {
     /// Nexus selected a VFO itself: the next answer is its own doing and no surprise. `true` when
     /// that answer is worth having soon.
     pub(super) fn selected_by_nexus(&mut self) -> bool {
+        self.strays = None;
         self.last = None;
         self.names
     }
@@ -71,6 +158,40 @@ impl ReceiverFollow {
             split_writes: self.split_writes,
             ..Self::default()
         };
+    }
+
+    /// The three-second read of `v` named nothing either: see the module header.
+    pub(super) fn no_answer_to_the_poll(&mut self) {
+        if self.strays.as_ref().is_some_and(|s| s.unsaid) {
+            self.stop_asking();
+        }
+    }
+
+    /// It does not say which receiver it is on: retunes go unchecked from here. With a new dial
+    /// read since it was asked, what is still coming for the old one is dropped first.
+    fn stop_asking(&mut self) {
+        let strays = self.strays.take();
+        self.forget();
+        self.strays = strays.filter(|s| s.dial_read).map(|s| Strays {
+            unsaid: false,
+            rest: 0.0,
+            ..s
+        });
+    }
+
+    /// Count this tick, and end what is over.
+    fn tick(&mut self, now: f64) {
+        let Some(strays) = &mut self.strays else {
+            return;
+        };
+        strays.tick(now);
+        if strays.unsaid {
+            if strays.age >= UNSAID_MS {
+                self.stop_asking();
+            }
+        } else if strays.rest >= SPIN_GAP_MS {
+            self.strays = None;
+        }
     }
 
     /// Must the retune waiting now be checked? Once a spin is under way, only every
@@ -88,9 +209,12 @@ impl RadioLoop {
     fn note_split_writes(&mut self, rig: &Rig) {
         if self.receiver.split_writes != rig.split_writes() {
             self.receiver.split_writes = rig.split_writes();
+            // A dropped retune's own return to simplex is one: the rest of its spin still comes.
+            let strays = self.receiver.strays.take();
             if self.receiver.selected_by_nexus() {
                 self.read_turns.owe(HeavyRead::Vfo);
             }
+            self.receiver.strays = strays;
         }
     }
 
@@ -102,11 +226,65 @@ impl RadioLoop {
         now: f64,
     ) {
         self.note_split_writes(rig);
+        self.receiver.tick(now);
         self.show_receiver(engine);
-        if !self.receiver.names || !self.retune_waiting(&engine_lock(engine)) {
+        if !self.receiver.names && self.receiver.strays.is_none() {
             return;
         }
+        {
+            let mut eng = engine_lock(engine);
+            if !self.retune_waiting(&eng)
+                || (self.receiver_check_may_go(&eng, rig, now) && self.drop_a_stray(&mut eng, now))
+            {
+                return;
+            }
+        }
         self.receiver_changed_under_a_retune(engine, rig, now);
+    }
+
+    /// Drop the retune waiting now if it is one of the [`Strays`]. Asks the radio nothing.
+    fn drop_a_stray(&mut self, eng: &mut Engine, now: f64) -> bool {
+        let dial = eng.settings().dial_hz();
+        let mode_waiting = eng.rig_mode_effective() != self.last_mode;
+        let Some(strays) = &mut self.receiver.strays else {
+            return false;
+        };
+        if !strays.unsaid && !mode_waiting && strays.is_a_step_from(self.last_dial, dial) {
+            return false;
+        }
+        if dial != self.last_dial {
+            strays.hz = dial;
+        }
+        strays.rest = 0.0;
+        let tell = strays.told.is_none_or(|at| (now - at).abs() >= NOTICE_MS);
+        if tell {
+            strays.told = Some(now);
+        }
+        let why = strays.why;
+        self.receiver.retune_at = now;
+        self.drop_retune(eng, self.last_dial, why, tell);
+        true
+    }
+
+    /// Drop the retune waiting now; the radio has `hz`.
+    fn drop_retune(&mut self, eng: &mut Engine, hz: u64, why: RetuneDropped, tell: bool) {
+        if tell {
+            tempo_core::applog::info(
+                "cat",
+                match why {
+                    RetuneDropped::ReceiverMoved => {
+                        "the radio's selected receiver changed, so a retune meant for the other \
+                         one was not sent"
+                    }
+                    RetuneDropped::ReceiverUnsaid => {
+                        "the radio did not say which receiver is selected, so a retune was not sent"
+                    }
+                },
+            );
+        }
+        let mode_waiting = eng.rig_mode_effective() != self.last_mode;
+        eng.drop_retune_for_receiver(hz, mode_waiting, tell.then_some(why));
+        self.take_mode_as_in_place(eng.rig_mode_effective());
     }
 
     fn show_receiver(&mut self, engine: &Arc<Mutex<Engine>>) {
@@ -116,32 +294,68 @@ impl RadioLoop {
         }
     }
 
-    /// Ask which receiver is selected, ahead of a retune about to go. `true` = it changed: the
-    /// retune has been dropped, and nothing of it may be sent.
+    /// Ask which receiver is selected, ahead of a retune about to go. `Some` = it changed, or the
+    /// radio did not say: the retune has been dropped, and nothing of it may be sent.
     pub(super) fn receiver_changed_under_a_retune(
         &mut self,
         engine: &Arc<Mutex<Engine>>,
         rig: &mut Rig,
         now: f64,
-    ) -> bool {
-        if !self.receiver.names
-            || !self.receiver_check_may_go(&engine_lock(engine), rig, now)
-            || !self.receiver.check_due(now)
-        {
-            return false;
+    ) -> Option<Reason> {
+        if !self.receiver.names || !self.receiver_check_may_go(&engine_lock(engine), rig, now) {
+            return None;
         }
-        let Some(VfoAnswer::Receiver(on)) = rig.read_vfo_within(Some(ANSWER_WITHIN_MS)) else {
-            self.receiver.forget();
-            return false;
+        if self.receiver.strays.as_ref().is_some_and(|s| s.unsaid) {
+            return Some(Reason::ReadingUnavailable);
+        }
+        if !self.receiver.check_due(now) {
+            return None;
+        }
+        let wait = (!self.receiver.slow).then_some(ANSWER_WITHIN_MS);
+        let on = match rig.read_vfo_within(wait) {
+            Some(VfoAnswer::Receiver(on)) => on,
+            Some(VfoAnswer::Vfo(_)) => {
+                self.receiver.forget();
+                return None;
+            }
+            None => {
+                self.receiver_unsaid(engine, now);
+                return Some(Reason::ReadingUnavailable);
+            }
         };
         self.receiver.asked_at = now;
         let before = self.receiver.last.replace(on);
-        let changed = before.is_some_and(|b| b != on);
-        self.show_receiver(engine);
-        if changed {
-            self.adopt_receiver(engine, rig, now, true);
+        if before.is_none_or(|b| b == on) {
+            self.show_receiver(engine);
+            return None;
         }
-        changed
+        self.adopt_receiver(engine, rig, now, true);
+        Some(Reason::ContextChanged)
+    }
+
+    /// The check got no answer: see the module header. The three-second read is made at the next
+    /// poll, and the next dial read may already be the other receiver's, so it is no knob QSY.
+    fn receiver_unsaid(&mut self, engine: &Arc<Mutex<Engine>>, now: f64) {
+        self.receiver.slow = true;
+        self.read_turns.owe_now(HeavyRead::Vfo);
+        self.vfo_select_unread = Some(false);
+        let mut eng = engine_lock(engine);
+        let waiting = self.retune_waiting(&eng);
+        let hz = eng.settings().dial_hz();
+        self.receiver.strays = Some(Strays::new(
+            RetuneDropped::ReceiverUnsaid,
+            false,
+            hz,
+            waiting.then_some(now),
+        ));
+        if waiting {
+            self.drop_retune(
+                &mut eng,
+                self.last_dial,
+                RetuneDropped::ReceiverUnsaid,
+                true,
+            );
+        }
     }
 
     /// The three-second read of `v` named a receiver: rule 1 of the module header.
@@ -165,10 +379,15 @@ impl RadioLoop {
             return;
         }
         let before = self.receiver.last.replace(on);
-        self.show_receiver(engine);
         if before != Some(on) {
             self.adopt_receiver(engine, rig, now, before.is_some());
+            return;
         }
+        // The same one as before, after all.
+        if self.receiver.strays.as_ref().is_some_and(|s| s.unsaid) {
+            self.receiver.strays = None;
+        }
+        self.show_receiver(engine);
     }
 
     /// Read the dial of the receiver just selected and take it, with the mode Nexus would set
@@ -177,7 +396,8 @@ impl RadioLoop {
     /// for this one, and goes.
     ///
     /// A dial that cannot be read leaves the last one standing, and the next reading is taken as
-    /// the select's.
+    /// the select's. The receiver and its dial reach the screen together: the wheel starts again
+    /// from the dial it sees when the receiver changes.
     fn adopt_receiver(
         &mut self,
         engine: &Arc<Mutex<Engine>>,
@@ -191,8 +411,25 @@ impl RadioLoop {
             .ok()
             .filter(|&hz| !self.fake_it_transient(hz) && !self.read_outside_coverage(hz, engine));
         let mut eng = engine_lock(engine);
+        self.receiver.shown = self.receiver.last;
+        eng.observe_rig_receiver(self.receiver.last);
         // Asked here, behind the read: a pick can come in while it is under way.
         let dropped = self.retune_waiting(&eng);
+        let before = self.receiver.strays.take();
+        self.receiver.strays = if changed {
+            let for_the_other = before.map_or(eng.settings().dial_hz(), |s| s.hz);
+            let told = dropped.then_some(now);
+            Some(Strays::new(
+                RetuneDropped::ReceiverMoved,
+                read.is_some(),
+                for_the_other,
+                told,
+            ))
+        } else {
+            // Nexus's own split command made the receiver unknown for a moment: a spin for the one
+            // before the operator's press may still be under way.
+            before.filter(|s| !s.unsaid)
+        };
         if dropped && !changed {
             return;
         }
@@ -203,17 +440,12 @@ impl RadioLoop {
         }
         let mode_waiting = eng.rig_mode_effective() != self.last_mode;
         if dropped {
-            tempo_core::applog::info(
-                "cat",
-                "the radio's selected receiver changed, so a retune meant for the other one was \
-                 not sent",
-            );
-            eng.drop_retune_for_receiver(hz, mode_waiting);
+            self.drop_retune(&mut eng, hz, RetuneDropped::ReceiverMoved, true);
         } else if hz != self.last_dial {
             eng.observe_rig_freq_after_vfo_select(hz, false);
         }
         self.last_dial = hz;
-        if dropped || !mode_waiting {
+        if !dropped && !mode_waiting {
             self.take_mode_as_in_place(eng.rig_mode_effective());
         }
     }
@@ -223,6 +455,9 @@ impl RadioLoop {
     pub(super) fn observe_dial_after_select(&mut self, eng: &mut Engine, hz: u64, tx_on_a: bool) {
         let nothing_owed = eng.rig_mode_effective() == self.last_mode;
         eng.observe_rig_freq_after_vfo_select(hz, tx_on_a);
+        if let Some(strays) = &mut self.receiver.strays {
+            strays.dial_read = true;
+        }
         if self.receiver.names && nothing_owed {
             self.take_mode_as_in_place(eng.rig_mode_effective());
         }
@@ -237,10 +472,11 @@ impl RadioLoop {
         }
     }
 
-    /// Will the retune block send a dial or a mode this tick, as far as the engine's side goes?
+    /// Will the retune block send a dial or a mode somebody asked for this tick, as far as the
+    /// engine's side goes? (TX On has the mode set again too: that is no retune, and goes as ever.)
     fn retune_waiting(&self, eng: &Engine) -> bool {
         let (dial, md) = (eng.settings().dial_hz(), eng.rig_mode_effective());
-        eng.peek_immediate_retune()
+        eng.retune_asked()
             || (dial != 0 && dial != self.last_dial && self.dial_giveup != Some(dial))
             || (md != self.last_mode && self.mode_giveup.as_deref() != Some(md.as_str()))
     }

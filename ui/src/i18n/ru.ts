@@ -793,6 +793,7 @@ export const RU: PartialCatalog = {
   "shell.roam.toggle.failed": "Не удалось переключить Roam",
   "shell.qsy.failed": "Не удалось перейти (QSY) на {{band}}",
   "shell.receiver.moved": "Радиостанция теперь на приёмнике {{receiver}}, поэтому изменение не отправлено. Повторите его, чтобы изменить {{receiver}}.",
+  "shell.receiver.unsaid": "Радиостанция не сообщила, какой из её приёмников выбран, поэтому изменение не отправлено. Повторите его.",
   "shell.qsy.noChannel": "В частотном плане нет канала для {{band}}",
   "shell.qsy.done": "QSY {{dial}} MHz — приём",
   "shell.recall.sectionOff": "Включите раздел {{section}} в настройках, чтобы вызвать этот канал памяти",

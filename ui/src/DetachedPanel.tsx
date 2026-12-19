@@ -97,7 +97,7 @@ import { askMainWindowToOpen, ridesPhone, tuneForRecall } from './features/memor
 import { useTciSpots } from './features/tciSpots'
 import { failureToShow, useLatestLogAnswer, useLogStatus } from './features/logSource'
 import { bandLabelForMhz } from './band'
-import { wheelTuneOpen } from './wheelTuningPolicy'
+import { wheelDialOf, wheelTuneOpen } from './wheelTuningPolicy'
 import { sameCall } from './callsign'
 import { MemoriesView } from './components/MemoriesView'
 import { NeededPanel } from './components/NeededPanel'
@@ -741,6 +741,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           // Tuning from the map (#39). The map is a frequency scale, so it can act as one.
           sideband={snap.radio.sideband || 'USB'}
           tuneEnabled={wheelTuneOpen(snap.radio)}
+          dialOf={wheelDialOf(snap.radio)}
           onSnap={setSnap}
           onWorkSpot={(s) =>
             onWorkSpot({ call: s.call, band: s.band, mode: s.mode, freqMhz: s.freqMhz })

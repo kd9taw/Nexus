@@ -2262,6 +2262,8 @@ export interface RadioStatus {
   receiver?: 'main' | 'sub' | null
   /** Goes up each time a retune was not sent because the receiver had been changed at the radio. Absent = never. */
   receiverMovedTick?: number
+  /** Goes up each time a retune was not sent because the radio did not say which receiver is selected. Absent = never. */
+  receiverUnsaidTick?: number
   rxLevel: number
   /** Whether transmit is enabled (Monitor on). Off = muted/listening only. */
   txEnabled: boolean

@@ -2214,6 +2214,10 @@ pub struct RadioStatus {
     /// while none has been, so every snapshot without it is byte-identical.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub receiver_moved_tick: u32,
+    /// The same for a retune not sent because the radio did not say in time which receiver is
+    /// selected. ABSENT while none has been.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub receiver_unsaid_tick: u32,
     /// RX input audio level (0.0–1.0), a decaying peak meter for the UI.
     #[serde(default)]
     pub rx_level: f32,

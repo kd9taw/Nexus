@@ -769,6 +769,7 @@ export const IT: PartialCatalog = {
   "shell.roam.toggle.failed": "Impossibile attivare o disattivare Roam",
   "shell.qsy.failed": "Impossibile fare QSY su {{band}}",
   "shell.receiver.moved": "La radio ora è sul ricevitore {{receiver}}, quindi la modifica non è stata inviata. Ripetila per cambiare {{receiver}}.",
+  "shell.receiver.unsaid": "La radio non ha indicato quale dei suoi ricevitori è selezionato, quindi la modifica non è stata inviata. Ripetila.",
   "shell.qsy.noChannel": "Nessun canale per {{band}} nel band plan",
   "shell.qsy.done": "QSY {{dial}} MHz — in ascolto",
   "shell.recall.sectionOff": "Attiva la sezione {{section}} nelle Impostazioni per richiamare questa memoria",

@@ -4474,6 +4474,30 @@ pub fn width_refused_by_data_mode<'a>(commanded: &'a str, reported: &'a str) -> 
     [reported, commanded].into_iter().find(|m| mode_is_data(m))
 }
 
+/// Why the radio loop dropped a retune ([`Engine::drop_retune_for_receiver`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetuneDropped {
+    /// Another receiver had been selected at the radio.
+    ReceiverMoved,
+    /// The radio did not say in time which receiver is selected.
+    ReceiverUnsaid,
+}
+
+/// Phone's mode, the repeater shift, its offset override (Hz) and the CTCSS tone, from Settings.
+type FmSettings = (String, String, i64, f32);
+
+/// What a retune replaced besides the dial ([`Engine::note_before_retune`]).
+#[derive(Debug)]
+struct BeforeRetune {
+    aprs_fm: bool,
+    aprs_band: &'static str,
+    fm_channel: bool,
+    fm_channel_kept: bool,
+    fm_channel_simplex: bool,
+    /// For a repeater: the FM settings before it, and those it wrote.
+    fm: Option<(FmSettings, FmSettings)>,
+}
+
 pub struct Engine {
     pub app: AppState,
     settings: Settings,
@@ -4989,6 +5013,12 @@ pub struct Engine {
     /// `mode_giveup` so a click is never ignored — even if a prior attempt gave up on
     /// that mode. One-shot, drained by the loop.
     immediate_retune: bool,
+    /// The "apply now" above is TX On's alone, which has the mode set ahead of the first key:
+    /// nobody asked for a retune ([`Self::retune_asked`]).
+    retune_for_tx_on: bool,
+    /// What the retune the radio loop has yet to take replaced, should it be dropped
+    /// ([`Self::drop_retune_for_receiver`]).
+    before_retune: Option<BeforeRetune>,
     /// One-shot override for the mode class the NEXT `set_frequency` routes on, for callers whose
     /// mode intent isn't in `Settings`/engine state yet at QSY time. Only [`Engine::aprs_tune`]
     /// needs it: `set_frequency` clears `aprs_fm` (a QSY leaves the APRS context), so without the
@@ -5516,6 +5546,8 @@ pub struct Engine {
     /// Retunes not sent because the receiver had been changed at the radio
     /// ([`Self::drop_retune_for_receiver`]).
     receiver_moved_tick: u32,
+    /// Retunes not sent because the radio did not say which receiver is selected.
+    receiver_unsaid_tick: u32,
     rit_dirty: bool,
     xit_dirty: bool,
     vfo_dirty: bool,
@@ -8650,6 +8682,8 @@ impl Engine {
             last_decode_slot: None,
             immediate_tx: false,
             immediate_retune: false,
+            retune_for_tx_on: false,
+            before_retune: None,
             route_intent: None,
             route_target: None,
             auto_radio_switch: None,
@@ -8778,6 +8812,7 @@ impl Engine {
             observed_vfo: None,
             rig_receiver: None,
             receiver_moved_tick: 0,
+            receiver_unsaid_tick: 0,
             rit_dirty: false,
             xit_dirty: false,
             vfo_dirty: false,
@@ -11224,6 +11259,7 @@ impl Engine {
         {
             self.bank_dial_memory();
         }
+        self.note_before_retune();
         // A fresh QSY request is a fresh attempt: drop any earlier refusal so a stale "the radio
         // refused 144.390" can't sit on screen next to a frequency that worked.
         self.rig_refused_dial_mhz = None;
@@ -13432,15 +13468,73 @@ impl Engine {
         self.rig_receiver
     }
 
-    /// The radio loop found another receiver selected than the one this dial was asked for: the
-    /// retune waiting to be sent is dropped, and the dial is `hz`, the selected receiver's own, as
-    /// after a VFO select. Nothing of the retune may reach the radio later either, so with it go
-    /// the "apply now", a Phone mode picked with it (`mode_waiting`), and a split it asked for.
+    /// The FM settings a repeater pick writes: Phone's mode, the shift, its offset and the tone.
+    fn fm_settings(&self) -> FmSettings {
+        let s = &self.settings;
+        (
+            s.phone_mode.clone(),
+            s.rptr_shift.clone(),
+            s.rptr_offset_override_hz,
+            s.ctcss_tone_hz,
+        )
+    }
+
+    /// A retune is about to change the FM holds (and, for a repeater, the FM settings): keep what
+    /// they are until the radio loop takes it. Of several before the loop looks, the first counts.
+    fn note_before_retune(&mut self) {
+        if !self.immediate_retune || self.before_retune.is_none() {
+            self.before_retune = Some(BeforeRetune {
+                aprs_fm: self.aprs_fm,
+                aprs_band: self.aprs_band,
+                fm_channel: self.fm_channel,
+                fm_channel_kept: self.fm_channel_kept,
+                fm_channel_simplex: self.fm_channel_simplex,
+                fm: None,
+            });
+        }
+        self.immediate_retune = true;
+        self.retune_for_tx_on = false;
+    }
+
+    /// The radio loop found another receiver selected than the one this dial was asked for, or the
+    /// radio did not say which one is: the retune waiting to be sent is dropped, and the dial is
+    /// `hz`, what the radio has, as after a VFO select. Nothing of the retune may reach the radio
+    /// later either, so with it go the "apply now", a Phone mode picked with it (`mode_waiting`),
+    /// a split it asked for, and the FM hold of a repeater, APRS or SSTV channel. A repeater's
+    /// shift, offset and tone go too, and those from before it come back, unless the settings have
+    /// been changed again since. `tell` = what the screen is to say of it.
+    ///
+    /// A section change that came with the retune stands: Nexus is in that section, and the radio
+    /// is put in its mode at the next key or retune.
     ///
     /// ⛔ A split the RADIO is in is another matter. A retune returns it to simplex, and that is
     /// still owed: kept back, the radio would transmit on a split Nexus no longer shows.
-    pub fn drop_retune_for_receiver(&mut self, hz: u64, mode_waiting: bool) {
+    pub fn drop_retune_for_receiver(
+        &mut self,
+        hz: u64,
+        mode_waiting: bool,
+        tell: Option<RetuneDropped>,
+    ) {
         self.immediate_retune = false;
+        self.retune_for_tx_on = false;
+        if let Some(before) = self.before_retune.take() {
+            self.aprs_fm = before.aprs_fm;
+            self.aprs_band = before.aprs_band;
+            self.fm_channel = before.fm_channel;
+            self.fm_channel_kept = before.fm_channel_kept;
+            self.fm_channel_simplex = before.fm_channel_simplex;
+            if let Some((was, picked)) = before.fm {
+                if self.fm_settings() == picked {
+                    let s = &mut self.settings;
+                    (
+                        s.phone_mode,
+                        s.rptr_shift,
+                        s.rptr_offset_override_hz,
+                        s.ctcss_tone_hz,
+                    ) = was;
+                }
+            }
+        }
         if mode_waiting {
             self.sideband_override = None;
         }
@@ -13449,7 +13543,15 @@ impl Engine {
             self.split_dirty = self.split_standing.is_some() || self.split_unknown;
         }
         self.observe_rig_freq_after_vfo_select(hz, false);
-        self.receiver_moved_tick = self.receiver_moved_tick.wrapping_add(1);
+        match tell {
+            Some(RetuneDropped::ReceiverMoved) => {
+                self.receiver_moved_tick = self.receiver_moved_tick.wrapping_add(1)
+            }
+            Some(RetuneDropped::ReceiverUnsaid) => {
+                self.receiver_unsaid_tick = self.receiver_unsaid_tick.wrapping_add(1)
+            }
+            None => {}
+        }
     }
 
     /// The radio loop's report that a split command put the radio back on VFO A by itself: on an
@@ -13798,6 +13900,7 @@ impl Engine {
     /// band change clears it (see `set_frequency`), so a QSY re-asserts the band-auto sideband.
     pub fn request_sideband_override(&mut self, mode: Option<&str>) {
         self.remote_actuation.revoke();
+        self.note_before_retune();
         // Whitelist the Phone voice modes — a broker/devtools caller can't smuggle "CW" etc. in.
         self.sideband_override = mode
             .map(|m| m.trim().to_ascii_uppercase())
@@ -25520,6 +25623,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if restore {
             self.set_tx_enabled(true);
             self.immediate_retune = retune;
+            self.retune_for_tx_on &= retune;
             self.tx_watchdog_start = watchdog_start;
             // …but the restore is the OPERATOR's mic, not a foreign client's key. Set AFTER
             // the arm above, which clears it.
@@ -26369,6 +26473,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // instant can burn most of a slot). The key-site latch remains the backstop
         // for Tune/manual PTT, which have no arm step.
         if on {
+            self.retune_for_tx_on |= !self.immediate_retune;
             self.immediate_retune = true;
         }
         if !on {
@@ -26645,12 +26750,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
     pub fn take_immediate_retune(&mut self) -> bool {
         let v = self.immediate_retune;
         self.immediate_retune = false;
+        self.retune_for_tx_on = false;
+        if v {
+            self.before_retune = None;
+        }
         v
     }
 
-    /// Non-consuming check of [`Self::take_immediate_retune`].
-    pub fn peek_immediate_retune(&self) -> bool {
-        self.immediate_retune
+    /// Is an "apply now" waiting ([`Self::take_immediate_retune`]) that somebody asked for as a
+    /// retune? TX On's own is none.
+    pub fn retune_asked(&self) -> bool {
+        self.immediate_retune && !self.retune_for_tx_on
     }
 
     /// A Stop TX, or one cockpit's own stop, that the radio loop has yet to act on. A band, mode or
@@ -30108,10 +30218,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         // The FM plumbing lands BEFORE the QSY so the radio loop's first retune after it already
         // carries this machine's shift and tone (fm_repeater_config reads these three fields).
+        let was = self.fm_settings();
+        self.note_before_retune();
         self.settings.phone_mode = "fm".to_string();
         self.settings.rptr_shift = shift.to_string();
         self.settings.rptr_offset_override_hz = offset_hz;
         self.settings.ctcss_tone_hz = tone_hz;
+        let picked = self.fm_settings();
+        if let Some(before) = &mut self.before_retune {
+            let was = before.fm.take().map_or(was, |(first, _)| first);
+            before.fm = Some((was, picked));
+        }
         // Name the mode class EXPLICITLY for the routing step: the operator may be arriving from
         // Program, Operate or CW, and `route_mode` would otherwise answer for the section being
         // LEFT. Set only after the gates pass, so a refusal can't leave a stale intent behind.
@@ -36307,6 +36424,7 @@ contact yourself."
             .to_string()
         });
         s.radio.receiver_moved_tick = self.receiver_moved_tick;
+        s.radio.receiver_unsaid_tick = self.receiver_unsaid_tick;
         s.radio.hold_tx_freq = self.hold_tx_freq;
         s.radio.skip_tx1 = self.skip_tx1;
         // ⭐ THE RECEIVERS, beside the flat fields above — built from the engine's one receiver
@@ -53735,6 +53853,37 @@ mod tests {
             "section entry re-arms and the mic keys on the downlink — the shipped behaviour, \
              reachable with or without the context-halt restore"
         );
+    }
+
+    /// A dropped repeater pick takes its FM settings back, but never over ones saved since.
+    #[test]
+    fn a_dropped_repeater_puts_back_the_fm_settings_before_it_unless_they_were_changed_since() {
+        for saved_since in [false, true] {
+            let mut e = Engine::new("K2DEF", "FN31", 0);
+            e.set_license_class("extra");
+            e.set_frequency(14.250, "20m", "USB");
+            let _ = e.take_immediate_retune();
+            let was = e.fm_settings();
+            e.repeater_tune(146.940, "minus", 600_000, 100.0).unwrap();
+            assert_ne!(e.fm_settings(), was);
+            if saved_since {
+                e.settings.ctcss_tone_hz = 67.0;
+            }
+            let now = e.fm_settings();
+            e.drop_retune_for_receiver(50_125_000, true, None);
+            let want = if saved_since { &now } else { &was };
+            assert_eq!(&e.fm_settings(), want, "saved_since {saved_since}");
+            assert!(!e.fm_channel, "the hold goes either way");
+            assert_ne!(e.rig_mode_effective(), "FM");
+            // One the loop has taken is the radio's: the next drop leaves it alone.
+            e.repeater_tune(146.940, "minus", 600_000, 100.0).unwrap();
+            assert!(e.take_immediate_retune());
+            let taken = e.fm_settings();
+            e.set_frequency(146.520, "2m", "FM");
+            e.drop_retune_for_receiver(146_940_000, false, None);
+            assert_eq!(e.fm_settings(), taken);
+            assert!(e.fm_channel);
+        }
     }
 
     /// The radio loop puts nothing ahead of a Stop TX, and a band change, which stops what is on
