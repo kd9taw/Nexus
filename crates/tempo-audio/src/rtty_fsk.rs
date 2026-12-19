@@ -112,12 +112,27 @@ pub fn fsk_schedule(data_bits: &[bool], baud: f64) -> FskSchedule {
     }
 }
 
+/// One line of the diagnostic log about the FSK port. Never waits ([`tempo_core::applog`]).
+#[cfg(feature = "serial")]
+fn log_port_fault(text: &str) {
+    tempo_core::applog::warn("tx", text);
+    #[cfg(test)]
+    LOGGED.with(|l| l.borrow_mut().push(text.to_string()));
+}
+
+// TESTS ONLY: what [`log_port_fault`] wrote on this thread (the diagnostic log is inert there).
+#[cfg(all(test, feature = "serial"))]
+thread_local! {
+    pub(crate) static LOGGED: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 #[cfg(feature = "serial")]
 pub use imp::FskKeyer;
 
 #[cfg(feature = "serial")]
 mod imp {
-    use super::{asserted, fsk_schedule, KeyLine, Level};
+    use super::{asserted, fsk_schedule, log_port_fault, KeyLine, Level};
     use crate::control_line::{ControlLinePins, SharedControlLines};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc;
@@ -126,12 +141,78 @@ mod imp {
     use std::time::{Duration, Instant};
 
     /// Put `line` at `level` in the sense `inverted` picks (see the module doc on line sense).
-    fn set_level(sp: &mut SharedControlLines, line: KeyLine, level: Level, inverted: bool) {
+    fn set_level(
+        sp: &mut SharedControlLines,
+        line: KeyLine,
+        level: Level,
+        inverted: bool,
+    ) -> std::io::Result<()> {
         let on = asserted(level, inverted);
-        let _ = match line {
+        match line {
             KeyLine::Dtr => sp.set_dtr(on),
             KeyLine::Rts => sp.set_rts(on),
+        }
+    }
+
+    /// The line changes of one over, and the ones that failed (#492: a failed one used to leave
+    /// no trace). A failure changes nothing about the keying: the next change is made as if it
+    /// had gone out.
+    #[derive(Default)]
+    struct LineChanges {
+        made: u32,
+        failed: u32,
+        first: Option<std::io::Error>,
+        /// A mark or a space has been asked for since the line last rested.
+        over: bool,
+    }
+
+    impl LineChanges {
+        /// Note a change to `level`.
+        ///
+        /// ⛔ THIS RUNS BETWEEN TWO BITS. It counts and it keeps the first error, and nothing
+        /// else: no lock, no allocation, no words. The rest that follows the unkey
+        /// ([`Cmd::Rest`], or the keyer going) ends the over, and only there is the note handed
+        /// over, to be worded and logged on the radio loop's thread
+        /// ([`FskKeyer::log_failed_changes`]). A rest with no over before it (the port just
+        /// opened, or let go of after its last over) hands nothing over.
+        fn note(
+            &mut self,
+            level: Level,
+            result: std::io::Result<()>,
+            ended: &mpsc::Sender<LineChanges>,
+        ) {
+            self.made += 1;
+            if let Err(e) = result {
+                self.failed += 1;
+                if self.first.is_none() {
+                    self.first = Some(e);
+                }
+            }
+            if level != Level::Rest {
+                self.over = true;
+            } else if self.over {
+                let over = std::mem::take(self);
+                if over.failed > 0 {
+                    let _ = ended.send(over);
+                }
+            }
+        }
+    }
+
+    /// What the log needs to name an over whose line changes failed.
+    struct FailedOvers {
+        port: String,
+        line: KeyLine,
+        ended: mpsc::Receiver<LineChanges>,
+    }
+
+    /// `COM3 (DTR)`, for the log.
+    fn port_and_line(port: &str, line: KeyLine) -> String {
+        let line = match line {
+            KeyLine::Dtr => "DTR",
+            KeyLine::Rts => "RTS",
         };
+        format!("{port} ({line})")
     }
 
     /// The longest [`FskKeyer::mark_before_key`] holds up a key-up for the thread's answer.
@@ -223,6 +304,8 @@ mod imp {
         rested: AtomicBool,
         /// Reverse: mark asserted ([`asserted`]).
         inverted: bool,
+        /// Overs whose line changes failed, as the thread ends them ([`LineChanges::note`]).
+        failed: Option<FailedOvers>,
         handle: Option<thread::JoinHandle<()>>,
     }
 
@@ -239,9 +322,24 @@ mod imp {
         /// The port is HELD, not owned ([`crate::control_line::SharedControlLines`], #492):
         /// serial PTT on the other line of the same port keys through the same handle.
         pub fn open(port: &str, line: KeyLine, inverted: bool) -> std::io::Result<Self> {
-            let mut sp = crate::control_line::SharedControlLines::open(port)?;
-            let mut keyer = Self::keying(move |level| set_level(&mut sp, line, level, inverted));
+            let mut sp = crate::control_line::SharedControlLines::open(port).inspect_err(|e| {
+                log_port_fault(&format!(
+                    "RTTY FSK on {}: the port did not open: {e}",
+                    port_and_line(port, line)
+                ));
+            })?;
+            let (over_ended, ended) = mpsc::channel();
+            let mut changes = LineChanges::default();
+            let mut keyer = Self::keying(move |level| {
+                let result = set_level(&mut sp, line, level, inverted);
+                changes.note(level, result, &over_ended);
+            });
             keyer.inverted = inverted;
+            keyer.failed = Some(FailedOvers {
+                port: port.to_string(),
+                line,
+                ended,
+            });
             Ok(keyer)
         }
 
@@ -256,6 +354,7 @@ mod imp {
                 stops,
                 rested: AtomicBool::new(true),
                 inverted: false,
+                failed: None,
                 handle: Some(handle),
             }
         }
@@ -309,6 +408,23 @@ mod imp {
             }
         }
 
+        /// Log each over that has ended with line changes the port refused: one line an over, with
+        /// the port, the line, the first error and the count. Called with the rig unkeyed, on the
+        /// radio loop's thread, so the keying thread never words or writes anything.
+        pub fn log_failed_changes(&self) {
+            let Some(failed) = &self.failed else { return };
+            while let Ok(over) = failed.ended.try_recv() {
+                let first = over.first.map(|e| e.to_string()).unwrap_or_default();
+                log_port_fault(&format!(
+                    "RTTY FSK on {}: {} of {} line changes failed in the last over; the first \
+                     error was: {first}",
+                    port_and_line(&failed.port, failed.line),
+                    over.failed,
+                    over.made
+                ));
+            }
+        }
+
         /// Abort NOW: back to mark and drop any queued characters (Stop TX).
         pub fn clear(&self) {
             self.stops.fetch_add(1, Ordering::SeqCst);
@@ -322,6 +438,7 @@ mod imp {
             if let Some(h) = self.handle.take() {
                 let _ = h.join();
             }
+            self.log_failed_changes(); // an over the drop itself ended
         }
     }
 
