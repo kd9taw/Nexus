@@ -89,10 +89,18 @@ pub fn outbox() -> &'static Arc<Outbox> {
     OUTBOX.get_or_init(|| Arc::new(Outbox::new(&crate::shared_data_dir())))
 }
 
-/// The heard outbox, one per process, beside the outcome outbox and never in it.
+/// The heard outbox, one per process, apart from the outcome outbox and never in it.
 pub fn heard_outbox() -> &'static Arc<HeardOutbox> {
     static OUTBOX: OnceLock<Arc<HeardOutbox>> = OnceLock::new();
-    OUTBOX.get_or_init(|| Arc::new(HeardOutbox::new(&crate::shared_data_dir())))
+    OUTBOX.get_or_init(|| Arc::new(HeardOutbox::new(&heard_dir(crate::active_profile()))))
+}
+
+/// ⛔ Where the decodes wait to be sent: the window's own settings folder, beside the switches and
+/// the contest pause that govern them, never the data folder every radio window shares. Shared, a
+/// window still on would post the batches of a window its operator had stopped or a contest had
+/// paused, under that window's callsign, and its Delete would remove the other window's batches.
+fn heard_dir(profile: Option<&str>) -> std::path::PathBuf {
+    crate::config_dir_for(profile)
 }
 
 /// The real POST, through the reqwest client Nexus already uses. Built on first use, so a run
@@ -403,6 +411,16 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
     use tempo_app::osn::Switches;
+
+    /// ⛔ Each window's decodes wait beside its own switches: two radio windows never share the file,
+    /// so one still on never posts what the other's operator stopped or a contest paused.
+    #[test]
+    fn each_windows_decodes_wait_beside_its_own_switches() {
+        let (r0, r1) = (super::heard_dir(Some("r0")), super::heard_dir(Some("r1")));
+        assert_ne!(r0, r1, "two radio windows share one file");
+        assert_eq!(r0, crate::config_dir_for(Some("r0")));
+        assert_eq!(super::heard_dir(None), crate::config_dir_for(None));
+    }
 
     /// One request as the stand-in saw it: its request line, headers (lower-case names) and body.
     #[derive(Debug, Clone)]

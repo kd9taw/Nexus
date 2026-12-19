@@ -3504,8 +3504,8 @@ and only FT8 and FT4 calls are recorded.
   end** off, nothing new is recorded, and records already waiting stay until you delete them; turn it
   on again and those no more than six days old are sent.
 - **What your radio decodes** — how many periods, and decoded messages in them, the server has
-  taken, and how many wait to be sent, in a file of their own, `osn-heard.jsonl` in Nexus's data
-  folder (at most 2,000 batches, none older than about a week). They are too many to show line by
+  taken, and how many wait to be sent, in a file of their own, `osn-heard.jsonl` in the settings
+  folder of that window, as each radio's window keeps its own (at most 2,000 batches, none older than about a week). They are too many to show line by
   line. **Delete unsent decodes** removes that file at once and leaves the records alone. With
   **Share what my radio decodes** off, nothing new is collected, and what waits is sent only once it
   is on again.
