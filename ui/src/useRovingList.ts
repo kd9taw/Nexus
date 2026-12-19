@@ -42,26 +42,13 @@ export function useSpaceIsPtt(): void {
 }
 
 /**
- * A list that draws no rows while its screen is hidden (features/selfFed/feeds): the row that held the tab
- * stop when the screen was left holds it again on return, wherever the list has it now. `keyOf` names row `i`
- * by what it IS; a row no longer listed leaves the list with none chosen, as a fresh one has.
+ * For a list that draws no rows while its screen is hidden (features/selfFed/feeds). `shown`: it draws them now.
+ * `keyOf` names row `i` by what it IS, as its React key does. Hidden, the list is left alone: back on screen the
+ * tab stop is on the same row, wherever the list has it now, or at the place it had if that row has left.
  */
-export function useKeptTabStop(roving: RovingList, count: number, keyOf: (i: number) => string, shown: boolean): void {
-  const held = useRef<string | null>(null)
-  const away = useRef(!shown)
-  useLayoutEffect(() => {
-    if (!shown) {
-      away.current = true
-      return
-    }
-    if (away.current) {
-      away.current = false
-      for (let i = 0; held.current != null && i < count; i++) {
-        if (keyOf(i) === held.current) return roving.setActive(i)
-      }
-    }
-    held.current = roving.active >= 0 ? keyOf(roving.active) : null
-  })
+export interface KeptRows {
+  shown: boolean
+  keyOf: (i: number) => string
 }
 
 export interface RovingList {
@@ -84,10 +71,12 @@ export interface RovingList {
 /**
  * @param count   number of rows currently rendered
  * @param onActivate called on Enter/Space (Enter alone on Phone) with the row index + whether Shift/Alt were held
+ * @param kept    only for a list that draws no rows while its screen is hidden
  */
 export function useRovingList(
   count: number,
   onActivate: (index: number, mods: { shift: boolean; alt: boolean }) => void,
+  kept?: KeptRows,
 ): RovingList {
   const [index, setIndex] = useState(-1)
   const rows = useRef<(HTMLElement | null)[]>([])
@@ -97,8 +86,15 @@ export function useRovingList(
   // The list whose focused row is being taken out of it, for the render that does so.
   const orphaned = useRef<HTMLElement | null>(null)
 
+  // What the row holding the tab stop is, for `kept`: its element goes with the rows.
+  const keptRef = useRef(kept)
+  keptRef.current = kept
+  const heldKey = useRef<string | null>(null)
+  const away = useRef(false)
+
   const setActive = useCallback((i: number) => {
     activeEl.current = rows.current[i] ?? null
+    heldKey.current = activeEl.current ? (keptRef.current?.keyOf(i) ?? null) : null
     setIndex(i)
   }, [])
 
@@ -106,6 +102,17 @@ export function useRovingList(
   useLayoutEffect(() => {
     const list = orphaned.current
     orphaned.current = null
+    const k = keptRef.current
+    if (k && !k.shown) {
+      away.current = true
+      return
+    }
+    if (away.current) {
+      away.current = false
+      let at = -1
+      for (let i = 0; heldKey.current != null && at < 0 && i < count; i++) if (k?.keyOf(i) === heldKey.current) at = i
+      activeEl.current = rows.current[at] ?? null
+    }
     if (count === 0) {
       activeEl.current = null
       if (index !== -1) setIndex(-1)
@@ -117,6 +124,7 @@ export function useRovingList(
       }
       activeEl.current = null
     }
+    heldKey.current = null
     if (!list?.isConnected) return
     const had = document.activeElement
     if (had && had !== document.body) return

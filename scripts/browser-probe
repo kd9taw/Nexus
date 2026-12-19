@@ -506,7 +506,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop hiddenfeeds FT and the digital screens in the real app with 5,500 needs and 2,000 spots at 1920×1080:
                         while a screen is hidden its Spots and Needed boards hold no row and a refresh writes
                         nothing into them, and RTTY's Needed list, left sorted and scrolled, is full at the same
-                        row in its first frame back. A planted hidden row and a moved list must be caught
+                        row in its first frame back. Left by working a row or a spot, with the keyboard on a row, by
+                        quick switches or by a hunt, its lists are where they were and no park is scrolled to again.
+                        A planted hidden row and a moved list must be caught
                         (controls) (ui/probe/hiddenfeeds-probe.mjs; it builds nothing)
   --desktop awardsstate the LoTW state panel on the Awards screen in the real app, from the insights fixture's state
                         difference, at 1366×768 and every COMFORT screen: drawn, wholly on screen when scrolled to,

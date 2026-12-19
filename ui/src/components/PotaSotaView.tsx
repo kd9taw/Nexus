@@ -531,10 +531,15 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
   // the optional call — the useRovingList idiom.)
   const huntedRowRef = useRef<HTMLLIElement | null>(null)
   const huntedRowKey = huntedSpot ? `${huntedSpot.activator}|${huntedSpot.reference}` : null
+  // Nor is the screen coming back a new target: its rows are drawn again with it (`shown`), and that run only
+  // takes note that the board is back.
+  const wasAway = useRef(!shown)
   useEffect(() => {
-    if (!huntedRowKey) return
+    const back = wasAway.current
+    wasAway.current = !shown
+    if (!shown || back || !huntedRowKey) return
     huntedRowRef.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [huntedRowKey])
+  }, [huntedRowKey, shown])
 
   // My-side activation: the backend stamps my park ref onto every QSO I log while active. The
   // snapshot carries it live (today's counts move as contacts are logged, and roll at 0000Z), so

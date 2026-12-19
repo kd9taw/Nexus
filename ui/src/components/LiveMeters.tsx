@@ -34,7 +34,7 @@
 // ⚠️ THIS FILE IS ON THE **MIGRATED** LIST (i18n/hardcoded-strings.test.ts). The only word in
 // it is the meter's default name, which comes from the catalog; `dB` is a unit symbol and stays
 // in the code, and the reading beside it is a measurement this module formats invariantly.
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getMeters } from '../api'
 import type { MeterReadout, RadioStatus, TxMeterReadout } from '../types'
 import { LevelMeter, rxLevelDb } from './LevelMeter'
@@ -180,10 +180,19 @@ export function useSmeterDb(active = true): number | null {
  *  snapshot, which a hidden cockpit already sits out (keepAliveProps). On screen by default. */
 export const LiveMetersActive = createContext(true)
 
-/** Whether the screen this stands in is on screen, for a feed pane: inside a kept-alive cockpit's hidden
- *  host it holds no rows and works none out (#670; features/selfFed/feeds). True everywhere else. */
+/** Whether a feed pane is to hold its rows: not while the kept-alive screen it stands in is hidden (#670;
+ *  features/selfFed/feeds). True everywhere else.
+ *
+ *  ⚠️ THE ROWS GO ONE COMMIT AFTER THE SCREEN. React empties a list before it hides the host around it, and taking
+ *  out the row that has the keyboard makes the browser lay the page out there and then: every list just emptied,
+ *  still on screen, went back to its top. So this stays true through the commit that hides the host and turns
+ *  false before the next paint. A list emptied inside a hidden host keeps its scroll. Back on screen it is true in
+ *  the same render, so the rows are there before the host is shown. */
 export function useScreenShown(): boolean {
-  return useContext(LiveMetersActive)
+  const shown = useContext(LiveMetersActive)
+  const [left, setLeft] = useState(!shown)
+  useLayoutEffect(() => setLeft(!shown), [shown])
+  return shown || !left
 }
 
 /** The snapshot's radio with the bus's newer readings laid over it — the S-meter and the transmit
