@@ -77,10 +77,76 @@ pub fn shared() -> &'static OsnShared {
 }
 
 /// The outbox, one per process: the uploader and the Settings section read and change this one,
-/// so "Delete unsent records" holds the same guard as an append or an upload's removal.
+/// so "Delete unsent records" holds the same guard as an append or an upload's removal. Each radio
+/// window has its own ([`calls_dir`]); the file every window shared up to 1.26.2 is settled once,
+/// here, before anything reads the new one ([`take_shared_file`]).
 pub fn outbox() -> &'static Arc<Outbox> {
     static OUTBOX: OnceLock<Arc<Outbox>> = OnceLock::new();
-    OUTBOX.get_or_init(|| Arc::new(Outbox::new(&crate::shared_data_dir())))
+    OUTBOX.get_or_init(|| {
+        let profile = crate::active_profile();
+        let outbox = Outbox::new(&calls_dir(profile));
+        let adopt = profile.is_none() && only_the_default_window_has_run(&crate::config_base());
+        take_shared_file(&crate::shared_data_dir(), &outbox, adopt);
+        Arc::new(outbox)
+    })
+}
+
+/// ⛔ Where the call records wait to be sent: the window's own settings folder, beside the switches
+/// and the contest pause that govern them, never the data folder every radio window shares. Shared,
+/// a window still on sent the records of a window its operator had stopped or a contest had paused,
+/// and its Delete removed the other windows' records. The count of records sent moves with them.
+fn calls_dir(profile: Option<&str>) -> std::path::PathBuf {
+    crate::config_dir_for(profile)
+}
+
+/// The file every radio window shared up to 1.26.2, in the shared data folder. Its records do not
+/// say which window kept them. The new file has another name ([`tempo_app::osn_outbox::FILE_NAME`]),
+/// because the default window's settings folder is the shared data folder unless it was moved.
+const SHARED_FILE: &str = "osn-outbox.jsonl";
+
+/// Whether the default window is the only one that has run on this computer: no `tempo-<profile>`
+/// folder beside its own in `base`. Not readable is a no.
+fn only_the_default_window_has_run(base: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return false;
+    };
+    !entries.flatten().any(|e| {
+        e.file_name()
+            .to_str()
+            .is_some_and(|n| n.starts_with("tempo-"))
+            && e.path().is_dir()
+    })
+}
+
+/// ⛔ The 1.26 shared file, settled at start: its records go to `own` only when `adopt` (the
+/// default window, the only one that ever ran, so they are its own), and otherwise are deleted
+/// unsent: one whose window cannot be known could be one its operator stopped or a contest paused,
+/// and sending less is the safe side. The file is removed BEFORE its records are added, so a
+/// removal that fails sends nothing twice, and nothing is ever left for another window to send.
+fn take_shared_file(shared: &std::path::Path, own: &Outbox, adopt: bool) {
+    let old = shared.join(SHARED_FILE);
+    let Ok(text) = std::fs::read_to_string(&old) else {
+        return;
+    };
+    if let Err(e) = std::fs::remove_file(&old) {
+        tempo_core::applog::warn("osn", &format!("{SHARED_FILE} could not be removed ({e})"));
+        return;
+    }
+    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+    if adopt {
+        if let Err(e) = own.append(&lines) {
+            tempo_core::applog::warn("osn", &format!("call records from 1.26 not kept ({e})"));
+        }
+    } else if !lines.is_empty() {
+        tempo_core::applog::info(
+            "osn",
+            &format!(
+                "{} call records left by 1.26 deleted unsent: shared by every radio window, they \
+                 do not say which window kept them",
+                lines.len()
+            ),
+        );
+    }
 }
 
 /// The real POST, through the reqwest client Nexus already uses. Built on first use, so a run
@@ -370,6 +436,185 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
     use tempo_app::osn::Switches;
+
+    /// What a stand-in server was sent: every body, each answered "all accepted".
+    struct Taken(Mutex<Vec<String>>);
+
+    impl Poster for Taken {
+        fn post_json(&self, _url: &str, body: &str) -> Result<Reply, String> {
+            self.0.lock().unwrap().push(body.to_string());
+            Ok(Reply {
+                status: 200,
+                body: r#"{"accepted":1,"refused":[]}"#.into(),
+                retry_after: None,
+            })
+        }
+    }
+
+    /// A call record of `dx`'s, at `t`, under a callsign the network takes.
+    fn call_record(dx: &str, t: u64) -> String {
+        format!(r#"{{"v":1,"kind":"call","call":"W9XYZ","dx":"{dx}","t":{t}}}"#)
+    }
+
+    /// ⛔ THREE RADIO WINDOWS, ONE ON, ONE STOPPED, ONE PAUSED FOR A CONTEST: each keeps its call
+    /// records where only it reads them, so the window still on sends its own and never a record
+    /// of a window its operator stopped or a contest paused, and a Delete in one leaves the
+    /// others'. CONTROL: the window still on does send (its own record).
+    #[test]
+    fn a_window_still_on_never_sends_a_stopped_or_paused_windows_calls() {
+        const NOW: u64 = 2_000_000_000;
+        let window = |profile: &str| Outbox::new(&super::calls_dir(Some(profile)));
+        let (on, stopped, paused) = (window("r0"), window("r1"), window("r2"));
+        on.append(&[call_record("K1ON", NOW)]).unwrap();
+        stopped.append(&[call_record("K2OFF", NOW)]).unwrap();
+        paused.append(&[call_record("K3CTS", NOW)]).unwrap();
+        let in_contest = tempo_app::settings::Settings {
+            mycall: "W9XYZ".into(),
+            mygrid: "EN52".into(),
+            fd_active: true,
+            osn: tempo_app::settings::OsnSettings {
+                take_part: true,
+                consented: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let paused_osn = Mutex::new(Osn::new("9.9.9"));
+        lock(&paused_osn).configure(Context {
+            switches: in_contest.osn_switches(false),
+            ..ctx(true, false)
+        });
+        assert!(
+            !in_contest.osn_switches(false).take_part,
+            "control: the contest pauses it"
+        );
+
+        let taken = Taken(Mutex::new(Vec::new()));
+        for (osn, outbox) in [
+            (client(true, false), &on),
+            (client(false, false), &stopped),
+            (paused_osn, &paused),
+        ] {
+            upload_pass(&osn, outbox, &taken, "http://127.0.0.1:9", || NOW);
+        }
+        let sent = taken.0.lock().unwrap().join("\n");
+        assert!(
+            sent.contains("K1ON"),
+            "control: the window still on sends its own: {sent}"
+        );
+        assert!(
+            !sent.contains("K2OFF"),
+            "a stopped window's record was sent: {sent}"
+        );
+        assert!(
+            !sent.contains("K3CTS"),
+            "a contest-paused window's record was sent: {sent}"
+        );
+
+        // A Delete in the paused window leaves the stopped window's records, still waiting.
+        paused.clear().unwrap();
+        assert!(
+            stopped.contents().contains("K2OFF"),
+            "the Delete took the stopped window's"
+        );
+    }
+
+    const WINDOW_CHILD: &str = "NEXUS_OSN_CALLS_WINDOW_CHILD";
+
+    /// ⛔ THE RUNNING APP, AS A RADIO WINDOW: a process started for radio 1 (`NEXUS_PROFILE=r1`, as
+    /// the radio picker starts one) keeps its call records in its own settings folder, never in the
+    /// data folder every window shares, and takes nothing of the file 1.26 left there. Run in a
+    /// child, because the profile is read once per process.
+    #[test]
+    fn a_radio_window_process_keeps_its_calls_in_its_own_folder() {
+        if std::env::var(WINDOW_CHILD).is_ok() {
+            assert_eq!(
+                crate::active_profile(),
+                Some("r1"),
+                "control: the child is radio 1's"
+            );
+            // As 1.26 left it: the shared file holds a record no window can be named for, and
+            // this radio window's folder exists, as it does for any window that has run.
+            let shared = crate::shared_data_dir();
+            std::fs::create_dir_all(&shared).unwrap();
+            std::fs::write(
+                shared.join(SHARED_FILE),
+                format!("{}\n", call_record("K1OLD", 1)),
+            )
+            .unwrap();
+            std::fs::create_dir_all(crate::config_dir_for(Some("r1"))).unwrap();
+            outbox().append(&[call_record("K1ABC", 1)]).unwrap();
+            assert!(
+                !outbox().contents().contains("K1OLD"),
+                "a radio window took a record of the shared file"
+            );
+            let own = crate::config_dir_for(Some("r1")).join(tempo_app::osn_outbox::FILE_NAME);
+            assert!(own.exists(), "not in the window's own folder: {own:?}");
+            assert!(
+                !crate::shared_data_dir().join(SHARED_FILE).exists(),
+                "the shared file stayed, or the window wrote there"
+            );
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "osn::tests::a_radio_window_process_keeps_its_calls_in_its_own_folder",
+                "--nocapture",
+            ])
+            .env(WINDOW_CHILD, "1")
+            .env("NEXUS_PROFILE", "r1")
+            .output()
+            .expect("re-run this test binary");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "the radio window failed: {stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            stdout.contains("1 passed"),
+            "the child ran nothing: {stdout}"
+        );
+    }
+
+    /// ⛔ UPGRADE FROM 1.26: the file every window shared holds records whose window cannot be
+    /// known. Only a station where the default window is the only one that ever ran (no
+    /// `tempo-<profile>` folder) hands them on, to that window; anywhere else they are deleted
+    /// unsent, so a record its operator stopped is never sent. Either way the shared file goes.
+    #[test]
+    fn the_shared_file_of_1_26_goes_to_the_only_window_or_to_none() {
+        let base = crate::config_base();
+        let shared = crate::shared_data_dir();
+        let old = shared.join(SHARED_FILE);
+        let plant = || {
+            std::fs::create_dir_all(&shared).unwrap();
+            std::fs::write(&old, format!("{}\n", call_record("K1OLD", 1))).unwrap();
+        };
+        // The default window alone has ever run: its records stay its own.
+        std::fs::create_dir_all(crate::config_dir_for(None)).unwrap();
+        assert!(super::only_the_default_window_has_run(&base));
+        plant();
+        let own = Outbox::new(&super::calls_dir(None));
+        super::take_shared_file(&shared, &own, true);
+        assert!(
+            own.contents().contains("K1OLD"),
+            "the only window's records were lost"
+        );
+        assert!(!old.exists(), "the shared file stayed");
+        own.clear().unwrap();
+
+        // A radio window has run: the records cannot be placed, so no window gets them.
+        std::fs::create_dir_all(crate::config_dir_for(Some("r1"))).unwrap();
+        assert!(!super::only_the_default_window_has_run(&base));
+        for (profile, adopt) in [(None, false), (Some("r0"), false)] {
+            plant();
+            let own = Outbox::new(&super::calls_dir(profile));
+            super::take_shared_file(&shared, &own, adopt);
+            assert_eq!(own.contents(), "", "{profile:?} took records it cannot own");
+            assert!(!old.exists(), "the shared file stayed for {profile:?}");
+        }
+    }
 
     /// One request as the stand-in saw it: its request line, headers (lower-case names) and body.
     #[derive(Debug, Clone)]
