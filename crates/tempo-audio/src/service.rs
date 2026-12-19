@@ -6583,6 +6583,10 @@ struct RadioLoop {
     /// Whether the range probe has been attempted for the current CAT confirmation, so an
     /// unsupported `\dump_state` costs one round-trip per rig — not one per poll.
     rx_ranges_probed: bool,
+    /// The walk of the ports beside the CAT port that a recovered outage asks for
+    /// ([`Self::refresh_port_neighbours_in`]), not yet made: it waits for a tick with nothing
+    /// keyed or asked to key, as the capability look does.
+    port_neighbours_owed: bool,
     /// A frequency read outside [`Self::rx_ranges`] has been reported to the operator, and no read
     /// inside them has come since ([`Self::read_outside_coverage`]), so a radio that keeps
     /// answering garbage is named once, not on every poll.
@@ -7188,6 +7192,7 @@ impl RadioLoop {
             dial_note_gen: None,
             rx_ranges: None,
             rx_ranges_probed: false,
+            port_neighbours_owed: false,
             outside_read_noted: false,
             handoff_deferred: false,
             handed_over: None,
@@ -7554,7 +7559,9 @@ impl RadioLoop {
         self.mode_fail_count = 0;
         self.mode_saw_reject = false;
         self.on_cat_link_back();
-        self.refresh_port_neighbours_in(crate::ports::present_ports);
+        // Made on the next tick with nothing keyed or asked to key (the receive poll): the walk
+        // takes tens of milliseconds, and a press that waited for the radio goes first.
+        self.port_neighbours_owed = true;
     }
 
     /// The ports present now, CAT working, become the follow's neighbours
@@ -14673,14 +14680,17 @@ impl RadioLoop {
                         // app can know a radio cannot reach 2 m BEFORE commanding it there (the
                         // HF-only-rig report). Cheap: one round-trip per rig, never per poll, and
                         // an unsupported `\dump_state` is remembered as unknown → callers fail open.
-                        // ⛔ Not ahead of a key. Each `\dump_state` waits out a quiet spell on the link,
-                        // so the two cost a press that waited for the radio most of a second more
-                        // once it answers. Nothing reads them before they are known (callers fail
-                        // open), so they wait for a tick with nothing keyed or asked to key.
-                        if !self.rx_ranges_probed
-                            && !rig.keyed
-                            && engine_receives(&engine_lock(engine))
-                        {
+                        // ⛔ Not ahead of a key: the looks below that an outage asks for again wait
+                        // for a tick with nothing keyed or asked to key. Each `\dump_state` waits
+                        // out a quiet spell on the link, so the two cost a press that waited for
+                        // the radio most of a second more once it answers; the port walk and the
+                        // tuner's read cost tens of milliseconds more. Nothing reads what they find
+                        // before it is known (callers fail open).
+                        let quiet = !rig.keyed && engine_receives(&engine_lock(engine));
+                        if quiet && std::mem::take(&mut self.port_neighbours_owed) {
+                            self.refresh_port_neighbours_in(crate::ports::present_ports);
+                        }
+                        if !self.rx_ranges_probed && quiet {
                             self.rx_ranges_probed = true;
                             self.rx_ranges = rig.read_rx_ranges();
                             // ⭐ AND THE ATTENUATOR / PREAMP STEP LISTS, off the same reply's
@@ -14738,6 +14748,7 @@ impl RadioLoop {
                             .atu_tune_started_at
                             .is_some_and(|t| now < t + ATU_REPROBE_AFTER_TUNE_MS);
                         if !tune_running
+                            && quiet
                             && (first_probe
                                 || (poll_budget_left
                                     && self.tuner_reprobe_at.is_some_and(|t| now >= t)))

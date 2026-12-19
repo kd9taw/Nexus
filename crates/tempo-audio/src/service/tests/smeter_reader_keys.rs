@@ -493,9 +493,10 @@ fn cw_in_the_engine_stops_the_reader() {
     assert!(!engine_receives(&e), "the word the radio has");
 }
 
-/// ⛔ A press waiting when the radio answers again goes out at once: the loop's once-a-connection
-/// look at what the radio can do (`\dump_state`, which waits out a quiet spell each time) waits
-/// for a moment with nothing to key. CONTROL: with nothing pressed it is made in that same tick.
+/// ⛔ A press waiting when the radio answers again goes out at once: the loop's once-an-outage
+/// looks at what the radio can do (`\dump_state`, which waits out a quiet spell each time; the
+/// tuner) and at the ports beside its own wait for a moment with nothing to key, and are still
+/// made then. CONTROL: with nothing pressed they are made in that same tick.
 #[test]
 fn a_press_is_not_kept_behind_the_look_at_what_the_radio_can_do() {
     for pressed in [false, true] {
@@ -517,8 +518,30 @@ fn a_press_is_not_kept_behind_the_look_at_what_the_radio_can_do() {
         let served = b.daemon.served.lock().unwrap();
         let lines: Vec<&str> = served[from..].iter().map(|s| s.line.as_str()).collect();
         assert_eq!(b.state.cat_ok, Some(true), "premise: {lines:?}");
-        let looked = lines.iter().any(|l| l.contains("dump_state"));
-        assert_eq!(looked, !pressed, "{lines:?}");
         assert_eq!(lines.contains(&"T 1"), pressed, "{lines:?}");
+        let looks = |lines: &[&str]| {
+            (
+                lines.iter().any(|l| l.contains("dump_state")),
+                lines.contains(&"u TUNER"),
+            )
+        };
+        assert_eq!(looks(&lines), (!pressed, !pressed), "{lines:?}");
+        assert_eq!(b.state.port_neighbours_owed, pressed);
+        drop(served);
+        if !pressed {
+            continue;
+        }
+        // Let go of: the looks are made on a quiet tick, none of them lost.
+        Ask::Ptt.let_go(&mut b.engine.lock().unwrap());
+        let from = b.daemon.served.lock().unwrap().len();
+        let until = Instant::now() + Duration::from_secs(5);
+        while b.state.port_neighbours_owed || !b.state.tuner_probed || !b.state.rx_ranges_probed {
+            assert!(Instant::now() < until, "the looks were never made");
+            b.step();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let served = b.daemon.served.lock().unwrap();
+        let lines: Vec<&str> = served[from..].iter().map(|s| s.line.as_str()).collect();
+        assert_eq!(looks(&lines), (true, true), "{lines:?}");
     }
 }
