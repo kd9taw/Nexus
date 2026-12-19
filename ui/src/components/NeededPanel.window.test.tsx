@@ -15,14 +15,17 @@ const ROW = 40
 const N = 5000
 /** Rows of two heights, as the real board has (a row with a second line, a row without). */
 let uneven = false
+/** The board's height, headings included. */
+let tall = 400
 const rowHeight = (el: Element) => (uneven && !el.matches('.np-header') && Number(el.querySelector('.qrz-link-call')?.textContent?.slice(1, -1)) % 5 === 0 ? 26 : ROW)
 
 beforeEach(() => {
   uneven = false
+  tall = 400
   localStorage.clear()
   vi.stubGlobal('IntersectionObserver', class {})
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
-  const height = (el: Element) => (el.closest('[hidden]') ? 0 : el.matches('.np-grid') ? 400 : el.matches('.np-row') ? rowHeight(el) : 0)
+  const height = (el: Element) => (el.closest('[hidden]') ? 0 : el.matches('.np-grid') ? tall : el.matches('.np-row') ? rowHeight(el) : 0)
   const top = (el: Element): number => {
     const grid = el.closest('.np-grid')
     if (!grid || el === grid) return 0
@@ -49,7 +52,7 @@ beforeEach(() => {
     const grid = this.closest('.np-grid')!
     const { top: t, bottom } = this.getBoundingClientRect()
     if (t < ROW) grid.scrollTop += t - ROW
-    else if (bottom > 400) grid.scrollTop += bottom - 400
+    else if (bottom > tall) grid.scrollTop += bottom - tall
     fireEvent.scroll(grid)
   }
   document.head.innerHTML = '<style>.np-grid { overflow-y: auto }</style>'
@@ -244,6 +247,82 @@ it('with rows of different heights too', () => {
   const r = document.activeElement!.getBoundingClientRect()
   expect(r.top).toBeGreaterThanOrEqual(ROW)
   expect(r.bottom).toBeLessThanOrEqual(400)
+})
+
+// What the rows in view do over a refresh is read row by row: where each stands, px from the top of the board.
+describe('the view is held by the move most rows in it made', () => {
+  type Board = ReturnType<typeof board>
+  const stand = (b: Board) => new Map(b.rows().filter((r) => r.getBoundingClientRect().bottom > ROW && r.getBoundingClientRect().top < tall).map((r) => [b.callOf(r)!, r.getBoundingClientRect().top]))
+  /** A new station just below K`i`A, and one at the head of the list. */
+  const below = (i: number, id = 8000 + i) => alert(id, N - i - 0.5)
+  const above = (id = 9001) => alert(id, 1e6)
+
+  it.each([['rows of one height', false], ['rows of two heights', true]])('one station above the view and one near its top: the rows below that one do not move (%s)', (_, two) => {
+    uneven = two
+    const b = board()
+    b.scroll(4000)
+    const was = stand(b)
+    const first = Number([...was.keys()][0].slice(1, -1))
+    b.feed([above(), below(first + 1), ...list()])
+    const now = stand(b)
+    expect(now.has(name(8000 + first + 1)), 'CONTROL: the second new station is in view').toBe(true)
+    const rest = [...was].filter(([c]) => Number(c.slice(1, -1)) > first + 1)
+    expect(rest.length).toBeGreaterThan(5)
+    for (const [c, y] of rest) expect([c, now.get(c)]).toEqual([c, y])
+  })
+
+  it('stations arriving in three places in view, so that no move is made by half the rows: the largest run stays', () => {
+    const b = board()
+    b.scroll(4000)
+    const was = stand(b)
+    const first = Number([...was.keys()][0].slice(1, -1))
+    b.feed([above(), below(first + 1), below(first + 3), below(first + 7), ...list()])
+    for (const i of [4, 5, 6, 7]) expect([i, stand(b).get(name(first + i))]).toEqual([i, was.get(name(first + i))])
+  })
+
+  it('a view of two stations: with one arriving above and one between them, the upper one stays', () => {
+    tall = 3 * ROW
+    const b = board()
+    b.scroll(4000)
+    const was = stand(b)
+    const [upper] = was.keys()
+    expect(was.size).toBe(2)
+    b.feed([above(), below(Number(upper.slice(1, -1))), ...list()])
+    expect(stand(b).get(upper)).toBe(was.get(upper))
+  })
+
+  it('a view of two stations: one leaves as one arrives above, and the other stays', () => {
+    tall = 3 * ROW
+    const b = board()
+    b.scroll(4000)
+    const was = stand(b)
+    const [upper, lower] = was.keys()
+    b.feed([above(), ...list().filter((a) => a.call !== upper)])
+    expect(stand(b).get(lower)).toBe(was.get(lower))
+  })
+
+  it('a view of two stations in a list turned over keeps its scroll, and follows neither', () => {
+    tall = 3 * ROW
+    const b = board()
+    b.scroll(4000)
+    b.feed(list(N, true))
+    expect(b.grid.scrollTop).toBe(4000)
+  })
+
+  it('scrolled by a few pixels is not at the top: a new station moves no row; unscrolled, it is seen', () => {
+    const b = board()
+    for (const px of [1, 10, ROW]) {
+      b.feed(list())
+      b.scroll(px)
+      const was = stand(b).get('K3A')
+      b.feed([above(), ...list()])
+      expect([px, stand(b).get('K3A')]).toEqual([px, was])
+    }
+    b.feed(list())
+    b.scroll(0)
+    b.feed([above(), ...list()])
+    expect([b.grid.scrollTop, b.calls()[0]]).toEqual([0, 'K9001A'])
+  })
 })
 
 // The board in a kept-alive screen, hidden and shown (#670): the row window and the kept tab stop together.
