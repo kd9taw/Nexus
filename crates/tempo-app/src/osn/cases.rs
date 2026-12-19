@@ -102,6 +102,7 @@ fn play(case: &Value) -> Result<(), String> {
         mode: "FT8".into(),
         selected: None,
         station: StationFacts::default(),
+        read_at_half: 0,
     };
     let mut o = Osn::new("9.9.9");
     o.configure(ctx.clone());

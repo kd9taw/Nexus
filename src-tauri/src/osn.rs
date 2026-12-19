@@ -167,6 +167,7 @@ pub fn context(eng: &Engine) -> Context {
         mode: eng.tier().label().to_string(),
         selected: eng.qso_dxcall().map(str::to_string),
         station: StationFacts::from_settings(s),
+        read_at_half: eng.osn_now_half(),
     }
 }
 
@@ -486,6 +487,34 @@ mod tests {
             mode: "FT8".into(),
             selected: None,
             station: StationFacts::default(),
+            read_at_half: 0,
+        }
+    }
+
+    /// ⛔ What the client is told names the moment it was read, on the clock the periods are
+    /// numbered on (the computer's, steered by the measured offset), never earlier: a period
+    /// already under way at the yes is told from one that begins after it by this alone.
+    #[test]
+    fn the_context_says_when_it_was_read_on_the_periods_clock() {
+        let half = || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64()
+                * 2.0
+        };
+        let mut eng = Engine::new("Q0TEST", "EN52", 0);
+        // The computer's clock is `ahead` seconds ahead.
+        for ahead in [0u64, 30] {
+            eng.publish_clock_offset(1000 * ahead as i64, 3, None);
+            assert_eq!(eng.clock_offset_ms(), Some(1000 * ahead as i64));
+            let before = half() - 2.0 * ahead as f64;
+            let at = context(&eng).read_at_half as f64;
+            let after = half() - 2.0 * ahead as f64;
+            assert!(
+                before <= at && at < after + 1.0,
+                "{before} {at} {after}, {ahead} s ahead"
+            );
         }
     }
 
@@ -956,6 +985,7 @@ mod tests {
             mode: "FT8".into(),
             selected: None,
             station: StationFacts::from_settings(&s),
+            read_at_half: 0,
         });
         station_pass(&osn, &Http::new(), &url, || 1000);
         let seen = seen.lock().unwrap();

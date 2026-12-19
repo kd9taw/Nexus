@@ -45,7 +45,7 @@ fn over() -> TxFacts {
 }
 
 fn builder() -> HeardBuilder {
-    HeardBuilder::new("W9XYZ", "EN52", APP, SRC)
+    HeardBuilder::new("W9XYZ", "EN52", APP, SRC, 0)
 }
 
 fn values(batches: &[HeardBatch]) -> Vec<Value> {
@@ -173,6 +173,62 @@ fn switching_off_forgets_what_was_held() {
         ..ctx(true, false)
     });
     assert!(o.heard_tick(T0 + 60).is_empty());
+}
+
+/// ⛔ A period that began while a contest paused the trial is never sent, though the contest ended
+/// before it did: neither what was decoded in it nor an over keyed in it. CONTROL: the period that
+/// begins as the pause ends is.
+#[test]
+fn a_period_that_began_in_a_contest_pause_is_never_sent() {
+    let mut s = crate::settings::Settings {
+        mycall: "W9XYZ".into(),
+        mygrid: "EN52".into(),
+        ..Default::default()
+    };
+    (s.osn.take_part, s.osn.consented, s.osn.send_heard) = (true, true, true);
+    let read = |o: &mut Osn, contest: bool, at: u64| {
+        o.configure(Context {
+            switches: s.osn_switches(contest),
+            read_at_half: at,
+            ..ctx(true, false)
+        })
+    };
+    // A contest from a minute before T0 to nine seconds into T0's period, which the operator
+    // listened in, and the same contest again with an over keyed in it.
+    for over in [None, Some(over())] {
+        let mut o = Osn::new("1.2.3");
+        read(&mut o, false, h(T0 - 120));
+        read(&mut o, true, h(T0 - 60));
+        read(&mut o, false, h(T0 + 9));
+        // What comes after the contest of the period it ended in, and the next period's.
+        match over {
+            None => o.on_heard(
+                h(T0),
+                "20m",
+                DIAL,
+                "FT8",
+                &[dec("CQ K1ABC FN42", -10, 0.2, 1234.0)],
+            ),
+            Some(over) => o.on_heard_tx(h(T0), "20m", DIAL, "FT8", over),
+        }
+        o.on_heard_done(h(T0), "20m", DIAL, "FT8");
+        o.on_heard_done(h(T0 + 15), "20m", DIAL, "FT8");
+        let sent = values(&o.heard_tick(T0 + 60));
+        assert_eq!(sent.len(), 1, "CONTROL: {sent:?}");
+        assert_eq!(sent[0]["slots"], json!([{"t": T0 + 15, "dec": []}]));
+    }
+}
+
+/// The first period sent is the one that begins at the moment sending began, to FT4's half second.
+#[test]
+fn the_first_period_sent_begins_as_sending_does() {
+    // FT4's period at :07.5, 15 half seconds after T0.
+    let start = h(T0) + 15;
+    for (from, sent) in [(start - 1, 1), (start, 1), (start + 1, 0)] {
+        let mut b = HeardBuilder::new("W9XYZ", "EN52", APP, SRC, from);
+        b.finished(start, "20m", 14_080_000, "FT4");
+        assert_eq!(b.tick(T0 + 60).len(), sent, "from {from}, start {start}");
+    }
 }
 
 // ---- promise 2: records match the schema exactly ----

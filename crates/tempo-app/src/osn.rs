@@ -465,6 +465,11 @@ pub struct Context {
     pub selected: Option<String>,
     /// What Nexus holds about the station, for the station details.
     pub station: StationFacts,
+    /// When this was read, in half seconds since 1970 on the clock the periods are numbered on,
+    /// rounded up ([`crate::engine::Engine::osn_now_half`]). What the radio decodes is sent only
+    /// for periods that began at or after the read that found sending it on: a period already
+    /// under way at the yes, or at the end of a contest pause, is never sent.
+    pub read_at_half: u64,
 }
 
 /// One HTTP reply.
@@ -803,6 +808,7 @@ impl Osn {
                         &me.1,
                         &self.app,
                         &self.heard_src,
+                        ctx.read_at_half,
                     );
                     self.heard_builder = Some((b, me.clone()));
                 }
@@ -1691,6 +1697,7 @@ pub(crate) mod tests {
             mode: "FT8".into(),
             selected: None,
             station: StationFacts::default(),
+            read_at_half: 0,
         }
     }
 
@@ -1911,6 +1918,54 @@ pub(crate) mod tests {
             !e.settings().osn.send_heard,
             "the backup leaves the network off"
         );
+    }
+
+    /// ⛔ No backup starts the decodes again where the operator stopped them, by any switch: every
+    /// state of the network's four switches at the station against every state in the backup, one
+    /// from before the consent screen included, and then a second backup with everything on. They
+    /// are sent after a restore only where they were sent before it and the backup leaves the
+    /// calls shared too, and the stored yes never outlives a stop for a later backup to wake.
+    #[test]
+    fn no_backup_restarts_the_decodes_the_operator_stopped() {
+        let settings = |n: u8| {
+            let mut s = crate::settings::Settings {
+                mycall: "W9XYZ".into(),
+                mygrid: "EN52".into(),
+                ..Default::default()
+            };
+            s.osn.consented = n & 1 != 0;
+            s.osn.take_part = n & 2 != 0;
+            s.osn.show_scores = n & 4 != 0;
+            s.osn.send_heard = n & 8 != 0;
+            // From before the consent screen: read as the restore reads it.
+            if n & 16 != 0 {
+                s.count_an_earlier_osn_yes();
+            }
+            s
+        };
+        let heard = |e: &crate::engine::Engine| e.settings().osn_switches(false).heard;
+        let (mut kept, mut stopped) = (0, 0);
+        for station in 0..16 {
+            for backup in 0..32 {
+                let mut e = crate::engine::Engine::with_settings(settings(station));
+                let before = heard(&e);
+                let calls = settings(backup).osn_switches(false).take_part;
+                e.apply_restored_settings(settings(backup));
+                let case = format!("station {station:04b}, backup {backup:05b}");
+                assert_eq!(heard(&e), before && calls, "{case}");
+                assert_eq!(e.settings().osn.send_heard, before && calls, "{case}");
+                // CONTROL: the rest is the backup's.
+                assert_eq!(
+                    e.settings().osn_switches(false).take_part,
+                    calls,
+                    "{case}: calls"
+                );
+                e.apply_restored_settings(settings(0b1111));
+                assert_eq!(heard(&e), before && calls, "{case}, then everything on");
+                *if heard(&e) { &mut kept } else { &mut stopped } += 1;
+            }
+        }
+        assert!(kept > 0 && stopped > 0, "CONTROL: both kinds were met");
     }
 
     #[test]

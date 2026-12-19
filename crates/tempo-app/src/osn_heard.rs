@@ -10,6 +10,9 @@
 //!   ([`crate::settings::Settings::osn_switches`]: paused in every contest, Field Day and an
 //!   Unassisted entry, and off with no callsign and locator the network takes). Off, nothing is
 //!   kept in memory and nothing is posted ([`crate::osn::Osn::configure`]).
+//! - **Only periods that began while it was on.** A period already under way at the yes, or when a
+//!   contest pause ended, is left out: it was received in part before, and what was decoded of it
+//!   then was never told ([`HeardBuilder::new`]).
 //! - **A period is claimed only with evidence.** A listening period goes once the decoder's full
 //!   pass of it was folded ([`HeardBuilder::finished`]): `dec` holds what it decoded, an empty
 //!   list when it found nothing. A period the operator transmitted in goes as `tx: true`, with
@@ -427,6 +430,8 @@ pub struct HeardBuilder {
     me: String,
     app: String,
     src: String,
+    /// The first period start taken, in half seconds since 1970: sending began (again) then.
+    from_half: u64,
     slots: HashMap<Key, BTreeMap<u64, Slot>>,
     next_send: u64,
     unfit: u64,
@@ -434,13 +439,15 @@ pub struct HeardBuilder {
 
 impl HeardBuilder {
     /// For the operator's callsign and four-character locator; `app` names Nexus and its version,
-    /// `src` the decoding program ([`src_name`]).
-    pub fn new(call: &str, grid4: &str, app: &str, src: &str) -> Self {
+    /// `src` the decoding program ([`src_name`]). A period that began before `from_half` (half
+    /// seconds since 1970) is never sent, whatever evidence of it comes later.
+    pub fn new(call: &str, grid4: &str, app: &str, src: &str, from_half: u64) -> Self {
         Self {
             call: crate::osn_outcome::base_call(call),
             me: grid4.to_ascii_uppercase(),
             app: app.to_string(),
             src: src.to_string(),
+            from_half,
             slots: HashMap::new(),
             next_send: 0,
             unfit: 0,
@@ -448,9 +455,9 @@ impl HeardBuilder {
     }
 
     /// The period starting at `t_half` on `band` in `mode`, if it is one the server takes (FT8 or
-    /// FT4, a band it names, a start on the mode's grid) and still to be sent, for evidence
-    /// stamped with `dial_hz`: the dial it was received or sent on, `None` where the dial moved
-    /// while it was. Evidence with no dial, a dial outside the band, or a dial other than the
+    /// FT4, a band it names, a start on the mode's grid), began while sending was on and is still
+    /// to be sent, for evidence stamped with `dial_hz`: the dial it was received or sent on, `None`
+    /// where the dial moved while it was. Evidence with no dial, a dial outside the band, or a dial other than the
     /// period's earlier evidence makes the period unknown: it is never sent.
     fn slot(
         &mut self,
@@ -462,7 +469,7 @@ impl HeardBuilder {
         let period = period_halves(mode)?;
         let mode = crate::osn_outcome::reported_mode(mode)?;
         let (band, lo, hi) = band_named(band)?;
-        if !t_half.is_multiple_of(period) {
+        if !t_half.is_multiple_of(period) || t_half < self.from_half {
             return None;
         }
         let dial_hz = dial_hz.filter(|d| (lo..=hi).contains(&(d / 1000)));

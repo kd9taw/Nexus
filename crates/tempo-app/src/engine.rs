@@ -9318,8 +9318,12 @@ impl Engine {
         // Stop pressed while the restore waited stands.
         let on = |o: &crate::settings::OsnSettings| o.consented && (o.take_part || o.show_scores);
         s.osn.figures = self.settings.osn.figures && on(&self.settings.osn) && on(&s.osn);
-        // The yes to sending what the radio decodes is the station's own the same way.
-        s.osn.send_heard = self.settings.osn.send_heard && on(&self.settings.osn) && on(&s.osn);
+        // The yes to sending what the radio decodes is the station's own the same way, and ends
+        // where the calls are not shared, at the station or in the backup: it is sent only with
+        // them, so turning them off stopped it, whatever "Show scores" says.
+        let calls = |o: &crate::settings::OsnSettings| o.consented && o.take_part;
+        s.osn.send_heard =
+            self.settings.osn.send_heard && calls(&self.settings.osn) && calls(&s.osn);
         // A restore is not a form: a backup's own move is due its note.
         let note_due = s.prop_engine_note_due;
         self.apply_settings_inner(s, false);
@@ -39237,6 +39241,13 @@ contact yourself."
             .duration_since(UNIX_EPOCH)
             .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
         ms - self.clock_offset_ms().unwrap_or(0) as f64
+    }
+
+    /// [`Self::osn_now_ms`] in half seconds since 1970, rounded up, as a period's start is counted:
+    /// a period that began before this moment has a smaller number, one that begins at it or later
+    /// does not ([`crate::osn::Context::read_at_half`]).
+    pub fn osn_now_half(&self) -> u64 {
+        (self.osn_now_ms() / 500.0).ceil() as u64
     }
 
     /// The tune carrier went up or down (`was_tuning` before, [`Self::tuning`] now): the trial's

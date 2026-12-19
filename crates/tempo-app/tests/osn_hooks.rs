@@ -40,6 +40,7 @@ fn ctx(call: &str, grid: &str, take_part: bool, selected: Option<&str>) -> Conte
         mode: "FT8".into(),
         selected: selected.map(str::to_string),
         station: StationFacts::default(),
+        read_at_half: 0,
     }
 }
 

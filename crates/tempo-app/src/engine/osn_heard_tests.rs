@@ -155,6 +155,53 @@ fn each_decode_is_told_once_and_an_empty_period_is_said() {
     assert_eq!(b["slots"][1], json!({"t": T0 + 15, "dec": []}));
 }
 
+/// ⛔ The period under way at the yes is never sent: its audio was received before it, and what its
+/// early pass decoded then was never told. Nor is it as a period transmitted in. CONTROL: the next
+/// period is sent, whole.
+#[test]
+fn the_period_in_hand_at_the_yes_is_not_sent() {
+    for keyed in [false, true] {
+        let (mut e, osn) = station(false);
+        let early = vec![decode(A, -5, 1500.0), decode(B, -7, 900.0)];
+        let r = result(&e, early, DecodePass::Early, SLOT);
+        e.apply_decode_result(r);
+        // The yes, 12 seconds into the period.
+        crate::osn::lock(&osn).configure(Context {
+            switches: Switches {
+                take_part: true,
+                show_scores: false,
+                heard: true,
+            },
+            call: "KD9TAW".into(),
+            grid: "EN52".into(),
+            band: Some("20m".into()),
+            mode: "FT8".into(),
+            read_at_half: 2 * (T0 + 12),
+            ..Context::default()
+        });
+        if keyed {
+            key_a_cq(&mut e);
+        }
+        let all = [A, B, C].map(|m| decode(m, -9, 1200.0)).to_vec();
+        let r = result(&e, all, DecodePass::Boundary, SLOT);
+        e.apply_decode_result(r);
+        let r = result(
+            &e,
+            vec![decode(D, -5, 900.0)],
+            DecodePass::Boundary,
+            SLOT + 1,
+        );
+        e.apply_decode_result(r);
+        let out = batches(&osn, T0 + 120);
+        assert_eq!(out.len(), 1, "CONTROL, keyed {keyed}: {out:?}");
+        assert_eq!(
+            out[0]["slots"],
+            json!([{"t": T0 + 15, "dec": [{"df": 900, "snr": -5, "dt": 0.1, "msg": D}]}]),
+            "keyed {keyed}"
+        );
+    }
+}
+
 /// A band change while a period is still decoding: its result is shown as heard before the change,
 /// but the trial is told nothing of it, so the period is left out (unknown), never sent empty.
 #[test]
