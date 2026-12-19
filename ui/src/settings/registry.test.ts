@@ -18,9 +18,6 @@
 //
 // These run in node — the registry is pure data, so none of this needs a DOM.
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { EN } from '../i18n/en'
 import { startsFolded } from './experience'
 import {
@@ -33,24 +30,10 @@ import {
   sectionsForTab,
   sectionSlug,
 } from './registry'
+import { PANEL_IN_ORDER } from './panelSource.testkit'
 
-const here = dirname(fileURLToPath(import.meta.url))
-
-/**
- * The panel's source, plus every component a section has been extracted INTO.
- *
- * ⚠️ ADD A FILE HERE WHEN YOU EXTRACT A SECTION. This guard reads legends out of the source
- * text, so a `<fieldset>` that moves to its own component vanishes from the guard's view and
- * its registry entry looks orphaned. `SettingsStation.tsx` was the first (2026-08-18, the i18n
- * pilot); the failure it would otherwise have produced named the registry, not the move.
- */
-const panelMain = readFileSync(resolve(here, '../components/SettingsPanel.tsx'), 'utf8')
-const stationSource = readFileSync(resolve(here, '../components/SettingsStation.tsx'), 'utf8')
-// Expand extracted sections at their actual call sites. Appending their source
-// made Station's first section appear last as soon as a second section existed.
-const stationCalls = [...panelMain.matchAll(/<SettingsStation\b[\s\S]*?\/>/g)]
-if (stationCalls.length !== 1) throw new Error('Expected exactly one SettingsStation render site')
-const panelSrc = panelMain.replace(stationCalls[0][0], stationSource)
+/** The panel's source with every section put where it is drawn, wherever its file is (see there). */
+const panelSrc = PANEL_IN_ORDER
 
 /** The panel writes legends as JSX with HTML entities (`&amp;`, `&mdash;`); the registry holds
  * plain text. Decode the handful the panel actually uses so the two can be compared.

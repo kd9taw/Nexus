@@ -184,8 +184,8 @@ There are four files where most edits land. Don't scroll them — search them:
   (SpectrumFeed, DecodePass, DecodeJob, PendingMsgJournal, …) — search the type, not the line.
 - `crates/tempo-audio/src/service.rs` (~8K lines): the device-thread loop; keying dispatch lives
   here. Transmit-safety invariants concentrate in this file — smallest possible diffs.
-- `ui/src/components/SettingsPanel.tsx` (~6K lines): grouped by `settings-featgroup` blocks;
-  search the visible label text.
+- `ui/src/components/SettingsPanel.tsx` (~7.5K lines): the panel's state, saving, the tab rail and the sections not yet
+  split out; most tabs are drawn by a `Settings…Tab.tsx` beside it. Search the visible label text.
 
 ## Vendored native code
 
