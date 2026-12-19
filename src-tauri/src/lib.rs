@@ -48482,9 +48482,14 @@ mod upload_record_tests {
             port
         }
 
+        /// On Unix with SO_REUSEPORT, which lets a second socket hold the port beside the first
+        /// only where both set it: [`close`] needs that, and no other test's listener has it.
         fn unlistened() -> socket2::Socket {
             use socket2::{Domain, Socket, Type};
-            Socket::new(Domain::IPV4, Type::STREAM, None).unwrap()
+            let s = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
+            #[cfg(unix)]
+            s.set_reuse_port(true).unwrap();
+            s
         }
 
         /// Listen on a port from [`free_port`], on the socket that holds it: it is never let go.
@@ -48510,16 +48515,17 @@ mod upload_record_tests {
         }
 
         /// The program at `l` closes: nothing answers there again, and the port is held as
-        /// [`free_port`] holds one, for a later [`listen`]. Bound again with SO_REUSEADDR, as std
-        /// binds its own listeners on Unix: a connection the listener took may still be closing
-        /// on the port, and without it that bind fails with AddrInUse.
+        /// [`free_port`] holds one, for a later [`listen`]. On Unix it is held again before `l`
+        /// lets it go, so no other socket can take it in between (one did: AddrInUse, here or at
+        /// the `listen`).
         fn close(l: TcpListener) {
             let at = l.local_addr().unwrap();
-            drop(l);
             let s = unlistened();
-            #[cfg(unix)]
-            s.set_reuse_address(true).unwrap();
+            #[cfg(not(unix))]
+            drop(l);
             s.bind(&at.into()).unwrap();
+            #[cfg(unix)]
+            drop(l);
             HELD.with(|held| held.borrow_mut().push(s));
         }
 
