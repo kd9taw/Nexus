@@ -497,8 +497,8 @@ from a service outage or a changed web page. Check it before assuming the worst.
 **The easy way: Help ▸ Report a problem.** It is the last item of the Help menu, and there
 is also a **Report a problem…** button beside the diagnostic log in Settings and on the
 screen Nexus shows when part of it hits an error. It makes **one text file** from what
-Nexus already writes about itself: a short summary (version, system, radio, screen), any
-crash details, and the diagnostic log of this session and the one before. You see every
+Nexus already writes about itself: a short summary (version, system, radio, how RTTY is
+keyed, screen), any crash details, and the diagnostic log of this session and the one before. You see every
 line of it before anything is saved, and you can tick in more (the whole log, a short
 settings summary, your audio device names) or leave things out. Before you see it, Nexus
 removes your callsign, other stations' callsigns, your folder paths and account name,

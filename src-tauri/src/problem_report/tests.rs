@@ -424,6 +424,111 @@ fn the_allow_list_shows_only_switches_numbers_and_fixed_words() {
     assert_eq!(keys.len(), SETTINGS_ROWS.len());
 }
 
+/// A serial port shows as a known name and a number, or a fixed word: never the name it was given,
+/// which on Linux and a mac can carry the device's own serial number.
+#[test]
+fn a_port_shows_only_its_number_or_a_fixed_word() {
+    for (given, shown) in [
+        ("COM3", "COM3"),
+        (" com12 ", "COM12"),
+        (r"\\.\COM7", "COM7"),
+        ("/dev/ttyUSB0", "/dev/ttyUSB0"),
+        ("/dev/ttyACM1", "/dev/ttyACM1"),
+        ("", "blank"),
+        (
+            "/dev/serial/by-id/usb-Example_Radio_QZX0042-if01-port0",
+            "by-id",
+        ),
+        ("/dev/cu.usbserial-QZX0042", "other"),
+        ("/home/qzxacct/vport1", "other"),
+        ("COM", "other"),
+        ("COM3 K1ABC", "other"),
+        ("COM20221", "other"),
+    ] {
+        assert_eq!(port(given).show(), shown, "{given:?}");
+    }
+}
+
+/// #492: the report says how RTTY is keyed, for FSK and for AFSK, with no box to tick: the method,
+/// the FSK port and line, Reverse, the PTT beside it, and whether the FSK port is PTT's or CAT's.
+#[test]
+fn the_summary_says_how_rtty_is_keyed() {
+    let shown = |change: &dyn Fn(&mut Settings)| -> Vec<String> {
+        let dir = Folder::new("rtty");
+        let mut s = settings_with_radio();
+        s.serial_port = "COM4".into();
+        change(&mut s);
+        let snapshot = Snapshot {
+            settings: Some(s),
+            transmitting: Some(false),
+        };
+        let paths = paths_in(&dir.0);
+        let g = gather(&Disk, &paths, facts(), snapshot, UiContext::default());
+        render(&g, &ReportOptions::default())
+            .text
+            .lines()
+            .filter(|l| l.starts_with("rtty-"))
+            .map(str::to_string)
+            .collect()
+    };
+    // The two-port radio: FSK on DTR and PTT on RTS of one port, CAT on the other.
+    assert_eq!(
+        shown(&|s| {
+            s.rtty_backend = "fsk".into();
+            s.rtty_fsk_port = "COM3".into();
+            s.rtty_fsk_line = "dtr".into();
+            s.rtty_reverse = true;
+            s.ptt_method = "rts".into();
+            s.ptt_serial_port = "com3".into();
+        }),
+        [
+            "rtty-keying: fsk fsk-port=COM3 fsk-line=dtr reverse=yes",
+            "rtty-ptt: rts port=COM3 line=rts",
+            "rtty-fsk-port-is-also: ptt-port=yes cat-port=no",
+        ]
+    );
+    // CAT PTT has no port or line, whatever an earlier choice left in the PTT port.
+    assert_eq!(
+        shown(&|s| {
+            s.rtty_backend = "fsk".into();
+            s.rtty_fsk_port = "COM3".into();
+            s.rtty_fsk_line = "rts".into();
+            s.ptt_method = "cat".into();
+            s.ptt_serial_port = "COM3".into();
+        }),
+        [
+            "rtty-keying: fsk fsk-port=COM3 fsk-line=rts reverse=no",
+            "rtty-ptt: cat port=not-used line=not-used",
+            "rtty-fsk-port-is-also: ptt-port=no cat-port=no",
+        ]
+    );
+    // Both ports blank: each is the CAT port, so each is the other.
+    assert_eq!(
+        shown(&|s| {
+            s.rtty_backend = "fsk".into();
+            s.ptt_method = "dtr".into();
+        }),
+        [
+            "rtty-keying: fsk fsk-port=blank fsk-line=dtr reverse=no",
+            "rtty-ptt: dtr port=blank line=dtr",
+            "rtty-fsk-port-is-also: ptt-port=yes cat-port=yes",
+        ]
+    );
+    // AFSK: the same lines, with what is saved.
+    assert_eq!(
+        shown(&|s| {
+            s.rtty_backend = "afsk".into();
+            s.rtty_fsk_port = "/dev/serial/by-id/usb-Example_Radio_QZX0042-if01".into();
+            s.ptt_method = "vox".into();
+        }),
+        [
+            "rtty-keying: afsk fsk-port=by-id fsk-line=dtr reverse=no",
+            "rtty-ptt: vox port=not-used line=not-used",
+            "rtty-fsk-port-is-also: ptt-port=no cat-port=no",
+        ]
+    );
+}
+
 // ── 4–8. The scrub rules, table-driven ───────────────────────────────────────────────────────
 
 /// Each credential shape, and the literal ClubLog and Cloudlog keys, come out masked.

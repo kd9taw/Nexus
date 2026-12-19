@@ -14,7 +14,9 @@
 //!    may appear, and each row's reader returns a [`Safe`]: a switch, a number, or a word out of a
 //!    list written in this file (`&'static str`). A free-text field cannot be put on the list,
 //!    because nothing it holds can become a `&'static str` — [`word`] answers one of its own
-//!    listed words, `blank` or `other`, never the value it was given.
+//!    listed words, `blank` or `other`, never the value it was given. A serial port is one of
+//!    this file's own port names and a number ([`port`]), so `COM3` shows and a name that can
+//!    carry a device's serial number does not.
 //! 3. **One scrubber, one way out.** Every section body passes through [`Scrubber::scrub`] in one
 //!    loop in [`render`], the only place a body joins the file. The only bytes that do not are
 //!    the fixed header lines and the REMOVED section, which are written from string literals and
@@ -48,6 +50,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use tempo_app::serial_port::same_port;
 use tempo_app::settings::{
     CwKeyerBackend, DecoderStyle, ExperienceLevel, LicenseClass, OperatingMode, RadioProfile,
     RadioSwitchPolicy, Settings, SpecialOp, SplitMode, SubReadMode,
@@ -300,6 +303,8 @@ pub(crate) enum Safe {
     Yes(bool),
     Num(f64),
     Word(&'static str),
+    /// A numbered serial port: one of [`PORT_NAMES`] and its number.
+    Port(&'static str, u32),
 }
 
 impl Safe {
@@ -310,6 +315,7 @@ impl Safe {
             Safe::Num(n) if n.fract() == 0.0 && n.abs() < 1e15 => format!("{}", n as i64),
             Safe::Num(n) => format!("{n}"),
             Safe::Word(w) => w.into(),
+            Safe::Port(name, n) => format!("{name}{n}"),
         }
     }
 }
@@ -328,6 +334,49 @@ fn word(value: &str, allowed: &'static [&'static str]) -> Safe {
             .copied()
             .unwrap_or("other"),
     )
+}
+
+/// The port names that are a fixed word and a number, on Windows and Linux.
+const PORT_NAMES: &[&str] = &[
+    "COM",
+    "/dev/ttyUSB",
+    "/dev/ttyACM",
+    "/dev/ttyAMA",
+    "/dev/ttyS",
+];
+
+/// A serial port setting: `COM3` and its like from [`PORT_NAMES`] and a number, `blank`, `by-id`
+/// for Linux's permanent names (they carry the device's serial number), or `other`. Never `value`
+/// itself.
+fn port(value: &str) -> Safe {
+    let v = value.trim();
+    if v.is_empty() {
+        return Safe::Word("blank");
+    }
+    if v.starts_with("/dev/serial/by-id/") {
+        return Safe::Word("by-id");
+    }
+    let v = v.strip_prefix(r"\\.\").unwrap_or(v);
+    PORT_NAMES
+        .iter()
+        .find_map(|name| {
+            let n = v
+                .get(..name.len())
+                .filter(|head| head.eq_ignore_ascii_case(name))
+                .map(|_| &v[name.len()..])?;
+            let digits = !n.is_empty() && n.len() <= 4 && n.bytes().all(|b| b.is_ascii_digit());
+            digits
+                .then(|| n.parse().ok())
+                .flatten()
+                .map(|n| Safe::Port(name, n))
+        })
+        .unwrap_or(Safe::Word("other"))
+}
+
+/// Whether PTT is a serial control line, which is the only PTT that has a port and a line.
+fn ptt_is_a_line(s: &Settings) -> bool {
+    let m = s.ptt_method.trim();
+    m.eq_ignore_ascii_case("rts") || m.eq_ignore_ascii_case("dtr")
 }
 
 fn num(n: impl Into<f64>) -> Safe {
@@ -415,6 +464,7 @@ const PTT_METHODS: &[&str] = &["cat", "rts", "dtr", "vox", "none"];
 const RIG_CONNS: &[&str] = &["serial", "network", "icomlan", "omnirig", "tci"];
 const LINE_STATES: &[&str] = &["auto", "low", "high", "untouched"];
 const HANDSHAKES: &[&str] = &["auto", "none", "hardware", "xonxoff"];
+const KEY_LINES: &[&str] = &["dtr", "rts"];
 const TX_AUDIO: &[&str] = &["front", "rear"];
 
 /// One allow-listed setting: its key in the file, its field's name in `settings.json` (for the
@@ -445,6 +495,12 @@ pub(crate) const SETTINGS_ROWS: &[Row<Settings>] = &[
     ("special-op",            "specialOp",           |s| special_op(s.special_op)),
     ("cw-keyer",              "cwKeyer",             |s| cw_keyer(s.cw_keyer)),
     ("rtty-backend",          "rttyBackend",         |s| word(&s.rtty_backend, &["afsk", "fsk"])),
+    ("rtty-fsk-port",         "rttyFskPort",         |s| port(&s.rtty_fsk_port)),
+    ("rtty-fsk-line",         "rttyFskLine",         |s| word(&s.rtty_fsk_line, KEY_LINES)),
+    ("rtty-reverse",          "rttyReverse",         |s| Safe::Yes(s.rtty_reverse)),
+    ("ptt-method",            "pttMethod",           |s| word(&s.ptt_method, PTT_METHODS)),
+    ("ptt-port",              "pttSerialPort",       |s| if ptt_is_a_line(s) { port(&s.ptt_serial_port) } else { Safe::Word("not-used") }),
+    ("ptt-line",              "pttMethod",           |s| if ptt_is_a_line(s) { word(&s.ptt_method, KEY_LINES) } else { Safe::Word("not-used") }),
     ("cat-serial-handshake",  "catSerialHandshake",  |s| word(&s.cat_serial_handshake, HANDSHAKES)),
     ("cat-rts-state",         "catRtsState",         |s| word(&s.cat_rts_state, LINE_STATES)),
     ("cat-dtr-state",         "catDtrState",         |s| word(&s.cat_dtr_state, LINE_STATES)),
@@ -517,6 +573,14 @@ fn rig_name(model: u32) -> Option<&'static str> {
 
 fn row_value<T>(row: &Row<T>, of: &T) -> String {
     (row.2)(of).show()
+}
+
+/// One station-wide row's value by its key, as [`radio_value`] is for a radio's.
+fn setting_value(key: &str, s: &Settings) -> String {
+    SETTINGS_ROWS
+        .iter()
+        .find(|row| row.0 == key)
+        .map_or_else(|| "unknown".into(), |row| row_value(row, s))
 }
 
 /// One radio row's value by its key, so the summary cannot pick the wrong row if the list moves.
@@ -1881,6 +1945,34 @@ pub(crate) struct Facts {
 /// Raw text read for a section, or why it could not be.
 type Got = Result<String, String>;
 
+/// Whether the RTTY FSK port is also the port of serial PTT, and of CAT.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct FskPortShared {
+    ptt: bool,
+    cat: bool,
+}
+
+/// Which other ports the FSK port is, by the rules the keying reads them by: a blank FSK or PTT
+/// port is the CAT port (`Engine::rtty_fsk_port`, `Engine::serial_ptt_keys`), and two spellings of
+/// one port are one port ([`same_port`]). That follows a port name's links on Linux, so it is
+/// asked once, as the report is gathered: a port unplugged while the window is open never makes
+/// the saved file differ from the preview. It opens nothing.
+fn fsk_port_shared(s: &Settings) -> FskPortShared {
+    let or_cat = |p: &str| {
+        let p = if p.trim().is_empty() {
+            &s.serial_port
+        } else {
+            p
+        };
+        p.trim().to_string()
+    };
+    let fsk = or_cat(&s.rtty_fsk_port);
+    FskPortShared {
+        ptt: ptt_is_a_line(s) && same_port(&fsk, &or_cat(&s.ptt_serial_port)),
+        cat: same_port(&fsk, &s.serial_port),
+    }
+}
+
 /// Everything one report is made from: read once, rendered as often as the tick-boxes change.
 /// Held in memory only.
 #[derive(Debug, Clone)]
@@ -1891,6 +1983,7 @@ pub(crate) struct Gathered {
     ui: UiContext,
     identity: Identity,
     os_version: String,
+    fsk_port_shared: FskPortShared,
     log_recent: Got,
     /// The two files' size on disk.
     log_full_bytes: u64,
@@ -2005,6 +2098,11 @@ pub(crate) fn gather(
             .unwrap_or_default(),
         keep: keep_list(),
     };
+    let fsk_port_shared = snapshot
+        .settings
+        .as_ref()
+        .map(fsk_port_shared)
+        .unwrap_or_default();
     Gathered {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         facts,
@@ -2012,6 +2110,7 @@ pub(crate) fn gather(
         ui: sanitized(ui),
         identity,
         os_version,
+        fsk_port_shared,
         log_recent: recent_text,
         log_full_bytes,
         log_full: None,
@@ -2214,6 +2313,27 @@ fn summary_text(g: &Gathered, o: &ReportOptions) -> String {
                 ));
                 l.push(format!("radio-{n}-ptt: {}", radio_value("ptt", r)));
             }
+            // How RTTY is keyed, and the PTT beside it: a blank port is the CAT port.
+            let v = |key| setting_value(key, s);
+            l.push(format!(
+                "rtty-keying: {} fsk-port={} fsk-line={} reverse={}",
+                v("rtty-backend"),
+                v("rtty-fsk-port"),
+                v("rtty-fsk-line"),
+                v("rtty-reverse")
+            ));
+            l.push(format!(
+                "rtty-ptt: {} port={} line={}",
+                v("ptt-method"),
+                v("ptt-port"),
+                v("ptt-line")
+            ));
+            let yes = |on| Safe::Yes(on).show();
+            l.push(format!(
+                "rtty-fsk-port-is-also: ptt-port={} cat-port={}",
+                yes(g.fsk_port_shared.ptt),
+                yes(g.fsk_port_shared.cat)
+            ));
         }
         None => l.push("radios-configured: unknown".into()),
     }
