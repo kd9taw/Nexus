@@ -25,7 +25,8 @@ import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../../hideCalls'
 import { isIgnored } from '../../../txMessages'
 import { useWatchMatch, watchColorStyle, type WatchFilter, type WatchSubject } from '../../../watchlist'
 import { firstClickRow, useFirstClick } from '../../../useFirstClick'
-import { useRovingList } from '../../../useRovingList'
+import { useKeptTabStop, useRovingList } from '../../../useRovingList'
+import { useScreenShown } from '../../../components/LiveMeters'
 import { PaneCloseButton } from '../../../components/panes/PaneCloseButton'
 import { useFtNeeds, useFtRoster } from '../../selfFed/ft'
 import { selectStation, useWidgetSelection } from '../selectionBus'
@@ -37,9 +38,11 @@ import { leadSignal, stationSignals } from '../../needSignals'
 import './neededBand.css'
 
 const NO_IGNORES: ReadonlySet<string> = new Set()
+const NO_CARDS: NeededCard[] = []
 
-/** The cards for the frame's band, from the stores (see the header). */
-function useNeededCards(): { cards: NeededCard[]; band: string; watchOf: (s: WatchSubject) => WatchFilter | null } | null {
+/** The cards for the frame's band, from the stores (see the header). `shown` false (this pane on a hidden screen):
+ *  no cards, and none worked out. */
+function useNeededCards(shown: boolean): { cards: NeededCard[]; band: string; watchOf: (s: WatchSubject) => WatchFilter | null } | null {
   const r = useFtRoster()
   const needs = useFtNeeds()
   const frame = useFtFrame()
@@ -50,6 +53,7 @@ function useNeededCards(): { cards: NeededCard[]; band: string; watchOf: (s: Wat
   const enabledKey = rows.filter((x) => x.enabled).map((x) => x.id).join(',')
   const cards = useMemo(() => {
     if (!r || !needs) return null
+    if (!shown) return NO_CARDS
     const on = new Set(enabledKey.split(','))
     const now = Date.now()
     return neededOnBand({
@@ -63,7 +67,7 @@ function useNeededCards(): { cards: NeededCard[]; band: string; watchOf: (s: Wat
       watched: (s) => watchOf({ call: s.call, entity: s.country, grid: s.grid }) != null,
       putAway: (call) => isIgnored(ignored, call) || isCallHidden(call, hides.entries) || isCallHiddenScoped(call, r.band, hides.scoped, now),
     })
-  }, [r, needs, enabledKey, watchOf, ignored, hides.entries, hides.scoped])
+  }, [shown, r, needs, enabledKey, watchOf, ignored, hides.entries, hides.scoped])
   return cards && r ? { cards, band: r.band, watchOf } : null
 }
 
@@ -71,7 +75,8 @@ function useNeededCards(): { cards: NeededCard[]; band: string; watchOf: (s: Wat
 export function NeededBandWidget(_: CockpitWidgetProps) {
   const frame = useFtFrame()
   const { station } = useWidgetSelection()
-  const got = useNeededCards()
+  const shown = useScreenShown()
+  const got = useNeededCards(shown)
   const cards = got?.cards ?? []
   const signalOrder = useSignalOrder()
   const select = (call: string) => {
@@ -86,6 +91,7 @@ export function NeededBandWidget(_: CockpitWidgetProps) {
     if (mods.shift) work(c)
     else select(c.call)
   })
+  useKeptTabStop(roving, cards.length, (i) => cards[i].call, shown)
   if (!got) return null
   const title = t('neededBand.title')
   return (

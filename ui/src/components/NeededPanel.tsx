@@ -26,7 +26,8 @@
 //  * Mode chips stay mode classes (Digital/CW/Phone), the board's own routing.
 import { useCallMenu } from './useCallMenu'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useRovingList } from '../useRovingList'
+import { useKeptTabStop, useRovingList } from '../useRovingList'
+import { useScreenShown } from './LiveMeters'
 import type { BandChannel, FeedStatus, NeedAlert, NeedTag } from '../types'
 import {
   filterAlerts,
@@ -624,6 +625,7 @@ export function NeededPanel({
     if (onWork) onWork(a)
     else onQsy(a)
   })
+  useKeptTabStop(roving, rows.length, (i) => `${rows[i].call}|${rows[i].band}|${rows[i].mode}`, useScreenShown())
 
   const th = (key: SortKey, label: string) => (
     <button

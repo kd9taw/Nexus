@@ -25,6 +25,7 @@
 //     the per-poll meter fields aside). So a hidden cockpit's pane renders for a slice exactly when the
 //     cockpit would have rendered for that prop, no more: moving a slice off the props does not undo
 //     what keepAliveProps saves. A reader that renders for any other reason reads the latest value.
+//     The Spots and Needed boards go further: on a hidden screen they ask not to be woken (`use(false)`, feeds).
 //   · NOTHING SHIMMED. Before App stages a slice, and after App goes, a slice is `undefined`, and its
 //     panes do what they did with the prop absent (the hosted Remote page and the pop-out windows that
 //     stage nothing keep exactly what they had; the FT pop-out stages its own, rule 5 below).
@@ -51,8 +52,9 @@ import { quietlyEqual } from '../../keepAliveProps'
 export interface Slice<T> {
   /** The value now, or undefined where nothing is staged. */
   get(): T | undefined
-  /** The value, in a component: renders again when the slice changes in value. */
-  use(): T | undefined
+  /** The value, in a component: renders again when the slice changes in value. `live` false: it is read,
+   *  and nothing wakes the reader (a feed's pane on a hidden screen, features/selfFed/feeds). */
+  use(live?: boolean): T | undefined
   /** Write it during the publisher's render; readers that did not render are told at commit. */
   stage(value: T | undefined): void
   /** Write it and tell the readers now: outside a render only (a test, an effect). */
@@ -65,6 +67,9 @@ interface Committable {
 }
 
 const slices = new Set<Committable>()
+
+/** The subscription of a reader that is not to be woken. */
+const asleep = () => () => {}
 
 /** A new slice store (one per slice, at module scope). */
 export function sliceStore<T>(): Slice<T> {
@@ -93,7 +98,7 @@ export function sliceStore<T>(): Slice<T> {
   const slice: Slice<T> = {
     get,
     // A hook: call it only as one, through a family's `use…`.
-    use:() => useSyncExternalStore(subscribe, get, get),
+    use: (live = true) => useSyncExternalStore(live ? subscribe : asleep, get, get),
     stage: (value) => {
       current = value
     },

@@ -24,7 +24,7 @@
 // ⚠️ THIS FILE IS ON THE **MIGRATED** LIST (i18n/hardcoded-strings.test.ts). The only word in
 // it is the meter's default name, which comes from the catalog; `dB` is a unit symbol and stays
 // in the code, and the reading beside it is a measurement this module formats invariantly.
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { getMeters } from '../api'
 import type { MeterReadout } from '../types'
 import { LevelMeter, rxLevelDb } from './LevelMeter'
@@ -140,6 +140,16 @@ function useMeterValue<T>(select: (m: MeterReadout) => T, active: boolean): T {
  * changes, never on RX-level churn. */
 export function useSmeterDb(active = true): number | null {
   return useMeterValue((m) => m.smeterDb, active)
+}
+
+/** Whether the screen this stands in is on screen: false inside a kept-alive cockpit's hidden host (App).
+ *  On screen by default. The feed panes read it (`useScreenShown`); no meter does. */
+export const LiveMetersActive = createContext(true)
+
+/** Whether the screen this stands in is on screen, for a feed pane: inside a kept-alive cockpit's hidden
+ *  host it holds no rows and works none out (#670; features/selfFed/feeds). True everywhere else. */
+export function useScreenShown(): boolean {
+  return useContext(LiveMetersActive)
 }
 
 /** The measured received CW tone (Hz; null = nothing to tune to), for the CW cockpit's
