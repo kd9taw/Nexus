@@ -526,7 +526,10 @@ fn a_press_is_not_kept_behind_the_look_at_what_the_radio_can_do() {
             )
         };
         assert_eq!(looks(&lines), (!pressed, !pressed), "{lines:?}");
-        assert_eq!(b.state.port_neighbours_owed, pressed);
+        assert_eq!(
+            (b.state.port_identity_owed, b.state.port_neighbours_owed),
+            (pressed, pressed)
+        );
         drop(served);
         if !pressed {
             continue;
@@ -535,7 +538,11 @@ fn a_press_is_not_kept_behind_the_look_at_what_the_radio_can_do() {
         Ask::Ptt.let_go(&mut b.engine.lock().unwrap());
         let from = b.daemon.served.lock().unwrap().len();
         let until = Instant::now() + Duration::from_secs(5);
-        while b.state.port_neighbours_owed || !b.state.tuner_probed || !b.state.rx_ranges_probed {
+        while b.state.port_identity_owed
+            || b.state.port_neighbours_owed
+            || !b.state.tuner_probed
+            || !b.state.rx_ranges_probed
+        {
             assert!(Instant::now() < until, "the looks were never made");
             b.step();
             std::thread::sleep(Duration::from_millis(20));

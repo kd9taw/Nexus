@@ -6583,9 +6583,11 @@ struct RadioLoop {
     /// Whether the range probe has been attempted for the current CAT confirmation, so an
     /// unsupported `\dump_state` costs one round-trip per rig — not one per poll.
     rx_ranges_probed: bool,
-    /// The walk of the ports beside the CAT port that a recovered outage asks for
-    /// ([`Self::refresh_port_neighbours_in`]), not yet made: it waits for a tick with nothing
-    /// keyed or asked to key, as the capability look does.
+    /// The walks of the ports that the link coming back asks for, not yet made: the port's own
+    /// identity ([`Self::remember_port_identity`]) and, after a recovered outage, the ports beside
+    /// it ([`Self::refresh_port_neighbours_in`]). Each takes tens of milliseconds, so they wait
+    /// for a tick with nothing keyed or asked to key, as the capability look does.
+    port_identity_owed: bool,
     port_neighbours_owed: bool,
     /// A frequency read outside [`Self::rx_ranges`] has been reported to the operator, and no read
     /// inside them has come since ([`Self::read_outside_coverage`]), so a radio that keeps
@@ -7192,6 +7194,7 @@ impl RadioLoop {
             dial_note_gen: None,
             rx_ranges: None,
             rx_ranges_probed: false,
+            port_identity_owed: false,
             port_neighbours_owed: false,
             outside_read_noted: false,
             handoff_deferred: false,
@@ -7600,7 +7603,7 @@ impl RadioLoop {
         self.cat_port_present = None;
         self.cat_reopen_backoff_ms = CAT_REOPEN_RETRY_MS;
         self.cat_reopen_at = 0.0;
-        self.remember_port_identity();
+        self.port_identity_owed = true;
     }
 
     /// The link answered, so the next silence is a new outage: it halts TX once again, and its
@@ -14687,6 +14690,9 @@ impl RadioLoop {
                         // tuner's read cost tens of milliseconds more. Nothing reads what they find
                         // before it is known (callers fail open).
                         let quiet = !rig.keyed && engine_receives(&engine_lock(engine));
+                        if quiet && std::mem::take(&mut self.port_identity_owed) {
+                            self.remember_port_identity();
+                        }
                         if quiet && std::mem::take(&mut self.port_neighbours_owed) {
                             self.refresh_port_neighbours_in(crate::ports::present_ports);
                         }
