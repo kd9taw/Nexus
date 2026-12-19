@@ -49,6 +49,7 @@ import { __resetBoardHostForTests, boardLibraryState } from '../features/widgets
 import { loadBoardPlaces } from '../features/boards/boardStore'
 import { __resetDurableForTest } from '../features/durableStore'
 import { selectStation } from '../features/widgets/selectionBus'
+import { factoryBoards } from '../features/widgets/factoryBoards'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -312,6 +313,27 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
     await act(async () => {})
     expect(cells(), 'transmit off: the cell closes').toEqual(unticked)
   })
+
+  // EVERY FACTORY BOARD FT HAS, read from the list the Boards menu offers (so a board added later is in this sweep
+  // without anyone remembering to add it): picked, then popped with transmit off, no waterfall and no re-dock card
+  // stands anywhere on the board, and re-docked the waterfall is back. The Guided and Simple boards draw the
+  // waterfall in its compact form, behind ⚙; the real-browser twin is the wfpopout probe.
+  for (const board of factoryBoards('ft')) {
+    it(`${board.id}: popped with TX Off, the board draws no waterfall and no re-dock card; re-docked it is back`, async () => {
+      localStorage.setItem('nexus.boards.place', JSON.stringify({ v: 1, places: { ft: board.id } }))
+      render(<Ft snap={snapOf()} />)
+      await act(async () => {})
+      expect(loadBoardPlaces().places.ft, 'the board was not picked').toBe(board.id)
+      expect([...head(), ...canvas()], 'docked: no waterfall on the board (the control)').toContain('waterfall')
+      await popOut()
+      expect([...head(), ...canvas()], 'popped: the waterfall still stands on the board').not.toContain('waterfall')
+      expect(redockBar(), 'popped: the re-dock card stands in the waterfall’s place').toBeNull()
+      expect(chip()).not.toBeNull()
+      expect(stops()).toBe(1)
+      await act(async () => void fireEvent.click(chip()!))
+      expect([...head(), ...canvas()], 're-docked: the waterfall is not back').toContain('waterfall')
+    })
+  }
 
   for (const [what, armed] of [
     ['TX On', { txEnabled: true }],

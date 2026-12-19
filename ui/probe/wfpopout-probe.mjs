@@ -30,6 +30,13 @@
 //       from Band Activity's top edge leaves the SAVED board byte-identical through the re-dock. The board drawn then is
 //       not the board saved, so a seam there would size the waterfall's hidden cell (a drag that moved nothing on screen
 //       came back as a bigger waterfall on re-dock). Its control: the same drag on the docked board DOES write.
+//   (f) EVERY FACTORY BOARD FT HAS (the app's own list, so a new one is swept without being named here: Roster, Classic,
+//       Simple, Guided, whose compact waterfall pops out from behind ⚙), at 1366×768, 1920×1080 and 3840×2160: popped
+//       with TX Off, no waterfall and no re-dock card on the board, the head shorter with no empty row left in it, the
+//       board taller, no empty block; the chip puts it back; TX On holds it with the card (Stop TX unmoved) and TX Off
+//       closes it; on Guided, a board of the operator's own made from it by a ⊞ Panels untick pops out the same way.
+//       (a)–(c) above swept Roster and Classic only, and a fault on the Simple or Guided board passed them: with the
+//       Simple and Guided boards drawn with their waterfall while popped, (a)–(e) stay green and (f) is red 18 times.
 // THE CONTROL, run every time: U compared with A (the board with the waterfall in it) must be caught as different,
 // and A with one cell blanked (visibility: hidden, its box kept, nothing drawn there) must be caught as an empty block.
 //
@@ -75,17 +82,19 @@ const STATE = `(() => { ${FRAME}
     }
   }
   const stop = [...F.querySelectorAll('button')].find((b) => vis(b) && /^stop tx$/i.test((b.getAttribute('aria-label') || b.textContent).trim()))
-  return { head: cellsOf(H), canvas: cellsOf(C), headH: Math.round(H.getBoundingClientRect().height), canvasH: Math.round(cr.height),
+  const hr = H.getBoundingClientRect(), hc = [...H.querySelectorAll(':scope > .board-cell')].filter(vis)
+  const headSlack = hc.length ? Math.round(hr.bottom - Math.max(...hc.map((c) => c.getBoundingClientRect().bottom))) : Math.round(hr.height)
+  return { head: cellsOf(H), canvas: cellsOf(C), headH: Math.round(hr.height), canvasH: Math.round(cr.height), headSlack,
     wf: [...F.querySelectorAll('.board-widget[data-widget="waterfall"]')].filter(vis).length, card: !!F.querySelector('.wf-redock'),
     stopTop: stop ? Math.round(stop.getBoundingClientRect().top) : null, holes: holes.slice(0, 4) }
 })()`
 const BASE = { 'nexus.features.v1': ALL_FEATURES, 'nexus.locale': 'en', 'nexus.workspace': 'dx', 'tempo-onboarded': '1', 'nexus.features.wizardSeen': '1', 'tempo-theme': 'dark',
   'nexus.shell.welcomeSeen': '1', 'nexus.shell.movedSeen': '1', 'nexus.shell.lookSeen': '1', 'nexus.shell.zoomResetDone': '1', 'nexus-layout-offered': '1', 'nexus.shell.osnSeen': '1' }
 
-async function open(size, layout) {
-  const ls = { ...BASE, 'nexus.operateLayout': layout, 'probe.radio': JSON.stringify({ txEnabled: false }) }
+async function open(size, layout, extra = {}) {
+  const ls = { ...BASE, 'nexus.operateLayout': layout, 'probe.radio': JSON.stringify({ txEnabled: false }), ...extra }
   const p = await app.openPage('operate', size, ls)
-  const ready = `(() => { ${FRAME} return !!F?.querySelector('.wf-popout') })()`
+  const ready = `(() => { ${FRAME} return !!F?.querySelector('.board-widget[data-widget="waterfall"] .wf-popout') })()`
   for (let i = 0; i < 180 && !(await p.evaluate(ready).catch(() => false)); i++) await sleep(250)
   return (await p.evaluate(ready).catch(() => false)) ? p : (await p.close(), null)
 }
@@ -314,6 +323,73 @@ for (const size of [UHD, FHD]) for (const layout of ['roster', 'classic']) {
       const c = await p.evaluate(BOXES(WFHEAD))
       if (c?.some((x) => !x.ok)) console.log(`  CONTROL: a title bar with its boxes hidden is caught`)
       else red(`CONTROL ${tag}: hidden boxes were judged on screen; the check cannot fail`)
+    }
+    await p.close()
+  }
+}
+// (f) EVERY FACTORY BOARD FT HAS, read from the app's own list (src/features/widgets/factoryBoards.ts), so a board
+// added later is swept without anyone adding it here: Roster, Classic, and the Simple and Guided boards, whose
+// waterfall is the compact picture with its ⧉ behind ⚙. Picked with the Boards record, at the floor, FHD and 4K:
+// popped with TX Off, no waterfall and no re-dock card stands on the board, the head is shorter by the waterfall's
+// room with no empty row left in it, the board under it is taller, and nothing in the canvas is an empty block; the
+// shell's chip puts it back as it stood; then TX On and its ⧉: nothing moves (Stop TX included) and the card holds the
+// cell; TX Off and nothing else: drawn as the TX Off pop-out was. On the Guided board, a board of the operator's own
+// made from it (⊞ Panels, Band Activity unticked) pops out the same way.
+{
+  const POP = async (p) => {
+    // The compact waterfall's ⧉ is in its title bar, which its ⚙ opens over the picture.
+    if (!(await p.evaluate(`(() => { const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }; return !!(${POPOUT}) })()`)))
+      await click(p, `[...document.querySelectorAll('main.board-frame .board-widget[data-widget="waterfall"] .panel-tools-btn')].find(vis)`)
+    return click(p, POPOUT)
+  }
+  const probe0 = await open(FHD, 'roster')
+  const ids = probe0 ? await probe0.evaluate(`import('/src/features/widgets/factoryBoards.ts').then((m) => m.factoryBoards('ft').map((b) => b.id))`) : []
+  await probe0?.close()
+  if (ids.length < 4) red(`every factory board: the app listed ${ids.length} FT factory boards (${ids.join(', ')}); Roster, Classic, Simple and Guided at least`)
+  const tx = (on) => `localStorage.setItem('probe.radio', JSON.stringify({ txEnabled: ${on} })); 1`
+  for (const id of ids) for (const size of [FLOOR, FHD, UHD]) {
+    const tag = `${size.name} ${id}`
+    const p = await open(size, 'roster', { 'nexus.boards.place': JSON.stringify({ v: 1, places: { ft: id } }) })
+    if (!p) { red(`${tag}: FT never drew`); continue }
+    drew++
+    const D = await p.evaluate(STATE)
+    if (!(await POP(p))) { red(`${tag}: no ⧉ on the waterfall`); await p.close(); continue }
+    const P = await p.evaluate(STATE)
+    await shot(p, `every-${size.w}x${size.h}-${id.replace(/\W+/g, '-')}-popped`)
+    if (P.wf || P.card) red(`${tag}, popped (TX Off): the waterfall${P.card ? '’s re-dock card' : ''} is still drawn on the board`)
+    if (!(P.headH < D.headH) || P.canvasH - D.canvasH < (D.headH - P.headH) / 2) red(`${tag}, popped: the room was not freed (head ${D.headH} -> ${P.headH}, board ${D.canvasH} -> ${P.canvasH})`)
+    if (P.headSlack > D.headSlack + 2) red(`${tag}, popped: an empty row is left in the head (${P.headSlack} px under its last cell, ${D.headSlack} docked)`)
+    if (P.holes.length) red(`${tag}, popped: an empty block in the canvas at ${JSON.stringify(P.holes)}`)
+    if (!(await click(p, CHIP))) red(`${tag}: no re-dock chip in the shell's row`)
+    const R = await p.evaluate(STATE)
+    if (!same(R, D) || !R.wf) red(`${tag}, re-docked: the waterfall is not back where it stood\n       re-docked ${show(R)}\n       before    ${show(D)}`)
+    await p.evaluate(tx(true))
+    await sleep(1000)
+    const armed = await p.evaluate(STATE)
+    await POP(p)
+    const held = await p.evaluate(STATE)
+    await shot(p, `every-${size.w}x${size.h}-${id.replace(/\W+/g, '-')}-popped-tx-on`)
+    if (!same(held, armed) || held.stopTop !== armed.stopTop) red(`${tag}, TX On: the board moved (Stop TX ${armed.stopTop} -> ${held.stopTop})\n       held  ${show(held)}\n       armed ${show(armed)}`)
+    if (!held.card) red(`${tag}, TX On: no re-dock card in the waterfall's cell`)
+    await p.evaluate(tx(false))
+    await sleep(2000)
+    const after = await p.evaluate(STATE)
+    if (!same(after, P) || after.card || after.wf) red(`${tag}, TX On then Off: not drawn as the TX Off pop-out\n       after  ${show(after)}\n       popped ${show(P)}`)
+    console.log(`  ${tag}: TX Off head ${D.headH} -> ${P.headH} px, board ${D.canvasH} -> ${P.canvasH} px; TX On held (Stop TX at ${held.stopTop}), TX Off ${same(after, P) ? 'closed' : 'NOT closed'}`)
+    // A board of the operator's own, made from the Guided board by its first ⊞ Panels tick.
+    if (id === 'factory:ft-guided' && size === FHD) {
+      await click(p, CHIP)
+      await click(p, MENU)
+      const ticked = await click(p, `[...document.querySelectorAll('.panels-menu-pop label')].find((l) => vis(l) && l.textContent.trim() === 'Band Activity')?.querySelector('input')`)
+      for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await sleep(500)
+      const own = await p.evaluate(`JSON.parse(localStorage.getItem('nexus.boards.place') ?? '{}').places?.ft ?? ''`)
+      if (!ticked || /^factory:/.test(own)) red(`${tag}: unticking Band Activity made no board of the operator's own (${own})`)
+      const O = await p.evaluate(STATE)
+      await POP(p)
+      const OP = await p.evaluate(STATE)
+      if (!O.wf || OP.wf || OP.card || !(OP.headH < O.headH) || OP.holes.length) red(`${tag}, own board ${own}: popped, the waterfall's room was not freed\n       popped ${show(OP)}\n       docked ${show(O)}`)
+      console.log(`  ${tag}, own board ${own} from it: popped head ${O.headH} -> ${OP.headH} px, ${OP.wf || OP.card ? 'NOT freed' : 'freed'}`)
     }
     await p.close()
   }
