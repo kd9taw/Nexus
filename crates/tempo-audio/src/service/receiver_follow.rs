@@ -16,15 +16,23 @@
 //!    ([`RadioLoop::adopt_receiver`]).
 //! 2. A RETUNE IS CHECKED BEFORE IT GOES ([`RadioLoop::check_receiver_before_retune`]). When the
 //!    receiver changed since the last answer, the retune was meant for the other one: it is
-//!    dropped with everything it set ([`Engine::drop_retune_for_receiver`]), the new dial is shown
-//!    and the operator is told. A spin of the wheel is one retune after another, so it is checked
+//!    dropped with everything it set, its return to simplex included, so nothing at all is sent
+//!    ([`Engine::drop_retune_for_receiver`]); the new dial is shown and the operator is told. A spin of the wheel is one retune after another, so it is checked
 //!    as it starts and then once a second ([`SPIN_ASK_MS`]).
 //!
 //! The retunes a change finds under way do not stop with the first one dropped. The wheel and the
 //! digit keys send absolute frequencies from a target of their own, and a program may repeat its
 //! one, so for a while more keep coming for the receiver before ([`Strays`]). They are dropped too,
 //! until none has come for [`SPIN_GAP_MS`]. A small step from the dial now on screen is a tune of
-//! the new receiver and goes at once.
+//! the new receiver and goes at once. A change with no retune under way has strays only for as long
+//! as no screen can have shown it ([`SEEN_MS`]): a pick made once it is shown is for the new
+//! receiver.
+//!
+//! ⚠️ ONLY A PROGRAM REPEATING ITSELF AT LEAST TWICE A SECOND IS SEEN AS ONE SPIN. One that sends
+//! its frequency less often has its first one after the change dropped, and the next goes, to the
+//! new receiver, as before these rules: nothing tells a program's next request for the old receiver
+//! from a new one for this receiver. A satellite tracker driving the radio through Nexus without
+//! Nexus's own pass is one such program.
 //!
 //! ⛔ NO ANSWER IS NOT "NO CHANGE". rigctld goes on asking the radio after [`ANSWER_WITHIN_MS`] has
 //! passed, and the late answer moves Hamlib's aim, so a retune sent then can land on the new
@@ -424,14 +432,20 @@ impl RadioLoop {
         // Asked here, behind the read: a pick can come in while it is under way.
         let dropped = self.retune_waiting(&eng);
         let before = self.receiver.strays.take();
+        // Strays come from retunes under way across the change: one this caught, one in the last
+        // [`SPIN_GAP_MS`], or those already being dropped. With none, only a retune no screen can
+        // have shown the change to yet is one: the window shuts [`SEEN_MS`] after the change unless
+        // a retune comes in it, and a pick made once the new receiver is shown goes to it.
+        let under_way =
+            dropped || before.is_some() || (now - self.receiver.retune_at).abs() < SPIN_GAP_MS;
         self.receiver.strays = if changed {
             let for_the_other = before.map_or(eng.settings().dial_hz(), |s| s.hz);
             let told = dropped.then_some(now);
-            Some(Strays::new(
-                RetuneDropped::ReceiverMoved,
-                for_the_other,
-                told,
-            ))
+            let mut strays = Strays::new(RetuneDropped::ReceiverMoved, for_the_other, told);
+            if !under_way {
+                strays.rest = SPIN_GAP_MS - SEEN_MS;
+            }
+            Some(strays)
         } else {
             // Nexus's own split command made the receiver unknown for a moment: a spin for the one
             // before the operator's press may still be under way.

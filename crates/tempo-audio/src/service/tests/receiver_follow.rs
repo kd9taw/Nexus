@@ -450,8 +450,10 @@ fn a_split_asked_for_with_a_dropped_retune_is_dropped_with_it() {
     assert!(s.writes().is_empty(), "{:?}", s.writes());
 }
 
+/// The split the radio is in is the radio's, and the dropped retune's return to simplex is part of
+/// the retune: it is dropped with it, and Nexus goes on showing the split.
 #[test]
-fn a_split_the_radio_is_in_still_goes_off_with_a_dropped_retune() {
+fn a_split_the_radio_is_in_stands_with_a_dropped_retune() {
     let mut s = Scene::two_receivers();
     s.engine.lock().unwrap().request_split(Some(14.260));
     s.run_ms(1_000);
@@ -461,12 +463,75 @@ fn a_split_the_radio_is_in_still_goes_off_with_a_dropped_retune() {
     s.engine.lock().unwrap().request_split(Some(14.200));
     s.run_ms(1_000);
     assert_eq!(s.shown().1, 1);
-    assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), None);
-    assert_eq!(
-        s.writes(),
-        ["S 0 VFOA"],
-        "the radio and Nexus both end simplex"
+    assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), Some(14.260));
+    assert!(
+        s.writes().is_empty(),
+        "nothing at all is sent: {:?}",
+        s.writes()
     );
+}
+
+/// A split standing, the operator presses Sub, then picks a band in Nexus. On the FTDX101 `S 0`
+/// selects Main, and on the FTX-1 split off moves the transmitter to Main: nothing may be sent,
+/// so the press stands and the split with it, on the radio and on screen.
+#[test]
+fn a_split_standing_and_a_press_of_sub_survive_a_dropped_pick() {
+    for selects_main in [false, true] {
+        let mut s = Scene::two_receivers();
+        s.stub.lock().unwrap().split_off_selects_main = selects_main;
+        s.engine.lock().unwrap().request_split(Some(14.260));
+        s.run_ms(1_000);
+        s.run_past_a_read_of_the_vfo();
+        let before = s.radio();
+        s.press_at_the_radio(true);
+        s.pick(7.200, "40m", "LSB");
+        s.run_ms(4_000);
+        assert_eq!(s.radio(), before, "selects_main {selects_main}");
+        assert!(
+            s.stub.lock().unwrap().on_sub,
+            "selects_main {selects_main}: the press of Sub was undone: {:?}",
+            s.writes()
+        );
+        assert!(
+            s.writes().is_empty(),
+            "selects_main {selects_main}: {:?}",
+            s.writes()
+        );
+        assert_eq!(
+            (s.shown(), s.dial()),
+            ((Some("sub".into()), 1), SUB_HZ),
+            "selects_main {selects_main}"
+        );
+        assert_eq!(
+            s.engine.lock().unwrap().split_tx_mhz(),
+            Some(14.260),
+            "selects_main {selects_main}: the split the radio is in is still shown"
+        );
+    }
+}
+
+/// A band picked a moment after the new receiver reached the screen, with nothing tuned around
+/// the press, is for the new receiver: it goes, and nothing is said. (One made before any screen
+/// can have shown it is dropped: `a_spin_still_under_way_never_moves_the_receiver_just_selected`.)
+#[test]
+fn a_pick_just_after_the_new_receiver_is_shown_goes_to_it() {
+    for wait in [150u64, 300, 450] {
+        let mut s = Scene::before_the_press(true);
+        let start = s.dial();
+        s.press_at_the_radio(true);
+        while s.dial() == start {
+            s.run_ms(20);
+        }
+        s.run_ms(wait);
+        s.pick(7.200, "40m", "LSB");
+        s.run_ms(20);
+        assert_eq!(
+            (s.radio().0, s.shown()),
+            ([MAIN_HZ, 7_200_000], (Some("sub".into()), 0)),
+            "wait {wait}: {:?}",
+            s.writes()
+        );
+    }
 }
 
 #[test]
