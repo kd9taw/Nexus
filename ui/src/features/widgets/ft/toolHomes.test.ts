@@ -56,6 +56,13 @@ describe('toolHomes', () => {
     }
   })
 
+  it('popped out, the waterfall has no title bar either (its slot is the re-dock bar): the decode tools never home there', () => {
+    expect(waterfallHasBar('FT8', 'popped')).toBe(false)
+    expect(waterfallHasBar('FT8', 'docked')).toBe(true)
+    for (const tier of [...BOARD_TIERS, null]) for (const compact of [true, false])
+      expect(toolHomes(tier, WF, true, compact, waterfallHasBar('FT8', 'popped')).decode, `${tier} ${compact}`).not.toBe('waterfall')
+  })
+
   it('an unknown width class places nothing on the line', () => {
     expect(toolHomes(null, WF, true)).toEqual({ decode: 'waterfall', station: 'more', clarifiers: 'line' })
   })

@@ -119,6 +119,7 @@ import { ContestLogger } from './components/ContestLogger'
 import { ContestScreenWindow } from './components/ContestScreenWindow'
 import { clubSyncRefusal, clubSyncRefusalText, contestName, isFieldDay } from './fdEvent'
 import { Waterfall } from './components/Waterfall'
+import { OffsetFields } from './features/widgets/ft/RadioLine'
 import { FT_PALETTE_SCOPE } from './waterfallPalette'
 import { StationList } from './components/StationList'
 import { visibleNeeds, boardNeeds, modeClassOf, workTarget, alertsByCall, activityTypeByCall, topNeedByCall, ownScreen, workTier, pskSubmode, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
@@ -779,6 +780,10 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // load-bearing: zoom lives on `.app` (styles.css), and this was the ONE branch
     // missing it — the window ignored the operator's UI scale while its Toasts measured
     // a --vh-eff computed for a zoom that never applied.
+    const tune = (hz: number, target: 'rx' | 'tx' | 'both') => {
+      if (target === 'rx' || target === 'both') void setRxOffset(hz)
+      if (target === 'tx' || target === 'both') void setTxOffset(hz)
+    }
     return (
       <DetachedShell className="detached-waterfall">
         <Waterfall
@@ -788,10 +793,12 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           rxOffsetHz={snap?.radio.rxOffsetHz ?? 1500}
           txOffsetHz={snap?.radio.txOffsetHz ?? 1500}
           theme={theme}
-          onTune={(hz, target) => {
-            if (target === 'rx' || target === 'both') void setRxOffset(hz)
-            if (target === 'tx' || target === 'both') void setTxOffset(hz)
-          }}
+          onTune={tune}
+          // The Rx and Tx boxes (Rx and F Tol on MSK144) travel with the waterfall, as WSJT-X never hides them:
+          // docked on a narrow window they stand in its title bar, and the main window's slot has none while it
+          // is out. Same boxes, same commands as docked. Depth and Decode stay in the main window's More ▾: here
+          // they would cost the picture a row at the window's opening size (measured in English, German and Russian).
+          headerExtra={snap && <OffsetFields radio={snap.radio} msk={snap.link.tier === 'MSK144'} onTune={tune} onSnap={setSnap} />}
           active
           paletteScope={FT_PALETTE_SCOPE}
           // #101: the torn-off copy shows WSPR's sub-band too, like the docked one.

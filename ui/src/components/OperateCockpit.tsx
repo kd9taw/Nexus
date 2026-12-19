@@ -29,7 +29,7 @@ import { isRxOnly, isBeacon, isOnAir } from '../types'
 import type { NeedBandScopes } from '../features/needs'
 import { lookupCall } from '../callsign'
 import { bandLabelForMhz } from '../band'
-import { toggleIgnored } from '../txMessages'
+import { clampOffsetHz, toggleIgnored } from '../txMessages'
 import { atuBypass, atuTune, closePanelWindow, openPanelWindow, getSettings, notifyErase, setSettings, setMsk144Period, type FdRulesetDto } from '../api'
 import { WSPR_WATERFALL_WINDOW } from '../waterfall'
 import { ftOverlay } from '../spectrum/overlays'
@@ -101,7 +101,7 @@ import { TuningStrip } from './TuningStrip'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
-import { eraseWindows, ftKeyAction, type EraseWindow, type FtKeyAction } from './ftKeys'
+import { eraseWindows, ftKeyAction, txKeyStepHz, type EraseWindow, type FtKeyAction } from './ftKeys'
 import { tx4AfterKey } from './tx4Final'
 import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
 import { useSignalHighlights } from '../features/signalHighlights'
@@ -1241,6 +1241,25 @@ export function OperateCockpit({
         return onTune(snap.radio.rxOffsetHz - 1, 'rx')
       case 'rxUp':
         return onTune(snap.radio.rxOffsetHz + 1, 'rx')
+      case 'txDown':
+      case 'txUp': {
+        // WSJT-X's Shift+F11 / F12: the Tx box's number moved and committed as typing it does (DfField: the same
+        // 200–4000 Hz clamp, and no call when that leaves it where it was). The engine's own holds apply as to the box.
+        // On WSPR and FST4W this box is the beacon's own transmit frequency, which WSJT-X's key never moves (its
+        // Tx box is hidden there and is not the WSPR one), so the key does nothing; Ctrl's below likewise.
+        if (isBeacon(tier)) return
+        const tx = Math.round(snap.radio.txOffsetHz)
+        const next = clampOffsetHz(tx + (a.kind === 'txUp' ? 1 : -1) * txKeyStepHz(tier))
+        return void (next !== tx && onTune(next, 'tx'))
+      }
+      case 'rxTxDown':
+      case 'rxTxUp': {
+        // WSJT-X's Ctrl+F11 / F12 (`bumpFqso`): Rx 1 Hz, and Tx with it when the two boxes read the same.
+        if (isBeacon(tier)) return
+        const rx = Math.round(snap.radio.rxOffsetHz)
+        const next = rx + (a.kind === 'rxTxUp' ? 1 : -1)
+        return onTune(next, Math.round(snap.radio.txOffsetHz) === rx ? 'both' : 'rx')
+      }
       case 'tx':
         return frame?.querySelectorAll<HTMLButtonElement>('.ft-dock .ftdock-fire')[a.row - 1]?.click()
     }

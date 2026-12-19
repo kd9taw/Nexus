@@ -30,6 +30,10 @@ struct Radio {
     addr: String,
     /// What its PTT read (`t`) answers: the operator's mic down.
     ptt: Arc<std::sync::atomic::AtomicBool>,
+    /// Its shift, in Hz: a test turns the radio's own knob through it.
+    shift: Arc<std::sync::atomic::AtomicI32>,
+    /// While set, it answers a shift read with a line that holds no number.
+    garble: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Radio {
@@ -56,8 +60,13 @@ fn radio(caps: &'static str, mode: &'static str, refuse: Option<&'static str>) -
     let log2 = Arc::clone(&log);
     let ptt = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let ptt2 = Arc::clone(&ptt);
+    let shift = Arc::new(std::sync::atomic::AtomicI32::new(0));
+    let shift2 = Arc::clone(&shift);
+    let garble = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let garble2 = Arc::clone(&garble);
     std::thread::spawn(move || {
-        let (mut dial, mut mode, mut shift) = ("14250000".to_string(), mode.to_string(), 0i32);
+        use std::sync::atomic::Ordering::SeqCst;
+        let (mut dial, mut mode) = ("14250000".to_string(), mode.to_string());
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { break };
             let Ok(r) = stream.try_clone() else { continue };
@@ -85,10 +94,14 @@ fn radio(caps: &'static str, mode: &'static str, refuse: Option<&'static str>) -
                         )
                     }
                     (Some("m"), _, _) => format!("{mode}\n2400\n"),
-                    (Some("l"), Some("IF"), _) => format!("{shift}\n"),
+                    (Some("l"), Some("IF"), _) if garble2.load(SeqCst) => "IF?\n".to_string(),
+                    (Some("l"), Some("IF"), _) => format!("{}\n", shift2.load(SeqCst)),
                     (Some("L"), Some("IF"), Some(hz)) => {
                         let hz: i32 = hz.parse().unwrap();
-                        shift = ((hz as f64 / 20.0).round() as i32 * 20).clamp(-1200, 1200);
+                        shift2.store(
+                            ((hz as f64 / 20.0).round() as i32 * 20).clamp(-1200, 1200),
+                            SeqCst,
+                        );
                         "RPRT 0\n".to_string()
                     }
                     (Some("F"), Some(hz), _) => {
@@ -107,7 +120,13 @@ fn radio(caps: &'static str, mode: &'static str, refuse: Option<&'static str>) -
             }
         }
     });
-    Radio { log, addr, ptt }
+    Radio {
+        log,
+        addr,
+        ptt,
+        shift,
+        garble,
+    }
 }
 
 /// `n` loop steps 800 ms apart, each past `RIG_POLL_MS`, so each runs the receive-time poll.
@@ -447,4 +466,85 @@ fn a_refused_shift_does_not_stay_on_the_screen() {
         "on the wire {:?}",
         silent.shift_lines(from)
     );
+}
+
+/// The shift reads since `from`.
+fn shift_reads(radio: &Radio, from: usize) -> usize {
+    radio.log.lock().unwrap()[from..]
+        .iter()
+        .filter(|l| *l == "l IF")
+        .count()
+}
+
+/// ⭐ A SHIFT BELOW CENTRE IS A READING, NOT A MISS. A radio that sits at −300 Hz shows −300, the
+/// loop keeps asking long past three reads, and when the operator turns the radio's own knob to
+/// −500 the screen follows it.
+#[test]
+fn a_negative_shift_is_read_back_and_never_counted_as_a_miss() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let radio = radio(DECLARES, "USB", None);
+    radio.shift.store(-300, SeqCst);
+    let engine = phone_engine();
+    let (mut state, mut rig, mut t) = connected(&radio, &engine);
+    let from = radio.log.lock().unwrap().len();
+    assert!(
+        steps_until(&engine, &mut state, &mut rig, 12, &mut t, |e| {
+            e.snapshot().radio.if_shift_hz == Some(-300)
+        }),
+        "shown {:?}, on the wire {:?}",
+        shown(&engine),
+        radio.shift_lines(0)
+    );
+    // Well past three reads of a negative shift.
+    let mut guard = 0;
+    while shift_reads(&radio, from) < 5 && guard < 60 {
+        steps(&engine, &mut state, &mut rig, 1, &mut t);
+        guard += 1;
+    }
+    assert!(
+        shift_reads(&radio, from) >= 5,
+        "premise: the loop read the shift again; on the wire {:?}",
+        radio.shift_lines(from)
+    );
+    assert_ne!(
+        state.level_supported[LVL_IF_SHIFT],
+        Some(false),
+        "a negative reading counted as a miss"
+    );
+    radio.shift.store(-500, SeqCst);
+    assert!(
+        steps_until(&engine, &mut state, &mut rig, 30, &mut t, |e| {
+            e.snapshot().radio.if_shift_hz == Some(-500)
+        }),
+        "the knob turned to -500, shown {:?}, on the wire {:?}",
+        shown(&engine),
+        radio.shift_lines(from)
+    );
+}
+
+/// ⛔ CONTROL: a reply that holds no number is still a MISS, and three of them stop the loop asking
+/// on that link, as for every other level.
+#[test]
+fn a_garbled_shift_reply_still_counts_as_a_miss() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let radio = radio(DECLARES, "USB", None);
+    radio.garble.store(true, SeqCst);
+    let engine = phone_engine();
+    let (mut state, mut rig, mut t) = connected(&radio, &engine);
+    let mut guard = 0;
+    while state.level_supported[LVL_IF_SHIFT] != Some(false) && guard < 60 {
+        steps(&engine, &mut state, &mut rig, 1, &mut t);
+        guard += 1;
+    }
+    assert_eq!(
+        state.level_supported[LVL_IF_SHIFT],
+        Some(false),
+        "on the wire {:?}",
+        radio.shift_lines(0)
+    );
+    assert!(shift_reads(&radio, 0) >= 3, "premise: it was asked");
+    assert_eq!(shown(&engine).0, None, "nothing read, nothing shown");
+    let from = radio.log.lock().unwrap().len();
+    steps(&engine, &mut state, &mut rig, 20, &mut t);
+    assert_eq!(shift_reads(&radio, from), 0, "no longer asked");
 }

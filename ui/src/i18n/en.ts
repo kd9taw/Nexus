@@ -5185,6 +5185,8 @@ export const EN = {
   'alerts.where': ' — {{entity}}',
   // The SNR clause (#589), assembled like `where`: absent when the alert carries no decode.
   'alerts.snr': ' · {{snr}} dB',
+  // Whether a CQ's station was worked before (#682): the B4 mark's tooltip words, as a clause.
+  'alerts.b4': ' · {{b4}}',
   // Who the alert is about when the decode carried no callsign.
   'alerts.station': 'station',
   'alerts.watch': '⭐ Watch {{what}}: {{call}}{{where}}{{snr}}',
@@ -5198,7 +5200,7 @@ export const EN = {
   // are different acts, which is why they are different words.
   'alerts.action.work': 'Work',
   'alerts.action.answer': 'Answer',
-  'alerts.cq': 'CQ from {{call}}{{where}}{{snr}}',
+  'alerts.cq': 'CQ from {{call}}{{where}}{{snr}}{{b4}}',
   // A park newly on the air (#631), named; several are counted, with the first five named.
   'alerts.parks.one': 'Park newly on the air: {{park}}',
   'alerts.parks.many': {

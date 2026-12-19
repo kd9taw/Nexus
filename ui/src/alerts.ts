@@ -414,13 +414,24 @@ export interface NeededAlert {
   tier: 'rare' | 'ultraRare' | null
   /** A watch-list alert's entry, as the operator labelled it. */
   watch: string | null
-  work: { message: string; snr: number; freqHz: number; tier: Tier } | null
+  /** The decode the button works, with its worked-before flags (#682): `worked` in the log at all,
+   *  `workedBand` on this band, as Band Activity's B4 mark reads them. Optional, so an older station
+   *  that does not send them reads as never worked and the pop-up says nothing more. */
+  work: { message: string; snr: number; freqHz: number; tier: Tier; worked?: boolean; workedBand?: boolean } | null
 }
 
 /** A decode's SNR as the pop-ups print it: rounded, `+7`, `0`, `−12` (U+2212). */
 function signedDb(db: number): string {
   const v = Math.round(db)
   return v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0'
+}
+
+/** Whether a CQ's station was worked before (#682), a whole optional clause like the SNR, in the
+ * words of Band Activity's B4 mark: on this band, or on another band. Never worked, or no decode
+ * to tell, says nothing. */
+function workedBefore(a: NeededAlert): string {
+  if (!a.work?.worked) return ''
+  return t('alerts.b4', { b4: a.work.workedBand ? t('operate.b4.sameBand') : t('operate.b4.otherBand') })
 }
 
 /**
@@ -494,7 +505,7 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       return
     case 'cq':
       if (sounds.cqBeep) beep(BEEP_HZ.cq, toneFor('cq'))
-      pushToast(t('alerts.cq', { call: who, where, snr }), 'info', 6000, {
+      pushToast(t('alerts.cq', { call: who, where, snr, b4: workedBefore(a) }), 'info', 6000, {
         alert: true,
         action,
         actionLabel: t('alerts.action.answer'),
