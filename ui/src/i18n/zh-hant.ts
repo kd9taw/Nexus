@@ -9433,6 +9433,9 @@ export const ZH_HANT: PartialCatalog = {
   "settings.rigControl.netRigctl.notConnected": "「電台型號」設為 NET rigctl，它透過網路上的 rigctld 連接電台，本身無法開啟 {{port}}，且沒有 rigctld 回應。要讓 Nexus 透過 {{port}} 控制電台，請將「電台型號」設為你的電台。如果其他程式為它執行 rigctld，請啟動該程式，或將「連線方式」設為「網路」並以 host:port 形式填寫其位址。",
   "settings.rigControl.catSilentTxOff": "與電台的 CAT 連線已中斷，因此發射已關閉。請檢查電台及其 CAT 線纜；Nexus 會繼續嘗試。要再次發射，請按 TX On（開啟發射）。",
   "settings.rigControl.catBackTxOff": "與電台的 CAT 連線曾中斷，發射已關閉。CAT 已恢復；要發射，請按 TX On（開啟發射）。",
+  // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.rigControl.satSplitToneChanged": "亞音已改為 {{tone}} Hz：如果衛星沒有開啟，請檢查電台上行 VFO 的亞音。",
+  "settings.rigControl.satSplitToneOff": "亞音已關閉：如果衛星沒有開啟，請檢查電台上行 VFO 的亞音。",
   "settings.rigControl.serialHandshake.rtsKeys": "此連線埠上的 RTS 會鍵控你的發射，因此串列埠握手不能設為「硬體」 — 請設為「自動」或「無」。",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus 未開啟串列埠：無法確認此 Hamlib 會將 RTS 和 DTR 線保持為低電位；未經確認就開啟連線埠，可能使接在其中任一條線上的發射機進入發射。請重試；如果仍然發生，請更新 Hamlib，或使用 Nexus 隨附的 Hamlib。",
   "settings.rigControl.pttLineState.label": "啟動時的鍵控線狀態",
