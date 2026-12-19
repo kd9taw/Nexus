@@ -54,10 +54,14 @@ Then, in every program below, the same three choices:
   your programs to upper sideband for data. A request for another kind of mode (CW while you
   are in Phone, say) is refused; pick the section in Nexus instead.
 - **Key the radio**, behind every guard in section 3.
-- **VFO and split get fixed answers.** Nexus always reports VFO A and split off. A program
-  that switches to VFO B is told it worked, and nothing changes on the radio.
-- **Not served:** setting split, RIT and XIT, the radio's meters (S-meter, power, SWR), the
-  power setting, and CW text. A program asking for them gets "not implemented".
+- **Read the split, RIT and XIT.** Whether the radio is split and where it transmits, and the
+  RIT and XIT offsets Nexus set. VFO A is always the one you receive on and VFO B the one you
+  transmit on. A split Nexus cannot confirm is answered "not available". A program that switches
+  to VFO B is refused.
+- **Read the meters:** the S-meter while you receive, and the SWR and the power the radio
+  measures while you transmit.
+- **Not served:** setting split, RIT and XIT, the power setting, and CW text. A program asking
+  for them gets "not implemented".
 
 ## 3. What Nexus refuses, and why
 
@@ -104,10 +108,7 @@ them.
   change. The dial, the read-back and PTT are not affected. A fix is in progress. Until it
   lands, choose the mode in Nexus by picking the section, and set your programs not to command
   the mode (each recipe says how).
-- **Programs that ask in Hamlib's extended form** (a `+` before each command, as CQRLOG does)
-  get "not implemented" for everything. Put a rigctld of their own in between (see CQRLOG
-  below).
-- **Setting split, RIT, meters and power** are not served (section 2).
+- **Setting split, RIT and power** is not served (section 2).
 - **No time limit on a program's key.** A program that hangs while keyed keeps the radio keyed
   until you press Stop TX or it disconnects. Keep each program's own transmit time-out on.
 - **A program may retune while you transmit.** Within the band the dial moves under the key; to
@@ -176,8 +177,8 @@ fldigi can use Hamlib or flrig. Use Hamlib:
 - Send PTT by Hamlib (the option's wording differs between fldigi versions).
 
 What works: the dial, the read-back and PTT. Change the mode in Nexus, not in fldigi's rig
-panel, until the freeze is fixed. fldigi shows no S-meter this way. Nexus does not yet offer
-the flrig connection fldigi prefers; it is being built.
+panel, until the freeze is fixed. Nexus does not yet offer the flrig connection fldigi prefers;
+it is being built.
 
 ### VarAC
 
@@ -194,8 +195,9 @@ refused in Phone. VarAC has not been run against Nexus; this comes from a VarAC 
 
 ### CQRLOG
 
-CQRLOG sends every command in Hamlib's extended form, so **pointed straight at Nexus it does
-not work**. Let CQRLOG run its own rigctld and point that at Nexus:
+CQRLOG sends every command in Hamlib's extended form, which Nexus answers. CQRLOG pointed
+straight at Nexus has not been tried. The other way is to let CQRLOG run its own rigctld and
+point that at Nexus:
 
 - **Preferences ▸ TRX control:** rig model **2 (Hamlib NET rigctl)**, device: the address from
   Settings, and **Run rigctld when program starts** on.
@@ -203,7 +205,7 @@ not work**. Let CQRLOG run its own rigctld and point that at Nexus:
   port Nexus uses for its own radio link (4534 unless you changed it).
 
 What works this way: the dial, the mode read-back and PTT. Mode changes from CQRLOG hit the
-freeze. Split and meters are not served.
+freeze. Setting split is not served.
 
 ### Log4OM 2
 
@@ -221,7 +223,7 @@ What works: the dial, the read-back and PTT. Mode changes from Log4OM hit the fr
   port from Settings), radio type **RX only**.
 
 What works: receive Doppler tuning on one frequency. **Duplex and split radio types do not
-work** (split is not served). Each Doppler step is a full retune in Nexus, so it ends Nexus's
+work** (setting split is not served). Each Doppler step is a full retune in Nexus, so it ends Nexus's
 own satellite hold and split: track a pass in gpredict **or** on Nexus's
 [Satellites](satellites.md) screen, not both.
 

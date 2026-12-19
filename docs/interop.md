@@ -135,9 +135,10 @@ solves the classic conflict: Nexus owns the rig, and other apps talk to the radi
   Programs that know only a COM port or OmniRig, such as N1MM+, cannot use it.
 - The broker implements the command subset a NET-rigctl client uses: get/set frequency
   (`f`/`F`), mode (`m`/`M`), PTT (`t`/`T`), plus `\dump_state`, `\chk_vfo`, and
-  `\get_powerstat`. VFO (`v`/`V`) and split (`s`) give fixed answers: VFO A, split off, and
-  a VFO change is not made. Split, RIT/XIT, levels and meters are not served, and neither is
-  Hamlib's extended reply form (a `+` before the command).
+  `\get_powerstat`. It also reads the split (`s`, `i`, `x`), RIT/XIT (`j`/`z`), the S-meter, SWR
+  and measured power (`l`), `\get_vfo_info` and `\get_rig_info`, and takes Hamlib's extended
+  reply form (a `+` before the command) and several commands on one line. `v` is always VFO A,
+  and a change to VFO B is refused. Setting split, RIT/XIT or a level is not served.
 - **Per program**, what to set and what does not work yet (including a 20-second freeze on
   each mode change from programs built on Hamlib 4.5 or later): see
   [Programs that share the radio](guide/share-the-radio.md).
