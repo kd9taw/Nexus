@@ -363,13 +363,13 @@ pub enum ReceiverId {
 /// speak to. Coarser than a control list on purpose: manufacturers document the DSP block or
 /// the front end, never "does the Sub have its own ANF".
 ///
-/// The mapping onto the 14 `chain: 'rx'` rows of `ui/src/features/rigControls.ts`, which is
+/// The mapping onto the 15 `chain: 'rx'` rows of `ui/src/features/rigControls.ts`, which is
 /// what the later cockpit step will join on:
 ///
 /// | Stage | Rows |
 /// |---|---|
 /// | [`RxStage::FrontEnd`] | ATT · PRE · RF · AGC |
-/// | [`RxStage::Dsp`] | BW · SHIFT · NB · NR · NRLVL · ANF · MN · NOTCHF |
+/// | [`RxStage::Dsp`] | BW · SHIFT · NB · NR · NRLVL · ANF · MN · NOTCHF · CONTOUR |
 /// | [`RxStage::Audio`] | AF · SQL |
 ///
 /// AGC sits with the front end on the vendors' own grouping, not on ours: the sentence that

@@ -968,6 +968,9 @@ export function OperateQsoStrip({
   // The station reads it on every screen; a note says so while it is not 0. Read only: nothing here sends a shift.
   const ifShiftHz = radio?.ifShiftHz ?? 0
   const ifShiftText = `${ifShiftHz > 0 ? '+' : '−'}${Math.abs(ifShiftHz)}`
+  // …AND A CONTOUR LEFT ON (#696), by the shift's rule: the station sends no contour in DATA either, so it never
+  // switches one off there. Said while the radio reports it on; read only.
+  const contourOn = radio?.contour?.on === true
 
   // Flash the window ONCE, on the snapshot that brings the trip, so an operator in another
   // program learns the call stopped. Seeded with the value at mount: a trip already standing
@@ -993,7 +996,7 @@ export function OperateQsoStrip({
 
   // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · TX refusal · watchdog stop ·
   // tune note · CAT says TX is off · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
-  // contest chip · IF shift.
+  // contest chip · IF shift · contour.
   const notes: StripNote[] = []
   for (const a of alarms ?? []) notes.push({ key: `alarm-${a.id}`, level: 'alarm', text: alarmWords(a), alarmId: a.id })
   for (const i of critical) {
@@ -1064,6 +1067,14 @@ export function OperateQsoStrip({
       level: 'info',
       text: t('operate.strip.ifShift.label', { hz: ifShiftText }),
       title: t('operate.strip.ifShift.title', { hz: ifShiftText }),
+    })
+  }
+  if (contourOn) {
+    notes.push({
+      key: 'contour',
+      level: 'info',
+      text: t('operate.strip.contour.label'),
+      title: t('operate.strip.contour.title'),
     })
   }
 
