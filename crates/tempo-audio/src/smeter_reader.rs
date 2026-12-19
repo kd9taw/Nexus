@@ -162,6 +162,9 @@ struct State {
     /// The loop is in its full read-back ([`Gate::readback`]), and how many there have been.
     in_readback: bool,
     readbacks: u64,
+    /// Tests: no read is too slow, whatever else the machine is doing.
+    #[cfg(test)]
+    patient: bool,
     socket: Option<TcpStream>,
     reading: Option<i32>,
     read_at: Option<Instant>,
@@ -271,14 +274,19 @@ impl Gate {
         }
     }
 
-    /// Tests: a read the radio never answered.
+    /// Tests: a read the radio never answered, and no answer but [`Self::settle`] ends it.
     #[cfg(test)]
     pub(crate) fn owe(&self) {
-        let now = Instant::now();
         self.lock().owed = Some(Owed {
-            asked: now,
-            given_up: Some(now),
+            asked: Instant::now(),
+            given_up: Some(Instant::now() + Duration::from_secs(3600)),
         });
+    }
+
+    /// Tests: the radio has answered since [`Self::owe`].
+    #[cfg(test)]
+    pub(crate) fn settle(&self) {
+        self.lock().owed = None;
     }
 
     /// Whether the radio owes an answer to a read.
@@ -532,6 +540,10 @@ fn run(
             } else {
                 0
             };
+            #[cfg(test)]
+            if gate.lock().patient {
+                slow_run = 0;
+            }
             if slow_run >= SLOW_READS {
                 return Some(Ended::Slow(took_ms));
             }

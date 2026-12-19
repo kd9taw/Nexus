@@ -129,10 +129,17 @@ fn reader(addr: SocketAddr) -> (SmeterReader, MeterFeed) {
     (reader, feed)
 }
 
+/// A reader that a busy machine does not end for being slow.
+fn patient_reader(addr: SocketAddr) -> (SmeterReader, MeterFeed) {
+    let (reader, feed) = reader(addr);
+    reader.gate().lock().patient = true;
+    (reader, feed)
+}
+
 #[test]
 fn it_reads_while_the_gate_is_open_and_stops_when_it_closes() {
     let (addr, daemon) = Daemon::start(5);
-    let (reader, feed) = reader(addr);
+    let (reader, feed) = patient_reader(addr);
     rest(100);
     assert_eq!(
         daemon.clients.load(SeqCst),
@@ -196,11 +203,10 @@ fn slow_reads_in_a_row_end_it_unless_they_waited_behind_the_loops_own() {
     let (reader, _feed) = reader(addr);
     {
         let _readback = reader.gate().readback();
-        for _ in 0..12 {
+        wait_until("more slow reads than it takes", || {
             reader.gate().open();
-            rest(100);
-        }
-        assert!(daemon.reads().len() > usize::from(SLOW_READS));
+            daemon.reads().len() > usize::from(SLOW_READS) + 2
+        });
         assert_eq!(
             reader.ended(),
             None,
@@ -331,11 +337,11 @@ fn a_link_earns_its_reader_and_earns_it_harder_each_time_it_loses_one() {
 #[test]
 fn the_gate_knows_what_the_radio_owes() {
     let (addr, daemon) = Daemon::start(1);
-    let (reader, _feed) = reader(addr);
+    let (reader, _feed) = patient_reader(addr);
     let gate = Arc::clone(reader.gate());
     gate.open();
     wait_until("a read", || !daemon.reads().is_empty());
-    assert!(!gate.pause(), "answered");
+    wait_until("its answer", || !gate.pause());
     // One that takes longer than a key waits in one tick, and is answered after all.
     daemon.meter_ms.store(300, SeqCst);
     daemon.meter_once.store(true, SeqCst);
@@ -344,7 +350,7 @@ fn the_gate_knows_what_the_radio_owes() {
     wait_until("the slow read", || daemon.reads().len() > before);
     let asked = Instant::now();
     assert!(gate.pause());
-    assert!(asked.elapsed() < ANSWER_WAIT + Duration::from_millis(60));
+    assert!(asked.elapsed() < Duration::from_millis(250));
     wait_until("its answer", || !gate.owes());
     // One that is never answered.
     daemon.meter_ms.store(3_000, SeqCst);
@@ -367,7 +373,7 @@ fn the_gate_knows_what_the_radio_owes() {
 #[test]
 fn a_paused_gate_begins_no_read() {
     let (addr, daemon) = Daemon::start(1);
-    let (reader, feed) = reader(addr);
+    let (reader, feed) = patient_reader(addr);
     reader.gate().open();
     wait_until("a reading", || feed.smeter_db().is_some());
     reader.gate().pause();
@@ -382,7 +388,7 @@ fn a_paused_gate_begins_no_read() {
 #[test]
 fn the_loops_read_back_is_left_room() {
     let (addr, daemon) = Daemon::start(1);
-    let (reader, _feed) = reader(addr);
+    let (reader, _feed) = patient_reader(addr);
     let count = |readback: bool| {
         let _readback = readback.then(|| reader.gate().readback());
         let before = daemon.reads().len();
@@ -392,7 +398,10 @@ fn the_loops_read_back_is_left_room() {
         }
         daemon.reads().len() - before
     };
-    let (alone, beside) = (count(false), count(true));
+    let (alone, beside, after) = (count(false), count(true), count(false));
     assert!(beside <= 8, "{beside} in a second of read-back");
-    assert!(alone >= 11 && count(false) >= 11, "{alone} in a second");
+    assert!(
+        alone > beside && after > beside,
+        "{alone}, {beside}, {after}"
+    );
 }

@@ -147,7 +147,6 @@ fn owing(ask: Ask) -> (Bench, Arc<SmeterGate>) {
     b.until_reading();
     b.state.smeter_reader = None;
     let gate = Arc::clone(b.state.smeter_gate.as_ref().unwrap());
-    b.rig.set_smeter_gate(None); // nothing the loop reads is the answer
     gate.owe();
     b.state.smeter_pace = LinkPace::default();
     (b, gate)
@@ -175,6 +174,7 @@ fn a_release_and_every_stop_go_out_whatever_the_radio_owes() {
                 assert!(Instant::now() < deadline, "{ask:?}: premise: it keys");
                 b.step();
             }
+            b.state.smeter_reader = None;
             gate.owe();
             let stopped = Instant::now();
             if halt {
@@ -213,7 +213,7 @@ fn a_key_that_waits_is_said() {
         ask.let_go(&mut b.engine.lock().unwrap());
         b.run(100);
         assert!(said(&b.engine), "{ask:?}: let go of, and still no answer");
-        gate.heard(Instant::now());
+        gate.settle();
         b.run(100);
         assert!(!said(&b.engine), "{ask:?}: answered");
     }
@@ -234,7 +234,7 @@ fn a_key_does_not_wait_for_ever() {
             let e = b.engine.lock().unwrap();
             assert!(!e.key_waiting() && !e.tx_enabled(), "{ask:?}");
         }
-        gate.heard(Instant::now());
+        gate.settle();
         b.run(300);
         let served = b.daemon.served.lock().unwrap();
         assert!(!served.iter().any(|s| keys(&s.line)), "{ask:?}");
@@ -280,7 +280,7 @@ fn a_tune_up_and_a_voice_memory_are_dropped_and_said() {
     for owes in [false, true] {
         let (mut b, gate) = owing(Ask::Ptt);
         if !owes {
-            gate.heard(Instant::now() + Duration::from_secs(1));
+            gate.settle();
         }
         assert!(b.engine.lock().unwrap().request_voice_mem(1));
         b.step();
@@ -292,7 +292,7 @@ fn a_tune_up_and_a_voice_memory_are_dropped_and_said() {
         assert_eq!(sent(&b, "U TUNER"), !owes);
         let failed = b.engine.lock().unwrap().snapshot().radio.atu_failed;
         assert_eq!(failed.is_some(), owes, "{failed:?}");
-        gate.heard(Instant::now() + Duration::from_secs(1));
+        gate.settle();
         b.run(1_200);
         assert_eq!(sent(&b, "send_voice_mem"), !owes, "kept for later");
         assert_eq!(sent(&b, "U TUNER"), !owes, "kept for later");
@@ -350,7 +350,7 @@ fn an_ft_over_is_left_out_and_the_next_goes_on_time() {
         assert_eq!(s.sent("T 1"), usize::from(!owes), "owes {owes}");
         assert_eq!(said(&s.engine), owes);
         if owes {
-            gate.heard(Instant::now());
+            gate.settle();
             s.run_to(t0 + s.period_ms() + 1_000.0);
             assert_eq!(s.sent("T 1"), 0, "late, or in the other station's period");
             assert!(s.engine.lock().unwrap().tx_enabled());
