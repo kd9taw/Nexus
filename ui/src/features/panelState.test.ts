@@ -7,6 +7,7 @@ import * as panelState from './panelState'
 import {
   ALL_PANEL_VOCABULARIES,
   BOX_IDS,
+  GUIDED_PANEL_IDS,
   STOP_CONTROL_WORDS,
   MIN_SHARE,
   OPERATE_PANELS,
@@ -425,6 +426,16 @@ describe('cockpit vocabularies (TX-safety: the STOP line)', () => {
     ])
   }
 
+  it('the Guided board’s four are in FT’s vocabulary (so the name check above reads them), and none is named for a stop control', () => {
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
+    for (const id of GUIDED_PANEL_IDS) {
+      expect(OPERATE_PANELS.panelIds, id).toContain(id)
+      expect((STOP_CONTROL_WORDS as readonly string[]).includes(norm(id)), id).toBe(false)
+    }
+    // Control: the same check names a planted stop control.
+    expect((STOP_CONTROL_WORDS as readonly string[]).includes(norm('stopTx'))).toBe(true)
+  })
+
   it('every id ⊞ Arrange can place is a vocabulary id, and none is named for a stop control (layout L3)', () => {
     const arranging = ALL_PANEL_VOCABULARIES.filter((v) => v.arrange)
     expect(arranging.map((v) => v.view), 'no vocabulary arranges: this guard would be reading nothing').toContain('phone')
@@ -639,7 +650,8 @@ describe('panes a vocabulary ships HIDDEN (#345: Phone Spots and Needed)', () =>
     // JS8 is a grid cockpit, and FT arranges its columns (2026-10-07): the Recent contacts pane, the Stats
     // pane and the six boxes of each ship hidden beside its RF scope pane.
     expect([...(panelState.JS8_PANELS.defaultRemoved ?? [])]).toEqual(['rfScope', 'recent', 'stats', ...BOX_IDS])
-    expect([...(OPERATE_PANELS.defaultRemoved ?? [])]).toEqual(['rfScope', 'recent', 'stats', 'txMetersPane', ...BOX_IDS])
+    // FT ships the Guided board's four hidden too: only the Guided board holds them, and it is drawn as it is.
+    expect([...(OPERATE_PANELS.defaultRemoved ?? [])]).toEqual(['rfScope', 'recent', 'stats', 'txMetersPane', ...GUIDED_PANEL_IDS, ...BOX_IDS])
     for (const v of ALL_PANEL_VOCABULARIES) {
       for (const id of v.defaultRemoved ?? []) {
         expect(v.panelIds, `"${v.view}" hides "${id}", which is not in its vocabulary`).toContain(id)
@@ -674,7 +686,8 @@ describe('the RF scope pane ships hidden in the five digital cockpits (operator,
         // JS8's boxes ship hidden too (panelState.boxes.test.ts reads them), and so does the Stats pane
         // in the four with a log entry (its own block below), and the Recent contacts pane in the three
         // with a log entry form.
-        if ((BOX_IDS as readonly string[]).includes(id) || id === 'stats' || id === 'recent' || id === 'txMetersPane') {
+        // FT's Guided widgets ship hidden in the record: the Guided board, drawn as it is, is what shows them.
+        if ((BOX_IDS as readonly string[]).includes(id) || (GUIDED_PANEL_IDS as readonly string[]).includes(id) || id === 'stats' || id === 'recent' || id === 'txMetersPane') {
           expect(result.current.stateOf(id), `${v.view}: "${id}" ships visible`).toBe('removed')
           continue
         }

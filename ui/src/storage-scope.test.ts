@@ -230,10 +230,13 @@ export const PER_SURFACE = [
   'nexus.sats.favOnly',
   'nexus.spotlegend',
   // The Spots view's hidden modes and picked bands (useRememberedList): what THIS window's board shows,
-  // kept across restarts, so the Pop out has its own. A pane of the board keeps `<key>.<scope>` in
-  // the session instead (SESSION_SCOPED below), and never reads or writes these.
+  // kept across restarts, so the Pop out has its own. A cockpit's pane of the board (one that names its
+  // modes) remembers its own bands and allowed modes the same way, as `<key>.<scope>`
+  // (`nexus.spots.bands.phone`, `nexus.spots.shownModes.cw`), each pane its own copy (#686); it never reads
+  // or writes the view's. Connect's box keeps its copy in the session (SESSION_SCOPED below).
   'nexus.spots.bands',
   'nexus.spots.hiddenModes',
+  'nexus.spots.shownModes',
   // Connect's bottom strip height (layout L7): a % of THIS window's grid, like the strips below.
   'nexus.split.connect.strip',
   // The Contest screen's log height and the last contacts' over it: a % of THIS window's screen, like
@@ -399,6 +402,9 @@ const SHARED = [
   // station's screen, so every window agrees it was said; only the main window says it.
   'nexus-below-floor-seen',
   'nexus.connect.chaseDefault.v1',
+  // DXpeditions' "On the air too" on its time line (components/dxped/DxpedTimeline): how the operator reads the
+  // calendar, not how a window is shaped, so the pop-out opens on the main window's choice and changes it for both.
+  'nexus.dxped.withOnAir.v1',
   // See full day's hand-off to the Conditions window (features/bestTimesAsk): written by one window for
   // ANOTHER to read, so it cannot be scoped to either.
   'nexus.bestTimes.handoff',
@@ -595,16 +601,14 @@ const DEDUPE = [
  */
 const SESSION_SCOPED = [
   'nexus.spots.filtersOpen',
-  // The band a PANE of the board follows, and the modes it opens on as an allow-list (#345: the
-  // Phone cockpit's Spots pane). Each is kept only by that pane; the view keeps `hiddenModes`
-  // instead and no follow switch at all. A pane keeps EVERY key here as its own copy,
-  // `<key>.<scope>` (`nexus.spots.sort.phone`): same store, same lifetime, same verdict, and its
-  // bands and hidden modes the same way (`nexus.spots.bands.phone`), though the view's own are
-  // remembered (PER_SURFACE). Connect's Spots box is a pane that names no modes and follows no band,
-  // so it keeps `hiddenModes` in its copy (`nexus.spots.hiddenModes.connect`), the view's rule, and
-  // no follow switch.
+  // The band a PANE of the board follows (#345: the Phone cockpit's Spots pane), kept only by that
+  // pane and on again each run; the view keeps no follow switch at all. A pane keeps EVERY key here
+  // as its own copy, `<key>.<scope>` (`nexus.spots.sort.phone`): same store, same lifetime, same
+  // verdict. A cockpit's pane remembers its bands and the modes it allows instead (PER_SURFACE).
+  // Connect's Spots box is a pane that names no modes and follows no band, so it keeps `bands` and
+  // `hiddenModes` in its session copy (`nexus.spots.hiddenModes.connect`), the view's rule, and no
+  // follow switch.
   'nexus.spots.followBand',
-  'nexus.spots.shownModes',
   // Hide worked and the window it reaches back over. Session-lived like the filters around them:
   // on again next launch, which is the default the operator chose.
   'nexus.spots.hideWorked',
@@ -697,9 +701,10 @@ const INDIRECT: Record<string, string[]> = {
   'components/ConnectView.tsx:key': ['nexus.connect.intent'],
   // Conditions' board record: the screen's own, or the side stage's (components/ConditionsScreen `stage`).
   'features/conditions/conditionsBoardState.ts:key': ['nexus.conditions.boards', 'nexus.stage.conditions'],
-  // The Spots view's remembered modes and bands: the hook that keeps them, and the Pop out's hand-off
-  // (SpotsPanel's REMEMBERED_FILTERS), which reads the view's copy and writes the window's.
-  'useRememberedList.ts:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands'],
+  // The Spots view's remembered modes and bands, and a cockpit pane's allowed modes and bands under its scope: the
+  // hook that keeps them, and the Pop out's hand-off (SpotsPanel's REMEMBERED_FILTERS), which reads the view's
+  // copy and writes the window's.
+  'useRememberedList.ts:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands', 'nexus.spots.shownModes'],
   'components/SpotsPanel.tsx:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands'],
   // Reserved generic pane-grid persistence. Carries NO key today: no `PaneLayoutSpec`
   // literal exists in the tree (Connect composes the pure helpers and persists through its

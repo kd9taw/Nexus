@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -447,6 +447,16 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         point of the strip or the dock under a sheet, the promised controls drawn, and FT, CW
                         and Phone not scrolling; three planted controls it must catch
                         (ui/probe/simplestop-probe.mjs; it builds nothing)
+  --desktop guided      FT's Guided board (ui/probe/guided.html: the real frame, board, strip and dock over published
+                        FT slices) at 1366×768, 1920×1080 and a phone-sized 400×860, dark and light, through
+                        seventeen states (no band, idle, CQ, the five steps, answering, watchdog, stall, TX off,
+                        callers, on the air): Calling you holds its height, the contact card is one line out of a
+                        contact and one height within one, the Workable list moves only between the two, Stop TX
+                        is whole and topmost at both ends of the scroll, a real click on a Call button reaches
+                        onCall with its row's call once; the strip draws no RX line, free text, Hold Tx, S&P or
+                        ATU, one band picker, meters only on the air, and Hold Tx, S&P and the free text behind
+                        Tx messages and ATU in ⋯ Radio are whole and take a click; five planted controls it must catch
+                        (ui/probe/guided-probe.mjs; it builds nothing; GUIDED_SHOTS=<dir> keeps screenshots)
   --desktop cardcell    an empty callsign card on a board of the operator's own in the real app, at 1366×768 and
                         1920×1080: on FT, with the card in a column of its own and no station, its column takes no
                         width and the feeds beside it fill the canvas; a station brings it back at its saved share,
@@ -651,7 +661,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -697,6 +707,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 # The table above is the 2026-12-03 cut, kept as the record of where each probe came from.
 # wfpopout (2026-12-09) joined list 12, then the lightest at 1297 s, at one local run's time (about two minutes).
 # contestpick (2026-12-11) joined list 13, then the lightest at 1316 s, at one local run's time (about a minute).
+# guided (2026-12-16) joined list 8, then the lightest at 1323 s, at one local run's time.
 DESKTOP_SHARDS=(
   "shell"
   "boardeditwide txmeterspane seamdrag laptopfit callcard spots"
@@ -706,7 +717,7 @@ DESKTOP_SHARDS=(
   "ftline radioframestagecw header contestlog mail"
   "boardsafety alarmcell stopabove"
   "radioframestage journeys radiosetup"
-  "stopvisible1 sstvlayout logwaiting atu cqdxmenu"
+  "stopvisible1 sstvlayout logwaiting atu cqdxmenu guided"
   "overlaystop topbarnow firstrun besttimes journeygrid"
   "digishell satstop logbook freestage perf"
   "menustop txmeters cardcell"
@@ -899,6 +910,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = areamenu ] && exec node "$ROOT/ui/probe/areamenu-probe.mjs"
   [ "$DESKTOP" = settings ] && exec node "$ROOT/ui/probe/settings-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
+  [ "$DESKTOP" = guided ] && exec node "$ROOT/ui/probe/guided-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi
 

@@ -1114,6 +1114,9 @@ const TX_METERS_PANE_ID = 'txMetersPane'
  */
 const RECENT_PANEL_ID = 'recent'
 
+/** The Guided board's widgets (see OPERATE_PANEL_IDS). */
+export const GUIDED_PANEL_IDS = ['guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching'] as const
+
 /** The Operate cockpit's removable panels — the first consumer's vocabulary.
  *
  *  FOUR OF THESE ARE SENDERS, and they are the shipped counter-example that falsified
@@ -1141,6 +1144,13 @@ export const OPERATE_PANEL_IDS = [
   // with no entry in the record it follows the factory board width by width (the pop-out draws the same
   // frame); the cockpit as it stood before the frame lists it nowhere.
   'neededBand',
+  // THE GUIDED BOARD'S FOUR (features/widgets/ft/guided): the contact card, Calling you, Workable and Watching. Only the
+  // Guided factory board holds them, drawn as it is (it is the board that shows them, not this record), so they ship
+  // hidden here (`defaultRemoved`) and the Classic and Roster boards never gain them. Workable, Watching and Calling
+  // you are SENDERS like the roster (Call, Answer, a row's double-click), and the card's Send again is the strip's
+  // Resend; its End contact is the dock's Clear, which ends the contact and is NOT a stop control. None hosts a
+  // control on Operate's stop-line census, none gates one, and none of their hides ends anything: no note.
+  ...GUIDED_PANEL_IDS,
   'stations',
   'txmeters',
   TX_METERS_PANE_ID,
@@ -1202,7 +1212,7 @@ export const OPERATE_ARRANGE: Readonly<Record<OperateLayout, ArrangeSpec<Operate
 export const OPERATE_PANELS: PanelVocabulary<OperatePanelId> = {
   view: 'operate',
   panelIds: OPERATE_PANEL_IDS,
-  defaultRemoved: ['rfScope', RECENT_PANEL_ID, STATS_PANEL_ID, TX_METERS_PANE_ID, ...BOX_IDS],
+  defaultRemoved: ['rfScope', RECENT_PANEL_ID, STATS_PANEL_ID, TX_METERS_PANE_ID, ...GUIDED_PANEL_IDS, ...BOX_IDS],
   arrangeBy: OPERATE_ARRANGE,
 }
 

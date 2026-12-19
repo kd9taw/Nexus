@@ -3320,6 +3320,12 @@ export async function webviewProbe(readings: [number, number][]): Promise<void> 
   return invoke<void>('webview_probe', { readings })
 }
 
+/** One line for the diagnostic log saying which backend draws this window's waterfall, and why
+ *  (spectrum/choose.ts `noteChoice`, once per window). Logs only. */
+export async function spectrumBackendNote(line: string): Promise<void> {
+  return invoke<void>('spectrum_backend_note', { line })
+}
+
 /** The absolute folder where per-QSO recordings land (to show in Settings). Per-PROFILE: a second
  * radio records under its own config dir, which is the whole of why "it is not writing the file"
  * gets reported when nothing has failed. */

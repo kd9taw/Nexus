@@ -2619,6 +2619,10 @@ test('relay credentials: six an hour per account across its devices, each counte
     // Started at the top of an hour's window would take an hour; the bucket is fixed-window, so one
     // that rolls over part way is rolled forward by hand instead: count from an empty one.
     await relayed.db.prepare('DELETE FROM rate_limits').run()
+    // The fixture's trial ends an hour after it was seeded, and a mint rightly ends with the
+    // entitlement: more than a second into this test, a mint would be 3599 seconds. A month left,
+    // so every mint is the credential's own hour.
+    await relayed.db.prepare('UPDATE trials SET expires_at=? WHERE account_id=?').bind(Date.now() + 30 * 86400000, pair.browser.accountId).run()
     const month = new Date().toISOString().slice(0, 7)
     for (let ask = 0; ask < 6; ask++) await (ask % 2 ? second : pair.browser).post(`stations/${pair.stationId}/turn`)
     assert.equal((await second.post(`stations/${pair.stationId}/turn`, {}, 429)).value.error, 'tryLater', 'the seventh, from either browser')

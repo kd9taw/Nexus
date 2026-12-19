@@ -1297,6 +1297,39 @@ mod tests {
         }
     }
 
+    /// A Flex's streamed transmit meters reach the live meter bus only while the radio loop says
+    /// keyed, exactly as they reach the engine (#665): the engine is the bus's writer, so the
+    /// keyed-only gate is the same gate, and the resting meter after the unkey fills nothing.
+    #[test]
+    fn a_flex_streamed_forward_power_rides_the_meter_bus_only_while_keyed() {
+        let (engine, bus, meters) = fwdpwr_scene();
+        engine.lock().unwrap().attach_meter_feed(bus.clone());
+        route_meters(&engine, &bus, &meters, &fwd(10), 14_074_000, Some(0));
+        assert_eq!(
+            bus.tx_meters().po_w,
+            None,
+            "unkeyed: the resting meter is not a reading"
+        );
+        engine.lock().unwrap().observe_loop_keyed(true);
+        route_meters(&engine, &bus, &meters, &fwd(47), 14_074_000, Some(0));
+        let keyed = bus.tx_meters().po_w;
+        assert!(
+            keyed.is_some_and(|w| (w - 50.1).abs() < 0.1),
+            "keyed, the forward power is on the bus at once ({keyed:?})"
+        );
+        {
+            let mut e = engine.lock().unwrap();
+            e.observe_loop_keyed(false);
+            e.clear_rig_tx_meters();
+        }
+        route_meters(&engine, &bus, &meters, &fwd(10), 14_074_000, Some(0));
+        assert_eq!(
+            bus.tx_meters().po_w,
+            None,
+            "the unkey blanked it and the rest stays out"
+        );
+    }
+
     /// THE LOGGED POWER IS THE OVER'S, NOT THE READING AFTER IT: AN FT8 OVER (#665, a FLEX-8400
     /// logging 0 W).
     ///

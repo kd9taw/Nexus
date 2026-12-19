@@ -19860,7 +19860,9 @@ impl RadioLoop {
                     let ok = self.cat_ok;
                     {
                         let mut eng = engine_lock(engine);
-                        eng.observe_rig_tx_meters(swr, alc, po, comp);
+                        // ALC goes with its zone below, in one call, so the meter bus never
+                        // holds the new reading with the zone it clears here.
+                        eng.observe_rig_tx_meters(swr, None, po, comp);
                         if let Some(share) = po_share {
                             if share > PO_SHARE_MAX {
                                 self.tx_po_share_is_watts = true;
@@ -19874,8 +19876,9 @@ impl RadioLoop {
                         // The ALC reading carries where this radio's own ALC zone ends on its
                         // bar, for the bar's colours (display only).
                         // `l ALC` is Hamlib's scale, whose 1.0 is the zone's top: no zone of its own.
-                        if alc.is_some() {
-                            eng.observe_rig_tx_alc_zone(
+                        if let Some(alc) = alc {
+                            eng.observe_rig_tx_alc(
+                                alc,
                                 crate::rigmodels::alc_zone_top(model).filter(|_| raw_alc),
                             );
                         }

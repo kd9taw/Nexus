@@ -1,13 +1,15 @@
-// A filter list that outlives the app: the Spots view's hidden modes and picked bands. Kept per window
-// (`surfaceGet`/`surfaceSet`, as the Needed board's filter record is), so the Pop out has a copy of its own and
-// neither window moves the other's. storage-scope.test.ts classifies both keys as this seam's.
+// A filter list that outlives the app: the Spots view's hidden modes and picked bands, and a cockpit pane's picked
+// bands and allowed modes, each pane its own copy (`<key>.<scope>`). Kept per window (`surfaceGet`/`surfaceSet`, as
+// the Needed board's filter record is), so the Pop out has a copy of its own and neither window moves the other's.
+// storage-scope.test.ts classifies every key as this seam's.
 import { useEffect, useState } from 'react'
 import { surfaceGet, surfaceSet } from './features/windowScope'
 import { useSessionState } from './useSessionState'
 
-/** What is stored for `key`, checked item by item. A stored list only ever narrows the board, so anything that
- *  fails the check is dropped rather than kept to empty the board later: junk reads as "not picked". */
-function loadList(key: string, isValid: (item: string) => boolean): string[] {
+/** What is stored for `key`, checked item by item, or `null` when nothing (or nothing that reads as a list) is. A
+ *  stored list only ever narrows the board, so anything that fails the check is dropped rather than kept to empty
+ *  the board later: junk reads as "not picked". */
+function loadList(key: string, isValid: (item: string) => boolean): string[] | null {
   let raw = surfaceGet(key)
   // An older build kept this list in the session. It moves across once, and never over a remembered one. Written
   // here, not left to the effect, so that a second call of this initializer reads the same answer.
@@ -23,26 +25,30 @@ function loadList(key: string, isValid: (item: string) => boolean): string[] {
   } catch {
     /* storage refused: what localStorage answered stands */
   }
-  if (raw == null) return []
+  if (raw == null) return null
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
+    if (!Array.isArray(parsed)) return null
     return [...new Set(parsed.filter((item): item is string => typeof item === 'string' && isValid(item)))]
   } catch {
-    return []
+    return null
   }
 }
 
-/** The view (`host` omitted) remembers its list across restarts; a pane (`host` its scope) keeps its session
- *  copy, and `null` is a host that keeps no such list. `useSessionState` has both of those rules. */
+/** The view (`host` omitted) remembers its list across restarts under `base`; a pane (`host` its scope) remembers
+ *  its own under `<base>.<scope>` when `remember` is set, and otherwise keeps a session copy; `null` is a host that
+ *  keeps no such list. `useSessionState` has the session and `null` rules. `init` is the list while nothing is
+ *  stored (a pane's allowed modes open on the modes it names). */
 export function useRememberedList(
-  key: string,
+  base: string,
   host: string | null | undefined,
   isValid: (item: string) => boolean,
+  { remember = false, init = [] }: { remember?: boolean; init?: readonly string[] } = {},
 ): [string[], React.Dispatch<React.SetStateAction<string[]>>] {
-  const remembered = host === undefined
-  const session = useSessionState<string[]>(key, [], remembered ? null : host)
-  const [list, setList] = useState<string[]>(() => (remembered ? loadList(key, isValid) : []))
+  const remembered = host === undefined || (host !== null && remember)
+  const key = host ? `${base}.${host}` : base
+  const session = useSessionState<string[]>(base, [...init], remembered ? null : host)
+  const [list, setList] = useState<string[]>(() => (remembered ? (loadList(key, isValid) ?? [...init]) : []))
   useEffect(() => {
     if (remembered) surfaceSet(key, JSON.stringify(list))
   }, [remembered, key, list])

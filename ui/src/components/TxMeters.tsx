@@ -17,6 +17,7 @@ import { NEEDLE_KEYS, TxNeedles, type NeedleKey, type NeedleRow } from './TxNeed
 import { useFocusReturn } from '../focusReturn'
 import { Dialog } from './ui/Dialog'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
+import { useLiveTxRadio } from './LiveMeters'
 
 /** The rig's own meter names, as they are printed on a radio's front panel — technical tokens
  *  exactly as a mode name is, gathered here so the catalog guard reads them as the deliberate
@@ -293,7 +294,7 @@ function meterRows(radio: RadioStatus, swrCutoff: number | null): MeterRow[] {
 }
 
 export function TxMeters({
-  radio,
+  radio: snapshotRadio,
   pinned = false,
   inline: inlineProp = false,
   strip = false,
@@ -328,6 +329,12 @@ export function TxMeters({
   pane?: boolean
 }) {
   const inline = inlineProp || strip
+  // The transmit meters off the live meter bus, laid over the snapshot's radio here and not in a
+  // cockpit, so a keyed reading draws this panel (its bars and needles) and nothing around it
+  // (LiveMeters `useLiveTxRadio`). Where the bus does not answer, the snapshot's, as before. The
+  // transmit block ONLY: this panel draws no S-meter, so the S-meter moving while receiving must
+  // never render it.
+  const radio = useLiveTxRadio(snapshotRadio)
   // Retain the last live readings so the pinned strip has something to show between overs.
   // A plain ref (not state): the poll re-renders us anyway, and retention must never
   // itself cause a render. Unconditional hook — declared before any early return.
@@ -711,13 +718,17 @@ const isNeedle = (k: MeterKey): k is NeedleKey => (NEEDLE_KEYS as readonly strin
  *
  *  The dialog's panel shares the cell's memory (`useTxMeterMemory`): live while keyed, and between
  *  overs the same held last readings the cell shows, however late it is opened. */
-export function TxMetersCell({ radio, pane }: { radio: RadioStatus; pane?: TxMetersPaneToggleProps }) {
+export function TxMetersCell({ radio, pane, onAirOnly = false }: { radio: RadioStatus; pane?: TxMetersPaneToggleProps; onAirOnly?: boolean }) {
   // FT's cell: a digital cockpit's, bars and numbers only (`digital`).
   const [open, setOpen] = useState(false)
   // One memory for the cell and the dialog: opened between overs, the dialog holds the readings the
   // cell holds, so the two never disagree.
   const memory = useTxMeterMemory()
   const returnFocus = useFocusReturn(open)
+  // FT'S GUIDED BOARD (`onAirOnly`, the operator's pick, 2026-12-16): the meters show only while the station is on the
+  // air, never the hint before the first over or the held readings between overs. The cell the host draws keeps its one
+  // fixed size (`.cq-telemetry`), so a key-down moves nothing; it is empty between overs. The dialog, once open, stays.
+  if (onAirOnly && !isOnAir(radio) && !open) return null
   return (
     <>
       <div

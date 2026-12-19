@@ -10576,6 +10576,22 @@ export function SettingsPanel({
                 </div>
 
                 <div className="settings-field">
+                  <label className="settings-toggle">
+                    <span className="settings-label">{t('settings.digital.eraseDecodesAfterBandChange.label')}</span>
+                    <button disabled={locked('eraseDecodesAfterBandChange')}
+                      type="button"
+                      role="switch"
+                      aria-checked={!!form.eraseDecodesAfterBandChange}
+                      className={`toggle${form.eraseDecodesAfterBandChange ? ' on' : ''}`}
+                      onClick={() => updateBool('eraseDecodesAfterBandChange', !form.eraseDecodesAfterBandChange)}
+                    >
+                      <span className="toggle-knob" />
+                    </button>
+                  </label>
+                  <span className="settings-hint">{t('settings.digital.eraseDecodesAfterBandChange.hint')}</span>
+                </div>
+
+                <div className="settings-field">
                   <span className="settings-label">{t('settings.digital.dxpedition.label')}</span>
                   <div
                     className="theme-switcher"

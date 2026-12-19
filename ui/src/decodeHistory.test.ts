@@ -261,23 +261,96 @@ describe('CQ+73 filter (cq73 — tester request: 73s alongside the CQs)', () => 
   })
 })
 
-describe('band / tier scope wipe', () => {
-  it('a band change clears the history (stale old-band rows are a hazard)', () => {
+// #684 — WSJT-X keeps Band Activity and Rx Frequency across a band change unless "Erase decodes
+// after band change" is ticked (default off), and a mode change erases nothing. A kept row is marked
+// with what it was heard on, which is what keeps the pane from ever working it.
+describe('a band or mode change keeps the rows, marked (WSJT-X "Erase decodes after band change")', () => {
+  const cq = () => [row({ message: 'CQ W9XYZ EN52', freqHz: 1200 })]
+
+  it('setting off (the default): a band change keeps the rows, marked as heard on the band left', () => {
     const h = new DecodeHistory()
     h.setScope('20m', 'FT8')
-    h.ingest([row({ message: 'CQ W9XYZ EN52', freqHz: 1200 })], 100, 1_000)
-    expect(h.entries()).toHaveLength(1)
+    h.ingest(cq(), 100, 1_000)
     expect(h.setScope('40m', 'FT8')).toBe(true)
+    const [kept] = h.entries()
+    expect(h.entries()).toHaveLength(1)
+    // Heard in the period before its ingest slot, as its UTC column always said.
+    expect(kept.heard).toEqual({ band: '20m', tier: 'FT8', periodStartMs: periodStartMs(99, 'FT8') })
+    expect(rowTimeMs(kept, 'FT8')).toBe(periodStartMs(99, 'FT8'))
+  })
+
+  it('setting on: a band change wipes the pane, as it always did', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8', true)
+    h.ingest(cq(), 100, 1_000)
+    expect(h.setScope('40m', 'FT8', true)).toBe(true)
     expect(h.entries()).toHaveLength(0)
   })
 
-  it('a tier change clears too; same scope is a no-op', () => {
+  it('a mode change never wipes, whatever the setting; the same scope is a no-op', () => {
+    for (const erase of [false, true]) {
+      const h = new DecodeHistory()
+      h.setScope('20m', 'FT8', erase)
+      h.ingest(cq(), 100, 1_000)
+      expect(h.setScope('20m', 'FT8', erase)).toBe(false) // unchanged → nothing to mark
+      expect(h.entries()[0].heard).toBeUndefined()
+      expect(h.setScope('20m', 'FT4', erase)).toBe(true)
+      expect(h.entries().map((d) => d.heard)).toEqual([
+        { band: '20m', tier: 'FT8', periodStartMs: periodStartMs(99, 'FT8') },
+      ])
+    }
+  })
+
+  it('a row kept across two changes keeps what it was first heard on', () => {
     const h = new DecodeHistory()
     h.setScope('20m', 'FT8')
-    h.ingest([row({ message: 'CQ W9XYZ EN52', freqHz: 1200 })], 100, 1_000)
-    expect(h.setScope('20m', 'FT8')).toBe(false) // unchanged → keep history
+    h.ingest(cq(), 100, 1_000)
+    h.setScope('40m', 'FT8')
+    h.setScope('40m', 'FT4')
+    expect(h.entries().map((d) => d.heard?.band)).toEqual(['20m'])
+  })
+
+  it('kept rows sort before everything after the change, though a longer period numbers its slots lower', () => {
+    // FT4 slot 200 is 25:00 after the epoch; FT8 slot 101 is 25:15. By slot number alone the FT8
+    // row (101) would sort above the FT4 row it came after (200).
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT4')
+    h.ingest([row({ message: 'CQ K2DEF FN20', freqHz: 800, tier: 'FT4' })], 200, 1_000)
+    h.setScope('20m', 'FT8')
+    h.ingest([row({ message: 'CQ JA1XYZ PM95', freqHz: 900 })], 101, 2_000)
+    expect(orderEntries(h.entries(), 'time').map((d) => d.message)).toEqual(['CQ K2DEF FN20', 'CQ JA1XYZ PM95'])
+  })
+
+  it('an own over kept across the change stays one marked row while the engine re-sends it', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8')
+    const over = row({ message: 'CQ KD9TAW EN52', freqHz: 1500, mine: true, txAt: 1_500 })
+    h.ingest([over], 100, 1_500_000)
+    h.setScope('40m', 'FT8')
+    h.ingest([over], 103, 1_545_000) // the ring re-sends it with every poll
     expect(h.entries()).toHaveLength(1)
-    expect(h.setScope('20m', 'FT4')).toBe(true)
+    expect(h.entries()[0].heard).toEqual({ band: '20m', tier: 'FT8', periodStartMs: 1_500_000 })
+    // …and an over sent after the change is the new band's, unmarked.
+    h.ingest([over, { ...over, txAt: 1_560 }], 104, 1_560_000)
+    expect(h.entries().map((d) => d.heard?.band ?? 'live')).toEqual(['20m', 'live'])
+  })
+
+  it('a kept line and the same line in the period the change caught decoding are one row', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8')
+    h.ingest(cq(), 9, 1_000) // an early pass of the period that started at 00:02:00
+    h.setScope('40m', 'FT8')
+    h.ingestLate({ band: '20m', dialMhz: 14.074, tier: 'FT8', periodStartMs: 8 * 15_000, slot: 9, rows: cq() })
+    expect(h.entries()).toHaveLength(1)
+    expect(h.entries()[0].heard).toEqual({ band: '20m', dialMhz: 14.074, tier: 'FT8', periodStartMs: 120_000 })
+  })
+
+  it('Erase still clears kept rows', () => {
+    const h = new DecodeHistory()
+    h.setScope('20m', 'FT8')
+    h.ingest(cq(), 100, 1_000)
+    h.setScope('40m', 'FT8')
+    h.erase(2)
     expect(h.entries()).toHaveLength(0)
   })
 })
@@ -292,7 +365,7 @@ describe('a period heard before a band or mode change (WSJT-X shows it)', () => 
     rows: [row({ message: 'CQ W9XYZ EN52', freqHz: 1200 })],
   }
 
-  it('lands after the wipe, once, under its own slot, keeping what it was heard on', () => {
+  it('lands after the rows kept from before the change, once, under its own slot, keeping what it was heard on', () => {
     const h = new DecodeHistory()
     h.setScope('20m', 'FT8')
     h.ingest([row({ message: 'CQ K2DEF FN20', freqHz: 800 })], 8)
@@ -302,10 +375,11 @@ describe('a period heard before a band or mode change (WSJT-X shows it)', () => 
     h.ingest([row({ message: 'CQ JA1XYZ PM95', freqHz: 900 })], 11)
     const list = orderEntries(h.entries(), 'time')
     expect(list.map((d) => [d.message, d.slot, d.heard?.band])).toEqual([
+      ['CQ K2DEF FN20', 8, '20m'],
       ['CQ W9XYZ EN52', 9, '20m'],
       ['CQ JA1XYZ PM95', 11, undefined],
     ])
-    expect(list[0].heard).toEqual({ band: '20m', dialMhz: 14.074, tier: 'FT8', periodStartMs: 120_000 })
+    expect(list[1].heard).toEqual({ band: '20m', dialMhz: 14.074, tier: 'FT8', periodStartMs: 120_000 })
   })
 
   it('the same line heard live in the same slot is a row of its own', () => {
@@ -346,21 +420,27 @@ describe('off-band excursions are not a band change (operator ruling 2026-08-13)
     expect(h.entries()).toHaveLength(1)
   })
 
-  it('a GENUINE band change still wipes, even reached through an off-band excursion', () => {
-    const h = new DecodeHistory()
-    h.setScope('20m', 'FT8')
-    h.ingest(cq(), 100, 1_000)
-    expect(h.setScope('', 'FT8')).toBe(false)
-    expect(h.setScope('40m', 'FT8')).toBe(true) // 20m → 40m is a QSY however you got there
-    expect(h.entries()).toHaveLength(0)
+  it('a GENUINE band change is still one, even reached through an off-band excursion', () => {
+    for (const erase of [false, true]) {
+      const h = new DecodeHistory()
+      h.setScope('20m', 'FT8', erase)
+      h.ingest(cq(), 100, 1_000)
+      expect(h.setScope('', 'FT8', erase)).toBe(false)
+      expect(h.setScope('40m', 'FT8', erase)).toBe(true) // 20m → 40m is a QSY however you got there
+      // Wiped by the setting, marked as heard on 20 m without it.
+      expect(h.entries().map((d) => d.heard?.band)).toEqual(erase ? [] : ['20m'])
+    }
   })
 
-  it('a TIER change wipes regardless — including while the dial is off the bands', () => {
+  it('a TIER change is a change regardless — including while the dial is off the bands', () => {
     const h = new DecodeHistory()
+    h.setScope('40m', 'FT8')
     h.setScope('', 'FT8')
     h.ingest(cq(), 100, 1_000)
-    expect(h.setScope('', 'FT4')).toBe(true)
-    expect(h.entries()).toHaveLength(0)
+    expect(h.setScope('', 'FT4', true)).toBe(true)
+    expect(h.entries().map((d) => d.heard)).toEqual([
+      { band: '40m', tier: 'FT8', periodStartMs: periodStartMs(99, 'FT8') },
+    ])
   })
 })
 

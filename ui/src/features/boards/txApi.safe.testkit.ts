@@ -102,7 +102,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'setRit', 'setRoutingRules', 'setRxGain', 'setRxOffset', 'setSatTagById', 'setSatTransponder', 'setScopeFixed',
   'setScopeRef', 'setScopeSpan', 'setSidebandOverride', 'setSlice', 'setSource', 'setSquelch', 'setSubLevel',
   'setTier', 'setTitleBarTheme', 'setUnassistedMode', 'setVfo', 'setWatchList', 'setWindowBehind', 'setWindowFullscreen', 'setWindowOnTop',
-  'setYaesuScopeMode', 'shackFileList', 'shackFileRead', 'shackFileSave', 'shackGalleryImage', 'sstvAutoDisarm',
+  'setYaesuScopeMode', 'shackFileList', 'shackFileRead', 'shackFileSave', 'shackGalleryImage', 'spectrumBackendNote', 'sstvAutoDisarm',
   'sstvDeleteImage', 'sstvDeleteImages', 'sstvManualRx', 'startConfirmationCheck', 'startMoonTrack',
   'startQsoRecording', 'startSatTrack', 'stopQsoRecording', 'stopRotator', 'stopSatTrack', 'streetMapAsset',
   'streetMapCancel', 'streetMapDownload', 'streetMapInfo', 'streetMapInstallFile', 'streetMapPacks', 'streetMapRead',

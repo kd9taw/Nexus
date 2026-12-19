@@ -44,8 +44,8 @@ pub struct VarRequest<'a> {
     /// AP window, Hz: 5 below 30 MHz, 15 below 100 MHz, else 50 (`mainwindow.cpp:5511-5513`);
     /// see [`napwid_for_dial`].
     pub napwid: i32,
-    /// Threads: 0 = WSJT-X's automatic count, 1..=12; an explicit count is held under this
-    /// computer's logical cores ([`leave_a_core`]).
+    /// Threads: 0 = automatic (WSJT-X's count, at most two fewer than the cores on 4 or fewer),
+    /// 1..=12; an explicit count is held under this computer's logical cores ([`leave_a_core`]).
     pub threads: i32,
     /// Decoding cycles 1..=3 (`nft8cycles`).
     pub cycles: i32,
@@ -118,11 +118,9 @@ impl VarRequest<'_> {
             nftx: self.nftx,
             nqso_progress: self.nqso_progress,
             napwid: self.napwid,
-            // Never the last core (`leave_a_core`): the window and the UI keep one while it decodes.
-            nmt: leave_a_core(
-                self.threads,
-                std::thread::available_parallelism().map_or(1, |n| n.get() as i32),
-            ),
+            // Never the last core (`leave_a_core`): the window and the UI keep one while it decodes;
+            // automatic on 4 cores or fewer takes two fewer, never under one.
+            nmt: leave_a_core(self.threads, this_computers_cores()),
             nft8cycles: self.cycles,
             nft8rxfsens: if self.hound {
                 1
@@ -520,8 +518,11 @@ pub fn var_reset() {
 }
 
 /// The threads an EXPLICIT request (Ludicrous's 12, a Custom count) may take on a computer of
-/// `cores` logical cores: never the last one, never fewer than one. Automatic (`0`, Keen) is passed
-/// on as it is: WSJT-X's own table already leaves one to three cores free.
+/// `cores` logical cores: never the last one, never fewer than one. Automatic (`0`) is passed on
+/// as it is above 4 cores, where WSJT-X's own table leaves two or more free; on 4 or fewer, where
+/// the table leaves one, it resolves here to two fewer than the cores, never under one (2 cores: 1,
+/// 3: 1, 4: 2), so the window keeps a core: on a 2-core/4-thread computer the table's 3 threads
+/// starved the webview.
 ///
 /// WSJT-X caps an explicit count at the logical cores only (`ft8var_threads`); it runs its decoder
 /// in a process of its own. Nexus decodes in the app's process, and a decode on every core made
@@ -529,15 +530,26 @@ pub fn var_reset() {
 /// standalone function so anything that chooses a thread count later can call it.
 pub fn leave_a_core(requested: i32, cores: i32) -> i32 {
     if requested <= 0 {
-        return requested;
+        return if cores <= 4 {
+            (cores - 2).max(1)
+        } else {
+            requested
+        };
     }
     requested.min(cores - 1).max(1)
 }
 
-/// The thread count WSJT-X would use for `requested` (0 = automatic) on this machine.
+/// The thread count the decoder runs on for `requested` (0 = automatic) on this machine: WSJT-X's
+/// for what [`leave_a_core`] passes it, as [`VarRequest::params`] does.
 pub fn var_threads(requested: i32) -> i32 {
+    let nmt = leave_a_core(requested, this_computers_cores());
     // SAFETY: reads the core count; no modem state.
-    unsafe { tempo_fast_sys::ft8var_threads(requested) }
+    unsafe { tempo_fast_sys::ft8var_threads(nmt) }
+}
+
+/// This computer's logical cores, as the thread cap reads them.
+fn this_computers_cores() -> i32 {
+    std::thread::available_parallelism().map_or(1, |n| n.get() as i32)
 }
 
 /// The frequency slice each of `n` threads decodes, as WSJT-X splits `nfa..=nfb`.
@@ -590,8 +602,8 @@ mod tests {
     }
 
     /// An explicit thread count (Ludicrous's 12, a Custom count) never takes this computer's last
-    /// logical core, so the window and the UI keep one while a period decodes; automatic (Keen's 0)
-    /// is WSJT-X's own table, which already leaves cores free, and is passed on as it is. Run under
+    /// logical core, so the window and the UI keep one while a period decodes; automatic (`0`) is
+    /// WSJT-X's own table above 4 cores, passed on as it is, and two fewer on 4 or fewer. Run under
     /// `taskset -c 0-7` this is the 8-thread case of an 8-thread laptop: Ludicrous decodes on 7.
     #[test]
     fn an_explicit_thread_count_leaves_this_computer_a_core() {
@@ -604,12 +616,13 @@ mod tests {
         assert_eq!(request(1).params().nmt, 1);
         assert_eq!(
             request(0).params().nmt,
-            0,
-            "automatic is WSJT-X's table, untouched"
+            if cores > 4 { 0 } else { (cores - 2).max(1) },
+            "automatic: WSJT-X's table above 4 threads, two fewer at most on 4 or fewer"
         );
     }
 
-    /// The cap itself: below the last core, never below one thread, automatic untouched.
+    /// The cap itself: below the last core, never below one thread, automatic above 4 cores
+    /// untouched.
     #[test]
     fn the_cap_is_one_under_the_cores_and_never_zero() {
         use super::leave_a_core;
@@ -629,7 +642,34 @@ mod tests {
             "ft8var's own ceiling stands where it is lower"
         );
         assert_eq!(leave_a_core(0, 8), 0, "automatic (Keen) is passed on");
-        assert_eq!(leave_a_core(0, 2), 0);
+    }
+
+    /// Automatic leaves the window a core: on 4 or fewer logical threads it takes at most two
+    /// fewer than the threads (never none), where WSJT-X's table takes one fewer and starves the
+    /// webview; above 4 it is WSJT-X's table exactly, which the decoder applies to `0`.
+    #[test]
+    fn automatic_leaves_the_window_a_core_on_four_threads_or_fewer() {
+        use super::leave_a_core;
+        assert_eq!(leave_a_core(0, 2), 1, "2 threads: 1, not WSJT-X's 1");
+        assert_eq!(leave_a_core(0, 3), 1, "3 threads: 1, not WSJT-X's 2");
+        assert_eq!(
+            leave_a_core(0, 4),
+            2,
+            "4 threads (a 2-core i7): 2, not WSJT-X's 3"
+        );
+        assert_eq!(leave_a_core(0, 1), 1, "one thread: one, never none");
+        assert_eq!(
+            leave_a_core(0, 0),
+            1,
+            "no core count read: still one thread"
+        );
+        for cores in 5..=64 {
+            assert_eq!(
+                leave_a_core(0, cores),
+                0,
+                "{cores}: WSJT-X's table, untouched"
+            );
+        }
     }
 
     /// The app's resource folder on Windows comes as a verbatim `\\?\` path, and the decoder

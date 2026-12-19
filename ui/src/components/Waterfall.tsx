@@ -984,9 +984,14 @@ export function Waterfall({
       // actually true. The old `20·log10(dispFloor/dispCeil)` read the axis as an amplitude
       // ratio, which it no longer is; left alone it would have gone on printing a confident
       // number that no longer meant anything.
+      //
+      // Written only when it changes (#670): the same text written again still replaces the text
+      // node, and in WebKitGTK that lays out the whole document, eight times a second. Measured on
+      // FT's screen with a busy Band Activity, it was about a quarter of the web process's load.
       if (dbLabelRef.current) {
         const range = dispCeil - dispFloor > MIN_SPAN ? -Math.round(spanDb(dispFloor, dispCeil)) : 0
-        dbLabelRef.current.textContent = String(range).replace('-', '−')
+        const reading = String(range).replace('-', '−')
+        if (dbLabelRef.current.textContent !== reading) dbLabelRef.current.textContent = reading
       }
 
       // Commit the row to the renderer's history: the flattened values themselves, over the ROW's

@@ -361,11 +361,26 @@ const backendsOf = (comp) => (comp === 'phonescope' ? ['webgl2'] : ['webgl2', 'c
 const perBackend = (comp) => comp === 'minispectrum'
 const pictureOf = (comp, set, backend) => `${comp}-${set}${perBackend(comp) ? `.${backend}` : ''}.png`
 
+/** What is wrong with the lines a page sent to the diagnostic log (`spectrum_backend_note`), or ''.
+ *  A window says once which backend draws its waterfall, in one line the backend keeps whole (at
+ *  most 400 characters), and the backend it names is the one that drew. */
+function backendNoteFault(notes, drawnBy) {
+  if (notes.length !== 1) return `was sent ${notes.length} times, not once${notes.length ? `: ${JSON.stringify(notes)}` : ''}`
+  const [note] = notes
+  const m = /^the waterfall draws with (WebGL2|canvas-2D), .+; renderer string .+$/.exec(note)
+  if (!m || /[\r\n]/.test(note) || [...note].length > 400) return `is not one sane line: ${JSON.stringify(note)}`
+  const named = m[1] === 'WebGL2' ? 'webgl2' : 'canvas2d'
+  if (named !== drawnBy) return `names ${m[1]}, but ${drawnBy} drew: ${JSON.stringify(note)}`
+  return ''
+}
+
 async function renderFixture(cdp, base, comp, set, palette, backend = 'webgl2') {
   const page = await openPage(cdp, `${base}/index.html?mode=pixel&comp=${comp}&set=${set}&palette=${palette}&backend=${backend}`)
   try {
     const r = await waitFor(page, 'done', 90_000)
     if (r.unexpected.length) throw new Error(`the component asked for ${r.unexpected.join(', ')}`)
+    const noteFault = backendNoteFault(r.backendNotes, r.drawnBy)
+    if (noteFault) throw new Error(`${comp}/${set} [${backend}]: the diagnostic log's backend line ${noteFault}`)
     return { width: r.w, height: r.h, rgba: new Uint8Array(Buffer.from(r.b64, 'base64')), drawnBy: r.drawnBy }
   } finally {
     await page.close()

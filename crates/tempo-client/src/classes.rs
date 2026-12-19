@@ -654,6 +654,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("share_station_log",              RefusedHere, "Makes the shack's log a shared station log; who logs to it is decided at the shack only."),
     ("shared_log_not_taken",           RunsAtShack, "The changes the shack's shared log did not take, for display."),
     ("shared_log_overview",            RunsAtShack, "Whether the shack's log is shared, for display."),
+    ("spectrum_backend_note",          RunsHere,    "Says which backend draws this computer's own waterfall to its diagnostic log; logs only."),
     ("sstv_arm",                       RunsAtShack, "The shack's SSTV decoder; receive only."),
     ("sstv_auto_arm",                  RunsAtShack, "The shack's SSTV decoder; receive only."),
     ("sstv_auto_disarm",               RunsAtShack, "The shack's SSTV decoder; receive only."),

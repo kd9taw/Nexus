@@ -35,14 +35,18 @@ export interface WelcomeHere {
   onChooseLayout: () => void
   /** The Open Spotting Network step (osnRule.ts). Absent: the step is never shown here. */
   osn?: {
-    /** Both settings on: called only for a Continue with the box ticked; answers whether it was saved. */
-    onJoin: () => Promise<boolean>
+    /** The ticked boxes' settings on (`osnInvitePatch`): called only for a Continue with a box ticked;
+     *  answers whether it was saved. */
+    onJoin: (ticked: readonly string[]) => Promise<boolean>
     /** Something of the first run is on screen (the setup wizard, its guide or walk-through), or
      *  Settings is open (Finish may open it): the step waits for it to close. */
     held: boolean
     /** The settings pause the network for a contest: contest mode on or an Unassisted entry, its session
      *  entered or not. Null while they are not read yet: nothing is offered then. */
     paused: boolean | null
+    /** The operator already turned the network on from a screen that shows what is sent (`osn.consented`):
+     *  the step is answered, and never asked. Null while the settings are not read yet. */
+    consented?: boolean | null
     /** The band figures page, for an operator already taking part. `due`: it concerns this station
      *  (`askForFigures`), null while the settings are not read yet. `used`: the figures are in use now. `onUse`: the figures on and nothing
      *  else, called only for a Continue with the box ticked; answers whether it was saved. */
@@ -103,7 +107,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // Only on an install whose setup is done (the wizard's mark, read now: it is written when a new
   // install's wizard closes, at this very launch), so an install still being set up is never asked.
   const osnReady = readWelcomeState().usedBefore && osnIdentified(c?.mycall, c?.mygrid)
-  const osnDue = welcome?.osn != null && !osnSeen && osnReady
+  const osnDue = welcome?.osn != null && !osnSeen && osnReady && welcome.osn.consented !== true
   // Neither the step nor the band figures page opens, or stays open, while the station counts as paused
   // for a contest; null while that is not known yet.
   const osnPaused = contestRunning || (welcome?.osn?.paused ?? null)
@@ -214,9 +218,10 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   }, [launchQuiet])
   // A no is an answer at once. A yes (Continue with the box ticked) is one only once its save succeeded:
   // a failed save, which App reports, leaves the page to be offered at the next launch, not again at this one.
-  const answerOsn = (join: boolean) => {
+  const answerOsn = (ticked: readonly string[]) => {
     const onFigures = shown === 'figures'
     const onHeard = shown === 'heard'
+    const join = ticked.length > 0
     const answered = () => {
       if (onFigures) {
         markOsnFiguresSeen()
@@ -231,7 +236,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     }
     if (!join) return answered()
     setOsnTried(true)
-    const save = onFigures ? figures?.onUse() : onHeard ? heard?.onUse() : welcome?.osn?.onJoin()
+    const save = onFigures ? figures?.onUse() : onHeard ? heard?.onUse() : welcome?.osn?.onJoin(ticked)
     void save?.then((saved) => saved && answered())
   }
   /** Help ▸ Welcome: the step leads it too while the step is still unanswered and no contest pauses it. */
