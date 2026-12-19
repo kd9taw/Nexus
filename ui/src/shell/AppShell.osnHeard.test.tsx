@@ -41,6 +41,7 @@ let due: boolean | null = true
 let used = false
 let figuresDue: boolean | null = false
 let paused: boolean | null = false
+let consented: boolean | null = true
 const shell = () => (
   <AppShell
     tx={{} as never}
@@ -49,7 +50,7 @@ const shell = () => (
       changes: [],
       onChooseTheme: () => {},
       onChooseLayout: () => {},
-      osn: { onJoin: join, held: false, paused, figures: { due: figuresDue, used: !figuresDue, onUse: useFigures }, heard: { due, used, onUse: use } },
+      osn: { onJoin: join, held: false, paused, consented, figures: { due: figuresDue, used: !figuresDue, onUse: useFigures }, heard: { due, used, onUse: use } },
     }}
   >
     <div />
@@ -72,6 +73,7 @@ beforeEach(() => {
   chrome = QUIET
   remote = false
   paused = false
+  consented = true
   due = true
   used = false
   figuresDue = false
@@ -171,6 +173,50 @@ describe('the page', () => {
   })
 })
 
+// An operator who turned the network on in Settings, or whose earlier yes the station counted, is never
+// shown the step (`consented`), so has no mark of it. They are asked about the decodes all the same.
+describe('an operator who agreed before this launch without ever answering the step', () => {
+  beforeEach(() => localStorage.removeItem('nexus.shell.osnSeen'))
+
+  it('is asked about the decodes, alone, and nothing is sent until they answer', () => {
+    render(shell())
+    expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).toBeNull()
+    expect(page()).not.toBeNull()
+    expect(box().checked).toBe(false)
+    expect([use, useFigures, join].map((f) => f.mock.calls.length)).toEqual([0, 0, 0])
+  })
+
+  it('is asked once the settings are read, and the launch is not quiet before', () => {
+    consented = null
+    due = null
+    paused = null
+    const { rerender } = render(shell())
+    expect(page()).toBeNull()
+    expect(quiet).not.toHaveBeenCalledWith(true)
+    consented = true
+    due = true
+    paused = false
+    rerender(shell())
+    expect(page()).not.toBeNull()
+    expect(quiet).not.toHaveBeenCalledWith(true)
+  })
+
+  it('a yes first given during this launch does not bring it until the next', () => {
+    consented = false
+    due = false
+    paused = true
+    const { rerender } = render(shell())
+    paused = false
+    // Agreed in Settings, under the full text, with the decodes switch left off.
+    consented = true
+    due = true
+    rerender(shell())
+    expect(page()).toBeNull()
+    relaunch()
+    expect(page(), 'the next launch').not.toBeNull()
+  })
+})
+
 describe('when it is not offered', () => {
   it('not in a launch where the band figures page came: that one first, this one at the next launch', async () => {
     figuresDue = true
@@ -188,6 +234,7 @@ describe('when it is not offered', () => {
 
   it('not in the launch where the network’s own step was answered', () => {
     localStorage.removeItem('nexus.shell.osnSeen')
+    consented = false
     render(shell())
     expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).not.toBeNull()
     go()

@@ -251,6 +251,23 @@ describe('Settings ▸ Open Spotting Network', () => {
       expect(await run(SAVED, ['takePart', 'takePart'])).toEqual([false, true])
     })
 
+    it('"Share how my calls end" turned off, saved, then on again later resumes the decodes, with or without Show scores', async () => {
+      for (const showScores of [true, false]) {
+        let form: OsnSettings = { ...YES, showScores, sendHeard: true }
+        // Each visit is a form of its own over what the one before it saved: no answer is carried between them.
+        for (const on of [false, true]) {
+          const saved = form
+          const onChange = vi.fn((next: OsnSettings) => (form = next))
+          render(<Section value={saved} saved={saved} onChange={onChange} />)
+          await act(async () => {})
+          fireEvent.click(sw(EN['osn.settings.takePart.label']))
+          expect(form.takePart).toBe(on)
+          cleanup()
+        }
+        expect(form.sendHeard, `Show scores ${showScores}`).toBe(true)
+      }
+    })
+
     it('an unticked decodes switch is not re-ticked by turning on Show scores (fresh start)', async () => {
       const saved: OsnSettings = { takePart: false, showScores: false, consented: false }
       let form: OsnSettings = saved

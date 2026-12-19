@@ -129,11 +129,16 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   }, [figuresUsed])
   // THE DECODES PAGE (osnRule.ts): the same, and alone: never in a launch where the step or the band
   // figures page came, nor while the figures page is still to come (it goes first).
+  // Asked of one who answered the step before this launch, and of one who had agreed to the network by then
+  // without it (in Settings, or an earlier yes the station counted): the step never asks them, so this must.
+  const [agreedBefore, setAgreedBefore] = useState<boolean | null>(null)
+  const agreed = welcome?.osn?.consented ?? null
+  if (agreedBefore == null && agreed != null) setAgreedBefore(agreed)
   const [heardSeen, setHeardSeen] = useState(readOsnHeardSeen)
   const [heardTried, setHeardTried] = useState(false)
   const heard = welcome?.osn?.heard
   const figuresPending = figuresMay && figures.due !== false
-  const heardMay = heard != null && osnSeenBefore && !heardSeen && !heardTried && !osnTried && !figuresTried && !figuresPending && osnReady
+  const heardMay = heard != null && (osnSeenBefore || agreedBefore === true) && !heardSeen && !heardTried && !osnTried && !figuresTried && !figuresPending && osnReady
   const heardDue = heardMay && heard.due === true
   const heardUsed = heard?.used === true
   useEffect(() => {

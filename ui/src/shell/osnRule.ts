@@ -43,7 +43,8 @@
 // the network was agreed to, "Share how my calls end" is on and the decodes are not shared (`askForHeard`),
 // once per install by a mark of its own, with the step's manners, and alone: not in a launch where the
 // step or the band figures page came (the figures page, where both are due, comes first, and this one at a
-// later launch). Its yes sets `sendHeard` and nothing else; every other way off the page changes nothing and
+// later launch). One who agreed in Settings, or whose earlier yes the station counted, has no mark of the step
+// and is never shown it (`osn.consented`): they are asked here all the same. Its yes sets `sendHeard` and nothing else; every other way off the page changes nothing and
 // marks it seen, and decodes shared, whichever screen the yes was given on, mark it seen too.
 // The step's own yes includes them: its text says what they send, and they follow "Share how my calls end".
 import type { OsnSettings } from '../types'
