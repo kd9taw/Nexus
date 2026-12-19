@@ -34,9 +34,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'vite'
-import { ALL_FEATURES, UI, stubApi } from '../probe/realapp.mjs'
-import { judge } from './judge.mjs'
 
 const here = (name) => fileURLToPath(new URL(name, import.meta.url))
 const args = process.argv.slice(2)
@@ -47,14 +44,30 @@ if (args.length || !(runs >= 1)) {
   console.error('usage: node ui/linux-budget/run.mjs [--out DIR] [--runs N]')
   process.exit(2)
 }
-const limits = JSON.parse(await readFile(here('./limits.json'), 'utf8'))
 
-const storage = { 'nexus.workspace': 'dx', 'nexus.features.v1': ALL_FEATURES, 'tempo-theme': 'dark', 'nexus.locale': 'en', 'nexus.operateLayout': 'roster',
+// EVERYTHING THAT CAN FAIL BEFORE THE MEASURING (a module, limits.json, the stub, the build folder) runs inside the
+// `try` below, and anything thrown later outside it lands in `notMeasured`: a check that could not measure exits 2,
+// never 1, which says a limit was broken.
+let stub = null, dist = null
+const notMeasured = (why) => {
+  stop()
+  if (dist) rmSync(dist, { recursive: true, force: true })
+  if (stub) rmSync(stub.STUB_API, { force: true })
+  console.error(`linux-budget: RED, NOT MEASURED: ${why}`)
+  process.exit(2)
+}
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => notMeasured(`stopped by ${signal}`))
+process.on('uncaughtException', (e) => notMeasured(e.stack ?? e))
+process.on('unhandledRejection', (e) => notMeasured(e?.stack ?? e))
+
+// The first-start pages and notices the app opens over the screen, marked as seen. A new one this list does not know is
+// caught by the dialog count (station.ts `dialogs`), which judge.mjs refuses to measure under.
+const storage = (features) => ({ 'nexus.workspace': 'dx', 'nexus.features.v1': features, 'tempo-theme': 'dark', 'nexus.locale': 'en', 'nexus.operateLayout': 'roster',
   ...Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen', 'nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen',
-    'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen'].map((k) => [k, '1'])) }
+    'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.shell.osnFiguresSeen'].map((k) => [k, '1'])) })
 const RULE_OF_1262 = 'main:has(.operate-roster > .osn-credit:not([hidden] *)) .operate-decodes > .osn-credit { display: none }'
 const open = (screen) => `while (!globalThis.__lb) await new Promise((r) => setTimeout(r, 100)); await __lb.go('${screen}'); await __lb.work(1)`
-const PLAN = {
+const plan = (features) => ({
   // Elements styled, sorted, moved and laid out, and some arithmetic: about a second of the page's main thread.
   calibrations: 3,
   calibration: `
@@ -76,14 +89,14 @@ const PLAN = {
     for (let i = 0; i < 3e7; i++) sum += Math.sqrt(i) % 3
     box.remove(); style.remove()
     globalThis.__sink = sum`,
-  storage: `localStorage.clear(); for (const [k, v] of Object.entries(${JSON.stringify(storage)})) localStorage.setItem(k, v)`,
+  storage: `localStorage.clear(); for (const [k, v] of Object.entries(${JSON.stringify(storage(features))})) localStorage.setItem(k, v)`,
   phases: [
     { name: 'ft, lists hidden', open: open('operate'), work: 'await __lb.work(3)', seconds: 120 },
     { name: 'rtty, lists shown', open: open('rtty'), work: 'await __lb.work(3)', seconds: 120 },
     { name: 'ft again, lists hidden', open: open('operate'), work: 'await __lb.work(3)', seconds: 120 },
   ],
   control: { name: 'control', open: `${open('rtty')}; const s = document.createElement('style'); s.textContent = ${JSON.stringify(RULE_OF_1262)}; document.head.append(s)`, work: 'await __lb.work(1)', seconds: 120 },
-}
+})
 /** A run takes about three and a half minutes. A page that hangs the window's own process is stopped here, and is red. */
 const RUN_LIMIT_S = 480
 
@@ -100,12 +113,19 @@ const serve = (dist) => createServer(async (req, res) => {
 /** Ends the run in progress: its virtual screen, its window and the page process. */
 let stop = () => {}
 
+/** The app's own setting for this engine, no accessibility bus to wait for, and X11 alone: with WAYLAND_DISPLAY left in,
+ *  a window could open on the desktop of whoever runs this. page.py reports both, and judge.mjs refuses either. */
+function windowEnv() {
+  const env = { ...process.env, GDK_BACKEND: 'x11', WEBKIT_DISABLE_DMABUF_RENDERER: '1', NO_AT_BRIDGE: '1' }
+  delete env.WAYLAND_DISPLAY
+  return env
+}
+
 /** One run of page.py on its own virtual screen: its steps, with a last 'broken' one if it did not end by itself. */
 async function measure(url, dir) {
   await mkdir(dir, { recursive: true })
   const child = spawn('xvfb-run', ['-a', '-s', '-screen 0 1920x1080x24', '/usr/bin/python3', here('./page.py'), url, join(out, 'plan.json'), dir],
-    // The app's own setting for this engine, and no accessibility bus to wait for.
-    { detached: true, env: { ...process.env, GDK_BACKEND: 'x11', WEBKIT_DISABLE_DMABUF_RENDERER: '1', NO_AT_BRIDGE: '1' } })
+    { detached: true, env: windowEnv() })
   let text = '', err = '', broken = null
   child.stdout.on('data', (d) => { text += d })
   child.stderr.on('data', (d) => { err += d })
@@ -121,29 +141,26 @@ async function measure(url, dir) {
   return steps
 }
 
-const { swap, STUB_API } = await stubApi(`linuxbudget${process.pid}`, await readFile(here('./station.ts'), 'utf8'))
-const dist = await mkdtemp(join(tmpdir(), 'nexus-linux-budget-app-'))
-const server = serve(dist)
-for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
-  stop()
-  rmSync(dist, { recursive: true, force: true })
-  rmSync(STUB_API, { force: true })
-  console.error(`linux-budget: RED, NOT MEASURED: stopped by ${signal}`)
-  process.exit(2)
-})
 const verdicts = []
+let server = null
 try {
+  const [{ build }, { ALL_FEATURES, UI, stubApi }, { judge }] = await Promise.all([import('vite'), import('../probe/realapp.mjs'), import('./judge.mjs')])
+  const limits = JSON.parse(await readFile(here('./limits.json'), 'utf8'))
+  stub = await stubApi(`linuxbudget${process.pid}`, await readFile(here('./station.ts'), 'utf8'))
+  dist = await mkdtemp(join(tmpdir(), 'nexus-linux-budget-app-'))
+  server = serve(dist)
   await mkdir(out, { recursive: true })
-  await writeFile(join(out, 'plan.json'), JSON.stringify(PLAN))
-  await build({ root: UI, configFile: join(UI, 'vite.config.ts'), logLevel: 'error', plugins: [swap],
+  await writeFile(join(out, 'plan.json'), JSON.stringify(plan(ALL_FEATURES)))
+  await build({ root: UI, configFile: join(UI, 'vite.config.ts'), logLevel: 'error', plugins: [stub.swap],
     build: { outDir: dist, emptyOutDir: true, rollupOptions: { input: join(UI, 'index.html') } } })
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
   for (let n = 1; n <= runs; n++) {
     const steps = await measure(`http://127.0.0.1:${server.address().port}/`, join(out, `run${n}`))
     const v = judge(steps, limits)
     verdicts.push(v)
-    const engine = steps.find((s) => s.step === 'engine')
-    console.log(`linux-budget: run ${n} of ${runs}: WebKitGTK ${engine?.webkit ?? '?'}, ${engine?.cpus ?? '?'} processors, load ${engine?.load.toFixed(1) ?? '?'}`)
+    // Every number in the log and beside the pictures, so a run on another engine can be read without rerunning it.
+    await writeFile(join(out, `run${n}`, 'verdict.json'), JSON.stringify(v, null, 1))
+    console.log(`linux-budget: run ${n} of ${runs}`)
     for (const l of v.lines) console.log(`  ${l}`)
     for (const l of v.over) console.error(`linux-budget: RED, OVER THE LIMIT: ${l}`)
     for (const l of v.unmeasured) console.error(`linux-budget: RED, NOT MEASURED: ${l}`)
@@ -158,9 +175,9 @@ try {
   console.error(`linux-budget: RED, NOT MEASURED: ${e.stack ?? e}`)
   verdicts.push({ verdict: 'unmeasured' })
 } finally {
-  server.close()
-  await rm(dist, { recursive: true, force: true })
-  await rm(STUB_API, { force: true })
+  server?.close()
+  if (dist) await rm(dist, { recursive: true, force: true })
+  if (stub) await rm(stub.STUB_API, { force: true })
 }
 const worst = verdicts.some((v) => v.verdict === 'unmeasured') ? 2 : verdicts.some((v) => v.verdict === 'over') ? 1 : 0
 if (!worst) console.log(`linux-budget: PASS: ${runs === 1 ? 'every measure is' : `in all ${runs} runs every measure was`} within its limit, and the planted freeze was caught. Pictures and numbers: ${out}`)

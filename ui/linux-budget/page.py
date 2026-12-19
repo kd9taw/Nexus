@@ -129,9 +129,22 @@ class Page:
         return len({bytes(data[i:i + 3]) for i in range(0, len(data) - 3, n * 97)})
 
 
+def field(path, key, sep):
+    """The value of the first `key<sep>value` line of a file, or '?'."""
+    for line in read(path).splitlines():
+        k, _, v = line.partition(sep)
+        if k.strip() == key:
+            return v.strip().strip('"')
+    return "?"
+
+
 def main():
+    # Which engine on which system and processor: limits set on one are read against another only by knowing both. And
+    # where the window opens, which judge.mjs requires to be the virtual screen alone.
     say(step="engine", webkit=f"{WebKit2.get_major_version()}.{WebKit2.get_minor_version()}.{WebKit2.get_micro_version()}",
-        cpus=os.cpu_count(), load=os.getloadavg()[0])
+        cpus=os.cpu_count(), load=os.getloadavg()[0], system=field("/etc/os-release", "PRETTY_NAME", "="),
+        cpu=field("/proc/cpuinfo", "model name", ":"), display=os.environ.get("DISPLAY"), gdk=os.environ.get("GDK_BACKEND"),
+        wayland=os.environ.get("WAYLAND_DISPLAY"))
     page = Page()
     page.load(URL + "blank")
     page.pid = page_process()

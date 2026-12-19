@@ -19,10 +19,26 @@ export const MEASURES = {
 
 const hiddenRows = (look) => look.hosts.filter((h) => h.hidden).reduce((n, h) => n + h.list, 0)
 
+/** A dialog over the page (a first-start page, a prompt) means the screen under it was not what was measured. A count
+ *  the page could not give is no better than one: never measured is never clear. */
+function covered(name, look, when, unmeasured) {
+  if (!look) return
+  if (!Array.isArray(look.dialogs)) unmeasured.push(`the page did not say whether a dialog covered it ${when} the work of '${name}'`)
+  else if (look.dialogs.length) unmeasured.push(`a dialog covered the page ${when} the work of '${name}', so the screen under it was not measured: ${look.dialogs.map((d) => `"${d}"`).join(', ')}`)
+}
+
 export function judge(steps, limits) {
   const lines = [], over = [], unmeasured = [], values = {}
-  const done = () => ({ verdict: unmeasured.length ? 'unmeasured' : over.length ? 'over' : 'ok', lines, over, unmeasured, values })
+  const engine = steps.find((s) => s.step === 'engine')
+  const done = () => ({ verdict: unmeasured.length ? 'unmeasured' : over.length ? 'over' : 'ok', lines, over, unmeasured, values, engine })
   for (const s of steps) if (s.step === 'broken') unmeasured.push(`the check broke: ${s.why}`)
+  // The engine and the machine first: limits set on one engine are read against another only by knowing which.
+  if (!engine) unmeasured.push('the run did not say which engine it measured')
+  else {
+    lines.push(`engine: WebKitGTK ${engine.webkit} on ${engine.system}, ${engine.cpu}, ${engine.cpus} processors, load ${Number(engine.load).toFixed(1)}, display ${engine.display}, GDK_BACKEND ${engine.gdk}, WAYLAND_DISPLAY ${engine.wayland ?? 'unset'}`)
+    // The window must open on the virtual screen alone, never on a desktop.
+    if (engine.wayland || engine.gdk !== 'x11') unmeasured.push(`the window could have opened on a desktop: GDK_BACKEND ${engine.gdk}, WAYLAND_DISPLAY ${engine.wayland ?? 'unset'}`)
+  }
   const cal = steps.filter((s) => s.step === 'calibration').map((s) => s.main)
   if (cal.length < 3 || !(median(cal) > 0)) {
     unmeasured.push('the calibration did not run')
@@ -47,6 +63,8 @@ export function judge(steps, limits) {
   for (const name of Object.keys(limits.phases)) {
     const s = stuck(name)
     if (s) {
+      covered(name, s.before, 'before', unmeasured)
+      if (unmeasured.length) return done()
       // A page that worked all that time is too heavy. One that sat idle waits for something that never came.
       if (s.main < s.wall / 2) { unmeasured.push(`${s.why}, and the page was idle: the screen never came up, or the machine gave it no time`); return done() }
       over.push(`${s.why} (normal ${limits.normalSeconds} s), with the main thread busy ${num(s.main)} s of ${num(s.wall)}: the window is frozen. ${MEASURES.pause[1]}`)
@@ -56,12 +74,15 @@ export function judge(steps, limits) {
     }
     const p = steps.find((x) => x.step === 'phase' && x.name === name)
     if (!p) { unmeasured.push(`${name} was not measured`); continue }
+    covered(name, p.before, 'before', unmeasured)
+    covered(name, p.after, 'after', unmeasured)
     const shown = p.after.hosts.find((h) => !h.hidden)
     const floor = limits.atLeast[name]
     const did = { refreshes: p.after.needs - p.before.needs, polls: p.after.snaps - p.before.snaps, waterfall: p.after.rows - p.before.rows,
       colours: p.colours, decodes: p.after.decodes, list: shown?.list ?? 0, screens: p.after.hosts.length }
     if (shown?.v !== floor.screen) unmeasured.push(`${name}: the screen shown was ${shown?.v ?? 'none'}, not ${floor.screen}`)
     for (const [k, least] of Object.entries(floor)) if (k !== 'screen' && !(did[k] >= least)) unmeasured.push(`${name}: ${k} ${did[k]}, at least ${least} needed: there was not enough on the screen to judge`)
+    lines.push(`      ${name}: did: ${Object.entries(did).map(([k, n]) => `${k} ${n}`).join(', ')}`)
     if (p.after.errors.length) lines.push(`note  ${name}: errors on the page: ${p.after.errors.join(' | ')}`)
     check(name, 'hidden', hiddenRows(p.after))
     check(name, 'nodes', p.after.nodes)
@@ -78,6 +99,8 @@ export function judge(steps, limits) {
   const need = limits.phases[limits.control].pause.limit
   if (!c) unmeasured.push('the control (a planted freeze) was not measured')
   else {
+    covered('control', c.before, 'before', unmeasured)
+    if (c.after) covered('control', c.after, 'after', unmeasured)
     lines.push(`control: the planted freeze paused the page for ${num(c.pause / unit)} calibrations (${num(c.pause)} s), must pass ${need}`)
     if (!(c.pause / unit > need)) unmeasured.push(`CONTROL FAILED: a planted freeze read ${num(c.pause / unit)} calibrations, under the limit of ${need}: this check could not have gone red`)
   }

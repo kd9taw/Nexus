@@ -82,6 +82,8 @@ lb.work = async (refreshes: number) => {
   const end = (Math.floor((lb.snaps - SETTLED) / REFRESH) + refreshes) * REFRESH + SETTLED
   await until(() => lb.snaps >= end)
 }
+/** Anything that covers the screen it is drawn over: a first-start page, a prompt, a modal. */
+const DIALOGS = '[role=dialog], [role=alertdialog], [aria-modal=true], .ui-dialog, .ui-dialog-overlay, dialog[open]'
 /** What is on the page now. */
 lb.look = () => JSON.stringify({
   snaps: lb.snaps, rows: lb.rows, needs: lb.needs, inserts: lb.inserts, created: lb.created, errors: lb.errors.slice(0, 5),
@@ -90,4 +92,6 @@ lb.look = () => JSON.stringify({
     list: host(v)!.querySelectorAll('.np-row:not(.np-header), .sp-row').length })),
   decodes: [...document.querySelectorAll('.operate-host .decode-row, .operate-host .od-row, .operate-host [role=row]')].filter((e) => e.getClientRects().length).length,
   canvases: [...document.querySelectorAll('canvas')].filter((c) => c.getBoundingClientRect().width > 50).length,
+  dialogs: [...document.querySelectorAll(DIALOGS)].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
+    .map((e) => ((e as HTMLElement).innerText || e.getAttribute('aria-label') || e.className || e.tagName).trim().replace(/\s+/g, ' ').slice(0, 80)),
 })

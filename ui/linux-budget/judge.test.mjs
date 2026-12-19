@@ -13,12 +13,12 @@ function good() {
   const phase = (name) => {
     const t = limits.phases[name] ?? limits.phases[limits.control]
     const on = limits.atLeast[name]?.screen ?? 'rtty'
-    const look = (n) => ({ needs: 3 * n, snaps: 120 * n, rows: 200 * n, created: t.created.typical * n, inserts: t.inserts.typical * n, errors: [], nodes: t.nodes.typical, decodes: 300,
+    const look = (n) => ({ needs: 3 * n, snaps: 120 * n, rows: 200 * n, created: t.created.typical * n, inserts: t.inserts.typical * n, errors: [], nodes: t.nodes.typical, decodes: 300, dialogs: [],
       hosts: SCREENS.map((v) => ({ v, hidden: v !== on, nodes: 300, list: v === on && on === 'rtty' ? 1100 : 0 })) })
     return { step: 'phase', name, before: look(1), after: look(2), memory: t.memory.typical, colours: 700, main: t.main.typical, all: 9, wall: 30, pause: t.pause.typical, pause_wall: 0.2, load: 3 }
   }
   const cal = { step: 'calibration', main: 1 }
-  return [{ step: 'engine', webkit: '2.52.6', cpus: 4, load: 1 }, cal, cal, cal, ...NAMES.map(phase), { ...phase('control'), pause: 3 }, cal, cal, cal, { step: 'finished' }]
+  return [{ step: 'engine', webkit: '2.52.6', cpus: 4, load: 1, system: 'Ubuntu 24.04', cpu: 'AMD EPYC', display: ':99', gdk: 'x11', wayland: null }, cal, cal, cal, ...NAMES.map(phase), { ...phase('control'), pause: 3 }, cal, cal, cal, { step: 'finished' }]
 }
 const run = (change = () => {}) => {
   const steps = good()
@@ -85,7 +85,27 @@ describe('linux budget: the judge', () => {
     'a still waterfall': (_, at) => { at(NAMES[0]).after.rows = at(NAMES[0]).before.rows },
     'no polls': (_, at) => { at(NAMES[2]).after.snaps = at(NAMES[2]).before.snaps },
     'hidden screens that are not on the page': (_, at) => { at(NAMES[0]).after.hosts.splice(2) },
+    'a dialog over the page before the work': (_, at) => { at(NAMES[1]).before.dialogs = ['Welcome to Nexus'] },
+    'a dialog over the page after the work': (_, at) => { at(NAMES[2]).after.dialogs = ['Welcome to Nexus'] },
+    'a dialog over the control': (_, at) => { at('control').after.dialogs = ['Welcome to Nexus'] },
+    'a dialog over a screen that froze': (steps) => [...steps.slice(0, 4), { step: 'stuck', name: NAMES[0], why: 'x', before: { ...steps[4].before, dialogs: ['Welcome'] }, main: 100, all: 100, wall: 120, pause: 38, pause_wall: 55, load: 9 }],
+    'no count of dialogs (a page that cannot say)': (_, at) => { delete at(NAMES[0]).after.dialogs },
+    'no engine line': (steps) => steps.filter((s) => s.step !== 'engine'),
+    'a window that could open on a Wayland desktop': (steps) => { steps[0].wayland = 'wayland-0' },
+    'a window not forced onto X11': (steps) => { steps[0].gdk = 'wayland' },
   }
+  it('a dialog over the page names itself, the screen and what it said', () => {
+    const v = run((_, at) => { at(NAMES[1]).before.dialogs = ['Welcome to Nexus'] })
+    expect(v.unmeasured.join(' ')).toMatch(new RegExp(`dialog covered the page.*${NAMES[1]}.*Welcome to Nexus`))
+  })
+
+  it('the log carries every number of the run, the engine and the machine first', () => {
+    const v = run()
+    expect(v.lines[0]).toBe('engine: WebKitGTK 2.52.6 on Ubuntu 24.04, AMD EPYC, 4 processors, load 1.0, display :99, GDK_BACKEND x11, WAYLAND_DISPLAY unset')
+    for (const name of NAMES) expect(v.lines.join('\n')).toContain(`${name}: did: refreshes 3, polls 120, waterfall 200, colours 700`)
+    expect(v.engine).toMatchObject({ webkit: '2.52.6', system: 'Ubuntu 24.04' })
+  })
+
   for (const [what, change] of Object.entries(NOTHING)) it(`never passes without having measured: ${what}`, () => {
     const v = run(change)
     expect(v.verdict).toBe('unmeasured')
