@@ -9,12 +9,7 @@ import { DraftNumberInput } from './DraftNumberInput'
 import { JtdxDecoderFields } from './JtdxDecoderFields'
 import { checkRigForm, blocks, netRigctlSerialPort, dataModePickerShown, APRS_DATA_FM_MODELS, ICOM_LAN_MODELS, NATIVE_CIV_MODELS, NO_CAT_PTT_TRANSCEIVERS, nativeCivBlockedReason, civAddrFieldShown, parseCivAddr, type RigCheck } from '../rigFormChecks'
 import {
-  clearDataFolder,
-  exportSettingsBundle,
   getDataFolder,
-  setDataFolder,
-  pickDataFolder,
-  isTauri,
   fdDiscoverEvents,
   fdScoreboardStatus,
   clubFirewallStatus,
@@ -25,7 +20,6 @@ import {
   resetSettings,
   importSettingsBundle,
   saveTextToDownloads,
-  saveTextAs,
   setBlockedCalls as apiSetBlockedCalls,
   type SerialPortInfo,
 } from '../api'
@@ -211,13 +205,10 @@ import {
   getCredentialsStatus,
   CREDENTIALS_CHANGED,
   setUnassistedMode,
-  setBetaUpdates,
-  setLaunchAtLogin,
   setLogbookColumns,
 } from '../api'
 import { forgetLegacyMoreColumns } from '../features/logColumns'
 import { AssistanceNote } from './AssistanceNote'
-import { SharedLogSettings } from './SharedLogSettings'
 import { clearCallHistory, getCallHistoryStatus, getScpStatus, importCallHistory, scpEnsure } from '../api'
 import type { CallHistoryStatus, ScpStatus } from '../types'
 import { CONTEST_LISTS_CHANGED } from '../features/contestLists'
@@ -264,6 +255,7 @@ import { parsecStatusText, parsecSwitchPlacement } from '../features/parsecPrese
 import { connState, dotClass, stateLabel, whenText } from '../settings/connHealth'
 import { cloudlogLocationMismatch } from '../settings/cloudlogLocation'
 import { SettingsStation } from './SettingsStation'
+import { SettingsFeatures, SettingsThisComputer } from './SettingsAppTab'
 import { SettingsAppearanceTab, SettingsAccessibility } from './SettingsAppearanceTab'
 import { SettingsPounce, SettingsAlerts } from './SettingsSpotsTab'
 import { SettingsSatellitesTab } from './SettingsSatellitesTab'
@@ -309,7 +301,7 @@ import { SECTION_BOX_KEYWORDS, SETTINGS_SECTIONS, resolveTarget, sectionById, se
 import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, startsFolded, targetOpens } from '../settings/experience'
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
 import { RadioSetupWizard } from './RadioSetupWizard'
-import { ThisComputerAudio, useDriving } from './ThisComputerAudio'
+import { useDriving } from './ThisComputerAudio'
 import { changedSince, mergeKeyEdits, mergeListEdit, patchRadio, patchSettings } from '../settings/patch'
 import type { FitRule, Scale, ScaleMode } from '../useScale'
 import { SCALE_STEPS, fitScale, scaleCeiling } from '../useScale'
@@ -320,14 +312,12 @@ import { skinOf, type SkinId } from '../features/skins'
 import type { NightChoice } from '../useNight'
 import type { Motion } from '../useMotion'
 import { FT_PALETTE_SCOPE, getWaterfallPalette, setWaterfallPalette } from '../waterfallPalette'
-import { appearanceIn, withAppearance, type Appearance } from '../features/appearanceBackup'
+import { appearanceIn, type Appearance } from '../features/appearanceBackup'
 import { useLogbookGlobe } from '../features/logbookGlobe'
 import { useReopenWindows } from '../features/windowReopen'
 import { useCallCardHover } from '../features/callCardHover'
 import { useQsyWipe } from '../features/qsyWipe'
 import type { FeaturesApi } from '../useFeatures'
-import { FEATURES, featureById, featureCategoryLabel, type FeatureCategory, type FeatureDef, type FeatureId } from '../features/registry'
-import { PROFILE_LIST } from '../features/profiles'
 import { useLayout } from '../features/layout'
 import { checkForUpdateManual } from '../features/updateCheck'
 import { ARRL_SECTIONS_BY_DIVISION, RETIRED_SECTIONS } from '../features/arrlSections'
@@ -345,7 +335,6 @@ import { setTxMeterStyle, useTxMeterStyle } from '../txMeterStyle'
 import { SLIDER_MAX, levelText, levelToSlider, sliderToLevel } from './listeningLevel'
 import { rr73Refused } from './tx4Final'
 import { displayLocalDateTime, displayUtcDay } from '../features/dateFormat'
-import { SettingsGraphicsCard } from './SettingsGraphicsCard'
 
 /** The call a running contest entry is operated under, when saving `form` over `saved` would
  *  change the station's call (`mycall`) while the entry runs (the live snapshot, `fieldDay`) and
@@ -483,17 +472,6 @@ interface Props {
   motion?: Motion
   onMotionChange?: (m: Motion) => void
 }
-
-/** Display order for the Features section's category groups. */
-const FEATURE_CATEGORY_ORDER: FeatureCategory[] = [
-  'Operate',
-  'DX & Awards',
-  'Propagation',
-  'Contesting',
-  'POTA/SOTA',
-  'Logging',
-  'System',
-]
 
 // Flat ARRL/RAC section list + validity set for the Field Day section picker
 // (spec §6). Derived once from the grouped universe; the datalist shows every
@@ -1318,29 +1296,6 @@ export function SettingsPanel({
       .catch(() => {})
     return () => { live = false }
   }, [])
-  const chooseDataFolder = async (copy: boolean) => {
-    const target = dataFolderPath.trim()
-    if (!target) return
-    await withErrorToast(async () => {
-      const report = await setDataFolder(target, copy)
-      setDataFolderNote(
-        copy
-          ? t('settings.dataFolder.copied', { files: report.files, bytes: report.bytes })
-          : t('settings.dataFolder.chosen'),
-      )
-      setDataFolderInfo(await getDataFolder())
-    }, t('settings.dataFolder.failed'))
-  }
-  // Browse fills the field in; it does not adopt anything. Typing or pasting a path stays the
-  // other way in and is not a fallback — a UNC or a network share an OS picker will not reach
-  // is exactly the case the field is there for.
-  const browseDataFolder = async () => {
-    await withErrorToast(async () => {
-      const picked = await pickDataFolder()
-      // Cancel is a null, not an error: leave whatever was typed exactly as it was.
-      if (picked) setDataFolderPath(picked)
-    }, t('settings.dataFolder.browse.failed'))
-  }
   // The blocklist editor's text — its OWN write path (apiSetBlockedCalls, the narrow
   // verb), never the form save: the engine deliberately ignores blockedCalls in a
   // whole-struct save so a stale form can't revert a mid-QSO Alt-click. Seeded from the
@@ -2732,22 +2687,6 @@ export function SettingsPanel({
     if (savedRef.current) savedRef.current = { ...savedRef.current, logbookColumns: null }
     void withErrorToast(() => setLogbookColumns(null), t('logbook.columns.saveFailed')).then(() => onSaved?.())
   }
-  const toggleBetaUpdates = (on: boolean) => {
-    setForm((prev) => (prev ? { ...prev, betaUpdates: on } : prev))
-    if (savedRef.current) savedRef.current = { ...savedRef.current, betaUpdates: on }
-    void withErrorToast(() => setBetaUpdates(on), t('settings.betaUpdates.failed')).then((s) => {
-      if (!s) {
-        // The write failed and the toast said so — put the switch back where it was, rather
-        // than leave it showing a channel the backend is not on.
-        setForm((prev) => (prev ? { ...prev, betaUpdates: !on } : prev))
-        if (savedRef.current) savedRef.current = { ...savedRef.current, betaUpdates: !on }
-        return
-      }
-      // Re-pulls settings into App, which is what `useSelfUpdate` reads — so the channel
-      // takes effect on the next check rather than at the next launch.
-      onSaved?.()
-    })
-  }
   // --- Start at sign-in. The same ONE-WRITER shape as the beta channel above, with one
   // difference: the switch moves only after the backend answers, because the backend changes
   // the operating system's login entry FIRST and persists the choice only if that worked. An
@@ -2756,17 +2695,6 @@ export function SettingsPanel({
   const [launchAtLoginError, setLaunchAtLoginError] = useState<string | null>(null)
   // A computer driving a station has a "This computer" section, for its headset.
   const driving = useDriving()
-  const toggleLaunchAtLogin = (on: boolean) => {
-    setLaunchAtLoginError(null)
-    void setLaunchAtLogin(on).then(
-      () => {
-        setForm((prev) => (prev ? { ...prev, launchAtLogin: on } : prev))
-        if (savedRef.current) savedRef.current = { ...savedRef.current, launchAtLogin: on }
-        onSaved?.()
-      },
-      () => setLaunchAtLoginError(t('settings.launchAtLogin.unsupported')),
-    )
-  }
   // --- Joining a club event that Find club events found: on the click. The click used to fill in
   // Join event at and nothing more, so nothing joined until Save, and on two laptops at a rehearsal
   // it looked dead. It saves the join address alone over the settings the backend holds now,
@@ -4071,56 +3999,6 @@ export function SettingsPanel({
     )
   }
 
-  // One feature row. Core features are always on and can't be switched, so they
-  // show a static "always on" badge instead of a toggle — a locked switch next to
-  // the real, toggleable settings just reads as broken.
-  //
-  // ⚠️ `f.label` and `f.oneLine` are the REGISTRY's words (`features/registry.ts`), rendered
-  // and interpolated as values. They move with that registry, not with this panel.
-  const featureRow = (f: FeatureDef) => {
-    if (f.core) {
-      return (
-        <div className="settings-field" key={f.id}>
-          <div className="settings-toggle">
-            <span className="settings-label">{f.label}</span>
-            <span className="feature-always-on">{t('settings.features.alwaysOn')}</span>
-          </div>
-          <span className="settings-hint">{f.oneLine}</span>
-        </div>
-      )
-    }
-    const on = features.enabled[f.id] !== false
-    const depOff = f.dependsOn.find((d) => features.enabled[d] === false)
-    return (
-      <div className="settings-field" key={f.id}>
-        <label className="settings-toggle">
-          <span className="settings-label">{f.label}</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={on}
-            className={`toggle${on ? ' on' : ''}`}
-            onClick={() => features.toggle(f.id)}
-            aria-label={
-              on
-                ? t('settings.features.toggle.aria.disable', { feature: f.label })
-                : t('settings.features.toggle.aria.enable', { feature: f.label })
-            }
-          >
-            <span className="toggle-knob" />
-          </button>
-        </label>
-        <span className="settings-hint">
-          {f.oneLine}
-          {depOff &&
-            ` ${t('settings.features.dependsOn', {
-              feature: featureById(depOff as FeatureId)?.label ?? depOff,
-            })}`}
-        </span>
-      </div>
-    )
-  }
-
   // serial-port options include the current value even if not in the enumerated
   // list (e.g. a port that has since disappeared), so it stays selectable.
   const portOptions = form.serialPort && !serialPorts.includes(form.serialPort)
@@ -4537,128 +4415,17 @@ export function SettingsPanel({
             />
           )}
 
-          {/* ---- Features (modular toggles + goal profiles) ---- */}
           {tab === 'app' && (
-          <fieldset className="settings-section" id="settings-features" {...fold('features')} {...cards('features')}>
-            <legend>{t('settings.features.legend')}</legend>
-            <div className="settings-field">
-              <span className="settings-label">{t('settings.features.profile.label')}</span>
-              <div
-                className="theme-switcher settings-profiles"
-                role="group"
-                aria-label={t('settings.features.profile.aria')}
-              >
-                {PROFILE_LIST.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`theme-chip${features.profile === p.id ? ' active' : ''}`}
-                    aria-pressed={features.profile === p.id}
-                    title={p.blurb}
-                    onClick={() => {
-                      // Switching from a hand-tuned set discards it — confirm first.
-                      void (async () => {
-                        if (
-                          features.profile !== 'custom' ||
-                          (await confirmDialog({
-                            // `p.label` is the profiles registry's word, interpolated as a value.
-                            title: t('settings.features.profile.confirm.title', {
-                              profile: p.label,
-                            }),
-                            body: t('settings.features.profile.confirm.body'),
-                            confirmLabel: t('settings.features.profile.confirm.action'),
-                            danger: true,
-                          }))
-                        ) {
-                          features.applyProfile(p.id)
-                        }
-                      })()
-                    }}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-                {features.profile === 'custom' && (
-                  <span
-                    className="theme-chip active"
-                    aria-disabled="true"
-                    title={t('settings.features.profile.custom.title')}
-                  >
-                    {t('settings.features.profile.custom.label')}
-                  </span>
-                )}
-              </div>
-              <span className="settings-hint">
-                {features.profile === 'custom'
-                  ? t('settings.features.profile.hint.custom')
-                  : t('settings.features.profile.hint.preset')}
-                {onRerunWizard && (
-                  <>
-                    {' '}
-                    <button type="button" className="settings-linkbtn" onClick={onRerunWizard}>
-                      {t('settings.features.rerunWizard')}
-                    </button>
-                  </>
-                )}
-              </span>
-            </div>
-
-            {/* Core spine first, as a locked group (spec §4.4). */}
-            <div className="settings-featgroup">
-              <span className="settings-featgroup-title">{t('settings.features.core.title')}</span>
-              <div className="settings-grid">{FEATURES.filter((f) => f.core).map(featureRow)}</div>
-            </div>
-
-            {/* Optional features, grouped by category. Field Day is NOT a plain feature
-                toggle: what the Contest screen reveals is driven by the Contest mode switch
-                (settings.fdActive), and that switch lives on the Contest screen and on the
-                Contesting tab only, so it has no row here — and a category with no row left
-                (Contesting) shows no group. */}
-            {FEATURE_CATEGORY_ORDER.map((cat) => {
-              // A `hidden` feature (Mail, hidden until it works: useFeatures) has no switch either,
-              // unless this launch was started with NEXUS_MAIL_DEV=1.
-              const inCat = FEATURES.filter(
-                (f) => f.category === cat && !f.core && f.id !== 'fieldDay' && (!f.hidden || features.mailDev),
-              )
-              if (inCat.length === 0) return null
-              return (
-                <div className="settings-featgroup" key={cat}>
-                  {/* ⚠️ The category is the REGISTRY's own vocabulary (`FeatureCategory` in
-                      `features/registry.ts`). The union value is the group KEY; the word on
-                      screen resolves through the registry, beside every feature label. */}
-                  <span className="settings-featgroup-title">{featureCategoryLabel(cat)}</span>
-                  <div className="settings-grid">
-                    {inCat.map(featureRow)}
-                  </div>
-                </div>
-              )
-            })}
-          </fieldset>
-          )}
-
-          {/* ---- App updates: the beta (pre-release) channel opt-in ---- */}
-          {tab === 'app' && (
-          <fieldset className="settings-section" id="settings-app-updates" {...fold('app-updates')}>
-            <legend>{t('settings.betaUpdates.legend')}</legend>
-            <label className="settings-field">
-              <span className="settings-label">{t('settings.betaUpdates.label')}</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={!!form.betaUpdates}
-                className={`toggle${form.betaUpdates ? ' on' : ''}`}
-                onClick={() => toggleBetaUpdates(!form.betaUpdates)}
-                aria-label={
-                  form.betaUpdates
-                    ? t('settings.betaUpdates.aria.disable')
-                    : t('settings.betaUpdates.aria.enable')
-                }
-              >
-                <span className="toggle-knob" />
-              </button>
-              <span className="settings-hint">{t('settings.betaUpdates.hint')}</span>
-            </label>
-          </fieldset>
+            <SettingsFeatures
+              setForm={setForm}
+              savedRef={savedRef}
+              onSaved={onSaved}
+              features={features}
+              fold={fold}
+              cards={cards}
+              onRerunWizard={onRerunWizard}
+              form={form}
+            />
           )}
 
           {/* ---- Open Spotting Network (components/OsnSettings.tsx): both switches are form fields ---- */}
@@ -4679,288 +4446,29 @@ export function SettingsPanel({
           </fieldset>
           )}
 
-          {/* ---- Start at sign-in: launch Nexus when the operator signs in to this computer ---- */}
           {tab === 'app' && (
-          <fieldset className="settings-section" id="settings-start-at-sign-in" {...fold('start-at-sign-in')}>
-            <legend>{t('settings.launchAtLogin.legend')}</legend>
-            <label className="settings-field">
-              <span className="settings-label">{t('settings.launchAtLogin.label')}</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={!!form.launchAtLogin}
-                className={`toggle${form.launchAtLogin ? ' on' : ''}`}
-                onClick={() => toggleLaunchAtLogin(!form.launchAtLogin)}
-                aria-label={
-                  form.launchAtLogin
-                    ? t('settings.launchAtLogin.aria.disable')
-                    : t('settings.launchAtLogin.aria.enable')
-                }
-              >
-                <span className="toggle-knob" />
-              </button>
-              <span className="settings-hint">{t('settings.launchAtLogin.hint')}</span>
-            </label>
-            {launchAtLoginError && <p className="settings-note" role="alert">{launchAtLoginError}</p>}
-          </fieldset>
-          )}
-
-          {/* ---- This computer: what belongs to the computer the operator sits at while it drives a
-              station over this network (client mode), kept here and never sent to the station. Its
-              Audio is the headset the station's audio plays on and the microphone. ---- */}
-          {tab === 'app' && driving && (
-          <fieldset className="settings-section" id="settings-this-computer" {...fold('this-computer')}>
-            <legend>{t('settings.thisComputer.legend')}</legend>
-            <div className="settings-featgroup">
-              <span className="settings-featgroup-title">{t('settings.thisComputer.audio.title')}</span>
-              <ThisComputerAudio />
-            </div>
-          </fieldset>
-          )}
-
-          {/* ---- Performance: Motion ----
-              `useMotion` (App owns it) had no control in Settings before this: Reduce was reachable
-              only through the computer's own reduce-motion setting. Per machine, like the theme. */}
-          {tab === 'app' && onMotionChange && (
-          <fieldset className="settings-section" id="settings-performance" {...fold('performance')}>
-            <legend>{t('settings.performance.legend')}</legend>
-            <div className="settings-grid settings-grid--lone">
-              <div className="settings-field">
-                <span className="settings-label">{t('settings.performance.motion.label')}</span>
-                <div
-                  className="theme-switcher"
-                  role="group"
-                  aria-label={t('settings.performance.motion.label')}
-                >
-                  <button
-                    type="button"
-                    className={`theme-chip${motion === 'system' ? ' active' : ''}`}
-                    aria-pressed={motion === 'system'}
-                    onClick={() => onMotionChange('system')}
-                  >
-                    {t('settings.performance.motion.system')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`theme-chip${motion === 'reduce' ? ' active' : ''}`}
-                    aria-pressed={motion === 'reduce'}
-                    onClick={() => onMotionChange('reduce')}
-                  >
-                    {t('settings.performance.motion.reduce')}
-                  </button>
-                </div>
-                <span className="settings-hint">{t('settings.performance.motion.hint')}</span>
-              </div>
-              {/* #670: how the window is drawn, from the next start. Linux's desktop app only:
-                  Windows and macOS draw with the graphics card already, and a browser has no
-                  start of its own to change. */}
-              {IS_LINUX && isTauri() && <SettingsGraphicsCard />}
-            </div>
-          </fieldset>
-          )}
-
-          {tab === 'app' && (
-            <fieldset className="settings-section" id="settings-data-folder" {...fold('data-folder')}>
-              <legend>{t('settings.dataFolder.legend')}</legend>
-              {/* The warning first: a synced folder is the reason most operators come here, and it
-                  is also the one way to lose contacts — two machines writing one log.adi through
-                  Dropbox/OneDrive resolve as a conflicted copy, not a merge. */}
-              <p className="settings-note">{t('settings.dataFolder.note')}</p>
-              <div className="settings-field">
-                <span className="settings-label">{t('settings.dataFolder.current.label')}</span>
-                <span className="settings-input mono" role="status">{dataFolder?.current ?? '—'}</span>
-                <span className="settings-hint">
-                  {dataFolder?.source === 'env'
-                    ? t('settings.dataFolder.source.env')
-                    : dataFolder?.source === 'chosen'
-                      ? t('settings.dataFolder.source.chosen')
-                      : t('settings.dataFolder.source.default')}
-                </span>
-                {dataFolder?.chosen && dataFolder.chosen !== dataFolder.current && (
-                  <span className="settings-hint" role="status">
-                    {t('settings.dataFolder.pending', { path: dataFolder.chosen })}
-                  </span>
-                )}
-                {/* C8 — the folder IN USE, which NEXUS_DATA_DIR and a hand-edited data-dir.json
-                    both reach without passing the refusal below. Nexus will not relocate it by
-                    itself: the log is in there, and opening the default folder instead would look
-                    like the contacts had gone. So it says so, every time Settings is opened. */}
-                {dataFolder?.network && (
-                  <span className="settings-warn" role="status">
-                    {t('settings.dataFolder.onNetwork')}
-                  </span>
-                )}
-                {dataFolder?.syncSuspected && (
-                  <span className="settings-warn" role="status">
-                    {t('settings.dataFolder.onSync')}
-                  </span>
-                )}
-              </div>
-              <div className="settings-field">
-                <span className="settings-label">{t('settings.dataFolder.path.label')}</span>
-                <div className="settings-input-row">
-                  <input
-                    className="settings-input"
-                    value={dataFolderPath}
-                    onChange={(e) => setDataFolderPath(e.target.value)}
-                    placeholder={dataFolder?.default ?? ''}
-                    aria-label={t('settings.dataFolder.path.label')}
-                    spellCheck={false}
-                    autoComplete="off"
-                  />
-                  {/* Desktop only: the picker is an OS dialog, so there is nothing to open in a
-                      browser. Hidden rather than disabled — a dead button reads as a fault, and
-                      the field beside it still takes a typed path. */}
-                  {isTauri() && (
-                    <button
-                      type="button"
-                      className="settings-linkbtn"
-                      onClick={() => void browseDataFolder()}
-                      title={t('settings.dataFolder.browse.title')}
-                    >
-                      {t('settings.dataFolder.browse')}
-                    </button>
-                  )}
-                </div>
-                <div className="rig-share-row">
-                  <button
-                    type="button"
-                    className="settings-linkbtn"
-                    disabled={!dataFolderPath.trim()}
-                    onClick={() => void chooseDataFolder(false)}
-                    title={t('settings.dataFolder.use.title')}
-                  >
-                    {t('settings.dataFolder.use')}
-                  </button>
-                  <button
-                    type="button"
-                    className="settings-linkbtn"
-                    disabled={!dataFolderPath.trim()}
-                    onClick={() => void chooseDataFolder(true)}
-                    title={t('settings.dataFolder.copy.title')}
-                  >
-                    {t('settings.dataFolder.copy')}
-                  </button>
-                  <button
-                    type="button"
-                    className="settings-linkbtn"
-                    onClick={() =>
-                      void withErrorToast(async () => {
-                        await clearDataFolder()
-                        setDataFolderNote(t('settings.dataFolder.chosen'))
-                        setDataFolderInfo(await getDataFolder())
-                      }, t('settings.dataFolder.failed'))
-                    }
-                    title={t('settings.dataFolder.reset.title')}
-                  >
-                    {t('settings.dataFolder.reset')}
-                  </button>
-                </div>
-                <span className="settings-hint">{t('settings.dataFolder.restart')}</span>
-                {dataFolderNote && (
-                  <span className="settings-hint" role="status">{dataFolderNote}</span>
-                )}
-              </div>
-            </fieldset>
-          )}
-
-          {tab === 'app' && (
-            <fieldset className="settings-section" id="settings-shared-log" {...fold('shared-log')}>
-              <legend>{t('settings.sharedLog.legend')}</legend>
-              <SharedLogSettings />
-            </fieldset>
-          )}
-
-          {tab === 'app' && (
-            <fieldset className="settings-section" id="settings-configurations" {...fold('configurations')}>
-              <legend>{t('settings.configurations.legend')}</legend>
-              <p className="settings-note">
-                <T k="settings.configurations.note" tags={{ em: <em /> }} />
-              </p>
-              {/* Back up / restore the whole station (#28 item 4). MOVED here from Radio →
-                  Transmit limits & sharing, unchanged: same handlers, same catalog keys, same
-                  markup. Backing up a whole station has nothing to do with transmit limits, and
-                  that mismatch is why operators did not find it — the registry's own comment on
-                  that section already said so. */}
-              <div className="settings-field">
-                <span className="settings-label">{t('settings.transmit.backup.label')}</span>
-                <div className="rig-share-row">
-                  <button
-                    type="button"
-                    className="settings-linkbtn"
-                    onClick={() =>
-                      withErrorToast(async () => {
-                        // The station's bundle, with the look on screen added beside it.
-                        const text = withAppearance(await exportSettingsBundle(), appearanceNow())
-                        const stamp = new Date().toISOString().slice(0, 10)
-                        // The FILE NAME is invariant (batch 8): a translated word in it would
-                        // reduce a non-Latin locale's backup to `nexus-settings-.json`.
-                        const path = await saveTextToDownloads(`nexus-settings-${stamp}.json`, text)
-                        pushToast(t('settings.transmit.backup.done', { path }), 'success')
-                      }, t('settings.transmit.backup.failed'))
-                    }
-                    title={t('settings.transmit.backup.title')}
-                  >
-                    {t('settings.transmit.backup.action')}
-                  </button>
-                  {/* #306: the same file, in a folder the operator picks. The dialog opens in
-                      Downloads with the dated name filled in; cancelling saves nothing. */}
-                  <button
-                    type="button"
-                    className="settings-linkbtn"
-                    onClick={() =>
-                      withErrorToast(async () => {
-                        const text = withAppearance(await exportSettingsBundle(), appearanceNow())
-                        const stamp = new Date().toISOString().slice(0, 10)
-                        const path = await saveTextAs(`nexus-settings-${stamp}.json`, text)
-                        if (path) pushToast(t('settings.transmit.backup.done', { path }), 'success')
-                      }, t('settings.transmit.backup.failed'))
-                    }
-                    title={t('settings.transmit.backup.saveAs.title')}
-                  >
-                    {t('settings.transmit.backup.saveAs')}
-                  </button>
-                  <input
-                    ref={backupFileRef}
-                    type="file"
-                    accept=".json"
-                    style={{ display: 'none' }}
-                    onChange={onRestoreBackup}
-                  />
-                  <button
-                    type="button"
-                    className="settings-linkbtn"
-                    onClick={() => backupFileRef.current?.click()}
-                    title={t('settings.transmit.restore.title')}
-                  >
-                    {t('settings.transmit.restore.action')}
-                  </button>
-                </div>
-                <span className="settings-hint">
-                  <T k="settings.transmit.backup.hint" tags={{ b: <strong /> }} />
-                </span>
-                <span className="settings-hint">{t('settings.transmit.backup.appearance')}</span>
-              </div>
-
-                {/* Start over. Deliberately the LAST thing in this tab: an operator who arrives
-                    here wanting a clean slate reads the backup affordance on the way past. */}
-              <div className="settings-field">
-                <span className="settings-label">{t('settings.configurations.reset.label')}</span>
-                <div className="rig-share-row">
-                  <button
-                    type="button"
-                    className="settings-linkbtn danger"
-                    onClick={handleResetConfig}
-                    title={t('settings.configurations.reset.title')}
-                  >
-                    {t('settings.configurations.reset.action')}
-                  </button>
-                </div>
-                <span className="settings-hint">
-                  <T k="settings.configurations.reset.hint" tags={{ b: <strong /> }} />
-                </span>
-              </div>
-            </fieldset>
+            <SettingsThisComputer
+              dataFolderPath={dataFolderPath}
+              setDataFolderNote={setDataFolderNote}
+              setDataFolderInfo={setDataFolderInfo}
+              setDataFolderPath={setDataFolderPath}
+              setLaunchAtLoginError={setLaunchAtLoginError}
+              setForm={setForm}
+              savedRef={savedRef}
+              onSaved={onSaved}
+              fold={fold}
+              form={form}
+              launchAtLoginError={launchAtLoginError}
+              driving={driving}
+              onMotionChange={onMotionChange}
+              motion={motion}
+              dataFolder={dataFolder}
+              dataFolderNote={dataFolderNote}
+              appearanceNow={appearanceNow}
+              backupFileRef={backupFileRef}
+              onRestoreBackup={onRestoreBackup}
+              handleResetConfig={handleResetConfig}
+            />
           )}
 
           {/* ---- Operator & radio ---- */}
