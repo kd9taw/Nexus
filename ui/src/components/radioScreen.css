@@ -252,6 +252,7 @@
 .radio-col .ph-chain-item[data-chain='AGC'],
 .radio-col .ph-chain-item[data-chain='ATT'],
 .radio-col .ph-chain-item[data-chain='PRE'],
+.radio-col .ph-chain-item[data-chain='CONTOUR'],
 .radio-col .ph-chain-item[data-level] {
   flex: 1 0 100%;
   display: flex;
