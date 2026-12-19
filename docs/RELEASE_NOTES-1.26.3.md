@@ -37,6 +37,9 @@ decodes at random when it runs on several threads.
 
 ## Other changes
 
+- **The Spots panes on Phone, CW, RTTY, PSK and JTTY come back as you left them (#686).** Each pane now remembers its own
+  bands and modes when Nexus restarts, and still shows the band the radio is on. The chip for the pane's own mode, such
+  as **Phone** on the Phone screen, no longer goes missing after a restart.
 - **The diagnostic log now times each step of a quit,** so a slow close can be traced to the step that held it up.
   How Nexus quits is unchanged.
 

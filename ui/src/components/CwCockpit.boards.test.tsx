@@ -308,8 +308,8 @@ describe('the Spots pane: CW spots on the radio’s band', () => {
     fireEvent.click(spots.getByRole('button', { name: /^Filter/ }))
     fireEvent.click(spots.getByRole('button', { name: 'RTTY' }))
     expect(callsIn(pane('spots')).sort()).toEqual(['K1CW', 'W1HUMAN', 'W9RTTY'])
-    expect(JSON.parse(sessionStorage.getItem('nexus.spots.shownModes.cw')!)).toEqual(['CW', 'RTTY'])
-    expect(sessionStorage.getItem('nexus.spots.shownModes.phone'), 'CW’s chips wrote Phone’s pane').toBeNull()
+    expect(JSON.parse(localStorage.getItem('nexus.spots.shownModes.cw')!)).toEqual(['CW', 'RTTY'])
+    expect(localStorage.getItem('nexus.spots.shownModes.phone'), 'CW’s chips wrote Phone’s pane').toBeNull()
     expect(viewCalls().sort(), 'the pane’s chip moved the Spots view').toEqual(viewRows)
   })
 
