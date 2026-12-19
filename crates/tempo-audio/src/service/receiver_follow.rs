@@ -31,10 +31,10 @@
 //! receiver unseen. It is dropped, and the operator is told that the radio did not say. It is not
 //! held back to go later: that would mean asking again and again ahead of a key, and a pick that
 //! moves the radio seconds after it was made. The three-second read, which waits longer, settles
-//! which receiver it is. When that gets no answer either, or has not come round in
-//! [`UNSAID_MS`], retunes go unchecked until the radio names a receiver again: a radio that has
-//! stopped answering one question must still tune. They go where the dial on screen is read from;
-//! if that moved in the meantime, the spin under way is seen out first, as after a change.
+//! which receiver it is. When that gets no answer either, retunes go unchecked, once the dial has
+//! been read, until the radio names a receiver again: a radio that has stopped answering one
+//! question must still tune. They go where the dial on screen is read from, and the spin under way
+//! is seen out first, as after a change. [`UNSAID_MS`] is the most all this may take.
 //!
 //! ⛔ RECEIVE TIME ONLY, AND NOWHERE NEAR A KEY ([`RadioLoop::receiver_check_may_go`]). Nothing is
 //! asked while anything is keyed, due to key, or being stopped, nor with FT transmit armed (its
@@ -76,10 +76,14 @@ const TICK_MS: f64 = 100.0;
 struct Strays {
     /// The radio was asked and did not say: every retune is dropped until it does.
     unsaid: bool,
+    /// …and the three-second read, which the dial is read ahead of, got no answer either.
+    given_up: bool,
     /// What the notice says.
     why: RetuneDropped,
-    /// The new receiver's dial has been read, so a step can be told from it.
+    /// The dial has been read since, so a step can be told from it…
     dial_read: bool,
+    /// …and was another than before.
+    dial_moved: bool,
     /// The last dial asked for the receiver before.
     hz: u64,
     /// Ticks counted, in ms: since this began, and since the last retune dropped.
@@ -92,11 +96,13 @@ struct Strays {
 }
 
 impl Strays {
-    fn new(why: RetuneDropped, dial_read: bool, hz: u64, told: Option<f64>) -> Self {
+    fn new(why: RetuneDropped, hz: u64, told: Option<f64>) -> Self {
         Self {
             unsaid: why == RetuneDropped::ReceiverUnsaid,
+            given_up: false,
             why,
-            dial_read,
+            dial_read: false,
+            dial_moved: false,
             hz,
             age: 0.0,
             rest: 0.0,
@@ -162,17 +168,17 @@ impl ReceiverFollow {
 
     /// The three-second read of `v` named nothing either: see the module header.
     pub(super) fn no_answer_to_the_poll(&mut self) {
-        if self.strays.as_ref().is_some_and(|s| s.unsaid) {
-            self.stop_asking();
+        if let Some(strays) = &mut self.strays {
+            strays.given_up = strays.unsaid;
         }
     }
 
-    /// It does not say which receiver it is on: retunes go unchecked from here. With a new dial
-    /// read since it was asked, what is still coming for the old one is dropped first.
+    /// It does not say which receiver it is on: retunes go unchecked from here. When the dial
+    /// moved since it was asked, what is still coming for the old one is dropped first.
     fn stop_asking(&mut self) {
         let strays = self.strays.take();
         self.forget();
-        self.strays = strays.filter(|s| s.dial_read).map(|s| Strays {
+        self.strays = strays.filter(|s| s.dial_moved).map(|s| Strays {
             unsaid: false,
             rest: 0.0,
             ..s
@@ -186,7 +192,7 @@ impl ReceiverFollow {
         };
         strays.tick(now);
         if strays.unsaid {
-            if strays.age >= UNSAID_MS {
+            if strays.given_up || strays.age >= UNSAID_MS {
                 self.stop_asking();
             }
         } else if strays.rest >= SPIN_GAP_MS {
@@ -226,6 +232,9 @@ impl RadioLoop {
         now: f64,
     ) {
         self.note_split_writes(rig);
+        if let Some(strays) = &mut self.receiver.strays {
+            strays.dial_read |= self.vfo_select_unread.is_none();
+        }
         self.receiver.tick(now);
         self.show_receiver(engine);
         if !self.receiver.names && self.receiver.strays.is_none() {
@@ -234,7 +243,7 @@ impl RadioLoop {
         {
             let mut eng = engine_lock(engine);
             if !self.retune_waiting(&eng)
-                || (self.receiver_check_may_go(&eng, rig, now) && self.drop_a_stray(&mut eng, now))
+                || (self.nothing_keys(&eng, rig, now) && self.drop_a_stray(&mut eng, now))
             {
                 return;
             }
@@ -344,7 +353,6 @@ impl RadioLoop {
         let hz = eng.settings().dial_hz();
         self.receiver.strays = Some(Strays::new(
             RetuneDropped::ReceiverUnsaid,
-            false,
             hz,
             waiting.then_some(now),
         ));
@@ -421,7 +429,6 @@ impl RadioLoop {
             let told = dropped.then_some(now);
             Some(Strays::new(
                 RetuneDropped::ReceiverMoved,
-                read.is_some(),
                 for_the_other,
                 told,
             ))
@@ -456,7 +463,7 @@ impl RadioLoop {
         let nothing_owed = eng.rig_mode_effective() == self.last_mode;
         eng.observe_rig_freq_after_vfo_select(hz, tx_on_a);
         if let Some(strays) = &mut self.receiver.strays {
-            strays.dial_read = true;
+            strays.dial_moved = true;
         }
         if self.receiver.names && nothing_owed {
             self.take_mode_as_in_place(eng.rig_mode_effective());
@@ -483,6 +490,14 @@ impl RadioLoop {
 
     /// ⛔ May the radio be asked anything ahead of this tick's retune? See the module header.
     fn receiver_check_may_go(&self, eng: &Engine, rig: &Rig, now: f64) -> bool {
+        // Nor a radio that is down, or still owes an answer to a key line.
+        self.cat_ok != Some(false) && !rig.owes_answers() && self.nothing_keys(eng, rig, now)
+    }
+
+    /// ⛔ May this tick's retune be dropped? Not with a key down or due, nor on a satellite pass.
+    /// A radio that is down or owes an answer makes no difference: nothing is asked of it, and it
+    /// may be so only for having been slow to say which receiver it is on.
+    fn nothing_keys(&self, eng: &Engine, rig: &Rig, now: f64) -> bool {
         self.tx_routing_quiet(eng, rig, now)
             && !self.operator_keyed()
             && self.pc_mic_open.is_none()
@@ -493,10 +508,8 @@ impl RadioLoop {
             && !eng.stop_tx_pending()
             && !eng.atu_tune_pending()
             && !eng.slot_tx_armed()
-            && !rig.owes_answers()
             && !eng.sat_pass_engaged()
-            // …nor of a radio that is down, being swapped, or lent to Test CAT.
-            && self.cat_ok != Some(false)
+            // …nor of a radio being swapped, or lent to Test CAT.
             && !self.remote_retune_uncertain
             && !self.handoff_deferred
             && self.handed_over.is_none_or(|h| h == eng.settings().active_radio)

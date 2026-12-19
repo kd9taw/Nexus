@@ -554,34 +554,37 @@ fn a_receiver_selected_by_a_split_command_of_nexus_drops_no_retune() {
 
 // ---- 3. Never where something keys, or on a satellite pass ------------------------------------
 
+type Arm = fn(&mut Scene);
+
+/// Everything the check and the drop keep clear of.
+const NEAR_A_KEY: [(&str, Arm); 10] = [
+    ("an over", |s| s.state.tx_until_ms = Some(s.now + 60_000.0)),
+    ("a tune", |s| s.state.tuning_keyed = true),
+    ("a held PTT", |s| s.state.manual_ptt_applied = true),
+    ("a PTT press", |s| s.engine.lock().unwrap().set_ptt(true)),
+    ("a key at the radio", |s| s.state.rig_keyed = true),
+    ("a CW word", |s| s.state.cw_keying_until = s.now + 60_000.0),
+    ("Stop TX", |s| s.engine.lock().unwrap().halt_tx()),
+    ("an armed FT over", |s| {
+        let mut e = s.engine.lock().unwrap();
+        e.set_operating_mode("digital", false);
+        e.set_tx_enabled(true);
+    }),
+    ("a tuner press", |s| {
+        let mut e = s.engine.lock().unwrap();
+        e.observe_rig_tuner(Some(true), true);
+        e.atu_tune().unwrap();
+    }),
+    ("a satellite pass", |s| {
+        s.engine.lock().unwrap().set_sat_pass_engaged(true)
+    }),
+];
+
 /// Each scene has a retune waiting and a receiver changed at the radio, so a check that went out
 /// would both show on the wire and drop the retune.
 #[test]
 fn the_check_is_never_made_with_a_key_down_or_due() {
-    type Arm = fn(&mut Scene);
-    let arms: [(&str, Arm); 10] = [
-        ("an over", |s| s.state.tx_until_ms = Some(s.now + 60_000.0)),
-        ("a tune", |s| s.state.tuning_keyed = true),
-        ("a held PTT", |s| s.state.manual_ptt_applied = true),
-        ("a PTT press", |s| s.engine.lock().unwrap().set_ptt(true)),
-        ("a key at the radio", |s| s.state.rig_keyed = true),
-        ("a CW word", |s| s.state.cw_keying_until = s.now + 60_000.0),
-        ("Stop TX", |s| s.engine.lock().unwrap().halt_tx()),
-        ("an armed FT over", |s| {
-            let mut e = s.engine.lock().unwrap();
-            e.set_operating_mode("digital", false);
-            e.set_tx_enabled(true);
-        }),
-        ("a tuner press", |s| {
-            let mut e = s.engine.lock().unwrap();
-            e.observe_rig_tuner(Some(true), true);
-            e.atu_tune().unwrap();
-        }),
-        ("a satellite pass", |s| {
-            s.engine.lock().unwrap().set_sat_pass_engaged(true)
-        }),
-    ];
-    for (what, arm) in arms {
+    for (what, arm) in NEAR_A_KEY {
         let mut s = Scene::two_receivers();
         s.run_past_a_read_of_the_vfo();
         s.press_at_the_radio(true);
@@ -612,6 +615,34 @@ fn the_check_is_never_made_with_a_key_down_or_due() {
         s.lines()
     );
     assert_eq!(s.shown().1, 1);
+}
+
+/// Nor is one dropped there for coming soon after a change: it goes on as it always did.
+/// (A pick on another band would stop the over first.)
+#[test]
+fn no_retune_is_dropped_with_a_key_down_or_due() {
+    for (what, arm) in NEAR_A_KEY {
+        let mut s = Scene::two_receivers();
+        s.run_past_a_read_of_the_vfo();
+        s.press_at_the_radio(true);
+        s.pick(14.260, "20m", "USB");
+        s.run_ms(20);
+        assert_eq!(s.shown().1, 1, "{what}: the change is found");
+        arm(&mut s);
+        s.tune_to(SUB_HZ + 700_000);
+        let asked = s.dial();
+        s.run_ms(20);
+        assert_eq!((s.dial(), s.shown().1), (asked, 1), "{what}");
+    }
+    // CONTROL: with none of them it is dropped.
+    let mut s = Scene::two_receivers();
+    s.run_past_a_read_of_the_vfo();
+    s.press_at_the_radio(true);
+    s.pick(14.260, "20m", "USB");
+    s.run_ms(20);
+    s.tune_to(SUB_HZ + 700_000);
+    s.run_ms(20);
+    assert_eq!(s.dial(), SUB_HZ);
 }
 
 #[test]
@@ -947,10 +978,10 @@ fn a_dropped_repeater_puts_the_one_before_it_back() {
 
 /// The answer comes after the wait for it has ended: rigctld has asked the radio all the same, and
 /// its aim is on the new receiver from then on. At 600 ms the three-second read still gets it; at
-/// 900 ms that one gives up too, and only the dial says that the receiver is another.
+/// 2,700 ms that one gives up too, and only the dial says that the receiver is another.
 #[test]
 fn an_answer_that_comes_too_late_never_lands_the_retune_on_the_new_receiver() {
-    for (to_sub, takes) in [(true, 600), (false, 600), (true, 900), (false, 900)] {
+    for (to_sub, takes) in [(true, 600), (false, 600), (true, 2_700), (false, 2_700)] {
         let what = format!("to_sub {to_sub}, {takes} ms");
         let new = usize::from(to_sub);
         let mut s = Scene::before_the_press(to_sub);
@@ -960,7 +991,8 @@ fn an_answer_that_comes_too_late_never_lands_the_retune_on_the_new_receiver() {
         s.pick(14.260, "20m", "USB");
         let asked = std::time::Instant::now();
         s.run_ms(20);
-        assert!(asked.elapsed().as_millis() < 1_500, "{:?}", asked.elapsed());
+        // 500 ms for the check, and the read behind it finds the radio still busy for its own second.
+        assert!(asked.elapsed().as_millis() < 2_200, "{:?}", asked.elapsed());
         assert_eq!(s.radio(), before, "{what}");
         assert_eq!((s.unsaid(), s.shown().1), (1, 0), "{what}: said");
         // Asked again straight away: not sent either, for nobody knows yet.
@@ -980,7 +1012,7 @@ fn an_answer_that_comes_too_late_never_lands_the_retune_on_the_new_receiver() {
 /// The same with the wheel still turning when the answer is given up on.
 #[test]
 fn a_spin_under_way_while_the_radio_does_not_say_never_moves_the_new_receiver() {
-    for (to_sub, takes) in [(true, 600), (false, 600), (true, 900), (false, 900)] {
+    for (to_sub, takes) in [(true, 600), (false, 600), (true, 2_700), (false, 2_700)] {
         let what = format!("to_sub {to_sub}, {takes} ms");
         let mut s = Scene::before_the_press(to_sub);
         let (start, before) = (s.dial(), s.radio());
@@ -1018,6 +1050,30 @@ fn a_radio_that_stops_answering_which_receiver_can_still_be_tuned() {
         s.clear();
     }
     assert_eq!((s.unsaid(), s.shown().1), (1, 0), "nothing more is dropped");
+}
+
+/// With no dial read since, Nexus does not know where a retune would land: it waits for the dial.
+#[test]
+fn a_radio_that_did_not_say_is_not_tuned_before_its_dial_is_read() {
+    let mut s = Scene::before_the_press(true);
+    let before = s.radio();
+    s.press_at_the_radio(true);
+    {
+        let mut stub = s.stub.lock().unwrap();
+        (stub.names, stub.aimed_at_sub, stub.dial_silent) = (None, true, true);
+    }
+    s.pick(14.260, "20m", "USB");
+    s.run_ms(1_500);
+    s.pick(14.270, "20m", "USB");
+    s.run_ms(20);
+    assert_eq!(s.radio(), before, "{:?}", s.writes());
+    s.stub.lock().unwrap().dial_silent = false;
+    s.run_ms(1_000);
+    assert_eq!(s.dial(), SUB_HZ);
+    assert_eq!(s.radio(), before);
+    s.tune_to(438_600_000);
+    s.run_ms(20);
+    assert_eq!(s.radio().0[1], 438_600_000, "then it goes");
 }
 
 /// …and if that read never comes round, five seconds are the limit.
