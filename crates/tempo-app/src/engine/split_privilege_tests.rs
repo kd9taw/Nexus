@@ -729,3 +729,65 @@ fn a_radio_switch_drops_a_reversed_split() {
     );
     assert!(!e.tx_allowed());
 }
+
+/// The station in split on 14.345, the radio transmitting and taking no split change until it stops
+/// ([`Engine::hold_split_changes`]).
+fn transmitting_in_split() -> Engine {
+    let mut e = station();
+    e.request_split(Some(14.345));
+    assert_eq!(e.take_split_request(), Some(Some(14.345)));
+    e.rig_split_applied(14_345_000);
+    e.hold_split_changes(true);
+    e
+}
+
+fn waiting(e: &Engine) -> Option<Option<f64>> {
+    e.snapshot().radio.split_waiting.map(|w| w.tx_mhz)
+}
+
+/// ⭐ A SPLIT CHANGE HELD DURING A TRANSMISSION: the screen, the gate and the log stay on the split the
+/// radio is on, the one asked for is shown as waiting, and only the last is sent at the end.
+#[test]
+fn a_held_split_change_leaves_the_standing_split_until_the_transmission_ends() {
+    for last in [Some(14.342), None] {
+        let mut e = transmitting_in_split();
+        for tx in [Some(14.341), None, last] {
+            e.request_operator_split(tx).unwrap();
+            assert_eq!(e.split_tx_mhz(), Some(14.345));
+            assert_eq!(waiting(&e), Some(tx));
+            assert_eq!(e.take_split_request(), None, "queued for the radio");
+            assert!(e.split_request_pending());
+            assert_eq!(e.tx_freq_verdict(), TxFreqVerdict::Split(14.345));
+        }
+        e.hold_split_changes(false);
+        assert_eq!((e.take_split_request(), waiting(&e)), (Some(last), None));
+        assert_eq!(e.take_split_request(), None, "sent once");
+    }
+}
+
+/// One asked for just before the radio loop saw the key waits as well, the split the radio has put
+/// back; and a QSY since drops it, being the newer change.
+#[test]
+fn a_split_asked_for_as_the_key_went_down_waits_and_a_qsy_drops_it() {
+    let mut e = transmitting_in_split();
+    e.hold_split_changes(false);
+    e.request_split(Some(14.342));
+    e.hold_split_changes(true);
+    assert_eq!(
+        (e.split_tx_mhz(), waiting(&e)),
+        (Some(14.345), Some(Some(14.342)))
+    );
+    assert_eq!(e.tx_freq_verdict(), TxFreqVerdict::Split(14.345));
+    e.set_frequency(14.300, "20m", "USB");
+    assert_eq!(waiting(&e), Some(None), "the QSY's own split off");
+    e.hold_split_changes(false);
+    assert_eq!(e.take_split_request(), Some(None));
+
+    // With no split standing, entering FT drops one that waits: those screens run their own.
+    let mut e = station();
+    e.hold_split_changes(true);
+    e.request_split(Some(14.342));
+    e.set_operating_mode("digital", false);
+    e.hold_split_changes(false);
+    assert_ne!(e.take_split_request(), Some(Some(14.342)));
+}

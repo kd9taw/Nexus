@@ -13,7 +13,7 @@
  * Importing `SstvView.tsx` from `SettingsPanel.tsx` to reach it would drag the whole
  * cockpit (canvas, waterfall, every SSTV verb) into the panel's module graph, and
  * every SettingsPanel test mocks `../api` with an explicit verb list. A hand copy in
- * SettingsPanel is the other wrong answer: two tables describing the same 15 modes
+ * SettingsPanel is the other wrong answer: two tables describing the same 17 modes
  * with nothing comparing them is exactly what `sstv-modes.test.ts` exists to stop.
  */
 

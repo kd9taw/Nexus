@@ -676,6 +676,7 @@ mod tests {
     use crate::rotator;
     use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc;
+    use tempo_app::test_ports::launch_port;
 
     /// A fake PstRotatorAz on 127.0.0.1. `answer`: the position it reports, or `None` for one
     /// with UDP Control switched off (it hears everything and says nothing).
@@ -722,6 +723,8 @@ mod tests {
                 Ok(link) => link,
                 Err(_) => continue,
             };
+            // A new server: nothing another test's server said on this port number is its.
+            rotator::forget_controller(&addr(&link));
             let (tx, heard) = mpsc::channel();
             let el = el.clone();
             // The link sends from its reply socket (`bind_replies`): only that is the link. The
@@ -1265,10 +1268,19 @@ mod tests {
 
     #[test]
     fn dropping_the_link_frees_both_ports() {
-        let (pst, link) = fake(Some("AZ:1\r"));
+        // Both ports are bound again below, so neither is one the system picks: let go, it could
+        // give such a port to another test first.
+        let (control, link) = (0..50)
+            .find_map(|_| {
+                let control = launch_port();
+                let target = format!("127.0.0.1:{control}");
+                let link = PstRotatorLink::start(&target, launch_port()).ok()?;
+                Some((control, link))
+            })
+            .expect("a free UDP port pair below the ephemeral range");
         let tcp = link.rotctld_addr();
         drop(link);
-        UdpSocket::bind(("0.0.0.0", pst.port + 1)).expect("the reply port is free again");
+        UdpSocket::bind(("0.0.0.0", control + 1)).expect("the reply port is free again");
         TcpListener::bind(tcp).expect("the rotctld port is free again");
     }
 

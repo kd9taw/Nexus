@@ -154,6 +154,31 @@ fn remote_fm_receiver_commands_preserve_tuning_and_do_not_replay_after_later_pol
                 let command = adjustment.command(mode);
                 let peer = receiver_peer(mode, (!confirmed).then(|| command.clone()));
                 let mut s = station(&peer, true, 0);
+                // PKTFM is a DATA mode (FM-D): no filter width there, the radio loop's rule, so
+                // Remote refuses it when it is queued and nothing reaches the radio. FM is the
+                // control, and writes its width below.
+                if mode == "PKTFM" && matches!(adjustment, Adjustment::Filter) {
+                    let read = s.state.remote_read(&s.engine).unwrap();
+                    let refused = {
+                        let mut e = engine_lock(&s.engine);
+                        e.remote_observe_mode(Some(&read), Some(mode));
+                        e.observe_rig_passband(Some(2400));
+                        let connection = e
+                            .remote_monitor_observation()
+                            .radio
+                            .readings
+                            .cat
+                            .unwrap()
+                            .connection_generation;
+                        let permit = s.authority.permit(unexpired_deadline()).unwrap();
+                        e.queue_remote_filter_width("phone", 2400, 2300, connection, permit)
+                            .map(|_| ())
+                    };
+                    assert_eq!(refused, Err(Reason::UnsupportedAction));
+                    s.step();
+                    assert!(writes(&peer).is_empty(), "{:?}", writes(&peer));
+                    continue;
+                }
                 s.state.last_rig_poll = 0.0;
                 s.state.last_freq_poll = 0.0;
                 let receipt = adjustment.queue(&mut s, mode);

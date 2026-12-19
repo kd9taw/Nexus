@@ -14,8 +14,10 @@ and dev dependencies are not listed. This repository's own crates are not third-
 WHICH TEXT. The license files at the root of each crate's published package (and in a REUSE-style
 LICENSES/ directory), less the texts of licenses Nexus does not take. A file that is no license
 text at all (a copyright statement, an SPDX record) stays. Where a crate offers a choice, Nexus
-takes an alternative deny.toml allows, since that list is the GPL-3.0-only compatibility decision:
-the first by PREFERENCE whose text the package carries. A package that carries none takes the
+takes an alternative deny.toml allows (its `allow` list, and for a crate one of its
+`[[licenses.exceptions]]` names, what that exception adds), since that is the GPL-3.0-only
+compatibility decision: the first by PREFERENCE whose text the package carries. A package that
+carries none takes the
 first allowed alternative and the reviewed texts pinned for that crate version in
 licenses/rust/upstream.json: its upstream repository's license file at the commit the package was
 published from, or, where the repository has none either, the license as its steward publishes
@@ -45,13 +47,16 @@ FEATURES = "radio,custom-protocol"
 TARGETS = ["x86_64-pc-windows-gnu", "aarch64-apple-darwin", "x86_64-unknown-linux-gnu",
            "aarch64-unknown-linux-gnu"]
 # The choice licenses/remote and licenses/stream already make: MIT over Apache-2.0, BSD-3-Clause
-# over Apache-2.0. Licenses deny.toml allows that are not named here rank after these, in its order.
+# over Apache-2.0. Licenses deny.toml allows that are not named here rank after these, in its order,
+# and those its per-crate exceptions add rank last.
 PREFERENCE = ["MIT", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Zlib", "Apache-2.0"]
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|unlicense)([._-].*)?$", re.I)
 NOTICE_FILE = re.compile(r"^notice([._-].*)?$", re.I)
 # Phrases only a full license text carries, matched with case ignored and whitespace collapsed. A
-# file is that license's text if it has all of them, so a pointer to a license is never one. The
-# last four are never taken; they are here so that their texts are known as texts and left out.
+# file is that license's text if it has all of them, so a pointer to a license is never one. Of the
+# last four, 0BSD, CC0-1.0 and GPL-3.0 are never taken; they are here so that their texts are known
+# as texts and left out. BSL-1.0 is taken for clipboard-win and error-code alone, the two crates the
+# operator approved it for (deny.toml's exceptions), and left out everywhere else.
 FINGERPRINTS = {
     "MIT": [r"permission is hereby granted, free of charge, to any person obtaining a copy",
             r"the above copyright notice and this permission notice shall be included"],
@@ -247,8 +252,14 @@ def pinned(package, key, taken, root, upstream, used):
 
 def generate():
     with open(os.path.join(ROOT, "deny.toml"), "rb") as f:
-        allowed = tomllib.load(f)["licenses"]["allow"]
-    rank = {lic: i for i, lic in enumerate(PREFERENCE + [a for a in allowed if a not in PREFERENCE])}
+        licenses = tomllib.load(f)["licenses"]
+    allowed = licenses["allow"]
+    # A per-crate exception allows its licenses for that crate alone, as cargo-deny reads it.
+    excepted = {}
+    for exception in licenses.get("exceptions", []):
+        excepted.setdefault(exception["crate"], set()).update(exception["allow"])
+    order = PREFERENCE + allowed + sorted(set().union(*excepted.values()))
+    rank = {lic: i for i, lic in enumerate(dict.fromkeys(order))}
     with open(UPSTREAM) as f:
         upstream = json.load(f)
     metadata = json.loads(cargo("metadata", "--format-version", "1", "--features", FEATURES))
@@ -263,7 +274,8 @@ def generate():
     used, entries, problems = set(), [], []
     for package in crates:
         try:
-            entries.append(entry(package, set(allowed), rank, upstream, used))
+            entries.append(entry(package, set(allowed) | excepted.get(package["name"], set()), rank,
+                                 upstream, used))
         except Stop as problem:
             problems.append(str(problem))
     unused = sorted(set(upstream["crates"]) - used)

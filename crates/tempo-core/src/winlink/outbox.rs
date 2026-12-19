@@ -29,9 +29,11 @@
 //!
 //! Without the middle column, `-` meant two opposite things and delivered mail read as refused.
 //!
-//! **Nothing that may have crossed is ever deleted.** §97.309(b)(3) lets a Regional Director require
-//! a record of what a station sent, so the copy in `sent`, `declined` or `unconfirmed` stays.
-//! [`Outbox::cancel`] removes only what is still in the outbox, which never left this computer.
+//! **Nothing that may have crossed is ever deleted by this module.** §97.309(b)(3) lets a Regional
+//! Director require a record of what a station sent, so the copy in `sent`, `declined` or
+//! `unconfirmed` stays. [`Outbox::cancel`] removes only what is still in the outbox, which never
+//! left this computer. The operator may still delete a copy to Trash and empty Trash
+//! ([`super::folders`]); that is their decision, made with a confirm, never one taken for them.
 //!
 //! Every move is copy, then journal, then remove: a crash leaves the message in two folders, and
 //! the next session offers it once and files it again under the same name. Mail cannot be lost in
@@ -84,17 +86,16 @@ impl Outbox {
         mailbox::open(&self.folder(UNCONFIRMED_DIR))
     }
 
-    /// Whether this MID is already used by any message on this station, in any folder.
+    /// Whether this MID is already used by any message on this station, in any folder: Trash and
+    /// the operator's own folders included. A folder list that cannot be read counts as known, so a
+    /// new message never takes a MID that might be in use.
     pub fn knows(&self, mid: &[u8]) -> bool {
-        [
-            self.root.clone(),
-            self.folder(OUTBOX_DIR),
-            self.folder(UNCONFIRMED_DIR),
-            self.folder(SENT_DIR),
-            self.folder(DECLINED_DIR),
-        ]
-        .iter()
-        .any(|root| mailbox::open(root).read(mid).is_ok())
+        match super::folders::open(&self.root).every_root() {
+            Ok(roots) => roots
+                .iter()
+                .any(|root| mailbox::open(root).read(mid).is_ok()),
+            Err(_) => true,
+        }
     }
 
     /// Puts a composed message in the outbox, at `now`.
@@ -210,6 +211,7 @@ mod tests {
                 cc: Vec::new(),
                 subject: "s".into(),
                 body: "b".into(),
+                attachments: Vec::new(),
             },
             mid.to_vec(),
             0,

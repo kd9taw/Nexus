@@ -56,7 +56,6 @@ impl Engine {
                 legs: upload_legs::ALL,
                 attempts: 0,
                 retry_after_unix: 0,
-                corrected: false,
             });
         }
     }

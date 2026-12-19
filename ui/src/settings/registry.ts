@@ -25,6 +25,8 @@
 // tab a section currently sits on, so moving a section between tabs is a one-word data edit
 // that breaks no link. Rename an id only with a matching entry in `SECTION_ALIASES`.
 
+import { mailShown } from '../features/mailDev'
+
 /** A tab of Settings. Labels stay short: they are a list down the panel's side. */
 export type SettingsTabId =
   | 'station'
@@ -977,7 +979,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'features',
     label: 'Features',
     tab: 'app',
-    groups: groups('features', 'Core — always on', 'Operate', 'DX & Awards', 'Propagation', 'POTA/SOTA', 'System'),
+    // System holds only Mail's switch, so it goes while Mail is hidden (features/mailDev).
+    get groups() {
+      return groups('features', 'Core — always on', 'Operate', 'DX & Awards', 'Propagation', 'POTA/SOTA', ...(mailShown() ? ['System'] : []))
+    },
     // Not 'contest mode': the switch is on the Contesting tab (`field-day`) and the Contest
     // screen only, so a search for it lands there.
     keywords: ['sections', 'enable', 'disable', 'turn off', 'hide', 'profile', 'goal',
@@ -1015,12 +1020,14 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'client mode'],
   },
   {
-    // Motion: animations and fades, and the switch for a slow computer.
+    // Motion: animations and fades, and the switch for a slow computer. On Linux, the graphics card
+    // choice too (#670).
     id: 'performance',
     label: 'Performance',
     tab: 'app',
     keywords: ['motion', 'reduce motion', 'reduced motion', 'animation', 'animations', 'fade',
-      'slow computer', 'raspberry pi', 'battery', 'cpu', 'smooth'],
+      'slow computer', 'raspberry pi', 'battery', 'cpu', 'smooth', 'graphics card', 'gpu',
+      'hardware acceleration', 'slow typing', 'lag', 'webkit', 'linux'],
   },
   // Backup and Restore previously sat under Radio -> "Transmit limits & sharing", which is why
   // no one found them: backing up a whole station has nothing to do with transmit limits. The

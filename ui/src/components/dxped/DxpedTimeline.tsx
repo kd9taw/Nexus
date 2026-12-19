@@ -3,9 +3,10 @@
 // cells, and "what is on, what starts when, what overlaps" is read here without scrolling a calendar.
 //
 // What it guarantees:
-//   · IT STARTS AT WHAT IS COMING. The operations on the air have their own table above, so the
-//     track starts today and its first row is the next operation to start; "On the air too" puts
-//     them back (with the week before today, so each shows how long it has been on).
+//   · THE OPERATIONS ON THE AIR ARE ON IT TOO BY DEFAULT (#683), with the week before today so each
+//     shows how long it has been on: a chaser reads the whole run of every operation in one place.
+//     "On the air too" takes them off, and then the track starts today at what is coming. The choice
+//     is remembered for every window of the station; until one is made, the default holds.
 //   · EVERY ANNOUNCED OPERATION STILL TO START HAS A ROW, whatever the weeks shown: one that starts
 //     after the last week has no bar and says in how many days it starts.
 //   · A ROW'S NAME IS THE BUTTON THAT SELECTS IT for the detail panel (its dates, bands, alarm, page).
@@ -35,6 +36,27 @@ const LEGEND: readonly NeedKind[] = ['Atno', 'NewBand', 'NewMode', 'Confirm', 'S
 
 const pct = (f: number) => `${(f * 100).toFixed(3)}%`
 
+/** The operator's "On the air too" choice. The version is the default's: a later change of the default
+ *  takes a new key, so a choice made against the old default never stands in for one against the new. */
+const WITH_ON_AIR_KEY = 'nexus.dxped.withOnAir.v1'
+
+/** The remembered choice; on (the default) when none was made or storage is blocked. */
+function loadWithOnAir(): boolean {
+  try {
+    return localStorage.getItem(WITH_ON_AIR_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+function saveWithOnAir(on: boolean): void {
+  try {
+    localStorage.setItem(WITH_ON_AIR_KEY, on ? '1' : '0')
+  } catch {
+    // Storage blocked: the choice holds for this visit only.
+  }
+}
+
 export function DxpedTimeline({
   entries,
   nowUnix,
@@ -53,7 +75,7 @@ export function DxpedTimeline({
   chasing?: Set<string>
 }) {
   const [filter, setFilter] = useState<TimelineFilter>('all')
-  const [withOnAir, setWithOnAir] = useState(false)
+  const [withOnAir, setWithOnAir] = useState(loadWithOnAir)
   const line = timeline(
     entries.filter((e) => passesFilter(e, filter, nowUnix)),
     nowUnix,
@@ -77,7 +99,10 @@ export function DxpedTimeline({
               {f.label}
             </button>
           ))}
-          <button type="button" className={`dxt-filter${withOnAir ? ' on' : ''}`} aria-pressed={withOnAir} onClick={() => setWithOnAir((v) => !v)}>
+          <button type="button" className={`dxt-filter${withOnAir ? ' on' : ''}`} aria-pressed={withOnAir} onClick={() => {
+              saveWithOnAir(!withOnAir)
+              setWithOnAir(!withOnAir)
+            }}>
             {t('dxped.coming.withOnAir')}
           </button>
         </div>

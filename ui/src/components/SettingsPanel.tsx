@@ -331,7 +331,7 @@ import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, star
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { ThisComputerAudio, useDriving } from './ThisComputerAudio'
-import { changedSince, mergeListEdit, patchRadio, patchSettings } from '../settings/patch'
+import { changedSince, mergeKeyEdits, mergeListEdit, patchRadio, patchSettings } from '../settings/patch'
 // The SSTV default-mode picker's rows. A pure module — importing them from SstvView would drag
 // the cockpit's canvas/waterfall/api surface into every SettingsPanel test's `../api` mock.
 import { FSK_ID_SECONDS_LABEL, SSTV_TX_MODES, TX_MODE_GROUPS } from '../sstvModes'
@@ -375,6 +375,7 @@ import { rr73Refused } from './tx4Final'
 import { displayLocalDateTime, displayUtcDay } from '../features/dateFormat'
 import { SCALE_DIGITS_STEPS, asScaleDigitsPct } from '../features/scaleDigits'
 import { SettingsDateFormat } from './SettingsDateFormat'
+import { SettingsGraphicsCard } from './SettingsGraphicsCard'
 
 /** The call a running contest entry is operated under, when saving `form` over `saved` would
  *  change the station's call (`mycall`) while the entry runs (the live snapshot, `fieldDay`) and
@@ -3772,6 +3773,8 @@ export function SettingsPanel({
   // stops on the JS8 "never acknowledge" list. The form's edit of it goes over the list as it is now
   // (`mergeListEdit`), so a station the rule added since Settings opened is never written away.
   //
+  // The Open Spotting Network's settings the same way (`mergeKeyEdits`): only those the form changed.
+  //
   // While the form shows a radio other than the one in use, its baseline holds THAT radio's fields
   // (`showRadio`), and a station-wide payload holds the radio in use's copy (`withActiveRadioConfig`).
   // Every field where the two radios differ would read as a change and put the copy back over the
@@ -3797,6 +3800,7 @@ export function SettingsPanel({
       if ('js8HbAckDeny' in sent) {
         sent.js8HbAckDeny = mergeListEdit(savedRef.current?.js8HbAckDeny ?? [], payload.js8HbAckDeny ?? [], live.js8HbAckDeny ?? [])
       }
+      if (sent.osn) sent.osn = mergeKeyEdits(savedRef.current?.osn, sent.osn, live.osn)
       return sent
     })
   }
@@ -5946,7 +5950,11 @@ export function SettingsPanel({
                 Contesting tab only, so it has no row here — and a category with no row left
                 (Contesting) shows no group. */}
             {FEATURE_CATEGORY_ORDER.map((cat) => {
-              const inCat = FEATURES.filter((f) => f.category === cat && !f.core && f.id !== 'fieldDay')
+              // A `hidden` feature (Mail, hidden until it works: useFeatures) has no switch either,
+              // unless this launch was started with NEXUS_MAIL_DEV=1.
+              const inCat = FEATURES.filter(
+                (f) => f.category === cat && !f.core && f.id !== 'fieldDay' && (!f.hidden || features.mailDev),
+              )
               if (inCat.length === 0) return null
               return (
                 <div className="settings-featgroup" key={cat}>
@@ -5997,6 +6005,7 @@ export function SettingsPanel({
               locked={locked('osn')}
               setAtStation={setAtStation('osn')}
               value={form.osn}
+              saved={savedRef.current?.osn}
               onChange={(osn) => {
                 markDirty()
                 setForm((prev) => (prev ? { ...prev, osn } : prev))
@@ -6077,6 +6086,10 @@ export function SettingsPanel({
                 </div>
                 <span className="settings-hint">{t('settings.performance.motion.hint')}</span>
               </div>
+              {/* #670: how the window is drawn, from the next start. Linux's desktop app only:
+                  Windows and macOS draw with the graphics card already, and a browser has no
+                  start of its own to change. */}
+              {IS_LINUX && isTauri() && <SettingsGraphicsCard />}
             </div>
           </fieldset>
           )}
@@ -10539,6 +10552,22 @@ export function SettingsPanel({
                     </button>
                   </label>
                   <span className="settings-hint">{t('settings.digital.singleDecode.hint')}</span>
+                </div>
+
+                <div className="settings-field">
+                  <label className="settings-toggle">
+                    <span className="settings-label">{t('settings.digital.eraseDecodesAfterBandChange.label')}</span>
+                    <button disabled={locked('eraseDecodesAfterBandChange')}
+                      type="button"
+                      role="switch"
+                      aria-checked={!!form.eraseDecodesAfterBandChange}
+                      className={`toggle${form.eraseDecodesAfterBandChange ? ' on' : ''}`}
+                      onClick={() => updateBool('eraseDecodesAfterBandChange', !form.eraseDecodesAfterBandChange)}
+                    >
+                      <span className="toggle-knob" />
+                    </button>
+                  </label>
+                  <span className="settings-hint">{t('settings.digital.eraseDecodesAfterBandChange.hint')}</span>
                 </div>
 
                 <div className="settings-field">

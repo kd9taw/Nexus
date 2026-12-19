@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tempo_app::dto::{WinlinkAttachment, WinlinkMessage, WinlinkRow, WinlinkSession};
+use tempo_app::dto::{winlink_attachment_list, WinlinkMessage, WinlinkRow, WinlinkSession};
 use tempo_app::winlink::{Driver, SessionLog};
 use tempo_core::winlink::compose::{self, Draft};
 use tempo_core::winlink::fbb::{self, Frame, Framer};
@@ -92,6 +92,7 @@ fn rows(root: &Path) -> Result<Value, String> {
             parsed: e.parsed,
             arrived_unix: state.arrived.get(&e.mid).copied(),
             unread: state.unread.contains(&e.mid),
+            folder: None,
         })
         .collect();
     rows.sort_by(|a, b| b.arrived_unix.cmp(&a.arrived_unix));
@@ -111,14 +112,8 @@ fn read_message(root: &Path, mid: &str) -> Result<Value, String> {
             .map(|(n, v)| (text(n), text(v)))
             .collect(),
         body: text(&msg.body),
-        attachments: msg
-            .attachments
-            .iter()
-            .map(|a| WinlinkAttachment {
-                name: text(&a.name),
-                len: a.data.len()
-            })
-            .collect(),
+        attachments: winlink_attachment_list(&msg),
+        attachments_total: msg.attachments.len(),
     }))
 }
 
@@ -274,6 +269,7 @@ fn command(world: &Arc<World>, cmd: &str, args: &Value) -> Result<Value, String>
                 cc: list(args, "cc"),
                 subject: arg(args, "subject").to_string(),
                 body: arg(args, "body").to_string(),
+                attachments: Vec::new(),
             };
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -475,6 +471,7 @@ fn main() {
             cc: Vec::new(),
             subject: "Welcome to the bench".into(),
             body: "A test message from the mock server.\nIt never saw a real network.\n73".into(),
+            attachments: Vec::new(),
         },
         b"INCOMING0001".to_vec(),
         now(),

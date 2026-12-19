@@ -15,6 +15,7 @@ import { NEED_VISUALS, type NeedCat } from '../features/needVisuals'
 import {
   DECODE_FILTERS,
   DecodeHistory,
+  eraseDecodesAfterBandChange,
   fmtUtc,
   missedBetween,
   orderEntries,
@@ -97,11 +98,12 @@ interface Props {
   slot: number
   /** Current RX audio offset (Hz), for the "On RX freq" filter. */
   rxOffsetHz: number
-  /** Current band (e.g. "20m") — a band change WIPES the pane (stale old-band
-   * rows are a mis-operation hazard) and labels the period separators. */
+  /** Current band (e.g. "20m") — labels the period separators. A band change keeps the rows,
+   * marked as heard on the band left and never worked from, unless the station's "Erase decodes
+   * after band change" is on, which wipes them (DecodeHistory.setScope). */
   band: string
-  /** Active mode/tier — sets the T/R period for separator UTC times; a tier
-   * change wipes the pane like a band change. */
+  /** Active mode/tier — sets the T/R period for separator UTC times; a tier change keeps the
+   * rows, marked as a band change's are, whatever that setting says. */
   tier: Tier
   /** The live T/R period in seconds (`snap.link.periodSecs`): MSK144, FST4, Q65 and JS8 make it a
    *  setting, so the tier alone cannot date a row. Absent or 0 (a station that sends none), the
@@ -112,7 +114,7 @@ interface Props {
    *  in; absent, none is applied. */
   clockOffsetMs?: number | null
   /** The period a band or mode change caught while it was decoding (the snapshot's
-   * `lateDecodes`): shown after the wipe, as WSJT-X shows it, under the band and mode it was
+   * `lateDecodes`): shown after the rows from before the change, as WSJT-X shows it, under the band and mode it was
    * heard on, and never worked from. */
   late?: LateDecodes | null
   /** Session count of IR-HARQ rescues (decodes recovered by combining). */
@@ -425,8 +427,10 @@ export function OperateDecodes({
   const hideB4Chip = (
     <button
       type="button"
-      className={`od-chip od-b4${hideB4 ? ' active' : ''}`}
-      aria-pressed={hideB4}
+      // #680: idle under B4, so not lit or pressed there either; the setting itself is kept and
+      // comes back when B4 is left.
+      className={`od-chip od-b4${hideB4 && filter !== 'b4' ? ' active' : ''}`}
+      aria-pressed={hideB4 && filter !== 'b4'}
       disabled={filter === 'b4'}
       onClick={() => pickHideB4(!hideB4)}
       // The tooltip names the band scope, which the Rx Frequency pane applies with no menu of its own.
@@ -584,10 +588,12 @@ export function OperateDecodes({
                   qsoPartner: selectedCall,
                   addressedToMe: d.directedToMe || Boolean(d.mine),
                   // NEEDED OUTRANKS EXCLUDED, on the engine's own flags — a new entity or a new
-                  // band slot still surfaces from a country the operator has switched off.
+                  // band slot still surfaces from a country the operator has switched off,
+                  // unless they ticked "hide them even when they're new" (#680).
                   needed: Boolean(d.newDxcc || d.newBand),
                 },
                 hiddenEntities,
+                countries.hideNeeded,
               ),
           )
           // #618 — hide, or keep only, CQ DX from my own entity or continent. Display only; my own
@@ -600,7 +606,7 @@ export function OperateDecodes({
     [
       hist, histVersion, filter, rxOffsetHz, hideB4, hideB4Scope, hideBlocked, ignores,
       partnerCall, hideConfirmed, hideCalls.entries, hideCalls.scoped, band, hiddenEntities, selectedCall, sort,
-      cqDxMode, cqDxHome,
+      cqDxMode, cqDxHome, countries.hideNeeded,
     ],
   )
   // The search ANDs with all of the above and is applied last, so `kept` is exactly what the box
@@ -663,10 +669,10 @@ export function OperateDecodes({
     repin()
   }
 
-  // Band/tier change wipes the pane BEFORE this poll's decodes are ingested
-  // (effect order = declaration order).
+  // A band/tier change marks (or, by the operator's setting, wipes) the pane's rows BEFORE this
+  // poll's decodes are ingested (effect order = declaration order).
   useEffect(() => {
-    if (histRef.current.setScope(band, tier)) {
+    if (histRef.current.setScope(band, tier, eraseDecodesAfterBandChange())) {
       repin()
       setTick((t) => t + 1)
     }
@@ -1027,7 +1033,7 @@ export function OperateDecodes({
             >
               {t('operate.decodes.newestTop.label')}
             </button>
-            <CountryExcludePicker keys={countries.keys} onToggle={countries.toggle} paused={countries.paused} onPauseChange={countries.setPaused} entities={countries.entities} onToggleEntity={countries.toggleEntity} continents={countries.continents} onToggleContinent={countries.toggleContinent} />
+            <CountryExcludePicker keys={countries.keys} onToggle={countries.toggle} paused={countries.paused} onPauseChange={countries.setPaused} entities={countries.entities} onToggleEntity={countries.toggleEntity} continents={countries.continents} onToggleContinent={countries.toggleContinent} hideNeeded={countries.hideNeeded} onHideNeededChange={countries.setHideNeeded} />
             <HideCallsPicker />
             <label className="od-sort">
               <span className="od-sort-label">{t('operate.decodes.sort.label')}</span>
@@ -1149,11 +1155,14 @@ export function OperateDecodes({
                 >
                   <span className="od-sep-utc">{fmtUtc(d.heard.periodStartMs)}</span>
                   <span className="od-sep-band">
-                    {t('operate.decodes.period.heard', {
-                      band: d.heard.band,
-                      mode: d.heard.tier,
-                      dial: d.heard.dialMhz.toFixed(3),
-                    })}
+                    {/* A row the pane kept across the change has no dial: the pane never knew it. */}
+                    {d.heard.dialMhz != null
+                      ? t('operate.decodes.period.heard', {
+                          band: d.heard.band,
+                          mode: d.heard.tier,
+                          dial: d.heard.dialMhz.toFixed(3),
+                        })
+                      : `${d.heard.band} · ${d.heard.tier}`}
                   </span>
                 </div>
               )}
@@ -1288,7 +1297,7 @@ const DecodeRowView = memo(function DecodeRowView({
   const azText = azimuthLabel(az)
   return (
       <div
-        className={`decode-row ${rowClass(d, needs.rowNeed)}${selected ? ' selected' : ''}${ignored ? ' ignored' : ''}${d.refilled ? ' refilled' : ''}`}
+        className={`decode-row ${rowClass(d, needs.rowNeed)}${selected ? ' selected' : ''}${ignored ? ' ignored' : ''}${d.refilled ? ' refilled' : ''}${d.heard ? ' heard' : ''}`}
         role="option"
         data-pin-key={d.id}
         data-signal={signal ?? undefined}
@@ -1372,7 +1381,9 @@ const DecodeRowView = memo(function DecodeRowView({
           {menuOpen && d.from && (
             <CallRowMenu call={d.from} band={d.heard?.band ?? band} country={d.country} cqDxHome={cqDxHome} onClose={actions.closeMenu} />
           )}
-          {d.message}
+          {/* A kept row's message is its own element, so it can recede while the row's band · mode
+              tag stands at full strength (an opacity on the row would dim the tag with it). */}
+          {d.heard ? <span className="decode-msg-text">{d.message}</span> : d.message}
           {/* WSJT-X AP / low-confidence markers: dim trailing annotations.
               Both can appear on the same decode (AP-assisted but uncertain). */}
           {(d.lowConf || d.ap || d.unchecked) && (
@@ -1403,6 +1414,9 @@ const DecodeRowView = memo(function DecodeRowView({
               )}
             </span>
           )}
+          {/* A row heard before a band or mode change names its band and mode on the row too: a
+              sort other than Time draws no period separator to say so. */}
+          {d.heard?.band && <span className="decode-marker-heard">{`${d.heard.band} · ${d.heard.tier}`}</span>}
           {/* Need chips: WHY this station is worth working (new DXCC/zone/band/mode/
               grid, DXpedition, worked-but-unconfirmed) — the SAME labelled text chips
               the Needed panel uses, so the two views read as one. Capped, with +N. */}

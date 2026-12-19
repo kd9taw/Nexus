@@ -544,10 +544,7 @@ async fn a_forged_discovery_reply_costs_one_handshake_and_learns_nothing() {
     );
 
     let forger = forger(*at.ip()).await;
-    let dead = v4(std::net::TcpListener::bind((*at.ip(), 0))
-        .unwrap()
-        .local_addr()
-        .unwrap());
+    let dead = crate::lan_client::tests::where_nothing_listens(*at.ip());
     let advert = |address: SocketAddrV4| Found {
         name: "Nexus 3F2A 9B1C".into(),
         address,

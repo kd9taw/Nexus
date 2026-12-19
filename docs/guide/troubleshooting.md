@@ -424,6 +424,39 @@ them before assuming something's broken:
 
 ---
 
+### Linux: typing and clicks are slow (a second or so per letter)
+
+On Linux Nexus normally has the processor draw its window, because drawing with the
+graphics card made many laptops crawl. On some computers it is the processor's way that
+crawls: every typed letter lags, and clicks and scrolling answer late. Tick
+**Settings ▸ App ▸ Performance ▸ Use the graphics card to draw the window**, then close
+Nexus and start it again: the choice is read as Nexus starts.
+
+If the window then comes up blank, close it first (while it is still open, a second start
+opens nothing), then start Nexus once from a terminal this way, which draws as before for
+that start, and untick the box (it is saved for the starts after):
+
+```
+WEBKIT_DISABLE_DMABUF_RENDERER=1 Nexus
+```
+
+That is for Nexus installed from the `.deb`. For the AppImage, give the AppImage's own
+path instead of `Nexus`, for example:
+
+```
+WEBKIT_DISABLE_DMABUF_RENDERER=1 ~/Downloads/Nexus_<version>_amd64.AppImage
+```
+
+The other way back, without opening Nexus at all: close it and delete the file that holds
+the choice, `~/.config/tempo/graphics-card.json` (`$XDG_CONFIG_HOME/tempo/graphics-card.json`
+if you set `XDG_CONFIG_HOME`). With no file the box is off, and Nexus draws as before.
+
+A `WEBKIT_DISABLE_DMABUF_RENDERER` you set yourself always wins over the box for that
+start: `0` draws with the graphics card, `1` with the processor. The box stays clickable
+then, and applies to the starts without the variable.
+
+---
+
 ## UI — themes and scaling
 
 - **Three theme choices** live in Settings ▸ Appearance ▸ Theme: **Dark**,
@@ -534,13 +567,18 @@ are matched automatically.
 
 ### Port is "in use" / COM conflict with WSJT-X
 
-Nexus starts rigctld itself and holds the COM port. To share the radio with WSJT-X or N1MM+:
+Nexus starts rigctld itself and holds the COM port. To share the radio with WSJT-X or another
+Hamlib program:
 
-1. Turn on **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**
-   (off by default, port `4532` by default).
+1. Check that **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**
+   is on (on by default, port `4532` by default).
 2. Point WSJT-X at `localhost:4532` as a NET rigctl rig (Hamlib model 2). The broker handles
-   `f/F`, `m/M`, `t/T`, `v/V`, `s`, `\dump_state`, `\chk_vfo`, `\get_powerstat`.
+   `f/F`, `m/M`, `t/T`, `\dump_state`, `\chk_vfo`, `\get_powerstat`; `v/V` and `s` give fixed
+   answers (VFO A, split off).
 3. Hamlib commands beyond that subset return `RPRT -11` (not implemented).
+
+A program that knows only a COM port, such as N1MM+, cannot share the radio this way. Per-program
+settings, and what does not work yet: [Programs that share the radio](share-the-radio.md).
 
 ### No decodes on TempoFast or TempoDeep
 

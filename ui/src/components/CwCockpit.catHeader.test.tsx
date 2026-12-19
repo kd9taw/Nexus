@@ -100,7 +100,7 @@ describe('Split and BW with CAT down look dead and say why', () => {
     render(<CwCockpit snap={snap(false)} theme="dark" onWorkSpot={() => {}} spots={[]} />)
     await settle()
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('.cockpit-header .ph-split button, .cockpit-header .ph-filter button')]
-    expect(buttons.length, 'Split’s three and BW’s two').toBe(5)
+    expect(buttons.length, 'Split’s three, BW’s two and its width').toBe(6)
     for (const b of buttons) {
       expect(b.disabled).toBe(true)
       expect(css(b, 'opacity'), `${b.className} looks live`).toBe('0.5')
@@ -120,3 +120,67 @@ describe('Split and BW with CAT down look dead and say why', () => {
   })
 })
 
+
+// NO WIDTH IN A DATA MODE: the soundcard keyer runs the radio in PKTUSB, and DATA can be pressed
+// on the radio. Nexus sets no width there (that filter is FT8's), so BW's buttons are drawn dead,
+// as the scope's filter edge is withheld, and say why and what to do.
+describe('BW in a DATA mode is dead and says why', () => {
+  const withRadio = (radio: Record<string, unknown>) => {
+    const s = snap(true)
+    return { ...s, radio: { ...s.radio, ...radio } } as AppSnapshot
+  }
+  const bw = () => [...document.querySelectorAll<HTMLButtonElement>('.cockpit-header .ph-filter .ph-filter-step')]
+
+  it('the soundcard keyer: dead, "use the CAT keyer"', async () => {
+    render(<CwCockpit snap={withRadio({ cwKeyer: 'soundcard', rigMode: 'PKTUSB' })} theme="dark" onWorkSpot={() => {}} spots={[]} />)
+    await settle()
+    expect(bw().length).toBe(2)
+    for (const b of bw()) {
+      expect(b.disabled).toBe(true)
+      expect(b.title).toBe(t('cw.filter.soundcard.title'))
+    }
+  })
+
+  it('the CAT keyer with the radio reporting DATA: dead, "the radio is in DATA"', async () => {
+    render(<CwCockpit snap={withRadio({ rigMode: 'PKTUSB' })} theme="dark" onWorkSpot={() => {}} spots={[]} />)
+    await settle()
+    for (const b of bw()) {
+      expect(b.disabled).toBe(true)
+      expect(b.title).toBe(t('cw.filter.data.title'))
+    }
+  })
+
+  it('control: the CAT keyer in CW, live with its own title', async () => {
+    render(<CwCockpit snap={withRadio({})} theme="dark" onWorkSpot={() => {}} spots={[]} />)
+    await settle()
+    expect(bw().map((b) => [b.disabled, b.title])).toEqual([
+      [false, t('cw.filter.narrower.title', { step: 50 })],
+      [false, t('cw.filter.wider.title', { step: 50 })],
+    ])
+  })
+})
+
+// THE TYPED WIDTH BOX, THE NUMBER BETWEEN − AND +, OBEYS THE SAME RULE: it is a third way to set a
+// width (typed, or the wheel over it), so where − and + are dead it is dead too, with their reason.
+describe('the typed width box in a DATA mode is dead and says why, as − and + are', () => {
+  const withRadio = (radio: Record<string, unknown>) => {
+    const s = snap(true)
+    return { ...s, radio: { ...s.radio, ...radio } } as AppSnapshot
+  }
+  const box = () => document.querySelector<HTMLButtonElement>('.cockpit-header .ph-filter .hz-entry-btn')!
+  it('the soundcard keyer: dead, "use the CAT keyer"', async () => {
+    render(<CwCockpit snap={withRadio({ cwKeyer: 'soundcard', rigMode: 'PKTUSB' })} theme="dark" onWorkSpot={() => {}} spots={[]} />)
+    await settle()
+    expect([box().disabled, box().title]).toEqual([true, t('cw.filter.soundcard.title')])
+  })
+  it('the CAT keyer with the radio reporting DATA: dead, "the radio is in DATA"', async () => {
+    render(<CwCockpit snap={withRadio({ rigMode: 'PKTUSB' })} theme="dark" onWorkSpot={() => {}} spots={[]} />)
+    await settle()
+    expect([box().disabled, box().title]).toEqual([true, t('cw.filter.data.title')])
+  })
+  it('control: the CAT keyer in CW, live with its own title', async () => {
+    render(<CwCockpit snap={withRadio({})} theme="dark" onWorkSpot={() => {}} spots={[]} />)
+    await settle()
+    expect([box().disabled, box().title]).toEqual([false, t('cockpit.filterWidth.entry.title')])
+  })
+})

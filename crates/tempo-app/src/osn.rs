@@ -852,28 +852,6 @@ impl Osn {
         }
     }
 
-    /// The operator sent the radio to `call`'s `band` from `surface`, where `rule` had put the
-    /// station, at `t` ([`Outcomes::on_band_click`]). It carries the score held for that station on
-    /// that band, if any. Nothing without a tracker, as every hook.
-    #[allow(clippy::too_many_arguments)]
-    pub fn on_band_click(
-        &mut self,
-        t: u64,
-        call: &str,
-        band: &str,
-        mode: &str,
-        surface: &str,
-        rule: &str,
-    ) {
-        let show_scores = self.ctx.switches.show_scores;
-        let held = &self.held;
-        if let Some((outcomes, _)) = self.outcomes.as_mut() {
-            outcomes.on_band_click(t, call, band, mode, surface, rule, |base| {
-                held_score(held, base, band, mode, t, show_scores)
-            });
-        }
-    }
-
     // ---- scores ----
 
     /// The score held for `call` on `band` in `mode` at `now`, as a record carries it: `shown` only
@@ -1160,7 +1138,7 @@ impl Osn {
 
     /// Time passing, every [`crate::osn_outcome::TICK_S`] seconds: expired scores are forgotten,
     /// and the records settled by `now` that are KEPT come back as outbox lines, each exactly as
-    /// the library serialised it. A record is kept only while taking part, only (for a call)
+    /// the library serialised it. A record is kept only while taking part, only if it is of a call
     /// with a score reply in the [`FRESH_REPLY_S`] seconds before its `t`. There is no cap on how
     /// many. A record not kept is gone: nothing is stored for later.
     ///
@@ -1204,8 +1182,9 @@ impl Osn {
                         && r.calls.contains(&dx)
                 })
             }
-            // A band change asks no score on that band beforehand: exempt.
-            Record::Qsy(_) => true,
+            // Nexus sends no band-change records and never tells the library of a click, so none
+            // is made. The library's type still has the kind: dropped here if one ever came.
+            Record::Qsy(_) => false,
         }
     }
 
@@ -1609,7 +1588,9 @@ pub(crate) mod tests {
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(
             json["osn"],
-            serde_json::json!({"takePart": false, "showScores": false, "consented": false})
+            serde_json::json!({"takePart": false, "showScores": false, "consented": false,
+                "figures": false, "notices": true, "watchFields": null}),
+            "both switches and the band figures off; the notices wait on the figures"
         );
     }
 
@@ -1649,6 +1630,7 @@ pub(crate) mod tests {
             take_part: true,
             show_scores: true,
             consented: true,
+            ..Default::default()
         };
         f(&mut s);
         s.osn_switches(contest_session)
@@ -2279,87 +2261,24 @@ pub(crate) mod tests {
         assert_eq!(o.take_log_line(), None);
     }
 
-    // ---- step 7: band changes ----
+    // ---- step 7: band changes are not recorded ----
 
-    /// A click from each of the four lists becomes one band-change record naming that list and
-    /// the rule that put the station there; it needs no score reply before it (exempt), and with
-    /// no score held for that band it carries none.
+    /// Nexus makes no record of a band change: one the shared library settles is not kept,
+    /// whichever of the two switches is on. CONTROL: a call record beside it is.
     #[test]
-    fn a_band_click_from_each_list_is_a_record_with_its_surface_and_rule() {
-        for (surface, rule) in [
-            ("needed", "nearRx"),
-            ("spots", "cluster"),
-            ("pounce", "cluster"),
-            ("map", "activation"),
-        ] {
-            let mut o = osn(true, false);
-            o.on_band_click(1000, "k1abc/p", "17m", "FT8", surface, rule);
-            assert!(o.tick(1100).is_empty(), "{surface}: still open");
-            let lines = o.tick(1000 + ::osn_outcome::QSY_CONTACT_S);
-            assert_eq!(lines.len(), 1, "{surface}: {lines:?}");
-            let r: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-            assert_eq!(
-                (&r["kind"], &r["surface"], &r["rule"], &r["dx"], &r["band"]),
-                (
-                    &"qsy".into(),
-                    &surface.into(),
-                    &rule.into(),
-                    &"K1ABC".into(),
-                    &"17m".into()
-                ),
-                "{r}"
-            );
-            assert_eq!(
-                (&r["mode"], &r["me"], &r["p"]),
-                (&"FT8".into(), &"EN52".into(), &serde_json::Value::Null)
-            );
-            assert_eq!((&r["decoded"], &r["ok"]), (&false.into(), &false.into()));
+    fn a_band_change_record_is_never_kept() {
+        let mut library = ::osn_outcome::Tracker::new("W9XYZ", "EN52", "nexus/1.2.3");
+        library.on_band_click(1000, "K1ABC", "17m", "FT8", "needed", "nearRx", None);
+        let records = library.tick(1000 + ::osn_outcome::QSY_CONTACT_S);
+        assert!(matches!(records[..], [Record::Qsy(_)]), "premise");
+        for (take_part, show_scores) in [(true, true), (true, false), (false, true), (false, false)]
+        {
+            let o = osn(take_part, show_scores);
+            assert!(!o.keeps(&records[0]), "{take_part} {show_scores}");
         }
-    }
-
-    /// The record carries the score held for the station on the band clicked to, and a contact
-    /// logged there afterwards settles it at once.
-    #[test]
-    fn a_band_click_carries_the_score_held_for_that_band_and_a_contact_settles_it() {
-        let mut o = osn(true, false);
-        // Heard long enough before the click that the click is still a band change.
-        hear(&mut o, 800, &["K1ABC"]);
-        o.score_request(990).unwrap();
-        o.score_done(990, ok(REPLY));
-        o.on_band_click(1000, "K1ABC", "20m", "ft8", "needed", "decodedHere");
-        o.on_logged(1300, "K1ABC", "20m", "FT8");
-        let r: serde_json::Value = serde_json::from_str(&o.tick(1305)[0]).unwrap();
-        assert!((r["p"].as_f64().unwrap() - 0.62).abs() < 1e-6, "{r}");
-        assert_eq!(
-            (&r["shown"], &r["ok"], &r["logged"]),
-            (&false.into(), &true.into(), &true.into()),
-            "{r}"
-        );
-    }
-
-    /// Not reported: with the trial off (no tracker), in another mode, from a list that is not one
-    /// of the four, with a rule that is no name, or for a call not shaped like one. CONTROL: the
-    /// same click done right is.
-    #[test]
-    fn a_band_click_that_cannot_be_a_record_is_dropped() {
-        let settle = 1000 + ::osn_outcome::QSY_CONTACT_S;
-        let mut off = osn(false, true);
-        off.on_band_click(1000, "K1ABC", "17m", "FT8", "needed", "nearRx");
-        assert!(off.tick(settle).is_empty(), "trial off");
-        let mut o = osn(true, false);
-        for (call, mode, surface, rule) in [
-            ("K1ABC", "CW", "needed", "nearRx"),
-            ("K1ABC", "FT8", "roster", "nearRx"),
-            ("K1ABC", "FT8", "needed", ""),
-            ("K1ABC", "FT8", "needed", "near rx"),
-            ("K1ABC", "FT8", "needed", "aRuleNameThatIsFarTooLong"),
-            ("<...>", "FT8", "needed", "nearRx"),
-        ] {
-            o.on_band_click(1000, call, "17m", mode, surface, rule);
-        }
-        assert!(o.tick(settle).is_empty());
-        o.on_band_click(2000, "K1ABC", "17m", "FT8", "needed", "nearRx");
-        assert_eq!(o.tick(2000 + ::osn_outcome::QSY_CONTACT_S).len(), 1);
+        let mut o = osn(true, true);
+        reply_at(&mut o, 1000);
+        assert_eq!(a_call(&mut o, 1011).len(), 1, "CONTROL");
     }
 
     /// The owner's ruling: there is no cap. However many counted records the server has taken,

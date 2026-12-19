@@ -109,7 +109,7 @@ const NEVER_IMPORT: readonly string[] = [
   // first-run step or Settings, whatever a saved profile says. Left importable, a profile saved
   // before the consent screen (switches on, no `consented`) left both switches showing on with
   // nothing sent and no screen to answer; one saved with sending on turned it back on without
-  // either screen.
+  // either screen. The yes to the band figures (`osn.figures`) is in the same table, for the same reason.
   'osn',
   // DXKeeper's push has no switch of its own: an empty host is off, so its host is its on/off and
   // stays too. A profile saved before DXKeeper was set up blanked it and the push stopped with no

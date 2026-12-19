@@ -106,6 +106,13 @@ minisign-verify = "0.2"
 # (`updater_leftovers.rs`). NOT A NEW PACKAGE: already in this tree through tauri (whose
 # `PackageInfo::version` is this type), MIT OR Apache-2.0.
 semver = "1"
+# Paste on the right-click menu of a text box (`src/clipboard.rs`): this computer's clipboard,
+# read in Rust, since a page reading it asks for permission in WebView2. Text only: no default
+# features, so no image support and no `image` crate. arboard is MIT OR Apache-2.0; on Linux it
+# brings x11rb (MIT OR Apache-2.0) and gethostname (Apache-2.0), on Windows clipboard-win and
+# error-code (BSL-1.0, allowed in deny.toml for these by the operator's decision), on macOS
+# objc2 crates already in the tree. All compatible with our GPL-3.0-only; NOTICE lists them.
+arboard = { version = "3.7.0", default-features = false }
 # `raw_value`: a relay lane's proof covers an operation request exactly as the relay wrote it
 # (remote_service/lanes.rs). Already compiled in through tauri; named here so nothing leans on that.
 serde_json = { version = "1", features = ["raw_value"] }
@@ -126,7 +133,9 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring"]
 # reqwest's native-tls feature would also move EVERY reqwest client onto the OS TLS stack; the
 # one connection that needs that stack (HRDLog.net) uses the native-tls crate directly, and
 # scripts/check-reqwest-rustls-only.sh fails CI if reqwest ever gains the feature.
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json"] }
+# `gzip`: the band figures' replies come compressed (`src/osn_figures.rs`). NOT A NEW PACKAGE: the
+# propagation crate already turns it on in this tree, and the Cargo.lock does not change.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json", "gzip"] }
 # The application/domain logic. Built by the M3 UI task (#2). This shell only
 # locks its AppState behind a Mutex and forwards commands to it.
 tempo-app = { path = "../crates/tempo-app" }

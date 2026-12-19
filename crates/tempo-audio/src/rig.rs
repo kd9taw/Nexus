@@ -851,6 +851,9 @@ pub struct Rig {
     /// uses a much shorter per-command deadline — a stalled serial read then can't hold the radio
     /// loop (and the fast dial poll) for 2.5 s. Default false (serial / local).
     slow_transport: bool,
+    /// True when this link's daemon may hold a dial or split write before it answers
+    /// ([`Self::set_writes_held`]): those then wait [`SLOW_LINK_DEADLINE_MS`].
+    writes_held: bool,
     /// True when the CAT link reaches the radio over the network (a NET rigctl chain, a Flex): a
     /// key-down that waits for the link ([`Self::key_awaiting_answer`]) waits
     /// [`NETWORK_KEY_DEADLINE_MS`] for its answer instead of [`PTT_DEADLINE_MS`].
@@ -1201,6 +1204,7 @@ impl Rig {
             split_off_confirmed: false,
             split_unreadable: false,
             slow_transport: false,
+            writes_held: false,
             network_chain: false,
             unkey_retried: false,
             tx_gate: None,
@@ -1237,6 +1241,14 @@ impl Rig {
     /// slow reply isn't cut off; leave default (false) for serial rigs so a stalled read is bounded.
     pub fn set_slow_transport(&mut self, slow: bool) {
         self.slow_transport = slow;
+    }
+    /// Mark this link's daemon as one that may hold a dial, a split or a split dial write before it
+    /// answers: Nexus's OmniRig client, which waits for OmniRig to have read the radio's last change
+    /// ([`crate::omnirig`]). Only those writes get the long deadline; every read, every meter and
+    /// the PTT keep theirs.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the CAT open (service.rs, device)
+    pub(crate) fn set_writes_held(&mut self, held: bool) {
+        self.writes_held = held;
     }
     /// Whether this link was marked a slow transport ([`Self::set_slow_transport`]).
     #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
@@ -1552,6 +1564,8 @@ impl Rig {
         deadline_ms: Option<u64>,
         permission: Option<&WritePermission>,
     ) -> std::io::Result<String> {
+        let held = self.writes_held && line.starts_with(['F', 'S', 'I']);
+        let deadline_ms = deadline_ms.or(held.then_some(SLOW_LINK_DEADLINE_MS));
         self.command_lines(line, deadline_ms, permission, 1, false, false)
     }
 
@@ -3245,11 +3259,6 @@ impl Rig {
             _ => None,
         }
     }
-    /// Ask the rig ONCE whether it can report its own VFO selection — the `v` twin of
-    /// [`Self::read_split_capability`], off the same `\dump_caps` reply.
-    ///
-    /// `None` = we could not ask, which the caller must treat as "cannot", because silence is
-    /// not permission here either.
     /// The rig's OWN lowest settable RF power, in thousandths of full scale, off the same
     /// `\dump_caps` reply as [`Self::read_split_capability`].
     ///
@@ -3265,10 +3274,16 @@ impl Rig {
         let reply = self.command_multiline("\\dump_caps\n").ok()?;
         crate::baud_ladder::parse_caps(&reply).rfpower_floor_milli
     }
-    pub fn read_vfo_capability(&mut self) -> Option<bool> {
+    /// Ask the rig ONCE for its `\dump_caps`: whether it reports its own VFO selection
+    /// ([`crate::baud_ladder::RigCaps::vfo_read_native`]) and whether it has an IF shift, with
+    /// its range and step ([`crate::baud_ladder::RigCaps::if_shift`]). One long reply serves both.
+    ///
+    /// `None` = we could not ask, which the caller must treat as "cannot" for both: silence is
+    /// not permission.
+    pub fn read_caps(&mut self) -> Option<crate::baud_ladder::RigCaps> {
         self.control.as_ref()?;
         let reply = self.command_multiline("\\dump_caps\n").ok()?;
-        Some(crate::baud_ladder::parse_caps(&reply).vfo_read_native)
+        Some(crate::baud_ladder::parse_caps(&reply))
     }
     /// Set RIT (receive incremental tuning) offset in Hz; enabling RIT first (0 = off).
     pub fn set_rit(&mut self, hz: i32) -> std::io::Result<()> {
@@ -3321,6 +3336,18 @@ impl Rig {
             "NOTCHF",
             &format!("{}", hz.max(0.0).round() as i32),
         ))
+    }
+    /// Set the IF SHIFT in signed Hz (Hamlib level `IF`). Not a 0.0–1.0 level, for the reason
+    /// [`Rig::set_notch_freq_hz`] is not; and signed, so it never goes through that one's floor
+    /// of zero. The caller holds it to the range the rig declared
+    /// ([`crate::baud_ladder::RigCaps::if_shift`]); the radio rounds it to its own step.
+    pub fn set_if_shift_hz(&mut self, hz: i32) -> std::io::Result<()> {
+        self.cat(&level_line("IF", &hz.to_string()))
+    }
+    /// Read the IF shift in signed Hz, through the RAW reader ([`Rig::read_level`] filters to
+    /// 0.0..=1.0 and would refuse every shift but zero). `None` = no answer.
+    pub fn read_if_shift_hz(&mut self) -> Option<i32> {
+        self.read_meter_f32("IF").map(|v| v.round() as i32)
     }
     /// Set the TRANSMIT-MONITOR GAIN (Hamlib `MONITOR_GAIN`) as a 0.0–1.0 fraction — how
     /// loud the rig plays your own audio back while you are talking. Its on/off half is the
@@ -3508,7 +3535,7 @@ impl Drop for Rig {
 mod proptests;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     /// ⛔ WHILE THE CI-V DAEMON'S SELECTION MAY STAND ON SUB, NO KEY-DOWN GOES OUT ON ANY LINE:
     /// not VOX (whose key is the audio that follows), not a serial RTS/DTR line (not even opened),
     /// not CAT. The refusal is a definite one, `keyed` stays down, and a release is never refused.
@@ -6480,7 +6507,7 @@ mod tests {
     /// socket can take the port. A port bound and let go is free for the next `:0` bind on this
     /// computer, and a mock rigctld given it there answers, or resets, the connect a test expected
     /// to be refused.
-    fn refused_addr() -> (socket2::Socket, String) {
+    pub(crate) fn refused_addr() -> (socket2::Socket, String) {
         use socket2::{Domain, Socket, Type};
         let socket = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
         socket

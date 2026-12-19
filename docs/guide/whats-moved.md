@@ -41,7 +41,7 @@ Which section is in which area:
 | **Log** | Logbook, Awards, Stats |
 | **Events** | Contest, POTA/SOTA |
 | **Station** | Memories, Repeaters |
-| **Networks** | Mail, once it is turned on in [Settings ▸ App ▸ Features](settings-reference.md#features) |
+| **Networks** | Mail, hidden for now (see the [Mail guide](mail.md)) |
 | **Settings** | Settings |
 
 Satellites starts under Hunt. Once you have starred a satellite it gets its own area in the top
@@ -159,8 +159,8 @@ Each layout keeps its own boards and UI scale.
 - **Chapters of this guide written before 1.26 still describe the old places** until each is
   revised. Where a chapter and this page disagree about where a control is, this page and the
   app's own welcome table are right.
-- **Mail is the Networks area's only screen so far**, and it ships switched off, so on most
-  installs Networks is greyed in the bar.
+- **Mail is the Networks area's only screen so far**, and it is hidden for now (see the
+  [Mail guide](mail.md)), so Networks is greyed in the bar.
 
 ## Related guides
 

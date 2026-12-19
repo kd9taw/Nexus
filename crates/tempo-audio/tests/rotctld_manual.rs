@@ -15,25 +15,18 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use tempo_app::test_ports::launch_port;
 use tempo_audio::rotator::{self, RotKind};
 
 mod common;
 
 /// One daemon at a time, as in the pass suite: parallel spawn/kill flakes under churn.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-static NEXT_PORT: AtomicU16 = AtomicU16::new(0);
 
-/// Per-process ports, clear of the rigctld suite's and the pass suite's (41 000 up).
-fn unique_port() -> u16 {
-    let base = 45_000 + (std::process::id() % 10_000) as u16;
-    base + NEXT_PORT.fetch_add(1, Ordering::Relaxed)
-}
-
-/// A live `rotctld -m 1` on its own port, killed on drop.
+/// A live `rotctld -m 1` on a [`launch_port`], killed on drop.
 struct Dummy {
     child: Child,
     addr: String,
@@ -42,7 +35,7 @@ struct Dummy {
 impl Dummy {
     fn spawn(bin: &str) -> Dummy {
         for attempt in 0..5 {
-            let port = unique_port();
+            let port = launch_port();
             let mut child = Command::new(bin)
                 .args(["-m", "1", "-T", "127.0.0.1", "-t", &port.to_string()])
                 .stdout(Stdio::null())

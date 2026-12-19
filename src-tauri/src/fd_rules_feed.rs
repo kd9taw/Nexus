@@ -298,7 +298,7 @@ impl Outcome {
 
 /// Write `bytes` to `path` through a per-process temp file and a rename, so a reader (another
 /// instance sharing the folder) never sees half of it.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -1207,10 +1207,8 @@ mod tests {
     /// An address nothing listens on: a connection to it is refused at once, as an offline
     /// station's is (DNS, no route and TLS failures end in the same `Err` from the fetch).
     fn unreachable_url() -> String {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
-        format!("http://127.0.0.1:{port}/fd-rules.json")
+        let at = crate::lan_client::tests::where_nothing_listens(std::net::Ipv4Addr::LOCALHOST);
+        format!("http://{at}/fd-rules.json")
     }
 
     fn checked_before() -> Meta {

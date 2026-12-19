@@ -19,6 +19,8 @@ import { useEntityCentroids } from '../features/entityCentroids'
 import { alertsByCall, alertsForSurface, isActivityTag } from '../features/needs'
 import { CONTINENT_CODES } from '../features/dxccGeo'
 import { bandOk, presentStates, privilegeOk, searchMatcher, stateOk } from '../spotFilters'
+import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
+import { scoreFor, useOsnScores } from '../features/osnScores'
 import { FilterSearch, PrivilegesChip, StateChips } from './SharedFilterChips'
 import { HideCallsPicker } from './HideCallsPicker'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
@@ -120,9 +122,11 @@ export interface SpotsPanelProps {
  * The board as a PANE of another screen (#345: the Phone cockpit's Spots pane). A second host of
  * the same component, and everything it needs to be a board of its own:
  *
- *  - `scope` names this host's copy of every filter: `nexus.spots.bands` becomes the session key
- *    `nexus.spots.bands.<scope>`, so neither host's chips can move the other's. A pane's copy goes
- *    at exit, modes and bands too: only the view remembers those (`REMEMBERED_FILTERS`).
+ *  - `scope` names this host's copy of every filter: `nexus.spots.bands` becomes the key
+ *    `nexus.spots.bands.<scope>`, so neither host's chips can move the other's. A pane that names its
+ *    modes (a cockpit's) remembers its bands and allowed modes across a restart, each pane its own copy,
+ *    as the view remembers its own (operator, 2026-12-17: #686); the rest of its copy goes at exit, and
+ *    so does all of Connect's box's, which names no modes.
  *  - `modes` are the modes it opens on, and they are an ALLOW-list: a mode that first appears
  *    later stays hidden until its chip is ticked. The view's HIDDEN set does the opposite (a new
  *    mode shows) — right for a firehose, wrong for Phone's "SSB/AM/FM spots on the band you're
@@ -255,6 +259,9 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   const marker = useContestSpotMarker(fieldDay)
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
+  // The Open Spotting Network's scores, beside FT8 and FT4 spots (features/osnScores.ts): the ones the
+  // station already holds for stations its radio decoded; the board asks the network for nothing.
+  const osn = useOsnScores()
   // What that menu's Hide puts away (#599): the FT lists' hide lists, read the same way — the call, and the
   // row's band where a hide names one. Display only; the Hide calls chip in the head is the way back.
   const hides = useHideCalls()
@@ -288,9 +295,14 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   // modes stores the SHOWN set instead — it opens on them, and a new one must not widen it by
   // arriving. One key per semantic, each kept by the host it belongs to; a chip toggles membership
   // in whichever this host keeps, which flips that chip either way.
+  // A cockpit's pane (one that names its modes) remembers its allowed modes and bands across a restart; the band
+  // the rig is on is followed afresh each run, as `followBand` below starts on.
   const [hiddenModes, setHiddenModes] = useRememberedList('nexus.spots.hiddenModes', allowModes ? null : host, isModeName)
-  const [shownModes, setShownModes] = useSessionState<string[]>('nexus.spots.shownModes', [...(pane?.modes ?? [])], allowModes ? host : null)
-  const [bands, setBands] = useRememberedList('nexus.spots.bands', host, isBandName) // empty = all
+  const [shownModes, setShownModes] = useRememberedList('nexus.spots.shownModes', allowModes ? host : null, isModeName, {
+    remember: true,
+    init: pane?.modes,
+  })
+  const [bands, setBands] = useRememberedList('nexus.spots.bands', host, isBandName, { remember: allowModes }) // empty = all
   // My bands: a hidden band's rows leave the board (features/myBands `hiddenBandRows`) until its note is pressed.
   const my = useMyBands()
   const [showHiddenBands, setShowHiddenBands] = useSessionState('nexus.spots.hiddenBandRows', false, host)
@@ -367,13 +379,16 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
     for (const s of spots) set.add(s.submode ?? s.mode)
     // So does a hidden mode, for the same reason, whether or not the feed holds it right now.
     for (const m of hiddenModes) set.add(m)
+    // And an allowed mode on a pane that names its modes: its lit chip is what explains a board
+    // with none of it yet (#686: the Phone pane lost its Phone chip after a restart).
+    if (allowModes) for (const m of shownModes) set.add(m)
     const order = ['CW', 'Phone', 'FT8', 'FT4', 'RTTY', 'PSK', 'Digital']
     const rank = (m: string) => {
       const i = order.indexOf(m)
       return i < 0 ? order.length : i
     }
     return [...set].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-  }, [spots, hiddenModes])
+  }, [spots, hiddenModes, allowModes, shownModes])
   // US states present (resolved for stations heard before with a grid).
   const availableStates = useMemo(() => presentStates(spots), [spots])
 
@@ -609,7 +624,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
     </div>
   )
   return (
-    <Root data-form={compact ? 'compact' : undefined} className={pane ? 'np-board' : section ? 'panel needed-panel spots-panel section-lead np-section' : 'layout single needed-panel spots-panel'}>
+    <Root data-form={compact ? 'compact' : undefined} className={pane ? 'np-board sp-board' : section ? 'panel needed-panel spots-panel section-lead np-section sp-board' : 'layout single needed-panel spots-panel sp-board'}>
       {pane?.compact && pane.headHost ? createPortal(headEl, pane.headHost) : headEl}
 
       {/* `barOpen`: the funnel's choice, else (on the view) open for an active filter. */}
@@ -838,6 +853,10 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
                   >
                     {s.call}
                   </button>
+                  {/* Last in the cell, so a long call clips the chip, never the call. Scores are for FT8
+                      and FT4 stations: a spot whose skimmer named one of those modes, on its own band (a
+                      human spot names no exact mode, so it has none). */}
+                  {(s.submode === 'FT8' || s.submode === 'FT4') && <OsnScoreChip p={scoreFor(osn, s.call, s.band, s.submode)} />}
                 </span>
                 {/* Entity then heading, same cell shape as the Needed board — the two
                     boards sit one click apart and have to read as one thing. */}
@@ -937,6 +956,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
         )}
         {capped && <div ref={moreRef} className="sp-more" aria-hidden="true" />}
       </div>
+      <OsnCredit book={osn} />
       {/* The row Spot popup — one instance for the board, seeded from whichever row's
           button was pressed (SpotDialog re-seeds each time `open` goes true). Portals out, so it
           is fine in the view, in a cockpit pane and in a box alike. */}

@@ -3,8 +3,8 @@
 // The choice's pure half: what a renderer string and the probe's times decide, and the hidden
 // setting. The probe itself draws, so it is proved in a real browser (ui/spectrum-harness,
 // `capability`); how the renderer acts on all of this is in index.test.ts.
-import { afterEach, describe, expect, it } from 'vitest'
-import { askedFor, byName, byTimes, decisive, rendererName } from './choose'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { askedFor, byName, byTimes, choiceLine, decisive, rendererName } from './choose'
 
 describe('byName', () => {
   it.each([
@@ -51,6 +51,29 @@ describe('rendererName', () => {
     expect(rendererName(context(null, 'llvmpipe'))).toBeNull()
     expect(rendererName(context(ext, ''))).toBeNull()
     expect(rendererName(context(ext, null))).toBeNull()
+  })
+
+  // WebKit answers a placeholder rather than nothing. On Linux it is a mask: WebKitGTK 2.52.6 answers it on a machine
+  // whose WebGL2 is software-rendered, where the probe picks canvas-2D by twenty times (#670). Read as a GPU's name it
+  // put every Linux operator on WebGL2 and the probe never ran. On a Mac every GPU answers it and is a real GPU, so it
+  // keeps WebGL2 by name there, as it always did.
+  const as = (ua: string) => vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua)
+  afterEach(() => vi.restoreAllMocks())
+
+  it("is null for WebKitGTK's placeholder on Linux, so the probe decides", () => {
+    as('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15')
+    expect(rendererName(context(ext, 'Apple GPU'))).toBeNull()
+    expect(byName(rendererName(context(ext, 'Apple GPU')))).toBeNull()
+    expect(rendererName(context(ext, 'Apple M1'))).toBe('Apple M1')
+  })
+
+  it.each([
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+  ])("keeps WebGL2 for 'Apple GPU' on a Mac, with no probe: %s", (ua) => {
+    as(ua)
+    expect(rendererName(context(ext, 'Apple GPU'))).toBe('Apple GPU')
+    expect(byName(rendererName(context(ext, 'Apple GPU')))).toEqual({ pick: 'webgl2', why: '' })
   })
 })
 
@@ -113,5 +136,39 @@ describe('askedFor (the hidden setting)', () => {
     expect(askedFor()).toBe('canvas2d')
     localStorage.setItem('nexus.spectrum.backend', 'WebGL2')
     expect(askedFor()).toBeNull()
+  })
+})
+
+// The diagnostic log's line: which backend, why, the renderer string as reported, and the probe's times.
+describe('choiceLine', () => {
+  it('says a choice by the renderer string, with the string', () => {
+    expect(choiceLine('canvas2d', 'name', '', 'llvmpipe (LLVM 15.0.7, 256 bits)')).toBe(
+      'the waterfall draws with canvas-2D, by the renderer string; renderer string "llvmpipe (LLVM 15.0.7, 256 bits)"',
+    )
+  })
+
+  it("says the probe's times when the probe decided, and the placeholder the browser reported", () => {
+    const probe = { glMs: 2.064, cpuMs: 0.031, tookMs: 9.4, glFrames: 2 }
+    expect(choiceLine('canvas2d', 'probe', '', 'Apple GPU', probe)).toBe(
+      'the waterfall draws with canvas-2D, by the probe; renderer string "Apple GPU"; ' +
+        'probe: WebGL2 2.06 ms a frame, canvas-2D 0.03 ms, 9 ms over 2 WebGL2 frames',
+    )
+    expect(choiceLine('webgl2', 'probe', '', null, { glMs: 0.1, cpuMs: 0.3, tookMs: 21, glFrames: 14 })).toBe(
+      'the waterfall draws with WebGL2, by the probe; renderer string none reported; ' +
+        'probe: WebGL2 0.10 ms a frame, canvas-2D 0.30 ms, 21 ms over 14 WebGL2 frames',
+    )
+  })
+
+  it('says why WebGL2 failed, a choice asked for, and a probe that never drew', () => {
+    expect(choiceLine('canvas2d', 'failed', 'the self-test failed', 'Mesa Intel(R) UHD Graphics 620')).toBe(
+      'the waterfall draws with canvas-2D, WebGL2 could not be used (the self-test failed); ' +
+        'renderer string "Mesa Intel(R) UHD Graphics 620"',
+    )
+    expect(choiceLine('canvas2d', 'asked', '', undefined)).toBe(
+      'the waterfall draws with canvas-2D, it was asked for; renderer string not read',
+    )
+    expect(choiceLine('webgl2', 'untimed', '', null)).toBe(
+      'the waterfall draws with WebGL2, the probe had nothing to draw on, so WebGL2 stays untimed; renderer string none reported',
+    )
   })
 })

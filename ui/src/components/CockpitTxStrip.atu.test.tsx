@@ -168,6 +168,16 @@ describe("the rig's own ATU control", () => {
     expect([out.mock.calls.length, tune.mock.calls.length]).toEqual([1, 0])
   })
 
+  it('the menu is named by the anchor it opens from, inside ATU (the stop-clearance fit finds its button that way)', async () => {
+    mount(snapWith({ atu: true, atuSwitchOut: true }), () => {}, () => {})
+    const btn = screen.getByRole('button', { name: 'ATU ON' })
+    fireEvent.contextMenu(btn)
+    const menu = await screen.findByRole('menu', { name: 'ATU options' })
+    const id = menu.getAttribute('aria-labelledby')
+    expect(id && document.getElementById(id), 'the menu points at its button').toBeTruthy()
+    expect(btn.contains(document.getElementById(id!)), 'the button is inside ATU').toBe(true)
+  })
+
   // Focus goes back to the ATU button when the menu closes, without scrolling the shell to it beyond what keeps it in
   // sight (CLAUDE.md's focus rule: preventScroll, then scrollIntoView({ block: 'nearest' })).
   it('Esc closes the menu and gives the keyboard back to ATU with preventScroll and a nearest scroll', async () => {

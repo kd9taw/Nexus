@@ -3,11 +3,13 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ClientInput } from './components/ClientBanner'
+import { TextMenu } from './components/TextMenu'
 import { DetachedPanel } from './DetachedPanel'
 import { redockAllStalePopouts } from './features/panelState'
 import { followContestTableChanges, reloadContestTable } from './features/contestTable'
 import { migrateKeyerFold } from './features/keyerFold'
 import { loadDurable, setRemoteStation } from './features/durableStore'
+import { loadMailDev } from './features/mailDev'
 import { installStreamInput } from './remote-native/stream-input'
 import { initLocale, installCatalog } from './i18n'
 import { DE } from './i18n/de'
@@ -19,8 +21,10 @@ import { RU } from './i18n/ru'
 import { ZH } from './i18n/zh'
 import { ZH_HANT } from './i18n/zh-hant'
 import { installExternalLinkInterceptor } from './externalLinks'
-import { clientStatus, isTauri, openExternalUrl } from './api'
+import { clientStatus, isTauri, mailDev, openExternalUrl } from './api'
 import { pushToast } from './toast'
+import { setOsnFiguresSource } from './features/osnFigures'
+import { OSN_STATION } from './features/osnStation'
 import { t } from './i18n'
 import './styles.css'
 // AFTER styles.css, deliberately: the cockpit pane grid's structural rules are all flat
@@ -67,6 +71,9 @@ if (!panel) {
   }
 }
 
+// The band figures' boxes read this computer's station (features/osnStation), in every window that draws them.
+setOsnFiguresSource(OSN_STATION)
+
 // Every `<a target="_blank">` needs routing through Rust (externalLinks.ts has the whole
 // story: the opener plugin's injected handler swallows the click and its invoke is
 // ACL-denied). Main window AND pop-outs — panels render external anchors too (APRS cards).
@@ -100,10 +107,13 @@ const tree = (
         {/* Driving a station over the internet, input here answers "Still there?" too. */}
         <ClientInput />
         <DetachedPanel panel={panel} />
+        {/* Right-click: Copy on highlighted text, Cut/Copy/Paste/Select all in a text box; never the webview's menu. */}
+        <TextMenu />
       </ErrorBoundary>
     ) : (
       <ErrorBoundary label={APP_NAME} action={reload} report>
         <App />
+        <TextMenu />
       </ErrorBoundary>
     )}
   </StrictMode>
@@ -128,6 +138,9 @@ void (async () => {
   if (isTauri()) driving = (await clientStatus().catch(() => null)) !== null
   setRemoteStation(driving)
   await loadDurable()
+  // Whether this launch shows the hidden Mail screen (NEXUS_MAIL_DEV=1), before the first render
+  // resolves the view a deep link or the last session asks for. Never rejects.
+  await loadMailDev(mailDev)
 })().finally(() => {
   // A streamed Remote operator's input, as DOM events in this window and nowhere else. The main
   // window only: the station sends it nowhere else. Inert until a stream is admitted at the shack.

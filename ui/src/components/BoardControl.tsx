@@ -62,6 +62,9 @@ export interface FactoryChoice {
    *  the list only, never a segment, and a switch to or from it is never the live one (`factorySwitchLive`), because
    *  its head need not be the head the other factory boards are drawn with in this window. */
   fixed?: boolean
+  /** A fixed board that is still a segment (FT's Guided): drawn as it is, and never the live switch, but picked from
+   *  the row like the factory boards beside it. */
+  segment?: boolean
 }
 
 /** How long a deleted board can be put back from its line. */
@@ -359,7 +362,7 @@ export function BoardControl({
     <>
       {(factorySegments || lastOwn) && (
       <div className={`cockpit-layout-toggle${factorySegments ? '' : ' board-own-only'}`} role="group" aria-label={t('boards.control.aria')}>
-        {(factorySegments ? factory.filter((f) => !f.fixed) : []).map((f) => (
+        {(factorySegments ? factory.filter((f) => !f.fixed || f.segment) : []).map((f) => (
           <button
             key={f.id}
             type="button"

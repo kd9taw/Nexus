@@ -42,6 +42,7 @@ pub mod logwrite;
 pub mod mic;
 pub mod needed_alert;
 pub mod osn;
+pub mod osn_figures;
 pub mod osn_outbox;
 pub mod osn_outcome;
 pub mod pota_exports;
@@ -59,6 +60,8 @@ pub mod sstv_gallery;
 #[cfg(test)]
 mod stage1_tests;
 pub mod station;
+#[cfg(any(test, feature = "test-util"))]
+pub mod test_ports;
 #[cfg(any(test, feature = "test-util"))]
 pub mod test_util;
 pub mod update;
@@ -367,6 +370,8 @@ impl AppState {
                 atu_start_tune_unsupported: false, // …and with it, whether it can be STARTED
                 atu_switch_out: false, // …and whether it can be switched out
                 filter_width_hz: None, // engine fills from the CAT `m` passband read-back
+                if_shift_hz: None, // engine fills from the CAT `l IF` read
+                if_shift_range: None, // and the radio's own capability list
                 rit_hz: 0,
                 xit_hz: 0,
                 xit_unsupported: false, // engine fills from the active radio's model
@@ -402,6 +407,7 @@ impl AppState {
                 cw_keyer: "cat".to_string(),
                 cw_wpm: 25,
                 split_tx_mhz: None,
+                split_waiting: None,
                 vfo_b: None,
                 audio_error: None,
                 audio_error_kind: None,
@@ -1022,6 +1028,7 @@ impl AppState {
             freq_hz: h.freq_hz,
             calling: h.calling.clone(),
             cq_dir: h.cq_dir.clone(),
+            last_kind: h.last_kind,
             // Stamped by the engine from the subdivision resolver; None at this layer.
             state: None,
         }

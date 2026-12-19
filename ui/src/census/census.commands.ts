@@ -114,6 +114,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setFlexPanRef: 'hardware',
   setFlexPanSpan: 'hardware',
   setFrequency: 'hardware',
+  setIfShift: 'hardware',
   setMicGain: 'hardware',
   setMode: 'hardware',
   setMonitorGain: 'hardware',
@@ -313,7 +314,6 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   openPanelWindow: 'outward',
   openQrzPage: 'outward',
   openQslLabels: 'outward',
-  osnBandClick: 'outward', // tells the trial's client of a band change; tunes and keys nothing
   osNotify: 'outward',
   pickDataFolder: 'outward',
   pickJs8SoundFile: 'outward',
@@ -410,6 +410,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setIcomLanPassword: 'outward',
   setIotaListEnabled: 'outward',
   setLaunchAtLogin: 'outward',
+  setUseGraphicsCard: 'outward',
   setLicenseClass: 'outward',
   setLogFormGrid: 'outward',
   setLogbookColumns: 'outward',
@@ -447,6 +448,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setWinlinkPassword: 'outward', // stores the Winlink password in the keychain
   setWrlKey: 'outward',
   shackFileSave: 'outward',
+  spectrumBackendNote: 'outward', // which backend draws the window's waterfall, and why, to the diagnostic log
   sstvArm: 'outward',
   sstvAutoArm: 'outward',
   sstvAutoDisarm: 'outward',
@@ -474,11 +476,23 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   uploadLotwReportByIds: 'outward',
   useSingleRadio: 'outward',
   webviewProbe: 'outward', // the window's own timings around a decode pass, to the diagnostic log
+  winlinkAttachmentReplace: 'outward', // replaces files in the folder a mail attachment save picked, after the operator said yes
+  winlinkAttachmentSave: 'outward', // saves mail attachments into a folder the operator picks; opens nothing
   winlinkCancel: 'outward', // takes a message back out of the Winlink outbox
   winlinkCompose: 'outward', // queues a message in the Winlink outbox
   winlinkConnect: 'outward', // opens a mail session to the Winlink server over the internet; keys nothing
+  winlinkDelete: 'outward', // moves mail to the Winlink Trash
   winlinkDisconnect: 'outward', // ends the Winlink mail session
+  winlinkFolderCreate: 'outward', // makes a mail folder of the operator's own
+  winlinkFolderRemove: 'outward', // removes one of the operator's mail folders; its mail goes to Trash
+  winlinkFolderRename: 'outward', // renames one of the operator's mail folders
+  winlinkFolders: 'outward', // lists the mail folders, first finishing any folder action a crash cut short
+  winlinkMark: 'outward', // marks mail read or unread
   winlinkMarkRead: 'outward', // records a received message as read
+  winlinkMove: 'outward', // moves mail between folders
+  winlinkSearch: 'outward', // searches the mail, first finishing any folder action a crash cut short
+  winlinkTrashEmpty: 'outward', // empties the Winlink Trash for good
+  winlinkTrashPurge: 'outward', // deletes mail from the Winlink Trash for good
   wrlPushQso: 'outward',
 
   // ── read ────────────────────────────────────────────────────────────────────────────────────────────
@@ -497,6 +511,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   checkForUpdate: 'read',
   checkLogbook: 'read',
   civDiagnosticStatus: 'read',
+  clipboardReadText: 'read', // this computer's clipboard text, for Paste; changes nothing
   clientAudio: 'read',
   clientStatus: 'read',
   clubFirewallStatus: 'read',
@@ -555,14 +570,21 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getClusterNodes: 'read',
   getConfirmationDiagnostics: 'read',
   getConnectionLog: 'read',
+  getOsnBands: 'read',
+  getOsnDxcc: 'read',
+  getOsnFiguresState: 'read',
+  getOsnNotices: 'read',
+  getOsnReach: 'read',
   getOsnScores: 'read',
   getOsnStationPreview: 'read',
   getOsnView: 'read',
   getContests: 'read',
   getCredentialsStatus: 'read',
+  getCallbookLogins: 'read',
   getCtyStatus: 'read',
   getCustomAwards: 'read',
   getDataFolder: 'read',
+  getUseGraphicsCard: 'read',
   sharedLogNotTaken: 'read',
   sharedLogOverview: 'read',
   getDeclination: 'read',
@@ -664,6 +686,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   lookupParkLive: 'read',
   lotwSatBandFixes: 'read',
   lotwSatNames: 'read',
+  mailDev: 'read', // whether this launch was started with Mail's development switch
   osnAntennaKind: 'read', // names the antenna type a description reads as; stores and sends nothing
   parkStateReview: 'read',
   parksCount: 'read',
@@ -707,6 +730,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   undoableHistoryRuns: 'read',
   updateInstallBlock: 'read',
   uploadBacklog: 'read',
+  winlinkAttachments: 'read', // a mail message's attachments, for Forward
   winlinkFolder: 'read',
   winlinkFolderMessage: 'read',
   winlinkInbox: 'read',

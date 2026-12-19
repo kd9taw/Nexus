@@ -204,6 +204,20 @@ pub fn unpack77(bits77: &[i8]) -> Option<String> {
     }
 }
 
+/// Run [`unpack77`] on `bits77` once the modem is free, for what it writes into the callsign tables
+/// the decoder reads (its recent calls, the hashed sender, this station's own call); its text is
+/// not wanted. For a caller that read the text without the modem (`modes::wsjt77::read_back`).
+/// Never waits: it runs now if the modem is free, otherwise at the start of the next modem call,
+/// before that call can read a table (`tempo_fast_sys::defer_encode`).
+///
+/// # Panics
+/// Panics if `bits77.len() < 77`.
+pub fn unpack77_later(bits77: &[i8]) {
+    assert!(bits77.len() >= 77, "need 77 bits, got {}", bits77.len());
+    let bits: Vec<u8> = bits77[..77].iter().map(|&b| b as u8).collect();
+    tempo_fast_sys::defer_encode(tempo_fast_sys::DeferredEncoder::Unpack77, &bits);
+}
+
 /// Place a generated waveform at the start of a fresh [`NMAX`]-sample buffer
 /// (zero-padded), as required by [`decode_rt`] (`dt0 = 0`).
 pub fn frame_align(wave: &[f32]) -> Vec<f32> {

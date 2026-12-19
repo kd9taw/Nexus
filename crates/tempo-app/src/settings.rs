@@ -3600,6 +3600,13 @@ pub struct Settings {
     /// Consumed by the UI's DX-target fields.
     #[serde(default)]
     pub clear_dx_after_log: bool,
+    /// WSJT-X: "Erase decodes after band change" (stock default off). Off = Band Activity and
+    /// Rx Frequency keep what they showed across a band change, each such row marked with the band
+    /// it was heard on and never worked from; on = both wipe, as they always did here. A mode change
+    /// never wipes either. Consumed by the UI's decode panes only: the engine forgets what it
+    /// answers from on every band change (`clear_decode_context`) whatever this says.
+    #[serde(default)]
+    pub erase_decodes_after_band_change: bool,
     /// WSJT-X: "Double-click on call sets Tx enable" (stock default ON). Off =
     /// a double-click sets everything up but the operator arms TX themselves.
     #[serde(default = "default_on")]
@@ -4872,7 +4879,10 @@ pub enum JtdxPreset {
 /// default**, and a file that names neither reads as both off: the trial is opt-in, and nothing
 /// is asked, stored or sent until the operator turns one on. Never read these directly to decide
 /// whether to act; [`Settings::osn_switches`] folds in the cases that force both off.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// The band figures ([`crate::osn_figures`]) come with either switch, once accepted: the three
+/// fields after `consented`, decided by [`Settings::osn_figures`] alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct OsnSettings {
     /// "Take part in the trial": ask the server for scores with `keep` on, and write and send a
@@ -4889,6 +4899,32 @@ pub struct OsnSettings {
     /// an import or a profile that carries them on sends nothing before the operator has seen
     /// what is sent.
     pub consented: bool,
+    /// ⛔ The operator accepted the text that says what the band figures in Conditions send. False
+    /// in a file without the key, whatever it says of the network: an earlier yes was to another
+    /// text, and is never taken for this one. Until it is true no band-figure request is made
+    /// ([`Settings::osn_figures`]).
+    pub figures: bool,
+    /// "Opening and closing notices", on as shipped: while the band figures are in use, Nexus
+    /// keeps asking for them and notes a band likely to open or close within the hour.
+    pub notices: bool,
+    /// The areas (two-letter locator fields) the notices watch, once the operator changed them.
+    /// `None` is the default list ([`crate::osn_figures::DEFAULT_WATCH`]). Read leniently
+    /// ([`lenient_watch_fields`]): a wrong entry costs that entry, never the file.
+    #[serde(deserialize_with = "lenient_watch_fields")]
+    pub watch_fields: Option<Vec<String>>,
+}
+
+impl Default for OsnSettings {
+    fn default() -> Self {
+        OsnSettings {
+            take_part: false,
+            show_scores: false,
+            consented: false,
+            figures: false,
+            notices: true,
+            watch_fields: None,
+        }
+    }
 }
 
 /// The JTDX-style decoder's knobs, as Custom keeps them ([`modes::JtdxKnobs`], with serde).
@@ -5161,6 +5197,26 @@ fn lenient_hidden_bands<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<S
         .filter(|name| stored.iter().any(|s| s.trim() == **name))
         .map(|name| (*name).to_string())
         .collect())
+}
+
+/// The watched areas read LENIENTLY ([`lenient_list`]'s WHY): the entries that are a two-letter
+/// locator field (A to R), in capitals, once each and in the order stored. A value that is not a
+/// list is the default list; an empty list is the operator's own.
+fn lenient_watch_fields<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    let serde_json::Value::Array(stored) = serde_json::Value::deserialize(de)? else {
+        return Ok(None);
+    };
+    let mut fields: Vec<String> = Vec::new();
+    for field in stored.iter().filter_map(serde_json::Value::as_str) {
+        let field = field.trim().to_ascii_uppercase();
+        let valid = field.len() == 2 && field.bytes().all(|b| (b'A'..=b'R').contains(&b));
+        if valid && !fields.contains(&field) {
+            fields.push(field);
+        }
+    }
+    Ok(Some(fields))
 }
 
 /// The scale digits' size read LENIENTLY ([`lenient_list`]'s WHY): any JSON number is rounded
@@ -7887,8 +7943,11 @@ impl Default for Settings {
             companion_addr: "127.0.0.1:2237".to_string(),
             source: SourceKind::Native,
             // Live by default (once a real call is set) — a ham dashboard should
-            // arrive connected, like other ham dashboards. PSK Reporter and the cluster are public
-            // read feeds; cluster_host is the RBN endpoint, so this gives RBN spots free.
+            // arrive connected, like other ham dashboards. PSK Reporter is ON by default and
+            // it SENDS: the operator's callsign and grid, with the stations they decode, go to
+            // PSK Reporter's public map, where anyone can see them (the first-run wizard and the
+            // switch's hint both say so). The cluster is a read feed; cluster_host is the RBN
+            // endpoint, so this gives RBN spots free.
             pskreporter: true,
             cluster_enabled: true,
             // A public human DX-cluster node for SSB/phone + human spots (the RBN CW +
@@ -7976,6 +8035,7 @@ impl Default for Settings {
             band_edge_tones: true,
             cw_id_after_73: false,
             clear_dx_after_log: false,
+            erase_decodes_after_band_change: false,
             double_click_sets_tx: true,
             tune_timeout_secs: 12,
             tune_power_pct: None, // None = never touch the operator's power
@@ -8180,9 +8240,11 @@ impl Settings {
     /// screens that show what is sent ([`OsnSettings::consented`]). Called by `load` for such a file
     /// alone, and by the backup restore for such a backup (it counts there too, by the same ruling),
     /// so it runs once: the next save writes the key, and a key that is there, true or false,
-    /// is never overruled. A file whose switches are both off gains no consent.
+    /// is never overruled. A file whose switches are both off gains no consent. ⛔ It was never a
+    /// yes to the band figures ([`OsnSettings::figures`]), whose text came later.
     pub fn count_an_earlier_osn_yes(&mut self) {
         self.osn.consented = self.osn.take_part || self.osn.show_scores;
+        self.osn.figures = false;
     }
 
     /// The one-time move to P.533, in memory: every "heuristic" moves and is due the note; "p533"
@@ -8253,6 +8315,28 @@ impl Settings {
         crate::osn::Switches {
             take_part: allowed && self.osn.take_part,
             show_scores: allowed && self.osn.show_scores,
+        }
+    }
+
+    /// ⛔ Whether the Open Spotting Network's band figures may be asked for: the ONE function that
+    /// decides it, and only [`Gate::On`](crate::osn_figures::Gate::On) is a yes. That takes
+    /// everything [`Self::osn_switches`] takes (a switch on, the network's consent, a callsign and
+    /// locator, and no contest, Field Day or Unassisted entry) and the operator's yes to the band
+    /// figures' own text ([`OsnSettings::figures`]). The other answers only say why not.
+    pub fn osn_figures(&self, contest_session: bool) -> crate::osn_figures::Gate {
+        use crate::osn_figures::Gate;
+        let osn = &self.osn;
+        let taking_part = osn.consented
+            && (osn.take_part || osn.show_scores)
+            && crate::osn::my_identity(&self.mycall, &self.mygrid).is_some();
+        if !taking_part {
+            Gate::Off
+        } else if !osn.figures {
+            Gate::NotInUse
+        } else if !self.osn_switches(contest_session).any() {
+            Gate::Paused
+        } else {
+            Gate::On
         }
     }
 
@@ -10699,6 +10783,41 @@ mod tests {
         assert!(
             !Settings::load_at(&path, KEPT_AT).log_space_weather,
             "a file that does not read is not a new install"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **"Erase decodes after band change" is off unless the operator turns it on, and stays as
+    /// set.** WSJT-X's default is off (the decode panes keep their rows across a band change), so a
+    /// new install, and a file from before the key, read off. CONTROL: turned on, it saves and
+    /// reads back on.
+    #[test]
+    fn erase_decodes_after_band_change_is_off_by_default_and_persists() {
+        let dir = scratch_dir("erase_decodes_after_band_change");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let fresh = Settings::load_at(&path, KEPT_AT);
+        assert!(!fresh.erase_decodes_after_band_change, "a new install: off");
+        let mut on = fresh;
+        on.erase_decodes_after_band_change = true;
+        on.save(&path).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            saved.contains("\"eraseDecodesAfterBandChange\": true"),
+            "saved under the key the UI reads"
+        );
+        assert!(Settings::load_at(&path, KEPT_AT).erase_decodes_after_band_change);
+
+        let full = include_str!("../../../ui/src/components/__fixtures__/defaultSettings.json");
+        assert!(
+            !full.contains("eraseDecodesAfterBandChange"),
+            "fixture predates the key"
+        );
+        std::fs::write(&path, full).unwrap();
+        assert!(
+            !Settings::load_at(&path, KEPT_AT).erase_decodes_after_band_change,
+            "a file from before the key: off"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -16396,6 +16515,7 @@ mod tests {
                     take_part,
                     show_scores,
                     consented: false,
+                    ..Default::default()
                 },
                 ..Settings::default()
             };
@@ -21967,6 +22087,13 @@ mod tests {
             "refuses the last radio"
         );
         assert_eq!(s.radios.len(), 1);
+    }
+
+    /// PSK Reporter spotting stays ON by default (operator decision 2026-12-16): the app says
+    /// plainly that it shares the callsign and grid, and does not turn the upload off.
+    #[test]
+    fn pskreporter_upload_defaults_on() {
+        assert!(Settings::default().pskreporter);
     }
 
     /// The whole point of Unassisted mode: ONE action must turn off EVERY assistance

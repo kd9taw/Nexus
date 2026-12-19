@@ -94,7 +94,7 @@ async fn tight_pair() -> (tokio::net::TcpStream, tokio::net::TcpStream) {
     let cs = tokio::net::TcpSocket::new_v4().unwrap();
     cs.set_recv_buffer_size(4096).unwrap();
     let computer = cs.connect(listener.local_addr().unwrap()).await.unwrap();
-    let (station, _) = listener.accept().await.unwrap();
+    let station = accept_ours(&listener, &computer).await;
     (station, computer)
 }
 
@@ -212,11 +212,7 @@ async fn an_engine_hold_never_stalls_remotes_lan_handshake() {
     let scratch = Scratch::new();
     let book = s.shared.desk.as_ref().unwrap().book.clone();
     let lan = switch_for(&s, &scratch, Arc::new(move |_| only(Ok(network))), book);
-    let port = std::net::TcpListener::bind((address, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port(address);
     let at = SocketAddr::new(address.into(), port);
     lan.turn_on(None, Some(port)).unwrap();
     eventually(&lan, "on", |st| {

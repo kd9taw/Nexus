@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -263,7 +263,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         digital screens at those windows (FT at 1366×768 too), no item of an open
                         menu or popover stands under a stop control's box, with the planted menu as
                         the control that must be caught, and no menu's pointer stands within the gap
-                        of one, with a pointer planted over Stop TX as the control
+                        of one, with a pointer planted over Stop TX as the control; and with text
+                        highlighted, the right-click menu opened on each stop control keeps clear of
+                        every stop control, with that menu planted over Stop TX as the control
                         (ui/probe/menustop-probe.mjs; it builds nothing)
   --desktop topbar      the shell's bars on the FT screen and on CW at the common full-screen sizes
                         and 125/150 % on a 1080p screen, without and with a status-lane message,
@@ -329,7 +331,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         roster's own width and held at every width 240-900 px; and a real double-click
                         whose second click lands a row lower (the grid moved between them) works the row
                         the first click landed on. Spot let back to its label's width must be caught
-                        (control) (ui/probe/rosterdbl-probe.mjs; it builds nothing)
+                        (control). Also the Open Spotting Network's credit at its real length: one
+                        copy on FT's screen in both layouts, whole, under nothing, and no control or
+                        other list moved by it (ui/probe/rosterdbl-probe.mjs; it builds nothing)
   --desktop tempotall   Tempo's waterfall made tall in the real app, at 1366×768, 1920×1080, 2560×1440 and 4K: a drag of
                         the divider under the head to the window's foot leaves the waterfall at 65 % of the
                         window or stopped by the canvas's floor, the canvas at or above its floor, the frame
@@ -419,8 +423,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         a new blank board is shown in a bare free frame (no transmit strip, no dock, no head, no
                         transmit control); it is edited in Conditions' own bar; its palette offers no sender and
                         no cockpit's own panel (read against the registry); a panel added stays after Done; Esc
-                        in the palette halts once; the screen's stock board is one click away again. A sender
-                        planted in the palette must be caught (control)
+                        in the palette halts once; the screen's stock board is one click away again. The band
+                        figures' matrix on it keeps its figures clear of each other. A sender planted in
+                        the palette, and figures set too large, must be caught (controls)
                         (ui/probe/freeboard-probe.mjs; it builds nothing)
   --desktop freestage   the side stage's free board beside FT and RTTY at 3440×1440, and Conditions at 780×438
                         and 1366×768: on the air the stage's Boards menu and its editor change nothing and cover
@@ -442,6 +447,16 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         point of the strip or the dock under a sheet, the promised controls drawn, and FT, CW
                         and Phone not scrolling; three planted controls it must catch
                         (ui/probe/simplestop-probe.mjs; it builds nothing)
+  --desktop guided      FT's Guided board (ui/probe/guided.html: the real frame, board, strip and dock over published
+                        FT slices) at 1366×768, 1920×1080 and a phone-sized 400×860, dark and light, through
+                        seventeen states (no band, idle, CQ, the five steps, answering, watchdog, stall, TX off,
+                        callers, on the air): Calling you holds its height, the contact card is one line out of a
+                        contact and one height within one, the Workable list moves only between the two, Stop TX
+                        is whole and topmost at both ends of the scroll, a real click on a Call button reaches
+                        onCall with its row's call once; the strip draws no RX line, free text, Hold Tx, S&P or
+                        ATU, one band picker, meters only on the air, and Hold Tx, S&P and the free text behind
+                        Tx messages and ATU in ⋯ Radio are whole and take a click; five planted controls it must catch
+                        (ui/probe/guided-probe.mjs; it builds nothing; GUIDED_SHOTS=<dir> keeps screenshots)
   --desktop cardcell    an empty callsign card on a board of the operator's own in the real app, at 1366×768 and
                         1920×1080: on FT, with the card in a column of its own and no station, its column takes no
                         width and the feeds beside it fill the canvas; a station brings it back at its saved share,
@@ -459,6 +474,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         scope and VFO A sends one set_frequency each way by that surface's step; with the snapshot
                         transmitting, rig-keyed, owned by another transmitter or tuning, every surface sends
                         nothing and the flag is named; a planted listener swallowing the wheel must be caught
+                        (control). On Phone and CW at 1366×768 in all nine languages, the filter width and the notch
+                        open a box in their place that moves no other control, send a typed value once on Enter, and
+                        the width takes one step per wheel notch; a box put into the flow must be caught (control).
+                        A number typed and not entered is dropped by a click on the FT tab and by a press on every
+                        control of the cockpit, and sent once by a click on a plain part of it and by Tab
                         (ui/probe/wheeltune-probe.mjs; it builds nothing)
   --desktop scopehead   the scope's title row on Phone and CW in the real app, with a radio's own scope (CI-V) and
                         the audio scope, at 1366×768, 1920×1080, 2560×1440 and 3840×2160 at 100-200 %: no two of
@@ -641,7 +661,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -687,6 +707,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 # The table above is the 2026-12-03 cut, kept as the record of where each probe came from.
 # wfpopout (2026-12-09) joined list 12, then the lightest at 1297 s, at one local run's time (about two minutes).
 # contestpick (2026-12-11) joined list 13, then the lightest at 1316 s, at one local run's time (about a minute).
+# guided (2026-12-16) joined list 8, then the lightest at 1323 s, at one local run's time.
 DESKTOP_SHARDS=(
   "shell"
   "boardeditwide txmeterspane seamdrag laptopfit callcard spots"
@@ -696,7 +717,7 @@ DESKTOP_SHARDS=(
   "ftline radioframestagecw header contestlog mail"
   "boardsafety alarmcell stopabove"
   "radioframestage journeys radiosetup"
-  "stopvisible1 sstvlayout logwaiting atu cqdxmenu"
+  "stopvisible1 sstvlayout logwaiting atu cqdxmenu guided"
   "overlaystop topbarnow firstrun besttimes journeygrid"
   "digishell satstop logbook freestage perf"
   "menustop txmeters cardcell"
@@ -889,6 +910,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = areamenu ] && exec node "$ROOT/ui/probe/areamenu-probe.mjs"
   [ "$DESKTOP" = settings ] && exec node "$ROOT/ui/probe/settings-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
+  [ "$DESKTOP" = guided ] && exec node "$ROOT/ui/probe/guided-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi
 

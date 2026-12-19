@@ -272,6 +272,12 @@ export async function getCredentialsStatus(): Promise<import('./types').CredStat
   return invoke('get_credentials_status')
 }
 
+/** Whether QRZ and HamQTH would let Nexus sign in: the kind of each one's last failed answer,
+ *  never a credential. Session-only; a cheap read, polled by the corner notice. */
+export async function getCallbookLogins(): Promise<import('./types').CallbookLogins> {
+  return invoke('get_callbook_logins')
+}
+
 export function getRemoteStationStatus(): Promise<RemoteStationStatus> { return invoke('get_remote_station_status') }
 /** Whether a stream watches this station's screen now; `remote-stream-watched` tells each change. */
 export function getStreamWatched(): Promise<boolean> { return invoke('get_stream_watched') }
@@ -2860,13 +2866,21 @@ export async function syncQrz(): Promise<LotwSyncResult> {
   return invoke<LotwSyncResult>('sync_qrz')
 }
 
+/** Whether this launch shows the Mail screen: Nexus was started with `NEXUS_MAIL_DEV=1`. Mail is
+ *  hidden from every station until Winlink's production server accepts this client software; the
+ *  variable keeps the screen reachable on a development build. The backend reads it once; the
+ *  answer is held in memory and never saved. */
+export function mailDev(): Promise<boolean> {
+  return invoke('mail_dev')
+}
+
 /** Winlink mail: the inbox list, newest arrival first. */
 export function winlinkInbox(): Promise<import('./types').WinlinkRow[]> {
   return invoke('winlink_mailbox_list')
 }
 
-/** Winlink mail: the outbox, unconfirmed, sent or declined list. */
-export function winlinkFolder(folder: 'outbox' | 'unconfirmed' | 'sent' | 'declined'): Promise<import('./types').WinlinkRow[]> {
+/** Winlink mail: any folder's list, by its key (a built-in folder's name, or `u-` and an id). */
+export function winlinkFolder(folder: string): Promise<import('./types').WinlinkRow[]> {
   return invoke('winlink_folder_list', { folder })
 }
 
@@ -2875,12 +2889,60 @@ export function winlinkMessage(mid: string): Promise<import('./types').WinlinkMe
   return invoke('winlink_message', { mid })
 }
 
-/** Winlink mail: one message from the outbox, unconfirmed, sent or declined folder. */
-export function winlinkFolderMessage(
-  folder: 'outbox' | 'unconfirmed' | 'sent' | 'declined',
-  mid: string,
-): Promise<import('./types').WinlinkMessage> {
+/** Winlink mail: one message from any folder. */
+export function winlinkFolderMessage(folder: string, mid: string): Promise<import('./types').WinlinkMessage> {
   return invoke('winlink_folder_message', { folder, mid })
+}
+
+/** Winlink mail: every folder with its counts. Also finishes any folder action a crash cut short. */
+export function winlinkFolders(): Promise<import('./types').WinlinkFolder[]> {
+  return invoke('winlink_folders')
+}
+
+/** Moves messages into the inbox or one of the operator's folders. A rejection is a token
+ *  (`folders.rs`' FOLDER_ERROR_TOKENS). */
+export function winlinkMove(from: string, to: string, mids: string[]): Promise<number> {
+  return invoke('winlink_move', { from, to, mids })
+}
+
+/** Deletes messages to Trash. */
+export function winlinkDelete(from: string, mids: string[]): Promise<number> {
+  return invoke('winlink_delete', { from, mids })
+}
+
+/** Deletes messages from Trash for good. Ask first. */
+export function winlinkTrashPurge(mids: string[]): Promise<number> {
+  return invoke('winlink_trash_purge', { mids })
+}
+
+/** Empties Trash for good. Ask first. */
+export function winlinkTrashEmpty(): Promise<number> {
+  return invoke('winlink_trash_empty')
+}
+
+/** Marks messages read or unread. */
+export function winlinkMark(folder: string, mids: string[], read: boolean): Promise<number> {
+  return invoke('winlink_mark', { folder, mids, read })
+}
+
+/** Makes a folder of the operator's own and returns its key. */
+export function winlinkFolderCreate(name: string): Promise<string> {
+  return invoke('winlink_folder_create', { name })
+}
+
+/** Renames one of the operator's folders. */
+export function winlinkFolderRename(folder: string, name: string): Promise<void> {
+  return invoke('winlink_folder_rename', { folder, name })
+}
+
+/** Removes one of the operator's folders; its mail goes to Trash. */
+export function winlinkFolderRemove(folder: string): Promise<number> {
+  return invoke('winlink_folder_remove', { folder })
+}
+
+/** Searches sender, recipients, subject and text, in one folder or (null) all of them. */
+export function winlinkSearch(query: string, folder: string | null): Promise<import('./types').WinlinkRow[]> {
+  return invoke('winlink_search', { query, folder })
 }
 
 /** Records that a received message has been opened. */
@@ -2896,8 +2958,37 @@ export function winlinkCompose(draft: {
   cc: string[]
   subject: string
   body: string
+  /** Each file's name and its bytes as standard base64. */
+  attachments?: { name: string; data: string }[]
 }): Promise<string> {
   return invoke('winlink_compose', draft)
+}
+
+/** A message's attachments, names and base64 bytes, for Forward. */
+export function winlinkAttachments(folder: string, mid: string): Promise<{ name: string; data: string }[]> {
+  return invoke('winlink_attachments', { folder, mid })
+}
+
+/** What a save wrote, the names already in the folder that it left alone, and the names it could not
+ *  write with the system's reason for the first. */
+export interface WinlinkSaved {
+  dir: string
+  saved: string[]
+  exists: string[]
+  failed: string[]
+  why: string | null
+}
+
+/** Saves one attachment (`index`) or all (`null`) into a folder the operator picks in the system's
+ *  folder dialog. `null` when the dialog is cancelled. Nothing is overwritten: a name already there
+ *  comes back in `exists`, for `winlinkAttachmentReplace` after the operator says yes. */
+export function winlinkAttachmentSave(folder: string, mid: string, index: number | null): Promise<WinlinkSaved | null> {
+  return invoke('winlink_attachment_save', { folder, mid, index })
+}
+
+/** Replaces the named files in the folder the last save of this message went to. */
+export function winlinkAttachmentReplace(folder: string, mid: string, names: string[]): Promise<WinlinkSaved> {
+  return invoke('winlink_attachment_replace', { folder, mid, names })
 }
 
 /** Takes a message back out of the outbox before it has gone. */
@@ -3229,6 +3320,12 @@ export async function webviewProbe(readings: [number, number][]): Promise<void> 
   return invoke<void>('webview_probe', { readings })
 }
 
+/** One line for the diagnostic log saying which backend draws this window's waterfall, and why
+ *  (spectrum/choose.ts `noteChoice`, once per window). Logs only. */
+export async function spectrumBackendNote(line: string): Promise<void> {
+  return invoke<void>('spectrum_backend_note', { line })
+}
+
 /** The absolute folder where per-QSO recordings land (to show in Settings). Per-PROFILE: a second
  * radio records under its own config dir, which is the whole of why "it is not writing the file"
  * gets reported when nothing has failed. */
@@ -3421,6 +3518,17 @@ export async function getDataFolder(): Promise<import('./types').DataFolderInfo>
   return invoke<import('./types').DataFolderInfo>('get_data_folder')
 }
 
+/** Settings ▸ App ▸ Performance ▸ "Use the graphics card to draw the window" (#670), Linux only:
+ *  the saved choice, and whether the variable set where Nexus started wins over it. */
+export async function getUseGraphicsCard(): Promise<{ on: boolean; operatorSet: boolean }> {
+  return invoke<{ on: boolean; operatorSet: boolean }>('get_use_graphics_card')
+}
+
+/** Save the graphics card choice. It applies at the next start. */
+export async function setUseGraphicsCard(on: boolean): Promise<void> {
+  await invoke('set_use_graphics_card', { on })
+}
+
 /** Choose the data + log folder. `copy` carries the log and data across, verified, first; the
  *  original is never moved or deleted, and the choice applies at the next launch. */
 export async function setDataFolder(path: string, copy: boolean): Promise<import('./types').DataCopyReport> {
@@ -3541,6 +3649,13 @@ export async function shackGalleryImage(path: string): Promise<string> {
  *  in the Tauri webview (the opener plugin's injected handler is ACL-denied). */
 export async function openExternalUrl(url: string): Promise<void> {
   await invoke('open_external_url', { url })
+}
+
+/** This computer's clipboard text, at most 64 KiB of it, for Paste on a text box's right-click menu
+ *  (TextMenu) and nothing else: read in Rust (src-tauri/src/clipboard.rs), because a page reading the
+ *  clipboard asks the operator for permission in WebView2. Rejects when the clipboard holds no text. */
+export async function clipboardReadText(): Promise<string> {
+  return invoke<string>('clipboard_read_text')
 }
 
 // ── Report a problem (src-tauri/src/problem_report.rs) ─────────────────────────────────────────
@@ -3785,20 +3900,6 @@ export async function setOperatingMode(
   )
 }
 
-/** The Open Spotting Network trial's band-change record: the operator sent the radio to `call`'s
- * band from `surface`, where `rule` had put the station. Fired beside the click's own work and never
- * awaited: it changes nothing, the shack drops it with the trial off, and a failure is nobody's
- * business while operating, so it is swallowed. */
-export function osnBandClick(
-  call: string,
-  band: string,
-  mode: string,
-  surface: 'needed' | 'spots' | 'pounce' | 'map',
-  rule: string,
-): void {
-  invoke<void>('osn_band_click', { call, band, mode, surface, rule }).catch(() => {})
-}
-
 /** Work a spotted station (the Needed click): set the operating mode AND QSY to the spot's
  * exact frequency atomically — one round-trip, so the rig can't end up in the new mode at the
  * old dial and the UI never sees a half-applied state. `mode` is the section, and comes back as
@@ -3846,6 +3947,12 @@ export async function setSidebandOverride(mode: 'USB' | 'LSB' | 'FM' | 'AM' | nu
 /** Set the rig RX filter / passband width (Hz); the radio loop applies it via set_mode. */
 export async function setFilterWidth(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_filter_width', { hz })
+}
+
+/** Set the rig's IF shift (signed Hz), held to the range the radio declared; the radio loop applies it at its next
+ * mode read, never in a DATA mode. */
+export async function setIfShift(hz: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_if_shift', { hz })
 }
 
 /** Set the native Icom scope SPAN — the rig's real panadapter ± half-width in Hz. */
@@ -4384,6 +4491,26 @@ export function getOsnView(): Promise<import('./types').OsnView> {
  *  null while nothing would be sent. */
 export function getOsnStationPreview(): Promise<string | null> {
   return invoke('osn_station_preview')
+}
+
+/** The Open Spotting Network's band figures as this computer holds them (features/osnFigures, src-tauri
+ *  `osn_figures`). Reads: a box's read of a route is what keeps it asked for, and the station alone asks the
+ *  server. A computer driving a station runs them itself, and there they answer "off". */
+export function getOsnFiguresState(): Promise<import('./features/osnFigures').OsnFiguresState> {
+  return invoke('osn_figures_state')
+}
+export function getOsnBands(): Promise<import('./features/osnFigures').OsnAnswer<import('./features/osnFigures').OsnBandsReply>> {
+  return invoke('osn_bands')
+}
+export function getOsnDxcc(): Promise<import('./features/osnFigures').OsnAnswer<import('./features/osnFigures').OsnDxccReply>> {
+  return invoke('osn_dxcc')
+}
+export function getOsnReach(band: string): Promise<import('./features/osnFigures').OsnAnswer<import('./features/osnFigures').OsnReachReply>> {
+  return invoke('osn_reach', { band })
+}
+/** The notices of this run numbered after `after` (0 for all), oldest first. */
+export function getOsnNotices(after: number): Promise<import('./features/osnFigures').OsnNotice[]> {
+  return invoke('osn_notices', { after })
 }
 
 /** "Delete unsent records": removes the outbox file. Answers as `getOsnView` does. */

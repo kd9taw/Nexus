@@ -14,6 +14,8 @@
 // window (the two mirrors drifting apart is what put the guard here). The club-sync-off copy
 // is the router's because it is about a panel that ISN'T mounted: it names the Settings route
 // that would fill the board, and the board component never renders in that state.
+import { noteOsnSettings } from './features/osnFigures'
+import { noteEraseDecodesAfterBandChange } from './decodeHistory'
 import { BestTimesCardHost } from './components/BestTimesCard'
 import { ContestSetupHost } from './components/ContestSetupWizard'
 import { listenForHandoff, noteRadioMode } from './features/bestTimesAsk'
@@ -35,6 +37,7 @@ import type {
   AppSnapshot,
   BandChannel,
   Conversation as Conv,
+  FeedHealth,
   ModeRequest,
   NeedAlert,
   PropagationSnapshot,
@@ -49,12 +52,12 @@ import {
   getPropagation,
   getSettings,
   getAllSpots,
+  getFeedHealth,
   clickTciSpot,
   selectPeer,
   archiveConversation,
   setFrequency,
   workSpot,
-  osnBandClick,
   getLicensedBandPlan,
   getPskState,
   pskSetMode,
@@ -106,6 +109,7 @@ import { ConnectView } from './components/ConnectView'
 import { DashboardBar, StayBehindToggle } from './components/DashboardBar'
 import { MapView } from './components/MapView'
 import { DxpeditionsView } from './components/DxpeditionsView'
+import { hasSpotFeed } from './features/dxpedBoard'
 import { SatellitesView } from './components/SatellitesView'
 import { SstvViewer } from './components/SstvViewer'
 import { Toasts } from './components/Toasts'
@@ -115,6 +119,7 @@ import { ContestLogger } from './components/ContestLogger'
 import { ContestScreenWindow } from './components/ContestScreenWindow'
 import { clubSyncRefusal, clubSyncRefusalText, contestName, isFieldDay } from './fdEvent'
 import { Waterfall } from './components/Waterfall'
+import { OffsetFields } from './features/widgets/ft/RadioLine'
 import { FT_PALETTE_SCOPE } from './waterfallPalette'
 import { StationList } from './components/StationList'
 import { visibleNeeds, boardNeeds, modeClassOf, workTarget, alertsByCall, activityTypeByCall, topNeedByCall, ownScreen, workTier, pskSubmode, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
@@ -412,6 +417,12 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       stopSettings()
     }
   }, [])
+  // The band figures' boxes in this window follow the settings it polls (features/osnFigures).
+  const contestSessionNow = snap?.mode === 'fieldDay'
+  useEffect(() => noteOsnSettings(settings, contestSessionNow), [settings, contestSessionNow])
+  // The decode panes in this window keep or wipe their rows on a band change by the saved setting (#684).
+  const eraseDecodesOnBand = settings?.eraseDecodesAfterBandChange
+  useEffect(() => noteEraseDecodesAfterBandChange(eraseDecodesOnBand), [eraseDecodesOnBand])
   // #391: this window's toast host follows the pop-up setting too, from the settings it polls.
   useEffect(() => {
     setPopupNotifications(settings?.popupNotifications !== false)
@@ -427,8 +438,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
 
   // Band-map pop-out: poll the live spot feed. (The worked set follows the log above.) The
   // dashboard window polls it too, at the main window's 15 s, for its Spots box: the board's feed;
-  // and so does the Spots window, for the board itself.
-  const pollsSpots = isBandMap || panel === 'connect' || panel === 'spots'
+  // and so does the Spots window, for the board itself, and the DXpeditions window, for the selected
+  // operation's recent spots.
+  const pollsSpots = isBandMap || panel === 'connect' || panel === 'spots' || panel === 'dxped'
   useEffect(() => {
     if (!pollsSpots) return
     let live = true
@@ -442,6 +454,23 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       clearInterval(id)
     }
   }, [pollsSpots])
+  // The DXpeditions window shows an operation's recent spots only while the station has a spot feed
+  // (features/dxpedBoard `hasSpotFeed`): it reads the feed's health on the spot poll's tick, beside the
+  // settings this window already polls.
+  const [feedHealth, setFeedHealth] = useState<FeedHealth | null>(null)
+  useEffect(() => {
+    if (panel !== 'dxped') return
+    let live = true
+    const load = () => {
+      getFeedHealth().then((h) => live && setFeedHealth(h)).catch(() => {})
+    }
+    load()
+    const id = setInterval(load, 15_000)
+    return () => {
+      live = false
+      clearInterval(id)
+    }
+  }, [panel])
 
   // Band-map pop-out: the station's frequency markers (features/freqMarkers.ts), asked for and never
   // in the snapshot. Read every 5 s (a marker whose call was logged is gone at the next read), and at
@@ -535,13 +564,6 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     }
     if (spot.freqMhz != null) apply(workSpot(mode, spot.freqMhz, spot.band, spot.call))
     else qsyBand(spot.band)
-  }
-  // A Work by a double-click on the MAP: the trial's band-change record names the map, and the layer
-  // the station is on as the rule: a park or summit's activation, or a spot.
-  const onWorkMapSpot = (spot: SpotTarget) => {
-    const mode = spot.mode ?? ''
-    osnBandClick(spot.call, spot.band, workTier({ mode, exactMode: mode }) ?? mode, 'map', spot.program ? 'activation' : 'mapSpot')
-    return onWorkSpot(spot)
   }
   // WHAT THIS WINDOW LENDS A BOARD'S SHARED PANELS (features/widgets/appLent) needs handlers that stay the same
   // function from render to render: a lend with a new handler is a new lend, and wakes every panel. Each calls
@@ -758,6 +780,10 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // load-bearing: zoom lives on `.app` (styles.css), and this was the ONE branch
     // missing it — the window ignored the operator's UI scale while its Toasts measured
     // a --vh-eff computed for a zoom that never applied.
+    const tune = (hz: number, target: 'rx' | 'tx' | 'both') => {
+      if (target === 'rx' || target === 'both') void setRxOffset(hz)
+      if (target === 'tx' || target === 'both') void setTxOffset(hz)
+    }
     return (
       <DetachedShell className="detached-waterfall">
         <Waterfall
@@ -767,10 +793,12 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           rxOffsetHz={snap?.radio.rxOffsetHz ?? 1500}
           txOffsetHz={snap?.radio.txOffsetHz ?? 1500}
           theme={theme}
-          onTune={(hz, target) => {
-            if (target === 'rx' || target === 'both') void setRxOffset(hz)
-            if (target === 'tx' || target === 'both') void setTxOffset(hz)
-          }}
+          onTune={tune}
+          // The Rx and Tx boxes (Rx and F Tol on MSK144) travel with the waterfall, as WSJT-X never hides them:
+          // docked on a narrow window they stand in its title bar, and the main window's slot has none while it
+          // is out. Same boxes, same commands as docked. Depth and Decode stay in the main window's More ▾: here
+          // they would cost the picture a row at the window's opening size (measured in English, German and Russian).
+          headerExtra={snap && <OffsetFields radio={snap.radio} msk={snap.link.tier === 'MSK144'} onTune={tune} onSnap={setSnap} />}
           active
           paletteScope={FT_PALETTE_SCOPE}
           // #101: the torn-off copy shows WSPR's sub-band too, like the docked one.
@@ -959,7 +987,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           selectedCall={selected}
           onSelectCall={onSelect}
           needByCall={needByCall}
-          onWorkSpot={onWorkMapSpot}
+          onWorkSpot={onWorkSpot}
           needAlerts={gatedAlerts}
           amp={snap?.radio.amp ?? null}
           radioOnAir={snap ? isOnAir(snap.radio) : false}
@@ -994,7 +1022,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   if (panel === 'dxped') {
     return (
       <DetachedShell>
-        <DxpeditionsView snap={prop} onWorkSpot={onWorkSpot} onShowOnMap={onSelect} />
+        <DxpeditionsView snap={prop} spots={hasSpotFeed(settings, feedHealth) ? allSpots : undefined} onWorkSpot={onWorkSpot} onShowOnMap={onSelect} />
       </DetachedShell>
     )
   }
@@ -1368,7 +1396,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           selectedCall={selected}
           onSelectCall={onSelect}
           needByCall={needByCall}
-          onWorkSpot={onWorkMapSpot}
+          onWorkSpot={onWorkSpot}
           intent="pota"
           // This is a surface DEDICATED to POTA hunting, not a torn-off Connect map: it must
           // open on its own intent preset (Parks on), never inherit the Connect map's layer

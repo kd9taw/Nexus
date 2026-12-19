@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
 import { HideCallsPicker } from './HideCallsPicker'
-import { hideCall, loadScopedHides } from '../features/hideCalls'
+import { hideCall, loadHideCalls, loadScopedHides } from '../features/hideCalls'
 
 beforeEach(() => localStorage.clear())
 afterEach(cleanup)
@@ -43,5 +43,36 @@ describe('#346 the Hide calls popover lists the scoped hides', () => {
     render(<HideCallsPicker />)
     const menu = await open()
     expect(within(menu).queryByText('Hidden from a row’s menu')).toBeNull()
+  })
+})
+
+describe('the Hide calls box', () => {
+  // Enter commits what is typed, with the menu still open. A capture-phase stop on the box once
+  // swallowed its own Enter with every other key, so the list waited for the menu to close.
+  it('Enter commits the typed calls at once', async () => {
+    render(<HideCallsPicker />)
+    const menu = await open()
+    const box = within(menu).getByRole('textbox')
+    fireEvent.change(box, { target: { value: 'VP8* W1AW' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(loadHideCalls()).toEqual(['VP8*', 'W1AW'])
+    expect(chip().textContent).toContain('· 2')
+  })
+
+  it('keys typed in the box stay in it: none reaches the app’s shortcuts', async () => {
+    render(<HideCallsPicker />)
+    const menu = await open()
+    const box = within(menu).getByRole('textbox')
+    const seen: string[] = []
+    const listen = (e: KeyboardEvent) => seen.push(e.key)
+    window.addEventListener('keydown', listen)
+    try {
+      for (const key of ['k', ' ', 'Enter']) fireEvent.keyDown(box, { key })
+      expect(seen).toEqual([])
+      fireEvent.keyDown(document.body, { key: 'k' })
+      expect(seen, 'the control: a key outside the box is heard').toEqual(['k'])
+    } finally {
+      window.removeEventListener('keydown', listen)
+    }
   })
 })

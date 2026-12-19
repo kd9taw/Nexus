@@ -2312,7 +2312,10 @@ carry no upload history at all.
 
 *Spot sources in Nexus 1.26.0-beta.7, with the cluster nodes picked automatically. On **Use my list**, which nodes you list is a matter of coverage, not correctness.*
 
-- **PSK Reporter** — "upload spots to the global map." While a contest whose rules
+- **PSK Reporter** — "On by default. Sends the stations you hear to PSK Reporter’s
+  public map, with your callsign and grid." Anyone can see that map, so turn this off
+  if you would rather not share them; the first-run setup says the same where you type
+  your callsign and grid. While a contest whose rules
   allow spotting only over amateur RF is running (Winter Field Day 2027), no reports
   are sent whatever this switch says, and a note beside it says so; they resume when
   the event ends.
@@ -3407,13 +3410,16 @@ The [Open Spotting Network](https://openspotting.org) is an open amateur radio r
 data project. It studies propagation, spotting activity and the chance that a
 call to a station ends in a contact, from what operators share. Nexus takes part only with your
 say-so: both switches below are off as Nexus ships, and the one box on the welcome screen (shown
-once, ticked, and untickable) turns both on only if you continue with it ticked. Nothing is asked
+once, unticked) turns both on only if you tick it and continue. The same tick also starts the band
+figures in Conditions, with their opening and closing notices. If you said yes in 1.26.0-beta.6,
+where the box started ticked, that yes still counts: both stay on until you turn them off here. Nothing is asked
 or sent while a contest is running, or until Nexus has your callsign and a four-character locator,
 and only FT8 and FT4 calls are recorded.
 
 - **Share how my calls end** — about once a minute Nexus asks the server for scores, sending your
-  callsign, four-character locator, band and mode and the callsigns you are decoding, and the
-  server keeps its own copy of each reply. Each time you call a station at least twice, Nexus
+  callsign, four-character locator, band and mode and the callsigns you are decoding with how
+  strongly each is heard, and the server keeps its own copy of each reply for eight days, then only
+  the part for a station you called, for as long as that call's record. Each time you call a station at least twice, Nexus
   writes one record and sends it later: whom you called and when, the band and mode, your
   four-character locator, how strongly you last decoded them, how many times you transmitted, who
   started the contact, the score you had for them and whether you could see it, whether a contact
@@ -3422,20 +3428,59 @@ and only FT8 and FT4 calls are recorded.
   the antenna of the active station profile with its gain and whether it turns). No audio, no logbook and no finer locator ever leave your computer.
 - **Show scores** — the score, the estimated chance as a percentage that a call ends in a contact,
   beside FT8 and FT4 stations on the Needed board, the station list and Band Activity, for the band
-  each one is on, with the data's credit line under the list. The scores are still being learned,
-  so for now most stations show none; the server also withholds about half of the scores it has,
-  so that calls with and without a score can be compared, and a withheld score looks exactly like
-  no score. A chip never sorts, filters, alerts or picks a station.
-- **The server** sees your internet address, as any server does, and stores with each record only
-  a scrambled marker of it that is the same for one address on one day.
+  each one is on, with the data's credit line under the list. Right now the server shows no scores
+  to anyone: they are still being learned and will appear when they are ready. From then on, the
+  server withholds the scores of a fifth of stations so that calls with and without a
+  score can keep being compared, and a withheld score looks exactly like no score. A chip never sorts, filters, alerts or picks a station. If only this switch is on, the
+  server keeps no copy of its replies, only a scrambled marker of your address for up to an hour, to
+  limit how often one address can ask, and Cloudflare's request logs.
+- **The server** sees your internet address, as any server does. It does not store the address
+  itself: with each record it stores a scrambled marker of it, the same for one address on one day.
+  For about a month, though, whoever runs the server could match a marker to the address it came
+  from. Cloudflare, which hosts the server, also keeps the address in its request logs for up to
+  seven days.
   What the network keeps, and how to have your records removed, is at
   [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
   hello@openspotting.org.
+- **Published after a test**: after each test of the score, every call made between the start of the tested version and the
+  test is published without your callsign: a number in its place (the same for all your calls in
+  that test), the hour, band and mode, the score, the signal report, whether a contact was made, and
+  the callsign of the station you called. Published calls cannot be taken back. Someone who compares
+  these calls with public reception reports, or the station you called, may be able to tell which
+  number is you, and so see all your calls in that test. This is more likely while few operators
+  take part.
+- **Band figures** — The network also publishes band figures, and Nexus can show them in Conditions:
+  which bands are likely open from your area in the next hour, the DXCC entities being heard there,
+  and where you may be heard. For the band figures in Conditions, Nexus asks the server and sends
+  the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It
+  asks while one of those boxes is on screen and for up to a minute and a half after, and about
+  every 15 minutes while notices are on; sooner after a failed or late answer. Cloudflare, which
+  hosts the server, keeps your internet address in its request logs with those two letters and, for
+  "Who may hear me", the band, for up to seven days. Your logbook is not sent. The "New" marks
+  beside entities are worked out on this computer. Nothing is asked during a contest, Field Day or
+  an Unassisted entry.
+- **Use the band figures**, **Stop using the band figures** — The band figures are three requests
+  that carry no callsign. "Next hour by area" and the notices send the first two letters of your
+  locator, about every 15 minutes. "Entities heard here" sends the same two letters, about once an
+  hour. "Who may hear me" sends those two letters and the band on screen, about every 15 minutes for
+  each band. If an answer fails or is late, Nexus usually asks again sooner, after a minute at first
+  and then less often; if the server asks for a longer wait, Nexus waits. Each is asked while its
+  box is on screen and for up to a minute and a half after; the notices keep the first one going
+  while they are on. The server sees your internet address. Cloudflare, which hosts the server,
+  keeps the address in its request logs with the two letters and, for "Who may hear me", the band,
+  for up to seven days. Nothing about your logbook is sent. Band figures need one of the two
+  switches above to be on.
+- **Opening and closing notices** — A short note when a band is likely to open or close within the
+  hour to an area on your watch list. While this is on, Nexus asks for band figures about every 15
+  minutes while it runs, except during a contest; sooner after a failed or late answer. Opening and
+  closing notices start on the first time you say yes to the band figures.
 - **Last activity**, **Records sent** — what happened last, its time in UTC and on your own clock
   (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server; trying again in
   10 minutes"; a lost connection is never a dialog), and how many records the server has accepted.
 - **Waiting to be sent** — the outbox file, `osn-outbox.jsonl` in Nexus's data folder, shown
-  exactly as it is: what you see is what is posted. **Delete unsent records** removes it.
+  exactly as it is: what you see is what is posted. **Delete unsent records** removes it. With **Share how my calls
+  end** off, nothing new is recorded, and records already waiting stay until you delete them; turn it
+  on again and those no more than six days old are sent.
 - **Station details sent** — what is sent about your station, read-only, exactly as it would be
   sent. It comes from your Station settings, with a link there: the network never asks you for
   your callsign, locator or anything else Nexus already knows.
@@ -3475,6 +3520,12 @@ the message goes to the station's slot. Nexus opens the microphone only while so
   laptop in the field) keep up. Alerts still appear; they just stop pulsing.
   Follow the computer uses your system's own reduce-motion setting. Remembered per
   computer.
+- **Use the graphics card to draw the window** (Linux only) — off unless you tick
+  it. Nexus normally has the processor draw its window on Linux, because the graphics
+  card's way made many laptops crawl. On some computers it is the other way round, and
+  typing lags a second or so per letter: tick this there. It takes effect the next time
+  Nexus starts, and holds for every Nexus window on this computer. A
+  `WEBKIT_DISABLE_DMABUF_RENDERER` you set yourself where Nexus starts wins over it.
 
 ### Data & log folder
 

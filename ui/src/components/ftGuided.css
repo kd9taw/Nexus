@@ -1,0 +1,46 @@
+/* THE STRIP'S CONTROLS WHERE FT'S GUIDED BOARD DRAWS THEM (the operator's picks, 2026-12-16): Hold Tx, S&P and the free
+   text box with Send behind the dock's Tx messages key (`.ftdock-tucked`, components/OperateQsoStrip `FtTuckedControls`),
+   and ATU in ⋯ Radio's drawer (`.rl-drawer`, components/FtAtuButton). Loaded with FtAtuButton, wherever it is drawn.
+   Kept out of ftStrip.css and ftDock.css, whose Full rules are held byte for byte and whose added rules are Simple's
+   (features/boards/simpleSheets.test.ts). Every rule is under one of the two classes, so no other board reads one. */
+
+/* One width for every face a label can show, as the strip draws them (ftStrip.css `.ftstrip-faces`). */
+.ftdock-tucked .ftstrip-faces,
+.rl-drawer .ftstrip-faces {
+  display: inline-grid;
+  justify-items: center;
+}
+.ftdock-tucked .ftstrip-face,
+.rl-drawer .ftstrip-face {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+.ftdock-tucked .ftstrip-face:not([data-shown]),
+.rl-drawer .ftstrip-face:not([data-shown]) {
+  visibility: hidden;
+}
+
+/* Hold Tx and S&P over the free text box and Send: a column before the keys in the six rows' sheet, or a part of its
+   own in the folded flow. Each control at the transmit floor's height; the box holds its 13 characters and the
+   placeholder. */
+.ft-dock .ftdock-tucked {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.ft-dock .ftdock-tucked-btns {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.ft-dock .ftdock-tucked .cq-free > input {
+  flex: none;
+  width: 17ch;
+}
+.ft-dock .ftdock-tucked .op-btn,
+.ft-dock .ftdock-tucked .cq-role,
+.ft-dock .ftdock-tucked .cq-free > input,
+.ft-dock .ftdock-tucked .cq-free > button {
+  min-height: 32px;
+}

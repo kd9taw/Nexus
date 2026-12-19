@@ -15,6 +15,7 @@ import { TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from '.
 import { useCompactChrome } from '../features/compactChrome'
 import { HeaderOverflow } from './HeaderOverflow'
 import { DraftNumberInput } from './DraftNumberInput'
+import { FilterWidthEntry } from './FilterWidthEntry'
 import { PalettePicker } from './PalettePicker'
 import { BandPicker } from './BandPicker'
 import { BandStrip } from './BandStrip'
@@ -146,6 +147,7 @@ import { subRowShown } from '../features/rigControls'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useWheelTune } from '../useWheelTune'
 import { wheelTuneOpen } from '../wheelTuningPolicy'
+import { useFilterWidth } from '../useFilterWidth'
 import { useScopePassband, useScopeTune } from '../useScopeTune'
 import { PASSBAND_LIMITS } from '../spectrum/markers'
 import { scopeSpots } from '../spectrum/scopeSpots'
@@ -169,7 +171,7 @@ import { ScopeViewChips } from './ScopeViewChips'
 import { useEffectiveHeightAtLeast } from '../useViewport'
 import { useRegionCols } from '../useRegionCols'
 import { usePinnedScroll } from '../usePinnedScroll'
-import { coerceCwAudioSpan, cwAudioView, cwScopeSideSign, CW_AUDIO_SPANS, isRfScopeSource, TRACE_HOLD_MS, NO_NATIVE_SCOPE_REASON, WF_F_MAX, WF_F_MIN, WF_STD_HI, type CwAudioSpan } from '../waterfall'
+import { coerceCwAudioSpan, cwAudioView, cwPitchView, cwScopeSideSign, CW_AUDIO_SPANS, isRfScopeSource, TRACE_HOLD_MS, NO_NATIVE_SCOPE_REASON, WF_F_MAX, WF_F_MIN, WF_STD_HI, type CwAudioSpan } from '../waterfall'
 import { t } from '../i18n'
 import { catDetailText } from '../features/catDetail'
 import { showWhenDriving } from '../features/drivingRefusal'
@@ -714,16 +716,16 @@ export function CwCockpit({
   })
   // RX filter width (CW wants a NARROW filter — default 500 Hz, 50-Hz steps, 50–2000 Hz span).
   const filterHz = snap.radio.filterWidthHz ?? null
-  const bumpFilter = (deltaHz: number) => {
-    const base = filterHz ?? 500
-    const next = Math.min(PASSBAND_LIMITS.cw.maxHz, Math.max(PASSBAND_LIMITS.cw.minHz, base + deltaHz))
-    // Never let the clamp invert the direction — "wider" must not narrow (e.g. a stale Phone
-    // width above CW's 2 kHz cap right after switching modes, before the next `m` re-read).
-    if ((deltaHz > 0 && next <= base) || (deltaHz < 0 && next >= base)) return
-    void setFilterWidth(next)
-      .then((s) => s && onSnap?.(s))
-      .catch(() => pushToast(t('cw.filter.failed'), 'error'))
-  }
+  // What a width or a notch is for: one being typed is dropped when this changes under it.
+  const filterOf = `${snap.activeRadioId}|${snap.radio.rigMode}|${snap.radio.band}`
+  const filterWidth = useFilterWidth({
+    hz: filterHz,
+    defaultHz: 500,
+    limits: PASSBAND_LIMITS.cw,
+    of: filterOf,
+    onSnap,
+    onError: () => pushToast(t('cw.filter.failed'), 'error'),
+  })
   // Source of truth = the engine's actual keyer speed (survives navigation; the
   // old hard-coded 25 silently re-keyed at the wrong speed after a nav round-trip).
   const [wpm, setWpm] = useState(() => snap.radio.cwWpm ?? 25)
@@ -1244,13 +1246,19 @@ export function CwCockpit({
   // FT8's — and its passband is an SSB one, so the scope draws none rather than a CW-shaped lie.
   // Held, like tuning, while anything transmits — the rig's own PTT included.
   const soundcardKeyer = keyer === 'soundcard'
-  const passbandEditable =
-    catOk && (filterHz ?? 0) > 0 && !soundcardKeyer &&
-    !(snap.radio.rigMode ?? '').toUpperCase().startsWith('PKT')
+  const rigInData = (snap.radio.rigMode ?? '').toUpperCase().startsWith('PKT')
+  // …AND BW'S − AND + AND THE TYPED NUMBER BETWEEN THEM UNDER THE SAME CONDITION: Nexus sets no
+  // width in a DATA mode, so there they are drawn dead and say why (a live button that does nothing
+  // reads as a broken one). The number's dead state also stops its wheel and closes an open box.
+  const widthWhy = soundcardKeyer ? t('cw.filter.soundcard.title') : rigInData ? t('cw.filter.data.title') : null
+  const passbandEditable = catOk && (filterHz ?? 0) > 0 && widthWhy === null
   const onScopePassband = useScopePassband({
     enabled: passbandEditable && !snap.radio.txBusyReason && !snap.radio.transmitting && snap.radio.rigKeyed !== true,
     limits: PASSBAND_LIMITS.cw,
-    send: setFilterWidth,
+    send: (hz) => {
+      filterWidth.forget()
+      return setFilterWidth(hz)
+    },
     onSnap,
     onError: () => pushToast(t('cw.filter.failed'), 'error'),
   })
@@ -1357,18 +1365,21 @@ export function CwCockpit({
   useEffect(() => setPitch(pitchHz), [pitchHz])
   // The audio scope window follows the pitch, so the signal being zero-beat is mid-screen
   // whatever pitch the operator runs (it used to be a fixed 300–1100, centered on 600 only).
-  // That is the Filter chip, and the default; Std and Full show the band as the waterfalls do.
+  // Filter frames the rig's filter round it and Pitch, the default, a wider window round it; Std
+  // and Full show the band as the waterfalls do.
   const [audioSpan, setAudioSpan] = useState<CwAudioSpan>(() => coerceCwAudioSpan(surfaceGet(CW_SCOPE_SPAN_KEY)))
   const cwView = cwAudioView(audioSpan, pitch, filterHz)
-  // The audio view's span: Filter (round the pitch, the default), or the waterfalls' Std and Full
-  // views. Display only: the click maps through whichever window is shown. They stand at the start of
+  // The Pitch chip's tooltip names the window it would show at the pitch now.
+  const cwPitchWin = cwPitchView(pitch)
+  // The audio view's span: Filter (the rig's filter round the pitch), Pitch (wider, round the pitch,
+  // the default), or the waterfalls' Std and Full views. Display only: the click maps through whichever window is shown. They stand at the start of
   // the scope's own toolbar strip: a row of their own took its height out of the picture, which sits at
   // the panel's floor at 1024x768. Hidden on a native RF row only, where an audio span means nothing. A
   // radio with its own scope whose rows are the sound card's (an FT-710 without its SCU-LAN10 link)
   // draws audio like any other radio, so the operator can widen it there too.
   // In Both the audio view stands under the radio's scope, and its chips go with it.
   const audioShown = !nativeRf || stacked
-  // The audio is what came through the RADIO's filter, so in Std and Full, where the window is wider
+  // The audio is what came through the RADIO's filter, so in Pitch, Std and Full, where the window is wider
   // than that filter, the rest of the window is the filter's stopband and can never show a signal.
   // Say so, or a 500 Hz filter reads as a scope that will not zoom out. Never in Filter: that view
   // frames the filter by design, and saying so there would be noise.
@@ -1393,9 +1404,11 @@ export function CwCockpit({
             title={
               id === 'filter'
                 ? t('cw.scope.span.filter.title')
-                : id === 'std'
-                  ? t('cw.scope.span.std.title', { lo: WF_F_MIN, hi: WF_STD_HI })
-                  : t('cw.scope.span.full.title', { lo: WF_F_MIN, hi: WF_F_MAX })
+                : id === 'pitch'
+                  ? t('cw.scope.span.pitch.title', { lo: cwPitchWin.loHz, hi: cwPitchWin.hiHz })
+                  : id === 'std'
+                    ? t('cw.scope.span.std.title', { lo: WF_F_MIN, hi: WF_STD_HI })
+                    : t('cw.scope.span.full.title', { lo: WF_F_MIN, hi: WF_F_MAX })
             }
             onClick={() => {
               setAudioSpan(id)
@@ -1404,9 +1417,11 @@ export function CwCockpit({
           >
             {id === 'filter'
               ? t('cw.scope.span.filter.label')
-              : id === 'std'
-                ? t('cw.scope.span.std.label')
-                : t('cw.scope.span.full.label')}
+              : id === 'pitch'
+                ? t('cw.scope.span.pitch.label')
+                : id === 'std'
+                  ? t('cw.scope.span.std.label')
+                  : t('cw.scope.span.full.label')}
           </button>
         ))}
       </div>
@@ -1424,7 +1439,7 @@ export function CwCockpit({
     <>
       {audioSpanChips}
       {filterLimits && !stacked && (
-        <span className="ph-scope-sub" role="status">
+        <span className="ph-scope-sub ph-scope-note" role="status">
           {t('cw.scope.filterLimit', { hz: filterHz })}
         </span>
       )}
@@ -2835,19 +2850,27 @@ export function CwCockpit({
           <button
             type="button"
             className="ph-filter-step"
-            disabled={!catOk}
-            onClick={() => bumpFilter(-FILTER_STEP_HZ)}
-            title={catOk ? t('cw.filter.narrower.title', { step: FILTER_STEP_HZ }) : t('cockpit.header.cat.bad.title')}
+            disabled={!catOk || widthWhy !== null}
+            onClick={() => filterWidth.step(-1)}
+            title={!catOk ? t('cockpit.header.cat.bad.title') : (widthWhy ?? t('cw.filter.narrower.title', { step: FILTER_STEP_HZ }))}
           >
             −
           </button>
-          <span className="ph-filter-val mono">{filterHz ? `${filterHz}` : '—'}</span>
+          <FilterWidthEntry
+            key={filterOf}
+            hz={filterHz}
+            text={filterHz ? `${filterHz}` : '—'}
+            limits={PASSBAND_LIMITS.cw}
+            width={filterWidth}
+            disabled={!catOk || widthWhy !== null}
+            deadTitle={!catOk ? t('cockpit.header.cat.bad.title') : (widthWhy ?? undefined)}
+          />
           <button
             type="button"
             className="ph-filter-step"
-            disabled={!catOk}
-            onClick={() => bumpFilter(FILTER_STEP_HZ)}
-            title={catOk ? t('cw.filter.wider.title', { step: FILTER_STEP_HZ }) : t('cockpit.header.cat.bad.title')}
+            disabled={!catOk || widthWhy !== null}
+            onClick={() => filterWidth.step(1)}
+            title={!catOk ? t('cockpit.header.cat.bad.title') : (widthWhy ?? t('cw.filter.wider.title', { step: FILTER_STEP_HZ }))}
           >
             +
           </button>
@@ -2961,7 +2984,7 @@ export function CwCockpit({
             title={
               nativeRf
                 ? t('cw.scope.nativeRf.title')
-                : audioSpan === 'filter'
+                : audioSpan === 'filter' || audioSpan === 'pitch'
                   ? t('cw.scope.audio.title', { lo: cwView.loHz, hi: cwView.hiHz })
                   // Std and Full are not centred on the pitch, so the title says what they are.
                   : audioSpan === 'std'
@@ -3123,9 +3146,10 @@ export function CwCockpit({
             </CockpitPaneFrame>
           </div>
         ) : (
-        // CW-narrow view — 800 Hz CENTERED ON THE PITCH (cwScopeWindow) — unless a native RF
-        // scope is streaming, in which case we show the real RF spectrum around the dial. The
-        // dashed hairline is YOUR pitch, and it now sits mid-screen where a rig puts it. The
+        // The audio view at the operator's span (cwAudioView: Filter and Pitch are CENTERED ON THE
+        // PITCH, Std and Full are the waterfalls' views) — unless a native RF scope is streaming, in
+        // which case we show the real RF spectrum around the dial. The dashed hairline is YOUR pitch,
+        // and on Filter and Pitch it sits mid-screen where a rig puts it. The
         // Audio view reads the audio only and the RF view the radio's scope only (`singleFeed`), so
         // neither gives way to the other; the feed is fixed for a scope's life, so the key remounts
         // it when the view changes.

@@ -1,8 +1,8 @@
 // THE SSTV MODE TABLE — `sstvModes.ts`'s `SSTV_TX_MODES` against `modespec.rs`, which is
 // the arbiter. (The table lived in `SstvView.tsx` until Settings grew a default-mode picker
-// that needs the same 15 rows; it moved to a pure module rather than being copied.)
+// that needs the same 17 rows; it moved to a pure module rather than being copied.)
 //
-// There are two tables describing the same 15 modes and nothing compared them. The Rust
+// There are two tables describing the same 17 modes and nothing compared them. The Rust
 // one calls itself the "single source of truth" and is the one the transmit path actually
 // obeys: `sstv_send` does `for_mode(mode)` and REFUSES anything that is not exactly
 // `line_pixels × image_lines`, and `encode_image` refuses again. The TS one is a hand

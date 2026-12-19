@@ -1775,6 +1775,11 @@ export interface Station {
    *  number. Null for a plain CQ or a station working somebody. Shown beside "CQ" so a
    *  directed call is not mistaken for one you can answer. */
   cqDir?: string | null
+  /** The kind of the station's last decoded frame: a CQ, a call to someone (grid), a report, a rogered
+   *  report (R-12, or RRR: `roger`), a sign-off (RR73 or 73), or anything else (free text). Read-only; absent
+   *  from an engine that does not send it, and null where it is not known. The Guided board's words tell
+   *  "Calling K1ABC" from "In a contact with K1ABC" by it, and fall back to "Busy with K1ABC" without it. */
+  lastKind?: 'cq' | 'call' | 'report' | 'roger' | 'signoff' | 'other' | null
   /** Primary administrative subdivision as its ADIF `STATE` code — a US state from the
    * callsign (FCC index) or the heard grid, or a Canadian province from the regional
    * numeral. The same hint the needed board uses. Null elsewhere in the world, or when
@@ -2239,6 +2244,10 @@ export interface RadioStatus {
   atuSwitchOut?: boolean
   /** Rig RX passband / filter width in Hz over CAT; null/absent = unknown or the rig's default. */
   filterWidthHz?: number | null
+  /** The rig's IF shift in signed Hz: read back, or the one just asked for. null/absent = unknown. */
+  ifShiftHz?: number | null
+  /** The IF shift range and step this radio declared. null/absent = no shift on this radio: no control. */
+  ifShiftRange?: { minHz: number; maxHz: number; stepHz: number } | null
   /** RIT (receive incremental tuning) offset in Hz — last commanded (0 = off). */
   ritHz?: number
   /** XIT (transmit incremental tuning) offset in Hz — last commanded (0 = off). */
@@ -2366,6 +2375,9 @@ export interface RadioStatus {
   /** Rig split TX dial (MHz) when a pile-up spot configured split; null/absent =
    * simplex. Drives the SPLIT badge. */
   splitTxMhz?: number | null
+  /** A split change the radio does not have yet: asked for while it transmits, and sent when it stops
+   *  (`txMhz` null = split off). `splitTxMhz` is then still the split the radio has. Absent otherwise. */
+  splitWaiting?: { txMhz: number | null } | null
   /** The radio's VFO B with split OFF, as the radio reports it: display only, never a TX frequency
    *  (that is `splitTxMhz`). Absent until there is something to say. `unreadable`: Nexus cannot read
    *  it on this radio; `splitOff`: the radio itself has just said it transmits on VFO A. */
@@ -3307,6 +3319,22 @@ export interface MeterReadout {
    * stands above the noise, and the indicator reads "nothing to tune to". A DISPLAY ONLY:
    * nothing consumes this to move a radio. */
   cwToneHz: number | null
+  /** The transmit meters, the same values as the snapshot's `RadioStatus` tx fields, published the
+   * moment the engine takes them, so a keyed needle waits on no snapshot. All blank while receiving.
+   * Absent from a station too old to send them (and from a test or probe that mocks the readout):
+   * the meters then read the snapshot, as they always did. A DISPLAY ONLY. */
+  tx?: TxMeterReadout
+}
+
+/** The transmit meters on the live meter bus (`MeterReadout.tx`); each field means what its namesake
+ * on `RadioStatus` means (`swr` = `txSwr`, `poW` = `txPoW`, …). null = no reading, never a zero. */
+export interface TxMeterReadout {
+  swr: number | null
+  alc: number | null
+  alcZone: number | null
+  poW: number | null
+  poDerived: boolean
+  compDb: number | null
 }
 
 /** The period a band or mode change caught while it was being decoded, which WSJT-X shows and so
@@ -3887,8 +3915,7 @@ export interface NeedAlert {
   freqMhz: number | null
   /** Unix seconds of the most recent admitting evidence — drives "N min ago". */
   admittedAt?: number | null
-  /** Which rule put the station on the board, as a short fixed name ('nearRx', 'cluster'): what
-   *  the Open Spotting Network trial's band-change record names (`osnBandClick`). */
+  /** Which rule put the station on the board, as a short fixed name ('nearRx', 'cluster'). */
   rule?: string
   /** The board shows its work: "heard by K9LC (EN52, 26 km) + N9CO (62 km)". Each distance in it
    *  arrives as a km token (`{km:26.4}`), written in the operator's units by `fmtKmTokens`. */
@@ -4225,7 +4252,20 @@ export interface WinlinkRow {
   parsed: boolean
   /** When it reached this folder here, or null when that cannot be accounted for. */
   arrivedUnix: number | null
+  /** Never true in the outbound folders. */
   unread: boolean
+  /** The folder's key, on a search hit across every folder. */
+  folder?: string
+}
+
+/** One folder in the Mail screen's folder list (`WinlinkFolder` in dto.rs). */
+export interface WinlinkFolder {
+  /** A built-in folder's name, or `u-` and an id for one of the operator's own. */
+  key: string
+  /** The operator's name for their own folder; empty for a built-in one. */
+  name: string
+  total: number
+  unread: number
 }
 
 /** One message for the reader (`WinlinkMessage` in dto.rs). */
@@ -4233,7 +4273,10 @@ export interface WinlinkMessage {
   mid: string
   headers: [string, string][]
   body: string
-  attachments: { name: string; len: number }[]
+  /** Each under the name a save writes, and whether its type can run a program when opened. At most the
+   *  first hundred: `attachmentsTotal` says how many the message holds. */
+  attachments: { name: string; len: number; program: boolean }[]
+  attachmentsTotal: number
 }
 
 /** The mail session (`WinlinkSession` in dto.rs). */
@@ -4272,6 +4315,25 @@ export interface CredStatus {
   /** A secret exists in the OS keychain. Still the right answer for "you never entered
    *  this" — but on its own it is what made a revoked password read as healthy. */
   stored: boolean
+  /** The OS keyring is locked or not running, so whether a secret is stored cannot be told
+   *  (`stored` is then false). Never "no credential". Absent from an older backend. */
+  keyringUnavailable?: boolean
+  /** The keyring refused this key while another read fine in the same pass: that item's own
+   *  refusal (on a Mac, "Deny" for it), not a locked keyring. Set only with `keyringUnavailable`.
+   *  Absent from an older backend. */
+  keyUnreadable?: boolean
+  /** Nexus stopped asking the keyring for this key after a day of refusals, until the operator
+   *  saves or tests it, switches the service off and on, or restarts Nexus. Absent from an older
+   *  backend. */
+  keyNotAllowed?: boolean
+  /** The upload worker stopped asking the keyring after a day in which it stayed locked, until the
+   *  operator saves or tests a key, switches a service, or restarts Nexus. Set on the rows of the
+   *  services whose uploads wait for it. Absent from an older backend. */
+  keyringNotAsked?: boolean
+  /** The operator set this service up, as far as can be told without the keyring (a username,
+   *  email or address, or its upload switched on). A locked keyring turns only such a row red.
+   *  Always false for RepeaterBook and Winlink, which keep nothing outside the keyring. */
+  configured?: boolean
   identity: string
   /** Does this connector push QSOs outward at all? False for lookup-only (QRZ callbook,
    *  RepeaterBook), where "never uploaded" is not a fault. */
@@ -4290,6 +4352,17 @@ export interface CredStatus {
   lastFailureDetail: string | null
   /** Session kill-switch tripped (ClubLog's 403 latch): every leg is being skipped. */
   paused: boolean
+}
+
+/** Why a callbook's last answer was not a working lookup (`LookupFailureKind` in src-tauri). Only
+ *  `loginRefused` is a sign-in the callbook turned down; the other two are a sign-in that worked. */
+export type LookupFailureKind = 'loginRefused' | 'freeAccountOnly' | 'noRecord'
+
+/** `get_callbook_logins`: per callbook, the kind of its last failed answer this session, or null
+ *  (a working lookup, or none yet). Two kinds and nothing else — no credential, no wording. */
+export interface CallbookLogins {
+  qrzFailureKind: LookupFailureKind | null
+  hamqthFailureKind: LookupFailureKind | null
 }
 
 /** Why a DX-cluster node is not working — a code from the backend's node pool. */
@@ -6282,6 +6355,10 @@ export interface Settings {
   /** WSJT-X "CW ID after 73" — key MYCALL in CW after the final over (default off). */
   cwIdAfter73?: boolean
   clearDxAfterLog?: boolean
+  /** WSJT-X "Erase decodes after band change" (default off): on, a band change wipes Band Activity
+   *  and Rx Frequency; off, their rows stay, marked with the band they were heard on and never worked
+   *  from. A mode change never wipes them. The engine's own answer context is cleared either way. */
+  eraseDecodesAfterBandChange?: boolean
   doubleClickSetsTx?: boolean
   /** Tune carrier auto-release (seconds). */
   tuneTimeoutSecs?: number
@@ -6890,6 +6967,15 @@ export interface OsnSettings {
    *  a switch in Settings ▸ App ▸ Open Spotting Network). Until then the station sends nothing. Absent
    *  in a file from before it existed: read as not given. */
   consented?: boolean
+  /** The operator agreed to Nexus asking the network for band figures, from a screen that says what
+   *  asking sends (the welcome's step, the page for those already taking part, or Settings). Absent or
+   *  false: none are asked for, whatever the two switches say. False again once the operator stops them in
+   *  Settings, or turns both switches off there. An earlier `consented` never counts as it. */
+  figures?: boolean
+  /** Notices of a band likely to open or close, while the figures are in use. Absent reads as on. */
+  notices?: boolean
+  /** The areas (two-letter fields) the notices watch; null or absent = the station's own default list. */
+  watchFields?: string[] | null
 }
 
 /** One score the operator may see (`osn_scores`): the station's base callsign, the band and mode it was
@@ -7460,6 +7546,9 @@ export interface SlotKeyRefused {
   /** With splitReadsOn: that ON is only remembered (Nexus could not read the split for this
    *  over), so the lane points at the CAT connection too. Absent otherwise. */
   splitOnRemembered?: boolean
+  /** With splitReadsOn: that ON is OmniRig's answer for a split it has not read yet, so the radio
+   *  may well be simplex and the lane says OmniRig has not read it. Absent otherwise. */
+  splitUnread?: boolean
 }
 
 /** Why Nexus's own Flex client kept a slot over's key off the air (mirror of the Rust

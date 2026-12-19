@@ -89,7 +89,8 @@ export function isOperatingFrame(id: FrameId): id is OperatingFrameId {
 export const FRAME_SENDERS: Readonly<Record<OperatingFrameId, readonly string[]>> = Object.freeze({
   phone: Object.freeze([]),
   cw: Object.freeze([]),
-  ft: Object.freeze(['callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations']),
+  // The Guided board's four: Call, Answer and a row's double-click are the roster's own call; Send again is Resend.
+  ft: Object.freeze(['callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching']),
   tempo: Object.freeze(['tempoStations', 'tempoConversation', 'tempoBandActivity']),
   rtty: Object.freeze([]),
   psk: Object.freeze([]),

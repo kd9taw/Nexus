@@ -634,6 +634,8 @@ pub fn authored_caps() -> RigCaps {
         split_detect: SplitDetect::Absent,
         rfpower_floor_milli: Some(0),
         vfo_read_native: true,
+        // No IF shift through this client yet: moving both filter edges would be one, not built.
+        if_shift: None,
     }
 }
 

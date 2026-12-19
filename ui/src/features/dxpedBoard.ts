@@ -22,7 +22,14 @@
 //     first), then by how soon the window opens, then the ones with no opening today.
 //   · A BAR NEVER LEAVES ITS TRACK. A time line clips each operation to the weeks it shows and says
 //     on which side it was cut; an operation wholly outside them has no bar and keeps its row.
-import type { BandOutlook, CalendarEntry, DxpedDashboard, DxpedWindow, NeedKind, WorkableCard } from '../types'
+//   · AN OPERATION'S RECENT SPOTS ARE THE SPOTS OF ITS STATION, under any of its portable forms
+//     (3Y0K/P, LA/3Y0K): the engine's own same-station rule (callsign `sameCall`), never a prefix
+//     match, so 3Y0KA is not 3Y0K. Newest first, as the call card takes the latest one.
+//   · THOSE SPOTS ARE SHOWN ONLY WHILE THE STATION HAS A SPOT FEED: spot networks on, Unassisted mode
+//     off, and the feed running (it starts once a real callsign is set). Without one an empty list
+//     would read as "nobody is hearing the operation", so the part is left out instead.
+import type { BandOutlook, CalendarEntry, DxpedDashboard, DxpedWindow, FeedHealth, NeedKind, Settings, SpotRow, WorkableCard } from '../types'
+import { baseCall } from '../callsign'
 import { OPEN_THRESHOLD } from '../propViz'
 
 const HOUR = 3600
@@ -263,4 +270,25 @@ export function timeline(entries: readonly CalendarEntry[], nowUnix: number, wee
     })
   const ticks = Array.from({ length: weeks }, (_, i) => today + i * 7 * DAY).map((unix) => ({ unix, at: at(unix) }))
   return { startUnix, endUnix, now: at(nowUnix), ticks, rows }
+}
+
+/** The newest `limit` spots of the station `call` names, its portable forms included; a spot of
+ *  unknown age (−1) after every one whose age is known. */
+export function recentSpotsOf(spots: readonly SpotRow[], call: string, limit = 5): SpotRow[] {
+  const key = baseCall(call)
+  const age = (s: SpotRow) => (s.ageSecs < 0 ? Number.MAX_SAFE_INTEGER : s.ageSecs)
+  return spots
+    .filter((s) => baseCall(s.call) === key)
+    .sort((a, b) => age(a) - age(b))
+    .slice(0, limit)
+}
+
+/** Whether the station has a spot feed to read an operation's recent spots from. The feed's running
+ *  flag stays up after the spot networks are switched off (its daemon runs until exit), so the setting
+ *  is read as well; unread settings or health count as no feed. */
+export function hasSpotFeed(
+  settings: Pick<Settings, 'clusterEnabled' | 'unassistedMode'> | null | undefined,
+  health: FeedHealth | null | undefined,
+): boolean {
+  return settings?.clusterEnabled === true && settings.unassistedMode !== true && health?.cluster.enabled === true
 }

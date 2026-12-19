@@ -1464,12 +1464,25 @@ impl SpectrumFeed {
 /// the S-meter is stored by EVERY site that observes/clears the engine's snapshot mirror —
 /// the radio loop's polls/clears AND the Flex native meter stream (`flexspectrum::route_meters`,
 /// withdrawn on its teardown) — so the two mirrors can never disagree. Reader: `get_meters`,
-/// no engine mutex, atomics only.
+/// no engine mutex (atomics, and the transmit meters' own tiny lock, below).
+///
+/// THE TRANSMIT METERS RIDE IT TOO (Po, ALC, SWR, COMP, with the ALC zone and the derived-Po
+/// mark), for the needles' sake: through the snapshot alone a keyed reading waited up to 300 ms
+/// more, and froze behind the engine mutex. They are written by the ENGINE and nothing else
+/// ([`Engine::attach_meter_feed`]): every method that changes its transmit-meter mirror copies the
+/// whole mirror here before it returns, under the lock it already holds, so the bus can never
+/// disagree with the snapshot, never fill while the snapshot is blank (the keyed-only gate is the
+/// engine's), and is blanked by the same unkey. ⛔ DISPLAY ONLY: nothing reads these cells back to
+/// act on them; the high-SWR cutoff reads the reading it is handed, never the bus.
 #[derive(Clone, Default)]
 pub struct MeterFeed {
     inner: Arc<MeterCells>,
     /// The fast-mode power trace (MSK144's Fast Graph) — see [`MeterFeed::push_fast_power`].
     fast: Arc<Mutex<FastPowerRing>>,
+    /// The transmit meters as the engine last held them — see [`MeterFeed::set_tx_meters`]. A
+    /// mutex, not atomics, so a reader never sees half of one write (a Po with the previous Po's
+    /// derived mark); it is held only to copy six small values in or out.
+    tx: Arc<Mutex<crate::dto::TxMeterReadout>>,
 }
 
 /// Raw 20 ms RMS power samples, retained — the data behind the MSK144 Fast Graph.
@@ -1688,6 +1701,18 @@ impl MeterFeed {
         let v = f32::from_bits(self.inner.cw_tone_hz.load(Ordering::Relaxed));
         (v > 0.0).then_some(v)
     }
+
+    /// Store the transmit meters — the engine, from its own mirror, and nothing else (see the
+    /// type's header).
+    fn set_tx_meters(&self, tx: crate::dto::TxMeterReadout) {
+        if let Ok(mut g) = self.tx.lock() {
+            *g = tx;
+        }
+    }
+    /// The transmit meters as the engine last held them: all blank while receiving.
+    pub fn tx_meters(&self) -> crate::dto::TxMeterReadout {
+        self.tx.lock().map(|g| *g).unwrap_or_default()
+    }
 }
 
 use crate::dto::{
@@ -1803,6 +1828,9 @@ pub const JTDX_STEP_DOWN_LIMIT: std::time::Duration = std::time::Duration::from_
 struct JtdxPlan {
     preset: crate::settings::JtdxPreset,
     knobs: crate::settings::JtdxCustom,
+    /// Easy on one thread fewer than its own: the step under Easy
+    /// ([`crate::adaptive::KeptPreset::fewer_threads`]).
+    fewer_threads: bool,
 }
 
 /// What a JTDX-style FT8 full pass ran, and the preset chosen in Settings when it was planned.
@@ -3700,6 +3728,11 @@ pub enum UploadOrigin {
     CatchUp,
 }
 
+/// The due time of an upload that waits until the operator acts — a key Nexus stopped asking for,
+/// or a service switched off with the contact owed to it — past any time the upload worker meets.
+/// Far from `i64::MAX`, so that nothing adding to it overflows.
+pub const UPLOAD_WAITS_FOR_THE_OPERATOR: i64 = i64::MAX / 4;
+
 /// One QSO awaiting connector auto-upload, plus which legs it still owes and how
 /// many times it has been retried.
 #[derive(Clone)]
@@ -3720,20 +3753,15 @@ pub struct PendingUpload {
     /// with widening gaps instead of hammered once per 2 s tick. `0` = due now (a fresh
     /// log, no prior failure). See [`upload_backoff_secs`].
     pub retry_after_unix: i64,
-    /// `true` only on a corrected call's re-send as
-    /// [`crate::station::StationCore::requeue_if_corrected`] queued it. While it is still on the
-    /// queue, no connector it fans out to has been tried with the corrected call (the worker
-    /// takes the whole queue at once), so an undo of the correction may cancel it and put those
-    /// services' marks back ([`CorrectedFrom`]). Every other entry, and every re-queue, is
-    /// `false`.
-    pub corrected: bool,
 }
 
 /// What a callsign correction took off a contact that its undo may put back, service by
 /// service ([`crate::station::StationCore::correction_undone`]): the call and station call the
 /// marks were earned under, the call it corrected them to, the upload stamps, and the
-/// `LOTW_QSL_SENT` mark another logger may have left. Kept by the station while the session
-/// lasts, by contact.
+/// `LOTW_QSL_SENT` mark another logger may have left; the uploads that were waiting for the
+/// contact, which go as corrected, and the held list's copies as they were under the old call;
+/// and the services the upload worker has started sending the corrected call to.
+/// Kept by the station while the session lasts, by contact, the latest correction last.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CorrectedFrom {
     pub call: String,
@@ -3742,6 +3770,16 @@ pub struct CorrectedFrom {
     pub to: String,
     pub upload: tempo_core::logbook::UploadState,
     pub lotw_qsl_sent: Option<String>,
+    /// Each upload that was waiting for the contact when its call was corrected, as it waited,
+    /// with the services it owed: the correction sends them as corrected, and its undo gives back
+    /// the ones still waiting, under the call it puts back.
+    pub(crate) waiting: Vec<(QsoRecord, u8)>,
+    /// The held list's copies as they were under the old call, before the correction moved them to
+    /// the corrected one ([`Engine::correct_held_copies`]): its undo moves them back.
+    pub(crate) held: Vec<ContestHeld>,
+    /// The services the upload worker has started sending the corrected call to
+    /// ([`crate::station::StationCore::upload_tried`]): each may have it.
+    pub(crate) tried: u8,
 }
 
 /// Backoff delay (secs) before the `attempts`-th retry: 2·2^(attempts-1), capped at
@@ -3857,11 +3895,16 @@ pub const CONTEST_HELD_UPLOADS_CAP: usize = 4096;
 /// DXKeeper could not be reached ([`Engine::dxkeeper_hold`]). The services it still owes
 /// ([`upload_legs`]), whether this run has handed it to the upload queue yet, whether it is
 /// waiting for DXKeeper now, and whether its DXKeeper leg is put aside.
-#[derive(Clone)]
-struct ContestHeld {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ContestHeld {
     rec: QsoRecord,
     owed: u8,
     released: bool,
+    /// The owed services that were switched off while it waited for them
+    /// ([`Engine::contest_upload_parked`]): released, they wait for the service to be on again,
+    /// not judged by whether it is on now. Kept in the file, so a restart while one is still off
+    /// keeps them owed.
+    parked: u8,
     dxkeeper_waiting: bool,
     /// An undo moved the row off this copy's call ([`Engine::dxkeeper_call_undone`]): its DXKeeper
     /// leg stays owed but is not sent, unless the call comes back. Kept in the file, since a redo can
@@ -3892,6 +3935,14 @@ struct ContestHeldFile {
     /// which uploads them once all the same.
     #[serde(default)]
     peer: Vec<Option<String>>,
+    /// Each contact's owed services that wait for the operator to switch them on again
+    /// ([`ContestHeld::parked`]), in the same order; absent reads as none.
+    #[serde(default)]
+    parked: Vec<u8>,
+    /// Which contacts were already handed to the upload queue ([`ContestHeld::released`]), in the
+    /// same order; absent reads as none.
+    #[serde(default)]
+    released: Vec<bool>,
 }
 
 /// Version 2 added [`upload_legs::DXKEEPER`] to `owed`; [`contest_held_from_json`] reads version 1.
@@ -3921,6 +3972,8 @@ fn contest_held_to_json(held: &[ContestHeld]) -> std::io::Result<String> {
         owed: held.iter().map(|h| h.owed).collect(),
         aside: held.iter().map(|h| h.dxkeeper_aside).collect(),
         peer: held.iter().map(|h| h.peer.clone()).collect(),
+        parked: held.iter().map(|h| h.parked).collect(),
+        released: held.iter().map(|h| h.released).collect(),
     };
     serde_json::to_string(&file).map_err(std::io::Error::other)
 }
@@ -3950,6 +4003,8 @@ fn contest_held_from_json(text: &str) -> Result<Vec<ContestHeld>, String> {
     }
     let mut aside = file.aside.into_iter();
     let mut peer = file.peer.into_iter();
+    let mut parked = file.parked.into_iter();
+    let mut released = file.released.into_iter();
     Ok(held
         .into_iter()
         .zip(file.owed)
@@ -3960,7 +4015,8 @@ fn contest_held_from_json(text: &str) -> Result<Vec<ContestHeld>, String> {
             } else {
                 owed
             },
-            released: false,
+            released: released.next().unwrap_or(false),
+            parked: parked.next().unwrap_or(0),
             dxkeeper_waiting: false,
             dxkeeper_aside: aside.next().unwrap_or(false),
             peer: peer.next().flatten(),
@@ -4390,6 +4446,32 @@ pub fn press_station_stop_tx() {
     if let Some(stop) = stop {
         stop.press();
     }
+}
+
+/// What a filter width was asked for: the radio, the section and the mode Nexus commands there.
+/// A width still waiting when any of them has changed is dropped
+/// ([`Engine::drop_stale_passband_request`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassbandContext {
+    pub radio: u32,
+    pub section: crate::settings::OperatingMode,
+    /// The mode word ([`Engine::rig_mode_effective`]).
+    pub mode: String,
+}
+
+/// Is `md` a DATA submode (PKTUSB/PKTLSB, DATA-U/DATA-L)?
+pub fn mode_is_data(md: &str) -> bool {
+    let m = md.trim().to_ascii_uppercase();
+    m.starts_with("PKT") || m.starts_with("DATA")
+}
+
+/// ⛔ NO FILTER WIDTH IN A DATA MODE, commanded (FT8, and the CW screen's soundcard keyer, which
+/// runs the radio in PKTUSB) or reported (DATA pressed on the radio, a mode write not taken): a
+/// DATA mode's filter is the one FT8 decodes through, and nothing would put it back. The one rule
+/// for every width path, the radio loop's and Remote's alike. The DATA mode that refuses the
+/// width, the reported one first; `None` when a width may go out.
+pub fn width_refused_by_data_mode<'a>(commanded: &'a str, reported: &'a str) -> Option<&'a str> {
+    [reported, commanded].into_iter().find(|m| mode_is_data(m))
 }
 
 pub struct Engine {
@@ -5317,6 +5399,12 @@ pub struct Engine {
     split_tx_mhz: Option<f64>,
     /// One-shot "apply the split state now" flag for the radio loop.
     split_dirty: bool,
+    /// The radio loop's word that the radio is transmitting and takes no split change until it stops
+    /// ([`Self::hold_split_changes`]).
+    split_changes_held: bool,
+    /// The last split asked for meanwhile, with [`Self::split_qsy_gen`] when it was: a QSY since
+    /// then is the newer change, and drops it.
+    split_held: Option<(Option<f64>, u64)>,
     /// One-shot voice-memory relay from the CAT broker (`\send_voice_mem` /
     /// `\stop_voice_mem`), consumed by the radio loop's next tick — `take_split_request`'s
     /// one-shot shape. ⚠️ PLAYBACK TRANSMITS, and the RIG keys itself (a front-panel PB
@@ -5718,7 +5806,7 @@ pub struct Engine {
     swr_over_count: u8,
     rig_tx_alc: Option<f32>,
     /// Where the radio's own ALC zone ends on `rig_tx_alc`'s bar, as the reading came: see
-    /// [`Self::observe_rig_tx_alc_zone`]. `None` = 1.0 is the top of the zone.
+    /// [`Self::observe_rig_tx_alc`]. `None` = 1.0 is the top of the zone.
     rig_tx_alc_zone: Option<f32>,
     rig_tx_po_w: Option<f32>,
     /// `rig_tx_po_w` is derived from a share of the radio's meter, not the radio's own watts:
@@ -5729,6 +5817,10 @@ pub struct Engine {
     /// past the unkey, unlike `rig_tx_po_w`.
     measured_over: Option<MeasuredOver>,
     rig_tx_comp_db: Option<f32>,
+    /// The live meter bus the transmit-meter mirror above is copied to on every change
+    /// ([`Self::attach_meter_feed`]). A private one until the app attaches the shared one, so an
+    /// engine built for a test or a tool publishes to nothing anyone reads.
+    meter_bus: MeterFeed,
     /// The radio's own PA (finals) temperature and its SSB transmit-bandwidth setting: see
     /// [`tx_extras`]. Neither is a transmit meter, so neither is blanked on unkey.
     tx_extras: tx_extras::TxExtras,
@@ -5802,8 +5894,21 @@ pub struct Engine {
     /// The last dial (MHz) the radio REFUSED, for the UI to explain itself. Set by the radio loop
     /// when it gives up on an out-of-range frequency; cleared by any accepted QSY.
     rig_refused_dial_mhz: Option<f64>,
-    /// Pending RX filter-width set (Hz) from the UI; the loop drains + applies it via set_mode.
-    pending_passband: Option<u32>,
+    /// Pending RX filter-width set (Hz) from the UI, with what it was asked for; the loop drains +
+    /// applies it via set_mode.
+    pending_passband: Option<(u32, PassbandContext)>,
+    /// The rig's IF SHIFT in signed Hz: the last reading, or the shift just asked for until the
+    /// radio's own answer replaces it. `None` = unknown.
+    rig_if_shift_hz: Option<i32>,
+    /// The rig's IF shift as it last REPORTED it, never one asked for: what the screen goes back
+    /// to when a shift is not taken. `None` = never read.
+    rig_if_shift_read: Option<i32>,
+    /// The IF shift range and step the radio declared (`\dump_caps`). `None` = this radio offers
+    /// no shift on this link: no control, and nothing is sent.
+    rig_if_shift_range: Option<crate::dto::IfShiftRange>,
+    /// Pending IF shift (Hz) from the UI, with what it was asked for, exactly like
+    /// [`Self::pending_passband`]: dropped when the radio, section or mode changes.
+    pending_if_shift: Option<(i32, PassbandContext)>,
     /// Pending native-scope control one-shots from the UI (native Icom CI-V only): span in Hz
     /// (± half-width), reference level in tenths of a dB, and center(false)/fixed(true) mode. The
     /// radio loop drains each and calls the CivDaemon while not keyed.
@@ -8652,6 +8757,8 @@ impl Engine {
             observed_split: None,
             observed_split_held_since: None,
             split_dirty: false,
+            split_changes_held: false,
+            split_held: None,
             pending_voice_mem: None,
             pending_voice_mem_stand_down: 0,
             voice_mem_halt: false,
@@ -8746,6 +8853,7 @@ impl Engine {
             rig_tx_po_derived: false,
             measured_over: None,
             rig_tx_comp_db: None,
+            meter_bus: MeterFeed::default(),
             tx_extras: tx_extras::TxExtras::default(),
             rig_mode: None,
             gate_rig_mode: None,
@@ -8761,6 +8869,10 @@ impl Engine {
             pending_atu_tune_stand_down: 0,
             rig_passband: None,
             pending_passband: None,
+            rig_if_shift_hz: None,
+            rig_if_shift_read: None,
+            rig_if_shift_range: None,
+            pending_if_shift: None,
             pending_scope_span: None,
             pending_yaesu_scope_mode: None,
             pending_scope_ref: None,
@@ -9096,6 +9208,13 @@ impl Engine {
         let mut s = s;
         // ⛔ A bundle whose station profile id names no profile lands on one, with its call.
         s.repair_active_station_profile();
+        // ⛔ The yes to the Open Spotting Network's band figures is given on this station's own
+        // screen alone, beside the words that say what is sent: no backup gives it. It ends where
+        // the network is off, at the station or in the backup, as it does when both switches are
+        // turned off in Settings, so no later backup brings it back. Read here, in the hold, so a
+        // Stop pressed while the restore waited stands.
+        let on = |o: &crate::settings::OsnSettings| o.consented && (o.take_part || o.show_scores);
+        s.osn.figures = self.settings.osn.figures && on(&self.settings.osn) && on(&s.osn);
         // A restore is not a form: a backup's own move is due its note.
         let note_due = s.prop_engine_note_due;
         self.apply_settings_inner(s, false);
@@ -9594,8 +9713,17 @@ impl Engine {
             self.tx_offset_hz = self.settings.tx_offset_hz;
             // A restored RX offset is held to what the tier in use allows, as every later move of
             // the marker is: on MSK144 the decoder's search centre is never outside 1400–1600 Hz.
-            let (lo, hi) = Self::rx_offset_bounds(self.app.tier());
-            self.rx_offset_hz = self.settings.rx_offset_hz.clamp(lo, hi);
+            // On MSK144 an offset from outside that range (a backup taken on FT8, say) is parked
+            // on 1500, as entering the mode parks it in `set_tier`, not on the nearer edge, where
+            // the F Tol window would sit off centre. Inside the range it is kept.
+            let tier = self.app.tier();
+            let (lo, hi) = Self::rx_offset_bounds(tier);
+            let restored = self.settings.rx_offset_hz;
+            self.rx_offset_hz = if tier == Tier::Msk144 && !(lo..=hi).contains(&restored) {
+                1500.0
+            } else {
+                restored.clamp(lo, hi)
+            };
             self.settings.rx_offset_hz = self.rx_offset_hz;
             self.hold_tx_freq = self.settings.hold_tx_freq;
             self.adopt_jtty_ftol(self.settings.jtty_ftol_hz);
@@ -12753,10 +12881,11 @@ impl Engine {
         // entry, so it keeps that cluster SPLIT-on-Work.
         if entry.mode == OperatingMode::Digital
             && !was_digital
-            && (self.split_tx_mhz.is_some() || self.split_unknown)
+            && (self.split_tx_mhz.is_some() || self.split_unknown || self.split_held.is_some())
             && self.sat_tune.is_none()
             && self.sat_dial_owner.is_none()
         {
+            self.split_held = None; // …and one still waiting for the key to go up
             self.split_tx_mhz = None;
             self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
             self.split_dirty = true;
@@ -13036,8 +13165,7 @@ impl Engine {
             // stands; the CAT status says why the split was not set.
             let tx = freq_mhz + up / 1000.0 - off;
             if self.split_tx_allowed(tx, crate::dualrx::ReceiverId::Main) {
-                self.split_tx_mhz = Some(tx);
-                self.split_dirty = true;
+                self.queue_split(Some(tx));
             } else {
                 let ok = self.cat_status.0;
                 self.set_cat_status(ok, SPLIT_REFUSED_PRIVILEGES.to_string());
@@ -13347,6 +13475,14 @@ impl Engine {
         self.split_tx_mhz.is_some() && self.split_tx_on_vfo_a_hz.is_none() && !self.active_vfo_b
     }
 
+    /// The split TX dial the radio acknowledged and the licence gate judges
+    /// ([`Self::rig_split_applied_on`]), while the radio receives on VFO A and transmits on it
+    /// ([`Self::split_receives_on_vfo_a`]); `None` otherwise.
+    pub fn split_tx_acknowledged_hz(&self) -> Option<u64> {
+        self.tx_split_confirmed_hz
+            .filter(|_| self.split_receives_on_vfo_a())
+    }
+
     /// Queue a voice-memory playback (`\send_voice_mem ch`, the FT-991A DVS ask). Whether it was
     /// accepted, which the CAT broker answers the client with: refused while a clock repair holds
     /// transmit ([`Self::hold_tx_for_clock_repair`]), because the playback keys the rig.
@@ -13533,14 +13669,7 @@ impl Engine {
                 self.split_tx_mhz = standing.map(|s| s.hz as f64 / 1e6);
             }
         }
-        self.tx_split_confirmed_hz = standing.map(|s| s.hz);
-        if standing.is_none() {
-            self.split_tx_on_vfo_a_hz = None;
-        }
-        if let Some(s) = standing {
-            self.tx_split_confirmed_rx = s.rx;
-            self.sat_uplink_acked_hz = s.sat_uplink_acked_hz;
-        }
+        self.acknowledge_standing_split();
         if let Some(b) = self.sat_binding.as_mut() {
             if b.pending_uplink_mhz
                 .is_some_and(|p| (tx_mhz - p).abs() < 1e-9)
@@ -13548,6 +13677,18 @@ impl Engine {
                 b.pending_uplink_mhz = None;
                 b.note = Some(SPLIT_REFUSED_PRIVILEGES.to_string());
             }
+        }
+    }
+
+    /// The split the radio has is what the licence gate judges again: it did not move.
+    fn acknowledge_standing_split(&mut self) {
+        self.tx_split_confirmed_hz = self.split_standing.map(|s| s.hz);
+        match self.split_standing {
+            Some(s) => {
+                self.tx_split_confirmed_rx = s.rx;
+                self.sat_uplink_acked_hz = s.sat_uplink_acked_hz;
+            }
+            None => self.split_tx_on_vfo_a_hz = None,
         }
     }
 
@@ -13567,6 +13708,12 @@ impl Engine {
         self.sat_uplink_acked_hz = None;
     }
 
+    /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
+    /// split off, and nothing has settled it since.
+    pub fn split_unknown(&self) -> bool {
+        self.split_unknown
+    }
+
     /// The radio loop's `S 0` was not confirmed (no answer, or refused): the split is UNKNOWN,
     /// never taken as simplex and never as the split it had. The gate refuses until a write
     /// settles it ([`Self::split_unknown`]).
@@ -13582,14 +13729,23 @@ impl Engine {
     /// returns to simplex. Marks the request dirty so `take_split_request` picks it up.
     pub fn request_split(&mut self, tx_mhz: Option<f64>) {
         self.remote_actuation.revoke();
+        if self.split_changes_held {
+            // The radio goes on transmitting on the split it has, and that one stays judged.
+            self.queue_split(tx_mhz);
+            return;
+        }
+        self.apply_split_request(tx_mhz);
+    }
+
+    /// [`Self::request_split`] for a radio that takes it now.
+    fn apply_split_request(&mut self, tx_mhz: Option<f64>) {
         if tx_mhz.is_none() {
             // No split, so no split TX frequency for a keyed rig to report.
             self.split_inferred_keyed = false;
             self.split_tx_read_unkeyed = false;
             self.split_knob_pending = None;
         }
-        self.split_tx_mhz = tx_mhz;
-        self.split_dirty = true;
+        self.queue_split(tx_mhz);
         // A NEW request retires the old acknowledgement immediately — the rig has not answered
         // this one yet, so between here and the ack there is nothing confirmed to judge. TX
         // locks for that gap, which is the correct direction.
@@ -15917,6 +16073,33 @@ impl Engine {
         if let Some(v) = swr {
             self.observe_swr_for_cutoff(v);
         }
+        // After the cutoff, which may have halted the over: the bus shows what the snapshot will.
+        self.publish_tx_meters();
+    }
+
+    /// Point the transmit meters at the app's live meter bus (the one `get_meters` reads) and
+    /// publish the mirror there at once. See [`MeterFeed`]'s header: the engine is the bus's only
+    /// writer of these cells, so the two can never disagree.
+    pub fn attach_meter_feed(&mut self, feed: MeterFeed) {
+        self.meter_bus = feed;
+        self.publish_tx_meters();
+    }
+
+    /// The transmit-meter mirror, exactly as the snapshot carries it.
+    fn tx_meter_readout(&self) -> crate::dto::TxMeterReadout {
+        crate::dto::TxMeterReadout {
+            swr: self.rig_tx_swr,
+            alc: self.rig_tx_alc,
+            alc_zone: self.rig_tx_alc_zone,
+            po_w: self.rig_tx_po_w,
+            po_derived: self.rig_tx_po_derived,
+            comp_db: self.rig_tx_comp_db,
+        }
+    }
+
+    /// Copy the transmit-meter mirror onto the bus. Called by every method that changes it.
+    fn publish_tx_meters(&self) {
+        self.meter_bus.set_tx_meters(self.tx_meter_readout());
     }
 
     /// Forward power from a radio whose Hamlib backend gives no watts (#489): `share` is its
@@ -15938,6 +16121,7 @@ impl Engine {
     pub fn observe_rig_tx_po_estimate(&mut self, watts: f32) {
         self.rig_tx_po_w = Some(watts);
         self.rig_tx_po_derived = true;
+        self.publish_tx_meters();
     }
 
     /// The ACTIVE radio's rated output in watts, 100 until the operator says otherwise.
@@ -16034,6 +16218,7 @@ impl Engine {
         self.rig_tx_po_w = None;
         self.rig_tx_po_derived = false;
         self.rig_tx_comp_db = None;
+        self.publish_tx_meters();
         // The over is over: the next reading starts another. Its power is kept for the log.
         if let Some(over) = &mut self.measured_over {
             over.open = false;
@@ -16179,12 +16364,16 @@ impl Engine {
         }
     }
 
-    /// Where the radio's own ALC zone ends on the bar of the ALC reading just observed, as the
-    /// radio loop read it: `Some(0.5)` on a Yaesu read on its own full-bar scale, whose zone ends
-    /// at half scale. Called right after [`Self::observe_rig_tx_meters`] for that reading, which
-    /// resets it. Display only: the bar's colours follow it, nothing else does.
-    pub fn observe_rig_tx_alc_zone(&mut self, zone_top: Option<f32>) {
+    /// An ALC reading together with where the radio's own ALC zone ends on its bar, as the radio
+    /// loop read it: `Some(0.5)` on a Yaesu read on its own full-bar scale, whose zone ends at half
+    /// scale; `None` where 1.0 is the zone's top. Both are taken and published to the meter bus
+    /// ONCE, so a `get_meters` never sees the new reading with the previous reading's zone (or
+    /// none). An ALC reading with no zone of its own goes through [`Self::observe_rig_tx_meters`],
+    /// which clears the edge. Display only: the bar's colours follow the zone, nothing else does.
+    pub fn observe_rig_tx_alc(&mut self, alc: f32, zone_top: Option<f32>) {
+        self.rig_tx_alc = Some(alc);
         self.rig_tx_alc_zone = zone_top;
+        self.publish_tx_meters();
     }
 
     /// Drop the rig's read-back mode so the mismatch tag hides — called on a breaker trip
@@ -16549,6 +16738,10 @@ impl Engine {
     }
 
     /// Drop the RX passband width (→ display shows unknown) on a breaker trip.
+    ///
+    /// ⚠️ NOT THE IF SHIFT. This runs on every retune, and a shift waiting for the next poll must
+    /// go or stay by its own rule ([`Self::drop_stale_passband_request`]), not because the dial
+    /// moved. Its range follows the radio loop's capability read, which a new link asks again.
     pub fn clear_rig_passband(&mut self) {
         self.rig_passband = None;
     }
@@ -16559,19 +16752,127 @@ impl Engine {
     /// (rather than all reading the same stale value), and the loop's next read reconciles it.
     pub fn request_filter_width(&mut self, hz: u32) {
         self.remote_actuation.revoke();
-        self.pending_passband = Some(hz);
+        self.pending_passband = Some((hz, self.passband_context()));
         self.rig_passband = Some(hz);
+    }
+
+    /// The radio, section and mode a filter width asked for now is meant for.
+    pub fn passband_context(&self) -> PassbandContext {
+        PassbandContext {
+            radio: self.settings.active_radio,
+            section: self.settings.operating_mode,
+            mode: self.rig_mode_effective(),
+        }
+    }
+
+    /// ⛔ A WAITING FILTER WIDTH DOES NOT OUTLIVE THE MODE IT WAS ASKED IN. The radio sets a width
+    /// in the mode it is in when the write arrives, so one asked for on Phone and still waiting
+    /// when FT8 was picked narrowed the filter FT8 decodes through, and nothing put it back.
+    /// Dropped, not kept: going back does not send it late. The radio loop asks this every tick,
+    /// and [`Self::take_passband_request`] asks it again.
+    pub fn drop_stale_passband_request(&mut self) {
+        let now = self.passband_context();
+        if let Some((hz, asked)) = self.pending_passband.take_if(|(_, asked)| *asked != now) {
+            self.rig_passband = None; // it was the width asked for, not one the radio has
+            tempo_core::applog::info(
+                "cat",
+                &format!(
+                    "a {hz} Hz filter width asked for in {:?} ({}) was not sent: the radio or its \
+                     mode changed first",
+                    asked.section, asked.mode
+                ),
+            );
+        }
+        // ⛔ AND THE IF SHIFT, by the same rule and for the same reason.
+        if let Some((hz, asked)) = self.pending_if_shift.take_if(|(_, asked)| *asked != now) {
+            self.rig_if_shift_hz = None; // the shift asked for, not one the radio has
+            tempo_core::applog::info(
+                "cat",
+                &format!(
+                    "an IF shift of {hz} Hz asked for in {:?} ({}) was not sent: the radio or its \
+                     mode changed first",
+                    asked.section, asked.mode
+                ),
+            );
+        }
     }
 
     /// Drain a pending filter-width request for the radio loop.
     pub fn take_passband_request(&mut self) -> Option<u32> {
-        self.pending_passband.take()
+        self.drop_stale_passband_request();
+        self.pending_passband.take().map(|(hz, _)| hz)
+    }
+
+    /// Put back a width the radio did not answer, for the loop's next try: still meant for what it
+    /// was `asked` for, which may have changed during the write, and never over a newer one.
+    pub fn requeue_filter_width(&mut self, hz: u32, asked: &PassbandContext) {
+        self.remote_actuation.revoke();
+        if self.pending_passband.is_none() {
+            self.pending_passband = Some((hz, asked.clone()));
+            self.rig_passband = Some(hz);
+        }
     }
 
     /// Is a filter width waiting for the radio loop? Asked without draining, so the loop can
     /// owe the mode read the width's apply rides on.
     pub fn passband_request_pending(&self) -> bool {
         self.pending_passband.is_some()
+    }
+
+    /// The IF shift range and step this radio declared, adopted from the radio loop's capability
+    /// read. `None` (no shift on this radio, or not known yet) also drops a shift still waiting.
+    pub fn observe_rig_if_shift_range(&mut self, range: Option<crate::dto::IfShiftRange>) {
+        if range.is_none() {
+            self.rig_if_shift_hz = None;
+            self.rig_if_shift_read = None;
+            self.pending_if_shift = None;
+        }
+        self.rig_if_shift_range = range;
+    }
+
+    /// Adopt the radio's IF shift reading. Not while a shift waits to be sent: that reading is
+    /// from before it, and would put the old number back on the screen until the write lands.
+    pub fn observe_rig_if_shift(&mut self, hz: i32) {
+        self.rig_if_shift_read = Some(hz);
+        if self.pending_if_shift.is_none() {
+            self.rig_if_shift_hz = Some(hz);
+        }
+    }
+
+    /// Queue an IF shift (Hz) from the UI, held to the range the radio declared, and show it at
+    /// once (the next reading confirms it). False, and nothing queued, on a radio that declared
+    /// no shift.
+    pub fn request_if_shift(&mut self, hz: i32) -> bool {
+        let Some(range) = self.rig_if_shift_range else {
+            return false;
+        };
+        self.remote_actuation.revoke();
+        let hz = hz.clamp(range.min_hz, range.max_hz);
+        self.pending_if_shift = Some((hz, self.passband_context()));
+        self.rig_if_shift_hz = Some(hz);
+        true
+    }
+
+    /// The radio loop did not send the shift it drained, or the radio did not take it: the number
+    /// asked for leaves the screen, and the radio's last reading stands in its place (unknown on
+    /// a radio that never answered one — it may never answer, so nothing would correct the asked
+    /// number). Not over a newer shift asked for meanwhile.
+    pub fn if_shift_not_taken(&mut self) {
+        if self.pending_if_shift.is_none() {
+            self.rig_if_shift_hz = self.rig_if_shift_read;
+        }
+    }
+
+    /// Drain a pending IF shift for the radio loop, with what it was asked for. One whose radio,
+    /// section or mode changed is dropped first.
+    pub fn take_if_shift_request(&mut self) -> Option<(i32, PassbandContext)> {
+        self.drop_stale_passband_request();
+        self.pending_if_shift.take()
+    }
+
+    /// Is an IF shift waiting for the radio loop? The loop owes the mode read its write rides on.
+    pub fn if_shift_request_pending(&self) -> bool {
+        self.pending_if_shift.is_some()
     }
 
     /// Queue a native-scope SPAN change (Hz, ± half-width) from the UI. Native Icom CI-V only;
@@ -21158,7 +21459,6 @@ impl Engine {
                 legs: upload_legs::ALL,
                 attempts: 0,
                 retry_after_unix: 0, // due now — a fresh log has no prior failure to back off from
-                corrected: false,
             });
         }
         match persisted {
@@ -21196,6 +21496,7 @@ impl Engine {
             rec,
             owed,
             released: false,
+            parked: 0,
             dxkeeper_waiting: false,
             dxkeeper_aside: false,
             peer,
@@ -21239,6 +21540,7 @@ impl Engine {
             rec: rec.clone(),
             owed: upload_legs::DXKEEPER,
             released: true,
+            parked: 0,
             dxkeeper_waiting: true,
             dxkeeper_aside: false,
             peer: None,
@@ -21254,6 +21556,176 @@ impl Engine {
         if self.contest_held_uploads.len() != held {
             self.persist_contest_held_uploads();
         }
+    }
+
+    /// An undo moved the contact `id` off the call `before` carried, onto `to` as the undo leaves
+    /// it. `undone`: the undo was of the contact's latest correction, whose record answered
+    /// ([`StationCore::correction_undone`]). Then the uploads that were waiting for it when the call
+    /// was corrected go on waiting, under `to`'s call, as they waited
+    /// ([`StationCore::give_back_waiting_uploads`]); DXKeeper's copies are settled
+    /// ([`Self::dxkeeper_call_undone`]); the rest queued under the call it left is cancelled; and
+    /// the held list's copies go back to the call they had, owing what they owe now. What a copy
+    /// already released owes goes to the queue now, as its release sent the rest; with contest mode
+    /// off, a copy not yet released is released now, as turning it off would have released it.
+    ///
+    /// With no record of the correction it undoes (a redo, which is the undo of an undo, or an undo
+    /// after a restart), the undo is a correction from `before` to `to`, and is made as one
+    /// ([`Self::call_corrected`]): what waits for the contact goes as `to`, it is queued to every
+    /// service once more, and the record its own undo will read is kept. Its answer says the
+    /// contact goes again with the next upload, and so it does, to the services that leave no
+    /// stamp for a catch-up sweep to find too.
+    pub(crate) fn correction_call_undone(
+        &mut self,
+        id: tempo_core::logbook::RecordId,
+        before: &QsoRecord,
+        to: &QsoRecord,
+        undone: bool,
+    ) {
+        let left = before.call.as_str();
+        if !undone {
+            self.call_corrected(before, to);
+            self.dxkeeper_call_undone(id, left, &to.call);
+            // A copy put aside under `to` is owed DXKeeper again: the re-send does not owe it too.
+            let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+            if self.contest_held_uploads.iter().any(|h| {
+                h.rec.id == Some(id)
+                    && same(&h.rec.call, &to.call)
+                    && h.owed & upload_legs::DXKEEPER != 0
+                    && !h.dxkeeper_aside
+            }) {
+                self.station
+                    .unqueue_fresh(id, &to.call, upload_legs::DXKEEPER);
+            }
+            return;
+        }
+        let found = self.station.give_back_waiting_uploads(id, left, to);
+        self.dxkeeper_call_undone(id, left, &to.call);
+        self.station.cancel_queued_uploads(id, left);
+        let moved = self.move_held_copies(id, &to.call, |copy| {
+            found
+                .iter()
+                .find(|f| f.peer == copy.peer)
+                .map_or_else(|| to.clone(), |f| f.rec.clone())
+        });
+        if moved.is_empty() {
+            return;
+        }
+        // As [`Self::release_held`] queues them; what is still queued for them is not queued twice
+        // ([`StationCore::enqueue_upload`]).
+        let released: Vec<(QsoRecord, u8, u8)> = self
+            .contest_held_uploads
+            .iter()
+            .filter(|h| {
+                h.released
+                    && h.rec.id == Some(id)
+                    && moved.iter().any(|m| m.peer == h.peer)
+                    && h.owed & !upload_legs::DXKEEPER != 0
+                    && h.rec.call.trim().eq_ignore_ascii_case(to.call.trim())
+            })
+            .map(|h| (h.rec.clone(), h.owed & !upload_legs::DXKEEPER, h.parked))
+            .collect();
+        for (rec, owed, parked) in released {
+            self.station.requeue_upload_at(
+                rec.clone(),
+                owed & !parked,
+                0,
+                0,
+                UploadOrigin::CatchUp,
+            );
+            self.station.requeue_upload_at(
+                rec,
+                owed & parked,
+                0,
+                UPLOAD_WAITS_FOR_THE_OPERATOR,
+                UploadOrigin::CatchUp,
+            );
+        }
+        let off = !self.settings.fd_active;
+        self.release_held(|_, h| off && h.peer.is_none());
+        self.persist_contest_held_uploads();
+    }
+
+    /// The contact's call corrected from `before` to `after`, on the upload queue and the held
+    /// list: an edit's correction ([`crate::logwrite`]) and an undo's that no record answers
+    /// ([`Self::correction_call_undone`]) are the same correction.
+    pub(crate) fn call_corrected(&mut self, before: &QsoRecord, after: &QsoRecord) {
+        self.station.requeue_if_corrected(before, after);
+        self.correct_held_copies(after);
+    }
+
+    /// The held list's copies of the contact `row` under a call it no longer has go on owing the
+    /// services what they owe, under the call it has now, as the upload queue carries it: kept on
+    /// disk, so a restart before contest mode goes off sends the corrected call, and the busted
+    /// one never. The correction's re-send ([`StationCore::requeue_if_corrected`]) does not owe
+    /// what a copy not yet released owes too: that goes at its release. A released copy goes only
+    /// through the queue, and its queued upload may be in the worker's hands, out of the
+    /// correction's reach: sent under the old call, it would leave the moved copy owing with
+    /// nothing queued to send it until the next launch. So the re-send keeps those legs, and the
+    /// queue's one upload per leg keeps them from going twice. DXKeeper's leg stays with the old
+    /// call, as a correction accepts both of DXKeeper's copies. The copies as they were are kept
+    /// with the correction, for its undo to move back ([`Self::correction_call_undone`]).
+    fn correct_held_copies(&mut self, row: &QsoRecord) {
+        let Some(id) = row.id else {
+            return;
+        };
+        let rec = self
+            .station
+            .queued_rec(id, &row.call)
+            .unwrap_or_else(|| row.clone());
+        let taken = self.move_held_copies(id, &row.call, |_| rec.clone());
+        if taken.is_empty() {
+            return;
+        }
+        let legs = self
+            .contest_held_uploads
+            .iter()
+            .filter(|h| {
+                !h.released
+                    && h.rec.id == Some(id)
+                    && h.rec.call.trim().eq_ignore_ascii_case(row.call.trim())
+            })
+            .fold(0, |m, h| m | h.owed);
+        self.station.unqueue_fresh(id, &row.call, legs);
+        self.station.correction_took_held(id, taken);
+    }
+
+    /// Move the services the held list's copies of the contact `id` owe under a call other than
+    /// `call` to a copy of their own, as `rec_for` names the contact for each, with what they owe,
+    /// their parked services and their release; DXKeeper's leg stays where it is, with its marks.
+    /// Returned: each copy as it was before the move.
+    fn move_held_copies(
+        &mut self,
+        id: tempo_core::logbook::RecordId,
+        call: &str,
+        rec_for: impl Fn(&ContestHeld) -> QsoRecord,
+    ) -> Vec<ContestHeld> {
+        let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+        let mut was = Vec::new();
+        let mut moved = Vec::new();
+        for h in self.contest_held_uploads.iter_mut().filter(|h| {
+            h.rec.id == Some(id) && !same(&h.rec.call, call) && h.owed & !upload_legs::DXKEEPER != 0
+        }) {
+            was.push(h.clone());
+            let legs = h.owed & !upload_legs::DXKEEPER;
+            moved.push(ContestHeld {
+                rec: rec_for(h),
+                owed: legs,
+                parked: h.parked & legs,
+                released: h.released,
+                dxkeeper_waiting: false,
+                dxkeeper_aside: false,
+                peer: h.peer.clone(),
+            });
+            h.owed &= upload_legs::DXKEEPER;
+            h.parked &= upload_legs::DXKEEPER;
+        }
+        if was.is_empty() {
+            return was;
+        }
+        self.contest_held_uploads.retain(|h| h.owed != 0);
+        self.contest_held_uploads.extend(moved);
+        self.persist_contest_held_uploads();
+        was
     }
 
     /// An undo moved the contact `id` off the call `left` and onto `to`, which it does both ways: a
@@ -21301,6 +21773,7 @@ impl Engine {
                     rec,
                     owed: upload_legs::DXKEEPER,
                     released: true,
+                    parked: 0,
                     dxkeeper_waiting: false,
                     dxkeeper_aside: true,
                     peer: None,
@@ -21383,24 +21856,47 @@ impl Engine {
 
     /// Hand the held contacts of `peer` (`None`: this computer's own) to the upload queue.
     pub(crate) fn release_held_for(&mut self, peer: Option<&str>) {
-        for held in self
+        self.release_held(|_, h| h.peer.as_deref() == peer);
+    }
+
+    /// Hand the held contacts `pick` chooses by place and contact, and not yet handed over, to the
+    /// upload queue.
+    fn release_held(&mut self, pick: impl Fn(usize, &ContestHeld) -> bool) {
+        let mut any = false;
+        for (_, held) in self
             .contest_held_uploads
             .iter_mut()
-            .filter(|h| !h.released && h.peer.as_deref() == peer)
+            .enumerate()
+            .filter(|(i, h)| !h.released && pick(*i, h))
         {
             let aside = if held.dxkeeper_aside {
                 upload_legs::DXKEEPER
             } else {
                 0
             };
+            let owed = held.owed & !aside;
             self.station.requeue_upload_at(
                 held.rec.clone(),
-                held.owed & !aside,
+                owed & !held.parked,
                 0,
                 0,
                 UploadOrigin::CatchUp,
             );
+            // A service switched off while the contact waited for it: it waits for the operator
+            // to switch it on again, whether or not it is on now.
+            self.station.requeue_upload_at(
+                held.rec.clone(),
+                owed & held.parked,
+                0,
+                UPLOAD_WAITS_FOR_THE_OPERATOR,
+                UploadOrigin::CatchUp,
+            );
             held.released = true;
+            any = true;
+        }
+        // Kept in the file: a launch during the next contest does not hold them again.
+        if any {
+            self.persist_contest_held_uploads();
         }
     }
 
@@ -21418,6 +21914,7 @@ impl Engine {
             return;
         };
         self.contest_held_uploads[i].owed &= !done;
+        self.contest_held_uploads[i].parked &= !done;
         // With DXKeeper's leg spent it is not waiting, whatever the services still owe.
         if done & upload_legs::DXKEEPER != 0 {
             self.contest_held_uploads[i].dxkeeper_waiting = false;
@@ -21427,6 +21924,42 @@ impl Engine {
             self.contest_held_uploads.remove(i);
         }
         self.persist_contest_held_uploads();
+    }
+
+    /// The upload worker keeps `rec` waiting for the `legs` services, switched off while it was
+    /// owed to them, until each is on again. A held contact keeps that in its file: after a
+    /// restart they are still owed, and wait for the operator as they did, whether or not they are
+    /// on at launch ([`Self::release_held_for`]). A copy a correction moved to the corrected call
+    /// is parked as it is, and its undo moves it back as it is ([`Self::correction_call_undone`]).
+    pub fn contest_upload_parked(&mut self, rec: &QsoRecord, legs: u8) {
+        let Some(held) = self
+            .contest_held_uploads
+            .iter_mut()
+            .find(|h| h.owed & legs & !h.parked != 0 && h.rec == *rec)
+        else {
+            return;
+        };
+        held.parked |= legs & held.owed;
+        self.persist_contest_held_uploads();
+    }
+
+    /// [`Self::contest_upload_parked`] for every contact on the upload queue the worker has already
+    /// taken once, on the `legs` it owes: what the worker keeps waiting when it sees those services
+    /// go off with every service off, where it does not take the queue. Nothing on the queue moves.
+    pub fn contest_queue_parked(&mut self, legs: u8) {
+        if self.contest_held_uploads.is_empty() {
+            return;
+        }
+        let taken: Vec<(QsoRecord, u8)> = self
+            .station
+            .pending_uploads
+            .iter()
+            .filter(|p| p.retry_after_unix != 0 && p.legs & legs != 0)
+            .map(|p| (p.rec.clone(), p.legs & legs))
+            .collect();
+        for (rec, legs) in &taken {
+            self.contest_upload_parked(rec, *legs);
+        }
     }
 
     /// Keep the held list at `path` from now on. See [`Self::restore_contest_held_uploads`].
@@ -21451,6 +21984,12 @@ impl Engine {
         ) else {
             return;
         };
+        // One the last run had already handed to the upload queue goes again now, whatever the
+        // switch says: the contest that held it is over, and the next one does not hold it again.
+        let again: Vec<bool> = held
+            .iter_mut()
+            .map(|h| std::mem::take(&mut h.released))
+            .collect();
         // Owing DXKeeper alone, it has had its services and was waiting when the last run ended. It
         // waits now, not on the upload queue, whose cap and catch-up pacing are for the services.
         for h in held.iter_mut().filter(|h| h.owed == upload_legs::DXKEEPER) {
@@ -21459,9 +21998,8 @@ impl Engine {
         }
         held.append(&mut self.contest_held_uploads);
         self.contest_held_uploads = held;
-        if !self.settings.fd_active {
-            self.release_contest_uploads();
-        }
+        let off = !self.settings.fd_active;
+        self.release_held(|i, h| (off && h.peer.is_none()) || again.get(i) == Some(&true));
     }
 
     /// Write the held list to its file, or remove the file when nothing is held: temp file,
@@ -23130,8 +23668,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Kept aside for the period still decoding, if one is (`fold_late`).
         self.late_early_seen = self.early_seen.take();
         // The live feed is the context being left: shown on after the change, its lines read as
-        // the new band's (the panes wipe on the change and take the feed in again). A period
-        // still decoding comes back as `late`, under what it was heard on.
+        // the new band's. The panes keep what they already showed, marked with the band and mode
+        // it was heard on and never worked from (or empty it, when the operator's "Erase decodes
+        // after band change" is on and the band changed); either way they must take nothing more
+        // from this feed. A period still decoding comes back as `late`, under what it was heard on.
         self.last_decodes.clear();
         self.shown_pass = None;
         self.held_pass = None;
@@ -25322,6 +25862,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_off_unconfirmed: false,
             split_reads_on: false,
             split_on_remembered: false,
+            split_unread: false,
         });
     }
 
@@ -25382,7 +25923,22 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_off_unconfirmed,
             split_reads_on,
             split_on_remembered,
+            split_unread: false,
         });
+    }
+
+    /// The refusal [`Self::halt_tx_for_refused_split`] just put on screen for a split Fake It read
+    /// ON was OmniRig's answer for a split it has not read yet: the radio may well be simplex, so
+    /// the UI says OmniRig has not read it rather than telling the operator to turn SPLIT off. Any
+    /// other refusal, or none: nothing.
+    pub fn explain_split_unread(&mut self) {
+        if let Some(refused) = self
+            .slot_key_refused
+            .as_mut()
+            .filter(|r| r.split_reads_on && !r.split_on_remembered)
+        {
+            refused.split_unread = true;
+        }
     }
 
     /// Drop an FT8 or FT4 over the radio keyed only after the period it was keyed for had ended,
@@ -25496,6 +26052,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_off_unconfirmed: false,
             split_reads_on: false,
             split_on_remembered: false,
+            split_unread: false,
         });
     }
 
@@ -27086,8 +27643,16 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
     }
 
-    /// `Some(tx_hz)` when a split acknowledged at `tx_hz` is the satellite's own uplink.
-    fn sat_uplink_acked_for(&self, tx_hz: u64) -> Option<u64> {
+    /// The split the radio has, as it last acknowledged one ([`Self::split_standing`]): its TX
+    /// dial (Hz), and whether that is the satellite's uplink. What the radio loop asks when the
+    /// radio refuses the next one.
+    pub fn standing_split(&self) -> Option<(u64, bool)> {
+        self.split_standing
+            .map(|s| (s.hz, s.sat_uplink_acked_hz.is_some()))
+    }
+
+    /// `Some(tx_hz)` when a split at `tx_hz` is the satellite's own uplink.
+    pub fn sat_uplink_acked_for(&self, tx_hz: u64) -> Option<u64> {
         self.sat_tune
             .as_ref()
             .is_some_and(|st| st.sent.sent && st.sent.uplink_hz == tx_hz)
@@ -27711,7 +28276,58 @@ Pick the one you operate from on the Contesting tab in Settings.",
 
     /// A split write is waiting for the radio loop (`take_split_request` has not taken it).
     pub fn split_request_pending(&self) -> bool {
-        self.split_dirty
+        self.split_dirty || self.held_split().is_some()
+    }
+
+    /// The split waiting for the radio to stop transmitting ([`Self::hold_split_changes`]):
+    /// `Some(None)` is split off.
+    fn held_split(&self) -> Option<Option<f64>> {
+        self.split_held
+            .filter(|(_, gen)| *gen == self.split_qsy_gen)
+            .map(|(tx_mhz, _)| tx_mhz)
+    }
+
+    /// ⭐ A SPLIT CHANGE ASKED FOR WHILE THE RADIO TRANSMITS IS KEPT AND SENT WHEN IT STOPS (operator
+    /// decision; the radio loop asks for it on an OmniRig radio only). Told on every tick: `on` while
+    /// the radio transmits.
+    ///
+    /// Meanwhile [`Self::split_tx_mhz`], the acknowledgement and the licence gate stay on the split
+    /// the radio is transmitting on, so the screen shows that one, the over is judged on it, and a
+    /// contact is logged on it. Only the last change asked for is kept, and it is judged again when
+    /// it goes out, as every split is.
+    pub fn hold_split_changes(&mut self, on: bool) {
+        self.split_changes_held = on;
+        // One asked for just before the loop saw the key waits as well. A QSY's own return to simplex
+        // is left as the QSY made it, with the loop, which takes no split change now either.
+        if on
+            && self.split_dirty
+            && !self.split_unknown
+            && self
+                .split_standing
+                .is_none_or(|s| s.qsy_gen == self.split_qsy_gen)
+        {
+            self.split_dirty = false;
+            self.split_held = Some((self.split_tx_mhz, self.split_qsy_gen));
+            self.split_tx_mhz = self.split_standing.map(|s| s.hz as f64 / 1e6);
+            self.acknowledge_standing_split();
+        }
+        if !on {
+            let held = self.held_split();
+            self.split_held = None;
+            if let Some(tx_mhz) = held {
+                self.apply_split_request(tx_mhz);
+            }
+        }
+    }
+
+    /// Ask the radio loop for this split, now or when the radio stops transmitting.
+    fn queue_split(&mut self, tx_mhz: Option<f64>) {
+        if self.split_changes_held {
+            self.split_held = Some((tx_mhz, self.split_qsy_gen));
+        } else {
+            self.split_tx_mhz = tx_mhz;
+            self.split_dirty = true;
+        }
     }
 
     /// Is the tracked pass UP? The radio loop mirrors this per tick — see
@@ -27972,8 +28588,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
                 // The uplink rides the SPLIT TX dial — the same mechanism a
                 // cluster "work split" uses, so the radio loop applies it through
                 // the existing one-shot rather than a second parallel path.
-                self.split_tx_mhz = Some(mhz);
-                self.split_dirty = true;
+                self.queue_split(Some(mhz));
                 self.mark_sat_left_at();
             } else if let Some(b) = self.sat_binding.as_mut() {
                 b.note = Some(SPLIT_REFUSED_PRIVILEGES.to_string());
@@ -34480,8 +35095,11 @@ contact yourself."
         ) {
             return Some(text.to_string());
         }
-        let bits = modes::wsjt77::message_bits(text)?.map(|b| b as i8);
-        let on_air = tempo_fast::unpack77(&bits)?.trim().to_string();
+        // ⛔ Read without the modem: Call CQ and the Tx rows hold the Engine lock here, which the
+        // radio loop needs to key and to unkey, and a decode holds the modem for its whole length.
+        // Waiting for it here held Stop TX and the next over until that decode ended.
+        let bits = modes::wsjt77::message_bits(text)?;
+        let on_air = modes::wsjt77::read_back(&bits)?.trim().to_string();
         if on_air.is_empty() {
             return None;
         }
@@ -35508,6 +36126,10 @@ contact yourself."
         s.radio.keyboard_mode = self.keyboard_mode_name().to_string();
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
+        s.radio.split_waiting = self
+            .held_split()
+            .or((self.split_changes_held && self.split_dirty).then_some(self.split_tx_mhz))
+            .map(|tx_mhz| crate::dto::SplitWaiting { tx_mhz });
         s.radio.vfo_b = self.vfo_b_status();
         s.radio.cw_keyer = match self.settings.cw_keyer {
             crate::settings::CwKeyerBackend::Cat => "cat",
@@ -35631,6 +36253,8 @@ contact yourself."
         s.radio.atu_start_tune_unsupported = !self.rig_atu_start_tune;
         s.radio.atu_switch_out = self.atu_switch_out_supported();
         s.radio.filter_width_hz = self.rig_passband;
+        s.radio.if_shift_hz = self.rig_if_shift_hz;
+        s.radio.if_shift_range = self.rig_if_shift_range;
         s.radio.rit_hz = self.rit_hz;
         s.radio.xit_hz = self.xit_hz_effective();
         s.radio.xit_unsupported = !self.xit_supported();
@@ -37404,13 +38028,35 @@ contact yourself."
             (Some(rung), Some(l)) => rung.knobs(crate::adaptive::preset_threads(rung, &l)),
             _ => preset.knobs(&self.settings.jtdx_custom),
         };
-        JtdxPlan { preset, knobs }
+        JtdxPlan {
+            preset,
+            knobs,
+            fewer_threads: false,
+        }
+    }
+
+    /// What `kept`'s preset runs ([`Self::jtdx_plan_on`]), on one thread fewer than its own
+    /// resolved count when the step under Easy is taken, never under one.
+    fn jtdx_plan_kept(&self, kept: &crate::adaptive::KeptPreset) -> JtdxPlan {
+        let plan = self.jtdx_plan_on(kept.preset());
+        if !kept.fewer_threads() {
+            return plan;
+        }
+        let own = modes::jtdx::threads_for(plan.knobs.threads).max(1);
+        JtdxPlan {
+            knobs: crate::settings::JtdxCustom {
+                threads: (own - 1).max(1) as u8,
+                ..plan.knobs
+            },
+            fewer_threads: true,
+            ..plan
+        }
     }
 
     /// What the next JTDX-style full pass runs, unless the key waits behind it
     /// ([`Self::key_wait_plan`]).
     fn jtdx_plan(&self) -> JtdxPlan {
-        self.jtdx_plan_on(self.jtdx_preset_running())
+        self.jtdx_plan_kept(&self.adaptive_ctl().kept)
     }
 
     /// What the next pass runs if the key waits behind it: the same, or something lighter, so
@@ -37420,7 +38066,7 @@ contact yourself."
     /// Custom, Easy from the first such pass counted until the operator picks a preset.
     fn key_wait_plan(&self) -> JtdxPlan {
         let ctl = self.adaptive_ctl();
-        let kept = self.jtdx_plan_on(ctl.kept.preset());
+        let kept = self.jtdx_plan_kept(&ctl.kept);
         let (Some(limits), Some(state)) = (self.adaptive_limits(), &ctl.key_wait) else {
             return if ctl.custom_waits_on_easy {
                 self.jtdx_plan_on(crate::settings::JtdxPreset::Easy)
@@ -37433,6 +38079,7 @@ contact yourself."
             JtdxPlan {
                 preset: rung_preset(plan.rung),
                 knobs: plan.rung.knobs(plan.threads),
+                fewer_threads: false,
             }
         } else {
             kept
@@ -37442,11 +38089,13 @@ contact yourself."
     /// The controller under the operator's chosen preset (#583). A JTDX-style FT8 full pass past
     /// [`JTDX_FULL_PASS_BUDGET`] is said once on the preset that ran it and changes nothing; passes
     /// past [`JTDX_STEP_DOWN_LIMIT`], or one that had a period dropped behind it, step the decoder
-    /// down one preset (Easy is the floor; the standard decoder is never chosen by itself), and the
-    /// chosen preset is tried again later ([`crate::adaptive::KeptPreset`] has the rules). Both are
-    /// said on the screen (`ft8_step_down`); every change is a line in the diagnostic log. Only a
-    /// pass of the preset now running counts, so two late results in flight step down once; a pass
-    /// the key waited behind is not counted. Decode depth and threads only: nothing here reaches TX.
+    /// down one preset (under Easy, one thread fewer, which is the floor; the standard decoder is
+    /// never chosen by itself), and the chosen preset is tried again later
+    /// ([`crate::adaptive::KeptPreset`] has the rules). A step of preset is said on the screen
+    /// (`ft8_step_down`), a thread fewer as a late pass on Easy is; every change is a line in the
+    /// diagnostic log. Only a pass of the preset (and threads) now running counts, so two late
+    /// results in flight step down once; a pass the key waited behind is not counted. Decode depth
+    /// and threads only: nothing here reaches TX.
     fn adaptive_step(&mut self, took: std::time::Duration, ran: JtdxRan, deferred: bool) {
         use crate::adaptive::{KeptChange, Observation};
         let chosen = ran.chosen;
@@ -37476,16 +38125,25 @@ contact yourself."
             ctl.custom_waits_on_easy = true;
         }
         let before = ctl.kept.preset();
+        // A pass of what runs now: its preset, and on Easy its threads (the step under Easy).
+        let running = ran.preset == before && ran.fewer_threads == ctl.kept.fewer_threads();
         let mut change = None;
         // The first pass after a start or a change, late, is not told about, on Easy as on the
         // presets above it (#583). A deferred pass is not counted either, but a late one is said.
         let forgiven = !deferred && ctl.kept.first();
-        if ran.preset == before && !deferred {
-            change = ctl.kept.pass(late, dropped && late);
+        if running && !deferred {
+            // Under Easy one step more, one thread fewer, when Easy has more than one.
+            let easy_own = modes::jtdx::threads_for(
+                self.jtdx_plan_on(crate::settings::JtdxPreset::Easy)
+                    .knobs
+                    .threads,
+            );
+            change = ctl.kept.pass(late, dropped && late, easy_own > 1);
         }
         let after = ctl.kept.preset();
+        let after_plan = self.jtdx_plan_kept(&ctl.kept);
         self.adaptive = Some(ctl);
-        if ran.preset != before {
+        if !running {
             return;
         }
         let ms = |d: std::time::Duration| d.as_millis().min(u128::from(u32::MAX)) as u32;
@@ -37498,7 +38156,7 @@ contact yourself."
                     before,
                     threads(ran.knobs),
                     after,
-                    threads(self.jtdx_plan_on(after).knobs),
+                    threads(after_plan.knobs),
                     change,
                     ms(took),
                     ms(JTDX_STEP_DOWN_LIMIT),
@@ -37506,7 +38164,8 @@ contact yourself."
                 ),
             );
         }
-        let to = if change == Some(KeptChange::SteppedDown) {
+        // One thread fewer under Easy is no new preset: said as a late pass on Easy is.
+        let to = if change == Some(KeptChange::SteppedDown) && after != before {
             Some(after)
         } else if !forgiven && warn {
             None
@@ -37944,7 +38603,10 @@ contact yourself."
                 if decodes.is_empty() {
                     // Nothing heard yet: leave ALL state untouched (advancing
                     // last_decode_slot early would skew the parity fallback). The
-                    // boundary pass redecodes the full window from scratch.
+                    // boundary pass redecodes the full window from scratch; MSK144's decodes
+                    // only what its last early pass had not heard in full (the whole frame if
+                    // none ran), because the period's early passes decoded the rest and
+                    // anything they found is already folded.
                     return DecodeApplied::Early { n: 0 };
                 }
                 let heard: std::collections::HashSet<String> = decodes
@@ -40374,6 +41036,16 @@ contact yourself."
         self.station.take_pending_uploads()
     }
 
+    /// See [`StationCore::upload_tried`].
+    pub fn upload_tried(&mut self, rec: &QsoRecord, legs: u8) {
+        self.station.upload_tried(rec, legs)
+    }
+
+    /// See [`StationCore::upload_tick_over`].
+    pub fn upload_tick_over(&mut self) {
+        self.station.upload_tick_over()
+    }
+
     /// See [`StationCore::take_dropped_uploads`].
     pub fn take_dropped_uploads(&mut self) -> Vec<PendingUpload> {
         self.station.take_dropped_uploads()
@@ -40416,8 +41088,19 @@ contact yourself."
         self.station.catch_up_room()
     }
 
-    /// See [`StationCore::requeue_catch_up`].
-    pub fn requeue_catch_up(&mut self, stale: Vec<(QsoRecord, u8)>) -> usize {
+    /// See [`StationCore::requeue_catch_up`]. A contact the held list keeps is left to it on the
+    /// services it still owes: it goes when it is released, and a copy queued now as well would
+    /// go mid-contest and again then, the held copy never done by the other's send.
+    pub fn requeue_catch_up(&mut self, mut stale: Vec<(QsoRecord, u8)>) -> usize {
+        for (rec, owed) in stale.iter_mut().filter(|(rec, _)| rec.id.is_some()) {
+            for h in self
+                .contest_held_uploads
+                .iter()
+                .filter(|h| h.rec.id == rec.id)
+            {
+                *owed &= !h.owed;
+            }
+        }
         self.station.requeue_catch_up(stale)
     }
 
@@ -40657,8 +41340,10 @@ contact yourself."
 
     /// The Field Day half of an edit: the contest log's own row, corrected to the general log's
     /// edited contact `row`, as the edit left it — see [`Self::update_qso`] for why this join
-    /// lives here.
+    /// lives here. And the held list's copies under a call the contact no longer has go as
+    /// corrected ([`Self::correct_held_copies`]).
     pub(crate) fn correct_contest_row(&mut self, row: &QsoRecord) {
+        self.correct_held_copies(row);
         let qid = row
             .contest
             .as_deref()
@@ -57338,6 +58023,37 @@ mod tests {
         );
     }
 
+    /// THE DECODE PANES MAY KEEP THE OLD BAND'S ROWS; THE ENGINE NEVER DOES (WSJT-X's "Erase decodes
+    /// after band change", off by default). Keeping is display only: on every band change, with the
+    /// setting off, the engine still forgets what it answers from. The live feed is empty (nothing of
+    /// the old band reaches the panes as a new band's line), the decode history is gone, and the
+    /// old band's caller is not answered from what was heard there.
+    #[test]
+    fn a_band_change_clears_the_decode_context_when_the_panes_keep_their_rows() {
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        assert!(
+            !e.settings.erase_decodes_after_band_change,
+            "precondition: the panes keep their rows"
+        );
+        e.ingest_decodes_for_test(&[dec_snr("W9XYZ K1ABC FN42", -8)], 5);
+        assert!(
+            !e.snapshot().recent_decodes.is_empty(),
+            "precondition: heard on 20 m"
+        );
+        e.set_frequency(7.074, "40m", "USB");
+        assert!(
+            e.snapshot().recent_decodes.is_empty(),
+            "the old band's decodes left the live feed"
+        );
+        assert!(e.decode_history.is_empty(), "the answer context is gone");
+        e.call_station("K1ABC");
+        let next = e.snapshot().qso.unwrap().tx_now.unwrap_or_default();
+        assert!(
+            next.contains("EN37"),
+            "no stale context: a fresh grid start, not a report for the old band's call, got {next:?}"
+        );
+    }
+
     #[test]
     fn cq_cap_setting_flows_into_a_cq_run() {
         // The opt-in "stop CQ after N calls" must travel settings -> station.
@@ -73115,11 +73831,13 @@ mod tests {
         let job = e.build_decode_job(vec![0.0f32; 1024], 1, DecodePass::Boundary);
         assert_eq!(job.nfqso, 1580, "the decoder searches around the marker");
 
-        // A restore that carries an offset from another mode is held the same way.
+        // A restore that carries an offset from another mode lands inside the range too: parked
+        // on 1500 as entering the mode parks it, not clamped to the 1400 edge, which left the
+        // F Tol window off centre (operator ruling: park at 1500).
         let mut bundle = e.settings().clone();
         bundle.rx_offset_hz = 900.0;
         e.apply_restored_settings(bundle);
-        assert_eq!(e.rx_offset_hz(), 1400.0);
+        assert_eq!(e.rx_offset_hz(), 1500.0);
 
         // Controls: the TX offset's span is untouched (the transmitter keys 1500 Hz whatever it
         // says), and the next tier has the whole span back.
@@ -73128,6 +73846,30 @@ mod tests {
         e.set_tier(Tier::Ft8);
         e.set_rx_offset(250.0);
         assert_eq!(e.rx_offset_hz(), 250.0);
+    }
+
+    /// A restore on MSK144 parks an RX offset from outside 1400–1600 Hz on 1500, as entering the
+    /// mode does, rather than on the nearer edge: a backup taken on FT8 with Rx at 900 used to land
+    /// at 1400 and leave the F Tol window off centre. An offset already inside the range is kept.
+    #[test]
+    fn msk144_restore_parks_an_out_of_range_rx_offset_on_1500() {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(Tier::Msk144);
+
+        for (restored, expected) in [(900.0, 1500.0), (2500.0, 1500.0), (1580.0, 1580.0)] {
+            let mut bundle = e.settings().clone();
+            bundle.rx_offset_hz = restored;
+            e.apply_restored_settings(bundle);
+            assert_eq!(e.rx_offset_hz(), expected, "restored {restored}");
+            assert_eq!(e.settings().rx_offset_hz, expected, "restored {restored}");
+        }
+
+        // Control: on any other tier a restored offset inside the passband is left as it is.
+        e.set_tier(Tier::Ft8);
+        let mut bundle = e.settings().clone();
+        bundle.rx_offset_hz = 900.0;
+        e.apply_restored_settings(bundle);
+        assert_eq!(e.rx_offset_hz(), 900.0);
     }
 
     #[test]
@@ -79460,12 +80202,11 @@ mod tests {
     #[test]
     fn an_alc_reading_without_a_zone_clears_the_last_one() {
         let mut e = Engine::new("W9XYZ", "EN61", 0);
-        e.observe_rig_tx_meters(None, Some(0.5), None, None);
-        e.observe_rig_tx_alc_zone(Some(0.5));
+        e.observe_rig_tx_alc(0.5, Some(0.5));
         let yaesu = e.snapshot().radio.tx_alc_zone;
         e.observe_rig_tx_meters(None, Some(0.7), None, None);
         let flex = e.snapshot().radio.tx_alc_zone;
-        e.observe_rig_tx_alc_zone(Some(0.5));
+        e.observe_rig_tx_alc(0.6, Some(0.5));
         e.clear_rig_tx_meters();
         let unkeyed = e.snapshot().radio.tx_alc_zone;
         assert_eq!((yaesu, flex, unkeyed), (Some(0.5), None, None));
@@ -86004,6 +86745,134 @@ mod tests {
         e.observe_rig_tx_meters(Some(v), None, None, None);
     }
 
+    /// The transmit-meter mirror as the snapshot carries it, for comparing with the bus.
+    fn snapshot_tx_meters(e: &Engine) -> crate::dto::TxMeterReadout {
+        let r = e.snapshot().radio;
+        crate::dto::TxMeterReadout {
+            swr: r.tx_swr,
+            alc: r.tx_alc,
+            alc_zone: r.tx_alc_zone,
+            po_w: r.tx_po_w,
+            po_derived: r.tx_po_derived,
+            comp_db: r.tx_comp_db,
+        }
+    }
+
+    /// THE TRANSMIT METERS RIDE THE METER BUS, the moment the engine takes them: a keyed needle
+    /// reads them off `get_meters` without waiting for a snapshot. After every change the bus
+    /// holds exactly what the snapshot would, and the unkey blanks both.
+    #[test]
+    fn the_transmit_meters_reach_the_meter_bus_as_the_engine_takes_them() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        let bus = MeterFeed::default();
+        e.attach_meter_feed(bus.clone());
+        assert_eq!(
+            bus.tx_meters(),
+            crate::dto::TxMeterReadout::default(),
+            "receiving: blank"
+        );
+
+        type Step = (&'static str, fn(&mut Engine));
+        let steps: [Step; 6] = [
+            ("SWR", |e| {
+                e.observe_rig_tx_meters(Some(1.3), None, None, None)
+            }),
+            ("ALC", |e| {
+                e.observe_rig_tx_meters(None, Some(0.3), None, None)
+            }),
+            ("ALC with its zone", |e| {
+                e.observe_rig_tx_alc(0.4, Some(0.5))
+            }),
+            ("Po", |e| {
+                e.observe_rig_tx_meters(None, None, Some(48.0), None)
+            }),
+            ("COMP", |e| {
+                e.observe_rig_tx_meters(None, None, None, Some(6.0))
+            }),
+            ("derived Po", |e| e.observe_rig_tx_po_share(0.25)),
+        ];
+        for (what, step) in steps {
+            step(&mut e);
+            assert_eq!(
+                bus.tx_meters(),
+                snapshot_tx_meters(&e),
+                "after the {what} reading the bus must hold what the snapshot does"
+            );
+        }
+        let keyed = bus.tx_meters();
+        assert_eq!(keyed.swr, Some(1.3));
+        assert_eq!(keyed.alc, Some(0.4));
+        assert_eq!(keyed.alc_zone, Some(0.5));
+        assert_eq!(
+            keyed.po_w,
+            Some(25.0),
+            "a share of the meter, of the rated 100 W"
+        );
+        assert!(keyed.po_derived);
+        assert_eq!(keyed.comp_db, Some(6.0));
+
+        e.clear_rig_tx_meters();
+        assert_eq!(
+            bus.tx_meters(),
+            crate::dto::TxMeterReadout::default(),
+            "the unkey blanks the bus as it blanks the snapshot: no needle frozen at the last over"
+        );
+    }
+
+    /// An engine attached late publishes what it already holds, so a bus never starts out
+    /// disagreeing with the snapshot.
+    #[test]
+    fn attaching_the_meter_bus_publishes_the_mirror_at_once() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.observe_rig_tx_meters(Some(1.1), None, Some(10.0), None);
+        let bus = MeterFeed::default();
+        e.attach_meter_feed(bus.clone());
+        assert_eq!(bus.tx_meters(), snapshot_tx_meters(&e));
+    }
+
+    /// THE HIGH-SWR CUTOFF READS WHAT IT READ BEFORE THE BUS: the reading it is handed, never the
+    /// bus. Whatever the bus holds cannot trip it or hold it off, and with the bus attached it
+    /// fires on exactly the readings it fires on without one.
+    #[test]
+    fn the_swr_cutoff_never_reads_the_meter_bus() {
+        let bus = MeterFeed::default();
+        let mut e = swr_engine(2.5);
+        e.attach_meter_feed(bus.clone());
+        // A bus that says 9:1 while the readings say 1.2:1 halts nothing.
+        for _ in 0..4 {
+            bus.set_tx_meters(crate::dto::TxMeterReadout {
+                swr: Some(9.0),
+                ..Default::default()
+            });
+            swr_reading(&mut e, 1.2);
+            assert!(
+                e.tx_enabled(),
+                "a high SWR on the bus alone halted transmit"
+            );
+        }
+        // The same high pair halts with the bus as without it, on the second reading.
+        let mut bare = swr_engine(2.5);
+        for (i, v) in [3.0f32, 3.2].into_iter().enumerate() {
+            bus.set_tx_meters(crate::dto::TxMeterReadout::default());
+            swr_reading(&mut e, v);
+            swr_reading(&mut bare, v);
+            assert_eq!(
+                e.tx_enabled(),
+                bare.tx_enabled(),
+                "reading {i}: the cutoff decided differently with the bus attached"
+            );
+        }
+        assert!(
+            !e.tx_enabled(),
+            "control: two readings over the cutoff still halt"
+        );
+        assert_eq!(
+            bus.tx_meters().swr,
+            Some(3.2),
+            "and the bus shows the reading that did it"
+        );
+    }
+
     #[test]
     fn two_readings_over_the_swr_cutoff_halt_the_transmitter() {
         let mut e = swr_engine(2.5);
@@ -92464,6 +93333,76 @@ mod decode_in_flight_tests {
             let mut e = ft8();
             setup(&mut e);
             let (held, _) = during_a_decode(&mut e, *act);
+            if held >= NO_WAIT {
+                waited.push(format!("{what}: {held:?}"));
+            }
+        }
+        assert!(
+            waited.is_empty(),
+            "held the Engine lock while a decode ran: {waited:#?}"
+        );
+    }
+
+    /// Call CQ, the Tx6 row and the Tx1-Tx4 rows read their message back as a receiver decodes it
+    /// before they queue it. That read took the modem, under the Engine lock, so a press made
+    /// while a decode ran held the radio loop (and Stop TX behind it) until the decode ended.
+    /// WSJT-X's decoder is another process: a Tx button there never waits for it. None waits here,
+    /// and each still does what it did: it is accepted, and queues the over it names.
+    #[test]
+    fn call_cq_and_the_tx_rows_never_wait_for_the_decode() {
+        type Step = fn(&mut Engine) -> Result<(), String>;
+        let rows: &[(&str, Step, &str)] = &[
+            (
+                "Call CQ with the Tx6 row's text",
+                |e| e.start_running_as_typed("CQ KD9TAW EN52"),
+                "CQ KD9TAW EN52",
+            ),
+            (
+                "Call CQ with a directed CQ in the Tx6 row",
+                |e| e.start_cq_as_typed("CQ DX KD9TAW EN52"),
+                "CQ DX KD9TAW EN52",
+            ),
+            (
+                "Tx 6 rewritten during a run",
+                |e| {
+                    e.start_cq(None)?;
+                    e.rewrite_cq("CQ POTA KD9TAW EN52")
+                },
+                "CQ POTA KD9TAW EN52",
+            ),
+            (
+                "Tx 1",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW EN52"),
+                "W9XYZ KD9TAW EN52",
+            ),
+            (
+                "Tx 2",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW -12"),
+                "W9XYZ KD9TAW -12",
+            ),
+            (
+                "Tx 3",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW R-12"),
+                "W9XYZ KD9TAW R-12",
+            ),
+            (
+                "Tx 4",
+                |e| e.override_next_tx_checked("W9XYZ", None, "W9XYZ KD9TAW RR73"),
+                "W9XYZ KD9TAW RR73",
+            ),
+        ];
+        let mut waited = Vec::new();
+        for (what, act, queued) in rows {
+            let mut e = ft8();
+            e.ingest_decodes_for_test(&[dec_snr("CQ W9XYZ EN61", -5)], 3);
+            let mut answer = Ok(());
+            let (held, _) = during_a_decode(&mut e, |e| answer = act(e));
+            assert_eq!(answer, Ok(()), "{what}: premise, the press is accepted");
+            let pending = match &e.mode {
+                Mode::Qso { station, .. } => station.pending.as_ref().map(Msg::to_text),
+                _ => None,
+            };
+            assert_eq!(pending.as_deref(), Some(*queued), "{what}: the over queued");
             if held >= NO_WAIT {
                 waited.push(format!("{what}: {held:?}"));
             }

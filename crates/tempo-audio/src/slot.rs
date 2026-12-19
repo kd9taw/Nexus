@@ -566,10 +566,17 @@ pub(crate) struct SplitApply {
 /// dial ([`Rig::split_confirmed`]) is not written again, so a held over with nothing changed sends
 /// only split on last; anything that may have moved VFO B forgets it, and so does every write that
 /// fails here.
+///
+/// ⛔ A STOP TX PRESSED SINCE `stops` WRITES NOTHING ([`SplitApply::stopped`]): `stops` is the
+/// count the caller took before anything this key waits on (the build, the pre-key CAT), so an
+/// over stopped while it was being made does not leave the radio split with VFO B written for an
+/// over that will not key; one pressed during the writes ends them after the one in flight
+/// ([`write_rig_split`]).
 pub(crate) fn apply_tx_dial_shift(
     eng: &mut Engine,
     rig: &mut Rig,
     fake_it_split: &mut FakeItSplit,
+    stops: u64,
 ) -> SplitApply {
     use tempo_app::settings::SplitMode;
     let none = SplitApply {
@@ -643,6 +650,7 @@ pub(crate) fn apply_tx_dial_shift(
     if shift == 0 && !rig_split_writes {
         return none;
     }
+    let stop = eng.stop_tx_handle();
     let dial = eng.settings().dial_hz();
     let tx_dial = (dial as i64 + shift).max(0) as u64;
     match eng.settings().split_mode {
@@ -667,9 +675,8 @@ pub(crate) fn apply_tx_dial_shift(
             // that exists only in split refuses `I` and `X` until `S 1` (Nexus's own Flex client
             // makes its split slice there), so after a release the next over would never key.
             let md = eng.rig_mode_effective();
-            let stop = eng.stop_tx_handle();
-            let stop_at = (&stop, stop.presses());
-            let (sent, vfo_b_written) = write_rig_split(rig, dial, tx_dial, &md, Some(stop_at));
+            let (sent, vfo_b_written) =
+                write_rig_split(rig, dial, tx_dial, &md, Some((&stop, stops)));
             let stopped = sent.as_ref().err().is_some_and(stopped_by_stop_tx);
             // A refused over is let go of at the loop's next quiet point
             // (`Rig::split_refused_at_key`), as it was when its halt alone let go.
@@ -687,6 +694,13 @@ pub(crate) fn apply_tx_dial_shift(
             }
         }
         SplitMode::FakeIt => {
+            // Stopped before the write: nothing is written, and nothing is owed back.
+            if stop.presses() != stops {
+                return SplitApply {
+                    stopped: true,
+                    ..none
+                };
+            }
             // As Rig split's writes: the key waits for the radio's answer, however slow.
             let sent = rig.set_freq(tx_dial);
             SplitApply {
@@ -1134,8 +1148,43 @@ pub fn slot_wants_decode(currently_tx: bool, prev_was_tx: bool, rx_empty: bool) 
 /// ALREADY folded in — either inline (synchronous [`run_slot`]) or via the worker
 /// result (the live loop) — so the auto-sequencer reacts to what we just heard. The
 /// `did_rx` / `rx_frame` describe that decode for the caller's reporting + WAV save.
+///
+/// The Stop TX count is taken here, at the start; a caller that waits on anything before it (the
+/// radio loop's pre-key CAT) takes it itself and calls [`slot_tx_phase_since`].
 #[allow(clippy::too_many_arguments)]
 pub fn slot_tx_phase(
+    eng: &mut Engine,
+    rig: &mut Rig,
+    fake_it_split: &mut FakeItSplit,
+    backend: &mut impl AudioBackend,
+    rx: &mut RxRing,
+    slot: u64,
+    now_ms: f64,
+    did_rx: bool,
+    rx_frame: Option<Vec<f32>>,
+    prebuilt: Option<Vec<Vec<f32>>>,
+    held: bool,
+) -> SlotAction {
+    let stops = eng.stop_tx_handle().presses();
+    slot_tx_phase_since(
+        eng,
+        rig,
+        fake_it_split,
+        backend,
+        rx,
+        slot,
+        now_ms,
+        did_rx,
+        rx_frame,
+        prebuilt,
+        held,
+        stops,
+    )
+}
+
+/// [`slot_tx_phase`], keying nothing if Stop TX was pressed since its count was `stops`.
+#[allow(clippy::too_many_arguments)]
+pub fn slot_tx_phase_since(
     eng: &mut Engine,
     rig: &mut Rig,
     // What Split Operation Fake It last saw of the radio's split, kept by the radio loop for the
@@ -1160,6 +1209,9 @@ pub fn slot_tx_phase(
     // The loop already holds the transmitter (an over's PTT hold, or the operator's PTT): a key
     // that fails then is not a new one refused ([`key_slot_transmitter`]).
     held: bool,
+    // ⛔ The Stop TX count, taken by the caller before anything this key waits on: the build
+    // here and the caller's own pre-key CAT.
+    stops: u64,
 ) -> SlotAction {
     // JS8CALL'S LATE START: a JS8 frame decided at or past it keys nothing and is not taken from the
     // queue, so it goes out in the next period, as JS8Call's waits (`js8_slot::past_late_start`). A
@@ -1189,6 +1241,15 @@ pub fn slot_tx_phase(
     // slot has gone. Such a boundary used to key as long as one of its tones was still ahead. The
     // decision is kept: the key's own lateness is measured from it (below).
     let decided = key_decision(eng, now_ms);
+    // ⛔ A STOP TX PRESSED WHILE THE OVER IS BEING MADE KEYS NOTHING: `stops` was taken before the
+    // build below (`poll_tx`, which can wait for the modem a decode holds) and before the radio
+    // loop's pre-key CAT (the mode and dial writes of a read-only launch's first key, Fake It's
+    // write-back: each a round trip, up to the link's deadline, made with the engine held), not
+    // after them, so a press made during them is not taken for an old one
+    // ([`tempo_app::engine::StopTx`]). WSJT-X builds, keys and takes its Stop button on one thread,
+    // so a press there is never lost. A press made before the count is an old one, whose halt has
+    // already turned TX off or is on its way to.
+    let stop = eng.stop_tx_handle();
     // The 75 % latest key is FT8's and FT4's alone.
     let past_latest_key = decided
         .filter(|_| wsjtx_tx_window_ms(eng.tier()).is_some())
@@ -1243,9 +1304,7 @@ pub fn slot_tx_phase(
         }
         // Split Operation: move the TX dial (if the engine reduced the audio)
         // BEFORE the carrier keys.
-        let stop = eng.stop_tx_handle();
-        let stops = stop.presses();
-        let split = apply_tx_dial_shift(eng, rig, fake_it_split);
+        let split = apply_tx_dial_shift(eng, rig, fake_it_split, stops);
         if let Some(why) = split.refused.as_ref().filter(|_| !split.stopped) {
             // The radio did not take the TX dial: no key, TX halted, and the split put back as
             // after any over (the native loop does it on its next idle tick).
@@ -1256,8 +1315,9 @@ pub fn slot_tx_phase(
                 split.split_on_remembered,
             );
         }
-        // ⛔ A STOP TX PRESSED DURING THE WRITES KEYS NOTHING, checked once more just before the
-        // key ([`tempo_app::engine::StopTx`]); its own halt follows when the stop gets the engine.
+        // ⛔ A STOP TX PRESSED DURING THE PRE-KEY CAT, THE BUILD OR THE WRITES KEYS NOTHING, checked
+        // once more just before the key ([`tempo_app::engine::StopTx`]); its own halt follows when
+        // the stop gets the engine.
         let stopped = split.stopped || stop.presses() != stops;
         if split.refused.is_some() || stopped || !key_slot_transmitter(eng, rig, backend, held) {
             // Preserve split cleanup even when permission disappears during
@@ -4173,8 +4233,8 @@ mod tests {
 
     /// A rig served by Nexus's own rigctld server (`rigctld_server::serve`, its trait defaults
     /// answering an unimplemented split verb `RPRT -11`) with the split surface of Nexus's own TCI
-    /// client (split on/off and the split frequency, no split mode: `tci/shim.rs`) or of its
-    /// OmniRig client (split on/off only: `omnirig/mod.rs`). Records the TX dial it was given.
+    /// client (split on/off and the split frequency, no split mode: `tci/shim.rs`) or of a client
+    /// with split on/off only. Records the TX dial it was given.
     struct SplitSurface {
         split_freq: bool,
         tx_dial: std::sync::Mutex<Option<u64>>,
@@ -4213,11 +4273,11 @@ mod tests {
     }
 
     #[test]
-    fn rig_split_keys_on_the_tci_clients_surface_and_refuses_on_omnirigs() {
+    fn rig_split_keys_on_the_tci_clients_surface_and_refuses_where_there_is_no_tx_dial() {
         // TCI: `S` and `I` taken, `X` not available (`RPRT -11` from the server's default): the TX
-        // dial lands and the over keys, as it did before. OmniRig: `I` not available, so the TX dial
-        // never lands: the over keys nothing, TX halts, and the split reason is on screen.
-        for (what, split_freq) in [("TCI", true), ("OmniRig", false)] {
+        // dial lands and the over keys, as it did before. Split on/off only: `I` not available, so
+        // the TX dial never lands: the over keys nothing, TX halts, and the split reason is on screen.
+        for (what, split_freq) in [("TCI", true), ("split on/off only", false)] {
             let surface = std::sync::Arc::new(SplitSurface {
                 split_freq,
                 tx_dial: std::sync::Mutex::new(None),
@@ -4253,6 +4313,197 @@ mod tests {
                     "{what}: the loop not told to stop"
                 );
             }
+        }
+    }
+
+    /// Nexus's own OmniRig shim over a mock of OmniRig, on a rigctld port of its own.
+    fn omnirig_served(
+        mock: &std::sync::Arc<crate::omnirig::tests::MockOmni>,
+    ) -> (String, crate::omnirig::OmniWorker) {
+        *mock.vfo_params.lock().unwrap() = Some(crate::omnirig::tests::ft1000mp());
+        let (b, worker) = crate::omnirig::tests::backend_over(mock.clone());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let served: std::sync::Arc<dyn crate::rigctld_server::RigBackend> = std::sync::Arc::new(b);
+        std::thread::spawn(move || crate::rigctld_server::serve(listener, served));
+        (addr, worker)
+    }
+
+    /// The shim over OmniRig's stand-in that drops writes as OmniRig does, and a link to it as
+    /// `open_cat` makes one.
+    fn dropping_omnirig(
+        poll_ms: u64,
+    ) -> (
+        std::sync::Arc<crate::omnirig::drops::DropOmni>,
+        Rig,
+        crate::omnirig::OmniWorker,
+    ) {
+        let omni = crate::omnirig::drops::DropOmni::polled_every(poll_ms, 20);
+        let (b, worker) = omni.backend();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let served: std::sync::Arc<dyn crate::rigctld_server::RigBackend> = std::sync::Arc::new(b);
+        std::thread::spawn(move || crate::rigctld_server::serve(listener, served));
+        let mut rig = Rig::rigctld_split_off(&addr);
+        rig.set_writes_held(true);
+        (omni, rig, worker)
+    }
+
+    /// ⭐ OVER, TUNE, OVER IN FT8 THROUGH OMNIRIG: each key is on the frequency the over was for, or
+    /// there is none. The tune puts VFO B on the receive dial, and the next over
+    /// asks for the dial OmniRig may still show from the first.
+    #[test]
+    fn over_tune_over_through_omnirig_keys_each_on_its_own_frequency_or_not_at_all() {
+        for poll_ms in [100, 500, 2_000, 0] {
+            let (omni, mut rig, _w) = dropping_omnirig(poll_ms.max(100));
+            let none = std::sync::Arc::default();
+            let over = |rig: &mut Rig, tx_hz: f32, want: u64, polled: bool| {
+                let before = omni.keyed_on.lock().unwrap().len();
+                let (act, _, eng, _) = over_through(rig_split_cq_at(tx_hz), rig, &none);
+                let keyed = omni.keyed_on.lock().unwrap()[before..].to_vec();
+                assert!(
+                    keyed == [want] || (!polled && keyed.is_empty() && !act.tx_this_slot),
+                    "poll {poll_ms}: {want}: {keyed:?}"
+                );
+                // A reading that never comes is a radio that did not take the dial: TX goes off
+                // and the operator is told, as for any other.
+                let told = eng.snapshot().radio.slot_key_refused.is_some();
+                assert_eq!(
+                    (eng.tx_enabled(), told),
+                    (polled, !polled),
+                    "poll {poll_ms}"
+                );
+            };
+            over(&mut rig, 750.0, 14_073_000, true);
+            std::thread::sleep(std::time::Duration::from_millis(poll_ms + 30));
+            if poll_ms == 0 {
+                omni.stop_polling();
+            }
+            rig.set_split_freq(14_074_000).unwrap();
+            over(&mut rig, 750.0, 14_073_000, poll_ms != 0);
+        }
+    }
+
+    /// ⭐ SPLIT LET GO, THEN AN OVER, INSIDE OMNIRIG'S POLL: the over is keyed right or refused with
+    /// TX still on, and one a poll later is keyed with nothing done about it.
+    #[test]
+    fn an_over_right_after_split_off_through_omnirig_is_right_or_refused_and_the_next_one_keys() {
+        for poll_ms in [500, 2_000] {
+            let (omni, mut rig, _w) = dropping_omnirig(poll_ms);
+            let none = std::sync::Arc::default();
+            let (_, _, eng, _) = over_through(rig_split_cq_at(750.0), &mut rig, &none);
+            assert!(eng.tx_enabled());
+            std::thread::sleep(std::time::Duration::from_millis(poll_ms + 50));
+            let off = rig.set_split(false, "VFOA").is_ok();
+            assert_eq!(
+                off,
+                !omni.radio().split,
+                "poll {poll_ms}: split off answered wrong"
+            );
+            let before = omni.keyed_on.lock().unwrap().len();
+            let (act, _, eng, _) = over_through(rig_split_cq_at(750.0), &mut rig, &none);
+            let keyed = omni.keyed_on.lock().unwrap()[before..].to_vec();
+            assert!(
+                keyed.iter().all(|&hz| hz == 14_073_000),
+                "poll {poll_ms}: {keyed:?}"
+            );
+            assert_eq!(act.tx_this_slot, !keyed.is_empty(), "poll {poll_ms}");
+            assert!(eng.tx_enabled(), "poll {poll_ms}: TX switched off");
+            std::thread::sleep(std::time::Duration::from_millis(poll_ms + 50));
+            let (act, _, eng, _) = over_through(rig_split_cq_at(750.0), &mut rig, &none);
+            assert!(
+                act.tx_this_slot && eng.tx_enabled(),
+                "poll {poll_ms}: not back"
+            );
+            assert_eq!(omni.keyed_on.lock().unwrap().last(), Some(&14_073_000));
+        }
+    }
+
+    /// ⭐ #676: RIG SPLIT ON OMNIRIG KEYS WITH BOTH DIALS SENT, AND NEVER WHEN THEY DID NOT GO OUT.
+    #[test]
+    fn rig_split_keys_through_omnirig_once_it_took_both_dials_and_never_otherwise() {
+        use crate::omnirig::tests::{calls, MockOmni};
+        use crate::omnirig::OmniStatus;
+        use std::sync::atomic::Ordering;
+        use tempo_app::settings::SplitMode;
+        let mock = std::sync::Arc::new(MockOmni::online());
+        let (addr, _w) = omnirig_served(&mock);
+        let (act, backend, eng, _rig) = split_over_at(split_cq_engine(SplitMode::Rig), &addr, None);
+        assert_eq!(
+            calls(&mock),
+            [
+                "set_split true",
+                "set_split_mode rx=14074000 tx=14073000",
+                "set_ptt true"
+            ]
+        );
+        assert!(act.tx_this_slot && !backend.played.is_empty() && eng.tx_enabled());
+        assert_eq!(eng.snapshot().radio.slot_key_refused, None);
+
+        let fails = |m: &MockOmni| m.split_mode_fails.store(true, Ordering::Relaxed);
+        let offline = |m: &MockOmni| {
+            *m.status.lock().unwrap() = (OmniStatus::NotResponding, String::new());
+        };
+        let no_commands = |m: &MockOmni| {
+            m.vfo_params.lock().unwrap().as_mut().unwrap().writeable = Some(0);
+        };
+        type Break<'a> = &'a dyn Fn(&MockOmni);
+        let cases: [(&str, Break); 3] = [
+            ("the call fails", &fails),
+            ("the radio is offline", &offline),
+            ("the rig file cannot", &no_commands),
+        ];
+        for (what, broken) in cases {
+            let mock = std::sync::Arc::new(MockOmni::online());
+            let (addr, _w) = omnirig_served(&mock);
+            broken(&mock);
+            let (act, backend, mut eng, _rig) =
+                split_over_at(split_cq_engine(SplitMode::Rig), &addr, None);
+            let sent = calls(&mock);
+            assert!(
+                !sent.iter().any(|c| c == "set_ptt true"),
+                "{what}: {sent:?}"
+            );
+            assert!(
+                backend.played.is_empty() && !act.tx_this_slot,
+                "{what}: sent"
+            );
+            assert!(!eng.tx_enabled(), "{what}: TX still on");
+            let refused = eng.snapshot().radio.slot_key_refused.expect("no reason");
+            assert!(refused.split_failed, "{what}: {refused:?}");
+            assert!(eng.take_slot_tx_abort(), "{what}: the loop not told");
+        }
+    }
+
+    /// A held split: each over's own TX dial goes out before its key, and an over that changes
+    /// nothing sends both dials again all the same.
+    #[test]
+    fn every_omnirig_split_over_sends_its_own_tx_dial_before_its_key() {
+        use crate::omnirig::tests::{calls, MockOmni};
+        let mock = std::sync::Arc::new(MockOmni::online());
+        let (addr, _w) = omnirig_served(&mock);
+        let mut rig = Rig::rigctld_split_off(&addr);
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        for (tx_hz, tx_dial) in [
+            (750.0, 14_073_000),
+            (750.0, 14_073_000),
+            (2_200.0, 14_074_500),
+            (1_700.0, 14_074_000),
+        ] {
+            calls(&mock);
+            let (act, _, _, _) = over_through(rig_split_cq_at(tx_hz), &mut rig, &log);
+            assert!(act.tx_this_slot, "{tx_hz}: not keyed");
+            let calls = calls(&mock);
+            let key = calls.iter().position(|c| c == "set_ptt true").unwrap();
+            assert_eq!(
+                calls[..key]
+                    .iter()
+                    .rfind(|c| c.starts_with("set_split_mode")),
+                Some(&format!("set_split_mode rx=14074000 tx={tx_dial}")),
+                "{tx_hz}: {calls:?}"
+            );
+            // The overs of a run are a period apart, not milliseconds.
+            std::thread::sleep(std::time::Duration::from_millis(300));
         }
     }
 

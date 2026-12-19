@@ -580,6 +580,9 @@ async function api(request: Request, env: RemoteEnv): Promise<Response> {
     // whether Remote is sold there is the billing Worker's answer (`countryNotServed`), before Checkout opens.
     const checkout = path === 'billing/checkout', input = await body(request, checkout ? ['plan', 'country'] : [])
     requireValue(!checkout || ((input.plan === 'monthly' || input.plan === 'annual') && isBillingCountry(input.country)), 'invalidRequest', 400)
+    // A switched-off account cannot subscribe: the ban outranks anything paid, so the payment would buy
+    // nothing. The portal stays open to it, the only way to cancel a subscription it is still billed for.
+    requireValue(!checkout || (await readEntitlement(env, identity.accountId, now)).state !== 'disabled', 'trialDisabled', 403)
     await rate(env, `billing:${identity.accountId}`, now, BILLING_PER_MINUTE)
     await rate(env, `billing-day:${identity.accountId}`, now, BILLING_PER_DAY, DAY_MS)
     return checkout

@@ -102,6 +102,13 @@ pub struct Station {
     /// 2026-08-21: he clicked one from CONUS and only then saw the DX in Band Activity).
     #[serde(default)]
     pub cq_dir: Option<String>,
+    /// The kind of this station's last frame: `cq`, `call` (a grid answer, Tx1), `report`
+    /// (with or without R), `roger` (RRR), `signoff` (RR73/73, the parser's `is_signoff`) or
+    /// `other` (free text, a beacon). `None` (null) when unknown. Read-only: it describes
+    /// what was heard. A contest exchange the parser files as free text (anything but Field
+    /// Day) is skipped by the roster, so it leaves this at its older value.
+    #[serde(default)]
+    pub last_kind: Option<tempo_core::roster::MsgKind>,
     /// Primary administrative subdivision — a US state or a Canadian province, as the ADIF
     /// `STATE` code either way. From the callsign (the FCC index / the Canadian regional
     /// numeral) or the heard grid: the SAME hint the needed board and WAS use, never a
@@ -1638,6 +1645,10 @@ pub struct SlotKeyRefused {
     /// no answer or could not be sent. The UI points at the CAT connection too. Absent otherwise.
     #[serde(default, skip_serializing_if = "is_false")]
     pub split_on_remembered: bool,
+    /// With `split_reads_on`: that ON is OmniRig's answer for a split it has not read yet, so the
+    /// radio may well be simplex. The UI says OmniRig has not read it yet. Absent otherwise.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub split_unread: bool,
 }
 
 /// What a FlexRadio reports about its own tune carrier, while Nexus's Flex client tunes with it
@@ -1796,6 +1807,14 @@ pub enum VoiceDropCause {
     Keyed,
 }
 
+/// A split change waiting for the radio to stop transmitting ([`RadioStatus::split_waiting`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitWaiting {
+    /// The split TX dial (MHz) asked for; `None` = split off.
+    pub tx_mhz: Option<f64>,
+}
+
 /// What Nexus knows of the radio's VFO B with split off ([`RadioStatus::vfo_b`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1891,6 +1910,16 @@ pub struct ScopeRate {
     /// The radio's scope SWEEP SPEED as read from it: `"fast"`, `"mid"` or `"slow"`. `None` when
     /// the radio did not answer the read. Nexus only reads it, never sets it.
     pub speed: Option<String>,
+}
+
+/// The IF shift a radio declared it can be set to, in Hz, read off its own capability list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IfShiftRange {
+    pub min_hz: i32,
+    pub max_hz: i32,
+    /// One step of the − and + buttons. A typed shift is not rounded to it; the radio does that.
+    pub step_hz: u32,
 }
 
 /// Current radio / slot-timing status.
@@ -2152,6 +2181,13 @@ pub struct RadioStatus {
     /// Rig RX passband / filter width in Hz from CAT; `None` = unknown or the rig's own default.
     #[serde(default)]
     pub filter_width_hz: Option<u32>,
+    /// The rig's IF SHIFT in signed Hz: read back, or the shift just asked for. `None` = unknown.
+    #[serde(default)]
+    pub if_shift_hz: Option<i32>,
+    /// The IF shift range and step this radio declared. `None` = it offers no shift on this
+    /// link, and the UI draws no control.
+    #[serde(default)]
+    pub if_shift_range: Option<IfShiftRange>,
     /// RIT (receive incremental tuning) offset in Hz — last commanded (0 = off). Optimistic.
     #[serde(default)]
     pub rit_hz: i32,
@@ -2372,6 +2408,11 @@ pub struct RadioStatus {
     /// spots), `None` = simplex. Drives the SPLIT badge.
     #[serde(default)]
     pub split_tx_mhz: Option<f64>,
+    /// A split change the radio does not have yet: it was asked for while the radio transmits, and
+    /// goes out when it stops. [`Self::split_tx_mhz`] is then still the split the radio has.
+    /// ABSENT otherwise, so every snapshot without it is byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_waiting: Option<SplitWaiting>,
     /// The radio's VFO B while split is OFF, as the radio reports it (display only:
     /// [`Self::split_tx_mhz`] alone names a split TX dial).
     /// ABSENT until there is something to say, so every snapshot without it is byte-identical.
@@ -2817,6 +2858,30 @@ pub struct MeterReadout {
     ///
     /// ⛔ A DISPLAY ONLY. No command consumes this to move a radio, and none may.
     pub cw_tone_hz: Option<f32>,
+    /// The transmit meters, as the snapshot's `RadioStatus` carries them (`tx_swr`, `tx_alc`,
+    /// `tx_alc_zone`, `tx_po_w`, `tx_po_derived`, `tx_comp_db`): the same values, published by the
+    /// engine the moment they change, so a keyed needle need not wait for the next snapshot.
+    /// All blank while receiving. ⛔ A DISPLAY ONLY, like the rest of this readout.
+    pub tx: TxMeterReadout,
+}
+
+/// The transmit meters on the live meter bus ([`MeterReadout::tx`]). Each field means exactly
+/// what its namesake on `RadioStatus` means; `None` is "no reading", never a zero.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TxMeterReadout {
+    /// SWR ratio.
+    pub swr: Option<f32>,
+    /// ALC, 0..1.
+    pub alc: Option<f32>,
+    /// Where the radio's own ALC zone ends on the ALC bar; `None` = 1.0.
+    pub alc_zone: Option<f32>,
+    /// Forward power, watts.
+    pub po_w: Option<f32>,
+    /// `po_w` is derived from a share of the radio's meter, not the radio's own watts.
+    pub po_derived: bool,
+    /// Speech-processor compression, dB.
+    pub comp_db: Option<f32>,
 }
 
 /// The four values `AmpStatusDto::reason` can carry, and the whole vocabulary.
@@ -5908,8 +5973,27 @@ pub struct WinlinkRow {
     /// journal row), which the UI renders as unknown. **It is never a fabricated value**: see
     /// `tempo_core::winlink::restore`.
     pub arrived_unix: Option<i64>,
-    /// Whether the message has an accountable arrival and has never been opened.
+    /// Whether the message is unread: the operator's last mark, or with none, an accountable
+    /// arrival never opened. Never true in the four outbound folders.
     pub unread: bool,
+    /// The folder's key, on a search hit across every folder; absent on a folder's own list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+/// One folder in the Mail screen's folder list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WinlinkFolder {
+    /// The key every folder command takes: a built-in folder's name, or `u-` and an id.
+    pub key: String,
+    /// The operator's name for one of their own folders; empty for a built-in one, which the
+    /// screen names in the operator's language.
+    pub name: String,
+    /// Messages in it.
+    pub total: usize,
+    /// Unread messages in it.
+    pub unread: usize,
 }
 
 /// One attachment, as the reader pane shows it. The payload is NOT carried — a Winlink message's
@@ -5917,10 +6001,13 @@ pub struct WinlinkRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WinlinkAttachment {
-    /// The filename from the `File:` header.
+    /// The name a save writes it under (`tempo_core::winlink::attachments::save_names`), not the one
+    /// in the `File:` header: what the operator reads is what they get.
     pub name: String,
     /// The payload's length in bytes.
     pub len: usize,
+    /// Its type can run a program when opened, judged where the name is decided.
+    pub program: bool,
 }
 
 /// One message, parsed for display.
@@ -5933,8 +6020,27 @@ pub struct WinlinkMessage {
     pub headers: Vec<(String, String)>,
     /// The readable body. Always plain text on the wire; lossily decoded for display.
     pub body: String,
-    /// The attachments, names and sizes only.
+    /// The attachments, names and sizes only: the ones a save would write, so at most
+    /// `tempo_core::winlink::attachments::MAX_ATTACHMENTS`.
     pub attachments: Vec<WinlinkAttachment>,
+    /// How many the message holds, which is more than are listed when it is past that limit.
+    pub attachments_total: usize,
+}
+
+/// A message's attachments as the reader lists them: each one's name is the one a save uses.
+pub fn winlink_attachment_list(
+    msg: &tempo_core::winlink::message::Message,
+) -> Vec<WinlinkAttachment> {
+    let raw: Vec<&[u8]> = msg.attachments.iter().map(|a| &a.name[..]).collect();
+    tempo_core::winlink::attachments::save_names(&raw)
+        .into_iter()
+        .zip(&msg.attachments)
+        .map(|(n, a)| WinlinkAttachment {
+            name: n.name,
+            len: a.data.len(),
+            program: n.program,
+        })
+        .collect()
 }
 
 /// Live state of the Winlink session, for the status chip.
@@ -5988,6 +6094,80 @@ fn is_zero_u32(n: &u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The roster's `lastKind` goes to the UI as one of six lowercase words, or null.
+    #[test]
+    fn station_last_kind_serialises_as_lowercase_words_or_null() {
+        use tempo_core::roster::MsgKind;
+        let st = |k: Option<MsgKind>| Station {
+            call: "K2DEF".into(),
+            grid: None,
+            snr: -10,
+            last_heard_slot: 1,
+            heard_count: 1,
+            presence: Presence::Active,
+            worked: false,
+            worked_band: false,
+            worked_ago_secs: None,
+            worked_today_utc: false,
+            country: None,
+            tier: None,
+            grid_rarity: None,
+            lotw_user: false,
+            freq_hz: None,
+            calling: None,
+            cq_dir: None,
+            last_kind: k,
+            state: None,
+        };
+        let json = |k| serde_json::to_value(st(k)).unwrap()["lastKind"].clone();
+        for (k, word) in [
+            (MsgKind::Cq, "cq"),
+            (MsgKind::Call, "call"),
+            (MsgKind::Report, "report"),
+            (MsgKind::Roger, "roger"),
+            (MsgKind::Signoff, "signoff"),
+            (MsgKind::Other, "other"),
+        ] {
+            assert_eq!(json(Some(k)), serde_json::json!(word));
+        }
+        assert_eq!(json(None), serde_json::Value::Null);
+        assert!(
+            serde_json::to_value(st(None))
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .contains_key("lastKind"),
+            "null, not absent"
+        );
+    }
+
+    /// The live meter readout's transmit meters on the wire, in the names the UI reads
+    /// (`ui/src/types.ts` `TxMeterReadout`): a rename on either side would leave every keyed
+    /// needle silently on the snapshot.
+    #[test]
+    fn the_meter_readout_carries_the_transmit_meters_in_the_names_the_ui_reads() {
+        let r = MeterReadout {
+            rx_level: 0.0,
+            smeter_db: None,
+            cw_tone_hz: None,
+            tx: TxMeterReadout {
+                swr: Some(1.5),
+                alc: Some(0.25),
+                alc_zone: Some(0.5),
+                po_w: Some(50.0),
+                po_derived: true,
+                comp_db: None,
+            },
+        };
+        let v = serde_json::to_value(r).unwrap();
+        assert_eq!(
+            v["tx"],
+            serde_json::json!({
+                "swr": 1.5, "alc": 0.25, "alcZone": 0.5, "poW": 50.0, "poDerived": true, "compDb": null
+            })
+        );
+    }
 
     /// ⭐ **A received slot tells the strip its bounds and what it MEANS.** A CQ zone box
     /// had no way to refuse 41, and the country file's zone hint had no way to find the

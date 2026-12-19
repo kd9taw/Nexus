@@ -1697,9 +1697,9 @@ button.nb-chip:hover {
   line-height: 1.2;
 }
 /* THE OPEN SPOTTING NETWORK'S SCORE CHIP (components/OsnScoreChip.tsx): a quiet outlined number beside
-   the call, in the call's own line; it never sizes the row. Its credit line sits under the pane's list,
-   one line at its own height (the list above keeps the pane's spare height), cut short with the whole
-   text in its title. */
+   the call, in the call's own line; it never sizes the row. Its credit sits under the pane's list, at
+   its own height (the list above keeps the pane's spare height), on as many lines as its text needs: the
+   scores' terms ask for it, so it is never cut short. */
 .osn-chip {
   font-family: var(--font-mono);
   font-size: var(--fs-micro);
@@ -1721,12 +1721,25 @@ button.nb-chip:hover {
   margin: 2px 0 0;
   font-size: var(--fs-micro);
   color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+/* ONE COPY ON FT'S SCREEN. Its roster, Band Activity and Rx Frequency stand side by side and would each draw the
+   same credit, which at two to four lines apiece costs decodes; and Rx Frequency as a strip a row or two tall has
+   no room for any, so its pane scrolled and its head's buttons moved. The roster draws it, or Band Activity with no
+   roster on the screen, or Rx Frequency with neither: a pane that is closed, or on a tab not shown, carries none. */
+main:has(.operate-roster > .osn-credit:not([hidden] *)) .operate-decodes > .osn-credit,
+main:has(.operate-decodes:not(.compact) > .osn-credit:not([hidden] *)) .operate-decodes.compact > .osn-credit {
+  display: none;
+}
+/* A SPOTS BOARD GIVES WAY TO THE OTHERS. As a pane it stands beside the Needed board (Phone, CW and the keyboard
+   cockpits), and as a board's section it can stand beside FT's panes or a Needed section; the credit is the same
+   line wherever it is drawn, so while any of those draws it the Spots board's copy goes. The Spots screen, its
+   window and a Spots board alone keep theirs. */
+main:has(:is(.operate-roster, .operate-decodes, .np-board:not(.sp-board), .needed-section) > .osn-credit:not([hidden] *)) .sp-board > .osn-credit {
+  display: none;
 }
 /* What taking part sends (shell/OsnStep.tsx OsnConsentPoints), on the welcome's step and in Settings ▸
-   Open Spotting Network: a heading and seven plain points, always open, the whole width of its section. */
+   Open Spotting Network: a heading and its plain points, always open, the whole width of its section. */
 .osn-consent {
   grid-column: 1 / -1;
   margin-top: var(--space-2);
@@ -1742,6 +1755,21 @@ button.nb-chip:hover {
 }
 .osn-consent li + li {
   margin-top: var(--space-1);
+}
+/* Settings ▸ Open Spotting Network: the points and the switches under them, never split over two columns
+   (the card itself may be, `data-tall`): no switch is on screen with what it sends left in another column. */
+.osn-choice {
+  grid-column: 1 / -1;
+  break-inside: avoid;
+}
+/* Closer rows than a section's usual ones: kept whole, the box may leave a column's foot empty, and the App tab
+   is held to its length (the settings probe). */
+.settings-grid.osn-settings,
+.settings-grid.osn-choice {
+  gap: var(--space-3);
+}
+.osn-settings > p.settings-hint {
+  margin: 0;
 }
 /* Settings ▸ Open Spotting Network: the outbox, the file as it is, in a box of its own that scrolls. */
 .osn-details > summary {
@@ -2392,11 +2420,10 @@ button.nb-chip:hover {
 .map-layers.collapsed,
 .globe3d-layers.collapsed {
   width: 2rem;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-2) 0;
-  writing-mode: vertical-rl;
   font-size: var(--fs-micro);
   font-weight: 700;
   color: var(--text-dim);
@@ -2406,7 +2433,10 @@ button.nb-chip:hover {
 .globe3d-layers.collapsed:hover {
   color: var(--text);
 }
+/* The pill's word runs down the edge. Written by the span, never by the button: WebKitGTK (Linux) computes
+   `writing-mode` on a <button> as horizontal-tb, which laid the word out sideways past the 2rem pill. */
 .ml-pill-label {
+  writing-mode: vertical-rl;
   letter-spacing: 0.04em;
 }
 .globe3d-layers label {
@@ -4640,12 +4670,11 @@ body.resizing-row {
 .map-insights.collapsed {
   bottom: auto;
   width: auto;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-1);
   cursor: pointer;
-  writing-mode: vertical-rl;
   font-size: var(--fs-micro);
   font-weight: 700;
   color: var(--text-dim);
@@ -4653,7 +4682,9 @@ body.resizing-row {
 .map-insights.collapsed:hover {
   color: var(--text);
 }
+/* Vertical on the span, not the button: the reason is on `.ml-pill-label`. */
 .mi-pill-label {
+  writing-mode: vertical-rl;
   letter-spacing: 0.04em;
 }
 [data-viewport='xs'] .map-insights {
@@ -8042,25 +8073,26 @@ select optgroup {
 }
 /* ATU ON (#344): the radio reports its tuner in line. Lit like Hold Tx's latch, from variables
    both themes define. The menu that switches it out is anchored on an empty span inside the
-   button (AtuSwitchOutMenu.tsx); it takes no room. */
+   button (AtuSwitchOutMenu.tsx); it takes no room and no press. */
 .op-btn.atu.on {
   background: color-mix(in srgb, var(--accent) 22%, var(--bg-elev));
   color: var(--text);
   /* The accent at full strength: a button's 3:1 outline while lit (#455). */
   border-color: var(--accent);
 }
-/* The anchor sits on the button's bottom-left corner, so the menu opens below (or, without room, above)
-   the strip's row and never over Stop TX beside it (measured by `scripts/browser-probe --desktop atu`). */
+/* The anchor covers the button's box, so the menu opens below the button (or, without room, above it) and never
+   over the button itself or over Stop TX beside it (measured by `scripts/browser-probe --desktop atu`). */
 .op-btn.atu {
   position: relative;
 }
+/* The ATU menu's anchor, inside the button: the button's whole box, which the stop-clearance fit (ui/menuClear.ts)
+   places the menu from. It takes no press: a click anywhere on it is the button's. An anchor at the button's foot
+   let a menu moved above it stand over ATU, where the release of the right-click that opened it chose its item. */
 .atu-menu-anchor {
   position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 0;
-  height: 0;
+  inset: 0;
   overflow: hidden;
+  pointer-events: none;
 }
 .op-btn.tune.keyed {
   background: var(--state-ok);
@@ -12676,6 +12708,45 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(11px * var(--text-scale));
   color: var(--text);
 }
+/* A number that can be typed (HzEntry): the filter width, the notch. The button looks like the
+   number it is, and the box stands ON it, out of the flow, so opening it moves nothing beside it.
+   The button's ::after makes the host's whole cell the target. */
+.ph-filter-val,
+.ph-power-val {
+  position: relative;
+}
+.hz-entry-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: text;
+}
+.hz-entry-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.hz-entry-btn:hover:not(:disabled) {
+  color: var(--accent);
+}
+.hz-entry.editing .hz-entry-btn {
+  visibility: hidden;
+}
+.hz-entry-input {
+  position: absolute;
+  inset: -2px -3px;
+  width: calc(100% + 6px);
+  box-sizing: border-box;
+  padding: 0 1px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+}
 .ph-mode-mismatch,
 .cq-rigdiverge,
 .topbar-rig-mode {
@@ -12732,7 +12803,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    (`.op-btn:disabled`), no pointer, and no hover (BW's hover rule above skips it). */
 .ph-split-toggle:disabled,
 .ph-split-step:disabled,
-.ph-filter-step:disabled {
+.ph-filter-step:disabled,
+.hz-entry-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -17340,6 +17412,62 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* A country entry is picked from the station's table: what a search finds, listed under the add
+   row, each a button that puts that entity's own name in the box. */
+.watchlist-pick {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.watchlist-pick-item {
+  padding: 2px var(--space-2);
+  font-size: var(--fs-label);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.watchlist-pick-item:hover,
+.watchlist-pick-item:focus-visible {
+  border-color: var(--accent);
+}
+.watchlist-pick-note {
+  font-size: var(--fs-label);
+  color: var(--text-faint);
+}
+/* A country entry saved under a name no entity has: it never matches, and its row says so, on a line
+   of its own under the entry, so the row's own controls keep their places. */
+.watchlist-item.dead {
+  flex-wrap: wrap;
+  border-color: var(--alert-warning);
+}
+.watchlist-item.dead .watchlist-noentity {
+  order: 1;
+  flex-basis: 100%;
+}
+.watchlist-noentity {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.watchlist-warn {
+  font-size: var(--fs-label);
+  color: var(--alert-warning);
+}
+.watchlist-use-entity {
+  padding: 0 var(--space-2);
+  font-size: var(--fs-label);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--alert-warning);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
 .settings-input:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -18012,6 +18140,16 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   text-transform: none;
   letter-spacing: 0;
   color: var(--text-faint);
+}
+/* CW's filter-limit note, in the scope's toolbar strip (a wrapping row). It is the one item there
+   that can give way, so it yields rather than wrapping the strip: placed on the line at a small
+   basis, it grows back to its own one-line width where there is room and wraps its own text where
+   there is not. At its natural width it pushed the strip onto a second row at 1366×768 once the
+   CW span chips were four, and that row's height came out of the scope's picture. */
+.ph-scope-note {
+  flex: 1 1 12em;
+  min-width: 0;
+  max-width: max-content;
 }
 .ph-scope-head-label {
   font-size: calc(10px * var(--text-scale));
@@ -19651,6 +19789,40 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 /* #452: a row filled in afterwards from the station's history — its time reads as history. */
 .decode-row.refilled .decode-utc {
   font-style: italic;
+}
+/* #684: a row heard before a band or mode change — shown under the band it was heard on, never
+   worked from here. It must be unmistakable in every sort, and SNR, frequency and DT draw no period
+   separator, so the row says it itself: its cells recede, its message is italic, its left edge is
+   dashed (a worked row only dims, so the two never read alike), and its band · mode tag stands at
+   full strength. The dimming is on the cells, never on the row: an opacity on the row would dim the
+   tag with it. Scoped off an ignored row, which keeps its own 0.3 for every part — a kept row is
+   never lifted above an ignored one. */
+.decode-row.heard:not(.ignored) {
+  opacity: 1;
+  border-left-style: dashed;
+}
+.decode-row.heard:not(.ignored) > *:not(.decode-msg),
+.decode-row.heard:not(.ignored) .decode-msg > *:not(.decode-marker-heard):not(.call-row-menu-anchor) {
+  opacity: 0.55;
+}
+.decode-row.heard .decode-msg-text {
+  font-style: italic;
+}
+.decode-marker-heard {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  /* Its box stays inside the feed line: a kept row is no taller than any other. */
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: 1px solid var(--text-dim);
+  user-select: none;
 }
 .decode-tag {
   font-size: calc(10px * var(--text-scale));
@@ -24470,11 +24642,21 @@ button.cq-skiptx1.on {
   color: var(--text);
   font-weight: 700;
 }
-/* #346 — the anchor a row's menu opens from: no box of its own, so it moves nothing in the row. */
+/* #346 — the anchor a row's menu opens from: out of the flow, so it moves nothing in the row. One px wide, and as tall
+   as the row or band button it was opened on (useAnchorOverHost, CallRowMenu.tsx, writes its height and a translate),
+   so a menu above or below it never stands over the point right-clicked, where the release would choose an item. Its
+   button (the span inside) is its whole box: the fit that keeps every menu clear of the stop controls (ui/menuClear.ts)
+   places the menu from that box. It takes no press: a click on it lands on what is under it. */
 .call-row-menu-anchor {
   position: absolute;
-  width: 0;
-  height: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.call-row-menu-anchor > span {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 /* A station calling CQ is the one to work — say so quietly rather than with a chip;
    --text is defined in both themes. */
@@ -24860,7 +25042,7 @@ button.cq-skiptx1.on {
   cursor: pointer;
   transition: var(--transition);
 }
-.od-chip:hover {
+.od-chip:hover:where(:not(:disabled)) {
   border-color: var(--accent);
   color: var(--text);
 }
@@ -24870,6 +25052,13 @@ button.cq-skiptx1.on {
   color: var(--sel-ink);
   font-weight: 600;
   box-shadow: var(--sel-mark);
+}
+/* A chip that does nothing here (−B4 under the B4 chip, #680) reads as idle: dimmed, not
+   hittable, and its tooltip says where it applies. */
+.od-chip:disabled,
+.od-b4-scope:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 /* Which worked stations −B4 hides (#409) — a chip-sized picker beside it, the Spots pane's
    `.sp-worked-window` shape. The `select` base rule owns the arrow. */
@@ -25000,6 +25189,42 @@ button.cq-skiptx1.on {
 }
 .hide-scoped-remove:hover {
   border-color: var(--accent);
+}
+/* The Needed board's Countries chip: the countries on the watch list, each a removable chip. */
+.country-want-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-1);
+  max-width: 20em;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.country-want-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 1px 2px 1px var(--space-2);
+  font-size: var(--fs-label);
+  border: 1px solid var(--need-watch);
+  border-radius: 999px;
+}
+/* One saved under a name no country has (it never matches): the warning colour, its reason on hover. */
+.country-want-chip.dead {
+  border-style: dashed;
+  border-color: var(--alert-warning);
+  color: var(--alert-warning);
+}
+.country-want-remove {
+  padding: 0 var(--space-1);
+  background: none;
+  border: 0;
+  color: var(--text);
+  line-height: 1;
+  cursor: pointer;
+}
+.country-want-remove:hover {
+  color: var(--state-weak);
 }
 .country-menu-note {
   max-width: 20em;
@@ -37148,6 +37373,57 @@ td.aw-cc {
   font-size: 0.85em;
   font-weight: 400;
   overflow-wrap: anywhere;
+}
+.mail-tab-count {
+  color: var(--accent);
+  font-weight: 700;
+}
+.mail-listbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-2) var(--space-2);
+}
+.mail-listbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.mail-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1 1 12em;
+  min-width: 0;
+}
+.mail-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mail-sort,
+.mail-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.mail-row-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+.mail-row-line .mail-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-bottom: 0;
+}
+.mail-row-tick {
+  flex: 0 0 auto;
+  margin: var(--space-2) 0 0 var(--space-1);
+}
+.mail-row-line[data-picked='true'] {
+  background: var(--bg-elev);
 }
 .mail-form {
   display: flex;

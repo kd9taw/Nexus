@@ -254,7 +254,11 @@ Eight files carry a `MODIFIED FOR NEXUS` note, and a refresh must re-apply each:
   `ft8apsetvar_state`, so the per-radio decoder context can carry them with the masks.
 - `lib/ft8var/subtractft8var.f90`: its filter buffer `cfilt` is an ordinary local instead of
   `save` + `!$omp threadprivate`, whose 1.44 MB of thread-local storage every thread of the
-  process paid out of its stack.
+  process paid out of its stack. Also (2026-12-17): its body is one named OpenMP critical section,
+  `ft8var_subtract`. Every decoding thread subtracts its decodes from the shared `dd8`, which
+  upstream does with no lock: two threads updating the same samples at once lost an update,
+  and the signal left behind hid weak ones, so decodes went missing at random. With one thread
+  it decodes as upstream.
 - `lib/ft8var/ft8_decodevar.f90` sets `ft8var_hint%lhintdec` (`libtempo/ft8var_hint.f90`) before
   each callback: whether the decode came from FT8S/FT8SD or a matched filter, with no error check.
 - JTDX's SWL mode, which WSJT-X's port left out, from JTDX 2.2.159

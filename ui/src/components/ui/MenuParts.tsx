@@ -41,9 +41,14 @@
 // pointer) and `data-over-stops`, which marks it for the probes. Where it covers Stop TX, Stop TX is covered: nothing is
 // drawn through it. Esc or a press outside closes it and Stop TX is back. No other menu takes `overStops` (every other band picker draws FrequencyControl or BandMenu without it); the menu-stop
 // and board-safety probes allow these two buttons alone.
+//
+// AND A MENU A RIGHT-CLICK OPENS OVER HIGHLIGHTED TEXT OFFERS COPY FIRST (operator, 2026-12-16): `MenuContent` reads,
+// as it mounts, the text the page's right-click listener (TextMenu.tsx) held for that right-click (rightClickCopy.tsx),
+// and draws a Copy row above the menu's own. A menu opened any other way finds nothing held and is as it was.
 import * as RM from '@radix-ui/react-dropdown-menu'
-import { forwardRef, useCallback, useRef, type MutableRefObject, type Ref } from 'react'
+import { forwardRef, useCallback, useRef, useState, type MutableRefObject, type Ref } from 'react'
 import { keepClearOfStops } from './menuClear'
+import { CopyRow, rightClickText } from './rightClickCopy'
 
 /** A Radix DropdownMenu root that is never modal. */
 export function MenuRoot(props: Omit<RM.DropdownMenuProps, 'modal'>) {
@@ -96,11 +101,13 @@ export const MenuSubContent = forwardRef<HTMLDivElement, RM.DropdownMenuSubConte
 /** A Radix DropdownMenu content whose close gives the keyboard back without scrolling anything. `overStops`: FT's mode
  *  menu and FT's band menu alone, by the operator's rulings (the header): not kept clear of the stop controls. */
 export const MenuContent = forwardRef<HTMLDivElement, RM.DropdownMenuContentProps & { overStops?: boolean }>(function MenuContent(
-  { onCloseAutoFocus, onInteractOutside, overStops = false, ...props },
+  { onCloseAutoFocus, onInteractOutside, overStops = false, children, ...props },
   ref,
 ) {
   // Fresh per opening: the content unmounts when the menu closes.
   const outside = useRef(false)
+  // A menu opened by a right-click over highlighted text offers Copy first (rightClickCopy.tsx); read once, as it opens.
+  const [copy] = useState(rightClickText)
   const clearRef = useClearOfStops(ref, overStops)
   return (
     <RM.Content
@@ -128,6 +135,9 @@ export const MenuContent = forwardRef<HTMLDivElement, RM.DropdownMenuContentProp
         trigger.focus({ preventScroll: true })
         trigger.scrollIntoView?.({ block: 'nearest' })
       }}
-    />
+    >
+      {copy && <CopyRow text={copy} rule={children != null} />}
+      {children}
+    </RM.Content>
   )
 })

@@ -795,6 +795,7 @@ pub fn keeping_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rig::tests::refused_addr;
     use std::io::BufRead;
     use std::net::TcpListener;
     use std::sync::mpsc;
@@ -823,6 +824,8 @@ mod tests {
     fn stage(b: Behave) -> (String, mpsc::Receiver<String>) {
         let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
         let addr = l.local_addr().expect("its address").to_string();
+        // A new server: nothing another test's server said on this port number is its.
+        forget_controller(&addr);
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let Ok((mut s, _)) = l.accept() else { return };
@@ -991,9 +994,7 @@ mod tests {
     #[test]
     fn a_refused_connection_is_an_error() {
         // Nothing listening at all — the one failure the old code could report.
-        let l = TcpListener::bind("127.0.0.1:0").expect("a port");
-        let addr = l.local_addr().expect("its address").to_string();
-        drop(l);
+        let (_held, addr) = refused_addr();
         assert!(point(&addr, 10.0).is_err());
     }
 
@@ -1047,9 +1048,7 @@ mod tests {
         let (addr, _rx) = stage(Behave::Say("RPRT -5\n"));
         let e = read_position(&addr).expect_err("a timeout is not a position");
         assert_ne!(e.kind(), std::io::ErrorKind::Unsupported, "{e}");
-        let gone = TcpListener::bind("127.0.0.1:0").expect("a port");
-        let addr = gone.local_addr().expect("its address").to_string();
-        drop(gone);
+        let (_held, addr) = refused_addr();
         let e = read_position(&addr).expect_err("nothing is listening");
         assert_ne!(e.kind(), std::io::ErrorKind::Unsupported, "{e}");
         // …and the convenience wrapper still degrades to None for the 2 s polls.
@@ -1066,8 +1065,22 @@ mod tests {
         n: usize,
         answer: impl Fn(&str) -> String + Send + 'static,
     ) -> (String, mpsc::Receiver<String>) {
-        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        script_on(
+            TcpListener::bind("127.0.0.1:0").expect("a loopback port"),
+            n,
+            answer,
+        )
+    }
+
+    /// [`script`] on a listener the test bound itself.
+    fn script_on(
+        l: TcpListener,
+        n: usize,
+        answer: impl Fn(&str) -> String + Send + 'static,
+    ) -> (String, mpsc::Receiver<String>) {
         let addr = l.local_addr().expect("its address").to_string();
+        // A new server: nothing another test's server said on this port number is its.
+        forget_controller(&addr);
         l.set_nonblocking(true).expect("non-blocking accept");
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -1335,6 +1348,31 @@ mod tests {
         // …while one that answers by hanging up is a server that declares nothing.
         let (addr, _rx) = stage(Behave::Hangup);
         assert_eq!(read_limits(&addr).expect("an answer of sorts"), None);
+    }
+
+    #[test]
+    fn a_staged_rotctld_inherits_nothing_remembered_of_its_address() {
+        // The kernel hands a later test's listener a port number an earlier test's server
+        // declared on. The new server must be asked, not answered with that declaration: here
+        // an az/el one would turn this test's unanswered question into a position read and
+        // "the rotator does not report its position".
+        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let addr = l.local_addr().expect("its address").to_string();
+        ASKED
+            .lock()
+            .expect("the cache")
+            .get_or_insert_with(HashMap::new)
+            .insert(addr.clone(), Asked::Declared(assumed_azel(10.0)));
+        let (addr, rx) = script_on(l, 2, |cmd| {
+            if cmd == "\\dump_state" {
+                String::new()
+            } else {
+                "RPRT 0\n".to_string()
+            }
+        });
+        let e = point_keeping(&addr, Some(200.0), None).expect_err("cannot tell");
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}");
+        assert_eq!(lines(&rx), ["\\dump_state", "p"]);
     }
 
     /// An az/el rotator behind a rotctld-compatible server that is not Hamlib: it answers `p` with

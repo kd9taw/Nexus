@@ -92,6 +92,15 @@ const MIGRATED = [
   'lan/ConnectEntry.tsx',
   // The Mail screen — born migrated.
   'components/MailView.tsx',
+  // …and its panes, split out of it whole: they were migrated as part of it.
+  'components/mail/mailText.ts',
+  'components/mail/MailFoldersPane.tsx',
+  'components/mail/MailListBar.tsx',
+  'components/mail/MailMessagePane.tsx',
+  'components/mail/MailCompose.tsx',
+  'components/mail/MailReader.tsx',
+  'components/mail/MailAccountPane.tsx',
+  'components/mail/MailSessionPane.tsx',
   'components/SettingsStation.tsx',
   'components/StationProfiles.tsx',
   // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.
@@ -130,6 +139,9 @@ const MIGRATED = [
   // FT's Needed on this band (features/widgets/ft/NeededBand): born migrated. The call, the grid, the entity,
   // the SNR and the need tags are data.
   'features/widgets/ft/NeededBand.tsx',
+  // FT's Guided board (features/widgets/ft/guided): born migrated. Calls, grids, countries, reports and need tags
+  // are data; ✓ and — are glyphs.
+  'features/widgets/ft/guided/GuidedWidgets.tsx',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',
@@ -150,6 +162,8 @@ const MIGRATED = [
   'components/KeyboardTxLine.tsx',
   // The date format field (#554) — born migrated: its patterns are named format tokens.
   'components/SettingsDateFormat.tsx',
+  // The graphics card choice (#670) — born migrated: the command it names is a named constant.
+  'components/SettingsGraphicsCard.tsx',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
   'components/JttyCockpit.tsx',
   'features/pskMacros.ts',
@@ -396,6 +410,13 @@ const MIGRATED = [
   'components/prop/BandLadderPane.tsx',
   'components/prop/SatDopplerPane.tsx',
   'components/prop/HeardNearPane.tsx',
+  // The Open Spotting Network's band-figure boxes — born migrated. The server's credit line and its reasons are
+  // drawn as sent; fields, bands, entity names and figures are data.
+  'components/osn/OsnBox.tsx',
+  'components/osn/OsnBandsPane.tsx',
+  'components/osn/OsnDxccPane.tsx',
+  'components/osn/OsnReachPane.tsx',
+  'features/osnFigures.ts',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',
@@ -442,6 +463,7 @@ const MIGRATED = [
   // The one-time notice that the retired "Wanted watch list" joined the watch list (2026-09-24).
   'features/watchlistFold.ts',
   'components/HideCallsPicker.tsx',
+  'components/CountryWantPicker.tsx',
   'components/CountryExclude.tsx',
   'components/RoamPanel.tsx',
   'alerts.ts',
@@ -843,6 +865,9 @@ const MIGRATED = [
   // t(…)`), which is evaluated on every render — a module constant would freeze the first
   // locale loaded, which is the same trap `RF_SPANS` documented in batch 20.
   'components/FrequencyReadout.tsx',
+  // The filter width and the notch, typed on their strips (#674), born migrated.
+  'components/HzEntry.tsx',
+  'components/FilterWidthEntry.tsx',
   'components/TuningStrip.tsx',
   'components/PhoneScope.tsx',
   // The CW and Phone scope head's RF / Audio / Both chip (2026-11-04), born migrated.
@@ -915,6 +940,8 @@ const MIGRATED = [
   'features/voiceDropped.ts',
   // …and of a clock repair holding transmit — migrated from birth.
   'features/clockRepairHold.ts',
+  // …and of a radio not answering CAT or a service that will not connect — migrated from birth.
+  'features/connectionNotices.ts',
   // …and of a TX On the sign-in hold refused — migrated from birth.
   'features/txOnHeld.ts',
   // …and of an ATU press that came to nothing after the button accepted it — migrated from birth.
@@ -968,6 +995,9 @@ const MIGRATED = [
   'components/Js8ListMenu.tsx',
   // #346 — the Call Roster's and Band Activity's row menu, migrated from birth.
   'components/CallRowMenu.tsx',
+  // Right-click to copy: the page's right-click menu and the Copy row every right-click menu gains. Migrated from birth.
+  'components/TextMenu.tsx',
+  'components/ui/rightClickCopy.tsx',
   'components/js8ListMenus.ts',
   'components/Js8ListsSettings.tsx',
   // Settings ▸ Digital ▸ JS8's JS8Call API switches and ports — migrated from birth.
@@ -1172,6 +1202,10 @@ const MIGRATED = [
  */
 const PARTIAL = [
   'components/SettingsPanel.tsx',
+  // connHealth.ts (2026-12-13) — the words beside a Connections row's dot, shared by Settings and
+  // the setup wizard. "keyring not unlocked" is catalogued; the older state words are still
+  // written in English here and move with the rest of the Connections panel.
+  'settings/connHealth.ts',
   // CockpitTxStrip.tsx (2026-10-02) — FT's TX cluster on every operating
   // screen, the controls `CockpitHeader.tsx` was on this list for, moved and not created: the
   // TX-ENABLE LATCH and its read-only twin, TUNE, ATU and STOP TX keep their written labels and
@@ -1183,6 +1217,10 @@ const PARTIAL = [
   'components/SetupHealth.tsx',
   'components/AprsCockpit.tsx',
   'components/OperateQsoStrip.tsx',
+  // FtAtuButton.tsx (2026-12-16) — the strip's ATU button and its faces, moved out of OperateQsoStrip.tsx unchanged so
+  // FT's radio line can draw it on the Guided board without importing the strip. Here for the strip's one deferral: ATU
+  // keys the rig's tuning carrier, and its label and tooltips move with the transmit-path batch.
+  'components/FtAtuButton.tsx',
   'components/RttyCockpit.tsx',
   'components/PskCockpit.tsx',
   'components/Js8Cockpit.tsx',

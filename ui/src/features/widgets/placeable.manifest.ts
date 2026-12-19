@@ -77,6 +77,10 @@ const LIST = [
   { id: 'bandLadder', transmits: 'never', frames: 'any' },
   { id: 'satDoppler', transmits: 'never', frames: 'any' },
   { id: 'heardNear', transmits: 'never', frames: 'any' },
+  // The Open Spotting Network's band figures: lists of figures, with no control that reaches the rig.
+  { id: 'osnBands', transmits: 'never', frames: 'any' },
+  { id: 'osnDxcc', transmits: 'never', frames: 'any' },
+  { id: 'osnReach', transmits: 'never', frames: 'any' },
   // FT's own panes (features/widgets/cockpitWidgets). The five that work a station on a double-click are FT's senders
   // (features/boards/frames `FRAME_SENDERS`) and stand in the FT frame only.
   { id: 'radioLine', transmits: 'never', frames: ['ft', 'rtty', 'psk', 'jtty', 'js8', 'tempo', 'sstv', 'aprs'] },
@@ -86,6 +90,12 @@ const LIST = [
   { id: 'bandActivity', transmits: 'starts', frames: ['ft'] },
   { id: 'rxfreq', transmits: 'starts', frames: ['ft'] },
   { id: 'neededBand', transmits: 'starts', frames: ['ft'] },
+  // The Guided board's four (features/widgets/ft/guided): Call, Answer and a row's double-click are the roster's own call,
+  // Send again the strip's Resend. End contact is the dock's Clear. None is a stop control.
+  { id: 'guidedContact', transmits: 'starts', frames: ['ft'] },
+  { id: 'guidedCallers', transmits: 'starts', frames: ['ft'] },
+  { id: 'guidedWorkable', transmits: 'starts', frames: ['ft'] },
+  { id: 'guidedWatching', transmits: 'starts', frames: ['ft'] },
   { id: 'stations', transmits: 'starts', frames: ['ft'] },
   { id: 'recall', transmits: 'never', frames: 'any' },
   { id: 'stats', transmits: 'never', frames: 'any' },

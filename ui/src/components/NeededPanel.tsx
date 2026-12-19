@@ -62,6 +62,7 @@ import { fmtKmTokens, useUnits } from '../units'
 import { presentStates } from '../spotFilters'
 import { FilterSearch, PrivilegesChip, StateChips } from './SharedFilterChips'
 import { HideCallsPicker } from './HideCallsPicker'
+import { CountryWantPicker } from './CountryWantPicker'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
 import { useSessionState } from '../useSessionState'
 import { useWatchMatch, watchColorStyle } from '../watchlist'
@@ -804,6 +805,10 @@ export function NeededPanel({
               )
             })}
           </div>
+
+          {/* The countries the operator wants: the watch list's country entries, added and removed
+              here as in Settings. Their stations are on the board as Watch list, first. */}
+          <CountryWantPicker />
 
           {/* #628: Hide chips. The chips above only add rows; each of these takes every row carrying its
               tag off the board, whatever else the station needs. */}

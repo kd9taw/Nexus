@@ -157,7 +157,14 @@ writes Tx 6 again and sends nothing by itself.
 **Any band** (the default) hides every station worked before, on any band. **This band** hides
 only the stations worked on the band you are on, so a station you have worked only on another
 band stays on screen and you can work it for a new band. The Rx Frequency pane follows the same
-choice, and Nexus remembers it.
+choice, and Nexus remembers it. Under the **B4** chip, which shows only the stations you have
+worked, −B4 does nothing, so it is greyed out there; on the other chips it is back as you left it.
+
+**Countries** hides the stations of the countries you tick, or of a whole continent under **Hide
+whole continents**. Stations calling you and the one you are working always show, and so, unless
+you say otherwise, does a station that is new to you: a new entity, or one new on this band. With a
+young log that is much of a continent, so to hide those too, tick **Hide them even when they're new
+to you** in the same menu. It is off until you tick it, and the Call Roster follows it as well.
 
 **Classic and Roster.** The two buttons in the row under the top bar switch between this
 screen's two main boards:
@@ -296,7 +303,8 @@ end) is not implemented.
   `Alt+D` decodes again, `Alt+E` erases, `Alt+G` generates the messages, `Alt+Q` logs,
   `Alt+R` and `Ctrl+R` make Tx4 RR73 or RRR, `Ctrl+L` opens the QRZ page, `Ctrl+E` and
   `Shift+E` pick the 1st or 2nd period, `Ctrl+F` goes to the free-text box, `F11` and `F12`
-  move the Rx offset by 1 Hz, and `Ctrl+1` to `Ctrl+6` send the Tx messages. A favourite
+  move the Rx offset by 1 Hz (with `Ctrl`, Tx too when it sits on Rx), `Shift+F11` and
+  `Shift+F12` move the Tx offset by 60 Hz (90 Hz in FT4; the `Shift` and `Ctrl` forms do nothing on WSPR or FST4W), and `Ctrl+1` to `Ctrl+6` send the Tx messages. A favourite
   memory is recalled with `Ctrl+Shift+1` to `Ctrl+Shift+9`. A key does what clicking its
   control does, so a greyed-out control is a key that does nothing.
 
@@ -327,8 +335,9 @@ Nexus sends your callsign, four-character locator, band and mode and the callsig
 decoding, and after each station you call at least twice it sends one record of how the call
 ended; your station power and antenna go from your Station settings, never asked again. With **Show scores** on, a small percentage beside a station in Band Activity, the station
 list and the Needed board is the server's estimate that a call to it on that band ends in a
-contact. The scores are still being learned, so most stations show none for now, and the server
-withholds about half of the scores it has, so a station with no chip may simply have one hidden.
+contact. Right now the server shows no scores to anyone: they are still being learned and will
+appear when they are ready. From then on, the server withholds the scores of a fifth of stations
+so the score can keep being checked, so a station with no chip may simply have one hidden.
 A chip never sorts, filters, alerts or picks: you choose whom to call. Nothing is asked or sent
 during a contest. Both switches, the full list of what is sent and the records waiting to go are
 in [Settings ▸ App ▸ Open Spotting Network](settings-reference.md#open-spotting-network).

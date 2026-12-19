@@ -16,7 +16,10 @@
 //
 // SOURCES, and each is the file the app itself reads — never a list retyped here:
 //   tiers    ui/src/types.ts        the `Tier` union: the slot-synchronous modes
-//   sections ui/src/features/registry.ts  `kind: 'section'`: the cockpits and screens
+//   sections ui/src/features/registry.ts  `kind: 'section'`: the cockpits and screens, less
+//            any marked `hidden: true` — the marker the app's own features hook reads to hide a
+//            screen from every station (Mail, until Winlink accepts it). A screen no station can
+//            open is not shipped, and the site would be claiming it.
 //   platforms .github/workflows/release.yml  the artifacts a release actually publishes
 //
 // `--check` verifies the committed file matches what the sources say and exits non-zero if
@@ -77,6 +80,12 @@ function sections() {
     const literal = between.match(/label: '([^']+)'/)?.[1]
     const key = between.match(/labelKey: '([^']+)'/)?.[1]
     const label = literal ?? (key ? catalogLabel(key) : null) ?? id
+    // `hidden` may sit anywhere in the entry, so read to the NEXT entry's id rather than to this
+    // one's kind. ui/src/docs-coverage.test.ts reads the real module and goes red if this
+    // misses a marker the app obeys.
+    const next = src.slice(m.index).search(/id: '[A-Za-z0-9-]+'/)
+    const entry = src.slice(idHit.index, next < 0 ? src.length : m.index + next)
+    if (/^\s*hidden: true,?\s*$/m.test(entry)) continue
     out.push({ id, label })
   }
   if (out.length < 15) throw new Error(`registry parsed as only ${out.length} sections`)

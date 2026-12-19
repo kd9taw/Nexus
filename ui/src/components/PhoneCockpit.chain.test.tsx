@@ -27,6 +27,7 @@ import type { AppSnapshot } from '../types'
 import { PHONE_PANEL_IDS } from '../features/panelState'
 import { setAttDb, setPreampDb, setMonitorGain, setRigFunc } from '../api'
 import { pushToast } from '../toast'
+import { t } from '../i18n'
 
 // THE BUDGET (2026-10-09). The slowest case here, "the receive chain and the transmit chain are each ONE…", takes
 // 0.38 s and 0.19 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
@@ -124,6 +125,8 @@ const FULL_RIG = {
   micGain: 0.5,
   nrLevel: 0.3,
   notchFreqHz: 1500,
+  ifShiftHz: 0,
+  ifShiftRange: { minHz: -1200, maxHz: 1200, stepHz: 20 },
   compLevel: 0.35,
   agc: 'fast',
   nb: false,
@@ -174,7 +177,7 @@ describe('one region per question', () => {
     // ATT and PRE joined on 2026-09-22 and they sit where the SIGNAL puts them — ahead of
     // RF gain, because the pad and the preamp act on the antenna before anything else in
     // this pane does, and an operator fighting a strong neighbour reaches for ATT first.
-    ).toEqual(['BW', 'ATT', 'PRE', 'RF', 'NB', 'NR', 'NRLVL', 'ANF', 'MN', 'NOTCHF', 'AGC', 'AF', 'SQL'])
+    ).toEqual(['BW', 'SHIFT', 'ATT', 'PRE', 'RF', 'NB', 'NR', 'NRLVL', 'ANF', 'MN', 'NOTCHF', 'AGC', 'AF', 'SQL'])
   })
 
   it('the TRANSMIT chain holds the controls that shape what goes out — MON included', () => {
@@ -531,5 +534,41 @@ describe('a pad or monitor level the radio did not take says so in the desktop�
     await vi.waitFor(() => expect(toast).toHaveBeenCalled())
     expect(mockSetMonitorGain).toHaveBeenCalledWith(0.55)
     expect(toast.mock.calls).toEqual([['Nexus could not set the monitor level.', 'error']])
+  })
+})
+
+// NO WIDTH WHILE THE RADIO REPORTS DATA (pressed on the radio, or a mode write not taken): Nexus
+// sets none there, since that filter is FT8's, so BW's buttons are drawn dead, as the scope's filter
+// edge is withheld, and say why and what to do. USB is the control.
+describe('BW while the radio reports DATA', () => {
+  const steps = () => [...document.querySelectorAll<HTMLButtonElement>('.ph-filter-step')]
+  it('is dead and says "the radio is in DATA"', () => {
+    mount({ rigMode: 'PKTUSB', filterWidthHz: 2400 })
+    expect(steps()).toHaveLength(2)
+    for (const b of steps()) {
+      expect(b.disabled).toBe(true)
+      expect(b.title).toBe(t('phone.filter.data.title'))
+    }
+  })
+  it('control: in USB it is live with its own title', () => {
+    mount({ rigMode: 'USB', filterWidthHz: 2400 })
+    expect(steps().map((b) => [b.disabled, b.title])).toEqual([
+      [false, t('phone.filter.narrower.title', { step: 100 })],
+      [false, t('phone.filter.wider.title', { step: 100 })],
+    ])
+  })
+})
+
+// THE TYPED WIDTH BOX, THE NUMBER BETWEEN − AND +, OBEYS THE SAME RULE: dead in DATA with − and +'s
+// reason, since typing or wheeling there would ask for a width Nexus does not set.
+describe('the typed width box while the radio reports DATA', () => {
+  const box = () => document.querySelector<HTMLButtonElement>('.ph-filter .hz-entry-btn')!
+  it('is dead and says "the radio is in DATA"', () => {
+    mount({ rigMode: 'PKTUSB', filterWidthHz: 2400 })
+    expect([box().disabled, box().title]).toEqual([true, t('phone.filter.data.title')])
+  })
+  it('control: in USB it is live with its own title', () => {
+    mount({ rigMode: 'USB', filterWidthHz: 2400 })
+    expect([box().disabled, box().title]).toEqual([false, t('cockpit.filterWidth.entry.title')])
   })
 })

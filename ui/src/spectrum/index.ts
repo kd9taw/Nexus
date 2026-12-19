@@ -23,7 +23,7 @@
 // because the canvas is swapped while a context is away.
 
 import { Canvas2dBackend } from './canvas2d'
-import { askedFor, probeOnce, settled, type Verdict } from './choose'
+import { askedFor, noteChoice, probeOnce, settled, type Verdict } from './choose'
 import { SpectrumRing } from './ring'
 import type {
   Backend,
@@ -74,6 +74,8 @@ class Renderer implements SpectrumRenderer {
   private w = 0
   private h = 0
   private scene: SpectrumScene | null = null
+  /** Times this renderer has asked the probe (see `askProbe`). */
+  private probesAsked = 0
   reason = ''
 
   constructor(host: HTMLElement, opts: SpectrumRendererOptions) {
@@ -90,6 +92,7 @@ class Renderer implements SpectrumRenderer {
       const made = WebGl2Backend.create(canvas, this.ring)
       if (typeof made === 'string') {
         this.reason = made
+        noteChoice('canvas2d', 'failed', made)
       } else {
         this.gl = made
         canvas.addEventListener('webglcontextlost', this.onLost)
@@ -97,9 +100,13 @@ class Renderer implements SpectrumRenderer {
         host.appendChild(canvas)
         this.active = made
         // Neither asked for nor named: WebGL2 draws until the probe has had its say.
-        if (!asked && !known) void probeOnce(made).then(this.onVerdict)
+        if (!asked && !known) this.askProbe(made)
       }
     }
+    // The diagnostic log hears the choice once per window (a failed WebGL2 has said so above, and the first
+    // word stands); a probe still to run says it when it answers.
+    if (asked) noteChoice(asked, 'asked')
+    else if (known) noteChoice(known.pick, known.probe ? 'probe' : 'name', '', known.probe)
     if (!this.gl) this.standIn()
   }
 
@@ -150,8 +157,25 @@ class Renderer implements SpectrumRenderer {
     this.active = null
   }
 
-  /** The probe found canvas-2D faster: it takes over for good, drawing the same history. */
+  /** Asks the page's probe, lending it this renderer's WebGL2 if no probe is running yet. */
+  private askProbe(gl: WebGl2Backend): void {
+    this.probesAsked++
+    void probeOnce(gl).then(this.onVerdict)
+  }
+
+  /** The probe found canvas-2D faster: it takes over for good, drawing the same history.
+   *
+   *  No verdict: the probe had nothing to draw on, because the renderer that lent it WebGL2 was gone
+   *  before it ran (every renderer made before the probe answers shares it). That is rare in a release
+   *  build, where it takes a waterfall unmounted before its first paint; in a development build React's
+   *  StrictMode builds every renderer twice and destroys the first. This renderer, still drawing, asks
+   *  once more, on its own; without that it kept WebGL2 for good, never timed (#670). */
   private readonly onVerdict = (v: Verdict | null) => {
+    if (v === null && this.gl && this.probesAsked < 2) {
+      this.askProbe(this.gl)
+      return
+    }
+    if (this.gl) noteChoice(v?.pick ?? 'webgl2', v ? 'probe' : 'untimed', '', v?.probe)
     if (!this.gl || v?.pick !== 'canvas2d') return
     this.reason = v.why
     this.dropGl()

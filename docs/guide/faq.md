@@ -208,11 +208,12 @@ serial port and audio suggestion but must pick the rig model yourself.
 
 ### Can I share the radio with WSJT-X while running Nexus?
 
-Yes — turn on **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**.
-Nexus then listens on a configurable port (default 4532) as a rigctld-compatible TCP
+Yes — **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**
+is on by default. Nexus listens on a configurable port (default 4532) as a rigctld-compatible TCP
 server. WSJT-X or any Hamlib NET rigctl client points at `localhost:4532`, and Nexus passes
-frequency, mode and PTT through to the rig. It is off by default; turning it on while another
-program already holds the same port conflicts, so start Nexus first or change one of the ports.
+frequency, mode and PTT through to the rig, behind its own transmit guards. If another program
+already holds the port, Nexus shares on another one and shows that address there. What to set
+in each program: [Programs that share the radio](share-the-radio.md).
 
 Nexus can also ride an upstream WSJT-X or JTDX decode stream over UDP port 2237 in companion
 mode — see [interop](../interop.md).
@@ -252,32 +253,62 @@ Keychain, or the Secret Service keyring on Linux and the Pi), never in a plainte
 config file.
 Journey/achievement progress never leaves your computer. Nexus has no analytics and no
 phone-home about how you use the program. The outbound traffic is the connectors you turn on,
-PSK Reporter spot uploads (on by default, and you can disable them), and the Open Spotting
-Network below if you take part.
+PSK Reporter spot uploads, and the Open Spotting Network below if you take part.
+
+PSK Reporter uploads are **on by default**, and what they send is public: the stations you
+hear, with your callsign and grid, go to PSK Reporter's public map, where anyone can see
+them. Turn them off in Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources
+(**PSK Reporter**).
 
 ### What is the Open Spotting Network, and what does it send?
 
 The [Open Spotting Network](https://openspotting.org) is an open amateur
 radio research and data project. It studies propagation, spotting activity and
-the chance that a call to a station ends in a contact. Nexus can take part, and **taking part is on by default from the welcome screen**:
-Nexus shows one box, "Take part in the Open Spotting
-Network", ticked, and both of its settings go on only if you continue with it ticked. Untick it to
-say no. Nothing is turned on before you continue, and an install that never shows that screen
-(a settings reset, the Remote page) stays out.
+the chance that a call to a station ends in a contact. Nexus can take part, and **it is off until you turn it on**:
+the welcome screen shows one box, "Take part in the Open Spotting
+Network", unticked, and both of its settings go on only if you tick it and continue. The same tick
+also starts the band figures in Conditions, with their opening and closing notices. Left
+unticked, nothing is turned on and nothing is sent. You can also turn it on later in
+**Settings ▸ App ▸ Open Spotting Network**. If you said yes in 1.26.0-beta.6, where the box
+started ticked, that yes still counts: it stays on until you turn it off there.
 
 While it is on, about once a minute Nexus sends the network's server your callsign, your
-four-character locator, your band and mode, and the callsigns you are decoding, and gets back a
-score for those stations. Each time you call a station at least twice, it also sends one record:
+four-character locator, your band and mode, and the callsigns you are decoding with how strongly
+each is heard, and gets back a score for those stations. Each time you call a station at least twice, it also sends one record:
 whom you called and when, how strongly you were decoding them, how many times you transmitted, and
 whether a contact was made and logged. It also sends your station details, taken from your
 Station settings (your station power, and the antenna of your active station profile with its
 gain and whether it turns): the network never asks you for anything Nexus already knows. Records
 carry your callsign, so they show when you were on the air and whom you called. No audio, no logbook and no exact location are sent, only FT8 and FT4
 calls are recorded, and nothing is sent while a contest is running. The server sees your internet
-address and stores only a scrambled daily marker of it with each record, and keeps its own copy of
-each score it sends you. What the network keeps, and how to have your records removed, is at
+address. It does not store the address itself: with each record it stores a scrambled marker of it,
+the same for one address on one day. For about a month, though, whoever runs the server could match
+a marker to the address it came from, and Cloudflare, which hosts the server, keeps the address in
+its request logs for up to seven days. While "Share how my calls end" is on, the server also keeps
+its own copy of each reply for eight days, then only the part for a station you called, for as long
+as that call's record. What the network keeps, and how to have your records removed, is at
 [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
 hello@openspotting.org.
+
+**Band figures.** The network also publishes band figures, and Nexus can show them in Conditions:
+which bands are likely open from your area in the next hour, the DXCC entities being heard there,
+and where you may be heard. For the band figures in Conditions, Nexus asks the server and sends the
+first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks
+while one of those boxes is on screen and for up to a minute and a half after, and about every 15
+minutes while notices are on; sooner after a failed or late answer. Cloudflare, which hosts the
+server, keeps your internet address in its request logs with those two letters and, for "Who may
+hear me", the band, for up to seven days. Your logbook is not sent. The "New" marks beside entities
+are worked out on this computer. Nothing is asked during a contest, Field Day or an Unassisted
+entry. In Settings ▸ App ▸ Open Spotting Network you can turn them on later, or stop them with “Stop
+using the band figures”.
+
+After each test of the score, every call made between the start of the tested version and the
+test is published without your callsign: a number in its place (the same for all your calls in
+that test), the hour, band and mode, the score, the signal report, whether a contact was made, and
+the callsign of the station you called. Published calls cannot be taken back. Someone who compares
+these calls with public reception reports, or the station you called, may be able to tell which
+number is you, and so see all your calls in that test. This is more likely while few operators
+take part.
 
 To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸ App ▸ Open Spotting Network**:
 "Share how my calls end" and "Show scores" are separate

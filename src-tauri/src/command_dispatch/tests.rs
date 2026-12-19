@@ -1475,6 +1475,9 @@ fn a_save_from_afar_keeps_the_shacks_osn_switches() {
                 take_part: shack_take,
                 show_scores: shack_show,
                 consented: shack_take,
+                figures: shack_take,
+                notices: shack_show,
+                watch_fields: shack_take.then(|| vec!["JO".to_string()]),
             },
             ..Default::default()
         };
@@ -1483,15 +1486,18 @@ fn a_save_from_afar_keeps_the_shacks_osn_switches() {
                 take_part,
                 show_scores,
                 consented: !shack_take,
+                figures: !shack_take,
+                notices: !shack_show,
+                watch_fields: Some(vec!["PM".to_string()]),
             };
             let mut save = shack.clone();
-            save.osn = asked;
+            save.osn = asked.clone();
             save.cw_wpm = 31;
             keep_the_shacks_settings(&shack, &mut save, Some(&afar));
             assert_eq!(save.osn, shack.osn, "from afar, asked {asked:?}");
             assert_eq!(save.cw_wpm, 31, "CONTROL: the rest of the save");
             let mut save = shack.clone();
-            save.osn = asked;
+            save.osn = asked.clone();
             keep_the_shacks_settings(&shack, &mut save, None);
             assert_eq!(save.osn, asked, "CONTROL: the shack's own form");
         }
@@ -1934,7 +1940,7 @@ fn the_licence_class_is_set_at_the_shack_only() {
 /// takes it and a station read does not.
 #[test]
 fn the_lane_writes_afar_into_exactly_the_calls_whose_handler_takes_it() {
-    let lib = include_str!("../lib.rs");
+    let lib = &command_sources();
     let mut read = 0;
     for cmd in crate::command_classes::registered() {
         if !lib.contains(&format!("fn {cmd}(")) {
@@ -2201,6 +2207,241 @@ fn a_winlink_password_typed_here_is_refused_at_both_ends() {
         let admission = shack.admit(&controller(), call(id as u64 + 2, "winlink_connect", typed));
         assert_eq!(kind(&admission), refused(Refusal::TypedPassword));
     }
+}
+
+/// The fourteen mail commands answer the dispatcher by name exactly as they did before they moved
+/// out of `lib.rs` into `mail`: each is registered, keeps its class, takes the arguments the Mail
+/// screen sends by the names it sends them, routes where it did, and the shack admits it or refuses
+/// it as before. A command that dropped out of the handler list, or a renamed argument, would leave
+/// the screen's call unanswered with every other test here still green.
+#[test]
+fn the_mail_commands_answer_as_they_did_before_the_move() {
+    let shack = shack();
+    let run = "run".to_string();
+    let shack_only = refused(Refusal::ShackOnly);
+    // (command, its parameters as (json key, Rust type), arguments, the shack's admission)
+    type Row<'a> = (&'a str, &'a [(&'a str, &'a str)], Value, String);
+    let mail: [Row; 14] = [
+        ("winlink_mailbox_list", &[], json!({}), run.clone()),
+        (
+            "winlink_message",
+            &[("mid", "String")],
+            json!({ "mid": "ABC" }),
+            run.clone(),
+        ),
+        (
+            "winlink_folder_list",
+            &[("folder", "String")],
+            json!({ "folder": "sent" }),
+            run.clone(),
+        ),
+        (
+            "winlink_folder_message",
+            &[("folder", "String"), ("mid", "String")],
+            json!({ "folder": "sent", "mid": "ABC" }),
+            run.clone(),
+        ),
+        (
+            "winlink_compose",
+            &[
+                ("callsign", "String"),
+                ("to", "Vec<String>"),
+                ("cc", "Vec<String>"),
+                ("subject", "String"),
+                ("body", "String"),
+                ("attachments", "Option<Vec<MailFile>>"),
+            ],
+            json!({ "callsign": "N0CALL", "to": ["W1AW"], "cc": [], "subject": "s", "body": "b" }),
+            run.clone(),
+        ),
+        (
+            "winlink_outbox_cancel",
+            &[("mid", "String")],
+            json!({ "mid": "ABC" }),
+            run.clone(),
+        ),
+        ("winlink_mailbox_rebuild", &[], json!({}), run.clone()),
+        (
+            "winlink_mark_read",
+            &[("mid", "String")],
+            json!({ "mid": "ABC" }),
+            run.clone(),
+        ),
+        ("winlink_mailbox_location", &[], json!({}), run.clone()),
+        (
+            "winlink_connect",
+            &[("callsign", "String"), ("password", "String")],
+            json!({ "callsign": "N0CALL", "password": "" }),
+            run.clone(),
+        ),
+        ("winlink_session_status", &[], json!({}), run.clone()),
+        ("winlink_disconnect", &[], json!({}), run.clone()),
+        (
+            "set_winlink_password",
+            &[("password", "String")],
+            json!({ "password": "not-a-real-one" }),
+            shack_only.clone(),
+        ),
+        ("clear_winlink_password", &[], json!({}), shack_only.clone()),
+    ];
+    let registered = registered();
+    for (id, (cmd, params, args, admitted)) in mail.into_iter().enumerate() {
+        assert!(registered.contains(&cmd), "{cmd} is registered");
+        let params: Vec<(String, String)> = params
+            .iter()
+            .map(|(name, ty)| (name.to_string(), ty.to_string()))
+            .collect();
+        assert_eq!(parameters(cmd), params, "{cmd} takes what the screen sends");
+        let (class, way) = if admitted == run {
+            (Class::RunsAtShack, Route::Shack)
+        } else {
+            (Class::RefusedHere, Route::Refused(Refusal::ShackOnly))
+        };
+        assert_eq!(class_of(cmd), Some(class), "{cmd}");
+        assert_eq!(route(cmd, &args), way, "{cmd}");
+        let admission = shack.admit(&controller(), call(id as u64 + 1, cmd, args));
+        assert_eq!(kind(&admission), admitted, "{cmd} at the shack");
+    }
+}
+
+#[test]
+fn the_mail_folder_commands_run_at_the_shack() {
+    // Folders, Trash, search and marks act on the shack's mailbox, like every other mail command,
+    // and take exactly what the screen sends. Empty Trash is the one left out: see below.
+    let shack = shack();
+    let run = "run".to_string();
+    type Row<'a> = (&'a str, &'a [(&'a str, &'a str)], Value);
+    let mids = json!(["ABC"]);
+    let commands: [Row; 9] = [
+        ("winlink_folders", &[], json!({})),
+        (
+            "winlink_move",
+            &[
+                ("from", "String"),
+                ("to", "String"),
+                ("mids", "Vec<String>"),
+            ],
+            json!({ "from": "inbox", "to": "u-1", "mids": mids }),
+        ),
+        (
+            "winlink_delete",
+            &[("from", "String"), ("mids", "Vec<String>")],
+            json!({ "from": "inbox", "mids": mids }),
+        ),
+        (
+            "winlink_trash_purge",
+            &[("mids", "Vec<String>")],
+            json!({ "mids": mids }),
+        ),
+        (
+            "winlink_mark",
+            &[
+                ("folder", "String"),
+                ("mids", "Vec<String>"),
+                ("read", "bool"),
+            ],
+            json!({ "folder": "inbox", "mids": mids, "read": false }),
+        ),
+        (
+            "winlink_folder_create",
+            &[("name", "String")],
+            json!({ "name": "Nets" }),
+        ),
+        (
+            "winlink_folder_rename",
+            &[("folder", "String"), ("name", "String")],
+            json!({ "folder": "u-1", "name": "Nets" }),
+        ),
+        (
+            "winlink_folder_remove",
+            &[("folder", "String")],
+            json!({ "folder": "u-1" }),
+        ),
+        (
+            "winlink_search",
+            &[("query", "String"), ("folder", "Option<String>")],
+            json!({ "query": "net", "folder": null }),
+        ),
+    ];
+    let registered = registered();
+    for (id, (cmd, params, args)) in commands.into_iter().enumerate() {
+        assert!(registered.contains(&cmd), "{cmd} is registered");
+        let params: Vec<(String, String)> = params
+            .iter()
+            .map(|(name, ty)| (name.to_string(), ty.to_string()))
+            .collect();
+        assert_eq!(parameters(cmd), params, "{cmd} takes what the screen sends");
+        assert_eq!(class_of(cmd), Some(Class::RunsAtShack), "{cmd}");
+        assert_eq!(route(cmd, &args), Route::Shack, "{cmd}");
+        let admission = shack.admit(&controller(), call(id as u64 + 1, cmd, args));
+        assert_eq!(kind(&admission), run, "{cmd} at the shack");
+    }
+}
+
+#[test]
+fn the_mail_attachment_commands_are_classed_for_remote() {
+    // Reading a message's attachments (for Forward) is the shack's mailbox, like any mail command.
+    // Saving them opens a folder dialog on the shack's own screen and writes files there, so a
+    // Remote is refused both, at both ends.
+    let shack = shack();
+    let args = json!({ "folder": "inbox", "mid": "ABC" });
+    let registered = registered();
+    assert!(registered.contains(&"winlink_attachments"));
+    assert_eq!(
+        parameters("winlink_attachments"),
+        vec![
+            ("folder".to_string(), "String".to_string()),
+            ("mid".to_string(), "String".to_string())
+        ]
+    );
+    assert_eq!(class_of("winlink_attachments"), Some(Class::RunsAtShack));
+    assert_eq!(route("winlink_attachments", &args), Route::Shack);
+    let admission = shack.admit(&controller(), call(1, "winlink_attachments", args.clone()));
+    assert_eq!(kind(&admission), "run");
+    for (id, name) in ["winlink_attachment_save", "winlink_attachment_replace"]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(registered.contains(&name), "{name} is registered");
+        assert_eq!(class_of(name), Some(Class::RefusedHere), "{name}");
+        assert_eq!(
+            route(name, &args),
+            Route::Refused(Refusal::ShackOnly),
+            "{name} is never sent"
+        );
+        let admission = shack.admit(&controller(), call(id as u64 + 2, name, args.clone()));
+        assert_eq!(kind(&admission), "refused shackOnly", "{name} at the shack");
+    }
+}
+
+#[test]
+fn a_remotes_empty_trash_is_refused_at_both_ends() {
+    // Emptying the whole Trash deletes every message in it for good, so it stays at the shack's own
+    // screen, as a logbook purge and a contest log's clear do. Deleting chosen messages from Trash
+    // for good still runs from afar, as deleting chosen SSTV pictures does.
+    let shack = shack();
+    assert_eq!(
+        class_of("winlink_trash_empty"),
+        Some(Class::RefusedHere),
+        "Empty Trash"
+    );
+    assert_eq!(
+        route("winlink_trash_empty", &json!({})),
+        Route::Refused(Refusal::ShackOnly),
+        "it is never sent"
+    );
+    let admission = shack.admit(&controller(), call(1, "winlink_trash_empty", json!({})));
+    assert_eq!(
+        kind(&admission),
+        refused(Refusal::ShackOnly),
+        "at the shack"
+    );
+    // The control: the same controller is admitted for the chosen-message purge.
+    let control = shack.admit(
+        &controller(),
+        call(2, "winlink_trash_purge", json!({ "mids": ["ABC"] })),
+    );
+    assert_eq!(kind(&control), "run");
 }
 
 #[test]
@@ -2901,12 +3142,18 @@ fn every_refusal_has_its_own_code() {
 
 // --- The tables, held to what they describe ------------------------------------------------------
 
+/// The files that declare registered commands' signatures: `lib.rs`, and `mail.rs`, whose commands
+/// moved out of it whole.
+fn command_sources() -> String {
+    [include_str!("../lib.rs"), include_str!("../mail.rs")].concat()
+}
+
 /// The parameters the screen gives a command, as `(json key, Rust type)`, read from its
-/// `#[tauri::command]` signature in `lib.rs`. Managed state, the app handle and the window are
-/// Tauri's to supply and are left out. A key is the parameter's name in camelCase, as Tauri reads
-/// it, or as written under `rename_all = "snake_case"`.
+/// `#[tauri::command]` signature in `lib.rs` or `mail.rs`. Managed state, the app handle and the
+/// window are Tauri's to supply and are left out. A key is the parameter's name in camelCase, as
+/// Tauri reads it, or as written under `rename_all = "snake_case"`.
 fn parameters(cmd: &str) -> Vec<(String, String)> {
-    let lib = include_str!("../lib.rs");
+    let lib = &command_sources();
     let needle = format!("fn {cmd}(");
     let (start, attribute) = lib
         .match_indices(&needle)

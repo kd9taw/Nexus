@@ -12,9 +12,14 @@
 //     and the rows are a function of the frame's width class (`data-rows`).
 //   · ONE HOME PER TOOL (toolHomes): the decode and station tools stand in the line, the waterfall's title
 //     bar, the shell's second row or the line's More ▾, never two of those at once.
-//   · NOTHING HERE KEYS OR STOPS A TRANSMISSION. The tier, the dial, the step, Split, the decode tools,
-//     Rec, Hound, the source and Spot move the rig or the screen at most; their handlers are App's,
-//     handed over by the FT frame (ftFrame), or the cockpit's own api calls, moved here unchanged.
+//   · NOTHING HERE STOPS A TRANSMISSION, AND ONE THING KEYS ONE. The tier, the dial, the step, Split, the decode
+//     tools, Rec, Hound, the source and Spot move the rig or the screen at most; their handlers are App's,
+//     handed over by the FT frame (ftFrame), or the cockpit's own api calls, moved here unchanged. The one that
+//     keys: on FT's Guided board only, ⋯ Radio's drawer holds ATU (the operator's pick, 2026-12-16), the strip's
+//     own button (components/OperateQsoStrip `FtAtuButton`) with the strip's handlers, which runs the rig's own
+//     tuner and its carrier exactly as it does in the strip. It stops nothing; Stop TX and Tune stay in the strip.
+//   · THE GUIDED BOARD SHOWS ONE BAND PICKER: the band menu without the band chip beside it (FrequencyControl
+//     `showBandTag`), which says the band the menu's button already says. Every other board: as it was.
 //   · Outside an FT frame (a test host) it draws with no handlers: every control is there and moves nothing.
 //   · WHAT A ROW CLIPS, THE KEYBOARD CANNOT REACH (useClippedInert): a row that cannot hold its groups cuts
 //     them at its right end (radioLine.css, contract 1), and a control whose CENTRE is past the cut (more
@@ -32,11 +37,12 @@ import { createPortal } from 'react-dom'
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { ChevronDown } from 'lucide-react'
 import { t } from '../../../i18n'
-import { isRxOnly, type AppSnapshot, type Settings, type SourceKind, type Tier } from '../../../types'
+import { isRxOnly, type AppSnapshot, type RadioStatus, type Settings, type SourceKind, type Tier } from '../../../types'
 import { bandLabelForMhz } from '../../../band'
 import { redecode, setDecodeDepth, setMsk144Period, setRit, setXit, startQsoRecording, stopQsoRecording } from '../../../api'
 import { pushToast } from '../../../toast'
 import { CockpitDial } from '../../../components/CockpitHeader'
+import { FtAtuButton } from '../../../components/FtAtuButton'
 import { FrequencyControl } from '../../../components/FrequencyControl'
 import { RIT, TuningStrip, XIT, fmtOffset } from '../../../components/TuningStrip'
 import { showWhenDriving } from '../../drivingRefusal'
@@ -224,11 +230,7 @@ export function DecodeTools() {
           </button>
         ))}
       </div>
-      <div className="cockpit-offsets" role="group" aria-label={t('operate.header.offsets.aria')}>
-        <DfField key="rx" label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} {...(msk ? msk144RxProps() : {})} />
-        {/* MSK144 keys 1500 Hz whatever the Tx offset says, and WSJT-X hides its Tx box there: F Tol has its place. */}
-        {msk ? <FtolField key="ftol" hz={radio.msk144FtolHz} onSnap={frame.onSnap} /> : <DfField key="tx" label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />}
-      </div>
+      <OffsetFields radio={radio} msk={msk} onTune={tune} onSnap={frame.onSnap} />
       <button
         type="button"
         className="cockpit-decode-btn"
@@ -241,6 +243,29 @@ export function DecodeTools() {
       >
         {t('operate.header.decode.label')}
       </button>
+    </div>
+  )
+}
+
+/** The Rx and Tx boxes (Rx and F Tol on MSK144), drawn from what they are handed rather than from FT's frame: the
+ *  popped-out waterfall's window has no frame, and draws them in its own title bar (the rest of the decode tools
+ *  would cost its picture a row at its opening size). */
+export function OffsetFields({
+  radio,
+  msk,
+  onTune: tune,
+  onSnap,
+}: {
+  radio: RadioStatus
+  msk: boolean
+  onTune?: (hz: number, target: 'rx' | 'tx') => void
+  onSnap?: (s: AppSnapshot) => void
+}) {
+  return (
+    <div className="cockpit-offsets" role="group" aria-label={t('operate.header.offsets.aria')}>
+      <DfField key="rx" label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} {...(msk ? msk144RxProps() : {})} />
+      {/* MSK144 keys 1500 Hz whatever the Tx offset says, and WSJT-X hides its Tx box there: F Tol has its place. */}
+      {msk ? <FtolField key="ftol" hz={radio.msk144FtolHz} onSnap={onSnap} /> : <DfField key="tx" label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />}
     </div>
   )
 }
@@ -606,7 +631,7 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
   // Every control there is the line's own element with its own handler: none is added, and none keys anything.
   const compact = formOf('radioLine', settings) === 'compact'
   const slot = useShellSlot('modeTools', !compact && info.tier != null && SHELL_TIERS.has(info.tier) && frame.active !== false)
-  const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available, compact, waterfallHasBar(wf?.tier))
+  const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available, compact, waterfallHasBar(wf?.tier, frame.waterfall?.state))
   const sheets = useFrameSheets()
   const drawerId = useSheetDomId()
   useSheetOwner('radio')
@@ -631,6 +656,7 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
         variant="compact"
         showReadout={false}
         showModeToggle={false}
+        showBandTag={!frame.guided}
         onSet={(mhz, b, mode) => frame.onSetFrequency?.(mhz, b, mode)}
       />
     </div>
@@ -684,6 +710,11 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
         {sheets.open === 'radio' && (
           <CanvasDrawer id={drawerId} label={t('simple.radio.aria')} className="rl-drawer">
             <FtTierGroup part="rest" tier={wf.tier} periodSecs={decodes?.periodSecs ?? 15} onTierChange={frame.onTierChange} onSnap={frame.onSnap} />
+            {frame.guided && (
+              <div className="rl-atu op-controls cq-txctl">
+                <FtAtuButton radio={radio} noTx={isRxOnly(wf.tier)} onAtuTune={frame.onAtuTune} onAtuBypass={frame.onAtuBypass} />
+              </div>
+            )}
             {step}
             {split}
             {homes.decode === 'drawer' && <DecodeTools />}

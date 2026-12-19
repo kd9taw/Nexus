@@ -95,6 +95,15 @@ export function mergeListEdit(baseline: readonly string[], form: readonly string
   return out
 }
 
+/** A table of settings other writers change while a form that edits some of it is open (the Open Spotting
+ *  Network's: its watch list, its answer to the band figures): the table as `live` holds it now, with only the
+ *  keys the form changed since `baseline`. */
+export function mergeKeyEdits<T extends object>(baseline: T | undefined, form: T, live: T | undefined): T {
+  const was = (baseline ?? {}) as Record<string, unknown>
+  const changed = Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(was[key]))
+  return { ...(live ?? form), ...(Object.fromEntries(changed) as Partial<T>) }
+}
+
 /** Fields that describe ONE thing: a form that changed any of them saves all of them. The tune is
  *  the one another writer moves constantly (the rig's knob), and a dial typed in Settings saved
  *  beside the band the knob has since moved to would put that dial on the wrong band. */

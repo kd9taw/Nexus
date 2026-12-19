@@ -259,11 +259,7 @@ async fn the_shared_log_alone_runs_the_listener_and_admits_nobody_to_operate() {
     // The shack's own book: the computer paired to log is in it.
     let book = s.shared.desk.as_ref().unwrap().book.clone();
     let lan = switch_for(&s, &scratch, Arc::new(move |_| only(Ok(network))), book);
-    let port = std::net::TcpListener::bind((address, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port(address);
     let at = SocketAddr::new(address.into(), port);
     // The port set, Remote's switch left off.
     lan.turn_on(None, Some(port)).unwrap();
@@ -441,11 +437,7 @@ async fn the_clients_road_reaches_the_log_on_the_listener() {
     let scratch = Scratch::new();
     let book = s.shared.desk.as_ref().unwrap().book.clone();
     let lan = switch_for(&s, &scratch, Arc::new(move |_| only(Ok(network))), book);
-    let port = std::net::TcpListener::bind((address, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port(address);
     let at = SocketAddr::new(address.into(), port);
     lan.turn_on(None, Some(port)).unwrap();
     lan.turn_off();
@@ -541,15 +533,6 @@ fn found_as(key: &str, at: SocketAddr) -> crate::lan_client::log_road::Find {
     })
 }
 
-/// A port on `address` that nothing listens at.
-fn closed_port(address: std::net::Ipv4Addr) -> u16 {
-    std::net::TcpListener::bind((address, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 /// The road opened and the lane welcomed on it, or why not.
 fn lane_welcomed(road: &mut crate::lan_client::log_road::LogRoad) -> Result<(), String> {
     use tempo_app::sharelog::client::Road;
@@ -586,7 +569,7 @@ async fn the_clients_road_finds_home_at_its_new_address() {
         lan.turn_off();
         lan.serve_log(true);
     };
-    let first = SocketAddr::new(address.into(), closed_port(address));
+    let first = SocketAddr::new(address.into(), free_port(address));
     listen(first.port());
     eventually(&lan, "the log never ran the listener", |st| {
         !st.on && st.log && st.listening.as_deref() == Some(first.to_string().as_str())
@@ -625,7 +608,7 @@ async fn the_clients_road_finds_home_at_its_new_address() {
             .unwrap();
     welcomed.expect("at its first address");
     // Home moves mid-session.
-    let moved = SocketAddr::new(address.into(), closed_port(address));
+    let moved = SocketAddr::new(address.into(), free_port(address));
     listen(moved.port());
     eventually(&lan, "the listener never moved", |st| {
         !st.on && st.log && st.listening.as_deref() == Some(moved.to_string().as_str())
@@ -681,6 +664,22 @@ async fn the_clients_road_finds_home_at_its_new_address() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Once the listener holds no connection from `address`. Here one listener plays both the other
+/// station and the pinned one, and every road comes from this box's one address, so they all meet
+/// one gate and its two places per address: a refused connection holds its place until the shack
+/// reads the close, which under load comes after the road's next dial. Waited for, the next
+/// refusal or welcome is the pin's, never the gate's.
+async fn let_go(lan: &Lan, address: std::net::Ipv4Addr) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while lan.open_from(address.into()) > 0 {
+        assert!(
+            Instant::now() < deadline,
+            "a connection from here stayed open"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// ★ HOSTILE: another station at the remembered address, and an advert that names the pinned key's
 /// tag but leads to that other station: both refused by the pin. Nothing is remembered.
 /// CONTROL: the same road, pinned to the station actually there, is welcomed.
@@ -697,7 +696,7 @@ async fn another_station_at_the_address_or_behind_a_forged_advert_is_refused_by_
     let scratch = Scratch::new();
     let book = s.shared.desk.as_ref().unwrap().book.clone();
     let lan = switch_for(&s, &scratch, Arc::new(move |_| only(Ok(network))), book);
-    let at = SocketAddr::new(address.into(), closed_port(address));
+    let at = SocketAddr::new(address.into(), free_port(address));
     lan.turn_on(None, Some(at.port())).unwrap();
     lan.turn_off();
     lan.serve_log(true);
@@ -722,7 +721,7 @@ async fn another_station_at_the_address_or_behind_a_forged_advert_is_refused_by_
     let told = worked.clone();
     let remember: crate::lan_client::log_road::Worked =
         Arc::new(move |a| told.lock().unwrap().push(a));
-    let elsewhere = SocketAddr::new(address.into(), closed_port(address));
+    let elsewhere = crate::lan_client::tests::where_nothing_listens(address);
     let cases = [
         (
             "at the remembered address",
@@ -736,6 +735,7 @@ async fn another_station_at_the_address_or_behind_a_forged_advert_is_refused_by_
         ),
     ];
     for (case, r, find) in cases {
+        let_go(&lan, address).await;
         let remember = remember.clone();
         let out = tokio::task::spawn_blocking(move || {
             let mut road = crate::lan_client::log_road::LogRoad::new(r, find, remember).unwrap();
@@ -750,6 +750,7 @@ async fn another_station_at_the_address_or_behind_a_forged_advert_is_refused_by_
         "an address remembered for another station"
     );
     // CONTROL: pinned to the station that is there, through the same advert, it is welcomed.
+    let_go(&lan, address).await;
     let r = record(&s.public_key, vec![elsewhere.to_string()]);
     let find = found_as(&s.public_key, at);
     let out = tokio::task::spawn_blocking(move || {
@@ -887,7 +888,7 @@ async fn the_road_hands_the_lane_a_refusal_by_name() {
     assert!(book.drop_role(&c.device, Role::Log));
     let scratch = Scratch::new();
     let lan = switch_for(&s, &scratch, Arc::new(move |_| only(Ok(network))), book);
-    let at = SocketAddr::new(address.into(), closed_port(address));
+    let at = SocketAddr::new(address.into(), free_port(address));
     lan.turn_on(None, Some(at.port())).unwrap();
     lan.serve_log(true);
     eventually(&lan, "Remote and the log never ran the listener", |st| {

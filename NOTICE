@@ -314,7 +314,9 @@ Eight of those files carry a `MODIFIED FOR NEXUS` note: `lib/77bit/packjt77.f90`
 `lib/ft8/ft8_a7.f90` gain, unchanged and between markers, the parts of their WSJT-X 3.0.2 versions
 the decoder calls (the `*var` half of packjt77, and `getmsg`); `lib/ft8var/ft8apsetvar.f90` has its
 cache keys moved to module scope so each radio keeps its own; `lib/ft8var/subtractft8var.f90` keeps
-its filter buffer on the decoding thread's stack instead of in every thread's;
+its filter buffer on the decoding thread's stack instead of in every thread's, and (2026-12-17)
+subtracts each decode from the shared audio buffer under a lock, where upstream's threads
+subtract with none and lose decodes when two collide;
 `lib/ft8var/ft8_decodevar.f90` says which decodes were not error-checked; and `ft8_decodevar.f90`,
 `sync8var.f90`, `ft8bvar.f90`, `subtractft8var.f90` and `cwfilter.f90` gain JTDX's SWL mode.
 `ft8_decodevar.f90` and `ft8bvar.f90` also bound the period's decode list (`allmessages(200)`) and
@@ -1451,6 +1453,23 @@ principal third-party components, not a substitute for that gate:
   and MIT OR Apache-2.0 (© Microsoft Corporation) respectively. Not new crates: both are already
   in the tree at the same versions (0.38 and 0.61) as dependencies of wry, the webview Tauri
   uses.
+- **arboard** (Paste on a text box's right-click menu: reads this computer's clipboard text in
+  Rust, since a page reading the clipboard asks for permission in WebView2) — MIT OR Apache-2.0
+  (© 2022 The Arboard contributors; its source files carry that SPDX header, except three short
+  module files, `platform/mod.rs`, `platform/linux/mod.rs` and `platform/linux/wayland.rs`, which
+  carry none and fall under the package's declaration). Built for text only, without its image
+  support. It arrives with, on Windows, **clipboard-win** and **error-code** — BSL-1.0 (the Boost
+  Software License 1.0, permissive and compatible with GPL-3.0-only; both by Douman, as their
+  package metadata names the author, and neither states a copyright line). error-code's package
+  carries its BSL-1.0 text; clipboard-win's carries no licence file, and no source file of either
+  has a licence header, so the text in `licenses/rust/THIRD-PARTY.txt` for clipboard-win is the
+  BSL-1.0 file of its repository at the commit the package was published from. On Linux it
+  arrives with **x11rb** and **x11rb-protocol** — MIT OR Apache-2.0 (© 2019 x11rb Contributers,
+  as their licence file spells it), and **gethostname** — Apache-2.0 (© Sebastian Wiesner). On
+  macOS it arrives with **objc2-core-graphics** — Zlib OR Apache-2.0 OR MIT (by the objc2 project;
+  MIT elected, its package carrying no licence file, so the text is the objc2 repository's at the
+  commit the package was published from); the rest of the objc2 family it uses is already in the
+  tree through Tauri.
 - **tokio-rustls** (Remote over this network: the shack's own listener, TLS 1.3 with raw keys pinned at
   pairing) — MIT OR Apache-2.0 (© 2017 quininer kel). Not a new crate: already in the tree at the same
   version (0.26) as a dependency of reqwest, hyper-rustls and tokio-tungstenite.
@@ -1805,13 +1824,18 @@ operators and communities who provide them:
   operator asks to size, download or update a street map, never at startup. Its map data
   **IS redistributed** — see *Redistributed OpenStreetMap data (street maps)* below.
 - **The Open Spotting Network server** (`api.openspotting.org`, an open amateur radio research
-  and data project, <https://openspotting.org>; its code is Apache-2.0, and what it publishes,
-  the scores, is CC BY 4.0) — station scores, and the call records an operator who takes part
-  sends. Nexus contacts it only while one of its two settings
-  is on (both off as shipped; the welcome screen's step turns them on only on the operator's
-  Continue with its box ticked), never during a contest. The scores carry the server's own
-  attribution of the data they are built from (PSK Reporter), which Nexus shows as given; none
-  of its data is redistributed with the app.
+  and data project, <https://openspotting.org>; its code is Apache-2.0; the live figures are
+  used under its terms, https://openspotting.org/terms, which ask for the credit to be shown as
+  given) — station scores, and the call records an operator who takes part sends. Nexus contacts
+  it only while one of its two settings is on (both off as shipped; the welcome screen's step
+  turns them on only on the operator's Continue with its box ticked), never during a contest.
+  Nexus also asks it for band figures for the Conditions boxes: which bands are open between
+  areas, the DXCC entities heard, and where a station may be heard. These are asked for with the
+  first two letters of the operator's locator and, for where a station may be heard, the band,
+  never a callsign, only after the operator has accepted the text that describes them, only while
+  one of its two settings is on, and never during a contest.
+  The scores carry the server's own attribution of the data they are built from (PSK Reporter),
+  which Nexus shows as given; none of its data is redistributed with the app.
 
 ---
 

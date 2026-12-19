@@ -113,6 +113,9 @@ export function appApiAnswers(): Record<string, unknown> {
     setOperatingMode: vi.fn(async () => APP_SNAPSHOT),
     setArea: vi.fn(async () => APP_SNAPSHOT),
     appVersion: vi.fn(async () => '0.0.0-test'),
+    // A launch with NEXUS_MAIL_DEV=1, the only one that shows the hidden Mail screen, so a test that
+    // runs main.tsx's boot step (`loadMailDev`) still reaches it. One that does not sees Mail hidden.
+    mailDev: vi.fn(async () => true),
     // A computer running its own station: the backend answers None, and the banner asks once. The
     // catch-all's `{}` would read as driving a remote station, asked every half second.
     clientStatus: vi.fn(async () => null),

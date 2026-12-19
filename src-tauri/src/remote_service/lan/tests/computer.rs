@@ -1100,11 +1100,7 @@ fn pairing_then_control_then_stop_from_the_page_end_to_end() {
         .build()
         .unwrap();
     runtime.block_on(async {
-        let port = std::net::TcpListener::bind((address, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = free_port(address);
         let network = Network::new(address, 32).unwrap();
         let s = shack(network);
         let scratch = Scratch::new();

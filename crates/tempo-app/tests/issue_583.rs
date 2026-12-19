@@ -215,3 +215,47 @@ fn rv583_a_deferred_late_pass_on_easy_is_still_said() {
         "a deferred late pass on Easy was not said: {said:?}"
     );
 }
+
+#[test]
+fn late_passes_on_easy_take_one_thread_and_on_time_passes_give_it_back() {
+    // The step under Easy: one thread fewer, by the same rule as a preset (2 late of the last 4),
+    // given back after 40 passes on time in a row. Not a new preset: said as a late Easy pass is.
+    let mut e = station(JtdxPreset::Easy);
+    let own = full_pass(&mut e, 1, ON_TIME);
+    assert!(
+        own > 1,
+        "this test needs a computer where Easy has threads to give"
+    );
+    assert_eq!(full_pass(&mut e, 2, LATE), own);
+    assert_eq!(full_pass(&mut e, 3, LATE), own);
+    let said = e.snapshot().ft8_step_down;
+    assert!(
+        matches!(&said, Some(sd) if sd.from == JtdxPreset::Easy && sd.to.is_none()),
+        "said as a late pass on Easy, no new preset: {said:?}"
+    );
+    for slot in 4..=43 {
+        assert_eq!(
+            full_pass(&mut e, slot, ON_TIME),
+            own - 1,
+            "pass {slot}: one thread fewer until 40 on time"
+        );
+        assert_eq!(e.jtdx_preset_running(), JtdxPreset::Easy);
+    }
+    assert_eq!(
+        full_pass(&mut e, 44, ON_TIME),
+        own,
+        "the thread is given back"
+    );
+}
+
+#[test]
+fn the_decoders_automatic_count_is_the_ladders() {
+    // Two places resolve automatic: the decoder for a `0` (Custom, and Easy under Custom), and the
+    // presets' ladder (`auto_threads`). Run under `taskset -c 0-3` this is the 4-thread case.
+    assert_eq!(
+        modes::jtdx::threads_for(0) as u32,
+        auto_threads(logical_cores()),
+        "{} logical cores",
+        logical_cores()
+    );
+}

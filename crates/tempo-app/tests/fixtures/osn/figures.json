@@ -1,0 +1,61 @@
+{
+  "_provenance": "The Open Spotting Network's three band-figure requests, written by hand for Nexus's tests from the OSN repository (https://github.com/kd9taw/open-spotting-network) at osnCommit, whose newest api-changes.json entry is apiChangesRev. No file or code is copied: these are parameters, limits and reply shapes read from the routes (src/bands-now.ts, src/reach.ts, src/dxcc-next.ts) and their schemas (schema/v0), and every figure in the replies is made up. The attribution is made up too, so that a screen showing it can only have read it from the reply. scripts/osn-parity reports what changed upstream since osnCommit.",
+  "osnCommit": "9b3a045be8ba332cea2df0e2e860d7db95f20a73",
+  "apiChangesRev": 48,
+  "bandNames": ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m"],
+  "bands": {
+    "path": "/v0/bands/now",
+    "params": ["field"],
+    "periodS": 900,
+    "goneAtS": 2700,
+    "reply": {
+      "v": 1, "asOf": 1797300000, "nextAsOf": 1797300900, "field": "EN", "window": 60,
+      "regions": [
+        {
+          "field": "JO",
+          "out": [
+            { "band": "20m", "open": true, "next": 0.74, "usual": 2, "days": 3 },
+            { "band": "15m", "open": false, "next": 0, "usual": 0, "days": 3 },
+            { "band": "10m", "open": null, "next": null, "usual": 0, "days": 0 }
+          ],
+          "in": [{ "band": "20m", "open": true, "next": null, "usual": 1, "days": 3 }],
+          "best": "20m", "highest": "20m"
+        },
+        { "field": "PM", "out": [], "in": [], "best": null, "highest": null }
+      ],
+      "floor": { "senders": 5, "receivers": 5, "share": 0.5 },
+      "attribution": "Example credit for tests (bands), shown \"exactly\" as sent — é."
+    }
+  },
+  "dxcc": {
+    "path": "/v0/dxcc/next",
+    "params": ["field"],
+    "periodS": 3600,
+    "goneAtS": 4500,
+    "reply": {
+      "v": 1, "asOf": 1797300000, "nextAsOf": 1797303600, "field": "EN", "band": null, "window": 60,
+      "modes": ["FT8", "FT4"], "measured": true, "floor": 0.05, "cut": "2026-12-12T00:00:00Z", "nextWhy": null,
+      "entities": [
+        { "id": 1, "name": "CANADA", "bands": [{ "band": "20m", "heard": true, "next": 1, "usual": 3, "days": 3 }] },
+        { "id": 999, "name": null, "bands": [{ "band": "40m", "heard": true, "next": null, "usual": 0, "days": 0 }] }
+      ],
+      "attribution": "Example credit for tests (entities), shown \"exactly\" as sent — é."
+    }
+  },
+  "reach": {
+    "path": "/v0/reach",
+    "params": ["square", "band"],
+    "periodS": 900,
+    "goneAtS": 2700,
+    "reply": {
+      "v": 1, "asOf": 1797300000, "nextAsOf": 1797300900, "square": "EN", "band": "20m", "mode": "FT8", "window": 60,
+      "offset": null, "floor": 5,
+      "fields": [
+        { "field": "BK", "chance": 0.07, "receivers": null },
+        { "field": "JO", "chance": 0.54, "receivers": 37 },
+        { "field": "PM", "chance": 0, "receivers": 12 }
+      ],
+      "attribution": "Example credit for tests (reach), shown \"exactly\" as sent — é."
+    }
+  }
+}

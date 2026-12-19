@@ -1,7 +1,10 @@
 # cargo-deny — supply-chain + license gate (CI: EmbarkStudios/cargo-deny-action).
 # Allow-list enumerated from the real dependency tree (default + `live` features,
-# 151 packages); copyleft (LGPL/BSL) appears only inside OR expressions so it is
-# intentionally NOT allowed.
+# 151 packages); copyleft (LGPL) appears only inside OR expressions so it is
+# intentionally NOT allowed. BSL-1.0 was kept out on the same reasoning, and is now
+# allowed (below, as two exceptions) by the operator's decision, for the two clipboard crates
+# that Paste on a text box's right-click menu needs on Windows and for no other crate:
+# BSL-1.0 is permissive, not copyleft, and compatible with GPL-3.0-only.
 
 [graph]
 # Check the whole graph including optional features (e.g. propagation `live`).
@@ -81,6 +84,20 @@ allow = [
     # on this GPLv3 app beyond sharing changes to serialport's own files.
     "MPL-2.0",
 ]
+
+# The Boost Software License, for exactly the two crates the operator approved it for:
+# clipboard-win and error-code, arboard's Windows clipboard backend (src-tauri, Paste on a text
+# box's right-click menu). Permissive, compatible with GPL-3.0-only; it asks only that its notice
+# travel with source copies; NOTICE names both crates. It is an exception per crate, not in
+# `allow` above, so any other crate licensed BSL-1.0 alone fails this gate until someone has
+# looked at it and the operator has said yes.
+[[licenses.exceptions]]
+crate = "clipboard-win"
+allow = ["BSL-1.0"]
+
+[[licenses.exceptions]]
+crate = "error-code"
+allow = ["BSL-1.0"]
 
 # unescaper declares the DEPRECATED slash expression "GPL-3.0/MIT", which the
 # SPDX parser rejects outright. Clarified to the modern equivalent; MIT (an

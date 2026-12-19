@@ -131,6 +131,9 @@ export const RIG_CONTROLS: readonly RigControl[] = [
   // its 2.4 kHz base and only the READOUT is blank, so treating a missing read-back as "this
   // radio has no filter" would collapse a control that works into the foot line.
   { id: 'BW', plate: 'BW', token: { hamlib: 'PASSBAND' }, kind: 'hz', chain: 'rx', stage: 'dsp', built: true },
+  // IF SHIFT (#674, #659). Its field is the RANGE the radio declared in its own capability list, never the reading: a
+  // radio that declared none is `absent` (no row; SHIFT in the foot line), and nothing is sent to it.
+  { id: 'SHIFT', plate: 'IF SHIFT', token: { hamlib: 'IF' }, kind: 'hz', field: 'ifShiftRange', chain: 'rx', stage: 'dsp', built: true },
   // ⭐ BUILT 2026-09-22, and their capability answer is the STEP LIST, never the read-back.
   // `attStepsDb` / `preampStepsDb` are what this radio declared in `\dump_state`, so the
   // three states fall straight out of it: a list with entries → chips; an EMPTY list → the
@@ -247,8 +250,8 @@ export function stepsFor(c: RigControl, caps?: RigCapsDto): readonly number[] | 
   return c.id === 'ATT' ? caps.attDb : c.id === 'PRE' ? caps.preampDb : undefined
 }
 
-/** The controls that mean nothing on FM: the passband width and the three notch controls. */
-const FM_INAPPLICABLE: ReadonlySet<string> = new Set(['BW', 'ANF', 'MN', 'NOTCHF'])
+/** The controls that mean nothing on FM: the passband width, its shift and the three notch controls. */
+const FM_INAPPLICABLE: ReadonlySet<string> = new Set(['BW', 'SHIFT', 'ANF', 'MN', 'NOTCHF'])
 
 /** What the resolver needs to know. `reported` is the cockpit's STICKY answer — reported now
  *  or at some point on THIS radio — never the raw `!= null`, which a QSY blanks. */

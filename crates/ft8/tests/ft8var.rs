@@ -184,6 +184,41 @@ fn one_thread_is_deterministic() {
     assert_eq!(a, b, "the same audio from the same state decodes the same");
 }
 
+/// Several threads find what one finds, on every run. The threads subtract their decodes from one
+/// shared audio buffer; upstream does it with no lock, and an update lost to a collision left a
+/// strong signal's remainder in the audio to hide weak ones: on this sample 2 to 8 threads lost up
+/// to 5 of the 20 decodes in about one run in four, a different set each time, and once added a
+/// false one. subtractft8var now subtracts under a lock. The messages are compared, not the SNRs:
+/// which thread subtracts first still varies, and the other threads read the audio while one
+/// subtracts, so an SNR usually moves by a dB between runs and now and then by several.
+#[test]
+fn several_threads_find_what_one_thread_finds_on_every_run() {
+    const RUNS: usize = 6;
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let messages = |v: Vec<Decode>| -> Vec<String> {
+        let mut m: Vec<String> = v.iter().map(|d| d.message.trim().to_string()).collect();
+        m.sort();
+        m
+    };
+    fresh_var_state();
+    let one = messages(var_decode(sample(), jt9_params()));
+    assert_eq!(one.len(), JT9_GOLDEN.len());
+    for nmt in [2, 4, 8] {
+        for run in 1..=RUNS {
+            fresh_var_state();
+            let p = Ft8VarParams {
+                nmt,
+                ..jt9_params()
+            };
+            assert_eq!(
+                messages(var_decode(sample(), p)),
+                one,
+                "{nmt} threads (run {run} of {RUNS}) must decode what 1 thread decodes"
+            );
+        }
+    }
+}
+
 #[test]
 fn finds_every_message_the_standard_decoder_finds_on_the_sample() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());

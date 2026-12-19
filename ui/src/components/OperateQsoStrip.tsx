@@ -40,6 +40,11 @@ import { FtStopControl } from './FtStopControl'
 //     neither fits the strip is Full's `four` or `five`, with Drive and the amplifier's controls on a last line of
 //     their own (the dock keeps the meters there, and there is no ⋯ to hold them). FULL'S FORMS, `stripLines` AND `fitForm` ARE NOT TOUCHED BY
 //     ANY OF THIS: in the Full layout the strip takes the branches it always took and draws the same tree.
+//   · THE GUIDED BOARD DRAWS FEWER CELLS (`guided`, the operator's picks, 2026-12-16), in the same forms fitted to what
+//     is left (`GUIDED_DROPS`): no state cell (the contact card says it in words), no free text, Hold Tx or S&P (behind
+//     the dock's Tx messages key, `FtTuckedControls`) and no ATU (in ⋯ Radio, `FtAtuButton`), so Stop TX's left edge
+//     still does not depend on the rig. TX On/Off, Tune, Stop TX and Call CQ open line 1 as on every board. The set
+//     of cells is the board's, never the state's. Every other board draws exactly what it drew.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
 import { catSaysTxOff } from '../features/catDetail'
@@ -48,7 +53,7 @@ import type { AppSnapshot, ModeRequest, QsoStatus, RadioStatus, TxAlarm } from '
 import { isOnAir } from '../types'
 import { modeMismatch } from '../shell/ShellBars'
 import { RadioTuneNote, tuneNoteShown } from './RadioTuneNote'
-import { AtuSwitchOutMenu, useAtuSwitchOutMenu } from './AtuSwitchOutMenu'
+import { Faces, FtAtuButton } from './FtAtuButton'
 import { upperTyped } from '../typedInput'
 import { alarmWords, useCriticalLane } from './TxAlarmBanner'
 import { withErrorToast } from '../toast'
@@ -164,7 +169,7 @@ export interface StripWidths {
 /** THE STRIP'S FORM, DECIDED LIVE: the first of `FORMS` whose every line fits the room. Every width it reads is set
  *  by the language, the text size and the window, never by state, so a contact, an alarm or a key-down cannot change
  *  the form. Nothing fits (a window narrower than every form): the five-line form, whose lines are the shortest. */
-export function fitForm(w: StripWidths, meters: boolean, rotor = false): StripForm {
+export function fitForm(w: StripWidths, meters: boolean, rotor = false, drop: readonly CellId[] = []): StripForm {
   const width = (form: StripForm, id: CellId): number => {
     switch (id) {
       case 'state':
@@ -179,9 +184,18 @@ export function fitForm(w: StripWidths, meters: boolean, rotor = false): StripFo
     }
   }
   const fits = (form: StripForm) =>
-    stripLines(form, meters, rotor).every((line) => line.reduce((sum, id) => sum + width(form, id), 0) + w.gap * (line.length - 1) <= w.room + 0.5)
+    dropCells(stripLines(form, meters, rotor), drop).every((line) => line.reduce((sum, id) => sum + width(form, id), 0) + w.gap * (line.length - 1) <= w.room + 0.5)
   return FORMS.find(fits) ?? 'five'
 }
+
+/** The lines without the cells a host does not draw (the Guided board's, `GUIDED_DROPS`), and without a line left empty. */
+export function dropCells<C extends string>(lines: C[][], drop: readonly string[]): C[][] {
+  if (drop.length === 0) return lines
+  return lines.map((line) => line.filter((c) => !drop.includes(c))).filter((line) => line.length > 0)
+}
+/** The cells the Guided board's strip does not draw: the state (the RX line) and the free text (behind the dock's key). */
+export const GUIDED_DROPS: readonly CellId[] = ['state', 'free']
+const NO_DROPS: readonly CellId[] = []
 
 /** THE SIMPLE LAYOUT'S FORMS (see the header): `simple` one line; `simpleTwo` two (a long language, Larger text, or
  *  a wide rotator cell), the contact's cells on the second. */
@@ -216,9 +230,9 @@ export interface SimpleStripWidths {
 /** THE SIMPLE FORM, DECIDED LIVE, as `fitForm` decides Full's: the first of `SIMPLE_FORMS` whose every line fits.
  *  Every width it reads is set by the language, the text size, the window and the rotator's setup, never by a
  *  contact, an alarm or a key-down. Neither fits: null, and the strip is drawn in Full's last resorts. */
-export function fitSimpleForm(w: SimpleStripWidths, rotor = false): SimpleStripForm | null {
+export function fitSimpleForm(w: SimpleStripWidths, rotor = false, drop: readonly CellId[] = []): SimpleStripForm | null {
   const width = (id: SimpleCellId): number => (id === 'state' ? w.stateShort : id === 'msgnote' ? w.msg : id === 'arm' ? w.arm : id === 'role' ? w.role : id === 'rotor' ? w.rotor : id === 'more' ? w.more : 0)
-  const fits = (form: SimpleStripForm) => simpleStripLines(form, rotor).every((line) => line.reduce((sum, id) => sum + width(id), 0) + w.gap * (line.length - 1) <= w.room + 0.5)
+  const fits = (form: SimpleStripForm) => dropCells(simpleStripLines(form, rotor), drop).every((line) => line.reduce((sum, id) => sum + width(id), 0) + w.gap * (line.length - 1) <= w.room + 0.5)
   return SIMPLE_FORMS.find(fits) ?? null
 }
 
@@ -249,7 +263,7 @@ function measureSimpleStrip(strip: HTMLElement): SimpleStripWidths | null {
 /** The Simple layout's fit, live (`on`: the layout is Simple at this width). `'none'`: neither Simple form fits.
  *  Before the strip is first measured: the one-line form. Off, it reads and watches nothing. The rotator's width,
  *  once seen, is held, for `useStripForm`'s reason. */
-function useSimpleStripFit(ref: RefObject<HTMLElement | null>, on: boolean, rotor: boolean): SimpleStripForm | 'none' | null {
+function useSimpleStripFit(ref: RefObject<HTMLElement | null>, on: boolean, rotor: boolean, drop: readonly CellId[]): SimpleStripForm | 'none' | null {
   const [live, setLive] = useState<SimpleStripForm | 'none' | null>(null)
   const rotorSeen = useRef(0)
   if (!rotor || !on) rotorSeen.current = 0
@@ -258,7 +272,7 @@ function useSimpleStripFit(ref: RefObject<HTMLElement | null>, on: boolean, roto
     const w = strip && measureSimpleStrip(strip)
     if (!w) return
     rotorSeen.current = Math.max(rotorSeen.current, w.rotor)
-    const form = fitSimpleForm({ ...w, rotor: rotorSeen.current }, rotor) ?? 'none'
+    const form = fitSimpleForm({ ...w, rotor: rotorSeen.current }, rotor, drop) ?? 'none'
     setLive((cur) => (cur === form ? cur : form))
   }
   const decideRef = useRef(decide)
@@ -295,7 +309,8 @@ function measureStrip(strip: HTMLElement): StripWidths | null {
   const role = cell('role')
   const free = cell('free')
   const period = cell('period')
-  if (!arm || !role || !free || !period) return null
+  // The free-text cell is on a line in every form but the Guided board's, which draws none (`GUIDED_DROPS`).
+  if (!arm || !role || !period) return null
   const rule = (k: string) => ruler.querySelector<HTMLElement>(`[data-w="${k}"]`)?.getBoundingClientRect().width ?? 0
   return {
     room: lineBox.width,
@@ -318,7 +333,7 @@ function measureStrip(strip: HTMLElement): StripWidths | null {
  *  OF ANY CELL IT MEASURES (the rotator strip fills in from its own poll and re-renders only itself, so its cell grows
  *  with no render of the strip); the width class's guess (`stripForm`) until the strip is first measured. A strip that
  *  cannot be measured keeps the form it had. */
-function useStripForm(ref: RefObject<HTMLElement | null>, guess: StripForm, meters: boolean, rotor: boolean): StripForm {
+function useStripForm(ref: RefObject<HTMLElement | null>, guess: StripForm, meters: boolean, rotor: boolean, drop: readonly CellId[]): StripForm {
   const [live, setLive] = useState<StripForm | null>(null)
   // THE ROTOR'S WIDTH, ONCE SEEN, IS HELD. A form change moves the rotor cell to another line, and React remounts what it
   // holds: the rotator strip starts again empty until its own poll answers, so measured as it stands the cell was 0,
@@ -332,9 +347,9 @@ function useStripForm(ref: RefObject<HTMLElement | null>, guess: StripForm, mete
     const w = strip && measureStrip(strip)
     if (!w) return
     rotorSeen.current = Math.max(rotorSeen.current, w.rotor)
-    const form = fitForm({ ...w, rotor: rotorSeen.current }, meters, rotor)
+    const form = fitForm({ ...w, rotor: rotorSeen.current }, meters, rotor, drop)
     setLive((cur) => (cur === form ? cur : form))
-  }, [ref, meters, rotor])
+  }, [ref, meters, rotor, drop])
   useLayoutEffect(decide)
   // One observer for the strip's life; what it watches is set again after every render, since a form change moves the
   // cells to other lines (new elements).
@@ -389,20 +404,6 @@ function useStripWidth(ref: RefObject<HTMLElement | null>): { tier: BoardTier | 
   return { tier: winTier, width: winSize?.width ?? null }
 }
 
-/** Every face a control can show, stacked in one grid cell with only `shown` seen: the control is
- *  its widest face's width in every state (ftStrip.css `.ftstrip-faces`). The faces not shown are
- *  hidden from a screen reader, which hears the one shown. */
-function Faces({ faces, shown }: { faces: readonly string[]; shown: number }) {
-  return (
-    <span className="ftstrip-faces">
-      {faces.map((f, i) => (
-        <span key={i} className="ftstrip-face" data-shown={i === shown ? '' : undefined} aria-hidden={i === shown ? undefined : true}>
-          {f}
-        </span>
-      ))}
-    </span>
-  )
-}
 
 /** One entry of the note cell. `level` is what its colour means: an alarm, a caution, or a note. */
 export interface StripNote {
@@ -489,6 +490,104 @@ function NoteCell({ notes, onSnap, className, cell, pin }: { notes: StripNote[];
           ))}
         </ul>
       )}
+    </div>
+  )
+}
+
+
+/** Hold Tx, as the ARM cell draws it, and behind the dock's Tx messages key on the Guided board (`FtTuckedControls`). */
+function FtHoldTxButton({ radio, onSetHoldTxFreq }: { radio: RadioStatus; onSetHoldTxFreq?: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      className={`op-btn hold${radio.holdTxFreq ? ' on' : ''}`}
+      aria-pressed={radio.holdTxFreq}
+      // Named by the plain label in both states: the pressed state says the rest.
+      aria-label={t('operate.strip.holdTx.label')}
+      onClick={() => onSetHoldTxFreq?.(!radio.holdTxFreq)}
+      title={t('operate.strip.holdTx.title')}
+    >
+      <Faces faces={[t('operate.strip.holdTx.label'), t('operate.strip.holdTx.on.label')]} shown={radio.holdTxFreq ? 1 : 0} />
+    </button>
+  )
+}
+
+/** S&P, as the role cell draws it, and behind the dock's Tx messages key on the Guided board (`FtTuckedControls`). */
+function FtSandPButton({ running, noQso, noQsoWhy, onSetMode }: { running: boolean; noQso: boolean; noQsoWhy: string; onSetMode: (mode: ModeRequest) => void }) {
+  return (
+    <button
+      type="button"
+      className={`cq-role${!running ? ' active' : ''}`}
+      aria-pressed={!running}
+      onClick={() => onSetMode('qso-monitor')}
+      disabled={noQso}
+      title={noQso ? noQsoWhy : t('operate.strip.sandp.title')}
+    >
+      {t('operate.strip.sandp.label')}
+    </button>
+  )
+}
+
+/** The free text box (WSJT-X Tx5) and Send, as the strip's free-text cell draws them, and behind the dock's Tx messages
+ *  key on the Guided board (`FtTuckedControls`). Its form and its submit are the host's. */
+function FreeTextFields({ value, onChange, noQso, noQsoWhy }: { value: string; onChange: (v: string) => void; noQso: boolean; noQsoWhy: string }) {
+  return (
+    <>
+      <input
+        type="text"
+        value={value}
+        maxLength={13}
+        placeholder={t('operate.strip.freetext.placeholder')}
+        aria-label={t('operate.strip.freetext.aria')}
+        onChange={(e) => onChange(upperTyped(e.target))}
+      />
+      <button type="submit" disabled={!value.trim() || noQso} title={noQso ? noQsoWhy : t('operate.strip.send.title')}>
+        {t('operate.strip.send.label')}
+      </button>
+    </>
+  )
+}
+
+/** THE GUIDED BOARD'S TUCKED CONTROLS (the operator's pick, 2026-12-16): Hold Tx, S&P and the free text box with Send,
+ *  drawn behind the dock's Tx messages key with Tx1 to Tx6 (components/FtDock `tucked`) instead of in the strip. The
+ *  strip's own elements with the strip's handlers and disabled rules: the role's `running` and the mode's `noQso` are
+ *  read as the strip reads them. The typed text is the host's (`free`), so closing the key keeps it, as the strip
+ *  keeps it. None of them stops a transmission; Stop TX, Tune, TX On/Off and Call CQ stay in the strip. */
+export function FtTuckedControls({
+  qso,
+  contestRunning,
+  radio,
+  rxOnly,
+  beacon,
+  onSetMode,
+  onSetHoldTxFreq,
+  onFreetext,
+  free,
+  onFree,
+}: Pick<Props, 'qso' | 'contestRunning' | 'radio' | 'rxOnly' | 'beacon' | 'onSetMode' | 'onSetHoldTxFreq' | 'onFreetext'> & { free: string; onFree: (v: string) => void }) {
+  const running = qso?.cqRunning ?? contestRunning ?? false
+  const noQso = (rxOnly ?? false) || (beacon ?? false)
+  const noQsoWhy = beacon ? t('operate.strip.beacon.why') : t('operate.strip.rxOnly.why')
+  return (
+    <div className="ftdock-tucked">
+      <div className="op-controls ftdock-tucked-btns">
+        {radio && <FtHoldTxButton radio={radio} onSetHoldTxFreq={onSetHoldTxFreq} />}
+        <div className="cq-roles">
+          <FtSandPButton running={running} noQso={noQso} noQsoWhy={noQsoWhy} onSetMode={onSetMode} />
+        </div>
+      </div>
+      <form
+        className="cq-free ftdock-free"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const text = free.trim()
+          if (!text) return
+          onFreetext(text)
+          onFree('')
+        }}
+      >
+        <FreeTextFields value={free} onChange={onFree} noQso={noQso} noQsoWhy={noQsoWhy} />
+      </form>
     </div>
   )
 }
@@ -586,6 +685,11 @@ interface Props {
   noCredit?: { words: string; title: string } | null
   /** The contest chip (opens the contest): the last of the notes. */
   contestChip?: ReactNode
+  /** FT's Guided board is on screen (the operator's picks, 2026-12-16): the strip draws no state cell (the contact card
+   *  says it in words) and no free-text cell, no Hold Tx and no S&P (behind the dock's Tx messages key,
+   *  `FtTuckedControls`), and no ATU (in ⋯ Radio, `FtAtuButton`). TX On/Off, Tune, Stop TX, Call CQ, the period, the
+   *  note cell and the meters stay, in the strip's own forms fitted to what is left. Every other board: as it was. */
+  guided?: boolean
 }
 
 /** STOP TX IS ON SCREEN AS FT OPENS (`.cockpit-ftstrip`, cockpit-panes.css). The strip parks at the foot of the shell's
@@ -783,6 +887,7 @@ export function OperateQsoStrip({
   superFoxCalls,
   noCredit,
   contestChip,
+  guided = false,
 }: Props) {
   const stripRef = useRef<HTMLElement>(null)
   useParkLine(stripRef)
@@ -791,11 +896,12 @@ export function OperateQsoStrip({
   // `.cockpit-ftstrip[data-fold='on']`), so its first line parks at the foot at every scroll position.
   const { fold } = useFrameInfo()
   const meters = (telemetry != null || power != null) && !metersInDock
-  const fullForm = useStripForm(stripRef, stripForm(tier), meters, rotor != null)
+  const drop = guided ? GUIDED_DROPS : NO_DROPS
+  const fullForm = useStripForm(stripRef, stripForm(tier), meters, rotor != null, drop)
   // THE SIMPLE LAYOUT'S FORM (see the header): by the layout and the frame's width class alone. Where neither Simple
   // form fits, Full's last resorts, as Full fits them.
   const simple = useSimpleForm()
-  const simpleFit = useSimpleStripFit(stripRef, simple, rotor != null)
+  const simpleFit = useSimpleStripFit(stripRef, simple, rotor != null, drop)
   const form: AnyStripForm = simpleFit == null ? fullForm : simpleFit === 'none' ? (fullForm === 'five' ? 'five' : 'four') : simpleFit
   const sheets = useFrameSheets()
   const sheetId = useSheetDomId()
@@ -832,11 +938,6 @@ export function OperateQsoStrip({
     ) : null
   const rpt = reportLabel(qso?.rxReport)
   const noTx = rxOnly ?? false
-  // ATU ON (#344): `CockpitTxStrip`'s rule — a click always tunes; the menu switches the tuner out.
-  const atuMenu = useAtuSwitchOutMenu(radio?.atu === true && radio?.atuSwitchOut === true && !!onAtuBypass)
-  // No tuner reported (or no handler): the button is drawn, disabled, and says why.
-  const noAtu = radio?.atu == null || !onAtuTune
-  const atuTuneBlocked = noAtu || noTx || !!radio?.atuStartTuneUnsupported
   // WHY a mode cannot transmit / cannot run a QSO — prose about the MODE, shown on every
   // control it disables, so it moves with the strip rather than with the TX controls.
   const noTxWhy = t('operate.strip.rxOnly.why')
@@ -862,6 +963,11 @@ export function OperateQsoStrip({
   const onAir = radio ? isOnAir(radio) : false
   const filterHz = radio?.filterWidthHz ?? null
   const narrowFilter = filterHz != null && filterHz > 0 && filterHz < NARROW_FILTER_HZ
+  // A SHIFT LEFT ON FROM THE PHONE SCREEN (#674). The radio keeps it, and the station never sends one in a DATA
+  // mode, so it never puts it back either: if the radio applies it in DATA too, FT8 hears through a moved filter.
+  // The station reads it on every screen; a note says so while it is not 0. Read only: nothing here sends a shift.
+  const ifShiftHz = radio?.ifShiftHz ?? 0
+  const ifShiftText = `${ifShiftHz > 0 ? '+' : '−'}${Math.abs(ifShiftHz)}`
 
   // Flash the window ONCE, on the snapshot that brings the trip, so an operator in another
   // program learns the call stopped. Seeded with the value at mount: a trip already standing
@@ -887,7 +993,7 @@ export function OperateQsoStrip({
 
   // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · TX refusal · watchdog stop ·
   // tune note · CAT says TX is off · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
-  // contest chip.
+  // contest chip · IF shift.
   const notes: StripNote[] = []
   for (const a of alarms ?? []) notes.push({ key: `alarm-${a.id}`, level: 'alarm', text: alarmWords(a), alarmId: a.id })
   for (const i of critical) {
@@ -950,6 +1056,16 @@ export function OperateQsoStrip({
     })
   }
   if (contestChip) notes.push({ key: 'contest', level: 'info', text: '', node: contestChip })
+  // Last of all: a shift left on from Phone can stay for days, so it shows only when nothing else is up and never puts
+  // the contest chip or the no-credit caution behind "+N".
+  if (ifShiftHz !== 0) {
+    notes.push({
+      key: 'ifshift',
+      level: 'info',
+      text: t('operate.strip.ifShift.label', { hz: ifShiftText }),
+      title: t('operate.strip.ifShift.title', { hz: ifShiftText }),
+    })
+  }
 
   const periodFaces = [t('operate.strip.period.auto.first'), t('operate.strip.period.auto.second'), t('operate.strip.period.first'), t('operate.strip.period.second')]
   const periodShown = radio?.txCycleAuto ? (radio.txEven ? 0 : 1) : radio?.txEven ? 2 : 3
@@ -991,51 +1107,12 @@ export function OperateQsoStrip({
           >
             Tune
           </button>
-          {/* ⭐ ALWAYS DRAWN, so Stop TX's left edge never depends on the rig. DISABLED, NOT HIDDEN, when this CAT
-              path cannot START a tune — see the same button in `CockpitHeader` for why (Hamlib's Icom and Kenwood
-              backends clamp `set_func TUNER 2` to "tuner in line"; `icom.c:7085`) — and when the radio reports no
-              tuner at all. ATU ON (#344) — `CockpitTxStrip`'s rule: a click always runs a tune-up; the menu
-              (right-click / long press) switches the tuner out where that path can. */}
-          <button
-            type="button"
-            ref={atuMenu.buttonRef}
-            className={`op-btn atu${radio.atu ? ' on' : ''}`}
-            aria-pressed={radio.atu ?? false}
-            aria-label={radio.atu ? 'ATU ON' : 'ATU'}
-            aria-haspopup={atuMenu.offered ? 'menu' : undefined}
-            onClick={atuMenu.click(atuTuneBlocked ? undefined : onAtuTune)}
-            disabled={!atuMenu.offered && atuTuneBlocked}
-            aria-disabled={atuMenu.offered && atuTuneBlocked ? true : undefined}
-            {...atuMenu.handlers}
-            title={
-              noAtu
-                ? 'No tuner reported by this radio.'
-                : `${
-                    noTx
-                      ? noTxWhy
-                      : `${
-                          radio.atuStartTuneUnsupported
-                            ? "This CAT connection can't start the radio's tuner — press TUNER on the radio itself."
-                            : "Run the radio's built-in antenna tuner (it transmits its own carrier for a second or two)."
-                        } ${radio.atu ? 'The tuner is switched in.' : 'The tuner is currently bypassed.'}`
-                  }${atuMenu.offered ? ' Right-click or long-press to switch it out.' : ''}`
-            }
-          >
-            <Faces faces={['ATU', 'ATU ON']} shown={radio.atu ? 1 : 0} />
-            {atuMenu.offered && onAtuBypass && (
-              <AtuSwitchOutMenu open={atuMenu.open} onOpenChange={atuMenu.setOpen} onSwitchOut={onAtuBypass} buttonRef={atuMenu.buttonRef} />
-            )}
-          </button>
+          {/* ⭐ ALWAYS DRAWN outside the Guided board, so Stop TX's left edge never depends on the rig (`FtAtuButton`).
+              The Guided board draws it in ⋯ Radio instead, the same element with the same handlers. */}
+          {!guided && <FtAtuButton radio={radio} noTx={noTx} onAtuTune={onAtuTune} onAtuBypass={onAtuBypass} />}
           <FtStopControl onHaltTx={onHaltTx} />
-          <button
-            type="button"
-            className={`op-btn hold${radio.holdTxFreq ? ' on' : ''}`}
-            aria-pressed={radio.holdTxFreq}
-            onClick={() => onSetHoldTxFreq?.(!radio.holdTxFreq)}
-            title={t('operate.strip.holdTx.title')}
-          >
-            {t('operate.strip.holdTx.label')}
-          </button>
+          {/* Hold Tx: behind the dock's Tx messages key on the Guided board (`FtTuckedControls`). */}
+          {!guided && <FtHoldTxButton radio={radio} onSetHoldTxFreq={onSetHoldTxFreq} />}
         </div>
       ),
     role: () => (
@@ -1050,16 +1127,8 @@ export function OperateQsoStrip({
         >
           {t('operate.strip.callCq.label')}
         </button>
-        <button
-          type="button"
-          className={`cq-role${!running ? ' active' : ''}`}
-          aria-pressed={!running}
-          onClick={() => onSetMode('qso-monitor')}
-          disabled={noQso}
-          title={noQso ? noQsoWhy : t('operate.strip.sandp.title')}
-        >
-          {t('operate.strip.sandp.label')}
-        </button>
+        {/* S&P: behind the dock's Tx messages key on the Guided board (`FtTuckedControls`). */}
+        {!guided && <FtSandPButton running={running} noQso={noQso} noQsoWhy={noQsoWhy} onSetMode={onSetMode} />}
       </div>
     ),
     state: () => (
@@ -1168,17 +1237,7 @@ export function OperateQsoStrip({
           sendFree()
         }}
       >
-        <input
-          type="text"
-          value={free}
-          maxLength={13}
-          placeholder={t('operate.strip.freetext.placeholder')}
-          aria-label={t('operate.strip.freetext.aria')}
-          onChange={(e) => setFree(upperTyped(e.target))}
-        />
-        <button type="submit" disabled={!free.trim() || noQso} title={noQso ? noQsoWhy : t('operate.strip.send.title')}>
-          {t('operate.strip.send.label')}
-        </button>
+        <FreeTextFields value={free} onChange={setFree} noQso={noQso} noQsoWhy={noQsoWhy} />
         {onLog && (
           <>
             <button
@@ -1282,7 +1341,7 @@ export function OperateQsoStrip({
       </SheetButton>
     </div>
   )
-  const lines: SimpleCellId[][] = isSimpleForm(form) ? simpleStripLines(form, rotor != null) : stripLines(form, meters, rotor != null)
+  const lines: SimpleCellId[][] = dropCells<SimpleCellId>(isSimpleForm(form) ? simpleStripLines(form, rotor != null) : stripLines(form, meters, rotor != null), drop)
   return (
     <section ref={stripRef} className={`cockpit-qso cockpit-ftstrip panel${radio ? (onAir ? ' tx' : ' rx') : ''}`} data-strip-form={form} data-fold={fold ? 'on' : undefined}>
       {lines.map((line, i) => (
@@ -1306,7 +1365,7 @@ export function OperateQsoStrip({
           the dock leaves (components/FrameSheet). Opening or closing it sends nothing and moves nothing. */}
       {sheetOpen && (
         <AnchoredSheet sheet="strip" id={sheetId} edge="top" label={t('simple.strip.more.aria')} className="ftstrip-sheet">
-          {cells.free()}
+          {!guided && cells.free()}
           {cells.period()}
           {power != null && (
             <div data-cell="power" className="ftstrip-cell ftstrip-power">

@@ -38,8 +38,9 @@ import './neededBand.css'
 
 const NO_IGNORES: ReadonlySet<string> = new Set()
 
-/** The cards for the frame's band, from the stores (see the header). */
-function useNeededCards(): { cards: NeededCard[]; band: string; watchOf: (s: WatchSubject) => WatchFilter | null } | null {
+/** The cards for the frame's band, from the stores (see the header). The Guided board reads the same cards, so its
+ *  "needed first" and this pane never disagree (features/widgets/ft/guided). */
+export function useNeededCards(): { cards: NeededCard[]; band: string; watchOf: (s: WatchSubject) => WatchFilter | null } | null {
   const r = useFtRoster()
   const needs = useFtNeeds()
   const frame = useFtFrame()

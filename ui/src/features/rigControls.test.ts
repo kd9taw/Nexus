@@ -58,7 +58,7 @@ describe('the registry is a table, and the table is the contract', () => {
 
   it('the receive chain is in signal order and the transmit chain follows it', () => {
     expect(RIG_CONTROLS.filter((c) => c.chain === 'rx').map((c) => c.id)).toEqual([
-      'BW', 'ATT', 'PRE', 'RF', 'NB', 'NR', 'NRLVL', 'ANF', 'MN', 'NOTCHF', 'AGC', 'AF', 'SQL',
+      'BW', 'SHIFT', 'ATT', 'PRE', 'RF', 'NB', 'NR', 'NRLVL', 'ANF', 'MN', 'NOTCHF', 'AGC', 'AF', 'SQL',
     ])
     // ⚠️ MON IS ON THE TRANSMIT CHAIN AND THAT IS NOT A FILING ACCIDENT. It is the rig
     // playing YOUR OWN audio back while you talk — heard only while transmitting — so it
@@ -375,7 +375,7 @@ describe('the receiver axis — which receiver a row is drawn for', () => {
       for (const id of m[2].split(' · ')) rust[id.trim()] = word[m[1] as keyof typeof word]
     }
     // Parser sanity: a pattern that matched nothing would make the comparison below vacuous.
-    expect(Object.keys(rust).length, 'the Rust stage table did not parse').toBe(13)
+    expect(Object.keys(rust).length, 'the Rust stage table did not parse').toBe(14)
     const ours = Object.fromEntries(RIG_CONTROLS.filter((c) => c.chain === 'rx').map((c) => [c.id, c.stage]))
     expect(ours).toEqual(rust)
     // A transmit row belongs to no receiver: the radio has one transmitter.

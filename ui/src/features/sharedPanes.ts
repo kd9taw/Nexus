@@ -126,6 +126,11 @@ export const SHARED_PANES = [
   // Heard near you: one row per station, a list that grows and scrolls in its box. Not on the hosted page until
   // it is checked there.
   { id: 'heardNear', pane: 'heardNear', role: 'fill', weight: 1, remote: false },
+  // The Open Spotting Network's band figures: lists that scroll in their box. Not on the hosted page: the
+  // station's held figures are not among what it is sent.
+  { id: 'osnBands', pane: 'osnBands', role: 'fill', weight: 1, remote: false },
+  { id: 'osnDxcc', pane: 'osnDxcc', role: 'fill', weight: 1, remote: false },
+  { id: 'osnReach', pane: 'osnReach', role: 'fill', weight: 1, remote: false },
 ] as const satisfies readonly SharedPane[]
 
 const BY_ID = new Map<string, SharedPane>(SHARED_PANES.map((e) => [e.id, e]))

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { PhoneCockpit } from './PhoneCockpit'
 import { StreamInputDispatcher } from '../remote-native/stream-input'
+import { TextMenu } from './TextMenu'
 import type { AppSnapshot } from '../types'
 
 const { setPtt, setTxEnabled, haltTx, stopVoice, setTune, stopRemoteMic } = vi.hoisted(() => ({
@@ -323,4 +324,31 @@ it("a dropdown pressed over the Remote stream opens nothing here, so this window
   expect(ptt()).toEqual([true])
   stream.dispose()
   document.elementFromPoint = was
+})
+
+// The page's own right-click menu (TextMenu: Copy on highlighted text) takes no key from the over: the webview's
+// menu, which would, never opens, and Space's key-up still reaches Phone with the menu open.
+it("Space held, a right-click over highlighted text opens Nexus's Copy menu: the over goes on until Space comes up", async () => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+  render(<TextMenu />)
+  show()
+  const el = put('<p>KD9TAW 59</p>')
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  document.getSelection()!.removeAllRanges()
+  document.getSelection()!.addRange(range)
+  key('keyDown')
+  fireEvent.contextMenu(el)
+  await settle()
+  expect(document.querySelector('[role="menu"]'), 'the Copy menu is open').toBeTruthy()
+  expect(document.activeElement?.closest('[role="menu"]'), 'and has the keyboard').toBeTruthy()
+  repeats()
+  expect(ptt()).toEqual([true])
+  key('keyUp')
+  expect(ptt()).toEqual([true, false])
+  document.getSelection()!.removeAllRanges()
 })

@@ -43,10 +43,10 @@ use tauri::State;
 /// How often each thread wakes.
 pub const EVERY: Duration = Duration::from_secs(1);
 /// The most of a reply that is read. A score reply for 100 stations is a few kilobytes.
-const REPLY_CAP: u64 = 256 * 1024;
+pub(crate) const REPLY_CAP: u64 = 256 * 1024;
 
 /// The user agent every request carries: `nexus/<version>`, and nothing else identifying.
-fn user_agent() -> String {
+pub(crate) fn user_agent() -> String {
     tempo_app::osn_outcome::app_name(app_version())
 }
 
@@ -60,7 +60,7 @@ fn app_version() -> &'static str {
 
 /// A `Retry-After` value as seconds from `now`: its seconds form, or an HTTP date (one already
 /// gone by is no wait). `None` for anything else.
-fn retry_after_s(value: &str, now: u64) -> Option<u64> {
+pub(crate) fn retry_after_s(value: &str, now: u64) -> Option<u64> {
     let value = value.trim();
     if let Ok(s) = value.parse::<u64>() {
         return Some(s);
@@ -118,6 +118,11 @@ impl Poster for Http {
         let resp = self
             .client()?
             .post(url)
+            // The client's own timeout starts again at every read of the reply, so a server that
+            // sends a byte every few seconds would hold the request without end. Set on the
+            // request, the same limit is one deadline from connecting to the last byte; a read
+            // still waiting then ends at it.
+            .timeout(Duration::from_secs(REQUEST_TIMEOUT_S))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body.to_string())
             .send()
@@ -151,15 +156,6 @@ pub fn context(eng: &Engine) -> Context {
         selected: eng.qso_dxcall().map(str::to_string),
         station: StationFacts::from_settings(s),
     }
-}
-
-/// The operator sent the radio to a station's band from the Needed board, the Spots list, Pounce
-/// or the map (`surface`), where `rule` had put the station: the trial's band-change record
-/// ([`Osn::on_band_click`]). The UI fires it beside the click's own work and never waits on it: it
-/// tunes nothing, keys nothing and answers nothing, and with the trial off it is dropped.
-#[tauri::command]
-pub fn osn_band_click(call: String, band: String, mode: String, surface: String, rule: String) {
-    lock(shared()).on_band_click(now(), &call, &band, &mode, &surface, &rule);
 }
 
 /// The station details the trial would be sent, exactly as they would be posted, built from the
@@ -211,6 +207,8 @@ pub fn spawn(engine: SharedEngine) {
         let uploads = std::thread::Builder::new()
             .name("nexus-osn-upload".into())
             .spawn(move || {
+                // A write that fails here is made good before any upload, which drops them too.
+                let _ = outbox.drop_band_changes();
                 let http = Http::new();
                 loop {
                     std::thread::sleep(EVERY);
@@ -231,7 +229,7 @@ pub fn spawn(engine: SharedEngine) {
     });
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     crate::now_unix().max(0) as u64
 }
 
@@ -465,55 +463,6 @@ mod tests {
         Mutex::new(o)
     }
 
-    /// The command the UI fires reaches the one client the engine's hooks and the worker share:
-    /// a click from each list becomes a band-change record naming it. The client is put back off.
-    #[test]
-    fn the_band_click_command_reaches_the_shared_client() {
-        lock(shared()).configure(ctx(true, false));
-        let at = now();
-        for (i, (surface, rule)) in [
-            ("needed", "nearRx"),
-            ("spots", "cluster"),
-            ("pounce", "cluster"),
-            ("map", "activation"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let call = format!("K{i}ABC");
-            osn_band_click(
-                call,
-                "17m".into(),
-                "FT8".into(),
-                surface.into(),
-                rule.into(),
-            );
-        }
-        // Past the fifteen minutes a band change waits for a contact.
-        let lines = lock(shared()).tick(at + 3600);
-        lock(shared()).configure(Context::default());
-        let mut got: Vec<(String, String)> = lines
-            .iter()
-            .map(|l| {
-                let r: serde_json::Value = serde_json::from_str(l).unwrap();
-                (
-                    r["surface"].as_str().unwrap().to_string(),
-                    r["rule"].as_str().unwrap().to_string(),
-                )
-            })
-            .collect();
-        got.sort();
-        assert_eq!(
-            got,
-            [
-                ("map".to_string(), "activation".to_string()),
-                ("needed".into(), "nearRx".into()),
-                ("pounce".into(), "cluster".into()),
-                ("spots".into(), "cluster".into()),
-            ]
-        );
-    }
-
     const SCORES: &str = r#"{"v":1,"asOf":1,"ttl":120,"me":null,"scores":[{"call":"K1ABC","p":0.62,"show":true}],"attribution":"PSK Reporter"}"#;
 
     #[test]
@@ -593,10 +542,8 @@ mod tests {
     /// A port nothing listens on: no stall, no record, one status line, one log line.
     #[test]
     fn an_unreachable_server_is_quiet() {
-        let url = {
-            let l = TcpListener::bind("127.0.0.1:0").unwrap();
-            format!("http://{}", l.local_addr().unwrap())
-        };
+        let at = crate::lan_client::tests::where_nothing_listens(std::net::Ipv4Addr::LOCALHOST);
+        let url = format!("http://{at}");
         let osn = client(true, true);
         let outbox = Outbox::new(&dir("unreachable"));
         let started = Instant::now();
@@ -658,6 +605,59 @@ mod tests {
         assert!(
             took >= Duration::from_secs(REQUEST_TIMEOUT_S - 1)
                 && took < Duration::from_secs(REQUEST_TIMEOUT_S + 5),
+            "{took:?}"
+        );
+        assert!(lock(&osn)
+            .status_line()
+            .starts_with("Could not reach the server"));
+    }
+
+    /// A server that answers at once and then sends its reply one byte every 12 s: each byte
+    /// comes well inside the limit, so only a limit on the whole request ends it. It ends at the
+    /// limit, not at the server's pace and not a read's own wait after it, and while it trickles
+    /// the client's lock is free.
+    #[test]
+    fn a_reply_sent_a_byte_at_a_time_ends_at_the_whole_request_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let _trickle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 2 {
+                line.clear();
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 X\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n"
+            );
+            for _ in 0..6 {
+                if stream.write_all(b" ").and_then(|_| stream.flush()).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_secs(12));
+            }
+        });
+        let osn = Arc::new(client(false, true));
+        let worker = {
+            let osn = osn.clone();
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                score_pass(&osn, &Http::new(), &url, || 1000);
+                started.elapsed()
+            })
+        };
+        std::thread::sleep(Duration::from_secs(5));
+        let hook = Instant::now();
+        lock(&osn).on_decoded(1001, "CQ JA1XYZ PM95", -12, "20m", "FT8");
+        assert!(
+            hook.elapsed() < Duration::from_millis(100),
+            "the hook did not wait"
+        );
+        let took = worker.join().unwrap();
+        assert!(
+            took >= Duration::from_secs(REQUEST_TIMEOUT_S - 1)
+                && took < Duration::from_secs(REQUEST_TIMEOUT_S + 2),
             "{took:?}"
         );
         assert!(lock(&osn)
@@ -792,6 +792,7 @@ mod tests {
                 take_part,
                 show_scores,
                 consented,
+                ..Default::default()
             };
             s
         };

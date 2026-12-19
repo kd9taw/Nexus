@@ -1,15 +1,20 @@
 // @vitest-environment jsdom
 //
 // The CW audio scope's span chips: Filter (the rig's filter round the pitch, the zero-beating view),
-// Std (200–3000 Hz, the default) and Full (200–5000 Hz), the waterfalls' own views. The pick is kept
-// per window, Filter included; a window that never pressed one, or holds a value no chip names,
-// opens on Std (operator decision, 2026-11-03: audio views open wide, the filter drawn as edges).
+// Pitch (centred on the pitch, a kilohertz either side at most — the default), and Std (200–3000 Hz)
+// and Full (200–5000 Hz), the waterfalls' own views. The pick is kept per window, Filter included; a
+// window that never pressed one, or holds a value no chip names, opens on Pitch: audio views open
+// wider than the filter, with the filter drawn as edges, and in CW the signal you are tuned to sits
+// mid-screen (it opened on Std before, which put a 600 Hz pitch in the left fifth).
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { CwCockpit } from './CwCockpit'
 import { cwScopeWindow } from '../waterfall'
 import type { AppSnapshot } from '../types'
 import type { ReactNode } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { chainOf, parseRules, winnerAt } from '../cssCascade'
 
 const decodeState = {
   text: '',
@@ -137,9 +142,9 @@ function makeSnap(over: Record<string, unknown> = {}): AppSnapshot {
   } as unknown as AppSnapshot
 }
 
-async function renderCw(over: Record<string, unknown> = {}, onOpenSettings?: (where: string) => void) {
+async function renderCw(over: Record<string, unknown> = {}, onOpenSettings?: (where: string) => void, pitchHz?: number) {
   const r = render(
-    <CwCockpit snap={makeSnap(over)} theme="dark" onWorkSpot={() => {}} spots={[]} onOpenSettings={onOpenSettings} />,
+    <CwCockpit snap={makeSnap(over)} theme="dark" onWorkSpot={() => {}} spots={[]} onOpenSettings={onOpenSettings} pitchHz={pitchHz} />,
   )
   await act(async () => {
     await Promise.resolve()
@@ -157,12 +162,14 @@ const chip = (name: string) => screen.getByRole('button', { name })
 const group = () => screen.getByRole('group', { name: 'Audio scope span' })
 
 describe('the CW audio scope span', () => {
-  it('opens on Std: 200–3000 Hz, with the radio’s filter drawn on it as its passband', async () => {
+  it('opens on Pitch: centred on the 600 Hz pitch, 0–1200 Hz, with the radio’s filter drawn on it as its passband', async () => {
     await renderCw()
     expect(group()).toBeTruthy()
-    expect(chip('Std').getAttribute('aria-pressed')).toBe('true')
-    expect(chip('Filter').getAttribute('aria-pressed')).toBe('false')
-    expect(view()).toEqual({ lo: 200, hi: 3000 })
+    expect(chip('Pitch').getAttribute('aria-pressed')).toBe('true')
+    for (const other of ['Filter', 'Std', 'Full']) expect(chip(other).getAttribute('aria-pressed'), other).toBe('false')
+    expect(view()).toEqual({ lo: 0, hi: 1200 })
+    // The pitch hairline is handed the pitch, mid-window.
+    expect(scopeProps[scopeProps.length - 1].markerHz).toBe(600)
     // The filter is still on screen: the scope is handed the reported width for its passband marks.
     expect(scopeProps[scopeProps.length - 1].passbandHz).toBe(500)
     expect(localStorage.getItem('nexus.cw.scope.span'), 'opening writes nothing').toBeNull()
@@ -196,11 +203,41 @@ describe('the CW audio scope span', () => {
     expect(localStorage.getItem('nexus.cw.scope.span')).toBe('filter')
   })
 
-  it('a stored value no chip names opens on Std', async () => {
+  it('a stored value no chip names opens on Pitch', async () => {
     localStorage.setItem('nexus.cw.scope.span', 'wide')
     await renderCw()
-    expect(chip('Std').getAttribute('aria-pressed')).toBe('true')
-    expect(view()).toEqual({ lo: 200, hi: 3000 })
+    expect(chip('Pitch').getAttribute('aria-pressed')).toBe('true')
+    expect(view()).toEqual({ lo: 0, hi: 1200 })
+  })
+
+  it('a stored Std or Full pick is kept, not replaced by the new default', async () => {
+    for (const [stored, name, want] of [['std', 'Std', { lo: 200, hi: 3000 }], ['full', 'Full', { lo: 200, hi: 5000 }]] as const) {
+      cleanup()
+      localStorage.setItem('nexus.cw.scope.span', stored)
+      await renderCw()
+      expect(chip(name).getAttribute('aria-pressed'), stored).toBe('true')
+      expect(chip('Pitch').getAttribute('aria-pressed'), stored).toBe('false')
+      expect(view(), stored).toEqual(want)
+      expect(localStorage.getItem('nexus.cw.scope.span'), 'opening rewrites nothing').toBe(stored)
+    }
+  })
+
+  it('Pitch is centred on whatever pitch the operator runs, and follows a change live', async () => {
+    for (const [p, want] of [[400, { lo: 0, hi: 800 }], [600, { lo: 0, hi: 1200 }], [800, { lo: 0, hi: 1600 }]] as const) {
+      cleanup()
+      await renderCw({}, undefined, p)
+      expect(view(), `pitch ${p}`).toEqual(want)
+      expect(scopeProps[scopeProps.length - 1].markerHz, `pitch ${p}`).toBe(p)
+    }
+    // Typed into the pitch box: the window moves with it at once, the hairline still mid-window.
+    fireEvent.change(screen.getByLabelText('CW pitch (Hz)'), { target: { value: '700' } })
+    expect(view()).toEqual({ lo: 0, hi: 1400 })
+    expect(scopeProps[scopeProps.length - 1].markerHz).toBe(700)
+    // Pressing Pitch writes it like any chip.
+    fireEvent.click(chip('Std'))
+    fireEvent.click(chip('Pitch'))
+    expect(view()).toEqual({ lo: 0, hi: 1400 })
+    expect(localStorage.getItem('nexus.cw.scope.span')).toBe('pitch')
   })
 
   it('the chips stand at the start of the scope\'s own toolbar, not on a row of their own', async () => {
@@ -248,8 +285,10 @@ describe('the CW audio scope span', () => {
 describe('the CW audio scope says when the radio\'s filter is what limits it', () => {
   const note = () => screen.queryByText(/widen it on the radio to see more/)
 
-  it('names the filter in Std and Full, where the window is wider than it', async () => {
+  it('names the filter in Pitch, Std and Full, where the window is wider than it', async () => {
     await renderCw({ filterWidthHz: 500 })
+    // Pitch, the default: 0–1200 Hz round a 600 Hz pitch, wider than a 500 Hz filter.
+    expect(note()?.textContent).toBe("Showing your radio's 500 Hz filter — widen it on the radio to see more.")
     fireEvent.click(chip('Std'))
     expect(note()?.textContent).toBe("Showing your radio's 500 Hz filter — widen it on the radio to see more.")
     fireEvent.click(chip('Full'))
@@ -259,6 +298,26 @@ describe('the CW audio scope says when the radio\'s filter is what limits it', (
     await renderCw({ filterWidthHz: 1000 })
     fireEvent.click(chip('Std'))
     expect(note()?.textContent).toBe("Showing your radio's 1000 Hz filter — widen it on the radio to see more.")
+  })
+
+  it('gives way in the toolbar strip instead of wrapping it: a small basis, its own width at most', async () => {
+    // With four span chips, the note at its natural one-line width pushed the strip onto a second row
+    // at 1366x768, and that row came out of the scope's picture. jsdom lays nothing out, so this pins
+    // the cascade that lets it yield, computed on the note the cockpit renders over the real sheets;
+    // the geometry itself is the browser's to prove.
+    await renderCw({ filterWidthHz: 500 })
+    const el = note()!.closest('[role="status"]')!
+    const rules = parseRules(['styles.css', 'cockpit-panes.css'].map((f) => readFileSync(resolve(process.cwd(), 'src', f), 'utf8')
+      // Comments blanked to spaces, as the other cascade guards read the sheets.
+      .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))).join('\n'))
+    const won = (...props: string[]) => winnerAt(rules, 'dark', chainOf(el), ...props)?.value ?? null
+    // Placed on the line at a basis far under its one-line width, so it never forces a break…
+    expect(won('flex', 'flex-basis')).toMatch(/^1 1 \d+(\.\d+)?em$/)
+    expect(won('min-width')).toBe('0')
+    // …and growing back to no more than its own width where there is room.
+    expect(won('max-width')).toBe('max-content')
+    // Never one unbreakable line.
+    expect(won('white-space')).toBeNull()
   })
 
   it('never in Filter, which frames the filter by design', async () => {

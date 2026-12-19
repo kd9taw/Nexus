@@ -6174,8 +6174,9 @@ fn fake_it_slot_split_step_reads_only_on_the_digital_screens() {
         let mut e = b.engine.lock().unwrap();
         e.set_operating_mode(screen, false);
         let before = b.radio.sent().len();
+        let stops = e.stop_tx_handle().presses();
         let split =
-            crate::slot::apply_tx_dial_shift(&mut e, &mut b.rig, &mut b.state.fake_it_split);
+            crate::slot::apply_tx_dial_shift(&mut e, &mut b.rig, &mut b.state.fake_it_split, stops);
         drop(e);
         let sent = b.radio.sent()[before..].to_vec();
         assert_eq!(
@@ -6611,11 +6612,7 @@ fn key_with_the_link(path: KeyPath, link: LinkNow, seen_on: bool) -> KeyCame {
             assert!(!b.rig.has_control(), "{path:?}: premise: no link");
         }
         LinkNow::Dropped => {
-            let nobody = std::net::TcpListener::bind("127.0.0.1:0")
-                .unwrap()
-                .local_addr()
-                .unwrap()
-                .to_string();
+            let nobody = refused_addr();
             the_link_goes_silent(&mut b);
             let _ = b.ticks_reopening(1, &nobody);
             assert!(b.rig.has_control(), "{path:?}: premise: a link to nobody");

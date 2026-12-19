@@ -1,7 +1,7 @@
 // FT'S KEYS, THE TABLE (components/ftKeys): one row per binding, the exact modifiers, the typing rule and the
 // macOS rule, and Erase's once-or-twice timing. The keys' effect on the screen is OperateCockpit.keys.test.tsx.
 import { describe, expect, it } from 'vitest'
-import { ERASE_TWICE_MS, eraseTarget, ftKeyAction, type FtKey } from './ftKeys'
+import { ERASE_TWICE_MS, eraseTarget, ftKeyAction, txKeyStepHz, type FtKey } from './ftKeys'
 
 const key = (code: string, mods: Partial<Omit<FtKey, 'code'>> = {}): FtKey => ({ code, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...mods })
 const ALT = { altKey: true }
@@ -25,6 +25,10 @@ describe('the bindings', () => {
     [key('KeyF', CTRL), 'freeText', true],
     [key('F11'), 'rxDown', true],
     [key('F12'), 'rxUp', true],
+    [key('F11', { shiftKey: true }), 'txDown', true],
+    [key('F12', { shiftKey: true }), 'txUp', true],
+    [key('F11', CTRL), 'rxTxDown', true],
+    [key('F12', CTRL), 'rxTxUp', true],
   ]
   it.each(rows)('%o → %s', (k, kind, inField) => {
     expect(ftKeyAction(k, false, false)?.kind).toBe(kind)
@@ -49,8 +53,19 @@ describe('the bindings', () => {
     }
     // The memory recall's chord (features/memories) is not FT's.
     expect(ftKeyAction(key('Digit1', { ctrlKey: true, shiftKey: true }), false, false)).toBeNull()
-    expect(ftKeyAction(key('F11', { shiftKey: true }), false, false)).toBeNull()
-    expect(ftKeyAction(key('F12', CTRL), false, false)).toBeNull()
+    // F11 and F12 take WSJT-X's own modifiers (bare, Shift, Ctrl) and no others. Ctrl+Shift is WSJT-X's dial
+    // ±1000 Hz, which Nexus does not bind; Alt and ⌘ are no WSJT-X chord.
+    for (const code of ['F11', 'F12']) {
+      expect(ftKeyAction(key(code, { ctrlKey: true, shiftKey: true }), false, false), code).toBeNull()
+      expect(ftKeyAction(key(code, ALT), false, false), code).toBeNull()
+      expect(ftKeyAction(key(code, { metaKey: true }), false, false), code).toBeNull()
+    }
+  })
+
+  it('every F11 / F12 chord acts on macOS and in a text field too: an F-key types nothing', () => {
+    for (const [k, kind] of [[key('F11', { shiftKey: true }), 'txDown'], [key('F12', CTRL), 'rxTxUp']] as const) {
+      expect(ftKeyAction(k, true, true)?.kind).toBe(kind)
+    }
   })
 
   it('the letters bound are WSJT-X’s and no others: Alt+B, Alt+C and Ctrl+W are unbound', () => {
@@ -70,6 +85,13 @@ describe('the bindings', () => {
       expect(ftKeyAction(k, false, true)?.kind).toBe(kind)
     }
     expect(ftKeyAction(key('F11'), true, true)?.kind).toBe('rxDown')
+  })
+})
+
+describe('Shift+F11 / F12: WSJT-X 3.0.2’s Tx step', () => {
+  it('is 90 Hz in FT4 and 60 Hz in every other mode, as WSJT-X’s `offset=60; if(m_mode=="FT4") offset=90`', () => {
+    expect(txKeyStepHz('FT4')).toBe(90)
+    for (const tier of ['FT8', 'FT2', 'Q65', 'FST4', 'JT65', 'MSK144', 'WSPR'] as const) expect(txKeyStepHz(tier), tier).toBe(60)
   })
 })
 

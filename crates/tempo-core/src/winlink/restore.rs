@@ -81,7 +81,7 @@ pub struct MailboxState {
     /// MID → unix seconds this station received it. **A MID may be absent**; see the module
     /// header.
     pub arrived: BTreeMap<Vec<u8>, i64>,
-    /// MIDs with a `Received` row and no later `Read` row.
+    /// MIDs whose last `Read`/`Unread` row is `Unread`, or that have a `Received` row and neither.
     pub unread: BTreeSet<Vec<u8>>,
     /// What had to be repaired to produce this.
     pub repairs: Repairs,
@@ -113,7 +113,8 @@ pub fn restore(root: &Path) -> io::Result<MailboxState> {
 
     // 3 ── reconcile, both directions.
     let mut arrived: BTreeMap<Vec<u8>, i64> = BTreeMap::new();
-    let mut read_at: BTreeMap<Vec<u8>, i64> = BTreeMap::new();
+    // The last Read or Unread row per MID: `true` when it was a Read.
+    let mut last_mark: BTreeMap<Vec<u8>, bool> = BTreeMap::new();
     for ev in &replay.events {
         if !live.contains(ev.mid()) {
             repairs.journal_rows_without_blob += 1;
@@ -126,10 +127,13 @@ pub fn restore(root: &Path) -> io::Result<MailboxState> {
             Event::Received { mid, at } => {
                 arrived.entry(mid.clone()).or_insert(*at);
             }
-            // LAST read wins: read state is a latch, and the most recent statement is the true
-            // one.
-            Event::Read { mid, at } => {
-                read_at.insert(mid.clone(), *at);
+            // LAST mark wins: read state is a latch the operator can set either way, and the
+            // most recent statement is the true one. Same rule as `journal::compact`.
+            Event::Read { mid, .. } => {
+                last_mark.insert(mid.clone(), true);
+            }
+            Event::Unread { mid, .. } => {
+                last_mark.insert(mid.clone(), false);
             }
         }
     }
@@ -139,17 +143,25 @@ pub fn restore(root: &Path) -> io::Result<MailboxState> {
         .filter(|e| !arrived.contains_key(&e.mid))
         .count();
 
-    // Unread = has an arrival and has never been read.
+    // Unread = the operator's last mark says unread; with no mark at all, it has an arrival and
+    // has never been read. A message with no arrival is read by default (module header), but a
+    // mark the operator made is a statement, not a guess, so it counts.
     //
-    // Deliberately NOT `read_at < arrived`. A stale-read guard reads like prudence and is dead
-    // logic here: arrival is FIRST-wins, so the arrival in hand is the earliest one on file, and
+    // Deliberately NOT comparing a Read's time with the arrival. A stale-read guard reads like
+    // prudence and is dead logic here: arrival is FIRST-wins, so the arrival in hand is the
+    // earliest one on file, and
     // a `Read` row older than it would mean the operator read the message before it existed.
     // Adding the comparison left every test green under mutation, which is how it was found to
     // be unreachable rather than merely untested; an unreachable branch that looks like a safety
     // check is worse than its absence, because the next reader trusts it.
-    let unread: BTreeSet<Vec<u8>> = arrived
-        .keys()
-        .filter(|mid| !read_at.contains_key(*mid))
+    let unread: BTreeSet<Vec<u8>> = index
+        .entries
+        .iter()
+        .map(|e| &e.mid)
+        .filter(|mid| match last_mark.get(*mid) {
+            Some(read) => !read,
+            None => arrived.contains_key(*mid),
+        })
         .cloned()
         .collect();
 
@@ -307,6 +319,60 @@ mod tests {
         let st = restore(&root).unwrap();
         assert_eq!(st.repairs.journal_lines_skipped, 1);
         assert_eq!(st.arrived.get(b"AAA1".as_slice()), Some(&7));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn marking_unread_is_undone_by_reading_again_and_the_last_mark_wins() {
+        let root = tmp("unread");
+        let mb = mailbox::open(&root);
+        let j = journal::open(&root);
+        mb.store(b"AAA1", &blob(b"AAA1", "a")).unwrap();
+        j.append(&Event::Received {
+            mid: b"AAA1".to_vec(),
+            at: 10,
+        })
+        .unwrap();
+        j.append(&Event::Read {
+            mid: b"AAA1".to_vec(),
+            at: 20,
+        })
+        .unwrap();
+        assert!(restore(&root).unwrap().unread.is_empty());
+        j.append(&Event::Unread {
+            mid: b"AAA1".to_vec(),
+            at: 30,
+        })
+        .unwrap();
+        assert!(
+            restore(&root).unwrap().unread.contains(&b"AAA1"[..]),
+            "marked unread after it was read"
+        );
+        j.append(&Event::Read {
+            mid: b"AAA1".to_vec(),
+            at: 40,
+        })
+        .unwrap();
+        assert!(restore(&root).unwrap().unread.is_empty(), "read again");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_message_with_no_arrival_can_still_be_marked_unread() {
+        // Read by default (module header), but the operator's own mark is a statement, not a guess.
+        let root = tmp("unread-noarrival");
+        mailbox::open(&root)
+            .store(b"AAA1", &blob(b"AAA1", "a"))
+            .unwrap();
+        journal::open(&root)
+            .append(&Event::Unread {
+                mid: b"AAA1".to_vec(),
+                at: 30,
+            })
+            .unwrap();
+        let state = restore(&root).unwrap();
+        assert!(state.unread.contains(&b"AAA1"[..]));
+        assert!(state.arrived.is_empty(), "no arrival is invented for it");
         let _ = std::fs::remove_dir_all(&root);
     }
 

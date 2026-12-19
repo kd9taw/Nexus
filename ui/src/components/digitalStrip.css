@@ -209,6 +209,17 @@
 .board-frame[data-frame='tempo'][data-frame-tier='md'] .dstrip-meters > .cockpit-pwr input[type='range'] {
   width: 48px;
 }
+/* TEMPO'S HOLD TX AT MD AND LG: the button keeps room for "Hold Tx ON" in both states (StripFaces), 19 to 28 px more than
+   "Hold Tx" alone, and on a full line that came out of the bars (6 to 21 px at 1366×768 in seven languages; 9 px at 1600×900
+   in Chinese). So the button gives it back itself, after Stop TX, where nothing before it moves: less padding beside its
+   words, and at md a type one step smaller. The bars are held by probe/stripfit-probe.mjs. */
+.board-frame[data-frame='tempo'][data-frame-tier='md'] .cq-txctl .op-btn.hold,
+.board-frame[data-frame='tempo'][data-frame-tier='lg'] .cq-txctl .op-btn.hold {
+  padding-inline: 6px;
+}
+.board-frame[data-frame='tempo'][data-frame-tier='md'] .cq-txctl .op-btn.hold {
+  font-size: 0.93em;
+}
 /* BELOW MD (sm, xs) THE STRIP TAKES TWO LINES OR MORE: the meters cell's zero basis would leave the slider and the bars
    no room at all there, so it takes a line of its own (the cluster, the mode's switches and the state on the first). */
 .board-frame[data-frame-tier='sm'] .cockpit-txstrip-meters:has(> .dstrip-meters),

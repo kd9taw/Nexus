@@ -59,6 +59,10 @@ interface PickerProps {
   continents?: ReadonlySet<string>
   /** Tick or untick one whole continent. */
   onToggleContinent?: (code: string) => void
+  /** Hide a hidden country's stations even when they are new to you (#680). */
+  hideNeeded?: boolean
+  /** Switch that opt-in. */
+  onHideNeededChange?: (on: boolean) => void
 }
 
 /** The Band Activity chip-bar control: 18 quick-pick checkboxes, a whole-continent submenu, and
@@ -72,9 +76,20 @@ export function CountryExcludePicker({
   onToggleEntity,
   continents,
   onToggleContinent,
+  hideNeeded = false,
+  onHideNeededChange,
 }: PickerProps) {
   const n = keys.size + (entities?.size ?? 0) + (continents?.size ?? 0)
-  const active = n > 0 && !paused
+  const face = {
+    active: n > 0 && !paused,
+    label: `${t('hideCountries.chip.label')}${n > 0 ? ` · ${paused ? t('hideCountries.chip.paused') : n}` : ''}`,
+  }
+  // The chip keeps the face it had as its menu opened until the menu closes. Its label and its lit
+  // weight change its width, and in a full chip row that wraps it onto the next line: the menu,
+  // anchored to it, then leapt with it (770 px across a 1920-wide window on the first tick). The
+  // ticks in the menu, and the pane behind it, show each change at once.
+  const [held, setHeld] = useState<typeof face | null>(null)
+  const shown = held ?? face
   const [allEntities, setAllEntities] = useState<string[]>([])
   const [q, setQ] = useState('')
   // Load the full table lazily on first open (small, cached after).
@@ -96,15 +111,14 @@ export function CountryExcludePicker({
     // NOT modal: a modal menu marks the rest of the page aria-hidden and locks body
     // scroll, which would hide the very thing the operator is judging — they tick a
     // country and watch the pane behind thin out.
-    <MenuRoot>
+    <MenuRoot onOpenChange={(open) => setHeld(open ? face : null)}>
       <RM.Trigger asChild>
         <button
           type="button"
-          className={`od-chip${active ? ' active' : ''}`}
+          className={`od-chip${shown.active ? ' active' : ''}`}
           title={t('hideCountries.chip.title')}
         >
-          {t('hideCountries.chip.label')}
-          {n > 0 ? ` · ${paused ? t('hideCountries.chip.paused') : n}` : ''}
+          {shown.label}
         </button>
       </RM.Trigger>
       <RM.Portal>
@@ -121,6 +135,18 @@ export function CountryExcludePicker({
                 onCheckedChange={() => onPauseChange(!paused)}
               >
                 {t('hideCountries.pause')}
+              </RM.CheckboxItem>
+            )}
+            {/* #680: off by default, so needed still outranks excluded unless the operator says
+                otherwise. Shown, like Pause, once something is ticked to apply it to. */}
+            {onHideNeededChange && n > 0 && (
+              <RM.CheckboxItem
+                className="ui-menu-item country-item"
+                checked={hideNeeded}
+                onSelect={(e) => e.preventDefault()}
+                onCheckedChange={() => onHideNeededChange(!hideNeeded)}
+              >
+                {t('hideCountries.hideNeeded')}
               </RM.CheckboxItem>
             )}
             {EXCLUDABLE_COUNTRIES.map((c) => (
@@ -209,7 +235,9 @@ export function CountryExcludePicker({
                 ))}
               </>
             )}
-            <div className="country-menu-note">{t('hideCountries.note')}</div>
+            <div className="country-menu-note">
+              {hideNeeded ? t('hideCountries.note.hideNeeded') : t('hideCountries.note')}
+            </div>
           </div>
         </MenuContent>
       </RM.Portal>

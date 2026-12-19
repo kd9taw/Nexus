@@ -22,6 +22,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tempo_app::test_ports::launch_port;
 use tempo_audio::rig::Rig;
 
 mod common;
@@ -93,14 +94,6 @@ impl Drop for Daemon {
     }
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 /// ⭐ STOP TX ON AN FT-710: THE UNKEY BEHIND THE TWO RAW PLAYBACK STOPS REACHES THE RADIO AT
 /// ONCE, AND IS ANSWERED WITHIN THE PTT DEADLINE.
 #[test]
@@ -111,7 +104,7 @@ fn an_unkey_after_two_raw_yaesu_sets_reaches_the_radio_at_once() {
     let radio = TcpListener::bind("127.0.0.1:0").unwrap();
     let radio_addr = radio.local_addr().unwrap().to_string();
     let log = fake_ft710(radio);
-    let port = free_port();
+    let port = launch_port();
     let _daemon = Daemon(
         Command::new(&bin)
             .args(["-m", "1049", "-r", &radio_addr, "-T", "127.0.0.1"])
