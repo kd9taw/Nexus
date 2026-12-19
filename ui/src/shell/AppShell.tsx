@@ -112,12 +112,18 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // for a contest; null while that is not known yet.
   const osnPaused = contestRunning || (welcome?.osn?.paused ?? null)
   const osnLeads = osnDue && osnPaused === false
-  // THE BAND FIGURES PAGE (osnRule.ts): for an operator who answered the step before this launch.
+  // THE BAND FIGURES PAGE (osnRule.ts): for an operator who answered the step before this launch, and for one who
+  // had agreed to the network by then without it (in Settings, or an earlier yes the station counted): the
+  // step never asks them, so this page and the next must.
   const [osnSeenBefore] = useState(osnSeen)
+  const [agreedBefore, setAgreedBefore] = useState<boolean | null>(null)
+  const agreed = welcome?.osn?.consented ?? null
+  if (agreedBefore == null && agreed != null) setAgreedBefore(agreed)
+  const answeredBefore = osnSeenBefore || agreedBefore === true
   const [figuresSeen, setFiguresSeen] = useState(readOsnFiguresSeen)
   const [figuresTried, setFiguresTried] = useState(false)
   const figures = welcome?.osn?.figures
-  const figuresMay = figures != null && osnSeenBefore && !figuresSeen && !figuresTried && osnReady
+  const figuresMay = figures != null && answeredBefore && !figuresSeen && !figuresTried && osnReady
   const figuresDue = figuresMay && figures.due === true
   // Once they are in use, however that yes was given, the question is answered: stopping them in Settings
   // does not bring the page. Not on a computer driving another station, whose settings these are.
@@ -129,18 +135,13 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   }, [figuresUsed])
   // THE DECODES PAGE (osnRule.ts): the same, and alone: never in a launch where the step or the band
   // figures page came, nor while the figures page is still to come (it goes first).
-  // Asked of one who answered the step before this launch, and of one who had agreed to the network by then
-  // without it (in Settings, or an earlier yes the station counted): the step never asks them, so this must.
-  const [agreedBefore, setAgreedBefore] = useState<boolean | null>(null)
-  const agreed = welcome?.osn?.consented ?? null
-  if (agreedBefore == null && agreed != null) setAgreedBefore(agreed)
   const [heardAnswered, setHeardAnswered] = useState(readOsnHeardSeen)
   // The mark is read as it stands now: a no saved in Settings writes it during this launch.
   const heardSeen = heardAnswered || readOsnHeardSeen()
   const [heardTried, setHeardTried] = useState(false)
   const heard = welcome?.osn?.heard
   const figuresPending = figuresMay && figures.due !== false
-  const heardMay = heard != null && (osnSeenBefore || agreedBefore === true) && !heardSeen && !heardTried && !osnTried && !figuresTried && !figuresPending && osnReady
+  const heardMay = heard != null && answeredBefore && !heardSeen && !heardTried && !osnTried && !figuresTried && !figuresPending && osnReady
   const heardDue = heardMay && heard.due === true
   const heardUsed = heard?.used === true
   useEffect(() => {

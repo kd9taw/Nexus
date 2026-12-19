@@ -270,6 +270,28 @@ describe('when it is not offered', () => {
     expect(page(), 'the next launch').not.toBeNull()
   })
 
+  it('due both pages without the step’s mark: one a launch, the figures first, each once and unticked', async () => {
+    localStorage.removeItem('nexus.shell.osnSeen')
+    figuresDue = true
+    const seen: string[] = []
+    render(shell())
+    for (let i = 0; i < 5; i++) {
+      const open = [figuresPage() ? 'figures' : '', page() ? 'decodes' : ''].filter(Boolean)
+      expect(open.length, 'never two at once').toBeLessThan(2)
+      seen.push(open[0] ?? '-')
+      if (open.length) {
+        expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
+        go()
+        await act(async () => {})
+        expect(screen.queryByRole('dialog'), 'none after it in the same launch').toBeNull()
+      }
+      relaunch()
+      await act(async () => {})
+    }
+    expect(seen).toEqual(['figures', 'decodes', '-', '-', '-'])
+    expect([use, useFigures, join].map((f) => f.mock.calls.length)).toEqual([0, 0, 0])
+  })
+
   it('not in the launch where the network’s own step was answered', () => {
     localStorage.removeItem('nexus.shell.osnSeen')
     consented = false

@@ -32,7 +32,9 @@
 // THE BAND FIGURES PAGE is the same for an operator ALREADY TAKING PART, whose earlier yes was given to a
 // text that did not name the figures: that yes never counts as this one. It is offered where the network
 // was agreed to, a switch is on and the figures are not in use (`askForFigures`), once per install by a
-// mark of its own, and with the step's manners above. It comes alone: not in a launch where the step was
+// mark of its own, and with the step's manners above. One who agreed in Settings, or whose earlier yes the
+// station counted, has no mark of the step and is never shown it (`osn.consented`): they get this page, and the
+// next one, all the same. It comes alone: not in a launch where the step was
 // answered, which named the figures itself. Its yes sets `figures` and nothing else; every other way off
 // the page changes nothing and marks it seen. Figures in use, whichever screen the yes was given on, mark
 // it seen too: an operator who stops them in Settings is not asked again.
@@ -43,8 +45,7 @@
 // the network was agreed to, "Share how my calls end" is on and the decodes are not shared (`askForHeard`),
 // once per install by a mark of its own, with the step's manners, and alone: not in a launch where the
 // step or the band figures page came (the figures page, where both are due, comes first, and this one at a
-// later launch). One who agreed in Settings, or whose earlier yes the station counted, has no mark of the step
-// and is never shown it (`osn.consented`): they are asked here all the same. Its yes sets `sendHeard` and nothing else; every other way off the page changes nothing and
+// later launch). Its yes sets `sendHeard` and nothing else; every other way off the page changes nothing and
 // marks it seen, and decodes shared, whichever screen the yes was given on, mark it seen too. So does a NO on the
 // decodes switch in Settings, once saved (an operator ruling; SettingsPanel.tsx `saveForm`): that is the answer.
 // A switch that stood off by itself and was never pressed is none: that operator is still asked once.
