@@ -112,15 +112,35 @@ pub fn fsk_schedule(data_bits: &[bool], baud: f64) -> FskSchedule {
     }
 }
 
-/// One line of the diagnostic log about the FSK port. Never waits ([`tempo_core::applog`]).
+/// How often the log takes a line about one fault of one FSK port. A dead port under the RTTY
+/// auto-sequencer fails every over, and a port that will not open fails every send: one line, and
+/// the next one this long after with the count of the rest
+/// ([`tempo_core::applog::throttled`]).
 #[cfg(feature = "serial")]
-fn log_port_fault(text: &str) {
-    tempo_core::applog::warn("tx", text);
+const PORT_FAULT_EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// One line of the diagnostic log about the FSK port, at most one per [`PORT_FAULT_EVERY`] for
+/// each `fault` of each `port`. Never waits ([`tempo_core::applog`]).
+#[cfg(feature = "serial")]
+fn log_port_fault(fault: &str, port: &str, text: &str) {
+    let key = format!("rtty-fsk-{fault} {port}");
+    let written = tempo_core::applog::throttled(
+        tempo_core::applog::Level::Warn,
+        "tx",
+        &key,
+        PORT_FAULT_EVERY,
+        text,
+    );
     #[cfg(test)]
-    LOGGED.with(|l| l.borrow_mut().push(text.to_string()));
+    if written {
+        LOGGED.with(|l| l.borrow_mut().push(text.to_string()));
+    }
+    #[cfg(not(test))]
+    let _ = written;
 }
 
-// TESTS ONLY: what [`log_port_fault`] wrote on this thread (the diagnostic log is inert there).
+// TESTS ONLY: what [`log_port_fault`] let through on this thread (the diagnostic log is inert
+// there).
 #[cfg(all(test, feature = "serial"))]
 thread_local! {
     pub(crate) static LOGGED: std::cell::RefCell<Vec<String>> =
@@ -323,10 +343,14 @@ mod imp {
         /// serial PTT on the other line of the same port keys through the same handle.
         pub fn open(port: &str, line: KeyLine, inverted: bool) -> std::io::Result<Self> {
             let mut sp = crate::control_line::SharedControlLines::open(port).inspect_err(|e| {
-                log_port_fault(&format!(
-                    "RTTY FSK on {}: the port did not open: {e}",
-                    port_and_line(port, line)
-                ));
+                log_port_fault(
+                    "open",
+                    port,
+                    &format!(
+                        "RTTY FSK on {}: the port did not open: {e}",
+                        port_and_line(port, line)
+                    ),
+                );
             })?;
             let (over_ended, ended) = mpsc::channel();
             let mut changes = LineChanges::default();
@@ -409,19 +433,24 @@ mod imp {
         }
 
         /// Log each over that has ended with line changes the port refused: one line an over, with
-        /// the port, the line, the first error and the count. Called with the rig unkeyed, on the
+        /// the port, the line, the first error and the count, at most one per
+        /// [`super::PORT_FAULT_EVERY`] ([`log_port_fault`]). Called with the rig unkeyed, on the
         /// radio loop's thread, so the keying thread never words or writes anything.
         pub fn log_failed_changes(&self) {
             let Some(failed) = &self.failed else { return };
             while let Ok(over) = failed.ended.try_recv() {
                 let first = over.first.map(|e| e.to_string()).unwrap_or_default();
-                log_port_fault(&format!(
-                    "RTTY FSK on {}: {} of {} line changes failed in the last over; the first \
-                     error was: {first}",
-                    port_and_line(&failed.port, failed.line),
-                    over.failed,
-                    over.made
-                ));
+                log_port_fault(
+                    "lines",
+                    &failed.port,
+                    &format!(
+                        "RTTY FSK on {}: {} of {} line changes failed in the last over; the \
+                         first error was: {first}",
+                        port_and_line(&failed.port, failed.line),
+                        over.failed,
+                        over.made
+                    ),
+                );
             }
         }
 
