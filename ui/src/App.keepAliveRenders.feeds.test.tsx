@@ -3,12 +3,12 @@
 // A SELF-FED FEED BEHIND A HIDDEN KEEP-ALIVE COCKPIT, through the REAL App (App.keepAliveRenders' family).
 //
 // The Spots board is no longer a prop of the FT cockpit's boxes: App stages it in a store
-// (features/selfFed/feeds) and the box body reads it there. So when the spots change while FT is hidden,
-// the FT host must sit the render out (nothing it is handed changed) and its Spots box must still draw the
-// new rows — woken by the store's commit, the one path left to it. Without that wake-up the hidden box
-// would keep the old rows until FT was shown again.
+// (features/selfFed/feeds) and the box body reads it there. While FT is hidden its Spots box holds no rows
+// and a new list renders neither the host nor the box's rows (#670); the press that shows FT draws the list
+// as the store holds it then, not the one FT was last shown with.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, act } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 import type { AppSnapshot, SpotRow } from './types'
 import defaults from './components/__fixtures__/defaultSettings.json'
 
@@ -158,13 +158,14 @@ const ftRows = () =>
   [...document.querySelectorAll('[data-stub="operate"] .sp-row')].map((r) => r.textContent ?? '')
 
 describe('a self-fed feed behind a hidden keep-alive cockpit', () => {
-  it('new spots reach the hidden FT cockpit’s Spots box, and the FT host sits the render out', async () => {
+  it('the hidden FT cockpit’s Spots box holds no rows and its host sits new spots out; shown, it has them at once', async () => {
     // The Spots view on screen: every keep-alive cockpit, FT included, is hidden.
     window.location.hash = '#spots'
     render(<App />)
     await waitFor(() => {
       expect(h.deliver).toBeTruthy()
-      expect(ftRows().some((r) => r.includes('K1CW')), 'the hidden FT box drew the first spot').toBe(true)
+      expect(document.querySelector('[data-stub="operate"] .sp-grid'), 'the hidden FT box is mounted').toBeTruthy()
+      expect(document.querySelectorAll('.sp-row').length, 'the Spots view drew the first spot').toBe(1)
     })
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50))
@@ -175,7 +176,11 @@ describe('a self-fed feed behind a hidden keep-alive cockpit', () => {
     await act(async () => {
       for (const p of polls15s) p()
     })
-    await waitFor(() => expect(ftRows().some((r) => r.includes('JA1XYZ')), 'the hidden FT box kept the old rows').toBe(true))
+    await waitFor(() => expect(document.querySelectorAll('.sp-row').length, 'the Spots view drew both').toBe(2))
+    expect(ftRows(), 'the hidden FT box drew rows').toEqual([])
     expect(h.operateRenders, 'the hidden FT host rendered for a change it is not handed').toBe(hostBefore)
+
+    pressNav('FT')
+    expect(ftRows().map((r) => r.includes('K1CW') || r.includes('JA1XYZ')), 'FT shown: both spots, at once').toEqual([true, true])
   })
 })
