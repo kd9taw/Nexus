@@ -16230,7 +16230,7 @@ impl RadioLoop {
                         if self
                             .split_ready_for_a_non_slot_key(engine, rig, "voice memory")
                             .is_ok()
-                            && engine_lock(engine).program_may_key()
+                            && engine_lock(engine).confirm_voice_mem_play()
                         {
                             rig.send_voice_mem(ch)
                         } else {
@@ -36411,6 +36411,51 @@ mod tests {
                 sent_at(&sent, "\\send_voice_mem 1").is_none(),
                 split,
                 "{sent:?}"
+            );
+        }
+    }
+
+    /// ⛔ A PLAY the loop dropped never reached the radio, so the next TX off sends it no stop: a
+    /// message the operator then plays from the radio's own panel is theirs. CONTROL: one the loop
+    /// sent is stopped by TX off.
+    #[test]
+    fn tx_off_sends_no_voice_memory_stop_for_a_play_the_loop_dropped() {
+        for split in [false, true] {
+            let (yaesu_addr, yaesu_port, yaesu_log) = mock_polled_rigctld();
+            let (icom_addr, icom_port, _icom_log) = mock_polled_rigctld();
+            let (engine, pool, mut rig, mut state, _icom) =
+                w0_scene((&yaesu_addr, yaesu_port), (&icom_addr, icom_port), false);
+            if split {
+                let mut e = engine.lock().unwrap();
+                e.request_operator_split(Some(14.255)).unwrap();
+            }
+            arm_and_ask_for_memory_1(&engine);
+            let (mut last_active, mut backend) = (0u32, MockBackend::new());
+            let mut tick = |t| {
+                loop_tick(
+                    &engine,
+                    &pool,
+                    &mut rig,
+                    &mut state,
+                    &mut last_active,
+                    &mut backend,
+                    t,
+                )
+            };
+            tick(40.0);
+            let played = sent_at(&yaesu_log.lock().unwrap(), "\\send_voice_mem 1").is_some();
+            assert_eq!(
+                played, !split,
+                "premise: played, or dropped ahead of the split"
+            );
+            let before = yaesu_log.lock().unwrap().len();
+            engine.lock().unwrap().set_tx_enabled_by_operator(false);
+            tick(60.0);
+            let sent = yaesu_log.lock().unwrap()[before..].to_vec();
+            assert_eq!(
+                sent_at(&sent, "\\stop_voice_mem").is_some(),
+                played,
+                "TX off stops only a memory that went out: {sent:?}"
             );
         }
     }
