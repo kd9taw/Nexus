@@ -44227,6 +44227,24 @@ mod tests {
             assert_eq!(text(&mut r, &mut p), (None, None), "told {told}");
             assert!(!r.take_rtty_abort() && !p.take_psk_abort());
         }
+        // One that has keyed is on the air: let go of, what was typed plays out, as ever, even if
+        // the radio owes an answer by then, and long after it keyed.
+        let (mut r, mut p) = on();
+        r.observe_key_waits(false);
+        p.observe_key_waits(false);
+        assert_eq!(text(&mut r, &mut p), (Some("CQ".into()), Some("cq".into())));
+        r.rtty_type("DE").unwrap();
+        p.psk_type("de").unwrap();
+        let earlier = Some(now_unix_millis() - LATCH_KEYS_WITHIN_MS);
+        r.rtty_latch_start_ms = earlier;
+        p.psk_latch_start_ms = earlier;
+        r.observe_key_waits(true);
+        p.observe_key_waits(true);
+        r.set_rtty_latched(false).unwrap();
+        p.set_psk_latched(false).unwrap();
+        r.observe_key_waits(false);
+        p.observe_key_waits(false);
+        assert_eq!(text(&mut r, &mut p), (Some("DE".into()), Some("de".into())));
         // A gate that goes down while it waits ends it.
         let (mut r, mut p) = on();
         r.tx_enabled = false;
