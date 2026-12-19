@@ -597,8 +597,63 @@ button.rw-band {
   background: var(--bg-elev);
   min-width: 0;
 }
+/* EACH SLOT SHOWS ITS STATE, in shape as well as colour, and takes no room for it: the edge and the mark are drawn out of
+   the flow, so no label is narrowed and the row keeps its height. Empty: a dashed edge, no fill, a dimmed label. Filled:
+   a solid edge and ▶ under its F-key. Recording: a thick edge in the transmit red and ● REC under the F-key and label,
+   which step up to make the line. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px dashed var(--text-faint);
+  border-radius: var(--radius-pill, var(--radius-sm));
+  pointer-events: none;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot.has::after {
+  border: 1px solid color-mix(in srgb, var(--accent) 70%, var(--border));
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot.rec::after {
+  border: 2px solid var(--tx);
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot:not(.has, .rec) .vk-play {
+  background: none;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot:not(.has, .rec) .vk-label {
+  color: var(--text-dim);
+}
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-state {
   display: none;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot:is(.has, .rec) .vk-state {
+  display: block;
+  position: absolute;
+  left: 6px;
+  bottom: 4px;
+  font-size: calc(9px * var(--text-scale));
+  line-height: 1;
+  white-space: nowrap;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot.has:not(.rec) .vk-state {
+  color: var(--accent);
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot.rec .vk-state {
+  bottom: 3px;
+  font-size: calc(10px * var(--text-scale));
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot:is(.has, .rec) .vk-fkey {
+  align-self: flex-start;
+  margin-top: 4px;
+  line-height: 1;
+}
+/* Tall enough for a label's descenders, which its own clipping would cut, and clear of ● REC at Text size Larger. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot.rec .vk-label {
+  align-self: flex-start;
+  margin-top: 1px;
+  line-height: 1.2;
+}
+/* Its tools stand open while it records, so ⋯ has nothing to open, and at Text size Larger ● REC reaches it. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot.rec .vk-tools-handle {
+  visibility: hidden;
 }
 /* A slot's own tools (record, import, clear): behind their handle (⋯, a toggle) at the slot's right end, and open in
    a small box ABOVE the slot, out of the row, anchored to ⋯: opened by a click on ⋯ or Enter on it (VoiceKeyer

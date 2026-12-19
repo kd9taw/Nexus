@@ -14415,6 +14415,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(12px * var(--text-scale));
   color: var(--text-dim);
 }
+/* Its key is off while it records (■ Stop & save alone ends it), but nothing about it is dimmed. */
+.vk-slot.rec .vk-play:disabled {
+  opacity: 1;
+}
 .vk-slot.rec .vk-state {
   color: var(--tx);
   font-weight: 800;
