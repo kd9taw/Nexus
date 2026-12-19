@@ -35,6 +35,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { classifyViewport } from './useViewport'
+import { PANEL_TEXT } from './settings/panelSource.testkit'
 
 const SRC = (rel: string): string => readFileSync(resolve(process.cwd(), 'src', rel), 'utf8')
 
@@ -467,7 +468,7 @@ describe('what the width reaches inside Settings', () => {
 // ── the link between those boxes and the real panel ─────────────────────────────────────
 
 describe('the shapes this file reasons about are the ones SettingsPanel.tsx builds', () => {
-  const tsx = SRC('components/SettingsPanel.tsx').split('\n')
+  const tsx = PANEL_TEXT.split('\n')
   const indent = (l: string): number => l.length - l.trimStart().length
 
   /** Direct children of every `.settings-section` in the real source, by JSX indentation. */
@@ -503,7 +504,7 @@ describe('the shapes this file reasons about are the ones SettingsPanel.tsx buil
 
   it('the audio scope is still a full-span grid item', () => {
     expect(
-      SRC('components/SettingsPanel.tsx'),
+      PANEL_TEXT,
       '.settings-audio-scope no longer exists — its 720px ceiling is dead',
     ).toContain('className="settings-field settings-audio-scope"')
   })

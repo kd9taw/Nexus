@@ -225,7 +225,7 @@ const SHOT_OWNERS = {
   'boards-size': ['ui/src/features/boards/BoardSizeDialog.tsx'],
 
   // Settings. One family, 33 captures: the panel and the registry that generates it.
-  'settings-': ['ui/src/components/SettingsPanel.tsx', 'ui/src/settings/registry.ts'],
+  'settings-': ['ui/src/components/SettingsPanel.tsx', ...settingsTabFiles(), 'ui/src/settings/registry.ts'],
 
   // The FT8/FT4 cockpit and its panes.
   'operate-': ['ui/src/components/OperateCockpit.tsx'],
@@ -270,6 +270,12 @@ const SHOT_OWNERS = {
   'memory-': ['ui/src/components/MemoriesView.tsx'],
   'program-': ['ui/src/components/RadioProgView.tsx'],
   'satellites-': ['ui/src/components/SatellitesView.tsx'],
+}
+
+/** The Settings panel's section files (`Settings…Tab.tsx`), read from the tree: each draws part of a Settings capture. */
+function settingsTabFiles() {
+  const dir = 'ui/src/components'
+  return readdirSync(path.join(ROOT, dir)).filter((f) => /^Settings\w+Tab\.tsx$/.test(f)).sort().map((f) => `${dir}/${f}`)
 }
 
 /** The longest family prefix this filename starts with, or null when nothing claims it. */
