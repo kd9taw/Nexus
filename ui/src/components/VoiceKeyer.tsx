@@ -381,6 +381,10 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
   useEffect(() => () => esmRef.current?.report(null), [])
 
   const startRec = (slot: number) => {
+    // The slot keys go off for the recording. A browser may keep the focus on one that does, and it would have it again
+    // once the take is saved, where an Enter still held down would play the take on the air: it lets go first.
+    const at = document.activeElement
+    if (at instanceof HTMLElement && at.matches('.vk-play')) at.blur()
     setRecording(slot)
     // The toast carries the reason, as a play's does: a computer driving a station is refused
     // Record while its PTT is held, and says so.
@@ -406,7 +410,12 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
 
   const onImport = async (slot: number, file: File) => {
     const label = msgs.find((m) => m.slot === slot)?.label ?? ''
-    const bytes = Array.from(new Uint8Array(await file.arrayBuffer()))
+    // Read before anything else: a file the window cannot read fails here, and says so.
+    const bytes = await withErrorToast(
+      async () => Array.from(new Uint8Array(await file.arrayBuffer())),
+      t('phone.keyer.importFailed'),
+    )
+    if (bytes === null) return
     await supersedeVoiceDelete(slot)
     const list = await withErrorToast(
       () => importVoiceMessage(slot, label, bytes),
@@ -594,7 +603,9 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
                 type="button"
                 className={`vk-play${esm?.lit.includes(`F${m.slot}`) ? ' esm-lit' : ''}`}
                 onClick={() => (hasFile ? play(m.slot) : startRec(m.slot))}
-                disabled={recording !== null && !isRec}
+                // Every slot's, the recording one's too: ■ Stop & save alone saves. A press here would empty the
+                // recorder; saving on it would put the take on the air at the next press, or at a held Enter's repeat.
+                disabled={recording !== null}
                 title={
                   hasFile
                     ? t('phone.keyer.slot.play.title', { slot: m.slot, label: m.label })
