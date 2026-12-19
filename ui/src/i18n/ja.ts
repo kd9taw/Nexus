@@ -5470,7 +5470,7 @@ export const JA: PartialCatalog = {
   "settings.save.checkRadio": "無線機の設定を確認してください。",
   "settings.save.failed": "設定を保存できませんでした。",
   "settings.backup.restore.confirm.title": "現在の設定を {{file}} で置き換えますか？",
-  "settings.backup.restore.confirm.body": "無線機、設定、メモリーチャンネル、ウォッチリスト、チェイスセットが置き換えられます。交信ログには影響しません。この操作は元に戻せません。",
+  "settings.backup.restore.confirm.body": "無線機、設定、メモリーチャンネル、ウォッチリスト、チェイスセットが置き換えられます。このコンピューターでオフになっている Open Spotting Network の設定は、オフのままです。交信ログには影響しません。この操作は元に戻せません。",
   "settings.backup.restore.confirm.action": "復元",
   "settings.backup.restore.done": "設定を復元しました — 無線機を確認し、Test CAT を実行してください",
   "settings.backup.restore.failed": "復元に失敗しました",

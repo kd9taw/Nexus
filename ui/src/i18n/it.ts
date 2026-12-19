@@ -3392,7 +3392,7 @@ export const IT: PartialCatalog = {
   "settings.rigControl.civAddr.label": "Indirizzo CI-V",
   "settings.rigControl.civAddr.hint": "Solo se hai cambiato l'indirizzo CI-V nel menu della radio (su un Icom: SET ▸ Connectors ▸ CI-V ▸ CI-V Address). Scrivi qui lo stesso indirizzo, in esadecimale come lo mostra la radio, per esempio 94 o 0x94. Lascia vuoto per l'indirizzo predefinito del modello, giusto per quasi tutte le radio. Usato dal CI-V nativo e da Hamlib. Salva per applicare.",
   "settings.backup.restore.confirm.title": "Sostituire la configurazione attuale con {{file}}?",
-  "settings.backup.restore.confirm.body": "Radio, preferenze, canali di memoria, lista osservati e set di caccia verranno sostituiti. Il log dei collegamenti non viene toccato. Non si può annullare.",
+  "settings.backup.restore.confirm.body": "Radio, preferenze, canali di memoria, lista osservati e set di caccia verranno sostituiti. Le impostazioni dell’Open Spotting Network disattivate su questo computer restano disattivate. Il log dei collegamenti non viene toccato. Non si può annullare.",
   "settings.backup.restore.confirm.action": "Ripristina",
   "settings.backup.restore.done": "Impostazioni ripristinate: controlla la radio e fai Prova CAT",
   "settings.backup.restore.failed": "Ripristino non riuscito",

@@ -9307,23 +9307,35 @@ impl Engine {
     ///
     /// So the restore keeps nothing. `ensure_radio_profiles` / `ensure_routing_targets` still run,
     /// so a bundle with an empty or inconsistent roster lands in a state the loop can drive.
+    ///
+    /// The one exception is the Open Spotting Network: what is off here stays off.
     pub fn apply_restored_settings(&mut self, s: Settings) {
+        let mut s = s;
+        // ⛔ A restore starts nothing of the Open Spotting Network that is off at this station (an
+        // operator ruling): "Share how my calls end", "Show scores" and the notices stay on only
+        // where they are on at the station and in the backup, the two switches with consent in
+        // both. The yes to the band figures, and the one to sending what the radio decodes, are
+        // this station's own: no backup gives them, and they end with the network, or with the
+        // calls. Off is stored as off, so no later backup or yes wakes it. Read here, in the hold,
+        // so a Stop pressed while the restore waited stands.
+        let own = &self.settings.osn;
+        let consented = own.consented && s.osn.consented;
+        s.osn.consented = consented;
+        s.osn.take_part &= consented && own.take_part;
+        s.osn.show_scores &= consented && own.show_scores;
+        s.osn.notices &= own.notices;
+        s.osn.figures = own.figures && (s.osn.take_part || s.osn.show_scores);
+        s.osn.send_heard = own.send_heard && s.osn.take_part;
+        self.apply_replacement_settings(s);
+    }
+
+    /// Apply settings that REPLACE the station's, the roster included, the Open Spotting Network's
+    /// as they come: the factory reset, which is no restore and puts them back as Nexus ships them.
+    /// A backup goes through [`Self::apply_restored_settings`].
+    pub fn apply_replacement_settings(&mut self, s: Settings) {
         let mut s = s;
         // ⛔ A bundle whose station profile id names no profile lands on one, with its call.
         s.repair_active_station_profile();
-        // ⛔ The yes to the Open Spotting Network's band figures is given on this station's own
-        // screen alone, beside the words that say what is sent: no backup gives it. It ends where
-        // the network is off, at the station or in the backup, as it does when both switches are
-        // turned off in Settings, so no later backup brings it back. Read here, in the hold, so a
-        // Stop pressed while the restore waited stands.
-        let on = |o: &crate::settings::OsnSettings| o.consented && (o.take_part || o.show_scores);
-        s.osn.figures = self.settings.osn.figures && on(&self.settings.osn) && on(&s.osn);
-        // The yes to sending what the radio decodes is the station's own the same way, and ends
-        // where the calls are not shared, at the station or in the backup: it is sent only with
-        // them, so turning them off stopped it, whatever "Show scores" says.
-        let calls = |o: &crate::settings::OsnSettings| o.consented && o.take_part;
-        s.osn.send_heard =
-            self.settings.osn.send_heard && calls(&self.settings.osn) && calls(&s.osn);
         // A restore is not a form: a backup's own move is due its note.
         let note_due = s.prop_engine_note_due;
         self.apply_settings_inner(s, false);

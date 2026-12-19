@@ -1090,7 +1090,7 @@ export const DE: PartialCatalog = {
   "settings.fdBoard.url.pending": "Startet — Einstellungen speichern, dann zeigt diese Zeile die Adresse.",
   "settings.fdBoard.notHosting": "Ist diese Station eine Position, zeigt ihr Fernseher das Scoreboard des Hosts, dem sie beigetreten ist; dafür muss am Host das Zuschauer-Scoreboard ebenfalls an sein, auf demselben Port. Ohne Club zeigt der Fernseher das an und sagt, was zu tun ist.",
   "settings.backup.restore.confirm.title": "Aktuelle Konfiguration durch {{file}} ersetzen?",
-  "settings.backup.restore.confirm.body": "Ihre Funkgeräte, Einstellungen, Speicherkanäle, Beobachtungsliste und Jagdlisten werden ersetzt. Ihr Logbuch bleibt unberührt. Das lässt sich nicht rückgängig machen.",
+  "settings.backup.restore.confirm.body": "Ihre Funkgeräte, Einstellungen, Speicherkanäle, Beobachtungsliste und Jagdlisten werden ersetzt. Einstellungen des Open Spotting Network, die auf diesem Computer ausgeschaltet sind, bleiben ausgeschaltet. Ihr Logbuch bleibt unberührt. Das lässt sich nicht rückgängig machen.",
   "settings.backup.restore.confirm.action": "Wiederherstellen",
   "settings.backup.restore.done": "Einstellungen wiederhergestellt — Funkgerät prüfen und CAT testen",
   "settings.backup.restore.failed": "Wiederherstellung fehlgeschlagen",

@@ -1920,13 +1920,15 @@ pub(crate) mod tests {
         );
     }
 
-    /// ⛔ No backup starts the decodes again where the operator stopped them, by any switch: every
-    /// state of the network's four switches at the station against every state in the backup, one
-    /// from before the consent screen included, and then a second backup with everything on. They
-    /// are sent after a restore only where they were sent before it and the backup leaves the
-    /// calls shared too, and the stored yes never outlives a stop for a later backup to wake.
+    /// ⛔ No restored backup starts anything of the network that is off at the station (an operator
+    /// ruling): every state of its six settings at the station against every state in a backup,
+    /// one from before the consent screen included, and then a second backup with everything on.
+    /// "Share how my calls end", "Show scores" and the notices stay on only where they are on at
+    /// the station and in the backup, the two switches with consent in both; the band figures and
+    /// the decodes keep the station's own yes while the network, or the calls, stay on. Nothing
+    /// stored outlives a stop for a later backup to wake.
     #[test]
-    fn no_backup_restarts_the_decodes_the_operator_stopped() {
+    fn no_backup_starts_anything_of_the_network_that_is_off_at_the_station() {
         let settings = |n: u8| {
             let mut s = crate::settings::Settings {
                 mycall: "W9XYZ".into(),
@@ -1937,35 +1939,73 @@ pub(crate) mod tests {
             s.osn.take_part = n & 2 != 0;
             s.osn.show_scores = n & 4 != 0;
             s.osn.send_heard = n & 8 != 0;
+            s.osn.figures = n & 16 != 0;
+            s.osn.notices = n & 32 != 0;
             // From before the consent screen: read as the restore reads it.
-            if n & 16 != 0 {
+            if n & 64 != 0 {
                 s.count_an_earlier_osn_yes();
             }
             s
         };
-        let heard = |e: &crate::engine::Engine| e.settings().osn_switches(false).heard;
-        let (mut kept, mut stopped) = (0, 0);
-        for station in 0..16 {
-            for backup in 0..32 {
-                let mut e = crate::engine::Engine::with_settings(settings(station));
-                let before = heard(&e);
-                let calls = settings(backup).osn_switches(false).take_part;
-                e.apply_restored_settings(settings(backup));
-                let case = format!("station {station:04b}, backup {backup:05b}");
-                assert_eq!(heard(&e), before && calls, "{case}");
-                assert_eq!(e.settings().osn.send_heard, before && calls, "{case}");
-                // CONTROL: the rest is the backup's.
-                assert_eq!(
-                    e.settings().osn_switches(false).take_part,
+        // What is in effect: calls, scores, decodes, band figures, notices.
+        let on = |s: &crate::settings::Settings| {
+            let w = s.osn_switches(false);
+            let figures = s.osn_figures(false) == crate::osn_figures::Gate::On;
+            let notices = figures && s.osn.notices;
+            [w.take_part, w.show_scores, w.heard, figures, notices]
+        };
+        let mut e = crate::engine::Engine::with_settings(settings(0));
+        let (mut kept, mut stopped) = ([0; 5], [0; 5]);
+        for station in 0..64 {
+            for backup in 0..128 {
+                let (own, file) = (settings(station), settings(backup));
+                let (before, theirs) = (on(&own), on(&file));
+                let calls = before[0] && theirs[0];
+                let scores = before[1] && theirs[1];
+                let figures = before[3] && (calls || scores);
+                let notices = own.osn.notices && file.osn.notices;
+                let want = [
                     calls,
-                    "{case}: calls"
+                    scores,
+                    before[2] && calls,
+                    figures,
+                    figures && notices,
+                ];
+                let case = format!("station {station:06b}, backup {backup:07b}");
+                e.apply_settings(own);
+                assert_eq!(on(e.settings()), before, "CONTROL: {case}: the station");
+                e.apply_restored_settings(file);
+                assert_eq!(on(e.settings()), want, "{case}");
+                // As stored too: nothing left on for a later yes to start by itself.
+                let kept_osn = e.settings().osn.clone();
+                assert_eq!(
+                    (
+                        kept_osn.take_part,
+                        kept_osn.show_scores,
+                        kept_osn.send_heard
+                    ),
+                    (want[0], want[1], want[2]),
+                    "{case}: stored"
                 );
-                e.apply_restored_settings(settings(0b1111));
-                assert_eq!(heard(&e), before && calls, "{case}, then everything on");
-                *if heard(&e) { &mut kept } else { &mut stopped } += 1;
+                assert_eq!(
+                    (kept_osn.figures, kept_osn.notices),
+                    (want[3], notices),
+                    "{case}: stored"
+                );
+                e.apply_restored_settings(settings(0b11_1111));
+                assert_eq!(on(e.settings()), want, "{case}, then everything on");
+                for i in 0..5 {
+                    *if want[i] {
+                        &mut kept[i]
+                    } else {
+                        &mut stopped[i]
+                    } += 1;
+                }
             }
         }
-        assert!(kept > 0 && stopped > 0, "CONTROL: both kinds were met");
+        for i in 0..5 {
+            assert!(kept[i] > 0 && stopped[i] > 0, "CONTROL: {i}: both were met");
+        }
     }
 
     #[test]

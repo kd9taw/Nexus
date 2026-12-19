@@ -4897,7 +4897,8 @@ pub struct OsnSettings {
     /// step, answered with its box ticked, or a switch turned on in Settings ▸ App ▸ Open Spotting
     /// Network. Set by those two screens alone, and never put back to false by them — apart from
     /// one load of a file from before them, where an earlier yes counts (an operator ruling,
-    /// [`Settings::count_an_earlier_osn_yes`]). Until it is
+    /// [`Settings::count_an_earlier_osn_yes`]). A restored backup never sets it
+    /// ([`crate::engine::Engine::apply_restored_settings`]). Until it is
     /// true, both switches are off whatever the file says ([`Settings::osn_switches`]), so a file,
     /// an import or a profile that carries them on sends nothing before the operator has seen
     /// what is sent.
@@ -4908,7 +4909,8 @@ pub struct OsnSettings {
     /// ([`Settings::osn_figures`]).
     pub figures: bool,
     /// "Opening and closing notices", on as shipped: while the band figures are in use, Nexus
-    /// keeps asking for them and notes a band likely to open or close within the hour.
+    /// keeps asking for them and notes a band likely to open or close within the hour. A restored
+    /// backup never turns them on where they are off.
     pub notices: bool,
     /// The areas (two-letter locator fields) the notices watch, once the operator changed them.
     /// `None` is the default list ([`crate::osn_figures::DEFAULT_WATCH`]). Read leniently
@@ -8264,8 +8266,9 @@ impl Settings {
     /// (2026-12-06), "an earlier yes counts": a station that turned the network on before this
     /// version keeps sending with no new step, while every fresh decision goes only through the two
     /// screens that show what is sent ([`OsnSettings::consented`]). Called by `load` for such a file
-    /// alone, and by the backup restore for such a backup (it counts there too, by the same ruling),
-    /// so it runs once: the next save writes the key, and a key that is there, true or false,
+    /// alone, and by the backup restore to read such a backup, where it starts nothing: the restore
+    /// keeps a switch on only where the station has it on too
+    /// ([`crate::engine::Engine::apply_restored_settings`], a later ruling). So it runs once: the next save writes the key, and a key that is there, true or false,
     /// is never overruled. A file whose switches are both off gains no consent. ⛔ It was never a
     /// yes to the band figures ([`OsnSettings::figures`]), whose text came later, nor to sending
     /// what the radio decodes ([`OsnSettings::send_heard`]), whose text came later still.

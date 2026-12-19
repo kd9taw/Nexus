@@ -3449,7 +3449,7 @@ export const ZH: PartialCatalog = {
   "settings.rigControl.civAddr.label": "CI-V 地址",
   "settings.rigControl.civAddr.hint": "仅当你在电台菜单中更改过 CI-V 地址时填写（Icom：SET ▸ Connectors ▸ CI-V ▸ CI-V Address）。在此输入相同的地址，按电台显示的十六进制填写，例如 94 或 0x94。留空则使用该型号的默认地址，几乎所有电台都适用。原生 CI-V 和 Hamlib 都会使用它。保存后生效。",
   "settings.backup.restore.confirm.title": "用 {{file}} 替换当前设置？",
-  "settings.backup.restore.confirm.body": "你的电台、偏好、记忆频道、关注列表和追逐集将被替换。你的联络日志不受影响。此操作无法撤销。",
+  "settings.backup.restore.confirm.body": "你的电台、偏好、记忆频道、关注列表和追逐集将被替换。在本机上关闭的 Open Spotting Network 设置保持关闭。你的联络日志不受影响。此操作无法撤销。",
   "settings.backup.restore.confirm.action": "恢复",
   "settings.backup.restore.done": "设置已恢复 — 检查你的电台并测试 CAT",
   "settings.backup.restore.failed": "恢复失败",

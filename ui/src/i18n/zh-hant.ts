@@ -3451,7 +3451,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.rigControl.civAddr.label": "CI-V 位址",
   "settings.rigControl.civAddr.hint": "僅當你在電台選單中變更過 CI-V 位址時填寫（Icom：SET ▸ Connectors ▸ CI-V ▸ CI-V Address）。在此輸入相同的位址，依電台顯示的十六進位填寫，例如 94 或 0x94。留空則使用該型號的預設位址，幾乎所有電台都適用。原生 CI-V 和 Hamlib 都會使用它。儲存後生效。",
   "settings.backup.restore.confirm.title": "用 {{file}} 替換目前設定？",
-  "settings.backup.restore.confirm.body": "你的電台、偏好、記憶頻道、關注清單和追逐集將被替換。你的聯絡日誌不受影響。此操作無法復原。",
+  "settings.backup.restore.confirm.body": "你的電台、偏好、記憶頻道、關注清單和追逐集將被替換。在本機上關閉的 Open Spotting Network 設定保持關閉。你的聯絡日誌不受影響。此操作無法復原。",
   "settings.backup.restore.confirm.action": "恢復",
   "settings.backup.restore.done": "設定已恢復 — 檢查你的電台並測試 CAT",
   "settings.backup.restore.failed": "恢復失敗",

@@ -7705,7 +7705,7 @@ export const FR: PartialCatalog = {
   "settings.backup.reset.done": "Réglages réinitialisés aux valeurs par défaut",
   "settings.backup.reset.failed": "Impossible de réinitialiser la configuration",
   "settings.backup.restore.confirm.action": "Restaurer",
-  "settings.backup.restore.confirm.body": "Vos radios, préférences, mémoires, liste de veille et sélections de chasse seront remplacées. Votre journal de trafic n'est pas touché. Action irréversible.",
+  "settings.backup.restore.confirm.body": "Vos radios, préférences, mémoires, liste de veille et sélections de chasse seront remplacées. Les réglages de l’Open Spotting Network désactivés sur cet ordinateur le restent. Votre journal de trafic n'est pas touché. Action irréversible.",
   "settings.backup.restore.confirm.title": "Remplacer votre configuration actuelle par {{file}} ?",
   "settings.backup.restore.done": "Réglages restaurés — vérifiez votre radio et faites Tester CAT",
   "settings.backup.restore.failed": "Échec de la restauration",

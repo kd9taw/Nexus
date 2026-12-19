@@ -3653,7 +3653,11 @@ first.
 - **Restore…** — replaces your current setup from a file written by *Back up*. It
   refuses anything that is not one of ours, by name and by schema: a partial
   restore of a mangled file is worse than a refusal, because you would believe
-  you were configured when you were not.
+  you were configured when you were not. It never starts anything of the
+  [Open Spotting Network](#open-spotting-network): **Share how my calls end**, **Show
+  scores** and **Opening and closing notices** stay on only if they are on both here and
+  in the backup, and **Share what my radio decodes** and the band figures only if they are
+  on here. On a new computer, turn on what you want there yourself.
 - **Reset all settings…** — returns everything to factory defaults: radios, audio
   devices, callsign, preferences. **Your logbook is not touched** (it lives
   outside the settings), and **stored passwords stay in your keychain** — clear

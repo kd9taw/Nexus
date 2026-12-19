@@ -8651,7 +8651,7 @@ export const EN = {
   // DAX, CAT and CI-V are the names of the services and protocols themselves.
   'settings.backup.restore.confirm.title': 'Replace your current setup with {{file}}?',
   'settings.backup.restore.confirm.body':
-    'Your radios, preferences, memory channels, watchlist and chase sets will be replaced. Your contact log is not affected. This cannot be undone.',
+    'Your radios, preferences, memory channels, watchlist and chase sets will be replaced. Open Spotting Network settings that are off on this computer stay off. Your contact log is not affected. This cannot be undone.',
   'settings.backup.restore.confirm.action': 'Restore',
   'settings.backup.restore.done': 'Settings restored — check your radio and Test CAT',
   'settings.backup.restore.failed': 'Restore failed',

@@ -7705,7 +7705,7 @@ export const ES: PartialCatalog = {
   "settings.backup.reset.done": "Ajustes restablecidos a los valores por defecto",
   "settings.backup.reset.failed": "No se pudo restablecer la configuración",
   "settings.backup.restore.confirm.action": "Restaurar",
-  "settings.backup.restore.confirm.body": "Se sustituirán tus equipos, preferencias, canales de memoria, lista de vigilancia y conjuntos de caza. Tu log de contactos no se ve afectado. Esto no se puede deshacer.",
+  "settings.backup.restore.confirm.body": "Se sustituirán tus equipos, preferencias, canales de memoria, lista de vigilancia y conjuntos de caza. Los ajustes de Open Spotting Network que están desactivados en este ordenador siguen desactivados. Tu log de contactos no se ve afectado. Esto no se puede deshacer.",
   "settings.backup.restore.confirm.title": "¿Sustituir tu configuración actual por {{file}}?",
   "settings.backup.restore.done": "Ajustes restaurados — revisa tu equipo y usa Probar CAT",
   "settings.backup.restore.failed": "Fallo al restaurar",
