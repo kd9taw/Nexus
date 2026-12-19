@@ -152,7 +152,7 @@ solves the classic conflict: Nexus owns the rig, and other apps talk to the radi
 
 ### PTT arbitration — who gets to transmit
 
-The broker shares tuning freely, but **transmit is guarded.** A broker client's PTT
+The broker shares tuning freely, but **a program's PTT is guarded.** A broker client's PTT
 request (`T 1`) has to pass the checks below, because two apps keying the same rig is how
 you end up transmitting when you didn't mean to.
 

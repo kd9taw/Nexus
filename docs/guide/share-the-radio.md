@@ -48,7 +48,8 @@ Then, in every program below, the same three choices:
   number: a script that sends `14.074` where Hamlib expects hertz puts the dial on 14 Hz.
 - **Change the mode only within the section you are in.** In Phone that is the plain
   sideband Phone is already on (LSB below 10 MHz, USB above and on 60 m), and a request for the
-  other sideband or for the radio's data mode (DIGU/DIGL, PKTUSB/PKTLSB) is refused. In Digital
+  other sideband or for the radio's data mode (DIGU/DIGL, PKTUSB/PKTLSB) is refused (even refused,
+  a request for the other sideband ends a split). In Digital
   it is the data mode, and a program **may** switch it to the lower sideband: if a program is set
   to use LSB below 10 MHz, Nexus's own FT8 on 40 m would then go out on the wrong sideband, so set
   your programs to upper sideband for data. A request for another kind of mode (CW while you
@@ -145,10 +146,11 @@ In **Settings ▸ Radio**:
 - **Split Operation:** **None** or **Fake It**. **Rig** split is not served and WSJT-X reports a
   rig error.
 - **Fake It stops while Nexus holds a split** (a split station, a satellite pass). WSJT-X ends
-  its transmission and reconnects by itself, which moves the dial and can end the split in Nexus.
-  If the split is still there it shows a rig error, with "Emulated split mode requires rig to be
-  in simplex mode" in the details: end the split in Nexus and press **Retry**. To avoid it, choose
-  **None**, or close WSJT-X, before you work split or a satellite in Nexus.
+  its transmission. It then either reconnects without a message or shows a rig error, with
+  "Emulated split mode requires rig to be in simplex mode" in the details. Reconnecting, by itself
+  or when you press **Retry**, moves the dial and can end the split in Nexus, so check the split
+  before you call. To avoid it, choose **None**, or close WSJT-X, before you work split or a
+  satellite in Nexus.
 
 What works: the dial, the read-back, and PTT behind the guards in section 3. WSJT-X moves the
 dial 55 Hz and back each time it connects, to test the radio; to Nexus each move is you tuning
