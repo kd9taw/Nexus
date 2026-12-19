@@ -492,3 +492,33 @@ fn cw_in_the_engine_stops_the_reader() {
     e.observe_cw_keying(Some(500.0));
     assert!(!engine_receives(&e), "the word the radio has");
 }
+
+/// ⛔ A press waiting when the radio answers again goes out at once: the loop's once-a-connection
+/// look at what the radio can do (`\dump_state`, which waits out a quiet spell each time) waits
+/// for a moment with nothing to key. CONTROL: with nothing pressed it is made in that same tick.
+#[test]
+fn a_press_is_not_kept_behind_the_look_at_what_the_radio_can_do() {
+    for pressed in [false, true] {
+        let mut b = Bench::new(2);
+        Ask::Ptt.ready(&b);
+        b.until_reading();
+        b.state.smeter_reader = None;
+        b.state.smeter_gate = None;
+        // CAT marked down, the radio answering again, its next look due now.
+        b.state.cat_ok = Some(false);
+        b.state.cat_retry_at = 0.0;
+        b.state.last_rig_poll = 0.0;
+        b.state.rx_ranges_probed = false;
+        if pressed {
+            Ask::Ptt.press(&mut b.engine.lock().unwrap());
+        }
+        let from = b.daemon.served.lock().unwrap().len();
+        b.step();
+        let served = b.daemon.served.lock().unwrap();
+        let lines: Vec<&str> = served[from..].iter().map(|s| s.line.as_str()).collect();
+        assert_eq!(b.state.cat_ok, Some(true), "premise: {lines:?}");
+        let looked = lines.iter().any(|l| l.contains("dump_state"));
+        assert_eq!(looked, !pressed, "{lines:?}");
+        assert_eq!(lines.contains(&"T 1"), pressed, "{lines:?}");
+    }
+}

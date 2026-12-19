@@ -14673,7 +14673,14 @@ impl RadioLoop {
                         // app can know a radio cannot reach 2 m BEFORE commanding it there (the
                         // HF-only-rig report). Cheap: one round-trip per rig, never per poll, and
                         // an unsupported `\dump_state` is remembered as unknown → callers fail open.
-                        if !self.rx_ranges_probed {
+                        // ⛔ Not ahead of a key. Each `\dump_state` waits out a quiet spell on the link,
+                        // so the two cost a press that waited for the radio most of a second more
+                        // once it answers. Nothing reads them before they are known (callers fail
+                        // open), so they wait for a tick with nothing keyed or asked to key.
+                        if !self.rx_ranges_probed
+                            && !rig.keyed
+                            && engine_receives(&engine_lock(engine))
+                        {
                             self.rx_ranges_probed = true;
                             self.rx_ranges = rig.read_rx_ranges();
                             // ⭐ AND THE ATTENUATOR / PREAMP STEP LISTS, off the same reply's
