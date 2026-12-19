@@ -24866,7 +24866,7 @@ fn restart_live_feeds(
         ));
         // Old-call data must not linger on the boards/map.
         if let Ok(mut b) = spots.lock() {
-            *b = tempo_net::cluster::SpotBuffer::default();
+            b.clear();
         }
         clear_spot_iota();
         if let Ok(mut b) = live_paths.lock() {
@@ -31091,10 +31091,9 @@ fn set_unassisted_mode(
     // so no packet slips through between the setting and the gate.
     UNASSISTED.store(on, std::sync::atomic::Ordering::Relaxed);
     if on {
-        // Same reset the callsign-rename drain uses (`restart_live_feeds`) — the buffer is
-        // built with `default()` at startup, so this is an exact re-init, not a cap change.
+        // Same reset the callsign-rename drain uses (`restart_live_feeds`).
         if let Ok(mut b) = spots.lock() {
-            *b = tempo_net::cluster::SpotBuffer::default();
+            b.clear();
         }
         clear_spot_iota();
     }
@@ -59739,6 +59738,10 @@ pub fn run() {
     // no restart needed. The cluster is opt-in (`cluster_enabled`); the firehose
     // mirrors the nowcast's existing PSK Reporter use, so it has no extra toggle.
     let spots: SharedSpots = Arc::new(Mutex::new(tempo_net::cluster::SpotBuffer::default()));
+    // The snapshot says when they change, so a window reads them then.
+    if let Ok(b) = spots.lock() {
+        engine_lock(&engine).set_spots_revision(b.revision());
+    }
     let live_paths: SharedLivePaths = Arc::new(Mutex::new(propagation::LiveSpots::default()));
     // Live POTA/SOTA activator cache — warmed by a background poller (below) so the Needed
     // board's park/summit chase rows appear from launch, and read by both the hunter panel
@@ -70376,7 +70379,7 @@ mod tests {
         }
         for reset in ["restart_live_feeds", "set_unassisted_mode"] {
             let b = body(reset);
-            let cleared = b.find("SpotBuffer::default();").expect("the buffer reset");
+            let cleared = b.find("b.clear();").expect("the buffer reset");
             let after = &b[cleared..];
             let iota = after
                 .find("clear_spot_iota();")
@@ -70390,6 +70393,49 @@ mod tests {
         assert!(offer.contains("SPOT_IOTA"), "the offer reads the spot log");
         assert!(offer.contains(".group_for(std::time::Instant::now(), &call)"));
         assert!(offer.contains("spot_iota.as_deref()"));
+    }
+
+    /// The snapshot says when the spots changed: a spot either feed takes moves it, at once and
+    /// with no lock of the buffer; a second node's relay of the same spot does not; and a station
+    /// with no spot yet says nothing of it. `run` gives the engine the buffer's own count.
+    #[test]
+    fn the_snapshot_moves_on_with_each_new_spot() {
+        use std::sync::{Arc, Mutex};
+        let engine: SharedEngine = Arc::new(Mutex::new(tempo_app::engine::Engine::new(
+            "KD9TAW", "EN52", 0,
+        )));
+        let spots: crate::SharedSpots = Arc::default();
+        let health: crate::SharedHealth = Arc::default();
+        engine_lock(&engine).set_spots_revision(spots.lock().unwrap().revision());
+        let rev = || engine_lock(&engine).snapshot().spots_rev;
+        let wire = serde_json::to_value(engine_lock(&engine).snapshot()).unwrap();
+        assert!(wire.get("spotsRev").is_none(), "none yet");
+        let spot = |dx: &str| tempo_net::cluster::ClusterSpot {
+            spotter: "W3LPL".into(),
+            dx_call: dx.into(),
+            freq_khz: 14_025.0,
+            comment: "CW 18 dB".into(),
+            time_utc: Some("1200Z".into()),
+            received_unix: 0,
+            corroborators: Vec::new(),
+            rbn: false,
+        };
+        crate::take_node_spot(&spots, &health, &spot("DL1ABC"));
+        assert_eq!(rev(), 1, "a human node's spot");
+        crate::take_node_spot(&spots, &health, &spot("DL1ABC"));
+        assert_eq!(rev(), 1, "the same spot from a second node");
+        crate::take_rbn_spot(&spots, &health, &spot("K1ABC"));
+        let held = spots.lock().unwrap();
+        assert_eq!(rev(), 2, "a skimmer's, read while the buffer is in use");
+        drop(held);
+        let wire = serde_json::to_value(engine_lock(&engine).snapshot()).unwrap();
+        assert_eq!(wire["spotsRev"], 2);
+
+        let src = include_str!("lib.rs");
+        assert!(src.contains(concat!(
+            "engine_lock(&engine).set_spots_",
+            "revision(b.revision());"
+        )));
     }
 
     /// The evidence ranking is the locality question the board asks OF THAT BAND, and

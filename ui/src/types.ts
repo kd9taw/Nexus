@@ -7308,6 +7308,9 @@ export interface AppSnapshot {
    *  arming Enable TX: App opens its cockpit without re-asserting the section, which from the
    *  station's own screen would arm the latch. Absent for a Work made at the station. */
   workAfar?: boolean
+  /** Moves on with every change to the cluster and RBN spots: a window reads them, and the needs, then
+   *  (features/spotFeed). Absent until the first spot and from a station older than it. */
+  spotsRev?: number
   /** Pending one-click POTA/SOTA hunt (next QSO with this call auto-tags). */
   /** `states`: where the hunted park or summit is ("US-ND"; two or more for a park on a state
    *  line), absent when the hunt could not place it. */

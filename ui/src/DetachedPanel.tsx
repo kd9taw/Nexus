@@ -95,6 +95,7 @@ import {
 import { markRecalled, memoriesStore, planRecall, type Memory } from './features/memories'
 import { askMainWindowToOpen, ridesPhone, tuneForRecall } from './features/memoryRecall'
 import { useTciSpots } from './features/tciSpots'
+import { useNeedsFeedReads, useSpotsFeedReads } from './features/spotFeed'
 import { failureToShow, useLatestLogAnswer, useLogStatus } from './features/logSource'
 import { bandLabelForMhz } from './band'
 import { wheelTuneOpen } from './wheelTuningPolicy'
@@ -401,9 +402,6 @@ function DetachedPanelBody({ panel }: { panel: string }) {
         })
         .catch(() => {}),
     )
-    const stopNeeds = pollSingleFlight('pop-out needs', 15_000, (owns) =>
-      getNeedAlerts().then((a) => owns() && setNeedAlerts(a)).catch(() => {}),
-    )
     // Settings aren't in the snapshot, so poll them too — otherwise a preferRrr / QSO-macro
     // change in the main window never reaches the detached cockpit.
     const stopSettings = pollSingleFlight('pop-out settings', 15_000, (owns) =>
@@ -413,10 +411,13 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     return () => {
       live = false
       stopProp()
-      stopNeeds()
       stopSettings()
     }
   }, [])
+  // The needs, the same way. The windows that list them read them when the spots change too
+  // (features/spotFeed); one that only colours by them keeps to its 15 s.
+  const listsNeeds = panel === 'needed' || panel === 'connect'
+  useNeedsFeedReads(listsNeeds ? snap?.spotsRev : undefined, 15_000, (owns) => getNeedAlerts().then((a) => owns() && setNeedAlerts(a)))
   // The band figures' boxes in this window follow the settings it polls (features/osnFigures).
   const contestSessionNow = snap?.mode === 'fieldDay'
   useEffect(() => noteOsnSettings(settings, contestSessionNow), [settings, contestSessionNow])
@@ -436,24 +437,13 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     setPopupCorner(settings?.popupCorner)
   }, [settings?.popupCorner])
 
-  // Band-map pop-out: poll the live spot feed. (The worked set follows the log above.) The
-  // dashboard window polls it too, at the main window's 15 s, for its Spots box: the board's feed;
+  // Band-map pop-out: read the live spot feed as the main window does, when the spots change and
+  // every 15 s behind that. (The worked set follows the log above.) The
+  // dashboard window reads it too, for its Spots box: the board's feed;
   // and so does the Spots window, for the board itself, and the DXpeditions window, for the selected
   // operation's recent spots.
   const pollsSpots = isBandMap || panel === 'connect' || panel === 'spots' || panel === 'dxped'
-  useEffect(() => {
-    if (!pollsSpots) return
-    let live = true
-    const load = () => {
-      getAllSpots().then((s) => live && setAllSpots(s)).catch(() => {})
-    }
-    load()
-    const id = setInterval(load, 15_000)
-    return () => {
-      live = false
-      clearInterval(id)
-    }
-  }, [pollsSpots])
+  useSpotsFeedReads(pollsSpots, snap?.spotsRev, 15_000, (owns) => getAllSpots().then((s) => owns() && setAllSpots(s)))
   // The DXpeditions window shows an operation's recent spots only while the station has a spot feed
   // (features/dxpedBoard `hasSpotFeed`): it reads the feed's health on the spot poll's tick, beside the
   // settings this window already polls.

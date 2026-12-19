@@ -30,7 +30,9 @@ import { isValidElement } from 'react'
 /** Snapshot fields that change on EVERY poll while the audio engine runs (the audio loop writes
  *  them each pass), whether or not anything else did, and the radio's transmit meters, which do the
  *  same on every poll of an over (#611: a hidden FT cockpit re-rendered and re-measured its QSO strip
- *  on each one while Phone transmitted). A hidden cockpit ignores them; see above. */
+ *  on each one while Phone transmitted). And the spots' revision, which a busy cluster moves on every
+ *  poll: App reads the spots by it, and a cockpit is handed the spots. A hidden cockpit ignores them;
+ *  see above. */
 export const LIVE_FIELDS: ReadonlySet<string> = new Set([
   'nextSlotMs',
   'rxLevel',
@@ -40,6 +42,7 @@ export const LIVE_FIELDS: ReadonlySet<string> = new Set([
   'txSwr',
   'txAlc',
   'txCompDb',
+  'spotsRev',
 ])
 
 /** How deep the hidden-cockpit compare looks; past it, a value that is not the same object counts

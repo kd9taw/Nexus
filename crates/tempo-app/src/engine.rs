@@ -4789,6 +4789,8 @@ pub struct Engine {
     /// own screen that re-assert arms the latch for Phone, CW, RTTY and PSK, the authority the Work
     /// withheld.
     work_afar: bool,
+    /// The spot buffer's revision ([`crate::dto::AppSnapshot::spots_rev`]), read without its lock.
+    spots_rev: Arc<std::sync::atomic::AtomicU64>,
     /// The signal report I last sent the current QSO's DX station (RST sent),
     /// captured from the sequencer's outgoing (R)Report. Reset per QSO.
     qso_report_sent: Option<i32>,
@@ -8598,6 +8600,7 @@ impl Engine {
             work_park: None,
             work_spot_hz: None,
             work_afar: false,
+            spots_rev: Arc::default(),
             qso_report_sent: None,
             stalled_qso: None,
             band_change_qso: None,
@@ -33203,6 +33206,11 @@ contact yourself."
         crate::settings::sharing_self_port(&self.settings, self.cat_share_port)
     }
 
+    /// Say where the spots' revision is counted, for the snapshot: the shell's spot buffer.
+    pub fn set_spots_revision(&mut self, revision: Arc<std::sync::atomic::AtomicU64>) {
+        self.spots_rev = revision;
+    }
+
     /// Record the TCI server's state for the snapshot, or `None` once it is switched off. Written
     /// by its manager on every tick, in both directions, as [`Self::set_cat_share_error`] is.
     pub fn set_tci_server_status(&mut self, status: Option<crate::dto::TciServerStatus>) {
@@ -36531,6 +36539,7 @@ contact yourself."
         s.work_call = self.work_call.clone();
         s.work_park = self.work_park.clone();
         s.work_afar = self.work_afar;
+        s.spots_rev = self.spots_rev.load(std::sync::atomic::Ordering::Relaxed);
         s.hunt = self
             .station
             .hunt_target() // TTL-filtered: an expired pend never shows a chip

@@ -50,8 +50,12 @@ describe('keepAlivePropsEqual', () => {
     expect(keepAlivePropsEqual(props(false, keyed()), props(false))).toBe(false)
   })
 
-  it('hidden: the fields it ignores are exactly the per-poll meter fields, receive and transmit', () => {
-    expect([...LIVE_FIELDS].sort()).toEqual(['clockAgeSecs', 'nextSlotMs', 'rxLevel', 'smeterDb', 'txAlc', 'txCompDb', 'txPoW', 'txSwr'])
+  it('hidden: the spots’ revision, which a busy cluster moves on every poll, is no change', () => {
+    expect(keepAlivePropsEqual(props(false, { ...snap(), spotsRev: 7 } as never), props(false, { ...snap(), spotsRev: 8 } as never))).toBe(true)
+  })
+
+  it('hidden: the fields it ignores are exactly the per-poll meter fields, receive and transmit, and the spots’ revision', () => {
+    expect([...LIVE_FIELDS].sort()).toEqual(['clockAgeSecs', 'nextSlotMs', 'rxLevel', 'smeterDb', 'spotsRev', 'txAlc', 'txCompDb', 'txPoW', 'txSwr'])
     // Every other radio field a poll can carry is a change, the slot and the dial among them.
     for (const k of ['slot', 'dialMhz', 'txEnabled', 'transmitting', 'rxOffsetHz']) {
       const a = { active: false, radio: { [k]: 1 } }
