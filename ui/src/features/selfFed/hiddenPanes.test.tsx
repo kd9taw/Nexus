@@ -67,6 +67,12 @@ describe('a feed pane on a hidden screen', () => {
     expect(r.container.firstElementChild, 'it was never unmounted').toBe(root)
   })
 
+  it.each(PANES)('%s: with no kept-alive screen around it, as in a pop-out window, it lists its rows', async (_, row, pane) => {
+    const r = render(<>{pane()}</>)
+    for (let i = 0; i < 6; i++) await act(async () => {})
+    expect(r.container.querySelectorAll(row).length).toBeGreaterThan(0)
+  })
+
   it('Needed on this band: the card the keyboard was on, wherever the list has it now', async () => {
     const base = FULL_FT.roster.stations[0]
     const stage = (...calls: string[]) =>
