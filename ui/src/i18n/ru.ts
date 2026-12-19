@@ -9990,6 +9990,9 @@ export const RU: PartialCatalog = {
   "settings.rigControl.netRigctl.notConnected": "В поле «Модель трансивера» выбран NET rigctl: он подключается к трансиверу через rigctld по сети и не может сам открыть {{port}}, а ни один rigctld не ответил. Чтобы Nexus управлял трансивером на {{port}}, выберите свой трансивер в поле «Модель трансивера». Если rigctld для него запускает другая программа, запустите её или выберите в поле «Подключение» значение «Сеть» и укажите её адрес в виде хост:порт.",
   "settings.rigControl.catSilentTxOff": "Передача отключена, потому что потеряна связь CAT с трансивером. Проверьте трансивер и кабель CAT; Nexus продолжает попытки. Чтобы снова передавать, нажмите TX On.",
   "settings.rigControl.catBackTxOff": "Связь CAT с трансивером была потеряна, и передача была отключена. CAT снова работает; чтобы передавать, нажмите TX On.",
+  // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.rigControl.satSplitToneChanged": "Тон изменён на {{tone}} Гц: если спутник не открывается, проверьте на трансивере тон VFO аплинка.",
+  "settings.rigControl.satSplitToneOff": "Тон выключен: если спутник не открывается, проверьте на трансивере тон VFO аплинка.",
   "settings.rigControl.serialHandshake.rtsKeys": "На этом порту RTS включает передачу, поэтому квитирование порта не может быть «Аппаратным» — выберите «Авто» или «Нет».",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus не открыл последовательный порт: не удалось подтвердить, что эта версия Hamlib будет удерживать линии RTS и DTR в низком уровне, а открытие порта без этого может включить передачу на трансивере, управляемом по любой из этих линий. Повторите попытку; если это повторяется, обновите Hamlib либо используйте Hamlib, который поставляется с Nexus.",
   "settings.rigControl.pttLineState.label": "Линия манипуляции при запуске",

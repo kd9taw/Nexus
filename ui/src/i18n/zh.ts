@@ -9431,6 +9431,9 @@ export const ZH: PartialCatalog = {
   "settings.rigControl.netRigctl.notConnected": "“电台型号”设为 NET rigctl，它通过网络上的 rigctld 连接电台，自身无法打开 {{port}}，且没有 rigctld 应答。要让 Nexus 通过 {{port}} 控制电台，请将“电台型号”设为你的电台。如果其他程序为它运行 rigctld，请启动该程序，或将“连接方式”设为“网络”并以 host:port 形式填写其地址。",
   "settings.rigControl.catSilentTxOff": "与电台的 CAT 连接已丢失，因此发射已关闭。请检查电台及其 CAT 线缆；Nexus 会继续尝试。要再次发射，请按 TX On（开启发射）。",
   "settings.rigControl.catBackTxOff": "与电台的 CAT 连接曾丢失，发射已关闭。CAT 已恢复；要发射，请按 TX On（开启发射）。",
+  // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.rigControl.satSplitToneChanged": "亚音已改为 {{tone}} Hz：如果卫星没有开启，请检查电台上行 VFO 的亚音。",
+  "settings.rigControl.satSplitToneOff": "亚音已关闭：如果卫星没有开启，请检查电台上行 VFO 的亚音。",
   "settings.rigControl.serialHandshake.rtsKeys": "此端口上的 RTS 会键控你的发射，因此串口握手不能设为“硬件” — 请设为“自动”或“无”。",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus 未打开串口：无法确认此 Hamlib 会将 RTS 和 DTR 线保持为低电平；未经确认就打开端口，可能使接在其中任一条线上的发射机进入发射。请重试；如果仍然出现，请更新 Hamlib，或使用 Nexus 自带的 Hamlib。",
   "settings.rigControl.pttLineState.label": "启动时的键控线状态",

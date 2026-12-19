@@ -72021,7 +72021,8 @@ mod tests {
         // (bird, FM class, downlink, uplink — `None` where there is no uplink leg, tone)
         let want: [(&str, bool, &str, Option<&str>, f32); 8] = [
             ("SO-50", true, "FM", Some("FM"), 67.0),
-            ("AO-91", true, "FM", Some("FM"), 67.0),
+            // No CTCSS any longer, as its own record says.
+            ("AO-91", true, "FM", Some("FM"), 0.0),
             ("ISS", true, "FM", Some("FM"), 67.0),
             // ONE channel both ways: no split, so no transmit-VFO mode to command.
             ("ISS", true, "FM", None, 0.0),
