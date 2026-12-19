@@ -381,6 +381,10 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
   useEffect(() => () => esmRef.current?.report(null), [])
 
   const startRec = (slot: number) => {
+    // The slot keys go off for the recording. A browser may keep the focus on one that does, and it would have it again
+    // once the take is saved, where an Enter still held down would play the take on the air: it lets go first.
+    const at = document.activeElement
+    if (at instanceof HTMLElement && at.matches('.vk-play')) at.blur()
     setRecording(slot)
     // The toast carries the reason, as a play's does: a computer driving a station is refused
     // Record while its PTT is held, and says so.
@@ -402,18 +406,6 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
       setMsgs(list)
       pushToast(t('phone.keyer.saved', { slot, label }), 'success')
     }
-  }
-
-  // A press on a slot's key: it plays a filled slot, records into an empty one, and on the slot that is recording it stops
-  // and saves, as ■ Stop & save does (starting again would empty the recorder). A double-click that starts or stops a
-  // recording is one press: its second click (`detail` 2) would end the take at once, or put the one just saved on the air.
-  const recPressRef = useRef<number | null>(null)
-  const pressSlot = (slot: number, hasFile: boolean, detail: number) => {
-    if (detail > 1 && recPressRef.current === slot) return
-    recPressRef.current = recording === slot || !hasFile ? slot : null
-    if (recording === slot) void stopRec(slot)
-    else if (hasFile) play(slot)
-    else startRec(slot)
   }
 
   const onImport = async (slot: number, file: File) => {
@@ -610,14 +602,14 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
               <button
                 type="button"
                 className={`vk-play${esm?.lit.includes(`F${m.slot}`) ? ' esm-lit' : ''}`}
-                onClick={(e) => pressSlot(m.slot, hasFile, e.detail)}
-                disabled={recording !== null && !isRec}
+                onClick={() => (hasFile ? play(m.slot) : startRec(m.slot))}
+                // Every slot's, the recording one's too: ■ Stop & save alone saves. A press here would empty the
+                // recorder; saving on it would put the take on the air at the next press, or at a held Enter's repeat.
+                disabled={recording !== null}
                 title={
-                  isRec
-                    ? t('phone.keyer.slot.stopSave.title', { slot: m.slot })
-                    : hasFile
-                      ? t('phone.keyer.slot.play.title', { slot: m.slot, label: m.label })
-                      : t('phone.keyer.slot.record.title', { slot: m.slot })
+                  hasFile
+                    ? t('phone.keyer.slot.play.title', { slot: m.slot, label: m.label })
+                    : t('phone.keyer.slot.record.title', { slot: m.slot })
                 }
               >
                 <span className="vk-fkey">F{m.slot}</span>

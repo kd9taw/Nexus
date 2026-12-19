@@ -9069,7 +9069,6 @@ export const DE: PartialCatalog = {
   "phone.keyer.slot.record.title": "F{{slot}} aufnehmen. Nimmt von Ihrem EINGABEGERÄT auf — oft das RX-Audio des Funkgeräts, nicht ein Mikrofon. Wenn das so ist, die Ansage anderswo aufnehmen und Import (⤓) nutzen.",
   "phone.keyer.slot.unnamed": "Slot {{slot}}",
   "phone.keyer.slot.state.record": "aufnehmen",
-  "phone.keyer.slot.stopSave.title": "Aufnahme von F{{slot}} beenden und speichern",
   "phone.keyer.import.title": "Eine .wav-Datei importieren",
   "phone.keyer.slot.tools.title": "Aufnehmen, importieren oder löschen: F{{slot}}",
   "phone.keyer.clear.title": "Diese Aufnahme löschen",

@@ -15327,8 +15327,6 @@ export const EN = {
     "Record F{{slot}}. Records from your INPUT DEVICE — often the rig's RX audio, not a mic. If it is, record the message elsewhere and use Import (⤓).",
   'phone.keyer.slot.unnamed': 'Slot {{slot}}',
   'phone.keyer.slot.state.record': 'record',
-  // The slot's own key while it records: pressing it does what the button beside it says.
-  'phone.keyer.slot.stopSave.title': 'Stop recording F{{slot}} and save it',
   'phone.keyer.import.title': 'Import a .wav file',
   // The ⋯ handle that opens a slot's own tools in the Phone dock (record, import, clear).
   'phone.keyer.slot.tools.title': 'Record, import or clear F{{slot}}',

@@ -6000,7 +6000,6 @@ export const FR: PartialCatalog = {
   "phone.keyer.slot.play.title": "Jouer F{{slot}} ({{label}})",
   "phone.keyer.slot.record.title": "Enregistrer F{{slot}}. L'enregistrement se fait depuis votre PÉRIPHÉRIQUE D'ENTRÉE — souvent l'audio RX de la radio, pas un micro. Si c'est le cas, enregistrez le message ailleurs et utilisez Importer (⤓).",
   "phone.keyer.slot.state.record": "enregistrement",
-  "phone.keyer.slot.stopSave.title": "Arrêter l'enregistrement de F{{slot}} et le garder",
   "phone.keyer.slot.unnamed": "Mémoire {{slot}}",
   "phone.keyer.txOff": "Le TX est coupé — cliquez une fois sur PTT pour le réactiver, puis jouez le message",
   "phone.mic.aria": "Gain micro",

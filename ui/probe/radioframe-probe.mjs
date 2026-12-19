@@ -127,9 +127,10 @@
 //       light, and at the floor at Text size Larger, with F1 filled, the rest empty and F3 set recording by a real click, the three differ from each other in
 //       SHAPE and not only in colour (the edge drawn round the slot, and the mark shown in it), every slot of one state
 //       is drawn alike, the mark stands whole inside its Play and over no word of it, and the edge has 3:1 contrast with
-//       the dock. PTT, Lock, Stop TX, Tune and the dock measure the same before, during and after the recording, and a
-//       second real click on the slot that records ends it and starts no other. The row had dropped the slot's border
-//       and its state word, so a filled slot and an empty one were drawn alike.
+//       the dock; the recording slot's words are not dimmed, though its key is off. PTT, Lock, Stop TX, Tune and the dock
+//       measure the same before, during and after the recording. Real clicks and a held Enter on the slot that records
+//       neither end it nor start another; ■ Stop & save ends it, and the Enter still held then works no slot's key. The
+//       row had dropped the slot's border and its state word, so a filled slot and an empty one were drawn alike.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
@@ -940,9 +941,11 @@ try {
         out: !!m && (m.l < P.left - 0.5 || m.r > P.right + 0.5 || m.t < P.top - 0.5 || m.b > P.bottom + 0.5 || st.scrollWidth > st.clientWidth + 1),
         over: ['.vk-fkey', '.vk-label', '.vk-tools-handle'].filter((q) => meet(m, ink(s.querySelector(q)))),
         contrast: edges.length ? Math.min(...edges.map((c) => { const l = lum(c.borderTopColor); return (Math.max(l, back) + 0.05) / (Math.min(l, back) + 0.05) })) : 0,
+        dim: (() => { let o = 1; for (let e = st; e && e !== k; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o })(),
         at: [P.left + P.width / 3, P.top + P.height / 2] }
     })
-    return { slots, recorded: (globalThis.__recorded ?? []).length, still: { PTT: box(fr.querySelector('.ph-ptt')), Lock: box(fr.querySelector('.ph-lock')),
+    return { slots, recorded: (globalThis.__recorded ?? []).length,
+      save: (() => { const r = k.querySelector('.vk-tool.stop')?.getBoundingClientRect(); return r && r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null })(), still: { PTT: box(fr.querySelector('.ph-ptt')), Lock: box(fr.querySelector('.ph-lock')),
       'Stop TX': box(fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')), Tune: box([...fr.querySelectorAll(':scope > .cockpit-txstrip button')].find((b) => b.textContent.trim() === 'Tune')),
       'the dock': box(fr.querySelector(':scope > .cockpit-txdock')), 'the keyer': box(k) } }
   })()`
@@ -963,6 +966,7 @@ try {
     const before = await p.evaluate(SLOT_LOOKS)
     if (before?.slots.length !== DEFAULT_MESSAGES.length) { reds.push(`${at}: the dock's row shows ${before?.slots.length ?? 'no'} slots: check (p) proves nothing here`); await p.close(); continue }
     const f3 = before.slots.find((s) => s.f === 'F3').at
+    const holdEnter = async () => { for (let i = 0; i < 10; i++) { await p.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', autoRepeat: i > 0 }); await sleep(30) } }
     await press(f3)
     const during = await p.evaluate(SLOT_LOOKS)
     if (process.env.RADIOFRAME_SHOTS && !css) {
@@ -981,11 +985,19 @@ try {
     for (const s of during.slots) {
       if (s.out) local.push(`${at}: ${s.f}'s mark "${s.mark}" is not whole in its Play`)
       if (s.over.length) local.push(`${at}: ${s.f}'s mark "${s.mark}" stands over its ${s.over.join(' and ')}`)
+      if (s.state === 'recording' && s.dim < 1) local.push(`${at}: ${s.f} records and its words are dimmed (${s.dim})`)
       if (s.contrast < 3) local.push(`${at}: ${s.f}'s edge (${s.state}) has ${s.contrast.toFixed(2)}:1 contrast with the dock, not 3:1`)
     }
     await press(f3)
+    await press(f3)
+    await holdEnter()
+    const again = await p.evaluate(SLOT_LOOKS)
+    if (again.slots.filter((s) => s.state === 'recording').map((s) => s.f).join() !== 'F3' || again.recorded !== during.recorded) local.push(`${at}: presses on the recording F3 ended it or started it over (${again.recorded - during.recorded} more started)`)
+    if (again.save) await press(again.save)
+    await holdEnter()
+    await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
     const after = await p.evaluate(SLOT_LOOKS)
-    if (after.slots.some((s) => s.state === 'recording') || after.recorded !== during.recorded) local.push(`${at}: a second click on the recording F3 did not end it (${after.recorded - during.recorded} more started)`)
+    if (after.slots.some((s) => s.state === 'recording') || after.recorded !== during.recorded) local.push(`${at}: ■ Stop & save did not end the recording, or an Enter held after it worked the key (${after.recorded - during.recorded} more started)`)
     for (const name of Object.keys(before.still)) {
       if (!before.still[name]) local.push(`${at}: ${name} not found: check (p) cannot say it stood still`)
       else for (const [when, q] of [['during', during], ['after', after]]) if (!same(before.still[name], q.still[name])) local.push(`${at}: ${name} moved ${when} a recording (${JSON.stringify(before.still[name])} → ${JSON.stringify(q.still[name])})`)

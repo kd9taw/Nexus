@@ -6000,7 +6000,6 @@ export const ES: PartialCatalog = {
   "phone.keyer.slot.play.title": "Reproducir F{{slot}} ({{label}})",
   "phone.keyer.slot.record.title": "Grabar F{{slot}}. Graba desde tu DISPOSITIVO DE ENTRADA — que suele ser el audio de RX del equipo, no un micro. Si es así, graba el mensaje en otro sitio y usa Importar (⤓).",
   "phone.keyer.slot.state.record": "grabar",
-  "phone.keyer.slot.stopSave.title": "Detener la grabación de F{{slot}} y guardarla",
   "phone.keyer.slot.unnamed": "Slot {{slot}}",
   "phone.keyer.txOff": "El TX está apagado — pulsa PTT una vez para volver a activarlo y luego reproduce el mensaje",
   "phone.mic.aria": "Ganancia de micro",
