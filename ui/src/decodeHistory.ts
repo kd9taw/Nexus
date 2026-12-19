@@ -32,6 +32,9 @@ export interface DecodeEntry extends DecodeRow {
    *  history ({@link DecodeHistory.applyRefill}). History, drawn as such: it never reached the
    *  snapshot's live feed late, so nothing that reacts to a new decode ever sees it. */
   refilled?: true
+  /** The T/R period (ms) the pane knew when the row arrived. `slot` counts periods of this length: once the
+   *  operator saves another period, the live one no longer says when the row was heard. */
+  periodMs?: number
 }
 
 /** What a row heard before a band or mode change was received on. The dial is known for the period
@@ -63,6 +66,13 @@ export function eraseDecodesAfterBandChange(): boolean {
  *  a row the pane kept and the same line in the period the change caught decoding are ONE row. */
 function heardId(periodStart: number, d: DecodeRow): string {
   return `late|${periodStart}|${d.message}|${Math.round(d.freqHz / 5)}`
+}
+
+/** What an erase remembers a received row by once the station can offer it as the period a change caught
+ *  decoding: the period it was heard in and its text, NOT its pitch. That period is decoded afresh, and a full
+ *  pass can put a line a few Hz from where its early pass did. The engine counts a message once a period too. */
+function erasedKey(periodStart: number, d: DecodeRow): string {
+  return `${periodStart}|${d.message}`
 }
 
 /** A run of periods (ingest slots, inclusive) this pane missed that the station no longer held,
@@ -324,14 +334,19 @@ export class DecodeHistory {
    * offered after the Erase (a later decoding pass of the same period, the next period) shows. By id,
    * not by slot, for exactly that later pass. Kept until the station can no longer offer it: dropped
    * once the pane has ingested past its slot and no refill still owed or in flight reaches back to it
-   * (see {@link ingest}); moved to `erasedLate` by a band or mode change that keeps the rows
-   * ({@link keepAcrossChange}); dropped by one that wipes them, or a reset.
+   * (see {@link ingest}), by a band or mode change, or a reset.
    */
   private erasedRows = new Map<string, DecodeEntry>()
   /**
-   * The same for rows heard before a band or mode change (keyed by {@link heardId}): the period a
-   * change caught decoding ({@link ingestLate}) re-offers them. Kept until a wipe or a reset; it only
-   * ever holds rows the operator erased, each under the period it was heard in.
+   * The same rows as the period a change caught decoding re-offers them ({@link ingestLate}), by
+   * {@link erasedKey}.
+   *
+   * ⚠️ FILED BY THE ERASE ITSELF, NEVER BY THE PANE'S OWN BAND OR MODE CHANGE. The engine starts its
+   * decoding afresh, and sends the caught period, on changes this pane cannot see: another radio on the
+   * same band and mode, a saved T/R period or submode, a hop between FM and SSB, another decode source.
+   * Filed only when the pane's scope changed, an erased row came back on each of those.
+   *
+   * Kept until a wipe or a reset, the newest {@link MAX_HISTORY}.
    */
   private erasedLate = new Set<string>()
   /** The last NAMED band this pane was bound to — what an off-band dial keeps pointing at. */
@@ -431,15 +446,9 @@ export class DecodeHistory {
    *  {@link setScope}). A received row is re-keyed by its period ({@link heardId}); an own over
    *  keeps its key, so the engine's ring re-sending it finds it and leaves it marked.
    *
-   *  ⚠️ AN ERASED ROW IS RE-KEYED THE SAME WAY (#689 with #684). After the change the station
-   *  offers a line from before it only as the period the change caught decoding
-   *  ({@link ingestLate}), under its {@link heardId}; held back under its slot key, an erased
-   *  row of that period came straight back. So it moves to `erasedLate` under the key a kept row
-   *  of it would have had. */
+   *  Erased rows need only their slot keys dropped (a slot number means nothing on the new band or
+   *  mode): the period caught decoding is held back by `erasedLate`, where the erase filed them. */
   private keepAcrossChange(band: string, tier: Tier): void {
-    const periodSecs = this.periodMs != null ? this.periodMs / 1000 : undefined
-    for (const d of this.erasedRows.values())
-      this.erasedLate.add(heardId(periodStartMs(d.slot - 1, tier, periodSecs), d))
     this.erasedRows.clear()
     const kept = new Map<string, DecodeEntry>()
     for (const d of this.map.values()) {
@@ -447,11 +456,17 @@ export class DecodeHistory {
         kept.set(d.id, d)
         continue
       }
-      const periodStart = d.mine ? d.at : periodStartMs(d.slot - 1, tier, periodSecs)
+      const periodStart = d.mine ? d.at : this.heardFrom(d, tier)
       const id = d.mine ? d.id : heardId(periodStart, d)
       kept.set(id, { ...d, id, heard: { band, tier, periodStartMs: periodStart } })
     }
     this.map = kept
+  }
+
+  /** The start (UTC ms) of the period a live received row was heard in, by the T/R period it arrived under. */
+  private heardFrom(d: DecodeEntry, tier: Tier): number {
+    const periodMs = d.periodMs ?? this.periodMs
+    return periodStartMs(d.slot - 1, tier, periodMs != null ? periodMs / 1000 : undefined)
   }
 
   /** A new transport observation session cannot inherit rows or an erase watermark. */
@@ -514,10 +529,11 @@ export class DecodeHistory {
             ? ownTxSlot(d.txAt, clock)
             : slot - Math.max(0, Math.round((now - d.txAt * 1000) / SLOT_MS))
           : slot)
+      const periodMs = prev ? prev.periodMs : (this.periodMs ?? undefined)
       // An own over the pane kept across a band or mode change stays marked, in its run.
       const next: DecodeEntry = prev?.heard
-        ? { ...d, slot: slotFor, at, id, era: prev.era, heard: prev.heard }
-        : { ...d, slot: slotFor, at, id, era: prev?.era ?? this.era }
+        ? { ...d, slot: slotFor, at, id, era: prev.era, periodMs, heard: prev.heard }
+        : { ...d, slot: slotFor, at, id, era: prev?.era ?? this.era, periodMs }
       if (prev && sameEntry(prev, next)) continue
       m.set(id, next)
       changed = true
@@ -567,7 +583,7 @@ export class DecodeHistory {
       if (row.mine || slot < ask.from || slot > ask.to) continue
       const id = receivedId(slot, row)
       if (this.map.has(id) || this.erasedRows.has(id)) continue
-      this.map.set(id, { ...row, slot, at: atOf(slot), id, era: this.era, refilled: true })
+      this.map.set(id, { ...row, slot, at: atOf(slot), id, era: this.era, periodMs: this.periodMs ?? undefined, refilled: true })
       changed = true
     }
     this.cap()
@@ -616,8 +632,8 @@ export class DecodeHistory {
     const heard = { band: late.band, dialMhz: late.dialMhz, tier: late.tier, periodStartMs: late.periodStartMs }
     let changed = false
     for (const d of late.rows) {
+      if (this.erasedLate.has(erasedKey(late.periodStartMs, d))) continue
       const id = heardId(late.periodStartMs, d)
-      if (this.erasedLate.has(id)) continue
       const prev = this.map.get(id)
       // A kept row of this period moves into the run the late period belongs to: after the change.
       const next: DecodeEntry = { ...d, slot: late.slot, at: prev?.at ?? now, id, era: this.era, heard }
@@ -647,12 +663,18 @@ export class DecodeHistory {
    *
    * `nowSec` is the moment being erased THROUGH (epoch seconds, default now): every own-TX
    * row the engine ring re-serves at or before it stays gone. See `erasedThroughSec`. Every
-   * received row on show stays gone too, and a row first offered after it shows: see `erasedRows`.
+   * received row on show stays gone too, and a row first offered after it shows: see `erasedRows`
+   * and `erasedLate`.
    */
   erase(nowSec: number = Math.floor(Date.now() / 1000)): void {
     for (const e of this.map.values()) {
-      if (e.heard) this.erasedLate.add(e.id)
-      else if (!e.mine) this.erasedRows.set(e.id, e)
+      if (e.mine) continue
+      this.erasedLate.add(erasedKey(e.heard?.periodStartMs ?? this.heardFrom(e, this.tier ?? 'FT8'), e))
+      if (!e.heard) this.erasedRows.set(e.id, e)
+    }
+    for (const k of this.erasedLate) {
+      if (this.erasedLate.size <= MAX_HISTORY) break
+      this.erasedLate.delete(k)
     }
     this.map.clear()
     this.forgetSlots()

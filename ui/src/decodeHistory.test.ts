@@ -758,6 +758,82 @@ describe('an erase sticks for received decodes', () => {
       expect(msgs(h)).toEqual([])
     })
   })
+
+  // The station starts its decoding afresh on more than a band or mode change: another radio on the same band
+  // and mode, a saved T/R period or submode, a hop between FM and SSB on one band, another decode source. The
+  // pane's band and mode never move then, and the period caught decoding is re-offered all the same.
+  describe('when the station starts its decoding afresh on the same band and mode', () => {
+    const late = (rows: DecodeRow[], tier: LateDecodes['tier'] = 'FT8'): LateDecodes => ({
+      band: '20m',
+      dialMhz: 14.074,
+      tier,
+      periodStartMs: 8 * 15_000,
+      slot: 9,
+      rows,
+    })
+    const clock = (periodMs: number) => ({ periodMs, offsetMs: 0 })
+
+    it('a row erased stays gone when the caught period delivers it again, however often', () => {
+      const h = new DecodeHistory()
+      h.setScope('20m', 'FT8')
+      h.ingest([cq], 9)
+      h.erase()
+      for (let poll = 0; poll < 3; poll++) {
+        h.ingestLate(late([cq]))
+        h.ingest([], 9)
+      }
+      expect(msgs(h)).toEqual([])
+    })
+
+    it('a row of that period first heard after the erase shows, and so does the next period', () => {
+      const h = new DecodeHistory()
+      h.setScope('20m', 'FT8')
+      h.ingest([cq], 9)
+      h.erase()
+      h.ingestLate(late([cq, call]))
+      expect(msgs(h)).toEqual([call.message])
+      h.ingest([cq], 10)
+      expect(msgs(h)).toEqual([call.message, cq.message])
+    })
+
+    it('it stays gone once the pane has moved on to later periods', () => {
+      const h = new DecodeHistory()
+      h.setScope('20m', 'FT8')
+      h.ingest([cq], 9)
+      h.erase()
+      for (const slot of [10, 11, 12]) h.ingest([], slot)
+      h.ingestLate(late([cq]))
+      expect(msgs(h)).toEqual([])
+    })
+
+    it('a row erased after a new T/R period was saved stays gone: it was heard under the old one', () => {
+      for (const change of [false, true]) {
+        const h = new DecodeHistory()
+        h.setScope('20m', 'MSK144')
+        h.ingest([cq], 9, 1_000, clock(15_000))
+        h.ingest([], 9, 1_250, clock(30_000)) // the poll after the save: the slot has not moved yet
+        if (change) h.setScope('40m', 'MSK144')
+        h.erase()
+        h.ingestLate(late([cq], 'MSK144'))
+        expect(msgs(h), change ? 'and a band change' : 'same band').toEqual([])
+      }
+    })
+  })
+
+  // The caught period is decoded afresh, whole, and a full pass can put a line a few Hz from where its early
+  // pass did. The station counts a message once a period, whatever its pitch; so does an erase.
+  it('an erased row stays gone when the caught period puts it at a slightly different pitch', () => {
+    const late: LateDecodes = { band: '20m', dialMhz: 14.074, tier: 'FT8', periodStartMs: 8 * 15_000, slot: 9, rows: [{ ...cq, freqHz: 1203 }] }
+    for (const band of ['20m', '40m']) {
+      const h = new DecodeHistory()
+      h.setScope('20m', 'FT8')
+      h.ingest([{ ...cq, freqHz: 1202 }], 9)
+      h.erase()
+      h.setScope(band, 'FT8')
+      h.ingestLate(late)
+      expect(msgs(h), band).toEqual([])
+    }
+  })
 })
 
 // The snapshot re-offers the same decode list at 4 Hz for a whole period. A poll that changes
