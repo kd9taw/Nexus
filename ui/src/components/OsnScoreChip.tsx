@@ -12,8 +12,8 @@
 //     the roster draws it, or Band Activity with no roster on the screen, or Rx Frequency with neither;
 //     a Spots board gives its copy way to any of those or a Needed board or section on its screen. A
 //     pane counts while it is drawn at all: one that is closed, or on a tab not shown, draws nothing and
-//     gives nothing way. Each credit watches its own pane's box, so the answer changes when a pane
-//     comes or goes, and at no other time.
+//     gives nothing way. Each credit watches its own pane's box, so the answer is worked out again when
+//     a credit or its pane comes or goes or the pane changes size, and at no other time.
 import { useLayoutEffect, useRef } from 'react'
 import { t } from '../i18n'
 import { creditOf, type OsnBook } from '../features/osnScores'

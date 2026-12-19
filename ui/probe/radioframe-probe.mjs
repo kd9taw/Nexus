@@ -123,6 +123,15 @@
 //       the note in its tag row and the reason it has no frequency stand whole in their rows and the panel, in every
 //       state it has, and the panel keeps one height. The note's end is "VFO A", and five languages lost it.
 //
+//   (p) THE KEYER'S SLOTS SHOW THEIR STATE IN THE DOCK'S ROW (part `matrix`): at the floor screen and Full HD, dark and
+//       light, and at the floor at Text size Larger, with F1 filled, the rest empty and F3 set recording by a real click, the three differ from each other in
+//       SHAPE and not only in colour (the edge drawn round the slot, and the mark shown in it), every slot of one state
+//       is drawn alike, the mark stands whole inside its Play and over no word of it, and the edge has 3:1 contrast with
+//       the dock; the recording slot's words are not dimmed, though its key is off. PTT, Lock, Stop TX, Tune and the dock
+//       measure the same before, during and after the recording. Real clicks and a held Enter on the slot that records
+//       neither end it nor start another; ■ Stop & save ends it, and the Enter still held then works no slot's key. The
+//       row had dropped the slot's border and its state word, so a filled slot and an empty one were drawn alike.
+//
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
 //   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
@@ -152,6 +161,7 @@
 //     (m); and at 1600×900 the TX-state caption at its words' own widths must move the meters cell through an over (m);
 //   · Phone at 514×342 with the frame's re-centre after a head control's focus switched off must leave head controls
 //     under the strip (l); and at 400×457 with that and the frame's foot padding not counting the strip, too (l).
+//   · Phone at the floor screen with the slots' edge and mark taken away again must draw the states alike (p);
 //   · Phone at Full HD with its head's fill row at the shared 19.2em again must scroll the frame and put the dock over
 //     the foot of the bottom row (n).
 //
@@ -903,6 +913,102 @@ try {
   }
   if (runs('scroll')) console.log(`radioframe: CONTROL — Phone at ${FLOOR.name} with the slots squeezed: ${labelControl ? 'CQ or 73 cut and Play narrowed (caught)' : 'NOT caught'}`)
   if (!labelControl) reds.push('the keyer slots squeezed cut neither CQ nor 73, or narrowed no Play: check (f) cannot fail')
+  // (p) THE KEYER'S SLOTS SHOW THEIR STATE IN THE DOCK'S ROW: filled, empty and recording drawn unlike each other in shape,
+  // and nothing in the dock or the strip moved by a recording. The control: the edge and the mark taken away.
+  const SLOT_LOOKS = `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+    const k = fr?.querySelector(':scope > .cockpit-txdock:not([data-fold="on"]) .ph-keyer-dock')
+    if (!k) return null
+    const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+    const rgb = (c) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data] }
+    const lum = (c) => { const [r, g, b] = rgb(c).map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    let bg = k
+    while (bg.parentElement && rgb(getComputedStyle(bg).backgroundColor)[3] < 255) bg = bg.parentElement
+    const back = lum(getComputedStyle(bg).backgroundColor)
+    const box = (el) => { const r = el?.getBoundingClientRect(); return r && r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : null }
+    // The words of an element as drawn: its line box is taller than its letters, which are taken as 0.8 of the font size
+    // about the line's middle (the line box reaches past a tight Play where no letter does).
+    const ink = (el) => { if (!el || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') return null; const g = document.createRange(); g.selectNodeContents(el)
+      const r = g.getBoundingClientRect(), b = el.getBoundingClientRect(), h = parseFloat(getComputedStyle(el).fontSize) * 0.8, m = (r.top + r.bottom) / 2
+      return { l: r.left, t: m - h / 2, r: Math.min(r.right, b.right), b: m + h / 2 } }
+    const meet = (a, b) => a && b && Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5
+    const slots = [...k.querySelectorAll('.vk-slot')].map((s) => {
+      const play = s.querySelector('.vk-play'), st = s.querySelector('.vk-state'), m = ink(st), P = play.getBoundingClientRect()
+      const edges = [[s, null], [s, '::after'], [play, null]].map(([e, q]) => [getComputedStyle(e, q), q])
+        .filter(([c, q]) => !(q && c.content === 'none') && c.display !== 'none' && c.borderTopStyle !== 'none' && parseFloat(c.borderTopWidth) > 0).map(([c]) => c)
+      return { f: s.querySelector('.vk-fkey').textContent, state: s.classList.contains('rec') ? 'recording' : s.classList.contains('has') ? 'filled' : 'empty',
+        edge: edges.map((c) => c.borderTopStyle + ' ' + c.borderTopWidth).join('+') || 'none', mark: m ? st.textContent.trim() : 'none',
+        out: !!m && (m.l < P.left - 0.5 || m.r > P.right + 0.5 || m.t < P.top - 0.5 || m.b > P.bottom + 0.5 || st.scrollWidth > st.clientWidth + 1),
+        over: ['.vk-fkey', '.vk-label', '.vk-tools-handle'].filter((q) => meet(m, ink(s.querySelector(q)))),
+        contrast: edges.length ? Math.min(...edges.map((c) => { const l = lum(c.borderTopColor); return (Math.max(l, back) + 0.05) / (Math.min(l, back) + 0.05) })) : 0,
+        dim: (() => { let o = 1; for (let e = st; e && e !== k; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o })(),
+        at: [P.left + P.width / 3, P.top + P.height / 2] }
+    })
+    return { slots, recorded: (globalThis.__recorded ?? []).length,
+      save: (() => { const r = k.querySelector('.vk-tool.stop')?.getBoundingClientRect(); return r && r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null })(), still: { PTT: box(fr.querySelector('.ph-ptt')), Lock: box(fr.querySelector('.ph-lock')),
+      'Stop TX': box(fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')), Tune: box([...fr.querySelectorAll(':scope > .cockpit-txstrip button')].find((b) => b.textContent.trim() === 'Tune')),
+      'the dock': box(fr.querySelector(':scope > .cockpit-txdock')), 'the keyer': box(k) } }
+  })()`
+  const PLAIN_SLOTS_CSS = '.ph-keyer-dock .vk-slot::after, .ph-keyer-dock .vk-state { display: none !important }'
+  const looksRuns = runs('matrix') && !process.env.RADIOFRAME_SIZES
+  let looksControl = !looksRuns
+  for (const [sz, theme, css, text] of !looksRuns ? [] : [[FLOOR, 'dark', null], [FLOOR, 'light', null], [FHD, 'dark', null], [FHD, 'light', null], [FLOOR, 'dark', null, 'larger'], [FLOOR, 'dark', PLAIN_SLOTS_CSS]]) {
+    const at = `Phone ${sz.name} 100 ${theme}${text ? ', Text size Larger' : ''}, the keyer's slots${css ? ' (CONTROL: no edge and no mark)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, DEFAULT_MESSAGES.map((m) => (m.slot === 1 ? { ...m, file: '/tmp/probe-f1.wav' } : m)), { 'tempo-theme': theme, ...(text ? { 'nexus-text-size': text } : {}) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    const press = async ([x, y]) => {
+      await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+      for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+      await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 })
+      await sleep(700)
+    }
+    const before = await p.evaluate(SLOT_LOOKS)
+    if (before?.slots.length !== DEFAULT_MESSAGES.length) { reds.push(`${at}: the dock's row shows ${before?.slots.length ?? 'no'} slots: check (p) proves nothing here`); await p.close(); continue }
+    const f3 = before.slots.find((s) => s.f === 'F3').at
+    const holdEnter = async () => { for (let i = 0; i < 10; i++) { await p.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', autoRepeat: i > 0 }); await sleep(30) } }
+    await press(f3)
+    const during = await p.evaluate(SLOT_LOOKS)
+    if (process.env.RADIOFRAME_SHOTS && !css) {
+      const k = during.still['the keyer']
+      const { data } = await p.call('Page.captureScreenshot', { format: 'png', clip: { x: Math.max(0, k.x - 8), y: k.y - 50, width: k.w + 16, height: k.h + 58, scale: 2 } })
+      await writeFile(join(process.env.RADIOFRAME_SHOTS, `slots-${sz.name}-${theme}${text ? '-larger' : ''}.png`), Buffer.from(data, 'base64'))
+    }
+    const rec = during.slots.filter((s) => s.state === 'recording').map((s) => s.f).join()
+    if (rec !== 'F3') local.push(`${at}: a click on F3 set [${rec}] recording, not F3: check (p) proves nothing here`)
+    const shape = (s) => `edge ${s.edge}, mark ${s.mark}`
+    const drawn = (state) => [...new Set(during.slots.filter((s) => s.state === state).map(shape))]
+    for (const state of ['filled', 'empty', 'recording']) if (drawn(state).length > 1) local.push(`${at}: the ${state} slots are not drawn alike (${drawn(state).join(' | ')})`)
+    for (const [m, n] of [['filled', 'empty'], ['filled', 'recording'], ['empty', 'recording']]) {
+      if (drawn(m)[0] === drawn(n)[0]) local.push(`${at}: ${m} and ${n} slots have one shape (${drawn(m)[0]})`)
+    }
+    for (const s of during.slots) {
+      if (s.out) local.push(`${at}: ${s.f}'s mark "${s.mark}" is not whole in its Play`)
+      if (s.over.length) local.push(`${at}: ${s.f}'s mark "${s.mark}" stands over its ${s.over.join(' and ')}`)
+      if (s.state === 'recording' && s.dim < 1) local.push(`${at}: ${s.f} records and its words are dimmed (${s.dim})`)
+      if (s.contrast < 3) local.push(`${at}: ${s.f}'s edge (${s.state}) has ${s.contrast.toFixed(2)}:1 contrast with the dock, not 3:1`)
+    }
+    await press(f3)
+    await press(f3)
+    await holdEnter()
+    const again = await p.evaluate(SLOT_LOOKS)
+    if (again.slots.filter((s) => s.state === 'recording').map((s) => s.f).join() !== 'F3' || again.recorded !== during.recorded) local.push(`${at}: presses on the recording F3 ended it or started it over (${again.recorded - during.recorded} more started)`)
+    if (again.save) await press(again.save)
+    await holdEnter()
+    await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    const after = await p.evaluate(SLOT_LOOKS)
+    if (after.slots.some((s) => s.state === 'recording') || after.recorded !== during.recorded) local.push(`${at}: ■ Stop & save did not end the recording, or an Enter held after it worked the key (${after.recorded - during.recorded} more started)`)
+    for (const name of Object.keys(before.still)) {
+      if (!before.still[name]) local.push(`${at}: ${name} not found: check (p) cannot say it stood still`)
+      else for (const [when, q] of [['during', during], ['after', after]]) if (!same(before.still[name], q.still[name])) local.push(`${at}: ${name} moved ${when} a recording (${JSON.stringify(before.still[name])} → ${JSON.stringify(q.still[name])})`)
+    }
+    console.log(`radioframe: ${at}: ${['filled', 'empty', 'recording'].map((st) => `${st}: ${drawn(st).join(' | ')} (${during.slots.find((s) => s.state === st)?.contrast.toFixed(1)}:1)`).join(' · ')}; ${Object.entries(before.still).map(([n, r]) => `${n} ${r ? `${r.x.toFixed(1)},${r.y.toFixed(1)} ${r.w.toFixed(1)}×${r.h.toFixed(1)}` : 'MISSING'}`).join(', ')}`)
+    if (css) looksControl = local.some((r) => /have one shape/.test(r))
+    else reds.push(...local)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the slots' edge and mark taken away: ${!looksRuns ? 'skipped in this part' : looksControl ? 'the states drawn alike (caught)' : 'NOT caught'}`)
+  if (!looksControl) reds.push('the slots with no edge and no mark were found unlike: check (p) cannot fail')
   // (g) THE KEYER'S NOTES LEAVE EVERY SLOT IN REACH: with the contest exchange hint and the Flex DAX note both showing, at
   // the floor screen and Full HD, every slot's Play is whole inside the keyer's cell and the window, the topmost thing at
   // its centre, and a real click on it sends that slot; ■ Stop stays the transmit-control floor tall, whole and topmost;

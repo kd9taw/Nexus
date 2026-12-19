@@ -7,8 +7,9 @@
 // the observer is told when that changes, as a browser's is. The real screen is held to the same rule in a real
 // browser by the roster probe (`scripts/browser-probe --desktop rosterdbl`, its credit checks).
 //
-// It used to be a `main:has(… :not([hidden] *))` rule in styles.css, which WebKit checked again whenever any
-// element in the window was hidden or shown (#670); the rule is gone, and these are the cases it answered.
+// It used to be a `main:has(… :not([hidden] *))` rule in styles.css, for which WebKit checked the whole document
+// again whenever any element in the window was added, moved, removed, hidden or shown (#670); the rule is gone
+// (has-cost.css.test.ts refuses another), and these are the cases it answered.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { OsnCredit } from './OsnScoreChip'
@@ -106,17 +107,23 @@ describe("the credit's one copy", () => {
     expect(drawn(container)).toEqual(['roster'])
   })
 
-  it('a Spots board gives way to a Needed board on its screen, and keeps its copy alone', () => {
+  it.each([
+    ['a Needed board', 'np-board'],
+    ['a Needed section', 'needed-section'],
+    ['the roster', 'operate-roster'],
+    ['Band Activity', 'operate-decodes'],
+  ])('a Spots board gives way to %s on its screen, and keeps its copy alone', (_, cls) => {
+    // Keyed, so the Spots board that is left is the same one and has to take its copy back.
     const { container, rerender } = render(
       <main>
-        <Pane name="needed" cls="np-board" />
-        <Pane name="spots" cls="np-board sp-board" />
+        <Pane key="other" name="other" cls={cls} />
+        <Pane key="spots" name="spots" cls="np-board sp-board" />
       </main>,
     )
-    expect(drawn(container)).toEqual(['needed'])
+    expect(drawn(container)).toEqual(['other'])
     rerender(
       <main>
-        <Pane name="spots" cls="np-board sp-board" />
+        <Pane key="spots" name="spots" cls="np-board sp-board" />
       </main>,
     )
     expect(drawn(container)).toEqual(['spots'])
