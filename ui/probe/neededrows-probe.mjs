@@ -9,8 +9,9 @@
 //            they fill the view with no gap and no overlap, and each says its true place and the list's true length;
 //   SIZES    the same in the pop-out at its smallest and at 1366×768 at 175 %, and with the app's own scale pinned at 150 %;
 //   SCROLL   the wheel through the pop-out's list: in every frame the view is full of rows;
-//   HOLD     a refresh with the same list, with new stations above, and with every row re-ranked, read against where the
-//            list was scrolled; and a click on a heading;
+//   HOLD     a refresh with the same list, with new stations above, with one above and one near the top of the view, and
+//            with every row re-ranked, read against where the list was scrolled; a new station over a list scrolled by a
+//            few px, in the pop-out, the dashboard rail and Conditions; and a click on a heading;
 //   KEYS     End, Home and the arrows reach a row that was not drawn, in view with the keyboard on it; a row that held the
 //            keyboard keeps it when a refresh sends it thousands of places away, and Enter works that station;
 //   PRESS    a real press and release with a refresh between them works no station, and the two clicks of a double-click
@@ -38,14 +39,16 @@ const W = globalThis as any
 const call = (i: number) => 'K' + (i % 10) + String.fromCharCode(65 + (i % 26), 65 + (Math.floor(i / 26) % 26), 65 + (Math.floor(i / 676) % 26))
 const make = (i: number, priority: number, name = call(i)) => ({ call: name, entity: 'Entity ' + (i % 300), band: BANDS[i % 10], zone: 1 + (i % 40), tags: TAGS[i % 7 < 4 ? i % 7 : 0],
   priority, headline: 'New band', mode: MODES[i % 3], freqMhz: 14 + (i % 350) / 1000, admittedAt: null, evidence: i % 5 ? 'heard by K9LC' : null })
-W.__opts = { n: ${NEEDS}, rank: 0, fresh: 0 }
+W.__opts = { n: ${NEEDS}, rank: 0, fresh: 0, near: '' }
 W.__needTick = 0
 W.__worked = []
 export async function getNeedAlerts(): Promise<any> {
   W.__needTick++
-  const { n, rank, fresh } = W.__opts
+  const { n, rank, fresh, near } = W.__opts
   const old = Array.from({ length: n }, (_, i) => make(i, rank ? 1 + ((i * (7919 + 20 * rank)) % n) : n - i))
-  return [...Array.from({ length: fresh }, (_, i) => make(i, 1e6 - i, 'ZZ' + i + 'NEW')), ...old]
+  // 'near' names a station: a new one like it is listed just below it.
+  const at = Array.from({ length: n }, (_, i) => i).find((i) => call(i) === near)
+  return [...Array.from({ length: fresh }, (_, i) => make(i, 1e6 - i, 'ZZ' + i + 'NEW')), ...(at === undefined ? [] : [make(at, n - at - 0.5, 'ZZ9NEAR')]), ...old]
 }
 export async function workSpot(_m: string, _f: number, _b: string, c: string): Promise<any> { W.__worked.push(c); return snapshot }
 `
@@ -64,7 +67,7 @@ const LIB = `(() => {
     for (let e = g; e; e = e.parentElement) { const c = getComputedStyle(e); if (c.overflowY !== 'visible' && e !== document.documentElement && e !== document.body) { const q = e.getBoundingClientRect(); const z = q.height / (e.offsetHeight || 1); top = Math.max(top, q.top + e.clientTop * z); bottom = Math.min(bottom, q.top + (e.clientTop + e.clientHeight) * z) } }
     return { g, s, top, bottom, rows: [...g.querySelectorAll('.np-row:not(.np-header)')] }
   }
-  /** Where the board stands. 'gap' is the worst hole or overlap between neighbours in view, or at the edges of the view, px. */
+  /** Where the board stands. 'lastTop' is on the screen, for the headings move too in a list scrolled a little. 'gap' is the worst hole or overlap between neighbours in view, or at the edges of the view, px. */
   W.__look = () => {
     const b = W.__board(); if (!b) return null
     const boxes = b.rows.map((r) => ({ r, q: r.getBoundingClientRect() }))
@@ -76,7 +79,7 @@ const LIB = `(() => {
     if (end && at(end) !== count) gap = Math.max(gap, b.bottom - end.q.bottom)
     const callOf = (x) => x && x.r.querySelector('.qrz-link-call').textContent
     return { drawn: boxes.length, inView: seen.length, first: callOf(seen[0]), firstAt: seen[0] ? at(seen[0]) : null, firstTop: seen[0] ? Math.round((seen[0].q.top - b.top) * 10) / 10 : null,
-      last: callOf(end), lastAt: end ? at(end) : null, inOrder: seen.every((x, i) => i === 0 || at(x) === at(seen[i - 1]) + 1), gap: Math.round(gap * 10) / 10,
+      last: callOf(end), lastTop: end ? Math.round(end.q.top * 10) / 10 : null, lastAt: end ? at(end) : null, inOrder: seen.every((x, i) => i === 0 || at(x) === at(seen[i - 1]) + 1), gap: Math.round(gap * 10) / 10,
       count, scroll: b.s.scrollTop, height: Math.round(b.bottom - b.top), scroller: b.s.className || b.s.tagName, said: Number(b.g.parentElement.querySelector('.np-count').textContent) }
   }
   W.__frames = (n = 2) => new Promise((ok) => { const f = (k) => k ? requestAnimationFrame(() => f(k - 1)) : setTimeout(ok, 0); f(n) })
@@ -127,6 +130,17 @@ function judge(at, m, { end = false } = {}) {
   if (!m.inOrder || m.firstAt == null || Number.isNaN(m.firstAt)) red(`${at}: the rows in view do not say places that follow one another (${m.firstAt}…${m.lastAt})`)
   if (end && m.lastAt !== m.count) red(`${at}: the foot of the list shows row ${m.lastAt} of ${m.count}`)
 }
+/** Scrolled by a few px is not at the top: a new station moves no row in view. */
+async function nudged(at, p) {
+  const was = await p.scrollTo(10)
+  await p.refresh({ fresh: 1 })
+  const now = await p.look()
+  await p.refresh({ fresh: 0 })
+  await p.scrollTo(0)
+  say(`${at}: scrolled 10 px, a new station above: ${JSON.stringify([was.last, was.lastTop])} to ${JSON.stringify([now.last, now.lastTop])}`)
+  if (was.scroll < 5) red(`${at}: the list did not scroll: nothing was tried`)
+  if (now.last !== was.last || Math.abs(now.lastTop - was.lastTop) > 1.5) red(`${at}: scrolled 10 px, a new station above moved the rows in view`)
+}
 async function walk(at, p) {
   // In a stacked cockpit the board stands below the fold of the screen's own scroller.
   await p.evaluate(`(window.__board()?.g.scrollIntoView({ block: 'center' }), 1)`)
@@ -162,6 +176,7 @@ try {
     const p = await open(route, size, storage)
     if (process.env.NEEDEDROWS_SHOTS) { const { data } = await p.call('Page.captureScreenshot', {}); (await import('node:fs')).writeFileSync(`${process.env.NEEDEDROWS_SHOTS}/${name.replace(/\W+/g, '-')}.png`, Buffer.from(data, 'base64')) }
     await walk(name, p)
+    if (/rail|Conditions/.test(name)) await nudged(name, p)
     await p.close()
   }
   if (on('sizes')) for (const [size, storage] of [[{ w: 640, h: 420, scale: 1, name: 'a small window' }, {}], [BELOW_FLOOR, {}], [FLOOR, { 'nexus-ui-scale-mode': '150' }]]) {
@@ -198,6 +213,7 @@ try {
   }
   if (on('hold')) {
     await p.refresh({ rank: 0, fresh: 0 })
+    await nudged('pop-out', p)
     const still = await p.scrollTo(40000)
     await p.refresh()
     const same = await p.look()
@@ -207,6 +223,14 @@ try {
     const plus = await p.look()
     await p.refresh({ fresh: 0 })
     const minus = await p.look()
+    await p.refresh({ fresh: 1, near: minus.first })
+    const near = await p.look()
+    const added = await p.evaluate(`window.__board().rows.some((r) => r.querySelector('.qrz-link-call').textContent === 'ZZ9NEAR' && r.getBoundingClientRect().top > window.__board().top)`)
+    say(`HOLD: one new above and one near the top of the view: last row ${JSON.stringify([minus.last, minus.lastTop])} to ${JSON.stringify([near.last, near.lastTop])}`)
+    if (!added) red('the station near the top of the view is not in view: nothing was tried')
+    if (near.last !== minus.last || Math.abs(near.lastTop - minus.lastTop) > 1.5) red('one new station above the view and one near its top moved the rows below it')
+    await p.refresh({ fresh: 0, near: '' })
+    await p.scrollTo(minus.scroll)
     await p.refresh({ rank: 3 })
     const ranked = await p.look()
     say(`HOLD: five new above ${JSON.stringify([plus.first, plus.firstTop, plus.scroll])}; gone again ${JSON.stringify([minus.first, minus.firstTop, minus.scroll])}; re-ranked ${JSON.stringify([ranked.first, ranked.firstTop, ranked.scroll])}`)

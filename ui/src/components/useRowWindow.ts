@@ -6,8 +6,10 @@
 //
 //  * A ROW IS ITS KEY. React keeps a row's element as it moves, and a measured height goes with the row, not the place.
 //  * PINNED ROWS ARE ALWAYS DRAWN, wherever the list has them: the row holding the keyboard, and the list's tab stop.
-//  * THE VIEW HOLDS. Rows arriving or leaving above the view leave the rows in it where they were (a browser that
-//    anchors scrolling did that for a whole list). A list in a new order keeps its scroll, and at its top it stays there.
+//  * THE VIEW HOLDS. When rows arrive or leave, above the view or in it, the scroll follows the move that most rows in
+//    view made, so those stand still (a browser that anchors scrolling held the first row of a whole list). Of two moves
+//    made by as many rows, the upper rows' is followed. A list in a new order keeps its scroll, and an unscrolled one
+//    stays at its top, where a new row is seen.
 //    So does a list whose screen was hidden: back on screen its scroll is the one it was left at, whatever came meanwhile.
 //  * NO FRAME SHOWS A GUESS. Heights differ (chips wrap, some rows have a second line), so every row drawn is measured
 //    before the paint; only the rows not drawn stand at the estimate.
@@ -62,10 +64,10 @@ export function useRowWindow(gridRef: RefObject<HTMLElement | null>, keys: reado
     [pins],
   )
 
-  // The rows in view at the last commit, and the list they were in.
-  const before = useRef<{ keys: readonly string[]; seen: { key: string; at: number; start: number }[] }>({ keys, seen: [] })
-  // A new order is being measured: the rows found taller above the view are new there too, so they move no scroll.
-  const reordered = useRef(false)
+  // The rows drawn at the last commit, and the list they were in.
+  const before = useRef<{ keys: readonly string[]; drawn: { key: string; at: number; start: number; end: number }[] }>({ keys, drawn: [] })
+  // A new list is being measured: until it is, the scroll moves only to keep row `at`, if any, `y` px down the view.
+  const settling = useRef<{ at?: number; y: number } | null>(null)
   const revealing = useRef<number | null>(null)
 
   const v = useVirtualizer<HTMLElement, HTMLDivElement>({
@@ -81,13 +83,13 @@ export function useRowWindow(gridRef: RefObject<HTMLElement | null>, keys: reado
     observeElementRect: (instance, cb) => observeElementRect(instance, (r) => r.height > 0 && cb(r)),
   })
   // A height found above the view moves the scroll with it, so the rows in view stand still.
-  v.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, list) => !reordered.current && item.start < (list.scrollOffset ?? 0)
+  v.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, list) => !settling.current && item.start < (list.scrollOffset ?? 0)
   const items = v.getVirtualItems()
 
   useLayoutEffect(() => {
     const box = boxRef.current
     const scroller = v.scrollElement
-    if (scroller?.offsetHeight === 0) before.current = { keys, seen: [] }
+    if (scroller?.offsetHeight === 0) before.current = { keys, drawn: [] }
     if (!windowed || !box || !scroller || scroller.offsetHeight === 0) return
     // Shown again (or first laid out): its height now, not a frame later.
     if (v.scrollRect?.height !== scroller.offsetHeight) {
@@ -101,20 +103,23 @@ export function useRowWindow(gridRef: RefObject<HTMLElement | null>, keys: reado
     setHead((box.previousElementSibling as HTMLElement | null)?.offsetHeight ?? 0)
 
     if (before.current.keys !== keys) {
-      reordered.current = true
       const at = new Map(keys.map((key, i) => [key, i]))
-      // At the top of the list the top is what is held: a new station there is seen.
-      const seen = scroller.scrollTop > margin ? before.current.seen : []
-      const moved = seen.flatMap((s) => (at.has(s.key) ? [{ by: at.get(s.key)! - s.at, px: v.measurementsCache[at.get(s.key)!].start - s.start }] : []))
-      // Most of the view moved together: rows came or went above it. Anything else is a new order, which keeps the scroll.
-      if (moved.filter((m) => m.by === moved[0].by).length * 2 > seen.length) {
-        reordered.current = false
-        if (moved[0].px !== 0) scroller.scrollTop += moved[0].px
-      }
+      const moved = before.current.drawn.flatMap((d) => (at.has(d.key) ? [{ ...d, by: at.get(d.key)! - d.at }] : []))
+      // Those in view, clear of the headings.
+      const seen = moved.filter((m) => m.end > scroller.scrollTop + head && m.start < scroller.scrollTop + scroller.offsetHeight)
+      const alike = seen.map((s) => seen.filter((m) => m.by === s.by).length)
+      const held = seen[alike.indexOf(Math.max(...alike))]
+      // In a new order hardly two rows move nearly alike. All the rows drawn are asked, for a view may be two rows tall.
+      const follows = held && scroller.scrollTop > 0 && moved.filter((m) => Math.abs(m.by - held.by) <= 2).length * 4 >= before.current.drawn.length
+      settling.current = follows ? { at: at.get(held.key), y: held.start - scroller.scrollTop } : { y: 0 }
     }
-    before.current = { keys, seen: [] }
-    for (let i = v.range?.startIndex ?? 0; i <= (v.range?.endIndex ?? -1); i++) before.current.seen.push({ key: keys[i], at: i, start: v.measurementsCache[i].start })
-    if (Math.abs(scroller.scrollTop - (v.scrollOffset ?? 0)) > 1.5) {
+    before.current = { keys, drawn: items.map(({ index: at }) => ({ key: keys[at], at, start: v.measurementsCache[at].start, end: v.measurementsCache[at].end })) }
+    if (settling.current?.at !== undefined) {
+      const to = v.measurementsCache[settling.current.at].start - settling.current.y
+      if (to !== scroller.scrollTop) scroller.scrollTop = to
+    }
+    const scrolled = Math.abs(scroller.scrollTop - (v.scrollOffset ?? 0)) > 1.5
+    if (scrolled) {
       v.scrollOffset = scroller.scrollTop
       redraw()
     }
@@ -124,8 +129,8 @@ export function useRowWindow(gridRef: RefObject<HTMLElement | null>, keys: reado
     const heights = rows.map((el) => [Number(el.dataset.index), el.offsetHeight] as const).filter(([i, h]) => v.measurementsCache[i]?.size !== h)
     // Each height that was a guess is put right, which draws the board again before the paint; what follows waits for that.
     for (const [i, h] of heights) v.resizeItem(i, h)
-    if (heights.length) return
-    reordered.current = false
+    if (heights.length || scrolled) return
+    settling.current = null
 
     if (revealing.current === null) return
     const was = scroller.scrollTop
