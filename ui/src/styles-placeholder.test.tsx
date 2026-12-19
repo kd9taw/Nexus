@@ -48,6 +48,7 @@ import {
   type Rgb,
   type Rule,
 } from './cssCascade'
+import { PANEL_FILES } from './settings/panelSource.testkit'
 
 // THE BUDGET (2026-10-09). The slowest case here, "it is subordinate to the entered value, and still…", takes 0.40 s
 // and 2.30 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than one
@@ -254,7 +255,7 @@ function bare(f: Field): HTMLElement {
   return input
 }
 
-const SETTINGS = placeholderFields(read('components/SettingsPanel.tsx'), 'SettingsPanel.tsx')
+const SETTINGS = PANEL_FILES.flatMap((f) => placeholderFields(read(f), f))
 const ALL = tsxFiles().flatMap((p) => placeholderFields(read(p.slice(SRC_DIR.length)), p.slice(SRC_DIR.length)))
 
 // ── what the operator reported ──────────────────────────────────────────────────────────

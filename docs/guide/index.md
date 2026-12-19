@@ -291,7 +291,7 @@ the cursor.
 | `Alt+N` | FT — **fires while typing too** | TX On / TX Off, as the strip's button. |
 | `Alt+T` | FT — **fires while typing too** | Tune on / off. |
 | `Alt+D` | FT — **fires while typing too** | Decode the last period again, as `F6`. |
-| `Alt+E` | FT — **fires while typing too** | Erase the Rx Frequency window; pressed twice within half a second, Band Activity as well. |
+| `Alt+E` | FT — **fires while typing too** | Erase, as WSJT-X 3.0.2: Band Activity (Rx Frequency with **Alternate Erase button behavior** off, Settings ▸ FT8 / FT4 ▸ Decoder, and then both windows in WSPR and FST4W); pressed again within half a second, both windows. Each window's own **Erase** empties only that window, and never counts toward this double press. |
 | `Alt+G` | FT — **fires while typing too** | Generate the standard messages. |
 | `Alt+Q` | FT — **fires while typing too** | Log QSO. |
 | `Alt+R` | FT — **fires while typing too** | Make Tx4 RR73 when it is RRR, as WSJT-X does (the same switch as Settings' RRR choice). It changes the message only; nothing transmits. Already RR73, it does nothing. A compound call such as `/MM` that is not on WSJT-X's short list always sends RRR, so there it does nothing either. |

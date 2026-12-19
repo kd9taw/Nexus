@@ -90,6 +90,7 @@
     "clockServers": null,
     "comp": null,
     "compLevel": null,
+    "contour": null,
     "cwKeyer": "cat",
     "cwWpm": 25,
     "decodeDepth": 3,

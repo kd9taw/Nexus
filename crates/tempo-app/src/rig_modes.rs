@@ -42,8 +42,9 @@
 //! radio's first model and to a settings file from before the switch). A saved choice always
 //! stands, and the judgement above still runs for every link. Only radios on which two sources
 //! agree are in it, and the emulated models the paragraph above warns about are left out.
-//! [`OMNIRIG_NO_DATA_SUBMODE_RIG_TYPES`] is the same radios' OmniRig rig files, which the OmniRig
-//! shim reads for a different reason: those files send a DATA word as the radio's FSK mode.
+//! [`OMNIRIG_NO_DATA_SUBMODE_RIG_TYPES`] is the same radios' OmniRig rig files, and the FT-1000MP's,
+//! which the OmniRig shim reads for a different reason: those files send a DATA word as the radio's
+//! FSK mode.
 
 /// The one spelling of an SSB DATA submode, or `None` for any other mode: only these two are ever
 /// judged (`PKTFM` and the rest are commanded as before).
@@ -101,11 +102,16 @@ pub fn plain_ssb_by_default(rig_model: u32) -> bool {
 }
 
 /// OmniRig's stock rig files (its `RigType`, the file name without `.ini`) for the radios of
-/// [`NO_DATA_SUBMODE_MODELS`]. Each maps `pmDIG_U`/`pmDIG_L` to the radio's FSK or RTTY mode, or
+/// [`NO_DATA_SUBMODE_MODELS`], and for the FT-1000MP (below). Each maps `pmDIG_U`/`pmDIG_L` to the radio's FSK or RTTY mode, or
 /// to nothing ("not supported"): the TS-480, TS-690 and TS-870 files send `MD9;` (FSK-R) and
 /// `MD6;` (FSK), the Icom files CI-V mode `04`/`08` (RTTY/RTTY-R). So a DATA word sent as
 /// `pmDIG_*` puts the radio in FSK, where sound-card audio radiates nothing, which is why the
 /// OmniRig shim sends plain SSB for a DATA word on these (`tempo_audio::omnirig`).
+///
+/// The FT-1000MP is in for the same reason, though it is not one of those models: it does have a
+/// data mode, but OmniRig's stock file for it never selects it. Its `pmDIG_U`/`pmDIG_L` send mode
+/// `09`/`08`, the radio's RTTY (Hamlib `ft1000mp.c` names them RTTY-USB and RTTY-LSB), so FT8 put
+/// the radio in RTTY (#676).
 ///
 /// Only the stock names: a rig file the operator renamed or wrote is theirs, and is left alone.
 /// OmniRig's TS-2000 file is out for the TS-2000's reason above: an SDR's emulation can sit
@@ -122,6 +128,7 @@ pub const OMNIRIG_NO_DATA_SUBMODE_RIG_TYPES: &[&str] = &[
     "IC-718",
     "IC-7000",
     "IC-7000v2",
+    "FT-1000 MP",
 ];
 
 /// Is this OmniRig `RigType` one of [`OMNIRIG_NO_DATA_SUBMODE_RIG_TYPES`]? Exact, after trimming.
@@ -207,6 +214,16 @@ mod tests {
         );
         assert!(!r.forget(), "nothing left to forget");
         assert_eq!(LinkRefusals::default(), r, "never configuration");
+    }
+
+    /// The FT-1000MP's OmniRig row (#676) is about OmniRig's file alone: through Hamlib the family
+    /// (1024, the Mark-V 1004 and the Mark-V Field 1025) still starts with the switch off.
+    #[test]
+    fn the_ft1000mp_row_changes_nothing_through_hamlib() {
+        assert!(omnirig_rig_type_has_no_data_submode("FT-1000 MP"));
+        for model in [1004, 1024, 1025] {
+            assert!(!plain_ssb_by_default(model), "{model}");
+        }
     }
 
     #[test]

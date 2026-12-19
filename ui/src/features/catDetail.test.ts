@@ -210,3 +210,45 @@ describe('the NET rigctl sentence and a transmit-off sentence in one status', ()
     expect(catDetailText(`${sent('COM4')} ${EN[offKey]}`)).toBe(`${net} ${String(RU[offKey])}`)
   })
 })
+
+describe('a tone changed under a satellite split, in the CAT status', () => {
+  const ON_KEY = 'settings.rigControl.satSplitToneChanged'
+  const OFF_KEY = 'settings.rigControl.satSplitToneOff'
+  const sent = (tone: string) => EN[ON_KEY].split('{{tone}}').join(tone)
+
+  it.each([
+    ['SAT_SPLIT_TONE_CHANGED', ON_KEY],
+    ['SAT_SPLIT_TONE_OFF', OFF_KEY],
+  ] as const)('%s is the exact sentence the backend sends', (name, key) => {
+    const rust = read('../../../crates/tempo-audio/src/service.rs')
+    const m = rust.match(new RegExp(`const ${name}: &str =\\s*"([^"]*)";`))
+    expect(m?.[1]).toBe(EN[key])
+  })
+
+  it.each([
+    ['de', DE],
+    ['es', ES],
+    ['fr', FR],
+    ['it', IT],
+    ['ja', JA],
+    ['ru', RU],
+    ['zh', ZH],
+    ['zh-hant', ZH_HANT],
+  ] as const)('%s: both are translated, carry the tone across and keep what follows', (lang, cat) => {
+    const on = String((cat as Record<string, unknown>)[ON_KEY])
+    const off = String((cat as Record<string, unknown>)[OFF_KEY])
+    expect(on).not.toBe(EN[ON_KEY])
+    expect(off).not.toBe(EN[OFF_KEY])
+    expect(on).toContain('{{tone}}')
+    expect(off).toContain('VFO')
+    installCatalog(lang, cat)
+    setLocale(lang)
+    const rest = 'split ON — TX 145.8500 MHz (VFO B)'
+    expect(catDetailText(`${sent('67.0')} ${rest}`)).toBe(`${on.split('{{tone}}').join('67.0')} ${rest}`)
+    expect(catDetailText(`${EN[OFF_KEY]} ${rest}`)).toBe(`${off} ${rest}`)
+  })
+
+  it('reads as sent in English', () => {
+    expect(catDetailText(sent('141.3'))).toBe(sent('141.3'))
+  })
+})

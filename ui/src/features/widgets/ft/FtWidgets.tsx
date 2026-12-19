@@ -17,13 +17,12 @@
 //   · A SELECT GOES TO THE BUS. A roster or Stations row's single click selects the station on the
 //     widgets' selection bus (the card and the stats follow it), never App's active peer; a decode's
 //     single click fills the dock's DX call, as WSJT-X does, through the frame.
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useState, useSyncExternalStore } from 'react'
 import { t } from '../../../i18n'
 import { useLocale } from '../../../i18n/useLocale'
 import { quietlyEqual } from '../../../keepAliveProps'
 import { engagedInQso } from '../../../alerts'
 import { lookupCall } from '../../../callsign'
-import { notifyErase } from '../../../api'
 import { DecodeHistory, type DecodeSort } from '../../../decodeHistory'
 import { WSPR_WATERFALL_WINDOW } from '../../../waterfall'
 import { ftOverlay } from '../../../spectrum/overlays'
@@ -67,6 +66,32 @@ export function ftHistory(which: 'band' | 'rx'): DecodeHistory {
   histories = null
 })
 
+// ── The frame's Erase (Alt+E, components/ftKeys `eraseWindows`, and each window's own) ─────────────────
+// The cockpit empties a window here, whether or not its Erase is on screen: a short or one-line window folds it
+// behind Filters, and a window taken off the board draws none. The history is wiped here, so a window that is not
+// drawn is emptied too; a window on screen also wipes, re-pins and redraws through its Clear path (`clearTick`),
+// which never tells the loggers again: the cockpit sends that Clear.
+const keyErases = { band: 0, rx: 0 }
+const keyEraseReaders = new Set<() => void>()
+const readKeyErases = (l: () => void) => {
+  keyEraseReaders.add(l)
+  return () => {
+    keyEraseReaders.delete(l)
+  }
+}
+
+/** Erase one decode window for the frame's Erase: Band Activity's or Rx Frequency's. */
+export function eraseFtWindow(which: 'band' | 'rx'): void {
+  ftHistory(which).erase()
+  keyErases[which]++
+  for (const l of [...keyEraseReaders]) l()
+}
+
+/** How many times the frame's Erase has erased this window: added to the window's Clear count. */
+function useKeyErases(which: 'band' | 'rx'): number {
+  return useSyncExternalStore(readKeyErases, () => keyErases[which])
+}
+
 /** The station the QSO in progress is with, while it is engaged (the cockpit's own reading). */
 function partnerOf(qso: QsoStatus | null | undefined, log: FtLogFeed | undefined): string | null {
   return engagedInQso({ state: log?.fieldDay?.state ?? qso?.state ?? null, dxcall: qso?.dxcall ?? null }) ? (qso?.dxcall ?? null) : null
@@ -102,6 +127,7 @@ export function BandActivityWidget({ settings }: CockpitWidgetProps) {
   const frame = useFtFrame()
   const [sort, setSort] = useState<DecodeSort>('time')
   const [search, setSearch] = useState('')
+  const keyErased = useKeyErases('band')
   if (!d) return null
   return (
     <OperateDecodes
@@ -123,8 +149,8 @@ export function BandActivityWidget({ settings }: CockpitWidgetProps) {
       myGrid={d.myGrid}
       myCall={d.myCall}
       {...shared}
-      onErase={() => notifyErase(0)}
-      clearTick={d.clearTick}
+      {...frame.eraseProps?.('band')}
+      clearTick={d.clearTick + keyErased}
       oneLine={formOf('bandActivity', settings) === 'compact'}
     />
   )
@@ -134,6 +160,7 @@ export function BandActivityWidget({ settings }: CockpitWidgetProps) {
 export function RxFrequencyWidget({ settings }: CockpitWidgetProps) {
   const { d, shared } = useDecodeShared()
   const frame = useFtFrame()
+  const keyErased = useKeyErases('rx')
   if (!d) return null
   return (
     <OperateDecodes
@@ -150,8 +177,8 @@ export function RxFrequencyWidget({ settings }: CockpitWidgetProps) {
       harqRescues={d.harqRescues}
       myGrid={d.myGrid}
       {...shared}
-      onErase={() => notifyErase(1)}
-      clearTick={d.rxFreqClearTick}
+      {...frame.eraseProps?.('rx')}
+      clearTick={d.rxFreqClearTick + keyErased}
       lockedFilter="rx"
       hideExcludedCountries={false}
       compact

@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { PANEL_TEXT } from './panelSource.testkit'
 
 const lib = readFileSync(
   fileURLToPath(new URL('../../../src-tauri/src/lib.rs', import.meta.url)),
@@ -77,11 +78,7 @@ describe('the connector id slugs agree across the wire', () => {
 
   it('still ships the id the QRZ Logbook test button is keyed on', () => {
     // The one id the UI actually branches on. Renaming it must fail here, not in the field.
-    const panel = readFileSync(
-      fileURLToPath(new URL('../components/SettingsPanel.tsx', import.meta.url)),
-      'utf8',
-    )
-    expect(panel).toMatch(/c\.id === 'qrz-logbook'/)
+    expect(PANEL_TEXT).toMatch(/c\.id === 'qrz-logbook'/)
     expect(rustIds()).toContain('qrz-logbook')
   })
 })

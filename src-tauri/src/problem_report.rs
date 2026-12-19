@@ -37,10 +37,10 @@
 //!
 //! The diagnostic log's own writer (`tempo_base::applog`) masks credentials as it writes; this
 //! scrubber re-applies those rules for lines written by older builds, and adds the rest (home
-//! folder, account and computer name, callsigns, location, addresses), because it also reads logs
-//! written before the writer learned them. The log keeps the text of JS8 messages and APRS-IS
-//! relays, which is what it is for on this computer; a report cuts it (`Scrubber::messages`),
-//! because other people's messages are not the operator's to publish.
+//! folder, account and computer name, callsigns, location, addresses, serial device names),
+//! because it also reads logs written before the writer learned them. The log keeps the text of
+//! JS8 messages and APRS-IS relays, which is what it is for on this computer; a report cuts it
+//! (`Scrubber::messages`), because other people's messages are not the operator's to publish.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -218,6 +218,8 @@ pub(crate) struct Removed {
     pub credentials: u64,
     pub email_addresses: u64,
     pub network_addresses: u64,
+    /// MAC addresses (`<mac>`), and serial device names that can carry the device's own serial
+    /// number (`<port>`).
     pub hardware_addresses: u64,
     /// The text of JS8 messages and APRS-IS relays, one per line it was cut from.
     pub messages: u64,
@@ -750,6 +752,7 @@ impl<'a> Scrubber<'a> {
         let s = self.credentials(&s);
         let s = self.secrets(&s);
         let s = self.emails(&s);
+        let s = self.serial_ports(&s);
         let s = self.home_paths(&s);
         let s = self.names(&s);
         let s = self.macs(&s);
@@ -859,6 +862,36 @@ impl<'a> Scrubber<'a> {
             i += 1;
         }
         out.extend(&c[last..]);
+        out
+    }
+
+    /// Serial device names that can carry the device's own serial number
+    /// ([`names_a_serial_device`]): `<port>`, counted with the hardware addresses. The log names
+    /// a port as it was configured (CAT, PTT, rotator, FSK and port-follow lines), and a USB
+    /// adapter's name is often its serial number (`/dev/cu.usbserial-…`, a `by-id` link,
+    /// `FTDIBUS\VID_…+…`). A plain name and number (`COM3`, `/dev/ttyUSB0`) stays: it identifies
+    /// nobody and says which port.
+    fn serial_ports(&mut self, s: &str) -> String {
+        let b = s.as_bytes();
+        let mut out = String::with_capacity(s.len());
+        let mut i = 0;
+        while i < s.len() {
+            if i == 0 || is_port_edge(b[i - 1]) || matches!(b[i - 1], b':' | b'=') {
+                let end = s[i..]
+                    .find(|c: char| c.is_ascii() && is_port_edge(c as u8))
+                    .map_or(s.len(), |n| i + n);
+                let tok = s[i..end].trim_end_matches(['.', ':']);
+                if names_a_serial_device(tok) {
+                    out.push_str("<port>");
+                    self.removed.hardware_addresses += 1;
+                    i += tok.len();
+                    continue;
+                }
+            }
+            let ch = s[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
         out
     }
 
@@ -1256,6 +1289,46 @@ fn ipv6_kept(ip: std::net::Ipv6Addr) -> bool {
         || ip.is_multicast()
         || (s[0] & 0xfe00) == 0xfc00 // unique local
         || (s[0] & 0xffc0) == 0xfe80 // link-local
+}
+
+/// What ends a port name in a log line: white space, quotes, brackets and list punctuation.
+fn is_port_edge(b: u8) -> bool {
+    b.is_ascii_whitespace()
+        || matches!(
+            b,
+            b'"' | b'\'' | b'`' | b'(' | b')' | b'<' | b'>' | b',' | b';' | b'[' | b']'
+        )
+}
+
+/// A serial device's name that may carry the device's own serial number: a `/dev/` name that is
+/// not plain letters and a number (`/dev/serial/by-id/…`, `/dev/cu.usbserial-…`), the same as
+/// its last path segment alone (`usb-…-if00-port0`, `cu.…`, `tty.…`), and a Windows device
+/// instance (`FTDIBUS…`, `USB#…`, `BTHENUM…`, anything naming both `VID_` and `PID_`, with or
+/// without `\\?\`). Not `COM3`, `\\.\COM3`, `/dev/ttyUSB0` or `/dev/pts/3`, and never a
+/// drive, share or pipe path.
+fn names_a_serial_device(tok: &str) -> bool {
+    if let Some(rest) = tok.strip_prefix("/dev/") {
+        let plain = |r: &str| {
+            let digits = r.trim_end_matches(|c: char| c.is_ascii_digit());
+            digits.bytes().all(|c| c.is_ascii_alphabetic())
+        };
+        let pts = rest
+            .strip_prefix("pts/")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()));
+        return !rest.is_empty() && !plain(rest) && !pts;
+    }
+    let up = tok
+        .trim_start_matches(['\\', '?', '.'])
+        .to_ascii_uppercase();
+    let segment = |p: &str| up.strip_prefix(p).is_some_and(|r| r.len() > 1);
+    segment("CU.")
+        || segment("TTY.")
+        || (up.starts_with("USB-") && up.contains("-IF"))
+        || up.starts_with("FTDIBUS")
+        || up.starts_with("BTHENUM")
+        || up.starts_with("USB#")
+        || up.starts_with("USB\\")
+        || (up.contains("VID_") && up.contains("PID_"))
 }
 
 fn is_host_char(c: char) -> bool {

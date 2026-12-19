@@ -1,0 +1,27 @@
+# Hamlib 4.6.5 rigctl -m 2 (NET rigctl): its open, then f m v s t i x j z with \set_cache 0.
+# Captured 2026-12-15 from rigctl -vvvvv's own wire dump (write_block TX / read_string_generic RX); rigctl exit 0.
+# Hamlib answers i and x from its own state here and sends nothing for them.
+# Engine: Digital, 20 m, 14.074 MHz, transmit off (cat_broker_conformance_tests::engine).
+# The client's closing q is not replayed: its answer is the connection closing.
+> \get_powerstat
+< 1\n
+> \chk_vfo
+< CHKVFO 0\n
+> \dump_state
+< 0\n2\n1\n135700 1300000000 0xffffffff -1 -1 0x3 0x0\n0 0 0 0 0 0 0\n135700 1300000000 0xffffffff 5000 100000 0x3 0x0\n0 0 0 0 0 0 0\n0xffffffff 1\n0 0\n0xffffffff 2700\n0xffffffff 500\n0 0\n0\n0\n0\n0\n0\n0\n0x0\n0x0\n0x8050000000\n0x0\n0x0\n0x0\n
+> v
+< VFOA\n
+> f
+< 14074000\n
+> \get_powerstat
+< 1\n
+> m
+< PKTUSB\n2700\n
+> s
+< 0\nVFOA\n
+> t
+< 0\n
+> j
+< 0\n
+> z
+< 0\n
