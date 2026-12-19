@@ -7865,6 +7865,7 @@ export const ZH: PartialCatalog = {
   "phone.keyer.slot.record.title": "录制 F{{slot}}。录音来自你的输入设备 — 往往不是话筒，而是电台接收音频。若确实如此，请在别处录好消息再用“导入”（⤓）。",
   "phone.keyer.slot.unnamed": "槽位 {{slot}}",
   "phone.keyer.slot.state.record": "录制",
+  "phone.keyer.slot.stopSave.title": "停止录制 F{{slot}} 并保存",
   "phone.keyer.import.title": "导入 .wav 文件",
   "phone.keyer.slot.tools.title": "录音、导入或清除：F{{slot}}",
   "phone.keyer.clear.title": "清除该录音",

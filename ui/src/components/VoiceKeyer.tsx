@@ -404,9 +404,26 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
     }
   }
 
+  // A press on a slot's key: it plays a filled slot, records into an empty one, and on the slot that is recording it stops
+  // and saves, as ■ Stop & save does (starting again would empty the recorder). A double-click that starts or stops a
+  // recording is one press: its second click (`detail` 2) would end the take at once, or put the one just saved on the air.
+  const recPressRef = useRef<number | null>(null)
+  const pressSlot = (slot: number, hasFile: boolean, detail: number) => {
+    if (detail > 1 && recPressRef.current === slot) return
+    recPressRef.current = recording === slot || !hasFile ? slot : null
+    if (recording === slot) void stopRec(slot)
+    else if (hasFile) play(slot)
+    else startRec(slot)
+  }
+
   const onImport = async (slot: number, file: File) => {
     const label = msgs.find((m) => m.slot === slot)?.label ?? ''
-    const bytes = Array.from(new Uint8Array(await file.arrayBuffer()))
+    // Read before anything else: a file the window cannot read fails here, and says so.
+    const bytes = await withErrorToast(
+      async () => Array.from(new Uint8Array(await file.arrayBuffer())),
+      t('phone.keyer.importFailed'),
+    )
+    if (bytes === null) return
     await supersedeVoiceDelete(slot)
     const list = await withErrorToast(
       () => importVoiceMessage(slot, label, bytes),
@@ -593,12 +610,14 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
               <button
                 type="button"
                 className={`vk-play${esm?.lit.includes(`F${m.slot}`) ? ' esm-lit' : ''}`}
-                onClick={() => (hasFile ? play(m.slot) : startRec(m.slot))}
+                onClick={(e) => pressSlot(m.slot, hasFile, e.detail)}
                 disabled={recording !== null && !isRec}
                 title={
-                  hasFile
-                    ? t('phone.keyer.slot.play.title', { slot: m.slot, label: m.label })
-                    : t('phone.keyer.slot.record.title', { slot: m.slot })
+                  isRec
+                    ? t('phone.keyer.slot.stopSave.title', { slot: m.slot })
+                    : hasFile
+                      ? t('phone.keyer.slot.play.title', { slot: m.slot, label: m.label })
+                      : t('phone.keyer.slot.record.title', { slot: m.slot })
                 }
               >
                 <span className="vk-fkey">F{m.slot}</span>

@@ -7960,6 +7960,7 @@ export const IT: PartialCatalog = {
   "phone.keyer.slot.record.title": "Registra F{{slot}}. Registra dal tuo DISPOSITIVO DI INGRESSO — spesso l'audio RX della radio, non un microfono. In quel caso, registra il messaggio altrove e usa Importa (⤓).",
   "phone.keyer.slot.unnamed": "Slot {{slot}}",
   "phone.keyer.slot.state.record": "registra",
+  "phone.keyer.slot.stopSave.title": "Ferma la registrazione di F{{slot}} e salvala",
   "phone.keyer.import.title": "Importa un file .wav",
   "phone.keyer.slot.tools.title": "Registra, importa o cancella: F{{slot}}",
   "phone.keyer.clear.title": "Cancella questa registrazione",

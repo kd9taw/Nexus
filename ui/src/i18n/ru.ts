@@ -8406,6 +8406,7 @@ export const RU: PartialCatalog = {
   "phone.keyer.slot.record.title": "Записать F{{slot}}. Запись идёт с вашего УСТРОЙСТВА ВВОДА — часто это звук RX трансивера, а не микрофон. Если так, запишите сообщение в другой программе и используйте Импорт (⤓).",
   "phone.keyer.slot.unnamed": "Слот {{slot}}",
   "phone.keyer.slot.state.record": "запись",
+  "phone.keyer.slot.stopSave.title": "Остановить запись F{{slot}} и сохранить её",
   "phone.keyer.import.title": "Импортировать файл .wav",
   "phone.keyer.slot.tools.title": "Записать, импортировать или стереть: F{{slot}}",
   "phone.keyer.clear.title": "Очистить эту запись",

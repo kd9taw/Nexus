@@ -9818,6 +9818,7 @@ export const JA: PartialCatalog = {
   "phone.keyer.slot.record.title": "F{{slot}}を録音します。録音元は入力デバイスで、マイクではなく無線機のRX音声になっていることがよくあります。その場合は別の場所でメッセージを録音し、インポート (⤓) を使ってください。",
   "phone.keyer.slot.unnamed": "スロット{{slot}}",
   "phone.keyer.slot.state.record": "録音",
+  "phone.keyer.slot.stopSave.title": "F{{slot}}の録音を停止して保存",
   "phone.keyer.import.title": ".wavファイルをインポート",
   "phone.keyer.slot.tools.title": "録音・インポート・消去: F{{slot}}",
   "phone.keyer.clear.title": "この録音をクリア",
