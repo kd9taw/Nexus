@@ -192,7 +192,7 @@ wait until the radio has reported a number. A typed frequency goes to the neares
 radio takes (100 Hz on an FTDX5000). Each number is the one your radio reports, and one your
 radio gives no range for is not shown. Nothing is sent while you transmit, nor while the radio
 is in a data mode, the same as the IF shift: there the controls are greyed out and say why. The
-radio keeps the contour, so while it is on the FT8 screen says so in its note line ("Contour
+radio keeps the contour, so while it is on, the FT8 screen says so in its note line ("Contour
 on"). The contour's width is set on the radio's own menu.
 
 **Levels** has two groups. **Receive** holds AF, SQL, RF, the
