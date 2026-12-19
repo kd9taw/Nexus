@@ -78,6 +78,12 @@ A program's key goes through the same guards as your own transmissions. Nexus re
 The other way round holds too: while a program holds the key, Nexus's own FT8/FT4 run sends no
 over. It stays armed and goes out in its first period after the program lets go.
 
+**Playing a voice memory counts as keying.** A program can ask the radio to play one of its stored
+voice messages (Hamlib's `\send_voice_mem`), and the radio transmits it. Nexus refuses that
+wherever it would refuse the program's key. Stop TX, Esc and TX Off ask the radio to stop a message
+already playing; the program disconnecting or a band change does not. Nexus's own FT8/FT4 run does
+not wait for one, because the radio does not say when a message ends.
+
 **Stop TX, Esc and TX Off end a program's key**, and so does the program dropping its
 connection while keyed. Each refusal is written once to the connection log (**Settings ▸
 Services ▸ Connections**, the **CAT broker** lane) with its reason.

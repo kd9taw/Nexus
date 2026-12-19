@@ -16016,11 +16016,25 @@ impl RadioLoop {
             // as the ATU press is: a PLAY that cannot go now is DROPPED, never queued behind a
             // handoff to key the incoming radio when it lands. A STOP is never gated: it goes to
             // the rig in hand, which is the radio that may be playing one.
-            if let Some(cmd) = { engine_lock(engine).take_voice_mem() } {
+            //
+            // ⛔ And, as every key that is not a slot over, only with the radio's TX VFO on the dial
+            // the licence was judged on (`split_ready_for_a_non_slot_key`), and never ahead of a
+            // split asked for this tick. Those writes can take a second, so the program's right to
+            // key is asked once more after them: a Stop TX or TX off that came meanwhile wins.
+            //
+            // ⚠️ A `let` of its own, never the `if let`'s scrutinee: that would hold the engine lock
+            // through the whole block, which takes it again.
+            let voice_mem = engine_lock(engine).take_voice_mem();
+            if let Some(cmd) = voice_mem {
                 let r = match cmd {
-                    tempo_app::engine::VoiceMemCmd::Play(_) if !self.may_key() => {
+                    tempo_app::engine::VoiceMemCmd::Play(_)
+                        if !self.may_key() || split_req.is_some() =>
+                    {
                         crate::civ::diag::note(
-                            if self.retune_held || self.split_written_unread.is_some() {
+                            if self.retune_held
+                                || self.split_written_unread.is_some()
+                                || split_req.is_some()
+                            {
                                 "voice memory NOT played: the radio has not taken a new frequency, \
                              mode or split yet, and a PLAY is never held to key on the old one"
                             } else {
@@ -16030,7 +16044,17 @@ impl RadioLoop {
                         );
                         Ok(())
                     }
-                    tempo_app::engine::VoiceMemCmd::Play(ch) => rig.send_voice_mem(ch),
+                    tempo_app::engine::VoiceMemCmd::Play(ch) => {
+                        if self
+                            .split_ready_for_a_non_slot_key(engine, rig, "voice memory")
+                            .is_ok()
+                            && engine_lock(engine).program_may_key()
+                        {
+                            rig.send_voice_mem(ch)
+                        } else {
+                            Ok(())
+                        }
+                    }
                     tempo_app::engine::VoiceMemCmd::Stop => rig.stop_voice_mem(),
                 };
                 if r.is_err() {
@@ -35606,7 +35630,11 @@ mod tests {
         w0_tick_with(&engine, &mut rig, &mut state, icom, |e| {
             e.request_rig_func("nb", true);
             e.request_filter_width(1800);
-            e.request_voice_mem(1);
+            // A switch holds programs off until the operator arms again, and the Icom's dial is
+            // outside the voice segment.
+            e.set_tx_enabled(true);
+            e.set_license_class("open");
+            assert!(e.request_voice_mem(1), "premise: accepted");
         });
         let sent = yaesu_log.lock().unwrap()[before..].to_vec();
         assert!(
@@ -35715,7 +35743,10 @@ mod tests {
         {
             let mut e = engine.lock().unwrap();
             e.set_active_radio(icom);
-            e.request_voice_mem(1);
+            // As above: armed again after the switch, and the Icom's dial allowed.
+            e.set_tx_enabled(true);
+            e.set_license_class("open");
+            assert!(e.request_voice_mem(1), "premise: accepted");
         }
         let mut last_active = 0u32;
         let mut backend = MockBackend::new();
@@ -35831,6 +35862,14 @@ mod tests {
     /// Where `cmd` first appears in `sent`.
     fn sent_at(sent: &[String], cmd: &str) -> Option<usize> {
         sent.iter().position(|l| l == cmd)
+    }
+
+    /// A program asks for memory 1 on a station that lets it key: the operator arms TX (a band or
+    /// radio change since the last arm refuses a program), and the request must be accepted.
+    fn arm_and_ask_for_memory_1(engine: &Arc<Mutex<Engine>>) {
+        let mut e = engine.lock().unwrap();
+        e.set_tx_enabled(true);
+        assert!(e.request_voice_mem(1), "premise: accepted");
     }
 
     /// ★ A switch stops a voice memory the radio being left may be playing. After the switch
@@ -36022,7 +36061,7 @@ mod tests {
         let (engine, pool, mut rig, mut state, _icom) =
             w0_scene((&yaesu_addr, yaesu_port), (&icom_addr, icom_port), false);
         let (mut last_active, mut backend) = (0u32, MockBackend::new());
-        engine.lock().unwrap().request_voice_mem(1); // the logger's PLAY, through the broker
+        arm_and_ask_for_memory_1(&engine); // the logger's PLAY, through the broker
         loop_tick(
             &engine,
             &pool,
@@ -36060,6 +36099,86 @@ mod tests {
             morse.is_some() && morse < voice,
             "…after the aborts: {sent:?}"
         );
+    }
+
+    /// ⛔ TX off ends a voice memory a program started, as it ends that program's key: the loop sends
+    /// `\stop_voice_mem` on the tick after. One the loop has not sent yet is not sent at all.
+    #[test]
+    fn tx_off_stops_a_programs_voice_memory_playing_or_still_queued() {
+        for playing in [true, false] {
+            let (yaesu_addr, yaesu_port, yaesu_log) = mock_polled_rigctld();
+            let (icom_addr, icom_port, _icom_log) = mock_polled_rigctld();
+            let (engine, pool, mut rig, mut state, _icom) =
+                w0_scene((&yaesu_addr, yaesu_port), (&icom_addr, icom_port), false);
+            let (mut last_active, mut backend) = (0u32, MockBackend::new());
+            arm_and_ask_for_memory_1(&engine);
+            let mut tick = |t| {
+                loop_tick(
+                    &engine,
+                    &pool,
+                    &mut rig,
+                    &mut state,
+                    &mut last_active,
+                    &mut backend,
+                    t,
+                )
+            };
+            if playing {
+                tick(40.0);
+            }
+            let play = || sent_at(&yaesu_log.lock().unwrap(), "\\send_voice_mem 1");
+            assert_eq!(play().is_some(), playing, "premise: playing, or queued");
+            engine.lock().unwrap().set_tx_enabled_by_operator(false);
+            tick(60.0);
+            let sent = yaesu_log.lock().unwrap().clone();
+            if playing {
+                assert!(
+                    play() < sent_at(&sent, "\\stop_voice_mem"),
+                    "TX off stops it: {sent:?}"
+                );
+            } else {
+                assert!(play().is_none(), "never sent after TX off: {sent:?}");
+            }
+        }
+    }
+
+    /// ⛔ A program's voice memory never goes out ahead of a split asked for in the same tick: a key
+    /// would wait for it, and the radio would be transmitting as its TX VFO moved. It is dropped, as
+    /// every PLAY that cannot go now is. CONTROL: with no split asked for, it plays.
+    #[test]
+    fn a_voice_memory_never_goes_out_ahead_of_a_split_asked_for() {
+        for split in [false, true] {
+            let (yaesu_addr, yaesu_port, yaesu_log) = mock_polled_rigctld();
+            let (icom_addr, icom_port, _icom_log) = mock_polled_rigctld();
+            let (engine, pool, mut rig, mut state, _icom) =
+                w0_scene((&yaesu_addr, yaesu_port), (&icom_addr, icom_port), false);
+            if split {
+                let mut e = engine.lock().unwrap();
+                e.request_operator_split(Some(14.255)).unwrap();
+            }
+            arm_and_ask_for_memory_1(&engine);
+            let (mut last_active, mut backend) = (0u32, MockBackend::new());
+            loop_tick(
+                &engine,
+                &pool,
+                &mut rig,
+                &mut state,
+                &mut last_active,
+                &mut backend,
+                40.0,
+            );
+            let sent = yaesu_log.lock().unwrap().clone();
+            assert_eq!(
+                sent.iter().any(|l| l.starts_with("S 1")),
+                split,
+                "premise: the split goes out in this tick, or none was asked for: {sent:?}"
+            );
+            assert_eq!(
+                sent_at(&sent, "\\send_voice_mem 1").is_none(),
+                split,
+                "{sent:?}"
+            );
+        }
     }
 
     /// ★ An idle Stop TX sends it too, and harmlessly: once, to a rig that refuses the verb, with
