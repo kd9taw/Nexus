@@ -7,7 +7,8 @@
 //   1. on FT, no hidden screen holds a row, and a refresh of the needs writes nothing into one;
 //   2. RTTY shown: its Needed board is full. Sorted by call, scrolled deep, left through a refresh and shown again:
 //      in the first frame it has the same scroll, the same row at the top and the same sort.
-// CONTROLS: a row planted in a hidden screen must be counted, and a list sent back to its top must read as moved.
+// CONTROLS: a refresh must be seen writing into the board on screen, a row planted in a hidden screen must be counted,
+// and a list sent back to its top must read as moved.
 import { startApp, sleep } from './realapp.mjs'
 import { FHD } from './sizes.mjs'
 
@@ -55,7 +56,7 @@ try {
   const refreshed = async () => {
     const tick = await p.evaluate('window.__needTick')
     await until('a refresh of the needs', `window.__needTick > ${tick}`)
-    await sleep(2000)
+    await sleep(5000)
   }
   const hiddenRows = async (at) => {
     const hosts = await p.evaluate(COUNT)
@@ -67,14 +68,21 @@ try {
   await until('the needs', `window.__needTick > 0 && ${COUNT}.length === ${HOSTS.length}`)
   await sleep(3000)
   for (const h of await hiddenRows('on FT')) red(`on FT, the hidden ${h.v} screen holds ${h.rows} rows`)
-  await p.evaluate(`(() => { window.__writes = {}; for (const h of document.querySelectorAll('[class$="-host"][hidden]')) { window.__writes[h.className] = 0; new MutationObserver((r) => { window.__writes[h.className] += r.filter((x) => x.target.closest('.np-board')).length }).observe(h, { subtree: true, childList: true, characterData: true, attributes: true }) } return 1 })()`)
+  // Every write into each host, from here on.
+  await p.evaluate(`(() => { window.__writes = {}; for (const v of ${JSON.stringify(HOSTS)}) { const h = document.querySelector('.' + v + '-host'); window.__writes[v] = 0; new MutationObserver((r) => { window.__writes[v] += r.length }).observe(h, { subtree: true, childList: true, characterData: true, attributes: true }) } return 1 })()`)
   await refreshed()
-  const writes = await p.evaluate('window.__writes')
-  console.log(`hiddenfeeds: writes into hidden boards over a refresh: ${JSON.stringify(writes)}`)
-  for (const [h, n] of Object.entries(writes)) if (n) red(`a refresh wrote ${n} times into the boards of the hidden ${h}`)
+  const writes = await p.evaluate('({ ...window.__writes })')
+  console.log(`hiddenfeeds: writes into each screen over a refresh, FT on screen: ${JSON.stringify(writes)}`)
+  for (const [v, n] of Object.entries(writes)) if (v !== 'operate' && n) red(`a refresh wrote ${n} times into the hidden ${v} screen`)
 
   await go('rtty')
   await until('the RTTY Needed board', `${GRID}?.querySelectorAll('.np-row:not(.np-header)').length > 1000`)
+  await sleep(1000)
+  const before = await p.evaluate('window.__writes.rtty')
+  await refreshed()
+  const drawn = (await p.evaluate('window.__writes.rtty')) - before
+  console.log(`hiddenfeeds: CONTROL, writes into RTTY on screen over a refresh: ${drawn}`)
+  if (drawn < 1000) red('CONTROL FAILED — a refresh of the board on screen was not seen: the check of the hidden ones cannot fail')
   await p.evaluate(`(${GRID}.querySelector('.np-th[data-col="call"]').click(), 1)`)
   await sleep(1000)
   await p.evaluate(`(${GRID}.scrollTop = 40000, 1)`)
