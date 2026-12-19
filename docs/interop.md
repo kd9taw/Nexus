@@ -135,11 +135,12 @@ solves the classic conflict: Nexus owns the rig, and other apps talk to the radi
   Programs that know only a COM port or OmniRig, such as N1MM+, cannot use it.
 - The broker implements the command subset a NET-rigctl client uses: get/set frequency
   (`f`/`F`), mode (`m`/`M`), PTT (`t`/`T`), plus `\dump_state`, `\chk_vfo`, and
-  `\get_powerstat`. VFO (`v`/`V`) and split (`s`) give fixed answers: VFO A, split off, and
-  a VFO change is not made. Split, RIT/XIT, levels and meters are not served, and neither is
-  Hamlib's extended reply form (a `+` before the command).
-- **Per program**, what to set and what does not work yet (including a 20-second freeze on
-  each mode change from programs built on Hamlib 4.5 or later): see
+  `\get_powerstat`. It also reads a split Nexus set or has read from the radio (`s`, `i`,
+  `x`), RIT/XIT (`j`/`z`), the S-meter, SWR and measured power (`l`), `\get_vfo_info` and
+  `\get_rig_info`, and takes Hamlib's extended reply form (a `+` before the command) and several
+  commands on one line. `v` is always VFO A, and a change to VFO B is refused. Setting
+  split, RIT/XIT or a level is not served.
+- **Per program**, what to set and what does not work yet: see
   [Programs that share the radio](guide/share-the-radio.md).
 - **FreeDV** shares the radio this way too, and hands its logged contacts back to Nexus on
   `127.0.0.1:2239`: see the [FreeDV guide](guide/freedv.md).
@@ -151,12 +152,12 @@ solves the classic conflict: Nexus owns the rig, and other apps talk to the radi
 
 ### PTT arbitration — who gets to transmit
 
-The broker shares tuning freely, but **transmit is guarded.** A broker client's key
-goes through the same gates as Nexus's own transmissions, because two apps keying the
-same rig is how you end up transmitting when you didn't mean to.
+The broker shares tuning freely, but **a program's PTT is guarded.** A broker client's PTT
+request (`T 1`) has to pass the checks below, because two apps keying the same rig is how
+you end up transmitting when you didn't mean to.
 
 - `cat_broker_ptt` (**Other programs may key transmit**) is **on by default**. Turn it off
-  and broker clients tune and read but never key.
+  and broker clients tune and read, and Nexus refuses their PTT.
 - A broker client may key PTT **only when Nexus itself is idle**, with Enable TX on, and
   not after a band or radio change until you arm transmit again in Nexus — Nexus never
   lets an external key-down override an in-progress Nexus transmission.
@@ -173,9 +174,8 @@ same rig is how you end up transmitting when you didn't mean to.
 - The per-radio **direct address** Settings shows when you have more than one radio is the
   radio's own CAT helper, not the broker: **none of these guards apply there**, so use it to
   tune and read, never to key.
-- This is on top of the license-class transmit lockout, which applies to every path:
-  Nexus refuses to key outside your privileges regardless of who asked — the
-software guard covers every TX path, UDP-triggered included.
+- This is on top of the license-class transmit lockout: Nexus refuses a broker client's PTT
+  outside your privileges, as it refuses your own, and an over triggered over UDP as well.
 
 ---
 

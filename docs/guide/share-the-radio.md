@@ -1,9 +1,9 @@
 # Programs that share the radio
 
 Only one program can hold a radio's CAT port. When Nexus runs the radio, other programs on
-this computer use it **through Nexus**: they read and set the dial, and they key the radio,
-and every Nexus transmit guard still applies to them. This page says what to set in each
-program, what works today and what does not yet.
+this computer use it **through Nexus**: they read and set the dial, and they key the radio
+by asking Nexus for PTT, which Nexus checks first (section 3). This page says what to set in
+each program, what works today and what does not yet.
 
 Nexus has two ways in for other programs, both under **Settings ▸ Radio ▸ Transmit limits &
 sharing**:
@@ -27,7 +27,7 @@ by what your program shows.
   programs, with a **Copy** button: `127.0.0.1:4532` unless something else already had port
   4532, in which case Nexus shares on another port and says so. Use the address shown.
 - **Other programs may key transmit** (same section, on by default) lets a program key the
-  radio. Off, programs tune and read but never transmit.
+  radio. Off, programs tune and read, and Nexus refuses their PTT.
 - The address is for this computer only. A program on another computer cannot reach it.
 
 Then, in every program below, the same three choices:
@@ -46,22 +46,29 @@ Then, in every program below, the same three choices:
   follows, and it ends an FM channel, an APRS park, a satellite pass's hold and any split, even
   when the program sends the frequency the radio is already on. Nexus does not check the
   number: a script that sends `14.074` where Hamlib expects hertz puts the dial on 14 Hz.
-- **Change the mode only within the section you are in.** A program may switch the sideband
-  (USB or LSB) of the kind of mode the section uses. In Phone that is plain USB or LSB, and a
-  request for the radio's data mode (DIGU/DIGL, PKTUSB/PKTLSB) is refused. In Digital it is the
-  data mode, and a program **may** switch it to the lower sideband: if a program is set to use
-  LSB below 10 MHz, Nexus's own FT8 on 40 m would then go out on the wrong sideband, so set
+- **Change the mode only within the section you are in.** In Phone that is the plain
+  sideband Phone is already on (LSB below 10 MHz, USB above and on 60 m), and a request for the
+  other sideband or for the radio's data mode (DIGU/DIGL, PKTUSB/PKTLSB) is refused (even refused,
+  a request for the other sideband ends a split). In Digital
+  it is the data mode, and a program **may** switch it to the lower sideband: if a program is set
+  to use LSB below 10 MHz, Nexus's own FT8 on 40 m would then go out on the wrong sideband, so set
   your programs to upper sideband for data. A request for another kind of mode (CW while you
   are in Phone, say) is refused; pick the section in Nexus instead.
-- **Key the radio**, behind every guard in section 3.
-- **VFO and split get fixed answers.** Nexus always reports VFO A and split off. A program
-  that switches to VFO B is told it worked, and nothing changes on the radio.
-- **Not served:** setting split, RIT and XIT, the radio's meters (S-meter, power, SWR), the
-  power setting, and CW text. A program asking for them gets "not implemented".
+- **Key the radio** by PTT, behind every guard in section 3.
+- **Read the split, RIT and XIT.** A split Nexus set or has read from the radio, where the radio
+  transmits, and the RIT and XIT offsets Nexus set. Nexus reads a split you set at the radio only
+  with **Follow the radio's split** on (Settings ▸ Radio, off by default), and not from every
+  radio; a split it has not read is answered "not split". One it cannot confirm is answered "not
+  available". VFO A is always the one you receive on and VFO B the one you transmit on. A program
+  that switches to VFO B is refused.
+- **Read the meters:** the S-meter while you receive, and the SWR and the power the radio
+  measures while you transmit.
+- **Not served:** setting split, RIT and XIT, the power setting, and CW text. A program asking
+  for them gets "not implemented".
 
 ## 3. What Nexus refuses, and why
 
-A program's key goes through the same guards as your own transmissions. Nexus refuses it:
+When a program asks for PTT, Nexus checks these guards first. It refuses the key:
 
 - while **Other programs may key transmit** is off;
 - while **Enable TX** is off in Nexus: turn TX on in Nexus first;
@@ -104,16 +111,7 @@ them.
 
 ## 5. What does not work yet
 
-- **Mode changes freeze programs built on Hamlib 4.5 or later** (FreeDV, WSJT-X and its family,
-  JS8Call, fldigi, and any program that starts its own rigctld). Each mode change a program asks
-  for stops its rig control for about 20 seconds, then reports success, and the mode does not
-  change. The dial, the read-back and PTT are not affected. A fix is in progress. Until it
-  lands, choose the mode in Nexus by picking the section, and set your programs not to command
-  the mode (each recipe says how).
-- **Programs that ask in Hamlib's extended form** (a `+` before each command, as CQRLOG does)
-  get "not implemented" for everything. Put a rigctld of their own in between (see CQRLOG
-  below).
-- **Setting split, RIT, meters and power** are not served (section 2).
+- **Setting split, RIT and power** is not served (section 2).
 - **No time limit on a program's key.** A program that hangs while keyed keeps the radio keyed
   until you press Stop TX or it disconnects. Keep each program's own transmit time-out on.
 - **A program may retune while you transmit.** Within the band the dial moves under the key; to
@@ -138,10 +136,8 @@ Everything is on its own page: [FreeDV beside Nexus](freedv.md). In short: Hamli
 the address from Settings, PTT via CAT, Nexus in the Phone section, and FreeDV's **Use USB/LSB
 instead of DIGU/DIGL** ticked.
 
-- **Works:** the dial, the read-back and PTT.
-- **Not yet:** FreeDV sets the mode when it connects and whenever it changes frequency and mode
-  for you, and each of those freezes its rig control for about 20 seconds. Pick the band and
-  sideband in Nexus. A band picked from FreeDV's own list is a band change, so arm transmit
+- **Works:** the dial, the read-back, PTT, and a mode change to the sideband Phone is on.
+- **Watch for:** a band picked from FreeDV's own list is a band change, so arm transmit
   again in Nexus before FreeDV can key.
 
 ### WSJT-X, JTDX and MSHV
@@ -150,13 +146,20 @@ In **Settings ▸ Radio**:
 
 - **Rig:** Hamlib NET rigctl. **Network Server:** the address from Settings.
 - **PTT Method:** CAT.
-- **Mode:** **None**, or **Data/Pkt** while Nexus is in the Digital section. With **USB**, or any
-  setting that differs from what the radio is in, WSJT-X writes the mode and hits the freeze.
+- **Mode:** **None**, or **Data/Pkt** while Nexus is in the Digital section. With **USB** in
+  Digital, or **Data/Pkt** in Phone, WSJT-X asks for a mode Nexus refuses there, and WSJT-X
+  reports a rig error.
 - **Split Operation:** **None** or **Fake It**. **Rig** split is not served and WSJT-X reports a
   rig error.
+- **Fake It stops while Nexus holds a split** (a split station, a satellite pass). WSJT-X ends
+  its transmission. It then either reconnects without a message or shows a rig error, with
+  "Emulated split mode requires rig to be in simplex mode" in the details. Reconnecting, by itself
+  or when you press **Retry**, moves the dial and can end the split in Nexus, so check the split
+  before you call. To avoid it, choose **None**, or close WSJT-X, before you work split or a
+  satellite in Nexus.
 
-What works: the dial, the read-back and PTT, through every Nexus guard. WSJT-X moves the dial
-55 Hz and back each time it connects, to test the radio; to Nexus each move is you tuning
+What works: the dial, the read-back, and PTT behind the guards in section 3. WSJT-X moves the
+dial 55 Hz and back each time it connects, to test the radio; to Nexus each move is you tuning
 (section 2). Each program uses its own sound card input and
 output, as it would without Nexus.
 
@@ -181,9 +184,9 @@ fldigi can use Hamlib or flrig. Use Hamlib:
   address from Settings.
 - Send PTT by Hamlib (the option's wording differs between fldigi versions).
 
-What works: the dial, the read-back and PTT. Change the mode in Nexus, not in fldigi's rig
-panel, until the freeze is fixed. fldigi shows no S-meter this way. Nexus does not yet offer
-the flrig connection fldigi prefers; it is being built.
+What works: the dial, the read-back and PTT. Pick the kind of mode in Nexus, by its
+section: Nexus refuses a mode from fldigi's rig panel that the section does not use. Nexus does
+not yet offer the flrig connection fldigi prefers; it is being built.
 
 ### VarAC
 
@@ -194,22 +197,23 @@ the flrig connection fldigi prefers; it is being built.
 - Leave keying to VarAC through that connection. Do not set the VARA modem to VOX or a serial
   PTT line.
 
-VarAC sends the plain text form of each command itself rather than through Hamlib's library,
-so the mode freeze does not touch it. Its request for the data mode is accepted in Digital and
-refused in Phone. VarAC has not been run against Nexus; this comes from a VarAC session log.
+VarAC sends the plain text form of each command itself rather than through Hamlib's library.
+Its request for the data mode is accepted in Digital and refused in Phone. VarAC has not been run
+against Nexus; this comes from a VarAC session log.
 
 ### CQRLOG
 
-CQRLOG sends every command in Hamlib's extended form, so **pointed straight at Nexus it does
-not work**. Let CQRLOG run its own rigctld and point that at Nexus:
+CQRLOG sends every command in Hamlib's extended form, which Nexus answers. CQRLOG pointed
+straight at Nexus has not been tried. The other way is to let CQRLOG run its own rigctld and
+point that at Nexus:
 
 - **Preferences ▸ TRX control:** rig model **2 (Hamlib NET rigctl)**, device: the address from
   Settings, and **Run rigctld when program starts** on.
 - Give CQRLOG's own rigctld a free port of its own (4540, say), **not 4532** and not the
   port Nexus uses for its own radio link (4534 unless you changed it).
 
-What works this way: the dial, the mode read-back and PTT. Mode changes from CQRLOG hit the
-freeze. Split and meters are not served.
+What works this way: the dial, the mode read-back and PTT. A mode change from CQRLOG works only
+within the section you are in (section 2). Setting split is not served.
 
 ### Log4OM 2
 
@@ -219,7 +223,8 @@ freeze. Split and meters are not served.
 - Or connect it by TCI: [Share by TCI](../rigs/tci-server.md#log4om-2).
 - Do not use Log4OM's OmniRig choice beside Nexus: that is a road around Nexus (section 4).
 
-What works: the dial, the read-back and PTT. Mode changes from Log4OM hit the freeze.
+What works: the dial, the read-back and PTT. A mode change from Log4OM works only
+within the section you are in (section 2).
 
 ### gpredict
 
@@ -227,7 +232,7 @@ What works: the dial, the read-back and PTT. Mode changes from Log4OM hit the fr
   port from Settings), radio type **RX only**.
 
 What works: receive Doppler tuning on one frequency. **Duplex and split radio types do not
-work** (split is not served). Each Doppler step is a full retune in Nexus, so it ends Nexus's
+work** (setting split is not served). Each Doppler step is a full retune in Nexus, so it ends Nexus's
 own satellite hold and split: track a pass in gpredict **or** on Nexus's
 [Satellites](satellites.md) screen, not both.
 

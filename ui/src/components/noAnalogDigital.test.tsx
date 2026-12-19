@@ -310,8 +310,8 @@ describe("the TX meters' look is Phone's and CW's, and nothing puts a face in a 
     }
     expect(writers, 'files outside txMeterStyle.ts that name the storage key').toEqual([])
     expect(callers.sort()).toEqual([
-      "components/SettingsPanel.tsx: 'bars'",
-      "components/SettingsPanel.tsx: 'needle'",
+      "components/SettingsAppearanceTab.tsx: 'bars'",
+      "components/SettingsAppearanceTab.tsx: 'needle'",
       'components/SettingsPanel.tsx: a.txMeterStyle',
     ])
   })

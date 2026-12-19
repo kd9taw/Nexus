@@ -203,6 +203,7 @@ describe('#95 — and the dead controls it must not HIDE SILENTLY', () => {
       micGain: 0.5, vox: false,
       attStepsDb: [6, 12, 18], attDb: 0, preampStepsDb: [1, 2], preampDb: 0, monitorGain: 0.4,
       ifShiftHz: 0, ifShiftRange: { minHz: -1200, maxHz: 1200, stepHz: 20 },
+      contour: { on: false, freqHz: 1000, levelDb: 0, freqRange: { min: 10, max: 3200, step: 1 }, levelRange: { min: -40, max: 20, step: 1 } },
     })
     expect(footLine(), 'a fully-reporting rig was told it is missing something').toBe('')
     expect(txFootLine()).toBe('')
