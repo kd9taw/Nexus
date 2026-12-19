@@ -103,6 +103,7 @@ const MIGRATED = [
   'components/mail/MailAccountPane.tsx',
   'components/mail/MailSessionPane.tsx',
   'components/SettingsStation.tsx',
+  'components/SettingsSstvTab.tsx',
   'components/SettingsPhoneTab.tsx',
   'components/SettingsWeakSignalTab.tsx',
   'components/SettingsRemoteTab.tsx',
