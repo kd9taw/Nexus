@@ -1,0 +1,304 @@
+//! The reader against a rigctld of the real one's habits: several clients, one command at a time,
+//! and one of the daemon's own for every new connection.
+
+use super::*;
+use std::io::{BufRead, BufReader};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering::SeqCst};
+
+/// One command as the daemon served it.
+#[derive(Clone, Debug)]
+pub(crate) struct Served {
+    pub began: Instant,
+    pub line: String,
+}
+
+/// The mock rigctld. `took_ms` is what the radio takes over each command; a read of the S-meter
+/// takes `meter_ms` more, once if `meter_once`.
+#[derive(Default)]
+pub(crate) struct Daemon {
+    radio: Mutex<()>,
+    pub took_ms: AtomicU64,
+    pub meter_ms: AtomicU64,
+    pub meter_once: AtomicBool,
+    pub no_meter: AtomicBool,
+    /// Every S-meter reading is one more than the last, so none is mistaken for another.
+    reading: AtomicI32,
+    pub served: Mutex<Vec<Served>>,
+    pub clients: AtomicU64,
+}
+
+impl Daemon {
+    pub(crate) fn start(took_ms: u64) -> (SocketAddr, Arc<Daemon>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let daemon = Arc::new(Daemon::default());
+        daemon.took_ms.store(took_ms, SeqCst);
+        let d = Arc::clone(&daemon);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let d = Arc::clone(&d);
+                d.clients.fetch_add(1, SeqCst);
+                std::thread::spawn(move || d.serve(stream));
+            }
+        });
+        (addr, daemon)
+    }
+
+    fn serve(&self, mut stream: TcpStream) {
+        self.command("(is it on?)");
+        let mut lines = BufReader::new(stream.try_clone().unwrap());
+        let mut line = String::new();
+        while matches!(lines.read_line(&mut line), Ok(n) if n > 0) {
+            let reply = self.command(line.trim());
+            if stream.write_all(reply.as_bytes()).is_err() {
+                return;
+            }
+            line.clear();
+        }
+    }
+
+    fn command(&self, line: &str) -> String {
+        let _radio = self.radio.lock().unwrap();
+        self.served.lock().unwrap().push(Served {
+            began: Instant::now(),
+            line: line.to_string(),
+        });
+        let mut ms = self.took_ms.load(SeqCst);
+        if line == "l STRENGTH" {
+            ms += self.meter_ms.load(SeqCst);
+            if self.meter_once.swap(false, SeqCst) {
+                self.meter_ms.store(0, SeqCst);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(ms));
+        match line {
+            "l STRENGTH" if self.no_meter.load(SeqCst) => "RPRT -11\n".into(),
+            "l STRENGTH" => format!("{}\n", self.reading.fetch_add(1, SeqCst) % 60 - 50),
+            "f" => "14074000\n".into(),
+            "t" => "0\n".into(),
+            _ => "RPRT 0\n".into(),
+        }
+    }
+
+    /// The S-meter reads served so far.
+    pub(crate) fn reads(&self) -> Vec<Served> {
+        let served = self.served.lock().unwrap();
+        let reads = served.iter().filter(|s| s.line == "l STRENGTH");
+        reads.cloned().collect()
+    }
+}
+
+fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < deadline, "never happened: {what}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn rest(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+fn reader(addr: SocketAddr) -> (SmeterReader, MeterFeed) {
+    let feed = MeterFeed::default();
+    let reader = SmeterReader::start(addr, feed.clone(), || true).unwrap();
+    (reader, feed)
+}
+
+#[test]
+fn it_reads_while_the_gate_is_open_and_stops_when_it_closes() {
+    let (addr, daemon) = Daemon::start(5);
+    let (reader, feed) = reader(addr);
+    rest(100);
+    assert_eq!(
+        daemon.clients.load(SeqCst),
+        0,
+        "nothing before the gate opens"
+    );
+    for _ in 0..20 {
+        reader.gate().open();
+        let before = daemon.reads().len();
+        wait_until("reads", || daemon.reads().len() > before + 1);
+        reader.gate().close();
+        let at_close = daemon.reads().len();
+        rest(80);
+        let after = daemon.reads().len();
+        assert!(
+            after <= at_close + 1,
+            "only the one already out: {at_close} → {after}"
+        );
+    }
+    assert!(feed.smeter_db().is_some());
+    assert_eq!(reader.ended(), None);
+    assert_eq!(daemon.clients.load(SeqCst), 1, "one connection, kept");
+}
+
+/// The loop renews the gate every tick: one that stalls or dies closes it by saying nothing.
+#[test]
+fn a_loop_that_says_nothing_closes_the_gate() {
+    let (addr, daemon) = Daemon::start(2);
+    let (reader, _feed) = reader(addr);
+    let opened = Instant::now();
+    reader.gate().open();
+    wait_until("a read", || !daemon.reads().is_empty());
+    wait_until("the lease to end", || !reader.gate().is_open());
+    assert!(opened.elapsed() >= LEASE);
+    rest(50);
+    let reads = daemon.reads().len();
+    rest(300);
+    assert_eq!(daemon.reads().len(), reads);
+}
+
+/// ⛔ A radio that stops answering in the middle of a read has that one read to sit out: no second
+/// one, on this connection or another, whatever the gate says.
+#[test]
+fn an_unanswered_read_ends_the_reader_and_is_never_asked_again() {
+    let (addr, daemon) = Daemon::start(2);
+    daemon.meter_ms.store(1_500, SeqCst);
+    let (reader, feed) = reader(addr);
+    for _ in 0..30 {
+        reader.gate().open();
+        rest(100);
+    }
+    assert_eq!(reader.ended(), Some(Ended::NoAnswer));
+    assert_eq!(daemon.reads().len(), 1);
+    assert_eq!(daemon.clients.load(SeqCst), 1);
+    assert_eq!(feed.smeter_db(), None, "nor is its late answer shown");
+}
+
+#[test]
+fn slow_reads_in_a_row_end_it_unless_they_waited_behind_the_loops_own() {
+    let (addr, daemon) = Daemon::start(60);
+    let (reader, _feed) = reader(addr);
+    {
+        let _readback = reader.gate().readback();
+        for _ in 0..12 {
+            reader.gate().open();
+            rest(100);
+        }
+        assert!(daemon.reads().len() > usize::from(SLOW_READS));
+        assert_eq!(
+            reader.ended(),
+            None,
+            "those waited behind the loop's commands"
+        );
+    }
+    wait_until("the link to be found slow", || {
+        reader.gate().open();
+        reader.ended().is_some()
+    });
+    assert!(matches!(reader.ended(), Some(Ended::Slow(ms)) if ms > QUICK_READ_MS));
+}
+
+#[test]
+fn a_radio_with_nothing_to_say_is_left_alone() {
+    let (addr, daemon) = Daemon::start(2);
+    daemon.no_meter.store(true, SeqCst);
+    let (reader, feed) = reader(addr);
+    wait_until("the reader to stop", || {
+        reader.gate().open();
+        reader.ended().is_some()
+    });
+    assert_eq!(reader.ended(), Some(Ended::NoReading));
+    assert_eq!(daemon.reads().len(), usize::from(MAX_MISSES));
+    assert_eq!(feed.smeter_db(), None);
+}
+
+/// Dropped in the middle of a read: the thread goes at once, its socket with it, and the answer the
+/// old radio gives later is nobody's.
+#[test]
+fn nothing_outlives_the_reader() {
+    let (addr, daemon) = Daemon::start(2);
+    daemon.meter_ms.store(400, SeqCst);
+    let (mut reader, feed) = reader(addr);
+    reader.gate().open();
+    wait_until("a read on its way", || !daemon.reads().is_empty());
+    let thread = reader.take_thread();
+    let gate = Arc::clone(reader.gate());
+    drop(reader);
+    wait_until("the thread to go", || thread.is_finished());
+    assert!(
+        daemon.reads()[0].began.elapsed() < Duration::from_millis(350),
+        "it went without waiting for the radio"
+    );
+    gate.open();
+    assert!(!gate.is_open(), "closed for good");
+    rest(500);
+    assert_eq!(feed.smeter_db(), None);
+    assert_eq!(daemon.reads().len(), 1);
+}
+
+/// What the radio says of its receiver as it is keyed is no S-meter reading, even if the gate has
+/// opened again by the time it comes.
+#[test]
+fn a_reading_the_gate_closed_on_is_dropped() {
+    let (addr, daemon) = Daemon::start(2);
+    daemon.meter_ms.store(100, SeqCst);
+    daemon.meter_once.store(true, SeqCst);
+    let (reader, feed) = reader(addr);
+    reader.gate().open();
+    wait_until("a read on its way", || !daemon.reads().is_empty());
+    reader.gate().close();
+    reader.gate().open();
+    wait_until("the next read", || daemon.reads().len() > 1);
+    // The mock counts up from -50: the first reading was never shown.
+    wait_until("the next reading", || feed.smeter_db().is_some());
+    assert!(feed.smeter_db() > Some(-50));
+}
+
+/// The operator's press is in the engine before the loop closes the gate.
+#[test]
+fn it_asks_before_every_read() {
+    let (addr, daemon) = Daemon::start(2);
+    let may = Arc::new(AtomicBool::new(true));
+    let theirs = Arc::clone(&may);
+    let reader =
+        SmeterReader::start(addr, MeterFeed::default(), move || theirs.load(SeqCst)).unwrap();
+    reader.gate().open();
+    wait_until("a read", || !daemon.reads().is_empty());
+    may.store(false, SeqCst);
+    rest(60);
+    let reads = daemon.reads().len();
+    for _ in 0..5 {
+        reader.gate().open();
+        rest(60);
+    }
+    assert_eq!(daemon.reads().len(), reads);
+}
+
+#[test]
+fn two_thirds_of_the_link_stay_free_and_one_late_answer_changes_nothing() {
+    let ms = |n| Duration::from_millis(n);
+    assert_eq!(interval(&[10.0; 5]), ms(50));
+    assert_eq!(interval(&[30.0; 5]), ms(90));
+    assert_eq!(interval(&[10.0, 10.0, 300.0, 10.0, 10.0]), ms(50));
+}
+
+#[test]
+fn a_link_earns_its_reader_and_earns_it_harder_each_time_it_loses_one() {
+    let mut pace = LinkPace::default();
+    for _ in 0..3 {
+        pace.observe(10.0, true);
+    }
+    pace.observe(41.0, true);
+    for _ in 0..3 {
+        pace.observe(10.0, true);
+    }
+    pace.observe(2.0, false);
+    assert!(
+        !pace.is_fast(),
+        "one slow read starts the run over; a refusal adds nothing"
+    );
+    pace.observe(40.0, true);
+    assert!(pace.is_fast());
+    for want in [8, 16, 32, 64, 64] {
+        pace.gave_up();
+        for _ in 1..want {
+            pace.observe(10.0, true);
+        }
+        assert!(!pace.is_fast());
+        pace.observe(10.0, true);
+        assert!(pace.is_fast(), "after {want}");
+    }
+}

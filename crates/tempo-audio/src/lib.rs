@@ -135,6 +135,8 @@ pub mod rxtap;
 pub mod sdrconnect;
 pub mod serial_keyer;
 pub mod slot;
+/// The receive S-meter on a connection of its own, beside the radio loop.
+pub mod smeter_reader;
 /// SSTV image/gallery persistence helpers (BMP writer, preview downscale,
 /// gallery.json load/save). Pure — no audio device, unit-tested.
 pub mod sstv_store;

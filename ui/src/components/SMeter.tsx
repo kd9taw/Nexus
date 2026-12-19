@@ -21,7 +21,7 @@ import type { RadioStatus } from '../types'
 import { isOnAir } from '../types'
 import { t } from '../i18n'
 import { peakAt, peakStep, type Peak } from './TxNeedles'
-import { useLiveSmeterDb } from './LiveMeters'
+import { SmeterStatsLine, useLiveSmeterDb } from './LiveMeters'
 
 /** The scale's own name, as a rig prints it — a technical token, like `TxMeters`' four. */
 const PLATE_S = 'S'
@@ -138,6 +138,7 @@ export function SMeter({ radio }: SMeterProps) {
           </span>
         ))}
       </div>
+      <SmeterStatsLine />
     </div>
   )
 }

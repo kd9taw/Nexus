@@ -20381,11 +20381,16 @@ fn get_fast_power(
 /// ~100 ms so the needle tracks the audio instead of the 300 ms snapshot cadence.
 #[tauri::command(async)]
 fn get_meters(meters: State<'_, tempo_app::engine::MeterFeed>) -> Result<MeterReadout, String> {
+    meters.note_meter_poll();
     Ok(MeterReadout {
         rx_level: meters.rx_level(),
         smeter_db: meters.smeter_db(),
         cw_tone_hz: meters.cw_tone_hz(),
         tx: meters.tx_meters(),
+        // With "Extra detail in the diagnostic log" on: the line under the meter.
+        stats: tempo_core::applog::debug_enabled()
+            .then(|| meters.meter_stats())
+            .flatten(),
     })
 }
 

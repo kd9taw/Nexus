@@ -6,9 +6,9 @@
 // accurate, but slow", operator report 2026-07-30). `get_meters` reads a lock-free meter bus
 // (see src-tauri `get_meters` / tempo_app::engine::MeterFeed).
 //
-// ONE SHARED POLL. A single module-level 100 ms interval feeds every subscriber (the
+// ONE SHARED POLL. A single module-level 33 ms interval feeds every subscriber (the
 // `subscribeSnapshot` idiom: one interval, many subscribers) — TopBar + a cockpit + Settings
-// no longer stack 3-4 concurrent 10 Hz IPC pollers. The interval runs only while at least one
+// no longer stack 3-4 concurrent IPC pollers. The interval runs only while at least one
 // ACTIVE subscriber is mounted and the document is visible; a widget in a kept-alive [hidden]
 // host passes `active={false}` and costs nothing (the kept-alive host rule).
 //
@@ -16,7 +16,7 @@
 // only when the value it displays changes: the cockpits' smeterDb-only subscription never
 // re-renders on RX-level churn. Level changes below 0.5 dB (under the bar's pixel resolution)
 // don't notify at all. Quantized DEDUPE is not smoothing — every rendered value is a real
-// reading; identical-looking readings just don't churn React at 10 Hz.
+// reading; identical-looking readings just don't churn React.
 //
 // HONESTY. Values start at rest ({0, null}) and RETURN to rest if `get_meters` stops
 // succeeding for METER_STALE_MS — a needle may never freeze at a reading nobody is measuring.
@@ -36,21 +36,20 @@
 // in the code, and the reading beside it is a measurement this module formats invariantly.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { getMeters } from '../api'
-import type { MeterReadout, RadioStatus, TxMeterReadout } from '../types'
+import type { MeterReadout, MeterStats, RadioStatus, SmeterPath, TxMeterReadout } from '../types'
 import { LevelMeter, rxLevelDb } from './LevelMeter'
 import { t } from '../i18n'
 
 /** The unit symbol on the text readout — a unit, not a word. */
 const DB = 'dB'
 
-/** Meter poll cadence (ms). The RX level is produced every 20 ms and the fast CAT S-meter
- * every ~360 ms (every other fast-dial interval — see service.rs SMETER_FAST_POLL_MS), so
- * 100 ms keeps the needle within a poll of the newest reading without outrunning the
- * producers. */
-const METER_POLL_MS = 100
+/** Meter poll cadence (ms). The RX level is produced every 20 ms and the CAT S-meter, on a link
+ * that has a reader of its own (tempo-audio `smeter_reader`), every 50 ms: polled at 100 the
+ * screen drew every second reading, late. Two screen frames, and one lock-free read. */
+const METER_POLL_MS = 33
 
 /** How long a failing `get_meters` may show its last reading before the meter falls to rest
- * (ms). Six missed polls — transient IPC hiccups survive; a dead backend reads as silence
+ * (ms). Transient IPC hiccups survive; a dead backend reads as silence
  * within ~0.7 s, never as a frozen needle. */
 const METER_STALE_MS = 600
 
@@ -68,6 +67,12 @@ function sameTx(a: TxMeterReadout | undefined, b: TxMeterReadout | undefined): b
   return a.swr === b.swr && a.alc === b.alc && a.alcZone === b.alcZone && a.poW === b.poW && a.poDerived === b.poDerived && a.compDb === b.compDb
 }
 
+/** Two windows of the meter stats with the same figures. One is there only while the diagnostic
+ *  switch is on, and a new one comes every ten seconds. */
+function sameStats(a: MeterStats | undefined, b: MeterStats | undefined): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b)
+}
+
 /** True when two readouts would RENDER identically (0.5 dB level quantum; exact S-meter;
  * the zero-beat tone to the nearest Hz, which is finer than any rig's tuning step and far
  * finer than the needle can draw; the transmit meters exactly). */
@@ -77,7 +82,8 @@ function sameReading(a: BusReading, b: BusReading): boolean {
     Math.round(rxLevelDb(a.rxLevel) * 2) === Math.round(rxLevelDb(b.rxLevel) * 2) &&
     a.smeterDb === b.smeterDb &&
     quantizedTone(a.cwToneHz) === quantizedTone(b.cwToneHz) &&
-    sameTx(a.tx, b.tx)
+    sameTx(a.tx, b.tx) &&
+    sameStats(a.stats, b.stats)
   )
 }
 
@@ -98,6 +104,7 @@ function publish(next: BusReading) {
   // The same transmit readings keep the same object, so a meter that selects them re-renders only
   // when one of them moves, never on the RX level's churn.
   if (sameTx(current.tx, next.tx)) next = { ...next, tx: current.tx }
+  if (sameStats(current.stats, next.stats)) next = { ...next, stats: current.stats }
   current = next
   subscribers.forEach((notify) => notify())
 }
@@ -235,7 +242,7 @@ export function useCwToneHz(active = true): number | null {
 }
 
 /** Drop-in [`LevelMeter`] on the shared live poll. Subscribes to `rxLevel` only, so the
- * 10 Hz update re-renders THIS tiny component, never the host (TopBar / cockpit /
+ * live update re-renders THIS tiny component, never the host (TopBar / cockpit /
  * Settings). Pass `active={false}` from a kept-alive hidden host. */
 export function LiveLevelMeter({
   label = t('meters.rx.label'),
@@ -258,5 +265,51 @@ export function LiveRxLevelDb({ active = true }: { active?: boolean }) {
     <>
       {Math.round(rxLevelDb(rxLevel))} {DB}
     </>
+  )
+}
+
+/** Why the S-meter is, or is not, read on a connection of its own. */
+function pathWords(path: SmeterPath): string {
+  switch (path) {
+    case 'on':
+      return t('meters.stats.path.on')
+    case 'notQuiet':
+      return t('meters.stats.path.notQuiet')
+    case 'measuring':
+      return t('meters.stats.path.measuring')
+    case 'tooSlow':
+      return t('meters.stats.path.tooSlow')
+    case 'slowSerial':
+      return t('meters.stats.path.slowSerial')
+    case 'virtualPort':
+      return t('meters.stats.path.virtualPort')
+    case 'otherLink':
+      return t('meters.stats.path.otherLink')
+    case 'noMeter':
+      return t('meters.stats.path.noMeter')
+    case 'linkDown':
+      return t('meters.stats.path.linkDown')
+  }
+}
+
+/** THE METER STATS: how often the S-meter really moved over the last ten seconds, what its reads
+ *  took and the gaps between them. Under the Phone S-meter and under the switch that turns it on
+ *  (Settings, "Extra detail in the diagnostic log"); nothing at all while that is off. */
+export function SmeterStatsLine() {
+  const on = useContext(LiveMetersActive)
+  const s = useMeterValue((m) => m.stats, on)
+  if (!s) return null
+  return (
+    <div className="settings-hint" data-testid="smeter-stats">
+      {t('meters.stats.line', {
+        reads: s.readsPerS.toFixed(1),
+        distinct: s.distinctPerS.toFixed(1),
+        median: Math.round(s.readMedianMs),
+        worst: Math.round(s.readMaxMs),
+        gaps: s.gaps,
+        longest: Math.round(s.longestGapMs),
+      })}{' '}
+      {pathWords(s.path)}
+    </div>
   )
 }

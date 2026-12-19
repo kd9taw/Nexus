@@ -16489,6 +16489,17 @@ export const EN = {
   'meters.rx.label': 'RX level',
   // `{{label}}` is the meter's own name (the host may pass one) and `{{level}}` its reading.
   'meters.rx.title': '{{label}}: {{level}} (aim ~30 dB, like WSJT-X)',
+  'meters.stats.line': 'S-meter: {{reads}} readings a second, {{distinct}} of them different. Read in {{median}} ms, worst {{worst}} ms. Gaps over 150 ms: {{gaps}}, longest {{longest}} ms.',
+  'meters.stats.path.on': 'Own connection: on.',
+  'meters.stats.path.notQuiet': 'Own connection: on, waiting for quiet receive.',
+  'meters.stats.path.measuring': 'Own connection: off, still measuring this link.',
+  'meters.stats.path.tooSlow': 'Own connection: off, this link answers too slowly.',
+  'meters.stats.path.slowSerial': 'Own connection: off, the serial speed is too low.',
+  'meters.stats.path.virtualPort': 'Own connection: off, this is a virtual port.',
+  'meters.stats.path.otherLink': 'Own connection: off, not used on this kind of CAT link.',
+  'meters.stats.path.noMeter': 'Own connection: off, the radio has reported no S-meter.',
+  'meters.stats.path.linkDown': 'Own connection: off, no CAT link.',
+  'settings.station.debugLog.meterStats': 'While it is on, a line under the Phone S-meter and below this switch shows how often the S-meter is read.',
   'meters.tx.aria': 'Transmit meters',
   // `{{when}}` is `TX_METERS_WHEN`, the one string the ⊞ Panels menu shows for this panel —
   // interpolated rather than repeated so the panel and the menu cannot drift. It is still

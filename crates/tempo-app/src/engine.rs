@@ -176,6 +176,7 @@ mod live_level_tests;
 mod log_intake;
 #[cfg(test)]
 mod lotw_location_tests;
+mod meter_stats;
 mod mode_entry;
 /// Your state on a contact (ADIF `MY_STATE`): a US or Canadian one only as a state code.
 #[cfg(test)]
@@ -1483,6 +1484,8 @@ pub struct MeterFeed {
     /// mutex, not atomics, so a reader never sees half of one write (a Po with the previous Po's
     /// derived mark); it is held only to copy six small values in or out.
     tx: Arc<Mutex<crate::dto::TxMeterReadout>>,
+    /// How often the S-meter moves, measured — see [`meter_stats`].
+    stats: Arc<Mutex<meter_stats::StatsWindow>>,
 }
 
 /// Raw 20 ms RMS power samples, retained — the data behind the MSK144 Fast Graph.

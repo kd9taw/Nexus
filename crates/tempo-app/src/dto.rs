@@ -2863,6 +2863,76 @@ pub struct MeterReadout {
     /// engine the moment they change, so a keyed needle need not wait for the next snapshot.
     /// All blank while receiving. ⛔ A DISPLAY ONLY, like the rest of this readout.
     pub tx: TxMeterReadout,
+    /// How often the S-meter moves, measured. Only while "Extra detail in the diagnostic log" is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<MeterStats>,
+}
+
+/// Which way the receive S-meter is read: by a reader with its own connection, or by the radio
+/// loop at its old pace and why. A token, not prose: the screen owns the words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SmeterPath {
+    /// The reader runs and is reading.
+    On,
+    /// The reader runs and is holding off: a key, a tune, CW, an FT period boundary.
+    NotQuiet,
+    /// Nothing has measured this link yet, or not for long enough.
+    #[default]
+    Measuring,
+    /// The link's S-meter reads are too slow, or stopped coming back.
+    TooSlow,
+    /// 19,200 baud or less.
+    SlowSerial,
+    /// A virtual serial port.
+    VirtualPort,
+    /// Not a radio on Nexus's own rigctld.
+    OtherLink,
+    /// The radio reports no S-meter, or has not yet.
+    NoMeter,
+    /// No CAT link.
+    LinkDown,
+}
+
+/// One window of the meter stats (`engine::meter_stats`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeterStats {
+    pub reads_per_s: f64,
+    /// Readings that differed from the one before.
+    pub distinct_per_s: f64,
+    /// Reads that brought back no reading.
+    pub missed: u32,
+    pub read_median_ms: f64,
+    pub read_p90_ms: f64,
+    pub read_max_ms: f64,
+    /// Waits over 150 ms between two readings while receiving.
+    pub gaps: u32,
+    pub longest_gap_ms: f64,
+    /// How often a screen asked for the meters.
+    pub polls_per_s: f64,
+    pub path: SmeterPath,
+}
+
+impl MeterStats {
+    /// The diagnostic log's line.
+    pub fn log_line(&self) -> String {
+        format!(
+            "S-meter: {:.1} reads/s, {:.1} distinct/s, read {:.0}/{:.0}/{:.0} ms \
+             (median/90th/worst), {} missed, own connection {:?}, gaps over 150 ms: {} \
+             (longest {:.0} ms); screen {:.0} polls/s",
+            self.reads_per_s,
+            self.distinct_per_s,
+            self.read_median_ms,
+            self.read_p90_ms,
+            self.read_max_ms,
+            self.missed,
+            self.path,
+            self.gaps,
+            self.longest_gap_ms,
+            self.polls_per_s
+        )
+    }
 }
 
 /// The transmit meters on the live meter bus ([`MeterReadout::tx`]). Each field means exactly
@@ -6159,6 +6229,7 @@ mod tests {
                 po_derived: true,
                 comp_db: None,
             },
+            stats: None,
         };
         let v = serde_json::to_value(r).unwrap();
         assert_eq!(

@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use tempo_app::dto::SmeterPath;
 use tempo_app::engine::jtty_tx::{self, JttyTick};
 use tempo_app::engine::{
     engine_lock, run_decode_job_streaming, run_js8_multi_job, DecodeApplied, DecodeJob, DecodePass,
@@ -42,6 +43,7 @@ use crate::rig::tuning::{
 };
 use crate::rig::{FuncSet, PttMode, Rig, SerialLine};
 use crate::rigctld_proc::RigctldProc;
+use crate::smeter_reader::{LinkPace, SmeterReader};
 
 mod js8_lead;
 mod monitor_claims;
@@ -1663,6 +1665,19 @@ const TX_METER_FAST_READ_MAX_MS: f64 = 40.0;
 /// radio busy in an ATU cycle, a descheduled thread) would otherwise turn it off for the rest of
 /// the session. Each of those reads is still bounded by its own deadline.
 const TX_METER_FAST_SLOW_READS: u8 = 3;
+
+/// Nothing keyed or asked to key as the ENGINE knows it, and the CAT port not asked for: what the
+/// S-meter's own reader asks before every read ([`RadioLoop::tend_smeter_reader`]).
+fn engine_receives(eng: &Engine) -> bool {
+    !(eng.on_air()
+        || eng.manual_ptt()
+        || eng.cw_sending()
+        || eng.peek_immediate_tx()
+        || eng.mic_armed()
+        || eng.tci_over_armed()
+        || eng.pc_mic_armed()
+        || eng.cat_port_hold())
+}
 
 /// Does this CAT link take the fast transmit-meter cycle ([`TX_METER_FAST_CYCLE`])? An Icom (a
 /// model of Hamlib's Icom backend) on a serial or USB port at [`TX_METER_FAST_MIN_BAUD`] or
@@ -3860,6 +3875,7 @@ pub fn run_radio(engine: Arc<Mutex<Engine>>, mut cfg: RadioConfig) -> Result<(),
             &mut station,
         );
         if let Err(e) = stepped {
+            state.smeter_reader = None;
             loop_error_exit(&engine, &mut backend, &mut rig);
             return Err(e);
         }
@@ -4750,6 +4766,7 @@ fn handoff_if_switched<B: AudioBackend>(
             // STRENGTH yet — "—", never the old rig's needle, on either mirror.
             e.clear_rig_smeter();
         }
+        state.forget_smeter_link();
         state.meter_feed.set_smeter_db(None);
         // The active radio changed — force the RX audio to rebuild to the new radio's device even if
         // step()'s rig_differs path handles the CAT (audio_differs alone can miss an empty-vs-empty).
@@ -6664,6 +6681,17 @@ struct RadioLoop {
     /// S-meter at every place it observes/clears the engine mirror, so the lock-free reader
     /// (`get_meters`) and the snapshot can never disagree.
     meter_feed: tempo_app::engine::MeterFeed,
+    /// The receive S-meter on a connection of its own ([`Self::tend_smeter_reader`]), and what
+    /// this link has shown: its pace on the loop's own reads, and whether its port is a virtual
+    /// one (asked once a link; `None` = not yet). All of it starts over with every link
+    /// ([`Self::forget_smeter_link`]).
+    smeter_reader: Option<SmeterReader>,
+    smeter_pace: LinkPace,
+    smeter_port_virtual: Option<bool>,
+    /// A reader on this link has given up: said as the reason until another starts.
+    smeter_gave_up: bool,
+    /// The radio the reader was started for.
+    smeter_reader_radio: Option<u32>,
     /// Per-extended-level capability ([RFPOWER, MICGAIN, NR, AGC], see the `LVL_*` indices), the
     /// same miss-tolerant caching as `func_supported`: `Some(false)` after 3 get-misses → stop
     /// issuing that read, so a rig slow/silent on it doesn't churn the CAT socket every poll
@@ -7090,6 +7118,11 @@ impl RadioLoop {
             tx_meter_fast: false,
             tx_meter_fast_off: false,
             tx_meter_slow_reads: 0,
+            smeter_reader: None,
+            smeter_pace: LinkPace::default(),
+            smeter_port_virtual: None,
+            smeter_gave_up: false,
+            smeter_reader_radio: None,
             tx_meter_fast_checked: false,
             last_freq_poll: now_unix_ms(),
             last_smeter_poll: 0.0,
@@ -8753,6 +8786,160 @@ impl RadioLoop {
                 self.flex_radio_has_mic_pushed = Some(radio_has_mic);
                 engine_lock(engine).observe_flex_radio_has_mic(radio_has_mic);
             }
+        }
+    }
+
+    /// Nothing keyed, armed, tuning, sending CW, near an FT period boundary or being handed over,
+    /// as the loop and the engine know it: the S-meter's own reader may read.
+    fn smeter_quiet(&self, eng: &Engine, rig: &Rig, now: f64) -> bool {
+        self.tx_routing_quiet(eng, rig, now)
+            && !self.operator_keyed()
+            && now >= self.cw_keying_until
+            && self.atu_cycle_left(now).is_none()
+            && self.key_watch_until.is_none_or(|t| Instant::now() >= t)
+            && self.freq_misses == 0
+            && engine_receives(eng)
+    }
+
+    /// The loop's own S-meter read, timed: what it took is what tells whether this link is quick
+    /// enough for the reader, as long as none is sharing it.
+    fn read_smeter_timed(&mut self, rig: &mut Rig) -> Option<i32> {
+        let started = Instant::now();
+        let reading = rig.read_smeter_db();
+        let took_ms = started.elapsed().as_secs_f64() * 1000.0;
+        self.meter_feed.note_smeter_read(took_ms, reading);
+        if self.smeter_reader.is_none() {
+            self.smeter_pace.observe(took_ms, reading.is_some());
+        }
+        reading
+    }
+
+    /// Another link, or this one made again: the S-meter's own reader ends, and the next is
+    /// earned afresh.
+    fn forget_smeter_link(&mut self) {
+        self.smeter_reader = None;
+        self.smeter_pace = LinkPace::default();
+        self.smeter_port_virtual = None;
+        self.smeter_gave_up = false;
+    }
+
+    /// May this link have an S-meter reader of its own, or why not? Only a radio on a serial port
+    /// behind the rigctld this loop spawned: nobody else's commands wait in that daemon, and its
+    /// answers are the radio's own.
+    fn smeter_path(&mut self) -> SmeterPath {
+        let t = &self.applied;
+        let serial = t.rig_conn.is_empty() || t.rig_conn.eq_ignore_ascii_case("serial");
+        if !serial || !matches!(self.rigctld_proc, Some(CatDaemon::Spawned(_))) {
+            return SmeterPath::OtherLink;
+        }
+        if t.is_slow_serial_link() {
+            return SmeterPath::SlowSerial;
+        }
+        if self.cat_ok == Some(false)
+            || self.handoff_deferred
+            || self.switch_unhanded
+            || self.cat_hold_active
+        {
+            return SmeterPath::LinkDown;
+        }
+        if self.smeter_supported != Some(true) {
+            return SmeterPath::NoMeter;
+        }
+        if self.smeter_reader.is_some() {
+            return SmeterPath::On;
+        }
+        if !self.smeter_pace.is_fast() {
+            return SmeterPath::Measuring;
+        }
+        // Last, and once a link: it asks the filesystem. A virtual port has a program behind it,
+        // not a radio, and what that does with a fast reader nobody has measured.
+        let port = &self.applied.serial_port;
+        let is_virtual = *self
+            .smeter_port_virtual
+            .get_or_insert_with(|| crate::ports::virtual_port_node(port).is_some());
+        if is_virtual {
+            SmeterPath::VirtualPort
+        } else {
+            SmeterPath::On
+        }
+    }
+
+    /// THE RECEIVE S-METER'S OWN READER (`crate::smeter_reader`), looked after at the end of every
+    /// tick: started on a link that has earned one, ended with the link or on its own word, its
+    /// gate opened for the next half second while receive is quiet, and its reading copied to the
+    /// engine's mirror.
+    fn tend_smeter_reader(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig, now_end: f64) {
+        if let Some(why) = self.smeter_reader.as_ref().and_then(SmeterReader::ended) {
+            self.smeter_reader = None;
+            self.smeter_pace.gave_up();
+            self.smeter_gave_up = true;
+            tempo_core::applog::info(
+                "cat",
+                &format!("the S-meter is read at the normal pace again: {why}"),
+            );
+        }
+        let mut path = self.smeter_path();
+        if path != SmeterPath::On {
+            self.smeter_reader = None;
+            rig.set_smeter_gate(None);
+            if path == SmeterPath::Measuring && self.smeter_gave_up {
+                path = SmeterPath::TooSlow;
+            }
+        } else if self.smeter_reader.is_none() {
+            self.start_smeter_reader(engine, rig);
+        }
+        if let Some(reader) = &self.smeter_reader {
+            let mut eng = engine_lock(engine);
+            if self.smeter_quiet(&eng, rig, now_end) {
+                reader.gate().open();
+            } else {
+                reader.gate().close();
+                path = SmeterPath::NotQuiet;
+            }
+            if let Some(db) = reader.take_reading() {
+                // Not a radio the operator has just left: the handoff has yet to see that.
+                if Some(eng.settings().active_radio) == self.smeter_reader_radio {
+                    eng.observe_rig_smeter(db);
+                }
+            }
+        }
+        self.meter_feed.set_smeter_path(path);
+        if rig.keyed
+            || self.tx_until_ms.is_some()
+            || self.tuning_keyed
+            || self.manual_ptt_applied
+            || self.operator_keyed()
+            || now_end < self.cw_keying_until
+        {
+            self.meter_feed.pause_smeter_stats();
+        }
+        if let Some(stats) = self.meter_feed.roll_meter_stats() {
+            if stats.polls_per_s > 0.0 && tempo_core::applog::debug_enabled() {
+                tempo_core::applog::debug("meters", &stats.log_line());
+            }
+        }
+    }
+
+    /// A reader on this rig's rigctld, its gate still closed.
+    fn start_smeter_reader(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
+        let Some(addr) = rig.control_addr().and_then(|a| a.parse().ok()) else {
+            return;
+        };
+        let radio = engine_lock(engine).settings().active_radio;
+        let theirs = Arc::clone(engine);
+        // The operator's press and a switch of radios are in the engine before the loop sees them.
+        let may_read = move || {
+            let eng = engine_lock(&theirs);
+            eng.settings().active_radio == radio && engine_receives(&eng)
+        };
+        self.smeter_reader = SmeterReader::start(addr, self.meter_feed.clone(), may_read);
+        self.smeter_reader_radio = Some(radio);
+        if let Some(reader) = &self.smeter_reader {
+            rig.set_smeter_gate(Some(Arc::clone(reader.gate())));
+            tempo_core::applog::info(
+                "cat",
+                "this link answers quickly: the S-meter is read on a connection of its own",
+            );
         }
     }
 
@@ -10858,6 +11045,7 @@ impl RadioLoop {
         backend: &mut B,
         rig: &mut Rig,
     ) {
+        self.smeter_reader = None;
         let _ = self.key_up_tune_keyer(); // #500: a tune's keyer, before the unkey
         backend.flush_output();
         let _ = rig.ptt(false);
@@ -11528,6 +11716,7 @@ impl RadioLoop {
         self.smeter_retry_backoff = FUNC_RETRY_BACKOFF_BASE;
         self.smeter_retry_at = 0;
         // The NEW radio hasn't reported STRENGTH yet — show "—", not the old rig's needle.
+        self.forget_smeter_link();
         self.meter_feed.set_smeter_db(None);
         self.func_supported = [None; N_FUNCS];
         self.func_misses = [0; N_FUNCS];
@@ -11697,6 +11886,14 @@ impl RadioLoop {
         // fuse is timed on it (see CAPTURE_STALL_MS).
         let mono = self.mono_now(now);
         let now = now - self.clock_offset_ms as f64;
+
+        // Anything the last tick, or the operator since, has set going stops the S-meter's own
+        // reader before this tick does any of its work.
+        if let Some(reader) = &self.smeter_reader {
+            if !self.smeter_quiet(&engine_lock(engine), rig, now) {
+                reader.gate().close();
+            }
+        }
 
         // An FT8/FT4 over's window, re-tested before anything else in the tick can wait.
         self.retest_ft_window(engine, rig, backend, now);
@@ -12336,6 +12533,7 @@ impl RadioLoop {
                 // switch, and it holds a radio that is still keyed rather than demote it. A
                 // rebuild here tore the outgoing daemon down even when this unkey had failed,
                 // and carried `keyed` onto the INCOMING rig: a Hamlib radio left transmitting.
+                self.smeter_reader = None; // it reads the radio being left
                 self.unkey_before_letting_go(
                     engine,
                     backend,
@@ -12352,6 +12550,7 @@ impl RadioLoop {
                 // possibly-keyed rig. The hold self-expires engine-side, so a crashed
                 // prober can't leave CAT down.
                 if !self.cat_hold_active {
+                    self.forget_smeter_link();
                     self.clear_loop_tx_for_context(
                         backend,
                         rig,
@@ -12394,6 +12593,7 @@ impl RadioLoop {
                 || daemon_died
                 || suspect_rebuild
             {
+                self.forget_smeter_link(); // before the unkey below, and the daemon it reads
                 self.cat_hold_active = false;
                 // An open that opened no link (no daemon, no CAT channel) left nothing to let go
                 // of and nothing keyed through it, so asking it again is no context change: no
@@ -14076,6 +14276,7 @@ impl RadioLoop {
                     self.tx_meter_fast_off = false;
                     self.tx_meter_slow_reads = 0;
                     self.tx_meter_fast_checked = false;
+                    self.forget_smeter_link();
                     // The level give-ups are a rate limit, not a verdict: a write refused while
                     // the link was half-open must be retried once the link is proven alive.
                     self.rf_power_giveup = None;
@@ -14164,6 +14365,7 @@ impl RadioLoop {
                 // the whole allowance. See `HEAVY_POLL_BUDGET_MS`; `have_budget` below is the
                 // gate every subsequent READ-BACK asks, and no WRITE asks.
                 let poll_started = Instant::now();
+                let _readback = self.smeter_reader.as_ref().map(|r| r.gate().readback());
                 let breaker_probe = self.cat_ok == Some(false);
                 if breaker_probe {
                     // Schedule the NEXT attempt before trying this one, doubling the wait, so a
@@ -14266,6 +14468,7 @@ impl RadioLoop {
                             self.tx_meter_fast_off = false;
                             self.tx_meter_slow_reads = 0;
                             self.tx_meter_fast_checked = false;
+                            self.forget_smeter_link();
                             self.agc_giveup = None; // the refusal may have been the dead link
                             self.rf_power_giveup = None; // …and so may these three have been
                             self.mic_gain_giveup = None;
@@ -14699,7 +14902,7 @@ impl RadioLoop {
                         if self.smeter_supported != Some(false)
                             && self.read_turns.take(HeavyRead::Smeter, have_budget())
                         {
-                            match rig.read_smeter_db() {
+                            match self.read_smeter_timed(rig) {
                                 Some(db) => {
                                     self.smeter_supported = Some(true);
                                     self.smeter_misses = 0;
@@ -14732,6 +14935,7 @@ impl RadioLoop {
                                             .min(FUNC_RETRY_BACKOFF_MAX);
                                         // Don't leave the last good reading frozen on the UI —
                                         // both mirrors, so the fast reader goes "—" too.
+                                        self.smeter_reader = None;
                                         self.meter_feed.set_smeter_db(None);
                                         {
                                             let mut eng = engine_lock(engine);
@@ -15579,6 +15783,7 @@ impl RadioLoop {
                                 _ => msg,
                             };
                             // Both S-meter mirrors — the fast reader must go "—" with the snapshot.
+                            self.smeter_reader = None;
                             self.meter_feed.set_smeter_db(None);
                             {
                                 let mut eng = engine_lock(engine);
@@ -15742,9 +15947,14 @@ impl RadioLoop {
                 // …and not while Nexus's own CW is sending, as the heavy poll above.
                 && !cw_keying
                 && now - self.last_smeter_poll >= SMETER_FAST_POLL_MS
+                // …and not while the S-meter's own reader is bringing readings in.
+                && !self
+                    .smeter_reader
+                    .as_ref()
+                    .is_some_and(|r| r.fresh_within(SMETER_FAST_POLL_MS))
             {
                 self.last_smeter_poll = now;
-                if let Some(db) = rig.read_smeter_db() {
+                if let Some(db) = self.read_smeter_timed(rig) {
                     // Same value onto both mirrors, lock-free bus first: `get_meters` reads the
                     // bus; the engine copy keeps the snapshot honest.
                     self.meter_feed.set_smeter_db(Some(db));
@@ -22027,6 +22237,7 @@ impl RadioLoop {
         // between a slot boundary and the key that follows it.
         let now_end = now_in_tick(now, tick_started);
         self.sync_flex_tx_routing(engine, rig, now_end);
+        self.tend_smeter_reader(engine, rig, now_end);
         Ok(())
     }
 
@@ -25884,6 +26095,7 @@ mod tests {
     mod rf_pane;
     mod sdrconnect_scope;
     mod shutdown_keyers;
+    mod smeter_reader;
     mod split_overs;
     mod stale_audio;
     mod stop_during_build;
