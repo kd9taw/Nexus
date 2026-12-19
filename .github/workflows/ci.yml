@@ -104,6 +104,8 @@ jobs:
       # on a build unrelated to the change that added it.
       - name: Install libtempo build dependencies
         run: |
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gfortran \
@@ -163,6 +165,8 @@ jobs:
       # package is present.
       - name: Install libtempo build dependencies
         run: |
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gfortran \
@@ -298,6 +302,11 @@ jobs:
       #   - pkg-config       : required by find_package(PkgConfig REQUIRED).
       - name: Install libtempo build dependencies
         run: |
+          # GitHub's runner image carries a packages.microsoft.com apt source that nothing here
+          # installs from. It has answered 403 to `apt-get update` (exit 100), failing a job for a
+          # reason outside it, so it is dropped first. The Ubuntu sources stay, so their failures
+          # still go red. `scripts/gates` reads this exact one-file `rm` as provisioning.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gfortran \
@@ -424,6 +433,8 @@ jobs:
       # composite actions would fix that, and is the right follow-up.)
       - name: Install libtempo build dependencies
         run: |
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gfortran \
@@ -573,6 +584,8 @@ jobs:
       # composite actions would fix that, and is the right follow-up.)
       - name: Install libtempo build dependencies
         run: |
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gfortran \
@@ -1293,6 +1306,8 @@ jobs:
       - name: Tools (pandoc + pillow; Java is preinstalled)
         run: |
           set -euo pipefail
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends pandoc
           # pillow: WebP→PNG for the EPUB. The exact version, a wheel only, and the sha256 PyPI publishes
@@ -1334,6 +1349,8 @@ jobs:
       # transport (native-tls), and openssl-sys's build script needs the headers + pkg-config file.
       - name: Install libtempo build dependencies
         run: |
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gfortran libfftw3-dev libboost-dev cmake ninja-build pkg-config libssl-dev
@@ -1475,6 +1492,8 @@ jobs:
       # (Remote as a stream's VP8 encoder, built by the same script).
       - name: Install MinGW-w64 cross toolchain
         run: |
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc-mingw-w64-x86-64 \
@@ -1871,6 +1890,8 @@ jobs:
 
       - name: Install build + driver dependencies
         run: |
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gfortran libfftw3-dev libboost-dev cmake ninja-build pkg-config \

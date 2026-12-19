@@ -19,7 +19,8 @@ vi.mock('../toast', () => ({
   pushToast: vi.fn(),
   withErrorToast: vi.fn(async (action: () => Promise<unknown>) => action()),
 }))
-vi.mock('./Waterfall', () => ({ Waterfall: () => <div className="waterfall-wrap" /> }))
+// The waterfall's title bar is drawn (headerExtra): on a narrow frame it is where the board puts the Rx / Tx boxes.
+vi.mock('./Waterfall', () => ({ Waterfall: (p: { headerExtra?: React.ReactNode }) => <div className="waterfall-wrap">{p.headerExtra}</div> }))
 vi.mock('./SpotDialog', () => ({ SpotDialog: () => null }))
 
 import * as api from '../api'
@@ -107,12 +108,12 @@ function spies() {
 }
 type Spies = ReturnType<typeof spies>
 
-function screenOf(s: Spies, opts: { framed?: boolean; active?: boolean; snap?: Record<string, unknown> } = {}) {
+function screenOf(s: Spies, opts: { framed?: boolean; active?: boolean; snap?: Record<string, unknown>; tier?: 'FT8' | 'FT4' | 'WSPR' | 'FST4W' } = {}) {
   return render(
     <OperateCockpit
       snap={snapOf(opts.snap)}
       theme="dark"
-      tier="FT8"
+      tier={opts.tier ?? 'FT8'}
       bandPlan={[]}
       onSourceChange={() => {}}
       onSetTxLevel={() => {}}
@@ -273,6 +274,127 @@ describe('each key is its control’s click, once, and nothing else', () => {
     expect(called(s)).toEqual({ onTune: 2 })
   })
 
+  // WSJT-X 3.0.2 (widgets/mainwindow.cpp, keyPressEvent): Shift+F11/F12 set the Tx box 60 Hz down/up, 90 in FT4;
+  // Ctrl+F11/F12 move Rx 1 Hz and Tx with it when the two were equal (bumpFqso).
+  const radioAt = (rxOffsetHz: number, txOffsetHz: number, more: Record<string, unknown> = {}) => ({ radio: { ...radio, rxOffsetHz, txOffsetHz, ...more } })
+
+  it('Shift+F11 / F12: the Tx offset down / up by 60 Hz in FT8, in a field too, and nothing else', async () => {
+    const s = spies()
+    const r = screenOf(s, { snap: radioAt(1500, 1200) })
+    await act(async () => {})
+    await press('F11', { shift: true })
+    await press('F12', { shift: true }, r.container.querySelector('[data-cell="free"] input')!)
+    expect(s.onTune.mock.calls).toEqual([
+      [1140, 'tx'],
+      [1260, 'tx'],
+    ])
+    expect(called(s)).toEqual({ onTune: 2 })
+  })
+
+  it('Shift+F11 / F12: by 90 Hz in FT4', async () => {
+    const s = spies()
+    screenOf(s, { tier: 'FT4', snap: { link: { tier: 'FT4', periodSecs: 7.5 }, ...radioAt(1500, 1200) } })
+    await act(async () => {})
+    await press('F11', { shift: true })
+    await press('F12', { shift: true })
+    expect(s.onTune.mock.calls).toEqual([
+      [1110, 'tx'],
+      [1290, 'tx'],
+    ])
+  })
+
+  it('Shift+F11 / F12 stop at the Tx box’s own edges, 200 and 4000 Hz; at an edge they do nothing, as the box does', async () => {
+    for (const [tx, code, want] of [
+      [230, 'F11', [200, 'tx']],
+      [200, 'F11', null],
+      [3970, 'F12', [4000, 'tx']],
+      [4000, 'F12', null],
+    ] as const) {
+      const s = spies()
+      screenOf(s, { snap: radioAt(1500, tx) })
+      await act(async () => {})
+      await press(code, { shift: true })
+      expect(s.onTune.mock.calls, `${code} from ${tx}`).toEqual(want ? [want] : [])
+      cleanup()
+    }
+  })
+
+  it('Ctrl+F11 / F12: Rx 1 Hz, and Tx with it when the two are the same', async () => {
+    const s = spies()
+    screenOf(s, { snap: radioAt(1500, 1500) })
+    await act(async () => {})
+    await press('F11', { ctrl: true })
+    await press('F12', { ctrl: true })
+    expect(s.onTune.mock.calls).toEqual([
+      [1499, 'both'],
+      [1501, 'both'],
+    ])
+    cleanup()
+    const t = spies()
+    screenOf(t, { snap: radioAt(1500, 1200) })
+    await act(async () => {})
+    await press('F11', { ctrl: true })
+    await press('F12', { ctrl: true })
+    expect(t.onTune.mock.calls).toEqual([
+      [1499, 'rx'],
+      [1501, 'rx'],
+    ])
+    expect(called(t)).toEqual({ onTune: 2 })
+  })
+
+  // On WSPR and FST4W the Tx box is the beacon's own transmit frequency, which WSJT-X's Shift/Ctrl+F11/F12 never
+  // move (there its Tx box is hidden and is not the WSPR one), so here those four keys do nothing. Bare F11/F12
+  // still move Rx; FT8 is the control.
+  it('Shift+F11 / F12 and Ctrl+F11 / F12 do nothing on WSPR and FST4W; bare F11 / F12 still move Rx', async () => {
+    for (const tier of ['WSPR', 'FST4W', 'FT8'] as const) {
+      const s = spies()
+      screenOf(s, { tier, snap: { link: { tier, periodSecs: tier === 'FT8' ? 15 : 120 }, ...radioAt(1500, 1500) } })
+      await act(async () => {})
+      await press('F11', { shift: true })
+      await press('F12', { shift: true })
+      await press('F11', { ctrl: true })
+      await press('F12', { ctrl: true })
+      if (tier === 'FT8') {
+        expect(s.onTune.mock.calls, tier).toEqual([
+          [1440, 'tx'],
+          [1560, 'tx'],
+          [1499, 'both'],
+          [1501, 'both'],
+        ])
+      } else {
+        expect(called(s), tier).toEqual({})
+        await press('F11')
+        await press('F12')
+        expect(s.onTune.mock.calls, tier).toEqual([
+          [1499, 'rx'],
+          [1501, 'rx'],
+        ])
+        expect(called(s), tier).toEqual({ onTune: 2 })
+      }
+      cleanup()
+    }
+  })
+
+  it('Shift+F12 on the air with Hold Tx Freq on does what the Tx box does: the same move, through the same call', async () => {
+    const s = spies()
+    const r = screenOf(s, { snap: radioAt(1500, 1200, { holdTxFreq: true, txEnabled: true, transmitting: true }) })
+    await act(async () => {})
+    await press('F12', { shift: true })
+    const box = r.container.querySelector<HTMLInputElement>('input[aria-label="Tx offset in Hz"]')!
+    expect(box, 'the Tx box').not.toBeNull()
+    expect(box.disabled).toBe(false)
+    await act(async () => {
+      fireEvent.focus(box)
+      fireEvent.change(box, { target: { value: '1260' } })
+      fireEvent.blur(box)
+    })
+    expect(s.onTune.mock.calls).toEqual([
+      [1260, 'tx'],
+      [1260, 'tx'],
+    ])
+    expect(called(s)).toEqual({ onTune: 2 })
+  })
+
   it('Ctrl+1…6: the dock’s Tx row, exactly as clicking it (a row with nothing to send does nothing)', async () => {
     const s = spies()
     const r = screenOf(s)
@@ -322,6 +444,10 @@ describe('where the keys do nothing', () => {
     ['KeyF', { ctrl: true }],
     ['F11', {}],
     ['F12', {}],
+    ['F11', { shift: true }],
+    ['F12', { shift: true }],
+    ['F11', { ctrl: true }],
+    ['F12', { ctrl: true }],
     ...[1, 2, 3, 4, 5, 6].map((n) => [`Digit${n}`, { ctrl: true }] as [string, { ctrl: boolean }]),
   ]
 

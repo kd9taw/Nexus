@@ -21,12 +21,22 @@
 // HONESTY. Values start at rest ({0, null}) and RETURN to rest if `get_meters` stops
 // succeeding for METER_STALE_MS — a needle may never freeze at a reading nobody is measuring.
 //
+// THE NEEDLES AND BARS READ IT TOO (2026-12-17: an operator found the analog needles slow beside
+// other software's). The S-meter and the transmit meters (Po, ALC, SWR, COMP) used to reach every
+// needle and bar but the scope's through the 300 ms snapshot, on top of the radio's own read
+// interval. `useLiveRadio` lays the bus's readings over the snapshot's radio INSIDE the meter
+// component, so a new reading draws that meter and nothing around it. Where the bus is not
+// answering (a page with no meter command, a station too old to send the transmit meters, a host
+// told `active={false}`) the meter reads the snapshot exactly as before: the bus is a faster road to
+// the same readings, never a second opinion. Display only: nothing that acts on a reading (the
+// high-SWR cutoff, the no-RF watch) is anywhere near this file.
+//
 // ⚠️ THIS FILE IS ON THE **MIGRATED** LIST (i18n/hardcoded-strings.test.ts). The only word in
 // it is the meter's default name, which comes from the catalog; `dB` is a unit symbol and stays
 // in the code, and the reading beside it is a measurement this module formats invariantly.
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { getMeters } from '../api'
-import type { MeterReadout } from '../types'
+import type { MeterReadout, RadioStatus, TxMeterReadout } from '../types'
 import { LevelMeter, rxLevelDb } from './LevelMeter'
 import { t } from '../i18n'
 
@@ -44,16 +54,30 @@ const METER_POLL_MS = 100
  * within ~0.7 s, never as a frozen needle. */
 const METER_STALE_MS = 600
 
-const REST: MeterReadout = { rxLevel: 0, smeterDb: null, cwToneHz: null }
+/** What the bus holds: the last readout, and whether `get_meters` is answering (`live`). At rest
+ *  it is not, and a meter with a snapshot to read reads that instead. */
+type BusReading = MeterReadout & { live: boolean }
+
+const REST: BusReading = { rxLevel: 0, smeterDb: null, cwToneHz: null, live: false }
+
+/** True when two transmit-meter readouts are the same readings (exact: each is the radio's own
+ *  figure, and they change at most a few times a second). */
+function sameTx(a: TxMeterReadout | undefined, b: TxMeterReadout | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.swr === b.swr && a.alc === b.alc && a.alcZone === b.alcZone && a.poW === b.poW && a.poDerived === b.poDerived && a.compDb === b.compDb
+}
 
 /** True when two readouts would RENDER identically (0.5 dB level quantum; exact S-meter;
  * the zero-beat tone to the nearest Hz, which is finer than any rig's tuning step and far
- * finer than the needle can draw). */
-function sameReading(a: MeterReadout, b: MeterReadout): boolean {
+ * finer than the needle can draw; the transmit meters exactly). */
+function sameReading(a: BusReading, b: BusReading): boolean {
   return (
+    a.live === b.live &&
     Math.round(rxLevelDb(a.rxLevel) * 2) === Math.round(rxLevelDb(b.rxLevel) * 2) &&
     a.smeterDb === b.smeterDb &&
-    quantizedTone(a.cwToneHz) === quantizedTone(b.cwToneHz)
+    quantizedTone(a.cwToneHz) === quantizedTone(b.cwToneHz) &&
+    sameTx(a.tx, b.tx)
   )
 }
 
@@ -64,13 +88,16 @@ function quantizedTone(hz: number | null): number | null {
 
 // ---- the shared poller: ONE interval, many subscribers ----
 
-let current: MeterReadout = REST
+let current: BusReading = REST
 let lastOkAt = 0
 const subscribers = new Set<() => void>()
 let timer: number | null = null
 
-function publish(next: MeterReadout) {
+function publish(next: BusReading) {
   if (sameReading(current, next)) return
+  // The same transmit readings keep the same object, so a meter that selects them re-renders only
+  // when one of them moves, never on the RX level's churn.
+  if (sameTx(current.tx, next.tx)) next = { ...next, tx: current.tx }
   current = next
   subscribers.forEach((notify) => notify())
 }
@@ -80,7 +107,7 @@ function tick() {
     getMeters()
       .then((m) => {
         lastOkAt = Date.now()
-        publish(m)
+        publish({ ...m, live: true })
       })
       .catch(() => {
         // The command stopped answering. Bounded staleness: past the window the meters
@@ -100,8 +127,14 @@ function reconcilePolling() {
   if (!wanted && timer !== null) {
     window.clearInterval(timer)
     timer = null
+    // Nobody is measuring now: the next meter to mount must not adopt these readings as live.
+    current = REST
   }
 }
+;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => {
+  current = REST
+  lastOkAt = 0
+})
 
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', reconcilePolling)
@@ -110,7 +143,7 @@ if (typeof document !== 'undefined') {
 /** Subscribe to ONE selected meter value. Re-renders the caller only when that value
  * changes; `active=false` (a hidden kept-alive host) unsubscribes entirely and reads
  * at-rest. */
-function useMeterValue<T>(select: (m: MeterReadout) => T, active: boolean): T {
+function useMeterValue<T>(select: (m: BusReading) => T, active: boolean): T {
   const [value, setValue] = useState<T>(() => select(active ? current : REST))
   const selectRef = useRef(select)
   selectRef.current = select
@@ -140,6 +173,56 @@ function useMeterValue<T>(select: (m: MeterReadout) => T, active: boolean): T {
  * changes, never on RX-level churn. */
 export function useSmeterDb(active = true): number | null {
   return useMeterValue((m) => m.smeterDb, active)
+}
+
+/** Whether the meters under it are on screen: false inside a kept-alive cockpit's hidden host
+ *  (App), so a hidden meter takes no bus readings and renders for none of them; it reads the
+ *  snapshot, which a hidden cockpit already sits out (keepAliveProps). On screen by default. */
+export const LiveMetersActive = createContext(true)
+
+/** The snapshot's radio with the bus's newer readings laid over it — the S-meter and the transmit
+ *  meters, exactly the fields the bus mirrors — for a meter COMPONENT to call on the radio it was
+ *  handed: a new reading then renders that component and nothing around it. Where the bus is not
+ *  answering, or carries no transmit meters (an older station, a mock), those fields are the
+ *  snapshot's, unchanged. The same object back when nothing is laid over, so a memo keyed on the
+ *  radio holds. Display only. */
+export function useLiveRadio<R extends RadioStatus | undefined>(radio: R, active = true): R {
+  return useOverlay(radio, active, true)
+}
+
+/** [`useLiveRadio`] for a meter that draws the transmit meters and NOT the S-meter (the TX meters
+ *  panel): only the transmit block is laid over, and only it is subscribed to, so the S-meter moving
+ *  while receiving never renders it. `smeterDb` stays the snapshot's. */
+export function useLiveTxRadio<R extends RadioStatus | undefined>(radio: R): R {
+  return useOverlay(radio, true, false)
+}
+
+function useOverlay<R extends RadioStatus | undefined>(radio: R, active: boolean, withSmeter: boolean): R {
+  const on = useContext(LiveMetersActive) && active && radio != null
+  // undefined = the bus is not answering (or the S-meter is not wanted): read the snapshot.
+  const sDb = useMeterValue((m) => (m.live ? m.smeterDb : undefined), on && withSmeter)
+  const tx = useMeterValue((m) => (m.live ? m.tx : undefined), on)
+  return useMemo(() => {
+    if (radio == null || (sDb === undefined && tx === undefined)) return radio
+    const out: RadioStatus = { ...radio }
+    if (sDb !== undefined) out.smeterDb = sDb
+    if (tx !== undefined) {
+      out.txSwr = tx.swr
+      out.txAlc = tx.alc
+      out.txAlcZone = tx.alcZone
+      out.txPoW = tx.poW
+      out.txPoDerived = tx.poDerived
+      out.txCompDb = tx.compDb
+    }
+    return out as R
+  }, [radio, sDb, tx])
+}
+
+/** The S-meter alone, [`useLiveRadio`]'s way: the bus's reading while it answers, else `snapshotDb`,
+ *  the snapshot's. For a meter that draws S and nothing else, so a transmit reading never renders it. */
+export function useLiveSmeterDb(snapshotDb: number | null | undefined, active = true): number | null | undefined {
+  const sDb = useMeterValue((m) => (m.live ? m.smeterDb : undefined), useContext(LiveMetersActive) && active)
+  return sDb === undefined ? snapshotDb : sDb
 }
 
 /** The measured received CW tone (Hz; null = nothing to tune to), for the CW cockpit's

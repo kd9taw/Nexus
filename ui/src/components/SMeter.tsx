@@ -21,6 +21,7 @@ import type { RadioStatus } from '../types'
 import { isOnAir } from '../types'
 import { t } from '../i18n'
 import { peakAt, peakStep, type Peak } from './TxNeedles'
+import { useLiveSmeterDb } from './LiveMeters'
 
 /** The scale's own name, as a rig prints it — a technical token, like `TxMeters`' four. */
 const PLATE_S = 'S'
@@ -69,7 +70,8 @@ export interface SMeterProps {
 }
 
 export function SMeter({ radio }: SMeterProps) {
-  const db = radio.smeterDb
+  // The live meter bus's reading, the snapshot's where the bus is not answering (LiveMeters).
+  const db = useLiveSmeterDb(radio.smeterDb)
   // ⚠️ PAUSED, NOT ZEROED, while keyed. These fields are receive-side; a rig stops reporting
   // them on transmit, and a bar falling to the floor every time the operator keys would read
   // as "the signal went away" rather than "we are not listening".
@@ -143,7 +145,7 @@ export function SMeter({ radio }: SMeterProps) {
 /** THE S METER AS ONE BAR ROW (the one-line radio head of a Simple board): the letter, one bar, the reading. The
  *  same mapping, the same pause while keyed and the same '—' for a rig that reports none as the meter above. */
 export function SMeterRow({ radio }: SMeterProps) {
-  const db = radio.smeterDb
+  const db = useLiveSmeterDb(radio.smeterDb)
   const keyed = isOnAir(radio)
   const live = db != null && !keyed
   const frac = live ? sFrac(db) : 0

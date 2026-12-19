@@ -184,6 +184,9 @@ export function stopLineApi(actual: Record<string, unknown>): Record<string, unk
     selectPeer: vi.fn(async () => null),
     previewCw: vi.fn(async (t: string) => t),
     pointRotatorAtCall: vi.fn(async () => 0),
+    // The live meter poll: a readout of the backend's own shape, at rest. The auto-stub's `{}` has no
+    // `cwToneHz`, and a poll landing mid-test flipped CW's zero-beat indicator out of idle under load.
+    getMeters: vi.fn(async () => ({ rxLevel: 0, smeterDb: null, cwToneHz: null })),
     // The real CockpitHeader hosts RotorStrip, which polls these on mount.
     readRotator: vi.fn(async () => null),
     stopRotator: vi.fn(async () => ({})),

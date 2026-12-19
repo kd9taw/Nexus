@@ -15,10 +15,15 @@
 // ticking it is one click on the box or its words. Nothing here writes anything: the dialog's Continue
 // answers, and only a Continue with the box ticked is a yes; left unticked, nothing is sent.
 //
+// ABOVE THOSE POINTS, WHY (1.27's invitation, `OsnValue`): what the operator gets, where it shows in Nexus,
+// that it is new, and how each station that shares makes it better, with one honest line that the scores
+// are early. It never contradicts the points under it and never claims more than they do.
+//
 // THE BAND FIGURES PAGE (`OsnFiguresPage`) is the same kind of page for an operator already taking part:
 // what asking for the figures sends, every sentence of it approved, then the same box with its own words.
 import { useCallback, useEffect, useRef } from 'react'
 import { t } from '../i18n'
+import { OSN_INVITE_BOXES, type OsnInviteBoxId } from './osnRule'
 
 /** The network's own account of what is sent and kept, and how to have it removed: the one page the
  *  consent points link to. Opened in the system browser (the app-wide `_blank` interceptor,
@@ -58,7 +63,24 @@ export function OsnConsentPoints({ on }: { on: 'step' | 'settings' }) {
   )
 }
 
-/** The page: what it is, what it gives, what taking part sends. */
+/** Why take part: what you get, where it shows, that it is new, and how sharing makes it better. */
+function OsnValue() {
+  return (
+    <div className="shell-osn-value">
+      <h4 className="shell-osn-h">{t('osn.invite.value.h')}</h4>
+      <p>{t('osn.invite.value')}</p>
+      <h4 className="shell-osn-h">{t('osn.invite.where.h')}</h4>
+      <p>{t('osn.invite.where')}</p>
+      <h4 className="shell-osn-h">{t('osn.invite.new.h')}</h4>
+      <p>{t('osn.invite.new')}</p>
+      <h4 className="shell-osn-h">{t('osn.invite.better.h')}</h4>
+      <p>{t('osn.invite.better')}</p>
+      <p className="shell-osn-early">{t('osn.invite.early')}</p>
+    </div>
+  )
+}
+
+/** The page: what it is, why take part, what taking part sends. */
 export function OsnStepPage({ titled }: { /** Draw the page's own heading: inside the welcome, where the dialog's title is the welcome's. */ titled: boolean }) {
   return (
     <section aria-labelledby={titled ? 'shell-osn-title' : undefined} className="shell-osn">
@@ -69,7 +91,7 @@ export function OsnStepPage({ titled }: { /** Draw the page's own heading: insid
       )}
       {/* On its own, the dialog's description says this. */}
       {titled && <p>{t('osn.step.what')}</p>}
-      <p>{t('osn.step.scores.figures')}</p>
+      <OsnValue />
       <OsnConsentPoints on="step" />
     </section>
   )
@@ -98,19 +120,38 @@ export function OsnFiguresPage() {
   )
 }
 
-/** The page's one box, with its words: drawn in the dialog's foot, beside Continue. */
-export function OsnJoinBox({ join, onJoin, label }: { join: boolean; onJoin: (join: boolean) => void; label: string }) {
+/** Each invitation box's words, by its id: a box added to `OSN_INVITE_BOXES` does not compile without them. */
+const INVITE_LABEL: Record<OsnInviteBoxId, () => string> = { join: () => t('osn.step.join') }
+
+/** The invitation's boxes (`OSN_INVITE_BOXES`), in the dialog's foot beside Not now and Continue; the
+ *  keyboard starts on the first. */
+export function OsnInviteBoxes({ ticked, onTick }: { ticked: readonly string[]; onTick: (id: string, on: boolean) => void }) {
+  return (
+    <div className="shell-osn-boxes">
+      {OSN_INVITE_BOXES.map((b, i) => (
+        <OsnJoinBox key={b.id} join={ticked.includes(b.id)} onJoin={(on) => onTick(b.id, on)} label={INVITE_LABEL[b.id]()} focus={i === 0} />
+      ))}
+    </div>
+  )
+}
+
+/** A box, with its words: drawn in the dialog's foot, beside Continue. */
+export function OsnJoinBox({ join, onJoin, label, focus = true }: { join: boolean; onJoin: (join: boolean) => void; label: string; /** Take the keyboard as it is drawn. */ focus?: boolean }) {
   // The keyboard starts on the box, not on Continue: Enter pressed without reading turns nothing on.
   // Taken as the box is drawn, and again after the tasks already queued and a frame: a dialog that
   // closed just before this one opened (the first run's walk-through) hands the keyboard back to where
   // it was opened from in a task of its own, queued before this page was drawn, and its hand-back may
   // leave the keyboard on the page itself, which no focus trap takes back.
   const box = useRef<HTMLInputElement | null>(null)
-  const first = useCallback((el: HTMLInputElement | null) => {
-    box.current = el
-    el?.focus({ preventScroll: true })
-  }, [])
+  const first = useCallback(
+    (el: HTMLInputElement | null) => {
+      box.current = el
+      if (focus) el?.focus({ preventScroll: true })
+    },
+    [focus],
+  )
   useEffect(() => {
+    if (!focus) return
     let frame = 0
     const task = setTimeout(() => {
       frame = requestAnimationFrame(() => box.current?.focus({ preventScroll: true }))
@@ -119,7 +160,7 @@ export function OsnJoinBox({ join, onJoin, label }: { join: boolean; onJoin: (jo
       clearTimeout(task)
       cancelAnimationFrame(frame)
     }
-  }, [])
+  }, [focus])
   return (
     <label className="shell-osn-join">
       <input ref={first} type="checkbox" checked={join} onChange={(e) => onJoin(e.target.checked)} />
