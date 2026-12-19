@@ -1,7 +1,8 @@
 // FT'S KEYS, THE TABLE (components/ftKeys): one row per binding, the exact modifiers, the typing rule and the
 // macOS rule, and Erase's once-or-twice timing. The keys' effect on the screen is OperateCockpit.keys.test.tsx.
 import { describe, expect, it } from 'vitest'
-import { ERASE_TWICE_MS, eraseTarget, ftKeyAction, txKeyStepHz, type FtKey } from './ftKeys'
+import { ERASE_TWICE_MS, eraseWindows, ftKeyAction, txKeyStepHz, type FtKey } from './ftKeys'
+import type { Tier } from '../types'
 
 const key = (code: string, mods: Partial<Omit<FtKey, 'code'>> = {}): FtKey => ({ code, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...mods })
 const ALT = { altKey: true }
@@ -95,10 +96,34 @@ describe('Shift+F11 / F12: WSJT-X 3.0.2’s Tx step', () => {
   })
 })
 
-describe('Erase: once the Rx Frequency window, twice quickly Band Activity too', () => {
-  it('a first press is Rx Frequency; a second within the window is the other one; a late one starts again', () => {
-    expect(eraseTarget(1000, null)).toBe(1)
-    expect(eraseTarget(1000 + ERASE_TWICE_MS, 1000)).toBe(0)
-    expect(eraseTarget(1000 + ERASE_TWICE_MS + 1, 1000)).toBe(1)
+// WSJT-X 3.0.2's Erase button (widgets/mainwindow.cpp:7612-7631 on_EraseButton_clicked): Alt+E is that button's
+// mnemonic, so the key is its click, and the double press is the key's alone. Each window's own Erase is the other
+// Erase WSJT-X has, its window's right-click menu one (widgets/displaytext.cpp:63-78), never a press of this button.
+describe('Erase: WSJT-X 3.0.2’s button, in each mode', () => {
+  const run = (alternate: boolean, presses: number[], tier: Tier = 'FT8') => {
+    let last: number | null = null
+    return presses.map((now) => {
+      const r = eraseWindows(alternate, now, last, tier)
+      last = r.last
+      return r.windows
+    })
+  }
+  it('alternate (the default): a first press is Band Activity, a second within 500 ms both, a third quick one both again', () => {
+    expect(run(true, [1000, 1400, 1800])).toEqual([['band'], ['band', 'rx'], ['band', 'rx']])
+  })
+  it('classic: a first press is Rx Frequency, a second within 500 ms both, a third quick one both again', () => {
+    expect(run(false, [1000, 1400, 1800])).toEqual([['rx'], ['rx', 'band'], ['rx', 'band']])
+  })
+  it('classic, in WSPR and FST4W: every press is both windows (mainwindow.cpp:7621-7622); alternate there is as anywhere', () => {
+    for (const tier of ['WSPR', 'FST4W'] as const) {
+      expect(run(false, [1000, 5000], tier)).toEqual([['rx', 'band'], ['rx', 'band']])
+      expect(run(true, [1000, 5000], tier)).toEqual([['band'], ['band']])
+    }
+    for (const tier of ['FT8', 'FT4', 'FST4', 'Q65', 'MSK144', 'JT65'] as const)
+      expect(run(false, [1000, 5000], tier)).toEqual([['rx'], ['rx']])
+  })
+  it('500 ms is already too late (the source says < 500), in both modes', () => {
+    expect(run(true, [1000, 1000 + ERASE_TWICE_MS])).toEqual([['band'], ['band']])
+    expect(run(false, [1000, 1000 + ERASE_TWICE_MS - 1])).toEqual([['rx'], ['rx', 'band']])
   })
 })

@@ -246,6 +246,7 @@ export const SETTINGS_KEYS = [
   'apDecode',
   'apCqOnly',
   'singleDecode',
+  'alternateEraseButton',
   'specialOp',
   'workingFrequencies',
   'qsyEnabled',
@@ -426,6 +427,9 @@ export const NEWER_SETTINGS = {
   // A station that predates the Open Spotting Network neither asks for scores nor sends a record:
   // both of its switches off, as they ship.
   osn: { takePart: false, showScores: false },
+  // A station that predates WSJT-X 3.0.2's "Alternate Erase button behavior" erased the classic way
+  // with Alt+E (Rx Frequency first): that setting off.
+  alternateEraseButton: false,
   // A station that predates "Erase decodes after band change" emptied its decode panes on every
   // band change: that setting on.
   eraseDecodesAfterBandChange: true,
@@ -717,6 +721,7 @@ export const SETTINGS_SHAPES = {
   "apDecode": "boolean",
   "apCqOnly": "boolean",
   "singleDecode": "boolean",
+  "alternateEraseButton": "boolean",
   "specialOp": "string",
   "workingFrequencies": "array",
   "qsyEnabled": "boolean",
