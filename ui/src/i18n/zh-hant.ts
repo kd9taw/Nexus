@@ -3048,6 +3048,9 @@ export const ZH_HANT: PartialCatalog = {
   "operate.decodes.rxFreq.title": "接收頻率 · {{hz}} Hz",
   "operate.decodes.erase.label": "擦除",
   "operate.decodes.erase.title": "擦除此面板（WSJT-X 擦除）",
+  // FT's two decode windows' own Erase, each emptying its window alone: MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band": "只擦除 Band Activity。要擦除兩個視窗，請快速按兩次 Alt+E。",
+  "operate.decodes.erase.title.rx": "只擦除 Rx Frequency。要擦除兩個視窗，請快速按兩次 Alt+E。",
   "operate.decodes.filters.aria": "篩選解碼",
   "operate.decodes.fold.label": "篩選",
   "operate.decodes.fold.labelLit": "篩選 · {{count}}",
@@ -9722,6 +9725,9 @@ export const ZH_HANT: PartialCatalog = {
   "settings.digital.apCqOnly.hint": "把 AP 限制在「CQ」猜測上 — 不使用 MyCall/DxCall 假設（FT8 與 FT4）。WSJT-X 在 5 分鐘未發射後會自行切到此模式，以防上下文過期造成的誤解碼；這裡由你顯式選擇。關閉 = 完整 AP，即原始行為。",
   "settings.digital.singleDecode.label": "單訊號解碼",
   "settings.digital.singleDecode.hint": "僅在你的綠色 RX 標記 ±25 Hz 範圍內解碼（即 WSJT-X 按兩下重解碼所用的單台視窗），而不是整個通帶 — 可隔離單個弱訊號並節省 CPU。僅 FT8 與 FT4：50 Hz 比單個 JT65、Q65 或 MSK144 訊號還窄，因此那些模式仍用完整通帶。僅當 RX 標記落在上方通帶內時生效；關閉 = 完整通帶，即原始行為。",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Erase 按鈕的替代行為",
+  "settings.digital.alternateErase.hint": "開啟（WSJT-X 3.0.2 的預設）：Alt+E 擦除 Band Activity。關閉（傳統方式）：Alt+E 擦除 Rx Frequency（在 WSPR 和 FST4W 中擦除兩個視窗）。兩種方式下，半秒內再按一次 Alt+E 都會擦除兩個視窗。每個視窗自己的擦除按鈕只擦除該視窗，與此設定無關。只有擦除 Band Activity 時才會通知你的日誌程式（UDP Clear）。",
   "settings.digital.dxpedition.label": "DXpedition 模式",
   "settings.digital.dxpedition.off": "關閉",
   "settings.digital.dxpedition.hint": "關閉 = 常規 FT8/FT4 操作。Hound = DXpedition 堆疊紀律（在 1000 Hz 以上呼叫；你的報告會自動移到 Fox 的頻率）。",

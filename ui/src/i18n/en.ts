@@ -10272,6 +10272,10 @@ export const EN = {
   'settings.digital.apCqOnly.label': 'AP: CQ hypothesis only',
   'settings.digital.apCqOnly.hint':
     'Limit AP to the "CQ" guess — no MyCall/DxCall hypotheses (FT8 and FT4). WSJT-X switches to this by itself after 5 minutes without transmitting, as a guard against stale-context false decodes; here it is your explicit choice. Off = full AP, the stock behavior.',
+  // WSJT-X 3.0.2's own wording (Settings ▸ General there), so an operator coming from it finds it by name.
+  'settings.digital.alternateErase.label': 'Alternate Erase button behavior',
+  'settings.digital.alternateErase.hint':
+    'On, as WSJT-X 3.0.2 ships: Alt+E erases Band Activity. Off, the classic way: Alt+E erases Rx Frequency (in WSPR and FST4W both windows). Either way a second Alt+E within half a second erases both windows. Each window’s own Erase empties that window alone, whatever this is set to. Only erasing Band Activity tells your logging programs (a UDP Clear).',
   'settings.digital.singleDecode.label': 'Single decode',
   'settings.digital.singleDecode.hint':
     'Decode only within ±25 Hz of your green RX marker (the same one-station window WSJT-X uses for a double-click re-decode) instead of the whole passband — isolates one weak station and saves CPU. FT8 and FT4 only: 50 Hz is narrower than a single JT65, Q65 or MSK144 signal, so those modes keep the full passband. Applies while the RX marker sits inside the passband above; off = full passband, the stock behavior.',
@@ -13250,6 +13254,10 @@ export const EN = {
   'operate.decodes.rxFreq.title': 'Rx Frequency · {{hz}} Hz',
   'operate.decodes.erase.label': 'Erase',
   'operate.decodes.erase.title': 'Erase this pane (WSJT-X Erase)',
+  // FT's two windows' own Erase: WSJT-X 3.0.2's Erase on a decode window's right-click menu, which empties that
+  // window alone in either mode and is never half of a double press. The double press is Alt+E's (its Erase button).
+  'operate.decodes.erase.title.band': 'Erase Band Activity only. To erase both windows, press Alt+E twice quickly.',
+  'operate.decodes.erase.title.rx': 'Erase Rx Frequency only. To erase both windows, press Alt+E twice quickly.',
 
   // The filter chips. `CQ`, `CQ+73` and `B4` are Q-code/log tokens and stay in the code;
   // these four are words. Every chip's EXPLANATION is a word.

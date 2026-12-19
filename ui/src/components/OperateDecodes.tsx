@@ -196,11 +196,14 @@ interface Props {
    */
   needScopes?: NeedBandScopes
   /**
-   * Called AFTER the internal erase() wipe so the cockpit can mirror the
-   * operator's clear gesture to cooperating loggers via notifyErase (UDP Clear).
-   * Only called on operator-initiated Erase, NOT on snap.clearTick (no echo loop).
+   * The pane's Erase, when its host owns it (FT's two decode windows): a click is handed here and
+   * the host empties this pane (WSJT-X's Erase on a decode window's right-click menu, which empties
+   * that window alone) through `clearTick`, and tells the loggers when it is Band Activity. Absent,
+   * the Erase wipes this pane itself. Only an operator's Erase calls it, never `clearTick` (no echo loop).
    */
   onErase?: () => void
+  /** The Erase's tooltip, when its host names the window it empties. */
+  eraseTitle?: string
   /**
    * Bumped by an inbound UDP Clear of this pane (snap.clearTick for Band Activity,
    * snap.rxFreqClearTick for Rx Frequency). When the value CHANGES (skipping mount),
@@ -323,6 +326,7 @@ export function OperateDecodes({
   needAlertsByCall = NO_NEEDS,
   needScopes,
   onErase,
+  eraseTitle,
   clearTick = 0,
   history,
   sort: keptSort,
@@ -750,13 +754,13 @@ export function OperateDecodes({
   const folded = chipsFolded || oneLine
   const showChips = !folded || chipsOpen
 
-  // Wipe this pane (WSJT-X "Erase") and re-pin to the bottom.
-  // Also calls onErase so the cockpit can mirror the gesture to loggers.
+  // Wipe this pane (WSJT-X "Erase") and re-pin to the bottom, or hand the Erase to its host, which
+  // wipes this pane through `clearTick`.
   const erase = () => {
+    if (onErase) return onErase()
     histRef.current.erase()
     repin()
     setTick((t) => t + 1)
-    onErase?.()
   }
 
   const selectedUp = selectedCall?.trim().toUpperCase() || null
@@ -842,7 +846,7 @@ export function OperateDecodes({
       type="button"
       className="od-chip od-clear"
       onClick={erase}
-      title={t('operate.decodes.erase.title')}
+      title={eraseTitle ?? t('operate.decodes.erase.title')}
     >
       {t('operate.decodes.erase.label')}
     </button>
