@@ -2404,11 +2404,10 @@ button.nb-chip:hover {
 .map-layers.collapsed,
 .globe3d-layers.collapsed {
   width: 2rem;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-2) 0;
-  writing-mode: vertical-rl;
   font-size: var(--fs-micro);
   font-weight: 700;
   color: var(--text-dim);
@@ -2418,7 +2417,10 @@ button.nb-chip:hover {
 .globe3d-layers.collapsed:hover {
   color: var(--text);
 }
+/* The pill's word runs down the edge. Written by the span, never by the button: WebKitGTK (Linux) computes
+   `writing-mode` on a <button> as horizontal-tb, which laid the word out sideways past the 2rem pill. */
 .ml-pill-label {
+  writing-mode: vertical-rl;
   letter-spacing: 0.04em;
 }
 .globe3d-layers label {
@@ -4652,12 +4654,11 @@ body.resizing-row {
 .map-insights.collapsed {
   bottom: auto;
   width: auto;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-1);
   cursor: pointer;
-  writing-mode: vertical-rl;
   font-size: var(--fs-micro);
   font-weight: 700;
   color: var(--text-dim);
@@ -4665,7 +4666,9 @@ body.resizing-row {
 .map-insights.collapsed:hover {
   color: var(--text);
 }
+/* Vertical on the span, not the button: the reason is on `.ml-pill-label`. */
 .mi-pill-label {
+  writing-mode: vertical-rl;
   letter-spacing: 0.04em;
 }
 [data-viewport='xs'] .map-insights {
