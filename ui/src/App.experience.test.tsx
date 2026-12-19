@@ -376,6 +376,41 @@ describe('the first-run experience question in the app', () => {
       await waitFor(() => expect(localStorage.getItem('nexus.shell.osnHeardSeen')).toBe('1'))
       expect(saves().length).toBe(before)
     })
+    it.each([
+      ['turned off, "Share how my calls end" on for the first time', true],
+      ['CONTROL: never pressed, off by itself beside "Show scores"', false],
+    ])('in Settings, saved, the decodes switch %s: asked afterwards only where it was never answered', async (_name, no) => {
+      const off = { ...osn, takePart: false, showScores: !no, consented: !no }
+      settingsAnswer = { ...defaultSettings, setupWizardSeen: true, mycall: 'KD9TAW', mygrid: 'EN52', osn: off }
+      for (const k of ['features.wizardSeen', 'shell.welcomeSeen', 'shell.movedSeen', 'shell.lookSeen', 'shell.osnSeen', 'shell.osnFiguresSeen']) localStorage.setItem(`nexus.${k}`, '1')
+      vi.mocked(setSettings).mockImplementation(async (s) => {
+        settingsAnswer = s
+        return snapshot
+      })
+      const asked = async () => {
+        await new Promise((r) => setTimeout(r, 300))
+        return screen.queryByRole('dialog', { name: EN['osn.step.heard.title'] }) != null
+      }
+      try {
+        await mount('#settings')
+        fireEvent.click(await screen.findByRole('tab', { name: 'App' }))
+        fireEvent.click(await screen.findByRole('switch', { name: EN['osn.settings.takePart.label'] }))
+        if (no) fireEvent.click(screen.getByRole('switch', { name: EN['osn.settings.heard.label'] }))
+        const before = saves().length
+        fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!)
+        await waitFor(() => expect(saves().length).toBe(before + 1))
+        const now = (settingsAnswer as { osn: { takePart: boolean; consented: boolean; sendHeard?: boolean } }).osn
+        expect([now.takePart, now.consented, now.sendHeard === true]).toEqual([true, true, false])
+        fireEvent.click(document.querySelector('.shell-areas [data-area="operate"]') as HTMLElement)
+        await waitFor(() => expect(screen.queryByRole('tab', { name: 'App' })).toBeNull())
+        expect(await asked(), 'the same launch, Settings closed').toBe(!no)
+        cleanup()
+        await mount()
+        expect(await asked(), 'the next launch').toBe(!no)
+      } finally {
+        vi.mocked(setSettings).mockImplementation(async () => ({}) as never)
+      }
+    })
     it('its yes changes nothing where the station stopped sharing how its calls end meanwhile', async () => {
       const page = await open()
       fireEvent.click(within(page).getByRole('checkbox'))

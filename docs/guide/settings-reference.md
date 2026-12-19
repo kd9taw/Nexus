@@ -3437,7 +3437,8 @@ and only FT8 and FT4 calls are recorded.
 - **Share what my radio decodes** — needs **Share how my calls end**, and goes on with it when you
   first say yes, on the welcome screen or by turning a switch on here while both were off; if you
   already shared how your calls end before this version, Nexus asks you once, on a page of its own,
-  and sends none of it until you tick that box and continue. While this and **Share how my calls
+  and sends none of it until you tick that box and continue; if you turn this off here and save, that
+  is your answer, and the page is not shown. While this and **Share how my calls
   end** are on, about once a minute Nexus sends every FT8 and FT4 message it decoded itself, period
   by period, with your callsign without prefix or suffix, your four-character locator, the band and
   dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal

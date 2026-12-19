@@ -294,6 +294,7 @@ import { SettingsStation } from './SettingsStation'
 import { SettingsClusterNodes } from './SettingsClusterNodes'
 import { SettingsStreetMaps } from './SettingsStreetMaps'
 import { OsnSettingsSection } from './OsnSettings'
+import { markOsnHeardSeen } from '../shell/osnRule'
 import { Js8ApiSettings } from './Js8ApiSettings'
 import { TciServerSettings, sharePortClash } from './TciServerSettings'
 import { getClusterNodes } from '../api'
@@ -3799,12 +3800,12 @@ export function SettingsPanel({
     const changes = changedSince(savedRef.current, payload)
     return editingRadioId != null && editingRadioId !== payload.activeRadio ? splitRadioFields(changes).rest : changes
   }
-  const saveForm = (
+  const saveForm = async (
     payload: NonNullable<typeof form>,
     forced: Partial<Settings> = {},
     changes: Partial<Settings> = stationWideChanges(payload),
   ) => {
-    return patchSettings((live) => {
+    const saved = await patchSettings((live) => {
       const whole: Partial<Settings> = {
         ...payload,
         fdActive: 'fdActive' in changes ? payload.fdActive : live.fdActive,
@@ -3817,6 +3818,10 @@ export function SettingsPanel({
       if (sent.osn) sent.osn = mergeKeyEdits(savedRef.current?.osn, sent.osn, live.osn)
       return sent
     })
+    // A no on the network's decodes switch, saved, is the operator's answer: the page about the decodes is
+    // not shown afterwards (shell/osnRule.ts).
+    if (osnHeardChoice === false) markOsnHeardSeen()
+    return saved
   }
 
   // Persist the rig form to the radio it actually describes.

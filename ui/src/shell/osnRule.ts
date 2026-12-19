@@ -45,7 +45,9 @@
 // step or the band figures page came (the figures page, where both are due, comes first, and this one at a
 // later launch). One who agreed in Settings, or whose earlier yes the station counted, has no mark of the step
 // and is never shown it (`osn.consented`): they are asked here all the same. Its yes sets `sendHeard` and nothing else; every other way off the page changes nothing and
-// marks it seen, and decodes shared, whichever screen the yes was given on, mark it seen too.
+// marks it seen, and decodes shared, whichever screen the yes was given on, mark it seen too. So does a NO on the
+// decodes switch in Settings, once saved (an operator ruling; SettingsPanel.tsx `saveForm`): that is the answer.
+// A switch that stood off by itself and was never pressed is none: that operator is still asked once.
 // The step's own yes includes them: its text says what they send, and they follow "Share how my calls end".
 import type { OsnSettings } from '../types'
 

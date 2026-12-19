@@ -306,7 +306,8 @@ using the band figures”.
 
 **What your radio decodes.** “Share what my radio decodes” goes with “Share how my calls end”: the
 welcome screen's tick turns both on. If you already shared how your calls end before this version,
-Nexus asks you once, on a page of its own, and sends none of it until you tick that box and continue.
+Nexus asks you once, on a page of its own, and sends none of it until you tick that box and continue;
+a no saved on that switch in Settings is your answer, and the page is not shown.
 It starts with the first period that begins after your yes, or after a contest ends.
 While it is on, about once a minute Nexus sends every FT8 and FT4 message your radio decoded, with
 your callsign and four-character locator: the start of each period, the band and dial frequency, and

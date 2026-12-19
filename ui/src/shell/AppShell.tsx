@@ -134,7 +134,9 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   const [agreedBefore, setAgreedBefore] = useState<boolean | null>(null)
   const agreed = welcome?.osn?.consented ?? null
   if (agreedBefore == null && agreed != null) setAgreedBefore(agreed)
-  const [heardSeen, setHeardSeen] = useState(readOsnHeardSeen)
+  const [heardAnswered, setHeardAnswered] = useState(readOsnHeardSeen)
+  // The mark is read as it stands now: a no saved in Settings writes it during this launch.
+  const heardSeen = heardAnswered || readOsnHeardSeen()
   const [heardTried, setHeardTried] = useState(false)
   const heard = welcome?.osn?.heard
   const figuresPending = figuresMay && figures.due !== false
@@ -144,7 +146,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   useEffect(() => {
     if (!heardUsed || drivesAnotherStation()) return
     markOsnHeardSeen()
-    setHeardSeen(true)
+    setHeardAnswered(true)
   }, [heardUsed])
   useEffect(() => {
     if (!ready || asked) return
@@ -233,7 +235,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
         setFiguresSeen(true)
       } else if (onHeard) {
         markOsnHeardSeen()
-        setHeardSeen(true)
+        setHeardAnswered(true)
       } else {
         markOsnSeen()
         setOsnSeen(true)

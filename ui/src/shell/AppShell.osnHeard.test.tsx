@@ -201,19 +201,57 @@ describe('an operator who agreed before this launch without ever answering the s
     expect(quiet).not.toHaveBeenCalledWith(true)
   })
 
-  it('a yes first given during this launch does not bring it until the next', () => {
+  it('a yes first given during this launch, the decodes never answered, does not bring it until the next', () => {
     consented = false
     due = false
     paused = true
     const { rerender } = render(shell())
     paused = false
-    // Agreed in Settings, under the full text, with the decodes switch left off.
+    // Agreed in Settings: "Show scores" saved first, then "Share how my calls end", whose decodes switch then
+    // stands off by itself. A no GIVEN on that switch is the answer (the block below).
     consented = true
     due = true
     rerender(shell())
     expect(page()).toBeNull()
     relaunch()
     expect(page(), 'the next launch').not.toBeNull()
+  })
+})
+
+// A no on the decodes switch in Settings, saved, is the operator's answer (their ruling): Settings marks the
+// page as answered (SettingsPanel.osnHeardNo.test.tsx), while this shell is up.
+describe('after a no saved on the decodes switch in Settings', () => {
+  it.each([
+    ['who had answered the step "Not now"', true],
+    ['who never answered the step', false],
+  ])('an operator %s is not asked, in that launch or later', async (_name, stepSeen) => {
+    if (!stepSeen) localStorage.removeItem('nexus.shell.osnSeen')
+    consented = false
+    due = false
+    paused = true
+    const { rerender } = render(shell())
+    paused = false
+    rerender(shell())
+    markOsnHeardSeen()
+    consented = true
+    due = true
+    rerender(shell())
+    expect(page(), 'the same launch').toBeNull()
+    expect(lastQuiet()).toBe(true)
+    for (let i = 0; i < 3; i++) {
+      relaunch()
+      await act(async () => {})
+      expect(page(), 'a later launch').toBeNull()
+    }
+  })
+  it('CONTROL: without that answer the same operator is asked', () => {
+    consented = false
+    due = false
+    const { rerender } = render(shell())
+    consented = true
+    due = true
+    rerender(shell())
+    expect(page()).not.toBeNull()
   })
 })
 
