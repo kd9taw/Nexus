@@ -103,6 +103,7 @@ const MIGRATED = [
   'components/mail/MailAccountPane.tsx',
   'components/mail/MailSessionPane.tsx',
   'components/SettingsStation.tsx',
+  'components/SettingsWeakSignalTab.tsx',
   'components/SettingsRemoteTab.tsx',
   'components/StationProfiles.tsx',
   // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.

@@ -287,6 +287,7 @@ import { parsecStatusText, parsecSwitchPlacement } from '../features/parsecPrese
 import { connState, dotClass, stateLabel, whenText } from '../settings/connHealth'
 import { cloudlogLocationMismatch } from '../settings/cloudlogLocation'
 import { SettingsStation } from './SettingsStation'
+import { SettingsWeakSignalTab } from './SettingsWeakSignalTab'
 import { SettingsRemoteTab } from './SettingsRemoteTab'
 import { ListInput } from './SettingsListInput'
 import {
@@ -10585,226 +10586,16 @@ export function SettingsPanel({
           </fieldset>
           )}
 
-          {/* ---- Weak-signal and beacons: the five rarely needed modes under one heading, each
-              keeping its own legend and anchor. For a new operator the whole group folds to its
-              heading; a deep link or search pick to one of the five opens it. ---- */}
           {tab === 'weaksignal' && (
-          <fieldset className="settings-section" id="settings-weak-signal" {...fold('weak-signal')} {...cards('weak-signal')}>
-            <legend>{t('settings.weakSignal.legend')}</legend>
-            <div className="settings-subsections">
-          {/* ---- JT65: submode only. One fixed 60 s period, unlike the others. ---- */}
-          {tab === 'weaksignal' && (
-          <fieldset className="settings-section" id="settings-jt65" {...fold('jt65')}>
-            <legend>{t('settings.jt65.legend')}</legend>
-            <div className="settings-grid">
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.jt65.submode.label')}</span>
-                {/* The <option> VALUE is the WSJT-X submode index the settings file stores;
-                    only the label is read, and the A/B/C in it is the submode's own name. */}
-                <select
-                  className="settings-input"
-                  value={String(form.jt65Submode ?? 0)}
-                  onChange={(e) => updateNum('jt65Submode', Number(e.target.value))}
-                >
-                  <option value="0">{t('settings.jt65.submode.a')}</option>
-                  <option value="1">{t('settings.jt65.submode.b')}</option>
-                  <option value="2">{t('settings.jt65.submode.c')}</option>
-                </select>
-                <span className="settings-hint">{t('settings.jt65.submode.hint')}</span>
-              </label>
-            </div>
-            <span className="settings-hint">{t('settings.jt65.hint')}</span>
-          </fieldset>
-          )}
-
-          {/* ---- MSK144: meteor scatter. Period is the whole setting. ---- */}
-          {tab === 'weaksignal' && (
-          <fieldset className="settings-section" id="settings-msk144" {...fold('msk144')}>
-            <legend>{t('settings.msk144.legend')}</legend>
-            <div className="settings-grid">
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.msk144.period.label')}</span>
-                {/* "10 s" carries no prose at all — it is a period and its unit, so there is
-                    nothing in it to translate and it stays written here. */}
-                <select
-                  className="settings-input"
-                  value={String(form.msk144PeriodS ?? 15)}
-                  onChange={(e) => updateNum('msk144PeriodS', Number(e.target.value))}
-                >
-                  <option value="5">{t('settings.msk144.period.fast')}</option>
-                  <option value="10">10 s</option>
-                  <option value="15">{t('settings.msk144.period.standard')}</option>
-                  <option value="30">{t('settings.msk144.period.sparse')}</option>
-                </select>
-                <span className="settings-hint">{t('settings.msk144.period.hint')}</span>
-              </label>
-            </div>
-            <span className="settings-hint">{t('settings.msk144.hint')}</span>
-          </fieldset>
-          )}
-
-          {/* ---- Beacons (WSPR / FST4W). A SEPARATE surface from the QSO modes:
-               there is no exchange, only a schedule. Off by default — beaconing
-               keys the radio unattended, so it is always an explicit choice. ---- */}
-          {tab === 'weaksignal' && (() => {
-          // Round Robin is active only with a real rotation: a slot picked AND ≥2
-          // stations in it. slots=1 is degenerate (the rotation would claim every
-          // interval), so the engine falls back to the transmit-% schedule (#101b).
-          const rrActive = (form.beaconRrSlot ?? 0) > 0 && (form.beaconRrSlots ?? 0) >= 2
-          const rrDegenerate = (form.beaconRrSlot ?? 0) > 0 && (form.beaconRrSlots ?? 0) < 2
-          return (
-          <fieldset className="settings-section" id="settings-beacons-wspr-fst4w" {...fold('beacons-wspr-fst4w')}>
-            <legend>{t('settings.beacons.legend')}</legend>
-            <div className="settings-grid">
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.beacons.txPercent.label')}</span>
-                <input data-setting="beaconTxPercent"
-                  className="settings-input"
-                  type="number"
-                  min={0}
-                  max={100}
-                  disabled={locked('beaconTxPercent') || (rrActive)}
-                  title={rrActive ? t('settings.beacons.txPercent.title') : undefined}
-                  value={String(form.beaconTxPercent ?? 0)}
-                  onChange={(e) => updateNum('beaconTxPercent', Number(e.target.value))}
-                />
-                {setAtStation('beaconTxPercent')}
-                <span className="settings-hint">
-                  {rrActive ? (
-                    <T k="settings.beacons.txPercent.hint.roundRobin" tags={{ b: <strong /> }} />
-                  ) : (
-                    t('settings.beacons.txPercent.hint')
-                  )}
-                </span>
-              </label>
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.beacons.power.label')}</span>
-                <input
-                  className="settings-input"
-                  type="number"
-                  min={0}
-                  max={60}
-                  value={String(form.beaconPowerDbm ?? 0)}
-                  onChange={(e) => updateNum('beaconPowerDbm', Number(e.target.value))}
-                />
-                <span className="settings-hint">
-                  <T k="settings.beacons.power.hint" tags={{ b: <strong /> }} />
-                </span>
-              </label>
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.beacons.rrSlot.label')}</span>
-                <input
-                  className="settings-input"
-                  type="number"
-                  min={0}
-                  max={10}
-                  value={String(form.beaconRrSlot ?? 0)}
-                  onChange={(e) => updateNum('beaconRrSlot', Number(e.target.value))}
-                />
-                <span className="settings-hint">{t('settings.beacons.rrSlot.hint')}</span>
-              </label>
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.beacons.rrSlots.label')}</span>
-                <input
-                  className="settings-input"
-                  type="number"
-                  min={0}
-                  max={10}
-                  value={String(form.beaconRrSlots ?? 0)}
-                  onChange={(e) => updateNum('beaconRrSlots', Number(e.target.value))}
-                />
-                <span className="settings-hint">
-                  {rrDegenerate ? (
-                    <T k="settings.beacons.rrSlots.hint.degenerate" tags={{ b: <strong /> }} />
-                  ) : (
-                    t('settings.beacons.rrSlots.hint')
-                  )}
-                </span>
-              </label>
-            </div>
-            <span className="settings-hint">{t('settings.beacons.hint')}</span>
-          </fieldset>
-          )
-          })()}
-
-          {/* ---- FST4 / FST4W: one period setting, shared. Same decoder, same
-               slot clock; the tier picks QSO vs beacon. ---- */}
-          {tab === 'weaksignal' && (
-          <fieldset className="settings-section" id="settings-fst4" {...fold('fst4')}>
-            <legend>{t('settings.fst4.legend')}</legend>
-            <div className="settings-grid">
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.fst4.period.label')}</span>
-                {/* The five rows with no prose beside them are a period and its unit — nothing
-                    in them to translate, so they stay written here. */}
-                <select
-                  className="settings-input"
-                  value={String(form.fst4PeriodS ?? 120)}
-                  onChange={(e) => updateNum('fst4PeriodS', Number(e.target.value))}
-                >
-                  <option value="15">15 s</option>
-                  <option value="30">30 s</option>
-                  <option value="60">60 s</option>
-                  <option value="120">{t('settings.fst4.period.shortestBeacon')}</option>
-                  <option value="300">300 s</option>
-                  <option value="900">900 s</option>
-                  <option value="1800">{t('settings.fst4.period.deepest')}</option>
-                </select>
-                <span className="settings-hint">{t('settings.fst4.period.hint')}</span>
-              </label>
-            </div>
-            <span className="settings-hint">
-              <T k="settings.fst4.hint" tags={{ b: <strong />, code: <code /> }} />
-            </span>
-          </fieldset>
-          )}
-
-          {/* ---- Q65: period + submode. Both change the on-air signal AND the
-               decode frame length, so they belong with the mode, not the radio. ---- */}
-          {tab === 'weaksignal' && (
-          <fieldset className="settings-section" id="settings-q65" {...fold('q65')}>
-            <legend>{t('settings.q65.legend')}</legend>
-            <div className="settings-grid">
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.q65.period.label')}</span>
-                <select
-                  className="settings-input"
-                  value={String(form.q65PeriodS ?? 60)}
-                  onChange={(e) => updateNum('q65PeriodS', Number(e.target.value))}
-                >
-                  <option value="15">{t('settings.q65.period.tropo')}</option>
-                  <option value="30">{t('settings.q65.period.meteor')}</option>
-                  <option value="60">{t('settings.q65.period.eme')}</option>
-                  <option value="120">{t('settings.q65.period.deepEme')}</option>
-                  <option value="300">{t('settings.q65.period.microwaveEme')}</option>
-                </select>
-                <span className="settings-hint">
-                  <T k="settings.q65.period.hint" tags={{ b: <strong /> }} />
-                </span>
-              </label>
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.q65.submode.label')}</span>
-                {/* The <option> VALUE is the submode index the settings file stores; only the
-                    label is read, and the A…E in it is the submode's own name. */}
-                <select
-                  className="settings-input"
-                  value={String(form.q65Submode ?? 0)}
-                  onChange={(e) => updateNum('q65Submode', Number(e.target.value))}
-                >
-                  <option value="0">{t('settings.q65.submode.a')}</option>
-                  <option value="1">{t('settings.q65.submode.b')}</option>
-                  <option value="2">{t('settings.q65.submode.c')}</option>
-                  <option value="3">{t('settings.q65.submode.d')}</option>
-                  <option value="4">{t('settings.q65.submode.e')}</option>
-                </select>
-                <span className="settings-hint">{t('settings.q65.submode.hint')}</span>
-              </label>
-            </div>
-            <span className="settings-hint">{t('settings.q65.hint')}</span>
-          </fieldset>
-          )}
-            </div>
-          </fieldset>
+            <SettingsWeakSignalTab
+              fold={fold}
+              cards={cards}
+              tab={tab}
+              form={form}
+              updateNum={updateNum}
+              locked={locked}
+              setAtStation={setAtStation}
+            />
           )}
 
           {/* ---- Digital quick-reply macros (moved out of the old Alerts/Macros orphan) ---- */}
