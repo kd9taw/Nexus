@@ -204,7 +204,7 @@ const SATS: Pack = {
   region: 'Worldwide',
   memories: [
     { name: 'SO-50 (SaudiSat-1C) FM', rxMhz: 436.795, mode: 'FM', kind: 'satellite', notes: 'Most popular FM easy-sat. Uplink 145.850 FM + 67.0 Hz PL to talk; ARM the 10-min onboard timer first with a 2-sec carrier + 74.4 Hz tone. Downlink shown Doppler-corrected. Operational.' },
-    { name: 'AO-91 (RadFxSat/Fox-1B) FM', rxMhz: 145.96, mode: 'FM', kind: 'satellite', notes: 'U/v FM. Uplink 435.250 + 67.0 Hz PL. Operational but battery-limited — avoid eclipse passes.' },
+    { name: 'AO-91 (RadFxSat/Fox-1B) FM', rxMhz: 145.96, mode: 'FM', kind: 'satellite', notes: 'U/v FM. Uplink 435.250, no CTCSS tone needed. Operational but battery-limited — avoid eclipse passes.' },
     { name: 'PO-101 (Diwata-2) FM', rxMhz: 145.9, mode: 'FM', kind: 'satellite', notes: 'U/v FM. Uplink 437.500 + 141.3 Hz PL. Transponder ON only in scheduled activation windows (AMSAT announces); off otherwise.' },
     { name: 'ISS FM Voice Repeater', rxMhz: 437.8, mode: 'FM', kind: 'satellite', notes: 'Cross-band FM repeater (Kenwood D710GA, Columbus). Uplink 145.990 + 67.0 Hz PL. Off during ARISS school contacts, SSTV events or crew ops. Operational.' },
     { name: 'ISS APRS Digipeater (NA1SS)', rxMhz: 145.825, mode: 'DIG', kind: 'digital', notes: '145.825 simplex up+down, 1200-baud AFSK APRS, alias ARISS. Digipeats packets/messaging. Usually on when the voice repeater is not.' },
