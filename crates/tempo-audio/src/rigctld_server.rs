@@ -290,7 +290,67 @@ pub trait RigBackend: Send + Sync {
     fn caps(&self) -> Option<crate::baud_ladder::RigCaps> {
         None
     }
+    // ---- program-control reads (the CAT broker's; every default answers as before) ----
+    //
+    // ⛔ READS ONLY. Nothing below sets, keys or tunes: a backend answers from what it already
+    // knows, and `None` is `RPRT -11` (Hamlib's "not available"), never a guess.
+    /// The split as `s` answers it: on/off and the TX VFO. The default is [`Self::split`] and
+    /// [`Self::split_vfo`], the answer every backend has always given; `None` says the backend
+    /// cannot tell right now (`RPRT -11`).
+    fn try_split(&self) -> Option<(bool, String)> {
+        Some((self.split(), self.split_vfo()))
+    }
+    /// The RIT offset in Hz (`j`). The default `None` is not available (`RPRT -11`).
+    fn rit_hz(&self) -> Option<i32> {
+        None
+    }
+    /// The XIT offset in Hz (`z`). The default `None` is not available (`RPRT -11`).
+    fn xit_hz(&self) -> Option<i32> {
+        None
+    }
+    /// One VFO's dial, mode, width, split and satellite flag (`\get_vfo_info VFO`, and the two
+    /// rows of `\get_rig_info`). The default `None` is not available (`RPRT -11`), and so is a VFO
+    /// the backend cannot describe.
+    fn vfo_info(&self, _vfo: &str) -> Option<VfoInfo> {
+        None
+    }
+    /// The VFOs this radio has (`\get_vfo_list`). `None` (the default) is not available.
+    fn vfo_list(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+    /// The VFOs `V` accepts (`V ?`). `None` (the default) keeps `V ?` the write it always was.
+    fn settable_vfos(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+    /// The mode words `M` understands (`M ?`), space-separated in Hamlib's order. `None` (the
+    /// default) keeps `M ?` the write it always was.
+    fn mode_names(&self) -> Option<&'static str> {
+        None
+    }
+    /// The levels [`Self::level`] answers, by Hamlib name, as `l ?` lists them and as the
+    /// `\dump_state` has_get_level mask declares them ([`LEVEL_BITS`] names the bits Nexus knows).
+    /// Empty (the default) keeps the mask `0x0` and `l ?` as it was.
+    fn readable_levels(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
+
+/// One VFO as `\get_vfo_info` reports it ([`RigBackend::vfo_info`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VfoInfo {
+    pub hz: u64,
+    pub mode: String,
+    pub width: u32,
+    pub split: bool,
+    pub sat_mode: bool,
+}
+
+/// The Hamlib level bits ([`RigBackend::readable_levels`]) a backend here may declare, in Hamlib's
+/// bit order, which is the order `l ?` lists them in. From Hamlib 4.6.5's `rig.h`
+/// (`RIG_LEVEL_SWR` is bit 28, `RIG_LEVEL_STRENGTH` 30, `RIG_LEVEL_RFPOWER_METER_WATTS` 39). A
+/// name not here declares nothing.
+pub const LEVEL_BITS: &[(&str, u32)] =
+    &[("SWR", 28), ("STRENGTH", 30), ("RFPOWER_METER_WATTS", 39)];
 
 /// The classic protocol-0 `\dump_state` capability dump. Wide HF–UHF ranges, all
 /// modes, so a NET-rigctl client (WSJT-X) accepts the rig and lets you set any
@@ -338,7 +398,15 @@ fn dump_state(backend: &dyn RigBackend) -> String {
     let ranges = backend.rx_ranges();
     let preamp = backend.preamp_steps_db();
     let att = backend.attenuator_steps_db();
-    if ranges.is_none() && preamp.is_empty() && att.is_empty() {
+    // The has_get_level mask: the levels the backend reads ([`RigBackend::readable_levels`]).
+    // Hamlib's NET client copies it into its capabilities at connect (`netrigctl_open`), and
+    // WSJT-X reads its power and SWR meters only when its bits are there.
+    let get_level: u64 = backend
+        .readable_levels()
+        .iter()
+        .filter_map(|name| LEVEL_BITS.iter().find(|(n, _)| n == name))
+        .fold(0, |mask, (_, bit)| mask | 1 << bit);
+    if ranges.is_none() && preamp.is_empty() && att.is_empty() && get_level == 0 {
         return DUMP_STATE.to_string();
     }
     // Hamlib prints a db list as its values space-separated, each followed by a space, and
@@ -382,6 +450,8 @@ fn dump_state(backend: &dyn RigBackend) -> String {
         match i {
             _ if i == db_at => out.push_str(&db_line(&preamp)),
             _ if i == db_at + 1 => out.push_str(&db_line(&att)),
+            // After get_func and set_func: has_get_level, the fourth line from the end.
+            _ if i + 4 == rest.len() => out.push_str(&format!("{get_level:#x}")),
             _ => out.push_str(line),
         }
         out.push('\n');
@@ -665,8 +735,12 @@ fn canonical_line(line: &str) -> std::borrow::Cow<'_, str> {
         "set_split_vfo" => "S",
         "set_split_freq" => "I",
         "set_split_mode" => "X",
+        "get_split_freq" => "i",
+        "get_split_mode" => "x",
         "set_rit" => "J",
         "set_xit" => "Z",
+        "get_rit" => "j",
+        "get_xit" => "z",
         "get_level" => "l",
         "set_level" => "L",
         "get_func" => "u",
@@ -750,6 +824,13 @@ pub fn handle_command(line: &str, backend: &dyn RigBackend) -> Handled {
         "\\get_lock_mode" => Handled::Reply("0\nRPRT 0\n".into()),
         "\\stop_morse" => Handled::Reply(rprt_ext(backend.stop_morse())),
         "\\stop_voice_mem" => Handled::Reply(rprt_ext(backend.stop_voice_mem())),
+        "\\get_rig_info" => Handled::Reply(rig_info(backend)),
+        // Hamlib 4.6.5 prints this list with its extended flag after it, which is a NUL in the
+        // plain protocol (`get_vfo_list` in `rigctl_parse.c`): those are rigctld's bytes.
+        "\\get_vfo_list" => Handled::Reply(match backend.vfo_list() {
+            Some(vfos) => format!("{}\0\n", word_list(vfos)),
+            None => NOT_IMPLEMENTED.into(),
+        }),
         "q" | "Q" => Handled::Close,
         _ => {
             let mut p = line.split_whitespace();
@@ -780,6 +861,11 @@ pub fn handle_command(line: &str, backend: &dyn RigBackend) -> Handled {
                     let (mode, pbw) = backend.mode();
                     format!("{mode}\n{pbw}\n")
                 }
+                // The list of mode words, where the backend names them; otherwise `M ?` stays the
+                // write it always was.
+                Some("M") if line == "M ?" && backend.mode_names().is_some() => {
+                    format!("{}\nRPRT 0\n", backend.mode_names().unwrap_or_default())
+                }
                 Some("M") => {
                     let mode = p.next().unwrap_or("");
                     let pbw = p.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
@@ -790,6 +876,12 @@ pub fn handle_command(line: &str, backend: &dyn RigBackend) -> Handled {
                     })
                 }
                 Some("v") => format!("{}\n", backend.vfo()),
+                Some("V") if line == "V ?" && backend.settable_vfos().is_some() => {
+                    format!(
+                        "{}\nRPRT 0\n",
+                        word_list(backend.settable_vfos().unwrap_or(&[]))
+                    )
+                }
                 Some("V") => rprt(p.next().map(|v| backend.set_vfo(v)).unwrap_or(false)),
                 Some("t") => format!("{}\n", backend.ptt() as u8),
                 // RIG_PTT_ON=1, RIG_PTT_ON_MIC=2, RIG_PTT_ON_DATA=3 are all key-down;
@@ -799,7 +891,25 @@ pub fn handle_command(line: &str, backend: &dyn RigBackend) -> Handled {
                     Some(v) => rprt_set(backend.try_set_ptt(v != 0)),
                     None => rprt(false),
                 },
-                Some("s") => format!("{}\n{}\n", backend.split() as u8, backend.split_vfo()),
+                Some("s") => match backend.try_split() {
+                    Some((on, vfo)) => format!("{}\n{vfo}\n", on as u8),
+                    None => NOT_IMPLEMENTED.into(),
+                },
+                Some("j") => backend
+                    .rit_hz()
+                    .map_or(NOT_IMPLEMENTED.into(), |hz| format!("{hz}\n")),
+                Some("z") => backend
+                    .xit_hz()
+                    .map_or(NOT_IMPLEMENTED.into(), |hz| format!("{hz}\n")),
+                Some("\\get_vfo_info") => match p.next() {
+                    Some(vfo) => backend.vfo_info(vfo).map_or(NOT_IMPLEMENTED.into(), |v| {
+                        format!(
+                            "{}\n{}\n{}\n{}\n{}\n",
+                            v.hz, v.mode, v.width, v.split as u8, v.sat_mode as u8
+                        )
+                    }),
+                    None => rprt(false),
+                },
                 Some("i") => match backend.split_freq_hz() {
                     Some(hz) => format!("{hz}\n"),
                     None => "RPRT -11\n".into(),
@@ -810,6 +920,11 @@ pub fn handle_command(line: &str, backend: &dyn RigBackend) -> Handled {
                 },
                 // ---- extended verbs (RPRT -11 when the backend doesn't implement them,
                 // exactly like the pre-extension broker) ----
+                // The levels this backend reads, each followed by a space, then a blank line: the
+                // shape rigctld prints its own list in.
+                Some("l") if line == "l ?" && !backend.readable_levels().is_empty() => {
+                    format!("{}\n\n", word_list(backend.readable_levels()))
+                }
                 Some("l") => match p.next().and_then(|n| backend.try_level(n)) {
                     Some(Ok(v)) => format!("{v}\n"),
                     Some(Err(fault)) => rprt_set(Err(fault)),
@@ -898,6 +1013,404 @@ pub fn handle_command(line: &str, backend: &dyn RigBackend) -> Handled {
             Handled::Reply(reply)
         }
     }
+}
+
+/// What one request line did ([`handle_line`]).
+pub struct LineOutcome {
+    /// The bytes to write back, for every command on the line in turn.
+    pub reply: String,
+    /// The line asked to quit (`q`): write `reply`, then close.
+    pub close: bool,
+    /// The key state the LAST `T` on the line asked for, for the drop fail-safe.
+    pub ptt_set: Option<bool>,
+}
+
+/// Handle one request line the way rigctld reads it: each command on it in turn, and each in the
+/// extended-response shape when it carries Hamlib's prefix. A line holding one plain command is
+/// [`handle_command`] exactly, and so is a line [`split_requests`] cannot read as rigctld would.
+pub fn handle_line(line: &str, backend: &dyn RigBackend) -> LineOutcome {
+    let Some(requests) = split_requests(line) else {
+        let (reply, close) = match handle_command(line, backend) {
+            Handled::Reply(r) => (r, false),
+            Handled::Close => (String::new(), true),
+        };
+        return LineOutcome {
+            reply,
+            close,
+            ptt_set: parse_ptt_set(line),
+        };
+    };
+    let mut out = LineOutcome {
+        reply: String::new(),
+        close: false,
+        ptt_set: None,
+    };
+    for req in &requests {
+        let text = req.text();
+        // The same canonicaliser and the same dispatcher as a one-command line: a key asked for
+        // here goes through the backend's transmit rules exactly as `T 1` alone does.
+        if let Some(on) = parse_ptt_set(&text) {
+            out.ptt_set = Some(on);
+        }
+        match handle_command(&text, backend) {
+            Handled::Reply(plain) => match req.sep {
+                Some(sep) => out.reply.push_str(&extended(req, sep, &plain)),
+                None => out.reply.push_str(&plain),
+            },
+            Handled::Close => {
+                out.close = true;
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// One command of a request line, as rigctld reads it ([`split_requests`]).
+struct Request<'a> {
+    /// The extended-response separator its prefix asked for: `+` is a newline, `;` `|` `,`
+    /// themselves. `None` is the plain protocol.
+    sep: Option<char>,
+    /// Hamlib's long name for the verb ([`RIGCTLD_VERBS`]), which the extended header prints.
+    name: &'static str,
+    /// The verb as the client wrote it, `f` or `\get_freq`, unprefixed.
+    verb: &'a str,
+    args: Vec<&'a str>,
+}
+
+impl Request<'_> {
+    /// The command as [`handle_command`] takes it: the verb and its arguments, one space apart.
+    fn text(&self) -> String {
+        let mut t = self.verb.to_string();
+        for a in &self.args {
+            t.push(' ');
+            t.push_str(a);
+        }
+        t
+    }
+}
+
+/// How many arguments a verb reads, from Hamlib 4.6.5's command table (`test_list[]` in
+/// `tests/rigctl_parse.c`): one per input flag that has a label, the first three only, as its
+/// reader takes them. `send_morse` and `send_cmd` take the rest of the line.
+enum Arity {
+    Words(usize),
+    RestOfLine,
+}
+
+fn arity(name: &str) -> Arity {
+    match name {
+        "send_morse" | "send_cmd" => Arity::RestOfLine,
+        "set_split_freq_mode" | "power2mW" | "mW2power" => Arity::Words(3),
+        "set_mode" | "set_split_mode" | "set_split_vfo" | "set_level" | "set_func" | "set_parm"
+        | "scan" | "get_channel" | "set_ant" | "send_cmd_rx" | "send_raw" | "set_gpio"
+        | "set_conf" => Arity::Words(2),
+        "set_freq"
+        | "set_split_freq"
+        | "set_ts"
+        | "vfo_op"
+        | "set_trn"
+        | "set_rptr_shift"
+        | "set_rptr_offs"
+        | "set_ctcss_tone"
+        | "set_dcs_code"
+        | "set_ctcss_sql"
+        | "set_dcs_sql"
+        | "set_vfo"
+        | "set_ptt"
+        | "set_mem"
+        | "set_channel"
+        | "set_bank"
+        | "set_rit"
+        | "set_xit"
+        | "set_powerstat"
+        | "send_dtmf"
+        | "reset"
+        | "send_voice_mem"
+        | "set_twiddle"
+        | "uplink"
+        | "set_cache"
+        | "set_vfo_opt"
+        | "get_vfo_info"
+        | "set_clock"
+        | "pause"
+        | "password"
+        | "get_mode_bandwidths"
+        | "set_separator"
+        | "set_lock_mode"
+        | "client_version"
+        | "test"
+        | "get_gpio"
+        | "get_level"
+        | "get_func"
+        | "get_parm"
+        | "get_ant"
+        | "get_conf" => Arity::Words(1),
+        _ => Arity::Words(0),
+    }
+}
+
+/// Read a request line as rigctld does when it holds more than one command, or an
+/// extended-response prefix: `None` for every other line, which is answered exactly as it always
+/// was ([`handle_command`]).
+///
+/// rigctld reads a stream, not lines: a one-letter verb is ONE character, a `\long_name` runs to
+/// whitespace, each takes as many arguments as its table row says ([`arity`]), and a `+ ; | ,`
+/// in front of a verb asks for the extended reply to that verb alone. So `f m` is two commands,
+/// `;f;m` two extended ones, `F 14074000 f` a write and a read.
+///
+/// ⚠️ IT REFUSES MORE THAN RIGCTLD DOES, ON PURPOSE. A one-letter verb must stand alone (`zz` is
+/// two `z` to Hamlib, and stays one unknown word here), and anything that is not a verb where a
+/// verb must stand sends the whole line back to the old path: `F 14074000 extra` stays the one
+/// write it always was, and a browser's or a scanner's line (`Host: …`, `GET / HTTP/1.1`) is
+/// still a line in no rigctld vocabulary, counted toward the hang-up as before.
+/// `L Main|Sub <level> <value>` is the receiver-named spelling Nexus's own radio loop sends, and
+/// reads three arguments. A line that reads as one plain command is also the old path's.
+fn split_requests(line: &str) -> Option<Vec<Request<'_>>> {
+    let mut out = Vec::new();
+    let mut rest = line.trim();
+    while !rest.is_empty() {
+        let mut sep = None;
+        if let Some(c) = rest
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '+' | ';' | '|' | ','))
+        {
+            sep = Some(if c == '+' { '\n' } else { c });
+            rest = &rest[1..];
+        }
+        let (verb, name) = if let Some(long) = rest.strip_prefix('\\') {
+            let end = long.find(char::is_whitespace).unwrap_or(long.len());
+            let name = RIGCTLD_VERBS.iter().find(|(_, n)| *n == &long[..end])?.1;
+            (&rest[..=end], name)
+        } else {
+            let c = rest.chars().next()?;
+            let name = RIGCTLD_VERBS.iter().find(|(s, _)| *s == Some(c))?.1;
+            let after = &rest[c.len_utf8()..];
+            // A one-letter verb ends at whitespace, the end, or the next command's prefix.
+            if !after.is_empty()
+                && !after
+                    .starts_with(|c: char| c.is_whitespace() || matches!(c, '+' | ';' | '|' | ','))
+            {
+                return None;
+            }
+            (&rest[..c.len_utf8()], name)
+        };
+        rest = &rest[verb.len()..];
+        let mut args = Vec::new();
+        match arity(name) {
+            Arity::RestOfLine => {
+                let a = rest.trim();
+                if !a.is_empty() {
+                    args.push(a);
+                }
+                rest = "";
+            }
+            Arity::Words(n) => {
+                let mut n = n;
+                while args.len() < n {
+                    let r = rest.trim_start();
+                    if r.is_empty() {
+                        break;
+                    }
+                    let end = r.find(char::is_whitespace).unwrap_or(r.len());
+                    let word = &r[..end];
+                    rest = &r[end..];
+                    if args.is_empty() && name == "set_level" && receiver_named(word).is_some() {
+                        n = 3;
+                    }
+                    args.push(word);
+                    // `M ?`, `l ?`: the list asks for nothing more (rigctld stops reading there).
+                    if word == "?" {
+                        break;
+                    }
+                }
+            }
+        }
+        rest = rest.trim_start();
+        out.push(Request {
+            sep,
+            name,
+            verb,
+            args,
+        });
+    }
+    (out.len() > 1 || out.iter().any(|r| r.sep.is_some())).then_some(out)
+}
+
+/// The labels rigctld 4.6.5 prints before each value line of a read in the extended protocol
+/// (its command table's output names). A read not listed prints its values bare (`get_level`,
+/// `get_func`).
+fn ext_labels(name: &str) -> &'static [&'static str] {
+    match name {
+        "get_freq" => &["Frequency"],
+        "get_mode" => &["Mode", "Passband"],
+        "get_split_freq" => &["TX Frequency"],
+        "get_split_mode" => &["TX Mode", "TX Passband"],
+        "get_split_vfo" => &["Split", "TX VFO"],
+        "get_vfo" => &["VFO"],
+        "get_ptt" => &["PTT"],
+        "get_rit" => &["RIT"],
+        "get_xit" => &["XIT"],
+        "get_dcd" => &["DCD"],
+        "get_powerstat" => &["Power Status"],
+        "get_vfo_info" => &["Freq", "Mode", "Width", "Split", "SatMode"],
+        _ => &[],
+    }
+}
+
+/// Shape a command's plain reply as rigctld 4.6.5 shapes it under the extended-response prefix:
+/// a header naming the command and its arguments, the reply's values (labelled where rigctld
+/// labels them) each followed by the separator, and `RPRT` with the outcome on a line of its own.
+/// A failure is the header and its `RPRT`. Every special case below is a byte rigctld writes and
+/// a client may parse, captured from `rigctld -m 1`.
+fn extended(req: &Request<'_>, sep: char, plain: &str) -> String {
+    // `\chk_vfo` prints no header and no RPRT, only its labelled value; with a separator other
+    // than a newline rigctld ends the line once more. (rigctld also keeps the extended mode on
+    // for the NEXT command after it, a quirk not copied: each command here is extended only by
+    // its own prefix.)
+    if req.name == "chk_vfo" {
+        let v = plain.trim().rsplit(' ').next().unwrap_or("0");
+        let tail = if sep == '\n' { "" } else { "\n" };
+        return format!("ChkVFO: {v}\n{tail}");
+    }
+    let mut out = format!("{}:", req.name);
+    for a in &req.args {
+        out.push(' ');
+        out.push_str(a);
+    }
+    out.push(sep);
+    let one_line = plain.strip_suffix('\n').filter(|l| !l.contains('\n'));
+    if let Some(rprt) = one_line.filter(|l| l.starts_with("RPRT ")) {
+        out.push_str(rprt);
+        out.push('\n');
+        return out;
+    }
+    let list = req.args.first() == Some(&"?");
+    match req.name {
+        // `l ?`: the list, the separator, a newline.
+        "get_level" if list => {
+            out.push_str(plain.strip_suffix("\n\n").unwrap_or(plain));
+            out.push(sep);
+            out.push('\n');
+        }
+        // `M ?`, `V ?` and the like: the list and its RPRT, newline-ended as plain.
+        _ if list => return out + plain,
+        // The value is newline-ended whatever the separator.
+        "get_lock_mode" => {
+            let v = plain.lines().next().unwrap_or("");
+            out.push_str(&format!("Locked: {v}\n"));
+        }
+        // rigctld prints its extended flag (1) where the plain reply has a NUL.
+        "get_vfo_list" => {
+            let v = plain.strip_suffix("\0\n").unwrap_or(plain.trim_end());
+            out.push_str(&format!("VFOs: {v}\x01\n"));
+        }
+        // Blocks: the plain reply whole.
+        "get_rig_info" | "dump_state" | "dump_caps" => out.push_str(plain),
+        name => {
+            let labels = ext_labels(name);
+            for (i, v) in plain.split_terminator('\n').enumerate() {
+                if let Some(label) = labels.get(i) {
+                    out.push_str(label);
+                    out.push_str(": ");
+                }
+                out.push_str(v);
+                out.push(sep);
+            }
+        }
+    }
+    out.push_str("RPRT 0\n");
+    out
+}
+
+/// A float level as rigctld prints one (`%g`: six significant digits, trailing zeros dropped,
+/// exponent form outside 1e-4..1e6), or `None` for a value that is no number.
+pub fn hamlib_float(v: f64) -> Option<String> {
+    if !v.is_finite() {
+        return None;
+    }
+    if v == 0.0 {
+        return Some("0".into());
+    }
+    let trim = |t: &str| -> String {
+        if t.contains('.') {
+            t.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            t.to_string()
+        }
+    };
+    // Rounded to six significant digits first, so the exponent is the one `%g` decides on.
+    let sci = format!("{v:.5e}");
+    let (mant, exp) = sci.split_once('e')?;
+    let exp: i32 = exp.parse().ok()?;
+    Some(if !(-4..6).contains(&exp) {
+        let sign = if exp < 0 { '-' } else { '+' };
+        format!("{}e{sign}{:02}", trim(mant), exp.abs())
+    } else {
+        trim(&format!("{v:.*}", (5 - exp) as usize))
+    })
+}
+
+/// Hamlib's list shape: each word followed by a space.
+fn word_list(words: &[&str]) -> String {
+    words.iter().map(|w| format!("{w} ")).collect()
+}
+
+/// `\get_rig_info`, laid out as Hamlib 4.6.5's `rig_get_rig_info` lays it out, then the blank line
+/// rigctld ends it with. VFO A is required; a VFO B the backend cannot describe is Hamlib's own
+/// "nothing known" (`Freq=0 Mode=None Width=0`). The radio is named as `\dump_state` names it
+/// (model 2, Hamlib's NET rigctl), and the program as Hamlib names a client that has not said who
+/// it is. The last line is the CRC-32 of the ones above it.
+///
+/// The RX/TX flags: simplex, VFO A does both; under split, VFO A receives and VFO B transmits. A
+/// backend names its VFOs relative to `v` (VFO A, the receiver), a reversed split included, so
+/// VFO B's row is always the transmit frequency.
+fn rig_info(backend: &dyn RigBackend) -> String {
+    let Some(a) = backend.vfo_info("VFOA") else {
+        return NOT_IMPLEMENTED.into();
+    };
+    let (b_hz, b_mode, b_width) = match backend.vfo_info("VFOB") {
+        Some(b) => (b.hz, b.mode, b.width),
+        None => (0, String::new(), 0),
+    };
+    let named = |m: &str| {
+        if m.is_empty() {
+            "None".to_string()
+        } else {
+            m.to_string()
+        }
+    };
+    let body = format!(
+        "VFO=VFOA Freq={} Mode={} Width={} RX=1 TX={}\n\
+         VFO=VFOB Freq={b_hz} Mode={} Width={b_width} RX=0 TX={}\n\
+         Split={} SatMode={}\nRig=NET rigctl\nApp=Hamlib\nVersion=20241103 1.1.0\nModel=2\n",
+        a.hz,
+        named(&a.mode),
+        a.width,
+        (!a.split) as u8,
+        named(&b_mode),
+        a.split as u8,
+        a.split as u8,
+        a.sat_mode as u8,
+    );
+    format!("{body}CRC=0x{:08x}\n\n", crc32(body.as_bytes()))
+}
+
+/// CRC-32 (the zlib/IEEE polynomial), the checksum Hamlib puts on `\get_rig_info`'s last line.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
 }
 
 /// Detect a rigctld PTT-set request — `T <n>` in either spelling, via THE canonicaliser
@@ -997,32 +1510,32 @@ pub fn serve_connection(stream: TcpStream, backend: Arc<dyn RigBackend>) {
             );
             break;
         }
-        if let Some(v) = parse_ptt_set(&line) {
+        let outcome = handle_line(&line, backend.as_ref());
+        if let Some(v) = outcome.ptt_set {
             asserted_ptt = v;
         }
-        match handle_command(&line, backend.as_ref()) {
-            Handled::Reply(r) => {
-                // Count only a line that is not rigctld protocol at all (`looks_like_rigctld`),
-                // which is answered NOT-IMPLEMENTED. A rigctld verb answered NOT-IMPLEMENTED is a
-                // real client asking for something its radio does not have, and a command that
-                // ran and failed (`RPRT -1`) is a real client having a bad day — a rig that
-                // refused, a busy port. Neither may ever cost it the connection.
-                if r == NOT_IMPLEMENTED && !looks_like_rigctld(&line) {
-                    unknown_run += 1;
-                    if unknown_run >= MAX_CONSECUTIVE_UNKNOWN {
-                        crate::civ::diag::note(
-                            "rigctld_server: too many unrecognised lines in a row — dropping the connection",
-                        );
-                        break;
-                    }
-                } else {
-                    unknown_run = 0;
-                }
-                if !r.is_empty() && writer.write_all(r.as_bytes()).is_err() {
-                    break;
-                }
+        let r = outcome.reply;
+        // Count only a line that is not rigctld protocol at all (`looks_like_rigctld`), which is
+        // answered NOT-IMPLEMENTED. A rigctld verb answered NOT-IMPLEMENTED is a real client
+        // asking for something its radio does not have, and a command that ran and failed
+        // (`RPRT -1`) is a real client having a bad day — a rig that refused, a busy port. Neither
+        // may ever cost it the connection.
+        if r == NOT_IMPLEMENTED && !looks_like_rigctld(&line) {
+            unknown_run += 1;
+            if unknown_run >= MAX_CONSECUTIVE_UNKNOWN {
+                crate::civ::diag::note(
+                    "rigctld_server: too many unrecognised lines in a row — dropping the connection",
+                );
+                break;
             }
-            Handled::Close => break,
+        } else {
+            unknown_run = 0;
+        }
+        if !r.is_empty() && writer.write_all(r.as_bytes()).is_err() {
+            break;
+        }
+        if outcome.close {
+            break;
         }
     }
     // Connection ended with PTT still asserted by this client → fail-safe unkey.
@@ -1922,27 +2435,31 @@ pub(crate) mod tests {
         c.set_read_timeout(Some(std::time::Duration::from_secs(2)))
             .unwrap();
         let mut rd = BufReader::new(c.try_clone().unwrap());
-        for line in [
-            "l NOTCHF",
-            "l SQL",
-            "l PREAMP",
-            "u NB",
-            "\\get_level NOTCHF",
-            "+l SQL",
-            ";\\get_func NB",
-            "|u NB",
-            ",\\dump_caps",
-            "\\dump_caps",
-            "G UP",
-            "\\get_rig_info",
-            "\\send_voice_mem 1",
-            "b",
-            "w FA;",
+        // The extended-response prefixes are answered in rigctld's extended shape: the header,
+        // then the same `RPRT -11`.
+        for (line, want) in [
+            ("l NOTCHF", NOT_IMPLEMENTED),
+            ("l SQL", NOT_IMPLEMENTED),
+            ("l PREAMP", NOT_IMPLEMENTED),
+            ("u NB", NOT_IMPLEMENTED),
+            ("\\get_level NOTCHF", NOT_IMPLEMENTED),
+            ("+l SQL", "get_level: SQL\nRPRT -11\n"),
+            (";\\get_func NB", "get_func: NB;RPRT -11\n"),
+            ("|u NB", "get_func: NB|RPRT -11\n"),
+            (",\\dump_caps", "dump_caps:,RPRT -11\n"),
+            ("\\dump_caps", NOT_IMPLEMENTED),
+            ("G UP", NOT_IMPLEMENTED),
+            ("\\get_rig_info", NOT_IMPLEMENTED),
+            ("\\send_voice_mem 1", NOT_IMPLEMENTED),
+            ("b", NOT_IMPLEMENTED),
+            ("w FA;", NOT_IMPLEMENTED),
         ] {
             c.write_all(format!("{line}\n").as_bytes()).unwrap();
             let mut reply = String::new();
-            rd.read_line(&mut reply).unwrap();
-            assert_eq!(reply, NOT_IMPLEMENTED, "{line:?}");
+            while !reply.contains("RPRT ") {
+                rd.read_line(&mut reply).unwrap();
+            }
+            assert_eq!(reply, want, "{line:?}");
         }
         c.write_all(b"f\n").unwrap();
         let mut reply = String::new();
@@ -3042,3 +3559,7 @@ mod browser_smuggling_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "rigctld_server_ext_tests.rs"]
+mod ext_tests;
