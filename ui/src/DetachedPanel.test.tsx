@@ -4,9 +4,10 @@ import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-libra
 import { DetachedPanel } from './DetachedPanel'
 import { confirmDialog } from './confirm'
 import { pushToast } from './toast'
-import { selectPeer, workSpot, setFrequency, getNeedAlerts, subscribeSnapshot } from './api'
+import { selectPeer, workSpot, setFrequency, getNeedAlerts, subscribeSnapshot, setRxOffset, setTxOffset } from './api'
 import { readEnabledModes } from './useFeatures'
-import type { NeedAlert } from './types'
+import type { AppSnapshot, NeedAlert } from './types'
+import type { ReactNode } from 'react'
 
 // Stub the heavy map view — we only need the deselect seam it exposes. In the real
 // map, an empty-space click, re-clicking the selected dot, and the Selection pane's
@@ -62,9 +63,14 @@ vi.mock('./useFeatures', () => ({
 }))
 
 // Stub the waterfall strip — the branch under test is its WRAPPER (class list / Toasts
-// placement), not the canvas/spectrum plumbing.
+// placement, what it hands the title bar), not the canvas/spectrum plumbing.
 vi.mock('./components/Waterfall', () => ({
-  Waterfall: () => <canvas data-testid="wf" />,
+  Waterfall: ({ headerExtra }: { headerExtra?: ReactNode }) => (
+    <>
+      <div data-testid="wf-head">{headerExtra}</div>
+      <canvas data-testid="wf" />
+    </>
+  ),
 }))
 
 // Engine calls under test are selectPeer, workSpot, and setFrequency; the other mount-time
@@ -97,6 +103,9 @@ vi.mock('./api', () => ({
   pointRotatorAtCall: vi.fn(() => Promise.resolve(null)),
   workSpot: vi.fn(() => Promise.resolve(null)),
   setFrequency: vi.fn(() => Promise.resolve(null)),
+  // The torn-off waterfall's Rx/Tx boxes commit through the same two commands as the docked ones.
+  setRxOffset: vi.fn(() => Promise.resolve(null)),
+  setTxOffset: vi.fn(() => Promise.resolve(null)),
   // The dashboard bar's Stay behind toggle asks once on mount; not offered here.
   getWindowBehind: vi.fn(() => Promise.resolve({ supported: false, on: false })),
   setWindowBehind: vi.fn(() => Promise.resolve({ supported: false, on: false })),
@@ -201,6 +210,50 @@ describe('DetachedPanel waterfall branch', () => {
     expect(root.className).toBe('app detached detached-waterfall')
     // Toasts sit INSIDE the zoomed tree, so they scale with the UI like every other branch.
     expect(root.querySelector('.ui-toast-viewport')).not.toBeNull()
+  })
+
+  // The Rx and Tx offset boxes travel with the waterfall: docked on a narrow window they stand in its
+  // title bar, and torn off they stood nowhere in this window (WSJT-X never hides them). Same boxes,
+  // same two commands as the docked ones.
+  const snapWith = (tier: string, radio: Record<string, unknown> = {}) =>
+    vi.mocked(subscribeSnapshot).mockImplementationOnce((fn: (s: AppSnapshot) => void) => {
+      fn({ radio: { rxOffsetHz: 1200, txOffsetHz: 1500, decodeDepth: 2, transmitting: false, ...radio }, link: { tier, periodSecs: 15 } } as unknown as AppSnapshot)
+      return () => {}
+    })
+  it('shows the Rx and Tx boxes in the torn-off title bar; a typed value calls the existing commands', () => {
+    snapWith('FT8')
+    render(<DetachedPanel panel="waterfall" />)
+    const head = screen.getByTestId('wf-head')
+    const rx = head.querySelector<HTMLInputElement>('input[aria-label*="Rx"]')!
+    const tx = head.querySelector<HTMLInputElement>('input[aria-label*="Tx"]')!
+    expect(rx, 'no Rx box in the pop-out').not.toBeNull()
+    expect(tx, 'no Tx box in the pop-out').not.toBeNull()
+    expect(rx.value).toBe('1200')
+    expect(tx.value).toBe('1500')
+    expect(rx.step).toBe('1')
+    fireEvent.focus(rx)
+    fireEvent.change(rx, { target: { value: '1210' } })
+    fireEvent.blur(rx)
+    expect(vi.mocked(setRxOffset)).toHaveBeenCalledWith(1210)
+    fireEvent.focus(tx)
+    fireEvent.change(tx, { target: { value: '1490' } })
+    fireEvent.blur(tx)
+    expect(vi.mocked(setTxOffset)).toHaveBeenCalledWith(1490)
+  })
+
+  it('keeps the boxes while transmitting (the pop-out never hides them)', () => {
+    snapWith('FT8', { transmitting: true, txEnabled: true })
+    render(<DetachedPanel panel="waterfall" />)
+    expect(screen.getByTestId('wf-head').querySelectorAll('input[type="number"]').length).toBe(2)
+  })
+
+  it('on MSK144: Rx and F Tol, no Tx box, as docked', () => {
+    snapWith('MSK144', { rxOffsetHz: 1500, msk144FtolHz: 100 })
+    render(<DetachedPanel panel="waterfall" />)
+    const head = screen.getByTestId('wf-head')
+    expect(head.querySelector('input[aria-label*="Rx"]')).not.toBeNull()
+    expect(head.querySelector('input[aria-label*="Tx"]')).toBeNull()
+    expect(head.querySelector('select')).not.toBeNull()
   })
 
   // The received-picture viewer, torn off. Same shell contract as every other branch, and

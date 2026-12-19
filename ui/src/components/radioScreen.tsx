@@ -539,7 +539,7 @@ export function VoiceKeyerFold({ open, onToggle, children }: { open: boolean; on
           onClick={onToggle}
           title={open ? t('phone.keyer.fold.title') : t('phone.keyer.unfold.title')}
         >
-          {t('phone.pane.voiceKeyer.title')}
+          <span className="ph-keyer-fold-label">{t('phone.pane.voiceKeyer.title')}</span>
         </button>
       )}
       {open && children}

@@ -3349,22 +3349,12 @@ impl Rig {
     pub fn set_if_shift_hz(&mut self, hz: i32) -> std::io::Result<()> {
         self.cat(&level_line("IF", &hz.to_string()))
     }
-    /// Read the IF shift in signed Hz, through the RAW reader ([`Rig::read_level`] filters to
-    /// 0.0..=1.0 and would refuse every shift but zero). `None` = no answer.
+    /// Read the IF shift in signed Hz, through the SIGNED reader ([`Rig::read_level`] filters to
+    /// 0.0..=1.0 and would refuse every shift but zero; [`Rig::read_meter_f32`] drops anything
+    /// below zero, so a radio shifted below centre would read as a miss, and three of those stop
+    /// the loop asking for the rest of the link). `None` = no answer.
     pub fn read_if_shift_hz(&mut self) -> Option<i32> {
-        self.read_meter_f32("IF").map(|v| v.round() as i32)
-    }
-    /// Switch the CONTOUR on or off: the `CONTOUR` extra level, a CHECKBUTTON, so `1` or `0`.
-    /// rigctld's `L` takes an extra level by its own name (it looks the token up when it is no
-    /// standard level), so this is the same verb as every level. Sent only to a radio that
-    /// declared it ([`crate::baud_ladder::RigCaps::contour`]).
-    pub fn set_contour(&mut self, on: bool) -> std::io::Result<()> {
-        self.cat(&level_line(CONTOUR, if on { "1" } else { "0" }))
-    }
-    /// Set one of the contour's numbers — [`CONTOUR_FREQ`] in Hz or [`CONTOUR_LEVEL`] in dB —
-    /// as a whole number. The caller holds it to the range the radio declared for that part.
-    pub fn set_contour_value(&mut self, token: &str, value: i32) -> std::io::Result<()> {
-        self.cat(&level_line(token, &value.to_string()))
+        self.read_signed_level("IF")
     }
     /// Read a whole-number level that may be NEGATIVE (the contour's level is −40..+20 dB on an
     /// FTDX10): [`Rig::read_level`] keeps only 0.0..=1.0 and [`Rig::read_meter_f32`] only what is
@@ -3378,6 +3368,18 @@ impl Rig {
             .find_map(|l| l.trim().parse::<f32>().ok())
             .filter(|v| v.is_finite())
             .map(|v| v.round() as i32)
+    }
+    /// Switch the CONTOUR on or off: the `CONTOUR` extra level, a CHECKBUTTON, so `1` or `0`.
+    /// rigctld's `L` takes an extra level by its own name (it looks the token up when it is no
+    /// standard level), so this is the same verb as every level. Sent only to a radio that
+    /// declared it ([`crate::baud_ladder::RigCaps::contour`]).
+    pub fn set_contour(&mut self, on: bool) -> std::io::Result<()> {
+        self.cat(&level_line(CONTOUR, if on { "1" } else { "0" }))
+    }
+    /// Set one of the contour's numbers — [`CONTOUR_FREQ`] in Hz or [`CONTOUR_LEVEL`] in dB —
+    /// as a whole number. The caller holds it to the range the radio declared for that part.
+    pub fn set_contour_value(&mut self, token: &str, value: i32) -> std::io::Result<()> {
+        self.cat(&level_line(token, &value.to_string()))
     }
     /// Set the TRANSMIT-MONITOR GAIN (Hamlib `MONITOR_GAIN`) as a 0.0–1.0 fraction — how
     /// loud the rig plays your own audio back while you are talking. Its on/off half is the

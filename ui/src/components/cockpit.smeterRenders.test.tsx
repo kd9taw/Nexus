@@ -15,11 +15,16 @@ import type { AppSnapshot } from '../types'
 
 vi.setConfig({ testTimeout: 15_000 })
 
-const meter = vi.hoisted(() => ({ smeterDb: -40 as number | null }))
+const meter = vi.hoisted(() => ({ smeterDb: -40 as number | null, poW: null as number | null }))
 const scopes = vi.hoisted(() => ({ renders: 0, props: [] as Record<string, unknown>[] }))
 
 vi.mock('../api', () => ({
-  getMeters: vi.fn(async () => ({ rxLevel: 0, smeterDb: meter.smeterDb, cwToneHz: null })),
+  getMeters: vi.fn(async () => ({
+    rxLevel: 0,
+    smeterDb: meter.smeterDb,
+    cwToneHz: null,
+    tx: { swr: null, alc: null, alcZone: null, poW: meter.poW, poDerived: false, compDb: null },
+  })),
   getSettings: vi.fn(async () => ({ macros: { cwProfiles: [], activeCwProfile: 0 }, rigModel: 0 })),
   getCatCwUnprovenRigModels: vi.fn(async () => []),
   setSettings: vi.fn(async () => ({})),
@@ -114,6 +119,7 @@ beforeEach(() => {
   scopes.renders = 0
   scopes.props.length = 0
   meter.smeterDb = -40
+  meter.poW = null
 })
 afterEach(() => {
   cleanup()
@@ -148,6 +154,29 @@ describe.each(COCKPITS)('the %s cockpit and the live S-meter (#611)', (_name, mo
     const moving = await rendersOver(true)
     expect(scopes.renders).toBeGreaterThan(0)
     expect(moving).toBe(still)
+  })
+
+  it('is drawn no more often while the transmit meters move on the bus than while they stand still', async () => {
+    // The TX meters ride the same bus (2026-12-17) and are read inside the meter panels, never by the cockpit.
+    mount()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    const before = scopes.renders
+    for (let i = 0; i < 10; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+    }
+    const still = scopes.renders - before
+    const from = scopes.renders
+    for (let i = 0; i < 10; i++) {
+      meter.poW = 20 + i * 3
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+    }
+    expect(scopes.renders - from).toBe(still)
   })
 
   it('hands every scope that shows the S-meter the live reading to read itself', async () => {

@@ -494,7 +494,18 @@ button.rw-band {
   border-radius: var(--radius-pill, var(--radius-sm));
   background: var(--bg-elev);
 }
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock[data-open='on'] .ph-keyer-fold {
+/* The spine label reads bottom to top. Written by the span inside the button, never by the button: WebKitGTK (Linux)
+   computes `writing-mode` on a <button> as horizontal-tb yet still applies the transform, so on the button itself the
+   label came out horizontal and upside down. The button is a flex box, which makes the span a block (a transform does
+   not apply to a plain inline box) and, unlike an inline-block, has WebKit size the button around the span's two
+   columns instead of one. The two :not()s are chained rather than listed so the style guards' cascade resolver can
+   read the selector. */
+.radio-dock:not([data-fold='on']):not(.radio-dock-stack) .ph-keyer-dock[data-open='on'] .ph-keyer-fold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.radio-dock:not([data-fold='on']):not(.radio-dock-stack) .ph-keyer-dock[data-open='on'] .ph-keyer-fold-label {
   writing-mode: vertical-rl;
   transform: rotate(180deg);
 }
