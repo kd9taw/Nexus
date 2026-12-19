@@ -2453,6 +2453,10 @@ const CLOCK_REPAIR_DROPPED: &str = "Not sent: a clock repair was in progress, so
 const REMOTE_HOLD_DROPPED: &str = "Not sent: this device was signed in moments ago and cannot \
      transmit for the first 15 minutes. Send it again once the hold has passed.";
 
+/// How soon the radio loop keys a continuous TX that nothing holds up, with room to spare: it looks
+/// every few tens of milliseconds.
+const LATCH_KEYS_WITHIN_MS: u64 = 250;
+
 /// How long past the word's own length (its word space included) a CW word the radio loop handed
 /// a keyer still owns the transmitter if the loop's end of it never arrives
 /// ([`Engine::observe_cw_keying`]).
@@ -5300,6 +5304,8 @@ pub struct Engine {
     mic_ended: Option<crate::mic::MicEnded>,
     /// The radio owes an answer and nothing may be keyed over CAT yet ([`Self::observe_key_waits`]).
     key_waits: bool,
+    /// The continuous TX latched last (RTTY's or PSK's) has put nothing on the air yet.
+    latch_unkeyed: bool,
     /// The no-power warning's evidence for the current over (display only): the rig reported
     /// power out, or reported ~0 while the operator's voice was arriving.
     mic_rf_seen: bool,
@@ -8733,6 +8739,7 @@ impl Engine {
             mic_end: None,
             mic_ended: None,
             key_waits: false,
+            latch_unkeyed: false,
             mic_rf_seen: false,
             mic_zero_seen: false,
             tci: tci::TciState::default(),
@@ -30342,6 +30349,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.key_waits = waits;
     }
 
+    /// ⛔ Continuous TX let go of before it ever keyed, though it had the time to: the radio held it
+    /// up, and what was typed must not go out after the operator let go. The loop has said so, or
+    /// was itself held up by the radio and has said nothing for [`LATCH_KEYS_WITHIN_MS`]; one let go
+    /// of sooner than that plays out as it always has.
+    fn latch_waited_in_vain(&self, since_ms: Option<u64>) -> bool {
+        let held = since_ms.map_or(0, |t| now_unix_millis().saturating_sub(t));
+        self.latch_unkeyed && (self.key_waits || held >= LATCH_KEYS_WITHIN_MS)
+    }
+
     /// [`Self::tx_owner`] apart from the voice keyer's own message, pending or playing: what ELSE
     /// holds the transmitter. Asked for a message that waits for Nexus's own Flex client to switch
     /// the radio to DAX, at its send and while it waits: anything here refuses or drops it.
@@ -30972,7 +30988,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if !on {
             // Intent down; the typed buffer drains on the air, still under the
             // ceiling (`psk_latch_start_ms` deliberately LEFT SET — see
-            // `KeyboardLatch::latch_off`).
+            // `KeyboardLatch::latch_off`). One the radio never took: as RTTY's.
+            if self.latch_waited_in_vain(self.psk_latch_start_ms) {
+                self.psk_latch().drop_latch();
+            }
             self.psk_latch().latch_off();
             return Ok(());
         }
@@ -30982,6 +31001,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.psk_tx_gate()?;
         let now = now_unix_millis();
         self.psk_latch().latch_on(now);
+        self.latch_unkeyed = true;
         // Keying up is an operator action, exactly like a send.
         self.reset_tx_watchdog();
         Ok(())
@@ -31077,6 +31097,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // The TX line: what the latch hands the loop this tick is what this session's line
         // shows as keyed — only when it will actually radiate (`poll_rtty_stream`'s rule: a
         // gate that went down or a stop in flight means the loop keys none of it).
+        self.latch_unkeyed &= matches!(res.tick, PskStreamTick::Idle | PskStreamTick::Ahead);
         if res.drop.is_none() && !self.psk_abort {
             if let PskStreamTick::Text(sent) = &res.tick {
                 self.psk_stream_keyed(sent);
@@ -31801,6 +31822,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
             // so the hard ceiling has to bound the whole keyed period and not just
             // the part with the operator's intent still up. `drop_rtty_latch` is
             // what clears it, together with everything else.
+            //
+            // One the radio never took has nothing on the air to finish, and is gone.
+            if self.latch_waited_in_vain(self.rtty_latch_start_ms) {
+                self.rtty_latch().drop_latch();
+            }
             self.rtty_latch().latch_off();
             return Ok(());
         }
@@ -31821,6 +31847,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         let now = now_unix_millis();
         self.rtty_latch().latch_on(now);
+        self.latch_unkeyed = true;
         // Keying up is an operator action, exactly like a send: restart the
         // watchdog clock so the ceiling is measured from here.
         self.reset_tx_watchdog();
@@ -31971,6 +31998,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         //
         // #379: the same characters are what this latch session's TX line shows as keyed —
         // one helper, so the transcript and the line cannot disagree about what went out.
+        self.latch_unkeyed &= matches!(res.tick, RttyStreamTick::Idle | RttyStreamTick::Ahead);
         if res.drop.is_none() && !self.rtty_abort {
             if let RttyStreamTick::Text(sent) = &res.tick {
                 self.rtty_stream_keyed(sent);
@@ -44181,6 +44209,24 @@ mod tests {
         assert_eq!(text(&mut r, &mut p), (None, None));
         assert!(r.tx_owner().is_none() && p.tx_owner().is_none());
         assert!(!r.take_rtty_abort() && !p.take_psk_abort());
+        // The same with no tick of the loop's between the press, the release and the radio's
+        // answer: the radio held the loop itself up. The second never heard that anything waits.
+        for told in [true, false] {
+            let (mut r, mut p) = on();
+            r.observe_key_waits(told);
+            p.observe_key_waits(told);
+            if !told {
+                let earlier = Some(now_unix_millis() - LATCH_KEYS_WITHIN_MS);
+                r.rtty_latch_start_ms = earlier;
+                p.psk_latch_start_ms = earlier;
+            }
+            r.set_rtty_latched(false).unwrap();
+            p.set_psk_latched(false).unwrap();
+            r.observe_key_waits(false);
+            p.observe_key_waits(false);
+            assert_eq!(text(&mut r, &mut p), (None, None), "told {told}");
+            assert!(!r.take_rtty_abort() && !p.take_psk_abort());
+        }
         // A gate that goes down while it waits ends it.
         let (mut r, mut p) = on();
         r.tx_enabled = false;

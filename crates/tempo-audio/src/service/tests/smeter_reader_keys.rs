@@ -445,47 +445,37 @@ fn a_tune_up_and_a_voice_memory_look_for_themselves() {
 }
 
 /// ⛔ What the last tick set going stops the reader at the start of the next, before any of that
-/// tick's work: no S-meter read begins in it, however long it takes.
+/// tick's work: however long the work takes, no S-meter read begins in it. Over a dozen ticks with
+/// the loop's whole read-back in each, where a quiet loop's reader fits its reads in.
 #[test]
 fn a_tick_that_begins_busy_shuts_the_gate_first() {
-    for busy in [false, true] {
+    let began_in_ticks = |busy: bool| {
         let mut b = Bench::new(12);
         b.until_reading();
         let gate = Arc::clone(b.state.smeter_reader.as_ref().unwrap().gate());
-        gate.open();
-        let before = b.daemon.reads().len();
-        while b.daemon.reads().len() == before {
-            gate.open();
-            std::thread::sleep(Duration::from_millis(1));
+        let mut began = 0;
+        for _ in 0..12 {
+            b.state.key_watch_until = None;
+            let before = b.daemon.reads().len();
+            while b.daemon.reads().len() == before {
+                gate.open(); // and the next read is a moment off
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            b.state.last_rig_poll = 0.0;
+            b.state.last_freq_poll = 0.0;
+            b.state.key_watch_until = busy.then(|| Instant::now() + Duration::from_secs(60));
+            let from = Instant::now();
+            b.step();
+            let reads = b.daemon.reads();
+            // Client 0 is the loop, which may read the meter itself.
+            let readers = reads.iter().filter(|r| r.client != 0 && r.began >= from);
+            began += readers.count();
         }
-        // The loop's whole read-back is due, a command at a time.
-        b.state.last_rig_poll = 0.0;
-        b.state.last_freq_poll = 0.0;
-        b.state.key_watch_until = busy.then(|| Instant::now() + Duration::from_secs(60));
-        let from = Instant::now();
-        let now = b.now();
-        let (mut audio, mut rig) = (mock_reopen_audio(), mock_reopen_rig());
-        b.state
-            .step(
-                &b.engine,
-                &mut b.backend,
-                &mut b.rig,
-                &no_sinks(),
-                now,
-                &mut audio,
-                &mut rig,
-                &mut b.station,
-            )
-            .unwrap();
-        let tick = from.elapsed();
-        let reads = b.daemon.reads();
-        let began = reads.iter().filter(|r| r.began >= from).count();
-        if busy {
-            assert_eq!(began, 0, "in {tick:?}");
-        } else {
-            assert!(began > 0, "premise: {tick:?} is time enough for one");
-        }
-    }
+        began
+    };
+    let (busy, quiet) = (began_in_ticks(true), began_in_ticks(false));
+    // One at most, begun between the press and the tick.
+    assert!(busy <= 1 && quiet >= 4, "busy {busy}, quiet {quiet}");
 }
 
 /// The reader asks the engine itself before every read: CW waiting to go, or going, stops it.

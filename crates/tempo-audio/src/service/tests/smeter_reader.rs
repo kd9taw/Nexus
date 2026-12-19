@@ -253,8 +253,13 @@ fn a_key_waits_for_one_read_at_most() {
 /// rigctld that is not Nexus's own: the loop reads as it always did, on its own connection alone.
 #[test]
 fn every_other_link_keeps_the_old_way() {
-    let only_the_loop = |mut b: Bench, want: SmeterPath| {
+    // Three seconds, and on a busy machine as long as the loop takes for `least` reads.
+    let only_the_loop = |mut b: Bench, want: SmeterPath, least: usize| {
         b.run(3_000);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while b.daemon.reads().len() < least && Instant::now() < deadline {
+            b.step();
+        }
         assert_eq!(b.state.smeter_path(), want);
         assert!(b.state.smeter_reader.is_none());
         assert_eq!(b.daemon.clients.load(SeqCst), 1, "{want:?}");
@@ -262,16 +267,16 @@ fn every_other_link_keeps_the_old_way() {
     };
     let slow = Bench::new(2);
     slow.daemon.meter_ms.store(45, SeqCst);
-    assert!(only_the_loop(slow, SmeterPath::Measuring) >= 2);
+    assert!(only_the_loop(slow, SmeterPath::Measuring, 2) >= 2);
     let slow_serial = Bench::on_port(2, "/dev/ttyUSB0", 19_200);
-    assert!(only_the_loop(slow_serial, SmeterPath::SlowSerial) >= 2);
+    assert!(only_the_loop(slow_serial, SmeterPath::SlowSerial, 2) >= 2);
     let mute = Bench::new(2);
     mute.daemon.no_meter.store(true, SeqCst);
     // The loop's three tries, and none of the reader's.
-    assert!(only_the_loop(mute, SmeterPath::NoMeter) <= 3);
+    assert!(only_the_loop(mute, SmeterPath::NoMeter, 0) <= 3);
     let mut shared = Bench::new(2);
     shared.state.rigctld_proc = None;
-    assert!(only_the_loop(shared, SmeterPath::OtherLink) >= 4);
+    assert!(only_the_loop(shared, SmeterPath::OtherLink, 4) >= 4);
 }
 
 #[cfg(all(unix, feature = "serial"))]
@@ -281,7 +286,11 @@ fn a_virtual_port_keeps_the_old_way_and_a_changed_port_is_asked_afresh() {
     let (_master, slave) = serialport::TTYPort::pair().unwrap();
     let pty = slave.name().unwrap();
     let mut b = Bench::on_port(2, &pty, 38_400);
-    b.run(3_000);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while b.state.smeter_path() != SmeterPath::VirtualPort && Instant::now() < deadline {
+        b.run(500);
+    }
+    b.run(1_000);
     assert_eq!(b.state.smeter_path(), SmeterPath::VirtualPort);
     assert_eq!(b.daemon.clients.load(SeqCst), 1);
     // The same link on a real port, as a rebuild leaves it.

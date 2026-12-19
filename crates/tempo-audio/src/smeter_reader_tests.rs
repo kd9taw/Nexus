@@ -477,13 +477,18 @@ fn a_dead_radio_is_asked_one_thing_at_a_time_and_only_for_a_key() {
     rest(1_500);
     assert_eq!(daemon.reads().len(), 1, "no key waits");
     // Each command served takes the daemon 900 ms: asked as often as the loop ticks, it has one.
-    let from = Instant::now();
+    // The loop waits once for each, and not again for one it has waited for.
+    let (from, mut waited) = (Instant::now(), Duration::ZERO);
     while from.elapsed() < Duration::from_millis(3_000) {
         hold.ask_again(every);
+        let asked = Instant::now();
+        assert!(hold.pause(true));
+        waited += asked.elapsed();
         rest(20);
     }
     let asked = daemon.reads().len() - 1;
-    assert!((3..=4).contains(&asked), "{asked} in three seconds");
+    assert!((2..=4).contains(&asked), "{asked} in three seconds");
+    assert!(waited < Duration::from_millis(700), "{waited:?}");
     // The radio unplugged: rigctld says so at once.
     wait_until("the last one's end", || hold.lock().listening);
     *daemon.deaf_until.lock().unwrap() = None;

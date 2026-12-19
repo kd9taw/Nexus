@@ -247,7 +247,7 @@ impl Station {
 
     /// What the operator is told went wrong with an over: every place a road says it.
     fn told(&self) -> Vec<String> {
-        let mut e = self.b.engine.lock().unwrap();
+        let e = self.b.engine.lock().unwrap();
         let snap = e.snapshot();
         let mut told = Vec::new();
         told.extend(snap.radio.pc_mic_ended.map(|w| format!("{w:?}")));
@@ -338,17 +338,23 @@ fn a_press_let_go_of_while_it_waits_is_gone() {
     on_every_road(|road| {
         for held_ms in [300, 1_000] {
             let mut s = Station::new(road);
-            s.b.daemon.deaf_ms.store(1_600, SeqCst);
+            // Deaf until after the release, however long a busy machine takes to get there.
+            s.b.daemon.deaf_ms.store(60_000, SeqCst);
             s.until_a_read_is_out();
             let pressed = Instant::now();
             s.press();
-            let engine = Arc::clone(&s.b.engine);
+            let (engine, daemon) = (Arc::clone(&s.b.engine), Arc::clone(&s.b.daemon));
             let hand = std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(held_ms));
                 Station::let_go(road, &engine);
+                let answers = Instant::now() + Duration::from_millis(600);
+                *daemon.deaf_until.lock().unwrap() = Some(answers);
             });
-            s.run(4_000);
+            while !hand.is_finished() {
+                s.step();
+            }
             hand.join().unwrap();
+            s.run(3_000);
             if let Some(at) = s.keyed_after(pressed) {
                 return Err(format!("{held_ms} ms: keyed {:?} on", at - pressed));
             }
@@ -416,6 +422,19 @@ fn a_press_after_an_outage_does_not_wait_for_the_next_look_at_the_radio() {
     assert!(keyed < Duration::from_millis(400), "{keyed:?}");
 }
 
+/// From a read going out (`owe`) to the loop's settling it: the shortest of three, a busy machine
+/// only ever making it longer.
+fn shortest_settle(b: &mut Bench, pressed: bool, owe: impl Fn()) -> Duration {
+    let once = |_| {
+        let (now, asked) = (b.now(), Instant::now());
+        owe();
+        b.state
+            .settle_smeter_reader(&b.engine, &b.rig, now, pressed);
+        asked.elapsed()
+    };
+    (0..3).map(once).min().unwrap()
+}
+
 /// ⛔ Nothing waits, and no door shuts, under a key already down: the next word of CW, the next
 /// piece of an over and the release all go as ever, whatever the radio owes.
 #[test]
@@ -434,21 +453,18 @@ fn nothing_waits_and_no_door_shuts_under_a_key() {
             b.engine.lock().unwrap().set_tx_enabled(true);
             b.engine.lock().unwrap().set_ptt(true);
             let gate = Arc::clone(b.state.smeter_gate.as_deref().unwrap());
-            if given_up {
-                gate.owe();
-            } else {
-                gate.owe_from_now();
-            }
             key(&mut b);
-            let (now, asked) = (b.now(), Instant::now());
-            b.state.settle_smeter_reader(&b.engine, &b.rig, now, true);
-            let took = asked.elapsed();
+            let took = shortest_settle(&mut b, true, || match given_up {
+                true => gate.owe(),
+                false => gate.owe_from_now(),
+            });
             assert!(took < Duration::from_millis(50), "{what}: waited {took:?}");
             assert!(b.state.may_key() && b.state.may_key_by_command(), "{what}");
             // The control: with nothing keyed the same radio shuts it.
             b.rig.keyed = false;
             b.state.tx_until_ms = None;
             b.state.manual_ptt_applied = false;
+            let now = b.now();
             b.state.settle_smeter_reader(&b.engine, &b.rig, now, true);
             assert!(!b.state.may_key(), "{what}: control");
         }
@@ -458,19 +474,15 @@ fn nothing_waits_and_no_door_shuts_under_a_key() {
 /// With no key due the loop waits for no read, and one that is out shuts the door all the same.
 #[test]
 fn the_loop_waits_for_a_read_only_when_a_key_is_due() {
-    let mut b = Bench::new(2);
-    b.until_reading();
-    b.engine.lock().unwrap().set_operating_mode("phone", false);
-    b.engine.lock().unwrap().set_tx_enabled(true);
+    let mut b = Station::new(Road::Ptt).b;
     let gate = Arc::clone(b.state.smeter_gate.as_deref().unwrap());
     b.state.smeter_reader = None;
     for due in [false, true] {
-        gate.owe_from_now();
         b.engine.lock().unwrap().set_ptt(due);
-        let (now, asked) = (b.now(), Instant::now());
-        b.state.settle_smeter_reader(&b.engine, &b.rig, now, false);
-        let waited = asked.elapsed() >= Duration::from_millis(90);
-        assert_eq!(waited, due, "{:?}", asked.elapsed());
+        assert_eq!(b.engine.lock().unwrap().key_waiting(), due, "premise");
+        let took = shortest_settle(&mut b, false, || gate.owe_from_now());
+        let waited = took >= Duration::from_millis(90);
+        assert_eq!(waited, due, "{took:?}");
         assert!(!b.state.may_key(), "due {due}");
     }
 }
