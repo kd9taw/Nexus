@@ -573,9 +573,10 @@ Hamlib program:
 1. Check that **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**
    is on (on by default, port `4532` by default).
 2. Point WSJT-X at `localhost:4532` as a NET rigctl rig (Hamlib model 2). The broker handles
-   `f/F`, `m/M`, `t/T`, `\dump_state`, `\chk_vfo`, `\get_powerstat`, and reads of the split, RIT/XIT
-   and the meters; `v` is always VFO A, and a change to VFO B is refused.
-3. Hamlib commands beyond that subset return `RPRT -11` (not implemented).
+   `f/F`, `m/M`, `t/T`, `\dump_state`, `\chk_vfo`, `\get_powerstat`, and reads of RIT/XIT, the
+   meters and a split Nexus set or has read from the radio; `v` is always VFO A, and a change to
+   VFO B is refused.
+3. Most Hamlib commands beyond that subset return `RPRT -11` (not implemented).
 
 A program that knows only a COM port, such as N1MM+, cannot share the radio this way. Per-program
 settings, and what does not work yet: [Programs that share the radio](share-the-radio.md).
