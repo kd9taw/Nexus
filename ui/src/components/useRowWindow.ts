@@ -8,7 +8,9 @@
 //  * PINNED ROWS ARE ALWAYS DRAWN, wherever the list has them: the row holding the keyboard, and the list's tab stop.
 //  * THE VIEW HOLDS. When rows arrive or leave, above the view or in it, the scroll follows the move that most rows in
 //    view made, so those stand still (a browser that anchors scrolling held the first row of a whole list). Of two moves
-//    made by as many rows, the upper rows' is followed. A list in a new order keeps its scroll, and an unscrolled one
+//    made by as many rows, the upper rows' is followed. But a pointer resting on a row in view comes first: a press
+//    works the station under it, so that row's move is followed (not a pointer off the board, under the headings or
+//    out of the window; a finger lifted is gone). A row sent far by a new order is followed by no scroll, as below. A list in a new order keeps its scroll, and an unscrolled one
 //    stays at its top, where a new row is seen.
 //    So does a list whose screen was hidden: back on screen its scroll is the one it was left at, whatever came meanwhile.
 //  * NO FRAME SHOWS A GUESS. Heights differ (chips wrap, some rows have a second line), so every row drawn is measured
@@ -69,6 +71,18 @@ export function useRowWindow(gridRef: RefObject<HTMLElement | null>, keys: reado
   // A new list is being measured: until it is, the scroll moves only to keep row `at`, if any, `y` px down the view.
   const settling = useRef<{ at?: number; y: number } | null>(null)
   const revealing = useRef<number | null>(null)
+  // Where the pointer last rested, in the window's px; null once it has left the window.
+  const pointer = useRef<{ x: number; y: number } | null>(null)
+  useLayoutEffect(() => {
+    const move = (e: PointerEvent) => void (pointer.current = { x: e.clientX, y: e.clientY })
+    const out = (e: PointerEvent) => void (e.relatedTarget || (pointer.current = null))
+    document.addEventListener('pointermove', move, true)
+    document.addEventListener('pointerout', out, true)
+    return () => {
+      document.removeEventListener('pointermove', move, true)
+      document.removeEventListener('pointerout', out, true)
+    }
+  }, [])
 
   const v = useVirtualizer<HTMLElement, HTMLDivElement>({
     count: keys.length,
@@ -108,7 +122,13 @@ export function useRowWindow(gridRef: RefObject<HTMLElement | null>, keys: reado
       // Those in view, clear of the headings.
       const seen = moved.filter((m) => m.end > scroller.scrollTop + head && m.start < scroller.scrollTop + scroller.offsetHeight)
       const alike = seen.map((s) => seen.filter((m) => m.by === s.by).length)
-      const held = seen[alike.indexOf(Math.max(...alike))]
+      let held = seen[alike.indexOf(Math.max(...alike))]
+      const r = scroller.getBoundingClientRect(), q = pointer.current
+      if (q && q.x >= r.left && q.x < r.right && q.y >= r.top && q.y < r.bottom) {
+        const y = (q.y - r.top) * k + scroller.scrollTop
+        const j = y < scroller.scrollTop + head ? -1 : seen.findIndex((m) => m.start <= y && y < m.end)
+        if (j >= 0) held = seen[j]
+      }
       // In a new order hardly two rows move nearly alike. All the rows drawn are asked, for a view may be two rows tall.
       const follows = held && scroller.scrollTop > 0 && moved.filter((m) => Math.abs(m.by - held.by) <= 2).length * 4 >= before.current.drawn.length
       settling.current = follows ? { at: at.get(held.key), y: held.start - scroller.scrollTop } : { y: 0 }

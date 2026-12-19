@@ -4,7 +4,7 @@
 // radio and opens its cockpit, so what is held here is who is called when the list is long, half of it is not on the page
 // and a refresh re-sorts it under the operator. jsdom lays nothing out, so this file gives it a board 400 px tall with
 // rows of 40; the real geometry (heights, scrolling, every host) is ui/probe/neededrows-probe.mjs.
-import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vitest'
 import { StrictMode } from 'react'
 import { act, render, cleanup, fireEvent } from '@testing-library/react'
 import { LiveMetersActive, useScreenShown } from './LiveMeters'
@@ -12,6 +12,8 @@ import { NeededPanel } from './NeededPanel'
 import type { NeedAlert } from '../types'
 
 const ROW = 40
+/** The board's width. */
+const WIDE = 600
 const N = 5000
 /** Rows of two heights, as the real board has (a row with a second line, a row without). */
 let uneven = false
@@ -36,7 +38,7 @@ beforeEach(() => {
     return height(this)
   })
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    return { top: top(this), height: height(this), bottom: top(this) + height(this), left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) }
+    return { top: top(this), height: height(this), bottom: top(this) + height(this), left: 0, right: WIDE, width: WIDE, x: 0, y: 0, toJSON: () => ({}) }
   })
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
     return height(this)
@@ -65,6 +67,9 @@ afterEach(() => {
   delete (Element.prototype as Partial<Element>).scrollTo
   delete (Element.prototype as Partial<Element>).scrollIntoView
 })
+// The list library marks a scroll ended 150 ms after it, by a timer an unmounted board does not clear. Left pending, it
+// fires once this file's window is gone, in the next file's time, and fails the run with every test passed.
+afterAll(() => new Promise((done) => setTimeout(done, 300)))
 
 const name = (i: number) => `K${i}A`
 const alert = (i: number, priority: number): NeedAlert =>
@@ -299,6 +304,66 @@ describe('the view is held by the move most rows in it made', () => {
     const [upper, lower] = was.keys()
     b.feed([above(), ...list().filter((a) => a.call !== upper)])
     expect(stand(b).get(lower)).toBe(was.get(lower))
+  })
+
+  // A pointer resting on the board (#670): the station under it is the one a press would work, so that one stands still.
+  describe('with a pointer resting on the second row in view', () => {
+    const point = (y: number, x = WIDE / 2) => fireEvent.pointerMove(document.body, { clientX: x, clientY: y })
+    const SECOND = ROW + ROW + ROW / 2
+    it.each([
+      ['a station arrives just below it', (first: number) => [below(first + 1), ...list()]],
+      ['a station just below it leaves', (first: number) => list().filter((a) => a.call !== name(first + 2))],
+      ['one arrives above the view and one just below it', (first: number) => [above(), below(first + 1), ...list()]],
+    ])('%s, so that more rows in view move one way than stay with it: the row under the pointer stays', (_, feed) => {
+      const b = board()
+      b.scroll(4000)
+      const was = stand(b)
+      const first = Number([...was.keys()][0].slice(1, -1))
+      point(SECOND)
+      const pointed = b.callOf(b.under(SECOND - ROW))
+      expect(pointed, 'CONTROL: the pointer is on the second row').toBe(name(first + 1))
+      b.feed(feed(first))
+      expect([pointed, stand(b).get(pointed!)]).toEqual([pointed, was.get(pointed!)])
+      expect(b.callOf(b.under(SECOND - ROW)), 'the station under the pointer is the one it rested on').toBe(pointed)
+    })
+
+    it.each([
+      ['moved beside the board', 0, () => fireEvent.pointerMove(document.body, { clientX: WIDE + 10, clientY: SECOND })],
+      ['gone out of the window', 0, () => fireEvent.pointerOut(document.body, { relatedTarget: null })],
+      // Over the part of the top row that the headings cover.
+      ['onto the headings', ROW / 2, () => fireEvent.pointerMove(document.body, { clientX: WIDE / 2, clientY: ROW - 5 })],
+    ])('the pointer %s: the most rows stay, as with no pointer', (_, off, leave) => {
+      const b = board()
+      b.scroll(4000 + off)
+      const was = stand(b)
+      const first = Number([...was.keys()][0].slice(1, -1))
+      point(SECOND)
+      leave()
+      b.feed([below(first + 1), ...list()])
+      const rest = [...was].filter(([c]) => Number(c.slice(1, -1)) > first + 1)
+      expect(rest.length).toBeGreaterThan(5)
+      for (const [c, y] of rest) expect([c, stand(b).get(c)]).toEqual([c, y])
+    })
+
+    it('the station under it swaps places with the next: it stays under the pointer', () => {
+      const b = board()
+      b.scroll(4000)
+      const first = Number([...stand(b).keys()][0].slice(1, -1))
+      point(SECOND)
+      const l = list()
+      ;[l[first + 1], l[first + 2]] = [{ ...l[first + 2], priority: l[first + 1].priority }, { ...l[first + 1], priority: l[first + 2].priority }]
+      b.feed(l)
+      expect(b.callOf(b.under(SECOND - ROW))).toBe(name(first + 1))
+    })
+
+    it('a re-sort that takes the station under the pointer far away does not take the view with it', () => {
+      const b = board()
+      b.scroll(4000)
+      const first = Number([...stand(b).keys()][0].slice(1, -1))
+      point(SECOND)
+      b.feed([alert(first + 1, 1e6), ...list().filter((a) => a.call !== name(first + 1))])
+      expect(b.grid.scrollTop).toBe(4000)
+    })
   })
 
   it('a view of two stations in a list turned over keeps its scroll, and follows neither', () => {
