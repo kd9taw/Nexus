@@ -290,9 +290,19 @@ fn one_slow_read_loses_no_press() {
             s.b.state.last_freq_poll = f64::MAX;
             let pressed = Instant::now();
             s.press();
+            // From the press made, not begun: JTTY's renders its whole message first, which on a
+            // busy machine is seconds of its own, with the radio not yet asked.
+            let made = Instant::now();
             while s.keyed_after(pressed).is_none() {
-                if pressed.elapsed() > Duration::from_secs(4) {
-                    return Err(format!("{slow_ms} ms: never keyed, told {:?}", s.told()));
+                if made.elapsed() > Duration::from_secs(4) {
+                    let waits = s.b.engine.lock().unwrap().key_waiting();
+                    return Err(format!(
+                        "{slow_ms} ms: never keyed (the press took {:?}, still waiting {waits}, \
+                         the door shut {}), told {:?}",
+                        made - pressed,
+                        s.b.state.cat_key_waits,
+                        s.told()
+                    ));
                 }
                 s.step();
             }
