@@ -5803,6 +5803,9 @@ export const JA: PartialCatalog = {
   "settings.rigControl.netRigctl.notConnected": "無線機モデルがNET rigctlになっています。これはネットワーク上のrigctldを通じて無線機に接続するもので、{{port}}を自分で開くことはできず、応答したrigctldもありません。Nexusで{{port}}の無線機を操作するには、無線機モデルをお使いの無線機に設定してください。別のプログラムがrigctldを動かしている場合は、そのプログラムを起動するか、接続をネットワークにして、そのアドレスをhost:portで入力してください。",
   "settings.rigControl.catSilentTxOff": "無線機とのCAT接続が失われたため、送信をオフにしました。無線機とCATケーブルを確認してください。Nexusは再試行を続けます。再び送信するにはTX Onを押してください。",
   "settings.rigControl.catBackTxOff": "無線機とのCAT接続が失われたため、送信をオフにしました。CATは復旧しました。送信するにはTX Onを押してください。",
+  // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.rigControl.satSplitToneChanged": "トーンを{{tone}} Hzに変更しました。衛星が開かない場合は、無線機のアップリンクVFOのトーンを確認してください。",
+  "settings.rigControl.satSplitToneOff": "トーンをオフにしました。衛星が開かない場合は、無線機のアップリンクVFOのトーンを確認してください。",
   "settings.rigControl.serialHandshake.rtsKeys": "このポートではRTSが送信機をキーイングするため、シリアルハンドシェイクを「ハードウェア」にはできません — 「自動」か「なし」に設定してください。",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexusはシリアルポートを開きませんでした。このHamlibがRTSとDTRの信号線をLowに保てることを確認できませんでした。確認せずにポートを開くと、どちらかの信号線でキーイングする送信機が送信状態になるおそれがあります。もう一度お試しください。繰り返し起きる場合は、Hamlibを更新するか、Nexusに同梱のHamlibを使用してください。",
   "settings.rigControl.pttLineState.label": "起動時のキーイングライン",
@@ -5825,7 +5828,7 @@ export const JA: PartialCatalog = {
   "settings.rigControl.aprsDataFm.label": "APRSでDATA-FMを使う",
   "settings.rigControl.aprsDataFm.hint": "無線機のメニュー 077 FM PKT PORT SELECT を USB に設定してください。設定しないとビーコンは無音で送信されます。オンにすると、APRSはこの無線機を通常のFMではなくDATA-FMにします。レピーターでの音声は通常のFMのままです。オフでは、APRSはこれまでどおり通常のFMを使います。",
   "settings.rigControl.aprsDataFm.hintIcom": "無線機の DATA MOD 入力を USB に設定してください（SET ▸ Connectors ▸ MOD Input ▸ DATA MOD）。設定しないとビーコンは無音で送信されます。オンにすると、APRSはこの無線機を通常のFMではなくFM-D（DATAオンのFM）にします。レピーターでの音声は通常のFMのままです。オフでは、APRSはこれまでどおり通常のFMを使います。",
-  "settings.rigControl.plainSsb.hint": "<b>必要と分かっている場合以外はオフのままにしてください。</b>通常、NexusはFT8、FT4、RTTY-AFSK、SSTVでは無線機をDATAサブモード（DATA-U / USB-D / PKTUSB）にします。多くの無線機では、USBコーデックの音声が送信部に届くのはこのモードだけだからです。これをオンにすると、Nexusはこれらのモードで通常の<b>USB/LSB</b>を指定し、バンド変更時も相手局を呼ぶときもそのまま維持します。送信オーディオが<b>マイク</b>経路に入る構成 — マイクジャックに配線したインターフェース（一部のRIGblasterなど）— では、この設定が正解です。また、DATAサブモードより通常のUSBを好む場合（受信帯域が広いなどの理由で）で、無線機側がUSBコーデックの音声をSSBで送信する設定になっているとき（FT-991AやIC-7300などの最近の機種ではメニュー1項目です）にも使えます。いずれの場合も、入力したオーディオを通常のSSBで電波に載せられるよう無線機側の設定が必要です。そうなっていない場合 — コーデックがデータポートにしか届かず、SSBでは何も送られない場合 — 通常のSSBはマイクから音声を取るため、<b>RFがまったく送信されません</b>。TXランプは赤く点くのに電波は出ない状態です。配線と設定は無線機ごとに異なるため、この設定は<b>無線機ごと</b>に保存されます。真のFSK RTTYは影響を受けません（無線機自身のRTTYモードを維持します）。",
+  "settings.rigControl.plainSsb.hint": "<b>必要と分かっている場合以外はオフのままにしてください。</b>FT8などのデジタルモードで無線機がRTTYやFSKに切り替わってしまう場合は、オンにしてください。通常、NexusはFT8、FT4、RTTY-AFSK、SSTVでは無線機をDATAサブモード（DATA-U / USB-D / PKTUSB）にします。多くの無線機では、USBコーデックの音声が送信部に届くのはこのモードだけだからです。これをオンにすると、Nexusはこれらのモードで通常の<b>USB/LSB</b>を指定し、バンド変更時も相手局を呼ぶときもそのまま維持します。送信オーディオが<b>マイク</b>経路に入る構成 — マイクジャックに配線したインターフェース（一部のRIGblasterなど）— では、この設定が正解です。また、DATAサブモードより通常のUSBを好む場合（受信帯域が広いなどの理由で）で、無線機側がUSBコーデックの音声をSSBで送信する設定になっているとき（FT-991AやIC-7300などの最近の機種ではメニュー1項目です）にも使えます。いずれの場合も、入力したオーディオを通常のSSBで電波に載せられるよう無線機側の設定が必要です。そうなっていない場合 — コーデックがデータポートにしか届かず、SSBでは何も送られない場合 — 通常のSSBはマイクから音声を取るため、<b>RFがまったく送信されません</b>。TXランプは赤く点くのに電波は出ない状態です。配線と設定は無線機ごとに異なるため、この設定は<b>無線機ごと</b>に保存されます。真のFSK RTTYは影響を受けません（無線機自身のRTTYモードを維持します）。",
   "settings.rigControl.icomNative.label": "ネイティブIcom CI-V（早期アクセス）",
   "settings.rigControl.icomNative.hint": "rigctldを起動する代わりに、NexusがこのIcomのCI-Vを直接制御します。無線機本来のスペクトラムスコープをウォーターフォールに表示（「CI-V RF」）し、ダイヤル追従も即時になります。スコープには<b>115200ボーを無線機とNexusの両方に</b>設定する必要があります: (1) 無線機側で Menu ▸ SET ▸ Connectors ▸ CI-V ▸「CI-V USB Baud Rate」= <b>115200</b>、(2) 同じメニューで「CI-V USB Port」=「Unlink from [REMOTE]」、(3) 上の<b>ボーレート</b>欄も<b>115200</b>に合わせます。これ未満では無線機がスコープの送出を拒否します（CATは動作し、パナアダプターだけがオフのままになります）。保存で適用されます。いつでもオフにして従来のHamlib経路に戻せます。",
   "settings.rigControl.waterfallSource.label": "ウォーターフォールの表示元",
@@ -6423,6 +6426,9 @@ export const JA: PartialCatalog = {
   "settings.digital.apCqOnly.hint": "APを「CQ」の推定だけに制限します。MyCall/DxCallの仮説は使いません（FT8とFT4）。WSJT-Xは古い文脈による誤デコードを防ぐため、5分間送信がないと自動でこの状態に切り替わります。ここでは明示的に選択できます。オフ = フルAP（標準の動作）。",
   "settings.digital.singleDecode.label": "シングルデコード",
   "settings.digital.singleDecode.hint": "帯域全体ではなく、緑のRXマーカーから±25 Hz以内だけをデコードします（WSJT-Xがダブルクリック再デコードで使うのと同じ1局分のウィンドウです）。弱い1局を分離でき、CPUも節約できます。FT8とFT4のみ: 50 HzはJT65、Q65、MSK144の1信号より狭いため、これらのモードは帯域全体を維持します。RXマーカーが上の帯域内にある間だけ適用されます。オフ = 帯域全体（標準の動作）。",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Erase ボタンの代替動作",
+  "settings.digital.alternateErase.hint": "オン（WSJT-X 3.0.2 の初期設定）: Alt+E で Band Activity を消去します。オフ（従来の動作）: Alt+E で Rx Frequency を消去します（WSPR と FST4W では両方のウィンドウ）。どちらでも 0.5 秒以内にもう一度 Alt+E を押すと両方のウィンドウを消去します。各ウィンドウの消去ボタンは、この設定に関係なく、そのウィンドウだけを消去します。ログソフトに通知されるのは Band Activity を消去したときだけです（UDP の Clear）。",
   "settings.digital.dxpedition.label": "DXペディションモード",
   "settings.digital.dxpedition.off": "オフ",
   "settings.digital.dxpedition.hint": "オフ = 通常のFT8/FT4運用。Hound = DXペディションのパイルアップ規律に従います（1000 Hzより上で呼び、レポートは自動的にFoxの周波数へ移ります）。",
@@ -8368,6 +8374,9 @@ export const JA: PartialCatalog = {
   "operate.decodes.rxFreq.title": "受信周波数・{{hz}} Hz",
   "operate.decodes.erase.label": "消去",
   "operate.decodes.erase.title": "このパネルを消去（WSJT-X の Erase）",
+  // FT's two decode windows' own Erase, each emptying its window alone: MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band": "Band Activity だけを消去。両方のウィンドウを消去するには Alt+E を素早く 2 回押します。",
+  "operate.decodes.erase.title.rx": "Rx Frequency だけを消去。両方のウィンドウを消去するには Alt+E を素早く 2 回押します。",
   "operate.decodes.filters.aria": "デコードを絞り込む",
   "operate.decodes.fold.label": "フィルター",
   "operate.decodes.fold.labelLit": "フィルター · {{count}}",

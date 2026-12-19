@@ -450,8 +450,6 @@ pub fn uplink_tone_hz(uplink_centre_hz: u64) -> Option<f32> {
         // ISS cross-band FM voice repeater (Kenwood D710GA, Columbus module),
         // 145.990 up: 67.0 Hz PL — ARISS.
         145_990_000 => 67.0,
-        // AO-91 (RadFxSat / Fox-1B), 435.250 up: 67.0 Hz PL.
-        435_250_000 => 67.0,
         // PO-101 (Diwata-2), 437.500 up: 141.3 Hz PL.
         437_500_000 => 141.3,
         _ => return None,

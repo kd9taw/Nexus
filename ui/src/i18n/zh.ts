@@ -3046,6 +3046,9 @@ export const ZH: PartialCatalog = {
   "operate.decodes.rxFreq.title": "接收频率 · {{hz}} Hz",
   "operate.decodes.erase.label": "擦除",
   "operate.decodes.erase.title": "擦除此面板（WSJT-X 擦除）",
+  // FT's two decode windows' own Erase, each emptying its window alone: MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band": "只擦除 Band Activity。要擦除两个窗口，请快速按两次 Alt+E。",
+  "operate.decodes.erase.title.rx": "只擦除 Rx Frequency。要擦除两个窗口，请快速按两次 Alt+E。",
   "operate.decodes.filters.aria": "筛选解码",
   "operate.decodes.fold.label": "筛选",
   "operate.decodes.fold.labelLit": "筛选 · {{count}}",
@@ -9431,6 +9434,9 @@ export const ZH: PartialCatalog = {
   "settings.rigControl.netRigctl.notConnected": "“电台型号”设为 NET rigctl，它通过网络上的 rigctld 连接电台，自身无法打开 {{port}}，且没有 rigctld 应答。要让 Nexus 通过 {{port}} 控制电台，请将“电台型号”设为你的电台。如果其他程序为它运行 rigctld，请启动该程序，或将“连接方式”设为“网络”并以 host:port 形式填写其地址。",
   "settings.rigControl.catSilentTxOff": "与电台的 CAT 连接已丢失，因此发射已关闭。请检查电台及其 CAT 线缆；Nexus 会继续尝试。要再次发射，请按 TX On（开启发射）。",
   "settings.rigControl.catBackTxOff": "与电台的 CAT 连接曾丢失，发射已关闭。CAT 已恢复；要发射，请按 TX On（开启发射）。",
+  // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.rigControl.satSplitToneChanged": "亚音已改为 {{tone}} Hz：如果卫星没有开启，请检查电台上行 VFO 的亚音。",
+  "settings.rigControl.satSplitToneOff": "亚音已关闭：如果卫星没有开启，请检查电台上行 VFO 的亚音。",
   "settings.rigControl.serialHandshake.rtsKeys": "此端口上的 RTS 会键控你的发射，因此串口握手不能设为“硬件” — 请设为“自动”或“无”。",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus 未打开串口：无法确认此 Hamlib 会将 RTS 和 DTR 线保持为低电平；未经确认就打开端口，可能使接在其中任一条线上的发射机进入发射。请重试；如果仍然出现，请更新 Hamlib，或使用 Nexus 自带的 Hamlib。",
   "settings.rigControl.pttLineState.label": "启动时的键控线状态",
@@ -9448,7 +9454,7 @@ export const ZH: PartialCatalog = {
   "settings.rigControl.rigctldPort.label": "rigctld TCP 端口",
   "settings.rigControl.rigctldPort.hint": "Nexus 启动 rigctld 所用的端口。",
   "settings.rigControl.plainSsb.label": "数据模式使用普通 SSB",
-  "settings.rigControl.plainSsb.hint": "<b>除非你确定需要，否则请保持关闭。</b>Nexus 通常会让电台切到 DATA 子模式（DATA-U / USB-D / PKTUSB）来跑 FT8、FT4、RTTY-AFSK 和 SSTV，因为在多数电台上，这是 USB 编解码器唯一能到达发射机的模式。开启此项后，Nexus 对这些模式改为命令电台使用普通 <b>USB/LSB</b>，并保持不变 — 跨波段切换和呼叫电台时也一样。如果你的发射音频走的是<b>麦克风</b>通路（例如接在麦克风插孔上的接口，某些 RIGblaster 型号），或者你只是更喜欢普通 USB 而非 DATA 子模式（比如为了它更宽的接收通带），并且你的电台已设为在 SSB 下送出 USB 编解码器的音频（在很多现代电台上，如 FT-991A、IC-7300 之类，这只是菜单里的一项），那就选它。无论如何，电台必须把你送入的音频以普通 SSB 送上天：若做不到 — 编解码器只馈送数据端口，SSB 下没有任何通路 — 普通 SSB 就会从麦克风取音频，电台<b>完全不发射频</b>，TX 红灯亮着而天上一片安静。<b>按电台分别设置</b>，因为这取决于该电台如何接线与设置。真正的 FSK RTTY 不受影响 — 它仍用电台自带的 RTTY 模式。",
+  "settings.rigControl.plainSsb.hint": "<b>除非你确定需要，否则请保持关闭。</b>如果 FT8 等数字模式会让电台切到 RTTY 或 FSK，请开启此项。Nexus 通常会让电台切到 DATA 子模式（DATA-U / USB-D / PKTUSB）来跑 FT8、FT4、RTTY-AFSK 和 SSTV，因为在多数电台上，这是 USB 编解码器唯一能到达发射机的模式。开启此项后，Nexus 对这些模式改为命令电台使用普通 <b>USB/LSB</b>，并保持不变 — 跨波段切换和呼叫电台时也一样。如果你的发射音频走的是<b>麦克风</b>通路（例如接在麦克风插孔上的接口，某些 RIGblaster 型号），或者你只是更喜欢普通 USB 而非 DATA 子模式（比如为了它更宽的接收通带），并且你的电台已设为在 SSB 下送出 USB 编解码器的音频（在很多现代电台上，如 FT-991A、IC-7300 之类，这只是菜单里的一项），那就选它。无论如何，电台必须把你送入的音频以普通 SSB 送上天：若做不到 — 编解码器只馈送数据端口，SSB 下没有任何通路 — 普通 SSB 就会从麦克风取音频，电台<b>完全不发射频</b>，TX 红灯亮着而天上一片安静。<b>按电台分别设置</b>，因为这取决于该电台如何接线与设置。真正的 FSK RTTY 不受影响 — 它仍用电台自带的 RTTY 模式。",
   "settings.rigControl.sstvHoldData.label": "SSTV 接收期间保持数据模式",
   "settings.rigControl.sstvHoldData.hint": "在 SSTV 接收机运行的整段时间内，让这部电台保持在<b>数据</b>子模式，而不是只在图片排队或发送时才切换 — FM 频道上为 FM-D / DATA-FM，HF 上为 USB-D / LSB-D。默认关闭，也就是 Nexus 现在的行为：它在发送前后命令数据子模式，中间把电台切回普通 FM 或 SSB，因此停在 SSTV 呼叫频道上的电台会不断掉出数据模式。这种回退是有意为之 — 曾经有一次 SSTV 发送把数据模式键控进了 FM 中继的输入端 — 但如果你整晚守在 SSTV 呼叫频道上，这就是错的答案。<b>回到话音前请先停止接收机。</b>离开 SSTV 界面后接收机仍在运行，而在它运行期间这部电台被保持在数据子模式，此时发射音频来自数据端口，你的麦克风什么也调制不了。<b>按电台分别设置</b>，因为这取决于该电台如何接线以及你拿它做什么用。",
   "settings.rigControl.aprsDataFm.label": "APRS 使用 DATA-FM",
@@ -9717,6 +9723,9 @@ export const ZH: PartialCatalog = {
   "settings.digital.apCqOnly.hint": "把 AP 限制在“CQ”猜测上 — 不使用 MyCall/DxCall 假设（FT8 与 FT4）。WSJT-X 在 5 分钟未发射后会自行切到此模式，以防上下文过期造成的误解码；这里由你显式选择。关闭 = 完整 AP，即原始行为。",
   "settings.digital.singleDecode.label": "单信号解码",
   "settings.digital.singleDecode.hint": "仅在你的绿色 RX 标记 ±25 Hz 范围内解码（即 WSJT-X 双击重解码所用的单台窗口），而不是整个通带 — 可隔离单个弱信号并节省 CPU。仅 FT8 与 FT4：50 Hz 比单个 JT65、Q65 或 MSK144 信号还窄，因此那些模式仍用完整通带。仅当 RX 标记落在上方通带内时生效；关闭 = 完整通带，即原始行为。",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Erase 按钮的替代行为",
+  "settings.digital.alternateErase.hint": "开启（WSJT-X 3.0.2 的默认设置）：Alt+E 擦除 Band Activity。关闭（经典方式）：Alt+E 擦除 Rx Frequency（在 WSPR 和 FST4W 中擦除两个窗口）。两种方式下，半秒内再按一次 Alt+E 都会擦除两个窗口。每个窗口自己的擦除按钮只擦除该窗口，与此设置无关。只有擦除 Band Activity 时才会通知你的日志程序（UDP Clear）。",
   "settings.digital.dxpedition.label": "DXpedition 模式",
   "settings.digital.dxpedition.off": "关闭",
   "settings.digital.dxpedition.hint": "关闭 = 常规 FT8/FT4 操作。Hound = DXpedition 堆叠纪律（在 1000 Hz 以上呼叫；你的报告会自动移到 Fox 的频率）。",
