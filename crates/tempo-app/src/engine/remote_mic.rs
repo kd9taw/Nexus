@@ -30,7 +30,7 @@
 //!   (the one deliberate change to what a shipped button does).
 //! - The per-tick predicate ([`Engine::poll_mic`]): every gate, the ceiling, the watchdog, presence
 //!   for THIS over, the transmit route, and the audio gap.
-//! - The radio loop, when it does not own the operator's radio (`may_key`).
+//! - The radio loop, when it does not own the operator's radio (`owns_the_radio`).
 //!
 //! ## One owner
 //!
@@ -110,8 +110,9 @@ impl Engine {
             return None; // a press did key
         }
         if self.mic.active() {
-            // Armed by a held press; nothing keys until the first frame of audio arrives (M1).
-            return Some(PttRefusal::NoAudio);
+            // Armed by a held press; nothing keys until the first frame of audio arrives (M1), or
+            // until the radio answers, which the status line says.
+            return (!self.key_waits).then_some(PttRefusal::NoAudio);
         }
         // Not armed: the first gate a fresh press would meet, in `arm_remote_mic`'s order — except
         // that the approval hold is named first (below), since it refuses the switch-on as well.
@@ -281,11 +282,16 @@ impl Engine {
             // The amplifier TX delay: the over's first sample waits it, from the radio's answer.
             amp_delay_ms: self.amp_tx_delay_ms() as u64,
         };
-        let arrived = self
+        let mut arrived = self
             .mic_feed
             .as_ref()
             .map(MicFeed::take)
             .unwrap_or_default();
+        // The loop may not key yet ([`Engine::observe_key_waits`]): the over stays armed, and what
+        // was said meanwhile is not sent later.
+        if self.key_waits && !self.mic.keyed() {
+            arrived.clear();
+        }
         let budget_ms = budget_ms.clamp(0.0, MIC.max_push_ms as f64);
         let budget = (budget_ms * f64::from(MIC.rate_hz) / 1000.0) as usize;
         let res = self.mic.tick(gates, arrived, budget);
@@ -1147,6 +1153,32 @@ mod tests {
             None,
             "a keyed press reported a refusal"
         );
+    }
+
+    /// ⛔ A press held while the radio owes an answer waits: what is said meanwhile is never sent, the
+    /// page is not told that its audio is missing, and the radio's answer lets the next word key.
+    #[test]
+    fn a_press_waits_for_the_radio_and_sends_nothing_said_meanwhile() {
+        let mut s = scene();
+        s.e.observe_key_waits(true);
+        for k in 0..50u64 {
+            s.feed.push(frame(k, s.at(20 * k))).ok();
+            assert_eq!(s.held_tick(20 * k), MicTick::Armed, "tick {k}");
+            assert_eq!(s.e.ptt_refusal(s.at(20 * k)), None);
+        }
+        s.e.observe_key_waits(false);
+        assert_eq!(s.held_tick(1_000), MicTick::Armed, "nothing is kept");
+        assert_eq!(s.e.ptt_refusal(s.at(1_000)), Some(PttRefusal::NoAudio));
+        s.feed.push(frame(51, s.at(1_020))).unwrap();
+        assert_eq!(s.held_tick(1_020), MicTick::Key);
+
+        let mut s = scene();
+        s.e.observe_key_waits(true);
+        assert_eq!(s.held_tick(0), MicTick::Armed);
+        s.e.release_remote_mic();
+        s.e.observe_key_waits(false);
+        s.feed.push(frame(0, s.at(20))).ok();
+        assert_eq!(s.tick(20), MicTick::Idle, "let go of");
     }
 
     /// ⛔ C1 holds across presses: one over, its key handed to a new press five times as the answer

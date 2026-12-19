@@ -3,6 +3,7 @@
 
 use super::smeter_reader::Bench;
 use super::*;
+use crate::smeter_reader::Gate;
 use std::sync::atomic::Ordering;
 
 /// The ways to ask for a transmission, and to take it back.
@@ -141,12 +142,12 @@ fn said(engine: &Mutex<Engine>) -> bool {
 }
 
 /// A loop with its reader gone and the radio still owing it an answer.
-fn owing(ask: Ask) -> (Bench, Arc<SmeterGate>) {
+fn owing(ask: Ask) -> (Bench, Arc<Gate>) {
     let mut b = Bench::new(2);
     ask.ready(&b);
     b.until_reading();
     b.state.smeter_reader = None;
-    let gate = Arc::clone(b.state.smeter_gate.as_ref().unwrap());
+    let gate = Arc::clone(b.state.smeter_gate.as_deref().unwrap());
     gate.owe();
     b.state.smeter_pace = LinkPace::default();
     (b, gate)
@@ -160,7 +161,7 @@ fn a_release_and_every_stop_go_out_whatever_the_radio_owes() {
             let mut b = Bench::new(2);
             ask.ready(&b);
             b.until_reading();
-            let gate = Arc::clone(b.state.smeter_gate.as_ref().unwrap());
+            let gate = Arc::clone(b.state.smeter_gate.as_deref().unwrap());
             ask.press(&mut b.engine.lock().unwrap());
             let deadline = Instant::now() + Duration::from_secs(5);
             while !b
@@ -319,7 +320,8 @@ fn only_what_goes_over_cat_waits() {
     ] {
         let (mut b, _gate) = owing(Ask::Cw);
         let rig = Rig::with_control(Some("127.0.0.1:1".into()), mode.clone());
-        b.state.settle_smeter_reader(&b.engine, &rig);
+        b.state
+            .settle_smeter_reader(&b.engine, &rig, b.now(), false);
         let mut e = b.engine.lock().unwrap();
         assert_eq!(b.state.owns_the_radio(), owns, "{mode:?}");
         assert_eq!(b.state.may_key(), ptt, "{mode:?}");
@@ -341,11 +343,11 @@ fn an_ft_over_is_left_out_and_the_next_goes_on_time() {
         let t0 = s.t0;
         s.run_to(t0 - 100.0);
         s.ask_for_an_over(false);
-        let gate = Arc::new(SmeterGate::default());
+        let gate = Arc::new(Gate::default());
         if owes {
             gate.owe();
         }
-        s.state.smeter_gate = Some(Arc::clone(&gate));
+        s.state.smeter_gate = Some(GateHold::new(Arc::clone(&gate)));
         s.run_to(t0 + 200.0);
         assert_eq!(s.sent("T 1"), usize::from(!owes), "owes {owes}");
         assert_eq!(said(&s.engine), owes);
@@ -373,4 +375,130 @@ fn the_read_back_leaves_the_s_meter_to_its_reader() {
     let (own, others): (Vec<_>, Vec<_>) = since.partition(|r| r.client == loops);
     assert!(own.is_empty(), "{} reads of the loop's", own.len());
     assert!(others.len() > 20);
+}
+
+/// ⛔ Everything that has the radio key itself or stop shuts the reader's gate by itself, with the
+/// loop's own closing not asked: PTT, the radio's CW keyer, its voice memories and its tuner.
+#[test]
+fn every_command_that_keys_shuts_the_gate_itself() {
+    type Send = fn(&mut Rig);
+    let commands: [(&str, Send); 7] = [
+        ("T 1", |r| drop(r.ptt(true))),
+        ("T 0", |r| drop(r.ptt(false))),
+        ("b E", |r| drop(r.send_morse("E"))),
+        ("stop_morse", |r| drop(r.stop_morse())),
+        ("send_voice_mem", |r| drop(r.send_voice_mem(1))),
+        ("stop_voice_mem", |r| drop(r.stop_voice_mem())),
+        ("U TUNER", |r| drop(r.set_func_value("TUNER", 2))),
+    ];
+    let mut b = Bench::new(2);
+    b.until_reading();
+    let gate = Arc::clone(b.state.smeter_gate.as_deref().unwrap());
+    for (what, send) in commands {
+        gate.open();
+        assert!(gate.is_open(), "{what}: premise");
+        send(&mut b.rig);
+        assert!(!gate.is_open(), "{what}");
+        let served = b.daemon.served.lock().unwrap();
+        assert!(served.iter().any(|s| s.line.contains(what)), "{what}");
+    }
+    // The control: a command that keys nothing leaves it alone.
+    gate.open();
+    b.rig.set_func_value("NB", 1);
+    assert!(gate.is_open());
+}
+
+/// ⛔ The radio's tuner and its voice memories are asked for above the loop's own look at what the
+/// radio owes, and take theirs: a read that went out since the last tick stops them, and one
+/// answered since does not.
+#[test]
+fn a_tune_up_and_a_voice_memory_look_for_themselves() {
+    for (what, ask) in [
+        (
+            "U TUNER",
+            (|e| e.atu_tune().expect("it is taken")) as fn(&mut Engine),
+        ),
+        ("send_voice_mem", |e| assert!(e.request_voice_mem(1))),
+    ] {
+        for owes in [false, true] {
+            let (mut b, gate) = owing(Ask::Ptt);
+            gate.settle();
+            b.run(1_200); // the loop asks whether the radio has a tuner
+                          // The loop has let go of a gate that owed nothing: here it is again.
+            b.state.smeter_gate = Some(GateHold::new(Arc::clone(&gate)));
+            if owes {
+                gate.owe();
+            }
+            // What the last tick found, which is not what is so now.
+            b.state.cat_key_waits = !owes;
+            b.state.last_rig_poll = 0.0; // the tuner's press goes out with the loop's read-back
+            ask(&mut b.engine.lock().unwrap());
+            b.step();
+            let served = b.daemon.served.lock().unwrap();
+            assert_eq!(
+                served.iter().any(|s| s.line.contains(what)),
+                !owes,
+                "{what}"
+            );
+        }
+    }
+}
+
+/// ⛔ What the last tick set going stops the reader at the start of the next, before any of that
+/// tick's work: no S-meter read begins in it, however long it takes.
+#[test]
+fn a_tick_that_begins_busy_shuts_the_gate_first() {
+    for busy in [false, true] {
+        let mut b = Bench::new(12);
+        b.until_reading();
+        let gate = Arc::clone(b.state.smeter_reader.as_ref().unwrap().gate());
+        gate.open();
+        let before = b.daemon.reads().len();
+        while b.daemon.reads().len() == before {
+            gate.open();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // The loop's whole read-back is due, a command at a time.
+        b.state.last_rig_poll = 0.0;
+        b.state.last_freq_poll = 0.0;
+        b.state.key_watch_until = busy.then(|| Instant::now() + Duration::from_secs(60));
+        let from = Instant::now();
+        let now = b.now();
+        let (mut audio, mut rig) = (mock_reopen_audio(), mock_reopen_rig());
+        b.state
+            .step(
+                &b.engine,
+                &mut b.backend,
+                &mut b.rig,
+                &no_sinks(),
+                now,
+                &mut audio,
+                &mut rig,
+                &mut b.station,
+            )
+            .unwrap();
+        let tick = from.elapsed();
+        let reads = b.daemon.reads();
+        let began = reads.iter().filter(|r| r.began >= from).count();
+        if busy {
+            assert_eq!(began, 0, "in {tick:?}");
+        } else {
+            assert!(began > 0, "premise: {tick:?} is time enough for one");
+        }
+    }
+}
+
+/// The reader asks the engine itself before every read: CW waiting to go, or going, stops it.
+#[test]
+fn cw_in_the_engine_stops_the_reader() {
+    let b = Bench::new(2);
+    Ask::Cw.ready(&b);
+    let mut e = b.engine.lock().unwrap();
+    assert!(engine_receives(&e));
+    Ask::Cw.press(&mut e);
+    assert!(!engine_receives(&e), "queued");
+    e.halt_tx();
+    assert!(engine_receives(&e));
+    e.observe_cw_keying(Some(500.0));
+    assert!(!engine_receives(&e), "the word the radio has");
 }

@@ -23,6 +23,10 @@ pub(crate) struct Daemon {
     pub meter_ms: AtomicU64,
     pub meter_once: AtomicBool,
     pub no_meter: AtomicBool,
+    /// The next read of the S-meter has its connection closed on it, unanswered.
+    pub hang_up: AtomicBool,
+    /// Where the radio's dial stands, Hz.
+    pub dial: AtomicU64,
     /// rigctld answers at once, to say that the radio did not.
     pub no_radio: AtomicBool,
     /// The next read of the S-meter finds a radio that has stopped answering, for this long (ms)…
@@ -44,6 +48,7 @@ impl Daemon {
         let addr = listener.local_addr().unwrap();
         let daemon = Arc::new(Daemon::default());
         daemon.took_ms.store(took_ms, SeqCst);
+        daemon.dial.store(14_074_000, SeqCst);
         let d = Arc::clone(&daemon);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -61,6 +66,9 @@ impl Daemon {
         let mut line = String::new();
         while matches!(lines.read_line(&mut line), Ok(n) if n > 0) {
             let reply = self.command(line.trim(), client);
+            if line.trim() == "l STRENGTH" && self.hang_up.swap(false, SeqCst) {
+                return;
+            }
             if stream.write_all(reply.as_bytes()).is_err() {
                 return;
             }
@@ -99,7 +107,7 @@ impl Daemon {
             "l STRENGTH" if self.no_radio.load(SeqCst) => "RPRT -5\n".into(),
             "l STRENGTH" if self.no_meter.load(SeqCst) => "RPRT -11\n".into(),
             "l STRENGTH" => format!("{}\n", self.reading.fetch_add(1, SeqCst) % 60 - 50),
-            "f" => "14074000\n".into(),
+            "f" => format!("{}\n", self.dial.load(SeqCst)),
             "t" => "0\n".into(),
             "u TUNER" => "1\n".into(),
             _ => "RPRT 0\n".into(),
@@ -249,7 +257,9 @@ fn nothing_outlives_the_reader() {
     wait_until("a read on its way", || !daemon.reads().is_empty());
     let thread = reader.take_thread();
     let gate = Arc::clone(reader.gate());
+    let hold = GateHold::new(Arc::clone(&gate));
     drop(reader);
+    drop(hold);
     wait_until("the thread to go", || thread.is_finished());
     assert!(
         daemon.reads()[0].began.elapsed() < Duration::from_millis(350),
@@ -345,7 +355,7 @@ fn the_gate_knows_what_the_radio_owes() {
     let gate = Arc::clone(reader.gate());
     gate.open();
     wait_until("a read", || !daemon.reads().is_empty());
-    wait_until("its answer", || !gate.pause());
+    wait_until("its answer", || !gate.pause(true));
     // One that takes longer than a key waits in one tick, and is answered after all.
     daemon.meter_ms.store(300, SeqCst);
     daemon.meter_once.store(true, SeqCst);
@@ -353,7 +363,7 @@ fn the_gate_knows_what_the_radio_owes() {
     gate.open();
     wait_until("the slow read", || daemon.reads().len() > before);
     let asked = Instant::now();
-    assert!(gate.pause());
+    assert!(gate.pause(true));
     assert!(asked.elapsed() < Duration::from_millis(250));
     wait_until("its answer", || !gate.owes());
     // One that is never answered.
@@ -366,11 +376,11 @@ fn the_gate_knows_what_the_radio_owes() {
     });
     wait_until("the reader's end", || reader.ended().is_some());
     drop(reader);
-    assert!(gate.pause());
+    assert!(gate.pause(true));
     gate.heard(earlier);
     assert!(gate.owes(), "an answer to something asked before it");
     gate.heard(Instant::now());
-    assert!(!gate.pause());
+    assert!(!gate.pause(true));
 }
 
 /// rigctld's word that the radio did not answer is no answer of the radio's.
@@ -384,7 +394,7 @@ fn a_timeout_rigctld_reports_is_still_owed() {
         reader.ended().is_some()
     });
     assert_eq!(reader.ended(), Some(Ended::NoReading));
-    assert!(reader.gate().pause());
+    assert!(reader.gate().pause(true));
 }
 
 /// Paused, the gate begins no read, and takes nothing back of the one before.
@@ -395,7 +405,7 @@ fn a_paused_gate_begins_no_read() {
     reader.gate().open();
     wait_until("a reading", || feed.smeter_db().is_some());
     reader.gate().open(); // its lease is fresh
-    reader.gate().pause();
+    reader.gate().pause(true);
     let before = daemon.reads().len();
     rest(200);
     assert_eq!(daemon.reads().len(), before);
@@ -423,4 +433,117 @@ fn the_loops_read_back_is_left_room() {
         alone > beside && after > beside,
         "{alone}, {beside}, {after}"
     );
+}
+
+/// A reader whose read the radio left unanswered, given up on and dropped, as the loop drops it.
+fn given_up(daemon: &Daemon, reader: SmeterReader) -> (GateHold, std::thread::JoinHandle<()>) {
+    let mut reader = reader;
+    let hold = GateHold::new(Arc::clone(reader.gate()));
+    wait_until("the reader's end", || {
+        hold.open();
+        reader.ended().is_some()
+    });
+    assert_eq!(reader.ended(), Some(Ended::NoAnswer));
+    assert_eq!(daemon.reads().len(), 1);
+    let thread = reader.take_thread();
+    (hold, thread)
+}
+
+/// ⛔ The read given up on is listened for: its answer, however late, ends what the radio owes, with
+/// nothing asked again and nothing shown.
+#[test]
+fn a_late_answer_settles_what_the_radio_owes() {
+    let (addr, daemon) = Daemon::start(2);
+    daemon.meter_ms.store(1_500, SeqCst);
+    let (reader, feed) = reader(addr);
+    let (hold, thread) = given_up(&daemon, reader);
+    assert!(hold.owes(), "premise");
+    wait_until("the late answer", || !hold.owes());
+    assert!(daemon.reads()[0].began.elapsed() < Duration::from_millis(2_500));
+    assert_eq!(daemon.reads().len(), 1);
+    assert_eq!(feed.smeter_db(), None);
+    wait_until("the thread to go", || thread.is_finished());
+}
+
+/// ⛔ A radio that does not answer is asked again only when a key waits, one command at a time, and
+/// one rigctld answers for at once no more often than asked.
+#[test]
+fn a_dead_radio_is_asked_one_thing_at_a_time_and_only_for_a_key() {
+    let every = Duration::from_millis(250);
+    let (addr, daemon) = Daemon::start(2);
+    daemon.deaf_ms.store(60_000, SeqCst);
+    let (reader, _feed) = reader(addr);
+    let (hold, _thread) = given_up(&daemon, reader);
+    rest(1_500);
+    assert_eq!(daemon.reads().len(), 1, "no key waits");
+    // Each command served takes the daemon 900 ms: asked as often as the loop ticks, it has one.
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_millis(3_000) {
+        hold.ask_again(every);
+        rest(20);
+    }
+    let asked = daemon.reads().len() - 1;
+    assert!((3..=4).contains(&asked), "{asked} in three seconds");
+    // The radio unplugged: rigctld says so at once.
+    wait_until("the last one's end", || hold.lock().listening);
+    *daemon.deaf_until.lock().unwrap() = None;
+    daemon.no_radio.store(true, SeqCst);
+    let (from, before) = (Instant::now(), daemon.reads().len());
+    while from.elapsed() < Duration::from_millis(1_500) {
+        hold.ask_again(every);
+        rest(20);
+    }
+    let asked = daemon.reads().len() - before;
+    assert!((2..=7).contains(&asked), "{asked} in a second and a half");
+    // It answers again: the next ask settles it, within the one wait the loop makes.
+    daemon.no_radio.store(false, SeqCst);
+    wait_until("the last one's end", || hold.lock().listening);
+    rest(260);
+    hold.ask_again(every);
+    assert!(!hold.pause(true), "asked and answered");
+    assert_eq!(daemon.clients.load(SeqCst), 1, "on the one connection");
+}
+
+/// ⛔ The loop letting go of the gate ends the thread, with a read on the wire or none.
+#[test]
+fn letting_go_of_the_gate_ends_the_listening() {
+    for out in [true, false] {
+        let (addr, daemon) = Daemon::start(2);
+        if out {
+            daemon.meter_ms.store(5_000, SeqCst);
+        } else {
+            daemon.deaf_ms.store(60_000, SeqCst);
+        }
+        let (reader, _feed) = reader(addr);
+        let (hold, thread) = given_up(&daemon, reader);
+        wait_until("the read's end", || out || hold.lock().listening);
+        rest(50);
+        assert!(!thread.is_finished(), "premise: it listens");
+        drop(hold);
+        wait_until("the thread to go", || thread.is_finished());
+        assert_eq!(daemon.reads().len(), 1);
+    }
+}
+
+/// A connection rigctld closed on an unanswered read is made again, when a key waits.
+#[test]
+fn a_closed_connection_is_made_again_for_a_key() {
+    let (addr, daemon) = Daemon::start(2);
+    daemon.hang_up.store(true, SeqCst);
+    let (reader, _feed) = reader(addr);
+    let hold = GateHold::new(Arc::clone(reader.gate()));
+    wait_until("the reader's end", || {
+        hold.open();
+        reader.ended().is_some()
+    });
+    assert_eq!(reader.ended(), Some(Ended::NoConnection));
+    drop(reader);
+    assert!(hold.owes(), "premise");
+    rest(300);
+    assert_eq!(daemon.clients.load(SeqCst), 1, "no key waits");
+    wait_until("the answer", || {
+        hold.ask_again(Duration::from_millis(250));
+        !hold.pause(true)
+    });
+    assert_eq!(daemon.clients.load(SeqCst), 2);
 }

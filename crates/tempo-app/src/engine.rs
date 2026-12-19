@@ -5298,6 +5298,8 @@ pub struct Engine {
     mic_end: Option<crate::mic::MicEnded>,
     /// Why the last over ended, for the page, until the next arm.
     mic_ended: Option<crate::mic::MicEnded>,
+    /// The radio owes an answer and nothing may be keyed over CAT yet ([`Self::observe_key_waits`]).
+    key_waits: bool,
     /// The no-power warning's evidence for the current over (display only): the rig reported
     /// power out, or reported ~0 while the operator's voice was arriving.
     mic_rf_seen: bool,
@@ -8730,6 +8732,7 @@ impl Engine {
             mic_abort: false,
             mic_end: None,
             mic_ended: None,
+            key_waits: false,
             mic_rf_seen: false,
             mic_zero_seen: false,
             tci: tci::TciState::default(),
@@ -30330,6 +30333,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.tx_owner().is_some() || self.immediate_tx || !self.aprs_tx_queue.is_empty()
     }
 
+    /// The radio loop's word, each tick ahead of the polls, that it keys nothing for now because the
+    /// radio owes it an answer. It is never said under a key already down. The polls that answer the
+    /// loop with a key of their own (RTTY's and PSK's latch, JTTY, the two microphones, a TCI
+    /// program's over) then hold what has not keyed: every gate is still judged, nothing is sent, and
+    /// letting go ends it.
+    pub fn observe_key_waits(&mut self, waits: bool) {
+        self.key_waits = waits;
+    }
+
     /// [`Self::tx_owner`] apart from the voice keyer's own message, pending or playing: what ELSE
     /// holds the transmitter. Asked for a message that waits for Nexus's own Flex client to switch
     /// the radio to DAX, at its send and while it waits: anything here refuses or drops it.
@@ -31038,6 +31050,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
         use crate::keyboard::{KbDrop, KbGates};
         if !self.psk_streaming() {
             return PskStreamTick::Idle;
+        }
+        // As [`Self::poll_rtty_stream`] holds.
+        let mut max_chars = max_chars;
+        if self.key_waits {
+            if !self.psk_latched {
+                self.psk_latch().drop_latch();
+                return PskStreamTick::Idle;
+            }
+            max_chars = 0;
         }
         let gates = KbGates {
             tx_enabled: self.tx_enabled,
@@ -31890,6 +31911,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // costs no clock read and no privilege lookup.
         if !self.rtty_streaming() {
             return RttyStreamTick::Idle;
+        }
+        // Not yet keyed, and the loop may not key ([`Self::observe_key_waits`]): the latch holds,
+        // its gates judged below and nothing taken from what was typed. Let go of first, there is
+        // nothing on the air to play out, and it is gone with its text.
+        let mut max_chars = max_chars;
+        if self.key_waits {
+            if !self.rtty_latched {
+                self.rtty_latch().drop_latch();
+                return RttyStreamTick::Idle;
+            }
+            max_chars = 0;
         }
         // ⚠️ THE PER-TICK PREDICATE, and it is not written here — it is
         // [`crate::keyboard::KeyboardLatch::tick`], shared by every keyboard
@@ -44096,6 +44128,67 @@ mod tests {
     /// A latched PSK engine, keyed and ready to stream (the Keyboard section's
     /// entry arms TX as a manual mode does; the default 20 m dial is inside
     /// General data privileges at the PSK audio offset).
+    /// ⛔ A LATCH PRESSED WHILE THE RADIO OWES AN ANSWER WAITS AS PTT DOES
+    /// ([`Engine::observe_key_waits`]): it keys nothing and takes nothing from what was typed, goes
+    /// when the radio answers, is gone with its text when let go of first, and every gate still
+    /// ends it.
+    #[test]
+    fn a_latch_not_yet_keyed_waits_for_the_radio() {
+        let on = || {
+            let mut r = Engine::new("W9XYZ", "EN61", 0);
+            r.set_operating_mode("rtty", false);
+            r.set_rtty_latched(true).unwrap();
+            r.rtty_type("CQ").unwrap();
+            let mut p = Engine::new("W9XYZ", "EN61", 0);
+            p.set_operating_mode("keyboard", false);
+            p.set_psk_latched(true).unwrap();
+            p.psk_type("cq").unwrap();
+            for e in [&mut r, &mut p] {
+                e.observe_key_waits(true);
+            }
+            (r, p)
+        };
+        let text = |r: &mut Engine, p: &mut Engine| {
+            let r = match r.poll_rtty_stream(9) {
+                RttyStreamTick::Text(t) => Some(t),
+                RttyStreamTick::Diddle => panic!("keyed"),
+                _ => None,
+            };
+            let p = match p.poll_psk_stream(9) {
+                PskStreamTick::Text(t) => Some(t),
+                PskStreamTick::Diddle => panic!("keyed"),
+                _ => None,
+            };
+            (r, p)
+        };
+        // Held: it waits, and goes with its text.
+        let (mut r, mut p) = on();
+        for _ in 0..3 {
+            assert_eq!(text(&mut r, &mut p), (None, None));
+        }
+        assert!(r.rtty_latched() && p.psk_latched());
+        r.observe_key_waits(false);
+        p.observe_key_waits(false);
+        assert_eq!(text(&mut r, &mut p), (Some("CQ".into()), Some("cq".into())));
+        // Let go of first: nothing goes, then or later, and nothing is aborted.
+        let (mut r, mut p) = on();
+        assert_eq!(text(&mut r, &mut p), (None, None));
+        r.set_rtty_latched(false).unwrap();
+        p.set_psk_latched(false).unwrap();
+        assert_eq!(text(&mut r, &mut p), (None, None));
+        r.observe_key_waits(false);
+        p.observe_key_waits(false);
+        assert_eq!(text(&mut r, &mut p), (None, None));
+        assert!(r.tx_owner().is_none() && p.tx_owner().is_none());
+        assert!(!r.take_rtty_abort() && !p.take_psk_abort());
+        // A gate that goes down while it waits ends it.
+        let (mut r, mut p) = on();
+        r.tx_enabled = false;
+        p.tx_enabled = false;
+        assert_eq!(text(&mut r, &mut p), (None, None));
+        assert!(!r.rtty_latched() && !p.psk_latched());
+    }
+
     fn psk_latched_engine() -> Engine {
         let mut e = Engine::new("W9XYZ", "EN61", 0);
         e.set_operating_mode("keyboard", false);

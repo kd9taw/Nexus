@@ -30,8 +30,14 @@
 //! operator had let go. So the gate knows what the radio owes, through the reader's end and until
 //! the radio has answered something asked since, and the loop keys nothing over CAT meanwhile.
 //!
-//! ⛔ IT ENDS WITH ITS RADIO. Dropping the [`SmeterReader`] closes the gate for good, shuts the
-//! socket (which wakes a read waiting on it) and lets the thread go. A reading is put on the meter
+//! ⛔ AND THE KEY GOES AS SOON AS THE RADIO ANSWERS, not when the loop next looks at a link it has
+//! marked down. The thread whose read was given up on keeps its connection and listens on it
+//! ([`listen`]): rigctld answers there the moment the radio does, or says after about a quarter of a
+//! minute that it did not. Then, only while a key waits, the loop has it ask again
+//! ([`Gate::ask_again`]), never with more than one command out.
+//!
+//! ⛔ IT ENDS WITH ITS RADIO. Dropping the [`SmeterReader`] closes the gate for good, and dropping
+//! the [`GateHold`] shuts the socket and lets the thread go. A reading is put on the meter
 //! bus under the gate's lock and only while the gate stands open, so nothing the old radio said can
 //! land after the drop, however late it comes.
 
@@ -158,7 +164,12 @@ struct State {
     /// Counts closings, so a read can tell that the gate closed and opened again under it.
     closings: u64,
     retired: bool,
+    /// The loop has let go of the gate too ([`GateHold`]): nothing is left to listen for.
+    abandoned: bool,
     ended: Option<Ended>,
+    /// The thread has nothing out and may be told to ask again, and that it is ([`Gate::ask_again`]).
+    listening: bool,
+    ask: bool,
     /// The loop is in its full read-back ([`Gate::readback`]), and how many there have been.
     in_readback: bool,
     readbacks: u64,
@@ -190,6 +201,29 @@ pub struct Gate {
     state: Mutex<State>,
     wake: Condvar,
     answered: Condvar,
+}
+
+/// The loop's hold on a reader's gate, for as long as it may ask what the radio owes: dropped, the
+/// thread behind it ends, whatever it was waiting for.
+pub struct GateHold(Arc<Gate>);
+
+impl GateHold {
+    pub fn new(gate: Arc<Gate>) -> Self {
+        Self(gate)
+    }
+}
+
+impl std::ops::Deref for GateHold {
+    type Target = Arc<Gate>;
+    fn deref(&self) -> &Arc<Gate> {
+        &self.0
+    }
+}
+
+impl Drop for GateHold {
+    fn drop(&mut self) {
+        self.0.abandon();
+    }
 }
 
 /// What [`Gate::start`] did.
@@ -245,20 +279,58 @@ impl Gate {
         s.closings += 1;
     }
 
-    /// ⛔ A key may be next: no read begins until [`Self::open`], and the one on its way, if any,
-    /// is waited for, [`ANSWER_WAIT`] from its start at most. Says whether the radio still owes an
-    /// answer, and then nothing may be keyed over this link. A reading already out is still shown.
-    pub fn pause(&self) -> bool {
+    /// ⛔ A key may be next: no read begins until [`Self::open`]. With a key due (`key_due`) the one
+    /// on its way, if any, is waited for, [`ANSWER_WAIT`] from its start at most. Says whether the
+    /// radio still owes an answer, and then nothing may be keyed over this link. A reading already
+    /// out is still shown.
+    pub fn pause(&self, key_due: bool) -> bool {
         let mut s = self.lock();
         s.paused = true;
         loop {
             let Some(owed) = s.owed else { return false };
             let left = (owed.asked + ANSWER_WAIT).saturating_duration_since(Instant::now());
-            if owed.given_up.is_some() || left.is_zero() {
+            if !key_due || owed.given_up.is_some() || left.is_zero() {
                 return true;
             }
             let waited = self.answered.wait_timeout(s, left);
             s = waited.unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+
+    /// A key waits for a radio whose answer was given up on: ask it again now, unless rigctld still
+    /// has the last one or it went out less than `every` ago. The asking is the thread's, so the
+    /// loop waits no longer for it than for any read ([`Self::pause`]).
+    pub fn ask_again(&self, every: Duration) {
+        let now = Instant::now();
+        let mut s = self.lock();
+        let due = s.owed.is_some_and(|o| now >= o.asked + every);
+        if !s.listening || !due {
+            return;
+        }
+        s.owed = Some(Owed {
+            asked: now,
+            given_up: None,
+        });
+        s.listening = false;
+        s.ask = true;
+        drop(s);
+        self.wake.notify_all();
+    }
+
+    /// The thread has nothing out: wait to be told to ask again. `false` when there is nothing to
+    /// ask for any more.
+    fn wait_to_ask(&self) -> bool {
+        let mut s = self.lock();
+        s.listening = true;
+        loop {
+            if s.abandoned || s.owed.is_none() {
+                s.listening = false;
+                return false;
+            }
+            if std::mem::take(&mut s.ask) {
+                return true;
+            }
+            s = self.wake.wait(s).unwrap_or_else(PoisonError::into_inner);
         }
     }
 
@@ -271,15 +343,29 @@ impl Gate {
             .is_some_and(|given_up| sent >= given_up)
         {
             s.owed = None;
+            drop(s);
+            self.wake.notify_all();
         }
     }
 
-    /// Tests: a read the radio never answered, and no answer but [`Self::settle`] ends it.
+    /// Tests: a read the radio never answered, and no answer but [`Self::settle`] ends it: nobody
+    /// listens for one.
     #[cfg(all(test, feature = "device"))]
     pub(crate) fn owe(&self) {
+        self.abandon();
         self.lock().owed = Some(Owed {
             asked: Instant::now(),
             given_up: Some(Instant::now() + Duration::from_secs(3600)),
+        });
+    }
+
+    /// Tests: a read has just gone out, and is not answered.
+    #[cfg(all(test, feature = "device"))]
+    pub(crate) fn owe_from_now(&self) {
+        self.abandon();
+        self.lock().owed = Some(Owed {
+            asked: Instant::now(),
+            given_up: None,
         });
     }
 
@@ -322,16 +408,35 @@ impl Gate {
         Readback(Arc::clone(self))
     }
 
-    /// Over for good: the socket shut, the thread on its way out, nothing more on the bus.
+    /// No more reads of the meter, and nothing more on the bus. What the radio owes is still
+    /// listened for, until [`Self::abandon`].
     fn retire(&self) {
         let mut s = self.lock();
         s.retired = true;
+        s.open_until = None;
+        drop(s);
+        self.wake.notify_all();
+    }
+
+    /// Over for good: the socket shut, which wakes a read waiting on it, and the thread on its way
+    /// out.
+    fn abandon(&self) {
+        let mut s = self.lock();
+        s.retired = true;
+        s.abandoned = true;
         s.open_until = None;
         if let Some(socket) = s.socket.take() {
             let _ = socket.shutdown(Shutdown::Both);
         }
         drop(s);
         self.wake.notify_all();
+    }
+
+    /// The thread's connection, for [`Self::abandon`] to shut. `false` when that has come already.
+    fn adopt(&self, stream: &TcpStream) -> bool {
+        let mut s = self.lock();
+        s.socket = stream.try_clone().ok();
+        !s.abandoned
     }
 
     /// Wait until `due` has come and the gate is open. `false` once retired.
@@ -431,10 +536,11 @@ impl SmeterReader {
         let thread = std::thread::Builder::new()
             .name("smeter-reader".into())
             .spawn(move || {
-                let why = run(addr, &theirs, &feed, may_read);
-                let mut s = theirs.lock();
-                s.ended = why;
-                s.socket = None;
+                let mut link = Link::default();
+                let why = run(addr, &theirs, &feed, may_read, &mut link);
+                theirs.lock().ended = why;
+                listen(addr, &theirs, link);
+                theirs.lock().socket = None;
             })
             .ok()?;
         #[cfg(not(test))]
@@ -474,30 +580,89 @@ impl SmeterReader {
     }
 }
 
+/// The reader's connection to rigctld, and where the answer it waits for stands on it.
+#[derive(Default)]
+struct Link {
+    stream: Option<TcpStream>,
+    /// rigctld has a command of ours.
+    out: bool,
+    /// What has come in of its answer.
+    got: Vec<u8>,
+}
+
+impl Link {
+    /// The answer to the command out, by `deadline` (`None`: for as long as it takes). On anything
+    /// but silence the connection is done with.
+    fn answer(&mut self, deadline: Option<Instant>) -> Result<String, Ended> {
+        let stream = self.stream.as_mut().ok_or(Ended::NoConnection)?;
+        let answer = read_line(stream, deadline, &mut self.got);
+        match &answer {
+            Ok(_) => self.out = false,
+            Err(Ended::NoAnswer) => {}
+            Err(_) => *self = Link::default(),
+        }
+        answer
+    }
+
+    /// Ask for the S-meter again, on a new connection if the last one is gone.
+    fn ask(&mut self, addr: SocketAddr, gate: &Gate) -> Result<(), Ended> {
+        if self.stream.is_none() {
+            self.stream = connect(addr, gate);
+        }
+        let stream = self.stream.as_mut().ok_or(Ended::NoConnection)?;
+        if stream.write_all(b"l STRENGTH\n").is_err() {
+            *self = Link::default();
+            return Err(Ended::NoConnection);
+        }
+        self.out = true;
+        Ok(())
+    }
+}
+
+fn connect(addr: SocketAddr, gate: &Gate) -> Option<TcpStream> {
+    let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).ok()?;
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(50)));
+    gate.adopt(&stream).then_some(stream)
+}
+
+/// After the reading is over, while the radio owes an answer: wait for it, for as long as it takes,
+/// and ask again when told to ([`Gate::ask_again`]), one command at a time. No reading taken here is
+/// shown.
+fn listen(addr: SocketAddr, gate: &Gate, mut link: Link) {
+    let mut deadline = None;
+    loop {
+        if link.out {
+            let answer = link.answer(deadline.take());
+            gate.read_over(matches!(&answer, Ok(reply) if crate::rig::radio_answered(reply)));
+            if matches!(answer, Err(Ended::NoAnswer)) {
+                continue; // given up on, and listened for still
+            }
+        }
+        if !gate.wait_to_ask() {
+            return;
+        }
+        deadline = Some(Instant::now() + READ_DEADLINE);
+        if link.ask(addr, gate).is_err() {
+            gate.read_over(false);
+        }
+    }
+}
+
 /// Read until retired (`None`) or until the link gives a reason to stop.
 fn run(
     addr: SocketAddr,
     gate: &Gate,
     feed: &MeterFeed,
     may_read: impl Fn() -> bool,
+    link: &mut Link,
 ) -> Option<Ended> {
     // Nothing to ask for until receive is quiet: connecting costs the radio a command of its own
     // (rigctld asks whether it is switched on).
     if !gate.wait_turn(Instant::now()) {
         return None;
     }
-    let Ok(mut stream) = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) else {
-        return Some(Ended::NoConnection);
-    };
-    let _ = stream.set_nodelay(true);
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(50)));
-    {
-        let mut s = gate.lock();
-        if s.retired {
-            return None;
-        }
-        s.socket = stream.try_clone().ok();
-    }
+    link.stream = connect(addr, gate);
     let mut due = Instant::now();
     let mut recent = [0.0f64; 5];
     let (mut reads, mut slow_run, mut misses) = (0usize, 0u8, 0u8);
@@ -509,12 +674,16 @@ fn run(
             due = Instant::now() + Duration::from_millis(5);
             continue;
         }
-        let sent = match gate.start(&mut stream) {
+        let Some(stream) = link.stream.as_mut() else {
+            return Some(Ended::NoConnection);
+        };
+        let sent = match gate.start(stream) {
             Start::Sent(sent) => sent,
             Start::NotOpen => continue,
             Start::Broken => return Some(Ended::NoConnection),
         };
-        let reply = match read_line(&mut stream, sent.at + READ_DEADLINE) {
+        link.out = true;
+        let reply = match link.answer(Some(sent.at + READ_DEADLINE)) {
             Ok(reply) => reply,
             Err(why) => {
                 gate.read_over(false);
@@ -563,18 +732,22 @@ fn interval(recent: &[f64]) -> Duration {
     (Duration::from_secs_f64(median / 1000.0) * REST_FACTOR).max(MIN_INTERVAL)
 }
 
-/// One reply line by `deadline`. Anything after it would be an answer to nothing this reader
-/// asked, and every reading after that one read late: the connection is not to be trusted.
-fn read_line(stream: &mut TcpStream, deadline: Instant) -> Result<String, Ended> {
-    let mut got = Vec::new();
+/// One reply line by `deadline` (`None`: whenever it comes), read into `got`, which keeps the start
+/// of one not yet whole. Anything after it would be an answer to nothing this reader asked, and
+/// every reading after that one read late: the connection is not to be trusted.
+fn read_line(
+    stream: &mut TcpStream,
+    deadline: Option<Instant>,
+    got: &mut Vec<u8>,
+) -> Result<String, Ended> {
     let mut buf = [0u8; 128];
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+        if left.is_some_and(|left| left.is_zero()) {
             return Err(Ended::NoAnswer);
         }
         stream
-            .set_read_timeout(Some(left))
+            .set_read_timeout(left)
             .map_err(|_| Ended::NoConnection)?;
         match stream.read(&mut buf) {
             Ok(0) => return Err(Ended::NoConnection),
@@ -592,7 +765,7 @@ fn read_line(stream: &mut TcpStream, deadline: Instant) -> Result<String, Ended>
         }
         match got.iter().position(|b| *b == b'\n') {
             Some(end) if end + 1 == got.len() => {
-                return Ok(String::from_utf8_lossy(&got).into_owned())
+                return Ok(String::from_utf8_lossy(&std::mem::take(got)).into_owned())
             }
             Some(_) => return Err(Ended::NoConnection),
             None => {}

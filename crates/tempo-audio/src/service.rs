@@ -43,7 +43,7 @@ use crate::rig::tuning::{
 };
 use crate::rig::{FuncSet, PttMode, Rig, SerialLine};
 use crate::rigctld_proc::RigctldProc;
-use crate::smeter_reader::{Gate as SmeterGate, LinkPace, SmeterReader};
+use crate::smeter_reader::{GateHold, LinkPace, SmeterReader};
 
 mod js8_lead;
 mod monitor_claims;
@@ -5064,6 +5064,12 @@ impl KeyUp {
 /// short enough that one switched back on later never transmits on a press long forgotten.
 const KEY_WAIT_MAX: Duration = Duration::from_secs(10);
 
+/// While a key waits for that answer the radio is asked again this often at most, beginning with
+/// the press…
+const KEY_ASK_EVERY: Duration = Duration::from_millis(250);
+/// …and while FT's transmitter is only armed, this often: well inside a period.
+const SLOT_ASK_EVERY: Duration = Duration::from_secs(2);
+
 /// The PTT line for a key the rig did not answer in time ([`KeyUp::NoAnswer`]): not a refusal, so
 /// not the refusal's words, and the advice is the link the answer waits on.
 const PTT_UNCONFIRMED: (AudioErrorKind, &str) = (
@@ -6693,7 +6699,7 @@ struct RadioLoop {
     smeter_reader: Option<SmeterReader>,
     /// The reader's gate. It outlives the reader for as long as the radio owes that reader an
     /// answer.
-    smeter_gate: Option<Arc<SmeterGate>>,
+    smeter_gate: Option<GateHold>,
     /// ⛔ The radio owes the reader an answer: nothing may be keyed over CAT
     /// ([`Self::settle_smeter_reader`]).
     cat_key_waits: bool,
@@ -8951,19 +8957,64 @@ impl RadioLoop {
 
     /// ⛔ NOTHING IS KEYED OVER CAT WHILE THE RADIO OWES THE S-METER'S READER AN ANSWER. Asked once a
     /// tick ahead of every keying site but the two in the radio block above them (the ATU's and the
-    /// voice memories'), which ask it themselves. The read on its way is waited for, which on a
-    /// healthy radio is the few milliseconds the key would have waited for it in rigctld. A radio
-    /// that does not answer shuts the loop's door ([`Self::may_key`]): PTT and a tune wait for as
-    /// long as they are held, a queued message until it goes or is stopped, and an FT period passes.
-    /// They are looked at again on every tick, so letting go takes them back. [`KEY_WAIT_MAX`] ends
-    /// the wait.
+    /// voice memories', `pressed`), which ask it themselves. With a key due the read on its way is
+    /// waited for, which on a healthy radio is the few milliseconds the key would have waited for it
+    /// in rigctld. With none due nothing is waited for, and a press that lands later in the tick is
+    /// settled on the next. A radio that does not answer shuts the loop's door ([`Self::may_key`]):
+    /// PTT and a tune wait for as long as they are held, an over not yet keyed and a queued message
+    /// until they go or are stopped, and an FT period passes. They are looked at again on every tick,
+    /// so letting go takes them back. [`KEY_WAIT_MAX`] ends the wait.
+    ///
+    /// ⛔ The answer is what opens the door, and a waiting key has the radio asked for it again
+    /// (`Gate::ask_again`): CAT marked down is looked at only every few seconds, and a key cannot
+    /// wait for that.
     ///
     /// ⛔ A release, Stop TX and every other stop never ask: they go out at once, as ever. Nor does
     /// this wait, or shut anything, under a key already down.
-    fn settle_smeter_reader(&mut self, engine: &Arc<Mutex<Engine>>, rig: &Rig) {
+    fn settle_smeter_reader(
+        &mut self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &Rig,
+        now: f64,
+        pressed: bool,
+    ) {
+        use tempo_app::settings::{CwKeyerBackend, OperatingMode};
         self.ptt_over_cat = matches!(rig.ptt_mode(), PttMode::Cat | PttMode::CatData);
-        self.cat_key_waits =
-            !rig.keyed && !self.holds_tx() && self.smeter_gate.as_ref().is_some_and(|g| g.pause());
+        let gate = self
+            .smeter_gate
+            .as_ref()
+            .filter(|_| !rig.keyed && !self.holds_tx());
+        let mut waiting = false;
+        self.cat_key_waits = gate.is_some_and(|gate| {
+            let (key_due, ask) = {
+                let eng = engine_lock(engine);
+                waiting = match (eng.tx_owner(), eng.settings().cw_keyer) {
+                    (Some(tempo_app::engine::TxOwner::Cw), CwKeyerBackend::Cat) => true,
+                    (
+                        Some(tempo_app::engine::TxOwner::Cw),
+                        CwKeyerBackend::WinKeyer | CwKeyerBackend::Serial,
+                    ) => false,
+                    _ => self.ptt_over_cat && eng.key_waiting(),
+                };
+                let armed = self.ptt_over_cat
+                    && eng.tx_enabled()
+                    && eng.settings().operating_mode == OperatingMode::Digital;
+                let ask = if pressed || waiting {
+                    Some(KEY_ASK_EVERY)
+                } else {
+                    armed.then_some(SLOT_ASK_EVERY)
+                };
+                // Not quiet: a period boundary is near, and its key asks nobody first.
+                let key_due =
+                    pressed || waiting || (self.ptt_over_cat && !self.smeter_quiet(&eng, rig, now));
+                (key_due, ask)
+            };
+            if let Some(every) = ask {
+                gate.ask_again(every);
+            }
+            gate.pause(key_due)
+        });
+        engine_lock(engine).observe_key_waits(self.cat_key_waits && self.ptt_over_cat);
         if !self.cat_key_waits {
             self.key_waiting_since = None;
             if std::mem::take(&mut self.key_wait_said) {
@@ -8971,13 +9022,6 @@ impl RadioLoop {
             }
             return;
         }
-        let waiting = {
-            let eng = engine_lock(engine);
-            match eng.tx_owner() {
-                Some(tempo_app::engine::TxOwner::Cw) => !self.may_key_cw(&eng),
-                _ => self.ptt_over_cat && eng.key_waiting(),
-            }
-        };
         if waiting || std::mem::take(&mut self.slot_key_waited) {
             self.say_key_waits(engine);
         }
@@ -9037,8 +9081,8 @@ impl RadioLoop {
         self.smeter_reader = SmeterReader::start(addr, self.meter_feed.clone(), may_read);
         self.smeter_reader_radio = Some(radio);
         if let Some(reader) = &self.smeter_reader {
-            self.smeter_gate = Some(Arc::clone(reader.gate()));
-            rig.set_smeter_gate(self.smeter_gate.clone());
+            self.smeter_gate = Some(GateHold::new(Arc::clone(reader.gate())));
+            rig.set_smeter_gate(Some(Arc::clone(reader.gate())));
             tempo_core::applog::info(
                 "cat",
                 "this link answers quickly: the S-meter is read on a connection of its own",
@@ -15532,7 +15576,7 @@ impl RadioLoop {
                         // from the model (`rigmodels::hamlib_atu_start_tune_value`).
                         let fire_atu = engine_lock(engine).take_atu_tune();
                         if fire_atu {
-                            self.settle_smeter_reader(engine, rig);
+                            self.settle_smeter_reader(engine, rig, now, true);
                         }
                         // ⛔ The radio's carrier comes out of its TX VFO: never VFO B on the last
                         // over's TX dial. A refusal drops the press, as `may_key` does.
@@ -16357,7 +16401,7 @@ impl RadioLoop {
             let voice_mem = engine_lock(engine).take_voice_mem();
             if let Some(cmd) = voice_mem {
                 if matches!(cmd, tempo_app::engine::VoiceMemCmd::Play(_)) {
-                    self.settle_smeter_reader(engine, rig);
+                    self.settle_smeter_reader(engine, rig, now, true);
                 }
                 let r = match cmd {
                     tempo_app::engine::VoiceMemCmd::Play(_)
@@ -16838,7 +16882,7 @@ impl RadioLoop {
         }
 
         // Everything from here on may key.
-        self.settle_smeter_reader(engine, rig);
+        self.settle_smeter_reader(engine, rig, now, false);
 
         // CW keying: feed the rig ONE WORD AT A TIME, paced so at most one word is ever in
         // the rig's keyer buffer. That is what lets Stop TX actually interrupt a long macro:
@@ -17420,7 +17464,9 @@ impl RadioLoop {
                 // a CAT hold means `rig` is not the operator's radio). For a QUEUE the
                 // loop holds the work; for a latched TRANSMITTER holding is not an
                 // option — it is already keyed — so this drops the latch outright.
-                let stream_tick = if self.may_key() {
+                // A radio that only owes an answer is still the operator's: the engine
+                // holds a latch not yet keyed (`Engine::observe_key_waits`).
+                let stream_tick = if self.owns_the_radio() {
                     // Look-ahead budget: how many characters short of
                     // RTTY_STREAM_AHEAD_CHARS the queued audio is. Zero when the ring is
                     // already fed far enough — and the engine is still called, because
@@ -17997,8 +18043,9 @@ impl RadioLoop {
                 eng.psk_over_advance(now);
                 // Continuous TX: the per-tick gate re-check + this tick's feed.
                 // `may_key` is the one gate the engine cannot see; for a latched
-                // TRANSMITTER holding is not an option, so it drops the latch.
-                let stream_tick = if self.may_key() {
+                // TRANSMITTER holding is not an option, so it drops the latch. (A radio
+                // that only owes an answer: as RTTY's.)
+                let stream_tick = if self.owns_the_radio() {
                     let char_ms = keyboard::PSK31.char_ms(psk_baud);
                     let ahead_ms = (self.psk_busy_until - now).max(0.0);
                     let deficit = keyboard::PSK31.stream_ahead_ms(psk_baud) - ahead_ms;
@@ -18227,7 +18274,8 @@ impl RadioLoop {
             let (abort, tick) = {
                 let mut eng = engine_lock(engine);
                 eng.set_jtty_sending(now < self.jtty_busy_until);
-                let tick = if self.may_key() {
+                let tick = if self.owns_the_radio() {
+                    // Held by the engine while the radio owes an answer, as a latch is.
                     eng.poll_jtty(want, ahead_ms)
                 } else {
                     eng.jtty_cannot_key();
@@ -18805,7 +18853,8 @@ impl RadioLoop {
                     // Arms the abort (the over is keyed): unkeyed and flushed below, this tick.
                     eng.end_remote_mic_off_route();
                 }
-                let tick = if self.may_key() {
+                let tick = if self.owns_the_radio() {
+                    // An armed over is held by the engine while the radio only owes an answer.
                     // M3: what the ring can take without reaching more than the look-ahead past
                     // now. The engine clamps it to the per-push cap as well.
                     let queued = (self.mic_busy_until - now).max(0.0);
@@ -18940,7 +18989,7 @@ impl RadioLoop {
             let mono = self.mono_now(now);
             let (abort, tick) = {
                 let mut eng = engine_lock(engine);
-                if !self.may_key() {
+                if !self.owns_the_radio() {
                     // `rig` is not the operator's radio this tick (a deferred handoff, a CAT
                     // hold): the over ends, as the microphone's does. The poll still judges a
                     // program's microphone key and Tune, which wait as the operator's own do.
@@ -19037,8 +19086,7 @@ impl RadioLoop {
         // microphone is opened only at the END of a tick, after anything this tick had to unkey.
         {
             let mono = self.mono_now(now);
-            let may_key = self.may_key();
-            if !may_key {
+            if !self.owns_the_radio() {
                 // `rig` is not the operator's radio this tick: a keyed transmitter cannot wait.
                 engine_lock(engine).pc_mic_interrupted();
             }
@@ -26244,6 +26292,7 @@ mod tests {
     mod shutdown_keyers;
     mod smeter_reader;
     mod smeter_reader_keys;
+    mod smeter_reader_roads;
     mod split_overs;
     mod stale_audio;
     mod stop_during_build;
