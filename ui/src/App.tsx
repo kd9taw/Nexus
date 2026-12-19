@@ -4988,6 +4988,7 @@ function App() {
             wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
             preferRrr={settings?.preferRrr ?? false}
             onSetPreferRrr={handleSetPreferRrr}
+            alternateErase={settings?.alternateEraseButton !== false}
             qsoMacros={macros.qso}
             roster={operateStationsPanel}
             needByCall={needByCall}

@@ -5233,6 +5233,9 @@ export const FR: PartialCatalog = {
   "operate.decodes.emptyFiltered.title": "Rien ne correspond à « {{filter}} »",
   "operate.decodes.erase.label": "Effacer",
   "operate.decodes.erase.title": "Effacer ce panneau (Erase de WSJT-X)",
+  // FT's two decode windows' own Erase, each emptying its window alone: MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band": "Effacer Band Activity seulement. Pour effacer les deux fenêtres, appuyez deux fois vite sur Alt+E.",
+  "operate.decodes.erase.title.rx": "Effacer Rx Frequency seulement. Pour effacer les deux fenêtres, appuyez deux fois vite sur Alt+E.",
   "operate.decodes.filter.all": "Tous",
   "operate.decodes.filter.me": "Pour moi",
   "operate.decodes.filter.new": "Nouveaux",
@@ -8328,6 +8331,9 @@ export const FR: PartialCatalog = {
   "settings.digital.reportsToComments.hint": "Écrire les reports échangés dans le commentaire du QSO journalisé, p. ex. « FT8  Sent: -07  Rcvd: -12 » — le même format que WSJT-X.",
   "settings.digital.promptToLog.label": "Demander avant d'enregistrer",
   "settings.digital.singleDecode.hint": "Ne décode que dans ±25 Hz autour de votre marqueur RX vert (la même fenêtre à une station que WSJT-X utilise pour un re-décodage au double-clic) au lieu de toute la bande passante — isole une station faible et économise le CPU. FT8 et FT4 uniquement : 50 Hz est plus étroit qu'un seul signal JT65, Q65 ou MSK144, ces modes gardent donc toute la bande passante. S'applique tant que le marqueur RX est dans la bande passante ci-dessus ; désactivé = bande passante complète, le comportement d'origine.",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Comportement alternatif du bouton Erase",
+  "settings.digital.alternateErase.hint": "Activé, comme WSJT-X 3.0.2 est livré : Alt+E efface Band Activity. Désactivé, à l’ancienne : Alt+E efface Rx Frequency (en WSPR et FST4W, les deux fenêtres). Dans les deux cas, un second Alt+E en moins d’une demi-seconde efface les deux fenêtres. Le bouton Effacer de chaque fenêtre n’efface que cette fenêtre, quel que soit ce réglage. Seul l’effacement de Band Activity est signalé à vos logiciels de log (un Clear UDP).",
   "settings.digital.singleDecode.label": "Décodage unique",
   "settings.digital.stationPower.hint": "Votre puissance d'émission en watts — enregistrée sur chaque contact comme sa puissance (ADIF TX_PWR), et débloque les exploits miles-par-watt et QRP de Journey. Laissez vide si vous ne la connaissez pas.",
   "settings.digital.stationPowerWithAmp.label": "Un amplificateur que Nexus ne peut pas lire est en ligne : journaliser ma puissance de station",

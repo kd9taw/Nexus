@@ -4,12 +4,14 @@
 // show on the poll after it.
 //
 // A Clear (a companion program's clear, `clearTick` in the snapshot; the pane's own Erase does the
-// same wipe) empties Band Activity, and the next poll's decode list, unchanged, fills it again with
-// the last period's rows. That refill rides the panes re-ingesting every new decode list, so it holds
-// only while App hands the cockpit the snapshot as polled, a new list each time. The keep-alive CPU
-// work must leave this exactly as it was: this pins it, on screen and for a Clear that arrives while
+// same wipe) empties Band Activity, and it STAYS empty until something new is decoded, as WSJT-X's
+// Erase does (its window's text is cleared, and only lines the decoder prints afterwards are added).
+// It used to refill on the next poll: the snapshot re-offers the period's decode list at 4 Hz, and
+// the panes took the erased rows straight back, so on a busy band Erase only blinked (#689). That
+// refill was kept on purpose through the keep-alive CPU work, as what the panes had always done; the
+// operator ruled it a fault. This pins the new behaviour on screen and for a Clear that arrives while
 // the FT screen is hidden, including a hidden Clear followed by the next period before FT is opened
-// (the cleared period's rows are back, because the poll after the Clear refilled the hidden panes).
+// (the next period shows, the cleared one does not).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, act, fireEvent } from '@testing-library/react'
 import { pressNav } from './shell/nav.testkit'
@@ -173,32 +175,34 @@ async function mount(view: string) {
 }
 
 describe('a UDP Clear on the FT decode panes', () => {
-  it('on screen: the Clear empties the panes, and the next unchanged poll fills them again', async () => {
-    await mount('operate')
-    await waitFor(() => expect(shown()).toBe(true))
-    await send(poll((s) => (s.clearTick = 1)))
-    expect(shown()).toBe(false)
-    await send(poll((s) => (s.clearTick = 1)))
-    expect(shown()).toBe(true)
-  })
-
-  it('hidden: after a Clear and an unchanged poll behind Logbook, FT shows the rows when opened', async () => {
-    await mount('logbook')
-    await send(poll((s) => (s.clearTick = 1)))
-    await send(poll((s) => (s.clearTick = 1)))
-    await go('FT')
-    await waitFor(() => expect(shown()).toBe(true))
-  })
-
-  // The next period, polled while FT is still hidden: the engine's decode list now holds only that
-  // period, so the cleared period's rows are back only if the poll right after the Clear refilled the
-  // hidden panes, as every poll did before the keep-alive work.
+  // The next period: the engine's decode list now holds only that period.
   const nextPeriod = (s: AppSnapshot) => {
     ;(s.radio as { slot: number }).slot = 101
     s.recentDecodes = [{ ...s.recentDecodes[0], from: 'K1ABC', freqHz: 1520, message: 'CQ K1ABC FN42' }]
   }
 
-  it('hidden: a Clear, an unchanged poll, then a new period before FT is opened: the cleared rows are back', async () => {
+  it('on screen: the Clear empties the panes, they stay empty on the next unchanged poll, and the next period shows', async () => {
+    await mount('operate')
+    await waitFor(() => expect(shown()).toBe(true))
+    await send(poll((s) => (s.clearTick = 1)))
+    expect(shown()).toBe(false)
+    await send(poll((s) => (s.clearTick = 1)))
+    expect(shown()).toBe(false)
+    await send(poll((s) => ((s.clearTick = 1), nextPeriod(s))))
+    expect(shownIn('.operate-host', 'CQ K1ABC FN42')).toBe(true)
+    expect(shown()).toBe(false)
+  })
+
+  it('hidden: after a Clear and an unchanged poll behind Logbook, FT opens with the rows gone', async () => {
+    await mount('logbook')
+    await send(poll((s) => (s.clearTick = 1)))
+    await send(poll((s) => (s.clearTick = 1)))
+    await go('FT')
+    await waitFor(() => expect(document.querySelector('.operate-host .od-clear')).toBeTruthy())
+    expect(shown()).toBe(false)
+  })
+
+  it('hidden: a Clear, an unchanged poll, then a new period before FT is opened: the new period only', async () => {
     await mount('logbook')
     await send(poll((s) => (s.clearTick = 1)))
     await send(poll((s) => (s.clearTick = 1)))
@@ -210,7 +214,7 @@ describe('a UDP Clear on the FT decode panes', () => {
     await send(poll(later))
     await go('FT')
     await waitFor(() => expect(shownIn('.operate-host', 'CQ K1ABC FN42')).toBe(true))
-    expect(shown()).toBe(true)
+    expect(shown()).toBe(false)
   })
 
   it('hidden: the same for a Clear of Rx Frequency, in the Rx Frequency pane', async () => {
@@ -230,13 +234,12 @@ describe('a UDP Clear on the FT decode panes', () => {
     await send(poll(later))
     await go('FT')
     await waitFor(() => expect(shownIn('[data-widget="rxfreq"]', 'CQ K1ABC FN42')).toBe(true))
-    expect(shownIn('[data-widget="rxfreq"]', 'CQ JA1XYZ PM95')).toBe(true)
+    expect(shownIn('[data-widget="rxfreq"]', 'CQ JA1XYZ PM95')).toBe(false)
   })
 
   // Leaving FT within one poll of a wipe made ON SCREEN: the next poll, unchanged, arrives with FT
-  // already hidden, and it is that poll that refills the panes. Then the next period arrives before
-  // FT is opened again: the wiped period's rows must be back, as they were before the keep-alive work.
-  it("on screen, the pane's own Erase, then FT left before the next poll: the erased rows are back", async () => {
+  // already hidden. Then the next period arrives before FT is opened again: it shows, the wiped one does not.
+  it("on screen, the pane's own Erase, then FT left before the next poll: the next period only", async () => {
     await mount('operate')
     await waitFor(() => expect(shown()).toBe(true))
     const erase = document.querySelector<HTMLButtonElement>('.operate-host .od-clear')
@@ -251,10 +254,10 @@ describe('a UDP Clear on the FT decode panes', () => {
     await send(poll(nextPeriod))
     await go('FT')
     await waitFor(() => expect(shownIn('.operate-host', 'CQ K1ABC FN42')).toBe(true))
-    expect(shown()).toBe(true)
+    expect(shown()).toBe(false)
   })
 
-  it('on screen, a UDP Clear, then FT left before the next poll: the cleared rows are back', async () => {
+  it('on screen, a UDP Clear, then FT left before the next poll: the next period only', async () => {
     await mount('operate')
     await waitFor(() => expect(shown()).toBe(true))
     await send(poll((s) => (s.clearTick = 1)))
@@ -269,6 +272,6 @@ describe('a UDP Clear on the FT decode panes', () => {
     await send(poll(later))
     await go('FT')
     await waitFor(() => expect(shownIn('.operate-host', 'CQ K1ABC FN42')).toBe(true))
-    expect(shown()).toBe(true)
+    expect(shown()).toBe(false)
   })
 })

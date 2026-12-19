@@ -3227,6 +3227,9 @@ export const RU: PartialCatalog = {
   "operate.decodes.rxFreq.title": "Частота Rx · {{hz}} Hz",
   "operate.decodes.erase.label": "Стереть",
   "operate.decodes.erase.title": "Очистить эту панель (Erase в WSJT-X)",
+  // FT's two decode windows' own Erase, each emptying its window alone: MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band": "Очистить только Band Activity. Чтобы очистить оба окна, дважды быстро нажмите Alt+E.",
+  "operate.decodes.erase.title.rx": "Очистить только Rx Frequency. Чтобы очистить оба окна, дважды быстро нажмите Alt+E.",
   "operate.decodes.filters.aria": "Фильтр декодов",
   "operate.decodes.fold.label": "Фильтры",
   "operate.decodes.fold.labelLit": "Фильтры · {{count}}",
@@ -10281,6 +10284,9 @@ export const RU: PartialCatalog = {
   "settings.digital.apCqOnly.hint": "Ограничивает AP гипотезой «CQ» — без гипотез MyCall/DxCall (FT8 и FT4). WSJT-X переходит на это сам через 5 минут без передачи, как защиту от ложных декодов из-за устаревшего контекста; здесь это ваш явный выбор. Выкл = полный AP, стандартное поведение.",
   "settings.digital.singleDecode.label": "Декодирование одной станции",
   "settings.digital.singleDecode.hint": "Декодировать только в пределах ±25 Hz от зелёного маркера RX (то же окно одной станции, что WSJT-X использует для повторного декодирования по двойному щелчку), а не во всей полосе пропускания, — выделяет одну слабую станцию и экономит CPU. Только FT8 и FT4: 50 Hz уже одного сигнала JT65, Q65 или MSK144, поэтому эти режимы сохраняют полную полосу. Действует, пока маркер RX внутри полосы пропускания выше; выкл = вся полоса, стандартное поведение.",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Альтернативное поведение кнопки Erase",
+  "settings.digital.alternateErase.hint": "Вкл., как в WSJT-X 3.0.2 по умолчанию: Alt+E очищает Band Activity. Выкл., по-старому: Alt+E очищает Rx Frequency (в WSPR и FST4W — оба окна). В обоих случаях второе нажатие Alt+E в течение полусекунды очищает оба окна. Кнопка очистки каждого окна очищает только своё окно, независимо от этой настройки. Программам журнала сообщается только об очистке Band Activity (UDP Clear).",
   "settings.digital.dxpedition.label": "Режим DXpedition",
   "settings.digital.dxpedition.off": "Выкл",
   "settings.digital.dxpedition.hint": "Выкл = обычная работа FT8/FT4. Hound = дисциплина пайлапа DXpedition (вызовы выше 1000 Hz; ваш рапорт автоматически переходит на частоту Fox).",

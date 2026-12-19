@@ -6426,6 +6426,9 @@ export const JA: PartialCatalog = {
   "settings.digital.apCqOnly.hint": "APを「CQ」の推定だけに制限します。MyCall/DxCallの仮説は使いません（FT8とFT4）。WSJT-Xは古い文脈による誤デコードを防ぐため、5分間送信がないと自動でこの状態に切り替わります。ここでは明示的に選択できます。オフ = フルAP（標準の動作）。",
   "settings.digital.singleDecode.label": "シングルデコード",
   "settings.digital.singleDecode.hint": "帯域全体ではなく、緑のRXマーカーから±25 Hz以内だけをデコードします（WSJT-Xがダブルクリック再デコードで使うのと同じ1局分のウィンドウです）。弱い1局を分離でき、CPUも節約できます。FT8とFT4のみ: 50 HzはJT65、Q65、MSK144の1信号より狭いため、これらのモードは帯域全体を維持します。RXマーカーが上の帯域内にある間だけ適用されます。オフ = 帯域全体（標準の動作）。",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Erase ボタンの代替動作",
+  "settings.digital.alternateErase.hint": "オン（WSJT-X 3.0.2 の初期設定）: Alt+E で Band Activity を消去します。オフ（従来の動作）: Alt+E で Rx Frequency を消去します（WSPR と FST4W では両方のウィンドウ）。どちらでも 0.5 秒以内にもう一度 Alt+E を押すと両方のウィンドウを消去します。各ウィンドウの消去ボタンは、この設定に関係なく、そのウィンドウだけを消去します。ログソフトに通知されるのは Band Activity を消去したときだけです（UDP の Clear）。",
   "settings.digital.dxpedition.label": "DXペディションモード",
   "settings.digital.dxpedition.off": "オフ",
   "settings.digital.dxpedition.hint": "オフ = 通常のFT8/FT4運用。Hound = DXペディションのパイルアップ規律に従います（1000 Hzより上で呼び、レポートは自動的にFoxの周波数へ移ります）。",
@@ -8371,6 +8374,9 @@ export const JA: PartialCatalog = {
   "operate.decodes.rxFreq.title": "受信周波数・{{hz}} Hz",
   "operate.decodes.erase.label": "消去",
   "operate.decodes.erase.title": "このパネルを消去（WSJT-X の Erase）",
+  // FT's two decode windows' own Erase, each emptying its window alone: MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band": "Band Activity だけを消去。両方のウィンドウを消去するには Alt+E を素早く 2 回押します。",
+  "operate.decodes.erase.title.rx": "Rx Frequency だけを消去。両方のウィンドウを消去するには Alt+E を素早く 2 回押します。",
   "operate.decodes.filters.aria": "デコードを絞り込む",
   "operate.decodes.fold.label": "フィルター",
   "operate.decodes.fold.labelLit": "フィルター · {{count}}",

@@ -7087,6 +7087,9 @@ export const DE: PartialCatalog = {
   "settings.digital.apCqOnly.hint": "Beschränkt AP auf die Annahme „CQ“ — keine MyCall-/DxCall-Hypothesen (FT8 und FT4). WSJT-X schaltet nach 5 Minuten ohne Sendung von selbst darauf um, als Schutz vor Fehldekodierungen aus veraltetem Kontext; hier ist es Ihre ausdrückliche Wahl. Aus = volles AP, das Werksverhalten.",
   "settings.digital.singleDecode.label": "Einzeldekodierung",
   "settings.digital.singleDecode.hint": "Dekodiert nur im Bereich ±25 Hz um Ihre grüne RX-Marke (dasselbe Ein-Stations-Fenster, das WSJT-X beim Doppelklick zum erneuten Dekodieren nutzt) statt im gesamten Durchlassbereich — isoliert eine schwache Station und spart CPU. Nur FT8 und FT4: 50 Hz sind schmaler als ein einzelnes JT65-, Q65- oder MSK144-Signal, diese Betriebsarten behalten also den vollen Durchlassbereich. Gilt, solange die RX-Marke innerhalb des Durchlassbereichs oben liegt; aus = voller Durchlassbereich, das Werksverhalten.",
+  // WSJT-X 3.0.2's "Alternate Erase button behavior": MACHINE TRANSLATIONS, for a native speaker to check.
+  "settings.digital.alternateErase.label": "Alternatives Verhalten der Erase-Taste",
+  "settings.digital.alternateErase.hint": "Ein, wie WSJT-X 3.0.2 es ausliefert: Alt+E leert Band Activity. Aus, wie früher: Alt+E leert Rx Frequency (in WSPR und FST4W beide Fenster). In beiden Fällen leert ein zweites Alt+E innerhalb einer halben Sekunde beide Fenster. Das Löschen jedes Fensters leert nur dieses Fenster, unabhängig von dieser Einstellung. Nur das Leeren von Band Activity wird Ihren Logprogrammen gemeldet (ein UDP-Clear).",
   "settings.digital.dxpedition.label": "DXpedition-Modus",
   "settings.digital.dxpedition.off": "Aus",
   "settings.digital.dxpedition.hint": "Aus = normaler FT8-/FT4-Betrieb. Hound = Pile-up-Disziplin für DXpeditionen (Anrufe oberhalb 1000 Hz; Ihr Rapport wandert automatisch auf die Frequenz des Fox).",
@@ -7756,6 +7759,9 @@ export const DE: PartialCatalog = {
   "operate.decodes.rxFreq.title": "RX-Frequenz · {{hz}} Hz",
   "operate.decodes.erase.label": "Löschen",
   "operate.decodes.erase.title": "Diesen Bereich leeren (WSJT-X Erase)",
+  // FT's two decode windows' own Erase, each emptying its window alone: MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.decodes.erase.title.band": "Nur Band Activity leeren. Beide Fenster leeren: zweimal schnell Alt+E drücken.",
+  "operate.decodes.erase.title.rx": "Nur Rx Frequency leeren. Beide Fenster leeren: zweimal schnell Alt+E drücken.",
   "operate.decodes.filters.aria": "Dekodierungen filtern",
   "operate.decodes.fold.label": "Filter",
   "operate.decodes.fold.labelLit": "Filter · {{count}}",
