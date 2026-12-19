@@ -23,6 +23,8 @@ pub(crate) struct Daemon {
     pub meter_ms: AtomicU64,
     pub meter_once: AtomicBool,
     pub no_meter: AtomicBool,
+    /// rigctld answers at once, to say that the radio did not.
+    pub no_radio: AtomicBool,
     /// The next read of the S-meter finds a radio that has stopped answering, for this long (ms)…
     pub deaf_ms: AtomicU64,
     /// …until then. Each command served meanwhile takes [`DEAF_COMMAND`] and ends unanswered.
@@ -94,6 +96,7 @@ impl Daemon {
         }
         std::thread::sleep(Duration::from_millis(ms));
         match line {
+            "l STRENGTH" if self.no_radio.load(SeqCst) => "RPRT -5\n".into(),
             "l STRENGTH" if self.no_meter.load(SeqCst) => "RPRT -11\n".into(),
             "l STRENGTH" => format!("{}\n", self.reading.fetch_add(1, SeqCst) % 60 - 50),
             "f" => "14074000\n".into(),
@@ -369,6 +372,20 @@ fn the_gate_knows_what_the_radio_owes() {
     assert!(!gate.pause());
 }
 
+/// rigctld's word that the radio did not answer is no answer of the radio's.
+#[test]
+fn a_timeout_rigctld_reports_is_still_owed() {
+    let (addr, daemon) = Daemon::start(1);
+    daemon.no_radio.store(true, SeqCst);
+    let (reader, _feed) = patient_reader(addr);
+    wait_until("the reader's end", || {
+        reader.gate().open();
+        reader.ended().is_some()
+    });
+    assert_eq!(reader.ended(), Some(Ended::NoReading));
+    assert!(reader.gate().pause());
+}
+
 /// Paused, the gate begins no read, and takes nothing back of the one before.
 #[test]
 fn a_paused_gate_begins_no_read() {
@@ -376,6 +393,7 @@ fn a_paused_gate_begins_no_read() {
     let (reader, feed) = patient_reader(addr);
     reader.gate().open();
     wait_until("a reading", || feed.smeter_db().is_some());
+    reader.gate().open(); // its lease is fresh
     reader.gate().pause();
     let before = daemon.reads().len();
     rest(200);
