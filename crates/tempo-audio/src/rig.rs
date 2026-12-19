@@ -3363,10 +3363,25 @@ impl Rig {
     pub fn set_if_shift_hz(&mut self, hz: i32) -> std::io::Result<()> {
         self.cat(&level_line("IF", &hz.to_string()))
     }
-    /// Read the IF shift in signed Hz, through the RAW reader ([`Rig::read_level`] filters to
-    /// 0.0..=1.0 and would refuse every shift but zero). `None` = no answer.
+    /// Read the IF shift in signed Hz, through the SIGNED reader ([`Rig::read_level`] filters to
+    /// 0.0..=1.0 and would refuse every shift but zero; [`Rig::read_meter_f32`] drops anything
+    /// below zero, so a radio shifted below centre would read as a miss, and three of those stop
+    /// the loop asking for the rest of the link). `None` = no answer.
     pub fn read_if_shift_hz(&mut self) -> Option<i32> {
-        self.read_meter_f32("IF").map(|v| v.round() as i32)
+        self.read_signed_level("IF")
+    }
+    /// Read a whole-number level that may be NEGATIVE (the contour's level is −40..+20 dB on an
+    /// FTDX10): [`Rig::read_level`] keeps only 0.0..=1.0 and [`Rig::read_meter_f32`] only what is
+    /// not below zero, so either would answer every cut with nothing. `None` = no number in the
+    /// reply (a refusal, `RPRT -11`, is not one) or no CAT link.
+    pub fn read_signed_level(&mut self, name: &str) -> Option<i32> {
+        self.control.as_ref()?;
+        let reply = self.command(&format!("l {name}\n")).ok()?;
+        reply
+            .lines()
+            .find_map(|l| l.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite())
+            .map(|v| v.round() as i32)
     }
     /// Set the TRANSMIT-MONITOR GAIN (Hamlib `MONITOR_GAIN`) as a 0.0–1.0 fraction — how
     /// loud the rig plays your own audio back while you are talking. Its on/off half is the
