@@ -25,7 +25,7 @@ import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../../hideCalls'
 import { isIgnored } from '../../../txMessages'
 import { useWatchMatch, watchColorStyle, type WatchFilter, type WatchSubject } from '../../../watchlist'
 import { firstClickRow, useFirstClick } from '../../../useFirstClick'
-import { useKeptTabStop, useRovingList } from '../../../useRovingList'
+import { useRovingList } from '../../../useRovingList'
 import { useScreenShown } from '../../../components/LiveMeters'
 import { PaneCloseButton } from '../../../components/panes/PaneCloseButton'
 import { useFtNeeds, useFtRoster } from '../../selfFed/ft'
@@ -85,13 +85,16 @@ export function NeededBandWidget(_: CockpitWidgetProps) {
   }
   const work = (c: NeededCard) => frame.onCall(c.call, c.grid ?? undefined, undefined, undefined, c.freqHz)
   const firstClick = useFirstClick((call) => cards.find((c) => c.call === call))
-  const roving = useRovingList(cards.length, (i, mods) => {
-    const c = cards[i]
-    if (!c) return
-    if (mods.shift) work(c)
-    else select(c.call)
-  })
-  useKeptTabStop(roving, cards.length, (i) => cards[i].call, shown)
+  const roving = useRovingList(
+    cards.length,
+    (i, mods) => {
+      const c = cards[i]
+      if (!c) return
+      if (mods.shift) work(c)
+      else select(c.call)
+    },
+    { shown, keyOf: (i) => cards[i].call },
+  )
   if (!got) return null
   const title = t('neededBand.title')
   return (
@@ -116,7 +119,8 @@ export function NeededBandWidget(_: CockpitWidgetProps) {
         )}
         <PaneCloseButton title={title} {...frame.paneClose?.('neededBand')} />
       </div>
-      {cards.length === 0 ? (
+      {/* Hidden, the list stays and only its cards go: it is the scroller, and its place is the operator's. */}
+      {cards.length === 0 && shown ? (
         <p className="nb-empty">{t('neededBand.empty', { band: got.band })}</p>
       ) : (
         <div className="nb-list" role="listbox" aria-label={t('neededBand.list.aria')} onKeyDown={roving.containerProps.onKeyDown}>

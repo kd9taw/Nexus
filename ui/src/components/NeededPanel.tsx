@@ -26,7 +26,7 @@
 //  * Mode chips stay mode classes (Digital/CW/Phone), the board's own routing.
 import { useCallMenu } from './useCallMenu'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useKeptTabStop, useRovingList } from '../useRovingList'
+import { useRovingList } from '../useRovingList'
 import { useScreenShown } from './LiveMeters'
 import type { BandChannel, FeedStatus, NeedAlert, NeedTag } from '../types'
 import {
@@ -618,14 +618,18 @@ export function NeededPanel({
   }, [shownAlerts, sort, filters, query])
 
   // Keyboard: arrow through rows, Enter selects + works/QSYs (same as a click).
-  const roving = useRovingList(rows.length, (i) => {
-    const a = rows[i]
-    if (!a) return
-    onSelect(a.call)
-    if (onWork) onWork(a)
-    else onQsy(a)
-  })
-  useKeptTabStop(roving, rows.length, (i) => `${rows[i].call}|${rows[i].band}|${rows[i].mode}`, useScreenShown())
+  const shown = useScreenShown()
+  const roving = useRovingList(
+    rows.length,
+    (i) => {
+      const a = rows[i]
+      if (!a) return
+      onSelect(a.call)
+      if (onWork) onWork(a)
+      else onQsy(a)
+    },
+    { shown, keyOf: (i) => `${rows[i].call}|${rows[i].band}|${rows[i].mode}` },
+  )
 
   const th = (key: SortKey, label: string) => (
     <button

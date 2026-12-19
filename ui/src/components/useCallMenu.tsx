@@ -10,9 +10,10 @@
 // or works the row: the right-click is the menu's alone (its default and its propagation stop here),
 // and the anchor stops every event from inside the menu (CallRowMenu). On close the keyboard goes back
 // to the row it was opened from.
-import { useCallback, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { CallRowMenu, isMenuKey } from './CallRowMenu'
 import { lookupCall } from '../callsign'
+import { useScreenShown } from './LiveMeters'
 
 interface Open {
   key: string
@@ -46,6 +47,11 @@ export function useCallMenu(): CallMenu {
     from.current = el
     setOpen({ key, call: cu, band: opts?.band, country: opts?.country, from: el })
   }, [])
+  // The menu goes with its screen: a row drawn again as the screen comes back must not open it again (#670).
+  const shown = useScreenShown()
+  useEffect(() => {
+    if (!shown) setOpen(null)
+  }, [shown])
   const close = useCallback(() => {
     const row = from.current
     from.current = null

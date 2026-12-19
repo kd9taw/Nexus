@@ -106,8 +106,10 @@ vi.mock('./api', async (importOriginal) => {
 vi.mock('./components/Waterfall', () => ({ Waterfall: () => <div data-testid="waterfall" /> }))
 // FT, SSTV and APRS build neither board; FT is the screen the operator looks at here.
 vi.mock('./components/OperateCockpit', async (o) => ({ ...(await o<object>()), OperateCockpit: () => <div data-stub="operate" /> }))
-vi.mock('./components/SstvView', async (o) => ({ ...(await o<object>()), SstvView: () => <div data-stub="sstv" /> }))
-vi.mock('./components/AprsCockpit', async (o) => ({ ...(await o<object>()), AprsCockpit: () => <div data-stub="aprs" /> }))
+vi.mock('./components/SstvView', async (o) => ({ ...(await o<object>()), SstvView: () => <Shown of="sstv" /> }))
+vi.mock('./components/AprsCockpit', async (o) => ({ ...(await o<object>()), AprsCockpit: () => <Shown of="aprs" /> }))
+/** What a board widget on that screen is told: rows, or none. */
+const Shown = ({ of }: { of: string }) => <div data-stub={of}>{useScreenShown() ? 'rows' : 'none'}</div>
 // The real Needed board, its renders counted in every host.
 vi.mock('./components/NeededPanel', async (o) => {
   const real = await o<typeof import('./components/NeededPanel')>()
@@ -115,6 +117,7 @@ vi.mock('./components/NeededPanel', async (o) => {
 })
 
 import App from './App'
+import { useScreenShown } from './components/LiveMeters'
 import { dismissToast, subscribeToasts, type Toast } from './toast'
 import { __resetStationAlertsForTest } from './useStationAlerts'
 
@@ -250,6 +253,17 @@ describe('the Spots and Needed boards of a screen that is mounted but hidden', (
     expect(neededIn(host)).toEqual(['JA9ONE'])
     await go('FT')
     expect([...neededIn(host), ...spotsIn(host)]).toEqual([])
+  })
+
+  it.each([['sstv', 'SSTV'], ['aprs', 'APRS']])('%s: a board widget placed there has its rows exactly while the screen is up', async (host, label) => {
+    await mount('operate')
+    const told = () => document.querySelector(`[data-stub="${host}"]`)!.textContent
+    expect(told()).toBe('none')
+    await go(label)
+    expect(hostOf(host).hidden).toBe(false)
+    expect(told()).toBe('rows')
+    await go('FT')
+    expect(told()).toBe('none')
   })
 
   it('the station’s alert for a needed station comes while every board is hidden', async () => {
