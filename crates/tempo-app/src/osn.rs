@@ -811,6 +811,8 @@ impl Osn {
                         ctx.read_at_half,
                     );
                     self.heard_builder = Some((b, me.clone()));
+                } else if let Some((b, _)) = self.heard_builder.as_mut() {
+                    b.clock_set_back(ctx.read_at_half);
                 }
             }
             _ => self.heard_builder = None,

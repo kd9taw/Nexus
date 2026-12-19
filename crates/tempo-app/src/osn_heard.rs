@@ -87,7 +87,7 @@ pub const SEND_TRANSMITTED_MESSAGE: bool = true;
 /// The power the server takes on a transmitting period, watts.
 const POWER_W: std::ops::RangeInclusive<f64> = 0.01..=2000.0;
 
-/// The outbox, in the data folder beside the outcome outbox.
+/// The outbox, in the window's own settings folder (each radio window keeps its own).
 pub const FILE_NAME: &str = "osn-heard.jsonl";
 /// The running count of what the server took, beside the outbox.
 pub const COUNT_NAME: &str = "osn-heard-sent-counted.json";
@@ -451,6 +451,16 @@ impl HeardBuilder {
             slots: HashMap::new(),
             next_send: 0,
             unfit: 0,
+        }
+    }
+
+    /// The computer's clock was set back past the moment sending began (it was fast then): sending
+    /// goes on from `now_half` instead of waiting for the old time to come round again. The period
+    /// in hand began before `now_half`, so it is still left out. Never later, and never for a clock
+    /// not read yet (0).
+    pub fn clock_set_back(&mut self, now_half: u64) {
+        if now_half > 0 {
+            self.from_half = self.from_half.min(now_half);
         }
     }
 

@@ -1206,3 +1206,41 @@ fn carriers_dropped_while_the_lock_is_held_are_counted_and_logged_once() {
     assert!(e.osn_carriers.is_empty(), "handed over at the fold");
     assert_eq!(e.osn_carriers_dropped, 0, "logged with the hand-over");
 }
+
+fn context_at(at: u64, heard: bool) -> Context {
+    Context {
+        switches: Switches {
+            take_part: true,
+            show_scores: false,
+            heard,
+        },
+        call: "KD9TAW".into(),
+        grid: "EN52".into(),
+        band: Some("20m".into()),
+        mode: "FT8".into(),
+        read_at_half: at,
+        ..Context::default()
+    }
+}
+
+/// The computer's clock an hour fast when sharing began, then set right: the next period, begun
+/// well after the yes, is sent, and the one in hand as the clock was set right is not.
+#[test]
+fn after_the_clock_is_set_back_sharing_goes_on() {
+    let (mut e, osn) = station(false);
+    crate::osn::lock(&osn).configure(context_at(2 * (T0 + 3600), true));
+    // Set right; the shell reads the context again, every second, on the right clock.
+    crate::osn::lock(&osn).configure(context_at(2 * T0, true));
+    let r = result(
+        &e,
+        vec![decode(A, -5, 1500.0)],
+        DecodePass::Boundary,
+        SLOT + 1,
+    );
+    e.apply_decode_result(r);
+    assert_eq!(
+        batches(&osn, T0 + 120).len(),
+        1,
+        "nothing is sent for the hour"
+    );
+}
