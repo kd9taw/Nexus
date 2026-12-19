@@ -275,7 +275,7 @@ impl Gate {
     }
 
     /// Tests: a read the radio never answered, and no answer but [`Self::settle`] ends it.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "device"))]
     pub(crate) fn owe(&self) {
         self.lock().owed = Some(Owed {
             asked: Instant::now(),
@@ -284,7 +284,7 @@ impl Gate {
     }
 
     /// Tests: the radio has answered since [`Self::owe`].
-    #[cfg(test)]
+    #[cfg(all(test, feature = "device"))]
     pub(crate) fn settle(&self) {
         self.lock().owed = None;
     }

@@ -165,6 +165,7 @@ fn it_reads_while_the_gate_is_open_and_stops_when_it_closes() {
     assert!(feed.smeter_db().is_some());
     assert_eq!(reader.ended(), None);
     assert_eq!(daemon.clients.load(SeqCst), 1, "one connection, kept");
+    assert!(daemon.reads().iter().all(|r| r.client == 0));
 }
 
 /// The loop renews the gate every tick: one that stalls or dies closes it by saying nothing.
