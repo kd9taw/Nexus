@@ -585,3 +585,99 @@ fn no_contour_or_shift_is_written_under_the_apps_ptt() {
         vec!["L IF 200".to_string(), "L CONTOUR_LEVEL -20".to_string()]
     );
 }
+
+/// Holds the station by `hold` on every one of six receive-time polls that run although it is
+/// keyed, with a contour level and an IF shift asked for; then `release`s it. Neither may be
+/// sent while held, and each is sent once after. The mode reads prove the polls ran: where the
+/// poll itself stands down (the app's PTT, above), the write sites' own check is never reached.
+fn held_at_the_write_sites(hold: impl Fn(&mut RadioLoop, f64), release: impl Fn(&mut RadioLoop)) {
+    let radio = radio(DECLARES, None);
+    let engine = phone_engine();
+    let (mut state, mut rig, mut t) = connected(&radio, &engine);
+    assert!(
+        steps_until(&engine, &mut state, &mut rig, 12, &mut t, |e| {
+            e.snapshot().radio.if_shift_range.is_some()
+        }),
+        "premise: the radio declares an IF shift as well"
+    );
+    let from = radio.log.lock().unwrap().len();
+    {
+        let mut e = engine.lock().unwrap();
+        assert!(e.request_contour_level(-20));
+        assert!(e.request_if_shift(200));
+    }
+    for _ in 0..6 {
+        hold(&mut state, t);
+        steps(&engine, &mut state, &mut rig, 1, &mut t);
+    }
+    let sent = |prefix: &str| {
+        radio.log.lock().unwrap()[from..]
+            .iter()
+            .filter(|l| l.starts_with(prefix))
+            .count()
+    };
+    assert!(sent("m") >= 1, "premise: the poll ran while keyed");
+    assert_eq!(
+        (sent("L IF "), sent("L CONTOUR")),
+        (0, 0),
+        "(IF shift, contour) writes while keyed"
+    );
+    release(&mut state);
+    steps(&engine, &mut state, &mut rig, 6, &mut t);
+    assert_eq!(
+        (sent("L IF 200"), sent("L CONTOUR_LEVEL -20")),
+        (1, 1),
+        "(IF shift, contour) writes after the release"
+    );
+}
+
+/// ⛔ A satellite pass's inferred key lets the poll run, so only the write sites' own check
+/// holds the IF shift and the contour back.
+#[test]
+fn no_contour_or_shift_is_written_under_an_inferred_key() {
+    held_at_the_write_sites(
+        |s, _| s.test_sat_inferred_keyed = true,
+        |s| s.test_sat_inferred_keyed = false,
+    );
+}
+
+/// ⛔ The same for Nexus's own CW after a missed dial read, which lets the poll run as well.
+#[test]
+fn no_contour_or_shift_is_written_under_cw_after_a_dial_miss() {
+    held_at_the_write_sites(
+        |s, t| {
+            s.cw_keying_until = t + 60_000.0;
+            s.freq_misses = 1;
+        },
+        |s| s.cw_keying_until = 0.0,
+    );
+}
+
+/// ⛔ A contour waiting on Phone under a key, with FT8 picked before the release, is never sent:
+/// not in DATA, and not back on Phone.
+#[test]
+fn a_contour_waiting_when_ft8_is_picked_is_never_sent() {
+    let radio = radio(DECLARES, None);
+    let engine = phone_engine();
+    let (mut state, mut rig, mut t) = connected(&radio, &engine);
+    let from = radio.log.lock().unwrap().len();
+    assert!(engine.lock().unwrap().request_contour_level(-20));
+    state.test_sat_inferred_keyed = true;
+    steps(&engine, &mut state, &mut rig, 3, &mut t);
+    assert!(
+        engine.lock().unwrap().contour_request_pending(),
+        "premise: it waits"
+    );
+    engine.lock().unwrap().set_operating_mode("digital", true);
+    state.test_sat_inferred_keyed = false;
+    steps(&engine, &mut state, &mut rig, 10, &mut t);
+    assert!(
+        radio.log.lock().unwrap()[from..]
+            .iter()
+            .any(|l| l.starts_with("M PKTUSB")),
+        "premise: the radio went to DATA"
+    );
+    engine.lock().unwrap().set_operating_mode("phone", true);
+    steps(&engine, &mut state, &mut rig, 10, &mut t);
+    assert_eq!(radio.contour_writes(from), Vec::<String>::new());
+}
