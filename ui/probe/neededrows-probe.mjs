@@ -223,7 +223,9 @@ try {
     const plus = await p.look()
     await p.refresh({ fresh: 0 })
     const minus = await p.look()
-    await p.refresh({ fresh: 1, near: minus.first })
+    // Just below the second row in view: the first may be all but out of it.
+    const second = await p.evaluate(`window.__board().g.querySelector('[aria-rowindex="${minus.firstAt + 1}"] .qrz-link-call').textContent`)
+    await p.refresh({ fresh: 1, near: second })
     const near = await p.look()
     const added = await p.evaluate(`window.__board().rows.some((r) => r.querySelector('.qrz-link-call').textContent === 'ZZ9NEAR' && r.getBoundingClientRect().top > window.__board().top)`)
     say(`HOLD: one new above and one near the top of the view: last row ${JSON.stringify([minus.last, minus.lastTop])} to ${JSON.stringify([near.last, near.lastTop])}`)
