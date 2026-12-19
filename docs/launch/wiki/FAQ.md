@@ -286,7 +286,9 @@ its request logs for up to seven days. While "Share how my calls end" is on, the
 its own copy of each reply for eight days, then only the part for a station you called, for as long
 as that call's record. What the network keeps, and how to have your records removed, is at
 [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
-hello@openspotting.org.
+hello@openspotting.org. To have your records removed, write there and name your callsign. What your
+radio decoded is not deleted: it is kept, with your callsign as the receiver and the times you were
+transmitting. Only the messages you sent are taken out of it, with their audio offset and power.
 
 **Band figures.** The network also publishes band figures, and Nexus can show them in Conditions:
 which bands are likely open from your area in the next hour, the DXCC entities being heard there,
@@ -303,6 +305,7 @@ using the band figures”.
 **What your radio decodes.** “Share what my radio decodes” goes with “Share how my calls end”: the
 welcome screen's tick turns both on. If you already shared how your calls end before this version,
 Nexus asks you once, on a page of its own, and sends none of it until you tick that box and continue.
+It starts with the first period that begins after your yes, or after a contest ends.
 While it is on, about once a minute Nexus sends every FT8 and FT4 message your radio decoded, with
 your callsign and four-character locator: the start of each period, the band and dial frequency, and
 each message as decoded with its signal report, time offset and audio offset. It also says in which
@@ -321,7 +324,8 @@ these calls with public reception reports, or the station you called, may be abl
 number is you, and so see all your calls in that test. This is more likely while few operators
 take part.
 
-To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸ App ▸ Open Spotting Network**:
+To turn it off, or to see what is waiting to be sent and delete it (the call records exactly as they
+will go; for what your radio decodes, how many periods and messages), open **Settings ▸ App ▸ Open Spotting Network**:
 "Share how my calls end", "Show scores" and "Share what my radio decodes" are separate
 switches there. See the [settings reference](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#open-spotting-network).
 

@@ -3446,7 +3446,8 @@ and only FT8 and FT4 calls are recorded.
   message you sent, any locator in it cut to four characters, its audio offset and, only if you
   entered your radio's **Rated power** in Settings ▸ Radio, its power: the level your radio reports,
   at that rated power, never the power in your Station settings. A period Nexus did not
-  finish decoding, or in which the dial moved, is left out, and so are decodes no error check
+  finish decoding, in which the dial moved, or that was already under way when you turned this on
+  or when a contest ended, is left out, and so are decodes no error check
   accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to
   Nexus is not sent. These are kept with no time limit and may be published with your callsign as
   the receiver, much as PSK Reporter shows who heard whom. Nothing is sent during a contest, Field
@@ -3458,7 +3459,10 @@ and only FT8 and FT4 calls are recorded.
   seven days.
   What the network keeps, and how to have your records removed, is at
   [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
-  hello@openspotting.org.
+  hello@openspotting.org. To have your records removed, write there and name your callsign. What
+  your radio decoded is not deleted: it is kept, with your callsign as the receiver and the times
+  you were transmitting. Only the messages you sent are taken out of it, with their audio offset
+  and power.
 - **Published after a test**: after each test of the score, every call made between the start of the tested version and the
   test is published without your callsign: a number in its place (the same for all your calls in
   that test), the hour, band and mode, the score, the signal report, whether a contact was made, and
