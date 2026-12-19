@@ -25,7 +25,7 @@ use tempo_app::engine::jtty_tx::{self, JttyTick};
 use tempo_app::engine::{
     engine_lock, run_decode_job_streaming, run_js8_multi_job, DecodeApplied, DecodeJob, DecodePass,
     DecodeProgress, DecodeResult, Engine, Js8MultiJob, Js8Speed, PskStreamTick, RttyStreamTick,
-    SatCatBackend, StreamedDecode,
+    SatCatBackend, StreamedDecode, SPLIT_ON_NOTE,
 };
 use tempo_app::keyboard;
 use tempo_app::mic::{MicTick, MIC, PC_MIC, TCI_OVER};
@@ -13698,9 +13698,6 @@ impl RadioLoop {
             // What the split off sent ahead of the dial said (SmartSDR CAT, below), shown where the
             // split's own note is.
             let mut split_off_note: Option<String> = None;
-            // A CTCSS tone Nexus changed while a satellite split stands ([`sat_split_tone_note`]).
-            // Its own slot, so the split's note later in this tick cannot bury it.
-            let mut tone_note: Option<String> = None;
             if force_retune {
                 // New native intent (including local TX arming's existing
                 // assert) owns this work; an observation never sets this flag.
@@ -13992,14 +13989,15 @@ impl RadioLoop {
                     // is still to come.
                     let tone_was = self.last_fm.as_ref().map(|f| f.2);
                     if rig.set_fm_repeater(&fm.0, fm.1, fm.2) {
-                        // The tone CHANGED with a satellite split already standing: the split's
+                        // A tone CHANGED with a satellite split already standing: the split's
                         // TX-mode write is not sent again for it, so on some radios the uplink
-                        // VFO keeps the old tone. Say so; nothing else changes.
-                        if tone_was.is_some_and(|t| t != fm.2)
-                            && matches!(engine_lock(engine).standing_split(), Some((_, true)))
-                        {
-                            tone_note = Some(sat_split_tone_note(fm.2));
-                        }
+                        // VFO keeps the old tone. The engine decides whether that is so here, and
+                        // keeps the note through the pass; nothing else changes.
+                        engine_lock(engine).note_sat_tone_changed(
+                            tone_was,
+                            fm.2,
+                            sat_split_tone_note(fm.2),
+                        );
                         self.last_fm = Some(fm);
                         self.fm_push_misses = 0;
                         // Only a push the rig TOOK is evidence the link is alive: `retuned`
@@ -16328,7 +16326,7 @@ impl RadioLoop {
                                             };
                                             engine_lock(engine).rig_split_applied_on(tx_hz, rx);
                                         }
-                                        format!("split ON — TX {tx_mhz:.4} MHz ({vfo_name})")
+                                        format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")
                                     } else {
                                         // The desired state must not outlive the rejection —
                                         // a SPLIT badge claiming a split the rig isn't
@@ -16406,7 +16404,7 @@ impl RadioLoop {
                                                     let sent = rig.set_split_mode(md, width);
                                                     retune_note = Some(match &sent {
                                                         Ok(()) => format!(
-                                                            "split ON — TX {tx_mhz:.4} MHz {md} ({vfo_name})"
+                                                            "{SPLIT_ON_NOTE}{tx_mhz:.4} MHz {md} ({vfo_name})"
                                                         ),
                                                         Err(e) if is_link_fault(e) => format!(
                                                             "{} — the TX mode was not set; put {vfo_name} in {md} by hand",
@@ -16506,12 +16504,7 @@ impl RadioLoop {
             // the rig was commanded into (and any rejection) — emitted only on a real change
             // or failure, so it never spams. A success implies CAT is alive (Some(true)).
             let showing_dial = dial_note.is_some();
-            // The tone note leads whatever else this tick says, which follows it.
-            let note = match (tone_note, dial_note.or(retune_note)) {
-                (Some(tone), Some(note)) => Some(format!("{tone} {note}")),
-                (tone, note) => tone.or(note),
-            };
-            if let Some(note) = note {
+            if let Some(note) = dial_note.or(retune_note) {
                 // The note rides along; the VERDICT is the breaker's. This used to promote any
                 // note starting "rig set to" to `Some(true)` — including "rig set to … (mode
                 // read-back unavailable)", the wording for a read-back that FAILED — which is
@@ -57409,6 +57402,309 @@ mod tests {
         let r = sat_tone_holds(false, &[("AO-91|FM", AO91), ("SO-50|FM repeater", SO50)]);
         assert_eq!(r[1].0, ["C 670"], "scene: the tone did change on the radio");
         assert!(!r[1].1.contains("Tone "), "no split, no note: {:?}", r[1].1);
+    }
+
+    /// What a [`ToneScene`] radio refuses just now: every line with this prefix, answered with
+    /// this error. Nothing while `None`.
+    type Refuses = Arc<Mutex<Option<(&'static str, i32)>>>;
+
+    /// A rigctld that takes everything except what its [`Refuses`] says, logging every line.
+    fn switchable_rigctld_stub() -> (String, Arc<Mutex<Vec<String>>>, Refuses) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let refuses: Refuses = Arc::new(Mutex::new(None));
+        let (rec, refuse) = (seen.clone(), refuses.clone());
+        std::thread::spawn(move || {
+            let mut dial: u64 = 144_174_000;
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let Ok(mut out) = stream.try_clone() else {
+                    return;
+                };
+                for line in BufReader::new(stream).lines() {
+                    let Ok(line) = line else { break };
+                    rec.lock().unwrap().push(line.clone());
+                    let refused = refuse
+                        .lock()
+                        .unwrap()
+                        .filter(|(prefix, _)| line.starts_with(prefix));
+                    let reply = if let Some((_, code)) = refused {
+                        format!("RPRT {code}\n")
+                    } else if line.trim() == "f" {
+                        format!("{dial}\n")
+                    } else {
+                        if let Some(hz) = line.strip_prefix("F ") {
+                            dial = hz.trim().parse().unwrap_or(dial);
+                        }
+                        "RPRT 0\n".to_string()
+                    };
+                    if out.write_all(reply.as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        (addr, seen, refuses)
+    }
+
+    /// A satellite pass on an FT-991A (Hamlib 1035) with the A/B uplink mapping confirmed, driven
+    /// through the real loop one step at a time.
+    struct ToneScene {
+        engine: Arc<Mutex<Engine>>,
+        backend: MockBackend,
+        rig: Rig,
+        state: RadioLoop,
+        wire: Arc<Mutex<Vec<String>>>,
+        refuses: Refuses,
+        tick: f64,
+        clock_ms: u64,
+        rate: f64,
+    }
+
+    impl ToneScene {
+        fn new() -> Self {
+            let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+            {
+                let mut e = engine.lock().unwrap();
+                let mut s = e.settings().clone();
+                s.rig_model = 1035;
+                e.apply_settings(s);
+                e.set_operating_mode("phone", false);
+                e.confirm_sat_uplink(None, Some(tempo_app::settings::SatVfoMap::ADownBUp));
+            }
+            let (addr, wire, refuses) = switchable_rigctld_stub();
+            let state = loop_state_for(&engine);
+            ToneScene {
+                engine,
+                backend: MockBackend::new(),
+                rig: Rig::rigctld(&addr),
+                state,
+                wire,
+                refuses,
+                tick: 0.0,
+                clock_ms: 1_000_000,
+                rate: -6.0,
+            }
+        }
+
+        /// Change the engine, run the loop `ticks` times, and answer the CAT status.
+        fn go(&mut self, ticks: usize, act: impl FnOnce(&mut Engine)) -> String {
+            act(&mut self.engine.lock().unwrap());
+            let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+            let mut station = StationSinks::new();
+            for _ in 0..ticks {
+                self.tick += 400.0;
+                self.state
+                    .step(
+                        &self.engine,
+                        &mut self.backend,
+                        &mut self.rig,
+                        &sinks,
+                        self.tick,
+                        &mut ra,
+                        &mut rr,
+                        &mut station,
+                    )
+                    .unwrap();
+            }
+            let said = self.engine.lock().unwrap().snapshot().radio.cat_detail;
+            said
+        }
+
+        /// Hold a bird as the pick does: the transponder, then its nominal dial and uplink.
+        fn hold(
+            &mut self,
+            label: &str,
+            tp: tempo_core::doppler::Transponder,
+            class: tempo_core::doppler::DownlinkClass,
+        ) -> String {
+            self.clock_ms += 10_000;
+            let now = self.clock_ms;
+            self.go(4, |e| {
+                e.set_sat_transponder(Some((label.into(), 0, tp)));
+                e.set_sat_single_channel_fm(false);
+                e.sat_tune_nominal(class, now);
+            })
+        }
+
+        /// One step of the live track: the next Doppler correction, 3 s on.
+        fn doppler(&mut self) -> String {
+            self.clock_ms += 3_000;
+            self.rate += 0.1;
+            let (rate, now) = (self.rate, self.clock_ms);
+            let mark = self.wire.lock().unwrap().len();
+            let said = self.go(1, |e| {
+                let sent = e.sat_doppler_tick(rate, now, false);
+                assert!(sent.is_some(), "scene: the correction is due");
+            });
+            assert!(
+                self.wire.lock().unwrap()[mark..]
+                    .iter()
+                    .any(|l| l.starts_with("I ")),
+                "scene: the correction moved the uplink on the radio"
+            );
+            said
+        }
+
+        fn refuse(&self, what: Option<(&'static str, i32)>) {
+            *self.refuses.lock().unwrap() = what;
+        }
+
+        /// The tone lines the radio has been sent.
+        fn tones(&self) -> Vec<String> {
+            let wire = self.wire.lock().unwrap();
+            wire.iter()
+                .filter(|l| l.starts_with("C "))
+                .cloned()
+                .collect()
+        }
+
+        /// AO-91 (no tone), then SO-50 (67.0 Hz): the hold the note is for.
+        fn ao_91_then_so_50() -> Self {
+            let mut s = Self::new();
+            s.hold("AO-91|FM", AO91, FM_BIRD);
+            let said = s.hold("SO-50|FM repeater", SO50, FM_BIRD);
+            assert_eq!(s.tones(), ["C 0", "C 670"], "scene: the tone changed");
+            assert!(said.starts_with(&so_50_tone_note()), "scene: {said:?}");
+            s
+        }
+    }
+
+    fn so_50_tone_note() -> String {
+        SAT_SPLIT_TONE_CHANGED.replace("{{tone}}", "67.0")
+    }
+
+    /// ⭐ THE TONE NOTE LASTS THE PASS. A tracked pass moves the uplink every 3 s and each move
+    /// says "split ON" in the same one-line status, which left the note up for one step. It leads
+    /// every one of them while the bird is held, and is gone when the bird is released: there is no
+    /// satellite to open then, though the tone goes off with the split still on the radio.
+    #[test]
+    fn the_tone_note_lasts_the_tracked_pass_and_ends_with_the_release() {
+        let mut s = ToneScene::ao_91_then_so_50();
+        for step in 0..4 {
+            let said = s.doppler();
+            assert!(
+                said.starts_with(&format!("{} split ON — TX 145.", so_50_tone_note())),
+                "correction {step}: the note leads the split's own: {said:?}"
+            );
+        }
+        let said = s.go(4, |e| e.set_sat_transponder(None));
+        assert_eq!(
+            s.tones(),
+            ["C 0", "C 670", "C 0"],
+            "scene: the release turned the tone off on the radio"
+        );
+        assert!(
+            s.engine
+                .lock()
+                .unwrap()
+                .standing_split()
+                .is_some_and(|(_, sat)| sat),
+            "scene: with the satellite split still on it"
+        );
+        assert!(said.starts_with("split ON — TX "), "no tone note: {said:?}");
+    }
+
+    /// A release leaves whatever the status says alone: a high-SWR halt is still there to read.
+    #[test]
+    fn releasing_a_satellite_leaves_the_high_swr_message_up() {
+        let mut s = ToneScene::ao_91_then_so_50();
+        let halted = "transmit halted: the radio reported 3.4:1 SWR twice";
+        s.go(1, |e| e.set_cat_status(Some(true), halted.into()));
+        let said = s.go(4, |e| e.set_sat_transponder(None));
+        assert_eq!(s.tones().len(), 3, "scene: the release sent the tone off");
+        assert_eq!(said, halted);
+    }
+
+    /// The note ends with the split it is about: one put back later is a new one, whose TX-mode
+    /// write goes out again.
+    #[test]
+    fn the_tone_note_ends_when_the_split_comes_off() {
+        let mut s = ToneScene::ao_91_then_so_50();
+        let said = s.go(2, |e| e.request_split(None));
+        assert!(
+            s.engine.lock().unwrap().standing_split().is_none(),
+            "scene: the split came off"
+        );
+        assert!(!said.contains("Tone "), "gone with the split: {said:?}");
+        let said = s.doppler();
+        assert!(
+            said.starts_with("split ON — TX "),
+            "and not back with the next split: {said:?}"
+        );
+    }
+
+    /// ⛔ NOTHING MORE SERIOUS WAITS BEHIND THE NOTE. A split or a dial the radio refused, and a
+    /// link that stopped answering, are shown at once and alone. The note is back with the next
+    /// split the radio takes.
+    #[test]
+    fn a_refusal_or_a_lost_link_shows_alone_and_at_once_over_the_tone_note() {
+        let mut s = ToneScene::ao_91_then_so_50();
+        s.refuse(Some(("I ", -9)));
+        let said = s.doppler();
+        assert!(
+            said.starts_with("rig rejected split"),
+            "a refused split: {said:?}"
+        );
+        s.refuse(None);
+        let said = s.doppler();
+        assert!(said.starts_with(&so_50_tone_note()), "back: {said:?}");
+
+        s.refuse(Some(("F ", -9)));
+        let said = s.doppler();
+        println!("REFUSED DIAL {said:?}");
+        assert!(
+            !said.contains("Tone ") && !said.contains("split ON"),
+            "a refused dial: {said:?}"
+        );
+        s.refuse(None);
+        s.doppler();
+        let said = s.doppler();
+        assert!(said.starts_with(&so_50_tone_note()), "back: {said:?}");
+
+        s.refuse(Some(("", -6)));
+        let said = s.go(40, |_| {});
+        println!("LOST LINK {said:?}");
+        let e = s.engine.lock().unwrap();
+        assert_eq!(e.snapshot().radio.cat_ok, Some(false), "scene: {said:?}");
+        assert!(
+            !said.contains("Tone ") && !said.contains("split ON"),
+            "a lost link: {said:?}"
+        );
+    }
+
+    /// The first FM hold after a linear bird says nothing, though the linear bird's split still
+    /// stands: the uplink goes from LSB to FM, so its mode is written again, and the tone with it.
+    #[test]
+    fn the_first_fm_hold_after_a_linear_bird_says_nothing_about_the_tone() {
+        let mut s = ToneScene::new();
+        s.hold(
+            "RS-44|linear",
+            RS44,
+            tempo_core::doppler::DownlinkClass::Usb,
+        );
+        assert!(
+            s.engine
+                .lock()
+                .unwrap()
+                .standing_split()
+                .is_some_and(|(_, sat)| sat),
+            "scene: the linear bird's split stands"
+        );
+        assert!(s.tones().is_empty(), "scene: no FM, no tone");
+        let mark = s.wire.lock().unwrap().len();
+        let said = s.hold("SO-50|FM repeater", SO50, FM_BIRD);
+        assert_eq!(s.tones(), ["C 670"], "scene: SO-50's tone went out");
+        let wire = s.wire.lock().unwrap()[mark..].to_vec();
+        assert!(
+            wire.iter().any(|l| l.starts_with("X FM")),
+            "scene: the uplink's mode was written again: {wire:?}"
+        );
+        assert!(!said.contains("Tone "), "{said:?}");
+        let said = s.doppler();
+        assert!(!said.contains("Tone "), "nor later in the pass: {said:?}");
     }
 
     /// An FM V/V pass — BOTH legs on 2 m. The shape matters: same-band means
