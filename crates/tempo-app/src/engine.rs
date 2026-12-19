@@ -5454,8 +5454,9 @@ pub struct Engine {
     /// A program's voice-memory PLAY went to the radio ([`Self::confirm_voice_mem_play`]) and may
     /// still be playing, so the next TX off asks for its stop ([`Self::set_tx_enabled`]). The radio
     /// never says when a message ends (and may repeat one by itself), so no clock ends it: only
-    /// what certainly stopped it does. That TX off, a Stop TX (which sends its own stop), the
-    /// program's own stop going out, and a radio switch (the handoff stops the radio being left).
+    /// what certainly stopped it does: a voice-memory stop the loop takes, from that TX off or a
+    /// Stop TX ([`Self::take_voice_mem_halt`]) or from the program itself, and a radio switch (the
+    /// handoff stops the radio being left).
     /// One already over gets a stop it ignores.
     program_voice_mem_sent: bool,
     /// The TX frequency Nexus COMMANDED and the rig ACKNOWLEDGED — the ONLY transmit frequency
@@ -13617,8 +13618,18 @@ impl Engine {
 
     /// Did a halt ask for a voice-memory stop since the loop last looked? One-shot; see
     /// [`Self::halt_tx`] and the `voice_mem_halt` field.
+    ///
+    /// The stop it answers ends a program's message too, so a later TX off sends none for it: the
+    /// radio may by then be playing one the operator pressed on its own panel. Cleared HERE, where
+    /// the stop is taken, and not in the halt: the halts that put the stop back unsent (a band
+    /// change, a refused key; [`Self::halt_tx_for_context_change`] and its kind) leave the
+    /// program's message playing, and the next TX off must still stop it.
     pub fn take_voice_mem_halt(&mut self) -> bool {
-        std::mem::take(&mut self.voice_mem_halt)
+        let stop = std::mem::take(&mut self.voice_mem_halt);
+        if stop {
+            self.program_voice_mem_sent = false;
+        }
+        stop
     }
 
     /// The rig REJECTED the split command at `tx_mhz` — drop the desired state
@@ -25592,9 +25603,6 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // …and a voice memory the RIG may be playing on its own: Nexus never keyed it, so only
         // a stop of its own reaches it. The loop sends that after the unkey and the aborts.
         self.voice_mem_halt = true;
-        // That stop ends a program's message too, so a later TX off sends none for it: the radio
-        // may by then be playing one the operator pressed on its own panel.
-        self.program_voice_mem_sent = false;
         // ⛔ The two keying presses still queued for the loop go too, or a TX On inside their
         // window would fire one pressed before the Stop: the rig's ATU tune-up, and a voice-memory
         // PLAY. A queued voice-memory STOP stays: it stops a transmission.
@@ -49315,8 +49323,28 @@ mod tests {
     #[test]
     fn tx_off_sends_no_voice_memory_stop_once_the_programs_message_cannot_be_playing() {
         type Then = fn(&mut Engine);
-        let cases: [(&str, Then, bool); 4] = [
+        let cases: [(&str, Then, bool); 10] = [
             ("sent, nothing since", |_| {}, true),
+            // A halt that sends no voice-memory stop of its own leaves the program's message
+            // playing, so the next TX off must still stop it. One case per such halt.
+            (
+                "a band change",
+                |e| e.halt_tx_for_context_change("band change"),
+                true,
+            ),
+            ("a refused key", |e| e.halt_tx_for_refused_key("test"), true),
+            (
+                "a refused split",
+                |e| e.halt_tx_for_refused_split("test", false, false, false),
+                true,
+            ),
+            ("lost TX audio", |e| e.halt_tx_for_tx_audio("test"), true),
+            (
+                "a failed unkey",
+                |e| e.halt_tx_for_failed_unkey("test"),
+                true,
+            ),
+            ("lost slot audio", |e| e.halt_tx_for_lost_slot_audio(), true),
             (
                 "Stop TX, then TX on",
                 |e| {
