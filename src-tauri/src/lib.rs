@@ -53,6 +53,9 @@ mod browser_keys;
 /// The Logbook's "Update from callbook": many calls looked up slowly, their answers filled into empty
 /// fields as one run.
 mod callbook_update;
+/// The CAT broker as programs see it: recorded client sessions replayed, and the program reads.
+#[cfg(all(test, feature = "radio"))]
+mod cat_broker_conformance_tests;
 /// Window → radio-chain addressing: the `(panel, instance)` token grammar, the window-label
 /// parser both the geometry store and the (future) chain resolver share, and the one-entry
 /// chain registry. Inert at runtime — see the module docs.
@@ -57437,6 +57440,23 @@ fn shared_mode_change(e: &mut Engine, mode: &str) -> Result<(), String> {
     Err(commanded)
 }
 
+/// The mode the CAT broker reports ([`EngineRig::mode`]'s reasoning): the commanded mode, else the
+/// stored sideband, else USB.
+#[cfg(feature = "radio")]
+fn broker_mode(e: &Engine) -> String {
+    let commanded = e.rig_mode_effective();
+    if !commanded.trim().is_empty() {
+        commanded
+    } else {
+        let s = e.settings();
+        if s.sideband.trim().is_empty() {
+            "USB".into()
+        } else {
+            s.sideband.clone()
+        }
+    }
+}
+
 /// Bridges the CAT broker (rigctld server) to Nexus's live engine: other apps read
 /// the dial/mode/PTT and can retune Nexus. CAT-sharing (freq/mode) is always on;
 /// foreign PTT is ARBITRATED (Engine::broker_ptt): allowed only while the
@@ -57509,21 +57529,7 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
         // promise as answering RPRT 0 for a mode we never set, pointed the other way.
         //
         // The sideband fallback is kept for the case the canon has nothing to say.
-        let m = {
-            let e = engine_lock(&self.engine);
-            let commanded = e.rig_mode_effective();
-            if !commanded.trim().is_empty() {
-                commanded
-            } else {
-                let s = e.settings();
-                if s.sideband.trim().is_empty() {
-                    "USB".into()
-                } else {
-                    s.sideband.clone()
-                }
-            }
-        };
-        (m, 2700)
+        (broker_mode(&engine_lock(&self.engine)), 2700)
     }
     /// `t`: is the radio transmitting, whoever keyed it (#398).
     ///
@@ -57653,6 +57659,130 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
             conn_log("CAT broker", "error", line);
         }
         false
+    }
+    // ---- program-control reads ----
+    //
+    // ⛔ EVERYTHING BELOW IS A READ. Each answers from what the engine already holds and keys,
+    // tunes and sets nothing; what the engine does not know is `None` (`RPRT -11`), never a guess.
+    // The split is the transmit gate's own verdict (`Engine::tx_freq_verdict`), so a program is
+    // told the split the licence gate judges: a split the radio may have and nothing vouches for
+    // is not answered at all.
+
+    /// `V`: Nexus drives VFO A. Any other VFO is refused: `V VFOB` used to answer `RPRT 0` and
+    /// change nothing, a false success a split-by-VFO program then built on.
+    fn set_vfo(&self, vfo: &str) -> bool {
+        matches!(vfo, "VFOA" | "currVFO")
+    }
+    /// `s`: the split and its transmit VFO, NAMED RELATIVE TO `v`. `v` always answers VFO A
+    /// (WSJT-X reads `v` to set its `reversed_` flag, and a reversed one would send its writes to
+    /// the other VFO), so VFO A is the receive VFO in every answer here and a split transmits on
+    /// VFO B, a reversed split (VFO B selected on an Icom, transmitting on A) included. Naming the
+    /// radio's own letter there (`1 VFOA`) was tried and is wrong for Hamlib's client library: its
+    /// `rig_get_split_freq` switches to the VFO `s` names (`V VFOA`, accepted), reads `i` and
+    /// caches it under VFO A, and since `v` says VFO A is current, its next `f` returned the
+    /// TRANSMIT frequency as the dial for about a second. With VFO B named, that `V VFOB` is
+    /// refused and nothing is cached. Every frequency stays the radio's own: `i` is still where
+    /// it transmits, and `\get_vfo_info` / `\get_rig_info` follow the same naming.
+    fn try_split(&self) -> Option<(bool, String)> {
+        use tempo_app::engine::TxFreqVerdict;
+        let verdict = engine_lock(&self.engine).tx_freq_verdict();
+        match verdict {
+            TxFreqVerdict::Simplex(_) => Some((false, "VFOA".into())),
+            TxFreqVerdict::Split(_) => Some((true, "VFOB".into())),
+            TxFreqVerdict::SplitUnverified => None,
+        }
+    }
+    /// `i`: where the radio transmits, the split's TX frequency or, simplex, the dial.
+    fn split_freq_hz(&self) -> Option<u64> {
+        use tempo_app::engine::TxFreqVerdict;
+        let verdict = engine_lock(&self.engine).tx_freq_verdict();
+        match verdict {
+            TxFreqVerdict::Simplex(mhz) | TxFreqVerdict::Split(mhz) => {
+                Some((mhz * 1_000_000.0).round() as u64)
+            }
+            TxFreqVerdict::SplitUnverified => None,
+        }
+    }
+    /// `x`: the mode the transmitting VFO is commanded into, the word the radio loop writes.
+    fn split_mode(&self) -> Option<(String, u32)> {
+        use tempo_app::engine::TxFreqVerdict;
+        let e = engine_lock(&self.engine);
+        (e.tx_freq_verdict() != TxFreqVerdict::SplitUnverified)
+            .then(|| (e.tx_mode_effective(), 2700))
+    }
+    /// `j` / `z`: the clarifier offsets Nexus commanded (0 unless it set one). The path is
+    /// write-only, so an offset dialled on the radio's own knob is not known here. RIT is not
+    /// available where the connection cannot set it (OmniRig): a request there never reached the
+    /// radio. XIT's own answer already is 0 there ([`Engine::xit_hz_effective`]).
+    fn rit_hz(&self) -> Option<i32> {
+        let e = engine_lock(&self.engine);
+        e.rit_supported().then(|| e.rit_hz())
+    }
+    fn xit_hz(&self) -> Option<i32> {
+        Some(engine_lock(&self.engine).xit_hz_effective())
+    }
+    /// `\get_vfo_info`: the dial is VFO A and the split's transmit side VFO B, known only while a
+    /// split stands, a reversed split included: the VFOs are named relative to `v`, as `s` names
+    /// them ([`Self::try_split`] says why). SatMode is a satellite pass Nexus is tracking.
+    fn vfo_info(&self, vfo: &str) -> Option<tempo_audio::rigctld_server::VfoInfo> {
+        use tempo_app::engine::TxFreqVerdict;
+        let e = engine_lock(&self.engine);
+        let verdict = e.tx_freq_verdict();
+        let split = match verdict {
+            TxFreqVerdict::Simplex(_) => false,
+            TxFreqVerdict::Split(_) => true,
+            TxFreqVerdict::SplitUnverified => return None,
+        };
+        let (hz, mode) = match (vfo, verdict) {
+            ("VFOA" | "currVFO", _) => (
+                (e.settings().dial_mhz * 1_000_000.0).round() as u64,
+                broker_mode(&e),
+            ),
+            ("VFOB", TxFreqVerdict::Split(mhz)) => {
+                ((mhz * 1_000_000.0).round() as u64, e.tx_mode_effective())
+            }
+            _ => return None,
+        };
+        Some(tempo_audio::rigctld_server::VfoInfo {
+            hz,
+            mode,
+            width: 2700,
+            split,
+            sat_mode: e.sat_pass_engaged(),
+        })
+    }
+    fn vfo_list(&self) -> Option<&'static [&'static str]> {
+        Some(&["VFOA", "VFOB"])
+    }
+    fn settable_vfos(&self) -> Option<&'static [&'static str]> {
+        Some(&["VFOA"])
+    }
+    /// `M ?`: every word `M` understands ([`parse_cat_mode`]), in Hamlib's order. Whether one is
+    /// granted still depends on the section, as `M` itself says.
+    fn mode_names(&self) -> Option<&'static str> {
+        Some("AM CW USB LSB RTTY FM CWR RTTYR PKTLSB PKTUSB PKTFM")
+    }
+    /// The meters, READ-ONLY (operator 2026-12-14: "Yes, read-only"): the S-meter, and the SWR and
+    /// forward watts the radio loop reads while keyed. No level is settable through the broker.
+    /// Each is the radio's own reading or not available (`RPRT -11`, which WSJT-X shows as 0):
+    /// the S-meter is a receive reading, so there is none on the air (the last one is from before
+    /// the key), and the watts are the radio's measurement, never Nexus's `PO≈` estimate.
+    fn readable_levels(&self) -> &'static [&'static str] {
+        &["SWR", "STRENGTH", "RFPOWER_METER_WATTS"]
+    }
+    fn level(&self, name: &str) -> Option<String> {
+        let e = engine_lock(&self.engine);
+        match name {
+            "STRENGTH" if e.on_air() => None,
+            "STRENGTH" => e.rig_smeter_db().map(|db| db.to_string()),
+            "SWR" => e
+                .rig_tx_swr()
+                .and_then(|v| tempo_audio::rigctld_server::hamlib_float(f64::from(v))),
+            "RFPOWER_METER_WATTS" => e
+                .rig_tx_po_measured_w()
+                .and_then(|v| tempo_audio::rigctld_server::hamlib_float(f64::from(v))),
+            _ => None,
+        }
     }
     fn client_event(&self, peer: &str, connected: bool) {
         // #53: the broker is the advertised share endpoint, so "is VarAC actually
@@ -65758,6 +65888,8 @@ mod tests {
     /// client reads this reply to decide the radio is usable, and its RX and TX rows are wide so the
     /// client may set any frequency. Typed out here rather than taken from the constant, so a change
     /// to the constant, or to the code that assembles the reply, shows up as a diff of these lines.
+    /// One line moved, deliberately, when the broker began serving its meters (has_get_level):
+    /// Hamlib's NET client copies it into the capabilities WSJT-X reads at connect.
     #[cfg(feature = "radio")]
     #[test]
     fn the_cat_broker_answers_dump_state_with_the_bytes_wsjtx_has_always_read() {
@@ -65806,7 +65938,9 @@ mod tests {
                 "0\n",
                 "0x0\n",
                 "0x0\n",
-                "0x0\n",
+                // has_get_level: SWR, STRENGTH and RFPOWER_METER_WATTS, the meters the broker
+                // reads (Hamlib bits 28, 30, 39). The one line of this dump that ever moved.
+                "0x8050000000\n",
                 "0x0\n",
                 "0x0\n",
                 "0x0\n",
@@ -65848,7 +65982,9 @@ mod tests {
             "0\n",
             "0x0\n",
             "0x0\n",
-            "0x0\n",
+            // has_get_level: SWR, STRENGTH and RFPOWER_METER_WATTS, the meters the broker
+            // reads (Hamlib bits 28, 30, 39). The one line of this dump that ever moved.
+            "0x8050000000\n",
             "0x0\n",
             "0x0\n",
             "0x0\n",
