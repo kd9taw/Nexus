@@ -591,12 +591,18 @@ operating too.
 
 - **rigctld TCP Port** — "Port Nexus launches rigctld on" (default 4534).
 - **Data modes use plain SSB** — **leave this off unless you know you need it.**
+  Turn it on if a digital mode such as FT8 puts the radio in RTTY or FSK.
   Nexus normally puts the radio in its DATA submode (DATA-U / USB-D / PKTUSB) for
   FT8, FT4, RTTY-AFSK and SSTV, because on most rigs that is the only mode where
-  the USB codec reaches the transmitter. On a rig whose codec feeds only the data
-  port, plain SSB takes audio from the mic and the radio transmits **no RF at all**.
-  Only correct when your transmit audio goes in the microphone path (some
-  RIGblaster models). Per radio. True FSK RTTY is unaffected.
+  the USB codec reaches the transmitter. With this on, Nexus uses plain USB or LSB
+  for those modes instead, and stays there through band changes and when you call a
+  station. It is also right when your transmit audio goes in the microphone path
+  (some RIGblaster models), or when you simply prefer plain USB and your rig is set
+  to send its USB-codec audio in SSB, which is one menu item on many modern rigs.
+  Either way the rig has to transmit that audio in plain SSB. On a rig whose codec
+  feeds only the data port, plain SSB takes audio from the mic and the radio
+  transmits **no RF at all**. Per radio. True FSK RTTY is unaffected: it keeps the
+  rig's own RTTY mode.
 - **CI-V address** — appears for an Icom model on a Serial or Network
   connection. Only fill it in if you changed the CI-V Address in the radio's
   menu (SET ▸ Connectors ▸ CI-V ▸ CI-V Address): type the same address, in hex as
