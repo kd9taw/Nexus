@@ -1538,6 +1538,11 @@ fn the_scrubber_never_panics_on_mixed_text() {
         "2026-12-02 21:20:00Z  INFO   js8: ",
         "to me: ",
         "clubKEYqzx1234",
+        "/dev/",
+        "/dev/cu.",
+        "by-id/usb-",
+        "FTDIBUS#VID_",
+        "\\\\?\\",
     ];
     let id = identity();
     let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
@@ -1557,4 +1562,135 @@ fn the_scrubber_never_panics_on_mixed_text() {
             assert!(r.is_ok(), "the scrubber panicked on {text:?}");
         }
     }
+}
+
+// ── Serial device names ──────────────────────────────────────────────────────────────────────
+
+/// Log lines that name a serial port as it was configured, in the shapes their writers use: the
+/// CAT fallback, the virtual-port note, a port not found at launch and a followed one, a rotctld
+/// spawn, the PTT method and a failed manual key (which names the port by its last segment), and
+/// the RTTY FSK keyline's three. Every serial number in them is invented (`FAKESN…`).
+const PORT_LINES: &str = "\
+2026-12-02 21:12:05Z  WARN   cat: IC-7300: native CI-V on /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_FAKESN01-if00-port0 @ 115200 baud failed (No such file or directory (os error 2)); falling back to rigctld
+2026-12-02 21:12:06Z  INFO   cat: /dev/tty.usbserial-FAKESN02 is a virtual port (a pseudo-terminal: no RTS/DTR lines, no baud): opening it without holding the lines or setting a rate
+2026-12-02 21:12:07Z  WARN   ports: /dev/serial/by-id/usb-FTDI_FT232R_USB_UART_FAKESN03-if00-port0 isn't on this computer now. Ports here: /dev/ttyUSB0, /dev/serial/by-id/usb-1a86_USB_Serial_FAKESN04-if00-port0.
+2026-12-02 21:12:08Z  INFO   ports: The CAT port moved from COM5 to FTDIBUS\\VID_0403+PID_6001+FAKESN05A\\0000; Nexus followed it.
+2026-12-02 21:12:09Z  INFO   proc: rotctld for model 603 on /dev/cu.usbserial-FAKESN06 @ 9600 baud (tcp 4533) — /usr/bin/rotctld
+2026-12-02 21:12:10Z  INFO   ptt: PTT method: RTS on \\\\?\\USB#VID_0403&PID_6015#FAKESN07#{86e0d1e0-8089-11d0-9ce4-08003e301f73}; CAT through rigctld; CAT share off
+2026-12-02 21:12:11Z  INFO   ptt: manual PTT key refused, nothing keyed: Input/output error; PTT method RTS on usb-FTDI_FT232R_USB_UART_FAKESN08-if00-port0, CAT through rigctld
+2026-12-02 21:12:12Z  INFO   ptt: manual PTT key refused, nothing keyed: Input/output error; PTT method DTR on cu.usbserial-FAKESN09, CAT through rigctld
+2026-12-02 21:12:13Z  WARN   tx: RTTY FSK on /dev/serial/by-id/usb-FTDI_FT232R_USB_UART_FAKESN10-if00-port0 (DTR): 3 of 120 line changes failed in the last over; the first error was: Input/output error (os error 5)
+2026-12-02 21:12:14Z  WARN   tx: RTTY FSK on /dev/cu.usbserial-FAKESN11 (RTS): the port did not open: Device or resource busy
+2026-12-02 21:12:15Z  WARN   tx: RTTY FSK on \\\\?\\FTDIBUS#VID_0403+PID_6001+FAKESN12A#0000 (DTR): the port did not open: Access is denied.";
+
+/// Serial device names that carry the device's own serial number never reach a report made with
+/// the default options; the plain names a reader needs (`COM5`, `/dev/ttyUSB0`) stay, and so does
+/// the rest of each line. The log on disk keeps the full names.
+#[test]
+fn serial_numbers_in_port_names_never_reach_the_default_report() {
+    let dir = Folder::new("ports");
+    let log = format!("{SESSION_B}\n{PORT_LINES}\n");
+    std::fs::write(dir.0.join("nexus-diag.log"), &log).unwrap();
+    let snapshot = Snapshot {
+        settings: Some(settings_with_radio()),
+        transmitting: Some(false),
+    };
+    let g = gather(
+        &Disk,
+        &paths_in(&dir.0),
+        facts(),
+        snapshot,
+        UiContext::default(),
+    );
+    let report = render(&g, &ReportOptions::default());
+    let text = &report.text;
+    let leaked: Vec<String> = (1..=12)
+        .map(|n| format!("FAKESN{n:02}"))
+        .filter(|sn| text.contains(sn.as_str()))
+        .collect();
+    assert!(
+        leaked.is_empty(),
+        "serial numbers in the report: {leaked:?}\n{text}"
+    );
+    for kept in [
+        "IC-7300: native CI-V on <port> @ 115200 baud failed",
+        "cat: <port> is a virtual port",
+        "Ports here: /dev/ttyUSB0, <port>.",
+        "moved from COM5 to <port>; Nexus followed it.",
+        "rotctld for model 603 on <port> @ 9600 baud (tcp 4533)",
+        "PTT method: RTS on <port>; CAT through rigctld",
+        "PTT method RTS on <port>, CAT through rigctld",
+        "PTT method DTR on <port>, CAT through rigctld",
+        "RTTY FSK on <port> (DTR): 3 of 120 line changes failed",
+        "RTTY FSK on <port> (RTS): the port did not open: Device or resource busy",
+        "RTTY FSK on <port> (DTR): the port did not open: Access is denied.",
+    ] {
+        assert!(text.contains(kept), "missing {kept:?} in\n{text}");
+    }
+    assert_eq!(
+        report.removed.hardware_addresses, 12,
+        "{:?}",
+        report.removed
+    );
+    let on_disk = std::fs::read_to_string(dir.0.join("nexus-diag.log")).unwrap();
+    assert!(on_disk.contains("FAKESN01") && on_disk.contains("FAKESN12A"));
+}
+
+/// The rule's own boundary: a plain name and number is kept, and nothing that is not a serial
+/// device name (a call, a frequency, a file path, a pipe, a host) is touched by it.
+#[test]
+fn the_port_rule_keeps_plain_names_and_everything_else() {
+    for plain in [
+        "COM3",
+        "com12",
+        "\\\\.\\COM7",
+        "/dev/ttyUSB0",
+        "/dev/ttyS0",
+        "/dev/ttyACM1",
+        "/dev/pts/3",
+        "/dev/null",
+        "K1ABC",
+        "W1AW/P",
+        "14074000",
+        "14.074",
+        "FN31",
+        "/home/qzxacct/x.log",
+        "C:\\Users\\x\\nexus.log",
+        "\\\\?\\C:\\Program Files\\Nexus",
+        "\\\\.\\pipe\\rig",
+        "usb-audio",
+        "cu",
+        "dxc.example.org",
+    ] {
+        assert!(
+            !names_a_serial_device(plain),
+            "{plain:?} taken for a serial device"
+        );
+    }
+    for device in [
+        "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_FAKESN21-if00-port0",
+        "/dev/serial/by-path/pci-0000:00:14.0-usb-0:2:1.0-port0",
+        "/dev/cu.usbserial-FAKESN22",
+        "/dev/tty.usbserial-FAKESN23",
+        "/dev/cu.SLAB_USBtoUART",
+        "cu.usbserial-FAKESN24",
+        "tty.usbmodemFAKESN25",
+        "usb-FTDI_FT232R_USB_UART_FAKESN26-if00-port0",
+        "FTDIBUS\\VID_0403+PID_6001+FAKESN27A\\0000",
+        "\\\\?\\FTDIBUS#VID_0403+PID_6001+FAKESN28A#0000",
+        "USB\\VID_10C4&PID_EA60\\FAKESN29",
+        "\\\\?\\usb#vid_10c4&pid_ea60#fakesn30#{a5dcbf10-6530-11d2-901f-00c04fb951ed}",
+        "BTHENUM\\{00001101-0000-1000-8000-00805f9b34fb}_LOCALMFG&0002\\7&FAKESN31&0&C",
+    ] {
+        assert!(
+            names_a_serial_device(device),
+            "{device:?} not taken for one"
+        );
+    }
+    let (line, removed) = scrub("K1ABC on 14074000 Hz via COM3 and /dev/ttyUSB0 at 19200 baud");
+    assert_eq!(removed.hardware_addresses, 0, "{line}");
+    assert!(
+        line.ends_with("on 14074000 Hz via COM3 and /dev/ttyUSB0 at 19200 baud"),
+        "{line}"
+    );
 }
