@@ -35348,6 +35348,33 @@ fn set_if_shift(state: State<'_, SharedEngine>, hz: i32) -> Result<AppSnapshot, 
     Ok(eng.snapshot())
 }
 
+/// Switch the rig's CONTOUR on or off (#696); the radio loop sends it at receive time. On a radio
+/// that declared no contour nothing is queued.
+#[tauri::command(async)]
+fn set_contour(state: State<'_, SharedEngine>, on: bool) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_contour_on(on);
+    Ok(eng.snapshot())
+}
+
+/// Set the rig's contour frequency in Hz, held to the range the radio declared for it. Where it
+/// declared none nothing is queued.
+#[tauri::command(async)]
+fn set_contour_freq(state: State<'_, SharedEngine>, hz: i32) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_contour_freq(hz);
+    Ok(eng.snapshot())
+}
+
+/// Set the rig's contour level in dB, held to the range the radio declared for it. Where it
+/// declared none nothing is queued.
+#[tauri::command(async)]
+fn set_contour_level(state: State<'_, SharedEngine>, db: i32) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_contour_level(db);
+    Ok(eng.snapshot())
+}
+
 /// Set the FT-710 scope POSITION — CENTER, CURSOR or FIX.
 ///
 /// The caller sends the position by name; the display family (3DSS / W-F EXPAND / W-F NORMAL) is
@@ -62313,6 +62340,9 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_sideband_override,
         set_filter_width,
         set_if_shift,
+        set_contour,
+        set_contour_freq,
+        set_contour_level,
         set_scope_span,
         set_yaesu_scope_mode,
         set_scope_ref,

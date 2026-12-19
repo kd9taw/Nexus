@@ -97,6 +97,8 @@ const stub = `
 export async function setFilterWidth(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
 export async function setNotchFreq(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
 export async function setIfShift(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
+export async function setContourFreq(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
+export async function setContourLevel(db: number): Promise<any> { ((globalThis as any).__hz ??= []).push(db); return snapshot }
 export async function setFrequency(dialMhz: number, band: string, mode: string): Promise<any> { ((globalThis as any).__sf ??= []).push([dialMhz, band, mode]); return snapshot }
 export function subscribeSnapshot(fn: any): () => void {
   const g = globalThis as any
@@ -233,9 +235,15 @@ const ENTRIES = [
   { id: 'notch', host: '.ph-power-val:has(.hz-entry)', typed: { Phone: 1234 } },
   // The IF shift (#674): signed, so a minus is typed too. Drawn because the radio below declares a shift.
   { id: 'IF shift', host: '[data-chain="SHIFT"] .ph-filter-val', typed: { Phone: -300 } },
+  // The contour (#696): its frequency, and its level, signed. Drawn because the radio below declares a contour.
+  { id: 'contour frequency', host: '[data-chain="CONTOUR"] .ph-filter:first-of-type .ph-filter-val', typed: { Phone: 800 } },
+  { id: 'contour level', host: '[data-chain="CONTOUR"] .ph-filter:last-of-type .ph-filter-val', typed: { Phone: -20 } },
 ]
-/** A radio that declares an IF shift, as an FTDX10 does on Hamlib: Phone draws its row. */
-const SHIFT_RADIO = { ifShiftHz: 0, ifShiftRange: { minHz: -1200, maxHz: 1200, stepHz: 20 } }
+/** A radio that declares an IF shift and a contour, as an FTDX10 does on Hamlib: Phone draws both rows. */
+const SHIFT_RADIO = {
+  ifShiftHz: 0, ifShiftRange: { minHz: -1200, maxHz: 1200, stepHz: 20 },
+  contour: { on: true, freqHz: 1000, levelDb: 0, freqRange: { min: 10, max: 3200, step: 1 }, levelRange: { min: -40, max: 20, step: 1 } },
+}
 async function key(page, k, text) {
   const code = { key: k, code: k, windowsVirtualKeyCode: k === 'Enter' ? 13 : 0, ...(text ? { text } : {}) }
   await page.call('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...code })

@@ -193,6 +193,93 @@ pub struct RigCaps {
     /// is "this radio offers no shift here", and the cockpit then draws no control and the loop
     /// sends nothing. Range and step are the rig's own (see [`IfShiftCaps`]).
     pub if_shift: Option<IfShiftCaps>,
+    /// The rig's CONTOUR, when the backend declares it among its `Extra levels:` — `CONTOUR` as
+    /// an on/off (`Type: CHECKBUTTON`), with `CONTOUR_FREQ` and `CONTOUR_LEVEL` where it declares
+    /// those too, each with its own `Range:`. `None` = this radio offers no contour here: no
+    /// control, and nothing read or sent (see [`ContourCaps`]).
+    pub contour: Option<ContourCaps>,
+}
+
+/// One numeric extra level's declared range, `Range: 10.000000..3200.000000/1.000000` →
+/// 10, 3200, 1. Whole units: the contour's frequency is in Hz and its level in dB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtRange {
+    pub min: i32,
+    pub max: i32,
+    /// One step of the − and + buttons; a declared step under 1 is taken as 1.
+    pub step: u32,
+}
+
+/// What a rig declares about its contour, read off `\dump_caps` and never off a model list.
+/// Hamlib 4.6.5 and 4.7.1 declare it for the FTDX10, FTDX101, FT-710 and others of Yaesu's
+/// newer CAT family, as extra levels (`rigctl -m 1042 -u`). A part with no declared range is
+/// `None`: a value the radio gave no range for is never written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContourCaps {
+    /// `CONTOUR_FREQ`, in Hz.
+    pub freq: Option<ExtRange>,
+    /// `CONTOUR_LEVEL`, in dB.
+    pub level: Option<ExtRange>,
+}
+
+/// `Range: 10.000000..3200.000000/1.000000` → its [`ExtRange`]; `None` for an empty or upside-down
+/// range, which is no range at all.
+fn ext_range(rest: &str) -> Option<ExtRange> {
+    let (range, step) = rest.trim().split_once('/')?;
+    let (lo, hi) = range.split_once("..")?;
+    let (lo, hi, step): (f64, f64, f64) = (
+        lo.trim().parse().ok()?,
+        hi.trim().parse().ok()?,
+        step.trim().parse().ok()?,
+    );
+    let (min, max) = (lo.round() as i32, hi.round() as i32);
+    (max > min).then_some(ExtRange {
+        min,
+        max,
+        step: step.round().max(1.0) as u32,
+    })
+}
+
+/// The contour out of the dump's `Extra levels:` block. Its entries are a name line (`\tCONTOUR`)
+/// followed by indented `Key: value` lines; the block ends at the next unindented line.
+fn parse_contour(dump_caps: &str) -> Option<ContourCaps> {
+    // (name, Type, Range) per entry of the block.
+    let mut entries: Vec<(&str, Option<&str>, Option<ExtRange>)> = Vec::new();
+    let mut in_block = false;
+    for line in dump_caps.lines() {
+        let line = line.trim_end_matches('\r');
+        if !line.starts_with([' ', '\t']) {
+            in_block = line.trim() == "Extra levels:";
+            continue;
+        }
+        if !in_block {
+            continue;
+        }
+        let t = line.trim();
+        match t.split_once(':') {
+            None => entries.push((t, None, None)),
+            Some((key, value)) => {
+                if let Some(e) = entries.last_mut() {
+                    match key {
+                        "Type" => e.1 = Some(value.trim()),
+                        "Range" => e.2 = ext_range(value),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let find = |name: &str, ty: &str| {
+        entries
+            .iter()
+            .find(|e| e.0 == name && e.1 == Some(ty))
+            .map(|e| e.2)
+    };
+    find("CONTOUR", "CHECKBUTTON")?;
+    Some(ContourCaps {
+        freq: find("CONTOUR_FREQ", "NUMERIC").flatten(),
+        level: find("CONTOUR_LEVEL", "NUMERIC").flatten(),
+    })
 }
 
 /// What a rig declares about its IF shift, read off `\dump_caps` and never off a model list.
@@ -373,6 +460,8 @@ pub fn parse_caps(dump_caps: &str) -> RigCaps {
         });
     }
 
+    caps.contour = parse_contour(dump_caps);
+
     caps
 }
 
@@ -415,6 +504,17 @@ pub fn render_caps(caps: &RigCaps) -> String {
     }
     if !shift.is_empty() {
         out.push_str(&format!("Set level:{shift}\n"));
+    }
+    if let Some(c) = caps.contour {
+        out.push_str("Extra levels:\n\tCONTOUR\n\t\tType: CHECKBUTTON\n");
+        for (name, range) in [("CONTOUR_FREQ", c.freq), ("CONTOUR_LEVEL", c.level)] {
+            if let Some(r) = range {
+                out.push_str(&format!(
+                    "\t{name}\n\t\tType: NUMERIC\n\t\tRange: {}.000000..{}.000000/{}.000000\n",
+                    r.min, r.max, r.step
+                ));
+            }
+        }
     }
     out
 }
@@ -1689,15 +1789,36 @@ mod tests {
                             step_hz: 20,
                         }),
                     ] {
-                        let caps = RigCaps {
-                            serial_rates: None,
-                            rx_coverage: vec![(30_000, 54_000_000), (135_000_000, 165_000_000)],
-                            split_detect,
-                            rfpower_floor_milli,
-                            vfo_read_native,
-                            if_shift,
-                        };
-                        assert_eq!(parse_caps(&render_caps(&caps)), caps, "{caps:?}");
+                        for contour in [
+                            None,
+                            Some(ContourCaps {
+                                freq: None,
+                                level: None,
+                            }),
+                            Some(ContourCaps {
+                                freq: Some(ExtRange {
+                                    min: 10,
+                                    max: 3200,
+                                    step: 1,
+                                }),
+                                level: Some(ExtRange {
+                                    min: -40,
+                                    max: 20,
+                                    step: 1,
+                                }),
+                            }),
+                        ] {
+                            let caps = RigCaps {
+                                serial_rates: None,
+                                rx_coverage: vec![(30_000, 54_000_000), (135_000_000, 165_000_000)],
+                                split_detect,
+                                rfpower_floor_milli,
+                                vfo_read_native,
+                                if_shift,
+                                contour,
+                            };
+                            assert_eq!(parse_caps(&render_caps(&caps)), caps, "{caps:?}");
+                        }
                     }
                 }
             }
@@ -3250,5 +3371,54 @@ mod tests {
         // An authored dump says the same thing back.
         let caps = parse_caps(ft710);
         assert_eq!(parse_caps(&render_caps(&caps)).if_shift, caps.if_shift);
+    }
+
+    /// THE CONTOUR is offered only where the backend declares it among its extra levels: the on/off
+    /// as a CHECKBUTTON, and the frequency and level each with the range the rig gives them —
+    /// never a model list, and never a part with no range.
+    #[test]
+    fn the_contour_comes_from_the_rigs_own_extra_levels() {
+        let ft710 = include_str!("../tests/fixtures/rigctld/caps_ft710.log");
+        let ts570d = include_str!("../tests/fixtures/rigctld/caps_ts570d.log");
+        let ft847 = include_str!("../tests/fixtures/rigctld/caps_ft847.log");
+        assert_eq!(
+            parse_caps(ft710).contour,
+            Some(ContourCaps {
+                freq: Some(ExtRange {
+                    min: 10,
+                    max: 3200,
+                    step: 1
+                }),
+                level: Some(ExtRange {
+                    min: -40,
+                    max: 20,
+                    step: 1
+                }),
+            })
+        );
+        // Neither declares one: no contour, so no control.
+        assert_eq!(parse_caps(ts570d).contour, None);
+        assert_eq!(parse_caps(ft847).contour, None);
+        // The on/off alone: the switch, and no number to set.
+        let switch_only = "Extra levels:\n\tCONTOUR\n\t\tType: CHECKBUTTON\nGet parameters: \n";
+        assert_eq!(
+            parse_caps(switch_only).contour,
+            Some(ContourCaps {
+                freq: None,
+                level: None
+            })
+        );
+        // A frequency declared with no range is not offered: nothing it could be held to.
+        let no_range = "Extra levels:\n\tCONTOUR\n\t\tType: CHECKBUTTON\n\tCONTOUR_FREQ\n\t\tType: NUMERIC\n\t\tRange: 0.000000..0.000000/0.000000\n";
+        assert_eq!(parse_caps(no_range).contour.unwrap().freq, None);
+        // The parts without the switch are not a contour.
+        let parts_only = "Extra levels:\n\tCONTOUR_FREQ\n\t\tType: NUMERIC\n\t\tRange: 10.000000..3200.000000/1.000000\n";
+        assert_eq!(parse_caps(parts_only).contour, None);
+        // CONTOUR as an extra FUNCTION or a plain level is not this block.
+        let elsewhere = "Extra functions:\n\tCONTOUR\n\t\tType: CHECKBUTTON\nExtra levels:\nGet level: CONTOUR(0..1/1)\n";
+        assert_eq!(parse_caps(elsewhere).contour, None);
+        // An authored dump says the same thing back.
+        let caps = parse_caps(ft710);
+        assert_eq!(parse_caps(&render_caps(&caps)).contour, caps.contour);
     }
 }
