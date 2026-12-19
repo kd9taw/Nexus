@@ -54,8 +54,12 @@ describe('no :has() that makes WebKit check the whole document again', () => {
     const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css'))
     const sheets = files.map((f) => scan(f, readFileSync(src + f, 'utf8')))
     expect(files).toContain('styles.css')
+    expect(files, 'the stylesheets in subfolders are read too').toContain('components/sections.css')
     expect(sheets.reduce((n, s) => n + s.has, 0), ':has() found in the stylesheets').toBeGreaterThan(0)
-    expect(sheets.flatMap((s) => s.costly)).toEqual([])
+    const remedy =
+      'freezes the Linux window (#670): keep spaces, >, + and ~ out of the :is()/:not()/:where() inside the :has(), ' +
+      'or have the component mark the element, as OsnCredit does (OsnScoreChip.tsx)'
+    expect(sheets.flatMap((s) => s.costly), remedy).toEqual([])
   })
 
   it.each([
