@@ -2119,3 +2119,103 @@ fn a_macs_local_name_becomes_host() {
     let (_, removed) = scrub("cat: TCI (Testpersons-MacBook-Pro.local:40001)");
     assert_eq!(removed.user_paths, 1, "{removed:?}");
 }
+
+/// A company name with an apostrophe in it (`O'Brien…`, `…'s Hospital`) becomes `<org>` whole,
+/// on Windows and on a Mac, with a straight or a typographic apostrophe; a quote closing the
+/// path still ends the name, and an error after the folder still stays.
+#[test]
+fn a_onedrive_company_with_an_apostrophe_becomes_org_whole() {
+    let cases = [
+        (
+            "logbook: C:\\Users\\qzxacct\\OneDrive - O'Brienqzx Holdings\\log.adi could not be read",
+            "logbook: ~\\OneDrive - <org>\\log.adi could not be read",
+        ),
+        (
+            "logbook: C:\\Users\\qzxacct\\OneDrive - Qzxkids's Hospital of Qzxville\\log.adi",
+            "logbook: ~\\OneDrive - <org>\\log.adi",
+        ),
+        (
+            "logbook: C:\\Users\\qzxacct\\OneDrive - Qzxkids’s Hospital\\log.adi",
+            "logbook: ~\\OneDrive - <org>\\log.adi",
+        ),
+        (
+            "logbook: folder C:\\Users\\qzxacct\\OneDrive - O'Brienqzx Holdings: Access is denied. (os error 5)",
+            "logbook: folder ~\\OneDrive - <org>: Access is denied. (os error 5)",
+        ),
+        (
+            "logbook: path 'C:\\Users\\qzxacct\\OneDrive - Qzxcorp' kept, 'C:\\Users\\qzxacct\\OneDrive - Qzxcorp'.",
+            "logbook: path '~\\OneDrive - <org>' kept, '~\\OneDrive - <org>'.",
+        ),
+        (
+            "logbook: imported /Users/qzxacct/Library/CloudStorage/OneDrive-O'Brienqzx Holdings/log.adi",
+            "logbook: imported ~/Library/CloudStorage/OneDrive-<org>/log.adi",
+        ),
+        (
+            "logbook: imported /Users/qzxacct/Library/CloudStorage/OneDrive-Qzxkids’s Hospital/log.adi",
+            "logbook: imported ~/Library/CloudStorage/OneDrive-<org>/log.adi",
+        ),
+        (
+            "logbook: path '/Users/qzxacct/Library/CloudStorage/OneDrive-Qzxcorp' kept",
+            "logbook: path '~/Library/CloudStorage/OneDrive-<org>' kept",
+        ),
+    ];
+    for (line, want) in cases {
+        let (out, _) = scrub(line);
+        assert_eq!(out, want, "{line:?}");
+    }
+}
+
+/// Only the masks the scrubber itself writes shield a Settings name from being masked again;
+/// text in the log that merely starts with `<device` does not.
+#[test]
+fn literal_device_text_in_the_log_does_not_shield_a_settings_name() {
+    let mut id = identity();
+    id.devices = vec!["Qzxbuds Pro".into(), "headset".into()];
+    let cases = [
+        (
+            "audio: weird <device list: Qzxbuds Pro, Qzxdesk> end",
+            "audio: weird <device list: <device>, Qzxdesk> end",
+        ),
+        (
+            "audio: Vec<device::Info { name: Qzxbuds Pro }> end",
+            "audio: Vec<device::Info { name: <device> }> end",
+        ),
+        (
+            "audio: radio loop starting (in \"pulse\", out \"Qzx Gaming Headset\"), then headset",
+            "audio: radio loop starting (in \"pulse\", out \"<device: headset>\"), then <device: headset>",
+        ),
+    ];
+    for (line, want) in cases {
+        let mut s = Scrubber::new(&id, false);
+        assert_eq!(s.scrub(line), want, "{line:?}");
+    }
+}
+
+/// Every kind a device name can be given is on the list that tells the scrubber's own masks
+/// apart, so none of its masks is ever masked again.
+#[test]
+fn every_device_kind_is_a_known_mask() {
+    let names = [
+        "Qzx Hands-Free AG Audio",
+        "Qzx Bluetooth Stereo",
+        "Qzx Virtual Cable",
+        "Qzx USB Audio CODEC",
+        "Qzx Audio Codec",
+        "Qzx Headset",
+        "Qzx Headphones",
+        "Qzx USB Audio",
+        "Qzx HDMI",
+        "Qzx Speakers",
+        "Qzx Microphone",
+    ];
+    let mut kinds: Vec<&str> = names.iter().filter_map(|n| device_kind(n)).collect();
+    assert_eq!(kinds.len(), names.len());
+    for kind in &kinds {
+        assert!(is_device_mask(&format!("<device: {kind}>")), "{kind}");
+    }
+    kinds.sort_unstable();
+    kinds.dedup();
+    assert_eq!(kinds.len(), DEVICE_KINDS.len(), "one name per kind");
+    assert!(is_device_mask("<device>") && is_device_mask("<system default>"));
+    assert!(!is_device_mask("<device list: Qzx>") && !is_device_mask("<device: Qzx>"));
+}
