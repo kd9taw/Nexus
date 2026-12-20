@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 import { BoardFrame } from '../features/boards/BoardFrame'
-import { REGISTRY_CATALOG, emptyRaw, fullestRaw, gated, widgetsFor } from '../features/boards/boardGen.testkit'
+import { REGISTRY_CATALOG, emptyRaw, fullestRaw, gated, requiredFor, widgetsFor, widgetsOn } from '../features/boards/boardGen.testkit'
 import type { Board } from '../features/boards/boardSchema'
 import { OperateQsoStrip } from './OperateQsoStrip'
 import { FtDock } from './FtDock'
@@ -56,11 +56,18 @@ function Frame({ board }: { board: Board }) {
   )
 }
 
-/** The fullest FT board without the given widgets. */
+/** The fullest FT board without the given widgets, wherever it places them: its canvas (`layouts`) and its head
+ *  (`head`), the two regions a board has. The fullest board puts the widgets its canvas cannot hold in its head, so a
+ *  hide that reads the canvas alone leaves those on screen and sweeps nothing for them. */
 function without(ids: readonly string[]): Board {
-  const raw = fullestRaw('ft') as { layouts: Record<string, { cells: Array<{ items: Array<{ widget: string }> }> }> }
-  for (const l of Object.values(raw.layouts)) for (const c of l.cells) c.items = c.items.filter((i) => !ids.includes(i.widget))
-  for (const l of Object.values(raw.layouts)) l.cells = l.cells.filter((c) => c.items.length > 0)
+  type Region = Record<string, { cells: Array<{ items: Array<{ widget: string }> }> }>
+  const raw = fullestRaw('ft') as { layouts: Region; head?: Region }
+  for (const region of [raw.layouts, raw.head ?? {}]) {
+    for (const l of Object.values(region)) for (const c of l.cells) c.items = c.items.filter((i) => !ids.includes(i.widget))
+    for (const l of Object.values(region)) l.cells = l.cells.filter((c) => c.items.length > 0)
+  }
+  // A head tier with nothing left in it is no head at that tier, as `digitalBoardShown` leaves it.
+  if (raw.head) for (const [tier, l] of Object.entries(raw.head)) if (l.cells.length === 0) delete raw.head[tier]
   return gated(raw)
 }
 
@@ -101,18 +108,38 @@ describe('FT’s transmit chrome stands whatever the board holds', () => {
     )
     expect(() => census()).toThrow(/Tx 1: exactly once/)
   })
-  it('every widget hidden singly, all at once, and none: the same controls, no more disabled', () => {
-    render(<Frame board={gated(emptyRaw('ft'))} />)
-    const base = census()
-    expect(base['Tx 1'], 'a contact in the box: Tx 1 is live').toBe(false)
-    expect(base['Stop TX']).toBe(false)
-    cleanup()
-    const boards: Array<[string, Board]> = [['the fullest board', gated(fullestRaw('ft'))], ['every widget hidden', without(ids)], ...ids.map((id): [string, Board] => [`${id} hidden`, without([id])])]
-    for (const [name, board] of boards) {
-      render(<Frame board={board} />)
-      const now = census()
-      for (const [label] of CHROME) expect(now[label] && !base[label], `${name}: ${label} disabled by the board`).toBe(false)
+  // One case per board, each one render (the empty board's census is taken once): the sweep was
+  // one case of some seventy full renders, which a loaded machine pushed past the 5 s a case has.
+  let base: Record<string, boolean> | undefined
+  /** The census with the empty board: what no board may make more disabled. */
+  function baseline(): Record<string, boolean> {
+    if (!base) {
+      render(<Frame board={gated(emptyRaw('ft'))} />)
+      base = census()
       cleanup()
     }
+    return base
+  }
+  it('with no widget, every control is there and Tx 1 and Stop TX are live', () => {
+    const b = baseline()
+    expect(b['Tx 1'], 'a contact in the box: Tx 1 is live').toBe(false)
+    expect(b['Stop TX']).toBe(false)
+  })
+  const boards: Array<[string, Board, readonly string[]]> = [
+    ['the fullest board', gated(fullestRaw('ft')), []],
+    ['every widget hidden', without(ids), ids],
+    ...ids.map((id): [string, Board, readonly string[]] => [`${id} hidden`, without([id]), [id]]),
+  ]
+  it('the fullest board holds every FT widget, so each hide below takes one off', () => {
+    expect(widgetsOn(gated(fullestRaw('ft'))).sort()).toEqual([...ids].sort())
+  })
+  it.each(boards)('%s: the same controls, no more disabled', (name, board, hidden) => {
+    // The hide is real: what it names is in neither region of the board drawn (the gate may put a required one back).
+    const left = widgetsOn(board)
+    for (const id of hidden) if (!requiredFor('ft').includes(id)) expect(left, `${name}: ${id} still on the board`).not.toContain(id)
+    const b = baseline()
+    render(<Frame board={board} />)
+    const now = census()
+    for (const [label] of CHROME) expect(now[label] && !b[label], `${name}: ${label} disabled by the board`).toBe(false)
   })
 })

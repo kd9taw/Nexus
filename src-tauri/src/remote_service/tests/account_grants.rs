@@ -2133,6 +2133,22 @@ async fn restarted_with(
     let first = launch_granting_on_sign_in(cloud, vault);
     let _ = listed(&first, cloud, vec![notified_row(1)]).await;
     let _ = kept_notified(vault).await;
+    // And its pin remembered: the vault writer keeps it on a thread of its own, and a restart
+    // that does not find it yet vouches for the browser afresh on its sign-in, a new window that
+    // ends before `past_the_window`, whatever entry is kept.
+    let pinned = || {
+        vault
+            .pins()
+            .unwrap()
+            .is_some_and(|p| p.keys.contains_key(BROWSER))
+    };
+    for _ in 0..100 {
+        if pinned() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(pinned(), "premise: the first run's pin was remembered");
     drop(first);
     if let Some(entry) = entry {
         vault
