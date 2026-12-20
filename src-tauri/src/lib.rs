@@ -212,7 +212,7 @@ use tauri::State;
 use tauri_plugin_updater::UpdaterExt;
 use tempo_app::dto::{
     AppSnapshot, DiagnosticsReportDto, ImportStats, LoggedQso, LotwSyncResult, MeterReadout,
-    SourceKind, Spectrum, Tier, UploadReportDto,
+    QsoStatus, SourceKind, Spectrum, Tier, UploadReportDto,
 };
 use tempo_app::engine::contest_entry::EntryClaim;
 use tempo_app::engine::remote_stream::OnItsOwn;
@@ -57963,20 +57963,39 @@ fn install_block_reason(
     None
 }
 
+/// What of the QSO strip the update gate waits on: the station a contact is ON THE AIR with, and
+/// whether a CQ run is. Both need TX on, because with it off Nexus sends nothing, and a restart
+/// with nothing to send loses no over.
+///
+/// The DX call alone is not a contact in progress. The sequencer keeps it after the 73 has gone,
+/// and after a call nobody answered, until another station is clicked or CQ is called, so waiting
+/// on it held the update until Nexus was restarted. A contact is on the air while a message to
+/// that station is queued and not capped, past calling CQ; one that is over, abandoned or
+/// withheld leaves only the latch, and the latch says so itself.
+///
+/// The run is `cq_running`, never `running`: that one is also set by a direct call and nothing
+/// clears it after the contact (see [`QsoStatus::running`]).
+fn live_qso(q: Option<&QsoStatus>, tx_enabled: bool) -> (Option<&str>, bool) {
+    let Some(q) = q.filter(|_| tx_enabled) else {
+        return (None, false);
+    };
+    let on_air =
+        q.tx_now.is_some() && !q.stalled && !matches!(q.state.as_str(), "Listening" | "CallingCq");
+    (q.dxcall.as_deref().filter(|_| on_air), q.cq_running)
+}
+
 #[tauri::command]
 async fn update_install_block(state: State<'_, SharedEngine>) -> Result<Option<String>, String> {
     with_engine(&state, |eng| {
         let snap = eng.snapshot();
-        let (dxcall, running) = match snap.qso.as_ref() {
-            Some(q) => (q.dxcall.clone(), q.running),
-            None => (None, false),
-        };
+        let tx_enabled = eng.tx_enabled();
+        let (dxcall, running) = live_qso(snap.qso.as_ref(), tx_enabled);
         install_block_reason(
             snap.radio.transmitting,
             eng.tuning(),
-            dxcall.as_deref(),
+            dxcall,
             running,
-            eng.tx_enabled(),
+            tx_enabled,
         )
     })
     .await
@@ -68557,7 +68576,7 @@ mod tests {
     use super::{
         arm_moon_track, assistance_posture_changed, b64_decode, b64_encode, callbook_candidates,
         catalog_marks, cluster_spot_heards, dxped_page_url, engine_lock, install_block_reason,
-        is_complete_lotw_body, iso_from_stamp, iss_pass_from_tles, jtty_heards,
+        is_complete_lotw_body, iso_from_stamp, iss_pass_from_tles, jtty_heards, live_qso,
         load_tle_snapshot_from, migrate_sstv_gallery_between, moon_drives_elevation,
         moon_track_now, own_decode_heards, parse_sstv_mode, profile_dir_name, qso_is_sat,
         reconcile_gallery, rect_lands_on_work_area, redact_for_backup, resolve_bird, resolve_birds,
@@ -74305,6 +74324,115 @@ mod tests {
         // The operator acts on the first thing they read, so the most immediate hazard wins.
         let r = install_block_reason(true, true, Some("K1ABC"), true, true).expect("refuses");
         assert!(r.starts_with("Transmitting"), "got {r:?}");
+    }
+
+    /// The QSO strip as the snapshot carries it, for the update gate's reading of it.
+    fn qso(state: &str, dx: Option<&str>, tx_now: Option<&str>) -> super::QsoStatus {
+        super::QsoStatus {
+            state: state.into(),
+            dxcall: dx.map(Into::into),
+            dxgrid: None,
+            rx_report: None,
+            running: false,
+            cq_running: false,
+            tx_now: tx_now.map(Into::into),
+            stalled: false,
+            tx_count: 0,
+            watchdog_stopped: false,
+        }
+    }
+
+    /// What the update banner says for this QSO strip and latch, with the radio otherwise idle.
+    fn update_refusal(q: &super::QsoStatus, tx_enabled: bool) -> Option<String> {
+        let (dx, run) = live_qso(Some(q), tx_enabled);
+        install_block_reason(false, false, dx, run, tx_enabled)
+    }
+
+    /// The update waited on "In a QSO with <call>" until Nexus was restarted: the sequencer keeps
+    /// the DX call after a contact ends, so a call that was over (or never answered) held the
+    /// install for ever. Only a contact Nexus is still sending to holds it now.
+    #[test]
+    fn a_contact_that_is_over_no_longer_holds_the_update() {
+        // A search-and-pounce contact that completed: the 73 went out, the DX call stays in
+        // the strip, and a direct call leaves the run flag set behind it.
+        let mut done = qso("Done", Some("K1ABC"), None);
+        done.running = true;
+        assert_eq!(
+            update_refusal(&done, false),
+            None,
+            "TX off: nothing holds it"
+        );
+        assert_eq!(
+            update_refusal(&done, true).as_deref(),
+            Some("Transmit is armed — turn Enable TX off first"),
+            "TX on: the latch is what holds it, not a contact or a run that ended"
+        );
+
+        // A call made by a click that was never answered, then TX turned off (by hand or by the
+        // watchdog): its grid is still queued and its state still waits for a report.
+        let mut unanswered = qso("AwaitReport", Some("K1ABC"), Some("K1ABC KD9XXX EN52"));
+        unanswered.running = true;
+        assert_eq!(update_refusal(&unanswered, false), None);
+        unanswered.watchdog_stopped = true;
+        assert_eq!(update_refusal(&unanswered, false), None);
+
+        // The same call capped (the sequencer withholds it) with TX still on.
+        let mut capped = unanswered.clone();
+        capped.watchdog_stopped = false;
+        capped.stalled = true;
+        assert_eq!(
+            update_refusal(&capped, true).as_deref(),
+            Some("Transmit is armed — turn Enable TX off first")
+        );
+
+        // An exchange left half-way with TX off, at every step it can stop on.
+        for state in ["AwaitRoger", "AwaitRr73", "Confirming"] {
+            let q = qso(state, Some("K1ABC"), Some("K1ABC KD9XXX R-07"));
+            assert_eq!(update_refusal(&q, false), None, "{state}");
+        }
+
+        // A DX call typed or kept while only monitoring.
+        assert_eq!(
+            update_refusal(&qso("Listening", Some("K1ABC"), None), false),
+            None
+        );
+    }
+
+    /// The positive half: a contact Nexus is still sending to holds the update, by name.
+    #[test]
+    fn a_contact_still_on_the_air_holds_the_update_by_name() {
+        for (state, msg) in [
+            ("AwaitReport", "K1ABC KD9XXX EN52"),
+            ("AwaitRoger", "K1ABC KD9XXX -07"),
+            ("AwaitRr73", "K1ABC KD9XXX R-07"),
+            ("Confirming", "K1ABC KD9XXX RR73"),
+            // Complete, with our closing 73 still queued.
+            ("Done", "K1ABC KD9XXX 73"),
+        ] {
+            let q = qso(state, Some("K1ABC"), Some(msg));
+            let r = update_refusal(&q, true).expect("a live contact refuses");
+            assert!(r.contains("K1ABC"), "{state}: got {r:?}");
+        }
+    }
+
+    /// A CQ run holds the update while it runs, and only then: the run flag a direct call leaves
+    /// set after its contact is not a run.
+    #[test]
+    fn only_a_cq_run_in_progress_holds_the_update_as_a_run() {
+        let mut run = qso("CallingCq", None, Some("CQ KD9XXX EN52"));
+        run.running = true;
+        run.cq_running = true;
+        let r = update_refusal(&run, true).expect("a run refuses");
+        assert!(r.starts_with("Running CQ"), "got {r:?}");
+
+        // The run flag alone, with no DX call to answer first.
+        let mut after_call = qso("Listening", None, None);
+        after_call.running = true;
+        assert_eq!(update_refusal(&after_call, false), None);
+        assert_eq!(
+            update_refusal(&after_call, true).as_deref(),
+            Some("Transmit is armed — turn Enable TX off first")
+        );
     }
 
     /// ONE UPDATE PROMPT (2026-09-29). The self-updater is the prompt only where it can replace
