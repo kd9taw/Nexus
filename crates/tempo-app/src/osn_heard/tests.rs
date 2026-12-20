@@ -234,8 +234,9 @@ fn the_first_period_sent_begins_as_sending_does() {
 // ---- promise 2: records match the schema exactly ----
 
 /// The request schema, byte for byte as the OSN repository publishes it (its `$id` names the
-/// file), with two changes not yet on the server: `src` may be Nexus, and a transmitting period may
-/// say what was sent, its audio offset and its power. The tests hold Nexus to that schema.
+/// file), with the two changes the server has since taken too: `src` may be Nexus, and a
+/// transmitting period may say what was sent, its audio offset and its power. The tests hold Nexus
+/// to that schema.
 const SCHEMA: &str = include_str!("../../tests/fixtures/osn/heard-request.schema.json");
 /// The schema's `src`: the decoding program, Nexus among them.
 const SRC_PATTERN: &str = "^(WSJT-X|JTDX|Nexus)( [!-~]{1,20})?$";
@@ -1101,6 +1102,93 @@ fn at_most_2000_batches_the_oldest_dropped_and_old_ones_pruned() {
     assert!(!o.contents().contains("not json"));
 }
 
+/// A client whose sharing is paused by a contest, with both switches on.
+fn paused() -> Osn {
+    let mut s = crate::settings::Settings {
+        mycall: "W9XYZ".into(),
+        mygrid: "EN52".into(),
+        ..Default::default()
+    };
+    s.osn.take_part = true;
+    s.osn.consented = true;
+    s.osn.send_heard = true;
+    let mut o = Osn::new("1.2.3");
+    o.configure(Context {
+        switches: s.osn_switches(true),
+        call: s.mycall.clone(),
+        grid: s.mygrid.clone(),
+        ..ctx(true, false)
+    });
+    o
+}
+
+/// Settings' hint says the waiting decodes are "none older than about a week", and Settings
+/// counts them: so a batch older than that is deleted whether sharing is on, off or paused by a
+/// contest, and deleting it sends nothing. A batch younger than that waits, and once sharing is on
+/// again it is the only one sent.
+#[test]
+fn a_batch_older_than_a_week_is_deleted_whether_sharing_is_on_off_or_paused() {
+    for (name, off) in [
+        ("network off", client(false, false)),
+        ("decodes off", client(true, false)),
+        ("contest pause", paused()),
+    ] {
+        let o = HeardOutbox::new(&dir(&format!("week-{}", name.replace(' ', "-"))));
+        let later = T0 + 8 * 86_400;
+        let young = later - 3 * 86_400;
+        o.append(&[heard_line(T0), heard_line(young)]).unwrap();
+        let m = Mutex::new(off);
+        let mock = Mock::default();
+        for now in [T0 + 60, T0 + 86_400, later] {
+            heard_tick_pass(&m, &o, now);
+            heard_upload_pass(&m, &o, &mock, "http://mock", || now);
+        }
+        assert!(mock.asked.borrow().is_empty(), "{name}: sent while off");
+        assert_eq!(o.waiting().periods, 1, "{name}: Settings' waiting count");
+        assert!(
+            !o.contents().contains(&format!("\"t\":{T0},")),
+            "{name}: the week-old batch is still on disk"
+        );
+        // On again: what waits is sent, and it is only the younger batch.
+        let m = Mutex::new(client(true, true));
+        let mock = Mock::answering(vec![crate::osn::tests::ok(
+            r#"{"accepted":1,"refused":[]}"#,
+        )]);
+        heard_upload_pass(&m, &o, &mock, "http://mock", || later);
+        let asked = mock.asked.borrow();
+        assert_eq!(asked.len(), 1, "{name}: one post");
+        assert!(
+            asked[0].1.contains(&format!("\"t\":{young},"))
+                && !asked[0].1.contains(&format!("\"t\":{T0},")),
+            "{name}: posted {}",
+            asked[0].1
+        );
+    }
+}
+
+/// The age check on the records thread's tick runs at most once an hour, so the file is not read
+/// every second, and still no batch outlives the server's seven days: ticking every second, the
+/// batch is kept to its last allowed second and gone by seven days.
+#[test]
+fn ticking_while_off_no_batch_outlives_seven_days() {
+    let o = HeardOutbox::new(&dir("week-bound"));
+    o.append(&[heard_line(T0)]).unwrap();
+    let m = Mutex::new(client(true, false));
+    heard_tick_pass(&m, &o, T0 + 60);
+    let mut gone_at = None;
+    for now in (T0 + MAX_AGE_S - 120)..=(T0 + OLDEST_S) {
+        heard_tick_pass(&m, &o, now);
+        if now <= T0 + MAX_AGE_S {
+            assert!(!o.is_empty(), "deleted early, at {}", now - T0);
+        }
+        if gone_at.is_none() && o.is_empty() {
+            gone_at = Some(now - T0);
+        }
+    }
+    let gone_at = gone_at.expect("still kept at seven days");
+    assert!(gone_at <= OLDEST_S, "gone at {gone_at}");
+}
+
 #[test]
 fn it_survives_a_restart() {
     let d = dir("restart");
@@ -1596,6 +1684,21 @@ fn delete_unsent_empties_the_heard_outbox_and_only_it() {
     let mock = Mock::answering(vec![]);
     heard_upload_pass(&m, &o, &mock, "http://mock", || T0 + 5000);
     assert!(mock.asked.borrow().is_empty(), "nothing left to post");
+}
+
+/// "Delete unsent decodes" also removes what a crash between writing the next file and renaming
+/// it left beside the outbox: after the press no unsent decode is left on disk.
+#[test]
+fn delete_unsent_also_removes_a_leftover_next_file() {
+    let d = dir("delete-next");
+    let o = HeardOutbox::new(&d);
+    o.append(&[heard_line(T0)]).unwrap();
+    let next = d.join(format!("{FILE_NAME}.next"));
+    std::fs::write(&next, format!("{}\n", heard_line(T0 + 15))).unwrap();
+    assert!(next.exists(), "CONTROL: the leftover is there");
+    heard_delete_unsent(&Mutex::new(client(true, true)), &o).unwrap();
+    assert!(o.is_empty(), "the outbox");
+    assert!(!next.exists(), "the leftover next file");
 }
 
 /// "Delete unsent decodes" also forgets what is still held in memory, so nothing collected before

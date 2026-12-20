@@ -37,7 +37,10 @@
 //! - **Its own outbox.** `osn-heard.jsonl` beside the outcome outbox, never in it: at a batch a
 //!   minute it would push the outcome records out. At most [`MAX_BATCHES`] lines (the oldest go
 //!   first), none older than [`MAX_AGE_S`], posted [`PER_REQUEST`] at a time under [`MAX_BODY`]
-//!   bytes, byte for byte as they stand in the file ([`body`]). It outlives a restart.
+//!   bytes, byte for byte as they stand in the file ([`body`]). It outlives a restart. The age
+//!   limit holds whether sharing is on, off or paused: the records thread's tick deletes what is
+//!   too old at least every [`AGE_CHECK_EVERY_S`] ([`heard_tick_pass`]), so what Settings counts
+//!   as waiting is what can still be sent. Deleting never sends.
 //! - **Counted for the operator.** Settings shows the periods, and the decoded messages in
 //!   them, the server took (a running total in [`COUNT_NAME`] beside the outbox, as the outcome
 //!   records' count is kept) and those waiting in the file ([`HeardOutbox::waiting`]). "Delete
@@ -58,6 +61,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize, Serializer};
@@ -96,6 +100,10 @@ pub const MAX_BATCHES: usize = 2_000;
 /// A batch holding a period older than this is dropped unsent: the server refuses anything over
 /// seven days old, and an hour is left for it to be sent.
 pub const MAX_AGE_S: u64 = OLDEST_S - 3_600;
+/// How often the records thread's tick deletes what is past [`MAX_AGE_S`]: the tick comes every
+/// second and the file can be large, so not every time. Within the hour [`MAX_AGE_S`] leaves, so
+/// nothing waits past the server's [`OLDEST_S`].
+pub const AGE_CHECK_EVERY_S: u64 = 3_600;
 /// Batches in one request: the server takes at most 15.
 pub const PER_REQUEST: usize = 15;
 /// A request's body is kept under the server's 64 KiB cap; no batch is made bigger ([`lines`]).
@@ -752,6 +760,8 @@ pub struct HeardOutbox {
     file: PathBuf,
     count_file: PathBuf,
     guard: Mutex<()>,
+    /// When the tick last deleted what is too old ([`heard_tick_pass`]); 0 before the first time.
+    age_checked_at: AtomicU64,
 }
 
 impl HeardOutbox {
@@ -760,6 +770,7 @@ impl HeardOutbox {
             file: dir.join(FILE_NAME),
             count_file: dir.join(COUNT_NAME),
             guard: Mutex::new(()),
+            age_checked_at: AtomicU64::new(0),
         }
     }
 
@@ -836,6 +847,11 @@ impl HeardOutbox {
     /// request unreadable) and batches holding a period more than [`MAX_AGE_S`] before `now`.
     pub fn prune(&self, now: u64) -> io::Result<()> {
         let _held = self.hold();
+        self.prune_held(now)
+    }
+
+    /// [`Self::prune`], called with the lock held.
+    fn prune_held(&self, now: u64) -> io::Result<()> {
         let text = self.contents();
         let kept: Vec<&str> = text
             .lines()
@@ -974,11 +990,16 @@ impl HeardOutbox {
         std::fs::rename(&next, &self.file)
     }
 
+    /// Removes the outbox, and the next file a write left beside it if it stopped between writing
+    /// and renaming (a crash): no unsent batch is left on disk. Called with the lock held.
     fn remove(&self) -> io::Result<()> {
-        match std::fs::remove_file(&self.file) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
+        for file in [self.file.with_extension("jsonl.next"), self.file.clone()] {
+            match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
+        Ok(())
     }
 }
 
@@ -989,8 +1010,20 @@ impl HeardOutbox {
 /// The outbox's lock is held from the take to the write, so "Delete unsent decodes"
 /// ([`heard_delete_unsent`]) comes wholly before or wholly after: never between, where batches
 /// taken before the press would be written after it.
+///
+/// It also deletes what is past [`MAX_AGE_S`], every [`AGE_CHECK_EVERY_S`] (and on the first tick,
+/// and after the clock is set back), whatever the switches say: the upload pass drops it only when
+/// a post is due, and while sharing is off or paused none is, so the file and Settings' waiting
+/// count would keep batches that can never be sent.
 pub fn heard_tick_pass(osn: &Mutex<Osn>, outbox: &HeardOutbox, now: u64) {
     let _held = outbox.hold();
+    let last = outbox.age_checked_at.load(Ordering::Relaxed);
+    if (last == 0 || now >= last + AGE_CHECK_EVERY_S || now < last) && !outbox.is_empty() {
+        outbox.age_checked_at.store(now, Ordering::Relaxed);
+        if let Err(e) = outbox.prune_held(now) {
+            lock(osn).outbox_failed(&e.to_string());
+        }
+    }
     let batches = lock(osn).heard_tick(now);
     let lines = lines(batches);
     if let Err(e) = outbox.append_held(&lines) {
