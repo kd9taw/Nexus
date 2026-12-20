@@ -6644,7 +6644,7 @@ export async function getFastPower(sinceSeq: number): Promise<FastPowerSample[]>
 }
 
 /** Fetch the live meters (RX audio level + CAT S-meter). Lock-free backend-side (no engine
- * mutex), so it is safe to poll fast and a CAT stall cannot freeze it — one shared ~100 ms
+ * mutex), so it is safe to poll fast and a CAT stall cannot freeze it — one shared
  * poll feeds every meter widget instead of riding the 300 ms snapshot (see `LiveMeters`). */
 export async function getMeters(): Promise<MeterReadout> {
   return invoke<MeterReadout>('get_meters')

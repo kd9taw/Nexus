@@ -306,7 +306,8 @@ impl Engine {
                 .armed_at
                 .is_some_and(|armed| at.saturating_duration_since(armed) >= SILENT_PRESS);
             let waits_on_dax = self.pc_mic.dax_hold.is_some() && !self.pc_mic.on_dax;
-            let silent = self.pc_mic.over.active() && held_long && !waits_on_dax;
+            // Nor while it waited on the radio's answer, which the status line says.
+            let silent = self.pc_mic.over.active() && held_long && !waits_on_dax && !self.key_waits;
             self.drop_pc_mic();
             if silent {
                 self.note_pc_mic(PcMicCause::Silent);
@@ -606,7 +607,8 @@ impl Engine {
         // goes nowhere (keying on it would put the room on the air through the radio's own mic).
         // Every gate is still judged on this tick.
         let waiting = hold && !was_keyed && !self.pc_mic.on_dax;
-        if waiting {
+        // The same while the loop may not key yet ([`Engine::observe_key_waits`]).
+        if waiting || (self.key_waits && !was_keyed) {
             arrived.clear();
             self.pc_mic.partial.clear();
         }

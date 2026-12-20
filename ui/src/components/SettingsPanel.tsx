@@ -166,7 +166,7 @@ import { getClusterNodes } from '../api'
 import type { ClusterNodes } from '../types'
 import { SetupHealth } from './SetupHealth'
 import type { PaletteRoleId, PaletteSelection } from '../features/paletteRoles'
-import { LiveLevelMeter, LiveRxLevelDb } from './LiveMeters'
+import { LiveLevelMeter, LiveRxLevelDb, SmeterStatsLine } from './LiveMeters'
 import { TxMeters } from './TxMeters'
 import { MiniSpectrum } from './MiniSpectrum'
 import { SettingsGroup, SettingsOpenTarget } from './SettingsGroup'
@@ -7143,8 +7143,9 @@ export function SettingsPanel({
                     Records when each transmission keys and unkeys, and per-period decode counts. Leave
                     this OFF for normal operating — it is for a session where something is being
                     chased, and the extra volume shortens how far back the log reaches. The log
-                    says at the top when it was on.
+                    says at the top when it was on. {t('settings.station.debugLog.meterStats')}
                   </span>
+                  <SmeterStatsLine />
                 </div>
 
                 {/* Record CAT traffic: a session switch like the one above, but never a setting.

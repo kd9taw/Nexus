@@ -713,7 +713,12 @@ impl Engine {
             // own Tx delay (WSJT-X's `TxDelay`), which is the one that governs its overs.
             amp_delay_ms: 0,
         };
-        let arrived = self.tci.feed.take();
+        let mut arrived = self.tci.feed.take();
+        // The loop may not key yet ([`Engine::observe_key_waits`]): the over stays armed, and keys
+        // on the program's audio of that moment, so its timing holds.
+        if self.key_waits && !self.tci.over.keyed() {
+            arrived.clear();
+        }
         let budget_ms = budget_ms.clamp(0.0, TCI_OVER.max_push_ms as f64);
         let budget = (budget_ms * f64::from(TCI_OVER.rate_hz) / 1000.0) as usize;
         let res = self.tci.over.tick(gates, arrived, budget);
@@ -2406,5 +2411,34 @@ mod tests {
             e.tx_enabled() && !e.tx_stop_hold,
             "its own release halted TX"
         );
+    }
+
+    /// ⛔ A program's over asked for while the radio owes an answer waits, its audio of that time
+    /// never sent; it keys on the program's live audio, and a release or a closed gate ends it.
+    #[test]
+    fn a_programs_over_waits_for_the_radio() {
+        for end in ["answered", "released", "TX off"] {
+            let mut s = Scene::new(phone());
+            assert_eq!(s.e.tci_key(P1, KeyKind::Tci, true), Ok(()));
+            s.e.observe_key_waits(true);
+            for k in 0..50 {
+                s.audio(P1, TICK * k, 0.5);
+                assert_eq!(s.tick(TICK * k), MicTick::Armed, "tick {k}");
+            }
+            match end {
+                "released" => assert!(!s.e.tci_release(P1)),
+                "TX off" => s.e.tx_enabled = false,
+                _ => {}
+            }
+            s.e.observe_key_waits(false);
+            let kept = s.tick(1_000);
+            s.audio(P1, 1_020, 0.5);
+            let next = s.tick(1_020);
+            if end == "answered" {
+                assert_eq!((kept, next), (MicTick::Armed, MicTick::Key));
+            } else {
+                assert_eq!((kept, next), (MicTick::Idle, MicTick::Idle), "{end}");
+            }
+        }
     }
 }

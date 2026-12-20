@@ -3,7 +3,7 @@
 // LIVE METER POLLING CONTRACT (display-liveliness round 2).
 //
 // Three pins on the meter fast lane:
-// - ONE shared subscription: however many meter widgets are mounted, exactly one 100 ms
+// - ONE shared subscription: however many meter widgets are mounted, exactly one
 //   `get_meters` poll runs (TopBar + cockpit + Settings used to stack 3-4 concurrent
 //   10 Hz IPC pollers — one interval, many subscribers, the subscribeSnapshot idiom).
 // - Hidden hosts cost nothing: the kept-alive [hidden] host rule — a widget told
@@ -16,7 +16,7 @@ import { useEffect } from 'react'
 
 vi.mock('../api', () => ({ getMeters: vi.fn() }))
 import { getMeters } from '../api'
-import { LiveLevelMeter, useSmeterDb } from './LiveMeters'
+import { LiveLevelMeter, LiveMetersActive, SmeterStatsLine, useSmeterDb } from './LiveMeters'
 
 const mocked = vi.mocked(getMeters)
 
@@ -56,6 +56,23 @@ describe('the shared meter poll', () => {
     await advance(1000)
     // One shared 100 ms interval → 10 fetches. Per-widget intervals would be ~30.
     expect(mocked.mock.calls.length).toBe(10)
+  })
+
+  it('polls every 33 ms only while an S-meter is on screen', async () => {
+    mocked.mockResolvedValue({ rxLevel: 0.1, smeterDb: -5, cwToneHz: null })
+    const Needle = ({ active }: { active: boolean }) => <>{useSmeterDb(active)}</>
+    const polls = async (active: boolean | null) => {
+      view.rerender(<><LiveLevelMeter />{active !== null && <Needle active={active} />}</>)
+      mocked.mockClear()
+      await advance(1000)
+      return mocked.mock.calls.length
+    }
+    const view = render(<LiveLevelMeter />)
+    expect(await polls(null)).toBe(10)
+    expect(await polls(true)).toBe(30)
+    expect(await polls(false)).toBe(10) // its screen kept alive, off screen
+    expect(await polls(true)).toBe(30)
+    expect(await polls(null)).toBe(10)
   })
 
   it('costs nothing for an inactive (hidden-host) widget', async () => {
@@ -99,10 +116,10 @@ describe('the shared meter poll', () => {
     // One poll per act(): only an act() EXIT guarantees React flushes the queued render, so a
     // single advance(400) can legally collapse −5→7 into one commit and vanish the −5 (it did,
     // under full-suite scheduler load). Stepping poll-by-poll makes each commit boundary real.
-    await advance(100) // first reading lands: S-meter −5 → one commit
-    await advance(100) // RX level churns, S-meter unchanged → must NOT commit
-    await advance(100) // RX level churns again → must NOT commit
-    await advance(100) // S-meter changes: 7 → one commit
+    await advance(33) // first reading lands: S-meter −5 → one commit
+    await advance(33) // RX level churns, S-meter unchanged → must NOT commit
+    await advance(33) // RX level churns again → must NOT commit
+    await advance(33) // S-meter changes: 7 → one commit
     expect(commits).toEqual([null, -5, 7])
   })
 
@@ -123,5 +140,33 @@ describe('the shared meter poll', () => {
     document.dispatchEvent(new Event('visibilitychange'))
     await advance(200)
     expect(mocked.mock.calls.length).toBeGreaterThan(whileVisible)
+  })
+
+  it('shows the meter stats while the station sends them, and nothing otherwise', async () => {
+    const stats = {
+      readsPerS: 19.64, distinctPerS: 9.5, missed: 0, readMedianMs: 11.8, readP90Ms: 20, readMaxMs: 61,
+      gaps: 2, longestGapMs: 231.4, pollsPerS: 30, path: 'on' as const,
+    }
+    const rest = { rxLevel: 0.1, smeterDb: -5, cwToneHz: null }
+    mocked.mockResolvedValue(rest)
+    const { container, rerender } = render(<SmeterStatsLine />)
+    await advance(100)
+    expect(container.textContent).toBe('')
+    mocked.mockResolvedValue({ ...rest, stats })
+    await advance(100)
+    expect(container.textContent).toBe(
+      'S-meter: 19.6 readings a second, 9.5 of them different. Read in 12 ms, worst 61 ms. Gaps over 150 ms: 2, longest 231 ms. Own connection: on.',
+    )
+    // Why it is off is said in words, and changes without the figures changing.
+    mocked.mockResolvedValue({ ...rest, stats: { ...stats, path: 'virtualPort' } })
+    await advance(100)
+    expect(container.textContent).toContain('this is a virtual port')
+    // A kept-alive cockpit off screen asks for nothing.
+    rerender(
+      <LiveMetersActive.Provider value={false}>
+        <SmeterStatsLine />
+      </LiveMetersActive.Provider>,
+    )
+    expect(container.textContent).toBe('')
   })
 })
