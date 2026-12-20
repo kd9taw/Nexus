@@ -4,10 +4,12 @@
 // the save marks the decodes page as answered, so it is never shown afterwards, in that launch or a later one. A no
 // that is not saved is none, and a switch that stood off by itself and was never pressed is none either: that
 // operator is still asked once. What the shell makes of the mark is AppShell.osnHeard.test.tsx's.
+// The same rule holds for a no to the band figures ("Stop using the band figures"), saved: it answers the band
+// figures page (an operator ruling; AppShell.osnFigures.test.tsx has the shell's half).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
-import { readOsnHeardSeen } from '../shell/osnRule'
+import { readOsnFiguresSeen, readOsnHeardSeen } from '../shell/osnRule'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -86,7 +88,11 @@ const IC7300 = {
 let station: Record<string, unknown> = {}
 /** The mark as it stands when the panel says it saved: the shell reads it right after. */
 const markedAtSave: boolean[] = []
-const onSaved = () => void markedAtSave.push(readOsnHeardSeen())
+const figuresMarkedAtSave: boolean[] = []
+const onSaved = () => {
+  markedAtSave.push(readOsnHeardSeen())
+  figuresMarkedAtSave.push(readOsnFiguresSeen())
+}
 
 const features = {
   enabled: () => true,
@@ -132,6 +138,7 @@ function openOn(held: Partial<Settings> = {}) {
 beforeEach(() => {
   localStorage.clear()
   markedAtSave.length = 0
+  figuresMarkedAtSave.length = 0
   for (const spy of Object.values(api.spies)) {
     spy.mockClear()
     spy.mockImplementation(() => Promise.resolve(null))
@@ -237,5 +244,76 @@ describe('a no on the decodes switch, saved, is the answer', () => {
     await saved()
     expect(sendHeard()).toBe(true)
     expect(readOsnHeardSeen()).toBe(false)
+  })
+})
+
+describe('a no to the band figures, saved, is the answer', () => {
+  const NEVER = { takePart: false, showScores: false, consented: false, figures: false, notices: true, watchFields: null }
+  const SCORES = { ...NEVER, showScores: true, consented: true }
+  const press = (name: string) => fireEvent.click(screen.getByRole('switch', { name }))
+  const STOP = 'Stop using the band figures'
+  const USE = 'Use the band figures'
+  const button = (name: string) => fireEvent.click(screen.getByRole('button', { name }), { detail: 1 })
+  const openApp = async (osn: Settings['osn']) => {
+    const r = openOn({ osn })
+    await loaded()
+    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    await screen.findByRole('switch', { name: 'Show scores' })
+    return r
+  }
+  const saved = async () => {
+    await save()
+    await waitFor(() => expect(figuresMarkedAtSave.length).toBeGreaterThan(0))
+  }
+  const figures = () => (station.osn as Settings['osn'])?.figures === true
+
+  it('taking part for the first time with the figures stopped: marked by the time the save is told, and not in use', async () => {
+    await openApp(NEVER)
+    press('Share how my calls end')
+    button(STOP)
+    expect(readOsnFiguresSeen(), 'not before the save').toBe(false)
+    await saved()
+    expect(figures()).toBe(false)
+    expect(figuresMarkedAtSave).toEqual([true])
+  })
+  it('in use, stopped', async () => {
+    await openApp({ ...SCORES, figures: true })
+    button(STOP)
+    await saved()
+    expect(figures()).toBe(false)
+    expect(readOsnFiguresSeen()).toBe(true)
+  })
+  it('a no given and not saved is no answer', async () => {
+    const { unmount } = await openApp(NEVER)
+    press('Share how my calls end')
+    button(STOP)
+    unmount()
+    expect(readOsnFiguresSeen()).toBe(false)
+  })
+  it('a save that fails is no answer', async () => {
+    await openApp(NEVER)
+    press('Share how my calls end')
+    button(STOP)
+    api.get('setSettings').mockImplementation(() => Promise.reject('refused'))
+    await save()
+    await screen.findByText('refused')
+    expect(readOsnFiguresSeen()).toBe(false)
+  })
+  it('never pressed is no answer: the figures off beside "Show scores", or ended by both switches off', async () => {
+    await openApp(SCORES)
+    press('Share how my calls end')
+    await saved()
+    expect(readOsnFiguresSeen(), 'off by themselves').toBe(false)
+    press('Share how my calls end')
+    press('Show scores')
+    await save()
+    expect(readOsnFiguresSeen(), 'both switches off').toBe(false)
+  })
+  it('a yes is marked by the shell once they are in use, not here', async () => {
+    await openApp(SCORES)
+    button(USE)
+    await saved()
+    expect(figures()).toBe(true)
+    expect(readOsnFiguresSeen()).toBe(false)
   })
 })

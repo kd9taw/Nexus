@@ -329,6 +329,41 @@ describe('the first-run experience question in the app', () => {
       await mount()
       await quiet()
     })
+    it.each([
+      ['stopped, the network turned on for the first time', true],
+      ['CONTROL: never pressed, off beside "Show scores"', false],
+    ])('in Settings, saved, the band figures %s: asked afterwards only where it was never answered', async (_name, no) => {
+      const off = { ...osn, showScores: !no, consented: !no, figures: false }
+      settingsAnswer = { ...defaultSettings, setupWizardSeen: true, mycall: 'KD9TAW', mygrid: 'EN52', osn: off }
+      for (const k of ['features.wizardSeen', 'shell.welcomeSeen', 'shell.movedSeen', 'shell.lookSeen', 'shell.osnSeen', 'shell.osnHeardSeen']) localStorage.setItem(`nexus.${k}`, '1')
+      vi.mocked(setSettings).mockImplementation(async (s) => {
+        settingsAnswer = s
+        return snapshot
+      })
+      const asked = async () => {
+        await new Promise((r) => setTimeout(r, 300))
+        return screen.queryByRole('dialog', { name: EN['osn.step.figures.title'] }) != null
+      }
+      try {
+        await mount('#settings')
+        fireEvent.click(await screen.findByRole('tab', { name: 'App' }))
+        fireEvent.click(await screen.findByRole('switch', { name: EN['osn.settings.takePart.label'] }))
+        if (no) fireEvent.click(screen.getByRole('button', { name: EN['osn.settings.figures.stop'] }), { detail: 1 })
+        const before = saves().length
+        fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!)
+        await waitFor(() => expect(saves().length).toBe(before + 1))
+        const now = (settingsAnswer as { osn: { takePart: boolean; consented: boolean; figures?: boolean } }).osn
+        expect([now.takePart, now.consented, now.figures === true]).toEqual([true, true, false])
+        fireEvent.click(document.querySelector('.shell-areas [data-area="operate"]') as HTMLElement)
+        await waitFor(() => expect(screen.queryByRole('tab', { name: 'App' })).toBeNull())
+        expect(await asked(), 'the same launch, Settings closed').toBe(!no)
+        cleanup()
+        await mount()
+        expect(await asked(), 'the next launch').toBe(!no)
+      } finally {
+        vi.mocked(setSettings).mockImplementation(async () => ({}) as never)
+      }
+    })
     it('Escape saves nothing, and still reaches the screen’s own stop', async () => {
       const page = await open()
       vi.mocked(haltTx).mockClear()

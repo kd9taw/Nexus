@@ -92,6 +92,9 @@ interface Props {
    *  another switch would turn a no back into a yes. */
   heardChoice: boolean | null
   onHeardChoice: (choice: boolean | null) => void
+  /** The same for the band figures: the operator's own press of "Use" or "Stop using the band figures" in this
+   *  form, or null before one. A no, saved, answers the band figures page (Settings' `saveForm`). */
+  onFiguresChoice?: (choice: boolean) => void
   /** Settings ▸ Station, where the station details come from. */
   onOpenStation?: () => void
   /** From a computer driving the station: both switches are set at the station only (taking part is
@@ -106,6 +109,7 @@ export function OsnSettingsSection({
   onChange,
   heardChoice,
   onHeardChoice,
+  onFiguresChoice,
   onOpenStation,
   locked = false,
   setAtStation,
@@ -236,7 +240,10 @@ export function OsnSettingsSection({
                 data-setting="osn"
                 disabled={locked}
                 onClick={(e) => {
-                  if (e.detail < 2) onChange({ ...osn, figures: !inUse })
+                  if (e.detail < 2) {
+                    onFiguresChoice?.(!inUse)
+                    onChange({ ...osn, figures: !inUse })
+                  }
                 }}
               >
                 {inUse ? t('osn.settings.figures.stop') : t('osn.settings.figures.use')}

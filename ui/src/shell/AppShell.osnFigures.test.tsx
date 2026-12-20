@@ -379,3 +379,42 @@ describe('the launch is quiet only once the page is gone (App holds its pop-up l
     expect(lastQuiet()).toBe(true)
   })
 })
+
+// A no to the band figures in Settings ("Stop using the band figures"), saved, is the operator's answer (their
+// ruling, as for the decodes switch): Settings marks the page as answered (SettingsPanel.osnHeardNo.test.tsx),
+// while this shell is up.
+describe('after a no saved on the band figures in Settings', () => {
+  it.each([
+    ['who had answered the step', true],
+    ['who agreed without the step', false],
+  ])('an operator %s is not asked, in that launch or later', async (_name, stepSeen) => {
+    if (!stepSeen) localStorage.removeItem('nexus.shell.osnSeen')
+    consented = true
+    due = false
+    paused = true
+    const { rerender } = render(shell())
+    paused = false
+    rerender(shell())
+    markOsnFiguresSeen()
+    due = true
+    rerender(shell())
+    expect(page(), 'the same launch').toBeNull()
+    expect(lastQuiet()).toBe(true)
+    for (let i = 0; i < 3; i++) {
+      relaunch()
+      await act(async () => {})
+      expect(page(), 'a later launch').toBeNull()
+    }
+  })
+  it('CONTROL: without that answer the same operator is asked', () => {
+    consented = true
+    due = false
+    paused = true
+    const { rerender } = render(shell())
+    paused = false
+    rerender(shell())
+    due = true
+    rerender(shell())
+    expect(page()).not.toBeNull()
+  })
+})

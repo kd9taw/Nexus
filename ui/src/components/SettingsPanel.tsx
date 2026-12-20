@@ -160,7 +160,7 @@ import {
 } from './settingsPanelShared'
 import { SettingsClusterNodes } from './SettingsClusterNodes'
 import { OsnSettingsSection } from './OsnSettings'
-import { markOsnHeardSeen } from '../shell/osnRule'
+import { markOsnFiguresSeen, markOsnHeardSeen } from '../shell/osnRule'
 import { sharePortClash } from './TciServerSettings'
 import { getClusterNodes } from '../api'
 import type { ClusterNodes } from '../types'
@@ -828,6 +828,7 @@ export function SettingsPanel({
       dirtyRef.current = false
       savedRef.current = fresh
       setOsnHeardChoice(null)
+      setOsnFiguresChoice(null)
       onSaved?.()
       pushToast(t('settings.backup.restore.done'), 'success')
       // ⛔ A restore keeps the licence class and the transmit safety as this station has them
@@ -868,6 +869,7 @@ export function SettingsPanel({
       dirtyRef.current = false
       savedRef.current = fresh
       setOsnHeardChoice(null)
+      setOsnFiguresChoice(null)
       onSaved?.()
       pushToast(t('settings.backup.reset.done'), 'success')
     }
@@ -930,6 +932,8 @@ export function SettingsPanel({
   // longer: every place that loads the whole form and its saved copy from disk (first load, Restore, Reset, the
   // active radio changing, Make active, Load profile) clears it, so an answer given to one form never acts on another.
   const [osnHeardChoice, setOsnHeardChoice] = useState<boolean | null>(null)
+  // The same for the band figures ("Use" / "Stop using the band figures"), cleared in the same places.
+  const [osnFiguresChoice, setOsnFiguresChoice] = useState<boolean | null>(null)
   // The RTTY Low tone box's text while it is being edited (null = show the form's value): lets the
   // operator clear it to type a new number while only a valid tone ever reaches the form.
   const [lowToneText, setLowToneText] = useState<string | null>(null)
@@ -1670,6 +1674,7 @@ export function SettingsPanel({
         dirtyRef.current = false
       savedRef.current = s
         setOsnHeardChoice(null)
+        setOsnFiguresChoice(null)
         setEditingRadioId(activeRadioId) // form now mirrors the (new) active radio
       })
       .catch(() => {})
@@ -1685,6 +1690,7 @@ export function SettingsPanel({
           dirtyRef.current = false
       savedRef.current = s
           setOsnHeardChoice(null)
+          setOsnFiguresChoice(null)
           setStatus('idle')
         }
       })
@@ -2388,6 +2394,7 @@ export function SettingsPanel({
         dirtyRef.current = false
       savedRef.current = full
         setOsnHeardChoice(null)
+        setOsnFiguresChoice(null)
         setEditingRadioId(id)
       })
       onSaved?.()
@@ -2599,8 +2606,9 @@ export function SettingsPanel({
       return sent
     })
     // A no on the network's decodes switch, saved, is the operator's answer: the page about the decodes is
-    // not shown afterwards (shell/osnRule.ts).
+    // not shown afterwards (shell/osnRule.ts). A no to the band figures, saved, answers their page the same way.
     if (osnHeardChoice === false) markOsnHeardSeen()
+    if (osnFiguresChoice === false) markOsnFiguresSeen()
     return saved
   }
 
@@ -2801,6 +2809,7 @@ export function SettingsPanel({
     const merged = mergeProfile(await getSettings(), p.settings)
     setForm(merged)
     setOsnHeardChoice(null)
+    setOsnFiguresChoice(null)
     // A profile is a whole-station config, so the form no longer describes whichever radio was
     // being edited — drop back to the active radio (the MACHINE's, never the profile's).
     setEditingRadioId(merged.activeRadio)
@@ -3399,6 +3408,7 @@ export function SettingsPanel({
               saved={savedRef.current?.osn}
               heardChoice={osnHeardChoice}
               onHeardChoice={setOsnHeardChoice}
+              onFiguresChoice={setOsnFiguresChoice}
               onChange={(osn) => {
                 markDirty()
                 setForm((prev) => (prev ? { ...prev, osn } : prev))

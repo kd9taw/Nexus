@@ -37,7 +37,9 @@
 // next one, all the same. It comes alone: not in a launch where the step was
 // answered, which named the figures itself. Its yes sets `figures` and nothing else; every other way off
 // the page changes nothing and marks it seen. Figures in use, whichever screen the yes was given on, mark
-// it seen too: an operator who stops them in Settings is not asked again.
+// it seen too: an operator who stops them in Settings is not asked again. So does a NO to them in Settings
+// ("Stop using the band figures"), once saved, by the decodes switch's rule below (an operator ruling;
+// SettingsPanel.tsx `saveForm`): never pressed, not saved or a failed save is no answer.
 //
 // THE DECODES PAGE ("Share what my radio decodes") is the same again, for an operator already sharing how
 // their calls end, whose yes was given to a text that did not say what the radio decodes is sent: that yes

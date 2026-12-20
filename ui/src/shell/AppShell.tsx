@@ -120,7 +120,9 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   const agreed = welcome?.osn?.consented ?? null
   if (agreedBefore == null && agreed != null) setAgreedBefore(agreed)
   const answeredBefore = osnSeenBefore || agreedBefore === true
-  const [figuresSeen, setFiguresSeen] = useState(readOsnFiguresSeen)
+  const [figuresAnswered, setFiguresSeen] = useState(readOsnFiguresSeen)
+  // The mark is read as it stands now: a no saved in Settings writes it during this launch.
+  const figuresSeen = figuresAnswered || readOsnFiguresSeen()
   const [figuresTried, setFiguresTried] = useState(false)
   const figures = welcome?.osn?.figures
   const figuresMay = figures != null && answeredBefore && !figuresSeen && !figuresTried && osnReady
