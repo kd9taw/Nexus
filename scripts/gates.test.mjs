@@ -285,6 +285,56 @@ test('the two menu-over-stops halves run every screen of the probe exactly once'
   assert.ok(menustopProblems(added).includes('screen new is in no menustop half'), menustopProblems(added).join('; '));
 });
 
+// The shell probe the same way, by part: scripts/browser-probe hands shell1 and shell2 each a SHELL_PARTS list, and every
+// part carries its own controls. So together the two lists must be the probe's ALL_PARTS, each part in exactly one half.
+// The probe refuses a name that is not a part, but a part in neither half would run nowhere with both halves PASS. The
+// list is imported from its own module because the probe starts a dev server and a browser as it loads.
+const SHELL = path.join(ROOT, 'ui', 'probe', 'shell-probe.mjs');
+const SHELL_PARTS = path.join(ROOT, 'ui', 'probe', 'shell-parts.mjs');
+async function shellSplit(probeText, shellText) {
+  const halves = [...probeText.matchAll(/^\s*\[ "\$DESKTOP" = (shell\d+) \] && SHELL_PARTS='([^']*)'/gm)]
+    .map(m => ({ name: m[1], parts: m[2].split(',').map(s => s.trim()) }));
+  assert.match(shellText, /^import \{ ALL_PARTS \} from '\.\/shell-parts\.mjs'$/m,
+    'ui/probe/shell-probe.mjs must take its ALL_PARTS from ./shell-parts.mjs');
+  assert.doesNotMatch(shellText, /\b(?:const|let|var)\s+ALL_PARTS\b/,
+    'ui/probe/shell-probe.mjs must not declare an ALL_PARTS of its own beside the imported one');
+  // Every part the probe runs is a want('<part>') block, and every such block is a part of ALL_PARTS: a block added to
+  // the probe and not to the list would otherwise run in neither half.
+  const blocks = [...shellText.matchAll(/\bwant\('([^']*)'\)/g)].map(m => m[1]);
+  const { ALL_PARTS } = await import(pathToFileURL(SHELL_PARTS).href);
+  return { halves, parts: ALL_PARTS, blocks };
+}
+function shellProblems({ halves, parts, blocks }) {
+  const seen = new Map();
+  halves.forEach(h => h.parts.forEach(s => seen.set(s, [...(seen.get(s) ?? []), h.name])));
+  return [
+    ...(halves.length === 2 ? [] : [`${halves.length} shell halves, not 2`]),
+    ...parts.filter(s => !seen.has(s)).map(s => `part ${s} is in no shell half`),
+    ...[...seen].filter(([, at]) => at.length > 1).map(([s, at]) => `part ${s} is in ${at.join(' and ')}`),
+    ...[...seen.keys()].filter(s => !parts.includes(s)).map(s => `part ${s} is not in the probe's ALL_PARTS`),
+    ...blocks.filter(b => !parts.includes(b)).map(b => `the probe's want('${b}') block is not in ALL_PARTS`),
+    ...parts.filter(p => !blocks.includes(p)).map(p => `part ${p} has no want('${p}') block in the probe`),
+  ];
+}
+test('the two shell halves run every part of the probe exactly once', async () => {
+  const split = await shellSplit(fs.readFileSync(PROBE, 'utf8'), fs.readFileSync(SHELL, 'utf8'));
+  assert.ok(split.parts.includes('nav') && split.blocks.includes('still'), `the probe's parts parsed to ${split.parts} / ${split.blocks}`);
+  assert.deepEqual(shellProblems(split), []);
+  // The controls, each on a copy of the real lists: a part dropped, a part the probe does not have, a part in both
+  // halves, a part added to the list alone, and a block added to the probe alone.
+  const [h1, h2] = split.halves;
+  const drop = { ...split, halves: [{ ...h1, parts: h1.parts.slice(1) }, h2] };
+  assert.ok(shellProblems(drop).includes(`part ${h1.parts[0]} is in no shell half`), shellProblems(drop).join('; '));
+  const bogus = { ...split, halves: [h1, { ...h2, parts: [...h2.parts, 'bogus'] }] };
+  assert.ok(shellProblems(bogus).includes("part bogus is not in the probe's ALL_PARTS"), shellProblems(bogus).join('; '));
+  const twice = { ...split, halves: [h1, { ...h2, parts: [...h2.parts, h1.parts[0]] }] };
+  assert.ok(shellProblems(twice).includes(`part ${h1.parts[0]} is in ${h1.name} and ${h2.name}`), shellProblems(twice).join('; '));
+  const added = { ...split, parts: [...split.parts, 'new'] };
+  assert.ok(shellProblems(added).includes('part new is in no shell half'), shellProblems(added).join('; '));
+  const block = { ...split, blocks: [...split.blocks, 'newblock'] };
+  assert.ok(shellProblems(block).includes("the probe's want('newblock') block is not in ALL_PARTS"), shellProblems(block).join('; '));
+});
+
 // One job's text out of ci.yml, from its id to the next job's.
 const jobText = (yaml, id) => {
   const start = yaml.indexOf(`\n  ${id}:\n`);
