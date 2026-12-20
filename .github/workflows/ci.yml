@@ -1230,7 +1230,8 @@ jobs:
   # Vite server and Chrome, and two on four cores would race each other's frames. A red does not stop
   # the shard; the end of the step names every red one. On 2026-12-20 shard 11 reached 94 % of the
   # 40-minute cap with nothing red, so the cap is 50: room for growth until the next re-deal by
-  # CI times, which stays the real fix when shards drift past about 70 %.
+  # CI times, which stays the real fix when shards drift past about 70 % of the cap (35 minutes).
+  # Re-dealt the same day, with menustop run as two halves: about 54 % of the 50 minutes each, shell's 61 %.
   desktop-probes:
     name: Desktop layout probes (shard ${{ matrix.shard }})
     runs-on: ubuntu-24.04

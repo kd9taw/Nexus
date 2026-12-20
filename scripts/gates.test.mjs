@@ -239,6 +239,52 @@ test('the two stop-visibility halves run every view of the probe exactly once', 
   assert.ok(splitProblems(added).includes('view New is in no stopvisible half'), splitProblems(added).join('; '));
 });
 
+// The menu-over-stops probe the same way, by screen: scripts/browser-probe hands menustop1 and menustop2 each a
+// MENUSTOP_SCREENS list, and the checks that are not per screen run in the half that has `operate`. So together the
+// two lists must be the probe's ALL_COVER_SCREENS, each screen in exactly one half (operate's included, or those checks
+// would run twice or never). The probe refuses a name that is not a screen, but a screen in neither half would run
+// nowhere with both halves PASS. The list is imported from its own module for the reason given above.
+const MENUSTOP = path.join(ROOT, 'ui', 'probe', 'menustop-probe.mjs');
+const MENUSTOP_SCREENS = path.join(ROOT, 'ui', 'probe', 'menustop-screens.mjs');
+async function menustopSplit(probeText, menustopText) {
+  const halves = [...probeText.matchAll(/^\s*\[ "\$DESKTOP" = (menustop\d+) \] && MENUSTOP_SCREENS='([^']*)'/gm)]
+    .map(m => ({ name: m[1], screens: m[2].split(',').map(s => s.trim()) }));
+  assert.match(menustopText, /^import \{ ALL_COVER_SCREENS \} from '\.\/menustop-screens\.mjs'$/m,
+    'ui/probe/menustop-probe.mjs must take its ALL_COVER_SCREENS from ./menustop-screens.mjs');
+  assert.doesNotMatch(menustopText, /\b(?:const|let|var)\s+ALL_COVER_SCREENS\b/,
+    'ui/probe/menustop-probe.mjs must not declare an ALL_COVER_SCREENS of its own beside the imported one');
+  const { ALL_COVER_SCREENS } = await import(pathToFileURL(MENUSTOP_SCREENS).href);
+  return { halves, screens: ALL_COVER_SCREENS };
+}
+function menustopProblems({ halves, screens }) {
+  const seen = new Map();
+  halves.forEach(h => h.screens.forEach(s => seen.set(s, [...(seen.get(s) ?? []), h.name])));
+  return [
+    ...(halves.length === 2 ? [] : [`${halves.length} menustop halves, not 2`]),
+    ...screens.filter(s => !seen.has(s)).map(s => `screen ${s} is in no menustop half`),
+    ...[...seen].filter(([, at]) => at.length > 1).map(([s, at]) => `screen ${s} is in ${at.join(' and ')}`),
+    ...[...seen.keys()].filter(s => !screens.includes(s)).map(s => `screen ${s} is not in the probe's ALL_COVER_SCREENS`),
+  ];
+}
+test('the two menu-over-stops halves run every screen of the probe exactly once', async () => {
+  const split = await menustopSplit(fs.readFileSync(PROBE, 'utf8'), fs.readFileSync(MENUSTOP, 'utf8'));
+  assert.ok(split.screens.includes('operate'), `the probe's ALL_COVER_SCREENS parsed to ${split.screens}`);
+  assert.deepEqual(menustopProblems(split), []);
+  // The controls, each on a copy of the real lists: operate dropped (the checks that are not per screen would then
+  // run nowhere), a screen the probe does not have, operate in both halves, and a screen added to the probe alone.
+  const [h1, h2] = split.halves;
+  const ftHalf = split.halves.find(h => h.screens.includes('operate'));
+  const other = ftHalf === h1 ? h2 : h1;
+  const omit = { screens: split.screens, halves: [{ ...ftHalf, screens: ftHalf.screens.filter(s => s !== 'operate') }, other] };
+  assert.ok(menustopProblems(omit).includes('screen operate is in no menustop half'), `a dropped operate must be named: ${menustopProblems(omit)}`);
+  const bogus = { screens: split.screens, halves: [h1, { ...h2, screens: [...h2.screens, 'bogus'] }] };
+  assert.ok(menustopProblems(bogus).includes("screen bogus is not in the probe's ALL_COVER_SCREENS"), menustopProblems(bogus).join('; '));
+  const twice = { screens: split.screens, halves: [ftHalf, { ...other, screens: [...other.screens, 'operate'] }] };
+  assert.ok(menustopProblems(twice).includes(`screen operate is in ${ftHalf.name} and ${other.name}`), menustopProblems(twice).join('; '));
+  const added = { screens: [...split.screens, 'new'], halves: split.halves };
+  assert.ok(menustopProblems(added).includes('screen new is in no menustop half'), menustopProblems(added).join('; '));
+});
+
 // One job's text out of ci.yml, from its id to the next job's.
 const jobText = (yaml, id) => {
   const start = yaml.indexOf(`\n  ${id}:\n`);
