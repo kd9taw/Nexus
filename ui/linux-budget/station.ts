@@ -70,6 +70,16 @@ const HOSTS = ['operate', 'rtty', 'psk', 'jtty', 'sstv', 'aprs', 'js8']
 // No limit of its own here: page.py gives every step one, and says whether the page was working or waiting.
 const until = async (test: () => boolean) => { while (!test()) await new Promise((r) => setTimeout(r, 100)) }
 const host = (v: string) => document.querySelector('.' + v + '-host') as HTMLElement | null
+/** The stations a screen's Spots and Needed lists hold: the work is the stations fed, not the rows drawn. A list that
+ *  draws only the rows in view (the Needed board) says how many it holds in aria-rowcount, its heading row included;
+ *  a count it does not give is read off the rows drawn. The others draw every row they hold. */
+const ROWS = '.np-row:not(.np-header), .sp-row'
+const held = (grid: Element) => {
+  const n = Number(grid.getAttribute('aria-rowcount')) - 1
+  return Number.isInteger(n) && n >= 0 ? n : grid.querySelectorAll(ROWS).length
+}
+const listed = (el: Element) => [...el.querySelectorAll(ROWS)].filter((r) => !r.closest('.np-grid[aria-rowcount]')).length
+  + [...el.querySelectorAll('.np-grid[aria-rowcount]')].reduce((n, g) => n + held(g), 0)
 /** Open a screen with its own button, and wait for it. */
 lb.go = async (v: string) => {
   const button = () => document.querySelector('button[data-section="' + v + '"]') as HTMLElement | null
@@ -89,7 +99,7 @@ lb.look = () => JSON.stringify({
   snaps: lb.snaps, rows: lb.rows, needs: lb.needs, inserts: lb.inserts, created: lb.created, errors: lb.errors.slice(0, 5),
   nodes: document.getElementsByTagName('*').length, width: innerWidth, height: innerHeight,
   hosts: HOSTS.filter((v) => host(v)).map((v) => ({ v, hidden: host(v)!.hidden, nodes: host(v)!.querySelectorAll('*').length,
-    list: host(v)!.querySelectorAll('.np-row:not(.np-header), .sp-row').length })),
+    list: listed(host(v)!) })),
   decodes: [...document.querySelectorAll('.operate-host .decode-row, .operate-host .od-row, .operate-host [role=row]')].filter((e) => e.getClientRects().length).length,
   canvases: [...document.querySelectorAll('canvas')].filter((c) => c.getBoundingClientRect().width > 50).length,
   dialogs: [...document.querySelectorAll(DIALOGS)].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
