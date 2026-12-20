@@ -101,18 +101,28 @@ describe('FT’s transmit chrome stands whatever the board holds', () => {
     )
     expect(() => census()).toThrow(/Tx 1: exactly once/)
   })
-  it('every widget hidden singly, all at once, and none: the same controls, no more disabled', () => {
-    render(<Frame board={gated(emptyRaw('ft'))} />)
-    const base = census()
-    expect(base['Tx 1'], 'a contact in the box: Tx 1 is live').toBe(false)
-    expect(base['Stop TX']).toBe(false)
-    cleanup()
-    const boards: Array<[string, Board]> = [['the fullest board', gated(fullestRaw('ft'))], ['every widget hidden', without(ids)], ...ids.map((id): [string, Board] => [`${id} hidden`, without([id])])]
-    for (const [name, board] of boards) {
-      render(<Frame board={board} />)
-      const now = census()
-      for (const [label] of CHROME) expect(now[label] && !base[label], `${name}: ${label} disabled by the board`).toBe(false)
+  // One case per board, each one render (the empty board's census is taken once): the sweep was
+  // one case of some seventy full renders, which a loaded machine pushed past the 5 s a case has.
+  let base: Record<string, boolean> | undefined
+  /** The census with the empty board: what no board may make more disabled. */
+  function baseline(): Record<string, boolean> {
+    if (!base) {
+      render(<Frame board={gated(emptyRaw('ft'))} />)
+      base = census()
       cleanup()
     }
+    return base
+  }
+  it('with no widget, every control is there and Tx 1 and Stop TX are live', () => {
+    const b = baseline()
+    expect(b['Tx 1'], 'a contact in the box: Tx 1 is live').toBe(false)
+    expect(b['Stop TX']).toBe(false)
+  })
+  const boards: Array<[string, Board]> = [['the fullest board', gated(fullestRaw('ft'))], ['every widget hidden', without(ids)], ...ids.map((id): [string, Board] => [`${id} hidden`, without([id])])]
+  it.each(boards)('%s: the same controls, no more disabled', (name, board) => {
+    const b = baseline()
+    render(<Frame board={board} />)
+    const now = census()
+    for (const [label] of CHROME) expect(now[label] && !b[label], `${name}: ${label} disabled by the board`).toBe(false)
   })
 })
