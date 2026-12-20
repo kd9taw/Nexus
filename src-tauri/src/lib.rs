@@ -28152,6 +28152,94 @@ mod rotctld_supervisor_tests {
         }
     }
 
+    /// Waits for an event, failing with `what` if it has not happened in 10 s.
+    fn within_10_s(what: &str, mut happened: impl FnMut() -> bool) {
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !happened() {
+            assert!(std::time::Instant::now() < give_up, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// Waits until the rotctld just started on `port` listens there. A start counts once the daemon
+    /// has lived a quarter second, and on a loaded computer it may not have opened its port by then.
+    fn listening(port: u16) {
+        within_10_s("rotctld never opened its port", || {
+            std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+        });
+    }
+
+    /// A free port for a rotctld to take, below the ephemeral range. Found free by a bind that never
+    /// listens, with SO_REUSEADDR, where `launch_port` listens on it: a program another test is
+    /// starting holds a copy of every socket open at that moment until it execs, and a copy of a
+    /// listener keeps the port from the daemon and makes the supervisor take it for another
+    /// program's. A copy of this one does neither.
+    fn daemon_port() -> u16 {
+        crate::lan_client::tests::ports_below_the_ephemeral_range()
+            .find(|&port| {
+                let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None)
+                    .expect("a socket");
+                s.set_reuse_address(true).is_ok()
+                    && s.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], port)).into())
+                        .is_ok()
+            })
+            .expect("a free port below the ephemeral range")
+    }
+
+    /// [`spawn_rotator_daemon`], handed back once the daemon has done what it will do: exited, where
+    /// another program holds its port, or opened the port. The start check looks for a quarter
+    /// second, and a loaded computer can take longer over either.
+    fn spawn_settled(model: u32, port: &str, baud: u32, tcp: u16) -> std::io::Result<RotDaemon> {
+        let mut daemon = spawn_rotator_daemon(model, port, baud, tcp)?;
+        within_10_s("rotctld neither exited nor opened its port", || {
+            !daemon.is_alive() || listens(&daemon, tcp)
+        });
+        Ok(daemon)
+    }
+
+    /// Whether `daemon` itself listens on `tcp`. Not "something answers there": another program on
+    /// the port answers too, and whether one holds it cannot be asked beforehand, as a program
+    /// another test is starting holds a copy of every port bound at that moment until it execs.
+    fn listens(daemon: &RotDaemon, tcp: u16) -> bool {
+        #[cfg(target_os = "linux")]
+        if let RotDaemon::Hamlib(proc) = daemon {
+            let local = format!("0100007F:{tcp:04X}");
+            let listening: Vec<String> = std::fs::read_to_string("/proc/net/tcp")
+                .unwrap_or_default()
+                .lines()
+                .map(|row| row.split_whitespace().collect::<Vec<_>>())
+                .filter(|f| f.len() > 9 && f[1] == local && f[3] == "0A")
+                .map(|f| format!("socket:[{}]", f[9]))
+                .collect();
+            return std::fs::read_dir(format!("/proc/{}/fd", proc.id()))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|fd| std::fs::read_link(fd.path()).ok())
+                .any(|to| listening.iter().any(|l| to.as_os_str() == l.as_str()));
+        }
+        let _ = daemon;
+        std::net::TcpStream::connect(("127.0.0.1", tcp)).is_ok()
+    }
+
+    /// Waits until the owner's daemon has exited. A killed process lets its port go a moment before
+    /// it has exited, so the port being free does not say so.
+    fn gone(owner: &mut RotctldOwner) {
+        within_10_s("rotctld never exited", || {
+            !owner
+                .daemon
+                .as_mut()
+                .is_some_and(|(proc, _)| proc.is_alive())
+        });
+    }
+
+    /// The program at `l` ends, and nothing listens there from here on. A daemon another test is
+    /// starting holds a copy of `l` until it execs, so closing `l` alone can leave the port taken:
+    /// the shutdown stops the copy listening too.
+    fn let_go(l: TcpListener) {
+        let _ = socket2::Socket::from(l).shutdown(std::net::Shutdown::Both);
+    }
+
     #[test]
     fn the_diagnostic_copies_of_launched_and_exited_mask_a_network_port_box() {
         let params = (603, "203.0.113.9:4001".to_string(), 9600, 4533);
@@ -28228,14 +28316,16 @@ mod rotctld_supervisor_tests {
             return;
         }
         // Let go below for the daemon to take, so it is one no `:0` bind can be given in between.
-        let off = TcpListener::bind(("127.0.0.1", launch_port())).expect("a loopback port");
+        let off = crate::lan_client::tests::listener_below_the_ephemeral_range(
+            std::net::Ipv4Addr::LOCALHOST,
+        );
         let port = off.local_addr().expect("its port").port();
         let st = station(port, 1);
         let mut owner = owner();
         let tries = Cell::new(0u32);
         let spawn = |m: u32, p: &str, b: u32, t: u16| {
             tries.set(tries.get() + 1);
-            tempo_audio::rigctld_proc::spawn_rotctld(m, p, b, t).map(RotDaemon::from)
+            spawn_settled(m, p, b, t)
         };
 
         // Launch with the controller off: the start fails and the Connections log says so.
@@ -28253,7 +28343,7 @@ mod rotctld_supervisor_tests {
         assert_eq!(tries.get(), 3);
 
         // The controller is switched on. The next tick brings the daemon up: same settings.
-        drop(off);
+        let_go(off);
         assert_eq!(
             rotctld_tick(&mut owner, &st, spawn),
             Some(RotctldSync::Started)
@@ -28279,7 +28369,7 @@ mod rotctld_supervisor_tests {
         let tries = Cell::new(0u32);
         let spawn = |m: u32, p: &str, b: u32, t: u16| {
             tries.set(tries.get() + 1);
-            tempo_audio::rigctld_proc::spawn_rotctld(m, p, b, t).map(RotDaemon::from)
+            spawn_settled(m, p, b, t)
         };
         assert_eq!(
             reconcile_rotctld(&mut owner, &station(port, 1), spawn),
@@ -28480,12 +28570,13 @@ mod rotctld_supervisor_tests {
             return;
         }
         // A rotator that answers: its position.
-        let port = launch_port();
+        let port = daemon_port();
         let mut owner = owner();
         assert_eq!(
             sync_rotctld_owned(&mut owner, &station(port, 1)),
             RotctldSync::Started
         );
+        listening(port);
         let answering = rotator_state(&format!("127.0.0.1:{port}"));
         assert_eq!(answering.reading, "position");
         assert!(answering.az_deg.is_some());
@@ -28524,8 +28615,11 @@ mod rotctld_supervisor_tests {
     fn a_stand_in_inherits_nothing_an_earlier_server_on_its_port_said() {
         // The kernel hands a port number to one test's server, then to another's. The pane tests
         // here read `\dump_state` through `rotator_state`, so a stand-in that never declares must
-        // not report the declaration of a server that was on its port before it.
-        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        // not report the declaration of a server that was on its port before it. The port is bound
+        // a second time below, so it is one no `:0` bind can be given in between.
+        let l = crate::lan_client::tests::listener_below_the_ephemeral_range(
+            std::net::Ipv4Addr::LOCALHOST,
+        );
         let port = l.local_addr().expect("its port").port();
         let earlier = FakeRotctld::on(l, true);
         let said = tempo_audio::rotator::declared_limits(&format!("127.0.0.1:{port}"))
@@ -28818,11 +28912,11 @@ mod rotctld_supervisor_tests {
         };
         // A serial port does not get stuck the way a TCP connection does: left alone.
         for serial in ["COM5", "/dev/ttyUSB0"] {
-            let tcp = launch_port();
+            let tcp = daemon_port();
             assert!(!restarted_for_a_stuck_link(hamlib(tcp), 603, serial, tcp));
         }
         // The same daemon with an IPv4 address in the Port box is restarted.
-        let tcp = launch_port();
+        let tcp = daemon_port();
         assert!(restarted_for_a_stuck_link(
             hamlib(tcp),
             603,
@@ -28857,7 +28951,7 @@ mod rotctld_supervisor_tests {
             tcp
         ));
         // Hamlib's rotctld with that same Port box is restarted.
-        let tcp = launch_port();
+        let tcp = daemon_port();
         let rotctld = tempo_audio::rigctld_proc::spawn_rotctld(1, "", 9600, tcp).expect("rotctld");
         assert!(restarted_for_a_stuck_link(
             RotDaemon::Hamlib(rotctld),
@@ -28974,14 +29068,15 @@ mod rotctld_supervisor_tests {
         // Measured on rotctld 4.6.5: once the TCP connection under it is gone, rotctld stays up
         // and answers every command `RPRT -6`, and never connects again. Only a new rotctld does.
         let controller = NetworkController::start();
-        let port = launch_port();
+        let port = daemon_port();
         let mut st = station(port, 603);
         st.rotator_port = format!("127.0.0.1:{}", controller.port);
         st.rotator_baud = 9600;
         let addr = format!("127.0.0.1:{port}");
         let mut owner = owner();
         assert_eq!(sync_rotctld_owned(&mut owner, &st), RotctldSync::Started);
-        let spawn = spawn_rotator_daemon;
+        listening(port);
+        let spawn = spawn_settled;
         assert_eq!(
             tempo_audio::rotator::read_position(&addr)
                 .expect("a position")
@@ -29044,6 +29139,7 @@ mod rotctld_supervisor_tests {
         declaring: Arc<std::sync::atomic::AtomicBool>,
         dumps: Arc<std::sync::atomic::AtomicUsize>,
         stop: Arc<std::sync::atomic::AtomicBool>,
+        serving: Option<std::thread::JoinHandle<()>>,
     }
 
     impl FakeRotctld {
@@ -29060,15 +29156,16 @@ mod rotctld_supervisor_tests {
         fn squatting(l: TcpListener, declaring: bool) -> FakeRotctld {
             use std::io::{BufRead, Write};
             use std::sync::atomic::Ordering::SeqCst;
-            let me = FakeRotctld {
+            let mut me = FakeRotctld {
                 declaring: Arc::new(std::sync::atomic::AtomicBool::new(declaring)),
                 dumps: Arc::default(),
                 stop: Arc::default(),
+                serving: None,
             };
             let (declaring, dumps, stop) =
                 (me.declaring.clone(), me.dumps.clone(), me.stop.clone());
             l.set_nonblocking(true).expect("non-blocking accept");
-            std::thread::spawn(move || {
+            me.serving = Some(std::thread::spawn(move || {
                 while !stop.load(SeqCst) {
                     let Ok((s, _)) = l.accept() else {
                         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -29099,7 +29196,8 @@ mod rotctld_supervisor_tests {
                         let _ = reader.read_line(&mut line);
                     });
                 }
-            });
+                let_go(l);
+            }));
             me
         }
 
@@ -29111,6 +29209,9 @@ mod rotctld_supervisor_tests {
     impl Drop for FakeRotctld {
         fn drop(&mut self) {
             self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            if let Some(serving) = self.serving.take() {
+                let _ = serving.join();
+            }
         }
     }
 
@@ -29175,13 +29276,15 @@ mod rotctld_supervisor_tests {
         // so Nexus's own rotctld cannot start, and the polls meanwhile learn that this address
         // declares nothing. When the program goes, Nexus's rotctld comes up on the port: what
         // it declares is asked at once, not five minutes later.
-        let held = TcpListener::bind(("127.0.0.1", launch_port())).expect("a loopback port");
+        let held = crate::lan_client::tests::listener_below_the_ephemeral_range(
+            std::net::Ipv4Addr::LOCALHOST,
+        );
         let port = held.local_addr().expect("its port").port();
         let addr = format!("127.0.0.1:{port}");
         let st = station(port, 1);
         let server = FakeRotctld::on(held, false);
         let mut owner = owner();
-        let spawn = spawn_rotator_daemon;
+        let spawn = spawn_settled;
         assert_eq!(
             reconcile_rotctld(&mut owner, &st, spawn),
             RotctldSync::StartFailed { reported: true }
@@ -29190,7 +29293,6 @@ mod rotctld_supervisor_tests {
         assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}");
 
         drop(server);
-        std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(
             rotctld_tick(&mut owner, &st, spawn),
             Some(RotctldSync::Started)
@@ -29223,7 +29325,7 @@ mod rotctld_supervisor_tests {
         // next rotctld can start, another program takes the port, one that is not Hamlib and
         // never answers `\dump_state`, so that start fails and the address is still polled. The
         // program must not be taken for the old rotator, and must cost one wait, not one a poll.
-        let spawn = spawn_rotator_daemon;
+        let spawn = spawn_settled;
         let check = |port: u16, squatter: &FakeRotctld, sup: &mut RotctldOwner, st: &Settings| {
             let addr = format!("127.0.0.1:{port}");
             let e = tempo_audio::rotator::declared_limits(&addr)
@@ -29253,7 +29355,7 @@ mod rotctld_supervisor_tests {
         };
 
         // It crashes.
-        let port = launch_port();
+        let port = daemon_port();
         let st = station(port, 1);
         let mut sup = owner();
         assert_eq!(
@@ -29270,6 +29372,7 @@ mod rotctld_supervisor_tests {
             .expect("kill");
         assert!(killed.success());
         let squatter = FakeRotctld::squatting(take_port(port), false);
+        gone(&mut sup);
         assert_eq!(
             rotctld_tick(&mut sup, &st, spawn),
             Some(RotctldSync::StartFailed { reported: true })
@@ -29278,7 +29381,7 @@ mod rotctld_supervisor_tests {
         drop((squatter, sup));
 
         // It is restarted for new settings, and the program takes the port in between.
-        let port = launch_port();
+        let port = daemon_port();
         let st = station(port, 1);
         let mut sup = owner();
         assert_eq!(
@@ -29298,7 +29401,7 @@ mod rotctld_supervisor_tests {
         drop(sup);
 
         // An External address takes over, and is cleared after the program took the port.
-        let port = launch_port();
+        let port = daemon_port();
         let st = station(port, 1);
         let mut sup = owner();
         assert_eq!(
@@ -29349,20 +29452,15 @@ mod rotctld_supervisor_tests {
                 });
             }
         });
-        let held = TcpListener::bind(("127.0.0.1", launch_port())).expect("a loopback port");
+        let held = crate::lan_client::tests::listener_below_the_ephemeral_range(
+            std::net::Ipv4Addr::LOCALHOST,
+        );
         let port = held.local_addr().expect("its port").port();
         let addr = format!("127.0.0.1:{port}");
         let program = FakeRotctld::on(held, false);
         let mut st = station(port, 2); // Hamlib's network rotator
         st.rotator_port = rotator;
         let mut sup = owner();
-        let gone = |sup: &mut RotctldOwner| {
-            let give_up = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            while sup.daemon.as_mut().is_some_and(|(proc, _)| proc.is_alive()) {
-                assert!(std::time::Instant::now() < give_up, "rotctld never exited");
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-        };
         assert_eq!(
             reconcile_rotctld(&mut sup, &st, spawn_rotator_daemon),
             RotctldSync::Started,
@@ -48505,24 +48603,23 @@ mod upload_record_tests {
         /// never listened on, so a connect to it is refused as at a closed program's port, and no
         /// other socket (another test's `:0` bind, an outgoing connection's own port) can be handed
         /// it. A port the test let go could be: a later `listen` then failed with AddrInUse, or a
-        /// "closed" N3FJP was someone else's listener and took the contact.
+        /// "closed" N3FJP was someone else's listener and took the contact. Below the ephemeral
+        /// range, as [`close`] lets it go for a moment.
         fn free_port() -> u16 {
-            let s = unlistened();
-            s.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into())
-                .unwrap();
-            let port = s.local_addr().unwrap().as_socket().unwrap().port();
+            let (port, s) = crate::lan_client::tests::ports_below_the_ephemeral_range()
+                .find_map(|port| {
+                    let s = unlistened();
+                    let at = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+                    s.bind(&at.into()).ok().map(|()| (port, s))
+                })
+                .expect("a free port below the ephemeral range");
             HELD.with(|held| held.borrow_mut().push(s));
             port
         }
 
-        /// On Unix with SO_REUSEPORT, which lets a second socket hold the port beside the first
-        /// only where both set it: [`close`] needs that, and no other test's listener has it.
         fn unlistened() -> socket2::Socket {
             use socket2::{Domain, Socket, Type};
-            let s = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
-            #[cfg(unix)]
-            s.set_reuse_port(true).unwrap();
-            s
+            Socket::new(Domain::IPV4, Type::STREAM, None).unwrap()
         }
 
         /// Listen on a port from [`free_port`], on the socket that holds it: it is never let go.
@@ -48541,6 +48638,9 @@ mod upload_record_tests {
                     .expect("a port from free_port, held closed");
                 held.swap_remove(i)
             });
+            // For [`close`]: a connection taken here gets it too.
+            #[cfg(unix)]
+            s.set_reuse_address(true).unwrap();
             s.listen(128).unwrap();
             let l: TcpListener = s.into();
             l.set_nonblocking(true).unwrap();
@@ -48548,17 +48648,18 @@ mod upload_record_tests {
         }
 
         /// The program at `l` closes: nothing answers there again, and the port is held as
-        /// [`free_port`] holds one, for a later [`listen`]. On Unix it is held again before `l`
-        /// lets it go, so no other socket can take it in between (one did: AddrInUse, here or at
-        /// the `listen`).
+        /// [`free_port`] holds one, for a later [`listen`]. Two things can still be on the port, and
+        /// either would fail that bind with AddrInUse: a connection the listener took, still closing,
+        /// and a copy of the listener in a program another test is starting, until it execs.
+        /// SO_REUSEADDR on both sides ([`listen`] sets it too) allows the first, and the second once
+        /// the shutdown has stopped the copy listening.
         fn close(l: TcpListener) {
             let at = l.local_addr().unwrap();
+            let _ = socket2::Socket::from(l).shutdown(std::net::Shutdown::Both);
             let s = unlistened();
-            #[cfg(not(unix))]
-            drop(l);
-            s.bind(&at.into()).unwrap();
             #[cfg(unix)]
-            drop(l);
+            s.set_reuse_address(true).unwrap();
+            s.bind(&at.into()).unwrap();
             HELD.with(|held| held.borrow_mut().push(s));
         }
 
@@ -48736,7 +48837,7 @@ mod upload_record_tests {
             for sent in 1..=25 {
                 now += 2;
                 tick(&engine, port, &mut wait, now);
-                let one = arrived(&dxkeeper);
+                let one = arrived_next(&dxkeeper);
                 assert_eq!(one.len(), 1, "one per tick");
                 assert!(wait.connected, "and the line says they are going");
                 got.extend(one);
@@ -48858,7 +48959,7 @@ mod upload_record_tests {
 
             let p = log(&engine, "K0WT");
             pass(&engine, p, port, false, &mut wait);
-            dxkeeper.got = arrived(dxkeeper.listener.as_ref().unwrap());
+            dxkeeper.got = arrived_next(dxkeeper.listener.as_ref().unwrap());
             close(dxkeeper.listener.take().unwrap());
             let p = log(&engine, "K1WT");
             pass(&engine, p, port, false, &mut wait);
@@ -48901,7 +49002,7 @@ mod upload_record_tests {
             tick(&engine, port, &mut wait, now + 59);
             assert_eq!(arrived(&dxkeeper).len(), 0, "not due");
             tick(&engine, port, &mut wait, now + 60);
-            assert_eq!(calls(&arrived(&dxkeeper)), names(0, 1), "due");
+            assert_eq!(calls(&arrived_next(&dxkeeper)), names(0, 1), "due");
             assert_eq!(waiting(&engine), 0, "and the try is the send");
         }
 
@@ -49066,8 +49167,12 @@ mod upload_record_tests {
             assert_eq!(waiting(&engine), 0);
 
             pass(&engine, kept, port, true, &mut wait);
-            assert_eq!(calls(&arrived(&dxkeeper)), ["K2KPT"], "the neighbour goes");
-            assert_eq!(arrived(&n3fjp).len(), 1);
+            assert_eq!(
+                calls(&arrived_next(&dxkeeper)),
+                ["K2KPT"],
+                "the neighbour goes"
+            );
+            assert_eq!(arrived_next(&n3fjp).len(), 1);
         }
 
         /// A contact deleted during its own trip: the legs still to come do not go. The one under way
@@ -49157,7 +49262,7 @@ mod upload_record_tests {
                 &mut |_| true,
             );
             assert_eq!(*started.borrow(), [legs::N3FJP, legs::CLOUDLOG], "CONTROL");
-            assert_eq!(arrived(&n3fjp).len(), 1, "CONTROL");
+            assert_eq!(arrived_next(&n3fjp).len(), 1, "CONTROL");
             started.borrow_mut().clear();
 
             let seen = started.clone();
@@ -49175,7 +49280,7 @@ mod upload_record_tests {
                 &mut |_| true,
             );
             crate::LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = None);
-            assert_eq!(arrived(&n3fjp).len(), 1, "the leg under way went");
+            assert_eq!(arrived_next(&n3fjp).len(), 1, "the leg under way went");
             assert_eq!(
                 *started.borrow(),
                 [legs::N3FJP],
@@ -49198,6 +49303,8 @@ mod upload_record_tests {
             let back = take(&engine);
             assert_eq!(back.len(), 1, "CONTROL: N3FJP is closed, and it retries");
             assert_eq!(back[0].legs, legs::N3FJP);
+            // Each read before the next goes ([`arrived_next`]).
+            let mut got = arrived_next(&dxkeeper);
 
             let gone = log(&engine, "K2FLD");
             let (during, rec) = (engine.clone(), gone.rec.clone());
@@ -49206,11 +49313,8 @@ mod upload_record_tests {
             crate::LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = None);
             assert!(take(&engine).is_empty(), "no retry");
             assert_eq!(waiting(&engine), 0);
-            assert_eq!(
-                calls(&arrived(&dxkeeper)),
-                ["K1FLD", "K2FLD"],
-                "DXKeeper's went first"
-            );
+            got.extend(arrived_next(&dxkeeper));
+            assert_eq!(calls(&got), ["K1FLD", "K2FLD"], "DXKeeper's went first");
         }
 
         /// A contact whose DXKeeper leg has gone keeps that fact when a service's retry is cancelled.
@@ -49225,7 +49329,7 @@ mod upload_record_tests {
             let p = log(&engine, "K1RTY");
             let id = p.rec.clone();
             pass(&engine, p, port, true, &mut wait);
-            assert_eq!(calls(&arrived(&dxkeeper)), ["K1RTY"], "premise: sent");
+            assert_eq!(calls(&arrived_next(&dxkeeper)), ["K1RTY"], "premise: sent");
             assert_eq!(take_back(&engine).len(), 1, "premise: N3FJP retries");
             delete_rec(&engine, &id);
             assert!(take(&engine).is_empty(), "no retry");
@@ -49265,7 +49369,7 @@ mod upload_record_tests {
             pass(&engine, gone, port, false, &mut wait);
             assert_eq!(arrived(&dxkeeper).len(), 0);
             pass(&engine, kept, port, false, &mut wait);
-            assert_eq!(calls(&arrived(&dxkeeper)), ["K2KPT"]);
+            assert_eq!(calls(&arrived_next(&dxkeeper)), ["K2KPT"]);
         }
 
         /// ⛔ HRD LOGBOOK CLOSED WITH SEVERAL CONTACTS QUEUED. Each tick's drain takes the whole queue
@@ -49498,7 +49602,7 @@ mod upload_record_tests {
                 assert_eq!(p.legs, legs::N3FJP, "for the service alone");
                 assert_eq!(p.attempts, attempts);
             }
-            assert_eq!(calls(&arrived(&dxkeeper)), ["K1SVC"], "one copy");
+            assert_eq!(calls(&arrived_next(&dxkeeper)), ["K1SVC"], "one copy");
             assert_eq!(waiting(&engine), 0);
         }
 
@@ -49514,7 +49618,11 @@ mod upload_record_tests {
             let mut wait = DxkeeperWait::default();
             let p = log(&engine, "K1RVS");
             pass(&engine, p, port, true, &mut wait);
-            assert_eq!(arrived(&n3fjp).len(), 1, "premise: the service took it");
+            assert_eq!(
+                arrived_next(&n3fjp).len(),
+                1,
+                "premise: the service took it"
+            );
             assert!(take(&engine).is_empty(), "the service owes nothing");
             assert_eq!(waiting(&engine), 1);
 
@@ -49524,7 +49632,7 @@ mod upload_record_tests {
                 tick(&engine, port, &mut wait, now);
                 now += 2;
             }
-            assert_eq!(calls(&arrived(&dxkeeper)), ["K1RVS"]);
+            assert_eq!(calls(&arrived_next(&dxkeeper)), ["K1RVS"]);
             assert_eq!(arrived(&n3fjp).len(), 0, "and no second copy");
             close(dxkeeper);
             close(n3fjp);
@@ -49706,7 +49814,7 @@ mod upload_record_tests {
                 tick(&engine, port, &mut wait, now);
                 now += 2;
             }
-            assert_eq!(calls(&arrived(&dxkeeper)), ["K1HLD"]);
+            assert_eq!(calls(&arrived_next(&dxkeeper)), ["K1HLD"]);
             assert!(!path.exists(), "sent: not sent again");
             let _ = std::fs::remove_dir_all(&dir);
         }
