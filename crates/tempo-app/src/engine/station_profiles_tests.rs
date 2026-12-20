@@ -3541,6 +3541,10 @@ fn an_antenna_type_changes_nothing_a_contact_is_written_with() {
         let mut r = log(&mut e, "W1AW");
         // Each engine names its own log: the id is not the profile's to change.
         r.id = None;
+        // Nor is the clock: the two contacts are logged a moment apart, and that moment can fall
+        // either side of a second, so both are written at one fixed time.
+        r.when_unix = 1_700_000_000;
+        r.time_off_unix = r.time_off_unix.map(|_| 1_700_000_000);
         (
             tempo_core::logbook::adif_record(&r),
             tempo_core::logbook::adif_record_own_log(&r),
