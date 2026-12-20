@@ -133,7 +133,7 @@ import { feedTxMeters } from './components/TxMeters'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
-import { askForFigures, osnInvitePatch } from './shell/osnRule'
+import { askForFigures, askForHeard, osnInvitePatch } from './shell/osnRule'
 import { noteOsnSettings } from './features/osnFigures'
 import { noteEraseDecodesAfterBandChange } from './decodeHistory'
 import { openingDetectorHas, osnNoticesWanted, watchOsnNotices } from './features/osnNotices'
@@ -3331,6 +3331,14 @@ function App() {
     return !!saved
   }, [reloadSettings])
 
+  // The decodes page's yes: `sendHeard` on over the network's settings as the backend holds them, and
+  // nothing else; nothing where the page no longer concerns the station by then. Answers whether it was saved.
+  const acceptOsnHeard = useCallback(async () => {
+    const saved = await withErrorToast(() => patchSettings((now) => (now.osn && askForHeard(now.osn) ? { osn: { ...now.osn, sendHeard: true } } : {})), t('settings.save.failed'))
+    if (saved) reloadSettings()
+    return !!saved
+  }, [reloadSettings])
+
   const handleSettingsSaved = useCallback(() => {
     getSnapshot().then(setSnap).catch(() => {})
     reloadSettings()
@@ -4789,6 +4797,7 @@ function App() {
           paused: settings == null ? null : settings.fdActive || settings.unassistedMode === true,
           consented: settings == null ? null : settings.osn?.consented === true,
           figures: { due: settings == null ? null : askForFigures(settings.osn), used: settings?.osn?.figures === true, onUse: acceptOsnFigures },
+          heard: { due: settings == null ? null : askForHeard(settings.osn), used: settings?.osn?.sendHeard === true, onUse: acceptOsnHeard },
         },
       }}
       top={

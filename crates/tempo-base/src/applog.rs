@@ -218,8 +218,8 @@ pub fn info(event: &str, detail: &str) {
 /// because the alternative — asserting on a log file from a module that is inert in tests — is
 /// a test that cannot fail for the right reason.
 fn throttle_decision(
-    seen: &mut HashMap<&'static str, (Instant, u64)>,
-    key: &'static str,
+    seen: &mut HashMap<String, (Instant, u64)>,
+    key: &str,
     now: Instant,
     every: Duration,
 ) -> Option<u64> {
@@ -234,20 +234,24 @@ fn throttle_decision(
             Some(n)
         }
         None => {
-            seen.insert(key, (now, 0));
+            seen.insert(key.to_string(), (now, 0));
             Some(0)
         }
     }
 }
 
-pub fn throttled(level: Level, event: &str, key: &'static str, every: Duration, detail: &str) {
-    static SEEN: OnceLock<Mutex<HashMap<&'static str, (Instant, u64)>>> = OnceLock::new();
+/// [`throttle_decision`] applied to the log, keyed by `key`. Answers whether the line was let
+/// through (`false`: counted inside the window). A key may name one instance of a condition
+/// (`rtty-fsk-lines COM3`), so that a second port's fault is not muted by the first's.
+pub fn throttled(level: Level, event: &str, key: &str, every: Duration, detail: &str) -> bool {
+    static SEEN: OnceLock<Mutex<HashMap<String, (Instant, u64)>>> = OnceLock::new();
     let seen = SEEN.get_or_init(|| Mutex::new(HashMap::new()));
     let Ok(mut map) = seen.lock() else {
-        return log(level, event, detail); // a poisoned lock must not cost the line
+        log(level, event, detail); // a poisoned lock must not cost the line
+        return true;
     };
     let Some(suppressed) = throttle_decision(&mut map, key, Instant::now(), every) else {
-        return; // still inside the window — counted, not written
+        return false; // still inside the window — counted, not written
     };
     drop(map); // never hold the map across a write
     if suppressed == 0 {
@@ -259,6 +263,7 @@ pub fn throttled(level: Level, event: &str, key: &'static str, every: Duration, 
             &format!("{detail} ({suppressed} more since the last of these)"),
         );
     }
+    true
 }
 
 /// Something degraded but survivable — a device that would not open, a fetch that failed.

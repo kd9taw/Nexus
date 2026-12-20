@@ -1478,6 +1478,7 @@ fn a_save_from_afar_keeps_the_shacks_osn_switches() {
                 figures: shack_take,
                 notices: shack_show,
                 watch_fields: shack_take.then(|| vec!["JO".to_string()]),
+                send_heard: shack_take,
             },
             ..Default::default()
         };
@@ -1489,6 +1490,9 @@ fn a_save_from_afar_keeps_the_shacks_osn_switches() {
                 figures: !shack_take,
                 notices: !shack_show,
                 watch_fields: Some(vec!["PM".to_string()]),
+                // Sending what the radio decodes is the shack's yes too: a save from afar can
+                // neither turn it on nor off.
+                send_heard: !shack_take,
             };
             let mut save = shack.clone();
             save.osn = asked.clone();

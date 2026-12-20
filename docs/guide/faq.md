@@ -281,14 +281,15 @@ Station settings (your station power, and the antenna of your active station pro
 gain and whether it turns): the network never asks you for anything Nexus already knows. Records
 carry your callsign, so they show when you were on the air and whom you called. No audio, no logbook and no exact location are sent, only FT8 and FT4
 calls are recorded, and nothing is sent while a contest is running. The server sees your internet
-address. It does not store the address itself: with each record it stores a scrambled marker of it,
+address. It does not store the address itself: with each record, and with what your radio decodes, it stores a scrambled marker of it,
 the same for one address on one day. For about a month, though, whoever runs the server could match
 a marker to the address it came from, and Cloudflare, which hosts the server, keeps the address in
 its request logs for up to seven days. While "Share how my calls end" is on, the server also keeps
 its own copy of each reply for eight days, then only the part for a station you called, for as long
 as that call's record. What the network keeps, and how to have your records removed, is at
 [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
-hello@openspotting.org.
+hello@openspotting.org. To have your records removed, write there and name your callsign. What your
+radio decoded is not deleted: it is kept, with your callsign as the receiver, the times you were transmitting and that day's scrambled marker of your internet address. Only the messages you sent are taken out of it, with their audio offset and power.
 
 **Band figures.** The network also publishes band figures, and Nexus can show them in Conditions:
 which bands are likely open from your area in the next hour, the DXCC entities being heard there,
@@ -302,6 +303,21 @@ are worked out on this computer. Nothing is asked during a contest, Field Day or
 entry. In Settings ▸ App ▸ Open Spotting Network you can turn them on later, or stop them with “Stop
 using the band figures”.
 
+**What your radio decodes.** “Share what my radio decodes” goes with “Share how my calls end”: the
+welcome screen's tick turns both on. If you already shared how your calls end before this version,
+Nexus asks you once, on a page of its own, and sends none of it until you tick that box and continue;
+a no saved on that switch in Settings is your answer, and the page is not shown.
+It starts with the first period that begins after your yes, or after a contest ends.
+While it is on, about once a minute Nexus sends the FT8 and FT4 messages your radio decoded, with
+your callsign and four-character locator: the start of each period, the band and dial frequency, and
+each message as decoded with its signal report, time offset and audio offset. It also says in which
+periods your radio decoded nothing and in which you were transmitting, and for those the message you
+sent, with any locator in it cut to four characters, its audio offset and, only if you entered your
+radio's rated power and the radio reports a level, its power (never the power in your Station settings). Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. These are kept
+with no time limit and may be published with your callsign as the receiver, much as PSK Reporter
+shows who heard whom. Nothing is sent during a contest, Field Day or an Unassisted entry. To stop
+only this, turn off “Share what my radio decodes” in Settings ▸ App ▸ Open Spotting Network.
+
 After each test of the score, every call made between the start of the tested version and the
 test is published without your callsign: a number in its place (the same for all your calls in
 that test), the hour, band and mode, the score, the signal report, whether a contact was made, and
@@ -310,8 +326,9 @@ these calls with public reception reports, or the station you called, may be abl
 number is you, and so see all your calls in that test. This is more likely while few operators
 take part.
 
-To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸ App ▸ Open Spotting Network**:
-"Share how my calls end" and "Show scores" are separate
+To turn it off, or to see what is waiting to be sent and delete it (the call records exactly as they
+will go; for what your radio decodes, how many periods and messages), open **Settings ▸ App ▸ Open Spotting Network**:
+"Share how my calls end", "Show scores" and "Share what my radio decodes" are separate
 switches there. See the [settings reference](settings-reference.md#open-spotting-network).
 
 ### Is Nexus really free? What's the license?

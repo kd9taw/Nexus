@@ -6005,6 +6005,8 @@ export interface Settings {
    *  `RadioProfilePatch.ratedWatts`, kept in step by the backend's `sync_flat_from_active`
    *  exactly as `baud` is. Full scale for the Phone cockpit's analog PO arc. */
   ratedWatts?: number
+  /** The flat mirror of `RadioProfilePatch.ratedWattsTyped`: the operator typed `ratedWatts`. */
+  ratedWattsTyped?: boolean
   /** Rig connection: "serial" (default), "network" (rigctld → rigAddr over TCP, e.g. a
    * FlexRadio via SmartSDR), "omnirig" (VE3NEA's Windows COM rig-control server drives the
    * radio; Nexus serves the rigctld protocol over it — Windows only), "icomlan" (the Icom
@@ -6998,6 +7000,17 @@ export interface OsnSettings {
   notices?: boolean
   /** The areas (two-letter fields) the notices watch; null or absent = the station's own default list. */
   watchFields?: string[] | null
+  /** "Share what my radio decodes": while taking part, the FT8 and FT4 messages the radio decodes are
+   *  sent, period by period. Its own yes, given on a screen that says what it sends (the welcome's step,
+   *  where it follows taking part; the page for those already taking part; its switch in Settings).
+   *  Absent or false: none is sent. An earlier `consented` never counts as it. */
+  sendHeard?: boolean
+}
+
+/** Periods, and decoded messages in them, of what the radio decodes (`OsnView`). */
+export interface OsnHeardCount {
+  periods: number
+  messages: number
 }
 
 /** One score the operator may see (`osn_scores`): the station's base callsign, the band and mode it was
@@ -7028,6 +7041,10 @@ export interface OsnView {
   /** The operator's callsign while nothing is sent because the network does not take it as an amateur
    *  callsign; the status line then says so in the operator's language. */
   stoppedFor?: string | null
+  /** What the radio decodes that the server has taken, a running count. Absent from an older station. */
+  heardSent?: OsnHeardCount
+  /** What the radio decodes waiting to be sent. Absent from an older station. */
+  heardWaiting?: OsnHeardCount
 }
 
 /** Mirrors the Rust `ExperienceLevel`. */

@@ -45,11 +45,12 @@ let due: boolean | null = true
 let used = false
 let held = false
 let paused: boolean | null = false
+let consented: boolean | null | undefined
 const shell = () => (
   <AppShell
     tx={{} as never}
     onLaunchQuiet={quiet}
-    welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held, paused, figures: { due, used, onUse: use } } }}
+    welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held, paused, consented, figures: { due, used, onUse: use } } }}
   >
     <div />
   </AppShell>
@@ -72,6 +73,7 @@ beforeEach(() => {
   remote = false
   held = false
   paused = false
+  consented = undefined
   due = true
   used = false
   for (const f of [use, join, quiet]) f.mockClear()
@@ -91,7 +93,7 @@ describe('who is asked (askForFigures)', () => {
     expect(askForFigures({ ...yes, figures: true })).toBe(false)
   })
   it('the welcome step’s yes includes the figures, which its text names, so it is never asked again', () => {
-    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true, figures: true } })
+    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true, figures: true, sendHeard: true } })
     expect(askForFigures(OSN_JOIN.osn)).toBe(false)
   })
   it('the mark is its own', () => {
@@ -298,6 +300,61 @@ describe('when it is not offered', () => {
   })
 })
 
+// One who turned the network on in Settings, or whose earlier yes the station counted, is never shown the step
+// (`consented`), so has no mark of it. They get this page once all the same.
+describe('an operator who agreed before this launch without ever answering the step', () => {
+  beforeEach(() => {
+    localStorage.removeItem('nexus.shell.osnSeen')
+    consented = true
+  })
+
+  it('gets the page, alone and unticked', () => {
+    render(shell())
+    expect(step()).toBeNull()
+    expect(page()).not.toBeNull()
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(box().checked).toBe(false)
+    expect([use, join].map((f) => f.mock.calls.length)).toEqual([0, 0])
+  })
+  it('once: left unticked, it changes nothing and does not come back', async () => {
+    render(shell())
+    go()
+    for (let i = 0; i < 4; i++) {
+      relaunch()
+      await act(async () => {})
+      expect(page()).toBeNull()
+    }
+    expect(use).not.toHaveBeenCalled()
+  })
+  it('once the settings are read, and the launch is not quiet before', () => {
+    consented = null
+    due = null
+    paused = null
+    const { rerender } = render(shell())
+    expect(page()).toBeNull()
+    expect(quiet).not.toHaveBeenCalledWith(true)
+    consented = true
+    due = true
+    paused = false
+    rerender(shell())
+    expect(page()).not.toBeNull()
+    expect(quiet).not.toHaveBeenCalledWith(true)
+  })
+  it('a yes to the network first given during this launch does not bring it until the next', () => {
+    consented = false
+    due = false
+    paused = true
+    const { rerender } = render(shell())
+    paused = false
+    consented = true
+    due = true
+    rerender(shell())
+    expect(page()).toBeNull()
+    relaunch()
+    expect(page(), 'the next launch').not.toBeNull()
+  })
+})
+
 describe('the launch is quiet only once the page is gone (App holds its pop-up lines till then)', () => {
   it('not while the settings are unread, nor while it is open; quiet once it is answered', () => {
     due = null
@@ -320,5 +377,44 @@ describe('the launch is quiet only once the page is gone (App holds its pop-up l
     chrome = { ...QUIET, mode: 'fieldDay' }
     relaunch()
     expect(lastQuiet()).toBe(true)
+  })
+})
+
+// A no to the band figures in Settings ("Stop using the band figures"), saved, is the operator's answer (their
+// ruling, as for the decodes switch): Settings marks the page as answered (SettingsPanel.osnHeardNo.test.tsx),
+// while this shell is up.
+describe('after a no saved on the band figures in Settings', () => {
+  it.each([
+    ['who had answered the step', true],
+    ['who agreed without the step', false],
+  ])('an operator %s is not asked, in that launch or later', async (_name, stepSeen) => {
+    if (!stepSeen) localStorage.removeItem('nexus.shell.osnSeen')
+    consented = true
+    due = false
+    paused = true
+    const { rerender } = render(shell())
+    paused = false
+    rerender(shell())
+    markOsnFiguresSeen()
+    due = true
+    rerender(shell())
+    expect(page(), 'the same launch').toBeNull()
+    expect(lastQuiet()).toBe(true)
+    for (let i = 0; i < 3; i++) {
+      relaunch()
+      await act(async () => {})
+      expect(page(), 'a later launch').toBeNull()
+    }
+  })
+  it('CONTROL: without that answer the same operator is asked', () => {
+    consented = true
+    due = false
+    paused = true
+    const { rerender } = render(shell())
+    paused = false
+    rerender(shell())
+    due = true
+    rerender(shell())
+    expect(page()).not.toBeNull()
   })
 })

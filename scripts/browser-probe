@@ -490,7 +490,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         on the factory board it leaves the head and the board takes the room; closed and ticked back
                         on in ⊞ Panels (it comes back in the canvas), popped with TX Off the board is drawn exactly as
                         without it and the re-dock chip puts it back where it stood; with TX On nothing moves (Stop TX
-                        included) until TX Off alone closes it. A blanked cell must be caught as an empty block (control)
+                        included) until TX Off alone closes it. Then every FT factory board the app lists (Simple and
+                        Guided too, popped from behind ⚙) at 1366×768, 1920×1080 and 3840×2160, the same checks, and an
+                        own board made from Guided. A blanked cell must be caught as an empty block (control)
                         (ui/probe/wfpopout-probe.mjs; it builds nothing)
   --desktop cqdxmenu    FT Band Activity's row menu in the real app, at 1366×768 and 1920×1080: a real right-click
                         on a decode row shows "CQ DX from United States" and "CQ DX from North America" inside
@@ -724,6 +726,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 # guided (2026-12-16) joined list 8, then the lightest at 1323 s, at one local run's time.
 # hiddenfeeds (2026-12-18) joined list 11 (1356 s), at one local run's time (about two minutes).
 # neededrows (2026-12-19) joined list 8, at one local run's time (about four minutes).
+# wfpopout (2026-12-19) grew to about four minutes at one local run's time under load, sweeping every FT factory board.
 DESKTOP_SHARDS=(
   "shell"
   "boardeditwide txmeterspane seamdrag laptopfit callcard spots"

@@ -38,6 +38,7 @@ fn found(e: &Engine, message: &str, snr: i32, pass: DecodePass, slot: u64) -> St
         pass,
         slot,
         epoch: e.decode_epoch,
+        heard_on: None,
     }
 }
 
@@ -195,6 +196,7 @@ fn a_band_change_drops_a_streamed_decode_and_writes_its_period_once() {
         dial_mhz: 14.074,
         tier: Tier::Ft8,
         period_secs: 15.0,
+        dial_held: true,
     });
     e.set_frequency(21.074, "15m", "USB");
     assert_eq!(e.apply_streamed_decode(late), 0, "built before the change");

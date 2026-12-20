@@ -145,6 +145,9 @@ export function mergeProfile(current: Settings, profile: Settings): Settings {
     if (NEVER_IMPORT.includes(k)) continue
     if (v !== undefined) picked[k] = v
   }
+  // The rating and its typed mark are one answer. A profile from before the mark brings its figure
+  // as not typed, never with the mark of the form it lands on: a wrong yes here sends power.
+  if ('ratedWatts' in picked && !('ratedWattsTyped' in picked)) picked.ratedWattsTyped = false
   return { ...current, ...picked } as Settings
 }
 

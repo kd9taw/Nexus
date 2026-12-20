@@ -4552,6 +4552,10 @@ export function getOsnNotices(after: number): Promise<import('./features/osnFigu
 export function deleteOsnUnsent(): Promise<import('./types').OsnView> {
   return invoke('osn_delete_unsent')
 }
+/** "Delete unsent decodes": removes what the radio decoded and is not sent yet. Answers as `getOsnView` does. */
+export function deleteOsnUnsentHeard(): Promise<import('./types').OsnView> {
+  return invoke('osn_delete_unsent_heard')
+}
 
 /** Where a (band, mode class) WOULD route right now — the rule editor's "test" affordance.
  * Read-only: it never moves a rig. */
@@ -4611,6 +4615,9 @@ export interface RadioProfilePatch {
    *  Per-radio: a station with a QRP set and a 100 W rig has two different meters.
    *  ⚠️ NOT the power cap, which is a FRACTION of this and rides on `Settings`. */
   ratedWatts: number
+  /** The operator typed `ratedWatts` (the field shows 100 before anyone does). Set by editing
+   *  Rated power; it makes a typed 100 W count as a rating entered. */
+  ratedWattsTyped: boolean
   rigConn: string
   rigAddr: string
   /** Which OmniRig slot this radio drives when rigConn === "omnirig" (1 = RIG 1, 2 = RIG 2).
