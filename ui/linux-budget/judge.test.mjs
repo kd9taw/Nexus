@@ -13,7 +13,7 @@ function good() {
   const phase = (name) => {
     const t = limits.phases[name] ?? limits.phases[limits.control]
     const on = limits.atLeast[name]?.screen ?? 'rtty'
-    const look = (n) => ({ needs: 3 * n, snaps: 120 * n, rows: 200 * n, spots: t.spots.typical * n, created: t.created.typical * n, inserts: t.inserts.typical * n, errors: [], nodes: t.nodes.typical, decodes: 300, dialogs: [],
+    const look = (n) => ({ needs: t.needs.typical * n, snaps: 120 * n, rows: 200 * n, spots: t.spots.typical * n, created: t.created.typical * n, inserts: t.inserts.typical * n, errors: [], nodes: t.nodes.typical, decodes: 300, dialogs: [],
       hosts: SCREENS.map((v) => ({ v, hidden: v !== on, nodes: 300, list: v === on && on === 'rtty' ? 1100 : 0 })) })
     return { step: 'phase', name, before: look(1), after: look(2), memory: t.memory.typical, memory_raw: t.memory.typical + 250, colours: 700, main: t.main.typical, all: 9, wall: 30, pause: t.pause.typical, pause_wall: 0.2, load: 3 }
   }
@@ -36,6 +36,7 @@ describe('linux budget: the judge', () => {
     created: (p, n) => { p.after.created = p.before.created + n },
     inserts: (p, n) => { p.after.inserts = p.before.inserts + n },
     spots: (p, n) => { p.after.spots = p.before.spots + Math.ceil(n) },
+    needs: (p, n) => { p.after.needs = p.before.needs + Math.ceil(n) },
     pause: (p, n) => { p.pause = n },
     main: (p, n) => { p.main = n },
     memory: (p, n) => { p.memory = n },
@@ -53,6 +54,10 @@ describe('linux budget: the judge', () => {
       if (measure !== 'hidden') expect(run((_, at) => PLANT[measure](at(name), limit)).verdict).toBe('ok')
     })
   }
+
+  it('the needs read at the poll\u2019s pace in a flood is red on every screen', () => {
+    for (const name of NAMES) expect(run((_, at) => { at(name).after.needs = at(name).before.needs + 110 }).over.join(' ')).toContain(`${name}: reads of the needs`)
+  })
 
   it('a slower machine moves the calibration and the times together, and stays green', () => {
     expect(run((steps) => steps.map((s) => ('main' in s ? { ...s, main: s.main * 3, pause: (s.pause ?? 0) * 3 } : s))).verdict).toBe('ok')
@@ -106,7 +111,7 @@ describe('linux budget: the judge', () => {
   it('the log carries every number of the run, the engine and the machine first', () => {
     const v = run()
     expect(v.lines[0]).toBe('engine: WebKitGTK 2.52.6 on Ubuntu 24.04, AMD EPYC, 4 processors, load 1.0, display :99, GDK_BACKEND x11, WAYLAND_DISPLAY unset')
-    for (const name of NAMES) expect(v.lines.join('\n')).toContain(`${name}: did: refreshes 3, polls 120, waterfall 200, colours 700`)
+    for (const name of NAMES) expect(v.lines.join('\n')).toContain(`${name}: did: refreshes ${limits.phases[name].needs.typical}, polls 120, waterfall 200, colours 700`)
     for (const name of NAMES) expect(v.lines.join('\n')).toContain(`memory before the collection ${limits.phases[name].memory.typical + 250} MB`)
     expect(v.engine).toMatchObject({ webkit: '2.52.6', system: 'Ubuntu 24.04' })
   })
