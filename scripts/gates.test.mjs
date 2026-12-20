@@ -239,6 +239,102 @@ test('the two stop-visibility halves run every view of the probe exactly once', 
   assert.ok(splitProblems(added).includes('view New is in no stopvisible half'), splitProblems(added).join('; '));
 });
 
+// The menu-over-stops probe the same way, by screen: scripts/browser-probe hands menustop1 and menustop2 each a
+// MENUSTOP_SCREENS list, and the checks that are not per screen run in the half that has `operate`. So together the
+// two lists must be the probe's ALL_COVER_SCREENS, each screen in exactly one half (operate's included, or those checks
+// would run twice or never). The probe refuses a name that is not a screen, but a screen in neither half would run
+// nowhere with both halves PASS. The list is imported from its own module for the reason given above.
+const MENUSTOP = path.join(ROOT, 'ui', 'probe', 'menustop-probe.mjs');
+const MENUSTOP_SCREENS = path.join(ROOT, 'ui', 'probe', 'menustop-screens.mjs');
+async function menustopSplit(probeText, menustopText) {
+  const halves = [...probeText.matchAll(/^\s*\[ "\$DESKTOP" = (menustop\d+) \] && MENUSTOP_SCREENS='([^']*)'/gm)]
+    .map(m => ({ name: m[1], screens: m[2].split(',').map(s => s.trim()) }));
+  assert.match(menustopText, /^import \{ ALL_COVER_SCREENS \} from '\.\/menustop-screens\.mjs'$/m,
+    'ui/probe/menustop-probe.mjs must take its ALL_COVER_SCREENS from ./menustop-screens.mjs');
+  assert.doesNotMatch(menustopText, /\b(?:const|let|var)\s+ALL_COVER_SCREENS\b/,
+    'ui/probe/menustop-probe.mjs must not declare an ALL_COVER_SCREENS of its own beside the imported one');
+  const { ALL_COVER_SCREENS } = await import(pathToFileURL(MENUSTOP_SCREENS).href);
+  return { halves, screens: ALL_COVER_SCREENS };
+}
+function menustopProblems({ halves, screens }) {
+  const seen = new Map();
+  halves.forEach(h => h.screens.forEach(s => seen.set(s, [...(seen.get(s) ?? []), h.name])));
+  return [
+    ...(halves.length === 2 ? [] : [`${halves.length} menustop halves, not 2`]),
+    ...screens.filter(s => !seen.has(s)).map(s => `screen ${s} is in no menustop half`),
+    ...[...seen].filter(([, at]) => at.length > 1).map(([s, at]) => `screen ${s} is in ${at.join(' and ')}`),
+    ...[...seen.keys()].filter(s => !screens.includes(s)).map(s => `screen ${s} is not in the probe's ALL_COVER_SCREENS`),
+  ];
+}
+test('the two menu-over-stops halves run every screen of the probe exactly once', async () => {
+  const split = await menustopSplit(fs.readFileSync(PROBE, 'utf8'), fs.readFileSync(MENUSTOP, 'utf8'));
+  assert.ok(split.screens.includes('operate'), `the probe's ALL_COVER_SCREENS parsed to ${split.screens}`);
+  assert.deepEqual(menustopProblems(split), []);
+  // The controls, each on a copy of the real lists: operate dropped (the checks that are not per screen would then
+  // run nowhere), a screen the probe does not have, operate in both halves, and a screen added to the probe alone.
+  const [h1, h2] = split.halves;
+  const ftHalf = split.halves.find(h => h.screens.includes('operate'));
+  const other = ftHalf === h1 ? h2 : h1;
+  const omit = { screens: split.screens, halves: [{ ...ftHalf, screens: ftHalf.screens.filter(s => s !== 'operate') }, other] };
+  assert.ok(menustopProblems(omit).includes('screen operate is in no menustop half'), `a dropped operate must be named: ${menustopProblems(omit)}`);
+  const bogus = { screens: split.screens, halves: [h1, { ...h2, screens: [...h2.screens, 'bogus'] }] };
+  assert.ok(menustopProblems(bogus).includes("screen bogus is not in the probe's ALL_COVER_SCREENS"), menustopProblems(bogus).join('; '));
+  const twice = { screens: split.screens, halves: [ftHalf, { ...other, screens: [...other.screens, 'operate'] }] };
+  assert.ok(menustopProblems(twice).includes(`screen operate is in ${ftHalf.name} and ${other.name}`), menustopProblems(twice).join('; '));
+  const added = { screens: [...split.screens, 'new'], halves: split.halves };
+  assert.ok(menustopProblems(added).includes('screen new is in no menustop half'), menustopProblems(added).join('; '));
+});
+
+// The shell probe the same way, by part: scripts/browser-probe hands shell1 and shell2 each a SHELL_PARTS list, and every
+// part carries its own controls. So together the two lists must be the probe's ALL_PARTS, each part in exactly one half.
+// The probe refuses a name that is not a part, but a part in neither half would run nowhere with both halves PASS. The
+// list is imported from its own module because the probe starts a dev server and a browser as it loads.
+const SHELL = path.join(ROOT, 'ui', 'probe', 'shell-probe.mjs');
+const SHELL_PARTS = path.join(ROOT, 'ui', 'probe', 'shell-parts.mjs');
+async function shellSplit(probeText, shellText) {
+  const halves = [...probeText.matchAll(/^\s*\[ "\$DESKTOP" = (shell\d+) \] && SHELL_PARTS='([^']*)'/gm)]
+    .map(m => ({ name: m[1], parts: m[2].split(',').map(s => s.trim()) }));
+  assert.match(shellText, /^import \{ ALL_PARTS \} from '\.\/shell-parts\.mjs'$/m,
+    'ui/probe/shell-probe.mjs must take its ALL_PARTS from ./shell-parts.mjs');
+  assert.doesNotMatch(shellText, /\b(?:const|let|var)\s+ALL_PARTS\b/,
+    'ui/probe/shell-probe.mjs must not declare an ALL_PARTS of its own beside the imported one');
+  // Every part the probe runs is a want('<part>') block, and every such block is a part of ALL_PARTS: a block added to
+  // the probe and not to the list would otherwise run in neither half.
+  const blocks = [...shellText.matchAll(/\bwant\('([^']*)'\)/g)].map(m => m[1]);
+  const { ALL_PARTS } = await import(pathToFileURL(SHELL_PARTS).href);
+  return { halves, parts: ALL_PARTS, blocks };
+}
+function shellProblems({ halves, parts, blocks }) {
+  const seen = new Map();
+  halves.forEach(h => h.parts.forEach(s => seen.set(s, [...(seen.get(s) ?? []), h.name])));
+  return [
+    ...(halves.length === 2 ? [] : [`${halves.length} shell halves, not 2`]),
+    ...parts.filter(s => !seen.has(s)).map(s => `part ${s} is in no shell half`),
+    ...[...seen].filter(([, at]) => at.length > 1).map(([s, at]) => `part ${s} is in ${at.join(' and ')}`),
+    ...[...seen.keys()].filter(s => !parts.includes(s)).map(s => `part ${s} is not in the probe's ALL_PARTS`),
+    ...blocks.filter(b => !parts.includes(b)).map(b => `the probe's want('${b}') block is not in ALL_PARTS`),
+    ...parts.filter(p => !blocks.includes(p)).map(p => `part ${p} has no want('${p}') block in the probe`),
+  ];
+}
+test('the two shell halves run every part of the probe exactly once', async () => {
+  const split = await shellSplit(fs.readFileSync(PROBE, 'utf8'), fs.readFileSync(SHELL, 'utf8'));
+  assert.ok(split.parts.includes('nav') && split.blocks.includes('still'), `the probe's parts parsed to ${split.parts} / ${split.blocks}`);
+  assert.deepEqual(shellProblems(split), []);
+  // The controls, each on a copy of the real lists: a part dropped, a part the probe does not have, a part in both
+  // halves, a part added to the list alone, and a block added to the probe alone.
+  const [h1, h2] = split.halves;
+  const drop = { ...split, halves: [{ ...h1, parts: h1.parts.slice(1) }, h2] };
+  assert.ok(shellProblems(drop).includes(`part ${h1.parts[0]} is in no shell half`), shellProblems(drop).join('; '));
+  const bogus = { ...split, halves: [h1, { ...h2, parts: [...h2.parts, 'bogus'] }] };
+  assert.ok(shellProblems(bogus).includes("part bogus is not in the probe's ALL_PARTS"), shellProblems(bogus).join('; '));
+  const twice = { ...split, halves: [h1, { ...h2, parts: [...h2.parts, h1.parts[0]] }] };
+  assert.ok(shellProblems(twice).includes(`part ${h1.parts[0]} is in ${h1.name} and ${h2.name}`), shellProblems(twice).join('; '));
+  const added = { ...split, parts: [...split.parts, 'new'] };
+  assert.ok(shellProblems(added).includes('part new is in no shell half'), shellProblems(added).join('; '));
+  const block = { ...split, blocks: [...split.blocks, 'newblock'] };
+  assert.ok(shellProblems(block).includes("the probe's want('newblock') block is not in ALL_PARTS"), shellProblems(block).join('; '));
+});
+
 // One job's text out of ci.yml, from its id to the next job's.
 const jobText = (yaml, id) => {
   const start = yaml.indexOf(`\n  ${id}:\n`);
