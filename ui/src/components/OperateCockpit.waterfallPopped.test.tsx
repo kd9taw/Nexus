@@ -49,6 +49,7 @@ import { __resetBoardHostForTests, boardLibraryState } from '../features/widgets
 import { loadBoardPlaces } from '../features/boards/boardStore'
 import { __resetDurableForTest } from '../features/durableStore'
 import { selectStation } from '../features/widgets/selectionBus'
+import { setBoardEditApi, type BoardEditApi } from '../features/boards/boardEditMode'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -343,4 +344,74 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
       expect(head(), 'transmit off: the waterfall is back').toEqual(['radioLine', 'waterfall'])
     })
   }
+
+  // THE HELD CARD SAYS WHY (the operator's ruling: keep the hold exactly, and say it). While something holds the
+  // waterfall's cell, the card names that thing and says the space comes back when it ends; it still re-docks on a
+  // click. TX On is named first whenever it is on: the room waits for TX Off whatever else is on the air.
+  for (const [what, armed, key] of [
+    ['TX On', { txEnabled: true }, 'operate.waterfall.redock.held.tx'],
+    ['TX On during an over', { txEnabled: true, transmitting: true }, 'operate.waterfall.redock.held.tx'],
+    ['TX On with the radio keyed', { txEnabled: true, rigKeyed: true }, 'operate.waterfall.redock.held.tx'],
+    ['the radio keyed by itself', { rigKeyed: true }, 'operate.waterfall.redock.held.rig'],
+    ['tuning', { tuning: true, txBusyReason: 'Tune carrier is up — stop tuning first' }, 'operate.waterfall.redock.held.tune'],
+    ['an over finishing after TX Off', { transmitting: true }, 'operate.waterfall.redock.held.busy'],
+    ['another transmission', { txBusyReason: 'Another transmission is in flight — stop it first' }, 'operate.waterfall.redock.held.busy'],
+  ] as const) {
+    it(`held by ${what}: the card says so, and still re-docks`, async () => {
+      const r = render(<Ft snap={snapOf(armed)} />)
+      await act(async () => {})
+      await popOut()
+      expect(t(key), `${key} is not in the catalogue`).not.toBe(key)
+      expect(redockBar()?.textContent, `held by ${what}: the card does not say why`).toBe(t(key))
+      expect(stops()).toBe(1)
+      await act(async () => void fireEvent.click(redockBar()!))
+      expect(writes, 'the card no longer re-docks').toContainEqual(['waterfall', 'docked'])
+      expect(head(), 're-docked: the waterfall is back').toEqual(['radioLine', 'waterfall'])
+      r.rerender(<Ft snap={snapOf()} />)
+    })
+  }
+
+  // IN EDIT MODE THE CARD NAMES NO HOLD. Edit mode keeps the popped-out waterfall's cell on the board by itself (the
+  // board is drawn as saved), and it can be opened with TX On. There TX Off frees nothing, so the card must not say
+  // it does: it shows the plain words, whichever came first, and the room comes back when edit mode ends.
+  describe('in board edit mode', () => {
+    const editing = new Proxy({ place: 'ft' } as Record<string, unknown>, {
+      get: (o, k) => (k in o ? o[k as string] : typeof k === 'string' ? () => {} : undefined),
+    }) as unknown as BoardEditApi
+    const edit = async (on: boolean) => act(async () => void setBoardEditApi(on ? editing : null))
+    afterEach(() => setBoardEditApi(null))
+    const plain = () => t('operate.waterfall.redock.label')
+
+    it('edit mode, popped, then TX On: the card keeps the plain words; TX Off frees nothing; leaving edit mode does', async () => {
+      const r = render(<Ft snap={snapOf()} />)
+      await act(async () => {})
+      await edit(true)
+      await popOut()
+      expect(redockBar()?.textContent, 'edit mode, TX off').toBe(plain())
+      r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+      await act(async () => {})
+      expect(redockBar()?.textContent, 'edit mode, TX On: the card names a hold that is not what keeps it').toBe(plain())
+      r.rerender(<Ft snap={snapOf()} />)
+      await act(async () => {})
+      expect(redockBar()?.textContent, 'edit mode, TX Off: the card is still there').toBe(plain())
+      await edit(false)
+      expect(redockBar(), 'edit mode ended: the room is back').toBeNull()
+      expect(head()).toEqual(['radioLine'])
+    })
+
+    it('popped with TX On, then edit mode: the card drops the TX reason; TX Off frees nothing; leaving edit mode does', async () => {
+      const r = render(<Ft snap={snapOf({ txEnabled: true })} />)
+      await act(async () => {})
+      await popOut()
+      expect(redockBar()?.textContent, 'TX On, not editing: the hold is named').toBe(t('operate.waterfall.redock.held.tx'))
+      await edit(true)
+      expect(redockBar()?.textContent, 'edit mode, TX On: the card names a hold that is not what keeps it').toBe(plain())
+      r.rerender(<Ft snap={snapOf()} />)
+      await act(async () => {})
+      expect(redockBar()?.textContent, 'edit mode, TX Off: the card is still there').toBe(plain())
+      await edit(false)
+      expect(redockBar(), 'edit mode ended: the room is back').toBeNull()
+      expect(head()).toEqual(['radioLine'])
+    })
+  })
 })

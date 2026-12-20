@@ -17,7 +17,22 @@
 //     those are the frame's own strip and dock. Working a station is the one sender here, and it is
 //     App's handler unchanged.
 import { createContext, useContext, type ReactNode } from 'react'
-import type { AppSnapshot, Settings, SourceKind, Tier } from '../../../types'
+import type { AppSnapshot, RadioStatus, Settings, SourceKind, Tier } from '../../../types'
+
+/** What holds a popped-out waterfall's cell on the board, named on its re-dock bar: TX On (`tx`), the radio reporting
+ *  its own PTT keyed (`rig`), a tune carrier (`tune`), or another transmission or an over still finishing (`busy`). */
+export type WaterfallHold = 'tx' | 'rig' | 'tune' | 'busy'
+
+/** The hold that lasts longest, or null: TX On first (the room waits for TX Off whatever else is on the air), then the
+ *  radio's own key, then a tune carrier, then anything else on the air. The same fields as OperateCockpit's hold
+ *  (`isOnAir` and TX On), so a reason is given exactly while the hold stands. */
+export function waterfallHold(radio: Pick<RadioStatus, 'txEnabled' | 'transmitting' | 'txBusyReason' | 'rigKeyed' | 'tuning'>): WaterfallHold | null {
+  if (radio.txEnabled) return 'tx'
+  if (radio.rigKeyed === true) return 'rig'
+  if (radio.tuning) return 'tune'
+  if (radio.transmitting || radio.txBusyReason != null) return 'busy'
+  return null
+}
 
 export interface FtFrameActions {
   /** Work a decoded station (a double-click): App's handler, unchanged. THE ONE SENDER. */
@@ -50,8 +65,10 @@ export interface FtFrameActions {
   active?: boolean
   /** The waterfall's own window: whether it is out in one (a re-dock bar stands in its place), or was taken off
    *  the screen, and the two moves. The window's (the cockpit's record and its listeners), never the board's.
-   *  Absent: no ⧉, and the waterfall always drawn. */
-  waterfall?: { state: 'docked' | 'popped' | 'removed'; onPopOut: () => void; onRedock: () => void }
+   *  Absent: no ⧉, and the waterfall always drawn. `held`: what keeps a popped-out waterfall's cell on the board
+   *  (OperateCockpit's hold), which the re-dock bar names: TX On, the radio reporting itself keyed, a tune carrier, or
+   *  another transmission. Absent: nothing holds it. */
+  waterfall?: { state: 'docked' | 'popped' | 'removed'; onPopOut: () => void; onRedock: () => void; held?: WaterfallHold | null }
   // ── the radio line's: each moves the rig at most, and keys nothing ──────────────────────────────
   /** Change the mode tier. */
   onTierChange?: (t: Tier) => void
