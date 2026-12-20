@@ -40,9 +40,10 @@ use crate::osn::{call_refusals, is_amateur_call, lock, Osn, Poster, Reply, Sent}
 /// The outbox. Up to 1.26.2 it was `osn-outbox.jsonl` in the data folder every radio window
 /// shares; the shell settles that file at start.
 pub const FILE_NAME: &str = "osn-calls.jsonl";
-/// The count, beside it: the records the server has accepted, as a number. (The name is from
-/// when only some were counted; a running total written then goes on from where it was.)
-pub const COUNT_NAME: &str = "osn-sent-counted";
+/// The count, beside it: the records the server has accepted from this window, as a number. Up to
+/// 1.26.2 it was `osn-sent-counted`, the whole station's, in the shared data folder; the shell
+/// carries that one over only to a window it belongs to.
+pub const COUNT_NAME: &str = "osn-calls-sent";
 /// The most lines the outbox holds.
 pub const MAX_LINES: usize = 500;
 /// A line older than this is dropped before an upload.

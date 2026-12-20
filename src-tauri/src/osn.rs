@@ -79,13 +79,17 @@ pub fn shared() -> &'static OsnShared {
 /// The outbox, one per process: the uploader and the Settings section read and change this one,
 /// so "Delete unsent records" holds the same guard as an append or an upload's removal. Each radio
 /// window has its own ([`calls_dir`]); the file every window shared up to 1.26.2 is settled once,
-/// here, before anything reads the new one ([`take_shared_file`]).
+/// here, before anything reads the new one ([`take_shared_file`]), and so is its count
+/// ([`carry_count`]).
 pub fn outbox() -> &'static Arc<Outbox> {
     static OUTBOX: OnceLock<Arc<Outbox>> = OnceLock::new();
     OUTBOX.get_or_init(|| {
         let profile = crate::active_profile();
         let outbox = Outbox::new(&calls_dir(profile));
         let adopt = profile.is_none() && only_the_default_window_has_run(&crate::config_base());
+        if adopt {
+            carry_count(&crate::shared_data_dir(), &calls_dir(profile));
+        }
         take_shared_file(&crate::shared_data_dir(), &outbox, adopt);
         Arc::new(outbox)
     })
@@ -103,6 +107,31 @@ fn calls_dir(profile: Option<&str>) -> std::path::PathBuf {
 /// say which window kept them. The new file has another name ([`tempo_app::osn_outbox::FILE_NAME`]),
 /// because the default window's settings folder is the shared data folder unless it was moved.
 const SHARED_FILE: &str = "osn-outbox.jsonl";
+
+/// The count every radio window shared up to 1.26.2, beside [`SHARED_FILE`]: the whole station's
+/// records sent. The new count has another name ([`tempo_app::osn_outbox::COUNT_NAME`]) for the
+/// same reason as the file: in the default window's settings folder the old one would be read as
+/// that window's own, and "Records sent from this window" would show the whole station's.
+const SHARED_COUNT: &str = "osn-sent-counted";
+
+/// ⛔ The 1.26 count, carried once into `own_dir` as that window's own, only when it IS its own
+/// (the caller's `adopt`: the default window, the only one that ever ran). Only when `own_dir` has
+/// no count yet, so a count the window has kept since is never overwritten. The old file is left
+/// alone. Every other window starts at 0.
+fn carry_count(shared: &std::path::Path, own_dir: &std::path::Path) {
+    let own = own_dir.join(tempo_app::osn_outbox::COUNT_NAME);
+    if own.exists() {
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(shared.join(SHARED_COUNT)) else {
+        return;
+    };
+    if let Err(e) =
+        std::fs::create_dir_all(own_dir).and_then(|()| std::fs::write(&own, text.trim()))
+    {
+        tempo_core::applog::warn("osn", &format!("the count from 1.26 not kept ({e})"));
+    }
+}
 
 /// Whether the default window is the only one that has run on this computer: no `tempo-<profile>`
 /// folder beside its own in `base`. Not readable is a no.
@@ -676,6 +705,131 @@ mod tests {
             assert_eq!(own.contents(), "", "{profile:?} took records it cannot own");
             assert!(!old.exists(), "the shared file stayed for {profile:?}");
         }
+    }
+
+    const COUNT_CHILD: &str = "NEXUS_OSN_CALLS_COUNT_CHILD";
+
+    /// Runs the test `name` again in a child process with `COUNT_CHILD` set, as the radio window
+    /// `profile` or (`None`) the main window, and fails unless the child ran it and it passed. A
+    /// child, because the profile, the data folder and the outbox are settled once per process.
+    fn count_child(name: &str, profile: Option<&str>) {
+        let mut cmd = std::process::Command::new(std::env::current_exe().expect("test binary"));
+        cmd.args(["--exact", &format!("osn::tests::{name}"), "--nocapture"])
+            .env(COUNT_CHILD, "1");
+        match profile {
+            Some(p) => cmd.env("NEXUS_PROFILE", p),
+            None => cmd.env_remove("NEXUS_PROFILE"),
+        };
+        let out = cmd.output().expect("re-run this test binary");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "{name} failed in its window: {stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            stdout.contains("1 passed"),
+            "the child ran nothing ({name}): {stdout}"
+        );
+    }
+
+    /// The count 1.26 kept for the whole station, in the shared data folder (`dir`).
+    fn plant_1_26_count(dir: &std::path::Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(SHARED_COUNT), "1240").unwrap();
+    }
+
+    /// ⛔ THE MAIN WINDOW, THE ONLY ONE THAT EVER RAN: the count 1.26 kept is its own, so it goes on
+    /// from there, even when the shared file of records is long gone (the usual case, once
+    /// everything was sent).
+    #[test]
+    fn the_main_window_alone_keeps_its_1_26_count() {
+        if std::env::var(COUNT_CHILD).is_err() {
+            return count_child("the_main_window_alone_keeps_its_1_26_count", None);
+        }
+        assert_eq!(crate::active_profile(), None, "control: the main window");
+        plant_1_26_count(&crate::shared_data_dir());
+        assert!(!crate::shared_data_dir().join(SHARED_FILE).exists());
+        assert_eq!(outbox().counted_sent(), 1240);
+    }
+
+    /// ⛔ THE MAIN WINDOW, THE ONLY ONE, ITS DATA FOLDER MOVED: the 1.26 count is in the moved
+    /// folder, and still its own.
+    #[test]
+    fn the_main_window_alone_with_a_moved_data_folder_keeps_its_1_26_count() {
+        if std::env::var(COUNT_CHILD).is_err() {
+            return count_child(
+                "the_main_window_alone_with_a_moved_data_folder_keeps_its_1_26_count",
+                None,
+            );
+        }
+        let moved = crate::test_dirs::root().join("moved-data");
+        crate::write_data_dir_pointer_in(&crate::config_dir_for(None), &moved).unwrap();
+        assert_eq!(
+            crate::shared_data_dir(),
+            moved,
+            "control: the data folder moved"
+        );
+        plant_1_26_count(&moved);
+        std::fs::write(
+            moved.join(SHARED_FILE),
+            format!("{}\n", call_record("K1OLD", 1)),
+        )
+        .unwrap();
+        assert_eq!(outbox().counted_sent(), 1240);
+        assert!(outbox().contents().contains("K1OLD"), "control: it adopted");
+    }
+
+    /// ⛔ THE MAIN WINDOW OF A STATION WHERE A RADIO WINDOW HAS RUN: the 1.26 count is the whole
+    /// station's, so it is not this window's, and "Records sent from this window" starts at 0.
+    #[test]
+    fn the_main_window_after_a_radio_window_ran_counts_from_0() {
+        if std::env::var(COUNT_CHILD).is_err() {
+            return count_child(
+                "the_main_window_after_a_radio_window_ran_counts_from_0",
+                None,
+            );
+        }
+        plant_1_26_count(&crate::shared_data_dir());
+        std::fs::create_dir_all(crate::config_dir_for(Some("r1"))).unwrap();
+        assert!(!super::only_the_default_window_has_run(
+            &crate::config_base()
+        ));
+        assert_eq!(outbox().counted_sent(), 0);
+        assert_eq!(
+            std::fs::read_to_string(crate::shared_data_dir().join(SHARED_COUNT)).unwrap(),
+            "1240",
+            "the old count is left alone"
+        );
+    }
+
+    /// ⛔ A RADIO WINDOW counts from 0: the 1.26 count is the whole station's.
+    #[test]
+    fn a_radio_window_counts_from_0() {
+        if std::env::var(COUNT_CHILD).is_err() {
+            return count_child("a_radio_window_counts_from_0", Some("r1"));
+        }
+        assert_eq!(crate::active_profile(), Some("r1"), "control: radio 1");
+        plant_1_26_count(&crate::shared_data_dir());
+        std::fs::create_dir_all(crate::config_dir_for(Some("r1"))).unwrap();
+        assert_eq!(outbox().counted_sent(), 0);
+    }
+
+    /// The carry is once: a count the window already has is never overwritten by the old one.
+    #[test]
+    fn the_1_26_count_never_overwrites_a_windows_own() {
+        let shared = crate::test_dirs::root().join("shared");
+        let own_dir = crate::test_dirs::root().join("own");
+        plant_1_26_count(&shared);
+        super::carry_count(&shared, &own_dir);
+        assert_eq!(
+            Outbox::new(&own_dir).counted_sent(),
+            1240,
+            "control: carried"
+        );
+        std::fs::write(own_dir.join(tempo_app::osn_outbox::COUNT_NAME), "7").unwrap();
+        super::carry_count(&shared, &own_dir);
+        assert_eq!(Outbox::new(&own_dir).counted_sent(), 7);
     }
 
     /// One request as the stand-in saw it: its request line, headers (lower-case names) and body.

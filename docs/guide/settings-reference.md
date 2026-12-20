@@ -3373,9 +3373,9 @@ and only FT8 and FT4 calls are recorded.
 - **Last activity**, **Records sent from this window** — what happened last, its time in UTC and on
   your own clock (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server;
   trying again in 10 minutes"; a lost connection is never a dialog), and how many records the server
-  has accepted from this window. Each radio window counts its own, from 0 when the count became per
-  window (the main window's too, if Nexus's data folder had been moved). From a computer driving the
-  station it reads **Records sent from the radio window you drive**.
+  has accepted from this window. Each window counts its own, from 0 when the count became per
+  window, except a main window that had always been the only one, which kept its count. From a
+  computer driving the station it reads **Records sent from the radio window you drive**.
 - **Waiting to be sent** — the outbox file, `osn-calls.jsonl` in the radio window's own settings
   folder (each radio window has its own, up to 500 records; past that the oldest is dropped), shown
   exactly as it is: what you see is what is posted. **Delete unsent records** removes this window's
