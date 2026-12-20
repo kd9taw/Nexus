@@ -67,6 +67,7 @@ class Page:
         self.ended = None
         self.view.connect("web-process-terminated", lambda _v, why: setattr(self, "ended", why.value_nick))
         self.asked, self.worst = None, (0, 0)
+        self.sock, self.buf = None, bytearray()
         GLib.timeout_add(100, self.ping)
 
     def spin(self, done, seconds, what):
@@ -117,33 +118,43 @@ class Page:
     def memory(self):
         return int(read(f"/proc/{self.pid}/statm").split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1048576
 
+    def receive(self):
+        """Whatever the inspector has sent so far, into self.buf; False once it has closed."""
+        try:
+            data = self.sock.recv(1 << 16)
+        except BlockingIOError:
+            return True
+        self.buf.extend(data)
+        return bool(data)
+
+    def talk(self, request, done, what):
+        """A new connection to the inspector's server, `request` sent, its answer read until `done()`. This process
+        serves the inspector itself, so every wait here turns the main loop."""
+        self.sock = socket.create_connection(("127.0.0.1", INSPECTOR), timeout=10)
+        self.sock.setblocking(False)
+        self.sock.sendall(request)
+        self.buf = bytearray()
+        self.spin(lambda: not self.receive() or done(), 30, what)
+
+    def index(self):
+        """The inspector server's own page, which names one socket per window."""
+        try:
+            self.talk(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", lambda: b"</html>" in self.buf, "the inspector's index")
+        finally:
+            if self.sock:
+                self.sock.close()
+        return self.buf.decode(errors="replace")
+
     def collect(self):
         """Memory of the page process before and after a full garbage collection, in MB. After is the least over the
         next three seconds, the time the freed pages take to go back to the system. The collection is asked of the
-        page's inspector over its WebSocket, which this process serves itself, so every wait here turns the main loop."""
+        page's inspector over its WebSocket."""
         before = self.memory()
-        sock, buf, got = None, bytearray(), []
-
-        def receive():
-            """Whatever has arrived; False once the server has closed."""
-            try:
-                data = sock.recv(1 << 16)
-            except BlockingIOError:
-                return True
-            buf.extend(data)
-            return bool(data)
-
-        def talk(request, done, what):
-            nonlocal sock
-            sock = socket.create_connection(("127.0.0.1", INSPECTOR), timeout=10)
-            sock.setblocking(False)
-            sock.sendall(request)
-            buf.clear()
-            self.spin(lambda: not receive() or done(), 30, what)
+        self.sock, got = None, []
 
         def messages():
             """The whole text frames received so far (a server's frames are not masked)."""
-            out = []
+            buf, out = self.buf, []
             while len(buf) >= 2:
                 n, at = buf[1] & 127, 2
                 if n == 126:
@@ -159,7 +170,7 @@ class Page:
 
         def until(test, what):
             def done():
-                if not receive():
+                if not self.receive():
                     raise RuntimeError(f"the inspector closed the socket while waiting for {what}")
                 got.extend(r for r in map(test, messages()) if r)
                 return got
@@ -169,33 +180,30 @@ class Page:
             return first
 
         try:
-            # The server's index names one socket per window: this one.
-            talk(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", lambda: b"</html>" in buf, "the inspector's index")
-            paths = re.findall(r"/socket/\d+/\d+/WebPage", buf.decode(errors="replace"))
-            if len(set(paths)) != 1:
-                raise RuntimeError(f"the inspector's index named {len(set(paths))} pages, not one")
-            sock.close()
+            paths = set(re.findall(r"/socket/\d+/\d+/WebPage", self.index()))
+            if len(paths) != 1:
+                raise RuntimeError(f"the inspector's index named {len(paths)} pages, not one")
             key = base64.b64encode(os.urandom(16)).decode()
-            talk(f"GET {paths[0]} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                 f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode(), lambda: b"\r\n\r\n" in buf, "the inspector's socket")
-            head, _, rest = bytes(buf).partition(b"\r\n\r\n")
+            self.talk(f"GET {paths.pop()} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode(), lambda: b"\r\n\r\n" in self.buf, "the inspector's socket")
+            head, _, rest = bytes(self.buf).partition(b"\r\n\r\n")
             status = head.split(b"\r\n")[0].decode(errors="replace")
             if " 101 " not in status:
                 raise RuntimeError(f"the inspector refused the socket: {status}")
-            buf[:] = rest
+            self.buf[:] = rest
             # The page announces itself first, then its frames; Heap.gc is the page's.
             target = until(lambda m: m.get("method") == "Target.targetCreated" and m["params"]["targetInfo"]["type"] == "page"
                            and m["params"]["targetInfo"]["targetId"], "the inspector's page")
             payload, mask = json.dumps({"id": 1, "method": "Target.sendMessageToTarget", "params": {"targetId": target,
                                         "message": json.dumps({"id": 2, "method": "Heap.gc"})}}).encode(), os.urandom(4)
             size = bytes([0x80 | len(payload)]) if len(payload) < 126 else bytes([0xFE]) + struct.pack(">H", len(payload))
-            sock.sendall(bytes([0x81]) + size + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+            self.sock.sendall(bytes([0x81]) + size + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
             answer = until(lambda m: m.get("method") == "Target.dispatchMessageFromTarget" and json.loads(m["params"]["message"]), "the collection")
             if answer.get("id") != 2 or "error" in answer:
                 raise RuntimeError(f"the collection was refused: {answer}")
         finally:
-            if sock:
-                sock.close()
+            if self.sock:
+                self.sock.close()
         after, end = self.memory(), time.monotonic() + 3
         while (now := time.monotonic()) < end:
             self.spin(lambda: time.monotonic() >= now + 0.25, 5, "a moment")
@@ -237,14 +245,34 @@ def field(path, key, sep):
     return "?"
 
 
+def started():
+    """The window, with its inspector's server answering on INSPECTOR. The port was free when chosen, but on a busy
+    machine another process can take it before WebKit binds it (seen once here: "Address already in use"), and then
+    no collection could run: start again, on a new port, at most twice, before anything is measured."""
+    page = Page()
+    try:
+        if "Inspectable targets" in page.index():
+            return page
+    except (OSError, TimeoutError):
+        pass
+    tries = int(os.environ.get("LINUX_BUDGET_INSPECTOR_TRIES", "1"))
+    if tries >= 3:
+        raise RuntimeError(f"the inspector's server did not answer on 127.0.0.1:{INSPECTOR}, three ports tried")
+    os.environ["LINUX_BUDGET_INSPECTOR_TRIES"] = str(tries + 1)
+    for task in os.listdir(f"/proc/{os.getpid()}/task"):  # WebKit's own helpers, which would outlive the exec as children
+        for child in read(f"/proc/{os.getpid()}/task/{task}/children").split():
+            os.kill(int(child), 9)
+    os.execv(sys.executable, [sys.executable] + sys.argv)
+
+
 def main():
     # Which engine on which system and processor: limits set on one are read against another only by knowing both. And
     # where the window opens, which judge.mjs requires to be the virtual screen alone.
+    page = started()
     say(step="engine", webkit=f"{WebKit2.get_major_version()}.{WebKit2.get_minor_version()}.{WebKit2.get_micro_version()}",
         cpus=os.cpu_count(), load=os.getloadavg()[0], system=field("/etc/os-release", "PRETTY_NAME", "="),
         cpu=field("/proc/cpuinfo", "model name", ":"), display=os.environ.get("DISPLAY"), gdk=os.environ.get("GDK_BACKEND"),
         wayland=os.environ.get("WAYLAND_DISPLAY"))
-    page = Page()
     page.load(URL + "blank")
     page.pid = page_process()
 
