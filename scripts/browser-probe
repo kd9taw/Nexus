@@ -807,8 +807,8 @@ if [ -n "$DSHARD" ]; then
   # Since the deal by name (2026-12-03) CI runs stopvisible as two halves of about 900 s each, and the slowest probe
   # is shell, about 1320 s, a shard alone; half again above it is 1980 s, so that is the cap. The rule protects the
   # common failure: a live probe slowed by a loaded runner ended as a red. The price is a rarer one: a probe that truly
-  # hangs ends inside the job's 40-minute cap, and the shard still names its reds, only while the rest of its shard and
-  # the setup fit in the other ~400 s; in a fuller shard the job's own cap cancels the run, and the log's open
+  # hangs ends inside the job's 50-minute cap (40 until 2026-12-20), and the shard still names its reds, only while the
+  # rest of its shard and the setup fit in the other ~1000 s; in a fuller shard the job's own cap cancels the run, and the log's open
   # "browser-probe --desktop <name>" group still names the probe that hung (no cap under 1980 s would avoid that for
   # most shards, which run about 1300 s each). When shell outgrows this, split it by part rather than raise the cap.
   PROBE_CAP_S=1980
