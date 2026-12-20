@@ -1529,3 +1529,159 @@ fn a_screen_s_name_is_spent_at_its_own_tick() {
     );
     assert_eq!(s.shown().1, 0, "nothing dropped");
 }
+
+/// A split pressed on in Nexus is checked with the radio before it goes, as a retune is: its TX
+/// dial was computed from the dial on screen, and these radios write it into the Sub receiver's
+/// VFO. Pressed on a screen still showing Main in the seconds after SUB was pressed at the radio,
+/// before Nexus has heard of it, it is not sent, and said, whether the screen named its receiver
+/// or not. Its control: with no press at the radio, the same split asks the radio and goes.
+#[test]
+fn a_split_pressed_before_nexus_hears_of_the_new_receiver_is_not_sent() {
+    for (pressed, named, delay) in [
+        (true, true, 0),
+        (true, true, 200),
+        (true, true, 1_000),
+        (true, true, 2_000),
+        (true, false, 200),
+        (false, true, 0),
+        (false, false, 0),
+    ] {
+        let what = format!("pressed {pressed}, named {named}, {delay} ms");
+        let mut s = Scene::before_the_press(true);
+        s.press_at_the_radio(pressed);
+        s.run_ms(delay);
+        assert_eq!(
+            s.shown(),
+            (Some("main".into()), 0),
+            "{what}: scene: Nexus has not heard of the press"
+        );
+        s.clear();
+        if named {
+            s.split_seen("main", Some(14.255));
+        } else {
+            s.engine
+                .lock()
+                .unwrap()
+                .request_operator_split(Some(14.255))
+                .unwrap();
+        }
+        s.run_ms(200);
+        assert!(
+            s.lines().iter().any(|l| l == "v"),
+            "{what}: the radio was asked: {:?}",
+            s.lines()
+        );
+        let went = s
+            .writes()
+            .iter()
+            .any(|l| l.starts_with("S ") || l.starts_with("I ") || l.starts_with("X "));
+        assert_eq!(went, !pressed, "{what}: {:?}", s.writes());
+        assert_eq!(s.split_dropped(), u32::from(pressed), "{what}: said");
+        if pressed {
+            assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), None, "{what}");
+            assert_eq!(s.radio().0[1], SUB_HZ, "{what}: Sub kept its dial");
+            assert_eq!(s.radio().1[1], "FM", "{what}: and its mode");
+            assert_eq!(s.shown().0.as_deref(), Some("sub"), "{what}: Sub shown");
+        }
+    }
+}
+
+/// Two windows in one look: one still showing Main changes only the mode, and one that shows Sub
+/// notches the dial. The mode waiting is the stale window's, so nothing of either is sent, in
+/// either order, and it is said. Its control: when the window showing Sub sets the mode too,
+/// nothing of the stale one is left waiting, and it goes.
+#[test]
+fn a_stale_window_s_mode_never_rides_with_a_caught_up_window_s_notch() {
+    for (stale_first, fresh_sets_mode) in [(true, false), (false, false), (true, true)] {
+        let what = format!("stale first {stale_first}, fresh sets the mode {fresh_sets_mode}");
+        let mut s = Scene::before_the_press(true);
+        s.press_at_the_radio(true);
+        s.run_past_a_read_of_the_vfo();
+        assert_eq!(s.shown().0.as_deref(), Some("sub"), "{what}: scene: Sub");
+        s.run_ms(1_200);
+        s.clear();
+        {
+            let mut e = s.engine.lock().unwrap();
+            let stale = |e: &mut Engine| {
+                let from = e.retune_from_a_screen(Some("main"));
+                e.request_sideband_override(Some("LSB"));
+                e.retune_seen_on(from);
+            };
+            let fresh = |e: &mut Engine| {
+                let from = e.retune_from_a_screen(Some("sub"));
+                e.set_frequency(438.5001, "70cm", "FM");
+                if fresh_sets_mode {
+                    e.request_sideband_override(Some("USB"));
+                }
+                e.retune_seen_on(from);
+            };
+            if stale_first {
+                stale(&mut e);
+                fresh(&mut e);
+            } else {
+                fresh(&mut e);
+                stale(&mut e);
+            }
+        }
+        s.run_ms(400);
+        if fresh_sets_mode {
+            assert!(
+                s.writes().iter().any(|l| l == "F 438500100"),
+                "{what}: {:?}",
+                s.writes()
+            );
+            assert_eq!(s.shown().1, 0, "{what}: nothing dropped");
+        } else {
+            assert!(
+                !s.writes()
+                    .iter()
+                    .any(|l| l.starts_with("M ") || l.starts_with("F ")),
+                "{what}: {:?}",
+                s.writes()
+            );
+            assert_eq!(s.radio().0[1], SUB_HZ, "{what}");
+            assert_eq!(s.radio().1[1], "FM", "{what}");
+            assert_eq!(s.shown().1, 1, "{what}: said");
+        }
+    }
+}
+
+/// A split pressed on when the radio does not say in time which receiver it is on is not sent
+/// either, and said as a retune is: nobody knows whose dial it was worked out from. Pressed as the
+/// radio is asked, and pressed while retunes are being dropped for the radio not having said.
+#[test]
+fn a_split_pressed_when_the_radio_does_not_say_is_not_sent() {
+    for after_a_pick in [false, true] {
+        let what = format!("after a pick {after_a_pick}");
+        let mut s = Scene::before_the_press(true);
+        s.press_at_the_radio(true);
+        s.stub.lock().unwrap().v_takes_ms = 600;
+        if after_a_pick {
+            s.pick(14.260, "20m", "USB");
+            s.run_ms(20);
+            assert_eq!(s.unsaid(), 1, "{what}: scene: the pick was not sent");
+        }
+        s.clear();
+        s.split_seen("main", Some(14.255));
+        s.run_ms(200);
+        assert!(
+            !s.writes()
+                .iter()
+                .any(|l| l.starts_with("S ") || l.starts_with("I ") || l.starts_with("X ")),
+            "{what}: {:?}",
+            s.writes()
+        );
+        assert_eq!(
+            s.unsaid(),
+            1 + u32::from(after_a_pick),
+            "{what}: said as a change not sent"
+        );
+        assert_eq!(
+            s.split_dropped(),
+            0,
+            "{what}: not said as a receiver changed"
+        );
+        assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), None, "{what}");
+        assert_eq!(s.radio().0[1], SUB_HZ, "{what}");
+    }
+}

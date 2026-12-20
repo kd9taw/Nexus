@@ -18,7 +18,11 @@
 //!    receiver changed since the last answer, the retune was meant for the other one: it is
 //!    dropped with everything it set, its return to simplex included, so nothing at all is sent
 //!    ([`Engine::drop_retune_for_receiver`]); the new dial is shown and the operator is told. A spin of the wheel is one retune after another, so it is checked
-//!    as it starts and then once a second ([`SPIN_ASK_MS`]).
+//!    as it starts and then once a second ([`SPIN_ASK_MS`]). A split pressed on in Nexus is checked
+//!    the same way, alone too: its TX dial was worked out from the dial on screen, and these radios
+//!    write it into the Sub receiver's VFO. When the receiver changed, or the radio did not say,
+//!    nothing of it is sent, and the operator is told ([`Engine::drop_split_press`]); a press whose
+//!    screen named the new receiver goes.
 //! 3. A RETUNE FROM A SCREEN NAMES THE RECEIVER THAT SCREEN SHOWED ([`Engine::retune_seen_on`]).
 //!    The screens learn of a new receiver only at their next snapshot, about 300 ms later, and
 //!    until then their wheel, digit keys, band buttons and spots compute a frequency from the
@@ -29,8 +33,10 @@
 //!    the dial and mode it left are what waits, so a program's retune made behind it names
 //!    nothing; it is spent every tick; and it is looked at again under the lock the send is read
 //!    under ([`RadioLoop::look_again`]), so a retune made while the radio is being asked is judged
-//!    too. A split pressed on names its screen's receiver the same way: its TX dial was computed
-//!    from that receiver's dial, and these radios write it into the Sub receiver's VFO.
+//!    too. Two screens naming different receivers in one look, where what waits carries something
+//!    of each (one's mode, the other's dial), name both, and are dropped whichever is selected
+//!    ([`SeenOn::Both`]). A split pressed on names its screen's receiver the same way, and is
+//!    dropped at the last look when that is not the one selected.
 //!
 //! The retunes a change finds under way do not stop with the first one dropped. The wheel and the
 //! digit keys send absolute frequencies from a target of their own, and a program may repeat its
@@ -65,7 +71,7 @@
 use super::*;
 use crate::rig::VfoAnswer;
 use tempo_app::dualrx::ReceiverId;
-use tempo_app::engine::RetuneDropped;
+use tempo_app::engine::{RetuneDropped, SeenOn};
 use tempo_app::remote_control::Reason;
 
 /// Retunes closer together than this are one spin of the wheel (the screens send one about every
@@ -267,12 +273,16 @@ impl RadioLoop {
             // Only while the dial and mode waiting are the ones its screen's retune left: one a
             // program made since names nothing. Spent at the last look ([`Self::look_again`]).
             let seen = eng.retune_seen_on_now();
+            let retune = self.retune_waiting(&eng);
+            // A split pressed on is asked ahead of too: its TX dial was worked out from the dial
+            // on screen, which may be the receiver's before a press at the radio not yet heard of.
             if (!self.receiver.names && self.receiver.strays.is_none())
-                || !self.retune_waiting(&eng)
+                || !(retune || eng.split_press_waiting())
             {
                 return;
             }
-            if self.nothing_keys(&eng, rig, now)
+            if retune
+                && self.nothing_keys(&eng, rig, now)
                 && (self.drop_for_the_other_receiver(&mut eng, seen, now)
                     || self.drop_a_stray(&mut eng, seen, now))
             {
@@ -298,12 +308,7 @@ impl RadioLoop {
         }
         if let (Some(pressed), Some(on)) = (eng.split_press_seen_on(), self.receiver.last) {
             if pressed != on {
-                tempo_core::applog::info(
-                    "cat",
-                    "the radio's selected receiver changed, so a split pressed for the other one \
-                     was not sent",
-                );
-                eng.drop_split_press();
+                Self::drop_split_press(eng, RetuneDropped::ReceiverMoved);
             }
         }
         if self.retune_waiting(eng) && !self.drop_for_the_other_receiver(eng, seen, now) {
@@ -311,18 +316,37 @@ impl RadioLoop {
         }
     }
 
+    /// A split pressed on for the receiver before the one selected, or with nobody knowing which
+    /// is, is not sent, and said.
+    fn drop_split_press(eng: &mut Engine, why: RetuneDropped) {
+        tempo_core::applog::info(
+            "cat",
+            match why {
+                RetuneDropped::ReceiverMoved => {
+                    "the radio's selected receiver changed, so a split pressed for the other one \
+                     was not sent"
+                }
+                RetuneDropped::ReceiverUnsaid => {
+                    "the radio did not say which receiver is selected, so a split pressed was not \
+                     sent"
+                }
+            },
+        );
+        eng.drop_split_press(why);
+    }
+
     /// Rule 3 of the module header: drop the retune waiting now if the screen it came from showed
     /// another receiver than the one selected. Asks the radio nothing.
     fn drop_for_the_other_receiver(
         &mut self,
         eng: &mut Engine,
-        seen: Option<ReceiverId>,
+        seen: Option<SeenOn>,
         now: f64,
     ) -> bool {
         let (Some(seen), Some(on)) = (seen, self.receiver.last) else {
             return false;
         };
-        if seen == on {
+        if seen == SeenOn::Receiver(on) {
             return false;
         }
         let told = self
@@ -345,10 +369,13 @@ impl RadioLoop {
     /// Drop the retune waiting now if it is one of the [`Strays`]. Asks the radio nothing. A
     /// retune from a screen that showed the receiver selected now (`seen`) is none: it is for
     /// this one, though the radio is still asked ahead of it.
-    fn drop_a_stray(&mut self, eng: &mut Engine, seen: Option<ReceiverId>, now: f64) -> bool {
+    fn drop_a_stray(&mut self, eng: &mut Engine, seen: Option<SeenOn>, now: f64) -> bool {
         let dial = eng.settings().dial_hz();
         let mode_waiting = eng.rig_mode_effective() != self.last_mode;
-        let for_this_one = seen.is_some() && seen == self.receiver.last;
+        let for_this_one = self
+            .receiver
+            .last
+            .is_some_and(|on| seen == Some(SeenOn::Receiver(on)));
         let Some(strays) = &mut self.receiver.strays else {
             return false;
         };
@@ -411,6 +438,10 @@ impl RadioLoop {
             return None;
         }
         if self.receiver.strays.as_ref().is_some_and(|s| s.unsaid) {
+            let mut eng = engine_lock(engine);
+            if eng.split_press_waiting() {
+                Self::drop_split_press(&mut eng, RetuneDropped::ReceiverUnsaid);
+            }
             return Some(Reason::ReadingUnavailable);
         }
         if !self.receiver.check_due(now) {
@@ -459,6 +490,10 @@ impl RadioLoop {
                 RetuneDropped::ReceiverUnsaid,
                 true,
             );
+        }
+        // A split pressed on goes the same way (one pressed after the retune went with it).
+        if eng.split_press_waiting() {
+            Self::drop_split_press(&mut eng, RetuneDropped::ReceiverUnsaid);
         }
     }
 
@@ -552,6 +587,11 @@ impl RadioLoop {
             self.drop_retune(&mut eng, hz, RetuneDropped::ReceiverMoved, true);
         } else if hz != self.last_dial {
             eng.observe_rig_freq_after_vfo_select(hz, false);
+        }
+        // A split pressed on and still waiting was worked out from the receiver before, unless
+        // its screen named this one: it goes as a retune does.
+        if changed && eng.split_press_waiting() && eng.split_press_seen_on() != self.receiver.last {
+            Self::drop_split_press(&mut eng, RetuneDropped::ReceiverMoved);
         }
         self.last_dial = hz;
         if !dropped && !mode_waiting {

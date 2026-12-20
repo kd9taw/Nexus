@@ -72297,7 +72297,11 @@ mod tests {
         ] {
             let shared = sat_pick_station("phone");
             super::hold_sat_row(&shared, "QO-100", &[&rows[0]], 0, seen).expect("the pick lands");
-            assert_eq!(engine_lock(&shared).retune_seen_on_now(), named, "{seen:?}");
+            assert_eq!(
+                engine_lock(&shared).retune_seen_on_now(),
+                named.map(tempo_app::engine::SeenOn::Receiver),
+                "{seen:?}"
+            );
         }
     }
 

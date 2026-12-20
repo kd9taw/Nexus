@@ -4599,13 +4599,25 @@ struct BeforeRetune {
     split_pressed: Option<bool>,
 }
 
-/// A retune a screen made, the receiver that screen showed, and the dial and mode the retune left
-/// waiting ([`Engine::retune_seen_on`]).
+/// Whose dial a screen's retune was worked out from ([`Engine::retune_seen_on_now`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeenOn {
+    /// The receiver that screen showed.
+    Receiver(crate::dualrx::ReceiverId),
+    /// Two screens that showed different receivers retuned in one look, and what waits carries
+    /// something of each: it is the other receiver's, whichever is selected.
+    Both,
+}
+
+/// A retune a screen made, the receiver that screen showed, the dial and mode the retune left
+/// waiting, and which of the two it moved ([`Engine::retune_seen_on`]).
 #[derive(Debug, Clone, PartialEq)]
 struct RetuneSeen {
-    on: crate::dualrx::ReceiverId,
+    on: SeenOn,
     hz: u64,
     mode: String,
+    hz_moved: bool,
+    mode_moved: bool,
 }
 
 /// The receiver a screen named: `"main"` or `"sub"`; anything else names none.
@@ -13736,18 +13748,45 @@ impl Engine {
     /// that names nothing (a program over CAT) leaves another dial or mode waiting, which it does
     /// not fit. A command that moved neither binds nothing: what is waiting then was asked by
     /// somebody else.
+    ///
+    /// Two screens in one look: when this retune leaves waiting a half (the dial, or the mode) the
+    /// one before it moved, what waits is both of theirs. Named for two receivers, it is named
+    /// [`SeenOn::Both`], so a stale window's mode never rides out under a caught-up window's notch.
     pub fn retune_seen_on(&mut self, from: RetuneFromAScreen) {
         let (hz, mode) = (self.settings.dial_hz(), self.rig_mode_effective());
-        if let Some(on) = from.on {
-            if hz != from.hz || mode != from.mode {
-                self.retune_seen_on = Some(RetuneSeen { on, hz, mode });
+        let Some(on) = from.on else {
+            return;
+        };
+        let (hz_moved, mode_moved) = (hz != from.hz, mode != from.mode);
+        if !hz_moved && !mode_moved {
+            return;
+        }
+        let mut seen = RetuneSeen {
+            on: SeenOn::Receiver(on),
+            hz,
+            mode,
+            hz_moved,
+            mode_moved,
+        };
+        let before = self
+            .retune_seen_on
+            .take()
+            .filter(|b| b.hz == from.hz && b.mode == from.mode);
+        if let Some(before) = before {
+            if (before.hz_moved && !hz_moved) || (before.mode_moved && !mode_moved) {
+                seen.hz_moved |= before.hz_moved;
+                seen.mode_moved |= before.mode_moved;
+                if before.on != seen.on {
+                    seen.on = SeenOn::Both;
+                }
             }
         }
+        self.retune_seen_on = Some(seen);
     }
 
     /// The receiver named with the retune waiting now: `None` when the dial or the mode waiting is
     /// no longer the one a screen's retune left ([`Self::retune_seen_on`]).
-    pub fn retune_seen_on_now(&self) -> Option<crate::dualrx::ReceiverId> {
+    pub fn retune_seen_on_now(&self) -> Option<SeenOn> {
         self.retune_seen_on
             .as_ref()
             .filter(|t| t.hz == self.settings.dial_hz() && t.mode == self.rig_mode_effective())
@@ -13756,7 +13795,7 @@ impl Engine {
 
     /// [`Self::retune_seen_on_now`], spent: the radio loop takes it once a tick, at its last look
     /// before the send, so a name never outlives the retune it came with.
-    pub fn take_retune_seen_on(&mut self) -> Option<crate::dualrx::ReceiverId> {
+    pub fn take_retune_seen_on(&mut self) -> Option<SeenOn> {
         let on = self.retune_seen_on_now();
         self.retune_seen_on = None;
         on
@@ -13772,6 +13811,12 @@ impl Engine {
         }
     }
 
+    /// A split pressed on in Nexus is waiting for the radio loop: it is checked with the radio
+    /// ahead of the send, as a retune is.
+    pub fn split_press_waiting(&self) -> bool {
+        self.split_press.is_some() && self.split_dirty
+    }
+
     /// The receiver named with the split pressed on that is waiting for the radio loop.
     pub fn split_press_seen_on(&self) -> Option<crate::dualrx::ReceiverId> {
         self.split_press
@@ -13781,10 +13826,11 @@ impl Engine {
     }
 
     /// The radio loop found another receiver selected than the one the screen showed when the
-    /// operator pressed split on: nothing of the press is sent, and the split goes back to what it
-    /// was before it, as for a dropped retune ([`Self::drop_retune_for_receiver`]). When the
-    /// radio's own word on its split changed in between, only the press is taken back.
-    pub fn drop_split_press(&mut self) {
+    /// operator pressed split on, or the radio did not say which one is (`why`): nothing of the
+    /// press is sent, and the split goes back to what it was before it, as for a dropped retune
+    /// ([`Self::drop_retune_for_receiver`]). When the radio's own word on its split changed in
+    /// between, only the press is taken back.
+    pub fn drop_split_press(&mut self, why: RetuneDropped) {
         let Some(press) = self.split_press.take() else {
             return;
         };
@@ -13793,7 +13839,14 @@ impl Engine {
             self.split_tx_mhz = tx_mhz;
             self.split_dirty = dirty;
         }
-        self.split_dropped_tick = self.split_dropped_tick.wrapping_add(1);
+        match why {
+            RetuneDropped::ReceiverMoved => {
+                self.split_dropped_tick = self.split_dropped_tick.wrapping_add(1)
+            }
+            RetuneDropped::ReceiverUnsaid => {
+                self.receiver_unsaid_tick = self.receiver_unsaid_tick.wrapping_add(1)
+            }
+        }
     }
 
     /// The FM settings a repeater pick writes: Phone's mode, the shift, its offset and the tone.
