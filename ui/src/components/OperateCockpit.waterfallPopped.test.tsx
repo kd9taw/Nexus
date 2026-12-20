@@ -50,6 +50,7 @@ import { loadBoardPlaces } from '../features/boards/boardStore'
 import { __resetDurableForTest } from '../features/durableStore'
 import { selectStation } from '../features/widgets/selectionBus'
 import { factoryBoards } from '../features/widgets/factoryBoards'
+import { setBoardEditApi, type BoardEditApi } from '../features/boards/boardEditMode'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -391,4 +392,48 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
       r.rerender(<Ft snap={snapOf()} />)
     })
   }
+
+  // IN EDIT MODE THE CARD NAMES NO HOLD. Edit mode keeps the popped-out waterfall's cell on the board by itself (the
+  // board is drawn as saved), and it can be opened with TX On. There TX Off frees nothing, so the card must not say
+  // it does: it shows the plain words, whichever came first, and the room comes back when edit mode ends.
+  describe('in board edit mode', () => {
+    const editing = new Proxy({ place: 'ft' } as Record<string, unknown>, {
+      get: (o, k) => (k in o ? o[k as string] : typeof k === 'string' ? () => {} : undefined),
+    }) as unknown as BoardEditApi
+    const edit = async (on: boolean) => act(async () => void setBoardEditApi(on ? editing : null))
+    afterEach(() => setBoardEditApi(null))
+    const plain = () => t('operate.waterfall.redock.label')
+
+    it('edit mode, popped, then TX On: the card keeps the plain words; TX Off frees nothing; leaving edit mode does', async () => {
+      const r = render(<Ft snap={snapOf()} />)
+      await act(async () => {})
+      await edit(true)
+      await popOut()
+      expect(redockBar()?.textContent, 'edit mode, TX off').toBe(plain())
+      r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+      await act(async () => {})
+      expect(redockBar()?.textContent, 'edit mode, TX On: the card names a hold that is not what keeps it').toBe(plain())
+      r.rerender(<Ft snap={snapOf()} />)
+      await act(async () => {})
+      expect(redockBar()?.textContent, 'edit mode, TX Off: the card is still there').toBe(plain())
+      await edit(false)
+      expect(redockBar(), 'edit mode ended: the room is back').toBeNull()
+      expect(head()).toEqual(['radioLine'])
+    })
+
+    it('popped with TX On, then edit mode: the card drops the TX reason; TX Off frees nothing; leaving edit mode does', async () => {
+      const r = render(<Ft snap={snapOf({ txEnabled: true })} />)
+      await act(async () => {})
+      await popOut()
+      expect(redockBar()?.textContent, 'TX On, not editing: the hold is named').toBe(t('operate.waterfall.redock.held.tx'))
+      await edit(true)
+      expect(redockBar()?.textContent, 'edit mode, TX On: the card names a hold that is not what keeps it').toBe(plain())
+      r.rerender(<Ft snap={snapOf()} />)
+      await act(async () => {})
+      expect(redockBar()?.textContent, 'edit mode, TX Off: the card is still there').toBe(plain())
+      await edit(false)
+      expect(redockBar(), 'edit mode ended: the room is back').toBeNull()
+      expect(head()).toEqual(['radioLine'])
+    })
+  })
 })
