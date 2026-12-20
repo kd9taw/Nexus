@@ -1718,8 +1718,12 @@ export function OperateCockpit({
   const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
   const ownsBoard = ownBoard != null
-  // What holds a popped-out waterfall's cell (the hold below), for its re-dock bar to name.
-  const wfHeld = waterfallHold(snap.radio)
+  // What holds a popped-out waterfall's cell (the hold below), for its re-dock bar to name. Only while the hold is what
+  // keeps the cell: in edit mode the board is drawn as saved, so the cell stays whatever transmit does, and the bar
+  // names nothing (TX Off would not free it).
+  const boardEditing = useBoardEdit('ft') != null
+  const headClosedNow = wfState === 'popped' && !boardEditing
+  const wfHeld = headClosedNow ? waterfallHold(snap.radio) : null
   const frameActions = useMemo<FtFrameActions>(
     () => ({
       onCall: (call, grid, message, snr, freq) => frameLive.current.onCall(call, grid, message, snr, freq),
@@ -1834,8 +1838,6 @@ export function OperateCockpit({
   // and what the head checks above compare, are the board's own, and nothing is written. So while the board drawn is
   // not the board saved its canvas takes no live drag (`drawnNotSaved`): an edge dragged there would size panels
   // against a board the operator cannot see.
-  const boardEditing = useBoardEdit('ft') != null
-  const headClosedNow = wfState === 'popped' && !boardEditing
   const headClosedDrawn = useRef(headClosedNow)
   if (!isOnAir(snap.radio) && !snap.radio.txEnabled) headClosedDrawn.current = headClosedNow
   const headClosed = headClosedDrawn.current
