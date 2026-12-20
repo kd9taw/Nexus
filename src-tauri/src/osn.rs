@@ -578,6 +578,68 @@ mod tests {
         );
     }
 
+    const MAIN_CHILD: &str = "NEXUS_OSN_CALLS_MAIN_CHILD";
+
+    /// ⛔ THE RUNNING APP, AS THE MAIN WINDOW, AT ITS FIRST START AFTER 1.26: with no profile, the
+    /// file 1.26 left in the shared data folder becomes its own only where no radio window has ever
+    /// run on this computer (no `tempo-<profile>` folder); where one has, its records are deleted
+    /// unsent. Either way the shared file goes. One child process per case, because the profile
+    /// and the outbox are settled once per process.
+    #[test]
+    fn the_main_window_process_keeps_1_26_records_only_if_no_radio_window_ran() {
+        if let Ok(case) = std::env::var(MAIN_CHILD) {
+            assert_eq!(
+                crate::active_profile(),
+                None,
+                "control: the child is the main window"
+            );
+            let shared = crate::shared_data_dir();
+            std::fs::create_dir_all(&shared).unwrap();
+            std::fs::write(
+                shared.join(SHARED_FILE),
+                format!("{}\n", call_record("K1OLD", 1)),
+            )
+            .unwrap();
+            std::fs::create_dir_all(crate::config_dir_for(None)).unwrap();
+            let radio_ran = case == "radio-ran";
+            if radio_ran {
+                std::fs::create_dir_all(crate::config_dir_for(Some("r1"))).unwrap();
+            }
+            let kept = outbox().contents().contains("K1OLD");
+            assert_eq!(
+                kept, !radio_ran,
+                "case {case}: the main window kept the 1.26 records: {kept}"
+            );
+            assert!(
+                !shared.join(SHARED_FILE).exists(),
+                "case {case}: the shared file stayed"
+            );
+            return;
+        }
+        for case in ["alone", "radio-ran"] {
+            let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+                .args([
+                    "--exact",
+                    "osn::tests::the_main_window_process_keeps_1_26_records_only_if_no_radio_window_ran",
+                    "--nocapture",
+                ])
+                .env(MAIN_CHILD, case)
+                .env_remove("NEXUS_PROFILE")
+                .output()
+                .expect("re-run this test binary");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success(),
+                "the main window, {case}, failed: {stdout}\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(
+                stdout.contains("1 passed"),
+                "the child ran nothing ({case}): {stdout}"
+            );
+        }
+    }
+
     /// ⛔ UPGRADE FROM 1.26: the file every window shared holds records whose window cannot be
     /// known. Only a station where the default window is the only one that ever ran (no
     /// `tempo-<profile>` folder) hands them on, to that window; anywhere else they are deleted
