@@ -4,9 +4,10 @@
 // list drawn from them, while the window is not on show, and on a computer driving another station. The
 // spots follow the station only while a list drawn from them is on show; the needs always do.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { renderHook, cleanup, act } from '@testing-library/react'
+import { render, renderHook, cleanup, act } from '@testing-library/react'
 import { NEEDS_GAP_MS, NEEDS_STUCK_MS, SPOTS_GAP_MS, useNeedsFeedReads, useSpotsFeedReads } from './spotFeed'
 import { setRemoteStation } from './durableStore'
+import { DxpedDetail } from '../components/dxped/DxpedDetail'
 
 const read = vi.fn<() => Promise<unknown>>()
 /** When each read was asked, in ms from the start. */
@@ -200,6 +201,22 @@ describe('the spots with no list of them on show', () => {
     screen.hidden = false
     await pass(300)
     expect(reads).toHaveLength(3)
+  })
+})
+
+describe('the spots on the DXpeditions screen and its pop-out', () => {
+  // The selected operation's recent spots are a list drawn from them, so they follow the station while it shows: an
+  // operation just spotted reaches its panel in about a second, not on the 15 s timer. Before its first spot as well.
+  it.each([
+    ['with none yet', []],
+    ['with some', [{ call: '3Y0K', freqMhz: 14.024, band: '20m', mode: 'CW', spotter: 'W3LPL', ageSecs: 30 }]],
+  ])('follow the station while an operation\u2019s recent spots show, %s', async (_s, spots) => {
+    render(<DxpedDetail pick={{ call: '3Y0K', entry: null, row: null, window: undefined }} nowUnix={0} spots={spots as never} />)
+    const r = renderHook(({ rev }) => useSpotsFeedReads(true, rev, 15_000, read), { initialProps: { rev: 0 } })
+    expect(document.querySelectorAll('.dxv-spots tbody tr')).toHaveLength(spots.length)
+    await pass(0)
+    await polls(r.rerender, 0, 10.5, true)
+    expect(reads.length).toBeGreaterThan(8)
   })
 })
 

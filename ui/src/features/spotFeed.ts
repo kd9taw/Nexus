@@ -42,8 +42,9 @@ export const NEEDS_STUCK_MS = 2 * NEEDS_GAP_MS + (ASK_AGAIN_TIMES + 1) * 2_000 +
 /** How often a list held for the pointer, or a list not on show, is looked at again. */
 const HELD_LOOK_MS = 250
 
-/** The lists drawn from the spots, each with rows or marks to click. */
-const SPOTS_LISTS = '.sp-grid, .bandmap, .bandstrip, .vfo-act, .ph-scope-canvas-wrap'
+/** The lists drawn from the spots, each with rows or marks to click, and the selected DXpedition's recent spots (its
+ *  part, so that its first spot shows as soon as any other's would). */
+const SPOTS_LISTS = '.sp-grid, .bandmap, .bandstrip, .vfo-act, .ph-scope-canvas-wrap, .dxv-recent-spots'
 /** The needs order, filter or colour those and these. */
 const NEEDS_LISTS = `${SPOTS_LISTS}, .np-grid, .or-grid, .station-list, .needed-band`
 

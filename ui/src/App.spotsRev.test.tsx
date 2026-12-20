@@ -170,7 +170,7 @@ describe('a spot the station has just taken', () => {
     await pass(100)
     await poll(7)
     await pass(5_000)
-    const lists = '.sp-grid, .bandmap, .bandstrip, .vfo-act, .ph-scope-canvas-wrap'
+    const lists = '.sp-grid, .bandmap, .bandstrip, .vfo-act, .ph-scope-canvas-wrap, .dxv-recent-spots'
     expect(
       [...document.querySelectorAll(lists)].filter((el) => !el.closest('[hidden]')),
       'premise: no list of spots on show (the hidden digital screens keep theirs)',
