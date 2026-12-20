@@ -1823,7 +1823,7 @@ const DEVICE_LINES: &str = "\
 2026-12-02 21:12:07Z  INFO   audio: capture delivering on \"Qzxperson Line In (USB Audio CODEC)\" after 850 ms
 2026-12-02 21:12:08Z  WARN   audio: capture on \"Qzxperson Line In (USB Audio CODEC)\" delivered nothing for 10 s — reopening (attempt 2)
 2026-12-02 21:12:09Z  INFO   audio: capture on \"Qzxperson Line In (USB Audio CODEC)\" is delivering again
-2026-12-02 21:12:10Z  INFO   audio: capture opened on \"hw:CARD=Qzxperson,DEV=0\" (radio 2)
+2026-12-02 21:12:10Z  INFO   audio: capture opened on \"hw:CARD=Device,DEV=0\" (radio 2)
 2026-12-02 21:12:11Z  INFO   audio: capture FAILED to open on \"Testperson's Headphones\": audio input device \"Testperson's Headphones\" is not available. The audio backend offered 2 input device(s) when opening: Qzxperson Studio Mic, Line In (USB Audio CODEC). If it is on the menu but not in that list, the backend dropped it while probing — commonly because it is already open in another application. \"Testperson's Headphones 2\" looks like the same device under a new Windows number or different spacing: to use it instead, pick it in Settings ▸ Radio ▸ Audio. Nexus does not switch audio devices by itself.
 2026-12-02 21:12:12Z  INFO   audio: capture still failing to open on \"Testperson's Headphones\" after 3 attempts, next try in 30 s: audio input device \"Testperson's Headphones\" is not available. The audio backend offered 0 input device(s) when opening. If it is on the menu but not in that list, the backend dropped it while probing — commonly because it is already open in another application.
 2026-12-02 21:12:13Z  ERROR  audio: sound card failed to open: audio output device \"Speakers (Qzxperson Bluetooth)\" is not available. The audio backend offered 1 output device(s) when opening: Speakers (USB Audio CODEC). If it is on the menu but not in that list, the backend dropped it while probing — commonly because it is already open in another application.
@@ -1859,7 +1859,7 @@ fn device_report(o: &ReportOptions, dir: &Folder) -> (Gathered, ProblemReport) {
 }
 
 /// Sound device names never reach a report made with the default options: each becomes
-/// `<device>`, with a kind told by fixed words when the name has one, and the words around it
+/// `<device-N>`, numbered per distinct name, with a kind told by fixed words when the name has one, and the words around it
 /// still say which device it was (capture, playback, microphone, the list offered). Ticking
 /// "Audio device names" keeps them, the log on disk keeps them, and the saved file is the preview.
 #[test]
@@ -1871,27 +1871,27 @@ fn sound_device_names_never_reach_the_default_report() {
         assert!(!text.contains(name), "{name} in the report:\n{text}");
     }
     for kept in [
-        "audio: radio loop starting (in \"<device: Bluetooth headset>\", out \"<device: USB audio codec>\")",
-        "audio: capture opened on \"<device: Bluetooth headset>\" (launch)",
-        "audio: capture delivering on \"<device: USB audio codec>\" after 850 ms",
-        "audio: capture on \"<device: USB audio codec>\" delivered nothing for 10 s — reopening (attempt 2)",
-        "audio: capture on \"<device: USB audio codec>\" is delivering again",
-        "audio: capture opened on \"<device>\" (radio 2)",
-        "audio: capture FAILED to open on \"<device: headphones>\": audio input device \"<device: headphones>\" is not available. The audio backend offered 2 input device(s) when opening: <device: microphone>, <device: USB audio codec>. If it is on the menu",
-        "application. \"<device: headphones>\" looks like the same device under a new Windows number",
-        "audio: capture still failing to open on \"<device: headphones>\" after 3 attempts, next try in 30 s: audio input device \"<device: headphones>\" is not available. The audio backend offered 0 input device(s) when opening. If it",
-        "audio: sound card failed to open: audio output device \"<device: Bluetooth device>\" is not available. The audio backend offered 1 output device(s) when opening: <device: USB audio codec>. If it",
-        "audio: computer microphone \"<device: microphone>\" would not open: microphone \"<device: microphone>\" not found",
-        "tx: Computer microphone over armed: microphone \"<device: microphone>\", gain +0.0 dB, TX audio level 0.50",
-        "tx: FT8 not keyed: the transmit audio output would not open (audio output device \"<device: Bluetooth device>\" is not available.",
-        "tx: computer microphone over not keyed: the TX audio output would not open (audio output device \"<device: Bluetooth device>\" is not available. The audio backend offered 0 output device(s) when opening.)",
+        "audio: radio loop starting (in \"<device-1: Bluetooth headset>\", out \"<device-2: USB audio codec>\")",
+        "audio: capture opened on \"<device-1: Bluetooth headset>\" (launch)",
+        "audio: capture delivering on \"<device-3: USB audio codec>\" after 850 ms",
+        "audio: capture on \"<device-3: USB audio codec>\" delivered nothing for 10 s — reopening (attempt 2)",
+        "audio: capture on \"<device-3: USB audio codec>\" is delivering again",
+        "audio: capture opened on \"hw:CARD=Device,DEV=0\" (radio 2)",
+        "audio: capture FAILED to open on \"<device-4: headphones>\": audio input device \"<device-4: headphones>\" is not available. The audio backend offered 2 input device(s) when opening: <device-6: microphone>, <device-7: USB audio codec>. If it is on the menu",
+        "application. \"<device-5: headphones>\" looks like the same device under a new Windows number",
+        "audio: capture still failing to open on \"<device-4: headphones>\" after 3 attempts, next try in 30 s: audio input device \"<device-4: headphones>\" is not available. The audio backend offered 0 input device(s) when opening. If it",
+        "audio: sound card failed to open: audio output device \"<device-8: Bluetooth device>\" is not available. The audio backend offered 1 output device(s) when opening: <device-2: USB audio codec>. If it",
+        "audio: computer microphone \"<device-9: microphone>\" would not open: microphone \"<device-9: microphone>\" not found",
+        "tx: Computer microphone over armed: microphone \"<device-10: microphone>\", gain +0.0 dB, TX audio level 0.50",
+        "tx: FT8 not keyed: the transmit audio output would not open (audio output device \"<device-8: Bluetooth device>\" is not available.",
+        "tx: computer microphone over not keyed: the TX audio output would not open (audio output device \"<device-8: Bluetooth device>\" is not available. The audio backend offered 0 output device(s) when opening.)",
         "audio: radio loop starting (in \"<system default>\", out \"<system default>\")",
-        "audio: a later writer: <device: Bluetooth headset> went quiet",
+        "audio: a later writer: <device-1: Bluetooth headset> went quiet",
     ] {
         assert!(text.contains(kept), "missing {kept:?} in\n{text}");
     }
     assert_eq!(
-        report.removed.hardware_addresses, 22,
+        report.removed.hardware_addresses, 21,
         "{:?}",
         report.removed
     );
@@ -2006,23 +2006,23 @@ fn a_settings_device_inside_a_longer_device_name_masks_the_whole_name() {
     let cases = [
         (
             "audio: radio loop starting (in \"pulse\", out \"Speakers (Qzxtek(R) Audio)\")",
-            "audio: radio loop starting (in \"pulse\", out \"<device: speakers>\")",
+            "audio: radio loop starting (in \"pulse\", out \"<device-1: speakers>\")",
         ),
         (
             "audio: capture opened on \"Janeqzx’s Qzxbuds Pro\" (launch)",
-            "audio: capture opened on \"<device>\" (launch)",
+            "audio: capture opened on \"<device-1>\" (launch)",
         ),
         (
             "audio: sound card failed to open: audio output device \"Qzx Desk\" is not available. \
              The audio backend offered 2 output device(s) when opening: Bobqzx's Qzxbuds Pro, \
              Speakers (Bobqzx Dock). If it is on the menu",
-            "audio: sound card failed to open: audio output device \"<device>\" is not available. \
-             The audio backend offered 2 output device(s) when opening: <device>, \
-             <device: speakers>. If it is on the menu",
+            "audio: sound card failed to open: audio output device \"<device-1>\" is not available. \
+             The audio backend offered 2 output device(s) when opening: <device-2>, \
+             <device-3: speakers>. If it is on the menu",
         ),
         (
             "audio: a later writer: Qzxbuds Pro went quiet, then speakers too",
-            "audio: a later writer: <device> went quiet, then <device: speakers> too",
+            "audio: a later writer: <device-1> went quiet, then <device-2: speakers> too",
         ),
     ];
     for (line, want) in cases {
@@ -2211,15 +2211,15 @@ fn literal_device_text_in_the_log_does_not_shield_a_settings_name() {
     let cases = [
         (
             "audio: weird <device list: Qzxbuds Pro, Qzxdesk> end",
-            "audio: weird <device list: <device>, Qzxdesk> end",
+            "audio: weird <device list: <device-1>, Qzxdesk> end",
         ),
         (
             "audio: Vec<device::Info { name: Qzxbuds Pro }> end",
-            "audio: Vec<device::Info { name: <device> }> end",
+            "audio: Vec<device::Info { name: <device-1> }> end",
         ),
         (
             "audio: radio loop starting (in \"pulse\", out \"Qzx Gaming Headset\"), then headset",
-            "audio: radio loop starting (in \"pulse\", out \"<device: headset>\"), then <device: headset>",
+            "audio: radio loop starting (in \"pulse\", out \"<device-1: headset>\"), then <device-2: headset>",
         ),
     ];
     for (line, want) in cases {
@@ -2248,11 +2248,124 @@ fn every_device_kind_is_a_known_mask() {
     let mut kinds: Vec<&str> = names.iter().filter_map(|n| device_kind(n)).collect();
     assert_eq!(kinds.len(), names.len());
     for kind in &kinds {
-        assert!(is_device_mask(&format!("<device: {kind}>")), "{kind}");
+        assert!(is_device_mask(&format!("<device-1: {kind}>")), "{kind}");
     }
     kinds.sort_unstable();
     kinds.dedup();
     assert_eq!(kinds.len(), DEVICE_KINDS.len(), "one name per kind");
-    assert!(is_device_mask("<device>") && is_device_mask("<system default>"));
-    assert!(!is_device_mask("<device list: Qzx>") && !is_device_mask("<device: Qzx>"));
+    assert!(is_device_mask("<device-1>") && is_device_mask("<system default>"));
+    assert!(!is_device_mask("<device list: Qzx>") && !is_device_mask("<device-1: Qzx>"));
+}
+
+/// A Linux ALSA PCM name keeps its plugin and its card's and device's ids (`plughw:CARD=CODEC,DEV=0`,
+/// `hw:1,0`): the driver gives them, from the card's chip or its USB product name, and Linux audio
+/// faults turn on exactly which plugin and which card. They stay wherever the log names a device,
+/// and Settings holding one does not make it a name to mask.
+#[test]
+fn an_alsa_pcm_name_keeps_its_plugin_and_card_and_device_ids() {
+    let mut s = settings_with_radio();
+    s.audio_in = "plughw:CARD=CODEC,DEV=0".into();
+    s.audio_out = "dmix:CARD=CODEC,DEV=0".into();
+    s.monitor_device = "sysdefault:CARD=CODEC".into();
+    s.radios[0].audio_in = "hw:1,0".into();
+    s.radios[0].audio_out = "hw:CARD=Generic_1,DEV=3".into();
+    let devices = settings_devices(&s);
+    assert!(devices.is_empty(), "{devices:?}");
+    let mut id = identity();
+    id.devices = devices;
+    for line in [
+        "audio: capture opened on \"plughw:CARD=CODEC,DEV=0\" (launch)",
+        "audio: capture FAILED to open on \"plughw:CARD=CODEC,DEV=0\": audio input device \
+         \"plughw:CARD=CODEC,DEV=0\" is not available. The audio backend offered 4 input device(s) \
+         when opening: default, pipewire, hw:CARD=CODEC,DEV=0, sysdefault:CARD=CODEC. If it is on \
+         the menu but not in that list",
+        "audio: radio loop starting (in \"hw:1,0\", out \"dmix:CARD=CODEC,DEV=0\")",
+        "audio: capture on \"hw:CARD=Generic_1,DEV=3\" delivered nothing for 10 s — reopening (attempt 2)",
+        "audio: sound card failed to open: audio output device \"sysdefault:CARD=CODEC\" is not \
+         available. The audio backend offered 2 output device(s) when opening: hw:1,0, \
+         dsnoop:CARD=CODEC,DEV=0. If it is on the menu",
+        "audio: a later writer: plughw:CARD=CODEC,DEV=0 went quiet",
+    ] {
+        let mut sc = Scrubber::new(&id, false);
+        assert_eq!(sc.scrub(line), line);
+        assert_eq!(sc.removed.hardware_addresses, 0, "{line:?}");
+    }
+}
+
+/// A name from Settings stays masked where it stands inside an ALSA PCM name (as its card id) and
+/// where an ALSA PCM name stands inside a longer device name: only the plugin and the ids the
+/// driver gives are kept.
+#[test]
+fn a_settings_name_inside_an_alsa_pcm_name_is_still_masked() {
+    let mut s = settings_with_radio();
+    s.audio_in = "plughw:CARD=CODEC,DEV=0".into();
+    s.voice_mic_device = "QzxJanePods".into();
+    let mut id = identity();
+    id.devices = settings_devices(&s);
+    assert_eq!(id.devices, vec!["QzxJanePods".to_string()]);
+    let cases = [
+        (
+            "audio: capture opened on \"plughw:CARD=QzxJanePods,DEV=0\" (launch)",
+            "audio: capture opened on \"plughw:CARD=<device-1>,DEV=0\" (launch)",
+        ),
+        (
+            "audio: sound card failed to open: audio output device \"hw:CARD=CODEC,DEV=0\" is not \
+             available. The audio backend offered 2 output device(s) when opening: \
+             hw:CARD=QzxJanePods,DEV=0, plughw:CARD=CODEC,DEV=0. If it is on the menu",
+            "audio: sound card failed to open: audio output device \"hw:CARD=CODEC,DEV=0\" is not \
+             available. The audio backend offered 2 output device(s) when opening: \
+             hw:CARD=<device-1>,DEV=0, plughw:CARD=CODEC,DEV=0. If it is on the menu",
+        ),
+        (
+            "audio: capture opened on \"Janeqzx Headset (plughw:CARD=Device,DEV=0)\" (launch)",
+            "audio: capture opened on \"<device-1: headset>\" (launch)",
+        ),
+    ];
+    for (line, want) in cases {
+        let mut sc = Scrubber::new(&id, false);
+        assert_eq!(sc.scrub(line), want, "{line:?}");
+        assert_eq!(sc.removed.hardware_addresses, 1, "{line:?}");
+    }
+}
+
+/// Each distinct device name in one report gets its own number, the way callsigns do, so a
+/// helper can still tell the same device from another one: Windows renumbering a device
+/// (`2- USB Audio CODEC` → `3- USB Audio CODEC`) or two rigs' codecs read as two devices, and a
+/// device named twice (quoted, offered, or from Settings, on any line) keeps its number. The
+/// number comes from the order the scrubber meets the names in, never from the names.
+#[test]
+fn each_distinct_device_name_gets_its_own_number() {
+    let mut id = identity();
+    id.devices = vec!["Microphone (Realtek(R) Audio)".into()];
+    let mut sc = Scrubber::new(&id, false);
+    let text = "audio: capture FAILED to open on \"Microphone (2- USB Audio CODEC)\": audio input \
+                device \"Microphone (2- USB Audio CODEC)\" is not available. The audio backend \
+                offered 2 input device(s) when opening: Microphone (3- USB Audio CODEC), \
+                Microphone (Realtek(R) Audio). If it is on the menu but not in that list, the \
+                backend dropped it. \"Microphone (3- USB Audio CODEC)\" looks like the same device \
+                under a new Windows number\n\
+                audio: capture opened on \"Microphone (3- USB Audio CODEC)\" (launch)\n\
+                audio: a later writer: Microphone (Realtek(R) Audio) went quiet";
+    let want = "audio: capture FAILED to open on \"<device-1: USB audio codec>\": audio input \
+                device \"<device-1: USB audio codec>\" is not available. The audio backend \
+                offered 2 input device(s) when opening: <device-2: USB audio codec>, \
+                <device-3: microphone>. If it is on the menu but not in that list, the \
+                backend dropped it. \"<device-2: USB audio codec>\" looks like the same device \
+                under a new Windows number\n\
+                audio: capture opened on \"<device-2: USB audio codec>\" (launch)\n\
+                audio: a later writer: <device-3: microphone> went quiet";
+    assert_eq!(sc.scrub(text), want);
+    assert_eq!(sc.removed.hardware_addresses, 7, "{:?}", sc.removed);
+    for mask in ["<device-1>", "<device-12: headset>", "<system default>"] {
+        assert!(is_device_mask(mask), "{mask}");
+    }
+    for text in [
+        "<device>",
+        "<device-: headset>",
+        "<device-x>",
+        "<device-1: Qzx>",
+        "<device-1 list>",
+    ] {
+        assert!(!is_device_mask(text), "{text}");
+    }
 }

@@ -217,7 +217,7 @@ pub(crate) struct Removed {
     pub email_addresses: u64,
     pub network_addresses: u64,
     /// MAC addresses (`<mac>`), serial device names that can carry the device's own serial
-    /// number (`<port>`), and sound device names (`<device>`).
+    /// number (`<port>`), and sound device names (`<device-1>`).
     pub hardware_addresses: u64,
     /// The text of JS8 messages and APRS-IS relays, one per line it was cut from.
     pub messages: u64,
@@ -653,6 +653,8 @@ pub(crate) struct Scrubber<'a> {
     include_mycall: bool,
     mycall_base: Option<String>,
     calls: HashMap<String, usize>,
+    /// The number each sound device name got, in the order the names appeared.
+    device_numbers: HashMap<String, usize>,
     /// The last log record's message was cut, or the body began before any record, so the
     /// continuation lines that follow are cut too.
     in_message: bool,
@@ -669,6 +671,7 @@ impl<'a> Scrubber<'a> {
             include_mycall,
             mycall_base,
             calls: HashMap::new(),
+            device_numbers: HashMap::new(),
             in_message: false,
             include_devices: false,
             removed: Removed::default(),
@@ -810,11 +813,12 @@ impl<'a> Scrubber<'a> {
         out
     }
 
-    /// Sound device names: `<device>`, or `<device: kind>` when fixed words in the name tell its
-    /// kind ([`device_kind`]), counted with the hardware addresses. A name can be a person's
-    /// ("…'s headphones"), which is why the audio devices section is off by default; the log
-    /// names devices too, so a report masks them there as well and keeps the words around each
-    /// one that say which device it was (capture, microphone, input, output, the list offered).
+    /// Sound device names: `<device-1>`, or `<device-1: kind>` when fixed words in the name tell
+    /// its kind ([`device_kind`]), counted with the hardware addresses; each distinct name gets
+    /// its own number ([`Self::device_mask`]). A name can be a person's ("…'s headphones"),
+    /// which is why the audio devices section is off by default; the log names devices too, so a
+    /// report masks them there as well and keeps the words around each one that say which device
+    /// it was (capture, microphone, input, output, the list offered).
     /// Ticking "Audio device names" shares them, so then the log keeps them too.
     ///
     /// Three nets, in order: a quoted name where a writer puts one ([`DEVICE_BEFORE`], the census
@@ -822,7 +826,8 @@ impl<'a> Scrubber<'a> {
     /// missing; and every device Settings names, wherever else it stands and however it is
     /// quoted. The first two come first because they see a whole name: a Settings name inside a
     /// longer one (`Speakers` in `Speakers (…)`) would otherwise mask only its own part of it.
-    /// The generic names ([`GENERIC_DEVICES`], `<system default>`) stay: they identify nobody.
+    /// The generic names ([`GENERIC_DEVICES`], `<system default>`) stay: they identify nobody. So
+    /// does a Linux ALSA PCM name ([`is_alsa_pcm`]), except a Settings name inside it.
     fn devices(&mut self, s: &str) -> String {
         if self.include_devices {
             return s.to_string();
@@ -843,7 +848,7 @@ impl<'a> Scrubber<'a> {
                 named_end = Some(close + 1);
                 if is_named_device(inner) {
                     res.push_str(&out[last..=open]);
-                    res.push_str(&device_mask(inner));
+                    res.push_str(&self.device_mask(inner));
                     self.removed.hardware_addresses += 1;
                     last = close;
                 }
@@ -866,7 +871,7 @@ impl<'a> Scrubber<'a> {
                     out.push_str(", ");
                 }
                 if is_named_device(item) {
-                    out.push_str(&device_mask(item));
+                    out.push_str(&self.device_mask(item));
                     self.removed.hardware_addresses += 1;
                 } else {
                     out.push_str(item);
@@ -877,16 +882,33 @@ impl<'a> Scrubber<'a> {
         out.push_str(rest);
         // Every device Settings names, outside the masks above: a quoted or offered name that
         // holds one is already masked whole, and a mask is never masked again.
-        for name in &self.id.devices {
+        let id = self.id;
+        for name in &id.devices {
             let debug = format!("{name:?}");
             let debug = &debug[1..debug.len() - 1];
             for form in [name.as_str(), debug] {
-                let (o, n) = replace_outside_masks(&out, form, &device_mask(name));
+                let (o, n) = replace_outside_masks(&out, form, || self.device_mask(name));
                 out = o;
                 self.removed.hardware_addresses += n;
             }
         }
         out
+    }
+
+    /// A sound device name's mask: its number in this report, the same for the same name and
+    /// handed out in the order the scrubber meets names (as callsigns are), so a helper can tell one device
+    /// from another (a Windows renumbering, `2- USB Audio CODEC` and `3- USB Audio CODEC`, or two
+    /// rigs' codecs) without seeing either name; and its kind when fixed words in it tell one.
+    fn device_mask(&mut self, name: &str) -> String {
+        let next = self.device_numbers.len() + 1;
+        let n = *self
+            .device_numbers
+            .entry(name.trim().to_string())
+            .or_insert(next);
+        match device_kind(name) {
+            Some(kind) => format!("<device-{n}: {kind}>"),
+            None => format!("<device-{n}>"),
+        }
     }
 
     /// The company in a work OneDrive folder (`OneDrive - Example Corp`, and on a Mac
@@ -1529,12 +1551,40 @@ const DEVICE_BEFORE: &[&str] = &[
     "output device ",
 ];
 
-/// A device's name, not a generic one or one already masked.
+/// A device's name, not a generic one, an ALSA PCM name or one already masked.
 fn is_named_device(name: &str) -> bool {
     let name = name.trim();
     !name.is_empty()
         && !name.starts_with('<')
         && !GENERIC_DEVICES.iter().any(|g| g.eq_ignore_ascii_case(name))
+        && !is_alsa_pcm(name)
+}
+
+/// A Linux ALSA PCM name, whole: a plugin, then its arguments (`plughw:CARD=CODEC,DEV=0`,
+/// `hw:1,0`, `sysdefault:CARD=CODEC`). The plugin and the card's and device's ids come from the
+/// driver (the card's chip or its USB product name), not from a person, and Linux audio faults
+/// turn on exactly which plugin and which card, so the name stays. An argument is a bare id or
+/// `KEY=id`, an id being letters, digits, `_` and `-` only, so a name with a space, a quote or an
+/// address in it (a Bluetooth `DEV=` MAC) is not one and is masked as any other.
+fn is_alsa_pcm(name: &str) -> bool {
+    let Some((plugin, args)) = name.split_once(':') else {
+        return false;
+    };
+    let id = |v: &str| {
+        !v.is_empty()
+            && v.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    plugin.starts_with(|c: char| c.is_ascii_lowercase())
+        && plugin
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        && args.split(',').all(|arg| match arg.split_once('=') {
+            Some((key, v)) => {
+                !key.is_empty() && key.bytes().all(|b| b.is_ascii_uppercase()) && id(v)
+            }
+            None => id(arg),
+        })
 }
 
 /// Every kind [`device_kind`] gives, so a mask the scrubber wrote is told from other text.
@@ -1588,11 +1638,11 @@ fn device_kind(name: &str) -> Option<&'static str> {
     })
 }
 
-/// `from` replaced by `to` wherever it stands outside a device mask already in `s`, and how many
-/// times. A mask is one the scrubber writes exactly (`<device>`, `<device: K>` for a kind
-/// [`device_kind`] gives, `<system default>`); other text that starts with `<device` in the log
-/// shields nothing.
-fn replace_outside_masks(s: &str, from: &str, to: &str) -> (String, u64) {
+/// `from` replaced by `to()` wherever it stands outside a device mask already in `s`, and how many
+/// times; `to` is called only for a replacement, so a name that is not there takes no number. A
+/// mask is one the scrubber writes exactly ([`is_device_mask`]); other text that starts with
+/// `<device` in the log shields nothing.
+fn replace_outside_masks(s: &str, from: &str, mut to: impl FnMut() -> String) -> (String, u64) {
     let mut out = String::with_capacity(s.len());
     let (mut last, mut i, mut n) = (0, 0, 0);
     while let Some(p) = s[i..].find(from).map(|k| i + k) {
@@ -1606,7 +1656,7 @@ fn replace_outside_masks(s: &str, from: &str, to: &str) -> (String, u64) {
             continue;
         }
         out.push_str(&s[last..p]);
-        out.push_str(to);
+        out.push_str(&to());
         n += 1;
         last = p + from.len();
         i = last;
@@ -1615,21 +1665,25 @@ fn replace_outside_masks(s: &str, from: &str, to: &str) -> (String, u64) {
     (out, n)
 }
 
-/// Whether `mask` is exactly a mask [`device_mask`] writes, or `<system default>`.
+/// Whether `mask` is exactly a mask [`Scrubber::device_mask`] writes (`<device-N>`,
+/// `<device-N: K>` for a kind [`device_kind`] gives), or `<system default>`.
 fn is_device_mask(mask: &str) -> bool {
-    mask == "<device>"
-        || mask == "<system default>"
-        || mask
-            .strip_prefix("<device: ")
-            .and_then(|k| k.strip_suffix('>'))
-            .is_some_and(|k| DEVICE_KINDS.contains(&k))
-}
-
-fn device_mask(name: &str) -> String {
-    match device_kind(name) {
-        Some(kind) => format!("<device: {kind}>"),
-        None => "<device>".to_string(),
+    if mask == "<system default>" {
+        return true;
     }
+    let Some(rest) = mask
+        .strip_prefix("<device-")
+        .and_then(|r| r.strip_suffix('>'))
+    else {
+        return false;
+    };
+    let (n, kind) = match rest.split_once(": ") {
+        Some((n, kind)) => (n, Some(kind)),
+        None => (rest, None),
+    };
+    !n.is_empty()
+        && n.bytes().all(|b| b.is_ascii_digit())
+        && kind.is_none_or(|k| DEVICE_KINDS.contains(&k))
 }
 
 /// The end of a quoted name that starts at `open`: the next `"` not escaped by a `\`.
