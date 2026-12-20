@@ -1189,6 +1189,27 @@ fn ticking_while_off_no_batch_outlives_seven_days() {
     assert!(gone_at <= OLDEST_S, "gone at {gone_at}");
 }
 
+/// A clock that ran far ahead and is then set right does not hold the age check off until the
+/// wrong time comes round again: a batch written after the correction is still gone by seven
+/// days, with sharing off.
+#[test]
+fn a_clock_set_back_after_running_ahead_still_clears_within_a_week() {
+    let o = HeardOutbox::new(&dir("set-back"));
+    let m = Mutex::new(client(true, false));
+    let ahead = T0 + 365 * 86_400;
+    o.append(&[heard_line(ahead - 60)]).unwrap();
+    heard_tick_pass(&m, &o, ahead);
+    // Set right: the next tick reads the true time, and a batch of that time is written.
+    o.append(&[heard_line(T0)]).unwrap();
+    for now in (T0..=T0 + OLDEST_S).step_by(60) {
+        heard_tick_pass(&m, &o, now);
+    }
+    assert!(
+        !o.contents().contains(&format!("\"t\":{T0},")),
+        "the batch of the corrected clock outlived seven days"
+    );
+}
+
 #[test]
 fn it_survives_a_restart() {
     let d = dir("restart");
