@@ -1,0 +1,495 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/kd9taw/open-spotting-network/main/schema/v0/heard-request.schema.json",
+  "title": "POST /v0/heard request",
+  "description": "What a receiver decoded: batches of FT8 or FT4 slots, one batch a minute for one decoding program, band and mode. Each batch is checked on its own: good ones are kept and bad ones are listed in the reply. Also taken by POST /v0/check inside its records list, where nothing is stored. Records are kept with no time limit and are marked unconfirmed; none is used by any live product. Keys other than batches are ignored at this level only.",
+  "type": "object",
+  "required": [
+    "batches"
+  ],
+  "properties": {
+    "batches": {
+      "description": "At most 15 batches; an empty list is allowed.",
+      "type": "array",
+      "maxItems": 15,
+      "items": {
+        "$ref": "#/$defs/batch"
+      }
+    }
+  },
+  "$defs": {
+    "ownCallsign": {
+      "description": "The receiver's own callsign in capitals, shaped as an amateur callsign, as in outcome-request.schema.json.",
+      "type": "string",
+      "pattern": "^(?=[A-Z0-9/]{3,11}$)(?:[A-Z0-9]*/)*(?![0-9]{2})(?![A-Z0-9]*[0-9]{6})[A-Z0-9]{1,3}[0-9][A-Z0-9]*[A-Z](?:/[A-Z0-9]*)*$"
+    },
+    "batch": {
+      "description": "One minute's slots from one decoding program on one band and mode.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "call",
+        "me",
+        "app",
+        "src",
+        "band",
+        "dial",
+        "mode",
+        "slots"
+      ],
+      "properties": {
+        "v": {
+          "description": "Record version; always 1.",
+          "const": 1
+        },
+        "kind": {
+          "description": "Record type: what was heard.",
+          "const": "heard"
+        },
+        "call": {
+          "$ref": "#/$defs/ownCallsign",
+          "description": "The receiver's own callsign. Stored as sent."
+        },
+        "me": {
+          "description": "The receiver's four-character locator, such as EN52; either case, stored as EN52. Six characters are refused.",
+          "type": "string",
+          "pattern": "^[A-Ra-r]{2}\\d{2}$"
+        },
+        "app": {
+          "description": "The sending program and its version; 1 to 40 printable ASCII characters.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[ -~]+$"
+        },
+        "src": {
+          "description": "The decoding program, WSJT-X, JTDX or Nexus, with its version after a space when known.",
+          "type": "string",
+          "pattern": "^(WSJT-X|JTDX|Nexus)( [!-~]{1,20})?$"
+        },
+        "band": {
+          "description": "The band, named as the PSK Reporter feed names it.",
+          "enum": [
+            "160m",
+            "80m",
+            "60m",
+            "40m",
+            "30m",
+            "20m",
+            "17m",
+            "15m",
+            "12m",
+            "10m",
+            "6m",
+            "4m",
+            "2m",
+            "1.25m",
+            "70cm",
+            "23cm"
+          ]
+        },
+        "dial": {
+          "description": "The dial frequency in Hz. Its kHz must be inside the named band's edges.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1300999999
+        },
+        "mode": {
+          "description": "FT8 or FT4 only.",
+          "enum": [
+            "FT8",
+            "FT4"
+          ]
+        },
+        "slots": {
+          "description": "1 to 40 slots, each a different t.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 40,
+          "items": {
+            "$ref": "#/$defs/slot"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "band": {
+              "const": "160m"
+            },
+            "dial": {
+              "minimum": 1800000,
+              "maximum": 2000999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "80m"
+            },
+            "dial": {
+              "minimum": 3500000,
+              "maximum": 4000999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "60m"
+            },
+            "dial": {
+              "minimum": 5250000,
+              "maximum": 5450999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "40m"
+            },
+            "dial": {
+              "minimum": 7000000,
+              "maximum": 7300999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "30m"
+            },
+            "dial": {
+              "minimum": 10100000,
+              "maximum": 10150999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "20m"
+            },
+            "dial": {
+              "minimum": 14000000,
+              "maximum": 14350999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "17m"
+            },
+            "dial": {
+              "minimum": 18068000,
+              "maximum": 18168999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "15m"
+            },
+            "dial": {
+              "minimum": 21000000,
+              "maximum": 21450999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "12m"
+            },
+            "dial": {
+              "minimum": 24890000,
+              "maximum": 24990999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "10m"
+            },
+            "dial": {
+              "minimum": 28000000,
+              "maximum": 29700999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "6m"
+            },
+            "dial": {
+              "minimum": 50000000,
+              "maximum": 54000999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "4m"
+            },
+            "dial": {
+              "minimum": 70000000,
+              "maximum": 70500999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "2m"
+            },
+            "dial": {
+              "minimum": 144000000,
+              "maximum": 148000999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "1.25m"
+            },
+            "dial": {
+              "minimum": 222000000,
+              "maximum": 225000999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "70cm"
+            },
+            "dial": {
+              "minimum": 420000000,
+              "maximum": 450000999
+            }
+          }
+        },
+        {
+          "properties": {
+            "band": {
+              "const": "23cm"
+            },
+            "dial": {
+              "minimum": 1240000000,
+              "maximum": 1300000999
+            }
+          }
+        }
+      ],
+      "if": {
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "const": "FT8"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "slots": {
+            "items": {
+              "properties": {
+                "t": {
+                  "multipleOf": 15
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "slot": {
+      "description": "One slot: what was decoded in it (dec, an empty list when the program decoded and found nothing) or that this station was transmitting in it (tx: true, with what was sent when the program gives it: msg, df, and powerW with powerSrc; each may be left out). A tune or carrier transmission is tx: true with no msg. When more than one message went out in the slot (as in Fox mode), msg and df are left out. A slot is sent again only exactly as first sent: one that differs in any field is stored a second time. A slot the program was not decoding in is left out; an empty slot inferred from a short gap in a file, not seen decoding, carries inf: true.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "t"
+      ],
+      "properties": {
+        "t": {
+          "description": "The slot's start, Unix seconds: a multiple of 15 for FT8, of 7.5 for FT4. The server refuses a slot more than 7 days old or more than 600 seconds ahead of its clock, and the same t twice in a batch; a schema cannot check those.",
+          "type": "number",
+          "multipleOf": 7.5
+        },
+        "dec": {
+          "description": "At most 150 decodes. null is taken as left out.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 150,
+          "items": {
+            "$ref": "#/$defs/decode"
+          }
+        },
+        "tx": {
+          "description": "true when this station was transmitting in the slot. null is taken as left out.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "enum": [
+            true,
+            null
+          ]
+        },
+        "inf": {
+          "description": "true on an empty slot inferred from a gap of 2 minutes or less between decoded slots in a file, where no decoding was seen; only with dec: [] and no tx. Left out otherwise: false and null are refused.",
+          "const": true
+        },
+        "msg": {
+          "description": "Only with tx: true. The one message this station transmitted in the slot, as the program printed it; 1 to 40 printable ASCII characters. Left out for a tune or carrier (WSJT-X keeps showing its last message during Tune), when more than one message went out in the slot (as in Fox mode), and when not known: null is refused.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[ -~]+$"
+        },
+        "df": {
+          "description": "Only with tx: true. The audio offset of the message this station transmitted, Hz, from the batch's dial as the program shows it (as for a decode), not the tone the radio sent after split or fake-it moved it. Left out when more than one message went out in the slot, and when not known: null is refused.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6000
+        },
+        "powerW": {
+          "description": "Only with tx: true, and only with powerSrc. Transmit power in watts, 0.01 to 2000, as in station-request.schema.json. Left out when not known, and when the radio reports 0: null is refused.",
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 2000
+        },
+        "powerSrc": {
+          "description": "Only with powerW. radio: the power the radio reports as set (for example read over CAT), not a measured output and not counting an external amplifier. typed: the power the operator had entered when the slot was sent.",
+          "enum": [
+            "radio",
+            "typed"
+          ]
+        }
+      },
+      "dependentRequired": {
+        "powerW": [
+          "powerSrc"
+        ],
+        "powerSrc": [
+          "powerW"
+        ]
+      },
+      "oneOf": [
+        {
+          "required": [
+            "tx"
+          ],
+          "properties": {
+            "tx": {
+              "const": true
+            },
+            "dec": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "required": [
+            "dec"
+          ],
+          "properties": {
+            "dec": {
+              "type": "array"
+            },
+            "tx": {
+              "type": "null"
+            },
+            "msg": {
+              "type": "null"
+            },
+            "df": {
+              "type": "null"
+            },
+            "powerW": {
+              "type": "null"
+            },
+            "powerSrc": {
+              "type": "null"
+            }
+          }
+        }
+      ],
+      "if": {
+        "required": [
+          "inf"
+        ]
+      },
+      "then": {
+        "required": [
+          "dec"
+        ],
+        "properties": {
+          "dec": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    "decode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "df",
+        "snr",
+        "dt",
+        "msg"
+      ],
+      "properties": {
+        "df": {
+          "description": "Audio offset, Hz.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6000
+        },
+        "snr": {
+          "description": "Signal report, dB.",
+          "type": "integer",
+          "minimum": -40,
+          "maximum": 60
+        },
+        "dt": {
+          "description": "Time offset, seconds.",
+          "type": "number",
+          "minimum": -5,
+          "maximum": 5
+        },
+        "msg": {
+          "description": "The message as the program printed it, without its a-priori and low-confidence marks (sent as ap and lowq); 1 to 40 printable ASCII characters.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[ -~]+$"
+        },
+        "ap": {
+          "description": "true when the program decoded it with a-priori information. Left out otherwise: false and null are refused.",
+          "const": true
+        },
+        "lowq": {
+          "description": "true when WSJT-X marked the decode low-confidence (?). Left out otherwise: false and null are refused.",
+          "const": true
+        }
+      }
+    }
+  }
+}

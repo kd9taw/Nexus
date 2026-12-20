@@ -160,6 +160,7 @@ import {
 } from './settingsPanelShared'
 import { SettingsClusterNodes } from './SettingsClusterNodes'
 import { OsnSettingsSection } from './OsnSettings'
+import { markOsnFiguresSeen, markOsnHeardSeen } from '../shell/osnRule'
 import { sharePortClash } from './TciServerSettings'
 import { getClusterNodes } from '../api'
 import type { ClusterNodes } from '../types'
@@ -642,6 +643,9 @@ export function radioPatch(s: Partial<RadioProfilePatch>): RadioProfilePatch {
     // silently resetting a QRP operator's 5 W rating to 100 on every rig-form edit. That
     // loudness is deliberate; see `RadioProfilePatch::rated_watts`.
     ratedWatts: s.ratedWatts ?? 100,
+    // Whether the operator typed that rating: the field shows 100 before anyone does, and only
+    // this tells a typed 100 from an untouched one. Carried, never invented, like the rating.
+    ratedWattsTyped: s.ratedWattsTyped ?? false,
     rigConn: s.rigConn ?? 'serial',
     rigAddr: s.rigAddr ?? '',
     // ⚠️ PER-RADIO, so it MUST be here — see the Flex note below. Which radio inside OmniRig
@@ -823,6 +827,8 @@ export function SettingsPanel({
       setEditingRadioId(fresh.activeRadio)
       dirtyRef.current = false
       savedRef.current = fresh
+      setOsnHeardChoice(null)
+      setOsnFiguresChoice(null)
       onSaved?.()
       pushToast(t('settings.backup.restore.done'), 'success')
       // ⛔ A restore keeps the licence class and the transmit safety as this station has them
@@ -862,6 +868,8 @@ export function SettingsPanel({
       setEditingRadioId(fresh.activeRadio)
       dirtyRef.current = false
       savedRef.current = fresh
+      setOsnHeardChoice(null)
+      setOsnFiguresChoice(null)
       onSaved?.()
       pushToast(t('settings.backup.reset.done'), 'success')
     }
@@ -918,6 +926,14 @@ export function SettingsPanel({
     if (a.txMeterStyle) setTxMeterStyle(a.txMeterStyle)
   }
   const [form, setForm] = useState<Settings | null>(null)
+  // The operator's own answer on the network's decodes switch in this form, or null before one. It lives as long
+  // as the form does: the network's section is drawn only while the App tab shows, and an answer it kept itself
+  // was forgotten on leaving the tab while the form's unsaved no lived on, so another switch re-ticked it. And no
+  // longer: every place that loads the whole form and its saved copy from disk (first load, Restore, Reset, the
+  // active radio changing, Make active, Load profile) clears it, so an answer given to one form never acts on another.
+  const [osnHeardChoice, setOsnHeardChoice] = useState<boolean | null>(null)
+  // The same for the band figures ("Use" / "Stop using the band figures"), cleared in the same places.
+  const [osnFiguresChoice, setOsnFiguresChoice] = useState<boolean | null>(null)
   // The RTTY Low tone box's text while it is being edited (null = show the form's value): lets the
   // operator clear it to type a new number while only a valid tone ever reaches the form.
   const [lowToneText, setLowToneText] = useState<string | null>(null)
@@ -1657,6 +1673,8 @@ export function SettingsPanel({
         setForm(withValidLowTone(s))
         dirtyRef.current = false
       savedRef.current = s
+        setOsnHeardChoice(null)
+        setOsnFiguresChoice(null)
         setEditingRadioId(activeRadioId) // form now mirrors the (new) active radio
       })
       .catch(() => {})
@@ -1671,6 +1689,8 @@ export function SettingsPanel({
           setForm(withValidLowTone(s))
           dirtyRef.current = false
       savedRef.current = s
+          setOsnHeardChoice(null)
+          setOsnFiguresChoice(null)
           setStatus('idle')
         }
       })
@@ -2373,6 +2393,8 @@ export function SettingsPanel({
         setForm(full)
         dirtyRef.current = false
       savedRef.current = full
+        setOsnHeardChoice(null)
+        setOsnFiguresChoice(null)
         setEditingRadioId(id)
       })
       onSaved?.()
@@ -2565,12 +2587,12 @@ export function SettingsPanel({
     const changes = changedSince(savedRef.current, payload)
     return editingRadioId != null && editingRadioId !== payload.activeRadio ? splitRadioFields(changes).rest : changes
   }
-  const saveForm = (
+  const saveForm = async (
     payload: NonNullable<typeof form>,
     forced: Partial<Settings> = {},
     changes: Partial<Settings> = stationWideChanges(payload),
   ) => {
-    return patchSettings((live) => {
+    const saved = await patchSettings((live) => {
       const whole: Partial<Settings> = {
         ...payload,
         fdActive: 'fdActive' in changes ? payload.fdActive : live.fdActive,
@@ -2583,6 +2605,11 @@ export function SettingsPanel({
       if (sent.osn) sent.osn = mergeKeyEdits(savedRef.current?.osn, sent.osn, live.osn)
       return sent
     })
+    // A no on the network's decodes switch, saved, is the operator's answer: the page about the decodes is
+    // not shown afterwards (shell/osnRule.ts). A no to the band figures, saved, answers their page the same way.
+    if (osnHeardChoice === false) markOsnHeardSeen()
+    if (osnFiguresChoice === false) markOsnFiguresSeen()
+    return saved
   }
 
   // Persist the rig form to the radio it actually describes.
@@ -2781,6 +2808,8 @@ export function SettingsPanel({
     // saved before those fields existed.
     const merged = mergeProfile(await getSettings(), p.settings)
     setForm(merged)
+    setOsnHeardChoice(null)
+    setOsnFiguresChoice(null)
     // A profile is a whole-station config, so the form no longer describes whichever radio was
     // being edited — drop back to the active radio (the MACHINE's, never the profile's).
     setEditingRadioId(merged.activeRadio)
@@ -3377,6 +3406,9 @@ export function SettingsPanel({
               setAtStation={setAtStation('osn')}
               value={form.osn}
               saved={savedRef.current?.osn}
+              heardChoice={osnHeardChoice}
+              onHeardChoice={setOsnHeardChoice}
+              onFiguresChoice={setOsnFiguresChoice}
               onChange={(osn) => {
                 markDirty()
                 setForm((prev) => (prev ? { ...prev, osn } : prev))
@@ -4770,7 +4802,11 @@ export function SettingsPanel({
                   step={1}
                   inputMode="numeric"
                   value={String(form.ratedWatts ?? 100)}
-                  onChange={(e) => updateNum('ratedWatts', Number(e.target.value))}
+                  onChange={(e) => {
+                    updateNum('ratedWatts', Number(e.target.value))
+                    // Typed by the operator, so a rating of 100 W counts as entered too.
+                    setForm((prev) => (prev ? { ...prev, ratedWattsTyped: true } : prev))
+                  }}
                 />
                 <span className="settings-hint">{t('settings.rigControl.ratedWatts.hint')}</span>
               </label>

@@ -21,6 +21,7 @@ const CATALOGS: Record<string, Catalog> = { en: EN, de: DE, es: ES, fr: FR, it: 
 const PLACES = [
   ['settings.panel.title', 'settings.tabs.app', 'osn.settings.legend'],
   ['settings.panel.title', 'settings.tabs.station'],
+  ['settings.panel.title', 'settings.tabs.radio'],
 ]
 const pathIn = (c: Catalog, place: string[]) => place.map((k) => c[k]).join(' ▸ ')
 

@@ -23,7 +23,8 @@
 //     (Escape), is a no.
 //     Either way the rest of the welcome follows, at its top: Escape answers the step, not the
 //     welcome, so an upgrader still sees where things went. On its own the step is the whole dialog,
-//     and Escape closes it. THE BAND FIGURES PAGE (`osn: 'figures'`) is drawn and answered the same way.
+//     and Escape closes it. THE BAND FIGURES PAGE (`osn: 'figures'`) and THE DECODES PAGE (`osn: 'heard'`)
+//     are drawn and answered the same way.
 //   · THE KEYBOARD STARTS ON START OPERATING: Enter pressed without reading closes it and undoes nothing.
 //   · IT COVERS WHAT IS UNDER IT, Stop TX included: nothing is drawn through the dialog. Esc or Start
 //     operating closes it, and Stop TX is there again.
@@ -34,7 +35,7 @@ import { useFocusReturn } from '../focusReturn'
 import { t } from '../i18n'
 import type { View } from '../features/registry'
 import { MOVED_GROUPS, MOVED_ROWS, groupOfScreen, groupsInOrder } from './whatMovedRows'
-import { OsnFiguresPage, OsnInviteBoxes, OsnJoinBox, OsnStepPage } from './OsnStep'
+import { OsnFiguresPage, OsnHeardPage, OsnInviteBoxes, OsnJoinBox, OsnStepPage } from './OsnStep'
 
 /** One thing that changed on this computer: its lines, and the buttons that answer it. */
 export interface WelcomeChange {
@@ -58,10 +59,12 @@ interface Props {
   onOpenWalk?: () => void
   onOpenReport?: () => void
   /** The Open Spotting Network step: its own page before the rest, the whole dialog, or none. `figures`:
-   *  the band figures page, for an operator already taking part, as the whole dialog. */
-  osn?: 'first' | 'only' | 'figures' | null
+   *  the band figures page, for an operator already taking part, as the whole dialog; `heard`: the
+   *  decodes page, for an operator already sharing how their calls end, the same way. */
+  osn?: 'first' | 'only' | 'figures' | 'heard' | null
   /** The step's answer: the boxes ticked, from its Continue only (Not now and Escape answer none). Called
-   *  once, before any close the step's page makes. The band figures page's one box is `figures`. */
+   *  once, before any close the step's page makes. The band figures page's one box is `figures`, the
+   *  decodes page's `heard`. */
   onOsnAnswer?: (ticked: readonly string[]) => void
 }
 
@@ -157,20 +160,20 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
         if (osnPage) answerOsn([])
         else onClose()
       }}
-      title={osn === 'figures' ? t('osn.step.figures.title') : osn === 'only' ? t('osn.step.title') : t('frame.welcome.title')}
-      description={osn === 'figures' ? t('osn.step.figures.what') : osn === 'only' ? t('osn.step.what') : intro}
+      title={osn === 'figures' ? t('osn.step.figures.title') : osn === 'heard' ? t('osn.step.heard.title') : osn === 'only' ? t('osn.step.title') : t('frame.welcome.title')}
+      description={osn === 'figures' ? t('osn.step.figures.what') : osn === 'heard' ? t('osn.step.heard.what') : osn === 'only' ? t('osn.step.what') : intro}
       className="shell-welcome"
       onCloseAutoFocus={returnFocus}
     >
       {osnPage ? (
         <>
           <div className="shell-welcome-body" ref={body}>
-            {osn === 'figures' ? <OsnFiguresPage /> : <OsnStepPage titled={osn !== 'only'} />}
+            {osn === 'figures' ? <OsnFiguresPage /> : osn === 'heard' ? <OsnHeardPage /> : <OsnStepPage titled={osn !== 'only'} />}
           </div>
           <div className="shell-welcome-foot">
             <div className="shell-welcome-foot-row">
-              {osn === 'figures' ? (
-                <OsnJoinBox join={ticked.includes('figures')} onJoin={(on) => tick('figures', on)} label={t('osn.step.figures.join')} />
+              {osn === 'figures' || osn === 'heard' ? (
+                <OsnJoinBox join={ticked.includes(osn)} onJoin={(on) => tick(osn, on)} label={osn === 'figures' ? t('osn.step.figures.join') : t('osn.step.heard.join')} />
               ) : (
                 <>
                   <OsnInviteBoxes ticked={ticked} onTick={tick} />
@@ -184,6 +187,7 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
               </button>
             </div>
             {osn === 'figures' && <p className="shell-osn-unticked">{t('osn.step.figures.unticked')}</p>}
+            {osn === 'heard' && <p className="shell-osn-unticked">{t('osn.step.heard.unticked')}</p>}
           </div>
         </>
       ) : (
