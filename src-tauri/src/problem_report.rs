@@ -817,31 +817,22 @@ impl<'a> Scrubber<'a> {
     /// one that say which device it was (capture, microphone, input, output, the list offered).
     /// Ticking "Audio device names" shares them, so then the log keeps them too.
     ///
-    /// Three nets, in order: every device Settings names, wherever it stands and however it is
-    /// quoted; a quoted name where a writer puts one ([`DEVICE_BEFORE`], the census of writers);
-    /// and the unquoted list of devices the audio backend offered when a named one was missing.
+    /// Three nets, in order: a quoted name where a writer puts one ([`DEVICE_BEFORE`], the census
+    /// of writers); the unquoted list of devices the audio backend offered when a named one was
+    /// missing; and every device Settings names, wherever else it stands and however it is
+    /// quoted. The first two come first because they see a whole name: a Settings name inside a
+    /// longer one (`Speakers` in `Speakers (…)`) would otherwise mask only its own part of it.
     /// The generic names ([`GENERIC_DEVICES`], `<system default>`) stay: they identify nobody.
     fn devices(&mut self, s: &str) -> String {
         if self.include_devices {
             return s.to_string();
         }
-        let mut out = s.to_string();
-        for name in &self.id.devices {
-            let debug = format!("{name:?}");
-            let debug = &debug[1..debug.len() - 1];
-            for form in [name.as_str(), debug] {
-                let n = out.matches(form).count();
-                if n > 0 {
-                    out = out.replace(form, &device_mask(name));
-                    self.removed.hardware_addresses += n as u64;
-                }
-            }
-        }
+        let out = s;
         // A quoted name where a writer puts one.
         let mut res = String::with_capacity(out.len());
         let (mut last, mut i, mut named_end) = (0, 0, None);
         while let Some(open) = out[i..].find('"').map(|n| i + n) {
-            let Some(close) = quoted_end(&out, open) else {
+            let Some(close) = quoted_end(out, open) else {
                 break;
             };
             let inner = &out[open + 1..close];
@@ -884,23 +875,46 @@ impl<'a> Scrubber<'a> {
             rest = &rest[to..];
         }
         out.push_str(rest);
+        // Every device Settings names, outside the masks above: a quoted or offered name that
+        // holds one is already masked whole, and a mask is never masked again.
+        for name in &self.id.devices {
+            let debug = format!("{name:?}");
+            let debug = &debug[1..debug.len() - 1];
+            for form in [name.as_str(), debug] {
+                let (o, n) = replace_outside_masks(&out, form, &device_mask(name));
+                out = o;
+                self.removed.hardware_addresses += n;
+            }
+        }
         out
     }
 
-    /// The company in a work OneDrive folder (`OneDrive - Example Corp`): `<org>`, counted with
-    /// the folder paths. The name runs to the next path separator or quote, or the line's end.
+    /// The company in a work OneDrive folder (`OneDrive - Example Corp`, and on a Mac
+    /// `~/Library/CloudStorage/OneDrive-Example Corp`): `<org>`, counted with the folder paths.
+    /// The Mac's personal folder, `OneDrive-Personal`, stays. The name runs to the next path
+    /// separator or quote, or to a `:`, `*` or `?` (no Windows folder name holds one, so an error
+    /// after the path stays), or the line's end. The Mac folder's name is from Microsoft's
+    /// documentation; no report from a Mac has been seen with it.
     fn onedrive(&mut self, s: &str) -> String {
-        const HEAD: &str = "onedrive - ";
+        const HEADS: [&str; 2] = ["onedrive - ", "cloudstorage/onedrive-"];
         let low = s.to_ascii_lowercase();
         let mut out = String::with_capacity(s.len());
         let mut last = 0;
-        while let Some(p) = low[last..].find(HEAD) {
-            let start = last + p + HEAD.len();
+        while let Some((p, head)) = HEADS
+            .iter()
+            .filter_map(|h| low[last..].find(h).map(|p| (p, h)))
+            .min()
+        {
+            let start = last + p + head.len();
             let end = s[start..]
-                .find(['\\', '/', '"', '\'', '`', '|', '<', '>', '\t'])
+                .find([
+                    '\\', '/', '"', '\'', '`', '|', '<', '>', '\t', ':', '*', '?',
+                ])
                 .map_or(s.len(), |n| start + n);
             out.push_str(&s[last..start]);
-            if end > start {
+            if *head == HEADS[1] && low[start..end] == *"personal" {
+                out.push_str(&s[start..end]);
+            } else if end > start {
                 out.push_str("<org>");
                 self.removed.user_paths += 1;
             }
@@ -1430,9 +1444,16 @@ fn names_a_serial_device(tok: &str) -> bool {
 /// A Bluetooth address written as 12 hex digits with no separators, standing alone: `<mac>`,
 /// where the line is about Bluetooth or the address is a segment of a Windows device instance
 /// (`…&0&001A7DDA7113_C00000000`). Not elsewhere, and never a run that is part of something
-/// longer, follows `0x` (a crash address), or ends a GUID (`…-00805F9B34FB}`), so frequencies,
-/// hashes, error codes and crash addresses stay as written.
+/// longer, follows `0x` (a crash address), ends a GUID (`…-00805F9B34FB}`) or is followed by
+/// `Hz` (a frequency), so frequencies, hashes, error codes and crash addresses stay as written.
+/// An address of digits alone is still masked: a frequency says it is one by its unit.
 fn bare_bluetooth_addresses(s: &str) -> (String, u64) {
+    let hertz = |after: &[u8]| {
+        let after = after.strip_prefix(b" ").unwrap_or(after);
+        after.len() >= 2
+            && after[..2].eq_ignore_ascii_case(b"hz")
+            && after.get(2).is_none_or(|c| !c.is_ascii_alphanumeric())
+    };
     let low = s.to_ascii_lowercase();
     let about_bluetooth = ["bluetooth", "bthenum", "bthle"]
         .iter()
@@ -1450,7 +1471,7 @@ fn bare_bluetooth_addresses(s: &str) -> (String, u64) {
                 .map_or(b.len(), |k| i + k);
             let lone = end - i == 12 && b[i..end].iter().all(u8::is_ascii_hexdigit);
             let before = if i == 0 { b' ' } else { b[i - 1] };
-            if lone && before != b'-' && (about_bluetooth || before == b'&') {
+            if lone && before != b'-' && (about_bluetooth || before == b'&') && !hertz(&b[end..]) {
                 out.push_str(&s[last..i]);
                 out.push_str("<mac>");
                 n += 1;
@@ -1549,6 +1570,32 @@ fn device_kind(name: &str) -> Option<&'static str> {
     } else {
         return None;
     })
+}
+
+/// `from` replaced by `to` wherever it stands outside a device mask already in `s`
+/// (`<device…>`, `<system default>`), and how many times.
+fn replace_outside_masks(s: &str, from: &str, to: &str) -> (String, u64) {
+    let mut out = String::with_capacity(s.len());
+    let (mut last, mut i, mut n) = (0, 0, 0);
+    while let Some(p) = s[i..].find(from).map(|k| i + k) {
+        let mask_end = s[..p].rfind('<').and_then(|open| {
+            let close = open + s[open..].find('>')?;
+            let mask = &s[open..=close];
+            (close >= p && (mask.starts_with("<device") || mask == "<system default>"))
+                .then_some(close + 1)
+        });
+        if let Some(end) = mask_end {
+            i = end;
+            continue;
+        }
+        out.push_str(&s[last..p]);
+        out.push_str(to);
+        n += 1;
+        last = p + from.len();
+        i = last;
+    }
+    out.push_str(&s[last..]);
+    (out, n)
 }
 
 fn device_mask(name: &str) -> String {

@@ -1996,6 +1996,96 @@ fn a_bare_bluetooth_address_becomes_mac_and_other_hex_stays() {
     }
 }
 
+/// A device Settings names that is part of a longer device's name masks the whole longer name
+/// where the log quotes it or lists it, so nothing around the Settings name is left; a Settings
+/// name standing on its own is still masked, and a mask is never masked again.
+#[test]
+fn a_settings_device_inside_a_longer_device_name_masks_the_whole_name() {
+    let mut id = identity();
+    id.devices = vec!["Speakers".into(), "Qzxbuds Pro".into(), "speakers".into()];
+    let cases = [
+        (
+            "audio: radio loop starting (in \"pulse\", out \"Speakers (Qzxtek(R) Audio)\")",
+            "audio: radio loop starting (in \"pulse\", out \"<device: speakers>\")",
+        ),
+        (
+            "audio: capture opened on \"Janeqzx’s Qzxbuds Pro\" (launch)",
+            "audio: capture opened on \"<device>\" (launch)",
+        ),
+        (
+            "audio: sound card failed to open: audio output device \"Qzx Desk\" is not available. \
+             The audio backend offered 2 output device(s) when opening: Bobqzx's Qzxbuds Pro, \
+             Speakers (Bobqzx Dock). If it is on the menu",
+            "audio: sound card failed to open: audio output device \"<device>\" is not available. \
+             The audio backend offered 2 output device(s) when opening: <device>, \
+             <device: speakers>. If it is on the menu",
+        ),
+        (
+            "audio: a later writer: Qzxbuds Pro went quiet, then speakers too",
+            "audio: a later writer: <device> went quiet, then <device: speakers> too",
+        ),
+    ];
+    for (line, want) in cases {
+        let mut s = Scrubber::new(&id, false);
+        assert_eq!(s.scrub(line), want, "{line:?}");
+    }
+}
+
+/// A work OneDrive folder that ends a path, followed by the error about it, loses only the
+/// company: the name ends at a `:` (which no Windows folder name holds), and the error stays.
+#[test]
+fn a_onedrive_company_ends_before_the_error_after_it() {
+    let (out, removed) = scrub(
+        "logbook: folder C:\\Users\\qzxacct\\OneDrive - Qzxcorp Ltd: Access is denied. (os error 5)",
+    );
+    assert_eq!(
+        out,
+        "logbook: folder ~\\OneDrive - <org>: Access is denied. (os error 5)"
+    );
+    assert_eq!(removed.user_paths, 2, "{removed:?}");
+}
+
+/// A Mac's work OneDrive folder (`~/Library/CloudStorage/OneDrive-<Company>`) loses its company
+/// too; the personal one (`OneDrive-Personal`) stays as written.
+#[test]
+fn a_macs_onedrive_company_becomes_org() {
+    let cases = [
+        (
+            "logbook: imported /Users/qzxacct/Library/CloudStorage/OneDrive-Qzxcorp Widgets/log.adi",
+            "logbook: imported ~/Library/CloudStorage/OneDrive-<org>/log.adi",
+        ),
+        (
+            "logbook: path \"/Users/qzxacct/Library/CloudStorage/OneDrive-Qzxcorp\" kept",
+            "logbook: path \"~/Library/CloudStorage/OneDrive-<org>\" kept",
+        ),
+        (
+            "logbook: imported /Users/qzxacct/Library/CloudStorage/OneDrive-Personal/log.adi",
+            "logbook: imported ~/Library/CloudStorage/OneDrive-Personal/log.adi",
+        ),
+    ];
+    for (line, want) in cases {
+        let (out, _) = scrub(line);
+        assert_eq!(out, want, "{line:?}");
+    }
+}
+
+/// In a line about Bluetooth, twelve digits that are a frequency in hertz stay; an address
+/// made of digits only, or with letters, is still masked.
+#[test]
+fn a_frequency_in_a_bluetooth_line_stays_and_addresses_are_still_masked() {
+    let kept = "cat: Bluetooth adapter ok; 122250100000 Hz and 122250100000 hz";
+    let (out, removed) = scrub(kept);
+    assert_eq!(out, kept);
+    assert_eq!(removed.hardware_addresses, 0);
+    let (out, removed) =
+        scrub("cat: Bluetooth adapter ok; link to 001122334455, id 0a1b2c3d4e5f, 122250100000 Hz");
+    assert_eq!(
+        out,
+        "cat: Bluetooth adapter ok; link to <mac>, id <mac>, 122250100000 Hz"
+    );
+    assert_eq!(removed.hardware_addresses, 2);
+}
+
 /// A Mac's own network name (`<Name>s-MacBook-Pro.local`) becomes `<host>`; other `.local`
 /// names on the station's network (a radio, a small computer) stay, as before.
 #[test]
