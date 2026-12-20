@@ -893,8 +893,9 @@ impl<'a> Scrubber<'a> {
     /// `~/Library/CloudStorage/OneDrive-Example Corp`): `<org>`, counted with the folder paths.
     /// The Mac's personal folder, `OneDrive-Personal`, stays. The name runs to the next path
     /// separator or quote, or to a `:`, `*` or `?` (no Windows folder name holds one, so an error
-    /// after the path stays), or the line's end. The Mac folder's name is from Microsoft's
-    /// documentation; no report from a Mac has been seen with it.
+    /// after the path stays), or the line's end. A `'` followed by a letter or digit is an
+    /// apostrophe inside the name (`O'Brien`, `…'s Hospital`), not a closing quote. The Mac
+    /// folder's name is from Microsoft's documentation; no report from a Mac has been seen with it.
     fn onedrive(&mut self, s: &str) -> String {
         const HEADS: [&str; 2] = ["onedrive - ", "cloudstorage/onedrive-"];
         let low = s.to_ascii_lowercase();
@@ -907,10 +908,14 @@ impl<'a> Scrubber<'a> {
         {
             let start = last + p + head.len();
             let end = s[start..]
-                .find([
-                    '\\', '/', '"', '\'', '`', '|', '<', '>', '\t', ':', '*', '?',
-                ])
-                .map_or(s.len(), |n| start + n);
+                .char_indices()
+                .find(|&(n, c)| {
+                    matches!(
+                        c,
+                        '\\' | '/' | '"' | '`' | '|' | '<' | '>' | '\t' | ':' | '*' | '?'
+                    ) || (c == '\'' && !s[start + n + 1..].starts_with(char::is_alphanumeric))
+                })
+                .map_or(s.len(), |(n, _)| start + n);
             out.push_str(&s[last..start]);
             if *head == HEADS[1] && low[start..end] == *"personal" {
                 out.push_str(&s[start..end]);
@@ -1536,6 +1541,21 @@ fn is_named_device(name: &str) -> bool {
         && !GENERIC_DEVICES.iter().any(|g| g.eq_ignore_ascii_case(name))
 }
 
+/// Every kind [`device_kind`] gives, so a mask the scrubber wrote is told from other text.
+const DEVICE_KINDS: [&str; 11] = [
+    "Bluetooth headset",
+    "Bluetooth device",
+    "virtual audio cable",
+    "USB audio codec",
+    "audio codec",
+    "headset",
+    "headphones",
+    "USB audio device",
+    "HDMI output",
+    "speakers",
+    "microphone",
+];
+
 /// The kind of sound device a name says it is, from fixed words only (so nothing of the name
 /// itself passes through): a Bluetooth headset, a USB audio codec, headphones and so on.
 fn device_kind(name: &str) -> Option<&'static str> {
@@ -1572,8 +1592,10 @@ fn device_kind(name: &str) -> Option<&'static str> {
     })
 }
 
-/// `from` replaced by `to` wherever it stands outside a device mask already in `s`
-/// (`<device…>`, `<system default>`), and how many times.
+/// `from` replaced by `to` wherever it stands outside a device mask already in `s`, and how many
+/// times. A mask is one the scrubber writes exactly (`<device>`, `<device: K>` for a kind
+/// [`device_kind`] gives, `<system default>`); other text that starts with `<device` in the log
+/// shields nothing.
 fn replace_outside_masks(s: &str, from: &str, to: &str) -> (String, u64) {
     let mut out = String::with_capacity(s.len());
     let (mut last, mut i, mut n) = (0, 0, 0);
@@ -1581,8 +1603,7 @@ fn replace_outside_masks(s: &str, from: &str, to: &str) -> (String, u64) {
         let mask_end = s[..p].rfind('<').and_then(|open| {
             let close = open + s[open..].find('>')?;
             let mask = &s[open..=close];
-            (close >= p && (mask.starts_with("<device") || mask == "<system default>"))
-                .then_some(close + 1)
+            (close >= p && is_device_mask(mask)).then_some(close + 1)
         });
         if let Some(end) = mask_end {
             i = end;
@@ -1596,6 +1617,16 @@ fn replace_outside_masks(s: &str, from: &str, to: &str) -> (String, u64) {
     }
     out.push_str(&s[last..]);
     (out, n)
+}
+
+/// Whether `mask` is exactly a mask [`device_mask`] writes, or `<system default>`.
+fn is_device_mask(mask: &str) -> bool {
+    mask == "<device>"
+        || mask == "<system default>"
+        || mask
+            .strip_prefix("<device: ")
+            .and_then(|k| k.strip_suffix('>'))
+            .is_some_and(|k| DEVICE_KINDS.contains(&k))
 }
 
 fn device_mask(name: &str) -> String {
