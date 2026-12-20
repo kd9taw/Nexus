@@ -1013,6 +1013,7 @@ export const IT: PartialCatalog = {
   "cockpit.txAlarm.queue": "1 di {{total}}",
   "cockpit.txAlarm.dismiss.title": "Cancella questo allarme dopo aver controllato la radio. Un allarme scattato nel frattempo resta sullo schermo.",
   "cockpit.txAlarm.dismiss.failed": "Impossibile cancellare l'allarme del trasmettitore",
+  "cockpit.txAlarm.unkeyLeftUnconfirmed": "la radio non ha confermato di aver smesso di trasmettere, e Nexus non può più raggiungerla. Se è ancora in trasmissione, rilascia il PTT sulla radio stessa.",
   "cockpit.tuning.aria": "Sintonia",
   "cockpit.tuning.down.title": "Giù {{hz}} Hz",
   "cockpit.tuning.down.aria": "Sintonizza giù di {{hz}} Hz",

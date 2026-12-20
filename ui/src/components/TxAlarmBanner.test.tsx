@@ -117,6 +117,18 @@ describe('the transmitter alarm cell on the TX strip', () => {
     expect(document.querySelector('.ch-txalarm-queue'), 'one alarm: no count').toBeNull()
   })
 
+  // A radio switched away from before it confirmed its unkey (operator decision 2026-12-20): the station
+  // names the alarm, and the screen words it in the operator's language, after the same lead with that radio.
+  it('an alarm the station names is worded by the screen, about the radio it names, with its Dismiss', () => {
+    const left: TxAlarm = { ...alarm(9, 'the station’s English words', AT, 'IC-7300'), words: 'unkeyLeftUnconfirmed' }
+    mount(snapWith([left]))
+    const line = `Transmitter alarm, IC-7300, 14:22:33 UTC: ${t('cockpit.txAlarm.unkeyLeftUnconfirmed')}`
+    expect(words()!.textContent).toContain(line)
+    expect(words()!.textContent).not.toContain('the station’s English words')
+    expect(words()!.title).toBe(line)
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy()
+  })
+
   it('Dismiss clears exactly the alarm on screen, and takes the snapshot it answers with', async () => {
     const after = snapWith([alarm(8, HELD, AT + 60_000)])
     vi.mocked(dismissTxAlarm).mockResolvedValue(after)

@@ -5910,6 +5910,19 @@ pub struct TxAlarm {
     pub radio_name: String,
     /// When it was raised (unix ms).
     pub at_ms: u64,
+    /// Words the screen has in every language for this alarm, in place of `text`; absent for an
+    /// alarm in the radio loop's own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<TxAlarmWords>,
+}
+
+/// An alarm the screen words itself ([`TxAlarm::words`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxAlarmWords {
+    /// The operator switched to another radio while this one had not confirmed its unkey: it may
+    /// still be on the air, and Nexus can no longer reach it.
+    UnkeyLeftUnconfirmed,
 }
 
 /// What Parsec presence mode knows — see [`AppSnapshot::parsec_presence`] and

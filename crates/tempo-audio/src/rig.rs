@@ -878,6 +878,9 @@ pub struct Rig {
     last_long_release: Option<std::time::Instant>,
     /// When a release last went out on a CAT line ([`Self::released_within`]).
     last_release: Option<std::time::Instant>,
+    /// Why the last release was not confirmed, `None` once one is ([`Self::last_unkey_error`]).
+    /// Read only, for the words: nothing decides on it.
+    last_unkey_error: Option<String>,
     /// Answers still owed on `stream` by ordered lines (a key, a release, a stop) whose deadline
     /// passed with the line sent ([`Self::command_lines`]): one terminator each
     /// ([`ends_an_answer`]). Zero whenever `stream` is `None`.
@@ -1216,6 +1219,7 @@ impl Rig {
             line_claim: None,
             last_long_release: None,
             last_release: None,
+            last_unkey_error: None,
             owed_replies: 0,
             owed_since: None,
             owed_key_down: false,
@@ -1306,6 +1310,12 @@ impl Rig {
     #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
     pub(crate) fn released_within(&self, within: Duration) -> bool {
         self.last_release.is_some_and(|at| at.elapsed() < within)
+    }
+    /// Why the last release was not confirmed (the radio's refusal, or no answer in time), `None`
+    /// once one is: so the radio loop can say why an unkey is still owed on a tick that sent none.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn last_unkey_error(&self) -> Option<&str> {
+        self.last_unkey_error.as_deref()
     }
     /// Name the (verb, token) pairs this link must never send (#381, #385). Everything else is
     /// sent as before, so a power or a switch the radio's driver maps correctly still goes out.
@@ -2426,6 +2436,9 @@ impl Rig {
                 }
             }
         };
+        if !on {
+            self.last_unkey_error = result.as_ref().err().map(ToString::to_string);
+        }
         if !on && result.is_ok() {
             self.keyed = false;
             if let Some(g) = self.line_claim.take() {

@@ -1485,6 +1485,7 @@ export const FR: PartialCatalog = {
   "cockpit.tuning.xit.title": "Clarificateur XIT — cliquer pour remettre à zéro",
   "cockpit.tuning.xit.up.aria": "XIT vers le haut",
   "cockpit.txAlarm.dismiss.failed": "Impossible d'effacer l'alarme émetteur",
+  "cockpit.txAlarm.unkeyLeftUnconfirmed": "la radio n'a pas confirmé l'arrêt de l'émission, et Nexus ne peut plus la joindre. Si elle émet encore, coupez l'émission sur la radio elle-même.",
   "cockpit.txAlarm.dismiss.title": "Effacez cette alarme une fois la radio vérifiée. Une alarme survenue depuis reste affichée.",
   "cockpit.txAlarm.lead.noRadio": "Alarme émetteur, {{time}} UTC :",
   "cockpit.txAlarm.lead.radio": "Alarme émetteur, {{radio}}, {{time}} UTC :",
