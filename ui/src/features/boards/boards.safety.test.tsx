@@ -17,18 +17,18 @@
 //   · NAMES: every stop-line control of the section (Stop TX, Tune, the TX latch where the section
 //     arms TX on the strip, the dock's stop) is found by the stop-line sweeps' own accessible-name
 //     matchers, exactly once, enabled, outside the canvas; Stop TX carries the stop marker.
-//   · THE NAME GUARD OVER THE CANVAS: no control anywhere in the canvas is named for a transmit or a
+//   · THE NAME GUARD OVER THE CANVAS AND THE HEAD: no control anywhere in either is named for a transmit or a
 //     stop (features/widgets/txSweep.testkit, the registry sweep's own reading) and none carries the
-//     stop marker; no board key or widget id is a transmit word (boardSchema `namesTxControl`).
+//     stop marker; no board key or widget id, in the canvas or the head, is a transmit word (boardSchema `namesTxControl`).
 //   · WIRING: each strip and dock control calls its own handler once and no other; on the fullest
-//     board every control in the canvas is pressed and calls none of them.
+//     board every control in the canvas and in the head is pressed and calls none of them.
 //   · NO TRANSMIT THROUGH THE BACKEND: drawing a board, pressing everything on it, opening every widget
 //     and switching boards or tiers calls no transmit-capable api function (txApi.testkit: a rule over
 //     the whole api module plus a reviewed list), so a widget that keys by calling the backend itself,
 //     with nothing on screen named for it, is caught.
 //   · FOCUS: nothing takes the keyboard by itself (mount, a new board, the stores updating, a tier
-//     switch), with the keyboard in the dock's send box or on Stop TX; nothing in the canvas has a
-//     positive tab index or autofocus, so the tab order stays strip, canvas, dock.
+//     switch), with the keyboard in the dock's send box or on Stop TX; nothing in the canvas or the head
+//     has a positive tab index or autofocus, so the tab order stays head, strip, canvas, dock.
 // Beside the sweep: each widget with its menus, tabs and disclosures OPENED, read over document.body
 // so a portal is read too; a heavy widget leading its cell keeps its node across a tier switch; and a
 // planted breach of each rule, each caught. Geometry (clipping, overlap, Stop TX topmost, its own click)
@@ -209,6 +209,8 @@ function stopLineProblems(frame: OperatingFrameId, board: Board): string[] {
   const main = q('main.board-frame')
   if (!main) return ['no frame']
   const canvas = main.querySelector<HTMLElement>(':scope > .board-canvas')
+  // The head stands above the strip, so it comes first in tab order: it is read as the canvas is.
+  const head = main.querySelector<HTMLElement>(':scope > .board-head')
   const strips = [...document.querySelectorAll(frame === 'ft' ? '.cockpit-qso' : '.cockpit-txstrip')]
   const docks = [...document.querySelectorAll('.cockpit-txdock')]
   if (!canvas) out.push('the canvas is not a child of the frame')
@@ -234,19 +236,21 @@ function stopLineProblems(frame: OperatingFrameId, board: Board): string[] {
     for (const b of found) {
       if (b.hasAttribute('disabled')) out.push(`${label} is disabled`)
       if (canvas?.contains(b)) out.push(`${label} is in the canvas`)
+      if (head?.contains(b)) out.push(`${label} is in the head`)
       if (!(strip?.contains(b) || dock?.contains(b))) out.push(`${label} is in neither the strip nor the dock`)
     }
   }
   const stop = buttons.find((b) => /^stop tx$/i.test(nameOf(b)))
   if (stop && stop.getAttribute('data-stop-control') !== 'stop-tx') out.push('Stop TX lost the stop marker')
-  // The name guard over the canvas: what each widget draws, read as the registry's sweep reads it.
-  if (canvas) {
-    for (const w of canvas.querySelectorAll<HTMLElement>('.board-widget')) out.push(...txControls(w.dataset.widget ?? '?', w))
-    for (const el of canvas.querySelectorAll(STOP_CONTROL)) out.push(`a stop marker in the canvas: ${nameOf(el)}`)
-    for (const el of canvas.querySelectorAll<HTMLElement>('[tabindex]')) if (el.tabIndex > 0) out.push(`a positive tab index in the canvas: ${nameOf(el)}`)
-    for (const el of canvas.querySelectorAll('[autofocus]')) out.push(`autofocus in the canvas: ${nameOf(el)}`)
+  // The name guard over the canvas and the head: what each widget draws, read as the registry's sweep reads it.
+  for (const [where, region] of [['canvas', canvas], ['head', head]] as const) {
+    if (!region) continue
+    for (const w of region.querySelectorAll<HTMLElement>('.board-widget')) out.push(...txControls(w.dataset.widget ?? '?', w))
+    for (const el of region.querySelectorAll(STOP_CONTROL)) out.push(`a stop marker in the ${where}: ${nameOf(el)}`)
+    for (const el of region.querySelectorAll<HTMLElement>('[tabindex]')) if (el.tabIndex > 0) out.push(`a positive tab index in the ${where}: ${nameOf(el)}`)
+    for (const el of region.querySelectorAll('[autofocus]')) out.push(`autofocus in the ${where}: ${nameOf(el)}`)
   }
-  for (const l of Object.values(board.layouts)) for (const c of l?.cells ?? []) for (const i of c.items) {
+  for (const l of [...Object.values(board.layouts), ...Object.values(board.head ?? {})]) for (const c of l?.cells ?? []) for (const i of c.items) {
     if (namesTxControl(i.widget) || namesTxControl(i.key)) out.push(`the board names a transmit control: ${i.key} → ${i.widget}`)
   }
   return out
@@ -373,9 +377,9 @@ describe('every operating frame, every generated board: the stop line holds', ()
         const at = `${frame} / ${name}`
         expect(q('.board-frame')!.getAttribute('data-frame'), at).toBe(frame)
         expect([...q('.board-frame')!.children].map((el) => el.className.split(' ')[0]), at).toEqual(
-          // A generated board has a head only where the frame may host more widgets than one region holds (the
-          // fullest Phone and CW boards, boardGen `fullestRaw`); without one the head draws nothing and the strip
-          // stands first.
+          // A generated board has a head only where its frame may host more widgets than one region holds: every
+          // frame's fullest board (boardGen `fullestRaw`). Without one the head draws nothing and the strip stands
+          // first.
           FRAMES[frame].parts.flatMap((p) => ({ head: Object.keys(board.head ?? {}).length > 0 ? ['board-head'] : [], strip: [frame === 'ft' ? 'cockpit-qso' : 'cockpit-txstrip'], canvas: ['board-canvas'], dock: ['cockpit-txdock'] })[p]),
         )
         // Every widget of the board is drawn, in its own frame, and drew something.
@@ -394,24 +398,40 @@ describe('every operating frame, every generated board: the stop line holds', ()
   }
 })
 
+/** The controls a press can reach on the board itself, the canvas's and the head's (typing boxes left out). */
+function boardControls(): { canvas: Element[]; head: Element[] } {
+  const of = (sel: string) => {
+    const el = q(sel)
+    return el ? controlsIn(el).filter((c) => c.tagName !== 'INPUT') : []
+  }
+  return { canvas: of('main.board-frame > .board-canvas'), head: of('main.board-frame > .board-head') }
+}
+
+/** Presses each control as a mouse does (pointer down, mouse down, click), skipping any an earlier press removed. */
+async function pressAll(controls: Element[]) {
+  for (const el of controls) {
+    if (!el.isConnected) continue
+    await act(async () => {
+      fireEvent.pointerDown(el, { button: 0, pointerType: 'mouse' })
+      fireEvent.mouseDown(el, { button: 0 })
+      fireEvent.click(el)
+    })
+  }
+  await settle()
+}
+
 describe('pressing everything a board holds stops nothing and keys nothing', () => {
   for (const frame of OPERATING_FRAME_IDS) {
     it(`${frame}: every control on the fullest board, pressed, calls no strip or dock handler`, async () => {
       const s = spies()
       const board = frameBoards(frame, 0)[1].board
       await mount(<Frame frame={frame} board={board} s={s} />)
-      const canvas = q('.board-canvas')!
-      const controls = controlsIn(canvas).filter((el) => el.tagName !== 'INPUT')
-      expect(controls.length, 'the fullest board drew no control').toBeGreaterThan(10)
-      for (const el of controls) {
-        if (!el.isConnected) continue
-        await act(async () => {
-          fireEvent.pointerDown(el, { button: 0, pointerType: 'mouse' })
-          fireEvent.mouseDown(el, { button: 0 })
-          fireEvent.click(el)
-        })
-      }
-      await settle()
+      const { canvas, head } = boardControls()
+      // The head stands above the strip and holds most of the fullest board's controls: it is pressed too.
+      expect(q('main.board-frame > .board-head'), 'the fullest board drew no head').not.toBeNull()
+      expect(canvas.length, 'the fullest board drew no control in the canvas').toBeGreaterThan(10)
+      expect(head.length, 'the fullest board drew no control in the head').toBeGreaterThan(10)
+      await pressAll([...canvas, ...head])
       for (const [k, f] of Object.entries(s)) expect(f.mock.calls.length, `a widget control called ${k}`).toBe(0)
       expect(txApiCalls(), 'a widget control called the backend to transmit').toEqual([])
       // …and the strip and the dock are still all there and wired.
@@ -703,6 +723,36 @@ describe('PLANTED: each breach is caught', () => {
     ]))
   })
 
+  it('the same breaches in a widget of the HEAD, above the strip and first in tab order: the head sweep names them', async () => {
+    const catalog = boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id: 'innocent', role: 'fill', transmits: 'never' })])
+    const board = gated({ v: 1, id: 'h', name: 'Planted head', frame: 'cw',
+      layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'clock' }] }] } },
+      head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'innocent' }] }] } } }, catalog)
+    expect(Object.keys(board.head ?? {}), 'the planted widget did not reach the head').toEqual(['lg'])
+    const draw = (ctx: BoardItemContext) =>
+      ctx.item.widget === 'innocent' ? (
+        <BoardPane item={ctx.item} title="Innocent">
+          <button type="button" data-stop-control="planted">Mute</button>
+          <button type="button" tabIndex={3}>Send CQ</button>
+          {/* The attribute itself, as the sweep reads it, set without taking the keyboard. */}
+          <input aria-label="Filter" ref={(el) => el?.setAttribute('autofocus', '')} />
+        </BoardPane>
+      ) : (
+        renderWidget('cw')(ctx)
+      )
+    await mount(<Frame frame="cw" board={board} s={spies()} catalog={catalog} draw={draw} />)
+    expect(q('main.board-frame > .board-head .board-widget[data-widget="innocent"]'), 'the planted widget is not drawn in the head').not.toBeNull()
+    expect(stopLineProblems('cw', board)).toEqual(expect.arrayContaining([
+      'innocent: Send CQ',
+      'a stop marker in the head: Mute',
+      'a positive tab index in the head: Send CQ',
+      'autofocus in the head: Filter',
+    ]))
+    // A head item whose id or key is a transmit word, handed over unvetted: the board walk reads the head too.
+    const named = { ...board, head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'x', widget: 'stopTx' }] }] } } } as Board
+    expect(stopLineProblems('cw', named)).toContain('the board names a transmit control: x → stopTx')
+  })
+
   it('a board file naming a stop control: refused whole from a file and from a raw hand-off, and the canvas draws nothing', async () => {
     for (const frame of OPERATING_FRAME_IDS) {
       // In the first tier's first cell, and in the last tier's last cell, at the foot of its stack.
@@ -762,6 +812,36 @@ describe('PLANTED: each breach is caught', () => {
     expect(txApiCalls()).toEqual(['haltTx ×1'])
     fireEvent.click([...document.querySelectorAll('.board-canvas button')].find((b) => b.textContent === 'UTC')!)
     expect(txApiCalls().sort()).toEqual(['haltTx ×1', 'setTxEnabled ×1'])
+    // No name on screen says transmit: the name sweep alone is blind to both.
+    expect(stopLineProblems('cw', board)).toEqual([])
+  })
+
+  it('a control in a widget of the HEAD that calls the backend to transmit or a strip handler: the press check names it', async () => {
+    const s = spies()
+    const catalog = boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id: 'innocent', role: 'fill', transmits: 'never' })])
+    const board = gated({ v: 1, id: 'h', name: 'Planted head press', frame: 'cw',
+      layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'clock' }] }] } },
+      head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'innocent' }] }] } } }, catalog)
+    expect(Object.keys(board.head ?? {}), 'the planted widget did not reach the head').toEqual(['lg'])
+    const draw = (ctx: BoardItemContext) =>
+      ctx.item.widget === 'innocent' ? (
+        <BoardPane item={ctx.item} title="Innocent">
+          <button type="button" onClick={() => void api.haltTx()}>Details</button>
+          <button type="button" onClick={s.stopTx}>More</button>
+        </BoardPane>
+      ) : (
+        renderWidget('cw')(ctx)
+      )
+    await mount(<Frame frame="cw" board={board} s={s} catalog={catalog} draw={draw} />)
+    const { canvas, head } = boardControls()
+    expect(head.map(nameOf), 'the planted controls are not in the head').toEqual(expect.arrayContaining(['Details', 'More']))
+    // Pressing the canvas alone misses them: it is the head's press that finds them.
+    await pressAll(canvas)
+    expect(txApiCalls()).toEqual([])
+    expect(s.stopTx).not.toHaveBeenCalled()
+    await pressAll(head)
+    expect(txApiCalls()).toEqual(['haltTx ×1'])
+    expect(s.stopTx).toHaveBeenCalledTimes(1)
     // No name on screen says transmit: the name sweep alone is blind to both.
     expect(stopLineProblems('cw', board)).toEqual([])
   })
