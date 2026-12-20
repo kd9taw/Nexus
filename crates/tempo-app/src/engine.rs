@@ -5450,6 +5450,8 @@ pub struct Engine {
     /// the radio loop to also tell the rig in hand to stop a voice memory it may be playing, after
     /// the unkey and the aborts. Nexus never keyed that transmission, so nothing else in the halt
     /// reaches it. A context halt neither sets nor clears it ([`Self::halt_tx_for_context_change`]).
+    /// A program's own stop taken under the Test CAT hold waits here too
+    /// ([`Self::defer_voice_mem_stop`]), and a radio switch clears it: it is for the radio left.
     voice_mem_halt: bool,
     /// A program's voice-memory PLAY went to the radio ([`Self::confirm_voice_mem_play`]) and may
     /// still be playing, so the next TX off asks for its stop ([`Self::set_tx_enabled`]). The radio
@@ -10805,6 +10807,10 @@ impl Engine {
         self.pending_voice_mem = None;
         // The handoff stops one the radio being left may be playing; the new radio plays none.
         self.program_voice_mem_sent = false;
+        // …and a halt's stop the loop has not sent yet (one waiting out the Test CAT hold, or one
+        // asked for this tick) is for the radio being left, as the queued STOP above is: the
+        // handoff's own stop is the one that radio gets, and the radio switched to gets none.
+        self.voice_mem_halt = false;
         // …and exactly like a QSY, take the queued split one-shot
         // (`set_frequency` / `observe_rig_freq` do the identical three lines).
         // A pending split was authorized against the OUTGOING radio — for the
@@ -13630,6 +13636,14 @@ impl Engine {
             self.program_voice_mem_sent = false;
         }
         stop
+    }
+
+    /// The loop took a program's voice-memory STOP ([`Self::take_voice_mem`]) while Test CAT holds
+    /// the radio's port, so it has no link to send it on. It goes out as a halt's stop does
+    /// ([`Self::take_voice_mem_halt`]): on the tick the port comes back, to the same radio, and a
+    /// radio switch before then drops it ([`Self::set_active_radio`]).
+    pub fn defer_voice_mem_stop(&mut self) {
+        self.voice_mem_halt = true;
     }
 
     /// The rig REJECTED the split command at `tx_mhz` — drop the desired state
@@ -49437,6 +49451,15 @@ mod tests {
                 "{cmd:?}, pending at the switch, goes with it"
             );
         }
+        // …and so does a halt's stop the loop has not taken yet: it is for the radio being left,
+        // which the handoff stops, and the loop would send it to the radio switched to.
+        e.halt_tx();
+        let from = e.settings().active_radio;
+        e.set_active_radio(if from == 0 { other } else { 0 });
+        assert!(
+            !e.take_voice_mem_halt(),
+            "a Stop TX's voice-memory stop, pending at the switch, goes with it"
+        );
         // A PLAY asked for after the switch is the new radio's, and stays.
         e.set_tx_enabled(true);
         assert!(e.request_voice_mem(2), "premise: accepted");

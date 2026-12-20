@@ -4632,6 +4632,8 @@ fn handoff_if_switched<B: AudioBackend>(
         // broker, or the front panel). After the switch every stop Nexus has reaches the NEW
         // radio, so this is the only one the radio being left gets. It comes after the unkey
         // and the CW stop, which it never delays; a rig without the verb just refuses it.
+        // Under the Test CAT hold `rig` is a stand-in and this reaches nothing, and it must not
+        // wait for the port either: the port that comes back is the new radio's.
         let _ = rig.stop_voice_mem();
         state.tx_until_ms = None;
         state.tuning_keyed = false;
@@ -16237,6 +16239,13 @@ impl RadioLoop {
                             Ok(())
                         }
                     }
+                    // ⛔ Under the Test CAT hold `rig` is a stand-in with no CAT: the stop would
+                    // reach nothing while the radio plays on. It waits for the port as a halt's
+                    // stop does, and goes to the same radio at the end of the tick it comes back.
+                    tempo_app::engine::VoiceMemCmd::Stop if self.cat_hold_active => {
+                        engine_lock(engine).defer_voice_mem_stop();
+                        Ok(())
+                    }
                     tempo_app::engine::VoiceMemCmd::Stop => rig.stop_voice_mem(),
                 };
                 if r.is_err() {
@@ -22173,7 +22182,9 @@ impl RadioLoop {
         //
         // ⛔ Not under the Test CAT hold: `rig` is then a stand-in with no CAT, so a stop sent to it
         // reaches nothing while the radio plays on, and taking it would also clear TX off's mark.
-        // Left pending, it goes to the radio reopened after the hold, on that tick.
+        // Left pending, it goes to the radio reopened after the hold, on that tick; a radio switch
+        // before then drops it (`Engine::set_active_radio`), since the port reopened is the new
+        // radio's.
         let stop_voice_mem = !self.cat_hold_active && engine_lock(engine).take_voice_mem_halt();
         if stop_voice_mem {
             let _ = rig.stop_voice_mem();
@@ -36588,9 +36599,15 @@ mod tests {
     #[test]
     fn a_voice_memory_stop_asked_during_the_test_cat_hold_reaches_the_radio_after_it() {
         type Stop = fn(&mut Engine);
-        let stops: [(&str, Stop); 2] = [
+        let stops: [(&str, Stop); 4] = [
             ("Stop TX", |e| e.halt_tx()),
             ("TX off", |e| e.set_tx_enabled_by_operator(false)),
+            // The program's own stop: the broker answered it at once, and it must not go nowhere.
+            ("a program's stop", |e| e.request_voice_mem_stop()),
+            ("a program's stop, then TX off", |e| {
+                e.request_voice_mem_stop();
+                e.set_tx_enabled_by_operator(false);
+            }),
         ];
         for (what, stop) in stops {
             let (yaesu_addr, yaesu_port, yaesu_log) = mock_polled_rigctld();
@@ -36650,12 +36667,160 @@ mod tests {
             engine.lock().unwrap().release_cat_port(); // the probe is done
             tick(&mut rig, &mut state, 100.0);
             assert!(!state.cat_hold_active, "premise: the port is back ({what})");
+            tick(&mut rig, &mut state, 120.0);
             let sent = reopen_log.lock().unwrap().clone();
-            assert!(
-                sent_at(&sent, "\\stop_voice_mem").is_some(),
-                "{what} during the hold reaches the radio once it is back: {sent:?}"
+            assert_eq!(
+                sent.iter().filter(|l| *l == "\\stop_voice_mem").count(),
+                1,
+                "{what} during the hold reaches the radio once it is back, once: {sent:?}"
             );
         }
+    }
+
+    /// ⛔ …but never to a radio switched to before the hold ends. The stop waiting out the hold is
+    /// for the radio the memory played on, and after a switch the port that comes back is the new
+    /// radio's. The radio being left cannot be reached either: the probe owns its port, and once
+    /// it is let go that radio sits in the read-only monitor pool. So the switch drops the
+    /// waiting stop, as it drops a queued one (`Engine::set_active_radio`), and the radio
+    /// switched to gets none: the operator may be playing a message of their own on it.
+    #[test]
+    fn a_voice_memory_stop_waiting_out_the_hold_never_reaches_a_radio_switched_to() {
+        type Stop = fn(&mut Engine);
+        let stops: [(&str, Stop); 3] = [
+            ("Stop TX", |e| e.halt_tx()),
+            ("TX off", |e| e.set_tx_enabled_by_operator(false)),
+            ("a program's stop", |e| e.request_voice_mem_stop()),
+        ];
+        for (what, stop) in stops {
+            let (yaesu_addr, yaesu_port, yaesu_log) = mock_polled_rigctld();
+            let (icom_addr, icom_port, icom_log) = mock_polled_rigctld();
+            let (reopen_addr, _reopen_port, reopen_log) = mock_polled_rigctld();
+            let (engine, pool, mut rig, mut state, icom) =
+                w0_scene((&yaesu_addr, yaesu_port), (&icom_addr, icom_port), false);
+            let mut rr = |_: &Transport, _: bool| {
+                (
+                    Rig::with_control(Some(reopen_addr.clone()), PttMode::Cat),
+                    None,
+                    CatProbe::status(Some(true), ""),
+                )
+            };
+            let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
+            let (mut backend, mut station) = (MockBackend::new(), StationSinks::new());
+            let mut last_active = 0u32;
+            let pending = std::sync::atomic::AtomicBool::new(false);
+            let mut tick = |rig: &mut Rig, state: &mut RadioLoop, now: f64| {
+                handoff_if_switched(
+                    &engine,
+                    &pool,
+                    rig,
+                    &mut MockBackend::new(),
+                    state,
+                    &mut last_active,
+                    &pending,
+                );
+                state
+                    .step(
+                        &engine,
+                        &mut backend,
+                        rig,
+                        &sinks,
+                        now,
+                        &mut ra,
+                        &mut rr,
+                        &mut station,
+                    )
+                    .unwrap();
+            };
+            arm_and_ask_for_memory_1(&engine);
+            tick(&mut rig, &mut state, 40.0);
+            assert!(
+                sent_at(&yaesu_log.lock().unwrap(), "\\send_voice_mem 1").is_some(),
+                "premise: the Yaesu is playing the program's memory 1 ({what})"
+            );
+            engine.lock().unwrap().hold_cat_port(); // the operator opens Test CAT
+            tick(&mut rig, &mut state, 60.0);
+            assert!(state.cat_hold_active, "premise: the port is held ({what})");
+            stop(&mut engine.lock().unwrap());
+            tick(&mut rig, &mut state, 80.0);
+            engine.lock().unwrap().set_active_radio(icom); // the switch, inside the hold
+            tick(&mut rig, &mut state, 90.0);
+            engine.lock().unwrap().release_cat_port(); // the probe is done
+            for now in [100.0, 120.0] {
+                tick(&mut rig, &mut state, now);
+            }
+            assert!(!state.cat_hold_active, "premise: the port is back ({what})");
+            assert_eq!(
+                engine.lock().unwrap().settings().active_radio,
+                icom,
+                "premise: the Icom is active ({what})"
+            );
+            for (radio, log) in [("the Icom", &icom_log), ("the Icom reopened", &reopen_log)] {
+                let sent = log.lock().unwrap().clone();
+                assert!(
+                    sent_at(&sent, "\\stop_voice_mem").is_none(),
+                    "{what} on the Yaesu during the hold must not reach {radio}: {sent:?}"
+                );
+            }
+        }
+    }
+
+    /// …and without the hold: a Stop TX and a switch in the same tick send the radio being left
+    /// one voice-memory stop (the handoff's, first thing in the tick) and the radio switched to
+    /// none. The halt's own stop, taken at the end of that tick, found the new radio in hand.
+    #[test]
+    fn a_stop_tx_and_a_switch_in_one_tick_stop_only_the_radio_left() {
+        let (yaesu_addr, yaesu_port, yaesu_log) = mock_polled_rigctld();
+        let (icom_addr, icom_port, icom_log) = mock_polled_rigctld();
+        let (engine, pool, mut rig, mut state, icom) =
+            w0_scene((&yaesu_addr, yaesu_port), (&icom_addr, icom_port), false);
+        let (mut last_active, mut backend) = (0u32, MockBackend::new());
+        arm_and_ask_for_memory_1(&engine);
+        loop_tick(
+            &engine,
+            &pool,
+            &mut rig,
+            &mut state,
+            &mut last_active,
+            &mut backend,
+            40.0,
+        );
+        assert!(
+            sent_at(&yaesu_log.lock().unwrap(), "\\send_voice_mem 1").is_some(),
+            "premise: the Yaesu is playing the program's memory 1"
+        );
+        let (yaesu_before, icom_before) = (
+            yaesu_log.lock().unwrap().len(),
+            icom_log.lock().unwrap().len(),
+        );
+        {
+            let mut e = engine.lock().unwrap();
+            e.halt_tx();
+            e.set_active_radio(icom);
+        }
+        for now in [60.0, 80.0, 100.0] {
+            loop_tick(
+                &engine,
+                &pool,
+                &mut rig,
+                &mut state,
+                &mut last_active,
+                &mut backend,
+                now,
+            );
+        }
+        assert_eq!(last_active, icom, "premise: the handoff adopted the Icom");
+        let count = |log: &Arc<Mutex<Vec<String>>>, from: usize| {
+            log.lock().unwrap()[from..]
+                .iter()
+                .filter(|l| *l == "\\stop_voice_mem")
+                .count()
+        };
+        assert_eq!(count(&yaesu_log, yaesu_before), 1, "one, to the radio left");
+        assert_eq!(
+            count(&icom_log, icom_before),
+            0,
+            "none to the radio switched to"
+        );
     }
 
     /// …and a same-radio CAT REBUILD (a settings save) sends none: its unkey goes out, its
