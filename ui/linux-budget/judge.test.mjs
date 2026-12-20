@@ -13,7 +13,7 @@ function good() {
   const phase = (name) => {
     const t = limits.phases[name] ?? limits.phases[limits.control]
     const on = limits.atLeast[name]?.screen ?? 'rtty'
-    const look = (n) => ({ needs: 3 * n, snaps: 120 * n, rows: 200 * n, created: t.created.typical * n, inserts: t.inserts.typical * n, errors: [], nodes: t.nodes.typical, decodes: 300, dialogs: [],
+    const look = (n) => ({ needs: 3 * n, snaps: 120 * n, rows: 200 * n, spots: t.spots.typical * n, created: t.created.typical * n, inserts: t.inserts.typical * n, errors: [], nodes: t.nodes.typical, decodes: 300, dialogs: [],
       hosts: SCREENS.map((v) => ({ v, hidden: v !== on, nodes: 300, list: v === on && on === 'rtty' ? 1100 : 0 })) })
     return { step: 'phase', name, before: look(1), after: look(2), memory: t.memory.typical, memory_raw: t.memory.typical + 250, colours: 700, main: t.main.typical, all: 9, wall: 30, pause: t.pause.typical, pause_wall: 0.2, load: 3 }
   }
@@ -35,6 +35,7 @@ describe('linux budget: the judge', () => {
     nodes: (p, n) => { p.after.nodes = n },
     created: (p, n) => { p.after.created = p.before.created + n },
     inserts: (p, n) => { p.after.inserts = p.before.inserts + n },
+    spots: (p, n) => { p.after.spots = p.before.spots + Math.ceil(n) },
     pause: (p, n) => { p.pause = n },
     main: (p, n) => { p.main = n },
     memory: (p, n) => { p.memory = n },
@@ -94,6 +95,8 @@ describe('linux budget: the judge', () => {
     'a window that could open on a Wayland desktop': (steps) => { steps[0].wayland = 'wayland-0' },
     'a window not forced onto X11': (steps) => { steps[0].gdk = 'wayland' },
     'memory read with no collection first (no reading after one)': (_, at) => { delete at(NAMES[1]).memory },
+    'no count of the spots read (a page that cannot say)': (_, at) => { delete at(NAMES[0]).after.spots },
+    'a flood of spots the screen that lists them never followed': (_, at) => { at(NAMES[1]).after.spots = at(NAMES[1]).before.spots + 3 },
   }
   it('a dialog over the page names itself, the screen and what it said', () => {
     const v = run((_, at) => { at(NAMES[1]).before.dialogs = ['Welcome to Nexus'] })
