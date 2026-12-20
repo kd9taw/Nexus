@@ -3370,13 +3370,20 @@ and only FT8 and FT4 calls are recorded.
   these calls with public reception reports, or the station you called, may be able to tell which
   number is you, and so see all your calls in that test. This is more likely while few operators
   take part.
-- **Last activity**, **Records sent** — what happened last, its time in UTC and on your own clock
-  (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server; trying again in
-  10 minutes"; a lost connection is never a dialog), and how many records the server has accepted.
-- **Waiting to be sent** — the outbox file, `osn-outbox.jsonl` in Nexus's data folder, shown
-  exactly as it is: what you see is what is posted. **Delete unsent records** removes it. With **Share how my calls
-  end** off, nothing new is recorded, and records already waiting stay until you delete them; turn it
-  on again and those no more than six days old are sent.
+- **Last activity**, **Records sent from this window** — what happened last, its time in UTC and on
+  your own clock (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server;
+  trying again in 10 minutes"; a lost connection is never a dialog), and how many records the server
+  has accepted from this window. Each window counts its own, from 0 when the count became per
+  window, except a main window that had always been the only one, which kept its count. From a
+  computer driving the station it reads **Records sent from the radio window you drive**.
+- **Waiting to be sent** — the outbox file, `osn-calls.jsonl` in the radio window's own settings
+  folder (each radio window has its own, up to 500 records; past that the oldest is dropped), shown
+  exactly as it is: what you see is what is posted. **Delete unsent records** removes this window's
+  file only: another radio window's records stay, and that window sends them while its own
+  **Share how my calls end** is on and no contest pauses it. From a computer driving the station,
+  the count, the list and the Delete are those of the radio window you are driving. With **Share
+  how my calls end** off, nothing new is recorded, and records already waiting stay until you
+  delete them; turn it on again and those no more than six days old are sent.
 - **Station details sent** — what is sent about your station, read-only, exactly as it would be
   sent. It comes from your Station settings, with a link there: the network never asks you for
   your callsign, locator or anything else Nexus already knows.
