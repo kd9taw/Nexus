@@ -4658,6 +4658,11 @@ fn handoff_if_switched<B: AudioBackend>(
             // switch-time halt raised — else step()'s SSTV block issues a SECOND ptt(false)
             // to the outgoing rig (the "once per retry tick" double-command regression).
             let _ = e.take_sstv_abort();
+            // …and a Stop TX's voice-memory stop the end of the tick has not sent yet: the
+            // `stop_voice_mem` above is the radio being left's, and left pending it would reach
+            // the radio switched to. Spent here and not at the switch, so a switch away and back
+            // before this tick (no handoff) keeps it for the radio still in hand.
+            let _ = e.take_voice_mem_halt();
         }
         #[cfg(feature = "serial")]
         if let Some((_, wk)) = state.winkeyer.as_mut() {
@@ -22183,8 +22188,8 @@ impl RadioLoop {
         // ⛔ Not under the Test CAT hold: `rig` is then a stand-in with no CAT, so a stop sent to it
         // reaches nothing while the radio plays on, and taking it would also clear TX off's mark.
         // Left pending, it goes to the radio reopened after the hold, on that tick; a radio switch
-        // before then drops it (`Engine::set_active_radio`), since the port reopened is the new
-        // radio's.
+        // before then spends it in its handoff (`handoff_if_switched`), since the port reopened is
+        // the new radio's.
         let stop_voice_mem = !self.cat_hold_active && engine_lock(engine).take_voice_mem_halt();
         if stop_voice_mem {
             let _ = rig.stop_voice_mem();
@@ -36681,8 +36686,8 @@ mod tests {
     /// for the radio the memory played on, and after a switch the port that comes back is the new
     /// radio's. The radio being left cannot be reached either: the probe owns its port, and once
     /// it is let go that radio sits in the read-only monitor pool. So the switch drops the
-    /// waiting stop, as it drops a queued one (`Engine::set_active_radio`), and the radio
-    /// switched to gets none: the operator may be playing a message of their own on it.
+    /// waiting stop in its handoff, as the switch drops a queued one (`Engine::set_active_radio`),
+    /// and the radio switched to gets none: the operator may be playing a message of their own on it.
     #[test]
     fn a_voice_memory_stop_waiting_out_the_hold_never_reaches_a_radio_switched_to() {
         type Stop = fn(&mut Engine);
@@ -36821,6 +36826,81 @@ mod tests {
             0,
             "none to the radio switched to"
         );
+    }
+
+    /// …and a switch away and BACK before the loop's next tick, with a Stop TX before it or
+    /// between the two: the loop sees no switch, so there is no handoff and no handoff stop, and
+    /// the radio in hand (still the one that may be playing) gets the halt's own stop, once, at
+    /// the end of the tick. The switch must not throw that stop away: only the handoff that
+    /// stops the radio being left may spend it.
+    #[test]
+    fn a_stop_tx_and_a_switch_away_and_back_in_one_tick_still_stop_the_radio_in_hand() {
+        for stop_between in [false, true] {
+            let (yaesu_addr, yaesu_port, yaesu_log) = mock_polled_rigctld();
+            let (icom_addr, icom_port, icom_log) = mock_polled_rigctld();
+            let (engine, pool, mut rig, mut state, icom) =
+                w0_scene((&yaesu_addr, yaesu_port), (&icom_addr, icom_port), false);
+            let (mut last_active, mut backend) = (0u32, MockBackend::new());
+            arm_and_ask_for_memory_1(&engine);
+            loop_tick(
+                &engine,
+                &pool,
+                &mut rig,
+                &mut state,
+                &mut last_active,
+                &mut backend,
+                40.0,
+            );
+            assert!(
+                sent_at(&yaesu_log.lock().unwrap(), "\\send_voice_mem 1").is_some(),
+                "premise: the Yaesu is playing the program's memory 1"
+            );
+            let (yaesu_before, icom_before) = (
+                yaesu_log.lock().unwrap().len(),
+                icom_log.lock().unwrap().len(),
+            );
+            let home = {
+                let mut e = engine.lock().unwrap();
+                let home = e.settings().active_radio;
+                if !stop_between {
+                    e.halt_tx();
+                }
+                e.set_active_radio(icom);
+                if stop_between {
+                    e.halt_tx();
+                }
+                e.set_active_radio(home);
+                home
+            };
+            for now in [60.0, 80.0, 100.0] {
+                loop_tick(
+                    &engine,
+                    &pool,
+                    &mut rig,
+                    &mut state,
+                    &mut last_active,
+                    &mut backend,
+                    now,
+                );
+            }
+            assert_eq!(last_active, home, "premise: no handoff ran");
+            let count = |log: &Arc<Mutex<Vec<String>>>, from: usize| {
+                log.lock().unwrap()[from..]
+                    .iter()
+                    .filter(|l| *l == "\\stop_voice_mem")
+                    .count()
+            };
+            assert_eq!(
+                count(&yaesu_log, yaesu_before),
+                1,
+                "Stop TX (between the switches: {stop_between}) stops the radio in hand, once"
+            );
+            assert_eq!(
+                count(&icom_log, icom_before),
+                0,
+                "none to the radio only passed through (between the switches: {stop_between})"
+            );
+        }
     }
 
     /// …and a same-radio CAT REBUILD (a settings save) sends none: its unkey goes out, its
