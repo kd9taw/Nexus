@@ -54,7 +54,8 @@ describe('a pop-out', () => {
     render(<DetachedPanel panel={panel} />)
     await pass(100)
     await poll(1)
-    await pass(14_000)
+    // Well clear of the 15 s timer, so only the new spot can account for the read below.
+    await pass(2_000)
     vi.mocked(api[read]).mockClear()
     await poll(1)
     await pass(500)
@@ -69,5 +70,18 @@ describe('a pop-out', () => {
       await pass(1_000)
     }
     expect(api[read], 'a quiet band').toHaveBeenCalledTimes(2)
+  })
+
+  it('a window that only colours its rows by the needs reads them on its 15 s timer alone, whatever the spots do', async () => {
+    render(<DetachedPanel panel="spots" />)
+    await pass(100)
+    await poll(1)
+    await pass(2_000)
+    vi.mocked(api.getNeedAlerts).mockClear()
+    for (let s = 0; s < 30; s++) {
+      await poll(s + 2)
+      await pass(1_000)
+    }
+    expect(api.getNeedAlerts).toHaveBeenCalledTimes(2)
   })
 })
