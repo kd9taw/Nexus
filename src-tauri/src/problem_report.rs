@@ -812,11 +812,12 @@ impl<'a> Scrubber<'a> {
         let mut out = String::with_capacity(s.len());
         let mut i = 0;
         while i < s.len() {
-            if i == 0 || is_port_edge(b[i - 1]) || matches!(b[i - 1], b':' | b'=') {
-                let end = s[i..]
-                    .find(|c: char| c.is_ascii() && is_port_edge(c as u8))
-                    .map_or(s.len(), |n| i + n);
-                let tok = s[i..end].trim_end_matches(['.', ':']);
+            if port_may_start(b, i) {
+                let end = s[i..].find(ends_a_port_name).map_or(s.len(), |n| i + n);
+                let mut tok = s[i..end].trim_end_matches(['.', ':', '\\']);
+                if !tok.contains('{') {
+                    tok = tok.trim_end_matches('}');
+                }
                 if names_a_serial_device(tok) {
                     out.push_str("<port>");
                     self.removed.hardware_addresses += 1;
@@ -1227,39 +1228,83 @@ fn ipv6_kept(ip: std::net::Ipv6Addr) -> bool {
         || (s[0] & 0xffc0) == 0xfe80 // link-local
 }
 
-/// What ends a port name in a log line: white space, quotes, brackets and list punctuation.
-fn is_port_edge(b: u8) -> bool {
-    b.is_ascii_whitespace()
+/// What ends a port name in a log line: white space, quotes, brackets, list punctuation, `|`,
+/// `*`, `@`, `=`, and any character outside ASCII (a no-break space, a curly quote, an arrow).
+fn ends_a_port_name(c: char) -> bool {
+    !c.is_ascii()
+        || c.is_ascii_whitespace()
         || matches!(
-            b,
-            b'"' | b'\'' | b'`' | b'(' | b')' | b'<' | b'>' | b',' | b';' | b'[' | b']'
+            c,
+            '"' | '\''
+                | '`'
+                | '('
+                | ')'
+                | '<'
+                | '>'
+                | ','
+                | ';'
+                | '['
+                | ']'
+                | '|'
+                | '*'
+                | '@'
+                | '='
         )
 }
 
-/// A serial device's name that may carry the device's own serial number: a `/dev/` name that is
-/// not plain letters and a number (`/dev/serial/by-id/…`, `/dev/cu.usbserial-…`), the same as
-/// its last path segment alone (`usb-…-if00-port0`, `cu.…`, `tty.…`), and a Windows device
-/// instance (`FTDIBUS…`, `USB#…`, `BTHENUM…`, anything naming both `VID_` and `PID_`, with or
-/// without `\\?\`). Not `COM3`, `\\.\COM3`, `/dev/ttyUSB0` or `/dev/pts/3`, and never a
-/// drive, share or pipe path.
+/// What may continue a path or a word, so a port name never starts right after it.
+fn continues_a_path(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'/' | b'\\' | b'.' | b'_' | b'-' | b'~')
+}
+
+/// Where a port name may start: anywhere that is not the middle of a path or a word, whatever
+/// character stands in front (so a no-break space, a curly quote, a brace or a bar cannot hide
+/// one), except right after a drive letter's colon (`D:\USB\…` is a folder, not a device); and
+/// `/dev/` also right after a word with no path in it, such as an option glued to its value
+/// (`-r/dev/…`), but not inside a path (`~/dev/…`, `/home/x/dev/…`).
+fn port_may_start(b: &[u8], i: usize) -> bool {
+    if i == 0 {
+        return true;
+    }
+    if !continues_a_path(b[i - 1]) {
+        let drive = b[i - 1] == b':'
+            && i >= 2
+            && b[i - 2].is_ascii_alphabetic()
+            && (i == 2 || !b[i - 3].is_ascii_alphanumeric())
+            && matches!(b[i], b'\\' | b'/');
+        return !drive;
+    }
+    b[i..].starts_with(b"/dev/")
+        && !b[..i]
+            .iter()
+            .rev()
+            .take_while(|&&c| continues_a_path(c))
+            .any(|&c| matches!(c, b'/' | b'\\' | b'~'))
+}
+
+/// A serial device's name that may carry the device's own serial number: anything under
+/// `/dev/serial/` and any `by-id/` link, a name directly under `/dev/` that is not plain letters
+/// and a number (`/dev/cu.usbserial-…`), the same as its last path segment alone (`usb-…_…`,
+/// `usb-…-if00-port0`, `cu.…`, `tty.…`, unless that is a host name with no `usb` in it), and a
+/// Windows device instance (`FTDIBUS…`, `USB#…`, `BTHENUM…`, anything naming both `VID_` and
+/// `PID_`, with or without `\\?\`). Not `COM3`, `\\.\COM3`, `/dev/ttyUSB0`, a deeper `/dev/`
+/// node (`/dev/pts/3`, `/dev/snd/pcmC1D0p`), or a drive, share or pipe path.
 fn names_a_serial_device(tok: &str) -> bool {
     if let Some(rest) = tok.strip_prefix("/dev/") {
-        let plain = |r: &str| {
-            let digits = r.trim_end_matches(|c: char| c.is_ascii_digit());
-            digits.bytes().all(|c| c.is_ascii_alphabetic())
-        };
-        let pts = rest
-            .strip_prefix("pts/")
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()));
-        return !rest.is_empty() && !plain(rest) && !pts;
+        if rest.starts_with("serial/") || rest.contains("by-id/") {
+            return true;
+        }
+        let digits = rest.trim_end_matches(|c: char| c.is_ascii_digit());
+        return !rest.is_empty()
+            && !rest.contains('/')
+            && !digits.bytes().all(|c| c.is_ascii_alphabetic());
     }
     let up = tok
         .trim_start_matches(['\\', '?', '.'])
         .to_ascii_uppercase();
     let segment = |p: &str| up.strip_prefix(p).is_some_and(|r| r.len() > 1);
-    segment("CU.")
-        || segment("TTY.")
-        || (up.starts_with("USB-") && up.contains("-IF"))
+    ((segment("CU.") || segment("TTY.")) && (up.contains("USB") || !is_host_name(tok)))
+        || (up.starts_with("USB-") && (up.contains("-IF") || up.contains('_')))
         || up.starts_with("FTDIBUS")
         || up.starts_with("BTHENUM")
         || up.starts_with("USB#")

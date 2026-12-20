@@ -1694,3 +1694,111 @@ fn the_port_rule_keeps_plain_names_and_everything_else() {
         "{line}"
     );
 }
+
+/// A port name is found whatever stands in front of it, as long as that character cannot be part
+/// of the name: a no-break space, curly or angle quotes, braces, an arrow, a bar, `@`, `*`, a tab,
+/// square brackets, `=`, `:`, an option letter glued to it (`-r/dev/…`), a Rust Debug string
+/// with escaped quotes, and JSON. Each line holds one name, so the count is one per line.
+#[test]
+fn a_port_name_is_found_after_any_neighbour() {
+    for line in [
+        "on\u{a0}/dev/cu.usbserial-FAKESN41 failed",
+        "port \u{201c}/dev/cu.usbserial-FAKESN42\u{201d} failed",
+        "port \u{2018}/dev/cu.usbserial-FAKESN43\u{2019} failed",
+        "port \u{ab}/dev/cu.usbserial-FAKESN44\u{bb} failed",
+        "{/dev/cu.usbserial-FAKESN45} failed",
+        "COM5\u{2192}/dev/cu.usbserial-FAKESN46 moved",
+        "a|/dev/cu.usbserial-FAKESN47|b",
+        "x@/dev/cu.usbserial-FAKESN48 failed",
+        "*/dev/cu.usbserial-FAKESN49 failed",
+        "rotctld -r/dev/cu.usbserial-FAKESN50 -m 603",
+        "on\t/dev/cu.usbserial-FAKESN51\tfailed",
+        "ports [/dev/cu.usbserial-FAKESN52] here",
+        "port=/dev/cu.usbserial-FAKESN53 failed",
+        "port:/dev/cu.usbserial-FAKESN54 failed",
+        "port:cu.usbserial-FAKESN55 failed",
+        "Some(\"\\\"/dev/cu.usbserial-FAKESN56\\\"\")",
+        "Some(\"\\\\\\\\?\\\\FTDIBUS#VID_0403+PID_6001+FAKESN57A#0000\")",
+        "{\"port\":\"/dev/serial/by-id/usb-FTDI_X_FAKESN58-if00-port0\",\"baud\":9600}",
+        "PTT on\u{a0}usb-FTDI_FT232R_USB_UART_FAKESN59-if00-port0, CAT",
+    ] {
+        let (out, removed) = scrub(line);
+        assert!(!out.contains("FAKESN"), "leaked: {line:?} -> {out:?}");
+        assert_eq!(removed.hardware_addresses, 1, "{line:?} -> {out:?}");
+    }
+    let (out, _) = scrub("port \u{201c}/dev/cu.usbserial-FAKESN42\u{201d} failed");
+    assert!(out.ends_with("port \u{201c}<port>\u{201d} failed"), "{out}");
+    let (out, _) = scrub("{/dev/cu.usbserial-FAKESN45} failed");
+    assert!(out.ends_with("{<port>} failed"), "{out}");
+    let (out, _) = scrub("Some(\"\\\"/dev/cu.usbserial-FAKESN56\\\"\")");
+    assert!(out.ends_with("Some(\"\\\"<port>\\\"\")"), "{out}");
+    let (out, _) =
+        scrub("{\"port\":\"/dev/serial/by-id/usb-FTDI_X_FAKESN58-if00-port0\",\"baud\":9600}");
+    assert!(
+        out.ends_with("{\"port\":\"<port>\",\"baud\":9600}"),
+        "{out}"
+    );
+}
+
+/// What a report needs stays, and is not counted: a path on a drive whose folders happen to look
+/// like a USB device name, ALSA, shared-memory and USB-bus nodes under `/dev/` (they say which card
+/// or bus an error was about), a file path that only passes through a folder named `dev`, and a
+/// host whose first label is `cu` or `tty` (the host rule's, not this one's).
+#[test]
+fn the_port_rule_keeps_what_a_report_needs() {
+    for kept in [
+        "D:\\USB\\Nexus\\log.adi",
+        "E:\\usb-stick-if1\\x",
+        "\\\\?\\C:\\USB\\Nexus",
+        "/dev/snd/pcmC1D0p",
+        "/dev/shm/x",
+        "/dev/bus/usb/001/004",
+        "/dev/pts/3",
+        "~/dev/cu.txt",
+        "/opt/dev/tty.cfg",
+    ] {
+        let (out, removed) = scrub(&format!("open {kept} failed"));
+        assert!(
+            out.ends_with(&format!("open {kept} failed")),
+            "{kept:?} -> {out:?}"
+        );
+        assert_eq!(removed.hardware_addresses, 0, "{kept:?} -> {out:?}");
+    }
+    for host in ["cu.example.org", "tty.example.net"] {
+        assert!(
+            !names_a_serial_device(host),
+            "{host:?} taken for a serial device"
+        );
+        let (out, removed) = scrub(&format!("node {host} answered"));
+        assert!(
+            out.contains("node <address> answered"),
+            "{host:?} -> {out:?}"
+        );
+        assert_eq!(removed.hardware_addresses, 0, "{host:?} -> {out:?}");
+        assert_eq!(removed.network_addresses, 1, "{host:?} -> {out:?}");
+    }
+}
+
+/// Two device-name shapes no earlier case reaches on its own: a Windows instance from a vendor's
+/// own bus enumerator, which only its `VID_` and `PID_` give away, and a `by-id` link cut to its
+/// last segment for a device that has no interface number (no `-if…`).
+#[test]
+fn vendor_bus_instances_and_by_id_names_without_an_interface_are_ports() {
+    for device in [
+        "SILABSER\\VID_10C4&PID_EA60\\FAKESN61",
+        "usb-FTDI_FT232R_USB_UART_FAKESN62",
+        "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_FAKESN63",
+        "/dev/snd/by-id/usb-Burr-Brown_USB_Audio_CODEC_FAKESN64-00",
+    ] {
+        assert!(
+            names_a_serial_device(device),
+            "{device:?} not taken for one"
+        );
+        let (out, removed) = scrub(&format!("PTT on {device}, CAT through rigctld"));
+        assert!(
+            out.ends_with("PTT on <port>, CAT through rigctld"),
+            "{device:?} -> {out:?}"
+        );
+        assert_eq!(removed.hardware_addresses, 1, "{device:?} -> {out:?}");
+    }
+}
