@@ -53,6 +53,17 @@ describe('Settings ▸ Open Spotting Network', () => {
     }
   })
 
+  it('says the count and the file waiting are this radio window\'s own; from afar, the window driven', async () => {
+    const { container } = await mount()
+    expect(container.querySelector('.osn-sent')?.textContent).toBe('Records sent from this window: 1,234')
+    expect(container.querySelector('.osn-outbox-hint')?.textContent).toBe('This window’s file, exactly as it will be sent.')
+    cleanup()
+    const far = render(<OsnSettingsSection value={undefined} saved={undefined} onChange={() => {}} locked />)
+    await act(async () => {})
+    expect(far.container.querySelector('.osn-sent')?.textContent).toBe('Records sent from the radio window you drive: 1,234')
+    expect(far.container.querySelector('.osn-outbox-hint')?.textContent).toBe(EN['osn.settings.outbox.hint.remote'])
+  })
+
   it('shows the outbox exactly as the file is', async () => {
     const { container } = await mount()
     const box = container.querySelector('pre.osn-outbox') as HTMLElement
@@ -135,7 +146,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     expect(screen.getByRole('status').textContent).toBe(`Last sent ${zonePair(1796392920)}`)
     expect(screen.getByRole('status').textContent).toMatch(/^Last sent 14:02 UTC · \d\d:\d\d local/)
     // A plain running count: there is no limit.
-    expect(screen.getByText('Records sent: 1,234')).toBeTruthy()
+    expect(screen.getByText('Records sent from this window: 1,234')).toBeTruthy()
     expect(screen.getByText('Data from PSK Reporter.')).toBeTruthy()
   })
 
