@@ -24,10 +24,14 @@
 // A HELD KEY ACTS ONCE: the repeats a keyboard sends while Enter or Space is down work nothing. And ON
 // PHONE, SPACE IS PTT (`useSpaceIsPtt`): there only Enter works a row, with PTT's Lock ticked too.
 //
+// A LIST THAT DRAWS ONLY SOME OF ITS ROWS (components/useRowWindow) passes `windowed`. The row holding the
+// tab stop and the place the tab stop falls back to are then always drawn (`pinned`), so scrolling never takes
+// the row the keyboard is on out of the page; and a move to a row not drawn draws it first, then focuses it.
+//
 // Mouse and keyboard stay in sync: clicking a row can set `active` from outside
 // via `setActive`.
 
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useReducer, useRef, useState } from 'react'
 
 let spaceIsPtt = 0
 
@@ -49,6 +53,15 @@ export function useSpaceIsPtt(): void {
 export interface KeptRows {
   shown: boolean
   keyOf: (i: number) => string
+  windowed?: WindowedRows
+}
+
+/** What a list that, on screen, draws only some of its rows (components/useRowWindow) tells the keyboard besides. */
+export interface WindowedRows {
+  /** Where the row of that key is now; undefined when it is listed no more. */
+  indexOf: (key: string) => number | undefined
+  /** Bring row `i` into view. */
+  reveal: (i: number) => void
 }
 
 export interface RovingList {
@@ -66,12 +79,14 @@ export interface RovingList {
     onClick: () => void
   }
   setActive: (i: number) => void
+  /** The rows a `windowed` list must draw wherever it is scrolled to. */
+  pinned: number[]
 }
 
 /**
  * @param count   number of rows currently rendered
  * @param onActivate called on Enter/Space (Enter alone on Phone) with the row index + whether Shift/Alt were held
- * @param kept    only for a list that draws no rows while its screen is hidden
+ * @param kept    only for a list that draws no rows while its screen is hidden, or on screen only some of them
  */
 export function useRovingList(
   count: number,
@@ -91,10 +106,15 @@ export function useRovingList(
   keptRef.current = kept
   const heldKey = useRef<string | null>(null)
   const away = useRef(false)
+  // Windowed lists: the keyboard is to land on the held row once it is drawn.
+  const landing = useRef(false)
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
 
   const setActive = useCallback((i: number) => {
     activeEl.current = rows.current[i] ?? null
-    heldKey.current = activeEl.current ? (keptRef.current?.keyOf(i) ?? null) : null
+    const k = keptRef.current
+    heldKey.current = activeEl.current || k?.windowed ? (k?.keyOf(i) ?? null) : null
+    landing.current = false
     setIndex(i)
   }, [])
 
@@ -107,11 +127,18 @@ export function useRovingList(
       away.current = true
       return
     }
-    if (away.current) {
+    if (away.current || (k?.windowed && !activeEl.current && heldKey.current !== null)) {
+      // Back on screen; or the row asked for was not drawn then. It is now, or it has left meanwhile.
       away.current = false
       let at = -1
-      for (let i = 0; heldKey.current != null && at < 0 && i < count; i++) if (k?.keyOf(i) === heldKey.current) at = i
+      if (k?.windowed && heldKey.current !== null) at = k.windowed.indexOf(heldKey.current) ?? -1
+      else for (let i = 0; heldKey.current != null && at < 0 && i < count; i++) if (k?.keyOf(i) === heldKey.current) at = i
       activeEl.current = rows.current[at] ?? null
+      if (activeEl.current && landing.current) {
+        activeEl.current.focus({ preventScroll: true })
+        k?.windowed?.reveal(at)
+      }
+      landing.current = false
     }
     if (count === 0) {
       activeEl.current = null
@@ -137,6 +164,11 @@ export function useRovingList(
       const n = Math.max(0, Math.min(count - 1, to))
       setActive(n)
       const el = rows.current[n]
+      if (!el && keptRef.current?.windowed) {
+        landing.current = true
+        redraw()
+        return
+      }
       // preventScroll: a bare focus() makes the browser reveal the row by
       // walking the WHOLE ancestor chain — panning overflow:hidden cockpit
       // boxes that have no scrollbar and no wheel path back, so the cockpit
@@ -204,7 +236,7 @@ export function useRovingList(
         // the keyboard is still on it here (and it gets it back if it only moved).
         const was = rows.current[i]
         if (!el && was && was === activeEl.current && was.contains(document.activeElement))
-          orphaned.current = was.parentElement
+          orphaned.current = was.closest<HTMLElement>('[role="grid"]') ?? was.parentElement
         rows.current[i] = el
       },
       onFocus: () => setActive(i),
@@ -213,5 +245,8 @@ export function useRovingList(
     [active, setActive],
   )
 
-  return { active, containerProps: { onKeyDown }, rowProps, setActive }
+  const heldAt = kept?.windowed && heldKey.current !== null ? kept.windowed.indexOf(heldKey.current) : undefined
+  const pinned = heldAt === undefined ? [Math.max(0, active)] : [Math.max(0, active), heldAt]
+
+  return { active, containerProps: { onKeyDown }, rowProps, setActive, pinned }
 }

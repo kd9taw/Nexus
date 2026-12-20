@@ -3450,14 +3450,35 @@ and only FT8 and FT4 calls are recorded.
   score can keep being compared, and a withheld score looks exactly like no score. A chip never sorts, filters, alerts or picks a station. If only this switch is on, the
   server keeps no copy of its replies, only a scrambled marker of your address for up to an hour, to
   limit how often one address can ask, and Cloudflare's request logs.
+- **Share what my radio decodes** — needs **Share how my calls end**, and goes on with it when you
+  first say yes, on the welcome screen or by turning a switch on here while both were off; if you
+  already shared how your calls end before this version, Nexus asks you once, on a page of its own,
+  and sends none of it until you tick that box and continue; if you turn this off here and save, that
+  is your answer, and the page is not shown. While this and **Share how my calls
+  end** are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period
+  by period, with your callsign without prefix or suffix, your four-character locator, the band and
+  dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal
+  report, time offset, audio offset and the decoder's marks for a-priori and low-confidence decodes.
+  A period in which nothing was decoded is sent as such. A period you transmitted in carries the
+  message you sent, any locator in it cut to four characters, its audio offset and, only if you
+  entered your radio's **Rated power** in Settings ▸ Radio, its power: the level your radio reports,
+  at that rated power, never the power in your Station settings. A period Nexus did not
+  finish decoding, in which the dial moved, or that was already under way when you turned this on
+  or when a contest ended, is left out, and so are decodes no error check
+  accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to
+  Nexus is not sent. These are kept with no time limit and may be published with your callsign as
+  the receiver, much as PSK Reporter shows who heard whom. Nothing is sent during a contest, Field
+  Day or an Unassisted entry.
 - **The server** sees your internet address, as any server does. It does not store the address
-  itself: with each record it stores a scrambled marker of it, the same for one address on one day.
+  itself: with each record, and with what your radio decodes, it stores a scrambled marker of it, the same for one address on one day.
   For about a month, though, whoever runs the server could match a marker to the address it came
   from. Cloudflare, which hosts the server, also keeps the address in its request logs for up to
   seven days.
   What the network keeps, and how to have your records removed, is at
   [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
-  hello@openspotting.org.
+  hello@openspotting.org. To have your records removed, write there and name your callsign. What
+  your radio decoded is not deleted: it is kept, with your callsign as the receiver, the times you were transmitting and that day's scrambled marker of your internet address. Only the messages you sent are taken out of it, with their audio offset
+  and power.
 - **Published after a test**: after each test of the score, every call made between the start of the tested version and the
   test is published without your callsign: a number in its place (the same for all your calls in
   that test), the hour, band and mode, the score, the signal report, whether a contact was made, and
@@ -3504,6 +3525,12 @@ and only FT8 and FT4 calls are recorded.
   the count, the list and the Delete are those of the radio window you are driving. With **Share
   how my calls end** off, nothing new is recorded, and records already waiting stay until you
   delete them; turn it on again and those no more than six days old are sent.
+- **What your radio decodes** — how many periods, and decoded messages in them, the server has
+  taken, and how many wait to be sent, in a file of their own, `osn-heard.jsonl` in the settings
+  folder of that window, as each radio's window keeps its own (at most 2,000 batches, none older than about a week). They are too many to show line by
+  line. **Delete unsent decodes** removes that file at once and leaves the records alone. With
+  **Share what my radio decodes** off, nothing new is collected, and what waits is sent only once it
+  is on again.
 - **Station details sent** — what is sent about your station, read-only, exactly as it would be
   sent. It comes from your Station settings, with a link there: the network never asks you for
   your callsign, locator or anything else Nexus already knows.
@@ -3649,7 +3676,11 @@ first.
 - **Restore…** — replaces your current setup from a file written by *Back up*. It
   refuses anything that is not one of ours, by name and by schema: a partial
   restore of a mangled file is worse than a refusal, because you would believe
-  you were configured when you were not.
+  you were configured when you were not. It never starts anything of the
+  [Open Spotting Network](#open-spotting-network): **Share how my calls end**, **Show
+  scores** and **Opening and closing notices** stay on only if they are on both here and
+  in the backup, and **Share what my radio decodes** and the band figures only if they are
+  on here. On a new computer, turn on what you want there yourself.
 - **Reset all settings…** — returns everything to factory defaults: radios, audio
   devices, callsign, preferences. **Your logbook is not touched** (it lives
   outside the settings), and **stored passwords stay in your keychain** — clear

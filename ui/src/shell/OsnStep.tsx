@@ -21,6 +21,10 @@
 //
 // THE BAND FIGURES PAGE (`OsnFiguresPage`) is the same kind of page for an operator already taking part:
 // what asking for the figures sends, every sentence of it approved, then the same box with its own words.
+//
+// WHAT THE RADIO DECODES ("Share what my radio decodes") is one of the consent points, so the step's yes and
+// a switch turned on in Settings from both off include it; THE DECODES PAGE (`OsnHeardPage`) asks it alone
+// of an operator already sharing how their calls end, with the full account linked as on the step.
 import { useCallback, useEffect, useRef } from 'react'
 import { t } from '../i18n'
 import { OSN_INVITE_BOXES, type OsnInviteBoxId } from './osnRule'
@@ -48,9 +52,13 @@ export function OsnConsentPoints({ on }: { on: 'step' | 'settings' }) {
         <li>
           {t('osn.consent.figures')} {t('osn.consent.notices')}
         </li>
+        <li>{t('osn.consent.heard')}</li>
         <li>{t('osn.consent.address')}</li>
         <li>{t('osn.consent.notSent')}</li>
-        <li>{on === 'step' ? t('osn.consent.stop.step') : t('osn.consent.stop.settings.figures')}</li>
+        <li>
+          {on === 'step' ? t('osn.consent.stop.step') : t('osn.consent.stop.settings.figures')}{' '}
+          {on === 'step' ? t('osn.consent.stop.heard.step') : t('osn.consent.stop.heard.settings')}
+        </li>
         <li>
           {t('osn.consent.full')}{' '}
           <a href={OSN_YOUR_DATA_URL} target="_blank" rel="noreferrer">
@@ -116,6 +124,34 @@ export function OsnFiguresPage() {
         </ul>
       </div>
       <p>{t('osn.step.figures.rest')}</p>
+    </section>
+  )
+}
+
+/** The decodes page: what sharing them sends (the dialog's title and description say what it is). */
+export function OsnHeardPage() {
+  return (
+    <section className="shell-osn">
+      <div className="osn-consent">
+        <p className="osn-consent-h">
+          <strong>{t('osn.step.heard.heading')}</strong>
+        </p>
+        <ul>
+          <li>{t('osn.step.heard.sends')}</li>
+          <li>{t('osn.step.heard.periods')}</li>
+          <li>{t('osn.step.heard.kept')}</li>
+          <li>{t('osn.step.heard.only')}</li>
+          <li>{t('osn.step.heard.contest')}</li>
+          <li>
+            {t('osn.consent.full')}{' '}
+            <a href={OSN_YOUR_DATA_URL} target="_blank" rel="noreferrer">
+              {OSN_YOUR_DATA_SHOWN}
+            </a>
+          </li>
+          <li>{t('osn.consent.removal')}</li>
+        </ul>
+      </div>
+      <p>{t('osn.step.heard.rest')}</p>
     </section>
   )
 }

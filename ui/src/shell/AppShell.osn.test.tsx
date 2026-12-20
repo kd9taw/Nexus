@@ -13,6 +13,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { EN } from '../i18n'
+import { DE } from '../i18n/de'
+import { ES } from '../i18n/es'
+import { FR } from '../i18n/fr'
+import { IT } from '../i18n/it'
+import { JA } from '../i18n/ja'
+import { RU } from '../i18n/ru'
+import { ZH } from '../i18n/zh'
+import { ZH_HANT } from '../i18n/zh-hant'
 import { OSN_JOIN, markOsnSeen, osnIdentified, readOsnSeen, shouldOfferOsnStep } from './osnRule'
 import { OSN_YOUR_DATA_URL } from './OsnStep'
 
@@ -104,7 +112,7 @@ describe('the rule (osnRule.ts)', () => {
   })
 
   it('turns BOTH settings on with a yes, and the mark is its own', () => {
-    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true, figures: true } })
+    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true, figures: true, sendHeard: true } })
     expect(readOsnSeen()).toBe(false)
     markOsnSeen()
     expect(readOsnSeen()).toBe(true)
@@ -504,9 +512,10 @@ describe('the page: the value first, then what taking part sends, then the box',
     EN['osn.consent.linkable'],
     EN['osn.consent.scores'],
     EN['osn.consent.figures'] + ' ' + EN['osn.consent.notices'],
+    EN['osn.consent.heard'],
     EN['osn.consent.address'],
     EN['osn.consent.notSent'],
-    EN['osn.consent.stop.step'],
+    EN['osn.consent.stop.step'] + ' ' + EN['osn.consent.stop.heard.step'],
     EN['osn.consent.full'] + ' openspotting.org/your-data',
     EN['osn.consent.removal'],
   ]
@@ -532,6 +541,18 @@ describe('the page: the value first, then what taking part sends, then the box',
   it('names the internet address and the way to have records removed, the network\'s own words', () => {
     expect(EN['osn.consent.address']).toMatch(/internet address/)
     expect(EN['osn.consent.removal']).toMatch(/hello@openspotting\.org/)
+  })
+
+  it('says, right after it, that a removal keeps what the radio decoded, and what it takes out of it', () => {
+    expect(EN['osn.consent.removal']).toBe(
+      'To have your records removed, write to hello@openspotting.org and name your callsign. What your radio decoded is not deleted: it is kept, with your callsign as the receiver, the times you were transmitting and that day’s scrambled marker of your internet address. Only the messages you sent are taken out of it, with their audio offset and power.',
+    )
+    // Every other language says as much: two more sentences after the way to ask.
+    for (const [lang, words] of Object.entries({ DE, ES, FR, IT, JA, RU, ZH, ZH_HANT })) {
+      const after = (words as Record<string, unknown>)['osn.consent.removal'] as string
+      expect(after, lang).toContain('hello@openspotting.org')
+      expect(after.replace('hello@openspotting.org', '').split(/[.。](?:\s|$|(?=[^\s]))/).filter(Boolean).length, lang).toBeGreaterThanOrEqual(3)
+    }
   })
 
   it('says, in the words the network asked for, that each test of the score publishes the calls without the callsign', () => {

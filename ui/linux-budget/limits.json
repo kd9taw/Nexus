@@ -1,0 +1,62 @@
+{
+  "normalSeconds": 33,
+  "atLeast": {
+    "ft, lists hidden": {
+      "screen": "operate",
+      "refreshes": 3,
+      "polls": 100,
+      "waterfall": 100,
+      "colours": 100,
+      "decodes": 100,
+      "screens": 7
+    },
+    "rtty, lists shown": {
+      "screen": "rtty",
+      "refreshes": 3,
+      "polls": 100,
+      "waterfall": 100,
+      "colours": 100,
+      "list": 1000,
+      "screens": 7
+    },
+    "ft again, lists hidden": {
+      "screen": "operate",
+      "refreshes": 3,
+      "polls": 100,
+      "waterfall": 100,
+      "colours": 100,
+      "decodes": 100,
+      "screens": 7
+    }
+  },
+  "control": "rtty, lists shown",
+  "phases": {
+    "ft, lists hidden": {
+      "hidden": { "typical": 0, "limit": 0 },
+      "nodes": { "typical": 6122, "limit": 7300 },
+      "created": { "typical": 8614, "limit": 10300 },
+      "inserts": { "typical": 9489, "limit": 11400 },
+      "pause": { "typical": 0.07, "limit": 0.6 },
+      "main": { "typical": 3.1, "limit": 7 },
+      "memory": { "typical": 525, "limit": 800 }
+    },
+    "rtty, lists shown": {
+      "hidden": { "typical": 0, "limit": 0 },
+      "nodes": { "typical": 9109, "limit": 10900 },
+      "created": { "typical": 23017, "limit": 27600 },
+      "inserts": { "typical": 26092, "limit": 31300 },
+      "pause": { "typical": 0.14, "limit": 0.6 },
+      "main": { "typical": 5.5, "limit": 12 },
+      "memory": { "typical": 630, "limit": 950 }
+    },
+    "ft again, lists hidden": {
+      "hidden": { "typical": 0, "limit": 0 },
+      "nodes": { "typical": 7085, "limit": 8500 },
+      "created": { "typical": 18743, "limit": 22500 },
+      "inserts": { "typical": 20650, "limit": 24800 },
+      "pause": { "typical": 0.1, "limit": 0.6 },
+      "main": { "typical": 3.5, "limit": 7.5 },
+      "memory": { "typical": 580, "limit": 870 }
+    }
+  }
+}

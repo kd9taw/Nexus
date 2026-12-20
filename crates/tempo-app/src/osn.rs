@@ -439,6 +439,8 @@ pub fn call_refusals(body: &str) -> Vec<Option<u64>> {
 pub struct Switches {
     pub take_part: bool,
     pub show_scores: bool,
+    /// Send what the radio decodes ([`crate::osn_heard`]): only ever on while taking part.
+    pub heard: bool,
 }
 
 impl Switches {
@@ -463,6 +465,11 @@ pub struct Context {
     pub selected: Option<String>,
     /// What Nexus holds about the station, for the station details.
     pub station: StationFacts,
+    /// When this was read, in half seconds since 1970 on the clock the periods are numbered on,
+    /// rounded up ([`crate::engine::Engine::osn_now_half`]). What the radio decodes is sent only
+    /// for periods that began at or after the read that found sending it on: a period already
+    /// under way at the yes, or at the end of a contest pause, is never sent.
+    pub read_at_half: u64,
 }
 
 /// One HTTP reply.
@@ -682,6 +689,15 @@ pub struct Osn {
     /// The moment the status line names ("Last sent 14:02 UTC"), so a screen can say it in both
     /// clocks; `None` while the line names no time.
     line_at: Option<u64>,
+    /// What the radio decodes, period by period, only while sending it is on, made for one
+    /// callsign and locator ([`crate::osn_heard`]).
+    heard_builder: Option<(crate::osn_heard::HeardBuilder, (String, String))>,
+    /// `src` on every heard batch: Nexus, the program that decoded it.
+    heard_src: String,
+    next_heard_upload_at: u64,
+    heard_upload_in_flight: bool,
+    /// Until when a 429 holds heard posts back; switching off does not clear it.
+    heard_held_until: u64,
 }
 
 impl Osn {
@@ -716,6 +732,11 @@ impl Osn {
             logged_link: Link::Idle,
             line: String::new(),
             line_at: None,
+            heard_builder: None,
+            heard_src: crate::osn_heard::src_name(version),
+            next_heard_upload_at: 0,
+            heard_upload_in_flight: false,
+            heard_held_until: 0,
         }
     }
 
@@ -772,6 +793,29 @@ impl Osn {
                 }
             }
             _ => self.outcomes = None,
+        }
+        // What the radio decodes is kept only while sending it is on, which folds in taking part
+        // and every case above that forces the trial off.
+        match (&me, ctx.switches.heard && ctx.switches.take_part) {
+            (Some(me), true) => {
+                if self
+                    .heard_builder
+                    .as_ref()
+                    .is_none_or(|(_, made_for)| made_for != me)
+                {
+                    let b = crate::osn_heard::HeardBuilder::new(
+                        &me.0,
+                        &me.1,
+                        &self.app,
+                        &self.heard_src,
+                        ctx.read_at_half,
+                    );
+                    self.heard_builder = Some((b, me.clone()));
+                } else if let Some((b, _)) = self.heard_builder.as_mut() {
+                    b.clock_set_back(ctx.read_at_half);
+                }
+            }
+            _ => self.heard_builder = None,
         }
         if !ctx.switches.any() {
             self.heard.clear();
@@ -842,6 +886,52 @@ impl Osn {
         }
         if let Some((outcomes, _)) = self.outcomes.as_mut() {
             outcomes.on_decoded(t, text, snr, band, mode);
+        }
+    }
+
+    /// The radio decoded `decodes` in the period that starts at `t_half` (half seconds since
+    /// 1970), on `band` at `dial_hz` in `mode`. Only copied into memory, and only while sending
+    /// what the radio decodes is on.
+    pub fn on_heard(
+        &mut self,
+        t_half: u64,
+        band: &str,
+        dial_hz: u64,
+        mode: &str,
+        decodes: &[modes::Decode],
+    ) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.decoded(t_half, band, dial_hz, mode, decodes);
+        }
+    }
+
+    /// The decoder's full pass of the period that starts at `t_half` was folded: nothing more
+    /// will be decoded in it.
+    pub fn on_heard_done(&mut self, t_half: u64, band: &str, dial_hz: u64, mode: &str) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.finished(t_half, band, dial_hz, mode);
+        }
+    }
+
+    /// A pass of the period that starts at `t_half` was decoded from audio received while the
+    /// dial moved: the period is never sent.
+    pub fn on_heard_dial_moved(&mut self, t_half: u64, band: &str, mode: &str) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.dial_moved(t_half, band, mode);
+        }
+    }
+
+    /// `over` was handed to the radio for the period that starts at `t_half`.
+    pub fn on_heard_tx(
+        &mut self,
+        t_half: u64,
+        band: &str,
+        dial_hz: u64,
+        mode: &str,
+        over: crate::osn_heard::TxFacts,
+    ) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.transmitted(t_half, band, dial_hz, mode, over);
         }
     }
 
@@ -1257,6 +1347,66 @@ impl Osn {
         }
     }
 
+    // ---- heard ----
+
+    /// The heard batches due at `now`. Empty while sending them is off. Made into outbox lines
+    /// by the caller, with this client's lock released ([`crate::osn_heard::lines`]).
+    pub fn heard_tick(&mut self, now: u64) -> Vec<crate::osn_heard::HeardBatch> {
+        let Some((b, _)) = self.heard_builder.as_mut() else {
+            return Vec::new();
+        };
+        b.tick(now)
+    }
+
+    /// "Delete unsent decodes": forgets every period held and not yet sent
+    /// ([`crate::osn_heard::HeardBuilder::forget_unsent`]).
+    pub fn heard_forget_unsent(&mut self) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.forget_unsent();
+        }
+    }
+
+    /// Whether to post heard batches at `now`: sending them is on, none in flight, the last post
+    /// at least [`crate::osn_heard::SEND_EVERY_S`] ago (after a failure [`UPLOAD_EVERY_S`]), and
+    /// no 429 holding them. `true` starts one.
+    pub fn begin_heard_upload(&mut self, now: u64) -> bool {
+        let on = self.ctx.switches.heard && self.ctx.switches.take_part;
+        if !on
+            || self.heard_upload_in_flight
+            || now < self.next_heard_upload_at.max(self.heard_held_until)
+        {
+            return false;
+        }
+        self.heard_upload_in_flight = true;
+        self.next_heard_upload_at = now + crate::osn_heard::SEND_EVERY_S;
+        true
+    }
+
+    /// The heard post begun earlier ended at `now` with `sent`. A 429 holds the next until its
+    /// `Retry-After` has passed, even if sending was switched off meanwhile; anything kept waits
+    /// [`UPLOAD_EVERY_S`] at least.
+    pub fn heard_upload_done(&mut self, now: u64, sent: &Sent) {
+        self.heard_upload_in_flight = false;
+        match *sent {
+            Sent::Kept {
+                status,
+                retry_after,
+            } => {
+                let hold = held_for(status, retry_after, now);
+                self.heard_held_until = self.heard_held_until.max(now.saturating_add(hold));
+                self.next_heard_upload_at = self
+                    .next_heard_upload_at
+                    .max(now.saturating_add(UPLOAD_EVERY_S.max(hold)));
+            }
+            Sent::Unreachable => {
+                self.next_heard_upload_at = self
+                    .next_heard_upload_at
+                    .max(now.saturating_add(UPLOAD_EVERY_S));
+            }
+            Sent::Nothing | Sent::Accepted { .. } | Sent::Malformed { .. } => {}
+        }
+    }
+
     // ---- station details ----
 
     /// The station details to post at `now`, if they are due: taking part, none in flight, the last attempt at least [`UPLOAD_EVERY_S`] ago, no 429 holding them, and details that
@@ -1541,6 +1691,7 @@ pub(crate) mod tests {
             switches: Switches {
                 take_part,
                 show_scores,
+                heard: false,
             },
             call: "W9XYZ".into(),
             grid: "EN52wa".into(),
@@ -1548,6 +1699,7 @@ pub(crate) mod tests {
             mode: "FT8".into(),
             selected: None,
             station: StationFacts::default(),
+            read_at_half: 0,
         }
     }
 
@@ -1589,8 +1741,8 @@ pub(crate) mod tests {
         assert_eq!(
             json["osn"],
             serde_json::json!({"takePart": false, "showScores": false, "consented": false,
-                "figures": false, "notices": true, "watchFields": null}),
-            "both switches and the band figures off; the notices wait on the figures"
+                "figures": false, "notices": true, "watchFields": null, "sendHeard": false}),
+            "both switches, the band figures and the decodes off; the notices wait on the figures"
         );
     }
 
@@ -1630,6 +1782,7 @@ pub(crate) mod tests {
             take_part: true,
             show_scores: true,
             consented: true,
+            send_heard: true,
             ..Default::default()
         };
         f(&mut s);
@@ -1643,6 +1796,7 @@ pub(crate) mod tests {
         let both = Switches {
             take_part: true,
             show_scores: true,
+            heard: true,
         };
         assert_eq!(
             effective(|_| {}, false),
@@ -1681,9 +1835,179 @@ pub(crate) mod tests {
             effective(|s| s.osn.show_scores = false, false),
             Switches {
                 take_part: true,
-                show_scores: false
+                show_scores: false,
+                heard: true,
             }
         );
+    }
+
+    /// Sending what the radio decodes is its own yes, and only ever with taking part: the yes
+    /// alone sends nothing, and taking part alone sends no decodes. Every case that pauses the
+    /// trial pauses it too (the test above).
+    #[test]
+    fn what_the_radio_decodes_needs_taking_part_and_its_own_yes() {
+        assert!(
+            !effective(|s| s.osn.send_heard = false, false).heard,
+            "no yes"
+        );
+        assert!(
+            !effective(|s| s.osn.take_part = false, false).heard,
+            "not taking part"
+        );
+        assert!(
+            effective(|s| s.osn.take_part = false, false).show_scores,
+            "CONTROL: the rest is unchanged"
+        );
+        let old: crate::settings::OsnSettings =
+            serde_json::from_str(r#"{"takePart":true,"showScores":true,"consented":true}"#)
+                .unwrap();
+        assert!(!old.send_heard, "a file from before it reads off");
+        assert!(
+            !crate::settings::OsnSettings::default().send_heard,
+            "off by default"
+        );
+        let on: crate::settings::OsnSettings =
+            serde_json::from_str(r#"{"sendHeard":true}"#).unwrap();
+        assert!(on.send_heard, "the wire key is osn.sendHeard");
+    }
+
+    /// ⛔ An earlier yes to the network, counted for a file from before the consent screen, was
+    /// never a yes to sending what the radio decodes: its text came later.
+    #[test]
+    fn an_earlier_yes_never_sends_what_the_radio_decodes() {
+        let mut s: crate::settings::Settings = serde_json::from_str(
+            r#"{"mycall":"W9XYZ","mygrid":"EN52","osn":{"takePart":true,"showScores":true,"sendHeard":true}}"#,
+        )
+        .unwrap();
+        s.count_an_earlier_osn_yes();
+        let on = s.osn_switches(false);
+        assert!(
+            on.take_part && on.show_scores,
+            "CONTROL: the earlier yes counts for the rest"
+        );
+        assert!(!s.osn.send_heard && !on.heard);
+    }
+
+    /// ⛔ The yes to sending what the radio decodes is this station's own: a restored backup
+    /// neither gives it nor takes it, and it ends where the backup leaves the network off.
+    #[test]
+    fn a_restored_backup_never_gives_or_takes_the_decodes_yes() {
+        let settings = |heard: bool, take_part: bool| {
+            let mut s = crate::settings::Settings {
+                mycall: "W9XYZ".into(),
+                mygrid: "EN52".into(),
+                ..Default::default()
+            };
+            s.osn = crate::settings::OsnSettings {
+                take_part,
+                consented: true,
+                send_heard: heard,
+                ..Default::default()
+            };
+            s
+        };
+        for station in [false, true] {
+            for backup in [false, true] {
+                let mut e = crate::engine::Engine::with_settings(settings(station, true));
+                e.apply_restored_settings(settings(backup, true));
+                assert_eq!(e.settings().osn.send_heard, station, "{station} {backup}");
+                assert_eq!(e.settings().osn_switches(false).heard, station);
+            }
+        }
+        let mut e = crate::engine::Engine::with_settings(settings(true, true));
+        e.apply_restored_settings(settings(true, false));
+        assert!(
+            !e.settings().osn.send_heard,
+            "the backup leaves the network off"
+        );
+    }
+
+    /// ⛔ No restored backup starts anything of the network that is off at the station (an operator
+    /// ruling): every state of its six settings at the station against every state in a backup,
+    /// one from before the consent screen included, and then a second backup with everything on.
+    /// "Share how my calls end", "Show scores" and the notices stay on only where they are on at
+    /// the station and in the backup, the two switches with consent in both; the band figures and
+    /// the decodes keep the station's own yes while the network, or the calls, stay on. Nothing
+    /// stored outlives a stop for a later backup to wake.
+    #[test]
+    fn no_backup_starts_anything_of_the_network_that_is_off_at_the_station() {
+        let settings = |n: u8| {
+            let mut s = crate::settings::Settings {
+                mycall: "W9XYZ".into(),
+                mygrid: "EN52".into(),
+                ..Default::default()
+            };
+            s.osn.consented = n & 1 != 0;
+            s.osn.take_part = n & 2 != 0;
+            s.osn.show_scores = n & 4 != 0;
+            s.osn.send_heard = n & 8 != 0;
+            s.osn.figures = n & 16 != 0;
+            s.osn.notices = n & 32 != 0;
+            // From before the consent screen: read as the restore reads it.
+            if n & 64 != 0 {
+                s.count_an_earlier_osn_yes();
+            }
+            s
+        };
+        // What is in effect: calls, scores, decodes, band figures, notices.
+        let on = |s: &crate::settings::Settings| {
+            let w = s.osn_switches(false);
+            let figures = s.osn_figures(false) == crate::osn_figures::Gate::On;
+            let notices = figures && s.osn.notices;
+            [w.take_part, w.show_scores, w.heard, figures, notices]
+        };
+        let mut e = crate::engine::Engine::with_settings(settings(0));
+        let (mut kept, mut stopped) = ([0; 5], [0; 5]);
+        for station in 0..64 {
+            for backup in 0..128 {
+                let (own, file) = (settings(station), settings(backup));
+                let (before, theirs) = (on(&own), on(&file));
+                let calls = before[0] && theirs[0];
+                let scores = before[1] && theirs[1];
+                let figures = before[3] && (calls || scores);
+                let notices = own.osn.notices && file.osn.notices;
+                let want = [
+                    calls,
+                    scores,
+                    before[2] && calls,
+                    figures,
+                    figures && notices,
+                ];
+                let case = format!("station {station:06b}, backup {backup:07b}");
+                e.apply_settings(own);
+                assert_eq!(on(e.settings()), before, "CONTROL: {case}: the station");
+                e.apply_restored_settings(file);
+                assert_eq!(on(e.settings()), want, "{case}");
+                // As stored too: nothing left on for a later yes to start by itself.
+                let kept_osn = e.settings().osn.clone();
+                assert_eq!(
+                    (
+                        kept_osn.take_part,
+                        kept_osn.show_scores,
+                        kept_osn.send_heard
+                    ),
+                    (want[0], want[1], want[2]),
+                    "{case}: stored"
+                );
+                assert_eq!(
+                    (kept_osn.figures, kept_osn.notices),
+                    (want[3], notices),
+                    "{case}: stored"
+                );
+                e.apply_restored_settings(settings(0b11_1111));
+                assert_eq!(on(e.settings()), want, "{case}, then everything on");
+                for i in 0..5 {
+                    *if want[i] {
+                        &mut kept[i]
+                    } else {
+                        &mut stopped[i]
+                    } += 1;
+                }
+            }
+        }
+        for i in 0..5 {
+            assert!(kept[i] > 0 && stopped[i] > 0, "CONTROL: {i}: both were met");
+        }
     }
 
     #[test]

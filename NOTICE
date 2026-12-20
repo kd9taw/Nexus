@@ -1826,7 +1826,8 @@ operators and communities who provide them:
 - **The Open Spotting Network server** (`api.openspotting.org`, an open amateur radio research
   and data project, <https://openspotting.org>; its code is Apache-2.0; the live figures are
   used under its terms, https://openspotting.org/terms, which ask for the credit to be shown as
-  given) — station scores, and the call records an operator who takes part sends. Nexus contacts
+  given) — station scores, the call records an operator who takes part sends and, with the
+  operator's yes, the FT8 and FT4 messages their radio decoded and the messages they sent. Nexus contacts
   it only while one of its two settings is on (both off as shipped; the welcome screen's step
   turns them on only on the operator's Continue with its box ticked), never during a contest.
   Nexus also asks it for band figures for the Conditions boxes: which bands are open between
