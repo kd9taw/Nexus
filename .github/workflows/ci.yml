@@ -1949,3 +1949,44 @@ jobs:
           name: e2e-failure
           path: e2e/artifacts/
           if-no-files-found: ignore
+
+  # What the app costs in WebKitGTK, the engine Nexus runs in on Linux (ui/linux-budget/, see run.mjs's header).
+  #
+  # Every other speed and layout check in this file drives Chrome. 1.26.2 passed them all and froze on Linux for a
+  # minute at a time: a CSS rule that costs Chrome nothing, and lists kept for hidden screens. This opens the built UI
+  # over the probes' stand-in backend in a real WebKitGTK window (no Rust build, no radio) and holds an FT screen on a
+  # busy band and the RTTY screen, with the Spots and Needed lists hidden and shown, to the limits in
+  # ui/linux-budget/limits.json. Each run plants 1.26.2's rule and must see it freeze the page, so a green is one that
+  # could have failed; an app that does not start or draws nothing is red (exit 2), never a pass.
+  #
+  # WebKitGTK is the distribution's, as on an operator's machine, so it moves with Ubuntu's updates: the version is the
+  # first line printed. A run takes about three minutes after the install; --runs N prints the spread for new limits.
+  linux-budget:
+    name: Linux web engine budget
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Install WebKitGTK, its Python binding and a virtual screen
+        run: |
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb xauth
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install UI dependencies
+        run: npm --prefix ui ci
+      - name: Processor time, pauses, page size and memory of FT and RTTY in WebKitGTK
+        run: node ui/linux-budget/run.mjs --out "$RUNNER_TEMP/linux-budget"
+      # Always: the numbers of the green runs are what the limits are set from.
+      - name: The pictures and numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-budget
+          path: ${{ runner.temp }}/linux-budget/
+          if-no-files-found: ignore
