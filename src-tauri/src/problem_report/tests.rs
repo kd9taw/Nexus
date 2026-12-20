@@ -17,6 +17,7 @@ fn identity() -> Identity {
         mycall: Some("K1ABC".into()),
         secrets: vec!["clubKEYqzx1234".into(), "cloudKEYqzx5678".into()],
         keep: keep_list(),
+        devices: Vec::new(),
     }
 }
 
@@ -1543,6 +1544,14 @@ fn the_scrubber_never_panics_on_mixed_text() {
         "by-id/usb-",
         "FTDIBUS#VID_",
         "\\\\?\\",
+        "\"",
+        "capture on ",
+        ", out ",
+        "device(s) when opening: ",
+        "OneDrive - ",
+        "Bluetooth ",
+        "&001A7DDA7113",
+        "-MacBook.local",
     ];
     let id = identity();
     let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
@@ -1801,4 +1810,222 @@ fn vendor_bus_instances_and_by_id_names_without_an_interface_are_ports() {
         );
         assert_eq!(removed.hardware_addresses, 1, "{device:?} -> {out:?}");
     }
+}
+
+// ── Personal names the log carries: sound devices, a company, Bluetooth, a Mac's name ──────────
+
+/// One line for each writer that puts a sound device's name in the log (the census is in
+/// `Scrubber::devices`), every name invented. The first device is also in Settings, and the last
+/// line is a writer nobody listed, which names it without quotes.
+const DEVICE_LINES: &str = "\
+2026-12-02 21:12:05Z  INFO   audio: radio loop starting (in \"Microphone (Testperson's Earbuds Hands-Free)\", out \"Speakers (USB Audio CODEC)\")
+2026-12-02 21:12:06Z  INFO   audio: capture opened on \"Microphone (Testperson's Earbuds Hands-Free)\" (launch)
+2026-12-02 21:12:07Z  INFO   audio: capture delivering on \"Qzxperson Line In (USB Audio CODEC)\" after 850 ms
+2026-12-02 21:12:08Z  WARN   audio: capture on \"Qzxperson Line In (USB Audio CODEC)\" delivered nothing for 10 s — reopening (attempt 2)
+2026-12-02 21:12:09Z  INFO   audio: capture on \"Qzxperson Line In (USB Audio CODEC)\" is delivering again
+2026-12-02 21:12:10Z  INFO   audio: capture opened on \"hw:CARD=Qzxperson,DEV=0\" (radio 2)
+2026-12-02 21:12:11Z  INFO   audio: capture FAILED to open on \"Testperson's Headphones\": audio input device \"Testperson's Headphones\" is not available. The audio backend offered 2 input device(s) when opening: Qzxperson Studio Mic, Line In (USB Audio CODEC). If it is on the menu but not in that list, the backend dropped it while probing — commonly because it is already open in another application. \"Testperson's Headphones 2\" looks like the same device under a new Windows number or different spacing: to use it instead, pick it in Settings ▸ Radio ▸ Audio. Nexus does not switch audio devices by itself.
+2026-12-02 21:12:12Z  INFO   audio: capture still failing to open on \"Testperson's Headphones\" after 3 attempts, next try in 30 s: audio input device \"Testperson's Headphones\" is not available. The audio backend offered 0 input device(s) when opening. If it is on the menu but not in that list, the backend dropped it while probing — commonly because it is already open in another application.
+2026-12-02 21:12:13Z  ERROR  audio: sound card failed to open: audio output device \"Speakers (Qzxperson Bluetooth)\" is not available. The audio backend offered 1 output device(s) when opening: Speakers (USB Audio CODEC). If it is on the menu but not in that list, the backend dropped it while probing — commonly because it is already open in another application.
+2026-12-02 21:12:14Z  WARN   audio: computer microphone \"Testperson's Desk Microphone\" would not open: microphone \"Testperson's Desk Microphone\" not found
+2026-12-02 21:12:15Z  INFO   tx: Computer microphone over armed: microphone \"Qzxperson Webcam Mic\", gain +0.0 dB, TX audio level 0.50
+2026-12-02 21:12:16Z  INFO   tx: FT8 not keyed: the transmit audio output would not open (audio output device \"Speakers (Qzxperson Bluetooth)\" is not available. The audio backend offered 0 output device(s) when opening. If it is on the menu but not in that list, the backend dropped it while probing — commonly because it is already open in another application.); transmit halted
+2026-12-02 21:12:17Z  WARN   tx: computer microphone over not keyed: the TX audio output would not open (audio output device \"Speakers (Qzxperson Bluetooth)\" is not available. The audio backend offered 0 output device(s) when opening.)
+2026-12-02 21:12:18Z  INFO   audio: radio loop starting (in \"<system default>\", out \"<system default>\")
+2026-12-02 21:12:19Z  WARN   audio: a later writer: Microphone (Testperson's Earbuds Hands-Free) went quiet";
+
+fn device_report(o: &ReportOptions, dir: &Folder) -> (Gathered, ProblemReport) {
+    std::fs::write(
+        dir.0.join("nexus-diag.log"),
+        format!("{SESSION_B}\n{DEVICE_LINES}\n"),
+    )
+    .unwrap();
+    let mut s = settings_with_radio();
+    s.audio_in = "Microphone (Testperson's Earbuds Hands-Free)".into();
+    s.radios[0].audio_in = "Microphone (Testperson's Earbuds Hands-Free)".into();
+    let snapshot = Snapshot {
+        settings: Some(s),
+        transmitting: Some(false),
+    };
+    let g = gather(
+        &Disk,
+        &paths_in(&dir.0),
+        facts(),
+        snapshot,
+        UiContext::default(),
+    );
+    let report = render(&g, o);
+    (g, report)
+}
+
+/// Sound device names never reach a report made with the default options: each becomes
+/// `<device>`, with a kind told by fixed words when the name has one, and the words around it
+/// still say which device it was (capture, playback, microphone, the list offered). Ticking
+/// "Audio device names" keeps them, the log on disk keeps them, and the saved file is the preview.
+#[test]
+fn sound_device_names_never_reach_the_default_report() {
+    let dir = Folder::new("devices");
+    let (g, report) = device_report(&ReportOptions::default(), &dir);
+    let text = &report.text;
+    for name in ["Testperson", "Qzxperson"] {
+        assert!(!text.contains(name), "{name} in the report:\n{text}");
+    }
+    for kept in [
+        "audio: radio loop starting (in \"<device: Bluetooth headset>\", out \"<device: USB audio codec>\")",
+        "audio: capture opened on \"<device: Bluetooth headset>\" (launch)",
+        "audio: capture delivering on \"<device: USB audio codec>\" after 850 ms",
+        "audio: capture on \"<device: USB audio codec>\" delivered nothing for 10 s — reopening (attempt 2)",
+        "audio: capture on \"<device: USB audio codec>\" is delivering again",
+        "audio: capture opened on \"<device>\" (radio 2)",
+        "audio: capture FAILED to open on \"<device: headphones>\": audio input device \"<device: headphones>\" is not available. The audio backend offered 2 input device(s) when opening: <device: microphone>, <device: USB audio codec>. If it is on the menu",
+        "application. \"<device: headphones>\" looks like the same device under a new Windows number",
+        "audio: capture still failing to open on \"<device: headphones>\" after 3 attempts, next try in 30 s: audio input device \"<device: headphones>\" is not available. The audio backend offered 0 input device(s) when opening. If it",
+        "audio: sound card failed to open: audio output device \"<device: Bluetooth device>\" is not available. The audio backend offered 1 output device(s) when opening: <device: USB audio codec>. If it",
+        "audio: computer microphone \"<device: microphone>\" would not open: microphone \"<device: microphone>\" not found",
+        "tx: Computer microphone over armed: microphone \"<device: microphone>\", gain +0.0 dB, TX audio level 0.50",
+        "tx: FT8 not keyed: the transmit audio output would not open (audio output device \"<device: Bluetooth device>\" is not available.",
+        "tx: computer microphone over not keyed: the TX audio output would not open (audio output device \"<device: Bluetooth device>\" is not available. The audio backend offered 0 output device(s) when opening.)",
+        "audio: radio loop starting (in \"<system default>\", out \"<system default>\")",
+        "audio: a later writer: <device: Bluetooth headset> went quiet",
+    ] {
+        assert!(text.contains(kept), "missing {kept:?} in\n{text}");
+    }
+    assert_eq!(
+        report.removed.hardware_addresses, 22,
+        "{:?}",
+        report.removed
+    );
+    // The saved file is the preview.
+    let out = Folder::new("devices-saved");
+    let saved = save_into(&out.0, &g, &ReportOptions::default()).unwrap();
+    let on_file = std::fs::read_to_string(out.0.join(&saved.file_name)).unwrap();
+    assert_eq!(&on_file, text);
+    // The log on disk keeps every name.
+    let on_disk = std::fs::read_to_string(dir.0.join("nexus-diag.log")).unwrap();
+    assert!(on_disk.contains("Testperson's Earbuds") && on_disk.contains("Qzxperson Webcam Mic"));
+    // Ticked, the names are the operator's to share, in the log as in their own section.
+    let ticked = ReportOptions {
+        audio_devices: true,
+        ..ReportOptions::default()
+    };
+    let (_, report) = device_report(&ticked, &dir);
+    assert!(
+        report.text.contains(
+            "capture opened on \"Microphone (Testperson's Earbuds Hands-Free)\" (launch)"
+        ),
+        "{}",
+        report.text
+    );
+    assert!(report
+        .text
+        .contains("microphone \"Qzxperson Webcam Mic\", gain"));
+    assert!(report
+        .text
+        .contains("audio-in: Microphone (Testperson's Earbuds Hands-Free)"));
+}
+
+/// The company in a work OneDrive folder (`OneDrive - <Company>`) becomes `<org>`, in every
+/// shape a path is logged in; a personal OneDrive folder and the rest of the path stay.
+#[test]
+fn a_onedrive_company_name_becomes_org() {
+    let cases = [
+        (
+            "logbook: imported C:\\Users\\qzxacct\\OneDrive - Qzxcorp Widgets Ltd\\Documents\\log.adi (3 contacts)",
+            "logbook: imported ~\\OneDrive - <org>\\Documents\\log.adi (3 contacts)",
+        ),
+        (
+            "logbook: path \"D:\\\\Sync\\\\OneDrive - Qzxcorp K1QZX Club\\\\log.adi\" kept",
+            "logbook: path \"D:\\\\Sync\\\\OneDrive - <org>\\\\log.adi\" kept",
+        ),
+        (
+            "logbook: /mnt/c/Users/qzxacct/OneDrive - Qzxcorp Widgets Ltd/Documents/log.adi",
+            "logbook: ~/OneDrive - <org>/Documents/log.adi",
+        ),
+        (
+            "logbook: the folder is E:\\onedrive - Qzxcorp Widgets Ltd",
+            "logbook: the folder is E:\\onedrive - <org>",
+        ),
+        (
+            "logbook: C:\\Users\\qzxacct\\OneDrive\\Documents\\log.adi",
+            "logbook: ~\\OneDrive\\Documents\\log.adi",
+        ),
+    ];
+    for (line, want) in cases {
+        let (out, _) = scrub(line);
+        assert_eq!(out, want, "{line:?}");
+    }
+    let (_, removed) = scrub("E:\\OneDrive - Qzxcorp Widgets Ltd\\a.adi");
+    assert_eq!(removed.user_paths, 1, "{removed:?}");
+}
+
+/// A Bluetooth address written without separators becomes `<mac>` where the line is about
+/// Bluetooth or the address sits in a Windows device instance; the hex a report needs stays:
+/// frequencies, crash addresses, error codes, hashes, a GUID's last group, and 12 hex digits
+/// in a line that is not about Bluetooth.
+#[test]
+fn a_bare_bluetooth_address_becomes_mac_and_other_hex_stays() {
+    let cases = [
+        (
+            "ports: COM7 is a Bluetooth link to 001A7DDA7113",
+            "ports: COM7 is a Bluetooth link to <mac>",
+        ),
+        (
+            "ports: bluetooth device 001a7dda7113 paired",
+            "ports: bluetooth device <mac> paired",
+        ),
+        (
+            "ports: COM9 is {00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\\7&1D2E3F40&0&001A7DDA7113_C00000000",
+            "ports: COM9 is {00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\\7&1D2E3F40&0&<mac>_C00000000",
+        ),
+    ];
+    for (line, want) in cases {
+        let (out, removed) = scrub(line);
+        assert_eq!(out, want, "{line:?}");
+        assert_eq!(removed.hardware_addresses, 1, "{line:?}");
+    }
+    for kept in [
+        "cat: Bluetooth link at 14074000 Hz and 10368100000 Hz, crash at 0x7ff6a1b2c3d4, \
+         error 0x8007048F, build a1b2c3d4e5f6a7b8, commit 0123456789abcdef0123456789abcdef01234567, \
+         SPP {00001101-0000-1000-8000-00805F9B34FB}",
+        "decode: hash 3f2a9c1b7e44 seen",
+        "audio: 001a7dda7113 is twelve hex digits in a line about something else",
+    ] {
+        let (out, removed) = scrub(kept);
+        assert_eq!(out, kept);
+        assert_eq!(removed.hardware_addresses, 0, "{kept:?}");
+    }
+}
+
+/// A Mac's own network name (`<Name>s-MacBook-Pro.local`) becomes `<host>`; other `.local`
+/// names on the station's network (a radio, a small computer) stay, as before.
+#[test]
+fn a_macs_local_name_becomes_host() {
+    let cases = [
+        (
+            "cat: TCI (Testpersons-MacBook-Pro.local:40001): connected",
+            "cat: TCI (<host>:40001): connected",
+        ),
+        (
+            "cat: Icom LAN radio at Qzxpersons-iMac.local did not answer",
+            "cat: Icom LAN radio at <host> did not answer",
+        ),
+        (
+            "remote: station Testpersons-MacBook-Air.local. answered",
+            "remote: station <host>. answered",
+        ),
+        (
+            "cat: TCI (flex-6600.local:40001): connected",
+            "cat: TCI (flex-6600.local:40001): connected",
+        ),
+        (
+            "cat: rigctld at raspberrypi.local:4532",
+            "cat: rigctld at raspberrypi.local:4532",
+        ),
+    ];
+    for (line, want) in cases {
+        let (out, _) = scrub(line);
+        assert_eq!(out, want, "{line:?}");
+    }
+    let (_, removed) = scrub("cat: TCI (Testpersons-MacBook-Pro.local:40001)");
+    assert_eq!(removed.user_paths, 1, "{removed:?}");
 }
