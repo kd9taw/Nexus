@@ -101,7 +101,14 @@
 //      verdict is check 10's, so check 10's control is its control too. A box that moves out of reach before its
 //      right-click is not measured and is counted apart; a screen with text boxes none of which was measured is red.
 //
-// exit: 0 every case clear · 1 a red, or a control that could not fail · 2 a page never drew Stop TX
+// SCOPE. The default is every check. CI runs it as two halves (scripts/browser-probe's menustop1 and menustop2), each a
+// MENUSTOP_SCREENS list of the screens of ALL_COVER_SCREENS (./menustop-screens.mjs) whose checks 4 to 6 and 10 to 11
+// it runs; the checks that are not per screen (1 to 3, the Simple layout's rows, 9) ride with the half that has
+// `operate`. scripts/gates.test.mjs holds the halves to every screen exactly once, so a half may PASS. MENUSTOP_COVER
+// narrows further, for working on one screen, and such a run never says PASS.
+//
+// exit: 0 every case clear · 1 a red, or a control that could not fail · 2 a page never drew Stop TX, or a
+// MENUSTOP_SCREENS name that is not a screen of the probe
 import { createServer } from 'vite'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -109,6 +116,17 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
 import { BELOW_FLOOR, FHD, FLOOR, QHD, metrics, offMatrix } from './sizes.mjs'
+import { ALL_COVER_SCREENS } from './menustop-screens.mjs'
+
+/** MENUSTOP_SCREENS=psk,sstv is one of CI's halves (see SCOPE in the header): those screens, and the checks that are not
+ *  per screen only when it has `operate`. A name that is not a screen is refused, never silently dropped. */
+const HALF = process.env.MENUSTOP_SCREENS ? process.env.MENUSTOP_SCREENS.split(',').map((s) => s.trim()) : null
+const strangers = (HALF ?? []).filter((s) => !ALL_COVER_SCREENS.includes(s))
+if (strangers.length) {
+  console.error(`menustop-probe: MENUSTOP_SCREENS names ${strangers.join(', ')}, not among ${ALL_COVER_SCREENS.join(', ')}`)
+  process.exit(2)
+}
+const WITH_FT = !HALF || HALF.includes('operate')
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -293,11 +311,9 @@ async function run([win], screen, [, trigger], plant) {
 
 /** COVERAGE: the sizes and the screen of checks 4 and 5. */
 const COVER_SIZES = [BELOW_FLOOR, FHD, QHD]
-// `needed`: the Needed section, its board's filter bar open (its Countries menu), under the shell's Stop TX.
-const ALL_COVER_SCREENS = ['operate', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'sstv', 'js8', 'needed']
 /** MENUSTOP_COVER=operate,cw runs checks 4 to 6 on those screens alone, for working on one: such a run never says PASS. */
 const PART = process.env.MENUSTOP_COVER ? process.env.MENUSTOP_COVER.split(',') : null
-const COVER_SCREENS = PART ? ALL_COVER_SCREENS.filter((s) => PART.includes(s)) : ALL_COVER_SCREENS
+const COVER_SCREENS = ALL_COVER_SCREENS.filter((s) => (!HALF || HALF.includes(s)) && (!PART || PART.includes(s)))
 /** THE SIMPLE LAYOUT'S ROWS OF CHECK 4 (src/features/layout.ts): FT, CW and Phone at the two sizes Simple is designed
  *  for, every menu and popover AND every Simple sheet (each `[data-sheet-button]`: ⋯ Radio, ⚙, the strip's ⋯, Tx ▴). */
 const SIMPLE_COVER_SIZES = [{ w: 1280, h: 720, scale: 1, name: '1280×720 Simple' }, { w: 1366, h: 768, scale: 1, name: '1366×768 Simple' }]
@@ -919,7 +935,7 @@ async function rightClick(win, screen) {
 let code = 0
 let ran = 0
 try {
-  for (const size of PART ? [] : SIZES) {
+  for (const size of PART || !WITH_FT ? [] : SIZES) {
     for (const screen of SCREENS) {
       for (const menu of MENUS) {
         const tag = `${size[0].name} ${screen} ${menu[0]}`
@@ -991,7 +1007,7 @@ try {
   const exemptedBy = Object.fromEntries(OVER_MENUS.map(([name]) => [name, 0]))
   const skipped = []
   // FT, and the four digital screens in their board frames: every overlay each offers, with every stop control clear.
-  for (const [screen, win] of [...COVER_SCREENS.flatMap((sc) => sizesOf(sc).map((w) => [sc, w])), ...SIMPLE_COVER_SCREENS.flatMap((sc) => SIMPLE_COVER_SIZES.map((w) => [sc, { ...w, simple: true }]))]) {
+  for (const [screen, win] of [...COVER_SCREENS.flatMap((sc) => sizesOf(sc).map((w) => [sc, w])), ...(WITH_FT ? SIMPLE_COVER_SCREENS : []).flatMap((sc) => SIMPLE_COVER_SIZES.map((w) => [sc, { ...w, simple: true }]))]) {
     const first = await cover(win, 0, null, screen, win.simple === true)
     if (first.error) {
       console.error(`menustop-probe: coverage at ${screen} ${win.name}: ${first.error}`)
@@ -1093,7 +1109,7 @@ try {
   let anchors = 0
   let releases = 0
   const ANCHOR_CASES = [...Object.keys(ANCHORED).map((kind) => [kind, 'stop']), ['row', 'foot']]
-  for (const win of ANCHOR_SIZES) {
+  for (const win of WITH_FT ? ANCHOR_SIZES : []) {
     for (const [kind, place] of ANCHOR_CASES) {
       const r = await anchored(win, kind, place)
       const tag = `${win.name} ${kind} menu${place === 'foot' ? ' at the window foot' : ''}`
@@ -1204,7 +1220,7 @@ try {
     code = code || 1
   }
   // Every case must run: a band pill the probe cannot find (a renamed trigger) would otherwise shrink it to Help.
-  const all = SIZES.length * SCREENS.length * MENUS.length
+  const all = WITH_FT ? SIZES.length * SCREENS.length * MENUS.length : 0
   if (PART) {
     console.log(`menustop-probe: PARTIAL (MENUSTOP_COVER=${PART.join(',')}) — ${covered} overlays opened, ${under} with an item under a stop control, ${pointers} menu pointers measured, ${rclicks} right-click menus on a stop control, ${textBoxMenus} text-box menus near one (${textBoxesMoved} boxes moved out of reach, not measured); exit ${code || 3}`)
     code = code || 3
@@ -1212,6 +1228,7 @@ try {
     console.error(`menustop-probe: ${ran} of ${all} cases ran`)
     code = code || 1
   }
+  if (code === 0 && HALF) console.log(`menustop-probe: this run is the half MENUSTOP_SCREENS=${HALF.join(',')}${WITH_FT ? ', with the checks that are not per screen' : '; the checks that are not per screen (1 to 3, the Simple rows, 9) run in the half with operate'}`)
   if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT and Needed at ${FLOOR.name} too) left every stop control clear and no item under one (the Needed board's Countries menu ${countries} times among them; ${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), ${anchors} menus opened from a row, a chip or ATU, ${releases} right-click releases on them choosing nothing, the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; with text highlighted, the right-click menu opened on a stop control ${rclicks} times, each time clear of every stop control and the pixel right-clicked still the control's, and that menu planted over Stop TX caught at each; the four-row text-box menu opened in the text boxes nearest a stop control ${textBoxMenus} times, each clear (${textBoxesMoved} boxes moved out of reach and were not measured); ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
   process.exitCode = code
 } finally {

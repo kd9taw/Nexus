@@ -1228,11 +1228,14 @@ jobs:
   # --desktop-shard's <of> and as the number of DESKTOP_SHARDS lists, and scripts/gates.test.mjs holds them equal and
   # holds the lists to every scenario exactly once. In series within a shard: each probe starts its own
   # Vite server and Chrome, and two on four cores would race each other's frames. A red does not stop
-  # the shard; the end of the step names every red one.
+  # the shard; the end of the step names every red one. On 2026-12-20 shard 11 reached 94 % of the
+  # 40-minute cap with nothing red, so the cap is 50: room for growth until the next re-deal by
+  # CI times, which stays the real fix when shards drift past about 70 % of the cap (35 minutes).
+  # Re-dealt the same day, with menustop and then shell run as two halves: about 55 % of the 50 minutes each.
   desktop-probes:
     name: Desktop layout probes (shard ${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:

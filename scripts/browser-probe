@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -266,7 +266,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         of one, with a pointer planted over Stop TX as the control; and with text
                         highlighted, the right-click menu opened on each stop control keeps clear of
                         every stop control, with that menu planted over Stop TX as the control
-                        (ui/probe/menustop-probe.mjs; it builds nothing)
+                        (ui/probe/menustop-probe.mjs; it builds nothing). CI runs it as two halves:
+                        menustop1 (FT, Phone, CW, and the checks that are not per screen: the click
+                        with a menu open, the Simple rows, the menus opened from a row or a chip)
+                        and menustop2 (RTTY, PSK, JTTY, SSTV, JS8, the Needed section)
   --desktop topbar      the shell's bars on the FT screen and on CW at the common full-screen sizes
                         and 125/150 % on a 1080p screen, without and with a status-lane message,
                         asserting the message changes neither the bar's height nor the line any
@@ -583,7 +586,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         never wraps the row or moves the bar or FT's Stop TX, and costs only the
                         row's own folds (printed); around the width where the row folds tightest, 1 px
                         at a time, the bars' fold level settles and stays; with nine planted
-                        controls that must be caught (ui/probe/shell-probe.mjs)
+                        controls that must be caught (ui/probe/shell-probe.mjs). CI runs it as two
+                        halves: shell1 (navigation, the nine languages, the order, the second row's
+                        Stop TX) and shell2 (the slot timing, FT's countdown, the bars holding still)
   --desktop areamenu    the areas' quick lists in the real app: a real pointer resting on each area
                         opens its list at every matrix and spec screen (the Logbook and CW) and at
                         the representative and the narrowest windows (Contest, FT, SSTV, RTTY); the list
@@ -669,9 +674,10 @@ USAGE
 
 # Every --desktop scenario, and the ONLY list that admits one: a name missing here is refused by
 # --desktop as well, so a new probe cannot be runnable by hand and missing from the desktop-probes CI
-# job. (One more name is admitted by hand alone: `stopvisible`, the whole stop-visibility probe, which CI
-# runs as its two halves below.) The order here is not the deal; DESKTOP_SHARDS is.
-DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorner digishell boardeditwide boardsafety overlaystop radioframe
+# job. (Three more names are admitted by hand alone: `stopvisible`, the whole stop-visibility probe, `menustop`, the
+# whole menu-over-stops probe, and `shell`, the whole shell probe, which CI runs as their two halves below.) The order
+# here is not the deal; DESKTOP_SHARDS is.
+DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 menustop2 toastcorner digishell boardeditwide boardsafety overlaystop radioframe
   header txmeters alarmcell satstop waterfalls radioframestagecw ftdock topbar ftline boardedit logbook rosterdbl
   journeys areamenu opchip stopabove rttyfit stripfit settings sstvlayout txmeterspane perf besttimes radiosetup
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
@@ -727,22 +733,66 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 # hiddenfeeds (2026-12-18) joined list 11 (1356 s), at one local run's time (about two minutes).
 # neededrows (2026-12-19) joined list 8, at one local run's time (about four minutes).
 # wfpopout (2026-12-19) grew to about four minutes at one local run's time under load, sweeping every FT factory board.
+#
+# Re-cut 2026-12-20 by longest-first again (shell alone in list 0, each other probe to the lightest list, slowest first),
+# from each probe's slowest time over five green CI runs (50600568135, 50605090549, 50615840407, 50625640257,
+# 50635373884). menustop had grown to 1678-1866 s, 94 % of one probe's cap (PROBE_CAP_S), and its shard 11 to 2248 s,
+# 75 % of the job's 50-minute cap, so it runs as two halves by screen (MENUSTOP_SCREENS, below), counted from its
+# sections' timestamps in the slowest run's log and rounded up: menustop1 1000 s, menustop2 900 s. 23857 probe-seconds;
+# per shard (s), and with setup (at most 42 s in those runs) about 54 % of the cap, shell's list 61 %:
+#    0 1775: shell (alone; at 90 % of PROBE_CAP_S, the next to split)
+#    1 1573: radioframestage 1128, header 250, space 103, freeboard 77, cqdxmenu 15
+#    2 1577: menustop1 1000, rttyfit 316, hiddenfeeds 177, mail 53, contactcard 31
+#    3 1577: stopvisible2 925, firstrun 318, contestpick 178, profiles 84, headheight 50, contestsetup 22
+#    4 1582: menustop2 900, txmeterspane 322, scopehead 179, cardcell 89, besttimes 54, contestlog 38
+#    5 1582: stopvisible1 869, topbarnow 344, journeys 202, txmeters 86, atu 51, spots 30
+#    6 1558: toastcorner 804, opchip 357, wheeltune 221, recallcard 93, radiosetup 83
+#    7 1579: boardedit 797, settings 372, boardeditlangs 208, laptopfit 111, perf 56, jtty 35
+#    8 1578: boardeditwide 765, waterfalls 372, areamenu 237, rosterdbl 115, radioswitch 55, callcard 34
+#    9 1586: boardsafety 734, satstop 404, logbook 225, overflow 127, reportdialog 53, clublog 43
+#   10 1576: digishell 641, alarmcell 448, wfpopout 261, logwaiting 133, needchip 71, voicenote 22
+#   11 1570: overlaystop 597, topbar 457, guided 291, boardedit4k 136, freestage 74, rotor 15
+#   12 1577: radioframe 595, ftdock 497, stopabove 259, seamdrag 132, awardsstate 62, satblur 32
+#   13 1581: stripfit 554, ftline 502, radioframematrix 286, neededrows 163, aprsmap 47, journeygrid 29
+#   14 1586: radioframestagecw 546, simplestop 533, sstvlayout 265, analog 139, activation 59, tempotall 44
+#
+# Re-cut 2026-12-20 a second time, longest-first over all fifteen lists (none alone now), from the same five runs:
+# shell had grown to 1532-1775 s, 90 % of PROBE_CAP_S, so it runs as two halves by part (SHELL_PARTS, below), counted
+# from its parts' timestamps in the slowest run's log (50605090549: nav 129 with the app's start, languages 579, order
+# 36, stop 199, timing 634, ftcount 157, still 40) and rounded up, shell2 with a second app start: shell1 960 s, shell2
+# 880 s. 23922 probe-seconds; per shard (s), and with setup (at most 42 s) 54-55 % of the cap each:
+#    0 1594: radioframestage 1128, sstvlayout 265, seamdrag 132, besttimes 54, rotor 15
+#    1 1588: menustop1 1000, rttyfit 316, neededrows 163, freestage 74, jtty 35
+#    2 1610: shell1 960, firstrun 318, hiddenfeeds 177, freeboard 77, tempotall 44, callcard 34
+#    3 1594: stopvisible2 925, txmeterspane 322, contestpick 178, laptopfit 111, clublog 43, cqdxmenu 15
+#    4 1608: menustop2 900, topbarnow 344, scopehead 179, rosterdbl 115, contestlog 38, satblur 32
+#    5 1608: shell2 880, opchip 357, boardeditlangs 208, radiosetup 83, headheight 50, spots 30
+#    6 1607: stopvisible1 869, settings 372, journeys 202, profiles 84, atu 51, journeygrid 29
+#    7 1607: toastcorner 804, waterfalls 372, header 250, space 103, aprsmap 47, contactcard 31
+#    8 1581: boardedit 797, satstop 404, logbook 225, recallcard 93, awardsstate 62
+#    9 1579: boardeditwide 765, alarmcell 448, wheeltune 221, txmeters 86, activation 59
+#   10 1588: boardsafety 734, topbar 457, areamenu 237, cardcell 89, needchip 71
+#   11 1579: digishell 641, ftdock 497, stopabove 259, overflow 127, radioswitch 55
+#   12 1579: overlaystop 597, ftline 502, guided 291, logwaiting 133, perf 56
+#   13 1600: radioframe 595, simplestop 533, wfpopout 261, boardedit4k 136, mail 53, contestsetup 22
+#   14 1600: stripfit 554, radioframestagecw 546, radioframematrix 286, analog 139, reportdialog 53, voicenote 22
+# The tables above are the record of the earlier cuts.
 DESKTOP_SHARDS=(
-  "shell"
-  "boardeditwide txmeterspane seamdrag laptopfit callcard spots"
-  "ftdock topbar rttyfit radioframematrix voicenote"
-  "boardedit opchip overflow rosterdbl jtty contestsetup"
-  "stopvisible2 settings analog tempotall rotor awardsstate"
-  "ftline radioframestagecw header contestlog mail"
-  "boardsafety alarmcell stopabove"
-  "radioframestage journeys radiosetup"
-  "stopvisible1 sstvlayout logwaiting atu cqdxmenu guided neededrows"
-  "overlaystop topbarnow firstrun besttimes journeygrid"
-  "digishell satstop logbook freestage perf"
-  "menustop txmeters cardcell hiddenfeeds"
-  "toastcorner waterfalls boardeditlangs recallcard activation wheeltune wfpopout"
-  "radioframe simplestop areamenu freeboard satblur contestpick"
-  "stripfit scopehead boardedit4k space headheight needchip radioswitch profiles reportdialog aprsmap clublog contactcard"
+  "radioframestage sstvlayout seamdrag besttimes rotor"
+  "menustop1 rttyfit neededrows freestage jtty"
+  "shell1 firstrun hiddenfeeds freeboard tempotall callcard"
+  "stopvisible2 txmeterspane contestpick laptopfit clublog cqdxmenu"
+  "menustop2 topbarnow scopehead rosterdbl contestlog satblur"
+  "shell2 opchip boardeditlangs radiosetup headheight spots"
+  "stopvisible1 settings journeys profiles atu journeygrid"
+  "toastcorner waterfalls header space aprsmap contactcard"
+  "boardedit satstop logbook recallcard awardsstate"
+  "boardeditwide alarmcell wheeltune txmeters activation"
+  "boardsafety topbar areamenu cardcell needchip"
+  "digishell ftdock stopabove overflow radioswitch"
+  "overlaystop ftline guided logwaiting perf"
+  "radioframe simplestop wfpopout boardedit4k mail contestsetup"
+  "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
 )
 
 SCENARIO='stream'
@@ -758,7 +808,7 @@ while [ $# -gt 0 ]; do
                 case "$SHARD" in 0|1) ;; *) echo "browser-probe: --shard takes 0 or 1 (CI runs two)" >&2; exit 2 ;; esac ;;
     --no-build) BUILD=0; shift ;;
     --desktop)  [ $# -ge 2 ] || { usage; exit 2; }; DESKTOP="$2"; shift 2
-                case " ${DESKTOP_ALL[*]} stopvisible " in *" $DESKTOP "*) ;; *) echo "browser-probe: --desktop takes one of: ${DESKTOP_ALL[*]} stopvisible" >&2; exit 2 ;; esac ;;
+                case " ${DESKTOP_ALL[*]} stopvisible menustop shell " in *" $DESKTOP "*) ;; *) echo "browser-probe: --desktop takes one of: ${DESKTOP_ALL[*]} stopvisible menustop shell" >&2; exit 2 ;; esac ;;
     --desktop-shard) [ $# -ge 3 ] || { usage; exit 2; }; DSHARD="$2"; DSHARDS="$3"; shift 3
                 case "$DSHARD/$DSHARDS" in *[!0-9/]*|/*|*/) echo "browser-probe: --desktop-shard takes two numbers, <n> <of>" >&2; exit 2 ;; esac
                 [ "$DSHARDS" -ge 1 ] && [ "$DSHARD" -lt "$DSHARDS" ] || { echo "browser-probe: --desktop-shard $DSHARD $DSHARDS: need 0 <= n < of" >&2; exit 2; } ;;
@@ -806,12 +856,15 @@ if [ -n "$DSHARD" ]; then
   # 1000 s alone on the development box (its rows finish at 860-880 s), past the 900 s cap.
   # With the Simple layout's rows (2026-12-01) it was about 1540 s on CI, past the 1500 s cap, so the cap went to 1800 s.
   # Since the deal by name (2026-12-03) CI runs stopvisible as two halves of about 900 s each, and the slowest probe
-  # is shell, about 1320 s, a shard alone; half again above it is 1980 s, so that is the cap. The rule protects the
+  # was shell, about 1320 s, a shard alone; half again above it is 1980 s, so that is the cap. (By 2026-12-20 shell was
+  # up to 1775 s and menustop 1866 s on CI; each now runs as two halves, menustop's of about 1000 and 900 s, shell's of
+  # about 960 and 880 s, so the slowest probe on CI is radioframestage, about 1130 s.) The rule protects the
   # common failure: a live probe slowed by a loaded runner ended as a red. The price is a rarer one: a probe that truly
-  # hangs ends inside the job's 40-minute cap, and the shard still names its reds, only while the rest of its shard and
-  # the setup fit in the other ~400 s; in a fuller shard the job's own cap cancels the run, and the log's open
+  # hangs ends inside the job's 50-minute cap (40 until 2026-12-20), and the shard still names its reds, only while the
+  # rest of its shard and the setup fit in the other ~1000 s; in a fuller shard the job's own cap cancels the run, and the log's open
   # "browser-probe --desktop <name>" group still names the probe that hung (no cap under 1980 s would avoid that for
-  # most shards, which run about 1300 s each). When shell outgrows this, split it by part rather than raise the cap.
+  # most shards, which run about 1600 s each since the re-cut of 2026-12-20). When a probe outgrows this, split it by
+  # part rather than raise the cap.
   PROBE_CAP_S=1980
   red=()
   for s in "${mine[@]}"; do
@@ -920,14 +973,22 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = satstop ] && exec node "$ROOT/ui/probe/satstop-probe.mjs"
   [ "$DESKTOP" = satblur ] && exec node "$ROOT/ui/probe/satblur-probe.mjs"
   [ "$DESKTOP" = opchip ] && exec node "$ROOT/ui/probe/opchip-probe.mjs"
+  # ONE PROBE FILE, THREE NAMES: the whole of it (by hand) reached 1866 s on CI, 94 % of one probe's cap (PROBE_CAP_S), so
+  # CI runs it as two halves by screen; the checks that are not per screen ride with operate (see DESKTOP_SHARDS).
   [ "$DESKTOP" = menustop ] && exec node "$ROOT/ui/probe/menustop-probe.mjs"
+  [ "$DESKTOP" = menustop1 ] && MENUSTOP_SCREENS='operate,phone,cw' exec node "$ROOT/ui/probe/menustop-probe.mjs"
+  [ "$DESKTOP" = menustop2 ] && MENUSTOP_SCREENS='rtty,psk,jtty,sstv,js8,needed' exec node "$ROOT/ui/probe/menustop-probe.mjs"
   [ "$DESKTOP" = stopabove ] && exec node "$ROOT/ui/probe/stopabove-probe.mjs"
   [ "$DESKTOP" = overlaystop ] && exec node "$ROOT/ui/probe/overlaystop-probe.mjs"
   [ "$DESKTOP" = overflow ] && exec node "$ROOT/ui/probe/overflow-probe.mjs"
   [ "$DESKTOP" = space ] && exec node "$ROOT/ui/probe/space-probe.mjs"
   [ "$DESKTOP" = analog ] && exec node "$ROOT/ui/probe/analog-probe.mjs"
   [ "$DESKTOP" = perf ] && exec node "$ROOT/ui/probe/perf-probe.mjs"
+  # ONE PROBE FILE, THREE NAMES: the whole of it (by hand) reached 1775 s on CI, 90 % of one probe's cap (PROBE_CAP_S), so
+  # CI runs it as two halves by part, each part with its own controls (see DESKTOP_SHARDS).
   [ "$DESKTOP" = shell ] && exec node "$ROOT/ui/probe/shell-probe.mjs"
+  [ "$DESKTOP" = shell1 ] && SHELL_PARTS='nav,languages,order,stop' exec node "$ROOT/ui/probe/shell-probe.mjs"
+  [ "$DESKTOP" = shell2 ] && SHELL_PARTS='timing,ftcount,still' exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = areamenu ] && exec node "$ROOT/ui/probe/areamenu-probe.mjs"
   [ "$DESKTOP" = settings ] && exec node "$ROOT/ui/probe/settings-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
