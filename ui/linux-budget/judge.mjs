@@ -14,7 +14,7 @@ export const MEASURES = {
   inserts: ['elements put in or moved during the work', 'Rows are moved or built on each refresh. Look at sorting, keys, and lists drawn while hidden.'],
   pause: ['longest pause, in calibrations', 'One piece of work blocks the window. First suspect: a new CSS rule with :has(), above all one whose argument tests an ancestor (`[hidden] *`), which makes WebKit restyle the whole page for every row that moves.'],
   main: ['processor time of the page\'s main thread, in calibrations', 'The same work costs more. Suspects: work done on every poll (300 ms) or waterfall row, layout forced in a loop, a costly CSS selector.'],
-  memory: ['memory of the page process, MB', 'Lists kept for hidden screens, or something that is never let go.'],
+  memory: ['memory of the page process after a full garbage collection, MB', 'Lists kept for hidden screens, or something that is never let go.'],
 }
 
 const hiddenRows = (look) => look.hosts.filter((h) => h.hidden).reduce((n, h) => n + h.list, 0)
@@ -90,8 +90,11 @@ export function judge(steps, limits) {
     check(name, 'inserts', p.after.inserts - p.before.inserts)
     check(name, 'pause', p.pause / unit, ` (${num(p.pause)} s)`)
     check(name, 'main', p.main / unit, ` (${num(p.main)} s)`)
-    check(name, 'memory', p.memory)
-    lines.push(`      ${name}: printed only: whole process ${num(p.all)} s, longest pause by the clock ${num(p.pause_wall)} s, ${num(p.wall)} s long, machine load ${num(p.load)}`)
+    // Memory read without a collection first moved by hundreds of MB on a busy machine, from where the reading fell in
+    // the collector's cycle; page.py collects before it reads. A phase without that reading is not judged on a guess.
+    if (!(p.memory > 0)) unmeasured.push(`${name}: memory after a garbage collection was not read`)
+    else check(name, 'memory', p.memory)
+    lines.push(`      ${name}: printed only: whole process ${num(p.all)} s, longest pause by the clock ${num(p.pause_wall)} s, ${num(p.wall)} s long, machine load ${num(p.load)}, memory before the collection ${num(p.memory_raw)} MB`)
   }
 
   // THE CONTROL: the CSS rule that froze 1.26.2, planted in the running page. It must go over the pause limit.

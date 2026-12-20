@@ -4,8 +4,21 @@ It does not judge (judge.mjs does). One JSON line per step on standard output. N
 gir1.2-webkit2-4.1 from the distribution: no other dependency.
 
 Processor time comes from the kernel's own nanosecond count of the page process (/proc/<pid>/task/*/schedstat): time
-it really ran, so waiting for a busy machine is not in it."""
-import json, os, sys, time
+it really ran, so waiting for a busy machine is not in it.
+
+Memory is read after a full garbage collection, run through the page's own inspector: read without one, the same work
+read anywhere from 700 to 1,170 MB on a busy machine, by where the reading fell in the collector's cycle."""
+import base64, json, os, re, socket, struct, sys, time
+
+# The inspector's local server, on a free port of this machine alone: no page script can start a collection, the
+# inspector's Heap.gc can. It must be set before WebKit starts.
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    INSPECTOR = s.getsockname()[1]
+os.environ["WEBKIT_INSPECTOR_HTTP_SERVER"] = f"127.0.0.1:{INSPECTOR}"
+# With that server on and NO_AT_BRIDGE set (run.mjs sets it), making the WebView hung in the system's proxy lookup, in
+# every try here, with or without a session bus. The page is on 127.0.0.1 and needs no proxy: GLib's own direct one.
+os.environ["GIO_USE_PROXY_RESOLVER"] = "dummy"
 
 import gi
 gi.require_version("Gdk", "3.0")
@@ -48,6 +61,7 @@ class Page:
         self.window = Gtk.Window()
         self.window.set_default_size(1920, 1080)
         self.view = WebKit2.WebView()
+        self.view.get_settings().set_enable_developer_extras(True)  # the inspector, for collect()
         self.window.add(self.view)
         self.window.show_all()
         self.ended = None
@@ -102,6 +116,91 @@ class Page:
 
     def memory(self):
         return int(read(f"/proc/{self.pid}/statm").split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1048576
+
+    def collect(self):
+        """Memory of the page process before and after a full garbage collection, in MB. After is the least over the
+        next three seconds, the time the freed pages take to go back to the system. The collection is asked of the
+        page's inspector over its WebSocket, which this process serves itself, so every wait here turns the main loop."""
+        before = self.memory()
+        sock, buf, got = None, bytearray(), []
+
+        def receive():
+            """Whatever has arrived; False once the server has closed."""
+            try:
+                data = sock.recv(1 << 16)
+            except BlockingIOError:
+                return True
+            buf.extend(data)
+            return bool(data)
+
+        def talk(request, done, what):
+            nonlocal sock
+            sock = socket.create_connection(("127.0.0.1", INSPECTOR), timeout=10)
+            sock.setblocking(False)
+            sock.sendall(request)
+            buf.clear()
+            self.spin(lambda: not receive() or done(), 30, what)
+
+        def messages():
+            """The whole text frames received so far (a server's frames are not masked)."""
+            out = []
+            while len(buf) >= 2:
+                n, at = buf[1] & 127, 2
+                if n == 126:
+                    n, at = struct.unpack(">H", buf[2:4])[0], 4
+                elif n == 127:
+                    n, at = struct.unpack(">Q", buf[2:10])[0], 10
+                if len(buf) < at + n:
+                    break
+                if buf[0] & 15 == 1:
+                    out.append(json.loads(bytes(buf[at:at + n])))
+                del buf[:at + n]
+            return out
+
+        def until(test, what):
+            def done():
+                if not receive():
+                    raise RuntimeError(f"the inspector closed the socket while waiting for {what}")
+                got.extend(r for r in map(test, messages()) if r)
+                return got
+            self.spin(done, 30, what)
+            first = got[0]
+            got.clear()
+            return first
+
+        try:
+            # The server's index names one socket per window: this one.
+            talk(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", lambda: b"</html>" in buf, "the inspector's index")
+            paths = re.findall(r"/socket/\d+/\d+/WebPage", buf.decode(errors="replace"))
+            if len(set(paths)) != 1:
+                raise RuntimeError(f"the inspector's index named {len(set(paths))} pages, not one")
+            sock.close()
+            key = base64.b64encode(os.urandom(16)).decode()
+            talk(f"GET {paths[0]} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                 f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode(), lambda: b"\r\n\r\n" in buf, "the inspector's socket")
+            head, _, rest = bytes(buf).partition(b"\r\n\r\n")
+            status = head.split(b"\r\n")[0].decode(errors="replace")
+            if " 101 " not in status:
+                raise RuntimeError(f"the inspector refused the socket: {status}")
+            buf[:] = rest
+            # The page announces itself first, then its frames; Heap.gc is the page's.
+            target = until(lambda m: m.get("method") == "Target.targetCreated" and m["params"]["targetInfo"]["type"] == "page"
+                           and m["params"]["targetInfo"]["targetId"], "the inspector's page")
+            payload, mask = json.dumps({"id": 1, "method": "Target.sendMessageToTarget", "params": {"targetId": target,
+                                        "message": json.dumps({"id": 2, "method": "Heap.gc"})}}).encode(), os.urandom(4)
+            size = bytes([0x80 | len(payload)]) if len(payload) < 126 else bytes([0xFE]) + struct.pack(">H", len(payload))
+            sock.sendall(bytes([0x81]) + size + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+            answer = until(lambda m: m.get("method") == "Target.dispatchMessageFromTarget" and json.loads(m["params"]["message"]), "the collection")
+            if answer.get("id") != 2 or "error" in answer:
+                raise RuntimeError(f"the collection was refused: {answer}")
+        finally:
+            if sock:
+                sock.close()
+        after, end = self.memory(), time.monotonic() + 3
+        while (now := time.monotonic()) < end:
+            self.spin(lambda: time.monotonic() >= now + 0.25, 5, "a moment")
+            after = min(after, self.memory())
+        return before, after
 
     def ping(self):
         """Ask a trivial question ten times a second; the longest wait is the longest pause, in processor time of the
@@ -184,7 +283,9 @@ def main():
                 measured(phase["open"], seconds, f"opening '{name}'")
                 before = look("before")
                 cost = measured(phase["work"], seconds, f"the work of '{name}'")[1]
-                say(step="phase", name=name, before=before, after=look("after"), memory=page.memory(), colours=page.picture(name), **cost)
+                after, colours = look("after"), page.picture(name)
+                memory_raw, memory = page.collect()
+                say(step="phase", name=name, before=before, after=after, memory=memory, memory_raw=memory_raw, colours=colours, **cost)
             except Stuck as e:
                 page.picture(name)
                 say(step="stuck", name=name, why=e.args[0], before=before, **e.args[1])

@@ -15,7 +15,7 @@ function good() {
     const on = limits.atLeast[name]?.screen ?? 'rtty'
     const look = (n) => ({ needs: 3 * n, snaps: 120 * n, rows: 200 * n, created: t.created.typical * n, inserts: t.inserts.typical * n, errors: [], nodes: t.nodes.typical, decodes: 300, dialogs: [],
       hosts: SCREENS.map((v) => ({ v, hidden: v !== on, nodes: 300, list: v === on && on === 'rtty' ? 1100 : 0 })) })
-    return { step: 'phase', name, before: look(1), after: look(2), memory: t.memory.typical, colours: 700, main: t.main.typical, all: 9, wall: 30, pause: t.pause.typical, pause_wall: 0.2, load: 3 }
+    return { step: 'phase', name, before: look(1), after: look(2), memory: t.memory.typical, memory_raw: t.memory.typical + 250, colours: 700, main: t.main.typical, all: 9, wall: 30, pause: t.pause.typical, pause_wall: 0.2, load: 3 }
   }
   const cal = { step: 'calibration', main: 1 }
   return [{ step: 'engine', webkit: '2.52.6', cpus: 4, load: 1, system: 'Ubuntu 24.04', cpu: 'AMD EPYC', display: ':99', gdk: 'x11', wayland: null }, cal, cal, cal, ...NAMES.map(phase), { ...phase('control'), pause: 3 }, cal, cal, cal, { step: 'finished' }]
@@ -93,6 +93,7 @@ describe('linux budget: the judge', () => {
     'no engine line': (steps) => steps.filter((s) => s.step !== 'engine'),
     'a window that could open on a Wayland desktop': (steps) => { steps[0].wayland = 'wayland-0' },
     'a window not forced onto X11': (steps) => { steps[0].gdk = 'wayland' },
+    'memory read with no collection first (no reading after one)': (_, at) => { delete at(NAMES[1]).memory },
   }
   it('a dialog over the page names itself, the screen and what it said', () => {
     const v = run((_, at) => { at(NAMES[1]).before.dialogs = ['Welcome to Nexus'] })
@@ -103,6 +104,7 @@ describe('linux budget: the judge', () => {
     const v = run()
     expect(v.lines[0]).toBe('engine: WebKitGTK 2.52.6 on Ubuntu 24.04, AMD EPYC, 4 processors, load 1.0, display :99, GDK_BACKEND x11, WAYLAND_DISPLAY unset')
     for (const name of NAMES) expect(v.lines.join('\n')).toContain(`${name}: did: refreshes 3, polls 120, waterfall 200, colours 700`)
+    for (const name of NAMES) expect(v.lines.join('\n')).toContain(`memory before the collection ${limits.phases[name].memory.typical + 250} MB`)
     expect(v.engine).toMatchObject({ webkit: '2.52.6', system: 'Ubuntu 24.04' })
   })
 
