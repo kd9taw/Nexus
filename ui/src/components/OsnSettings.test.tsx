@@ -32,8 +32,8 @@ import { OsnSettingsSection } from './OsnSettings'
 
 afterEach(cleanup)
 
-async function mount(value: OsnSettings | undefined = undefined, onChange = vi.fn()) {
-  const out = render(<OsnSettingsSection value={value} saved={value} onChange={onChange} />)
+async function mount(value: OsnSettings | undefined = undefined, onChange = vi.fn(), locked = false) {
+  const out = render(<OsnSettingsSection value={value} saved={value} onChange={onChange} locked={locked} />)
   await act(async () => {})
   return { ...out, onChange }
 }
@@ -58,8 +58,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     expect(container.querySelector('.osn-sent')?.textContent).toBe('Records sent from this window: 1,234')
     expect(container.querySelector('.osn-outbox-hint')?.textContent).toBe('This window’s file, exactly as it will be sent.')
     cleanup()
-    const far = render(<OsnSettingsSection value={undefined} saved={undefined} onChange={() => {}} locked />)
-    await act(async () => {})
+    const far = await mount(undefined, vi.fn(), true)
     expect(far.container.querySelector('.osn-sent')?.textContent).toBe('Records sent from the radio window you drive: 1,234')
     expect(far.container.querySelector('.osn-outbox-hint')?.textContent).toBe(EN['osn.settings.outbox.hint.remote'])
   })
