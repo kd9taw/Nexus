@@ -18,11 +18,13 @@
 //!    receiver changed since the last answer, the retune was meant for the other one: it is
 //!    dropped with everything it set, its return to simplex included, so nothing at all is sent
 //!    ([`Engine::drop_retune_for_receiver`]); the new dial is shown and the operator is told. A spin of the wheel is one retune after another, so it is checked
-//!    as it starts and then once a second ([`SPIN_ASK_MS`]). A split pressed on in Nexus is checked
-//!    the same way, alone too: its TX dial was worked out from the dial on screen, and these radios
-//!    write it into the Sub receiver's VFO. When the receiver changed, or the radio did not say,
-//!    nothing of it is sent, and the operator is told ([`Engine::drop_split_press`]); a press whose
-//!    screen named the new receiver goes.
+//!    as it starts and then once a second ([`SPIN_ASK_MS`]). A split pressed on, in Nexus or on the
+//!    Remote page, is checked too, alone too: its TX dial was worked out from the dial on screen,
+//!    and these radios write it into the Sub receiver's VFO. When the receiver changed, or the
+//!    radio did not say, nothing of it is sent, and the operator is told
+//!    ([`Engine::drop_split_press`]); a press whose screen named the new receiver goes. A split on
+//!    waiting, a press's or a spot's, is asked about every time, never on a spin's last answer: a
+//!    dial riding that answer lands on the receiver it named, a split's TX dial does not.
 //! 3. A RETUNE FROM A SCREEN NAMES THE RECEIVER THAT SCREEN SHOWED ([`Engine::retune_seen_on`]).
 //!    The screens learn of a new receiver only at their next snapshot, about 300 ms later, and
 //!    until then their wheel, digit keys, band buttons and spots compute a frequency from the
@@ -444,7 +446,13 @@ impl RadioLoop {
             }
             return Some(Reason::ReadingUnavailable);
         }
-        if !self.receiver.check_due(now) {
+        // A dial or mode riding a spin's last answer lands where Hamlib is aimed, the receiver that
+        // answer named, as its screen meant. A split on does not: its TX dial goes into the Sub
+        // receiver's VFO whichever one Hamlib is aimed at, so it is always asked about. It costs
+        // one `v` a tick, and it waits no longer than the tick: every hold on its send (a key, a
+        // radio switch, Test CAT, a CAT hold) also stops this ask ([`Self::receiver_check_may_go`]).
+        let split_on = engine_lock(engine).split_on_waiting();
+        if !self.receiver.check_due(now) && !split_on {
             return None;
         }
         let wait = (!self.receiver.slow).then_some(ANSWER_WITHIN_MS);

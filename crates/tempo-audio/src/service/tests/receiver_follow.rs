@@ -1685,3 +1685,142 @@ fn a_split_pressed_when_the_radio_does_not_say_is_not_sent() {
         assert_eq!(s.radio().0[1], SUB_HZ, "{what}");
     }
 }
+
+/// A split pressed on within half a second of a checked notch is asked about again: the notch's
+/// answer is no answer for it, since SUB may have been pressed at the radio in between, and its
+/// transmit dial lands in the Sub receiver whichever receiver Hamlib is aimed at. Pressed after
+/// SUB, from a screen still showing Main or from one that names none (the Remote page): not
+/// sent, and said. With no press at the radio it goes in its first tick.
+#[test]
+fn a_split_pressed_just_after_a_checked_notch_is_asked_about_again() {
+    for (pressed, named, gap) in [
+        (true, true, 100),
+        (true, true, 200),
+        (true, true, 300),
+        (true, true, 440),
+        (true, true, 600),
+        (true, false, 200),
+        (false, true, 100),
+        (false, true, 440),
+        (false, false, 200),
+    ] {
+        let what = format!("pressed {pressed}, named {named}, {gap} ms");
+        let mut s = Scene::before_the_press(true);
+        s.run_ms(1_200);
+        s.clear();
+        s.tune_seen("main", MAIN_HZ + 100);
+        s.run_ms(20);
+        assert!(
+            s.lines().iter().any(|l| l == "v"),
+            "{what}: scene: the notch was checked"
+        );
+        assert_eq!(s.radio().0[0], MAIN_HZ + 100, "{what}: scene: on Main");
+        s.press_at_the_radio(pressed);
+        s.run_ms(gap);
+        assert_eq!(
+            s.shown(),
+            (Some("main".into()), 0),
+            "{what}: scene: Nexus has not heard of the press"
+        );
+        s.clear();
+        if named {
+            s.split_seen("main", Some(14.255));
+        } else {
+            s.engine
+                .lock()
+                .unwrap()
+                .request_operator_split(Some(14.255))
+                .unwrap();
+        }
+        s.run_ms(20);
+        assert!(
+            s.lines().iter().any(|l| l == "v"),
+            "{what}: asked in its first tick: {:?}",
+            s.lines()
+        );
+        let split_went = |s: &Scene| {
+            s.writes()
+                .iter()
+                .any(|l| l.starts_with("S ") || l.starts_with("I ") || l.starts_with("X "))
+        };
+        assert_eq!(
+            split_went(&s),
+            !pressed,
+            "{what}: first tick: {:?}",
+            s.writes()
+        );
+        s.run_ms(200);
+        assert_eq!(split_went(&s), !pressed, "{what}: {:?}", s.writes());
+        assert_eq!(s.split_dropped(), u32::from(pressed), "{what}: said");
+        if pressed {
+            assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), None, "{what}");
+            assert_eq!(s.radio().0[1], SUB_HZ, "{what}: Sub kept its dial");
+            assert_eq!(s.radio().1[1], "FM", "{what}: and its mode");
+        }
+    }
+}
+
+/// A spot worked with a split ("UP 5") within half a second of a checked notch: its retune would
+/// ride the notch's answer, and its split's transmit dial would land in the Sub receiver the
+/// operator pressed at the radio in between. It is asked about again, and nothing of it goes,
+/// said. With no press at the radio it goes in its first tick.
+#[test]
+fn a_spot_worked_with_a_split_just_after_a_checked_notch_is_asked_about_again() {
+    for (pressed, gap) in [(true, 100), (true, 300), (true, 440), (false, 100)] {
+        let what = format!("pressed {pressed}, {gap} ms");
+        let mut s = Scene::before_the_press(true);
+        s.run_ms(1_200);
+        s.clear();
+        s.tune_seen("main", MAIN_HZ + 100);
+        s.run_ms(20);
+        assert!(
+            s.lines().iter().any(|l| l == "v"),
+            "{what}: scene: the notch was checked"
+        );
+        s.press_at_the_radio(pressed);
+        s.run_ms(gap);
+        assert_eq!(
+            s.shown(),
+            (Some("main".into()), 0),
+            "{what}: scene: Nexus has not heard of the press"
+        );
+        s.clear();
+        {
+            let mut e = s.engine.lock().unwrap();
+            let from = e.retune_from_a_screen(Some("main"));
+            e.work_spot_split("phone", 14.200, "20m", Some(5.0));
+            e.retune_seen_on(from);
+        }
+        s.run_ms(20);
+        assert!(
+            s.lines().iter().any(|l| l == "v"),
+            "{what}: asked in its first tick: {:?}",
+            s.lines()
+        );
+        let split_went = |s: &Scene| {
+            s.writes()
+                .iter()
+                .any(|l| l.starts_with("S 1") || l.starts_with("I ") || l.starts_with("X "))
+        };
+        assert_eq!(
+            split_went(&s),
+            !pressed,
+            "{what}: first tick: {:?}",
+            s.writes()
+        );
+        s.run_ms(200);
+        if pressed {
+            assert!(s.writes().is_empty(), "{what}: {:?}", s.writes());
+            assert_eq!(s.shown().1, 1, "{what}: said");
+            assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), None, "{what}");
+            assert_eq!(
+                s.radio().0,
+                [MAIN_HZ + 100, SUB_HZ],
+                "{what}: both dials kept"
+            );
+            assert_eq!(s.radio().1[1], "FM", "{what}: and Sub's mode");
+        } else {
+            assert_eq!(s.radio().0[0], 14_200_000, "{what}: the spot went to Main");
+        }
+    }
+}

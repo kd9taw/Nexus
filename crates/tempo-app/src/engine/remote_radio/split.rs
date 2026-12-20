@@ -1,7 +1,7 @@
 //! Remote split, RIT, XIT and VFO selection.
 //!
 //! The browser names the value its page displayed and the change it wants. Admission here applies
-//! the SAME one-shot verbs the local cockpit buttons call (`request_split`, `request_rit`,
+//! the SAME one-shot verbs the local cockpit buttons call (`request_operator_split`, `request_rit`,
 //! `request_xit`, `request_vfo`), which the radio loop writes on its next pass exactly as it does
 //! for a local click. Nothing here arms, keys, retunes the dial or saves Settings.
 //!
@@ -110,14 +110,13 @@ impl Engine {
             if crate::bandplan::band_for_dial(tx) != Some(self.settings.band.as_str()) {
                 return Err(Reason::InvalidAction);
             }
-            // The key-time gate's own verdict of this split, as the local press asks it.
-            if !self.split_tx_allowed(tx, crate::dualrx::ReceiverId::Main) {
-                return Err(Reason::OutsidePrivileges);
-            }
         }
-        // Clearing a split returns the transmitter to the dial and needs no privilege check.
-        self.request_split(target.map(|hz| hz as f64 / 1e6));
-        Ok(())
+        // The operator's press, as the local SPLIT makes it: the key-time gate's own verdict of
+        // this split (clearing one returns the transmitter to the dial and is never refused), and
+        // on a radio with two receivers the radio is asked which one is selected before it goes,
+        // since its TX dial lands in the Sub receiver's VFO (#698). The page names no receiver.
+        self.request_operator_split(target.map(|hz| hz as f64 / 1e6))
+            .map_err(|_| Reason::OutsidePrivileges)
     }
 
     pub fn queue_remote_xit(

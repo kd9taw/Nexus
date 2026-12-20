@@ -13825,6 +13825,14 @@ impl Engine {
             .and_then(|p| p.on)
     }
 
+    /// A split on is waiting for the radio loop, whoever asked for it (a press, a spot's "UP n",
+    /// the Remote page): on a radio with two receivers its TX dial lands in the Sub receiver's VFO
+    /// whichever one Hamlib is aimed at, so it is never sent on an old answer about which is
+    /// selected.
+    pub fn split_on_waiting(&self) -> bool {
+        self.split_dirty && self.split_tx_mhz.is_some()
+    }
+
     /// The radio loop found another receiver selected than the one the screen showed when the
     /// operator pressed split on, or the radio did not say which one is (`why`): nothing of the
     /// press is sent, and the split goes back to what it was before it, as for a dropped retune
