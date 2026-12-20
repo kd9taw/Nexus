@@ -892,10 +892,12 @@ impl<'a> Scrubber<'a> {
     /// The company in a work OneDrive folder (`OneDrive - Example Corp`, and on a Mac
     /// `~/Library/CloudStorage/OneDrive-Example Corp`): `<org>`, counted with the folder paths.
     /// The Mac's personal folder, `OneDrive-Personal`, stays. The name runs to the next path
-    /// separator or quote, or to a `:`, `*` or `?` (no Windows folder name holds one, so an error
-    /// after the path stays), or the line's end. A `'` followed by a letter or digit is an
-    /// apostrophe inside the name (`O'Brien`, `…'s Hospital`), not a closing quote. The Mac
-    /// folder's name is from Microsoft's documentation; no report from a Mac has been seen with it.
+    /// separator or double quote, or to a `:`, `*` or `?` (no Windows folder name holds one, so an
+    /// error after the path stays), or the line's end. A `'` never ends it: a company name can
+    /// hold one anywhere (`O'Brien`, `…'s Hospital`, `Teachers' Union`), so in a path in single
+    /// quotes, which nothing writes, `<org>` also takes the text after the closing quote up to the
+    /// next stop: an over-scrub rather than a leak. The Mac folder's name is from Microsoft's
+    /// documentation; no report from a Mac has been seen with it.
     fn onedrive(&mut self, s: &str) -> String {
         const HEADS: [&str; 2] = ["onedrive - ", "cloudstorage/onedrive-"];
         let low = s.to_ascii_lowercase();
@@ -908,14 +910,8 @@ impl<'a> Scrubber<'a> {
         {
             let start = last + p + head.len();
             let end = s[start..]
-                .char_indices()
-                .find(|&(n, c)| {
-                    matches!(
-                        c,
-                        '\\' | '/' | '"' | '`' | '|' | '<' | '>' | '\t' | ':' | '*' | '?'
-                    ) || (c == '\'' && !s[start + n + 1..].starts_with(char::is_alphanumeric))
-                })
-                .map_or(s.len(), |(n, _)| start + n);
+                .find(['\\', '/', '"', '`', '|', '<', '>', '\t', ':', '*', '?'])
+                .map_or(s.len(), |n| start + n);
             out.push_str(&s[last..start]);
             if *head == HEADS[1] && low[start..end] == *"personal" {
                 out.push_str(&s[start..end]);

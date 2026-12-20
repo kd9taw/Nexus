@@ -2121,8 +2121,9 @@ fn a_macs_local_name_becomes_host() {
 }
 
 /// A company name with an apostrophe in it (`O'Brien…`, `…'s Hospital`) becomes `<org>` whole,
-/// on Windows and on a Mac, with a straight or a typographic apostrophe; a quote closing the
-/// path still ends the name, and an error after the folder still stays.
+/// on Windows and on a Mac, with a straight or a typographic apostrophe, and an error after the
+/// folder still stays. A `'` never ends the name, so in a path in single quotes (nothing writes
+/// one) `<org>` also takes the text after the closing quote: an over-scrub, never a leak.
 #[test]
 fn a_onedrive_company_with_an_apostrophe_becomes_org_whole() {
     let cases = [
@@ -2144,7 +2145,7 @@ fn a_onedrive_company_with_an_apostrophe_becomes_org_whole() {
         ),
         (
             "logbook: path 'C:\\Users\\qzxacct\\OneDrive - Qzxcorp' kept, 'C:\\Users\\qzxacct\\OneDrive - Qzxcorp'.",
-            "logbook: path '~\\OneDrive - <org>' kept, '~\\OneDrive - <org>'.",
+            "logbook: path '~\\OneDrive - <org>\\OneDrive - <org>",
         ),
         (
             "logbook: imported /Users/qzxacct/Library/CloudStorage/OneDrive-O'Brienqzx Holdings/log.adi",
@@ -2156,7 +2157,43 @@ fn a_onedrive_company_with_an_apostrophe_becomes_org_whole() {
         ),
         (
             "logbook: path '/Users/qzxacct/Library/CloudStorage/OneDrive-Qzxcorp' kept",
-            "logbook: path '~/Library/CloudStorage/OneDrive-<org>' kept",
+            "logbook: path '~/Library/CloudStorage/OneDrive-<org>",
+        ),
+    ];
+    for (line, want) in cases {
+        let (out, _) = scrub(line);
+        assert_eq!(out, want, "{line:?}");
+    }
+}
+
+/// An apostrophe that ends a word in the company name (`Teachers' Union`, `Smiths' Ltd`) does
+/// not end the name either: the whole company becomes `<org>`, on Windows and on a Mac.
+#[test]
+fn a_onedrive_company_with_a_trailing_apostrophe_becomes_org_whole() {
+    let cases = [
+        (
+            "logbook: C:\\Users\\qzxacct\\OneDrive - Teachersqzx' Union of Zedqzx\\log.adi",
+            "logbook: ~\\OneDrive - <org>\\log.adi",
+        ),
+        (
+            "logbook: C:\\Users\\qzxacct\\OneDrive - Smithsqzx' Ltd",
+            "logbook: ~\\OneDrive - <org>",
+        ),
+        (
+            "logbook: folder C:\\Users\\qzxacct\\OneDrive - Smithsqzx' Ltd: Access is denied. (os error 5)",
+            "logbook: folder ~\\OneDrive - <org>: Access is denied. (os error 5)",
+        ),
+        (
+            "logbook: C:\\Users\\qzxacct\\OneDrive - Teachersqzx’ Union\\log.adi",
+            "logbook: ~\\OneDrive - <org>\\log.adi",
+        ),
+        (
+            "logbook: imported /Users/qzxacct/Library/CloudStorage/OneDrive-Teachersqzx' Union/log.adi",
+            "logbook: imported ~/Library/CloudStorage/OneDrive-<org>/log.adi",
+        ),
+        (
+            "logbook: /Users/qzxacct/Library/CloudStorage/OneDrive-Teachersqzx' Union of Zedqzx: x",
+            "logbook: ~/Library/CloudStorage/OneDrive-<org>: x",
         ),
     ];
     for (line, want) in cases {
