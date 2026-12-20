@@ -321,7 +321,11 @@ fn a_memory_refused_under_a_programs_own_key_says_the_program_holds_it() {
     let shared = armed();
     engine_lock(&shared).set_ptt(true);
     let rig = EngineRig::new(shared);
-    assert_eq!(rig.send_voice_mem(1), Some(false), "premise: the mic refuses");
+    assert_eq!(
+        rig.send_voice_mem(1),
+        Some(false),
+        "premise: the mic refuses"
+    );
     let line = said(&rig);
     assert!(line.contains("Mic PTT is held"), "control: {line}");
 }
