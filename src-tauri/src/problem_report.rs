@@ -35,10 +35,11 @@
 //!
 //! The diagnostic log's own writer (`tempo_base::applog`) masks credentials as it writes; this
 //! scrubber re-applies those rules for lines written by older builds, and adds the rest (home
-//! folder, account and computer name, callsigns, location, addresses, serial device names),
-//! because it also reads logs written before the writer learned them. The log keeps the text of
-//! JS8 messages and APRS-IS relays, which is what it is for on this computer; a report cuts it
-//! (`Scrubber::messages`), because other people's messages are not the operator's to publish.
+//! folder, account and computer name, callsigns, location, addresses, serial and sound device
+//! names, a work OneDrive's company), because it also reads logs written before the writer
+//! learned them. The log keeps the text of JS8 messages and APRS-IS relays, which is what it is
+//! for on this computer; a report cuts it (`Scrubber::messages`), because other people's messages
+//! are not the operator's to publish.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -215,8 +216,8 @@ pub(crate) struct Removed {
     pub credentials: u64,
     pub email_addresses: u64,
     pub network_addresses: u64,
-    /// MAC addresses (`<mac>`), and serial device names that can carry the device's own serial
-    /// number (`<port>`).
+    /// MAC addresses (`<mac>`), serial device names that can carry the device's own serial
+    /// number (`<port>`), and sound device names (`<device>`).
     pub hardware_addresses: u64,
     /// The text of JS8 messages and APRS-IS relays, one per line it was cut from.
     pub messages: u64,
@@ -546,6 +547,9 @@ pub(crate) struct Identity {
     pub secrets: Vec<String>,
     /// Words that look like callsigns but are not: mode and rig names.
     pub keep: Vec<String>,
+    /// The sound devices Settings names (every input, output, microphone and monitor device),
+    /// longest first, so a line in a shape nobody listed still loses them ([`Scrubber::devices`]).
+    pub devices: Vec<String>,
 }
 
 /// Mode and format names shaped like callsigns. The rig catalogue's own model names are added
@@ -652,6 +656,8 @@ pub(crate) struct Scrubber<'a> {
     /// The last log record's message was cut, or the body began before any record, so the
     /// continuation lines that follow are cut too.
     in_message: bool,
+    /// "Audio device names" is ticked: the operator shares them, so the log keeps them too.
+    pub(crate) include_devices: bool,
     pub(crate) removed: Removed,
 }
 
@@ -664,6 +670,7 @@ impl<'a> Scrubber<'a> {
             mycall_base,
             calls: HashMap::new(),
             in_message: false,
+            include_devices: false,
             removed: Removed::default(),
         }
     }
@@ -688,8 +695,10 @@ impl<'a> Scrubber<'a> {
         let s = self.credentials(&s);
         let s = self.secrets(&s);
         let s = self.emails(&s);
+        let s = self.devices(&s);
         let s = self.serial_ports(&s);
         let s = self.home_paths(&s);
+        let s = self.onedrive(&s);
         let s = self.names(&s);
         let s = self.macs(&s);
         let s = self.ip_addresses(&s);
@@ -801,6 +810,106 @@ impl<'a> Scrubber<'a> {
         out
     }
 
+    /// Sound device names: `<device>`, or `<device: kind>` when fixed words in the name tell its
+    /// kind ([`device_kind`]), counted with the hardware addresses. A name can be a person's
+    /// ("…'s headphones"), which is why the audio devices section is off by default; the log
+    /// names devices too, so a report masks them there as well and keeps the words around each
+    /// one that say which device it was (capture, microphone, input, output, the list offered).
+    /// Ticking "Audio device names" shares them, so then the log keeps them too.
+    ///
+    /// Three nets, in order: every device Settings names, wherever it stands and however it is
+    /// quoted; a quoted name where a writer puts one ([`DEVICE_BEFORE`], the census of writers);
+    /// and the unquoted list of devices the audio backend offered when a named one was missing.
+    /// The generic names ([`GENERIC_DEVICES`], `<system default>`) stay: they identify nobody.
+    fn devices(&mut self, s: &str) -> String {
+        if self.include_devices {
+            return s.to_string();
+        }
+        let mut out = s.to_string();
+        for name in &self.id.devices {
+            let debug = format!("{name:?}");
+            let debug = &debug[1..debug.len() - 1];
+            for form in [name.as_str(), debug] {
+                let n = out.matches(form).count();
+                if n > 0 {
+                    out = out.replace(form, &device_mask(name));
+                    self.removed.hardware_addresses += n as u64;
+                }
+            }
+        }
+        // A quoted name where a writer puts one.
+        let mut res = String::with_capacity(out.len());
+        let (mut last, mut i, mut named_end) = (0, 0, None);
+        while let Some(open) = out[i..].find('"').map(|n| i + n) {
+            let Some(close) = quoted_end(&out, open) else {
+                break;
+            };
+            let inner = &out[open + 1..close];
+            let named = DEVICE_BEFORE.iter().any(|a| out[..open].ends_with(a))
+                || named_end.is_some_and(|e| &out[e..open] == ", out ")
+                || out[close + 1..].starts_with(" looks like the same device");
+            if named {
+                named_end = Some(close + 1);
+                if is_named_device(inner) {
+                    res.push_str(&out[last..=open]);
+                    res.push_str(&device_mask(inner));
+                    self.removed.hardware_addresses += 1;
+                    last = close;
+                }
+            }
+            i = close + 1;
+        }
+        res.push_str(&out[last..]);
+        // The devices the backend offered, unquoted, up to the sentence after them.
+        const OFFERED: &str = "device(s) when opening: ";
+        let mut out = String::with_capacity(res.len());
+        let mut rest = res.as_str();
+        while let Some(p) = rest.find(OFFERED) {
+            let from = p + OFFERED.len();
+            let to = rest[from..]
+                .find(". If it is on the menu")
+                .map_or(rest.len(), |n| from + n);
+            out.push_str(&rest[..from]);
+            for (k, item) in rest[from..to].split(", ").enumerate() {
+                if k > 0 {
+                    out.push_str(", ");
+                }
+                if is_named_device(item) {
+                    out.push_str(&device_mask(item));
+                    self.removed.hardware_addresses += 1;
+                } else {
+                    out.push_str(item);
+                }
+            }
+            rest = &rest[to..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// The company in a work OneDrive folder (`OneDrive - Example Corp`): `<org>`, counted with
+    /// the folder paths. The name runs to the next path separator or quote, or the line's end.
+    fn onedrive(&mut self, s: &str) -> String {
+        const HEAD: &str = "onedrive - ";
+        let low = s.to_ascii_lowercase();
+        let mut out = String::with_capacity(s.len());
+        let mut last = 0;
+        while let Some(p) = low[last..].find(HEAD) {
+            let start = last + p + HEAD.len();
+            let end = s[start..]
+                .find(['\\', '/', '"', '\'', '`', '|', '<', '>', '\t'])
+                .map_or(s.len(), |n| start + n);
+            out.push_str(&s[last..start]);
+            if end > start {
+                out.push_str("<org>");
+                self.removed.user_paths += 1;
+            }
+            last = end;
+        }
+        out.push_str(&s[last..]);
+        out
+    }
+
     /// Serial device names that can carry the device's own serial number
     /// ([`names_a_serial_device`]): `<port>`, counted with the hardware addresses. The log names
     /// a port as it was configured (CAT, PTT, rotator, FSK and port-follow lines), and a USB
@@ -884,7 +993,8 @@ impl<'a> Scrubber<'a> {
         out
     }
 
-    /// `aa:bb:cc:dd:ee:ff` and `AA-BB-CC-DD-EE-FF`: `<mac>`.
+    /// `aa:bb:cc:dd:ee:ff` and `AA-BB-CC-DD-EE-FF`: `<mac>`; and a Bluetooth address written
+    /// without separators ([`bare_bluetooth_addresses`]).
     fn macs(&mut self, s: &str) -> String {
         let b = s.as_bytes();
         let mut out = String::with_capacity(s.len());
@@ -905,6 +1015,8 @@ impl<'a> Scrubber<'a> {
             i += 1;
         }
         out.push_str(&s[last..]);
+        let (out, n) = bare_bluetooth_addresses(&out);
+        self.removed.hardware_addresses += n;
         out
     }
 
@@ -993,6 +1105,9 @@ impl<'a> Scrubber<'a> {
                 if after_ok && is_host_name(&tok) {
                     out.push_str("<address>");
                     self.removed.network_addresses += 1;
+                } else if after_ok && is_a_macs_own_name(&tok) {
+                    out.push_str("<host>");
+                    self.removed.user_paths += 1;
                 } else {
                     out.push_str(&tok);
                 }
@@ -1310,6 +1425,179 @@ fn names_a_serial_device(tok: &str) -> bool {
         || up.starts_with("USB#")
         || up.starts_with("USB\\")
         || (up.contains("VID_") && up.contains("PID_"))
+}
+
+/// A Bluetooth address written as 12 hex digits with no separators, standing alone: `<mac>`,
+/// where the line is about Bluetooth or the address is a segment of a Windows device instance
+/// (`…&0&001A7DDA7113_C00000000`). Not elsewhere, and never a run that is part of something
+/// longer, follows `0x` (a crash address), or ends a GUID (`…-00805F9B34FB}`), so frequencies,
+/// hashes, error codes and crash addresses stay as written.
+fn bare_bluetooth_addresses(s: &str) -> (String, u64) {
+    let low = s.to_ascii_lowercase();
+    let about_bluetooth = ["bluetooth", "bthenum", "bthle"]
+        .iter()
+        .any(|w| low.contains(w));
+    let b = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let (mut last, mut n) = (0, 0);
+    let mut i = 0;
+    while i < b.len() {
+        let starts = i == 0 || !b[i - 1].is_ascii_alphanumeric();
+        if starts && b[i].is_ascii_hexdigit() {
+            let end = b[i..]
+                .iter()
+                .position(|c| !c.is_ascii_alphanumeric())
+                .map_or(b.len(), |k| i + k);
+            let lone = end - i == 12 && b[i..end].iter().all(u8::is_ascii_hexdigit);
+            let before = if i == 0 { b' ' } else { b[i - 1] };
+            if lone && before != b'-' && (about_bluetooth || before == b'&') {
+                out.push_str(&s[last..i]);
+                out.push_str("<mac>");
+                n += 1;
+                last = end;
+            }
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    out.push_str(&s[last..]);
+    (out, n)
+}
+
+/// A Mac's (or an iPhone's) own network name, `<Name>s-MacBook-Pro.local`: the computer's name,
+/// which is a person's by default. Other `.local` names (a radio, a small computer) are kept.
+fn is_a_macs_own_name(tok: &str) -> bool {
+    let low = tok.to_ascii_lowercase();
+    let Some(label) = low.strip_suffix(".local") else {
+        return false;
+    };
+    !label.contains('.')
+        && label.split('-').any(|w| {
+            matches!(
+                w,
+                "mac" | "macbook" | "imac" | "macmini" | "iphone" | "ipad"
+            )
+        })
+}
+
+/// The names that say which device without naming one: kept as written.
+const GENERIC_DEVICES: &[&str] = &[
+    "default",
+    "sysdefault",
+    "pulse",
+    "pipewire",
+    "jack",
+    "system default",
+];
+
+/// Where the log's writers put a sound device's name, quoted: the census of every log line that
+/// names one (the radio loop's start, the capture opens, stalls and failures, the computer
+/// microphone, and the audio backend's "device … is not available"). The playback device of
+/// `radio loop starting (in "…", out "…")` follows the input's.
+const DEVICE_BEFORE: &[&str] = &[
+    "radio loop starting (in ",
+    "capture opened on ",
+    "capture delivering on ",
+    "capture on ",
+    "capture FAILED to open on ",
+    "capture still failing to open on ",
+    "microphone ",
+    "input device ",
+    "output device ",
+];
+
+/// A device's name, not a generic one or one already masked.
+fn is_named_device(name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty()
+        && !name.starts_with('<')
+        && !GENERIC_DEVICES.iter().any(|g| g.eq_ignore_ascii_case(name))
+}
+
+/// The kind of sound device a name says it is, from fixed words only (so nothing of the name
+/// itself passes through): a Bluetooth headset, a USB audio codec, headphones and so on.
+fn device_kind(name: &str) -> Option<&'static str> {
+    let low = name.to_ascii_lowercase();
+    let words: Vec<&str> = low
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let has = |w: &[&str]| words.iter().any(|x| w.contains(x));
+    Some(if low.contains("hands-free") || has(&["handsfree"]) {
+        "Bluetooth headset"
+    } else if has(&["bluetooth", "bthenum", "bthhfenum"]) {
+        "Bluetooth device"
+    } else if has(&["virtual", "cable"]) {
+        "virtual audio cable"
+    } else if has(&["codec"]) && has(&["usb"]) {
+        "USB audio codec"
+    } else if has(&["codec"]) {
+        "audio codec"
+    } else if has(&["headset"]) {
+        "headset"
+    } else if has(&["headphone", "headphones"]) {
+        "headphones"
+    } else if has(&["usb"]) {
+        "USB audio device"
+    } else if has(&["hdmi"]) {
+        "HDMI output"
+    } else if has(&["speaker", "speakers"]) {
+        "speakers"
+    } else if has(&["mic", "microphone", "microphones"]) {
+        "microphone"
+    } else {
+        return None;
+    })
+}
+
+fn device_mask(name: &str) -> String {
+    match device_kind(name) {
+        Some(kind) => format!("<device: {kind}>"),
+        None => "<device>".to_string(),
+    }
+}
+
+/// The end of a quoted name that starts at `open`: the next `"` not escaped by a `\`.
+fn quoted_end(s: &str, open: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut i = open + 1;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 2,
+            b'"' => return Some(i),
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// Every sound device Settings names, longest first: the inputs, outputs, computer and voice
+/// microphones and monitor outputs, of the station and of each radio.
+fn settings_devices(s: &Settings) -> Vec<String> {
+    let mut names: Vec<String> = [
+        &s.audio_in,
+        &s.audio_out,
+        &s.pc_mic_device,
+        &s.voice_mic_device,
+        &s.monitor_device,
+    ]
+    .into_iter()
+    .chain(s.radios.iter().flat_map(|r| {
+        [
+            &r.audio_in,
+            &r.audio_out,
+            &r.pc_mic_device,
+            &r.voice_mic_device,
+            &r.monitor_device,
+        ]
+    }))
+    .map(|n| n.trim().to_string())
+    .filter(|n| n.chars().count() >= 4 && is_named_device(n))
+    .collect();
+    names.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    names.dedup();
+    names
 }
 
 fn is_host_char(c: char) -> bool {
@@ -2122,6 +2410,11 @@ pub(crate) fn gather(
             .map(|s| vec![s.clublog_api_key.clone(), s.cloudlog_key.clone()])
             .unwrap_or_default(),
         keep: keep_list(),
+        devices: snapshot
+            .settings
+            .as_ref()
+            .map(settings_devices)
+            .unwrap_or_default(),
     };
     Gathered {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
@@ -2434,6 +2727,7 @@ fn audio_text(g: &Gathered) -> String {
 /// here.
 pub(crate) fn render(g: &Gathered, o: &ReportOptions) -> ProblemReport {
     let mut scrubber = Scrubber::new(&g.identity, o.include_my_callsign);
+    scrubber.include_devices = o.audio_devices;
     let mut bodies: Vec<(SectionId, Option<String>, Option<String>)> = Vec::new();
     let mut views: Vec<SectionView> = Vec::new();
     for (id, raw) in raw_sections(g, o) {
