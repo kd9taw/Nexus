@@ -242,6 +242,9 @@ impl RadioLoop {
                 let _ = eng.take_rtty_abort();
                 let _ = eng.take_psk_abort();
                 let _ = eng.take_sstv_abort();
+                // …and the outgoing radio was told to stop a voice memory above, which spends a
+                // Stop TX's stop still pending: left, the end of the tick sends it to this radio.
+                let _ = eng.take_voice_mem_halt();
                 // The incoming radio's port is this loop's now and the outgoing connection is
                 // in the pool: the lease's claim becomes the loop's, and the outgoing one goes.
                 self.keep_port_claim(claim);

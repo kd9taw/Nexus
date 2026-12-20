@@ -1763,16 +1763,17 @@ fn a_tune_whose_vfo_b_write_is_refused_keys_nothing_and_a_slow_one_keys_after_it
     }
 }
 
-/// ⛔ An APRS beacon and the radio's ATU tune-up from the Digital section with Rig split held: the
-/// beacon's key and the tune-up's `U TUNER` (the radio keys its own carrier for it) come only after
-/// VFO B is back on the RX dial.
+/// ⛔ An APRS beacon, the radio's ATU tune-up and a program's voice memory from the Digital section
+/// with Rig split held: the beacon's key, the tune-up's `U TUNER` and the `\send_voice_mem` (the
+/// radio keys itself for both) come only after VFO B is back on the RX dial.
 #[test]
-fn an_aprs_beacon_and_an_atu_tune_up_with_rig_split_held_go_out_with_vfo_b_on_the_rx_dial() {
+fn an_aprs_beacon_a_tune_up_and_a_voice_memory_with_rig_split_held_go_out_with_vfo_b_on_the_rx_dial(
+) {
     type Press = fn(&mut Engine);
     type Keys = fn(&str) -> bool;
     // What is pressed, how, what its key looks like on the wire, and how many keys the run sees
     // (the beacon's PTT is one; the tune-up is the radio's own and keys no PTT).
-    let cases: [(&str, Press, Keys, usize); 2] = [
+    let cases: [(&str, Press, Keys, usize); 3] = [
         (
             "APRS beacon",
             |e| {
@@ -1790,6 +1791,12 @@ fn an_aprs_beacon_and_an_atu_tune_up_with_rig_split_held_go_out_with_vfo_b_on_th
                 e.atu_tune().expect("the press is taken");
             },
             |l| l.starts_with("U TUNER "),
+            2,
+        ),
+        (
+            "voice memory",
+            |e| assert!(e.request_voice_mem(1), "the request is taken"),
+            |l| l.starts_with("\\send_voice_mem"),
             2,
         ),
     ];
@@ -5555,6 +5562,18 @@ fn a_cw_word_stopped_during_its_split_writes_keys_nothing() {
     );
 }
 
+/// [`a_ptt_let_go_of_during_its_split_writes_keys_nothing`] for a program's voice memory, with TX
+/// turned off meanwhile.
+#[test]
+fn a_voice_memory_with_tx_turned_off_during_its_split_writes_plays_nothing() {
+    let_go_during_the_split_writes(
+        "a voice memory",
+        |e| assert!(e.request_voice_mem(1), "premise: accepted"),
+        |e| e.set_tx_enabled(false),
+        |l| l.starts_with("\\send_voice_mem"),
+    );
+}
+
 /// The scene of [`a_ptt_let_go_of_during_its_split_writes_keys_nothing`] for one key: `press`, then
 /// `release` 400 ms into the split writes, from another thread; `keys` tells its key on the wire.
 fn let_go_during_the_split_writes(
@@ -6524,8 +6543,8 @@ fn only_a_read_of_off_an_operator_reconnect_or_another_radio_forgets_a_split_see
 /// Every key the Fake It gates stand in front of, as [`a_split_seen_on_refuses_every_key_path_whatever_the_link`]
 /// asks for it: a slot over at this station's next boundary, a late start 2 s into its own slot,
 /// Tune, the PTT (a Remote's and a LAN client's key take the same latch), the CW ID, the radio's
-/// ATU tune-up, an APRS beacon, and a voice-keyer message (`key_over`, the one site RTTY, PSK,
-/// JTTY, SSTV and the microphones key through too).
+/// ATU tune-up, an APRS beacon, a voice-keyer message (`key_over`, the one site RTTY, PSK, JTTY,
+/// SSTV and the microphones key through too), and a voice memory a program asked for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum KeyPath {
     SlotOver,
@@ -6536,9 +6555,10 @@ enum KeyPath {
     Atu,
     Aprs,
     VoiceKeyer,
+    VoiceMem,
 }
 
-const KEY_PATHS: [KeyPath; 8] = [
+const KEY_PATHS: [KeyPath; 9] = [
     KeyPath::SlotOver,
     KeyPath::LateStart,
     KeyPath::Tune,
@@ -6547,6 +6567,7 @@ const KEY_PATHS: [KeyPath; 8] = [
     KeyPath::Atu,
     KeyPath::Aprs,
     KeyPath::VoiceKeyer,
+    KeyPath::VoiceMem,
 ];
 
 /// The CAT link a key finds, after the split was read (and read unanswered from then on).
@@ -6665,6 +6686,7 @@ fn key_with_the_link(path: KeyPath, link: LinkNow, seen_on: bool) -> KeyCame {
             KeyPath::VoiceKeyer => {
                 let _ = e.send_voice(vec![0.1; 2_400]);
             }
+            KeyPath::VoiceMem => assert!(e.request_voice_mem(1), "the request is taken"),
         }
     }
     let mut rig_keyed = false;
@@ -6678,7 +6700,11 @@ fn key_with_the_link(path: KeyPath, link: LinkNow, seen_on: bool) -> KeyCame {
     }
     let mut keyed: Vec<String> = b.radio.peer.lines.lock().unwrap()[lines..]
         .iter()
-        .filter(|l| l.starts_with("T 1") || l.starts_with("b ") || l.starts_with("U TUNER"))
+        .filter(|l| {
+            ["T 1", "b ", "U TUNER", "\\send_voice_mem"]
+                .iter()
+                .any(|key| l.starts_with(key))
+        })
         .cloned()
         .collect();
     let played = b.backend.played.len() - played;
@@ -6733,11 +6759,11 @@ fn a_split_seen_on_refuses_every_key_path_whatever_the_link() {
         for path in KEY_PATHS {
             let control = key_with_the_link(path, link, false);
             // The scene reaches the key: every path on a link that answers, and every path but the
-            // CW keyer and the radio's tuner (both need CAT) with no link at all.
+            // CW keyer, the radio's tuner and its voice memory (all need CAT) with no link at all.
             let must_key = match link {
                 LinkNow::Reopened | LinkNow::NewSameRadio => true,
                 LinkNow::NeverCat | LinkNow::NoLink => {
-                    !matches!(path, KeyPath::CwId | KeyPath::Atu)
+                    !matches!(path, KeyPath::CwId | KeyPath::Atu | KeyPath::VoiceMem)
                 }
                 LinkNow::Dropped => false,
             };

@@ -166,6 +166,9 @@ you end up transmitting when you didn't mean to.
   period after the client lets go, so one transmitter never carries two programs'
   signals. Stop TX, Esc and TX Off in Nexus drop the client's key as well, and so does
   the client disconnecting while keyed.
+- A client that asks the radio to play a **voice memory** (`\send_voice_mem`) is asking to
+  transmit, so it is refused wherever its PTT would be and while it holds PTT itself, and
+  Stop TX, Esc and TX Off ask the radio to stop it.
 - There is **no time limit** yet on a key a client holds: a program that hangs while
   keyed stays keyed until you press Stop TX or it disconnects.
 - The per-radio **direct address** Settings shows when you have more than one radio is the

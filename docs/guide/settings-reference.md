@@ -962,7 +962,7 @@ the bottom of Rig & CAT.
   connect to, and:
   - **Other programs may key transmit** — "Let the connected app key transmit
     when Nexus is idle. Off = other apps control the rig but never key it (Nexus
-    owns TX)." Default off.
+    owns TX)." Default on. Asking the radio to play a voice memory counts as keying.
   - **Sharing port** — the one control of this group that stays on **Rig & CAT**,
     beside the other port settings, and appears only once sharing is on. Hamlib
     NET rigctl default 4532; change it only if something else on this computer
