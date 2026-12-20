@@ -1442,6 +1442,17 @@ const TUNER_MISS_LIMIT: u8 = 3;
 /// what makes a deferred read come round.
 const HEAVY_POLL_BUDGET_MS: u128 = 250;
 
+/// How close to a slot boundary the heavy poll may still start while slot transmission is armed
+/// ([`RadioLoop::readback_waits_for_a_key`]): its read budget, so a poll begun before this point
+/// has spent its reads before the boundary on a link that answers within that budget.
+const READBACK_KEY_LEAD_MS: f64 = HEAVY_POLL_BUDGET_MS as f64;
+/// How long into a slot the heavy poll waits for that slot's TX decision before it runs anyway
+/// ([`RadioLoop::readback_waits_for_a_key`]). The decision is normally taken on the boundary's
+/// own tick; on the deferred path it waits for the period's decode. A slot whose decision never
+/// comes must not stop the read-back, and with it the CAT breaker's re-probe, for good: two
+/// polls' length, which still leaves FT2's 3.75 s slot room for its polls.
+const READBACK_KEY_WAIT_MAX_MS: f64 = 2.0 * RIG_POLL_MS;
+
 /// THE HEAVY POLL'S BUDGETED READ-BACKS, in the order the block issues them. The order is the
 /// point: [`ReadTurns`] resumes a lap at the first read a poll could not afford and skips the
 /// ones that lap has already read, so a new budgeted read goes in here at the position its code
@@ -10822,6 +10833,29 @@ impl RadioLoop {
         crate::rigmodels::raw_alc_query(self.applied.rig_model)
     }
 
+    /// Whether the heavy poll stands aside on this tick for a slot over that may key: with slot
+    /// transmission armed (`slot_keys`: TX enabled on the digital screens), while this slot's TX
+    /// decision is still to be made (`boundary_keyed` does not name it: the boundary not yet
+    /// handled, or its decision waiting for the period's decode), and in the last
+    /// [`READBACK_KEY_LEAD_MS`] before the next boundary.
+    ///
+    /// ⭐ THE KEY GOES FIRST. The heavy poll runs earlier in the tick than the boundary's key, and
+    /// its 750 ms cadence divides the FT4 and FT8 periods, so a poll that fell due on the boundary
+    /// tick fell due there period after period and every such over keyed behind the poll's reads:
+    /// FT4 overs keyed more than 150 ms after their boundary about once in two on a healthy radio.
+    /// Deferred, never dropped: the poll runs on the first tick after the decision (an over then
+    /// stands it down until its end, as it always has, while the TX meters keep reading), and a
+    /// decision that has not come [`READBACK_KEY_WAIT_MAX_MS`] into the slot no longer holds it.
+    fn readback_waits_for_a_key(&self, now: f64, slot_keys: bool) -> bool {
+        if !slot_keys {
+            return false;
+        }
+        let slot = self.clock.slot_index(now);
+        let undecided = self.boundary_keyed.as_ref().map(|k| k.slot) != Some(slot)
+            && self.clock.phase_ms(now) < READBACK_KEY_WAIT_MAX_MS;
+        undecided || self.clock.ms_to_next_slot(now) < READBACK_KEY_LEAD_MS
+    }
+
     /// Whether Split Operation = Rig's TX dial is due to be put on the radio now, ahead of the next
     /// over (`slot::preset_rig_split`): `Some((dial, tx_dial, tx_mode))` when it is.
     ///
@@ -14602,6 +14636,14 @@ impl RadioLoop {
                 // RIT/XIT/VFO, the ATU press) is the incoming radio's. Skipped, they stay queued
                 // for the radio the handoff installs next tick.
                 && !self.switch_unhanded
+                // …and NOT while a slot over may key on or just ahead of this tick
+                // (`Self::readback_waits_for_a_key`): the poll runs after the key, never ahead of it.
+                && !self.readback_waits_for_a_key(now, {
+                    let eng = engine_lock(engine);
+                    eng.tx_enabled()
+                        && eng.settings().operating_mode
+                            == tempo_app::settings::OperatingMode::Digital
+                })
             {
                 // The tick's read budget starts HERE, before the dial probe, because the dial is
                 // the read that proves the link and the one whose timeout is most likely to eat
@@ -26513,6 +26555,7 @@ mod tests {
     mod filter_width;
     mod flex_audio;
     mod ft_drive;
+    mod ft_key_readback;
     mod ft_midover;
     mod ft_residual;
     mod ft_streaming;
