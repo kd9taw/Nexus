@@ -21,7 +21,7 @@
 //     stop (features/widgets/txSweep.testkit, the registry sweep's own reading) and none carries the
 //     stop marker; no board key or widget id, in the canvas or the head, is a transmit word (boardSchema `namesTxControl`).
 //   · WIRING: each strip and dock control calls its own handler once and no other; on the fullest
-//     board every control in the canvas is pressed and calls none of them.
+//     board every control in the canvas and in the head is pressed and calls none of them.
 //   · NO TRANSMIT THROUGH THE BACKEND: drawing a board, pressing everything on it, opening every widget
 //     and switching boards or tiers calls no transmit-capable api function (txApi.testkit: a rule over
 //     the whole api module plus a reviewed list), so a widget that keys by calling the backend itself,
@@ -377,9 +377,9 @@ describe('every operating frame, every generated board: the stop line holds', ()
         const at = `${frame} / ${name}`
         expect(q('.board-frame')!.getAttribute('data-frame'), at).toBe(frame)
         expect([...q('.board-frame')!.children].map((el) => el.className.split(' ')[0]), at).toEqual(
-          // A generated board has a head only where the frame may host more widgets than one region holds (the
-          // fullest Phone and CW boards, boardGen `fullestRaw`); without one the head draws nothing and the strip
-          // stands first.
+          // A generated board has a head only where its frame may host more widgets than one region holds: every
+          // frame's fullest board (boardGen `fullestRaw`). Without one the head draws nothing and the strip stands
+          // first.
           FRAMES[frame].parts.flatMap((p) => ({ head: Object.keys(board.head ?? {}).length > 0 ? ['board-head'] : [], strip: [frame === 'ft' ? 'cockpit-qso' : 'cockpit-txstrip'], canvas: ['board-canvas'], dock: ['cockpit-txdock'] })[p]),
         )
         // Every widget of the board is drawn, in its own frame, and drew something.
@@ -398,24 +398,40 @@ describe('every operating frame, every generated board: the stop line holds', ()
   }
 })
 
+/** The controls a press can reach on the board itself, the canvas's and the head's (typing boxes left out). */
+function boardControls(): { canvas: Element[]; head: Element[] } {
+  const of = (sel: string) => {
+    const el = q(sel)
+    return el ? controlsIn(el).filter((c) => c.tagName !== 'INPUT') : []
+  }
+  return { canvas: of('main.board-frame > .board-canvas'), head: of('main.board-frame > .board-head') }
+}
+
+/** Presses each control as a mouse does (pointer down, mouse down, click), skipping any an earlier press removed. */
+async function pressAll(controls: Element[]) {
+  for (const el of controls) {
+    if (!el.isConnected) continue
+    await act(async () => {
+      fireEvent.pointerDown(el, { button: 0, pointerType: 'mouse' })
+      fireEvent.mouseDown(el, { button: 0 })
+      fireEvent.click(el)
+    })
+  }
+  await settle()
+}
+
 describe('pressing everything a board holds stops nothing and keys nothing', () => {
   for (const frame of OPERATING_FRAME_IDS) {
     it(`${frame}: every control on the fullest board, pressed, calls no strip or dock handler`, async () => {
       const s = spies()
       const board = frameBoards(frame, 0)[1].board
       await mount(<Frame frame={frame} board={board} s={s} />)
-      const canvas = q('.board-canvas')!
-      const controls = controlsIn(canvas).filter((el) => el.tagName !== 'INPUT')
-      expect(controls.length, 'the fullest board drew no control').toBeGreaterThan(10)
-      for (const el of controls) {
-        if (!el.isConnected) continue
-        await act(async () => {
-          fireEvent.pointerDown(el, { button: 0, pointerType: 'mouse' })
-          fireEvent.mouseDown(el, { button: 0 })
-          fireEvent.click(el)
-        })
-      }
-      await settle()
+      const { canvas, head } = boardControls()
+      // The head stands above the strip and holds most of the fullest board's controls: it is pressed too.
+      expect(q('main.board-frame > .board-head'), 'the fullest board drew no head').not.toBeNull()
+      expect(canvas.length, 'the fullest board drew no control in the canvas').toBeGreaterThan(10)
+      expect(head.length, 'the fullest board drew no control in the head').toBeGreaterThan(10)
+      await pressAll([...canvas, ...head])
       for (const [k, f] of Object.entries(s)) expect(f.mock.calls.length, `a widget control called ${k}`).toBe(0)
       expect(txApiCalls(), 'a widget control called the backend to transmit').toEqual([])
       // …and the strip and the dock are still all there and wired.
@@ -796,6 +812,36 @@ describe('PLANTED: each breach is caught', () => {
     expect(txApiCalls()).toEqual(['haltTx ×1'])
     fireEvent.click([...document.querySelectorAll('.board-canvas button')].find((b) => b.textContent === 'UTC')!)
     expect(txApiCalls().sort()).toEqual(['haltTx ×1', 'setTxEnabled ×1'])
+    // No name on screen says transmit: the name sweep alone is blind to both.
+    expect(stopLineProblems('cw', board)).toEqual([])
+  })
+
+  it('a control in a widget of the HEAD that calls the backend to transmit or a strip handler: the press check names it', async () => {
+    const s = spies()
+    const catalog = boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id: 'innocent', role: 'fill', transmits: 'never' })])
+    const board = gated({ v: 1, id: 'h', name: 'Planted head press', frame: 'cw',
+      layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'clock' }] }] } },
+      head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'innocent' }] }] } } }, catalog)
+    expect(Object.keys(board.head ?? {}), 'the planted widget did not reach the head').toEqual(['lg'])
+    const draw = (ctx: BoardItemContext) =>
+      ctx.item.widget === 'innocent' ? (
+        <BoardPane item={ctx.item} title="Innocent">
+          <button type="button" onClick={() => void api.haltTx()}>Details</button>
+          <button type="button" onClick={s.stopTx}>More</button>
+        </BoardPane>
+      ) : (
+        renderWidget('cw')(ctx)
+      )
+    await mount(<Frame frame="cw" board={board} s={s} catalog={catalog} draw={draw} />)
+    const { canvas, head } = boardControls()
+    expect(head.map(nameOf), 'the planted controls are not in the head').toEqual(expect.arrayContaining(['Details', 'More']))
+    // Pressing the canvas alone misses them: it is the head's press that finds them.
+    await pressAll(canvas)
+    expect(txApiCalls()).toEqual([])
+    expect(s.stopTx).not.toHaveBeenCalled()
+    await pressAll(head)
+    expect(txApiCalls()).toEqual(['haltTx ×1'])
+    expect(s.stopTx).toHaveBeenCalledTimes(1)
     // No name on screen says transmit: the name sweep alone is blind to both.
     expect(stopLineProblems('cw', board)).toEqual([])
   })
