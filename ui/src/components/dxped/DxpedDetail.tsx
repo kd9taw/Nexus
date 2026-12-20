@@ -115,7 +115,7 @@ function WeekStrip({ days, entry }: { days: DxpedDayBest[]; entry: CalendarEntry
 /** The operation's newest spots, one row each: band, frequency, mode, spotter, age. */
 function RecentSpots({ spots }: { spots: SpotRow[] }) {
   return (
-    <section className="dxv-block" aria-labelledby="dxv-spots-h">
+    <section className="dxv-block dxv-recent-spots" aria-labelledby="dxv-spots-h">
       <h3 className="dxv-h" id="dxv-spots-h">
         {t('dxped.detail.spots')}
       </h3>

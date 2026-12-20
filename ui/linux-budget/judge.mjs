@@ -12,6 +12,8 @@ export const MEASURES = {
   nodes: ['elements on the page', 'More is drawn than before. Compare "nodes" per screen in steps.jsonl: a hidden screen, or a list drawn whole.'],
   created: ['elements made during the work', 'Something is built again instead of kept: a list without stable keys, or a component remounted on each refresh.'],
   inserts: ['elements put in or moved during the work', 'Rows are moved or built on each refresh. Look at sorting, keys, and lists drawn while hidden.'],
+  spots: ['reads of the Spots list, its revision moving on every poll', 'The spots are read oftener than they can be seen: ui/src/features/spotFeed.ts reads them at most once a second while a list drawn from them is on show, and on the 15 s timer alone while none is.'],
+  needs: ['reads of the needs, the Spots list\'s revision moving on every poll', 'The needs are read oftener than they change: ui/src/features/spotFeed.ts reads them at most once every 5 s on every screen, and at once after a contact.'],
   pause: ['longest pause, in calibrations', 'One piece of work blocks the window. First suspect: a new CSS rule with :has(), above all one whose argument tests an ancestor (`[hidden] *`), which makes WebKit restyle the whole page for every row that moves.'],
   main: ['processor time of the page\'s main thread, in calibrations', 'The same work costs more. Suspects: work done on every poll (300 ms) or waterfall row, layout forced in a loop, a costly CSS selector.'],
   memory: ['memory of the page process after a full garbage collection, MB', 'Lists kept for hidden screens, or something that is never let go.'],
@@ -79,7 +81,7 @@ export function judge(steps, limits) {
     const shown = p.after.hosts.find((h) => !h.hidden)
     const floor = limits.atLeast[name]
     const did = { refreshes: p.after.needs - p.before.needs, polls: p.after.snaps - p.before.snaps, waterfall: p.after.rows - p.before.rows,
-      colours: p.colours, decodes: p.after.decodes, list: shown?.list ?? 0, screens: p.after.hosts.length }
+      colours: p.colours, decodes: p.after.decodes, list: shown?.list ?? 0, screens: p.after.hosts.length, spots: p.after.spots - p.before.spots }
     if (shown?.v !== floor.screen) unmeasured.push(`${name}: the screen shown was ${shown?.v ?? 'none'}, not ${floor.screen}`)
     for (const [k, least] of Object.entries(floor)) if (k !== 'screen' && !(did[k] >= least)) unmeasured.push(`${name}: ${k} ${did[k]}, at least ${least} needed: there was not enough on the screen to judge`)
     lines.push(`      ${name}: did: ${Object.entries(did).map(([k, n]) => `${k} ${n}`).join(', ')}`)
@@ -88,6 +90,10 @@ export function judge(steps, limits) {
     check(name, 'nodes', p.after.nodes)
     check(name, 'created', p.after.created - p.before.created)
     check(name, 'inserts', p.after.inserts - p.before.inserts)
+    if (!Number.isInteger(did.spots)) unmeasured.push(`${name}: the page did not say how often it read the spots`)
+    else check(name, 'spots', did.spots)
+    // `refreshes` counts the reads of the needs; the floor above refuses a page that could not say.
+    check(name, 'needs', did.refreshes)
     check(name, 'pause', p.pause / unit, ` (${num(p.pause)} s)`)
     check(name, 'main', p.main / unit, ` (${num(p.main)} s)`)
     // Memory read without a collection first moved by hundreds of MB on a busy machine, from where the reading fell in

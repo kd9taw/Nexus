@@ -1081,6 +1081,7 @@ impl AppState {
             work_call: None,
             work_park: None,
             work_afar: false,
+            spots_rev: 0,
             field_day: None,
             // The engine's club link (fills in snapshot()).
             club_link: None,
