@@ -64,15 +64,27 @@
 //   · FT's countdown made 30em wide at the floor (promise 6 must see something else move);
 //   · the row's buttons easing every property they have (promise 7 must see the level flip).
 //
+// SCOPE. The default is every part. CI runs it as two halves (scripts/browser-probe's shell1 and shell2), each a
+// SHELL_PARTS list of the parts of ALL_PARTS (./shell-parts.mjs), each part with its own controls; scripts/gates.test.mjs
+// holds the halves to every part exactly once, so a half may PASS. A name that is not a part is refused, never dropped.
 // SHELL_ONLY=nav|languages|order|stop|timing|ftcount|still narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
 //
-// exit: 0 every promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
+// exit: 0 every promise holds · 1 a red, or a control that could not fail · 2 a screen never drew, or a SHELL_PARTS or
+// SHELL_ONLY name that is not a part of the probe
 import { BELOW_FLOOR, FHD, LAPTOP, MATRIX, SPEC, UW5K, UWQHD, offMatrix } from './sizes.mjs'
 import { pool, sleep, startApp } from './realapp.mjs'
 import { NAV } from './nav-measure.mjs'
+import { ALL_PARTS } from './shell-parts.mjs'
 
+/** SHELL_PARTS=timing,ftcount,still is one of CI's halves (see SCOPE in the header). */
+const HALF = process.env.SHELL_PARTS ? process.env.SHELL_PARTS.split(',').map((s) => s.trim()) : null
 const ONLY = process.env.SHELL_ONLY ?? ''
-const want = (part) => ONLY === '' || ONLY === part
+const strangers = [...(HALF ?? []), ...(ONLY ? [ONLY] : [])].filter((s) => !ALL_PARTS.includes(s))
+if (strangers.length) {
+  console.error(`shell-probe: SHELL_PARTS or SHELL_ONLY names ${strangers.join(', ')}, not among ${ALL_PARTS.join(', ')}`)
+  process.exit(2)
+}
+const want = (part) => (!HALF || HALF.includes(part)) && (ONLY === '' || ONLY === part)
 const LOCALES = process.env.SHELL_LOCALES?.split(',') ?? ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 /** Pinned at the app's 100 %: the layout in the window's own px. */
 const PIN = { 'nexus-ui-scale-mode': '100' }
@@ -696,7 +708,9 @@ try {
     }
   }
 
-  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the twelve screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; FT's countdown is in its row and moves nothing but through the row's folds; the bars' fold level settles and stays; the ten controls are caught`)
+  if (code === 0 && HALF) console.log(`shell-probe: this run is the half SHELL_PARTS=${HALF.join(',')}; the parts ${ALL_PARTS.filter((p) => !HALF.includes(p)).join(', ')} run in the other half`)
+  if (code === 0 && HALF && !ONLY) console.log(`shell-probe: PASS (SHELL_PARTS=${HALF.join(',')}) — ${HALF.join(', ')} held, each with its controls caught`)
+  else if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the twelve screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; FT's countdown is in its row and moves nothing but through the row's folds; the bars' fold level settles and stays; the ten controls are caught`)
   else console.error(`shell-probe: ${reds} red`)
   await sleep(50)
   process.exitCode = code
