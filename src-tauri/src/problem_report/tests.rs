@@ -2369,3 +2369,58 @@ fn each_distinct_device_name_gets_its_own_number() {
         assert!(!is_device_mask(text), "{text}");
     }
 }
+
+/// The refusal half of [`is_alsa_pcm`]: a name that only looks like an ALSA PCM name (a space,
+/// a Bluetooth address, an uppercase plugin, an empty argument, a quote, a `:` inside an id) is
+/// a device name like any other and is masked whole, quoted in a log line and in the list the
+/// backend offered, with no help from Settings.
+#[test]
+fn a_name_that_only_looks_like_an_alsa_pcm_name_is_masked_whole() {
+    let id = identity();
+    assert!(id.devices.is_empty());
+    for (quoted, offered, mask) in [
+        (
+            "plughw:CARD=Bobqzx Headset,DEV=0",
+            "plughw:CARD=Bobqzx Headset,DEV=0",
+            "<device-1: headset>",
+        ),
+        (
+            "bluealsa:DEV=00:1A:7D:DA:71:13,PROFILE=a2dp",
+            "bluealsa:DEV=00:1A:7D:DA:71:13,PROFILE=a2dp",
+            "<device-1>",
+        ),
+        ("Bobqzx:Phone", "Bobqzx:Phone", "<device-1>"),
+        ("hw:", "hw:", "<device-1>"),
+        ("x:\\\"Bobqzx\\\"", "x:\"Bobqzx\"", "<device-1>"),
+        (
+            "plughw:CARD=Bobqzx:Phone,DEV=0",
+            "plughw:CARD=Bobqzx:Phone,DEV=0",
+            "<device-1>",
+        ),
+    ] {
+        let line = format!("audio: capture opened on \"{quoted}\" (launch)");
+        let mut sc = Scrubber::new(&id, false);
+        assert_eq!(
+            sc.scrub(&line),
+            format!("audio: capture opened on \"{mask}\" (launch)"),
+            "{line:?}"
+        );
+        assert_eq!(sc.removed.hardware_addresses, 1, "{line:?}");
+        let line = format!(
+            "audio: sound card failed to open: audio input device \"default\" is not available. \
+             The audio backend offered 2 input device(s) when opening: {offered}, default. If it \
+             is on the menu"
+        );
+        let mut sc = Scrubber::new(&id, false);
+        assert_eq!(
+            sc.scrub(&line),
+            format!(
+                "audio: sound card failed to open: audio input device \"default\" is not \
+                 available. The audio backend offered 2 input device(s) when opening: {mask}, \
+                 default. If it is on the menu"
+            ),
+            "{line:?}"
+        );
+        assert_eq!(sc.removed.hardware_addresses, 1, "{line:?}");
+    }
+}
