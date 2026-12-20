@@ -6,7 +6,8 @@
 // radio), and the form may only ever hold what the radio loop takes: whole 10 ms steps, 0 to 500.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
-import { SettingsPanel, ampTxDelayFromInput, radioPatch } from './SettingsPanel'
+import { SettingsPanel, radioPatch } from './SettingsPanel'
+import { ampTxDelayFromInput } from './SettingsRotatorAmpTab'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 

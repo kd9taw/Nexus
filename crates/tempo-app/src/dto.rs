@@ -1922,6 +1922,44 @@ pub struct IfShiftRange {
     pub step_hz: u32,
 }
 
+/// A range one of the contour's numbers was declared with (Hz for the frequency, dB for the
+/// level), read off the radio's own capability list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContourRange {
+    pub min: i32,
+    pub max: i32,
+    /// One step of the − and + buttons.
+    pub step: u32,
+}
+
+/// What a radio declared about its contour: the range of each number it can be set to, `None`
+/// where it gave that part no range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContourCaps {
+    pub freq_range: Option<ContourRange>,
+    pub level_range: Option<ContourRange>,
+}
+
+/// The radio's CONTOUR, on a radio that declared one: what it reads back (or what was just asked
+/// for, until it does), and the ranges its numbers were declared with. A number with no declared
+/// range is not offered at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContourStatus {
+    /// On or off. `None` = not read yet.
+    pub on: Option<bool>,
+    /// The contour frequency in Hz. `None` = not read yet.
+    pub freq_hz: Option<i32>,
+    /// The contour level in dB. `None` = not read yet.
+    pub level_db: Option<i32>,
+    /// `None` = the radio declared no frequency range: no frequency control.
+    pub freq_range: Option<ContourRange>,
+    /// `None` = the radio declared no level range: no level control.
+    pub level_range: Option<ContourRange>,
+}
+
 /// Current radio / slot-timing status.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2188,6 +2226,10 @@ pub struct RadioStatus {
     /// link, and the UI draws no control.
     #[serde(default)]
     pub if_shift_range: Option<IfShiftRange>,
+    /// The radio's CONTOUR (#696). `None` = it declared none on this link, and the UI draws no
+    /// control.
+    #[serde(default)]
+    pub contour: Option<ContourStatus>,
     /// RIT (receive incremental tuning) offset in Hz — last commanded (0 = off). Optimistic.
     #[serde(default)]
     pub rit_hz: i32,

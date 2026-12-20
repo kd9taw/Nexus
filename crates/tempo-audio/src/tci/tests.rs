@@ -1321,12 +1321,13 @@ fn nexus_audio_goes_out_as_the_sdr_program_pulls_it_with_silence_around_it() {
 /// ⛔ AUDIO ONLY FOR OUR KEY. Audio handed to the route while nothing of ours
 /// is keyed is dropped, never kept for a later key; another program's over, whose chronos reach
 /// every client, gets none of ours; and our next key carries silence until its own over is handed
-/// over, then that over alone.
+/// over, then that over alone. A key of ours asked for during the other program's over is refused.
 #[test]
 fn nexus_audio_goes_to_no_key_but_ours_and_waits_for_none() {
     let sim = esdr3([Fault::ForeignKey {
         after: Duration::from_millis(500),
-        hold: Duration::from_millis(600),
+        // Until this test ends it, however slowly the rest goes.
+        hold: 6 * WAIT,
         chrono_to_all: true,
     }]);
     let (d, mut c) = audio_daemon(&sim, Options::default());
@@ -1338,11 +1339,19 @@ fn nexus_audio_goes_to_no_key_but_ours_and_waits_for_none() {
     });
     tx.feed(&tone_at(0.5, 1_000.0, 0.5));
     assert_eq!(tx.queued(), 0, "another program's key: dropped");
-    wait_log(&sim, "its end", |log| unkeys(log) == 1);
     assert!(
-        d.snapshot().chronos_not_ours > 0,
+        d.session().wait_until(WAIT, |s| s.chronos_not_ours >= 10),
         "premise: the server asked us for audio during it"
     );
+    let asked = Instant::now();
+    assert_eq!(c.ask("T 1", 1), "RPRT -1\n", "refused during it");
+    let why = d.key_refused_since(asked).expect("why");
+    assert!(why.contains("transmitting for someone else"), "{why}");
+    sim.operator("trx:0,false;");
+    wait_log(&sim, "its end", |log| unkeys(log) == 1);
+    // The simulator logs the unkey before our session has read it, and until then a key of ours is
+    // rightly refused: wait for what the session has read, not for the log.
+    ask_until_answer(&mut c, "t", 1, "0\n");
     assert_eq!(answers(&sim), 0, "none of ours went to it");
     assert_eq!(c.ask("T 1", 1), "RPRT 0\n");
     until("ten answers of our key", || answers(&sim) >= 10);
