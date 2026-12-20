@@ -12,6 +12,9 @@
 //     as it is. The station reads the file and this draws that text in a box of its own that scrolls.
 //   · "Delete unsent records" removes that file at once (it sends nothing), and the box shows the
 //     result read back from the station.
+//   · EACH RADIO WINDOW HAS ITS OWN: the count and the file say they are this window's, so the Delete
+//     under them is; from a computer driving the station, the radio window it drives. In the words
+//     already there, not a line of their own: the App tab is held to its length (settings probe).
 //   · THE COUNT is a plain running total of the records the server has accepted: there is no limit.
 //   · THE CREDIT LINE IS THE REPLY'S OWN TEXT, never a copy in the code.
 //   · WHAT IS SENT IS ON SCREEN ABOVE THE SWITCHES, always open (`OsnConsentPoints`, the seven points the
@@ -143,14 +146,16 @@ export function OsnSettingsSection({ value, onChange, onOpenStation, locked = fa
               : t('osn.settings.status.none')}
         </span>
         <span className="settings-hint osn-sent">
-          {t('osn.settings.sentCount', { sent: (view?.countedSent ?? 0).toLocaleString(documentLang(getLocale())) })}
+          {locked
+            ? t('osn.settings.sentCount.remote', { sent: (view?.countedSent ?? 0).toLocaleString(documentLang(getLocale())) })
+            : t('osn.settings.sentCount', { sent: (view?.countedSent ?? 0).toLocaleString(documentLang(getLocale())) })}
         </span>
       </div>
       <div className="settings-field">
         <span className="settings-label" id="osn-outbox-label">
           {t('osn.settings.outbox.label')}
         </span>
-        <span className="settings-hint">{t('osn.settings.outbox.hint')}</span>
+        <span className="settings-hint osn-outbox-hint">{locked ? t('osn.settings.outbox.hint.remote') : t('osn.settings.outbox.hint')}</span>
         {outbox !== null && outbox !== view?.outbox && (
           <span className="settings-hint osn-outbox-masked">{t('osn.settings.outbox.masked')}</span>
         )}
