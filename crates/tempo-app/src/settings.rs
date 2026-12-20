@@ -3701,6 +3701,15 @@ pub struct Settings {
     /// deliberate Nexus improvement, not parity. Emits as `singleDecode`.
     #[serde(default)]
     pub single_decode: bool,
+    /// WSJT-X 3.0.2 "Alternate Erase button behavior" (Settings ▸ General there). On: its Erase
+    /// button (Alt+E in Nexus) empties Band Activity first; off, the classic way: Rx Frequency
+    /// first. A second press within 500 ms empties both either way. Each window's own Erase (3.0.2's
+    /// right-click-menu Erase) empties that window alone, whatever this is set to.
+    /// Display only: the UI's (`ui/src/components/ftKeys.ts`, `eraseWindows`). ON is 3.0.2's
+    /// default, and for a settings file without the key too, as 3.0.2 reads its own
+    /// (`value("AlternateEraseButtonBehavior", true)`, Configuration.cpp:2580).
+    #[serde(default = "default_on")]
+    pub alternate_erase_button: bool,
     /// WSJT-X "Special operating activity": Hound = work a DXpedition Fox
     /// (calls ≥ 1000 Hz, auto-move to the Fox's frequency for the R+report,
     /// Fox multi-payload messages split at ingest). Fox role: not yet.
@@ -8079,6 +8088,8 @@ impl Default for Settings {
             ap_decode: true,      // stock WSJT-X: Enable AP on
             ap_cq_only: false,    // stock: all AP hypotheses
             single_decode: false, // stock: full-passband decode
+            // WSJT-X 3.0.2's default.
+            alternate_erase_button: true,
             working_frequencies: Vec::new(),
             qsy_enabled: false,
             qsy_set: vec!["20m".to_string(), "40m".to_string(), "30m".to_string()],
@@ -17576,6 +17587,33 @@ mod tests {
         assert!(old.ap_decode, "absent apDecode must default ON (stock)");
         assert!(!old.ap_cq_only);
         assert!(!old.single_decode);
+    }
+
+    /// WSJT-X 3.0.2's "Alternate Erase button behavior" is on in a new install and in an existing
+    /// station's file that predates the key, as 3.0.2 reads its own (Configuration.cpp:2580), and a
+    /// station that turned it off keeps it off. The wire key is the one the UI reads.
+    #[test]
+    fn alternate_erase_is_on_for_new_and_existing_stations() {
+        let s = Settings::default();
+        assert!(
+            s.alternate_erase_button,
+            "a new install: on, as 3.0.2 ships"
+        );
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"alternateEraseButton\":true"));
+        let existing: Settings = serde_json::from_str(include_str!(
+            "../../../ui/src/components/__fixtures__/defaultSettings.json"
+        ))
+        .unwrap();
+        assert!(
+            existing.alternate_erase_button,
+            "an existing station's file without the key: on"
+        );
+        let off: Settings = serde_json::from_str(r#"{"alternateEraseButton":false}"#).unwrap();
+        assert!(
+            !off.alternate_erase_button,
+            "a station that turned it off keeps it off"
+        );
     }
 
     #[test]

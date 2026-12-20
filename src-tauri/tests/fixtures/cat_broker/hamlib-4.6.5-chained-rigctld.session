@@ -1,0 +1,35 @@
+# A real rigctld -m 2 (Hamlib 4.6.5) chained in front of the broker, as Log4OM and CQRLOG run one,
+# serving rigctl -m 2 for f m M PKTLSB 0 m F 14074000 t. What the chained rigctld sent the broker, from its own
+# -vvvvv wire dump, captured 2026-12-15; rigctl exit 0. Its two connections are replayed as one.
+# Engine: Digital, 20 m, 14.074 MHz, transmit off (cat_broker_conformance_tests::engine).
+# The client's closing q is not replayed: its answer is the connection closing.
+> \get_powerstat
+< 1\n
+> \chk_vfo
+< CHKVFO 0\n
+> \dump_state
+< 0\n2\n1\n135700 1300000000 0xffffffff -1 -1 0x3 0x0\n0 0 0 0 0 0 0\n135700 1300000000 0xffffffff 5000 100000 0x3 0x0\n0 0 0 0 0 0 0\n0xffffffff 1\n0 0\n0xffffffff 2700\n0xffffffff 500\n0 0\n0\n0\n0\n0\n0\n0\n0x0\n0x0\n0x8050000000\n0x0\n0x0\n0x0\n
+> v
+< VFOA\n
+> f
+< 14074000\n
+> \get_powerstat
+< 1\n
+> \get_powerstat
+< 1\n
+> v
+< VFOA\n
+> f
+< 14074000\n
+> \get_powerstat
+< 1\n
+> m
+< PKTUSB\n2700\n
+> \get_lock_mode
+< 0\nRPRT 0\n
+> M PKTLSB 0
+< RPRT 0\n
+> F 14074000.000000
+< RPRT 0\n
+> t
+< 0\n

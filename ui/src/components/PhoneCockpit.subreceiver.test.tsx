@@ -75,6 +75,7 @@ const RIG = {
   notchFreqHz: 1500,
   ifShiftHz: 0,
   ifShiftRange: { minHz: -1200, maxHz: 1200, stepHz: 20 },
+  contour: { on: false, freqHz: 1000, levelDb: 0, freqRange: { min: 10, max: 3200, step: 1 }, levelRange: { min: -40, max: 20, step: 1 } },
   compLevel: 0.35,
   agc: 'fast',
   nb: false,
@@ -182,7 +183,7 @@ describe('a confirmed dual receiver gets a Sub strip — and only one', () => {
     expect(subStrip()!.closest('[data-pane]')?.getAttribute('data-pane')).toBe('receiver')
     expect(subRows()).toEqual(['RF', 'AF', 'SQL'])
     // Main's chain is Main's, whole and in its own order — the Sub strip is additive.
-    expect(mainRxRows()).toEqual(['BW', 'SHIFT', 'ATT', 'PRE', 'RF', 'NB', 'NR', 'NRLVL', 'ANF', 'MN', 'NOTCHF', 'AGC', 'AF', 'SQL'])
+    expect(mainRxRows()).toEqual(['BW', 'SHIFT', 'ATT', 'PRE', 'RF', 'NB', 'NR', 'NRLVL', 'ANF', 'MN', 'NOTCHF', 'CONTOUR', 'AGC', 'AF', 'SQL'])
   })
 
   it('⭐ D7: the IC-9700’s Sub offers RF alone, and names AF · SQL NOT CONFIRMED — never "not on this radio"', () => {

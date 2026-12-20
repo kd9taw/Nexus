@@ -229,6 +229,7 @@ pub fn authored_caps(rx_coverage: Vec<(u64, u64)>) -> RigCaps {
         vfo_read_native: true,
         // No IF shift through this client yet: moving both filter edges would be one, not built.
         if_shift: None,
+        contour: None,
     }
 }
 

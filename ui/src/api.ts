@@ -3955,6 +3955,21 @@ export async function setIfShift(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_if_shift', { hz })
 }
 
+/** Switch the rig's CONTOUR on or off (#696); the radio loop sends it at receive time, only to a radio that declared one. */
+export async function setContour(on: boolean): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_contour', { on })
+}
+
+/** Set the rig's contour frequency (Hz), held to the range the radio declared for it. */
+export async function setContourFreq(hz: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_contour_freq', { hz })
+}
+
+/** Set the rig's contour level (dB, signed), held to the range the radio declared for it. */
+export async function setContourLevel(db: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_contour_level', { db })
+}
+
 /** Set the native Icom scope SPAN — the rig's real panadapter ± half-width in Hz. */
 export async function setScopeSpan(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_scope_span', { hz })

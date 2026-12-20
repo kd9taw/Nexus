@@ -92,7 +92,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'saveTextAs', 'saveTextToDownloads', 'scpEnsure', 'searchParks', 'selectPeer', 'selfSpot',
   'setActivation', 'setActivationGrid', 'setActivationState', 'setAfGain', 'setAgc', 'setAiCw',
   'setArea', 'setAttDb', 'setBetaUpdates', 'setBlockedCalls', 'setClientAudio', 'setClublogPassword',
-  'setCustomAwards', 'setCwPeerInfo', 'setCwRstSent', 'setDataFolder',
+  'setContour', 'setContourFreq', 'setContourLevel', 'setCustomAwards', 'setCwPeerInfo', 'setCwRstSent', 'setDataFolder',
   'setDecodeDepth', 'setDefaultRadio', 'setDxBox', 'setDxccById', 'setEqslPassword', 'setExperienceLevel',
   'setFdOperator', 'setFdRulesAutoCheck', 'setFilterWidth', 'setFlexPanRef', 'setFlexPanSpan', 'setFrequency', 'setHamqthPassword',
   'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIfShift', 'setIotaListEnabled', 'setLaunchAtLogin', 'setUseGraphicsCard', 'setLogFormGrid',

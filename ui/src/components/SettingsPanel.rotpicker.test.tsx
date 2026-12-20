@@ -20,7 +20,8 @@
 // elevation axis the backend does not declare.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
-import { SettingsPanel, ROT_FIXED_BAUD, ROTATOR_MODELS, baudForRotator } from './SettingsPanel'
+import { SettingsPanel } from './SettingsPanel'
+import { ROT_FIXED_BAUD, ROTATOR_MODELS, baudForRotator } from './SettingsRotatorAmpTab'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import rotCaps from './__fixtures__/hamlibRotatorSpeeds.json'

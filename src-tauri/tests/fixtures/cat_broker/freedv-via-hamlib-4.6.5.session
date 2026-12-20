@@ -1,0 +1,27 @@
+# FreeDV's rig-control calls (src/rig_control/HamlibRigController.cpp: get_vfo, set_vfo VFOA, get_freq,
+# get_mode, set_freq, set_mode, set_ptt off) through Hamlib 4.6.5 rigctl -m 2. FreeDV itself was not run.
+# Captured 2026-12-15 from rigctl -vvvvv's wire dump; exit 0.
+# Engine: Digital, 20 m, 14.074 MHz, transmit off (cat_broker_conformance_tests::engine).
+# The client's closing q is not replayed: its answer is the connection closing.
+> \get_powerstat
+< 1\n
+> \chk_vfo
+< CHKVFO 0\n
+> \dump_state
+< 0\n2\n1\n135700 1300000000 0xffffffff -1 -1 0x3 0x0\n0 0 0 0 0 0 0\n135700 1300000000 0xffffffff 5000 100000 0x3 0x0\n0 0 0 0 0 0 0\n0xffffffff 1\n0 0\n0xffffffff 2700\n0xffffffff 500\n0 0\n0\n0\n0\n0\n0\n0\n0x0\n0x0\n0x8050000000\n0x0\n0x0\n0x0\n
+> v
+< VFOA\n
+> f
+< 14074000\n
+> \get_powerstat
+< 1\n
+> m
+< PKTUSB\n2700\n
+> F 14076000.000000
+< RPRT 0\n
+> \get_lock_mode
+< 0\nRPRT 0\n
+> M PKTUSB 0
+< RPRT 0\n
+> T 0
+< RPRT 0\n
