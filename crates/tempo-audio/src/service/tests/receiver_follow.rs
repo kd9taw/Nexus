@@ -249,6 +249,18 @@ impl Scene {
         let band = tempo_app::bandplan::band_for_dial(mhz).unwrap();
         self.pick(mhz, band, "USB");
     }
+    /// A screen's retune: it names the receiver that screen showed (`seen`), as every Tauri
+    /// command that tunes does, under the same lock.
+    fn pick_seen(&self, seen: &str, mhz: f64, band: &str, mode: &str) {
+        let mut e = self.engine.lock().unwrap();
+        e.retune_seen_on(Some(seen));
+        e.set_frequency(mhz, band, mode);
+    }
+    fn tune_seen(&self, seen: &str, hz: u64) {
+        let mhz = hz as f64 / 1e6;
+        let band = tempo_app::bandplan::band_for_dial(mhz).unwrap();
+        self.pick_seen(seen, mhz, band, "USB");
+    }
     /// The commands that move something on the radio.
     fn writes(&self) -> Vec<String> {
         self.lines()
@@ -645,11 +657,32 @@ const NEAR_A_KEY: [(&str, Arm); 10] = [
     }),
 ];
 
+/// …and those with no scene above, each the only thing holding the check off in its own.
+const NEAR_A_KEY_TOO: [(&str, Arm); 7] = [
+    ("the PC microphone", |s| {
+        s.state.pc_mic_open = Some(("mic".into(), 0));
+    }),
+    ("CW being sent", |s| {
+        s.engine.lock().unwrap().send_cw("TEST")
+    }),
+    ("something on the air", |s| {
+        s.engine.lock().unwrap().app.set_transmitting(true)
+    }),
+    ("a Remote retune not confirmed", |s| {
+        s.state.remote_retune_uncertain = true
+    }),
+    ("a radio handoff", |s| s.state.handoff_deferred = true),
+    ("Test CAT's hold", |s| s.state.cat_hold_active = true),
+    ("the CAT port held", |s| {
+        s.engine.lock().unwrap().hold_cat_port()
+    }),
+];
+
 /// Each scene has a retune waiting and a receiver changed at the radio, so a check that went out
 /// would both show on the wire and drop the retune.
 #[test]
 fn the_check_is_never_made_with_a_key_down_or_due() {
-    for (what, arm) in NEAR_A_KEY {
+    for (what, arm) in NEAR_A_KEY.into_iter().chain(NEAR_A_KEY_TOO) {
         let mut s = Scene::two_receivers();
         s.run_past_a_read_of_the_vfo();
         s.press_at_the_radio(true);
@@ -686,7 +719,7 @@ fn the_check_is_never_made_with_a_key_down_or_due() {
 /// (A pick on another band would stop the over first.)
 #[test]
 fn no_retune_is_dropped_with_a_key_down_or_due() {
-    for (what, arm) in NEAR_A_KEY {
+    for (what, arm) in NEAR_A_KEY.into_iter().chain(NEAR_A_KEY_TOO) {
         let mut s = Scene::two_receivers();
         s.run_past_a_read_of_the_vfo();
         s.press_at_the_radio(true);
@@ -1175,4 +1208,149 @@ fn tx_on_just_after_the_press_is_not_called_a_change_that_was_not_sent() {
     assert_eq!(s.writes(), ["M USB -1"], "as ever");
     s.run_ms(4_000);
     assert_eq!((s.shown(), s.unsaid()), ((Some("sub".into()), 0), 0));
+}
+
+// ---- 10. A screen's retune names the receiver it showed ------------------------------------------
+
+/// The screens hear of the new receiver at their next snapshot, about 300 ms after the radio loop
+/// adopted it, and render after that. Until then the wheel steps from the old receiver's dial, and
+/// its notch names the old receiver: it is dropped and said, however long after the change it
+/// comes, and nothing is sent.
+#[test]
+fn a_notch_from_a_screen_still_showing_the_old_receiver_never_moves_the_new_one() {
+    for to_sub in [true, false] {
+        let (old, new) = if to_sub { ("main", 1) } else { ("sub", 0) };
+        for wait in [0u64, 60, 120, 200, 320, 400, 600, 1_500, 3_500] {
+            let what = format!("to_sub {to_sub}, {wait} ms");
+            let mut s = Scene::before_the_press(to_sub);
+            let (start, before) = (s.dial(), s.radio());
+            s.press_at_the_radio(to_sub);
+            while s.dial() == start {
+                s.run_ms(20);
+            }
+            s.run_ms(wait);
+            s.tune_seen(old, start + 100);
+            s.run_ms(20);
+            assert_eq!(s.radio(), before, "{what}: {:?}", s.writes());
+            assert_eq!(s.dial(), before.0[new], "{what}: the new dial is shown");
+            assert!(s.shown().1 >= 1, "{what}: and said");
+            s.run_ms(4_000);
+            assert_eq!(s.radio(), before, "{what}: nor later: {:?}", s.writes());
+        }
+    }
+}
+
+/// …and the same for a band picked on that screen, with no `v` asked for it.
+#[test]
+fn a_pick_from_a_screen_still_showing_the_old_receiver_is_dropped_without_asking() {
+    let mut s = Scene::before_the_press(true);
+    s.press_at_the_radio(true);
+    s.run_past_a_read_of_the_vfo();
+    assert_eq!(s.shown(), (Some("sub".into()), 0), "scene: Sub adopted");
+    s.run_ms(200);
+    let before = s.radio();
+    s.clear();
+    s.pick_seen("main", 7.200, "40m", "LSB");
+    s.run_ms(20);
+    assert_eq!(s.radio(), before);
+    assert!(
+        s.writes().is_empty() && !s.lines().iter().any(|l| l == "v"),
+        "nothing asked, nothing sent: {:?}",
+        s.lines()
+    );
+    assert_eq!((s.dial(), s.shown().1), (SUB_HZ, 1));
+    // The screen, told, picks again: it goes, to Sub.
+    s.pick_seen("sub", 7.200, "40m", "LSB");
+    s.run_ms(20);
+    assert_eq!(s.radio().0, [MAIN_HZ, 7_200_000]);
+    assert_eq!(s.shown().1, 1);
+}
+
+/// A retune from a screen that already shows the new receiver is for it: it goes at once, even
+/// while what the old spin left is still being dropped, and nothing is said of it.
+#[test]
+fn a_retune_from_a_screen_showing_the_new_receiver_goes_to_it_at_once() {
+    for to_sub in [true, false] {
+        let (now_on, new) = if to_sub { ("sub", 1) } else { ("main", 0) };
+        for wait in [0u64, 20, 60, 150, 300] {
+            let what = format!("to_sub {to_sub}, {wait} ms");
+            let mut s = Scene::before_the_press(to_sub);
+            let start = s.dial();
+            s.press_at_the_radio(to_sub);
+            while s.dial() == start {
+                s.run_ms(20);
+            }
+            s.run_ms(wait);
+            s.pick_seen(now_on, 7.200, "40m", "LSB");
+            s.run_ms(20);
+            assert_eq!(s.radio().0[new], 7_200_000, "{what}: {:?}", s.writes());
+            assert_eq!(s.shown().1, 0, "{what}: nothing dropped");
+        }
+        // In the middle of the old spin's strays, where a band picked with no receiver named is
+        // still dropped: the screen has the new dial, and its pick goes.
+        let mut s = Scene::before_the_press(to_sub);
+        let start = s.dial();
+        s.press_at_the_radio(to_sub);
+        for i in 1..=3 {
+            s.tune_to(start + i * 100);
+            s.run_ms(120);
+        }
+        assert_ne!(
+            s.dial(),
+            start,
+            "to_sub {to_sub}: scene: the change was found"
+        );
+        s.pick_seen(now_on, 7.200, "40m", "LSB");
+        s.run_ms(20);
+        assert_eq!(s.radio().0[new], 7_200_000, "to_sub {to_sub}");
+    }
+}
+
+/// A screen's retune still has the radio asked first: one from a screen that shows Main, made
+/// after Sub was pressed but before anything asked the radio, is caught by that question.
+#[test]
+fn a_retune_naming_the_receiver_known_is_still_checked_with_the_radio() {
+    let mut s = Scene::before_the_press(true);
+    let before = s.radio();
+    s.press_at_the_radio(true);
+    s.pick_seen("main", 7.200, "40m", "LSB");
+    s.run_ms(20);
+    assert_eq!(s.radio(), before, "{:?}", s.writes());
+    assert_eq!((s.dial(), s.shown()), (SUB_HZ, (Some("sub".into()), 1)));
+}
+
+/// A split the operator presses in Nexus while the receiver check for a pick waits on the radio is
+/// newer than the pick: the pick is dropped, the press goes as pressed.
+#[test]
+fn a_split_pressed_while_a_pick_is_checked_goes_as_pressed() {
+    for (press, want) in [(None, None), (Some(14.265), Some(14.265))] {
+        let mut s = Scene::two_receivers();
+        s.engine.lock().unwrap().request_split(Some(14.260));
+        s.run_ms(1_000);
+        s.run_past_a_read_of_the_vfo();
+        s.stub.lock().unwrap().v_takes_ms = 400;
+        s.press_at_the_radio(true);
+        s.pick(7.200, "40m", "LSB");
+        let engine = Arc::clone(&s.engine);
+        let pressed = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            engine
+                .lock()
+                .unwrap()
+                .request_operator_split(press)
+                .unwrap();
+        });
+        s.run_ms(20);
+        pressed.join().unwrap();
+        s.run_ms(2_000);
+        let what = format!("press {press:?}");
+        assert_eq!(s.shown().1, 1, "{what}: the pick was dropped");
+        assert_eq!(s.radio().0[1], SUB_HZ, "{what}: and Sub kept");
+        assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), want, "{what}");
+        let sent = match press {
+            None => s.writes().iter().any(|l| l.starts_with("S 0")),
+            Some(_) => s.writes().iter().any(|l| l == "I 14265000"),
+        };
+        assert!(sent, "{what}: the press went: {:?}", s.writes());
+    }
 }

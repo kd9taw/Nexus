@@ -12,6 +12,7 @@ import { t } from './i18n'
 import { isStreamInput } from './remote-native/stream-input'
 import { clientWords } from './features/clientWords'
 import { restoreRefusal } from './features/restoreWords'
+import { shownReceiver } from './shownReceiver'
 import { noteCallbookAnswer } from './features/callbookAnswers'
 import type { ActivationSpotReport } from './selfSpot'
 import type { ImportDone, ImportPreview } from './features/logImport'
@@ -241,12 +242,28 @@ function worded(error: unknown): never {
   throw code === undefined ? error : clientWords(code)
 }
 
+/** Every command that tunes the radio (a dial, a band, a section's or a channel's dial and mode).
+ *  Each names the receiver this window showed when the operator acted, `seenReceiver`, read here as
+ *  the command is made, so the station can drop one meant for the receiver it no longer has
+ *  selected (`shownReceiver.ts`). The Rust side of each takes `seen_receiver`;
+ *  `api.retunes.test.ts` holds the two lists together. */
+export const RETUNES: ReadonlySet<string> = new Set([
+  'aprs_tune', 'click_tci_spot', 'freq_marker_qsy', 'js8_hop_answer', 'js8_qsy_to_centre', 'pick_band',
+  'repeater_tune', 'set_area', 'set_frequency', 'set_mode', 'set_operating_mode', 'set_sideband_override',
+  'set_tier', 'sstv_tune', 'sstv_tune_on_open', 'sstv_tune_recall', 'tune_channel', 'work_spot',
+  'work_spot_recall',
+])
+
 /** Invoke a backend command. The desktop IPC bridge when present; the TV page's LAN
  *  RPC when its entry declared one; otherwise a hard error — never fabricated data. */
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // Only at the station itself: a credential saved or forgotten through a stream is refused, in
   // words its caller shows. Read before anything awaits, while the stream's dispatch is running.
   if (refusedThroughStream(cmd) && isStreamInput()) throw new AtShackOnly()
+  // A retune names the receiver on screen now, before anything awaits. Nothing is added on a radio
+  // that names none.
+  const seen = RETUNES.has(cmd) ? shownReceiver() : null
+  if (seen) args = { ...args, seenReceiver: seen }
   const tv = typeof window !== 'undefined' ? window.__NEXUS_TV_RPC__ : undefined
   const out = isTauri() ? ((await bridge()(cmd, args).catch(worded)) as T)
     : tv ? await httpInvoke<T>(tv, cmd, args)

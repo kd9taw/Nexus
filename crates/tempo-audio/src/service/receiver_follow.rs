@@ -7,7 +7,7 @@
 //! seconds later; the answer was then thrown away, and it moved Hamlib's aim without a word on
 //! screen. A band picked for Main could land on Sub.
 //!
-//! Two rules, and both act only on a radio whose last answer named a receiver. One that answers
+//! Three rules, and all act only on a radio whose last answer named a receiver. One that answers
 //! VFOA or VFOB, or cannot be asked, is sent nothing it was not sent before.
 //!
 //! 1. A NEW RECEIVER IS A VFO SELECT. The dial is read behind the answer, in the same step, and
@@ -19,14 +19,22 @@
 //!    dropped with everything it set, its return to simplex included, so nothing at all is sent
 //!    ([`Engine::drop_retune_for_receiver`]); the new dial is shown and the operator is told. A spin of the wheel is one retune after another, so it is checked
 //!    as it starts and then once a second ([`SPIN_ASK_MS`]).
+//! 3. A RETUNE FROM A SCREEN NAMES THE RECEIVER THAT SCREEN SHOWED ([`Engine::retune_seen_on`]).
+//!    The screens learn of a new receiver only at their next snapshot, about 300 ms later, and
+//!    until then their wheel, digit keys, band buttons and spots compute a frequency from the
+//!    other receiver's dial. One that names a receiver other than the one selected is dropped and
+//!    said, whenever it comes, with no question to the radio
+//!    ([`RadioLoop::drop_for_the_other_receiver`]); one that names the one selected is for it,
+//!    and is only checked as in rule 2.
 //!
 //! The retunes a change finds under way do not stop with the first one dropped. The wheel and the
 //! digit keys send absolute frequencies from a target of their own, and a program may repeat its
 //! one, so for a while more keep coming for the receiver before ([`Strays`]). They are dropped too,
 //! until none has come for [`SPIN_GAP_MS`]. A small step from the dial now on screen is a tune of
-//! the new receiver and goes at once. A change with no retune under way has strays only for as long
-//! as no screen can have shown it ([`SEEN_MS`]): a pick made once it is shown is for the new
-//! receiver.
+//! the new receiver and goes at once. A change with no retune under way has strays only for
+//! [`SEEN_MS`]. All of this is for retunes that name no receiver: a program over CAT, a computer
+//! running an older Nexus, or a screen that showed none. One that names the receiver selected is
+//! never a stray, and one that names the other is dropped by rule 3.
 //!
 //! ⚠️ ONLY A PROGRAM REPEATING ITSELF AT LEAST TWICE A SECOND IS SEEN AS ONE SPIN. One that sends
 //! its frequency less often has its first one after the change dropped, and the next goes, to the
@@ -66,7 +74,8 @@ const SPIN_ASK_MS: f64 = 1_000.0;
 const ANSWER_WITHIN_MS: u64 = 500;
 /// How long retunes are dropped because the radio has not said which receiver it is on.
 const UNSAID_MS: f64 = 5_000.0;
-/// No retune this soon after a change was made for the new receiver: no screen has shown it yet.
+/// A retune that names no receiver, this soon after a change with nothing under way, is taken for
+/// one made before the change was seen. (The screens' own retunes name theirs: rule 3.)
 const SEEN_MS: f64 = 100.0;
 /// The largest step of the wheel or a digit key that is taken for a tune from the dial on screen
 /// (the screens' own limit for one turn).
@@ -150,6 +159,9 @@ pub(super) struct ReceiverFollow {
     retune_at: f64,
     /// [`Rig::split_writes`] when [`Self::last`] was said.
     split_writes: u64,
+    /// When the operator was last told of a retune dropped for having been made on a screen that
+    /// showed the other receiver.
+    told: Option<f64>,
     strays: Option<Strays>,
     /// An answer did not come in [`ANSWER_WITHIN_MS`] on this connection.
     slow: bool,
@@ -245,13 +257,18 @@ impl RadioLoop {
         }
         self.receiver.tick(now);
         self.show_receiver(engine);
-        if !self.receiver.names && self.receiver.strays.is_none() {
-            return;
-        }
         {
             let mut eng = engine_lock(engine);
-            if !self.retune_waiting(&eng)
-                || (self.nothing_keys(&eng, rig, now) && self.drop_a_stray(&mut eng, now))
+            // Spent at every look, so it is only ever about the retunes made since the last one.
+            let seen = eng.take_retune_seen_on();
+            if (!self.receiver.names && self.receiver.strays.is_none())
+                || !self.retune_waiting(&eng)
+            {
+                return;
+            }
+            if self.nothing_keys(&eng, rig, now)
+                && (self.drop_for_the_other_receiver(&mut eng, seen, now)
+                    || self.drop_a_stray(&mut eng, seen, now))
             {
                 return;
             }
@@ -259,14 +276,50 @@ impl RadioLoop {
         self.receiver_changed_under_a_retune(engine, rig, now);
     }
 
-    /// Drop the retune waiting now if it is one of the [`Strays`]. Asks the radio nothing.
-    fn drop_a_stray(&mut self, eng: &mut Engine, now: f64) -> bool {
+    /// Rule 3 of the module header: drop the retune waiting now if the screen it came from showed
+    /// another receiver than the one selected. Asks the radio nothing.
+    fn drop_for_the_other_receiver(
+        &mut self,
+        eng: &mut Engine,
+        seen: Option<ReceiverId>,
+        now: f64,
+    ) -> bool {
+        let (Some(seen), Some(on)) = (seen, self.receiver.last) else {
+            return false;
+        };
+        if seen == on {
+            return false;
+        }
+        let told = self
+            .receiver
+            .told
+            .into_iter()
+            .chain(self.receiver.strays.as_ref().and_then(|s| s.told))
+            .any(|at| (now - at).abs() < NOTICE_MS);
+        if !told {
+            self.receiver.told = Some(now);
+            if let Some(strays) = &mut self.receiver.strays {
+                strays.told = Some(now);
+            }
+        }
+        self.receiver.retune_at = now;
+        self.drop_retune(eng, self.last_dial, RetuneDropped::ReceiverMoved, !told);
+        true
+    }
+
+    /// Drop the retune waiting now if it is one of the [`Strays`]. Asks the radio nothing. A
+    /// retune from a screen that showed the receiver selected now (`seen`) is none: it is for
+    /// this one, though the radio is still asked ahead of it.
+    fn drop_a_stray(&mut self, eng: &mut Engine, seen: Option<ReceiverId>, now: f64) -> bool {
         let dial = eng.settings().dial_hz();
         let mode_waiting = eng.rig_mode_effective() != self.last_mode;
+        let for_this_one = seen.is_some() && seen == self.receiver.last;
         let Some(strays) = &mut self.receiver.strays else {
             return false;
         };
-        if !strays.unsaid && !mode_waiting && strays.is_a_step_from(self.last_dial, dial) {
+        if !strays.unsaid
+            && (for_this_one || (!mode_waiting && strays.is_a_step_from(self.last_dial, dial)))
+        {
             return false;
         }
         if dial != self.last_dial {
@@ -433,9 +486,9 @@ impl RadioLoop {
         let dropped = self.retune_waiting(&eng);
         let before = self.receiver.strays.take();
         // Strays come from retunes under way across the change: one this caught, one in the last
-        // [`SPIN_GAP_MS`], or those already being dropped. With none, only a retune no screen can
-        // have shown the change to yet is one: the window shuts [`SEEN_MS`] after the change unless
-        // a retune comes in it, and a pick made once the new receiver is shown goes to it.
+        // [`SPIN_GAP_MS`], or those already being dropped. With none, the window shuts [`SEEN_MS`]
+        // after the change unless a retune comes in it. (A screen's own retunes name their
+        // receiver, and are judged by that instead: rule 3.)
         let under_way =
             dropped || before.is_some() || (now - self.receiver.retune_at).abs() < SPIN_GAP_MS;
         self.receiver.strays = if changed {

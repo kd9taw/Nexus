@@ -11588,7 +11588,11 @@ fn archive_conversation(
 /// 7.5 s; DX1 = robust non-coherent 15 s. All decode/encode natively through the
 /// engine's signal source.
 #[tauri::command(async)]
-fn set_tier(state: State<'_, SharedEngine>, tier: String) -> Result<AppSnapshot, String> {
+fn set_tier(
+    state: State<'_, SharedEngine>,
+    tier: String,
+    seen_receiver: Option<String>,
+) -> Result<AppSnapshot, String> {
     let tier: Tier =
         serde_json::from_value(serde_json::Value::String(tier.clone())).map_err(|_| {
             format!(
@@ -11600,6 +11604,7 @@ fn set_tier(state: State<'_, SharedEngine>, tier: String) -> Result<AppSnapshot,
             )
         })?;
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.set_tier(tier);
     Ok(eng.snapshot())
 }
@@ -20400,6 +20405,7 @@ fn set_mode(
     state: State<'_, SharedEngine>,
     mode: String,
     afar: Option<command_dispatch::Afar>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     // A switch that opens a contest session — Field Day entered from another mode — has the
     // session's rows read from the logbook first, off the lock, and opens the session with its
@@ -20410,6 +20416,7 @@ fn set_mode(
         &state,
         |eng| eng.mode_opens_session(&mode),
         |eng, rows| {
+            eng.retune_seen_on(seen_receiver.as_deref());
             // Refuse to enter a keying structured mode without the identity its messages need,
             // so the operator gets a clear reason instead of a silently-suppressed over. The
             // mode plugin decides which tiers are gated (Capabilities::structured_identity —
@@ -31558,8 +31565,10 @@ fn aprs_tune(
     state: State<'_, SharedEngine>,
     dial_mhz: f64,
     on_open: Option<bool>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     if on_open == Some(true) {
         eng.aprs_open(dial_mhz)?;
     } else {
@@ -31586,8 +31595,10 @@ fn repeater_tune(
     shift: String,
     offset_hz: i64,
     tone_hz: f32,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.repeater_tune(output_mhz, &shift, offset_hz, tone_hz)?;
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
@@ -32273,8 +32284,12 @@ fn js8_set_qsy_center(
 /// RIG through the operator's own tune path; refused while anything transmits or a JS8 message
 /// is going out (the engine says why). Persisted, as every QSY is.
 #[tauri::command(async)]
-fn js8_qsy_to_centre(state: State<'_, SharedEngine>) -> Result<tempo_app::dto::Js8State, String> {
+fn js8_qsy_to_centre(
+    state: State<'_, SharedEngine>,
+    seen_receiver: Option<String>,
+) -> Result<tempo_app::dto::Js8State, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.js8_qsy_to_centre()?;
     js8_persist_settings(&eng);
     Ok(eng.js8_state())
@@ -32286,8 +32301,10 @@ fn js8_qsy_to_centre(state: State<'_, SharedEngine>) -> Result<tempo_app::dto::J
 fn js8_hop_answer(
     state: State<'_, SharedEngine>,
     go: bool,
+    seen_receiver: Option<String>,
 ) -> Result<tempo_app::dto::Js8State, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.js8_hop_answer(go)?;
     js8_persist_settings(&eng);
     Ok(eng.js8_state())
@@ -34772,8 +34789,10 @@ fn set_frequency(
     dial_mhz: f64,
     band: String,
     mode: String,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.set_frequency(dial_mhz, &band, &mode);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
@@ -34792,8 +34811,10 @@ fn sstv_tune(
     band: String,
     mode: String,
     afar: Option<command_dispatch::Afar>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.sstv_tune_with_arming(dial_mhz, &band, &mode, afar.is_none());
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
@@ -34811,8 +34832,10 @@ fn sstv_tune_recall(
     dial_mhz: f64,
     band: String,
     mode: String,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.sstv_tune_with_arming(dial_mhz, &band, &mode, false);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
@@ -34831,8 +34854,10 @@ fn work_spot_recall(
     mode: String,
     freq_mhz: f64,
     band: String,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.work_spot_tiered_with_arming(None, &mode, freq_mhz, &band, None, false);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist worked spot: {e}")
@@ -34851,8 +34876,10 @@ fn sstv_tune_on_open(
     dial_mhz: f64,
     band: String,
     mode: String,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     if eng.sstv_tune_on_open(dial_mhz, &band, &mode) {
         persist_settings(eng.settings().clone(), |e| {
             eprintln!("tempo: failed to persist frequency: {e}")
@@ -34874,8 +34901,10 @@ fn tune_channel(
     dial_mhz: f64,
     band: String,
     mode: String,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.tune_channel(dial_mhz, &band, &mode);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
@@ -34896,8 +34925,10 @@ fn pick_band(
     state: State<'_, SharedEngine>,
     band: String,
     mode: Option<String>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.pick_band(&band, mode.as_deref());
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
@@ -34927,8 +34958,10 @@ fn set_operating_mode(
     follow_freq: bool,
     afar: Option<command_dispatch::Afar>,
     keep_dial: Option<bool>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     if keep_dial == Some(true) {
         eng.set_operating_mode_keeping_dial(&mode, follow_freq, afar.is_none());
     } else {
@@ -34956,6 +34989,7 @@ fn work_spot(
     tier: Option<String>,
     park: Option<tempo_app::dto::WorkPark>,
     afar: Option<command_dispatch::Afar>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     // A digital spot names its protocol (FT8/FT4). The tier switch must happen under the
     // SAME engine lock as the QSY: as two commands, the radio loop could tick in the gap
@@ -34980,6 +35014,7 @@ fn work_spot(
             .and_then(|buf| work_spot_split_offset(&buf, c, freq_mhz, std::time::Instant::now()))
     });
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.work_spot_tiered_with_arming(tier, &mode, freq_mhz, &band, split_up_khz, afar.is_none());
     eng.note_work_call(call); // cross-window prefill hint (pop-out band map → main window log)
     eng.note_work_park(park); // …and a Needed row's park, which that log line fills with the call
@@ -35423,8 +35458,10 @@ fn set_rig_func(
 fn set_sideband_override(
     state: State<'_, SharedEngine>,
     mode: Option<String>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.request_sideband_override(mode.as_deref());
     Ok(eng.snapshot())
 }
@@ -36826,8 +36863,13 @@ fn set_skip_tx1(state: State<'_, SharedEngine>, enabled: bool) -> Result<AppSnap
 /// Switch the top-level operating area: "dx" (FT8/FT4 structured) or "msg"
 /// (FT1/DX1 free-text chat). Atomically sets the area-appropriate tier + mode.
 #[tauri::command(async)]
-fn set_area(state: State<'_, SharedEngine>, area: String) -> Result<AppSnapshot, String> {
+fn set_area(
+    state: State<'_, SharedEngine>,
+    area: String,
+    seen_receiver: Option<String>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     eng.set_area(&area);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_area save failed: {e}")
@@ -38183,8 +38225,10 @@ fn click_tci_spot(
     state: State<'_, SharedEngine>,
     call: String,
     freq_mhz: f64,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    eng.retune_seen_on(seen_receiver.as_deref());
     let hz = (freq_mhz * 1_000_000.0).round() as i64;
     eng.tci_program_spot_clicked(&call, hz)
         .map_err(str::to_string)?;

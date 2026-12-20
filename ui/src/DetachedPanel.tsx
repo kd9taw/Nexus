@@ -32,6 +32,7 @@ import { announceMarkersChanged, entryCall, markHere, markerRefusal, MARKERS_CHA
 import { pollSingleFlight } from './singleFlight'
 import { WSPR_WATERFALL_WINDOW, markerWidthHz } from './waterfall'
 import { useRadioArmed, useRadioOnAir } from './features/widgets/boardLocks'
+import { useShownReceiver } from './shownReceiver'
 import { isOnAir } from './types'
 import type {
   AppSnapshot,
@@ -293,6 +294,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   useRadioOnAir(snap ? isOnAir(snap.radio) : false)
   // …and no panel is moved by a gesture while TX is armed, keyed or not.
   useRadioArmed(snap?.radio.txEnabled === true)
+  // …and which receiver its dial is, named with each retune it sends (shownReceiver.ts).
+  useShownReceiver(snap?.radio.receiver)
   // The self-fed panes' slices of this window: the FT screen stages its own below, where it has the
   // values, as App does in the main window (features/selfFed/sliceStore, the pattern's rule for a
   // host other than App). Committed after each render; a window that stages nothing commits nothing.
