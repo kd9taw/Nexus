@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.26.3] — 2026-12-19
 
 ### Changed
+- **The popped-out waterfall's card on the FT screen says why it is still there.** When you pop the waterfall out while TX is on, while the radio reports it is transmitting, or while tuning or another transmission is going, a dashed card keeps the waterfall's space on the board, so Stop TX does not move under you. The card now says which of these is holding the space and that the space comes back when it ends, for example "space kept while TX is on, freed at TX Off". Clicking it still docks the waterfall again. Nothing else changes: the space is freed exactly when it was before. (#604)
 - **The diagnostic log now times each step of a quit.** When Nexus took a long time to close, the log did not say where the time went. Each quit now logs when it starts, and its last line says how long the whole quit took and how long each step took (saving the window's place, the radio, the decode logs, the settings, the logbook and the rest), so a slow quit can be traced to the step that held it up. Nothing about how Nexus quits has changed.
 
 ### Fixed
