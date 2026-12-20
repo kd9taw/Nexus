@@ -17356,6 +17356,7 @@ impl RadioLoop {
             if !rig.keyed {
                 if let Some((_, _, k)) = self.rtty_keyer.as_ref() {
                     k.rest();
+                    k.log_failed_changes(); // an over that has ended, never one on the air
                 }
             }
             // --- Continuous TX: render and key this tick's chunk. ---
@@ -26082,6 +26083,8 @@ mod tests {
     mod failed_unkey;
     mod filter_width;
     mod flex_audio;
+    #[cfg(feature = "serial")]
+    mod fsk_port_log;
     mod ft_drive;
     mod ft_midover;
     mod ft_residual;

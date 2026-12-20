@@ -112,12 +112,84 @@ pub fn fsk_schedule(data_bits: &[bool], baud: f64) -> FskSchedule {
     }
 }
 
+/// How often the log takes a line about one fault of one FSK port. A dead port under the RTTY
+/// auto-sequencer fails every over, and a port that will not open fails every send: one line, and
+/// the next one this long after with the count of the rest
+/// ([`tempo_core::applog::throttled`]).
+#[cfg(feature = "serial")]
+const PORT_FAULT_EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// One line of the diagnostic log about the FSK port, at most one per [`PORT_FAULT_EVERY`] for
+/// each fault ([`port_fault_key`]). Never waits ([`tempo_core::applog`]).
+#[cfg(feature = "serial")]
+fn log_port_fault(
+    fault: &str,
+    port: &str,
+    line: KeyLine,
+    error: Option<&std::io::Error>,
+    text: &str,
+) {
+    let key = port_fault_key(fault, port, line, error);
+    let written = tempo_core::applog::throttled(
+        tempo_core::applog::Level::Warn,
+        "tx",
+        &key,
+        PORT_FAULT_EVERY,
+        text,
+    );
+    #[cfg(test)]
+    if written {
+        LOGGED.with(|l| l.borrow_mut().push(text.to_string()));
+    }
+    #[cfg(not(test))]
+    let _ = written;
+}
+
+/// What makes an FSK port fault a new one, for the throttle: the kind of fault (`open`,
+/// `lines`), the port, the line, and the error, as its kind, its OS error number and its words.
+///
+/// ⛔ THE WORDS ARE NOT OPTIONAL. Every error that reaches this module has already been wrapped
+/// as `Other` with no OS number ([`crate::control_line`] wraps both a failed open and a refused
+/// line write), so kind and number alone would make "Access is denied." and the error that
+/// follows it one fault, and the second would go unwritten for five minutes. The words are the
+/// system's messages for a serial port, a small fixed set, so the throttle's map stays small.
+///
+/// Under test each test thread keys its own, since tests run side by side in one process and
+/// would otherwise mute each other's faults on a reused port name.
+#[cfg(feature = "serial")]
+fn port_fault_key(
+    fault: &str,
+    port: &str,
+    line: KeyLine,
+    error: Option<&std::io::Error>,
+) -> String {
+    let error = error.map_or_else(
+        || "none".to_string(),
+        |e| match e.raw_os_error() {
+            Some(n) => format!("{:?} {n} {e}", e.kind()),
+            None => format!("{:?} - {e}", e.kind()),
+        },
+    );
+    let key = format!("rtty-fsk-{fault} {port} {line:?} {error}");
+    #[cfg(test)]
+    let key = format!("{:?} {key}", std::thread::current().id());
+    key
+}
+
+// TESTS ONLY: what [`log_port_fault`] let through on this thread (the diagnostic log is inert
+// there).
+#[cfg(all(test, feature = "serial"))]
+thread_local! {
+    pub(crate) static LOGGED: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 #[cfg(feature = "serial")]
 pub use imp::FskKeyer;
 
 #[cfg(feature = "serial")]
 mod imp {
-    use super::{asserted, fsk_schedule, KeyLine, Level};
+    use super::{asserted, fsk_schedule, log_port_fault, KeyLine, Level};
     use crate::control_line::{ControlLinePins, SharedControlLines};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc;
@@ -126,12 +198,78 @@ mod imp {
     use std::time::{Duration, Instant};
 
     /// Put `line` at `level` in the sense `inverted` picks (see the module doc on line sense).
-    fn set_level(sp: &mut SharedControlLines, line: KeyLine, level: Level, inverted: bool) {
+    fn set_level(
+        sp: &mut SharedControlLines,
+        line: KeyLine,
+        level: Level,
+        inverted: bool,
+    ) -> std::io::Result<()> {
         let on = asserted(level, inverted);
-        let _ = match line {
+        match line {
             KeyLine::Dtr => sp.set_dtr(on),
             KeyLine::Rts => sp.set_rts(on),
+        }
+    }
+
+    /// The line changes of one over, and the ones that failed (#492: a failed one used to leave
+    /// no trace). A failure changes nothing about the keying: the next change is made as if it
+    /// had gone out.
+    #[derive(Default)]
+    struct LineChanges {
+        made: u32,
+        failed: u32,
+        first: Option<std::io::Error>,
+        /// A mark or a space has been asked for since the line last rested.
+        over: bool,
+    }
+
+    impl LineChanges {
+        /// Note a change to `level`.
+        ///
+        /// ⛔ THIS RUNS BETWEEN TWO BITS. It counts and it keeps the first error, and nothing
+        /// else: no lock, no allocation, no words. The rest that follows the unkey
+        /// ([`Cmd::Rest`], or the keyer going) ends the over, and only there is the note handed
+        /// over, to be worded and logged on the radio loop's thread
+        /// ([`FskKeyer::log_failed_changes`]). A rest with no over before it (the port just
+        /// opened, or let go of after its last over) hands nothing over.
+        fn note(
+            &mut self,
+            level: Level,
+            result: std::io::Result<()>,
+            ended: &mpsc::Sender<LineChanges>,
+        ) {
+            self.made += 1;
+            if let Err(e) = result {
+                self.failed += 1;
+                if self.first.is_none() {
+                    self.first = Some(e);
+                }
+            }
+            if level != Level::Rest {
+                self.over = true;
+            } else if self.over {
+                let over = std::mem::take(self);
+                if over.failed > 0 {
+                    let _ = ended.send(over);
+                }
+            }
+        }
+    }
+
+    /// What the log needs to name an over whose line changes failed.
+    struct FailedOvers {
+        port: String,
+        line: KeyLine,
+        ended: mpsc::Receiver<LineChanges>,
+    }
+
+    /// `COM3 (DTR)`, for the log.
+    fn port_and_line(port: &str, line: KeyLine) -> String {
+        let line = match line {
+            KeyLine::Dtr => "DTR",
+            KeyLine::Rts => "RTS",
         };
+        format!("{port} ({line})")
     }
 
     /// The longest [`FskKeyer::mark_before_key`] holds up a key-up for the thread's answer.
@@ -223,6 +361,8 @@ mod imp {
         rested: AtomicBool,
         /// Reverse: mark asserted ([`asserted`]).
         inverted: bool,
+        /// Overs whose line changes failed, as the thread ends them ([`LineChanges::note`]).
+        failed: Option<FailedOvers>,
         handle: Option<thread::JoinHandle<()>>,
     }
 
@@ -239,9 +379,30 @@ mod imp {
         /// The port is HELD, not owned ([`crate::control_line::SharedControlLines`], #492):
         /// serial PTT on the other line of the same port keys through the same handle.
         pub fn open(port: &str, line: KeyLine, inverted: bool) -> std::io::Result<Self> {
-            let mut sp = crate::control_line::SharedControlLines::open(port)?;
-            let mut keyer = Self::keying(move |level| set_level(&mut sp, line, level, inverted));
+            let mut sp = crate::control_line::SharedControlLines::open(port).inspect_err(|e| {
+                log_port_fault(
+                    "open",
+                    port,
+                    line,
+                    Some(e),
+                    &format!(
+                        "RTTY FSK on {}: the port did not open: {e}",
+                        port_and_line(port, line)
+                    ),
+                );
+            })?;
+            let (over_ended, ended) = mpsc::channel();
+            let mut changes = LineChanges::default();
+            let mut keyer = Self::keying(move |level| {
+                let result = set_level(&mut sp, line, level, inverted);
+                changes.note(level, result, &over_ended);
+            });
             keyer.inverted = inverted;
+            keyer.failed = Some(FailedOvers {
+                port: port.to_string(),
+                line,
+                ended,
+            });
             Ok(keyer)
         }
 
@@ -256,6 +417,7 @@ mod imp {
                 stops,
                 rested: AtomicBool::new(true),
                 inverted: false,
+                failed: None,
                 handle: Some(handle),
             }
         }
@@ -309,6 +471,34 @@ mod imp {
             }
         }
 
+        /// Log each over that has ended with line changes the port refused: one line an over, with
+        /// the port, the line, the first error and the count, at most one per
+        /// [`super::PORT_FAULT_EVERY`] ([`log_port_fault`]). Called with the rig unkeyed, on the
+        /// radio loop's thread, so the keying thread never words or writes anything.
+        pub fn log_failed_changes(&self) {
+            let Some(failed) = &self.failed else { return };
+            while let Ok(over) = failed.ended.try_recv() {
+                let first = over
+                    .first
+                    .as_ref()
+                    .map(|e| e.to_string())
+                    .unwrap_or_default();
+                log_port_fault(
+                    "lines",
+                    &failed.port,
+                    failed.line,
+                    over.first.as_ref(),
+                    &format!(
+                        "RTTY FSK on {}: {} of {} line changes failed in the last over; the \
+                         first error was: {first}",
+                        port_and_line(&failed.port, failed.line),
+                        over.failed,
+                        over.made
+                    ),
+                );
+            }
+        }
+
         /// Abort NOW: back to mark and drop any queued characters (Stop TX).
         pub fn clear(&self) {
             self.stops.fetch_add(1, Ordering::SeqCst);
@@ -322,6 +512,7 @@ mod imp {
             if let Some(h) = self.handle.take() {
                 let _ = h.join();
             }
+            self.log_failed_changes(); // an over the drop itself ended
         }
     }
 
@@ -527,5 +718,117 @@ mod tests {
         let s = fsk_schedule(&[], BAUD_45);
         assert!(s.events.is_empty());
         assert_eq!(s.total_ms, 0.0);
+    }
+}
+
+/// #492: which faults of an FSK port the log keeps apart. Inside [`PORT_FAULT_EVERY`] a repeat of
+/// one fault is counted and not written, so a key that leaves out what makes a fault new hides
+/// that fault for five minutes. Port names may repeat across these tests: each test thread keys
+/// a throttle of its own ([`port_fault_key`]).
+#[cfg(all(test, feature = "serial"))]
+mod port_fault_log_tests {
+    use super::{log_port_fault, KeyLine, LOGGED};
+    use std::io;
+
+    fn logged() -> Vec<String> {
+        LOGGED.with(|l| l.borrow().clone())
+    }
+
+    /// A refused line write as the keyer gets it: the port's error wrapped as `Other`, with no OS
+    /// error number ([`crate::control_line::ControlLinePins`]).
+    fn refused_write(words: &str) -> io::Error {
+        io::Error::other(serialport::Error::new(
+            serialport::ErrorKind::Unknown,
+            words,
+        ))
+    }
+
+    /// A failed open as the keyer gets it: the opener's sentence wrapped as `Other`.
+    fn failed_open(system_said: &str) -> io::Error {
+        io::Error::other(format!(
+            "couldn't open COM3 at any baud rate (tried 9600) — the system said: {system_said}"
+        ))
+    }
+
+    /// The port held by another program, then gone: two faults, two lines, inside the window. The
+    /// errors reach the keyer as `Other` with no OS number, both of them, so only the system's
+    /// words tell them apart.
+    #[test]
+    fn a_different_error_on_the_same_port_is_written_inside_the_window() {
+        let denied = failed_open("Access is denied.");
+        let gone = failed_open("The system cannot find the file specified.");
+        let refused = refused_write("A device attached to the system is not functioning.");
+        let wrong = refused_write("The parameter is incorrect.");
+        for e in [&denied, &gone, &refused, &wrong] {
+            assert_eq!(
+                (e.kind(), e.raw_os_error()),
+                (io::ErrorKind::Other, None),
+                "premise: {e}"
+            );
+        }
+        let dtr = KeyLine::Dtr;
+        log_port_fault("open", "COM3", dtr, Some(&denied), "denied");
+        log_port_fault("open", "COM3", dtr, Some(&gone), "gone");
+        log_port_fault("open", "COM3", dtr, Some(&denied), "denied again");
+        log_port_fault("lines", "COM3", dtr, Some(&refused), "refused");
+        log_port_fault("lines", "COM3", dtr, Some(&wrong), "wrong");
+        log_port_fault("lines", "COM3", dtr, Some(&wrong), "wrong again");
+        log_port_fault("lines", "COM3", dtr, None, "no error");
+        assert_eq!(logged(), ["denied", "gone", "refused", "wrong", "no error"]);
+    }
+
+    /// The same words of another kind of error, or with another OS error number, and the same
+    /// error on the other line, are new faults too.
+    #[test]
+    fn another_kind_another_os_error_or_the_other_line_is_a_new_fault() {
+        let denied = io::Error::new(io::ErrorKind::PermissionDenied, "failed");
+        let missing = io::Error::new(io::ErrorKind::NotFound, "failed");
+        let (os_a, os_b) = (
+            io::Error::from_raw_os_error(5),
+            io::Error::from_raw_os_error(2),
+        );
+        log_port_fault("open", "COM5", KeyLine::Dtr, Some(&denied), "denied");
+        log_port_fault("open", "COM5", KeyLine::Dtr, Some(&missing), "missing");
+        log_port_fault("open", "COM5", KeyLine::Dtr, Some(&os_a), "os a");
+        log_port_fault("open", "COM5", KeyLine::Dtr, Some(&os_b), "os b");
+        log_port_fault("open", "COM5", KeyLine::Rts, Some(&denied), "denied on RTS");
+        log_port_fault(
+            "open",
+            "COM5",
+            KeyLine::Rts,
+            Some(&denied),
+            "denied on RTS again",
+        );
+        assert_eq!(
+            logged(),
+            ["denied", "missing", "os a", "os b", "denied on RTS"]
+        );
+    }
+
+    /// A second port's first fault is written while the first port is inside its window, and each
+    /// port's repeat is counted.
+    #[test]
+    fn a_second_port_is_written_while_the_first_is_inside_its_window() {
+        let denied = failed_open("Access is denied.");
+        let dtr = KeyLine::Dtr;
+        log_port_fault("open", "COM3", dtr, Some(&denied), "COM3");
+        log_port_fault("open", "COM4", dtr, Some(&denied), "COM4");
+        log_port_fault("open", "COM3", dtr, Some(&denied), "COM3 again");
+        log_port_fault("open", "COM4", dtr, Some(&denied), "COM4 again");
+        assert_eq!(logged(), ["COM3", "COM4"]);
+    }
+
+    /// Tests run side by side in one process, and the throttle is that process's: a test whose
+    /// port name another test used first would be muted by it. Each test thread keys its own.
+    #[test]
+    fn a_test_does_not_share_the_throttle_with_another() {
+        let fault = || {
+            let denied = failed_open("Access is denied.");
+            log_port_fault("open", "COM7", KeyLine::Dtr, Some(&denied), "COM7");
+            logged()
+        };
+        assert_eq!(fault(), ["COM7"]);
+        let there = std::thread::spawn(fault).join().unwrap();
+        assert_eq!(there, ["COM7"], "another test thread's first fault");
     }
 }
