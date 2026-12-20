@@ -10,16 +10,19 @@
 //   3. RTTY left every other way, its Spots and Needed lists both scrolled: by working a Needed row with the mouse and
 //      with Enter, by working a spot, by the menu with the keyboard on a row, with a refresh away, and by switches as
 //      fast as the page takes them. Both lists are where they were in the first frame back, the tab stop on its row.
+//      With new stations above them come while away, the scroll is still the one left and the tab stop on its station.
 //      So is a POTA/SOTA box on an RTTY board of the operator's own, left by its HUNT button; and, scrolled away from
 //      the hunted park and left again, it is not sent back to that park.
 //      Taking out the row with the keyboard makes Chrome lay the page out at once, so a list emptied before its
 //      screen was hidden went to its top, and the one beside it as well; only a real browser shows that.
+// A board on screen draws the rows in view and a few more (neededrows-probe.mjs), so "full" is that many: FULL.
 // CONTROLS: a refresh must be seen writing into the board on screen, a row planted in a hidden screen must be counted,
 // and a list sent back to its top must read as moved.
 import { startApp, sleep } from './realapp.mjs'
 import { FHD } from './sizes.mjs'
 
 const NEEDS = 5500
+const FULL = 20
 const STUB = `
 const BANDS = ['160m','80m','40m','30m','20m','17m','15m','12m','10m','6m']
 const MODES = ['Digital','CW','Phone']
@@ -27,7 +30,7 @@ let needTick = 0
 const call = (i: number) => 'K' + (i % 10) + String.fromCharCode(65 + (i % 26), 65 + (Math.floor(i / 26) % 26), 65 + (Math.floor(i / 676) % 26))
 export async function getNeedAlerts(): Promise<any> {
   ;(globalThis as any).__needTick = ++needTick
-  return Array.from({ length: ${NEEDS} }, (_, i) => ({ call: call(i), entity: 'Entity ' + (i % 300), band: BANDS[i % 10], zone: 1 + (i % 40), tags: ['NewBand'],
+  return Array.from({ length: ${NEEDS} + ((globalThis as any).__fresh ?? 0) }, (_, i) => ({ call: i < ${NEEDS} ? call(i) : 'A0NEW' + (i - ${NEEDS}), entity: 'Entity ' + (i % 300), band: BANDS[i % 10], zone: 1 + (i % 40), tags: ['NewBand'],
     priority: 10 + ((i * 7919 + needTick * 104729) % 100), headline: 'New band', mode: MODES[i % 3], freqMhz: 14 + (i % 350) / 1000, admittedAt: Math.floor(Date.now() / 1000) - (i % 900), evidence: 'heard by K9LC' }))
 }
 export async function getAllSpots(): Promise<any> {
@@ -95,13 +98,13 @@ try {
   for (const [v, n] of Object.entries(writes)) if (v !== 'operate' && n) red(`a refresh wrote ${n} times into the hidden ${v} screen`)
 
   await go('rtty')
-  await until('the RTTY Needed board', `${GRID}?.querySelectorAll('.np-row:not(.np-header)').length > 1000`)
+  await until('the RTTY Needed board', `${GRID}?.querySelectorAll('.np-row:not(.np-header)').length > ${FULL}`)
   await sleep(1000)
   const before = await p.evaluate('window.__writes.rtty')
   await refreshed()
   const drawn = (await p.evaluate('window.__writes.rtty')) - before
   console.log(`hiddenfeeds: CONTROL, writes into RTTY on screen over a refresh: ${drawn}`)
-  if (drawn < 1000) red('CONTROL FAILED — a refresh of the board on screen was not seen: the check of the hidden ones cannot fail')
+  if (drawn < FULL) red('CONTROL FAILED — a refresh of the board on screen was not seen: the check of the hidden ones cannot fail')
   await p.evaluate(`(${GRID}.querySelector('.np-th[data-col="call"]').click(), 1)`)
   await sleep(1000)
   await p.evaluate(`(${GRID}.scrollTop = 40000, 1)`)
@@ -114,7 +117,7 @@ try {
   await refreshed()
   const back = await go('rtty', LIST)
   console.log(`hiddenfeeds: RTTY's Needed list as left ${JSON.stringify(left)}, in its first frame back ${JSON.stringify(back)}`)
-  if (!same(left, back) || back.rows < 1000) red('RTTY shown again: the Needed list is not full where it was left')
+  if (!same(left, back) || back.rows < FULL) red('RTTY shown again: the Needed list is not full where it was left')
 
   // EVERY OTHER WAY OUT.
   const up = `${JSON.stringify(HOSTS)}.find((v) => !document.querySelector('.' + v + '-host').hidden) ?? null`
@@ -155,6 +158,21 @@ try {
     const later = await p.evaluate(PLACE)
     if (later.needed !== 20000 || later.spots !== 3000) red(`RTTY left by ${way}: the lists moved after it was back: ${JSON.stringify(later)}`)
   }
+
+  // NEW STATIONS ABOVE, come while RTTY was away: its scroll is the one it was left at, and the tab stop is on its station.
+  await p.evaluate(`(${GRID}.scrollTop = 20000, ${focusRow})`)
+  await sleep(800)
+  const was = await p.evaluate(PLACE)
+  await go('operate')
+  await p.evaluate('((window.__fresh = 5), 1)')
+  await refreshed()
+  const come = await go('rtty', PLACE)
+  await sleep(800)
+  const stays = await p.evaluate(PLACE)
+  const top = await p.evaluate(`(${GRID}.scrollTop = 0, new Promise((ok) => setTimeout(() => ok(${LIST}.first), 800)))`)
+  console.log(`hiddenfeeds: five new stations above while away: left ${JSON.stringify(was)}, back ${JSON.stringify(come)}, later ${JSON.stringify(stays)}, at the top ${top}`)
+  if (!top?.startsWith('A0NEW')) red('CONTROL FAILED — no new station came above: nothing was tried')
+  for (const now of [come, stays]) if (now.needed !== 20000 || now.stop !== was.stop) red(`five new stations above while away: ${JSON.stringify(now)}`)
 
   // A HUNT, on an RTTY board of the operator's own with the POTA/SOTA box where Spots was.
   const board = await p.evaluate(`import('/src/features/widgets/digital/digitalBoards.tsx').then((m) => JSON.stringify(m.RTTY_BOARD).replaceAll('spotsBoard', 'pota').replace('factory:rtty', 'hunting'))`)
