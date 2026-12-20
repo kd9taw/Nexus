@@ -545,7 +545,7 @@ describe('the page: the value first, then what taking part sends, then the box',
 
   it('says, right after it, that a removal keeps what the radio decoded, and what it takes out of it', () => {
     expect(EN['osn.consent.removal']).toBe(
-      'To have your records removed, write to hello@openspotting.org and name your callsign. What your radio decoded is not deleted: it is kept, with your callsign as the receiver and the times you were transmitting. Only the messages you sent are taken out of it, with their audio offset and power.',
+      'To have your records removed, write to hello@openspotting.org and name your callsign. What your radio decoded is not deleted: it is kept, with your callsign as the receiver, the times you were transmitting and that day’s scrambled marker of your internet address. Only the messages you sent are taken out of it, with their audio offset and power.',
     )
     // Every other language says as much: two more sentences after the way to ask.
     for (const [lang, words] of Object.entries({ DE, ES, FR, IT, JA, RU, ZH, ZH_HANT })) {

@@ -3455,7 +3455,7 @@ and only FT8 and FT4 calls are recorded.
   already shared how your calls end before this version, Nexus asks you once, on a page of its own,
   and sends none of it until you tick that box and continue; if you turn this off here and save, that
   is your answer, and the page is not shown. While this and **Share how my calls
-  end** are on, about once a minute Nexus sends every FT8 and FT4 message it decoded itself, period
+  end** are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period
   by period, with your callsign without prefix or suffix, your four-character locator, the band and
   dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal
   report, time offset, audio offset and the decoder's marks for a-priori and low-confidence decodes.
@@ -3470,15 +3470,14 @@ and only FT8 and FT4 calls are recorded.
   the receiver, much as PSK Reporter shows who heard whom. Nothing is sent during a contest, Field
   Day or an Unassisted entry.
 - **The server** sees your internet address, as any server does. It does not store the address
-  itself: with each record it stores a scrambled marker of it, the same for one address on one day.
+  itself: with each record, and with what your radio decodes, it stores a scrambled marker of it, the same for one address on one day.
   For about a month, though, whoever runs the server could match a marker to the address it came
   from. Cloudflare, which hosts the server, also keeps the address in its request logs for up to
   seven days.
   What the network keeps, and how to have your records removed, is at
   [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
   hello@openspotting.org. To have your records removed, write there and name your callsign. What
-  your radio decoded is not deleted: it is kept, with your callsign as the receiver and the times
-  you were transmitting. Only the messages you sent are taken out of it, with their audio offset
+  your radio decoded is not deleted: it is kept, with your callsign as the receiver, the times you were transmitting and that day's scrambled marker of your internet address. Only the messages you sent are taken out of it, with their audio offset
   and power.
 - **Published after a test**: after each test of the score, every call made between the start of the tested version and the
   test is published without your callsign: a number in its place (the same for all your calls in

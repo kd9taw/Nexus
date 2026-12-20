@@ -4926,7 +4926,7 @@ pub struct OsnSettings {
     /// ([`lenient_watch_fields`]): a wrong entry costs that entry, never the file.
     #[serde(deserialize_with = "lenient_watch_fields")]
     pub watch_fields: Option<Vec<String>>,
-    /// ⛔ "Share what my radio decodes": while taking part, send every FT8 and FT4 message the radio
+    /// ⛔ "Share what my radio decodes": while taking part, send the FT8 and FT4 messages the radio
     /// decodes, period by period ([`crate::osn_heard`]). Its own yes, given only on a screen that
     /// says what it sends: the welcome's step (where it follows taking part), the page for those
     /// already taking part, or its switch in Settings ▸ App ▸ Open Spotting Network. Off by

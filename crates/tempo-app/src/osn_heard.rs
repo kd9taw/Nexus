@@ -1,4 +1,4 @@
-//! The Open Spotting Network's `heard` record: every FT8 and FT4 message the operator's radio
+//! The Open Spotting Network's `heard` record: the FT8 and FT4 messages the operator's radio
 //! decoded, period by period, sent in one batch per band, dial and mode about once a minute
 //! (`POST /v0/heard`). Every DECISION here, none of the HTTP: the poster is the shell's, as for
 //! the outcome records ([`crate::osn`], [`crate::osn_outbox`]).

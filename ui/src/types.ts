@@ -6992,7 +6992,7 @@ export interface OsnSettings {
   notices?: boolean
   /** The areas (two-letter fields) the notices watch; null or absent = the station's own default list. */
   watchFields?: string[] | null
-  /** "Share what my radio decodes": while taking part, every FT8 and FT4 message the radio decodes is
+  /** "Share what my radio decodes": while taking part, the FT8 and FT4 messages the radio decodes are
    *  sent, period by period. Its own yes, given on a screen that says what it sends (the welcome's step,
    *  where it follows taking part; the page for those already taking part; its switch in Settings).
    *  Absent or false: none is sent. An earlier `consented` never counts as it. */
