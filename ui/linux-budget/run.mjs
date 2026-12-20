@@ -16,7 +16,10 @@
 // the time the same process needs for a fixed job (the calibration): they still move with the machine, so their
 // limits are wide. Time by the clock is printed and never judged.
 //
-// THE CONTROL, every run: the rule of 1.26.2 is planted in the running page and must break the pause limit.
+// THE CONTROL, every run: the rule of 1.26.2 is planted in the running page and must break the pause limit. It freezes
+// the page in proportion to the rows that move, so the control brings its own: a list of 1,000 rows re-ordered on each
+// refresh, as the Needed board was before it drew only the rows in view. Without the rule those rows pause the page for
+// about a fifth of the limit; with it, for several times the limit, whatever the app's own lists draw.
 //
 // SETTING THE LIMITS. `--runs 10` prints each measure's spread. The counts (nodes, created, inserts) repeat
 // exactly and are set a fifth over their normal value; the pause between three times the worst good run and a third of
@@ -66,6 +69,21 @@ const storage = (features) => ({ 'nexus.workspace': 'dx', 'nexus.features.v1': f
   ...Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen', 'nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen',
     'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.shell.osnFiguresSeen'].map((k) => [k, '1'])) })
 const RULE_OF_1262 = 'main:has(.operate-roster > .osn-credit:not([hidden] *)) .operate-decodes > .osn-credit { display: none }'
+/** The control's own list: 1,000 rows of thirteen elements in the RTTY screen, all put back in a new order on each refresh
+ *  (the station runs the page's 30 s timers on its refreshes). */
+const PLANTED_LIST = `
+  const box = document.querySelector('.rtty-host').appendChild(document.createElement('div'))
+  const rows = Array.from({ length: 1000 }, (_, i) => {
+    const r = box.appendChild(document.createElement('div'))
+    for (let c = 0; c < 12; c++) r.appendChild(document.createElement('span')).textContent = 'K' + ((i * 7919 + c) % 1000)
+    return { r, i }
+  })
+  let turn = 0
+  setInterval(() => {
+    turn++
+    rows.sort((a, b) => ((a.i * 31 + turn * 7) % 97) - ((b.i * 31 + turn * 7) % 97))
+    for (const { r } of rows) box.insertBefore(r, null)
+  }, 30_000)`
 const open = (screen) => `while (!globalThis.__lb) await new Promise((r) => setTimeout(r, 100)); await __lb.go('${screen}'); await __lb.work(1)`
 const plan = (features) => ({
   // Elements styled, sorted, moved and laid out, and some arithmetic: about a second of the page's main thread.
@@ -95,7 +113,7 @@ const plan = (features) => ({
     { name: 'rtty, lists shown', open: open('rtty'), work: 'await __lb.work(3)', seconds: 120 },
     { name: 'ft again, lists hidden', open: open('operate'), work: 'await __lb.work(3)', seconds: 120 },
   ],
-  control: { name: 'control', open: `${open('rtty')}; const s = document.createElement('style'); s.textContent = ${JSON.stringify(RULE_OF_1262)}; document.head.append(s)`, work: 'await __lb.work(1)', seconds: 120 },
+  control: { name: 'control', open: `${open('rtty')}; ${PLANTED_LIST}; const s = document.createElement('style'); s.textContent = ${JSON.stringify(RULE_OF_1262)}; document.head.append(s)`, work: 'await __lb.work(1)', seconds: 120 },
 })
 /** A run takes about three and a half minutes. A page that hangs the window's own process is stopped here, and is red. */
 const RUN_LIMIT_S = 480

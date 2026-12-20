@@ -42,7 +42,7 @@
     },
     "rtty, lists shown": {
       "hidden": { "typical": 0, "limit": 0 },
-      "nodes": { "typical": 21822, "limit": 26000 },
+      "nodes": { "typical": 9109, "limit": 10900 },
       "created": { "typical": 23017, "limit": 27600 },
       "inserts": { "typical": 26092, "limit": 31300 },
       "pause": { "typical": 0.14, "limit": 0.6 },
