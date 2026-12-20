@@ -305,6 +305,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   markQslSentById: 'outward',
   markSetupWizardSeen: 'outward',
   deleteOsnUnsent: 'outward', // removes the Open Spotting Network's unsent records
+  deleteOsnUnsentHeard: 'outward', // removes the Open Spotting Network's unsent decodes
   mergeLogDuplicates: 'outward',
   n3fjpTestConnection: 'outward',
   noteActivationExported: 'outward',

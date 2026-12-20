@@ -2393,6 +2393,9 @@ pub struct Settings {
     /// is. Full scale for the Phone cockpit's analog PO arc.
     #[serde(default = "default_rated_watts")]
     pub rated_watts: u32,
+    /// The flat mirror of [`RadioProfile::rated_watts_typed`], kept in step with `rated_watts`.
+    #[serde(default)]
+    pub rated_watts_typed: bool,
     /// Rig connection type: "serial" (default; rigctld talks to `serial_port`/`baud`) or
     /// "network" (rigctld talks to `rig_addr` over TCP — e.g. a FlexRadio via SmartSDR).
     /// Empty is treated as "serial". `#[serde(default)]` so older settings files still load.
@@ -4903,7 +4906,8 @@ pub struct OsnSettings {
     /// step, answered with its box ticked, or a switch turned on in Settings ▸ App ▸ Open Spotting
     /// Network. Set by those two screens alone, and never put back to false by them — apart from
     /// one load of a file from before them, where an earlier yes counts (an operator ruling,
-    /// [`Settings::count_an_earlier_osn_yes`]). Until it is
+    /// [`Settings::count_an_earlier_osn_yes`]). A restored backup never sets it
+    /// ([`crate::engine::Engine::apply_restored_settings`]). Until it is
     /// true, both switches are off whatever the file says ([`Settings::osn_switches`]), so a file,
     /// an import or a profile that carries them on sends nothing before the operator has seen
     /// what is sent.
@@ -4914,13 +4918,22 @@ pub struct OsnSettings {
     /// ([`Settings::osn_figures`]).
     pub figures: bool,
     /// "Opening and closing notices", on as shipped: while the band figures are in use, Nexus
-    /// keeps asking for them and notes a band likely to open or close within the hour.
+    /// keeps asking for them and notes a band likely to open or close within the hour. A restored
+    /// backup never turns them on where they are off.
     pub notices: bool,
     /// The areas (two-letter locator fields) the notices watch, once the operator changed them.
     /// `None` is the default list ([`crate::osn_figures::DEFAULT_WATCH`]). Read leniently
     /// ([`lenient_watch_fields`]): a wrong entry costs that entry, never the file.
     #[serde(deserialize_with = "lenient_watch_fields")]
     pub watch_fields: Option<Vec<String>>,
+    /// ⛔ "Share what my radio decodes": while taking part, send the FT8 and FT4 messages the radio
+    /// decodes, period by period ([`crate::osn_heard`]). Its own yes, given only on a screen that
+    /// says what it sends: the welcome's step (where it follows taking part), the page for those
+    /// already taking part, or its switch in Settings ▸ App ▸ Open Spotting Network. Off by
+    /// default, off in a file from before it, and never taken from an earlier yes to the network
+    /// ([`Settings::count_an_earlier_osn_yes`]) or from a backup
+    /// ([`crate::engine::Engine::apply_restored_settings`]).
+    pub send_heard: bool,
 }
 
 impl Default for OsnSettings {
@@ -4932,6 +4945,7 @@ impl Default for OsnSettings {
             figures: false,
             notices: true,
             watch_fields: None,
+            send_heard: false,
         }
     }
 }
@@ -5954,6 +5968,14 @@ pub struct RadioProfile {
     /// makes the cap placeable as a mark ON this scale rather than able to define it.
     #[serde(default = "default_rated_watts")]
     pub rated_watts: u32,
+    /// Whether the operator typed [`Self::rated_watts`] into Settings ▸ Radio ▸ Rated power.
+    /// The field shows 100 W on every radio before anyone touches it, so 100 alone cannot say
+    /// whether this radio's rating was entered; this mark does. It only ever matters at 100:
+    /// any other figure was entered by someone. Absent in every file written before it existed,
+    /// so it loads false, and a stored 100 nobody typed keeps reading as not entered (what the
+    /// decodes record sends with an over depends on it: less, never more).
+    #[serde(default)]
+    pub rated_watts_typed: bool,
     pub rig_conn: String,
     pub rig_addr: String,
     /// Which OmniRig slot this radio drives when `rig_conn == "omnirig"`: **1 = RIG 1**
@@ -6313,6 +6335,9 @@ pub struct RadioProfilePatch {
     /// the field fails the whole Save loudly, and
     /// `the_typescript_patch_carries_every_field_the_rust_patch_does` catches it in CI first.
     pub rated_watts: u32,
+    /// See `RadioProfile::rated_watts_typed`. No `#[serde(default)]`, for `rated_watts`'s
+    /// reason: a UI that forgot to send it would quietly clear a typed rating on every Save.
+    pub rated_watts_typed: bool,
     pub rig_conn: String,
     pub rig_addr: String,
     /// See `RadioProfile::omnirig_slot` — RIG 1 / RIG 2. `#[serde(default)]` like
@@ -6509,6 +6534,7 @@ impl RadioProfilePatch {
         // added field from being dropped the same way.
         p.ptt_serial_port = self.ptt_serial_port;
         p.rated_watts = self.rated_watts;
+        p.rated_watts_typed = self.rated_watts_typed;
         p.rig_model = self.rig_model;
         p.rig_model_name = self.rig_model_name;
         p.serial_port = self.serial_port;
@@ -6741,6 +6767,7 @@ impl Default for RadioProfile {
             ptt_serial_port: String::new(),
             baud: 38400,
             rated_watts: 100,
+            rated_watts_typed: false,
             rig_conn: "serial".to_string(),
             rig_addr: String::new(),
             omnirig_slot: 1,
@@ -7805,6 +7832,7 @@ impl Default for Settings {
             cat_ptt_line_state: default_cat_auto(),
             baud: 38400,
             rated_watts: 100,
+            rated_watts_typed: false,
             rig_conn: "serial".to_string(),
             rig_addr: String::new(),
             omnirig_slot: 1,
@@ -8249,13 +8277,16 @@ impl Settings {
     /// (2026-12-06), "an earlier yes counts": a station that turned the network on before this
     /// version keeps sending with no new step, while every fresh decision goes only through the two
     /// screens that show what is sent ([`OsnSettings::consented`]). Called by `load` for such a file
-    /// alone, and by the backup restore for such a backup (it counts there too, by the same ruling),
-    /// so it runs once: the next save writes the key, and a key that is there, true or false,
+    /// alone, and by the backup restore to read such a backup, where it starts nothing: the restore
+    /// keeps a switch on only where the station has it on too
+    /// ([`crate::engine::Engine::apply_restored_settings`], a later ruling). So it runs once: the next save writes the key, and a key that is there, true or false,
     /// is never overruled. A file whose switches are both off gains no consent. ⛔ It was never a
-    /// yes to the band figures ([`OsnSettings::figures`]), whose text came later.
+    /// yes to the band figures ([`OsnSettings::figures`]), whose text came later, nor to sending
+    /// what the radio decodes ([`OsnSettings::send_heard`]), whose text came later still.
     pub fn count_an_earlier_osn_yes(&mut self) {
         self.osn.consented = self.osn.take_part || self.osn.show_scores;
         self.osn.figures = false;
+        self.osn.send_heard = false;
     }
 
     /// The one-time move to P.533, in memory: every "heuristic" moves and is due the note; "p533"
@@ -8310,7 +8341,7 @@ impl Settings {
     }
 
     /// The Open Spotting Network trial's switches EFFECTIVELY on ([`crate::osn::Switches`]): the
-    /// operator's two, PAUSED while any contest runs, assisted or unassisted, Field Day included
+    /// operator's three (sending what the radio decodes only ever with taking part), PAUSED while any contest runs, assisted or unassisted, Field Day included
     /// (the owner's ruling, stricter than dropping PSK Reporter evidence in Unassisted alone): no
     /// score request and no record then. A contest runs while contest mode is engaged
     /// ([`Self::fd_active`]), while a contest session is running (`contest_session`, the
@@ -8326,6 +8357,7 @@ impl Settings {
         crate::osn::Switches {
             take_part: allowed && self.osn.take_part,
             show_scores: allowed && self.osn.show_scores,
+            heard: allowed && self.osn.take_part && self.osn.send_heard,
         }
     }
 
@@ -8405,6 +8437,7 @@ impl Settings {
             ptt_serial_port: self.ptt_serial_port.clone(),
             baud: self.baud,
             rated_watts: self.rated_watts,
+            rated_watts_typed: self.rated_watts_typed,
             rig_conn: self.rig_conn.clone(),
             rig_addr: self.rig_addr.clone(),
             omnirig_slot: self.omnirig_slot,
@@ -8974,6 +9007,7 @@ impl Settings {
         self.ptt_serial_port = p.ptt_serial_port;
         self.baud = p.baud;
         self.rated_watts = p.rated_watts;
+        self.rated_watts_typed = p.rated_watts_typed;
         self.rig_conn = p.rig_conn;
         self.rig_addr = p.rig_addr;
         self.omnirig_slot = p.omnirig_slot;
@@ -9046,6 +9080,7 @@ impl Settings {
             ptt_serial_port,
             baud,
             rated_watts,
+            rated_watts_typed,
             rig_conn,
             rig_addr,
             omnirig_slot,
@@ -9099,6 +9134,7 @@ impl Settings {
             self.ptt_serial_port.clone(),
             self.baud,
             self.rated_watts,
+            self.rated_watts_typed,
             self.rig_conn.clone(),
             self.rig_addr.clone(),
             self.omnirig_slot,
@@ -9153,6 +9189,7 @@ impl Settings {
             p.ptt_serial_port = ptt_serial_port;
             p.baud = baud;
             p.rated_watts = rated_watts;
+            p.rated_watts_typed = rated_watts_typed;
             p.rig_conn = rig_conn;
             p.rig_addr = rig_addr;
             p.omnirig_slot = omnirig_slot;
@@ -11085,6 +11122,7 @@ mod tests {
             ptt_serial_port: "COM9".into(),
             baud: 115_200,
             rated_watts: 100,
+            rated_watts_typed: false,
             rig_conn: "network".into(),
             rig_addr: "192.0.2.10:4992".into(),
             omnirig_slot: 2,
@@ -11586,6 +11624,7 @@ mod tests {
             ptt_serial_port: String::new(),
             baud: 0,
             rated_watts: 100,
+            rated_watts_typed: false,
             rig_conn: String::new(),
             rig_addr: String::new(),
             omnirig_slot: 0,
@@ -11757,6 +11796,7 @@ mod tests {
             ptt_serial_port: String::new(),
             baud: 0,
             rated_watts: 100,
+            rated_watts_typed: false,
             rig_conn: String::new(),
             rig_addr: String::new(),
             omnirig_slot: 0,
@@ -11860,7 +11900,7 @@ mod tests {
         let json = r#"{
             "pttMethod": "cat", "rigModel": 1049, "rigModelName": "Yaesu FT-710",
             "serialPort": "/dev/cu.usbserial-01AF7FED0", "pttSerialPort": "", "baud": 38400,
-            "ratedWatts": 100,
+            "ratedWatts": 100, "ratedWattsTyped": false,
             "rigConn": "serial", "rigAddr": "", "omnirigSlot": 0, "rigctldPort": 4533,
             "icomNativeCat": false, "dataModesPlainSsb": false, "sstvHoldDataSubmode": false,
             "txAudioSource": "front", "civAddr": "",
@@ -12115,6 +12155,7 @@ mod tests {
             ptt_serial_port: p.ptt_serial_port.clone(),
             baud: p.baud,
             rated_watts: 100,
+            rated_watts_typed: p.rated_watts_typed,
             rig_conn: p.rig_conn.clone(),
             rig_addr: p.rig_addr.clone(),
             omnirig_slot: p.omnirig_slot,
@@ -16547,6 +16588,7 @@ mod tests {
         let both = Switches {
             take_part: true,
             show_scores: true,
+            heard: false,
         };
         let off = Switches::default();
         // An old install with its switches on: consented on load, and it keeps sending.
@@ -16559,7 +16601,8 @@ mod tests {
             Settings::load(&path).osn_switches(false),
             Switches {
                 take_part: false,
-                show_scores: true
+                show_scores: true,
+                heard: false,
             },
             "either switch on is a yes"
         );

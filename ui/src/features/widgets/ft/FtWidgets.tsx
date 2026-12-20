@@ -44,7 +44,7 @@ import { RfScopePane } from '../../../components/RfScopePane'
 import { useFtDecodes, useFtLog, useFtNeeds, useFtQso, useFtRadio, useFtRoster, useFtWaterfall, type FtLogFeed } from '../../selfFed/ft'
 import { selectStation, useWidgetSelection } from '../selectionBus'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
-import { useFtFrame, type FtFrameActions } from './ftFrame'
+import { useFtFrame, type FtFrameActions, type WaterfallHold } from './ftFrame'
 import { useFrameInfo } from '../../boards/BoardFrame'
 import { toolHomes, waterfallHasBar } from './toolHomes'
 import { DecodeTools } from './RadioLine'
@@ -65,6 +65,23 @@ export function ftHistory(which: 'band' | 'rx'): DecodeHistory {
 ;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => {
   histories = null
 })
+
+/** The re-dock bar's words: while something holds the popped-out waterfall's cell, what holds it and that the space
+ *  comes back when it ends; nothing holding it, the plain words. */
+function wfRedockLabel(held: WaterfallHold | null | undefined): string {
+  switch (held) {
+    case 'tx':
+      return t('operate.waterfall.redock.held.tx')
+    case 'rig':
+      return t('operate.waterfall.redock.held.rig')
+    case 'tune':
+      return t('operate.waterfall.redock.held.tune')
+    case 'busy':
+      return t('operate.waterfall.redock.held.busy')
+    default:
+      return t('operate.waterfall.redock.label')
+  }
+}
 
 // ── The frame's Erase (Alt+E, components/ftKeys `eraseWindows`, and each window's own) ─────────────────
 // The cockpit empties a window here, whether or not its Erase is on screen: a short or one-line window folds it
@@ -429,13 +446,14 @@ export function WaterfallWidget({ settings }: CockpitWidgetProps) {
   if (!radio || !d || !wf) return null
   const tune = frame.onTune
   // Out in its own window: the re-dock bar in its place (the same height: the head's row is the board's). Taken
-  // off the screen: nothing.
+  // off the screen: nothing. Held on the board (TX On, or on the air), the bar says what holds it and that the space
+  // comes back when that ends.
   const own = frame.waterfall
   if (own?.state === 'removed') return null
   if (own?.state === 'popped')
     return (
       <button type="button" className="wf-redock" onClick={own.onRedock} title={t('operate.waterfall.redock.title')}>
-        {t('operate.waterfall.redock.label')}
+        {wfRedockLabel(own.held)}
       </button>
     )
   if (wf.tier === 'MSK144') return <FastGraph periodS={d.periodSecs || 15} decodes={d.decodes?.filter((x) => x.tier === 'MSK144')} theme={wf.theme} rxHz={radio?.rxOffsetHz} ftolHz={radio?.msk144FtolHz} />

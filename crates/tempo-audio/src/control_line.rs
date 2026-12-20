@@ -343,6 +343,18 @@ pub(crate) mod fake_ports {
         log: Vec<State>,
         /// The next line write fails and changes nothing ([`fail_next_write`]).
         fail_next: bool,
+        /// Every line write fails and changes nothing ([`fail_writes`]).
+        fail_all: bool,
+        /// Every write asked of the port, refused ones included ([`asked`]).
+        asked: Vec<Asked>,
+    }
+
+    /// One line write asked of a port: when, and the two levels it would leave.
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct Asked {
+        pub(crate) at: std::time::Instant,
+        pub(crate) rts: bool,
+        pub(crate) dtr: bool,
     }
 
     thread_local! {
@@ -366,6 +378,16 @@ pub(crate) mod fake_ports {
     /// leaving the line where it was.
     pub(crate) fn fail_next_write(name: &str) {
         port(name).lock().unwrap().fail_next = true;
+    }
+
+    /// Make every line write to `name` fail from now on (or, `false`, go out again).
+    pub(crate) fn fail_writes(name: &str, fail: bool) {
+        port(name).lock().unwrap().fail_all = fail;
+    }
+
+    /// Every write asked of the port since it was installed, oldest first: the refused ones too.
+    pub(crate) fn asked(name: &str) -> Vec<Asked> {
+        port(name).lock().unwrap().asked.clone()
     }
 
     /// The line levels after every write since the port was installed, oldest first.
@@ -411,15 +433,21 @@ pub(crate) mod fake_ports {
     impl FakePort {
         fn set(&self, line: impl FnOnce(&mut State)) -> serialport::Result<()> {
             let mut port = self.port.lock().unwrap_or_else(|e| e.into_inner());
-            if std::mem::take(&mut port.fail_next) {
+            let mut wanted = port.state;
+            line(&mut wanted);
+            port.asked.push(Asked {
+                at: std::time::Instant::now(),
+                rts: wanted.rts,
+                dtr: wanted.dtr,
+            });
+            if std::mem::take(&mut port.fail_next) || port.fail_all {
                 return Err(serialport::Error::new(
                     serialport::ErrorKind::Unknown,
                     "the port refused the line write",
                 ));
             }
-            line(&mut port.state);
-            let now = port.state;
-            port.log.push(now);
+            port.state = wanted;
+            port.log.push(wanted);
             Ok(())
         }
     }

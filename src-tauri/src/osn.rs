@@ -10,6 +10,9 @@
 //! - **"nexus-osn-upload"** wakes every [`EVERY`] and sends a batch of the outbox when one is
 //!   due ([`tempo_app::osn_outbox::upload_pass`]), then the station details when they are
 //!   ([`tempo_app::osn::station_pass`]): built from the operator's own Settings, never asked for.
+//!   Then, while sending what the radio decodes is on, the heard batches waiting in their own
+//!   outbox ([`tempo_app::osn_heard::heard_upload_pass`]); the records thread writes them there
+//!   ([`tempo_app::osn_heard::heard_tick_pass`]).
 //!
 //! **Never on the engine thread or the UI thread, and nothing waits for a request.** The engine
 //! is read with `engine_try_lock`: a busy engine costs this pass, never a wait. The client's own lock is
@@ -33,6 +36,9 @@ use tempo_app::engine::{engine_lock, engine_try_lock, Engine};
 use tempo_app::osn::{
     lock, score_pass, server_url, station_pass, Context, Osn, OsnShared, Poster, Reply,
     StationFacts, REQUEST_TIMEOUT_S,
+};
+use tempo_app::osn_heard::{
+    heard_delete_unsent, heard_tick_pass, heard_upload_pass, HeardCount, HeardOutbox,
 };
 use tempo_app::osn_outbox::{tick_pass, upload_pass, Outbox};
 use tempo_app::osn_outcome::TICK_S;
@@ -81,6 +87,20 @@ pub fn shared() -> &'static OsnShared {
 pub fn outbox() -> &'static Arc<Outbox> {
     static OUTBOX: OnceLock<Arc<Outbox>> = OnceLock::new();
     OUTBOX.get_or_init(|| Arc::new(Outbox::new(&crate::shared_data_dir())))
+}
+
+/// The heard outbox, one per process, apart from the outcome outbox and never in it.
+pub fn heard_outbox() -> &'static Arc<HeardOutbox> {
+    static OUTBOX: OnceLock<Arc<HeardOutbox>> = OnceLock::new();
+    OUTBOX.get_or_init(|| Arc::new(HeardOutbox::new(&heard_dir(crate::active_profile()))))
+}
+
+/// ⛔ Where the decodes wait to be sent: the window's own settings folder, beside the switches and
+/// the contest pause that govern them, never the data folder every radio window shares. Shared, a
+/// window still on would post the batches of a window its operator had stopped or a contest had
+/// paused, under that window's callsign, and its Delete would remove the other window's batches.
+fn heard_dir(profile: Option<&str>) -> std::path::PathBuf {
+    crate::config_dir_for(profile)
 }
 
 /// The real POST, through the reqwest client Nexus already uses. Built on first use, so a run
@@ -155,6 +175,7 @@ pub fn context(eng: &Engine) -> Context {
         mode: eng.tier().label().to_string(),
         selected: eng.qso_dxcall().map(str::to_string),
         station: StationFacts::from_settings(s),
+        read_at_half: eng.osn_now_half(),
     }
 }
 
@@ -186,6 +207,8 @@ pub fn spawn(engine: SharedEngine) {
         // The engine's hooks report to the same client (engine, then client: the lock order).
         engine_lock(&engine).set_osn(shared().clone());
         let outbox = outbox().clone();
+        let heard = heard_outbox().clone();
+        let heard_up = heard.clone();
         let server = server_url();
         let (o, s) = (outbox.clone(), server.clone());
         let records = std::thread::Builder::new()
@@ -201,6 +224,7 @@ pub fn spawn(engine: SharedEngine) {
                         Err(std::sync::TryLockError::WouldBlock) => None,
                     };
                     records_pass(shared(), &o, &http, &s, read, pass, now);
+                    heard_tick_pass(shared(), &heard, now());
                     pass += 1;
                 }
             });
@@ -214,6 +238,7 @@ pub fn spawn(engine: SharedEngine) {
                     std::thread::sleep(EVERY);
                     upload_pass(shared(), &outbox, &http, &server, now);
                     station_pass(shared(), &http, &server, now);
+                    heard_upload_pass(shared(), &heard_up, &http, &server, now);
                     log_changes(shared());
                 }
             });
@@ -261,7 +286,8 @@ pub struct OsnScores {
 }
 
 /// What the Settings section shows: the status line, how many records the server has accepted,
-/// and the outbox exactly as it is on disk (the file that is posted).
+/// the outbox exactly as it is on disk (the file that is posted), and what the radio decodes
+/// counted as periods and messages, sent and waiting (too many lines to show).
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OsnView {
@@ -274,6 +300,10 @@ pub struct OsnView {
     /// The operator's callsign while nothing is sent because the network does not take it: the
     /// screen says so in the operator's language in place of `status`.
     pub stopped_for: Option<String>,
+    /// Periods and decoded messages the server has taken, a running count.
+    pub heard_sent: HeardCount,
+    /// Periods and decoded messages waiting in the heard outbox.
+    pub heard_waiting: HeardCount,
 }
 
 fn scores_at(osn: &Mutex<Osn>, now: u64) -> OsnScores {
@@ -294,7 +324,7 @@ fn scores_at(osn: &Mutex<Osn>, now: u64) -> OsnScores {
     }
 }
 
-fn view_of(osn: &Mutex<Osn>, outbox: &Outbox) -> OsnView {
+fn view_of(osn: &Mutex<Osn>, outbox: &Outbox, heard: &HeardOutbox) -> OsnView {
     let (status, status_at, stopped_for) = {
         let o = lock(osn);
         (
@@ -309,6 +339,8 @@ fn view_of(osn: &Mutex<Osn>, outbox: &Outbox) -> OsnView {
         counted_sent: outbox.counted_sent(),
         outbox: outbox.contents(),
         stopped_for,
+        heard_sent: heard.counted_sent(),
+        heard_waiting: heard.waiting(),
     }
 }
 
@@ -321,14 +353,23 @@ pub fn osn_scores() -> OsnScores {
 /// The Settings section's status line, count of records sent and outbox. Reads; sends nothing.
 #[tauri::command(async)]
 pub fn osn_view() -> OsnView {
-    view_of(shared(), outbox())
+    view_of(shared(), outbox(), heard_outbox())
 }
 
 /// "Delete unsent records": removes the outbox, then answers as [`osn_view`] does.
 #[tauri::command(async)]
 pub fn osn_delete_unsent() -> Result<OsnView, String> {
     outbox().clear().map_err(|e| e.to_string())?;
-    Ok(view_of(shared(), outbox()))
+    Ok(view_of(shared(), outbox(), heard_outbox()))
+}
+
+/// "Delete unsent decodes": removes the heard outbox and forgets what is held in memory (what the
+/// radio decoded and is not sent yet, [`heard_delete_unsent`]), then answers as [`osn_view`] does.
+/// The outcome records are not touched.
+#[tauri::command(async)]
+pub fn osn_delete_unsent_heard() -> Result<OsnView, String> {
+    heard_delete_unsent(shared(), heard_outbox()).map_err(|e| e.to_string())?;
+    Ok(view_of(shared(), outbox(), heard_outbox()))
 }
 
 /// One wake of the records thread: take in the engine's state if it could be read, keep what has
@@ -370,6 +411,16 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
     use tempo_app::osn::Switches;
+
+    /// ⛔ Each window's decodes wait beside its own switches: two radio windows never share the file,
+    /// so one still on never posts what the other's operator stopped or a contest paused.
+    #[test]
+    fn each_windows_decodes_wait_beside_its_own_switches() {
+        let (r0, r1) = (super::heard_dir(Some("r0")), super::heard_dir(Some("r1")));
+        assert_ne!(r0, r1, "two radio windows share one file");
+        assert_eq!(r0, crate::config_dir_for(Some("r0")));
+        assert_eq!(super::heard_dir(None), crate::config_dir_for(None));
+    }
 
     /// One request as the stand-in saw it: its request line, headers (lower-case names) and body.
     #[derive(Debug, Clone)]
@@ -446,6 +497,7 @@ mod tests {
             switches: Switches {
                 take_part,
                 show_scores,
+                heard: false,
             },
             call: "Q0TEST".into(),
             grid: "EN52wa".into(),
@@ -453,6 +505,34 @@ mod tests {
             mode: "FT8".into(),
             selected: None,
             station: StationFacts::default(),
+            read_at_half: 0,
+        }
+    }
+
+    /// ⛔ What the client is told names the moment it was read, on the clock the periods are
+    /// numbered on (the computer's, steered by the measured offset), never earlier: a period
+    /// already under way at the yes is told from one that begins after it by this alone.
+    #[test]
+    fn the_context_says_when_it_was_read_on_the_periods_clock() {
+        let half = || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64()
+                * 2.0
+        };
+        let mut eng = Engine::new("Q0TEST", "EN52", 0);
+        // The computer's clock is `ahead` seconds ahead.
+        for ahead in [0u64, 30] {
+            eng.publish_clock_offset(1000 * ahead as i64, 3, None);
+            assert_eq!(eng.clock_offset_ms(), Some(1000 * ahead as i64));
+            let before = half() - 2.0 * ahead as f64;
+            let at = context(&eng).read_at_half as f64;
+            let after = half() - 2.0 * ahead as f64;
+            assert!(
+                before <= at && at < after + 1.0,
+                "{before} {at} {after}, {ahead} s ahead"
+            );
         }
     }
 
@@ -762,15 +842,48 @@ mod tests {
         ];
         outbox.append(&lines).unwrap();
         let osn = client(true, false);
-        let view = view_of(&osn, &outbox);
+        let view = view_of(&osn, &outbox, &HeardOutbox::new(&d));
         let file = std::fs::read(d.join(tempo_app::osn_outbox::FILE_NAME)).unwrap();
         assert_eq!(view.outbox.as_bytes(), &file[..]);
         assert!(view.outbox.contains("JA1XYZ"));
         assert_eq!(view.counted_sent, 0);
         outbox.clear().unwrap();
-        let view = view_of(&osn, &outbox);
+        let view = view_of(&osn, &outbox, &HeardOutbox::new(&d));
         assert_eq!(view.outbox, "");
         assert!(!d.join(tempo_app::osn_outbox::FILE_NAME).exists());
+    }
+
+    /// The Settings section counts what the radio decodes, sent and waiting, as periods and
+    /// messages; deleting the unsent decodes empties their file and leaves the outcome records.
+    #[test]
+    fn the_settings_view_counts_the_decodes_and_deletes_them_alone() {
+        let d = dir("view-heard");
+        let outbox = Outbox::new(&d);
+        outbox
+            .append(&[r#"{"v":1,"kind":"call","dx":"K1ABC","t":1}"#.to_string()])
+            .unwrap();
+        let t = 1_800_000_000;
+        let osn = heard_client(t);
+        let heard = HeardOutbox::new(&d);
+        heard_tick_pass(&osn, &heard, t + 60);
+        let view = view_of(&osn, &outbox, &heard);
+        let one = HeardCount {
+            periods: 1,
+            messages: 1,
+        };
+        assert_eq!(
+            (view.heard_waiting, view.heard_sent),
+            (one, HeardCount::default())
+        );
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(
+            json["heardWaiting"],
+            serde_json::json!({"periods": 1, "messages": 1})
+        );
+        heard_delete_unsent(&osn, &heard).unwrap();
+        let view = view_of(&osn, &outbox, &heard);
+        assert_eq!(view.heard_waiting, HeardCount::default());
+        assert!(view.outbox.contains("K1ABC"), "the outcome records stay");
     }
 
     /// ⛔ NOTHING LEAVES BEFORE A CONSENT SCREEN WAS ANSWERED. A station whose file has both switches
@@ -882,6 +995,7 @@ mod tests {
             switches: Switches {
                 take_part: true,
                 show_scores: false,
+                heard: false,
             },
             call: s.mycall.clone(),
             grid: s.mygrid.clone(),
@@ -889,6 +1003,7 @@ mod tests {
             mode: "FT8".into(),
             selected: None,
             station: StationFacts::from_settings(&s),
+            read_at_half: 0,
         });
         station_pass(&osn, &Http::new(), &url, || 1000);
         let seen = seen.lock().unwrap();
@@ -999,5 +1114,99 @@ mod tests {
         let conf_version = conf["version"].as_str().expect("a version");
         assert_eq!(app_version(), conf_version);
         assert_eq!(user_agent(), tempo_app::osn_outcome::app_name(conf_version));
+    }
+
+    /// The client sending what the radio decodes, with one period of it decoded through.
+    fn heard_client(t: u64) -> Mutex<Osn> {
+        let mut o = Osn::new("9.9.9");
+        o.configure(Context {
+            switches: Switches {
+                take_part: true,
+                show_scores: false,
+                heard: true,
+            },
+            ..ctx(true, false)
+        });
+        let d = tempo_core::modes::Decode {
+            message: "CQ K1ABC FN42".into(),
+            sync: 1.0,
+            snr: -10,
+            dt: 0.2,
+            freq: 1234.0,
+            nap: 0,
+            qual: 1.0,
+            rv: None,
+            raw: None,
+            unchecked: false,
+            mode: None,
+        };
+        o.on_heard(2 * t, "20m", 14_074_000, "FT8", &[d]);
+        o.on_heard_done(2 * t, "20m", 14_074_000, "FT8");
+        Mutex::new(o)
+    }
+
+    /// Through the real HTTP client: the batch the records thread wrote goes to /v0/heard as the
+    /// file holds it, with the user agent and nothing else identifying, and a 200 removes it.
+    #[test]
+    fn heard_batches_go_byte_for_byte_and_a_200_removes_them() {
+        let t = 1_800_000_000;
+        let osn = heard_client(t);
+        let outbox = HeardOutbox::new(&dir("heard"));
+        heard_tick_pass(&osn, &outbox, t + 60);
+        let file = outbox.contents();
+        assert!(file.contains(r#""src":"Nexus 9.9.9""#), "{file}");
+        let (url, seen) = server(vec![(200, r#"{"accepted":1,"refused":[]}"#)]);
+        heard_upload_pass(&osn, &outbox, &Http::new(), &url, || t + 60);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[0].line, "POST /v0/heard HTTP/1.1");
+        assert_eq!(
+            seen[0].body,
+            tempo_app::osn_heard::body(&[file.trim_end().to_string()])
+        );
+        assert!(seen[0]
+            .headers
+            .iter()
+            .any(|(k, v)| k == "user-agent" && *v == user_agent()));
+        assert!(outbox.is_empty());
+    }
+
+    /// A server that accepts and never answers: the heard post ends at the whole-request limit,
+    /// keeps its batch, and while it hangs the client's lock is free, so the decode fold's hook
+    /// never waits on it.
+    #[test]
+    fn a_hanging_server_holds_no_heard_hook_and_keeps_the_batch() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let _hold = std::thread::spawn(move || {
+            let held: Vec<_> = listener.incoming().take(1).collect();
+            std::thread::sleep(Duration::from_secs(60));
+            drop(held);
+        });
+        let t = 1_800_000_000;
+        let osn = Arc::new(heard_client(t));
+        let outbox = Arc::new(HeardOutbox::new(&dir("heard-hang")));
+        heard_tick_pass(&osn, &outbox, t + 60);
+        let worker = {
+            let (osn, outbox) = (osn.clone(), outbox.clone());
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                heard_upload_pass(&osn, &outbox, &Http::new(), &url, || t + 60);
+                started.elapsed()
+            })
+        };
+        std::thread::sleep(Duration::from_millis(500));
+        let hook = Instant::now();
+        lock(&osn).on_heard_done(2 * (t + 15), "20m", 14_074_000, "FT8");
+        assert!(
+            hook.elapsed() < Duration::from_millis(100),
+            "the hook did not wait"
+        );
+        let took = worker.join().unwrap();
+        assert!(
+            took >= Duration::from_secs(REQUEST_TIMEOUT_S - 1)
+                && took < Duration::from_secs(REQUEST_TIMEOUT_S + 5),
+            "{took:?}"
+        );
+        assert_eq!(outbox.contents().lines().count(), 1, "kept for later");
     }
 }

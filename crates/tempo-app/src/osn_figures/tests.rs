@@ -42,6 +42,7 @@ fn station() -> Settings {
             figures: true,
             notices: false,
             watch_fields: None,
+            send_heard: false,
         },
         ..Default::default()
     }

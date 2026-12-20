@@ -405,6 +405,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("osn_antenna_kind",               RunsAtShack, "The antenna type a description names, as the shack's Open Spotting Network request would send it; stores and sends nothing."),
     ("osn_bands",                      RunsHere,    "This computer's own band figures from the Open Spotting Network: none while it drives a station, which is never asked for them."),
     ("osn_delete_unsent",              RunsAtShack, "Deletes the Open Spotting Network records the shack has not sent yet; sends nothing."),
+    ("osn_delete_unsent_heard",        RunsAtShack, "Deletes what the shack's radio decoded and has not sent to the Open Spotting Network yet; sends nothing."),
     ("osn_dxcc",                       RunsHere,    "This computer's own band figures from the Open Spotting Network: none while it drives a station, which is never asked for them."),
     ("osn_figures_state",              RunsHere,    "This computer's own band figures from the Open Spotting Network: none while it drives a station, which is never asked for them."),
     ("osn_notices",                    RunsHere,    "This computer's own band figures from the Open Spotting Network: none while it drives a station, which is never asked for them."),

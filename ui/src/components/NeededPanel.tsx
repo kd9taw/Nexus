@@ -25,7 +25,8 @@
 //  * A pane following the radio's band: this board's worth is the bands you are NOT on.
 //  * Mode chips stay mode classes (Digital/CW/Phone), the board's own routing.
 import { useCallMenu } from './useCallMenu'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useRowWindow } from './useRowWindow'
 import { useRovingList } from '../useRovingList'
 import { useScreenShown } from './LiveMeters'
 import type { BandChannel, FeedStatus, NeedAlert, NeedTag } from '../types'
@@ -622,6 +623,19 @@ export function NeededPanel({
     return { rows: filtered, onHidden }
   }, [shownAlerts, sort, filters, query, my, showHiddenBands])
 
+  // Only the rows in view are drawn (useRowWindow): what each row is, and where the list has it.
+  const keys = useMemo(() => {
+    const listed = new Map<string, number>()
+    return rows.map((a) => {
+      const k = `${a.call}|${a.band}|${a.mode}`
+      const n = listed.get(k) ?? 0
+      listed.set(k, n + 1)
+      return n ? `${k}|${n}` : k // the same station listed twice is two rows
+    })
+  }, [rows])
+  const placeOf = useMemo(() => new Map(keys.map((k, i) => [k, i])), [keys])
+  const gridRef = useRef<HTMLDivElement>(null)
+
   // Keyboard: arrow through rows, Enter selects + works/QSYs (same as a click).
   const shown = useScreenShown()
   const roving = useRovingList(
@@ -633,8 +647,9 @@ export function NeededPanel({
       if (onWork) onWork(a)
       else onQsy(a)
     },
-    { shown, keyOf: (i) => `${rows[i].call}|${rows[i].band}|${rows[i].mode}` },
+    { shown, keyOf: (i) => keys[i], windowed: { indexOf: (k) => placeOf.get(k), reveal: (i) => list.reveal(i) } },
   )
+  const list = useRowWindow(gridRef, keys, roving.pinned)
 
   const th = (key: SortKey, label: string) => (
     <button
@@ -914,12 +929,14 @@ export function NeededPanel({
       )}
 
       <div
+        ref={gridRef}
         className="np-grid"
         role="grid"
+        aria-rowcount={rows.length + 1}
         aria-label={t('needed.grid.aria')}
         onKeyDown={roving.containerProps.onKeyDown}
       >
-        <div className="np-row np-header" role="row">
+        <div className="np-row np-header" role="row" aria-rowindex={1}>
           {th('priority', t('needed.column.need'))}
           {th('call', t('needed.column.call'))}
           {th('entity', t('needed.column.entity'))}
@@ -939,7 +956,10 @@ export function NeededPanel({
           <div className="np-about">{t('needed.about')}</div>
           </>
         ) : (
-          rows.map((a, i) => {
+          <div ref={list.boxRef} role="rowgroup" style={list.boxStyle}>
+          {list.drawn.map((i) => {
+            const a = rows[i]
+            const placed = list.row(i)
             const canQsy = knownBands.has(a.band)
             const isVoiceCw = a.mode === 'CW' || a.mode === 'Phone'
             // Every mode is click-to-work when the host wires onWork (main window):
@@ -977,8 +997,10 @@ export function NeededPanel({
             const az = azimuthTo(myGrid, null, a.entity, centroids)
             return (
               <div
-                key={`${a.call}|${a.band}|${a.mode}`}
+                key={keys[i]}
+                data-index={placed['data-index']}
                 role="row"
+                aria-rowindex={i + 2}
                 aria-selected={a.call === selectedCall}
                 aria-label={
                   az
@@ -1005,7 +1027,7 @@ export function NeededPanel({
                   a.tags[0] ? chipFor(a.tags[0]).cls : 'confirm'
                 }`}
                 title={fullTooltip}
-                style={a.tags.includes('Wanted') ? watchColorStyle(watchOf({ call: a.call, entity: a.entity })?.color) : undefined}
+                style={{ ...placed.style, ...(a.tags.includes('Wanted') ? watchColorStyle(watchOf({ call: a.call, entity: a.entity })?.color) : undefined) }}
                 onClick={() => {
                   roving.setActive(i)
                   onSelect(a.call)
@@ -1094,7 +1116,8 @@ export function NeededPanel({
                 </span>
               </div>
             )
-          })
+          })}
+          </div>
         )}
       </div>
       <OsnCredit book={osn} />

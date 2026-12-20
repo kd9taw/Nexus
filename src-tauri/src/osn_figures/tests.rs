@@ -745,7 +745,7 @@ fn a_stations_story_asks_only_under_its_yes_and_tells_the_box_why() {
         (Gate::Off, Nothing, 5),
         "both switches off"
     );
-    // A backup from before the consent screen, both switches on: the network again, the figures not.
+    // A backup from before the consent screen, both switches on: it starts nothing that is off here.
     let mut backup = serde_json::to_value(station()).unwrap();
     backup["osn"] = json!({"takePart": true, "showScores": true});
     let text = json!({"kind": "nexus-settings-backup", "schema": 1, "settings": backup});
@@ -754,7 +754,7 @@ fn a_stations_story_asks_only_under_its_yes_and_tells_the_box_why() {
         .expect("restored");
     assert_eq!(
         step(T + 8000, T + 9000),
-        (Gate::NotInUse, Nothing, 5),
+        (Gate::Off, Nothing, 5),
         "an old backup"
     );
 }

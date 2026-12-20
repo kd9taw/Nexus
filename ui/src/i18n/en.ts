@@ -8651,7 +8651,7 @@ export const EN = {
   // DAX, CAT and CI-V are the names of the services and protocols themselves.
   'settings.backup.restore.confirm.title': 'Replace your current setup with {{file}}?',
   'settings.backup.restore.confirm.body':
-    'Your radios, preferences, memory channels, watchlist and chase sets will be replaced. Your contact log is not affected. This cannot be undone.',
+    'Your radios, preferences, memory channels, watchlist and chase sets will be replaced. Open Spotting Network settings that are off on this computer stay off. Your contact log is not affected. This cannot be undone.',
   'settings.backup.restore.confirm.action': 'Restore',
   'settings.backup.restore.done': 'Settings restored — check your radio and Test CAT',
   'settings.backup.restore.failed': 'Restore failed',
@@ -13096,6 +13096,14 @@ export const EN = {
   'operate.waterfall.redock.short': '⧉ Re-dock waterfall',
   'operate.waterfall.redock.waitTitle':
     'The waterfall is docked again and comes back here when TX is off',
+  'operate.waterfall.redock.held.tx':
+    '⧉ Waterfall popped out — space kept while TX is on, freed at TX Off · click to re-dock',
+  'operate.waterfall.redock.held.rig':
+    '⧉ Waterfall popped out — space kept while the radio reports it is transmitting, freed when it stops · click to re-dock',
+  'operate.waterfall.redock.held.tune':
+    '⧉ Waterfall popped out — space kept while tuning, freed when tuning stops · click to re-dock',
+  'operate.waterfall.redock.held.busy':
+    '⧉ Waterfall popped out — space kept while transmitting, freed when the transmission ends · click to re-dock',
   'operate.waterfall.splitter.label': 'waterfall height',
   'operate.txmsgs.splitter.label': 'Tx messages height',
   'operate.seam.bandActivityRxFreq.label': 'Band Activity / Rx Frequency',
@@ -17532,7 +17540,7 @@ export const EN = {
   'osn.consent.notSent': 'Not sent: audio or your logbook. Nothing is sent during a contest.',
   'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ App ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there and save.',
   'osn.consent.full': 'Everything that is sent and kept, in full:',
-  'osn.consent.removal': 'To have your records removed, write to hello@openspotting.org and name your callsign.',
+  'osn.consent.removal': 'To have your records removed, write to hello@openspotting.org and name your callsign. What your radio decoded is not deleted: it is kept, with your callsign as the receiver, the times you were transmitting and that day’s scrambled marker of your internet address. Only the messages you sent are taken out of it, with their audio offset and power.',
   'osn.settings.legend': 'Open Spotting Network',
   'osn.settings.takePart.label': 'Share how my calls end',
   'osn.settings.takePart.hint': 'While this is on, about once a minute Nexus asks the server for scores, sending your callsign, your four-character locator, your band and mode, and the callsigns you are decoding with how strongly each is heard, and the server keeps its own copy of each reply for eight days, then only the part for a station you called, for as long as that call’s record. The copy holds your callsign, band and mode, the stations scored with how strongly you heard them, and the time. The check of whether the score predicts contacts uses that copy, so that nobody can alter a score afterwards. Each time you call a station at least twice, Nexus writes one record and later sends it: when you first called, the band and mode, your four-character locator, the station you called, how strongly you last decoded it, how many times you transmitted, who started the contact, the score you had for that station and whether you could see it, whether a contact was made within ten minutes and whether it was logged, and the name and version of Nexus. It also sends your station details, taken from your Station settings: your station power, and the antenna of your active station profile with its gain and whether it can be turned. While this is off, nothing new is recorded. Records already waiting stay on this computer until you delete them. If you turn this on again, those no more than six days old are sent.',
@@ -17542,7 +17550,7 @@ export const EN = {
   'osn.settings.showScores.short': 'The score as a percentage beside FT8 and FT4 stations, for the band each one is on. None show yet: scores are still being learned and will appear when they are ready. Even then, a share of stations shows none.',
   'osn.settings.details': 'What is sent and kept, in full',
   'osn.settings.counts': 'A contact counts when it is logged, or when the other station ends the exchange with RR73, RRR or 73 to you; the record says which. Each record carries your callsign, so it shows when you were on the air and whom you called. Your callsign is what lets one operator count once, however many programs or computers they use.',
-  'osn.settings.marker': 'The server sees your internet address, as any server does. It does not store the address itself: with each record it stores a scrambled marker of it, the same for one address on one day, so that records sent from many places under one callsign can be noticed. For about a month, though, whoever runs the server could match a marker to the address it came from. Cloudflare, which hosts the server, also keeps the address in its request logs for up to seven days.',
+  'osn.settings.marker': 'The server sees your internet address, as any server does. It does not store the address itself: with each record, and with what your radio decodes, it stores a scrambled marker of it, the same for one address on one day, so that records sent from many places under one callsign can be noticed. For about a month, though, whoever runs the server could match a marker to the address it came from. Cloudflare, which hosts the server, also keeps the address in its request logs for up to seven days.',
   'osn.settings.limit': 'Records are sent at most every five minutes. Nothing is asked or sent while a contest is running, or until Nexus has your callsign and a locator of at least four characters.',
   'osn.settings.status.label': 'Last activity',
   'osn.settings.status.none': 'Nothing asked or sent yet.',
@@ -17597,6 +17605,30 @@ export const EN = {
   'osn.settings.notices.label': 'Opening and closing notices',
   'osn.settings.notices.hint': 'A short note when a band is likely to open or close within the hour to an area on your watch list. While this is on, Nexus asks for band figures about every 15 minutes while it runs, except during a contest; sooner after a failed or late answer.',
   'osn.settings.figures.hint': 'The band figures are three requests that carry no callsign. "Next hour by area" and the notices send the first two letters of your locator, about every 15 minutes. "Entities heard here" sends the same two letters, about once an hour. "Who may hear me" sends those two letters and the band on screen, about every 15 minutes for each band. If an answer fails or is late, Nexus usually asks again sooner, after a minute at first and then less often; if the server asks for a longer wait, Nexus waits. Each is asked while its box is on screen and for up to a minute and a half after; the notices keep the first one going while they are on. The server sees your internet address. Cloudflare, which hosts the server, keeps the address in its request logs with the two letters and, for "Who may hear me", the band, for up to seven days. Nothing about your logbook is sent.',
+  // "Share what my radio decodes": consent text for the operator's approval, word for word (osn-heard-words.test.ts).
+  'osn.consent.heard': '“Share what my radio decodes”, which follows “Share how my calls end”: about once a minute Nexus sends the FT8 and FT4 messages your radio decoded, with your callsign and four-character locator: the start of each period, the band and dial frequency, and each message as decoded with its signal report, time offset and audio offset. It also says in which periods your radio decoded nothing and in which you were transmitting, and for those the message you sent, with any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power and the radio reports a level, its power. These are kept with no time limit and may be published with your callsign as the receiver, much as PSK Reporter shows who heard whom.',
+  'osn.consent.stop.heard.step': 'To stop only sending what your radio decodes, turn off “Share what my radio decodes” there.',
+  'osn.consent.stop.heard.settings': 'To stop only sending what your radio decodes, turn off “Share what my radio decodes” and save.',
+  'osn.step.heard.title': 'Open Spotting Network: what your radio decodes',
+  'osn.step.heard.what': 'You share how your calls end with the Open Spotting Network. Nexus can now also send it what your radio decodes, for the network’s open record of who heard whom.',
+  'osn.step.heard.heading': 'What sharing it sends',
+  'osn.step.heard.sends': 'About once a minute, the FT8 and FT4 messages your radio decoded, with your callsign and four-character locator: the start of each period, the band and dial frequency, and each message as decoded with its signal report, time offset and audio offset.',
+  'osn.step.heard.periods': 'In which periods your radio decoded nothing, and in which you were transmitting. For those, the message you sent, with any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Radio, its power: the level your radio reports, at that rated power. The power in your Station settings is not sent with these.',
+  'osn.step.heard.kept': 'These are kept with no time limit and may be published with your callsign as the receiver, much as PSK Reporter shows who heard whom.',
+  'osn.step.heard.only': 'Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. Audio and your logbook are not sent.',
+  'osn.step.heard.contest': 'Nothing is sent during a contest, Field Day or an Unassisted entry.',
+  'osn.step.heard.rest': 'Everything else you share with the network stays as it is, whatever you answer here.',
+  'osn.step.heard.join': 'Share what my radio decodes',
+  'osn.step.heard.unticked': 'Left unticked, nothing new is sent. In Settings ▸ App ▸ Open Spotting Network you can turn on “Share what my radio decodes” later, or off again.',
+  'osn.settings.heard.label': 'Share what my radio decodes',
+  'osn.settings.heard.short': 'About once a minute, the FT8 and FT4 messages your radio decodes, with your callsign. Kept with no time limit, and may be published with your callsign as the receiver. Nothing during a contest.',
+  'osn.settings.heard.needsTakePart': 'It needs “Share how my calls end” to be on.',
+  'osn.settings.heard.hint': 'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Radio, its power: the level your radio reports, at that rated power, never the power in your Station settings. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
+  'osn.settings.heard.counts.label': 'What your radio decodes',
+  'osn.settings.heard.sent': 'Sent: {{periods}} periods, {{messages}} messages',
+  'osn.settings.heard.waiting': 'Waiting to be sent: {{periods}} periods, {{messages}} messages',
+  'osn.settings.heard.delete': 'Delete unsent decodes',
+  'osn.settings.heard.delete.failed': 'The unsent decodes could not be deleted.',
   // The credit line under the figures is NOT here: each box draws the reply's own, whole and unchanged.
   'connect.pane.osnBands.title': 'Next hour by area',
   'connect.pane.osnDxcc.title': 'Entities heard here',

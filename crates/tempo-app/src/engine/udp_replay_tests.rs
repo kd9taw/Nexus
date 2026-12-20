@@ -34,7 +34,7 @@ fn a_replay_holds_the_newest_decodes_band_activity_keeps() {
         let period = (0..10)
             .map(|i| decode(&format!("CQ K{slot}X{i} EN52")))
             .collect();
-        e.fold_decodes(None, period, slot, false);
+        e.fold_decodes(None, period, slot, false, None);
     }
     let kept = replayed(&e);
     assert_eq!(
@@ -55,9 +55,15 @@ fn a_replay_holds_the_fox_message_as_it_went_out() {
     let mut e = Engine::new("W9XYZ", "EN37", 0);
     e.set_tier(Tier::Ft8);
     e.settings.special_op = crate::settings::SpecialOp::Hound;
-    e.fold_decodes(None, vec![decode("CQ DX PJ4DX")], 1, false);
+    e.fold_decodes(None, vec![decode("CQ DX PJ4DX")], 1, false, None);
     let _ = e.call_station_ctx("PJ4DX", None, Some("CQ DX PJ4DX"), Some(-10), Some(1500.0));
-    e.fold_decodes(None, vec![decode("K1ABC RR73; W9XYZ PJ4DX -08")], 3, false);
+    e.fold_decodes(
+        None,
+        vec![decode("K1ABC RR73; W9XYZ PJ4DX -08")],
+        3,
+        false,
+        None,
+    );
     assert!(
         e.decode_history
             .iter()

@@ -43,6 +43,10 @@
 //      is inside the dialog), nothing sideways. Ticked, its Continue saves the figures and changes no switch. Its
 //      controls: the last sentence cut short in a box that does not scroll, and a line too wide, must each be seen.
 //      FIRSTRUN_SHOTS=<dir> keeps its picture at the floor in English and German.
+//   8. THE DECODES PAGE (shell/OsnStep.tsx OsnHeardPage): a station already sharing how its calls end, the band
+//      figures in use, meets it alone, held to every check of the band figures page above in the same languages and
+//      sizes. Ticked, its Continue saves sharing the decodes and changes nothing else. FIRSTRUN_SHOTS=<dir> keeps
+//      its pictures at the floor in English (the top and the end of its scroll), and the step's alone at the floor.
 //   (No check here holds anything about Stop TX under these dialogs: a dialog covers what is under it, Stop TX
 //      included, and nothing is drawn through it — the operator's ruling.)
 //   4. SETTINGS FOLDED: reopened (as a station reloads), Settings ▸ Appearance shows the fold note with
@@ -446,12 +450,12 @@ function walkFaults(m) {
   if (m.guideOpen) f.push('the walk opened over the guide')
   return f
 }
-function figuresFaults(m) {
+function figuresFaults(m, sentences = 12) {
   const f = []
-  if (!m.inside) f.push(`the band figures page is not inside the window (${m.box})`)
+  if (!m.inside) f.push(`the page is not inside the window (${m.box})`)
   if (m.dialogs !== 1) f.push(`${m.dialogs} dialogs open, not the page alone`)
   if (m.textSize !== 'larger') f.push(`measured at text size ${m.textSize}, not the largest`)
-  if (m.sentences !== 12) f.push(`${m.sentences} sentences, not 12`)
+  if (m.sentences !== sentences) f.push(`${m.sentences} sentences, not ${sentences}`)
   if (!m.focus) f.push('the keyboard is not on the page\'s box')
   if (m.ticked !== false) f.push('the page\'s box is not unticked as it opens')
   m.footAt.forEach((on, i) => { if (!on) f.push(`the box or Continue is not whole on screen at the ${['top', 'middle', 'end'][i]} of the scroll`) })
@@ -583,6 +587,7 @@ async function run(size, control) {
     // The first run ends with the Open Spotting Network step, on its own. Nothing is saved for it until its
     // Continue; it opens unticked, and once the operator ticks it, Continue saves both settings on.
     const osnAlone = await until(OSN_STEP(false), 40)
+    if (osnAlone && !control && size === FLOOR && process.env.FIRSTRUN_SHOTS) await shoot(call, evaluate, process.env.FIRSTRUN_SHOTS, `step-alone-en-${size.w}x${size.h}`)
     const osnBefore = await evaluate('JSON.stringify(window.__probeOsn())')
     if (osnAlone) {
       await evaluate(OSN_TICK)
@@ -669,9 +674,23 @@ async function localeRun(size, locale, { simple = false, hash = '#operate', cont
   }
 }
 
-// THE BAND FIGURES PAGE: a station already taking part, at the largest text size.
+// Pictures of the welcome dialog at the top and at the end of its scroll, for the operator to read.
+async function shoot(call, evaluate, dir, name) {
+  for (const [at, f] of [['top', 0], ['end', 1]]) {
+    await evaluate(`(() => { const d = document.querySelector('.ui-dialog.shell-welcome'); if (d) d.scrollTop = Math.round(${f} * (d.scrollHeight - d.clientHeight)); return 1 })()`)
+    await sleep(300)
+    const { data } = await call('Page.captureScreenshot', { format: 'png' })
+    await writeFile(join(dir, `${name}-${at}.png`), Buffer.from(data, 'base64'))
+  }
+  await evaluate(`(() => { const d = document.querySelector('.ui-dialog.shell-welcome'); if (d) d.scrollTop = 0; return 1 })()`)
+  await sleep(200)
+}
+
+// THE BAND FIGURES PAGE: a station already taking part, at the largest text size. THE DECODES PAGE (`page:
+// 'heard'`): a station already sharing how its calls end, the band figures in use and their page seen.
 const TAKES_PART = { takePart: true, showScores: false, consented: true }
-async function figuresRun(size, locale, { control = null, shot = null } = {}) {
+const SHARES_CALLS = { takePart: true, showScores: false, consented: true, figures: true }
+async function figuresRun(size, locale, { control = null, shot = null, page = 'figures' } = {}) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -685,21 +704,22 @@ async function figuresRun(size, locale, { control = null, shot = null } = {}) {
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
     await evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${JSON.stringify({
-      'tempo-theme': 'dark', 'probe.seen': '1', 'probe.level': 'experienced', 'probe.osn': JSON.stringify(TAKES_PART), 'nexus-text-size': 'larger', 'nexus.locale': locale,
+      'tempo-theme': 'dark', 'probe.seen': '1', 'probe.level': 'experienced', 'nexus-text-size': 'larger', 'nexus.locale': locale,
       'nexus.features.wizardSeen': '1', 'nexus.shell.welcomeSeen': '1', 'nexus.shell.movedSeen': '1', 'nexus.shell.lookSeen': '1', 'nexus.shell.zoomResetDone': '1', 'nexus-layout-offered': '1', 'nexus.shell.osnSeen': '1',
-    })})) localStorage.setItem(k, v); 1`)
+    })})) localStorage.setItem(k, v); localStorage.setItem('probe.osn', ${JSON.stringify(JSON.stringify(page === 'heard' ? SHARES_CALLS : TAKES_PART))}); ${page === 'heard' ? "localStorage.setItem('nexus.shell.osnFiguresSeen', '1'); " : ''}1`)
     await call('Page.navigate', { url: `${origin}/#operate` })
     for (let i = 0; i < 80; i++) {
       await sleep(200)
       if (await evaluate(`!!document.querySelector('.ui-dialog.shell-welcome .shell-osn')`).catch(() => false)) break
     }
     await sleep(800)
-    if (shot) {
+    if (shot && page === 'heard') await shoot(call, evaluate, shot, `decodes-page-${locale}-${size.w}x${size.h}-largest-text`)
+    else if (shot) {
       const { data } = await call('Page.captureScreenshot', { format: 'png' })
       await writeFile(join(shot, `band-figures-page-${locale}-${size.w}x${size.h}-largest-text.png`), Buffer.from(data, 'base64'))
     }
     const m = await evaluate(FIGURES(control))
-    if (!m) return { error: 'the band figures page never opened' }
+    if (!m) return { error: `the ${page === 'heard' ? 'decodes' : 'band figures'} page never opened` }
     if (control) return m
     const before = await evaluate('JSON.stringify(window.__probeOsn())')
     await evaluate(OSN_TICK)
@@ -750,7 +770,7 @@ try {
     if (!r.osnAlone) red.push('the Open Spotting Network step did not open on its own after the walk')
     else red.push(...osnFaults(r.osnAlone, { alone: true }))
     if (r.osnBefore !== '[]') red.push(`something was saved for the step before its Continue: ${r.osnBefore}`)
-    if (r.osnSaved !== JSON.stringify([{ takePart: true, showScores: true, consented: true, figures: true }])) red.push(`the step's Continue with the box ticked saved ${r.osnSaved}`)
+    if (r.osnSaved !== JSON.stringify([{ takePart: true, showScores: true, consented: true, figures: true, sendHeard: true }])) red.push(`the step's Continue with the box ticked saved ${r.osnSaved}`)
     if (r.osnAgain) red.push('the step led the welcome again after it was answered')
     if (!r.fold) red.push('Settings ▸ Appearance showed no fold note')
     else {
@@ -856,6 +876,33 @@ try {
     console.error(`firstrun-probe: RED the band figures page — ${titles.size} titles in ${LOCALES.length} languages`)
     code = code || 1
   }
+  // THE DECODES PAGE, the same way: the floor in every language, then every other size in English. Its title,
+  // description, heading, seven points, closing line, box, Continue and the line under it: 14 sentences.
+  const heardTitles = new Set()
+  for (const [size, locale] of [...LOCALES.map((l) => [FLOOR, l]), ...SIZES.filter((s) => s !== FLOOR).map((s) => [s, 'en'])]) {
+    const tag = `${size.name} in ${locale}`
+    const shot = size === FLOOR && locale === 'en' ? process.env.FIRSTRUN_SHOTS : null
+    const r = await figuresRun(size, locale, { shot, page: 'heard' }).catch((e) => ({ error: String(e) }))
+    console.log(`firstrun-probe: decodes ${tag}: ${JSON.stringify(r)}`)
+    if (r.error) {
+      console.error(`firstrun-probe: at ${tag} ${r.error}`)
+      code = 2
+      continue
+    }
+    if (size === FLOOR) heardTitles.add(r.title)
+    const red = figuresFaults(r, 14)
+    if (r.before !== '[]') red.push(`something was saved for the page before its Continue: ${r.before}`)
+    if (r.after !== JSON.stringify([{ ...SHARES_CALLS, sendHeard: true }])) red.push(`the page's Continue with the box ticked saved ${r.after}`)
+    if (r.left) red.push(`${r.left} dialog(s) still open after the page's Continue`)
+    if (red.length) {
+      console.error(`firstrun-probe: RED at ${tag}, the decodes page — ${red.join('; ')}`)
+      code = code || 1
+    }
+  }
+  if (heardTitles.size !== LOCALES.length) {
+    console.error(`firstrun-probe: RED the decodes page — ${heardTitles.size} titles in ${LOCALES.length} languages`)
+    code = code || 1
+  }
   for (const [control, word] of [['cut', 'cannot be read'], ['wide', 'sideways']]) {
     const c = await figuresRun(FLOOR, 'en', { control })
     const caught = c.error ? [] : figuresFaults(c).filter((s) => s.includes(word))
@@ -865,7 +912,7 @@ try {
       code = code || 1
     }
   }
-  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), unticked as it opens, the keyboard on its box, ticked and Continued saving both settings on with the consent and nothing before it, the band figures page alone at the largest text size with every line readable in every language and its box and Continue on screen, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
+  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), unticked as it opens, the keyboard on its box, ticked and Continued saving both settings on with the consent and nothing before it, the band figures page and the decodes page each alone at the largest text size with every line readable in every language and its box and Continue on screen, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

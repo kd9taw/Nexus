@@ -142,6 +142,9 @@ const MIGRATED = [
   'features/widgets/cockpitWidgets.ts',
   // FT's factory boards (features/widgets/ft/ftBoards): born migrated, each board named by the layout picker's words.
   'features/widgets/ft/ftBoards.tsx',
+  // FT's board widgets (features/widgets/ft/FtWidgets): the panes the cockpit drew, moved onto the board, and the
+  // popped-out waterfall's re-dock bar, which names what holds its cell.
+  'features/widgets/ft/FtWidgets.tsx',
   // Conditions on boards (step 4): the screen, its boards, the map moved out of ConnectView and the map's
   // widget — born migrated.
   'components/ConditionsScreen.tsx',

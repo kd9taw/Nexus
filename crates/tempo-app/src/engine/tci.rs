@@ -534,6 +534,9 @@ impl Engine {
         };
         if self.tuning {
             self.tuning = false;
+            // Every period the carrier touched, to this one, is transmitting in the heard record,
+            // as when the operator's Tune ends.
+            self.osn_heard_tune(true);
             // A tune toggle invalidates any planned over (commit_tx checks the generation).
             self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
             tempo_core::applog::info("tx", &format!("TCI program {program}'s tune ended: {why}"));

@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|spotrev
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -489,7 +489,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         on the factory board it leaves the head and the board takes the room; closed and ticked back
                         on in ⊞ Panels (it comes back in the canvas), popped with TX Off the board is drawn exactly as
                         without it and the re-dock chip puts it back where it stood; with TX On nothing moves (Stop TX
-                        included) until TX Off alone closes it. A blanked cell must be caught as an empty block (control)
+                        included) until TX Off alone closes it. Then every FT factory board the app lists (Simple and
+                        Guided too, popped from behind ⚙) at 1366×768, 1920×1080 and 3840×2160, the same checks, and an
+                        own board made from Guided. A blanked cell must be caught as an empty block (control)
                         (ui/probe/wfpopout-probe.mjs; it builds nothing)
   --desktop cqdxmenu    FT Band Activity's row menu in the real app, at 1366×768 and 1920×1080: a real right-click
                         on a decode row shows "CQ DX from United States" and "CQ DX from North America" inside
@@ -510,6 +512,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         quick switches or by a hunt, its lists are where they were and no park is scrolled to again.
                         A planted hidden row and a moved list must be caught
                         (controls) (ui/probe/hiddenfeeds-probe.mjs; it builds nothing)
+  --desktop neededrows  the Needed board in the real app with 5,000 needs of several heights, in the Needed section, the
+                        pop-out, every cockpit's pane, the dashboard rail and Conditions: the rows drawn are those in
+                        view and a few more, with no hole at any scroll, zoom or size; the view holds over a refresh; End,
+                        Home and the arrows reach rows not drawn; and a press, a click and Enter work the station they were
+                        on through a re-sort. A row taken out and bad readings must be caught (controls)
+                        (ui/probe/neededrows-probe.mjs; it builds nothing)
   --desktop spotrev     Spots and Needed in the real app at 1920×1080 over a station whose spots the probe makes: a new
                         spot is drawn in time, a quiet band reads the list by its timer alone, a flood reads it no
                         oftener than its gap and never twice at once, and the row under a real pointer stays put
@@ -673,7 +681,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds spotrev)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -721,6 +729,8 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 # contestpick (2026-12-11) joined list 13, then the lightest at 1316 s, at one local run's time (about a minute).
 # guided (2026-12-16) joined list 8, then the lightest at 1323 s, at one local run's time.
 # hiddenfeeds (2026-12-18) joined list 11 (1356 s), at one local run's time (about two minutes).
+# neededrows (2026-12-19) joined list 8, at one local run's time (about four minutes).
+# wfpopout (2026-12-19) grew to about four minutes at one local run's time under load, sweeping every FT factory board.
 # spotrev (2026-12-19) joined list 13, at one local run's time (about two and a half minutes).
 DESKTOP_SHARDS=(
   "shell"
@@ -731,7 +741,7 @@ DESKTOP_SHARDS=(
   "ftline radioframestagecw header contestlog mail"
   "boardsafety alarmcell stopabove"
   "radioframestage journeys radiosetup"
-  "stopvisible1 sstvlayout logwaiting atu cqdxmenu guided"
+  "stopvisible1 sstvlayout logwaiting atu cqdxmenu guided neededrows"
   "overlaystop topbarnow firstrun besttimes journeygrid"
   "digishell satstop logbook freestage perf"
   "menustop txmeters cardcell hiddenfeeds"
@@ -900,6 +910,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = needchip ] && exec node "$ROOT/ui/probe/needchip-probe.mjs"
   [ "$DESKTOP" = awardsstate ] && exec node "$ROOT/ui/probe/awardsstate-probe.mjs"
   [ "$DESKTOP" = hiddenfeeds ] && exec node "$ROOT/ui/probe/hiddenfeeds-probe.mjs"
+  [ "$DESKTOP" = neededrows ] && exec node "$ROOT/ui/probe/neededrows-probe.mjs"
   [ "$DESKTOP" = spotrev ] && exec node "$ROOT/ui/probe/spotrev-probe.mjs"
   [ "$DESKTOP" = wfpopout ] && exec node "$ROOT/ui/probe/wfpopout-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
