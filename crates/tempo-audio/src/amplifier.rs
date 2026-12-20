@@ -1431,6 +1431,17 @@ mod imp {
                 h.iter().map(|(_, c)| c.clone()).collect()
             }
 
+            /// What `from` sent, in order. The fake's port is an ordinary loopback port, so on a
+            /// busy machine another process can send it a datagram; a test that counts what a
+            /// link sent counts only what came from that link's socket.
+            fn heard_from(&self, from: SocketAddr) -> Vec<String> {
+                let h = self.amp.heard.lock().unwrap();
+                h.iter()
+                    .filter(|(a, _)| *a == from)
+                    .map(|(_, c)| c.clone())
+                    .collect()
+            }
+
             fn senders(&self) -> Vec<SocketAddr> {
                 let mut v: Vec<SocketAddr> = self
                     .amp
@@ -1518,12 +1529,20 @@ mod imp {
         #[test]
         fn readings_arrive_over_udp() {
             let fake = FakeKpa::start();
+            // A datagram from some other socket on the machine, as a busy box can send to any
+            // loopback port: it is not the link's, and is not counted as the link's.
+            let stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
+            stranger.send_to(b"\x01\x04stray", fake.addr).unwrap();
             let (mut link, rate) = KpaLink::open(&fake.address()).unwrap();
             assert_eq!(rate, 0, "no data rate on a network");
             assert_resting(&link.poll().unwrap());
+            let KpaWire::Udp(sock) = &link.wire else {
+                panic!("a network address opens a UDP link")
+            };
+            let me = sock.local_addr().unwrap();
             // One datagram per GET, the six the serial poll asks, after the open's one ^OS.
             assert_eq!(
-                fake.heard(),
+                fake.heard_from(me),
                 ["^OS;", "^OS;", "^BN;", "^TM;", "^VI;", "^WS;", "^FL;"]
             );
 
