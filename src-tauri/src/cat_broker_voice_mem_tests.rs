@@ -294,3 +294,34 @@ fn no_other_command_on_the_port_starts_a_transmission() {
     }
     assert_eq!(p.ask("T 1"), "RPRT 0\n", "control: a key is granted here");
 }
+
+/// A memory refused because a program on the port holds PTT itself says so: the operator's own mic
+/// is not held, and words naming it would send them to look for the fault in the wrong place.
+/// CONTROL: refused under the operator's own mic, the words name the mic.
+#[test]
+fn a_memory_refused_under_a_programs_own_key_says_the_program_holds_it() {
+    use tempo_audio::rigctld_server::RigBackend;
+    let said = |rig: &EngineRig| {
+        rig.last_voice_mem_refusal
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("a refusal is said")
+    };
+
+    let rig = EngineRig::new(armed());
+    assert!(rig.set_ptt(true), "premise: the program keys");
+    assert_eq!(rig.send_voice_mem(1), Some(false), "refused under its key");
+    let line = said(&rig);
+    assert!(
+        line.contains("holding PTT itself") && !line.contains("Mic PTT"),
+        "{line}"
+    );
+
+    let shared = armed();
+    engine_lock(&shared).set_ptt(true);
+    let rig = EngineRig::new(shared);
+    assert_eq!(rig.send_voice_mem(1), Some(false), "premise: the mic refuses");
+    let line = said(&rig);
+    assert!(line.contains("Mic PTT is held"), "control: {line}");
+}

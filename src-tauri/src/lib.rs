@@ -57557,10 +57557,11 @@ fn shared_mode_change(e: &mut Engine, mode: &str) -> Result<(), String> {
     Err(commanded)
 }
 
-/// Why a program's key, or a voice memory it asked for, is refused right now, for the connection
-/// log: [`Engine::program_may_key`]'s own checks in words.
+/// Why a program's key, or a voice memory it asked for (`voice_mem`), is refused right now, for the
+/// connection log: the checks of [`Engine::program_may_key`] and
+/// [`Engine::program_may_start_voice_mem`] in words.
 #[cfg(feature = "radio")]
-fn program_key_refusal(e: &Engine) -> String {
+fn program_key_refusal(e: &Engine, voice_mem: bool) -> String {
     // First matching gate, in the order the arbiter applies them. The fallthrough is the
     // context hold — the band or radio moved under a client that had permission — which
     // has no accessor of its own and is the only remaining way to get here.
@@ -57574,6 +57575,12 @@ fn program_key_refusal(e: &Engine) -> String {
         why
     } else if !e.outside_key_allowed() {
         tempo_app::engine::OUTSIDE_KEY_VOICE_ONLY.to_string()
+    } else if voice_mem && e.program_key_holds_tx() {
+        // A program's own held key refuses a memory and not its re-asserted `T 1`. The arbiter
+        // counts that key as a held PTT, whose words name the operator's mic, which is not held.
+        "a program on the shared CAT port is holding PTT itself — it must release it (T 0) \
+         before the radio can play a voice memory"
+            .to_string()
     } else if let Some(o) = e.tx_owner() {
         o.busy_reason()
     } else if e.remote_transmit_held() {
@@ -57661,7 +57668,7 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
             if e.request_voice_mem(ch) {
                 None
             } else {
-                Some(program_key_refusal(&e))
+                Some(program_key_refusal(&e, true))
             }
         };
         let Some(why) = why else {
@@ -57777,7 +57784,7 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
         // refusal changes nothing, so the line describes the state it actually judged.
         let mut e = engine_lock(&self.engine);
         let granted = e.broker_ptt(on);
-        let why = (!granted).then(|| program_key_refusal(&e));
+        let why = (!granted).then(|| program_key_refusal(&e, false));
         drop(e);
         if !on {
             return granted; // un-key always lands; nothing to explain

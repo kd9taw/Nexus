@@ -15533,6 +15533,13 @@ impl Engine {
         self.broker_ptt
     }
 
+    /// Whether a program's own CAT key is what holds the transmitter, and not the operator's mic
+    /// beside it: the held PTT [`Self::tx_owner`] reports is then the program's. For the words of a
+    /// voice memory refused under that key ([`Self::program_may_start_voice_mem`]).
+    pub fn program_key_holds_tx(&self) -> bool {
+        self.broker_ptt && !self.manual_ptt && !self.pc_mic.over.active()
+    }
+
     /// Set desired RF output power (0.0–1.0). The radio loop applies it via the rig.
     /// The power ceiling in force RIGHT NOW — the mode's own cap, except while an SSTV frame is
     /// on the air, when the high-duty cap applies instead.
@@ -49306,6 +49313,14 @@ mod tests {
             assert!(e.broker_ptt(true), "premise: the program keys ({what})");
             hold(&mut e);
             assert!(!e.confirm_voice_mem_play(), "{what}: not sent");
+            // A PLAY refused at that last check never reached the radio, so TX off asks no stop
+            // for it: the radio may by then be playing a message the operator pressed.
+            assert!(e.broker_ptt(false));
+            e.set_tx_enabled(false);
+            assert!(
+                !e.take_voice_mem_halt(),
+                "{what}: TX off stops nothing for a PLAY refused as it was sent"
+            );
         }
         // CONTROL: the program lets go, nothing holds transmit: it plays.
         let mut e = phone_armed_engine();

@@ -22170,7 +22170,11 @@ impl RadioLoop {
         // unkey and abort above (a logger's HaltTx included), and outside the engine lock; best
         // effort, since a rig without the verb refuses it. Only `halt_tx` asks for this, never a
         // context halt; a switch stops the radio being left in the handoff instead.
-        let stop_voice_mem = engine_lock(engine).take_voice_mem_halt();
+        //
+        // ⛔ Not under the Test CAT hold: `rig` is then a stand-in with no CAT, so a stop sent to it
+        // reaches nothing while the radio plays on, and taking it would also clear TX off's mark.
+        // Left pending, it goes to the radio reopened after the hold, on that tick.
+        let stop_voice_mem = !self.cat_hold_active && engine_lock(engine).take_voice_mem_halt();
         if stop_voice_mem {
             let _ = rig.stop_voice_mem();
         }
@@ -36576,6 +36580,82 @@ mod tests {
             0,
             "none to the radio switched to"
         );
+    }
+
+    /// ⛔ A Stop TX or TX off during Test CAT's port hold still stops a program's voice memory. Under
+    /// the hold `rig` is a stand-in with no CAT, so a stop sent then reaches nothing while the radio
+    /// keeps playing. It waits for the hold to end and goes to the radio reopened after it.
+    #[test]
+    fn a_voice_memory_stop_asked_during_the_test_cat_hold_reaches_the_radio_after_it() {
+        type Stop = fn(&mut Engine);
+        let stops: [(&str, Stop); 2] = [
+            ("Stop TX", |e| e.halt_tx()),
+            ("TX off", |e| e.set_tx_enabled_by_operator(false)),
+        ];
+        for (what, stop) in stops {
+            let (yaesu_addr, yaesu_port, yaesu_log) = mock_polled_rigctld();
+            let (icom_addr, icom_port, _icom_log) = mock_polled_rigctld();
+            let (reopen_addr, _reopen_port, reopen_log) = mock_polled_rigctld();
+            let (engine, pool, mut rig, mut state, _icom) =
+                w0_scene((&yaesu_addr, yaesu_port), (&icom_addr, icom_port), false);
+            let mut rr = |_: &Transport, _: bool| {
+                (
+                    Rig::with_control(Some(reopen_addr.clone()), PttMode::Cat),
+                    None,
+                    CatProbe::status(Some(true), ""),
+                )
+            };
+            let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
+            let (mut backend, mut station) = (MockBackend::new(), StationSinks::new());
+            let mut last_active = 0u32;
+            let pending = std::sync::atomic::AtomicBool::new(false);
+            let mut tick = |rig: &mut Rig, state: &mut RadioLoop, now: f64| {
+                handoff_if_switched(
+                    &engine,
+                    &pool,
+                    rig,
+                    &mut MockBackend::new(),
+                    state,
+                    &mut last_active,
+                    &pending,
+                );
+                state
+                    .step(
+                        &engine,
+                        &mut backend,
+                        rig,
+                        &sinks,
+                        now,
+                        &mut ra,
+                        &mut rr,
+                        &mut station,
+                    )
+                    .unwrap();
+            };
+            arm_and_ask_for_memory_1(&engine);
+            tick(&mut rig, &mut state, 40.0);
+            assert!(
+                sent_at(&yaesu_log.lock().unwrap(), "\\send_voice_mem 1").is_some(),
+                "premise: the radio is playing the program's memory 1 ({what})"
+            );
+            engine.lock().unwrap().hold_cat_port(); // the operator opens Test CAT
+            tick(&mut rig, &mut state, 60.0);
+            assert!(state.cat_hold_active, "premise: the port is held ({what})");
+            stop(&mut engine.lock().unwrap());
+            tick(&mut rig, &mut state, 80.0);
+            assert!(
+                sent_at(&reopen_log.lock().unwrap(), "\\stop_voice_mem").is_none(),
+                "premise: the radio is not reopened during the hold ({what})"
+            );
+            engine.lock().unwrap().release_cat_port(); // the probe is done
+            tick(&mut rig, &mut state, 100.0);
+            assert!(!state.cat_hold_active, "premise: the port is back ({what})");
+            let sent = reopen_log.lock().unwrap().clone();
+            assert!(
+                sent_at(&sent, "\\stop_voice_mem").is_some(),
+                "{what} during the hold reaches the radio once it is back: {sent:?}"
+            );
+        }
     }
 
     /// …and a same-radio CAT REBUILD (a settings save) sends none: its unkey goes out, its
