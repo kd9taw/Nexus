@@ -29,7 +29,8 @@ import {
   updateRadioProfile,
   type TciServerFound,
 } from '../api'
-import { baudForRig, FREQ_BANDS, radioPatch } from './SettingsPanel'
+import { baudForRig, radioPatch } from './SettingsPanel'
+import { FREQ_BANDS } from './settingsPanelShared'
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { ImportPreview } from './ImportPreview'
 import { LocaleBetaNote } from './LocaleBetaNote'

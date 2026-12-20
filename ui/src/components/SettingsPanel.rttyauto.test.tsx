@@ -22,7 +22,7 @@ import {
   RTTY_AUTO_REPEATS_MIN,
   RTTY_AUTO_REPEATS_MAX,
   RTTY_AUTO_REPEATS_DEFAULT,
-} from './SettingsPanel'
+} from './SettingsKeyboardTab'
 import { searchSettings } from '../settings/registry'
 
 const rust = (rel: string) => readFileSync(join(__dirname, '../../..', rel), 'utf8')
