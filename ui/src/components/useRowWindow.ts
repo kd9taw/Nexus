@@ -10,7 +10,9 @@
 //    view made, so those stand still (a browser that anchors scrolling held the first row of a whole list). Of two moves
 //    made by as many rows, the upper rows' is followed. But a pointer resting on a row in view comes first: a press
 //    works the station under it, so that row's move is followed (not a pointer off the board, under the headings or
-//    out of the window; a finger lifted is gone). A row sent far by a new order is followed by no scroll, as below. A list in a new order keeps its scroll, and an unscrolled one
+//    out of the window; a finger lifted is gone) when another row in view made the same move. A station that moved in
+//    the order alone, or with too few others, is not followed, for that would move the other rows: they hold as with no
+//    pointer, and the station passes from under it. A list in a new order keeps its scroll, and an unscrolled one
 //    stays at its top, where a new row is seen.
 //    So does a list whose screen was hidden: back on screen its scroll is the one it was left at, whatever came meanwhile.
 //  * NO FRAME SHOWS A GUESS. Heights differ (chips wrap, some rows have a second line), so every row drawn is measured
@@ -122,15 +124,17 @@ export function useRowWindow(gridRef: RefObject<HTMLElement | null>, keys: reado
       // Those in view, clear of the headings.
       const seen = moved.filter((m) => m.end > scroller.scrollTop + head && m.start < scroller.scrollTop + scroller.offsetHeight)
       const alike = seen.map((s) => seen.filter((m) => m.by === s.by).length)
+      // In a new order hardly two rows move nearly alike. All the rows drawn are asked, for a view may be two rows tall.
+      const followable = (h: (typeof moved)[number] | undefined) => !!h && scroller.scrollTop > 0 && moved.filter((m) => Math.abs(m.by - h.by) <= 2).length * 4 >= before.current.drawn.length
       let held = seen[alike.indexOf(Math.max(...alike))]
       const r = scroller.getBoundingClientRect(), q = pointer.current
       if (q && q.x >= r.left && q.x < r.right && q.y >= r.top && q.y < r.bottom) {
         const y = (q.y - r.top) * k + scroller.scrollTop
         const j = y < scroller.scrollTop + head ? -1 : seen.findIndex((m) => m.start <= y && y < m.end)
-        if (j >= 0) held = seen[j]
+        // Its move is followed only when another row in view made it too.
+        if (j >= 0 && alike[j] >= 2 && followable(seen[j])) held = seen[j]
       }
-      // In a new order hardly two rows move nearly alike. All the rows drawn are asked, for a view may be two rows tall.
-      const follows = held && scroller.scrollTop > 0 && moved.filter((m) => Math.abs(m.by - held.by) <= 2).length * 4 >= before.current.drawn.length
+      const follows = followable(held)
       settling.current = follows ? { at: at.get(held.key), y: held.start - scroller.scrollTop } : { y: 0 }
     }
     before.current = { keys, drawn: items.map(({ index: at }) => ({ key: keys[at], at, start: v.measurementsCache[at].start, end: v.measurementsCache[at].end })) }

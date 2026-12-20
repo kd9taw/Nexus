@@ -345,15 +345,59 @@ describe('the view is held by the move most rows in it made', () => {
       for (const [c, y] of rest) expect([c, stand(b).get(c)]).toEqual([c, y])
     })
 
-    it('the station under it swaps places with the next: it stays under the pointer', () => {
+    it('it and the next station are both sent far down as five arrive above: the most rows in view stand still', () => {
       const b = board()
       b.scroll(4000)
-      const first = Number([...stand(b).keys()][0].slice(1, -1))
+      const was = stand(b)
+      const first = Number([...was.keys()][0].slice(1, -1))
+      point(SECOND)
+      const pair = [name(first + 1), name(first + 2)]
+      const l = list().map((a, i) => (pair.includes(a.call) ? { ...a, priority: N - first - 40 - i * 0.1 } : a))
+      b.feed([above(9001), above(9002), above(9003), above(9004), above(9005), ...l])
+      const rest = [...was].filter(([c]) => !pair.includes(c))
+      expect(rest.length).toBeGreaterThan(5)
+      for (const [c, y] of rest) expect([c, stand(b).get(c)]).toEqual([c, Number(c.slice(1, -1)) > first + 2 ? y : y + 2 * ROW])
+    })
+
+    // No other row made its move, so it is not followed: following it would move every other row in view. The board
+    // drew every row before it drew those in view and behaved so then.
+    it('the station under it swaps places with the next: the view stands still, and the next slides under the pointer', () => {
+      const b = board()
+      b.scroll(4000)
+      const was = stand(b)
+      const first = Number([...was.keys()][0].slice(1, -1))
       point(SECOND)
       const l = list()
       ;[l[first + 1], l[first + 2]] = [{ ...l[first + 2], priority: l[first + 1].priority }, { ...l[first + 1], priority: l[first + 2].priority }]
       b.feed(l)
-      expect(b.callOf(b.under(SECOND - ROW))).toBe(name(first + 1))
+      expect(b.grid.scrollTop).toBe(4000)
+      expect(b.callOf(b.under(SECOND - ROW))).toBe(name(first + 2))
+      expect(stand(b).get(name(first + 1))).toBe(was.get(name(first + 2)))
+    })
+
+    // A need's priority is a tier, so a station whose rarity changes jumps several places, often in a refresh that also
+    // brings stations above the view. The station under the pointer alone made its move: the rest of the view holds.
+    it.each([3, 10, -3])('five stations arrive above the view as the one under it moves %i places: the other rows stand still', (by) => {
+      const b = board()
+      b.scroll(4000)
+      const was = stand(b)
+      const first = Number([...was.keys()][0].slice(1, -1))
+      point(SECOND)
+      const pointed = name(first + 1)
+      expect(b.callOf(b.under(SECOND - ROW)), 'CONTROL: the pointer is on the second row').toBe(pointed)
+      const to = first + 1 + by
+      const l = list().map((a) => (a.call === pointed ? { ...a, priority: N - to + (by > 0 ? -0.5 : 0.5) } : a))
+      b.feed([above(9001), above(9002), above(9003), above(9004), above(9005), ...l])
+      // The rows it passed moved one place against the rest: the larger of the two groups stands still, as it would with no
+      // pointer, and the other shifts by that one row. No row in view moves by the five that arrived.
+      const passed = (i: number) => (by > 0 ? i > first + 1 && i <= to : i >= to && i < first + 1)
+      const others = [...was].filter(([c]) => c !== pointed)
+      const [them, rest] = [others.filter(([c]) => passed(Number(c.slice(1, -1)))), others.filter(([c]) => !passed(Number(c.slice(1, -1))))]
+      const [still, shifted] = them.length > rest.length ? [them, rest] : [rest, them]
+      expect(still.length).toBeGreaterThan(4)
+      for (const [c, y] of still) expect([c, stand(b).get(c)]).toEqual([c, y])
+      const step = them === shifted ? (by > 0 ? -ROW : ROW) : by > 0 ? ROW : -ROW
+      for (const [c, y] of shifted) expect([c, stand(b).get(c)]).toEqual([c, y + step])
     })
 
     it('a re-sort that takes the station under the pointer far away does not take the view with it', () => {
