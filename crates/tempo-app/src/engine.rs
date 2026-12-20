@@ -15642,6 +15642,13 @@ impl Engine {
         });
     }
 
+    /// Whether the radio loop still holds the key on a deadline of its own
+    /// ([`Self::observe_loop_tx_hold`]). A read, for the self-update's gate, which must not hand
+    /// over while a frame is still playing: it keys nothing and gates no key.
+    pub fn loop_tx_hold(&self) -> bool {
+        self.loop_tx_hold_until.is_some_and(|t| Instant::now() < t)
+    }
+
     /// Whether the rig is still sending the CW word the radio loop handed it
     /// ([`Self::observe_cw_keying`]): never past that word's hard end.
     fn cw_keying(&self) -> bool {

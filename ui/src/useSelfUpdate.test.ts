@@ -36,6 +36,11 @@ let pageOpens = true
 /** What `client_status` says: null on a computer running its own station, else the link to the
  *  station this computer drives (only the builds matter here). */
 let driving: { phase: string; stationBuild?: string | null } | null = null
+/** What each `update_handoff` answers, in turn (a refusal, or null to go ahead); empty = go ahead. */
+let handoffs: (string | null)[] = []
+/** What each `install_beta_update` answers, in turn (the hand-off's refusal, or null once
+ *  installed); empty = installed. */
+let betaInstall: (string | null)[] = []
 const checkCalls: number[] = []
 /** Every `invoke(cmd)` the hook made through the api bridge, in order. */
 const invoked: string[] = []
@@ -54,6 +59,8 @@ beforeEach(() => {
   noticeInfo = null
   pageOpens = true
   driving = null
+  handoffs = []
+  betaInstall = []
   unsubscribe = subscribeToasts((now) => {
     toasts = now
   })
@@ -70,6 +77,8 @@ beforeEach(() => {
       invoke: (cmd: string) => {
         invoked.push(cmd)
         if (cmd === 'update_install_block') return Promise.resolve(null)
+        if (cmd === 'update_handoff') return Promise.resolve(handoffs.shift() ?? null)
+        if (cmd === 'install_beta_update') return Promise.resolve(betaInstall.shift() ?? null)
         if (cmd === 'client_status') return Promise.resolve(driving)
         if (cmd === 'check_beta_update') {
           return betaInfo instanceof Error ? Promise.reject(betaInfo) : Promise.resolve(betaInfo)
@@ -263,6 +272,94 @@ describe('install and restart', () => {
     expect(result.current.phase).toBe('error')
     expect(result.current.error).toContain('Read-only file system')
     expect(invoked, 'a failed swap must not restart into the old bundle').not.toContain('restart_app')
+  })
+})
+
+// An install must never cut a transmission. The press asks the gate, but a transmission can start
+// after it: during the logbook's save before the installer, during a beta download, or while the
+// new files are put in place. So the backend is asked again at the hand-off itself, immediately
+// before the installer and before the relaunch, and it halts and waits for the unkey when clear.
+describe('the hand-off re-checks the radio', () => {
+  const TRANSMITTING = 'Transmitting — finish the over first'
+  function offeringInstall(version: string) {
+    return () =>
+      Promise.resolve({
+        available: true,
+        version,
+        download: () => Promise.resolve(),
+        install: () => {
+          invoked.push('plugin:install')
+          return Promise.resolve()
+        },
+      })
+  }
+
+  it('asks the hand-off after the flush and before the installer, and again before the relaunch', async () => {
+    nextCheck = offeringInstall('9.9.9')
+    const { result } = renderHook(() => useSelfUpdate(false))
+    await settle()
+    act(() => result.current.install())
+    await settle()
+    const flush = invoked.indexOf('prepare_update_install')
+    const first = invoked.indexOf('update_handoff')
+    const install = invoked.indexOf('plugin:install')
+    const last = invoked.lastIndexOf('update_handoff')
+    const restart = invoked.indexOf('restart_app')
+    expect(install, 'control: it installed').toBeGreaterThanOrEqual(0)
+    expect(flush).toBeLessThan(first)
+    expect(first, 'the hand-off is asked before the installer').toBeLessThan(install)
+    expect(install).toBeLessThan(last)
+    expect(last, 'and again before the relaunch').toBeLessThan(restart)
+  })
+
+  it('a transmission started since the press: nothing installs, the update waits, and says why', async () => {
+    nextCheck = offeringInstall('9.9.9')
+    const { result } = renderHook(() => useSelfUpdate(false))
+    await settle()
+    handoffs = [TRANSMITTING]
+    act(() => result.current.install())
+    await settle()
+    expect(invoked).not.toContain('plugin:install')
+    expect(invoked).not.toContain('restart_app')
+    expect(result.current.phase, 'the downloaded update is kept').toBe('ready')
+    expect(result.current.blockReason).toBe(TRANSMITTING)
+
+    // Once the over ends, the same press installs the update it kept.
+    act(() => result.current.install())
+    await settle()
+    expect(invoked).toContain('plugin:install')
+    expect(invoked).toContain('restart_app')
+  })
+
+  it('on the beta channel: a transmission started during the download installs nothing', async () => {
+    betaInfo = { version: '9.9.9-beta1', notes: null }
+    const { result } = renderHook(() => useSelfUpdate(true))
+    await settle()
+    betaInstall = [TRANSMITTING]
+    act(() => result.current.install())
+    await settle()
+    expect(invoked).toContain('install_beta_update')
+    expect(invoked).not.toContain('restart_app')
+    expect(result.current.phase).toBe('ready')
+    expect(result.current.blockReason).toBe(TRANSMITTING)
+  })
+
+  it('a transmission started while the files were put in place: no relaunch, and the next press only relaunches', async () => {
+    nextCheck = offeringInstall('9.9.9')
+    const { result } = renderHook(() => useSelfUpdate(false))
+    await settle()
+    handoffs = [null, TRANSMITTING]
+    act(() => result.current.install())
+    await settle()
+    expect(invoked.filter((c) => c === 'plugin:install')).toHaveLength(1)
+    expect(invoked).not.toContain('restart_app')
+    expect(result.current.phase).toBe('ready')
+    expect(result.current.blockReason).toBe(TRANSMITTING)
+
+    act(() => result.current.install())
+    await settle()
+    expect(invoked.filter((c) => c === 'plugin:install'), 'installed once, not twice').toHaveLength(1)
+    expect(invoked).toContain('restart_app')
   })
 })
 
