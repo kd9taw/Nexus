@@ -1595,6 +1595,10 @@ pub enum AudioErrorKind {
     Ptt,
     /// The rig did not answer a PTT key in time: not a refusal, but the key is not confirmed.
     PttUnconfirmed,
+    /// An unkey the radio has not confirmed: a Tune's release it did not take, or any unkey still
+    /// owed seconds after Nexus let go. The radio may still be on the air; Nexus keeps sending the
+    /// unkey until it is taken, and the line goes then.
+    UnkeyUnconfirmed,
     /// Flex native audio was selected and none arrived, so receive went back to the sound card.
     FlexAudio,
     /// The Flex native panadapter is switched on with no radio address to start it on.
@@ -6484,6 +6488,7 @@ mod tests {
             NoReceiveAudio,
             Ptt,
             PttUnconfirmed,
+            UnkeyUnconfirmed,
             FlexAudio,
             FlexAddress,
             Monitor,
@@ -6508,6 +6513,7 @@ mod tests {
                 "noReceiveAudio",
                 "ptt",
                 "pttUnconfirmed",
+                "unkeyUnconfirmed",
                 "flexAudio",
                 "flexAddress",
                 "monitor",

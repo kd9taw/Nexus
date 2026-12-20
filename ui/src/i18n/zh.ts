@@ -10944,6 +10944,7 @@ export const ZH: PartialCatalog = {
   "connect.basic.bandAdvisor.unknown": "尚未听到任何波段，且当前没有 NOAA 读数，无法用模型判断哪些波段开通。",
   "connect.basic.bestband.noWord": "致 {{region}}：试试 {{band}}。",
   "shell.lane.audio.pttUnconfirmed": "PTT 未确认",
+  "shell.lane.audio.unkeyUnconfirmed": "PTT 释放未确认",
   "keyConfirm.label": "待确认的已保存密钥",
   "keyConfirm.cloudlog": "要对 {{address}} 使用你保存的 Cloudlog 密钥吗？",
   "keyConfirm.icomLan": "要对 {{address}} 使用你为 {{radio}} 保存的密码吗？",

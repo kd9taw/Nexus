@@ -15448,6 +15448,7 @@ export const EN = {
   'shell.lane.audio.ptt': 'PTT NOT ACCEPTED',
   'shell.lane.audio.ptt.brief': 'PTT NOT ACCEPTED: check PTT method & port (Settings ▸ Radio ▸ Rig & CAT)',
   'shell.lane.audio.pttUnconfirmed': 'PTT NOT CONFIRMED',
+  'shell.lane.audio.unkeyUnconfirmed': 'PTT OFF NOT CONFIRMED',
   'shell.lane.audio.flexAudio': 'NO FLEX AUDIO',
   'shell.lane.audio.flexAddress': 'NO FLEX RADIO IP',
   'shell.lane.audio.monitor': 'HEADPHONE MONITOR OFF',

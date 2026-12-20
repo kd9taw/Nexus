@@ -5153,6 +5153,29 @@ const PTT_UNCONFIRMED_DROPPED: (AudioErrorKind, &str) = (
     "The radio didn't confirm PTT, so nothing was sent — check the CAT link to the radio.",
 );
 
+/// The PTT line for a Tune whose release the radio did not confirm (refused, or no answer in
+/// time). Nexus goes on sending the unkey (the idle self-heal) and clears the line once the radio
+/// takes it; until then the radio may still be on the air, and only the operator can know.
+const PTT_TUNE_UNKEY_UNCONFIRMED: (AudioErrorKind, &str) = (
+    AudioErrorKind::UnkeyUnconfirmed,
+    "Tune ended but the radio did not confirm it stopped transmitting. If it is still on the air, \
+     unkey it at the radio.",
+);
+
+/// The PTT line for any other unkey still owed [`UNKEY_OWED_SAID_AFTER_MS`] after Nexus let go of
+/// the transmitter, whichever over it ended: cleared, as the Tune's, once the radio takes it.
+const PTT_UNKEY_UNCONFIRMED: (AudioErrorKind, &str) = (
+    AudioErrorKind::UnkeyUnconfirmed,
+    "The radio has not confirmed it stopped transmitting. If it is still on the air, unkey it at \
+     the radio.",
+);
+
+/// How long an unkey may stay owed (the rig still believed keyed, nothing of Nexus's holding the
+/// transmitter) before the operator is told. Long enough that a radio a moment slow to answer, or
+/// a daemon that tries an unanswered unkey twice (about 2 s on Nexus's CI-V daemon behind
+/// wfview), is no alarm; short enough that a transmitter left on the air is said within seconds.
+const UNKEY_OWED_SAID_AFTER_MS: f64 = 2_000.0;
+
 /// Whether the operator has selected the Sub band BY HAND on a radio whose Sub window moves the
 /// selection (the IC-9700), told without asking the radio: Nexus has no verified CI-V read of the
 /// selection there. Main's dial poll reads the SELECTED band, so the one Nexus knows after a
@@ -5681,6 +5704,13 @@ struct RadioLoop {
     /// the rest of it, and the tee sync then ends it. Matches `tx_until_ms` only while that over is
     /// the one held.
     voice_tee_until_ms: Option<f64>,
+    /// Since when (same clock as `tx_until_ms`) the rig has been believed keyed with nothing of
+    /// Nexus's holding the transmitter: an unkey the radio has not confirmed, which the idle
+    /// self-heal keeps sending. `None` while no unkey is owed.
+    unkey_owed_since: Option<f64>,
+    /// That owed unkey has been said, once, in the log (a Tune's failed release at once, any other
+    /// after [`UNKEY_OWED_SAID_AFTER_MS`]); its PTT line stays up until the radio takes the unkey.
+    unkey_owed_said: bool,
     tuning_keyed: bool,
     /// The tune keyed is the radio's own carrier (Nexus's Flex client, `transmit tune`), not PTT and
     /// Nexus's tone: its release is the client's own stop. Read only while `tuning_keyed`.
@@ -6922,6 +6952,8 @@ impl RadioLoop {
             flex_voice_until_ms: None,
             voice_until_ms: None,
             voice_tee_until_ms: None,
+            unkey_owed_since: None,
+            unkey_owed_said: false,
             tuning_keyed: false,
             tune_native: false,
             tune_keyer: None,
@@ -8973,6 +9005,15 @@ impl RadioLoop {
             }
         } else {
             self.report_ptt(engine, key.warns());
+        }
+    }
+
+    /// Put an unconfirmed unkey's PTT line up, with the engine already locked: only over no other
+    /// line, so a key's own refusal or a failed sound card is never replaced by it.
+    fn say_unkey_unconfirmed(&mut self, eng: &mut Engine, line: (AudioErrorKind, &str)) {
+        if self.err_owner == ErrOwner::None {
+            eng.set_audio_error(Some((line.0, line.1.to_string())));
+            self.err_owner = ErrOwner::Ptt;
         }
     }
 
@@ -20767,7 +20808,22 @@ impl RadioLoop {
                     d.tune_off();
                 }
                 _ => {
-                    let _ = rig.ptt(false);
+                    // An unkey the radio did not confirm is said, at once: the operator let go of
+                    // Tune and may believe the radio did too. `keyed` stays set, so the self-heal
+                    // below goes on sending the unkey exactly as before, and the line goes once
+                    // the radio takes it.
+                    if let Err(why) = rig.ptt(false) {
+                        tempo_core::applog::warn(
+                            "tx",
+                            &format!(
+                                "tune ended: the radio did not confirm the unkey ({why}); it goes \
+                                 on being sent until the radio takes it"
+                            ),
+                        );
+                        self.unkey_owed_since = Some(now);
+                        self.unkey_owed_said = true;
+                        self.say_unkey_unconfirmed(&mut eng, PTT_TUNE_UNKEY_UNCONFIRMED);
+                    }
                 }
             }
             if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::native) {
@@ -20888,6 +20944,7 @@ impl RadioLoop {
         // deadline (`Rig::ptt`), so the lock is held at most that deadline per try and the daemon
         // is never handed unkeys faster than it can answer them.
         let spaced = Duration::from_millis(crate::rig::RETRIED_RELEASE_DEADLINE_MS);
+        let mut heal_failed = None;
         if rig.keyed
             && self.tx_until_ms.is_none()
             && !self.tuning_keyed
@@ -20895,7 +20952,59 @@ impl RadioLoop {
             && !(rig.unkey_retried() && rig.released_within(spaced))
         {
             crate::civ::diag::note("idle self-heal: rig still keyed but loop thinks RX → unkey");
-            let _ = rig.ptt(false);
+            heal_failed = rig.ptt(false).err();
+        }
+
+        // ⚠️ AN UNKEY STILL OWED IS SAID, ONCE AN EPISODE, AND UNSAID WHEN THE RADIO TAKES IT. The
+        // self-heal above retried in silence: a radio left on the air (held keyed by its own mic,
+        // data port or tuner, or behind a rigctld that stopped answering) showed the operator
+        // nothing. Past `UNKEY_OWED_SAID_AFTER_MS` with the unkey still owed, whichever over it
+        // ended (a Tune's failed release says so at once, above), one WARN and the PTT line; the
+        // line goes on the tick the radio confirms the unkey. Wording only: when and how the unkey
+        // is sent is the self-heal's, unchanged.
+        let owed = rig.keyed
+            && self.tx_until_ms.is_none()
+            && !self.tuning_keyed
+            && !self.manual_ptt_applied;
+        if owed {
+            let since = *self.unkey_owed_since.get_or_insert(now);
+            if !self.unkey_owed_said && now - since >= UNKEY_OWED_SAID_AFTER_MS {
+                self.unkey_owed_said = true;
+                let why =
+                    heal_failed.map_or_else(|| "no answer yet".to_string(), |e| e.to_string());
+                tempo_core::applog::warn(
+                    "tx",
+                    &format!(
+                        "unkey still owed: the radio did not confirm the unkey within {:.1} s of \
+                         Nexus letting go ({why}); it goes on being sent until the radio takes it",
+                        (now - since) / 1000.0
+                    ),
+                );
+            }
+            // Up again if another line held the place and has gone, for as long as it is owed.
+            if self.unkey_owed_said {
+                self.say_unkey_unconfirmed(&mut eng, PTT_UNKEY_UNCONFIRMED);
+            }
+        } else {
+            if let Some(since) = self.unkey_owed_since.take() {
+                if self.unkey_owed_said && !rig.keyed {
+                    tempo_core::applog::info(
+                        "tx",
+                        &format!(
+                            "the radio took the unkey {:.1} s after Nexus let go",
+                            (now - since) / 1000.0
+                        ),
+                    );
+                }
+            }
+            self.unkey_owed_said = false;
+            if !rig.keyed
+                && self.err_owner == ErrOwner::Ptt
+                && eng.audio_error_kind() == Some(AudioErrorKind::UnkeyUnconfirmed)
+            {
+                eng.set_audio_error(None);
+                self.err_owner = ErrOwner::None;
+            }
         }
 
         // ⛔ A KEY NEXUS GAVE UP ON THAT REACHED THE RADIO AFTER ALL IS UNKEYED AGAIN AT ONCE, AND
@@ -26139,6 +26248,7 @@ mod tests {
     mod udp_decode_time;
     mod udp_low_confidence;
     mod udp_requests;
+    mod unkey_unconfirmed;
     mod vfo_b;
     mod wfview;
     mod yaesu_alc;

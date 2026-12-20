@@ -7500,6 +7500,7 @@ export type AudioErrorKind =
   | 'noReceiveAudio'
   | 'ptt'
   | 'pttUnconfirmed'
+  | 'unkeyUnconfirmed'
   | 'flexAudio'
   | 'flexAddress'
   | 'monitor'

@@ -9981,6 +9981,7 @@ export const DE: PartialCatalog = {
   "shell.lane.audio.ptt": "PTT NICHT ANGENOMMEN",
   "shell.lane.audio.ptt.brief": "PTT NICHT ANGENOMMEN: PTT-Methode & Port prüfen (Einstellungen ▸ Funkgerät ▸ Funkgerät & CAT)",
   "shell.lane.audio.pttUnconfirmed": "PTT NICHT BESTÄTIGT",
+  "shell.lane.audio.unkeyUnconfirmed": "PTT AUS NICHT BESTÄTIGT",
   "shell.lane.audio.flexAudio": "KEIN FLEX-AUDIO",
   "shell.lane.audio.flexAddress": "KEINE FLEX-RADIO-IP",
   "shell.lane.audio.monitor": "KOPFHÖRER-MONITOR AUS",

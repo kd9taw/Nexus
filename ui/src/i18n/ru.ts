@@ -641,6 +641,7 @@ export const RU: PartialCatalog = {
   "shell.lane.audio.ptt": "PTT НЕ ПРИНЯТ",
   "shell.lane.audio.ptt.brief": "PTT НЕ ПРИНЯТ: проверьте способ PTT и порт (Настройки ▸ Трансивер ▸ Трансивер и CAT)",
   "shell.lane.audio.pttUnconfirmed": "PTT НЕ ПОДТВЕРЖДЁН",
+  "shell.lane.audio.unkeyUnconfirmed": "ОТПУСКАНИЕ PTT НЕ ПОДТВЕРЖДЕНО",
   "shell.lane.audio.flexAudio": "НЕТ ЗВУКА FLEX",
   "shell.lane.audio.flexAddress": "НЕТ IP ТРАНСИВЕРА FLEX",
   "shell.lane.audio.monitor": "КОНТРОЛЬ В НАУШНИКАХ ВЫКЛ.",

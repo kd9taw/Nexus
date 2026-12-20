@@ -10140,6 +10140,7 @@ export const FR: PartialCatalog = {
   "shell.lane.audio.ptt": "PTT NON ACCEPTÉ",
   "shell.lane.audio.ptt.brief": "PTT NON ACCEPTÉ : vérifiez la méthode PTT et le port (Réglages ▸ Radio ▸ Radio et CAT)",
   "shell.lane.audio.pttUnconfirmed": "PTT NON CONFIRMÉ",
+  "shell.lane.audio.unkeyUnconfirmed": "ARRÊT PTT NON CONFIRMÉ",
   "shell.lane.audio.flexAudio": "PAS D'AUDIO FLEX",
   "shell.lane.audio.flexAddress": "PAS D'IP DE LA RADIO FLEX",
   "shell.lane.audio.monitor": "ÉCOUTE CASQUE COUPÉE",

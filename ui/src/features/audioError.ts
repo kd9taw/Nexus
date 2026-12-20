@@ -25,6 +25,9 @@ const KINDS: Record<AudioErrorKind, { tier: StatusTier; headline: () => string }
   ptt: { tier: 'critical', headline: () => t('shell.lane.audio.ptt') },
   // The key got no answer in time: not a refusal, and the radio may yet key.
   pttUnconfirmed: { tier: 'warning', headline: () => t('shell.lane.audio.pttUnconfirmed') },
+  // An unkey the radio has not confirmed: it may still be on the air, and only the operator can
+  // stop it there.
+  unkeyUnconfirmed: { tier: 'critical', headline: () => t('shell.lane.audio.unkeyUnconfirmed') },
   // Already back on the sound card, by design.
   flexAudio: { tier: 'warning', headline: () => t('shell.lane.audio.flexAudio') },
   // Only the native panadapter waits for the address.

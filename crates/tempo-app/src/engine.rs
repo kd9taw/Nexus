@@ -33565,6 +33565,12 @@ contact yourself."
         self.audio_error = err;
     }
 
+    /// The kind of the line [`Self::set_audio_error`] last put up, `None` while there is none: so
+    /// a writer that clears only its own line can tell it is still the one shown.
+    pub fn audio_error_kind(&self) -> Option<crate::dto::AudioErrorKind> {
+        self.audio_error.as_ref().map(|(kind, _)| *kind)
+    }
+
     /// FreeDV's state for the screens ([`crate::freedv`]), for its listeners to write.
     pub fn freedv_mut(&mut self) -> &mut crate::freedv::FreedvDto {
         &mut self.freedv
