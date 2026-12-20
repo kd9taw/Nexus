@@ -1,0 +1,13 @@
+# CQRLOG's lines (src/uRigControl.pas, master): +\chk_vfo and +\dump_caps at connect, then its poll,
+# +f +m +v on one line. CQRLOG itself was not run: these lines are from its source, and the replies are
+# the broker's, recorded 2026-12-15.
+# Engine: Digital, 20 m, 14.074 MHz, transmit off (cat_broker_conformance_tests::engine).
+# The client's closing q is not replayed: its answer is the connection closing.
+> +\chk_vfo
+< ChkVFO: 0\n
+> +\dump_caps
+< dump_caps:\nRPRT -11\n
+> +f +m +v
+< get_freq:\nFrequency: 14074000\nRPRT 0\nget_mode:\nMode: PKTUSB\nPassband: 2700\nRPRT 0\nget_vfo:\nVFO: VFOA\nRPRT 0\n
+> +f +m +v
+< get_freq:\nFrequency: 14074000\nRPRT 0\nget_mode:\nMode: PKTUSB\nPassband: 2700\nRPRT 0\nget_vfo:\nVFO: VFOA\nRPRT 0\n

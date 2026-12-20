@@ -1,0 +1,23 @@
+# VarAC's long-form verbs, as the in-tree record of an operator's VarAC log shows them
+# (\get_freq, \set_freq, \set_mode, \set_ptt). VarAC itself was not run; the replies are the broker's,
+# recorded 2026-12-15. The key (\set_ptt 2) is refused: transmit is off.
+# Engine: Digital, 20 m, 14.074 MHz, transmit off (cat_broker_conformance_tests::engine).
+# The client's closing q is not replayed: its answer is the connection closing.
+> \get_freq
+< 14074000\n
+> \get_mode
+< PKTUSB\n2700\n
+> \set_freq 14105000
+< RPRT 0\n
+> \get_freq
+< 14105000\n
+> \set_mode PKTUSB 0
+< RPRT 0\n
+> \get_ptt
+< 0\n
+> \set_ptt 2
+< RPRT -1\n
+> \get_ptt
+< 0\n
+> \set_ptt 0
+< RPRT 0\n

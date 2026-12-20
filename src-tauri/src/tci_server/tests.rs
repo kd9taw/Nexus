@@ -1100,7 +1100,9 @@ fn told_tx_enable(engine: &SharedEngine, h: &Handle, id: ClientId) -> bool {
         .any(|(c, on)| c == id && on)
 }
 
-/// A read the server answers in order: everything `client` sent before it has been run.
+/// A read the server answers in order: everything `client` sent before it has been run, and what
+/// the station refused of it recorded. A refusal's own answer (`trx:0,false;`) does not say so: the
+/// server answers the program first, then records the refusal for the status and the log.
 fn in_order(client: &mut Client, mode: &str) {
     client.send("modulation:0;");
     client.lines_until(&format!("modulation:0,{mode};"));
@@ -1151,6 +1153,7 @@ fn a_programs_key_is_the_engines_verdict_and_its_over_is_its_own() {
 
     b.send("trx:0,true;");
     b.lines_until("trx:0,false;");
+    in_order(&mut b, "usb");
     assert_eq!(
         m.backend.key(
             b_id,
@@ -1697,6 +1700,7 @@ fn slot_timed_modes_stay_refused_through_the_server() {
     let (mut a, a_id) = voice_program(&h, port(&m));
     a.send("trx:0,true,tci;");
     a.lines_until("trx:0,false;");
+    in_order(&mut a, "digu");
     assert_eq!(
         m.backend.key(a_id, KeyKind::Tci, true),
         Err(Refusal::SlotTimed)
@@ -1756,6 +1760,7 @@ fn a_programs_data_mode_over_is_held_like_ft8_through_the_server() {
     a.send("modulation:0,digu;");
     a.send("trx:0,true,tci;");
     a.lines_until("trx:0,false;");
+    in_order(&mut a, "usb");
     m.publish();
     let refused = engine_lock(&engine)
         .snapshot()
@@ -1821,6 +1826,7 @@ fn a_programs_over_with_no_voice_mode_asked_is_refused_through_the_server() {
     let (mut a, a_id) = listening(&h, port(&m));
     a.send("trx:0,true,tci;");
     a.lines_until("trx:0,false;");
+    in_order(&mut a, "usb");
     m.publish();
     let refused = engine_lock(&engine)
         .snapshot()

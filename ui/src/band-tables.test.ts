@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { bandLabelForMhz, bandRangeForLabel } from './band'
+import { PANEL_TEXT } from './settings/panelSource.testkit'
 
 // BAND TABLES — the UI's hand-written band data against the Rust band plan, which is
 // the arbiter.
@@ -23,10 +24,7 @@ const repo = (rel: string) => fileURLToPath(new URL(`../../${rel}`, import.meta.
 const read = (rel: string) => readFileSync(repo(rel), 'utf8')
 
 const BANDPLAN_RS = read('crates/tempo-app/src/bandplan.rs')
-const SETTINGS_TSX = readFileSync(
-  fileURLToPath(new URL('./components/SettingsPanel.tsx', import.meta.url)),
-  'utf8',
-)
+const SETTINGS_TSX = PANEL_TEXT
 
 /** The body of a `pub fn <name>() -> ... {` up to its closing brace in column 0. */
 function fnBody(src: string, name: string): string {
@@ -55,7 +53,7 @@ function rustPlan(name: string): { band: string; mhz: number }[] {
  * name — an annotated decl (`: WorkingFrequency[] =`) carries one of its own. */
 function declArray(src: string, name: string): string {
   const decl = new RegExp(`const ${name}\\b[^=]*=\\s*\\[`).exec(src)
-  expect(decl, `SettingsPanel.tsx declares ${name}`).not.toBeNull()
+  expect(decl, `the Settings panel declares ${name}`).not.toBeNull()
   const open = decl!.index + decl![0].length - 1
   let depth = 0
   for (let i = open; i < src.length; i++) {

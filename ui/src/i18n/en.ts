@@ -9220,6 +9220,12 @@ export const EN = {
     'Transmit was turned off because CAT to the radio was lost. Check the radio and its CAT cable; Nexus keeps trying. Press TX On to transmit again.',
   'settings.rigControl.catBackTxOff':
     'CAT to the radio was lost and transmit was turned off. CAT is back; press TX On to transmit.',
+  // A CTCSS tone Nexus changed while a satellite split stands. The backend sends these exact
+  // sentences (crates/tempo-audio/src/service.rs, SAT_SPLIT_TONE_CHANGED / SAT_SPLIT_TONE_OFF).
+  'settings.rigControl.satSplitToneChanged':
+    "Tone changed to {{tone}} Hz: if the satellite doesn't open, check the uplink VFO's tone on the radio.",
+  'settings.rigControl.satSplitToneOff':
+    "Tone turned off: if the satellite doesn't open, check the uplink VFO's tone on the radio.",
   'settings.rigControl.serialHandshake.rtsKeys':
     "RTS keys your transmitter on this port, so Serial handshake can't be Hardware — set it to Auto or None.",
   // The launch Nexus refuses when this Hamlib cannot confirm the RTS/DTR holds: the backend sends
@@ -9247,7 +9253,7 @@ export const EN = {
   'settings.rigControl.rigctldPort.hint': 'Port Nexus launches rigctld on.',
   'settings.rigControl.plainSsb.label': 'Data modes use plain SSB',
   'settings.rigControl.plainSsb.hint':
-    "<b>Leave this off unless you know you need it.</b> Nexus normally puts the radio in its DATA submode (DATA-U / USB-D / PKTUSB) for FT8, FT4, RTTY-AFSK and SSTV, because on most rigs that is the only mode where the USB codec reaches the transmitter. Turn this on and Nexus commands plain <b>USB/LSB</b> for those modes instead, and stays there — through band changes and when you call a station. Correct if your transmit audio goes in the <b>microphone</b> path, as with an interface wired to the mic jack (some RIGblaster models) — or if you simply prefer plain USB to the DATA submode (for its wider receive passband, say) and your rig is set to send its USB-codec audio in SSB, which on many modern rigs (FT-991A, IC-7300 and the like) is a single menu item. Either way the rig has to put the audio you're feeding onto the air in plain SSB: where it does not — the codec feeds only the data port and nothing carries in SSB — plain SSB takes audio from the mic and the radio transmits <b>no RF at all</b>, a red TX light and nothing on the air. <b>Per radio</b>, since it depends on how that rig is cabled and set. True FSK RTTY is unaffected — it keeps the rig's own RTTY mode.",
+    "<b>Leave this off unless you know you need it.</b> Turn it on if a digital mode such as FT8 puts the radio in RTTY or FSK. Nexus normally puts the radio in its DATA submode (DATA-U / USB-D / PKTUSB) for FT8, FT4, RTTY-AFSK and SSTV, because on most rigs that is the only mode where the USB codec reaches the transmitter. Turn this on and Nexus commands plain <b>USB/LSB</b> for those modes instead, and stays there — through band changes and when you call a station. Correct if your transmit audio goes in the <b>microphone</b> path, as with an interface wired to the mic jack (some RIGblaster models) — or if you simply prefer plain USB to the DATA submode (for its wider receive passband, say) and your rig is set to send its USB-codec audio in SSB, which on many modern rigs (FT-991A, IC-7300 and the like) is a single menu item. Either way the rig has to put the audio you're feeding onto the air in plain SSB: where it does not — the codec feeds only the data port and nothing carries in SSB — plain SSB takes audio from the mic and the radio transmits <b>no RF at all</b>, a red TX light and nothing on the air. <b>Per radio</b>, since it depends on how that rig is cabled and set. True FSK RTTY is unaffected — it keeps the rig's own RTTY mode.",
   'settings.rigControl.sstvHoldData.label': 'Hold the data mode while SSTV is receiving',
   'settings.rigControl.sstvHoldData.hint':
     "Keeps this radio in the <b>data</b> submode for the whole time the SSTV receiver is running, instead of only while a picture is queued or going out — FM-D / DATA-FM on an FM channel, and USB-D / LSB-D on HF. Off by default, which is what Nexus does today: it commands the data submode around a send and puts the radio back in plain FM or SSB in between, so a rig parked on an SSTV calling channel keeps dropping out of the data mode. That revert is deliberate — an SSTV send once keyed a data mode into an FM repeater input — but it is the wrong answer if you sit on an SSTV calling channel for the evening. <b>Stop the receiver before you go back to voice.</b> The receiver keeps running after you leave the SSTV screen, and while it runs this radio is held in the data submode, where transmit audio comes from the data port and your microphone modulates nothing. <b>Per radio</b>, since it depends on how that rig is cabled and what you use it for.",
@@ -10266,6 +10272,10 @@ export const EN = {
   'settings.digital.apCqOnly.label': 'AP: CQ hypothesis only',
   'settings.digital.apCqOnly.hint':
     'Limit AP to the "CQ" guess — no MyCall/DxCall hypotheses (FT8 and FT4). WSJT-X switches to this by itself after 5 minutes without transmitting, as a guard against stale-context false decodes; here it is your explicit choice. Off = full AP, the stock behavior.',
+  // WSJT-X 3.0.2's own wording (Settings ▸ General there), so an operator coming from it finds it by name.
+  'settings.digital.alternateErase.label': 'Alternate Erase button behavior',
+  'settings.digital.alternateErase.hint':
+    'On, as WSJT-X 3.0.2 ships: Alt+E erases Band Activity. Off, the classic way: Alt+E erases Rx Frequency (in WSPR and FST4W both windows). Either way a second Alt+E within half a second erases both windows. Each window’s own Erase empties that window alone, whatever this is set to. Only erasing Band Activity tells your logging programs (a UDP Clear).',
   'settings.digital.singleDecode.label': 'Single decode',
   'settings.digital.singleDecode.hint':
     'Decode only within ±25 Hz of your green RX marker (the same one-station window WSJT-X uses for a double-click re-decode) instead of the whole passband — isolates one weak station and saves CPU. FT8 and FT4 only: 50 Hz is narrower than a single JT65, Q65 or MSK144 signal, so those modes keep the full passband. Applies while the RX marker sits inside the passband above; off = full passband, the stock behavior.',
@@ -13191,6 +13201,8 @@ export const EN = {
     "The radio's receive filter is {{hz}} Hz — far narrower than an FT8/FT4 window. Signals outside it are not reaching the decoder at all. Widen the filter at the radio (2.4-3 kHz is normal).",
   'operate.strip.ifShift.label': 'IF shift {{hz}} Hz',
   'operate.strip.ifShift.title': "The radio's IF shift is {{hz}} Hz, so FT8 may be hearing through a moved filter. Nexus never sets a shift in DATA, so it does not put this one back: set it to 0 on the Phone screen (in USB or LSB) or on the radio.",
+  'operate.strip.contour.label': 'Contour on',
+  'operate.strip.contour.title': "The radio's contour is on, so FT8 may be hearing through a dip or lift in its audio. Nexus never sets the contour in DATA, so it does not switch this one off: switch it off on the Phone screen (in USB or LSB) or on the radio.",
 
   'operate.strip.autoCq.title':
     'Auto CQ is running — calling CQ continuously, working each station that answers, then returning to CQ for the next one. Click S&P to stop.',
@@ -13244,6 +13256,10 @@ export const EN = {
   'operate.decodes.rxFreq.title': 'Rx Frequency · {{hz}} Hz',
   'operate.decodes.erase.label': 'Erase',
   'operate.decodes.erase.title': 'Erase this pane (WSJT-X Erase)',
+  // FT's two windows' own Erase: WSJT-X 3.0.2's Erase on a decode window's right-click menu, which empties that
+  // window alone in either mode and is never half of a double press. The double press is Alt+E's (its Erase button).
+  'operate.decodes.erase.title.band': 'Erase Band Activity only. To erase both windows, press Alt+E twice quickly.',
+  'operate.decodes.erase.title.rx': 'Erase Rx Frequency only. To erase both windows, press Alt+E twice quickly.',
 
   // The filter chips. `CQ`, `CQ+73` and `B4` are Q-code/log tokens and stay in the code;
   // these four are words. Every chip's EXPLANATION is a word.
@@ -15172,8 +15188,29 @@ export const EN = {
   'phone.shift.entry.open': 'IF shift {{value}}, type a new shift',
   'phone.shift.entry.title': 'Click to type a shift in Hz, with a minus sign for down; 0 centres it. Enter sets it, Esc cancels.',
   'phone.shift.failed': 'Could not set IF shift',
+  'phone.contour.title': 'Contour: a gentle dip or lift in one part of the receive audio, to make a voice stand out of the noise (CAT). Press to switch it on or off.',
+  'phone.contour.failed': 'Could not set the contour',
+  'phone.contour.freq.label': 'Freq',
+  'phone.contour.freq.title': 'Contour frequency: where in the receive audio the contour acts',
+  'phone.contour.freq.down.aria': 'Move the contour down',
+  'phone.contour.freq.down.title': 'Down (−{{step}} Hz)',
+  'phone.contour.freq.up.aria': 'Move the contour up',
+  'phone.contour.freq.up.title': 'Up (+{{step}} Hz)',
+  'phone.contour.freq.aria': 'Contour frequency in hertz',
+  'phone.contour.freq.entry.open': 'Contour frequency {{value}}, type a new frequency',
+  'phone.contour.freq.entry.title': 'Click to type a frequency in Hz. Enter sets it, Esc cancels.',
+  'phone.contour.level.label': 'Level',
+  'phone.contour.level.title': 'Contour level: how deep the dip (minus) or how high the lift (plus), in dB',
+  'phone.contour.level.down.aria': 'Lower the contour level',
+  'phone.contour.level.down.title': 'Lower (−{{step}} dB)',
+  'phone.contour.level.up.aria': 'Raise the contour level',
+  'phone.contour.level.up.title': 'Raise (+{{step}} dB)',
+  'phone.contour.level.aria': 'Contour level in decibels',
+  'phone.contour.level.entry.open': 'Contour level {{value}}, type a new level',
+  'phone.contour.level.entry.title': 'Click to type a level in dB, with a minus sign for a dip. Enter sets it, Esc cancels.',
   'phone.filter.data.title': 'No width here: the radio is in DATA, and that filter is the one FT8 uses. Turn DATA off on the radio to set a Phone filter width.',
   'phone.shift.data.title': 'No shift here: the radio is in DATA, and that filter is the one FT8 uses. Turn DATA off on the radio to shift a Phone filter.',
+  'phone.contour.data.title': 'No contour here: the radio is in DATA, and that filter is the one FT8 uses. Turn DATA off on the radio to set the contour.',
   'phone.record.start.aria': 'Record QSO audio',
   'phone.record.stop.aria': 'Stop recording this QSO',
   'phone.record.off.title': 'Record the received audio to a WAV in the recordings folder',

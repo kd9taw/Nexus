@@ -24,9 +24,11 @@ vi.mock('./Waterfall', () => ({ Waterfall: (p: { headerExtra?: React.ReactNode }
 vi.mock('./SpotDialog', () => ({ SpotDialog: () => null }))
 
 import * as api from '../api'
+import { t } from '../i18n'
 import { OperateCockpit } from './OperateCockpit'
 import { panelsWith } from './stop-line.testkit'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../features/widgets/widgets.testkit'
+import { publishFtSlices } from '../features/selfFed/ft'
 import { hotkeyRecallTarget } from '../features/memories'
 import type { AppSnapshot } from '../types'
 import { OPERATE_PANELS, type OperatePanelId } from '../features/panelState'
@@ -108,7 +110,7 @@ function spies() {
 }
 type Spies = ReturnType<typeof spies>
 
-function screenOf(s: Spies, opts: { framed?: boolean; active?: boolean; snap?: Record<string, unknown>; tier?: 'FT8' | 'FT4' | 'WSPR' | 'FST4W' } = {}) {
+function screenOf(s: Spies, opts: { framed?: boolean; active?: boolean; snap?: Record<string, unknown>; tier?: 'FT8' | 'FT4' | 'WSPR' | 'FST4W'; alternateErase?: boolean } = {}) {
   return render(
     <OperateCockpit
       snap={snapOf(opts.snap)}
@@ -126,6 +128,7 @@ function screenOf(s: Spies, opts: { framed?: boolean; active?: boolean; snap?: R
       panels={panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])])}
       active={opts.active ?? true}
       framed={opts.framed ?? true}
+      {...(opts.alternateErase === undefined ? {} : { alternateErase: opts.alternateErase })}
       {...s}
     />,
   )
@@ -155,6 +158,11 @@ function clicks(container: HTMLElement, selector: string) {
   el.addEventListener('click', () => n.count++)
   return n
 }
+
+const CQ = 'CQ K1CW FN42'
+const rowsOf = (r: ReturnType<typeof render>, widget: string) =>
+  r.container.querySelector(`[data-widget="${widget}"]`)?.textContent ?? ''
+const erases = () => (api.notifyErase as ReturnType<typeof vi.fn>).mock.calls
 
 describe('each key is its control’s click, once, and nothing else', () => {
   it('Alt+N: TX On (the strip’s button, its own handler)', async () => {
@@ -195,15 +203,72 @@ describe('each key is its control’s click, once, and nothing else', () => {
     expect(called(s)).toEqual({ redecode: 1 })
   })
 
-  it('Alt+E: once the Rx Frequency window, twice quickly Band Activity too (the panes’ own Erase)', async () => {
+  // WSJT-X 3.0.2's Erase (widgets/mainwindow.cpp:7612-7631; Alt+E is its button's mnemonic): with "Alternate Erase
+  // button behavior" on, its default (Configuration.cpp:2580), a press empties Band Activity and a second within
+  // 500 ms both; off, a press empties Rx Frequency and a second both. The loggers hear a Clear only when Band
+  // Activity is emptied (band_activity_cleared, 7633-7638; Rx Frequency's, 7640-7644, sends none).
+  it('Alt+E, alternate (the default): once Band Activity and a Clear, twice quickly both, a third quick one both again', async () => {
     const s = spies()
-    screenOf(s)
+    const r = screenOf(s)
+    await act(async () => {})
+    expect(rowsOf(r, 'rxfreq')).toContain(CQ)
+    expect(rowsOf(r, 'bandActivity')).toContain(CQ)
+    await press('KeyE', { alt: true })
+    expect(rowsOf(r, 'bandActivity')).not.toContain(CQ)
+    expect(rowsOf(r, 'rxfreq'), 'one press leaves Rx Frequency').toContain(CQ)
+    expect(erases()).toEqual([[0]])
+    await press('KeyE', { alt: true })
+    expect(rowsOf(r, 'rxfreq')).not.toContain(CQ)
+    expect(erases()).toEqual([[0], [0]])
+    await press('KeyE', { alt: true })
+    expect(erases(), 'a third quick press is both again: Band Activity, so a Clear').toEqual([[0], [0], [0]])
+    expect(called(s)).toEqual({ notifyErase: 3 })
+  })
+
+  it('Alt+E, classic: once Rx Frequency and no Clear, twice quickly both and one Clear', async () => {
+    const s = spies()
+    const r = screenOf(s, { alternateErase: false })
     await act(async () => {})
     await press('KeyE', { alt: true })
-    expect((api.notifyErase as ReturnType<typeof vi.fn>).mock.calls).toEqual([[1]])
+    expect(rowsOf(r, 'rxfreq')).not.toContain(CQ)
+    expect(rowsOf(r, 'bandActivity'), 'one press leaves Band Activity').toContain(CQ)
+    expect(erases(), 'erasing Rx Frequency tells the loggers nothing').toEqual([])
     await press('KeyE', { alt: true })
-    expect((api.notifyErase as ReturnType<typeof vi.fn>).mock.calls).toEqual([[1], [0]])
-    expect(called(s)).toEqual({ notifyErase: 2 })
+    expect(rowsOf(r, 'bandActivity')).not.toContain(CQ)
+    expect(erases()).toEqual([[0]])
+  })
+
+  it('Alt+E, a second press 500 ms or more later is a first press again', async () => {
+    const now = vi.spyOn(Date, 'now')
+    try {
+      const s = spies()
+      const r = screenOf(s, { alternateErase: false })
+      await act(async () => {})
+      now.mockReturnValue(10_000)
+      await press('KeyE', { alt: true })
+      now.mockReturnValue(10_500)
+      await press('KeyE', { alt: true })
+      expect(rowsOf(r, 'bandActivity')).toContain(CQ)
+      expect(erases()).toEqual([])
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  // The next poll re-offers the period's whole list with a later pass's decode added: the erased row stays gone and
+  // the new one shows, in both windows.
+  it('an erase sticks: the next poll re-offering the same period does not paint it back', async () => {
+    const s = spies()
+    const r = screenOf(s)
+    await act(async () => {})
+    await press('KeyE', { alt: true })
+    await press('KeyE', { alt: true })
+    const later = { ...FULL_FT.decodes.decodes[0], from: 'W1AW', message: 'CQ W1AW FN31', grid: 'FN31' }
+    await act(async () => publishFtSlices({ ...FULL_FT, decodes: { ...FULL_FT.decodes, decodes: [...FULL_FT.decodes.decodes, later] } }))
+    expect(rowsOf(r, 'bandActivity')).toContain('CQ W1AW FN31')
+    expect(rowsOf(r, 'rxfreq')).toContain('CQ W1AW FN31')
+    expect(rowsOf(r, 'bandActivity')).not.toContain(CQ)
+    expect(rowsOf(r, 'rxfreq')).not.toContain(CQ)
   })
 
   it('Alt+G: Generate (the dock’s button)', async () => {
@@ -472,4 +537,84 @@ describe('where the keys do nothing', () => {
     for (let n = 1; n <= 9; n++) expect(hotkeyRecallTarget({ ctrlKey: true, altKey: false, metaKey: false, shiftKey: false, code: `Digit${n}` }, bank)).toBeNull()
     expect(hotkeyRecallTarget({ ctrlKey: true, altKey: false, metaKey: false, shiftKey: true, code: 'Digit1' }, bank)).not.toBeNull()
   })
+})
+
+// Each window's own Erase is WSJT-X 3.0.2's per-window Erase, the "Erase" on each decode window's right-click menu
+// (widgets/displaytext.cpp:52, 63-78): it empties that window alone, every time, in either mode, and is never half of
+// a double press (it never touches `m_msErase`). Only Band Activity's sends the loggers a Clear, as its `erased` is
+// the one connected to `band_activity_cleared` (widgets/mainwindow.cpp:833). Nexus draws it as a chip in the
+// window's header, with no right-click of its own. The double press is Alt+E's alone (WSJT-X's Erase button).
+describe('each window’s Erase empties that window alone', () => {
+  const chip = (r: ReturnType<typeof render>, widget: string) => {
+    const el = r.container.querySelector<HTMLButtonElement>(`[data-widget="${widget}"] .od-clear`)
+    expect(el, `${widget}'s Erase`).not.toBeNull()
+    return el!
+  }
+  const rightClick = async (el: Element) => {
+    let prevented = false
+    await act(async () => {
+      prevented = !fireEvent.contextMenu(el)
+    })
+    return prevented
+  }
+
+  for (const alternateErase of [true, false]) {
+    const mode = alternateErase ? 'alternate' : 'classic'
+
+    it(`${mode}: Band Activity’s Erase, clicked twice quickly, empties Band Activity alone, with a Clear each time`, async () => {
+      const r = screenOf(spies(), { alternateErase })
+      await act(async () => {})
+      await act(async () => fireEvent.click(chip(r, 'bandActivity')))
+      expect(rowsOf(r, 'bandActivity')).not.toContain(CQ)
+      expect(rowsOf(r, 'rxfreq')).toContain(CQ)
+      await act(async () => fireEvent.click(chip(r, 'bandActivity')))
+      expect(rowsOf(r, 'rxfreq'), 'a second quick click is no double press').toContain(CQ)
+      expect(erases()).toEqual([[0], [0]])
+    })
+
+    it(`${mode}: Rx Frequency’s Erase, clicked twice quickly, empties Rx Frequency alone, and sends no Clear`, async () => {
+      const r = screenOf(spies(), { alternateErase })
+      await act(async () => {})
+      await act(async () => fireEvent.click(chip(r, 'rxfreq')))
+      expect(rowsOf(r, 'rxfreq')).not.toContain(CQ)
+      expect(rowsOf(r, 'bandActivity')).toContain(CQ)
+      await act(async () => fireEvent.click(chip(r, 'rxfreq')))
+      expect(rowsOf(r, 'bandActivity'), 'a second quick click is no double press').toContain(CQ)
+      expect(erases()).toEqual([])
+    })
+
+    it(`${mode}: a window’s Erase is no first press: Alt+E straight after it empties only what its first press empties`, async () => {
+      // Clicked on the window Alt+E does NOT empty first, so a double press would show in that window.
+      const other = alternateErase ? 'rxfreq' : 'bandActivity'
+      const first = alternateErase ? 'bandActivity' : 'rxfreq'
+      const r = screenOf(spies(), { alternateErase })
+      await act(async () => {})
+      await act(async () => fireEvent.click(chip(r, first)))
+      // Refill the window the click emptied, with a decode of a later pass, so Alt+E's own first press shows.
+      const later = { ...FULL_FT.decodes.decodes[0], from: 'W1AW', message: 'CQ W1AW FN31', grid: 'FN31' }
+      await act(async () => publishFtSlices({ ...FULL_FT, decodes: { ...FULL_FT.decodes, decodes: [...FULL_FT.decodes.decodes, later] } }))
+      expect(rowsOf(r, other)).toContain(CQ)
+      expect(rowsOf(r, first)).toContain('CQ W1AW FN31')
+      await press('KeyE', { alt: true })
+      expect(rowsOf(r, first)).not.toContain('CQ W1AW FN31')
+      expect(rowsOf(r, other), 'Alt+E’s first press leaves the other window').toContain(CQ)
+    })
+
+    it(`${mode}: a right-click on either window’s Erase does nothing and is left to the page`, async () => {
+      const r = screenOf(spies(), { alternateErase })
+      await act(async () => {})
+      expect(await rightClick(chip(r, 'bandActivity'))).toBe(false)
+      expect(await rightClick(chip(r, 'rxfreq'))).toBe(false)
+      expect(rowsOf(r, 'rxfreq')).toContain(CQ)
+      expect(rowsOf(r, 'bandActivity')).toContain(CQ)
+      expect(erases()).toEqual([])
+    })
+
+    it(`${mode}: the tooltip says the window’s Erase empties that window alone`, async () => {
+      const r = screenOf(spies(), { alternateErase })
+      await act(async () => {})
+      expect(chip(r, 'bandActivity').title).toBe(t('operate.decodes.erase.title.band'))
+      expect(chip(r, 'rxfreq').title).toBe(t('operate.decodes.erase.title.rx'))
+    })
+  }
 })

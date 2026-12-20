@@ -96,3 +96,16 @@ describe('the period in flight at a band or mode change', () => {
     expect(screen.getByRole('separator', { name: 'Period 000230 UTC' }).textContent).toBe('00023040m')
   })
 })
+
+describe('Erase, and the station starting its decoding afresh on the same band and mode', () => {
+  it('what the pane’s Erase took away stays gone when the caught period delivers it; what came after shows', () => {
+    const props = { rxOffsetHz: 1500, band: '20m', tier: 'FT8' as const, slot: 9, harqRescues: 0, onCall: vi.fn() }
+    const view = render(<OperateDecodes decodes={late.rows} late={null} {...props} />)
+    expect(screen.getByText('CQ W9XYZ EN52')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Erase' }))
+    // Another radio on 20 m FT8: the live feed empties, and the period it caught comes back on its own.
+    view.rerender(<OperateDecodes decodes={[]} late={{ ...late, rows: [...late.rows, live] }} {...props} />)
+    expect(screen.getByText('CQ JA1XYZ PM95')).toBeTruthy()
+    expect(screen.queryByText('CQ W9XYZ EN52')).toBeNull()
+  })
+})

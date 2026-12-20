@@ -11,8 +11,18 @@
 // ⛔ WORK, QSY, HUNT AND POINT ARE APP'S HANDLERS, passed through untouched: they move the rig (or open a
 // cockpit), and none keys a transmitter. A box gives the Spots and Needed boards its own selection in
 // place of the app's (BoxBody, DashRail), exactly as it did with the props.
+//
+// ON A HIDDEN SCREEN THE SPOTS AND NEEDED BOARDS ARE HANDED EMPTY, AND NOTHING WAKES THEM (#670). App keeps the
+// digital cockpits mounted while another screen is up, and each builds these boards. With a busy feed and an
+// empty log that was three hidden Needed boards of thousands of rows, sorted again on every refresh. So under a
+// hidden host (`useScreenShown`) the list is empty and the store does not wake its readers. The pane itself stays
+// mounted, so its sort, filters, search and scroll are its own to keep; showing the screen hands it the list the
+// store holds then, in the same render. No alert, sound or count reads these hooks: App works those out from the
+// lists themselves.
+import { useMemo } from 'react'
+import { useScreenShown } from '../../components/LiveMeters'
 import type { NeededBoard, OtaBoard, SpotsFeed } from '../../components/connect/paneContext'
-import type { AppSnapshot } from '../../types'
+import type { AppSnapshot, NeedAlert, SpotRow } from '../../types'
 import { sliceStore } from './sliceStore'
 
 /** The Satellites view's wiring, exactly the props App hands the view (components/SatellitesView): the snapshot its
@@ -56,9 +66,18 @@ export function publishFeedBoards(f: FeedBoards): void {
   satsBoard.publish(f.satsBoard)
 }
 
-/** The Spots board and the feed it lists. */
+// Stable empties: a hidden pane handed a fresh [] each time would work its empty list out again.
+const NO_SPOTS: SpotRow[] = []
+const NO_NEEDS: NeedAlert[] = []
+
+/** The Spots board and the feed it lists (no rows on a hidden screen, see the header). */
 export function useSpotsFeed(): SpotsFeed | undefined {
-  return spotsFeed.use()
+  const shown = useScreenShown()
+  const feed = spotsFeed.use(shown)
+  return useMemo(
+    () => (shown || !feed ? feed : { rows: NO_SPOTS, board: { ...feed.board, needAlerts: NO_NEEDS } }),
+    [shown, feed],
+  )
 }
 
 /** The POTA/SOTA board's wiring. */
@@ -66,9 +85,11 @@ export function useOtaBoard(): OtaBoard | undefined {
   return otaBoard.use()
 }
 
-/** The Needed board (its rows are in it). */
+/** The Needed board, its rows in it (none on a hidden screen, see the header). */
 export function useNeededBoard(): NeededBoard | undefined {
-  return neededBoard.use()
+  const shown = useScreenShown()
+  const board = neededBoard.use(shown)
+  return useMemo(() => (shown || !board ? board : { ...board, alerts: NO_NEEDS }), [shown, board])
 }
 
 /** The Satellites view's wiring. */

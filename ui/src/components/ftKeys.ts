@@ -102,12 +102,32 @@ export function txKeyStepHz(tier: Tier): number {
   return tier === 'FT4' ? 90 : 60
 }
 
-/** How long after one Alt+E a second one erases both windows (WSJT-X's Erase: once the Rx Frequency window, twice
- *  quickly both). */
+/** How soon after one Erase a second one erases both windows: WSJT-X 3.0.2's `(ms-m_msErase)<500`
+ *  (widgets/mainwindow.cpp:7617, 7625), so a second press exactly 500 ms later is a first press again. */
 export const ERASE_TWICE_MS = 500
 
-/** Which window an Erase clears: the Rx Frequency window (1), or, a second time within `ERASE_TWICE_MS`, Band
- *  Activity too (0, the other one). `last` is when the previous Erase was, in ms. */
-export function eraseTarget(now: number, last: number | null): 0 | 1 {
-  return last != null && now - last <= ERASE_TWICE_MS ? 0 : 1
+/** A decode window: Band Activity (WSJT-X's left window) or Rx Frequency (its right one). */
+export type EraseWindow = 'band' | 'rx'
+
+/** Which windows Alt+E empties, and when the last press was (pass it back in as `last` next time): WSJT-X 3.0.2's
+ *  Erase button, `on_EraseButton_clicked` (widgets/mainwindow.cpp:7612-7631), whose mnemonic (`&Erase`) Alt+E is.
+ *    · `alternate`, Settings' "Alternate Erase button behavior" (3.0.2's default, Configuration.cpp:2580): a press
+ *      empties Band Activity, and one within 500 ms of the last press Rx Frequency as well.
+ *    · Classic: a press empties Rx Frequency, and one within 500 ms of the last press Band Activity as well. In WSPR
+ *      and FST4W (`tier`) every press empties both (7621-7622; 3.0.2's third such mode, Echo, is not one Nexus runs),
+ *      and the alternate behaviour has no such case.
+ *  Every press is the last press, so a third quick one empties both again. Only Alt+E is a press: each window's own
+ *  Erase is WSJT-X's other Erase, the one on that window's right-click menu (widgets/displaytext.cpp:63-78), which
+ *  empties its window alone and never touches the button's last press. 3.0.2's button also takes a right-click
+ *  (mainwindow.cpp:10175-10178), which a key cannot have; Nexus has no such right-click. */
+export function eraseWindows(
+  alternate: boolean,
+  now: number,
+  last: number | null,
+  tier: Tier,
+): { windows: EraseWindow[]; last: number } {
+  const first: EraseWindow = alternate ? 'band' : 'rx'
+  const always = !alternate && (tier === 'WSPR' || tier === 'FST4W')
+  const both = always || (last != null && now - last < ERASE_TWICE_MS)
+  return { windows: both ? [first, first === 'band' ? 'rx' : 'band'] : [first], last: now }
 }

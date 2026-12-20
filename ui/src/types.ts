@@ -2248,6 +2248,16 @@ export interface RadioStatus {
   ifShiftHz?: number | null
   /** The IF shift range and step this radio declared. null/absent = no shift on this radio: no control. */
   ifShiftRange?: { minHz: number; maxHz: number; stepHz: number } | null
+  /** The radio's CONTOUR (#696), on a radio that declared one over CAT; null/absent = none on this radio: no control.
+   *  Each number is what the radio reports (or the one just asked for), null until read; a range that is null means
+   *  the radio declared no range for that number, so it is not offered. */
+  contour?: {
+    on: boolean | null
+    freqHz: number | null
+    levelDb: number | null
+    freqRange: { min: number; max: number; step: number } | null
+    levelRange: { min: number; max: number; step: number } | null
+  } | null
   /** RIT (receive incremental tuning) offset in Hz — last commanded (0 = off). */
   ritHz?: number
   /** XIT (transmit incremental tuning) offset in Hz — last commanded (0 = off). */
@@ -6603,6 +6613,10 @@ export interface Settings {
   apCqOnly?: boolean
   /** Decode only near the RX offset (± 25 Hz) instead of the full passband. Stock off. */
   singleDecode?: boolean
+  /** WSJT-X 3.0.2's "Alternate Erase button behavior": Alt+E (its Erase button) erases Band Activity first, off Rx
+   *  Frequency first (components/ftKeys `eraseWindows`). Each window's own Erase is untouched by it. On unless false,
+   *  as 3.0.2 ships it. */
+  alternateEraseButton?: boolean
   // --- coordinated QSY ("move together") — separate, opt-in, off by default ---
   /** Master opt-in for coordinated QSY (announced-in-the-clear roaming). */
   qsyEnabled: boolean

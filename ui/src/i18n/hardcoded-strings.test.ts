@@ -42,6 +42,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { EN, type MessageKey } from './index'
+import { PANEL_FILES } from '../settings/panelSource.testkit'
 
 /**
  * The migrated surfaces. ADD A FILE HERE THE MOMENT YOU MIGRATE IT — and not before, or CI
@@ -102,6 +103,21 @@ const MIGRATED = [
   'components/mail/MailAccountPane.tsx',
   'components/mail/MailSessionPane.tsx',
   'components/SettingsStation.tsx',
+  'components/SettingsContestingTab.tsx',
+  'components/SettingsRotatorAmpTab.tsx',
+  'components/SettingsAppTab.tsx',
+  'components/SettingsAppearanceTab.tsx',
+  'components/SettingsSpotsTab.tsx',
+  'components/SettingsSatellitesTab.tsx',
+  'components/SettingsFtTab.tsx',
+  'components/SettingsKeyboardTab.tsx',
+  'components/SettingsCwTab.tsx',
+  'components/SettingsJs8Tab.tsx',
+  'components/SettingsAprsTab.tsx',
+  'components/SettingsSstvTab.tsx',
+  'components/SettingsPhoneTab.tsx',
+  'components/SettingsWeakSignalTab.tsx',
+  'components/SettingsRemoteTab.tsx',
   'components/StationProfiles.tsx',
   // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.
   'components/stationProfileName.ts',
@@ -1201,7 +1217,8 @@ const MIGRATED = [
  * added to it to dodge a failing check.
  */
 const PARTIAL = [
-  'components/SettingsPanel.tsx',
+  // The Settings panel: SettingsPanel.tsx and each of its section files not on MIGRATED.
+  ...PANEL_FILES.filter((f) => !MIGRATED.includes(f)),
   // connHealth.ts (2026-12-13) — the words beside a Connections row's dot, shared by Settings and
   // the setup wizard. "keyring not unlocked" is catalogued; the older state words are still
   // written in English here and move with the rest of the Connections panel.
