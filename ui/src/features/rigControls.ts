@@ -148,6 +148,10 @@ export const RIG_CONTROLS: readonly RigControl[] = [
   { id: 'ANF', plate: 'Auto notch', token: { hamlib: 'ANF' }, kind: 'toggle', field: 'notch', chain: 'rx', stage: 'dsp', built: true },
   { id: 'MN', plate: 'Manual notch', token: { hamlib: 'MN' }, kind: 'toggle', field: 'manualNotch', chain: 'rx', stage: 'dsp', built: true },
   { id: 'NOTCHF', plate: 'NOTCH', token: { hamlib: 'NOTCHF' }, kind: 'hz', field: 'notchFreqHz', chain: 'rx', stage: 'dsp', built: true },
+  // CONTOUR (#696): one row holding the on/off and, where the radio gave them a range, the frequency and the level. Its
+  // field is what the radio DECLARED among its Hamlib extra levels, never a reading: a radio that declared none is
+  // `absent` (no row; CONTOUR in the foot line), and nothing is sent to it.
+  { id: 'CONTOUR', plate: 'CONTOUR', token: { hamlib: 'CONTOUR' }, kind: 'toggle', field: 'contour', chain: 'rx', stage: 'dsp', built: true },
   { id: 'AGC', plate: 'AGC', token: { hamlib: 'AGC' }, kind: 'enum', field: 'agc', chain: 'rx', stage: 'frontEnd', built: true },
   { id: 'AF', plate: 'AF', token: { hamlib: 'AF' }, kind: 'fraction', field: 'afGain', chain: 'rx', stage: 'audio', built: true, subBuilt: true },
   { id: 'SQL', plate: 'SQL', token: { hamlib: 'SQL' }, kind: 'fraction', field: 'squelch', chain: 'rx', stage: 'audio', built: true, subBuilt: true },

@@ -1732,8 +1732,9 @@ button.nb-chip:hover {
    line wherever it is drawn, so while any of those draws it the Spots board's copy goes. The Spots screen, its
    window and a Spots board alone keep theirs.
    Which copy goes is worked out where the credit is drawn (OsnCredit in components/OsnScoreChip.tsx), which marks it.
-   It was a `main:has(… .osn-credit:not([hidden] *))` rule here: with `hidden` inside a `:has()`, WebKit (the Linux
-   window) checked it again whenever any element anywhere in the window was hidden or shown. */
+   It was a `main:has(… .osn-credit:not([hidden] *))` rule here: with `[hidden] *` inside a `:has()`, WebKit (the
+   Linux window) checked the whole document again whenever any element in the window was added, moved, removed, hidden
+   or shown, and the window froze. has-cost.css.test.ts refuses another. */
 .osn-credit[data-osn-yield] {
   display: none;
 }

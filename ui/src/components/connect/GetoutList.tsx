@@ -20,6 +20,7 @@ import type { HeardMe } from '../../types'
 import type { Units } from '../../units'
 import { fmtDistanceKm } from '../../units'
 import { ageLabel } from '../SpotsPanel'
+import { useScreenShown } from '../LiveMeters'
 import { GETOUT_SORTS, loadGetoutSort, saveGetoutSort, sortGetout, type GetoutSort } from '../../features/getoutSort'
 
 /** A unit symbol printed beside a reading: a token, the same in every language. */
@@ -47,7 +48,9 @@ export function GetoutList({
 }) {
   const name = useId()
   const [sort, setSort] = useState<GetoutSort>(() => loadGetoutSort(instance))
-  const rows = useMemo(() => sortGetout(reports, sort), [reports, sort])
+  // No rows while the screen this box stands in is kept alive but hidden (#670).
+  const shown = useScreenShown()
+  const rows = useMemo(() => (shown ? sortGetout(reports, sort) : []), [shown, reports, sort])
   const choose = (s: GetoutSort) => {
     setSort(s)
     saveGetoutSort(instance, s)

@@ -41,8 +41,8 @@ Run FreeDV with Nexus in the **Phone** section, not Digital:
   while you run FreeDV, and back to the microphone for SSB. The menu for this is the radio's own.
 
 FreeDV uses the SSB sideband convention: LSB below 10 MHz, USB above, and Nexus's Phone section
-commands the same. **60 m is the exception:** FreeDV, and the rules in the US, use USB there, while
-Nexus's Phone section commands LSB below 10 MHz on 60 m too. On 60 m, set USB on the radio by hand.
+commands the same. **60 m is the exception:** FreeDV, the rules in the US and Nexus's Phone section
+all use USB there.
 
 ## 3. Hearing only FreeDV
 

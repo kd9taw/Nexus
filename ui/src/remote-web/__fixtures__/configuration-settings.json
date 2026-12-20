@@ -343,6 +343,7 @@
     "sideband": "USB",
     "simultaneousRadios": false,
     "singleDecode": false,
+    "alternateEraseButton": true,
     "soundDecodeTick": false,
     "soundCwTurn": false,
     "soundLogPrompt": false,

@@ -93,6 +93,9 @@ pub mod contest_unmerged;
 /// what it held, once and paced, and LoTW's automatic upload waits for it.
 #[cfg(test)]
 mod contest_upload_hold_tests;
+/// The contour: asked only of a radio that declared it, held to its ranges, shown until read back.
+#[cfg(test)]
+mod contour_tests;
 /// The Decode head's speed is offered only while it is fresh.
 #[cfg(test)]
 mod cw_decode_speed_tests;
@@ -2430,6 +2433,10 @@ pub const CAT_SILENT_TX_OFF: &str = "Transmit was turned off because CAT to the 
 pub const CAT_BACK_TX_OFF: &str =
     "CAT to the radio was lost and transmit was turned off. CAT is back; press TX On to transmit.";
 
+/// How the radio loop's "the split is on the radio" line starts. The satellite tone note
+/// ([`Engine::note_sat_tone_changed`]) leads a status that starts so, and no other.
+pub const SPLIT_ON_NOTE: &str = "split ON — TX ";
+
 /// What a refused start says while a clock repair holds transmit
 /// ([`Engine::hold_tx_for_clock_repair`]): the answer of every up-front TX gate, and of TX On on
 /// the desktop. English at the engine, like the gates' other answers.
@@ -4448,6 +4455,15 @@ pub fn press_station_stop_tx() {
     }
 }
 
+/// The radio's contour, part by part (#696): on/off, frequency in Hz, level in dB. A part that is
+/// `None` was not read, or is not being asked for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ContourValues {
+    pub on: Option<bool>,
+    pub freq_hz: Option<i32>,
+    pub level_db: Option<i32>,
+}
+
 /// What a filter width was asked for: the radio, the section and the mode Nexus commands there.
 /// A width still waiting when any of them has changed is dropped
 /// ([`Engine::drop_stale_passband_request`]).
@@ -4513,6 +4529,20 @@ struct SplitBefore {
     qsy_gen: u64,
     standing: Option<StandingSplit>,
     unknown: bool,
+}
+
+/// ⛔ NO IF SHIFT AND NO CONTOUR IN A DATA MODE, by the width's rule
+/// ([`width_refused_by_data_mode`]): commanded now (`commanded`), or when it was `asked`, or the
+/// radio still in one (`reported`) because the change out of it has not landed. A radio may apply
+/// either in its DATA mode too, and FT8 decodes through that filter. The one rule for both writes
+/// on the radio loop; the DATA mode that refuses it, or `None` when it may go out.
+pub fn shift_refused_by_data_mode<'a>(
+    commanded: &'a str,
+    asked: &'a str,
+    reported: &'a str,
+) -> Option<&'a str> {
+    width_refused_by_data_mode(commanded, reported)
+        .or_else(|| width_refused_by_data_mode(asked, reported))
 }
 
 pub struct Engine {
@@ -5967,6 +5997,16 @@ pub struct Engine {
     /// Pending IF shift (Hz) from the UI, with what it was asked for, exactly like
     /// [`Self::pending_passband`]: dropped when the radio, section or mode changes.
     pending_if_shift: Option<(i32, PassbandContext)>,
+    /// The contour this radio declared (#696): its frequency and level ranges, each `None` where
+    /// the radio gave that part no range. `None` = no contour on this link: no control, and
+    /// nothing read or sent.
+    rig_contour_caps: Option<crate::dto::ContourCaps>,
+    /// The contour as the radio last REPORTED it, part by part. A part never read is `None`.
+    rig_contour_read: ContourValues,
+    /// The contour parts the operator asked for and the radio loop has not sent yet, with what
+    /// they were asked for: shown in place of the reading until the loop sends them, and dropped
+    /// like [`Self::pending_if_shift`] when the radio, section or mode changes.
+    pending_contour: Option<(ContourValues, PassbandContext)>,
     /// Pending native-scope control one-shots from the UI (native Icom CI-V only): span in Hz
     /// (± half-width), reference level in tenths of a dB, and center(false)/fixed(true) mode. The
     /// radio loop drains each and calls the CivDaemon while not keyed.
@@ -6092,6 +6132,11 @@ pub struct Engine {
     /// A silent CAT link turned transmit off and nothing has answered that yet
     /// ([`Self::say_tx_off_for_silent_cat`]).
     cat_silence_tx_off: bool,
+    /// What to tell the operator about a CTCSS tone changed under the held satellite's split
+    /// ([`Self::note_sat_tone_changed`]). Kept apart from the status because every Doppler step
+    /// replaces that. Gone when the hold changes or ends ([`Self::set_sat_transponder`]), the
+    /// split comes off, another radio takes over, or a high SWR halts transmit.
+    sat_tone_note: Option<String>,
     /// The transmitter alarms the operator has not dismissed, oldest first (`tx_alarms.rs`).
     tx_alarms: Vec<crate::dto::TxAlarm>,
     /// The last alarm id handed out. Never reused, so a dismissal names exactly one alarm.
@@ -8937,6 +8982,9 @@ impl Engine {
             rig_if_shift_read: None,
             rig_if_shift_range: None,
             pending_if_shift: None,
+            rig_contour_caps: None,
+            rig_contour_read: ContourValues::default(),
+            pending_contour: None,
             pending_scope_span: None,
             pending_yaesu_scope_mode: None,
             pending_scope_ref: None,
@@ -8971,6 +9019,7 @@ impl Engine {
             cat_status: (None, String::new()),
             launch_port_notes: Default::default(),
             cat_silence_tx_off: false,
+            sat_tone_note: None,
             tx_alarms: Vec::new(),
             tx_alarm_seq: 0,
             contest_entry: None,
@@ -10818,6 +10867,7 @@ impl Engine {
         self.tx_split_confirmed_hz = None; // the radio moved — the confirmation is void
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
+        self.sat_tone_note = None; // …and the tone note was about the OLD radio's uplink VFO
         self.split_standing = None; // …and the split the OLD radio had is not the new one's
                                     // The new radio gets `S 0` (below) when either was in doubt.
         self.split_qsy_gen = self.split_qsy_gen.wrapping_add(1);
@@ -13426,6 +13476,12 @@ impl Engine {
         crate::settings::rig_has_xit(self.settings.rig_model)
             && !crate::settings::rig_conn_is_omnirig(&self.settings.rig_conn)
     }
+    /// Can the ACTIVE connection set RIT at all? Not through OmniRig, whose shim answers `J` with
+    /// `RPRT -11` ([`Self::xit_supported`]'s connection half), so an offset requested there never
+    /// reaches the radio and is not reported as the radio's (the CAT broker's `j`).
+    pub fn rit_supported(&self) -> bool {
+        !crate::settings::rig_conn_is_omnirig(&self.settings.rig_conn)
+    }
     /// Request an XIT (transmit incremental tuning) offset in Hz (0 = off).
     ///
     /// ⛔ A NO-OP ON A RADIO WITH NO XIT ([`Self::xit_supported`]): nothing is queued for the
@@ -13901,6 +13957,7 @@ impl Engine {
     /// simplex, a key on a new dial outside the licence was judged as the old split, and passed.
     /// Any split asked since is unacknowledged either way, so nothing confirmed is lost.
     pub fn rig_split_cleared(&mut self) {
+        self.sat_tone_note = None;
         self.split_standing = None;
         self.split_unknown = false;
         self.tx_split_confirmed_hz = None;
@@ -16122,6 +16179,31 @@ impl Engine {
         self.rig_smeter_db = Some(db);
     }
 
+    /// The rig's last S-meter reading (dB relative to S9), `None` with none standing. Read-only,
+    /// for the CAT broker's `l STRENGTH`.
+    pub fn rig_smeter_db(&self) -> Option<i32> {
+        self.rig_smeter_db
+    }
+
+    /// The rig's SWR and forward power (watts) from the keyed-only poll, `None` with none standing
+    /// (blanked at every unkey). Read-only, for the CAT broker's `l SWR` and
+    /// `l RFPOWER_METER_WATTS`.
+    pub fn rig_tx_swr(&self) -> Option<f32> {
+        self.rig_tx_swr
+    }
+    /// The forward watts the radio itself MEASURED, `None` while the only figure is the derived
+    /// estimate (`PO≈`, [`Self::observe_rig_tx_po_estimate`]): an estimate is never handed on as
+    /// the radio's watts, as it is never logged as the contact's power.
+    pub fn rig_tx_po_measured_w(&self) -> Option<f32> {
+        self.rig_tx_po_w.filter(|_| !self.rig_tx_po_derived)
+    }
+
+    /// The RIT offset Nexus commanded (Hz, 0 = off). The clarifier path is write-only: an offset
+    /// dialled on the radio's own knob is not here.
+    pub fn rit_hz(&self) -> i32 {
+        self.rit_hz
+    }
+
     /// Adopt the rig's read-back mode (Hamlib name) for DISPLAY ONLY — the cockpit uses it
     /// to flag when the operator's mode knob disagrees with the commanded mode. Never touches
     /// the canonical commanded sideband.
@@ -16372,6 +16454,8 @@ impl Engine {
         // foreign-key notice and the zero-forward-power note are both here). The CAT health
         // verdict is kept as it was — this is a transmit fault, not a CAT fault.
         let ok = self.cat_status.0;
+        // The tone note goes for good: the next Doppler step must not put it where this stood.
+        self.sat_tone_note = None;
         self.set_cat_status(
             ok,
             format!(
@@ -16971,6 +17055,18 @@ impl Engine {
                 ),
             );
         }
+        // ⛔ AND THE CONTOUR, by the shift's rule (#696). Its parts leave the screen with it, and
+        // the radio's last reading shows again.
+        if let Some((_, asked)) = self.pending_contour.take_if(|(_, asked)| *asked != now) {
+            tempo_core::applog::info(
+                "cat",
+                &format!(
+                    "a contour asked for in {:?} ({}) was not sent: the radio or its mode changed \
+                     first",
+                    asked.section, asked.mode
+                ),
+            );
+        }
     }
 
     /// Drain a pending filter-width request for the radio loop.
@@ -17049,6 +17145,126 @@ impl Engine {
     /// Is an IF shift waiting for the radio loop? The loop owes the mode read its write rides on.
     pub fn if_shift_request_pending(&self) -> bool {
         self.pending_if_shift.is_some()
+    }
+
+    /// The contour this radio declared, adopted from the radio loop's capability read every heavy
+    /// poll. A different answer (another radio, or none) forgets the old readings and drops a
+    /// contour still waiting: it was asked of a radio that is not this one.
+    pub fn observe_rig_contour_caps(&mut self, caps: Option<crate::dto::ContourCaps>) {
+        if caps != self.rig_contour_caps {
+            self.rig_contour_read = ContourValues::default();
+            self.pending_contour = None;
+        }
+        self.rig_contour_caps = caps;
+    }
+
+    /// Adopt the parts of the contour the radio just reported; a part it did not answer keeps
+    /// its last reading.
+    pub fn observe_rig_contour(&mut self, read: ContourValues) {
+        let last = &mut self.rig_contour_read;
+        last.on = read.on.or(last.on);
+        last.freq_hz = read.freq_hz.or(last.freq_hz);
+        last.level_db = read.level_db.or(last.level_db);
+    }
+
+    /// Queue the contour on or off from the UI. False, and nothing queued, on a radio that
+    /// declared no contour.
+    pub fn request_contour_on(&mut self, on: bool) -> bool {
+        if self.rig_contour_caps.is_none() {
+            return false;
+        }
+        self.remote_actuation.revoke();
+        self.contour_asked().on = Some(on);
+        true
+    }
+
+    /// Queue a contour frequency (Hz), on the radio's own step and held to the range it declared
+    /// for it: Hamlib sends the frequency in the radio's steps (hundreds of Hz on the FTDX5000), so
+    /// a number between two would go out as another and the screen would show the wrong one until
+    /// the next read. Rounded to the nearest step from the bottom of the range. False, and nothing
+    /// queued, where the radio declared no contour frequency range.
+    pub fn request_contour_freq(&mut self, hz: i32) -> bool {
+        let Some(r) = self.rig_contour_caps.and_then(|c| c.freq_range) else {
+            return false;
+        };
+        self.remote_actuation.revoke();
+        let hz = hz.clamp(r.min, r.max);
+        let step = i32::try_from(r.step).unwrap_or(1);
+        let hz = if step > 1 {
+            let steps = ((hz - r.min) as f64 / step as f64).round() as i32;
+            (r.min + steps * step).clamp(r.min, r.max)
+        } else {
+            hz
+        };
+        self.contour_asked().freq_hz = Some(hz);
+        true
+    }
+
+    /// Queue a contour level (dB), held to the range the radio declared for it. False, and
+    /// nothing queued, where the radio declared no contour level range.
+    pub fn request_contour_level(&mut self, db: i32) -> bool {
+        let Some(r) = self.rig_contour_caps.and_then(|c| c.level_range) else {
+            return false;
+        };
+        self.remote_actuation.revoke();
+        self.contour_asked().level_db = Some(db.clamp(r.min, r.max));
+        true
+    }
+
+    /// The contour parts waiting, asked for in what is commanded now: a part still waiting from
+    /// another radio, section or mode is dropped first ([`Self::drop_stale_passband_request`]),
+    /// so the parts sent together were all asked for in the same mode.
+    fn contour_asked(&mut self) -> &mut ContourValues {
+        self.drop_stale_passband_request();
+        let now = self.passband_context();
+        &mut self
+            .pending_contour
+            .get_or_insert_with(|| (ContourValues::default(), now))
+            .0
+    }
+
+    /// Drain the contour parts waiting for the radio loop, with the ranges they must be held to
+    /// and what they were asked for. Parts whose radio, section or mode changed are dropped first.
+    /// `None` when nothing waits or the radio declared no contour.
+    pub fn take_contour_request(
+        &mut self,
+    ) -> Option<(ContourValues, crate::dto::ContourCaps, PassbandContext)> {
+        let caps = self.rig_contour_caps?;
+        self.drop_stale_passband_request();
+        let (asked, ctx) = self.pending_contour.take()?;
+        Some((asked, caps, ctx))
+    }
+
+    /// Is a contour part waiting for the radio loop? The loop owes the mode read its write rides
+    /// on, as for the IF shift.
+    pub fn contour_request_pending(&self) -> bool {
+        self.pending_contour.is_some()
+    }
+
+    /// The radio took these contour parts: they stand as its reading until the next read, so the
+    /// screen does not fall back to the old number for the length of a poll. A part it did not
+    /// take is simply not passed here, and the last reading shows again.
+    pub fn contour_written(&mut self, taken: ContourValues) {
+        self.observe_rig_contour(taken);
+    }
+
+    /// The contour for the snapshot: on a radio that declared one, each part as asked for while
+    /// it waits, else as last read.
+    fn contour_status(&self) -> Option<crate::dto::ContourStatus> {
+        let caps = self.rig_contour_caps?;
+        let asked = self
+            .pending_contour
+            .as_ref()
+            .map(|(v, _)| *v)
+            .unwrap_or_default();
+        let read = &self.rig_contour_read;
+        Some(crate::dto::ContourStatus {
+            on: asked.on.or(read.on),
+            freq_hz: caps.freq_range.and(asked.freq_hz.or(read.freq_hz)),
+            level_db: caps.level_range.and(asked.level_db.or(read.level_db)),
+            freq_range: caps.freq_range,
+            level_range: caps.level_range,
+        })
     }
 
     /// Queue a native-scope SPAN change (Hz, ± half-width) from the UI. Native Icom CI-V only;
@@ -26930,6 +27146,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Whatever happens below, the alternate-uplink list belongs to the
         // outgoing pick. The command layer re-states it for the new one.
         self.sat_alt_uplinks.clear();
+        // The tone note is about the hold it was said for: released or changed, it is over.
+        if self.sat_tune.as_ref().map(|st| &st.label) != tp.as_ref().map(|(label, ..)| label) {
+            self.sat_tone_note = None;
+        }
         match tp {
             Some((label, index, t)) => {
                 // ⚠️ THE ROW PIN. While a pass is ENGAGED, a re-pick naming the
@@ -27751,6 +27971,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.observed_split = Some((on, tx_hz, now_unix_secs()));
         if !on {
             // The rig is not split. Anything we believed it had acknowledged is void.
+            self.sat_tone_note = None;
             self.tx_split_confirmed_hz = None;
             self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
             self.split_standing = None;
@@ -33254,6 +33475,33 @@ contact yourself."
         }
     }
 
+    /// The radio took a CTCSS tone of `tone_hz` (0 = off) in place of `was_hz`, the last one Nexus
+    /// sent it (`None` = none in this stretch of FM). Keep `note` for the CAT status when that can
+    /// have left a held satellite's uplink VFO on the old tone: the tone CHANGED, a satellite is
+    /// held, and its split (the last bird's, on a fresh pick) already stands on the radio. With no
+    /// tone sent before, the split's TX-mode write is still to come and takes the tone with it.
+    ///
+    /// It says something and changes nothing.
+    pub fn note_sat_tone_changed(&mut self, was_hz: Option<f32>, tone_hz: f32, note: String) {
+        if was_hz.is_some_and(|was| was != tone_hz)
+            && self.sat_tune.is_some()
+            && matches!(self.standing_split(), Some((_, true)))
+        {
+            self.sat_tone_note = Some(note);
+        }
+    }
+
+    /// `detail`, led by the satellite tone note while one holds ([`Self::note_sat_tone_changed`]).
+    /// ⛔ ONLY A STATUS THAT SAYS THE SPLIT IS ON ([`SPLIT_ON_NOTE`]): a transmit halt, a refused
+    /// dial or split and a lost link are what the operator must read, and are shown alone. The
+    /// note is back with the next split the radio takes.
+    fn cat_detail_with_sat_tone(&self, detail: String) -> String {
+        match &self.sat_tone_note {
+            Some(note) if detail.starts_with(SPLIT_ON_NOTE) => format!("{note} {detail}"),
+            _ => detail,
+        }
+    }
+
     pub fn set_cat_status(&mut self, ok: Option<bool>, detail: String) {
         self.cat_status = (ok, detail);
         self.cat_probe_gen = self.cat_probe_gen.wrapping_add(1);
@@ -34280,7 +34528,7 @@ contact yourself."
     /// from another model on the same profile (a Settings change is not a handoff, so nothing
     /// cleared it), and the radio cannot move its transmitter by it. The licence gate and the
     /// snapshot read this one answer.
-    fn xit_hz_effective(&self) -> i32 {
+    pub fn xit_hz_effective(&self) -> i32 {
         if self.xit_supported() {
             self.xit_hz
         } else {
@@ -34366,7 +34614,7 @@ contact yourself."
     ///      quietly reverts to the dial.
     ///   3. The rig says split and neither of the above can say where → refuse.
     ///   4. Otherwise simplex, and the dial is the emission.
-    pub(crate) fn tx_freq_verdict(&self) -> TxFreqVerdict {
+    pub fn tx_freq_verdict(&self) -> TxFreqVerdict {
         if let Some(hz) = self.tx_split_confirmed_hz {
             // Reversed (VFO B selected on an Icom that transmits on A then): VFO A transmits.
             let hz = self.split_tx_on_vfo_a_hz.unwrap_or(hz);
@@ -34488,7 +34736,7 @@ contact yourself."
     /// while the dial listens USB, so judging the dial's word there would put the passband on the
     /// wrong side of the uplink carrier. Everywhere else it is the dial's word,
     /// [`Self::rig_mode_effective`].
-    fn tx_mode_effective(&self) -> String {
+    pub fn tx_mode_effective(&self) -> String {
         self.tx_split_confirmed_hz
             .and_then(|hz| self.sat_tx_mode_for_split(hz))
             .unwrap_or_else(|| self.rig_mode_effective())
@@ -36312,8 +36560,10 @@ contact yourself."
         s.radio.flex_meter_stream = self.flex_meter_stream;
         s.radio.time_sync_ok = self.time_sync_ok();
         s.radio.cat_ok = self.cat_status.0;
-        s.radio.cat_detail =
-            self.cat_detail_with_tx_off(self.cat_status.0, self.cat_status.1.clone());
+        s.radio.cat_detail = self.cat_detail_with_tx_off(
+            self.cat_status.0,
+            self.cat_detail_with_sat_tone(self.cat_status.1.clone()),
+        );
         // The radio's RX coverage, in MHz, for the UI to gate a "move the radio" control on. Empty
         // = unknown, which the UI must read as "allow" for the same fail-open reason the engine does.
         s.radio.rx_ranges_mhz = self
@@ -36466,6 +36716,7 @@ contact yourself."
         s.radio.filter_width_hz = self.rig_passband;
         s.radio.if_shift_hz = self.rig_if_shift_hz;
         s.radio.if_shift_range = self.rig_if_shift_range;
+        s.radio.contour = self.contour_status();
         s.radio.rit_hz = self.rit_hz;
         s.radio.xit_hz = self.xit_hz_effective();
         s.radio.xit_unsupported = !self.xit_supported();
@@ -87260,6 +87511,93 @@ mod tests {
             "the operator is told WHY, with the reading that did it: {:?}",
             e.snapshot().radio.cat_detail
         );
+    }
+
+    /// The radio loop's "the split is on" line, as it stands through a pass.
+    fn split_on() -> String {
+        format!("{SPLIT_ON_NOTE}145.8500 MHz (VFO B)")
+    }
+
+    /// A station keyed on [`swr_engine`]'s terms, with a satellite `held` or none, the radio on
+    /// `split` (`Some(true)` = the satellite's own uplink), told the tone went from `was` to
+    /// 67.0 Hz, and the CAT status saying the split is on.
+    fn tone_note_engine(held: bool, split: Option<bool>, was: Option<f32>) -> Engine {
+        let mut e = swr_engine(2.5);
+        if held {
+            let tp = tempo_core::doppler::Transponder::channel(145_850_000, 436_795_000);
+            e.set_sat_transponder(Some(("SO-50|FM".into(), 0, tp)));
+        }
+        e.split_standing = split.map(|sat| StandingSplit {
+            hz: 145_850_000,
+            rx: crate::dualrx::ReceiverId::Main,
+            sat_uplink_acked_hz: sat.then_some(145_850_000),
+            qsy_gen: 0,
+        });
+        e.note_sat_tone_changed(was, 67.0, "Tone changed.".into());
+        e.set_cat_status(Some(true), split_on());
+        e
+    }
+
+    /// The satellite tone note needs every part of its condition: the tone CHANGED from one Nexus
+    /// sent, with a satellite held and its split on the radio.
+    #[test]
+    fn the_satellite_tone_note_needs_a_changed_tone_a_held_bird_and_its_split() {
+        let says = |held, split, was| {
+            tone_note_engine(held, split, was)
+                .snapshot()
+                .radio
+                .cat_detail
+        };
+        let sat = Some(true);
+        assert_eq!(
+            says(true, sat, Some(0.0)),
+            format!("Tone changed. {}", split_on()),
+            "off to 67.0 Hz under the satellite's split"
+        );
+        assert_eq!(says(true, sat, Some(67.0)), split_on(), "the same tone");
+        assert_eq!(says(true, sat, None), split_on(), "none sent before");
+        assert_eq!(says(false, sat, Some(0.0)), split_on(), "no bird held");
+        assert_eq!(says(true, Some(false), Some(0.0)), split_on(), "own split");
+        assert_eq!(says(true, None, Some(0.0)), split_on(), "simplex");
+    }
+
+    /// What ends the satellite tone note: the hold changing or ending, the split coming off (by
+    /// Nexus or at the radio), and another radio taking over. A high-SWR halt ends it too, shown
+    /// at once and alone. After each, the next Doppler step's line stands without the note.
+    #[test]
+    fn the_satellite_tone_note_ends_with_its_hold_its_split_its_radio_or_a_high_swr_halt() {
+        type End = (&'static str, fn(&mut Engine));
+        let ends: [End; 6] = [
+            ("the release", |e| e.set_sat_transponder(None)),
+            ("another satellite", |e| {
+                let tp = tempo_core::doppler::Transponder::channel(145_990_000, 437_800_000);
+                e.set_sat_transponder(Some(("ISS|FM".into(), 0, tp)));
+            }),
+            ("the split taken off", |e| e.rig_split_cleared()),
+            ("the radio reading its split off", |e| {
+                e.observe_rig_split(false, None)
+            }),
+            ("another radio", |e| {
+                let other = e.add_radio();
+                e.set_active_radio(0);
+                e.sat_tone_note = Some("Tone changed.".into());
+                e.set_active_radio(other);
+            }),
+            ("a high-SWR halt", |e| {
+                swr_reading(e, 3.1);
+                swr_reading(e, 3.4);
+                let said = e.snapshot().radio.cat_detail;
+                assert!(said.starts_with("transmit halted: "), "alone: {said:?}");
+            }),
+        ];
+        for (what, end) in ends {
+            let mut e = tone_note_engine(true, Some(true), Some(0.0));
+            let said = e.snapshot().radio.cat_detail;
+            assert!(said.starts_with("Tone changed."), "precondition: {said:?}");
+            end(&mut e);
+            e.set_cat_status(Some(true), split_on());
+            assert_eq!(e.snapshot().radio.cat_detail, split_on(), "after {what}");
+        }
     }
 
     #[test]

@@ -1953,7 +1953,8 @@ impl RigBackend for OmniBackend {
         // files for those radios send `pmDIG_U`/`pmDIG_L` as the radio's FSK or RTTY mode (the
         // TS-480's is `MD9;`, FSK-R), where sound-card audio radiates nothing, so every FT8 band
         // change and key-down put a TS-480 in FSK-R. Their one path for a sound-card mode is plain
-        // SSB through the accessory jack. Only the DATA words: `RTTY` is FSK RTTY asking for that
+        // SSB through the accessory jack. The FT-1000MP has a data mode, but its stock file sends
+        // these as RTTY all the same (#676). Only the DATA words: `RTTY` is FSK RTTY asking for that
         // very FSK mode, and keeps it. Read off the rig file in use at each mode write, so a
         // file changed in OmniRig is followed (`tempo_app::rig_modes`, the list and its sources).
         let data = tempo_app::rig_modes::data_word(mode).is_some();
@@ -3012,6 +3013,85 @@ pub(crate) mod tests {
             Some(OmniMode::DigU),
             "unread: as before"
         );
+    }
+
+    /// ⭐ AN FT-1000MP GETS PLAIN SSB FOR A DATA WORD TOO (#676): OmniRig's stock file for it sends
+    /// `pmDIG_U`/`pmDIG_L` as the radio's RTTY mode, so FT8 put it in RTTY at every band change.
+    /// `RTTY` still asks for that mode, and every other mode word is untouched.
+    #[test]
+    fn an_ft1000mp_is_sent_plain_ssb_for_a_data_word_and_rtty_for_rtty() {
+        for (word, expect) in [
+            ("PKTUSB", OmniMode::SsbU),
+            ("PKTLSB", OmniMode::SsbL),
+            ("RTTY", OmniMode::DigL),
+            ("USB", OmniMode::SsbU),
+            ("LSB", OmniMode::SsbL),
+            ("CW", OmniMode::CwU),
+            ("CWR", OmniMode::CwL),
+            ("AM", OmniMode::Am),
+            ("FM", OmniMode::Fm),
+            ("PKTFM", OmniMode::Fm),
+        ] {
+            assert_eq!(mode_sent(Some("FT-1000 MP"), word), Some(expect), "{word}");
+        }
+    }
+
+    /// Every other rig file is sent what it was before the FT-1000MP joined the list: plain SSB
+    /// for the radios already on it, the DATA word for the rest, and `RTTY` as OmniRig's
+    /// `pmDIG_L` on all of them. A renamed FT-1000MP file is the operator's own, and is left alone.
+    #[test]
+    fn every_other_rig_file_is_sent_what_it_was_before() {
+        let listed = [
+            "TS-480",
+            "TS-690",
+            "TS-870",
+            "IC-706",
+            "IC-706 MKII",
+            "IC-706 MKIIG",
+            "IC-703",
+            "IC-703a",
+            "IC-718",
+            "IC-7000",
+            "IC-7000v2",
+        ];
+        let others = [
+            "FT-1000",
+            "FT-990",
+            "FT-920",
+            "FT-2000",
+            "FT-1000MP",
+            "FT-1000 MP mine",
+            "IC-7300-DATA",
+            "TS-590",
+            "TS-2000",
+        ];
+        let cases = (listed.iter().map(|t| (Some(*t), true)))
+            .chain(others.iter().map(|t| (Some(*t), false)))
+            .chain([(None, false)]);
+        for (rig_type, plain) in cases {
+            let (usb, lsb) = if plain {
+                (OmniMode::SsbU, OmniMode::SsbL)
+            } else {
+                (OmniMode::DigU, OmniMode::DigL)
+            };
+            assert_eq!(mode_sent(rig_type, "PKTUSB"), Some(usb), "{rig_type:?}");
+            assert_eq!(mode_sent(rig_type, "PKTLSB"), Some(lsb), "{rig_type:?}");
+            assert_eq!(
+                mode_sent(rig_type, "RTTY"),
+                Some(OmniMode::DigL),
+                "{rig_type:?}"
+            );
+        }
+    }
+
+    /// The OmniRig mode the shim sends for a rigctld `M <word>` with this rig file in use.
+    fn mode_sent(rig_type: Option<&str>, word: &str) -> Option<OmniMode> {
+        let mock = Arc::new(MockOmni::online());
+        *mock.rig_type.lock().unwrap() = rig_type.map(str::to_string);
+        let (b, _w) = backend_over(mock.clone());
+        assert_eq!(reply(&format!("M {word} 3000"), &b), "RPRT 0\n", "{word}");
+        let mode = *mock.mode.lock().unwrap();
+        mode
     }
 
     /// A rig OmniRig is NOT driving because it is not responding. Reads answer "nothing honest"
