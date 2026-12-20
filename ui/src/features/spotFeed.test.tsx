@@ -31,8 +31,8 @@ afterEach(() => {
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const FEEDS = {
   // The spots with a list of them on show (`shown`); the needs whatever is on show.
-  spots: { gap: SPOTS_GAP_MS, every: 15_000, stuck: 60_000, list: 'sp-grid', shown: true, hook: (rev?: number) => useSpotsFeedReads(true, rev, 15_000, read) },
-  needs: { gap: NEEDS_GAP_MS, every: 30_000, stuck: NEEDS_STUCK_MS, list: 'np-grid', shown: false, hook: (rev?: number) => void useNeedsFeedReads(rev, 30_000, read) },
+  spots: { gap: SPOTS_GAP_MS, every: 15_000, list: 'sp-grid', shown: true, hook: (rev?: number) => useSpotsFeedReads(true, rev, 15_000, read) },
+  needs: { gap: NEEDS_GAP_MS, every: 30_000, list: 'np-grid', shown: false, hook: (rev?: number) => void useNeedsFeedReads(rev, 30_000, read) },
 }
 /** `seconds` of 300 ms polls, the revision moving on each one when `flood`. */
 async function polls(rerender: (p: { rev: number }) => void, from: number, seconds: number, flood: boolean): Promise<number> {
@@ -57,7 +57,7 @@ function list(className: string): HTMLElement {
   return el
 }
 
-describe.each(Object.entries(FEEDS))('the %s', (_name, { gap, every, stuck, list: cls, shown, hook }) => {
+describe.each(Object.entries(FEEDS))('the %s', (_name, { gap, every, list: cls, shown, hook }) => {
   beforeEach(() => void (shown && list(cls)))
   const start = async () => {
     const r = renderHook(({ rev }) => hook(rev), { initialProps: { rev: 0 } })
@@ -115,7 +115,7 @@ describe.each(Object.entries(FEEDS))('the %s', (_name, { gap, every, stuck, list
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     read.mockImplementationOnce(() => new Promise(() => {}))
     renderHook(({ rev }) => hook(rev), { initialProps: { rev: 0 } })
-    await pass(stuck - 100)
+    await pass(4 * every - 100)
     expect(read).toHaveBeenCalledTimes(1)
     await pass(gap + 200)
     expect(read).toHaveBeenCalledTimes(2)
