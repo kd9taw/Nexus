@@ -687,6 +687,7 @@ export const ZH: PartialCatalog = {
   "shell.qsy.failed": "无法 QSY 到 {{band}}",
   "shell.receiver.moved": "电台现在使用 {{receiver}} 接收机，因此您的更改未发送。若要更改 {{receiver}}，请再操作一次。",
   "shell.receiver.unsaid": "电台没有回答当前选择的是哪个接收机，因此您的更改未发送。请再操作一次。",
+  "shell.receiver.splitDropped": "电台现在使用 {{receiver}} 接收机，因此您按下的异频（Split）未发送：它是按另一个接收机的频率计算的。请再按一次。",
   "shell.qsy.noChannel": "波段规划中没有 {{band}} 的频道",
   "shell.qsy.done": "QSY {{dial}} MHz — 守听中",
   "shell.recall.sectionOff": "在设置中启用 {{section}} 部分，才能调用此记忆",

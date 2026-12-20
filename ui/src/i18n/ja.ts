@@ -10061,6 +10061,7 @@ export const JA: PartialCatalog = {
   "shell.qsy.failed": "{{band}}にQSYできませんでした",
   "shell.receiver.moved": "無線機が {{receiver}} 受信機に切り替わったため、変更は送信されませんでした。{{receiver}} を変更するには、もう一度操作してください。",
   "shell.receiver.unsaid": "無線機からどちらの受信機が選択されているかの応答がなかったため、変更は送信されませんでした。もう一度操作してください。",
+  "shell.receiver.splitDropped": "無線機が {{receiver}} 受信機に切り替わったため、押したスプリットは送信されませんでした（もう一方の受信機の周波数から計算されていました）。もう一度押してください。",
   "shell.qsy.noChannel": "バンドプランに{{band}}のチャンネルがありません",
   "shell.qsy.done": "QSY {{dial}} MHz — 受信中",
   "shell.recall.sectionOff": "このメモリーを呼び出すには、設定で{{section}}セクションを有効にしてください",

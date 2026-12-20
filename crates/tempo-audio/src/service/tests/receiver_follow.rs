@@ -250,11 +250,27 @@ impl Scene {
         self.pick(mhz, band, "USB");
     }
     /// A screen's retune: it names the receiver that screen showed (`seen`), as every Tauri
-    /// command that tunes does, under the same lock.
+    /// command that tunes does, around the retune and under the same lock.
     fn pick_seen(&self, seen: &str, mhz: f64, band: &str, mode: &str) {
         let mut e = self.engine.lock().unwrap();
-        e.retune_seen_on(Some(seen));
+        let from = e.retune_from_a_screen(Some(seen));
         e.set_frequency(mhz, band, mode);
+        e.retune_seen_on(from);
+    }
+    /// The split the screen's SPLIT button presses, as `set_split` makes it.
+    fn split_seen(&self, seen: &str, tx_mhz: Option<f64>) {
+        let mut e = self.engine.lock().unwrap();
+        e.request_operator_split(tx_mhz).unwrap();
+        e.split_seen_on(Some(seen));
+    }
+    /// How many times the screen was told that a split pressed on was not sent.
+    fn split_dropped(&self) -> u32 {
+        self.engine
+            .lock()
+            .unwrap()
+            .snapshot()
+            .radio
+            .split_dropped_tick
     }
     fn tune_seen(&self, seen: &str, hz: u64) {
         let mhz = hz as f64 / 1e6;
@@ -1319,18 +1335,21 @@ fn a_retune_naming_the_receiver_known_is_still_checked_with_the_radio() {
     assert_eq!((s.dial(), s.shown()), (SUB_HZ, (Some("sub".into()), 1)));
 }
 
-/// A split the operator presses in Nexus while the receiver check for a pick waits on the radio is
-/// newer than the pick: the pick is dropped, the press goes as pressed.
+/// A split pressed in Nexus while the receiver check for a pick waits on the radio. Split ON was
+/// computed from the dial on screen, the pick's: when the pick is dropped the split goes with it,
+/// nothing of it is sent (on these radios its TX dial is written into the Sub receiver's VFO, the
+/// receiver just selected), the split before the pick stands, and the screen is told. Split OFF
+/// carries no frequency and goes as pressed.
 #[test]
-fn a_split_pressed_while_a_pick_is_checked_goes_as_pressed() {
-    for (press, want) in [(None, None), (Some(14.265), Some(14.265))] {
+fn a_split_pressed_while_a_pick_is_checked_goes_with_a_dropped_pick_unless_it_is_off() {
+    for (press, want) in [(None, None), (Some(7.205), Some(14.260))] {
         let mut s = Scene::two_receivers();
         s.engine.lock().unwrap().request_split(Some(14.260));
         s.run_ms(1_000);
         s.run_past_a_read_of_the_vfo();
         s.stub.lock().unwrap().v_takes_ms = 400;
         s.press_at_the_radio(true);
-        s.pick(7.200, "40m", "LSB");
+        s.pick_seen("main", 7.200, "40m", "LSB");
         let engine = Arc::clone(&s.engine);
         let pressed = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(150));
@@ -1347,10 +1366,166 @@ fn a_split_pressed_while_a_pick_is_checked_goes_as_pressed() {
         assert_eq!(s.shown().1, 1, "{what}: the pick was dropped");
         assert_eq!(s.radio().0[1], SUB_HZ, "{what}: and Sub kept");
         assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), want, "{what}");
-        let sent = match press {
-            None => s.writes().iter().any(|l| l.starts_with("S 0")),
-            Some(_) => s.writes().iter().any(|l| l == "I 14265000"),
-        };
-        assert!(sent, "{what}: the press went: {:?}", s.writes());
+        match press {
+            None => assert!(
+                s.writes().iter().any(|l| l.starts_with("S 0")),
+                "{what}: the press went: {:?}",
+                s.writes()
+            ),
+            Some(_) => {
+                assert!(
+                    !s.writes()
+                        .iter()
+                        .any(|l| l.starts_with("S ") || l.starts_with("I ") || l.starts_with("X ")),
+                    "{what}: nothing of it went: {:?}",
+                    s.writes()
+                );
+                assert_eq!(s.split_dropped(), 1, "{what}: and it was said");
+            }
+        }
     }
+}
+
+/// A split pressed on from a screen that still shows the receiver before the press at the radio:
+/// its TX dial is that receiver's dial plus the offset, and these radios write it into the Sub
+/// receiver's VFO. It is not sent, and said. From a screen that shows the receiver selected, it
+/// goes; split off goes from either.
+#[test]
+fn a_split_pressed_on_a_screen_still_showing_the_old_receiver_is_not_sent() {
+    for (seen, tx, sent) in [
+        ("main", Some(14.255), false),
+        ("sub", Some(438.505), true),
+        ("main", None, true),
+    ] {
+        let what = format!("{seen} {tx:?}");
+        let mut s = Scene::before_the_press(true);
+        s.press_at_the_radio(true);
+        s.run_past_a_read_of_the_vfo();
+        assert_eq!(
+            s.shown(),
+            (Some("sub".into()), 0),
+            "{what}: scene: Sub adopted"
+        );
+        s.run_ms(1_200);
+        s.clear();
+        s.split_seen(seen, tx);
+        s.run_ms(200);
+        let went = s
+            .writes()
+            .iter()
+            .any(|l| l.starts_with("S ") || l.starts_with("I "));
+        assert_eq!(went, sent, "{what}: {:?}", s.writes());
+        assert_eq!(s.split_dropped(), u32::from(!sent), "{what}: said");
+        if !sent {
+            assert_eq!(s.engine.lock().unwrap().split_tx_mhz(), None, "{what}");
+            assert_eq!(s.radio().0[1], SUB_HZ, "{what}");
+        }
+    }
+}
+
+/// The name a screen gives a retune belongs to that retune. A program's retune made behind it in
+/// the same moment (repeating the old receiver's frequency) is no retune from that screen: it is
+/// judged as a program's is, and dropped while the old receiver's strays are, instead of going to
+/// the new receiver under the screen's name. Nor does a screen's command that moves nothing (the
+/// mode it already has) lend its name to the program's retune waiting. Its control: the program's
+/// alone.
+#[test]
+fn a_program_retune_behind_a_screen_retune_does_not_take_its_receiver() {
+    for (with_screen, after) in [(false, false), (true, false), (true, true)] {
+        let mut s = Scene::before_the_press(true);
+        let start = s.dial();
+        s.press_at_the_radio(true);
+        for i in 1..=3 {
+            s.tune_to(start + i * 100);
+            s.run_ms(120);
+        }
+        assert_ne!(s.dial(), start, "scene: the change was found");
+        if with_screen && !after {
+            s.pick_seen("sub", 438.6, "70cm", "FM");
+        }
+        s.tune_to(14_250_500);
+        if after {
+            let mut e = s.engine.lock().unwrap();
+            let from = e.retune_from_a_screen(Some("sub"));
+            e.request_sideband_override(Some("USB"));
+            e.retune_seen_on(from);
+        }
+        s.run_ms(20);
+        let what = format!("with_screen {with_screen}, after {after}");
+        assert!(
+            !s.writes().iter().any(|l| l == "F 14250500"),
+            "{what}: {:?}",
+            s.writes()
+        );
+        assert_eq!(s.radio().0[1], SUB_HZ, "{what}");
+        assert!(s.shown().1 >= 1, "{what}: said");
+    }
+}
+
+/// A retune made while the radio is being asked which receiver it is on, ahead of another, is
+/// judged before the send, by the receiver its own screen showed. From a window still showing Main
+/// it never reaches Sub, however late it comes.
+#[test]
+fn a_retune_made_while_the_radio_is_asked_is_judged_before_it_is_sent() {
+    let mut s = Scene::before_the_press(true);
+    s.press_at_the_radio(true);
+    s.run_past_a_read_of_the_vfo();
+    assert_eq!(s.shown().0.as_deref(), Some("sub"), "scene: Sub adopted");
+    s.run_ms(1_200);
+    s.stub.lock().unwrap().v_takes_ms = 300;
+    s.clear();
+    s.tune_seen("sub", SUB_HZ + 100);
+    let engine = Arc::clone(&s.engine);
+    let late = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let mut e = engine.lock().unwrap();
+        let from = e.retune_from_a_screen(Some("main"));
+        e.set_frequency(14.2502, "20m", "USB");
+        e.retune_seen_on(from);
+    });
+    s.run_ms(20);
+    late.join().unwrap();
+    assert!(
+        s.lines().iter().any(|l| l == "v"),
+        "scene: the radio was asked: {:?}",
+        s.lines()
+    );
+    s.run_ms(2_000);
+    assert!(
+        !s.writes().iter().any(|l| l == "F 14250200"),
+        "{:?}",
+        s.writes()
+    );
+    assert_ne!(s.radio().0[1], 14_250_200);
+    assert_eq!(s.shown().1, 1, "said");
+}
+
+/// The name a screen gives a retune is spent at the tick it is made, whatever that tick does: one
+/// made while the radio named no receiver never judges a later retune of the same dial. Here a
+/// program's, once the radio names Sub: it is checked as a program's is, and goes.
+#[test]
+fn a_screen_s_name_is_spent_at_its_own_tick() {
+    let mut s = Scene::new(Some(("VFOA", "VFOB")));
+    s.tune_seen("main", 14_250_300);
+    s.run_ms(200);
+    assert!(
+        s.writes().iter().any(|l| l == "F 14250300"),
+        "scene: tuned: {:?}",
+        s.writes()
+    );
+    {
+        let mut stub = s.stub.lock().unwrap();
+        stub.names = Some(("Main", "Sub"));
+        stub.on_sub = true;
+    }
+    s.run_past_a_read_of_the_vfo();
+    assert_eq!(s.shown().0.as_deref(), Some("sub"), "scene: Sub named");
+    s.tune_to(14_250_300);
+    s.run_ms(500);
+    assert!(
+        s.writes().iter().any(|l| l == "F 14250300"),
+        "{:?}",
+        s.writes()
+    );
+    assert_eq!(s.shown().1, 0, "nothing dropped");
 }

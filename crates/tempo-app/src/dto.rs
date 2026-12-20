@@ -2260,6 +2260,11 @@ pub struct RadioStatus {
     /// selected. ABSENT while none has been.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub receiver_unsaid_tick: u32,
+    /// Goes up each time a split pressed on in Nexus was not sent, because the receiver had been
+    /// changed at the radio since the screen it was pressed on last showed its dial
+    /// ([`crate::engine::Engine::drop_split_press`]). ABSENT while none has been.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub split_dropped_tick: u32,
     /// RX input audio level (0.0–1.0), a decaying peak meter for the UI.
     #[serde(default)]
     pub rx_level: f32,

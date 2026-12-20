@@ -352,7 +352,7 @@ pub fn freq_marker_qsy(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = crate::engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     let (target, _, unwritten) = with_markers(&eng, &markers_path(), now(), |m, e| {
         Ok((qsy_target(e, m, id)?, false))
     })?;
@@ -361,6 +361,7 @@ pub fn freq_marker_qsy(
         .unwrap_or_default()
         .to_string();
     eng.set_frequency(target.dial_hz as f64 / 1e6, &band, &mode);
+    eng.retune_seen_on(seen);
     crate::persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });

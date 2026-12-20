@@ -10146,6 +10146,7 @@ export const DE: PartialCatalog = {
   "shell.qsy.failed": "QSY zu {{band}} fehlgeschlagen",
   "shell.receiver.moved": "Das Funkgerät ist jetzt auf seinem {{receiver}}-Empfänger, deshalb wurde die Änderung nicht gesendet. Noch einmal ausführen, um {{receiver}} zu ändern.",
   "shell.receiver.unsaid": "Das Funkgerät hat nicht gemeldet, welcher seiner Empfänger gewählt ist, deshalb wurde die Änderung nicht gesendet. Bitte noch einmal ausführen.",
+  "shell.receiver.splitDropped": "Das Funkgerät ist jetzt auf seinem {{receiver}}-Empfänger, deshalb wurde der gedrückte Split nicht gesendet: Er war aus der Frequenz des anderen Empfängers berechnet. Bitte noch einmal drücken.",
   "shell.qsy.noChannel": "Kein Kanal für {{band}} im Bandplan",
   "shell.qsy.done": "QSY {{dial}} MHz — empfängt",
   "shell.recall.sectionOff": "Den Bereich {{section}} in den Einstellungen aktivieren, um diesen Speicher abzurufen",

@@ -25,7 +25,12 @@
 //!    other receiver's dial. One that names a receiver other than the one selected is dropped and
 //!    said, whenever it comes, with no question to the radio
 //!    ([`RadioLoop::drop_for_the_other_receiver`]); one that names the one selected is for it,
-//!    and is only checked as in rule 2.
+//!    and is only checked as in rule 2. The name belongs to that retune alone: it holds only while
+//!    the dial and mode it left are what waits, so a program's retune made behind it names
+//!    nothing; it is spent every tick; and it is looked at again under the lock the send is read
+//!    under ([`RadioLoop::look_again`]), so a retune made while the radio is being asked is judged
+//!    too. A split pressed on names its screen's receiver the same way: its TX dial was computed
+//!    from that receiver's dial, and these radios write it into the Sub receiver's VFO.
 //!
 //! The retunes a change finds under way do not stop with the first one dropped. The wheel and the
 //! digit keys send absolute frequencies from a target of their own, and a program may repeat its
@@ -259,8 +264,9 @@ impl RadioLoop {
         self.show_receiver(engine);
         {
             let mut eng = engine_lock(engine);
-            // Spent at every look, so it is only ever about the retunes made since the last one.
-            let seen = eng.take_retune_seen_on();
+            // Only while the dial and mode waiting are the ones its screen's retune left: one a
+            // program made since names nothing. Spent at the last look ([`Self::look_again`]).
+            let seen = eng.retune_seen_on_now();
             if (!self.receiver.names && self.receiver.strays.is_none())
                 || !self.retune_waiting(&eng)
             {
@@ -274,6 +280,35 @@ impl RadioLoop {
             }
         }
         self.receiver_changed_under_a_retune(engine, rig, now);
+    }
+
+    /// The last look, under the lock the send reads its dial and split under. A retune made since
+    /// the look above, while the radio was being asked which receiver it is on, is judged too, by
+    /// the receiver its own screen named (rule 3) or as a stray; and a split pressed on in Nexus
+    /// on a screen that showed the other receiver is not sent, and said (its TX dial was computed
+    /// from that receiver's dial, and these radios write it into the Sub receiver's VFO). The name
+    /// a screen gave is spent here, every tick, before anything else, so it never judges a later
+    /// retune.
+    pub(super) fn look_again(&mut self, eng: &mut Engine, rig: &Rig, now: f64) {
+        let seen = eng.take_retune_seen_on();
+        if (!self.receiver.names && self.receiver.strays.is_none())
+            || !self.nothing_keys(eng, rig, now)
+        {
+            return;
+        }
+        if let (Some(pressed), Some(on)) = (eng.split_press_seen_on(), self.receiver.last) {
+            if pressed != on {
+                tempo_core::applog::info(
+                    "cat",
+                    "the radio's selected receiver changed, so a split pressed for the other one \
+                     was not sent",
+                );
+                eng.drop_split_press();
+            }
+        }
+        if self.retune_waiting(eng) && !self.drop_for_the_other_receiver(eng, seen, now) {
+            self.drop_a_stray(eng, seen, now);
+        }
     }
 
     /// Rule 3 of the module header: drop the retune waiting now if the screen it came from showed

@@ -11604,8 +11604,9 @@ fn set_tier(
             )
         })?;
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.set_tier(tier);
+    eng.retune_seen_on(seen);
     Ok(eng.snapshot())
 }
 
@@ -17824,18 +17825,28 @@ async fn set_sat_transponder(
     name: String,
     index: Option<usize>,
     auto: Option<bool>,
+    seen_receiver: Option<String>,
 ) -> Result<(), String> {
-    pick_sat_transponder(&state, name, index, auto.unwrap_or(false))
+    pick_sat_transponder(
+        &state,
+        name,
+        index,
+        auto.unwrap_or(false),
+        seen_receiver.as_deref(),
+    )
 }
 
 /// The pick itself, with no Tauri in it, so a Remote browser's transponder card and its lock-on
 /// reach exactly this code — the same index rule, the same mid-pass re-pick refusal, the same
 /// tune-on-pick — rather than a second copy of it.
+///
+/// `seen`: the receiver the screen showed, named with the tune (`Engine::retune_from_a_screen`).
 fn pick_sat_transponder(
     state: &SharedEngine,
     name: String,
     index: Option<usize>,
     auto: bool,
+    seen: Option<&str>,
 ) -> Result<(), String> {
     let Some(index) = index else {
         engine_lock(state).set_sat_transponder(None);
@@ -17879,7 +17890,7 @@ fn pick_sat_transponder(
         // by name, rather than shifting everything after it.
         .filter(|t| t.norad == norad)
         .collect();
-    hold_sat_row(state, &name, &rows, index)
+    hold_sat_row(state, &name, &rows, index, seen)
 }
 
 /// The pick's engine half: hold row `index` of `rows` — the list `get_sat_detail` showed for
@@ -17891,6 +17902,7 @@ fn hold_sat_row(
     name: &str,
     rows: &[&propagation::live::satnogs::Transmitter],
     index: usize,
+    seen: Option<&str>,
 ) -> Result<(), String> {
     let tp = (*rows
         .get(index)
@@ -17947,6 +17959,7 @@ fn hold_sat_row(
         .filter(|&hz| hz != 0 && hz != uplink)
         .collect();
     let mut eng = engine_lock(state);
+    let seen = eng.retune_from_a_screen(seen);
     // A bird no radio here can receive is refused before anything is held, and the reason is
     // the pick's answer: a hold that can drive nothing would still take the dial from FT8, FT4
     // and the TX gate (`Engine::hold_sat_transponder`). Everything below describes a hold made.
@@ -17993,6 +18006,7 @@ fn hold_sat_row(
     // disturbs the hold, and its reason is stored for the readiness rail. NO TX
     // gate is involved: this moves the dial and the split RX state, nothing else.
     eng.sat_tune_nominal(class, (now_unix().max(0) as u64).saturating_mul(1_000));
+    eng.retune_seen_on(seen);
     Ok(())
 }
 
@@ -20416,7 +20430,7 @@ fn set_mode(
         &state,
         |eng| eng.mode_opens_session(&mode),
         |eng, rows| {
-            eng.retune_seen_on(seen_receiver.as_deref());
+            let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
             // Refuse to enter a keying structured mode without the identity its messages need,
             // so the operator gets a clear reason instead of a silently-suppressed over. The
             // mode plugin decides which tiers are gated (Capabilities::structured_identity —
@@ -20440,6 +20454,7 @@ fn set_mode(
             if let Some(rows) = rows {
                 eng.open_session_from(rows);
             }
+            eng.retune_seen_on(seen);
             Ok(eng.snapshot())
         },
     )?
@@ -31568,12 +31583,13 @@ fn aprs_tune(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     if on_open == Some(true) {
         eng.aprs_open(dial_mhz)?;
     } else {
         eng.aprs_tune(dial_mhz)?;
     }
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -31598,8 +31614,9 @@ fn repeater_tune(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.repeater_tune(output_mhz, &shift, offset_hz, tone_hz)?;
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -32289,8 +32306,9 @@ fn js8_qsy_to_centre(
     seen_receiver: Option<String>,
 ) -> Result<tempo_app::dto::Js8State, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.js8_qsy_to_centre()?;
+    eng.retune_seen_on(seen);
     js8_persist_settings(&eng);
     Ok(eng.js8_state())
 }
@@ -32304,8 +32322,9 @@ fn js8_hop_answer(
     seen_receiver: Option<String>,
 ) -> Result<tempo_app::dto::Js8State, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.js8_hop_answer(go)?;
+    eng.retune_seen_on(seen);
     js8_persist_settings(&eng);
     Ok(eng.js8_state())
 }
@@ -34792,8 +34811,9 @@ fn set_frequency(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.set_frequency(dial_mhz, &band, &mode);
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -34814,8 +34834,9 @@ fn sstv_tune(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.sstv_tune_with_arming(dial_mhz, &band, &mode, afar.is_none());
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -34835,8 +34856,9 @@ fn sstv_tune_recall(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.sstv_tune_with_arming(dial_mhz, &band, &mode, false);
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -34857,8 +34879,9 @@ fn work_spot_recall(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.work_spot_tiered_with_arming(None, &mode, freq_mhz, &band, None, false);
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist worked spot: {e}")
     });
@@ -34879,12 +34902,13 @@ fn sstv_tune_on_open(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     if eng.sstv_tune_on_open(dial_mhz, &band, &mode) {
         persist_settings(eng.settings().clone(), |e| {
             eprintln!("tempo: failed to persist frequency: {e}")
         });
     }
+    eng.retune_seen_on(seen);
     Ok(eng.snapshot())
 }
 
@@ -34904,8 +34928,9 @@ fn tune_channel(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.tune_channel(dial_mhz, &band, &mode);
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -34928,8 +34953,9 @@ fn pick_band(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.pick_band(&band, mode.as_deref());
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -34961,12 +34987,13 @@ fn set_operating_mode(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     if keep_dial == Some(true) {
         eng.set_operating_mode_keeping_dial(&mode, follow_freq, afar.is_none());
     } else {
         eng.set_operating_mode_with_arming(&mode, follow_freq, afar.is_none());
     }
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist operating mode: {e}")
     });
@@ -35014,10 +35041,11 @@ fn work_spot(
             .and_then(|buf| work_spot_split_offset(&buf, c, freq_mhz, std::time::Instant::now()))
     });
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.work_spot_tiered_with_arming(tier, &mode, freq_mhz, &band, split_up_khz, afar.is_none());
     eng.note_work_call(call); // cross-window prefill hint (pop-out band map → main window log)
     eng.note_work_park(park); // …and a Needed row's park, which that log line fills with the call
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist worked spot: {e}")
     });
@@ -35430,11 +35458,17 @@ fn set_agc(state: State<'_, SharedEngine>, speed: String) -> Result<AppSnapshot,
 /// Set (`Some`) or clear (`None`) the desired split TX dial (MHz); the radio loop applies it.
 /// `Some(tx)` = TX split to that dial (e.g. "up 5"), `None` = back to simplex. A TX dial the
 /// licence would refuse is refused here with the reason, and nothing reaches the radio
-/// (`Engine::request_operator_split`).
+/// (`Engine::request_operator_split`). `seen_receiver`: the receiver the screen showed, whose
+/// dial the TX dial was computed from (`Engine::split_seen_on`).
 #[tauri::command(async)]
-fn set_split(state: State<'_, SharedEngine>, tx_mhz: Option<f64>) -> Result<AppSnapshot, String> {
+fn set_split(
+    state: State<'_, SharedEngine>,
+    tx_mhz: Option<f64>,
+    seen_receiver: Option<String>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.request_operator_split(tx_mhz)?;
+    eng.split_seen_on(seen_receiver.as_deref());
     Ok(eng.snapshot())
 }
 
@@ -35461,8 +35495,9 @@ fn set_sideband_override(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.request_sideband_override(mode.as_deref());
+    eng.retune_seen_on(seen);
     Ok(eng.snapshot())
 }
 
@@ -36869,8 +36904,9 @@ fn set_area(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.set_area(&area);
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_area save failed: {e}")
     });
@@ -38228,10 +38264,11 @@ fn click_tci_spot(
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.retune_seen_on(seen_receiver.as_deref());
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     let hz = (freq_mhz * 1_000_000.0).round() as i64;
     eng.tci_program_spot_clicked(&call, hz)
         .map_err(str::to_string)?;
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -72217,7 +72254,7 @@ mod tests {
             let bird: Vec<&propagation::live::satnogs::Transmitter> =
                 rows.iter().filter(|t| t.norad == norad).collect();
             assert_eq!(bird.len(), 1, "scene: {name} parsed");
-            super::hold_sat_row(&shared, name, &bird, 0).expect("the pick lands");
+            super::hold_sat_row(&shared, name, &bird, 0, None).expect("the pick lands");
             assert_eq!(
                 engine_lock(&shared).sat_tx_mode().as_deref(),
                 Some(want),
@@ -72245,6 +72282,24 @@ mod tests {
     /// tags every live narrowband segment FM up and down. Each of the five, through the real
     /// pick into each section: the section's ordinary linear form on both legs, and the FM
     /// class gone from the routing binding. Non-inverting, so both legs take the same side.
+    /// #698: a transponder picked on a screen tunes the dial, so it names the receiver that screen
+    /// showed, as every other tune from a screen does; the radio loop drops it when another
+    /// receiver is selected at the radio by then. Picked from nowhere that says, it names none.
+    #[test]
+    fn a_transponder_pick_names_the_receiver_its_screen_showed() {
+        let rows = propagation::live::satnogs::parse_transmitters(
+            r#"[{"norad_cat_id":43700,"description":"SSB Only Transpoder","alive":true,"type":"Transponder","invert":false,"uplink_low":2400150000,"uplink_high":2400245000,"uplink_mode":"FM","downlink_low":10489650000,"downlink_high":10489745000,"mode":"FM"}]"#,
+        );
+        for (seen, named) in [
+            (Some("sub"), Some(tempo_app::dualrx::ReceiverId::Sub)),
+            (None, None),
+        ] {
+            let shared = sat_pick_station("phone");
+            super::hold_sat_row(&shared, "QO-100", &[&rows[0]], 0, seen).expect("the pick lands");
+            assert_eq!(engine_lock(&shared).retune_seen_on_now(), named, "{seen:?}");
+        }
+    }
+
     #[test]
     fn qo100_narrowband_is_worked_linear_in_every_section() {
         // The five live narrowband segments, the fields the parser reads, values verbatim
@@ -72266,7 +72321,7 @@ mod tests {
         ] {
             let shared = sat_pick_station(section);
             for row in &rows {
-                super::hold_sat_row(&shared, "QO-100", &[row], 0).expect("the pick lands");
+                super::hold_sat_row(&shared, "QO-100", &[row], 0, None).expect("the pick lands");
                 let e = engine_lock(&shared);
                 let b = e.sat_binding().expect("the pick leaves a binding");
                 assert!(
@@ -72308,7 +72363,7 @@ mod tests {
             e.set_frequency(14.074, "20m", "USB");
             e.observe_rig_rx_ranges(Some(vec![(30_000, 56_000_000)]));
         }
-        let picked = super::hold_sat_row(&shared, "AO-91", &[&rows[0]], 0);
+        let picked = super::hold_sat_row(&shared, "AO-91", &[&rows[0]], 0, None);
         let e = engine_lock(&shared);
         let r = e.snapshot().radio;
         assert_eq!(
@@ -72358,7 +72413,7 @@ mod tests {
         assert_eq!(rows.len(), want.len(), "scene: every guard parsed");
         let shared = sat_pick_station("phone");
         for (row, (name, fm, down, up, tone)) in rows.iter().zip(want) {
-            super::hold_sat_row(&shared, name, &[row], 0).expect("the pick lands");
+            super::hold_sat_row(&shared, name, &[row], 0, None).expect("the pick lands");
             let e = engine_lock(&shared);
             let d = &row.description;
             assert_eq!(

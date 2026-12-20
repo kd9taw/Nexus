@@ -9,6 +9,7 @@ import { t } from './i18n'
 import type { AppSnapshot } from './types'
 import settingsFixture from './components/__fixtures__/defaultSettings.json'
 import { getSettings } from './api'
+import { shownReceiver } from './shownReceiver'
 
 const base = {
   mycall: 'KD9TAW', mygrid: 'EN52', mode: 'Normal',
@@ -174,5 +175,29 @@ describe('a retune dropped because the radio did not say which receiver it is on
     act(() => state.push?.(unsaid(2)))
     act(() => state.push?.(unsaid(2)))
     expect(toasts.map((x) => x.message)).toEqual([t('shell.receiver.unsaid')])
+  })
+})
+
+describe('a split pressed on, dropped because the receiver changed at the radio', () => {
+  it('is said once, naming the receiver the radio is on, and not again by a window opened later', async () => {
+    const dropped = (n?: number) => ({ ...base, radio: { ...base.radio, receiver: 'sub', splitDroppedTick: n } })
+    state.snap = dropped(1)
+    await openApp()
+    expect(toasts).toHaveLength(0)
+    act(() => state.push?.(dropped(2)))
+    act(() => state.push?.(dropped(2)))
+    expect(toasts.map((x) => x.message)).toEqual([t('shell.receiver.splitDropped', { receiver: 'Sub' })])
+  })
+})
+
+describe('the main window names the receiver it shows with each retune', () => {
+  it('follows the snapshot it draws', async () => {
+    state.snap = on('main')
+    await openApp()
+    expect(shownReceiver()).toBe('main')
+    act(() => state.push?.(on('sub')))
+    expect(shownReceiver()).toBe('sub')
+    act(() => state.push?.(on(undefined)))
+    expect(shownReceiver()).toBeNull()
   })
 })

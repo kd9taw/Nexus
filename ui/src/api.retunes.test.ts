@@ -50,7 +50,9 @@ const RETUNE_CALLS: [string, () => Promise<unknown>][] = [
   ['set_frequency', () => api.setFrequency(14.2501, '20m', 'USB')],
   ['set_mode', () => api.setMode('qso-monitor')],
   ['set_operating_mode', () => api.setOperatingMode('phone', true)],
+  ['set_sat_transponder', () => api.setSatTransponder('ISS', 0)],
   ['set_sideband_override', () => api.setSidebandOverride('LSB')],
+  ['set_split', () => api.setSplit(14.255)],
   ['set_tier', () => api.setTier('FT4')],
   ['sstv_tune', () => api.sstvTune(14.23, '20m', 'USB')],
   ['sstv_tune_on_open', () => api.sstvTuneOnOpen(14.23, '20m', 'USB')],
@@ -97,7 +99,7 @@ function rustRetunes(): string[] {
   const names: string[] = []
   for (const file of ['lib.rs', 'freq_markers.rs']) {
     const src = readFileSync(resolve(here, '../../src-tauri/src', file), 'utf8')
-    for (const m of src.matchAll(/#\[tauri::command[^\]]*\]\s*(?:(?:#\[[^\]]*\]|\/\/[^\n]*)\s*)*(?:pub\s+)?fn\s+([a-z0-9_]+)\(([^)]*)\)/g)) {
+    for (const m of src.matchAll(/#\[tauri::command[^\]]*\]\s*(?:(?:#\[[^\]]*\]|\/\/[^\n]*)\s*)*(?:pub\s+)?(?:async\s+)?fn\s+([a-z0-9_]+)\(([^)]*)\)/g)) {
       if (/\bseen_receiver:\s*Option<String>/.test(m[2])) names.push(m[1])
     }
   }

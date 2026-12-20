@@ -12100,6 +12100,8 @@ impl RadioLoop {
                 mut section_digital,
             ) = {
                 let mut eng = engine_lock(engine);
+                // #698: the last look at what this tick sends, under the lock it is read under.
+                self.look_again(&mut eng, rig, now);
                 if std::mem::take(&mut self.link_judgement_stale) {
                     eng.forget_link_refusals();
                 }

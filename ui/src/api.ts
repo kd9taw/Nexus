@@ -246,12 +246,15 @@ function worded(error: unknown): never {
  *  Each names the receiver this window showed when the operator acted, `seenReceiver`, read here as
  *  the command is made, so the station can drop one meant for the receiver it no longer has
  *  selected (`shownReceiver.ts`). The Rust side of each takes `seen_receiver`;
- *  `api.retunes.test.ts` holds the two lists together. */
+ *  `api.retunes.test.ts` holds the two lists together. A split pressed on names it too: its TX dial is
+ *  computed from the dial on screen. Not here: coordinated QSY's return to its home channel
+ *  (`qsy_stop`, `qsy_set_enabled`), an absolute channel the feature hands back once, so a dropped one
+ *  could not be made again. */
 export const RETUNES: ReadonlySet<string> = new Set([
   'aprs_tune', 'click_tci_spot', 'freq_marker_qsy', 'js8_hop_answer', 'js8_qsy_to_centre', 'pick_band',
-  'repeater_tune', 'set_area', 'set_frequency', 'set_mode', 'set_operating_mode', 'set_sideband_override',
-  'set_tier', 'sstv_tune', 'sstv_tune_on_open', 'sstv_tune_recall', 'tune_channel', 'work_spot',
-  'work_spot_recall',
+  'repeater_tune', 'set_area', 'set_frequency', 'set_mode', 'set_operating_mode', 'set_sat_transponder',
+  'set_sideband_override', 'set_split', 'set_tier', 'sstv_tune', 'sstv_tune_on_open', 'sstv_tune_recall',
+  'tune_channel', 'work_spot', 'work_spot_recall',
 ])
 
 /** Invoke a backend command. The desktop IPC bridge when present; the TV page's LAN

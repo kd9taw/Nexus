@@ -15804,6 +15804,7 @@ export const EN = {
   'shell.qsy.failed': 'Could not QSY to {{band}}',
   'shell.receiver.moved': 'The radio is on its {{receiver}} receiver now, so your change was not sent. Make it again to change {{receiver}}.',
   'shell.receiver.unsaid': 'The radio did not say which of its receivers is selected, so your change was not sent. Make it again.',
+  'shell.receiver.splitDropped': 'The radio is on its {{receiver}} receiver now, so the split you pressed was not sent: it was set from the other receiver’s frequency. Press it again.',
   'shell.qsy.noChannel': 'No channel for {{band}} in the band plan',
   'shell.qsy.done': 'QSY {{dial}} MHz — listening',
   // `{{section}}` is CW or Phone — a mode name, so it is a token the sentence carries.

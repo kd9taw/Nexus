@@ -1115,6 +1115,17 @@ function App() {
     }
     receiverMovedRef.current = tick
   }, [snap?.radio.receiverMovedTick, snap?.radio.receiver])
+  // …and a split pressed on that was not sent, for the same reason: its TX dial was the other receiver's.
+  const splitDroppedRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!snap) return
+    const tick = snap.radio.splitDroppedTick ?? 0
+    if (splitDroppedRef.current != null && tick > splitDroppedRef.current) {
+      if (!snap.radio.receiver) return
+      pushToast(t('shell.receiver.splitDropped', { receiver: RECEIVER_NAME[snap.radio.receiver] }), 'error', 8000)
+    }
+    splitDroppedRef.current = tick
+  }, [snap?.radio.splitDroppedTick, snap?.radio.receiver])
   // …and one not sent because the radio did not say which receiver it is on.
   const receiverUnsaidRef = useRef<number | null>(null)
   useEffect(() => {
