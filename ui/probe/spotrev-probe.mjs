@@ -6,7 +6,7 @@
 // app's own 300 ms polls of a station whose spots the probe makes:
 //   NEW      a spot is drawn on Spots within SPOT_MS of the station having it, a needed one on Needed within NEED_MS;
 //   QUIET    with no new spot, the list is read by its 15 s timer alone;
-//   FLOOD    with twenty spots a second, at most one read of the list a second and of the needs every 5 s, never two at once;
+//   FLOOD    with twenty spots a second, at most one read of the list a second and of the needs every 5 s (to 50 ms), never two at once;
 //   POINTER  with a real mouse on a row and the flood running, that row stays under it (the old pace); the pointer moved
 //            off the list, the list catches up.
 // CONTROL: the same row with the pointer elsewhere must be seen to move, or POINTER could not fail.
@@ -94,7 +94,10 @@ try {
     const least = Math.round(Math.min(...times.slice(1).map((t, i) => t - times[i])))
     const most = await p.evaluate('window.__s.most')
     say(`${route}: ${times.length} reads in 15 s of flood, ${least} ms apart at the least, ${most} at once at the most`)
-    if (least < gap) red(`${route}: two reads ${least} ms apart in a flood`)
+    // A few ms of slack: the app keeps the gap by the time it took at the top of its look, and the stub records the read
+    // later, after the app's own checks (a `:hover` match can force a style recalculation), so a recorded interval lands
+    // a few ms either side of the gap (998.8 ms, 4993 ms seen). Reads at the poll's pace are 300 ms apart and still red.
+    if (least < gap - 50) red(`${route}: two reads ${least} ms apart in a flood, the gap is ${gap} ms`)
     if (most !== 1) red(`${route}: ${most} reads at once`)
 
     // POINTER. The timer behind the reads may come round once meanwhile, as it always did.
