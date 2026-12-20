@@ -365,4 +365,30 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
       expect(head(), 'transmit off: the waterfall is back').toEqual(['radioLine', 'waterfall'])
     })
   }
+
+  // THE HELD CARD SAYS WHY (the operator's ruling: keep the hold exactly, and say it). While something holds the
+  // waterfall's cell, the card names that thing and says the space comes back when it ends; it still re-docks on a
+  // click. TX On is named first whenever it is on: the room waits for TX Off whatever else is on the air.
+  for (const [what, armed, key] of [
+    ['TX On', { txEnabled: true }, 'operate.waterfall.redock.held.tx'],
+    ['TX On during an over', { txEnabled: true, transmitting: true }, 'operate.waterfall.redock.held.tx'],
+    ['TX On with the radio keyed', { txEnabled: true, rigKeyed: true }, 'operate.waterfall.redock.held.tx'],
+    ['the radio keyed by itself', { rigKeyed: true }, 'operate.waterfall.redock.held.rig'],
+    ['tuning', { tuning: true, txBusyReason: 'Tune carrier is up — stop tuning first' }, 'operate.waterfall.redock.held.tune'],
+    ['an over finishing after TX Off', { transmitting: true }, 'operate.waterfall.redock.held.busy'],
+    ['another transmission', { txBusyReason: 'Another transmission is in flight — stop it first' }, 'operate.waterfall.redock.held.busy'],
+  ] as const) {
+    it(`held by ${what}: the card says so, and still re-docks`, async () => {
+      const r = render(<Ft snap={snapOf(armed)} />)
+      await act(async () => {})
+      await popOut()
+      expect(t(key), `${key} is not in the catalogue`).not.toBe(key)
+      expect(redockBar()?.textContent, `held by ${what}: the card does not say why`).toBe(t(key))
+      expect(stops()).toBe(1)
+      await act(async () => void fireEvent.click(redockBar()!))
+      expect(writes, 'the card no longer re-docks').toContainEqual(['waterfall', 'docked'])
+      expect(head(), 're-docked: the waterfall is back').toEqual(['radioLine', 'waterfall'])
+      r.rerender(<Ft snap={snapOf()} />)
+    })
+  }
 })

@@ -13096,6 +13096,14 @@ export const EN = {
   'operate.waterfall.redock.short': '⧉ Re-dock waterfall',
   'operate.waterfall.redock.waitTitle':
     'The waterfall is docked again and comes back here when TX is off',
+  'operate.waterfall.redock.held.tx':
+    '⧉ Waterfall popped out — space kept while TX is on, freed at TX Off · click to re-dock',
+  'operate.waterfall.redock.held.rig':
+    '⧉ Waterfall popped out — space kept while the radio reports it is transmitting, freed when it stops · click to re-dock',
+  'operate.waterfall.redock.held.tune':
+    '⧉ Waterfall popped out — space kept while tuning, freed when tuning stops · click to re-dock',
+  'operate.waterfall.redock.held.busy':
+    '⧉ Waterfall popped out — space kept while transmitting, freed when the transmission ends · click to re-dock',
   'operate.waterfall.splitter.label': 'waterfall height',
   'operate.txmsgs.splitter.label': 'Tx messages height',
   'operate.seam.bandActivityRxFreq.label': 'Band Activity / Rx Frequency',

@@ -118,7 +118,7 @@ import type { BoardLock } from './BoardControl'
 import { FT_GUIDED_BOARD, FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftHeadWithout, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { useBoardEdit } from '../features/boards/boardEditMode'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
-import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
+import { FtFrameProvider, waterfallHold, type FtFrameActions } from '../features/widgets/ft/ftFrame'
 import { eraseFtWindow } from '../features/widgets/ft/FtWidgets'
 import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
 import { FtDock } from './FtDock'
@@ -1793,6 +1793,8 @@ export function OperateCockpit({
   const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
   const ownsBoard = ownBoard != null
+  // What holds a popped-out waterfall's cell (the hold below), for its re-dock bar to name.
+  const wfHeld = waterfallHold(snap.radio)
   const frameActions = useMemo<FtFrameActions>(
     () => ({
       onCall: (call, grid, message, snr, freq) => frameLive.current.onCall(call, grid, message, snr, freq),
@@ -1818,7 +1820,7 @@ export function OperateCockpit({
       paneClose: (widget) => frameLive.current.closeProps(widget as OperatePanelId),
       // The waterfall's window: the cockpit's record and listeners above, as the cockpit's own waterfall has them.
       // On an own board the waterfall's presence is the board's; the record still says whether it is out in a window.
-      waterfall: { state: ownsBoard && wfState !== 'popped' ? 'docked' : wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
+      waterfall: { state: ownsBoard && wfState !== 'popped' ? 'docked' : wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall(), held: wfHeld },
       // The Guided card's Send again and End contact: the strip's Resend and the dock's Clear (F4), unchanged.
       onResend: () => frameLive.current.onResend(),
       onClearContact: () => frameLive.current.clearDxAndContact(),
@@ -1830,7 +1832,7 @@ export function OperateCockpit({
       onAtuTune: () => frameLive.current.onAtuTune(),
       onAtuBypass: () => frameLive.current.onAtuBypass(),
     }),
-    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp, ownsBoard, guidedOn, alternateErase],
+    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, wfHeld, specialOp, ownsBoard, guidedOn, alternateErase],
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
