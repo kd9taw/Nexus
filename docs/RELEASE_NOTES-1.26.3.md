@@ -23,6 +23,9 @@ decodes at random when it runs on several threads.
   even when the number had not changed, and always drew with WebGL even where that is slow. The reading now changes
   only when the number does, and Nexus times the two ways of drawing and uses the faster one. On a computer without
   graphics acceleration the web engine's load fell by about a third. Nothing on the screen looks different.
+- **The Voice keyer's label on Phone reads the right way up (#692).** On Linux it was upside down and lying flat, and wide
+  enough to crowd the keys beside it. It now reads upwards along its side, as on Windows. The folded **Layers** and
+  **Propagation** tabs on the maps, whose words ran past the edge of the tab, are put right too.
 
 ## FT8 decoding
 
@@ -37,6 +40,9 @@ decodes at random when it runs on several threads.
 
 ## Other changes
 
+- **The Spots panes on Phone, CW, RTTY, PSK and JTTY come back as you left them (#686).** Each pane now remembers its own
+  bands and modes when Nexus restarts, and still shows the band the radio is on. The chip for the pane's own mode, such
+  as **Phone** on the Phone screen, no longer goes missing after a restart.
 - **The diagnostic log now times each step of a quit,** so a slow close can be traced to the step that held it up.
   How Nexus quits is unchanged.
 
