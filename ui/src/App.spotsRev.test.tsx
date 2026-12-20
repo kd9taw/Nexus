@@ -163,6 +163,38 @@ describe('a spot the station has just taken', () => {
     expect(vi.mocked(getAllSpots), 'a quiet band: the 15 s behind it alone').toHaveBeenCalledTimes(2)
   })
 
+  it('on a screen with no list of spots, waits for the 15 s timer however busy the cluster, and is read as the Spots list opens', async () => {
+    // The Needed board: a list of the needs, not of the spots.
+    window.location.hash = '#needed'
+    render(<App />)
+    await pass(100)
+    await poll(7)
+    await pass(5_000)
+    const lists = '.sp-grid, .bandmap, .bandstrip, .vfo-act, .ph-scope-canvas-wrap'
+    expect(
+      [...document.querySelectorAll(lists)].filter((el) => !el.closest('[hidden]')),
+      'premise: no list of spots on show (the hidden digital screens keep theirs)',
+    ).toEqual([])
+    vi.mocked(getAllSpots).mockClear()
+    let rev = 8
+    for (let s = 0; s < 30; s++) {
+      await poll(rev++)
+      await pass(1_000)
+    }
+    expect(vi.mocked(getAllSpots), 'a flood: the 15 s timer alone').toHaveBeenCalledTimes(2)
+
+    h.spots = [spot('JA1XYZ'), spot('K1CW')]
+    await poll(rev)
+    await pass(SPOTS_GAP_MS)
+    vi.mocked(getAllSpots).mockClear()
+    const spotsButton = document.querySelector<HTMLElement>('button[data-section="spots"]')
+    expect(spotsButton, 'premise: the Spots section has its button').not.toBeNull()
+    await act(async () => spotsButton!.click())
+    await pass(500)
+    expect(vi.mocked(getAllSpots), 'read as the list opens').toHaveBeenCalledTimes(1)
+    expect(calls('.sp-row')).toHaveLength(2)
+  })
+
   it('is on the Needed board within the needs\u2019 own limit, and with no new one it is read only every 30 s', async () => {
     window.location.hash = '#needed'
     render(<App />)

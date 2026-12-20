@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // How often the spots and the needs are read: when the station says the spots changed, no oftener than
 // the gap, one read at a time, the old timers behind it, and the old pace while the operator is on a
-// list drawn from them, while the window is not on show, and on a computer driving another station.
+// list drawn from them, while the window is not on show, and on a computer driving another station. The
+// spots follow the station only while a list drawn from them is on show; the needs always do.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, cleanup, act } from '@testing-library/react'
-import { NEEDS_GAP_MS, SPOTS_GAP_MS, useNeedsFeedReads, useSpotsFeedReads } from './spotFeed'
+import { NEEDS_GAP_MS, NEEDS_STUCK_MS, SPOTS_GAP_MS, useNeedsFeedReads, useSpotsFeedReads } from './spotFeed'
 import { setRemoteStation } from './durableStore'
 
 const read = vi.fn<() => Promise<unknown>>()
@@ -29,8 +30,9 @@ afterEach(() => {
 
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const FEEDS = {
-  spots: { gap: SPOTS_GAP_MS, every: 15_000, list: 'sp-grid', hook: (rev?: number) => useSpotsFeedReads(true, rev, 15_000, read) },
-  needs: { gap: NEEDS_GAP_MS, every: 30_000, list: 'np-grid', hook: (rev?: number) => void useNeedsFeedReads(rev, 30_000, read) },
+  // The spots with a list of them on show (`shown`); the needs whatever is on show.
+  spots: { gap: SPOTS_GAP_MS, every: 15_000, stuck: 60_000, list: 'sp-grid', shown: true, hook: (rev?: number) => useSpotsFeedReads(true, rev, 15_000, read) },
+  needs: { gap: NEEDS_GAP_MS, every: 30_000, stuck: NEEDS_STUCK_MS, list: 'np-grid', shown: false, hook: (rev?: number) => void useNeedsFeedReads(rev, 30_000, read) },
 }
 /** `seconds` of 300 ms polls, the revision moving on each one when `flood`. */
 async function polls(rerender: (p: { rev: number }) => void, from: number, seconds: number, flood: boolean): Promise<number> {
@@ -55,7 +57,8 @@ function list(className: string): HTMLElement {
   return el
 }
 
-describe.each(Object.entries(FEEDS))('the %s', (_name, { gap, every, list: cls, hook }) => {
+describe.each(Object.entries(FEEDS))('the %s', (_name, { gap, every, stuck, list: cls, shown, hook }) => {
+  beforeEach(() => void (shown && list(cls)))
   const start = async () => {
     const r = renderHook(({ rev }) => hook(rev), { initialProps: { rev: 0 } })
     await pass(0)
@@ -112,7 +115,7 @@ describe.each(Object.entries(FEEDS))('the %s', (_name, { gap, every, list: cls, 
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     read.mockImplementationOnce(() => new Promise(() => {}))
     renderHook(({ rev }) => hook(rev), { initialProps: { rev: 0 } })
-    await pass(4 * every - 100)
+    await pass(stuck - 100)
     expect(read).toHaveBeenCalledTimes(1)
     await pass(gap + 200)
     expect(read).toHaveBeenCalledTimes(2)
@@ -168,6 +171,38 @@ describe.each(Object.entries(FEEDS))('the %s', (_name, { gap, every, list: cls, 
   })
 })
 
+describe('the spots with no list of them on show', () => {
+  const start = async () => {
+    const r = renderHook(({ rev }) => useSpotsFeedReads(true, rev, 15_000, read), { initialProps: { rev: 0 } })
+    await pass(0)
+    return r
+  }
+
+  it('are read by the timer alone however fast the station\u2019s spots move, and at once when a list of them shows', async () => {
+    const { rerender } = await start()
+    const rev = await polls(rerender, 0, 31.5, true)
+    expect(reads).toEqual([0, 15_000, 30_000])
+    expect(rev).toBeGreaterThan(100)
+    list('sp-grid')
+    await pass(300)
+    expect(reads).toHaveLength(4)
+    expect(reads[3]).toBeLessThanOrEqual(31_800)
+  })
+
+  it('a list of them under a hidden screen is not on show; showing the screen reads the spots it missed', async () => {
+    const screen = document.createElement('div')
+    screen.hidden = true
+    document.body.append(screen)
+    screen.append(list('bandmap'))
+    const { rerender } = await start()
+    await polls(rerender, 0, 16.5, true)
+    expect(reads).toEqual([0, 15_000])
+    screen.hidden = false
+    await pass(300)
+    expect(reads).toHaveLength(3)
+  })
+})
+
 describe('the needs after a contact', () => {
   it('are read at once, inside the gap and with the pointer on a list; and again when a read was already out', async () => {
     const { result } = renderHook(() => useNeedsFeedReads(0, 30_000, read))
@@ -185,5 +220,20 @@ describe('the needs after a contact', () => {
     expect(read).toHaveBeenCalledTimes(3)
     await act(async () => answer())
     expect(read).toHaveBeenCalledTimes(4)
+  })
+
+  it('wait for a read that never answers no longer than the needs\u2019 own limit, well inside the timer\u2019s four periods', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { result } = renderHook(() => useNeedsFeedReads(0, 30_000, read))
+    await pass(100)
+    read.mockImplementationOnce(() => new Promise(() => {}))
+    act(() => result.current())
+    expect(read).toHaveBeenCalledTimes(2)
+    act(() => result.current())
+    await pass(NEEDS_STUCK_MS - 100)
+    expect(read, 'the contact waits behind the read out').toHaveBeenCalledTimes(2)
+    await pass(200)
+    expect(read, 'and is read once it is given up').toHaveBeenCalledTimes(3)
+    expect(NEEDS_STUCK_MS).toBeLessThanOrEqual(25_000)
   })
 })

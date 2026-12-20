@@ -13,10 +13,18 @@
 //  * A LIST THE OPERATOR IS ON CHANGES NO MORE OFTEN THAN IT DID. While the pointer is on a list drawn
 //    from the feed, or the keyboard is in one, the old pace holds, so a busy cluster never moves a row out
 //    from under a click. The newest is read as soon as they leave it. A window that is not on show too.
+//  * THE SPOTS FOLLOW THE STATION ONLY WHILE A LIST DRAWN FROM THEM IS ON SHOW. With none (FT, the logbook, a
+//    folded pane, a digital screen kept mounted behind another), a contest's flood would be read and drawn every
+//    second for nothing but a card's few rows: the 15 s timer alone reads them then, as it always did, and the
+//    spots that came meanwhile are read as soon as a list shows. The needs follow the station whatever is on
+//    show: the alerts and the needs colours on every screen are worked out from them.
+//  * A READ THAT NEVER ANSWERS IS GIVEN UP, and read again. The needs' limit is short (`NEEDS_STUCK_MS`): a
+//    contact logged behind such a read is on the board that much later.
 //  * A COMPUTER DRIVING ANOTHER STATION KEEPS THE TIMERS ALONE: each read crosses the link.
 import { useCallback, useEffect, useRef } from 'react'
 import { POLL_STUCK_MS, SingleFlightLatch } from '../singleFlight'
 import { drivesAnotherStation } from './durableStore'
+import { ASK_AGAIN_AFTER_MS, ASK_AGAIN_TIMES } from './notAnswered'
 
 /** The least time between two reads of the Spots list. */
 export const SPOTS_GAP_MS = 1_000
@@ -25,13 +33,25 @@ export const SPOTS_GAP_MS = 1_000
  *  Every window showing needs asks for its own, and a slow computer takes several times as long; at five
  *  seconds the worst of these is 2 % of one core a window. */
 export const NEEDS_GAP_MS = 5_000
-/** How often a list held for the pointer is looked at again. */
+/** How long a read of the needs may be out before it is given up and asked again: two gaps, and the asks again of
+ *  a read refused while a contact is still being saved (features/notAnswered: four asks, each after the engine's
+ *  own wait of up to two seconds, a second apart). Twenty-one seconds, where the timer's four periods were two
+ *  minutes: a contact logged while such a read is out waits behind it. */
+export const NEEDS_STUCK_MS = 2 * NEEDS_GAP_MS + (ASK_AGAIN_TIMES + 1) * 2_000 + ASK_AGAIN_TIMES * ASK_AGAIN_AFTER_MS
+/** How often a list held for the pointer, or a list not on show, is looked at again. */
 const HELD_LOOK_MS = 250
 
 /** The lists drawn from the spots, each with rows or marks to click. */
 const SPOTS_LISTS = '.sp-grid, .bandmap, .bandstrip, .vfo-act, .ph-scope-canvas-wrap'
 /** The needs order, filter or colour those and these. */
 const NEEDS_LISTS = `${SPOTS_LISTS}, .np-grid, .or-grid, .station-list, .needed-band`
+
+/** Whether one of `lists` is on show: in the page, and not on a screen App keeps mounted behind another (`hidden`).
+ *  Read off the elements alone, so it lays nothing out. */
+function onShow(lists: string): boolean {
+  for (const el of document.querySelectorAll(lists)) if (!el.closest('[hidden]')) return true
+  return false
+}
 
 /** Whether the operator's pointer or keyboard is on one of `lists`, or the window is not on show. */
 function inUse(lists: string): boolean {
@@ -48,11 +68,14 @@ interface Feed {
   gapMs: number
   everyMs: number
   lists: string
+  /** Follow the revision only while one of `lists` is on show; the timer alone otherwise. */
+  shownOnly?: boolean
+  /** How long a read may be out before it is given up (default: four timer periods, at least `POLL_STUCK_MS`). */
+  stuckMs?: number
 }
 
 /** Reads `feed` at once, then as the header says. */
-function follow({ label, read, gapMs, everyMs, lists }: Feed) {
-  const stuckMs = Math.max(POLL_STUCK_MS, 4 * everyMs)
+function follow({ label, read, gapMs, everyMs, lists, shownOnly = false, stuckMs = Math.max(POLL_STUCK_MS, 4 * everyMs) }: Feed) {
   const latch = new SingleFlightLatch(label, stuckMs)
   let revision = 0
   let readAt = 0 // the revision the last read was asked at
@@ -66,12 +89,17 @@ function follow({ label, read, gapMs, everyMs, lists }: Feed) {
     window.clearTimeout(timer)
     if (stopped) return
     const now = performance.now()
-    if (latch.abandonIfStuck(now)) ended = now
+    if (latch.abandonIfStuck(now)) {
+      // What it was read for is still owed.
+      ended = now
+      asked = true
+    }
     let due = now
     if (latch.inFlight) due = began + stuckMs + 1
     else if (!asked) {
       if (!timed && revision === readAt) return
-      due = !timed && inUse(lists) ? now + HELD_LOOK_MS : Math.max(began + gapMs, ended + gapMs / 2)
+      const held = !timed && (inUse(lists) || (shownOnly && !onShow(lists)))
+      due = held ? now + HELD_LOOK_MS : Math.max(began + gapMs, ended + gapMs / 2)
     }
     if (due > now) {
       timer = window.setTimeout(look, due - now)
@@ -137,10 +165,10 @@ function useFeed(on: boolean, revision: number | undefined, feed: Feed): () => v
 
 /** Keep the Spots list read: `revision` is the snapshot's `spotsRev`, `everyMs` the timer behind it. */
 export function useSpotsFeedReads(on: boolean, revision: number | undefined, everyMs: number, read: Feed['read']): void {
-  useFeed(on, revision, { label: 'spots', read, gapMs: SPOTS_GAP_MS, everyMs, lists: SPOTS_LISTS })
+  useFeed(on, revision, { label: 'spots', read, gapMs: SPOTS_GAP_MS, everyMs, lists: SPOTS_LISTS, shownOnly: true })
 }
 
 /** Keep the needs read, the same way. Returns the call that reads them at once (a contact logged). */
 export function useNeedsFeedReads(revision: number | undefined, everyMs: number, read: Feed['read']): () => void {
-  return useFeed(true, revision, { label: 'needs', read, gapMs: NEEDS_GAP_MS, everyMs, lists: NEEDS_LISTS })
+  return useFeed(true, revision, { label: 'needs', read, gapMs: NEEDS_GAP_MS, everyMs, lists: NEEDS_LISTS, stuckMs: NEEDS_STUCK_MS })
 }
