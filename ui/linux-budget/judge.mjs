@@ -79,7 +79,7 @@ export function judge(steps, limits) {
     const shown = p.after.hosts.find((h) => !h.hidden)
     const floor = limits.atLeast[name]
     const did = { refreshes: p.after.needs - p.before.needs, polls: p.after.snaps - p.before.snaps, waterfall: p.after.rows - p.before.rows,
-      colours: p.colours, decodes: p.after.decodes, list: shown?.list ?? 0, screens: p.after.hosts.length }
+      colours: p.colours, decodes: p.after.decodes, list: shown?.list ?? 0, screens: p.after.hosts.length, 'spot reads': p.after.spots - p.before.spots }
     if (shown?.v !== floor.screen) unmeasured.push(`${name}: the screen shown was ${shown?.v ?? 'none'}, not ${floor.screen}`)
     for (const [k, least] of Object.entries(floor)) if (k !== 'screen' && !(did[k] >= least)) unmeasured.push(`${name}: ${k} ${did[k]}, at least ${least} needed: there was not enough on the screen to judge`)
     lines.push(`      ${name}: did: ${Object.entries(did).map(([k, n]) => `${k} ${n}`).join(', ')}`)
