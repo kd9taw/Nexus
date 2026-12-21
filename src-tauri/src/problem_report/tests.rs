@@ -2495,6 +2495,7 @@ fn a_name_that_only_looks_like_an_alsa_pcm_name_is_masked_whole() {
             "<device-1>",
         ),
         ("Bobqzx:Phone", "Bobqzx:Phone", "<device-1>"),
+        ("bobqzx phone:0", "bobqzx phone:0", "<device-1>"),
         ("hw:", "hw:", "<device-1>"),
         ("x:\\\"Bobqzx\\\"", "x:\"Bobqzx\"", "<device-1>"),
         (
