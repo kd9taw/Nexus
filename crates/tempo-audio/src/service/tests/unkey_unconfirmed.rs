@@ -25,6 +25,9 @@ const REFUSE: u8 = 1;
 /// Nothing at all, to any line, while set: a rigctld held up (Hamlib retrying a radio that keeps
 /// saying it is transmitting from another source).
 const SILENT: u8 = 2;
+/// `RPRT 0` to `T 0`, but only after a second: past the unkey's deadline, so a later exchange
+/// (the next poll) reads it.
+const LATE: u8 = 3;
 
 /// How long an unkey may be owed before it is said: mirrors `UNKEY_OWED_SAID_AFTER_MS`.
 const OWED_SAID_AFTER_MS: f64 = 2_000.0;
@@ -71,6 +74,9 @@ fn rigctld(unkey: Arc<AtomicU8>) -> (String, Arc<Mutex<Vec<String>>>) {
                     }
                     let reply = if l == "f" {
                         "14250000\n".to_string()
+                    } else if l == "T 0" && mode == LATE {
+                        std::thread::sleep(std::time::Duration::from_millis(1_000));
+                        "RPRT 0\n".to_string()
                     } else if l == "T 0" && mode == REFUSE {
                         "RPRT -1\n".to_string()
                     } else {
@@ -978,8 +984,8 @@ fn a_held_switch_names_the_radio_being_left() {
 /// the same radio, on the same CAT line: when the new link confirms the unkey the warning goes and
 /// the log says the radio took it; when the new link does not, the warning stays, saying the radio
 /// has not confirmed, never that Nexus can no longer reach it, and no alarm about a radio left is
-/// raised. (Operator decision pending: if a model change is to count as leaving the radio, only the
-/// left-radio rule in the rebuild changes.)
+/// raised. (The operator's decision: a model or CAT port change of the same radio profile is the
+/// same radio, and the warning clears when its new link confirms the unkey.)
 #[test]
 fn a_model_change_on_the_same_radio_follows_its_new_link() {
     let Some(log) = diag_log(
@@ -1018,4 +1024,88 @@ fn a_model_change_on_the_same_radio_follows_its_new_link() {
     assert!(!control.contains("took the unkey"), "{log}");
     assert!(scene.contains("took the unkey"), "{log}");
     assert!(!log.contains("no longer reach"), "{log}");
+}
+
+/// ⛔ AN UNKEY THE RADIO CONFIRMS LATE TAKES THE WARNING DOWN. On a link whose daemon retries an
+/// unanswered unkey (the self-heal is spaced out there), the radio's `RPRT 0` to the Tune's `T 0`
+/// comes after the deadline and is read by the next poll, which clears the keyed belief. The radio
+/// took the unkey on the line that keys it: the warning goes and the log says so. It used to stay
+/// up for good, as nothing else is ever sent once the radio is believed unkeyed.
+#[test]
+fn a_late_confirmed_unkey_read_by_a_poll_takes_the_warning_down() {
+    let Some(log) = diag_log(
+        "a_late_confirmed_unkey_read_by_a_poll_takes_the_warning_down",
+        || {
+            let mut s = Scene::new(ACCEPT);
+            s.rig.set_unkey_retried(true);
+            s.tune(true);
+            s.run_to(400.0);
+            s.unkey.store(LATE, Ordering::SeqCst);
+            s.tune(false);
+            let t = s.t + 40.0;
+            s.run_to(t);
+            assert!(s.rig.keyed, "premise: the answer missed the deadline");
+            assert_eq!(s.line().as_deref(), Some(TUNE_LINE), "premise: said");
+            s.unkey.store(ACCEPT, Ordering::SeqCst);
+            for _ in 0..40 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                let t = s.t + 100.0;
+                s.run_by(t, 100.0);
+            }
+            assert_eq!(
+                s.unkeys(),
+                1,
+                "premise: the late answer, not a retry, settled it"
+            );
+            assert!(!s.rig.keyed, "premise: the radio's late RPRT 0 was read");
+            assert!(s.rig.last_release_confirmed());
+            assert_eq!(
+                s.line(),
+                None,
+                "the warning stayed after the radio confirmed"
+            );
+            assert_eq!(s.kind(), serde_json::Value::Null);
+        },
+    ) else {
+        return;
+    };
+    assert!(log.contains("the radio took the unkey"), "{log}");
+}
+
+/// ⛔ AN UNKEY THE OLD LINK CONFIRMS AS NEXUS LETS GO OF IT ENDS THE WARNING, WHATEVER THE NEW LINK
+/// IS. Radio A refused its unkey and it was said; the radio now takes it, and the operator's PTT
+/// method change to VOX is rebuilt on the same tick, so the last unkey through the still-live CAT
+/// link is the one the radio confirms. Nothing is left owed (no alarm), and the warning goes: the
+/// new VOX link could never confirm anything, so the warning used to stay up for good.
+#[test]
+fn an_unkey_confirmed_by_the_old_link_at_a_rebuild_ends_the_warning() {
+    let Some(log) = diag_log(
+        "an_unkey_confirmed_by_the_old_link_at_a_rebuild_ends_the_warning",
+        || {
+            let mut s = TwoRadios::new(ACCEPT);
+            s.owe_radio_a_an_unkey();
+            let t = s.t + OWED_SAID_AFTER_MS * 1.25;
+            s.run_to(t);
+            assert!(s.line().is_some(), "premise: said");
+            s.a.store(ACCEPT, Ordering::SeqCst);
+            s.edit_profile(s.a_id, |p| p.ptt_method = "vox".into());
+            let open = keying_as_set(&s.a_addr, &s.b_addr);
+            let t = s.t + 3_000.0;
+            s.run_opening(t, open);
+            assert_eq!(
+                *s.rig.ptt_mode(),
+                crate::rig::PttMode::Vox,
+                "premise: rebuilt"
+            );
+            assert!(
+                s.left_alarms().is_empty(),
+                "premise: not left: {:?}",
+                s.alarms()
+            );
+            assert_eq!(s.line(), None, "the warning stayed after Radio A confirmed");
+        },
+    ) else {
+        return;
+    };
+    assert!(log.contains("took the unkey"), "{log}");
 }

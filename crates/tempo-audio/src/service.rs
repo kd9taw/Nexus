@@ -13050,6 +13050,8 @@ impl RadioLoop {
                 // new link is open: whether its unkey is still unconfirmed, and on which line.
                 let left_owed = rig.keyed;
                 let left_path = rig.release_path();
+                // …or whether its last unkey through that still-live link is the one it confirmed.
+                let left_confirmed = !rig.keyed && rig.last_release_confirmed();
                 raise_client_alarm(self.rigctld_proc.as_ref(), served, engine);
                 // What the Icom network session said as it ended, before it goes.
                 let lan_loss = self
@@ -13216,6 +13218,30 @@ impl RadioLoop {
                     self.unkey_left.push(left);
                     self.unkey_owed_since = None;
                     self.unkey_owed_said = false;
+                    self.unkey_line_named = None;
+                } else if left_confirmed && self.unkey_owed_since.is_some() {
+                    // The radio took the owed unkey through the link being let go of: the episode
+                    // ends here, as `Self::step`'s watch ends it on a confirmed unkey. Left to that
+                    // watch it never would where the new link can confirm nothing (VOX, no CAT
+                    // channel, another port), and the line would stay up about a radio that
+                    // answered. Wording only: nothing is sent.
+                    self.unkey_owed_since = None;
+                    let mut eng = engine_lock(engine);
+                    if std::mem::take(&mut self.unkey_owed_said) {
+                        let name = radio_name(&eng, served);
+                        tempo_core::applog::info(
+                            "tx",
+                            &format!(
+                                "{name} took the unkey as Nexus let go of the line that keyed it"
+                            ),
+                        );
+                    }
+                    if self.err_owner == ErrOwner::Ptt
+                        && eng.audio_error_kind() == Some(AudioErrorKind::UnkeyUnconfirmed)
+                    {
+                        eng.set_audio_error(None);
+                        self.err_owner = ErrOwner::None;
+                    }
                     self.unkey_line_named = None;
                 }
                 // ⚠️ AND UNKEY THROUGH THE NEW CHANNEL AFTER ANY REBUILD. The unkey above is

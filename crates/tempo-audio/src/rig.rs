@@ -1996,7 +1996,9 @@ impl Rig {
     /// release with no key written after it ([`Self::owed_release`]), its answer decides: a late
     /// `RPRT 0` means the radio let go, so the keyed belief clears and the idle self-heal stops.
     /// That is this rig's confirmed unkey, so its key claim (`TxGate::RIG_KEY`) goes too: with the
-    /// self-heal stopped, nothing else would let go of it.
+    /// self-heal stopped, nothing else would let go of it. Confirmed as the unkey warning reads it
+    /// ([`Self::last_release_confirmed`]) only where the CAT line it was answered on is the line
+    /// that keys the radio: with the self-heal stopped, nothing else would ever be.
     fn owed_release_settled(&mut self, remaining: usize, answers: &[Vec<u8>]) {
         if remaining > 0 || !self.owed_release {
             return;
@@ -2007,6 +2009,8 @@ impl Rig {
         self.owed_release = false;
         if ptt_reply(&String::from_utf8_lossy(last)).is_ok() {
             self.keyed = false;
+            self.last_unkey_error = None;
+            self.last_release_confirmed = self.release_path() == Some(ReleasePath::Cat);
             if let Some(g) = self.line_claim.take() {
                 g.release(crate::civ::broker::TxGate::RIG_KEY);
             }
