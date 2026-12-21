@@ -6044,6 +6044,8 @@ pub struct Engine {
     /// [`Self::observe_loop_keyed`]. Read by transmit meters that arrive whether or not the
     /// station is keyed ([`Self::loop_keyed`]).
     loop_keyed: bool,
+    /// Whether a radio loop runs in this process — see [`Self::radio_loop_running`].
+    radio_loop_running: bool,
     /// The band, FT mode and radio the FT drive last settled on ([`Self::settle_ft_drive`]):
     /// `None` until the first radio-loop tick, and while the station is on no FT mode.
     ft_drive_at: Option<ft_drive::FtDriveSlot>,
@@ -9141,6 +9143,7 @@ impl Engine {
             cw_keying_until: None,
             loop_tx_hold_until: None,
             loop_keyed: false,
+            radio_loop_running: false,
             ft_drive_at: None,
             key_changes: Arc::default(),
             qrz_book_turns: std::collections::BTreeMap::new(),
@@ -16751,6 +16754,20 @@ impl Engine {
     /// passed it and started a new over of a few milliwatts, which the contact logged as 0 W.
     pub fn loop_keyed(&self) -> bool {
         self.loop_keyed
+    }
+
+    /// Set by the thread that runs the radio loop, `true` before the loop starts and `false` once
+    /// it has ended, however it ended ([`Self::radio_loop_running`]).
+    pub fn set_radio_loop_running(&mut self, running: bool) {
+        self.radio_loop_running = running;
+    }
+
+    /// Whether a radio loop runs in this process: the only thing that takes a stop the engine
+    /// keeps ([`Self::take_cw_abort`], [`Self::take_voice_mem_halt`]) and sends it to the radio.
+    /// None runs while the launch radio is open in another Nexus window, or after the loop ended;
+    /// a stop owed then has no radio link to go to, and a self-update does not wait for it.
+    pub fn radio_loop_running(&self) -> bool {
+        self.radio_loop_running
     }
 
     /// Whether the rig is still sending the CW word the radio loop handed it
@@ -26300,6 +26317,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// for the radio being left. Under Test CAT's port hold the voice-memory stop is not taken.
     pub fn update_stops_owed(&self) -> bool {
         self.cw_abort || self.voice_mem_halt || self.program_voice_mem_sent
+    }
+
+    /// The part of [`Self::update_stops_owed`] already asked for and not yet taken by the radio
+    /// loop: a CW abort or a voice-memory stop. Not the record of a program's voice memory, which
+    /// stands until the next TX off and asks for nothing until then. After a self-update's halt
+    /// this is everything still owed, so it is what a refused hand-off is waiting on.
+    pub fn update_stops_unsent(&self) -> bool {
+        self.cw_abort || self.voice_mem_halt
     }
 
     /// Halt TX for a CONTEXT CHANGE — a band QSY, a radio handoff, a transport rebuild the
