@@ -41792,7 +41792,10 @@ mod tests {
                 break;
             }
         }
-        assert!(drained, "straggler decode drained");
+        assert!(
+            drained,
+            "the straggler decode did not finish within 120 s (a wait for the shared modem, not a keying fault)"
+        );
         assert_eq!(
             backend.played.len(),
             played_after_key,
@@ -42577,7 +42580,7 @@ mod tests {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            got.expect("the straggler decode finished and was intercepted")
+            got.expect("the straggler decode did not finish within 120 s (a wait for the shared modem, not a keying fault)")
         };
         // Replace the worker with a hand-held channel so the test controls delivery.
         let (late_tx, late_rx) = std::sync::mpsc::channel::<WorkerOut>();
