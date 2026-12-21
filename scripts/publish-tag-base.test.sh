@@ -20,7 +20,9 @@
 # `publish` job that comes before the FRS upload, in order, with the mirror skipped
 # (SF_MIRROR=no), a fake key and ssh-keyscan/ssh-keygen stubbed. FRS must then find the
 # key and a known_hosts entry for its host. Before the SSH setup had its own step, the
-# skipped mirror step was the only writer of both, and FRS had neither.
+# skipped mirror step was the only writer of both, and FRS had neither. Then the key step
+# again with the FRS host silent, as in SourceForge's December 2026 SSH outage: it must say
+# so in words and report `frs=down` (which skips the upload), not fail the step.
 set -u
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -134,13 +136,19 @@ FRS='SourceForge — upload the installers to FRS'
 # Built from two halves so no commit holds the whole key header (the push scrub refuses it, fake or not).
 FAKEKEY="-----BEGIN OPENSSH PRIV""ATE KEY-----fake-for-the-test-only"
 mkdir -p "$LAB/home" "$LAB/stub" "$LAB/repo"
+# FRS_SILENT=1: the FRS host gives no key, and says so on stderr, as a real outage does.
 cat > "$LAB/stub/ssh-keyscan" <<'EOF'
 #!/usr/bin/env bash
-for h in "$@"; do case "$h" in -*|[0-9]*) ;; *) echo "$h ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKE";; esac; done
+for h in "$@"; do case "$h" in
+  -*|[0-9]*) ;;
+  frs.*) if [ -n "${FRS_SILENT:-}" ]; then echo "$h: Connection closed by remote host" >&2
+         else echo "$h ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKE"; fi ;;
+  *) echo "$h ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKE";;
+esac; done
 EOF
 printf '#!/usr/bin/env bash\necho "256 SHA256:fake (ED25519)"\n' > "$LAB/stub/ssh-keygen"
 chmod +x "$LAB/stub/ssh-keyscan" "$LAB/stub/ssh-keygen"
-: > "$LAB/summary"
+: > "$LAB/summary"; : > "$LAB/output"
 ran=0 runrc=0 outlog="$LAB/steps.out"
 : > "$outlog"
 if [ ! -f "$YML" ]; then
@@ -156,7 +164,7 @@ else
     (cd "$LAB/repo" && env HOME="$LAB/home" PATH="$LAB/stub:$PATH" \
        SF_MIRROR=no TAG=v1.26.2 TAG_BASE=release/1.26 SF_SSH_KEY="$FAKEKEY" \
        SF_HOST=frs.sourceforge.net GITHUB_REPOSITORY=owner/repo \
-       GITHUB_STEP_SUMMARY="$LAB/summary" bash -e -c "$b") >>"$outlog" 2>&1 || {
+       GITHUB_STEP_SUMMARY="$LAB/summary" GITHUB_OUTPUT="$LAB/output" bash -e -c "$b") >>"$outlog" 2>&1 || {
       echo "  step '$name' exited non-zero"; runrc=1; break; }
     ran=$((ran+1))
   done < <(steps "$YML")
@@ -182,6 +190,25 @@ not_printed() { ! grep -qF -- "$FAKEKEY" "$outlog"; }
 check "the secret was never printed" not_printed
 check "the skip summary names the tag's GitHub URL" \
   grep -qF 'https://github.com/owner/repo/tree/v1.26.2' "$LAB/summary"
+check "the key step reports the FRS host as answering" \
+  grep -qx 'frs=up' "$LAB/output"
+
+# The key step alone, FRS host silent, in a fresh home.
+KEYS='SourceForge — install the SSH key and host keys'
+kb=$(body "$YML" "$KEYS")
+mkdir -p "$LAB/home2"; : > "$LAB/output2"; downlog="$LAB/down.out"
+(cd "$LAB/repo" && env HOME="$LAB/home2" PATH="$LAB/stub:$PATH" FRS_SILENT=1 \
+   TAG=v1.26.2 SF_SSH_KEY="$FAKEKEY" SF_HOST=frs.sourceforge.net GITHUB_REPOSITORY=owner/repo \
+   GITHUB_OUTPUT="$LAB/output2" bash -e -c "$kb") >"$downlog" 2>&1; downrc=$?
+outlog="$downlog"
+check "FRS silent: the key step still exits 0 (the site leg must not be blocked)" \
+  test -n "$kb" -a "$downrc" = 0
+check "FRS silent: it reports frs=down" grep -qx 'frs=down' "$LAB/output2"
+check "FRS silent: it says it is a SourceForge outage, with the status page and the re-run" \
+  grep -qF '::error::frs.sourceforge.net is not answering SSH — a SourceForge-side outage; status: https://fosstodon.org/@sourceforgestatus; re-run: gh workflow run publish.yml --repo owner/repo -f tag=v1.26.2 when it answers' "$downlog"
+check "FRS silent: the keyscan's own words are printed, not discarded" \
+  grep -qF 'keyscan| frs.sourceforge.net: Connection closed by remote host' "$downlog"
+check "FRS silent: the secret was never printed" not_printed
 
 echo
 echo "$pass passed, $fail failed"

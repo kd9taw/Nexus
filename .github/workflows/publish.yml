@@ -65,6 +65,23 @@
 # NEXUS_PUBLISHED_SCAN_TAG names the tag; then a manual dispatch publishes. See THE
 # PUBLISHED-INSTALLER SCAN in the resolve job. A beta is not held.
 #
+# A SOURCEFORGE OUTAGE DOES NOT HOLD THE SITE (2026-12-21). The SourceForge leg (git mirror,
+# FRS upload, FRS byte check) used to sit in the same chain as the site: from 2026-12-15 SF
+# switched its SSH file service off for days, FRS failed, and every step after it was
+# skipped, so version.json stayed on the previous release while GitHub already served the
+# new one. Now a failure anywhere in the SF leg lets the site steps run, and the run still
+# ENDS RED: the step "SourceForge — the leg must have landed" names what failed and prints
+# the re-run command. It is safe for the site to run ahead of SF: version.json and the
+# download page link every installer at the GitHub Release, never at an SF file; the site's
+# only SF links are the project's Files folder and files/latest, which follows the
+# hand-set Default Download (still the previous release until that flip, as always). What
+# stays behind is SF itself and its best_release.json, the app's fallback feed, which lags
+# until the Default Download flip in any case. The ordering that matters is kept: nothing
+# runs before resolve's gates pass, and the installers still go to FRS only after the
+# source mirror step succeeded. Once SF answers again, dispatch the same tag: the SF steps
+# upload, and the site steps find version.json already at the version, commit nothing and
+# redeploy the same tree (see "Site — bump version.json").
+#
 # WRANGLER: `--branch=main` is load-bearing. Without it wrangler deploys a PREVIEW
 # build, prints "Deployment complete", and exits 0 while the live site never moves. That
 # is why the last step polls the real cache-busted URL and fails if it does not answer
@@ -331,7 +348,9 @@ jobs:
   # Publish — one job on purpose. The ~460 MB of release assets are downloaded once and used
   # by both the SourceForge upload and the site's sha256 fields; splitting the legs into
   # separate jobs would push half a gigabyte through the artifact store to buy nothing.
-  # Steps run in the order a human worked them.
+  # Steps run in the order a human worked them. The SourceForge steps are the one exception
+  # to "stop at the first failure": each is `continue-on-error`, so an SF outage cannot hold
+  # the site back, and "SourceForge — the leg must have landed" turns the run red afterwards.
   # ---------------------------------------------------------------------------------------
   publish:
     name: SourceForge + site
@@ -492,8 +511,10 @@ jobs:
       # own step, ahead of both, because the mirror is skipped for a tag on a release branch
       # and FRS must still find the key and a known_hosts entry (StrictHostKeyChecking=yes).
       # scripts/publish-tag-base.test.sh runs this step with the mirror skipped and checks
-      # both files are in place before the FRS upload.
+      # both files are in place before the FRS upload, and that a silent FRS host is reported.
       - name: SourceForge — install the SSH key and host keys
+        id: sfkeys
+        continue-on-error: true
         env:
           SF_SSH_KEY: ${{ secrets.SF_SSH_KEY }}
         run: |
@@ -506,15 +527,33 @@ jobs:
           chmod 600 ~/.ssh/hamradiotools_ed25519
           # Trust on first use, but PRINT the fingerprints: SourceForge publishes its host
           # keys, so this is checkable by eye once and then never again.
-          ssh-keyscan -T 20 git.code.sf.net "$SF_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          # Its stderr is kept and printed: it is where a host that does not answer says so.
+          # It used to go to /dev/null, and in December 2026 that hid a days-long SF outage
+          # behind an sftp exit 255 two steps later.
+          kserr=$(mktemp)
+          ssh-keyscan -T 20 git.code.sf.net "$SF_HOST" >> ~/.ssh/known_hosts 2> "$kserr" || true
+          sed 's/^/  keyscan| /' "$kserr"
           echo "--- SourceForge host keys accepted this run ---"
           ssh-keygen -lf ~/.ssh/known_hosts
           echo "-----------------------------------------------"
+
+          # FAIL LOUD, EARLY. No host key for the FRS host means it did not even send its SSH
+          # banner: nothing on our side (key, secret, ssh options) is consulted that early, so
+          # it is SourceForge's outage, and it is said here in words. `frs=down` skips the
+          # upload; the site steps still run and the run ends red (see the leg-landed step).
+          if grep -q "^${SF_HOST}[ ,]" ~/.ssh/known_hosts; then
+            echo "frs=up" >> "$GITHUB_OUTPUT"
+          else
+            echo "frs=down" >> "$GITHUB_OUTPUT"
+            echo "::error::${SF_HOST} is not answering SSH — a SourceForge-side outage; status: https://fosstodon.org/@sourceforgestatus; re-run: gh workflow run publish.yml --repo ${GITHUB_REPOSITORY} -f tag=${TAG} when it answers"
+          fi
 
       # ---------------------------------------------------------------------------------
       # 1/4  SourceForge git mirror — the GPL source-availability obligation.
       # ---------------------------------------------------------------------------------
       - name: SourceForge — mirror the source tree
+        id: mirror
+        continue-on-error: true
         run: |
           set -euo pipefail
           # A tag on a release branch: no mirror, said out loud (see the gate step for why).
@@ -545,8 +584,13 @@ jobs:
 
       # ---------------------------------------------------------------------------------
       # 2/4  SourceForge FRS — the installers. Eight files, ~460 MB, roughly four minutes.
+      #      Only once the FRS host answered and the mirror step succeeded: SF never carries
+      #      binaries its source step did not first succeed for.
       # ---------------------------------------------------------------------------------
       - name: SourceForge — upload the installers to FRS
+        id: frs
+        if: steps.sfkeys.outputs.frs == 'up' && steps.mirror.outcome == 'success'
+        continue-on-error: true
         run: |
           set -euo pipefail
           cd "$WORK/dist"
@@ -574,6 +618,9 @@ jobs:
             -i ~/.ssh/hamradiotools_ed25519 "${SF_USER}@${SF_HOST}"
 
       - name: SourceForge — verify the bytes landed
+        id: frsverify
+        if: steps.frs.outcome == 'success'
+        continue-on-error: true
         run: |
           set -euo pipefail
           cd "$WORK/dist"
@@ -661,7 +708,7 @@ jobs:
             echo "Building and deploying main now would publish the OLDER site over the"
             echo "current one. Push the branch the live site was deployed from to main"
             echo "(then the two agree), and re-run this workflow for $TAG."
-            echo "Nothing has been changed: SourceForge is updated, the site is untouched."
+            echo "The site is untouched; the SourceForge steps above say how far they got."
             exit 1
           fi
           echo "site main matches the live feed ($committed) — safe to build from"
@@ -697,7 +744,7 @@ jobs:
             echo "Fix whichever source applies, then re-run this workflow with the same tag:"
             echo "  * preferred — add docs/RELEASE_NOTES-$VER.md; it is read at the tag"
             echo "  * already tagged — gh release edit $TAG --notes-file <prose file>"
-            echo "SourceForge is idempotent and has already run, so a re-run is safe and cheap."
+            echo "The SourceForge steps are idempotent, so a re-run is safe."
             exit 1
           fi
 
@@ -751,8 +798,8 @@ jobs:
           # The beta object, if one is live, survives a stable release only while it is still
           # ahead of it: 1.25.0 shipping removes 1.25.0-beta.N (and anything older), a 1.24.1
           # patch keeps a live 1.25.0-beta.N on the download page.
-          # Read defensively: SourceForge has already been updated by now, so a hand-edited or
-          # malformed beta must never stop this step. One that cannot be read is removed.
+          # Read defensively: the release is already out on GitHub (and on SF, unless SF is
+          # down), so a hand-edited or malformed beta must never stop this step. One that cannot be read is removed.
           feed = pathlib.Path("public/nexus/version.json")
           old_beta = json.loads(feed.read_text(encoding="utf-8")).get("beta")
           keep_beta = False
@@ -913,6 +960,7 @@ jobs:
       # The point of the whole workflow: prove the feed the app reads actually moved.
       # ---------------------------------------------------------------------------------
       - name: Verify the LIVE update feed
+        id: livefeed
         run: |
           set -euo pipefail
           body=''
@@ -959,6 +1007,54 @@ jobs:
           done
           [ "$bad" = 0 ] || { echo "a URL published in version.json does not resolve"; exit 1; }
 
+      # The SF steps are continue-on-error so that an SF outage cannot hold the feed back; this
+      # step is what keeps such a run from passing for a finished one. It runs whenever the
+      # job reached the SF leg, also when a site step failed, so the summary always says what
+      # happened to SF, and it exits 1 unless every SF step succeeded.
+      - name: SourceForge — the leg must have landed
+        if: ${{ !cancelled() && (steps.sfkeys.outcome == 'success' || steps.sfkeys.outcome == 'failure') }}
+        env:
+          KEYS: ${{ steps.sfkeys.outcome }}
+          FRS_HOST: ${{ steps.sfkeys.outputs.frs }}
+          MIRROR: ${{ steps.mirror.outcome }}
+          UPLOAD: ${{ steps.frs.outcome }}
+          VERIFY: ${{ steps.frsverify.outcome }}
+          LIVEFEED: ${{ steps.livefeed.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$KEYS" = success ] && [ "$MIRROR" = success ] && [ "$UPLOAD" = success ] \
+             && [ "$VERIFY" = success ]; then
+            echo "SourceForge carries $TAG: key setup, mirror step, FRS upload and byte check all passed"
+            exit 0
+          fi
+          why=''
+          [ "$KEYS" = success ] || why="$why- the SSH key setup step failed (read its log)\n"
+          [ "${FRS_HOST:-}" = up ] || why="$why- ${SF_HOST} is not answering SSH (ssh-keyscan got no host key): a SourceForge-side outage. Status: https://fosstodon.org/@sourceforgestatus\n"
+          [ "$MIRROR" = success ] || why="$why- the SourceForge git mirror step failed (read its log); the installers were not uploaded without it\n"
+          [ "$UPLOAD" = skipped ] || [ "$UPLOAD" = success ] || why="$why- the FRS upload failed (read its log)\n"
+          [ "$VERIFY" = skipped ] || [ "$VERIFY" = success ] || why="$why- the FRS byte check failed: what is on SourceForge is not what GitHub served\n"
+          if [ "$LIVEFEED" = success ]; then
+            site="The site was not held back: ${VERSION_URL} serves ${VER}."
+          else
+            site="The site leg did not finish either (live feed check: ${LIVEFEED:-not reached}); its own steps above say why."
+          fi
+          {
+            echo "### SourceForge did not get $TAG"
+            echo
+            printf '%b' "$why"
+            echo
+            echo "$site"
+            echo
+            echo "Once the cause is gone (for an outage: once \`ssh-keyscan -T 15 ${SF_HOST}\` prints a"
+            echo "host key), publish the same tag again. The SF steps upload; the site steps find it at"
+            echo "${VER}, commit nothing and redeploy the same tree:"
+            echo '```'
+            echo "gh workflow run publish.yml --repo $GITHUB_REPOSITORY -f tag=$TAG"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::error::SourceForge did not get $TAG — re-run: gh workflow run publish.yml --repo $GITHUB_REPOSITORY -f tag=$TAG"
+          exit 1
+
       - name: What is still manual
         if: always()
         run: |
@@ -966,8 +1062,9 @@ jobs:
             echo "### Nexus ${VER} — downstream publish: ${{ job.status }}"
             echo
             echo "Steps run in order and stop at the first failure, so on a failed run"
-            echo "everything below the failing step did **not** happen. The step list above"
-            echo "is the authority on how far it got."
+            echo "everything below the failing step did **not** happen, with one exception: a"
+            echo "SourceForge failure lets the site steps run, and *SourceForge — the leg must"
+            echo "have landed* reports it. The step list above is the authority on how far it got."
             echo
             echo "**Still yours — there is no API for any of these:**"
             echo
