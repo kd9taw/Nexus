@@ -28474,6 +28474,19 @@ mod tests {
         assert_eq!(wsjtx_status_on_the_wire(&status), expect);
     }
 
+    /// #729: a settings file saved with the grid in small letters needs no re-typing: the Status
+    /// built from it carries capitals, and the setting itself stays as the operator typed it.
+    #[test]
+    fn a_grid_saved_in_small_letters_reaches_the_wsjtx_status_in_capitals() {
+        let saved: Settings =
+            serde_json::from_str(r#"{"mycall":"W9XYZ","mygrid":"dm33tr"}"#).unwrap();
+        let e = Engine::with_settings(saved);
+        let snap = e.snapshot();
+        let status = wsjtx_status(&e, 14_074_000, &snap.mycall, &snap.mygrid, 0, false);
+        assert_eq!(wsjtx_status_on_the_wire(&status)[12], "DM33TR");
+        assert_eq!(e.settings().mygrid, "dm33tr", "nothing typed is rewritten");
+    }
+
     /// WSJT-X sends a Status on each change (Enable Tx, a new over, the TX start and stop,
     /// the DX call), not once a period: the loop's between-boundary check sends exactly then.
     #[test]

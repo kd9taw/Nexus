@@ -152,7 +152,8 @@ fn a_logged_qso() -> impl Strategy<Value = LoggedQso> {
                 time_on,
                 op_call,
                 my_call,
-                my_grid,
+                // As it goes out: the encoder writes the station's own grid in capitals.
+                my_grid: own_grid(&my_grid).into_owned(),
                 exchange_sent,
                 exchange_recvd,
                 adif_propmode,
