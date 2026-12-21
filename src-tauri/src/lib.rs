@@ -75005,7 +75005,10 @@ mod tests {
             "the hand-off said go before the radio loop took the logger's stop"
         );
         let (_, voice) = radio_loop.join().unwrap();
-        assert!(voice, "the hand-off still stops the logger's message Nexus sent");
+        assert!(
+            voice,
+            "the hand-off still stops the logger's message Nexus sent"
+        );
     }
 
     /// A stop the operator asked for a moment before (Stop TX, which the radio loop has not taken
@@ -75092,7 +75095,11 @@ mod tests {
                 started.elapsed() < Duration::from_secs(1),
                 "{what}: refused at once, not at the deadline"
             );
-            assert_eq!(stops.presses(), before, "{what}: a refused hand-off halts nothing");
+            assert_eq!(
+                stops.presses(),
+                before,
+                "{what}: a refused hand-off halts nothing"
+            );
 
             engine_lock(&engine).release_cat_port();
             let radio_loop = stand_in_radio_loop(&engine, Duration::from_millis(50));
