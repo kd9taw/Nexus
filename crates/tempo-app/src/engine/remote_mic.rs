@@ -1181,6 +1181,30 @@ mod tests {
         assert_eq!(s.tick(20), MicTick::Idle, "let go of");
     }
 
+    /// A self-update's halt after the Remote microphone's watchdog trip still stops a logger's
+    /// voice memory Nexus sent (the engine's record of it, set here directly): the trip lowers TX
+    /// without turning that record into a stop. CONTROL: with no record, the halt adds no stop.
+    #[test]
+    fn the_update_halt_after_the_remote_microphones_watchdog_trip_still_stops_a_program_memory() {
+        for sent in [false, true] {
+            let mut s = scene();
+            s.e.settings.tx_watchdog_min = 1;
+            s.key();
+            s.e.program_voice_mem_sent = sent;
+            s.e.tx_watchdog_start = Some(now_unix_secs() - 61);
+            s.feed.push(frame(1, s.at(20))).unwrap();
+            s.held_tick(20);
+            assert_eq!(
+                s.e.mic_ended,
+                Some(MicEnded::Watchdog),
+                "premise: the watchdog tripped"
+            );
+            assert!(!s.e.tx_enabled(), "premise: the trip left TX off");
+            s.e.halt_tx_for_update();
+            assert_eq!(s.e.take_voice_mem_halt(), sent, "record {sent}");
+        }
+    }
+
     /// ⛔ C1 holds across presses: one over, its key handed to a new press five times as the answer
     /// to "Still talking?" hands it, and presence renewed at each, ends at its 10-minute ceiling
     /// counted from its FIRST key, and no hand-over restarts the watchdog's clock. Aged to 2 s short

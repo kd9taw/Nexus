@@ -58114,6 +58114,13 @@ fn update_block(eng: &Engine) -> Option<String> {
 /// the quit's own bound ([`stop_the_radio`]), long enough for a step blocked in a CAT read.
 const UPDATE_UNKEY_WAIT: std::time::Duration = std::time::Duration::from_millis(3_000);
 
+/// The hand-off's reason when a stop it keeps has not gone to the radio by its deadline.
+const UPDATE_STOP_NOT_SENT: &str = "A stop has not gone to the radio yet — try again in a moment";
+
+/// The hand-off's reason when Test CAT holds the radio's port and a stop is owed: the radio loop
+/// sends no stop while the prober has the port, so the update waits for the test to end.
+const UPDATE_HELD_BY_TEST_CAT: &str = "Test CAT has the radio's port — install when the test ends";
+
 /// The last word before a self-update hands over to the installer (Windows, which ends Nexus) or
 /// relaunches (macOS, Linux): `Some(reason)` = not now, and nothing is installed; `None` = go.
 ///
@@ -58126,14 +58133,27 @@ const UPDATE_UNKEY_WAIT: std::time::Duration = std::time::Duration::from_millis(
 /// stopping a transmission to install would be the very cut this exists to prevent.
 ///
 /// Then, with the lock let go so the radio loop can run, it waits for the loop's word that the
-/// station is unkeyed. One that does not come by the deadline is logged and refused: Nexus never
-/// hands over keyed. No new way to key and no TX timing here: a halt and a read.
+/// station is unkeyed, and for the loop to take every stop the halt left owed (a stop the operator
+/// had already pressed, a logger's voice memory Nexus sent: [`Engine::update_stops_owed`]). On
+/// Windows the installer ends Nexus straight after the go, so a stop still owed then would never
+/// leave. Either not done by the deadline is logged and refused: Nexus never hands over keyed, nor
+/// with a stop it kept unsent. No new way to key and no TX timing here: a halt and a read.
+///
+/// Under Test CAT's port hold the loop sends no stop (the port is the prober's), so a hand-off
+/// that would leave one owed is refused before the halt, and the update waits for the test to end.
 fn hand_over_for_update(engine: &SharedEngine, wait: std::time::Duration) -> Option<String> {
     {
         let mut eng = engine_lock(engine);
         if let Some(why) = update_block(&eng) {
             tempo_core::applog::info("updater", &format!("hand-off refused: {why}"));
             return Some(why);
+        }
+        if eng.cat_port_hold() && eng.update_stops_owed() {
+            tempo_core::applog::info(
+                "updater",
+                "hand-off refused: a stop is owed and Test CAT holds the radio's port",
+            );
+            return Some(UPDATE_HELD_BY_TEST_CAT.into());
         }
         // Stop TX's halt, less the stops of a playback the radio runs by itself, which the gate
         // cannot see and which they could only cut ([`Engine::halt_tx_for_update`]).
@@ -58143,21 +58163,39 @@ fn hand_over_for_update(engine: &SharedEngine, wait: std::time::Duration) -> Opt
 }
 
 /// The hand-off's second half, after its halt: `None` once the radio loop says the station is
-/// unkeyed and nothing owns the transmitter; refused, and logged, if that has not come by `wait`.
+/// unkeyed, nothing owns the transmitter and the loop has taken every stop the halt left owed;
+/// refused, and logged, if that has not come by `wait`.
+///
+/// "Taken" is the loop's take of the stop, after which it sends it on its own thread with no
+/// lock held and nothing to wait for first: the engine has no later word that the stop went out.
 fn confirm_update_unkey(engine: &SharedEngine, wait: std::time::Duration) -> Option<String> {
     let unkeyed = await_update_unkey(std::time::Instant::now() + wait, || {
         let eng = engine_lock(engine);
-        eng.loop_keyed() || eng.tx_owner().is_some()
+        eng.loop_keyed() || eng.tx_owner().is_some() || eng.update_stops_owed()
     });
     if unkeyed {
         tempo_core::applog::info("updater", "hand-off: TX halted, the radio is unkeyed");
-        None
-    } else {
+        return None;
+    }
+    let eng = engine_lock(engine);
+    if eng.loop_keyed() || eng.tx_owner().is_some() {
         tempo_core::applog::warn(
             "updater",
             "hand-off refused: the radio did not confirm its unkey after the halt",
         );
         Some("Transmitting — finish the over first".into())
+    } else if eng.cat_port_hold() {
+        tempo_core::applog::warn(
+            "updater",
+            "hand-off refused: Test CAT took the radio's port before a stop went out",
+        );
+        Some(UPDATE_HELD_BY_TEST_CAT.into())
+    } else {
+        tempo_core::applog::warn(
+            "updater",
+            "hand-off refused: the radio loop did not take the stop the halt kept",
+        );
+        Some(UPDATE_STOP_NOT_SENT.into())
     }
 }
 
@@ -74860,12 +74898,26 @@ mod tests {
         );
     }
 
-    /// A voice memory a logger played through the CAT broker is one Nexus sent, and the engine
-    /// owes it a stop. Leaving Phone for FT8 lowers TX without turning that into a stop, so the
-    /// hand-off's halt must still send it: Nexus closes next, and the logger's way to stop the
-    /// message closes with it.
-    #[test]
-    fn the_handoff_still_stops_a_logger_memory_after_leaving_phone() {
+    /// A stand-in for the radio loop: after `after` it takes the stops a tick sends (the CW abort,
+    /// then the voice-memory stop at the end of the tick, unless Test CAT holds the port) and
+    /// says which it took.
+    fn stand_in_radio_loop(
+        engine: &super::SharedEngine,
+        after: std::time::Duration,
+    ) -> std::thread::JoinHandle<(bool, bool)> {
+        use tempo_app::engine::engine_lock;
+        let engine = std::sync::Arc::clone(engine);
+        std::thread::spawn(move || {
+            std::thread::sleep(after);
+            let mut e = engine_lock(&engine);
+            (e.take_cw_abort(), e.take_voice_mem_halt())
+        })
+    }
+
+    /// An engine in which a logger played a voice memory through the CAT broker (one Nexus sent,
+    /// so the engine owes it a stop), and the operator then left Phone for FT8, which lowers TX
+    /// without turning that into a stop.
+    fn logger_memory_then_ft8() -> super::SharedEngine {
         use std::sync::{Arc, Mutex};
         use tempo_app::engine::{engine_lock, Engine, VoiceMemCmd};
         let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
@@ -74884,37 +74936,137 @@ mod tests {
             e.set_operating_mode("digital", false);
             assert!(!e.tx_enabled(), "premise: leaving Phone lowered TX");
         }
+        engine
+    }
+
+    /// A voice memory a logger played through the CAT broker is one Nexus sent, and the engine
+    /// owes it a stop. Leaving Phone for FT8 lowers TX without turning that into a stop, so the
+    /// hand-off's halt must still send it: Nexus closes next, and the logger's way to stop the
+    /// message closes with it. And the hand-off says go only once the radio loop has taken that
+    /// stop to send: on Windows the installer ends Nexus straight after the go.
+    #[test]
+    fn the_handoff_still_stops_a_logger_memory_after_leaving_phone() {
+        use std::time::{Duration, Instant};
+        let engine = logger_memory_then_ft8();
+        let lag = Duration::from_millis(150);
+        let started = Instant::now();
+        let radio_loop = stand_in_radio_loop(&engine, lag);
         assert_eq!(
-            super::hand_over_for_update(&engine, std::time::Duration::from_millis(200)),
+            super::hand_over_for_update(&engine, Duration::from_secs(3)),
             None,
             "nothing seen on the air: the install goes ahead"
         );
         assert!(
-            engine_lock(&engine).take_voice_mem_halt(),
-            "the hand-off still stops the logger's message Nexus sent"
+            started.elapsed() >= lag,
+            "the hand-off said go before the radio loop took the logger's stop"
         );
+        let (_, voice) = radio_loop.join().unwrap();
+        assert!(voice, "the hand-off still stops the logger's message Nexus sent");
     }
 
     /// A stop the operator asked for a moment before (Stop TX, which the radio loop has not taken
-    /// yet) is still owed after an idle hand-off: the hand-off drops only what its own halt added.
+    /// yet) is still owed after the hand-off's halt (it drops only what its own halt added), and
+    /// the hand-off says go only once the radio loop has taken it to send.
     #[test]
-    fn a_stop_owed_before_the_handoff_is_still_owed_after_it() {
+    fn a_stop_owed_before_the_handoff_goes_out_before_it_says_go() {
         use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
         use tempo_app::engine::{engine_lock, Engine};
         let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
         engine_lock(&engine).halt_tx();
+        let lag = Duration::from_millis(150);
+        let started = Instant::now();
+        let radio_loop = stand_in_radio_loop(&engine, lag);
         assert_eq!(
-            super::hand_over_for_update(&engine, std::time::Duration::from_millis(200)),
+            super::hand_over_for_update(&engine, Duration::from_secs(3)),
             None,
             "idle after the stop: the install goes ahead"
         );
         assert!(
-            engine_lock(&engine).cw_abort_pending(),
-            "the CW abort Stop TX asked for is still owed"
+            started.elapsed() >= lag,
+            "the hand-off said go before the radio loop took Stop TX's stops"
         );
-        assert!(
-            engine_lock(&engine).take_voice_mem_halt(),
-            "the voice-memory stop Stop TX asked for is still owed"
+        assert_eq!(
+            radio_loop.join().unwrap(),
+            (true, true),
+            "the CW abort and the voice-memory stop Stop TX asked for were still owed"
+        );
+    }
+
+    /// A stop the hand-off keeps that the radio loop never takes (the loop stalled in a CAT read,
+    /// or gone) holds the update at the deadline with its reason: never a go with it unsent.
+    #[test]
+    fn a_handoff_whose_stop_the_radio_loop_never_takes_holds_the_update() {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+        use tempo_app::engine::{engine_lock, Engine};
+        let stop_tx: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        engine_lock(&stop_tx).halt_tx();
+        for (what, engine) in [
+            ("Stop TX's stops", stop_tx),
+            ("the logger's stop", logger_memory_then_ft8()),
+        ] {
+            let started = Instant::now();
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_millis(100)).as_deref(),
+                Some(super::UPDATE_STOP_NOT_SENT),
+                "{what}"
+            );
+            assert!(
+                started.elapsed() >= Duration::from_millis(100),
+                "{what}: it waited to the deadline"
+            );
+        }
+    }
+
+    /// Under Test CAT's port hold the radio loop holds a stop back (the port is the prober's, and a
+    /// stop sent then reaches nothing), so a hand-off that would leave one owed is refused at once,
+    /// with its reason, and halts nothing: the update waits for the hold to end. CONTROL: an idle
+    /// hand-off under the hold owes nothing and goes ahead; once the hold ends, the stop goes out
+    /// and so does the update.
+    #[test]
+    fn under_the_test_cat_hold_a_handoff_that_owes_a_stop_is_refused() {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+        use tempo_app::engine::{engine_lock, Engine};
+        let stop_tx: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        engine_lock(&stop_tx).halt_tx();
+        for (what, engine) in [
+            ("Stop TX's stops", stop_tx),
+            ("the logger's stop", logger_memory_then_ft8()),
+        ] {
+            engine_lock(&engine).hold_cat_port();
+            let stops = engine_lock(&engine).stop_tx_handle();
+            let before = stops.presses();
+            let started = Instant::now();
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_secs(3)).as_deref(),
+                Some(super::UPDATE_HELD_BY_TEST_CAT),
+                "{what}"
+            );
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "{what}: refused at once, not at the deadline"
+            );
+            assert_eq!(stops.presses(), before, "{what}: a refused hand-off halts nothing");
+
+            engine_lock(&engine).release_cat_port();
+            let radio_loop = stand_in_radio_loop(&engine, Duration::from_millis(50));
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_secs(3)),
+                None,
+                "{what}: the hold over, the stop goes out and so does the update"
+            );
+            let (_, voice) = radio_loop.join().unwrap();
+            assert!(voice, "{what}: the voice-memory stop was still owed");
+        }
+
+        let idle: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        engine_lock(&idle).hold_cat_port();
+        assert_eq!(
+            super::hand_over_for_update(&idle, Duration::from_millis(200)),
+            None,
+            "CONTROL: an idle hand-off under the hold owes no stop and goes ahead"
         );
     }
 

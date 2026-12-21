@@ -26290,6 +26290,18 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.cw_abort = cw_abort;
     }
 
+    /// Whether a self-update's hand-off still owes the radio a stop the radio loop has not taken
+    /// to send: a CW abort or a voice-memory stop already asked for, or the stop a program's voice
+    /// memory Nexus sent is owed (`program_voice_mem_sent`, which [`Self::halt_tx_for_update`]
+    /// turns into one). The same answer before that halt (what it would leave owed) and after it
+    /// (what the loop has yet to take). The loop takes the CW abort ([`Self::take_cw_abort`]) and
+    /// the voice-memory stop ([`Self::take_voice_mem_halt`], which also spends the record) on its
+    /// tick and sends each straight after, on its own thread; a radio switch's handoff takes both
+    /// for the radio being left. Under Test CAT's port hold the voice-memory stop is not taken.
+    pub fn update_stops_owed(&self) -> bool {
+        self.cw_abort || self.voice_mem_halt || self.program_voice_mem_sent
+    }
+
     /// Halt TX for a CONTEXT CHANGE — a band QSY, a radio handoff, a transport rebuild the
     /// loop performs under the operator — as opposed to an operator "stop transmitting".
     ///
