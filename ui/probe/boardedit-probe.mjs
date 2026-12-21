@@ -26,7 +26,10 @@
 //   (j) THE PALETTE IS INSIDE THE CANVAS: opened from ＋ Add panel (whole in the window and topmost, like Done), the
 //       drawer is inside the canvas's box and meets neither the strip nor the dock; Stop TX, the strip, the dock and
 //       the row do not move and Stop TX is topmost; a row clicked adds its panel and still nothing of them moves; Esc
-//       in the drawer closes it, halts once, and does not leave edit mode; on the air it is shut;
+//       in the drawer closes it, halts once, and does not leave edit mode; on the air it is shut; and (#717) the drawer
+//       stands BESIDE the board on every screen: with it open, and after a panel is added from it, it lies over no
+//       panel's ✕, the canvas does not scroll sideways, no cell's content is wider than its cell and no two cells
+//       overlap; its own ✕ shuts it;
 //   (k) A PANEL'S ⚙ MENU DOES NOT COVER STOP TX: opened on the panel just added (the clock, which has options), Stop TX
 //       is still whole and topmost and nothing of the strip, the dock or the row moved; Esc closes it;
 //   (l) EVERY HANDLE OF A SELECTED PANEL (its edges and its corners), DRAGGED TO BOTH ITS LIMITS with the real mouse
@@ -215,6 +218,19 @@ const HELPERS = (frame) => `(() => {
     focused: () => document.activeElement?.classList?.contains('board-edit-cap') ? document.activeElement.dataset.editItem : null,
     add: () => { const b = document.querySelector('.shell-edit .shell-edit-add'); return { box: box(b), ...seen(b) } },
     palette: () => { const d = fr().querySelector('.board-palette'); if (!d) return null; const b = box(d), c = box(fr().querySelector(':scope > .board-canvas')); return { box: b, inCanvas: inside(b, c), meets: window.__be.paintsOver(b), parent: d.parentElement.className.split(' ')[0], rows: d.querySelectorAll('[role="option"]').length } },
+    // Every panel's ✕ (#717) whose middle is in the window and inside what can be seen of its region (the head or the
+    // canvas), and those of them the PALETTE is on top of. Only the palette: a short window parks the strip or the
+    // dock over the canvas, and a selected panel's handle meets its own ✕ there, each with the palette shut as open
+    // (the parked surfaces and the handles have checks of their own above).
+    xsCovered: () => { const xs = [...fr().querySelectorAll('.board-edit-cap button.be-x:not(.be-gear)')].filter((x) => !x.closest('[hidden]')); let n = 0; const covered = []
+      for (const x of xs) { const q = x.getBoundingClientRect(), reg = x.closest('.board-head, .board-canvas')?.getBoundingClientRect(); if (!reg || q.width <= 0) continue
+        const cx = q.left + q.width / 2, cy = q.top + q.height / 2
+        if (cx < Math.max(0, reg.left) || cx > Math.min(innerWidth, reg.right) || cy < Math.max(0, reg.top) || cy > Math.min(innerHeight, reg.bottom)) continue
+        n++; const t = document.elementFromPoint(cx, cy); if (!t?.closest('.board-palette')) continue
+        covered.push(x.closest('.board-edit-cap').dataset.editItem) }
+      return { n, covered } },
+    // The palette's own ✕ (its close button): its box.
+    paletteX: () => box(fr().querySelector('.board-palette .be-palette-head button.be-x')),
     // A row of a panel that is not on the board yet, scrolled into view: its box and its widget.
     // (A shared box first, the clock: it has options, so its ⚙ can be opened below.)
     paletteRow: () => { const rows = [...fr().querySelectorAll('.board-palette [role="option"]:not([data-on])')]; const r = rows.find((x) => x.dataset.widget === 'clock') ?? rows[0]; if (!r) return null; r.scrollIntoView({ block: 'nearest' }); return { box: box(r), widget: r.dataset.widget } },
@@ -453,6 +469,9 @@ let enterTx = 0
 let scrolledRows = 0
 let drops = 0
 let handleMoves = 0
+/** #717: rows where the panels' ✕ were read with the palette open, and how many ✕ were read there. */
+let xRows = 0
+let xChecked = 0
 
 for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
   const at = `${name} ${size.name ?? `${size.w}×${size.h}`}`
@@ -848,6 +867,17 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
         const pal = await p.evaluate('window.__be.palette()')
         if (!pal) red(`${at}: the palette did not open`)
         else {
+          // #717: the drawer stands beside the board, never over a panel's ✕.
+          const xs1 = await p.evaluate('window.__be.xsCovered()')
+          xRows++; xChecked += xs1.n
+          if (xs1.covered.length) red(`${at}: with the palette open, a panel's ✕ is under it: ${xs1.covered.join(', ')}`)
+          // The board gives the drawer its room without clipping: no cell's content wider than its cell, no sideways
+          // scroll, no two cells over each other.
+          const sq = await p.evaluate('window.__be.squeezed()')
+          if (sq.sideways) red(`${at}: with the palette open the canvas scrolls sideways`)
+          if (sq.wide.length) red(`${at}: with the palette open, content is wider than its cell: ${sq.wide.join(', ')}`)
+          const ov = await p.evaluate('window.__be.overlaps()')
+          if (ov.length) red(`${at}: with the palette open, cells overlap: ${ov.join(', ')}`)
           if (pal.parent !== 'board-canvas' || !pal.inCanvas) red(`${at}: the palette is not inside the canvas's box (${fmt(pal.box)}, in ${pal.parent})`)
           if (pal.meets) red(`${at}: the palette meets the transmit strip or the dock`)
           if (pal.rows < 5) red(`${at}: the palette lists ${pal.rows} panels`)
@@ -872,6 +902,8 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
             const after = await p.evaluate('window.__be.board()')
             if (after === before || !after.includes(row.widget)) red(`${at}: a click on the palette's row for "${row.widget}" did not add it`)
             await chk(`adding "${row.widget}" from the palette`)
+            const xs3 = await p.evaluate('window.__be.xsCovered()')
+            if (xs3.covered.length) red(`${at}: after adding "${row.widget}" with the palette open, a panel's ✕ is under it: ${xs3.covered.join(', ')}`)
             // The panel just added has the keyboard on its cap.
             if (!(await p.evaluate(`window.__be.capFocused(${JSON.stringify(row.widget)})`))) red(`${at}: the panel added from the palette ("${row.widget}") did not get the keyboard`)
             added = row.widget
@@ -900,6 +932,18 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
               await p.key('Escape', 'Escape', 27)
               await sleep(250)
               if (await p.evaluate('window.__be.menuOpen()')) red(`${at}: Esc did not close the ⚙ menu`)
+            }
+          }
+          // The drawer's own ✕ shuts it, as before (#717 moved the drawer, not its controls).
+          {
+            const o = await p.evaluate('window.__be.add()')
+            if (o.box) await p.click(o.box)
+            const px = await p.evaluate('window.__be.paletteX()')
+            if (!px) red(`${at}: the palette did not open again, or has no ✕`)
+            else {
+              await p.click(px)
+              await sleep(200)
+              if (await p.evaluate('window.__be.palette()')) red(`${at}: the palette's ✕ did not close it`)
             }
           }
           // Open again for the on-air check below: a transmission must shut it.
@@ -1262,6 +1306,8 @@ if (rows > 0 && (liveRows === 0 || liveDrops === 0)) { reds.push('the case is va
 console.log(`drags: a panel carried across the strip and the dock on ${carried} rows, ${drops} drops changed the board`)
 if (rows > 0 && (carried === 0 || drops === 0)) { reds.push('the case is vacuous: no panel was carried and dropped anywhere'); console.log('RED ' + reds.at(-1)) }
 console.log(`parked: a panel carried onto a strip or dock parked over the canvas on ${parkedRows} rows; Enter in the dock asked the radio for something on ${enterAsks} controls (${enterTx} of them on the transmit path)`)
+console.log(`palette: the panels' ✕ read with the drawer open on ${xRows} rows, ${xChecked} of them`)
+if (rows > 0 && xChecked === 0) { reds.push('the case is vacuous: no panel ✕ was read with the palette open'); console.log('RED ' + reds.at(-1)) }
 const ALL = !process.env.BOARDEDIT_VIEWS
 console.log(`scrolled: Stop TX read in edit mode at four scroll positions on ${scrolledRows} rows`)
 if (ALL && RUN_SIZES.includes(BELOW_FLOOR) && rows > 0 && scrolledRows === 0) { reds.push('the case is vacuous: no frame scrolled at the smallest window'); console.log('RED ' + reds.at(-1)) }
