@@ -1223,7 +1223,7 @@ fn switch_adopting_radio_b_after_radio_a_confirms(b_ptt: &str) -> TwoRadios {
     let pool: MonitorPool = Arc::new(MonitorConnections::new(vec![b_conn]));
     let pending = std::sync::atomic::AtomicBool::new(false);
     let mut last_active = s.a_id;
-    let mut run = |s: &mut TwoRadios, last_active: &mut u32, ms: f64| {
+    let run = |s: &mut TwoRadios, last_active: &mut u32, ms: f64| {
         let end = s.t + ms;
         while s.t <= end {
             handoff_if_switched(
