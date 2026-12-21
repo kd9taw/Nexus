@@ -60,6 +60,8 @@ interface Props {
   sideband?: string
   /** Tune only when CAT is up and nothing is transmitting. Absent ⇒ read-only strip. */
   tuneEnabled?: boolean
+  /** Which receiver's dial it is (`wheelDialOf`). */
+  dialOf?: string
   /** Wheel step (Hz), the operator's tuning step — same value the cockpit dials use. */
   stepHz?: number
   /** Settings ▸ Radio wheel sensitivity, so the strip matches every other dial. */
@@ -190,6 +192,7 @@ export function BandStrip({
   fieldDay,
   sideband,
   tuneEnabled,
+  dialOf,
   stepHz,
   wheelSensitivity,
   onSnap,
@@ -215,6 +218,7 @@ export function BandStrip({
   const trackEl = useRef<HTMLDivElement | null>(null)
   useWheelTune(trackEl, {
     dialMhz,
+    dialOf,
     sideband: sideband || 'USB',
     enabled: tuneEnabled === true,
     stepHz: stepHz ?? 1000,

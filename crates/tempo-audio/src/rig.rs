@@ -12,7 +12,17 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
+use tempo_app::dualrx::ReceiverId;
 use tempo_app::remote_control::WritePermission;
+
+/// What a radio answers to "which VFO are you on" ([`Rig::read_vfo`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VfoAnswer {
+    /// VFO A or B (`true` = B).
+    Vfo(bool),
+    /// One of its two receivers.
+    Receiver(ReceiverId),
+}
 
 pub mod remote;
 pub(crate) mod tuning;
@@ -3320,30 +3330,44 @@ impl Rig {
     pub fn set_vfo(&mut self, vfo: &str) -> std::io::Result<()> {
         self.cat(&vfo_line(vfo))
     }
-    /// Read WHICH VFO the rig is on via rigctld `v` (get_vfo) — `Some(true)` = B.
+    /// Read WHICH VFO the rig is on via rigctld `v` (get_vfo): VFO A or B, or the receiver it
+    /// names ([`VfoAnswer`]).
     ///
     /// ⚠️ THIS EXISTS BECAUSE A/B SELECTION WAS WRITE-ONLY. Nexus told the rig which VFO to use
     /// and never asked, so an A/B press on the radio's own front panel left the indicator
     /// reporting the last command — which by then named the wrong VFO.
     ///
-    /// `None` for everything that is not plainly A or B, and that is the whole safety of it:
-    /// no CAT, a rejection, a link hiccup, `MEM`, `currVFO`, or a Main/Sub name this step does
-    /// not model. A `None` must leave the indicator exactly as it was — "absent" is not "A".
+    /// `None` for everything else, and that is the whole safety of it: no CAT, a rejection, a
+    /// link hiccup, `MEM` or `currVFO`. A `None` must leave the indicator exactly as it was —
+    /// "absent" is not "A".
+    ///
+    /// ⚠️ ASKING MOVES HAMLIB'S AIM. `f`, `F` and `M` name no VFO, and Hamlib sends them to the
+    /// one this last answered (`rig_get_vfo`, `rs->current_vfo`), so an answer is never to be
+    /// thrown away.
     ///
     /// The caller must only ever ask a rig whose capability dump said `Can get VFO: Y`
     /// ([`crate::baud_ladder::RigCaps::vfo_read_native`]); an emulated answer is Hamlib's cache
     /// of our own last `set_vfo` and can only ever agree with us.
-    pub fn read_vfo(&mut self) -> Option<bool> {
+    pub fn read_vfo(&mut self) -> Option<VfoAnswer> {
+        self.read_vfo_within(None)
+    }
+    /// [`Self::read_vfo`] that must end by `deadline_ms`, as [`Self::read_freq_within`].
+    pub fn read_vfo_within(&mut self, deadline_ms: Option<u64>) -> Option<VfoAnswer> {
         self.control.as_ref()?;
-        let reply = self.command("v\n").ok()?;
+        let reply = match deadline_ms {
+            Some(ms) => self.command_ending_by("v\n", ms),
+            None => self.command("v\n"),
+        }
+        .ok()?;
         // `rig_strvfo` prints "VFOA"/"VFOB"; the bare letters are the spelling
         // `civ::commands::select_vfo` already accepts, so both are read here.
         match reply.lines().map(str::trim).find(|l| !l.is_empty())? {
-            "VFOA" | "A" => Some(false),
-            "VFOB" | "B" => Some(true),
-            // "Main"/"Sub"/"MEM"/"currVFO" and anything else: NOT translated to A or B. A
-            // satellite rig's Main/Sub is a different question and belongs to the dual-receiver
-            // work, not to this indicator.
+            "VFOA" | "A" => Some(VfoAnswer::Vfo(false)),
+            "VFOB" | "B" => Some(VfoAnswer::Vfo(true)),
+            // A receiver, and NOT translated to A or B: which receiver is selected is its own
+            // question, with its own place on the screen.
+            "Main" => Some(VfoAnswer::Receiver(ReceiverId::Main)),
+            "Sub" => Some(VfoAnswer::Receiver(ReceiverId::Sub)),
             _ => None,
         }
     }
@@ -5959,7 +5983,7 @@ pub(crate) mod tests {
     fn read_vfo_asks_the_rig_which_vfo_it_is_on() {
         let (addr, log) = mock_rigctld(|_| "VFOB\n".to_string());
         let mut rig = Rig::rigctld(&addr);
-        assert_eq!(rig.read_vfo(), Some(true), "VFOB is B");
+        assert_eq!(rig.read_vfo(), Some(VfoAnswer::Vfo(true)), "VFOB is B");
         assert_eq!(
             log.lock().unwrap().as_slice(),
             &["v".to_string()],
@@ -5967,20 +5991,33 @@ pub(crate) mod tests {
         );
 
         let (addr, _) = mock_rigctld(|_| "VFOA\n".to_string());
-        assert_eq!(Rig::rigctld(&addr).read_vfo(), Some(false), "VFOA is A");
+        assert_eq!(
+            Rig::rigctld(&addr).read_vfo(),
+            Some(VfoAnswer::Vfo(false)),
+            "VFOA is A"
+        );
     }
 
-    /// ABSENT IS NOT "A". Every answer that is not plainly one of the two VFOs this indicator
-    /// models must come back `None`, so the caller keeps the commanded value instead of
-    /// inventing a selection.
-    ///
-    /// ⚠️ `Main`/`Sub` IS A REAL REPLY, not a hypothetical: Hamlib 4.5.5's own dummy backend,
-    /// asked here on this box, answers `Sub` to `v` after being sent `V VFOB`. Translating it
-    /// to B would be modelling a second receiver, which this change deliberately does not do —
-    /// so such a rig degrades to exactly the old behaviour rather than to a wrong one.
+    /// `Main` and `Sub` are the answers of a radio with two receivers (Hamlib 4.7.1: the FTX-1,
+    /// the FTDX101, the IC-7610 and others), and are read as the receiver they name, never as VFO
+    /// A or B. They used to be thrown away, while the question itself moved Hamlib's aim (#698).
     #[test]
-    fn a_vfo_reply_that_is_not_plainly_a_or_b_changes_nothing() {
-        for reply in ["Main\n", "Sub\n", "MEM\n", "currVFO\n", "RPRT -11\n", "\n"] {
+    fn a_main_or_sub_reply_names_the_receiver_and_not_a_vfo() {
+        for (reply, receiver) in [("Main\n", ReceiverId::Main), ("Sub\n", ReceiverId::Sub)] {
+            let (addr, _) = mock_rigctld(move |_| reply.to_string());
+            assert_eq!(
+                Rig::rigctld(&addr).read_vfo(),
+                Some(VfoAnswer::Receiver(receiver)),
+                "{reply:?}"
+            );
+        }
+    }
+
+    /// ABSENT IS NOT "A". Every answer that names neither a VFO nor a receiver must come back
+    /// `None`, so the caller keeps the commanded value instead of inventing a selection.
+    #[test]
+    fn a_vfo_reply_that_names_neither_a_vfo_nor_a_receiver_changes_nothing() {
+        for reply in ["MEM\n", "currVFO\n", "RPRT -11\n", "\n"] {
             let (addr, _) = mock_rigctld(move |_| reply.to_string());
             assert_eq!(
                 Rig::rigctld(&addr).read_vfo(),

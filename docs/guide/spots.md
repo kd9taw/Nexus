@@ -32,8 +32,9 @@ unioned into one buffer. RBN carries CW and digital only, so phone rows come
 from the human nodes: with no node configured this board is nearly all CW and
 FT8. PSK Reporter does **not** feed it — that is the Needed board's evidence
 lane and the propagation nowcast's — and neither do your own radio's decodes.
-The panel re-reads the buffer every 15 seconds, so a spot is on screen within a
-quarter-minute of the feed carrying it, and it ages out of the buffer at 20
+A new spot is on screen within about a second of Nexus receiving it. While your
+pointer is on the list, it changes only every 15 seconds, so a row does not move
+as you click it. A spot ages out of the buffer at 20
 minutes (the Needed board's window is 15, so Spots holds a station about five
 minutes longer).
 

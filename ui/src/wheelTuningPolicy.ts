@@ -14,6 +14,16 @@ export function wheelTuneOpen(
   return radio.catOk === true && !radio.txBusyReason && !radio.transmitting && !radio.rigKeyed && !radio.tuning
 }
 
+/** Which receiver's dial a wheel is turning, on a radio that names its two; it also changes with each retune the
+ * station did not send (`useWheelTune`'s `dialOf`). Undefined on every other radio, and while the receiver is
+ * not known. */
+export function wheelDialOf(
+  radio: Pick<RadioStatus, 'receiver' | 'receiverMovedTick' | 'receiverUnsaidTick'>,
+): string | undefined {
+  if (!radio.receiver) return undefined
+  return `${radio.receiver} ${radio.receiverMovedTick ?? 0} ${radio.receiverUnsaidTick ?? 0}`
+}
+
 /** Shared native wheel policy: a burst parks at a band edge. Leaving that edge
  * requires a new step from a dial already acknowledged by the station. */
 export function clampWheelTarget(hz: number, fromHz: number, committedHz: number | null): { hz: number; hitEdge: boolean } {

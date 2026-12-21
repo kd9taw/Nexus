@@ -3,6 +3,7 @@ import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
 import type { AppSnapshot, ArrivalOutlook, BandChannel, ExperienceLevel, KpForecast, LoggedQso, ModeRequest, Settings, SourceKind, Tier } from './types'
 import { useRadioArmed, useRadioOnAir } from './features/widgets/boardLocks'
+import { useShownReceiver } from './shownReceiver'
 import { isOnAir } from './types'
 import { rigModeTransition, RIG_MODE_BY_VIEW, type RigMode } from './rigModeForView'
 import {
@@ -71,6 +72,7 @@ import { useCrashReportNotice } from './useCrashReportNotice'
 import { ReportProblemDialog } from './components/ReportProblemDialog'
 import type { ReportSectionId } from './api'
 import { t } from './i18n'
+import { RECEIVER_NAME } from './components/FrequencyReadout'
 import { resolveUnits, setUnitsMirror } from './units'
 import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
 import { setScaleDigitsMirror } from './features/scaleDigits'
@@ -268,6 +270,7 @@ import { reopenWindowsAtStart } from './features/windowReopen'
 import { audioErrorLane } from './features/audioError'
 import { askAgainWhileSaving } from './features/notAnswered'
 import { useTciSpots } from './features/tciSpots'
+import { useNeedsFeedReads, useSpotsFeedReads } from './features/spotFeed'
 import { dxpedWorkMode } from './components/connect/paneFormat'
 import { setStatus } from './status'
 import type { PropagationSnapshot, FeedHealth, NeedAlert, SpotRow, DxpedWindow, WorkableCard, CatTestResult, PointedAt, XrayNow } from './types'
@@ -1107,6 +1110,41 @@ function App() {
     }
   }, [snap?.uploadTick, snap?.uploadNote, snap?.uploadOk])
 
+  // A retune that was not sent, because the receiver had been changed at the radio since the operator
+  // last saw its dial (`radio.receiverMovedTick`). The first value is adopted, as above a fresh window is no event.
+  const receiverMovedRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!snap) return
+    const tick = snap.radio.receiverMovedTick ?? 0
+    if (receiverMovedRef.current != null && tick > receiverMovedRef.current) {
+      // Not known for a moment (the radio was just taken out of split): said when the radio names it again.
+      if (!snap.radio.receiver) return
+      pushToast(t('shell.receiver.moved', { receiver: RECEIVER_NAME[snap.radio.receiver] }), 'error', 8000)
+    }
+    receiverMovedRef.current = tick
+  }, [snap?.radio.receiverMovedTick, snap?.radio.receiver])
+  // …and a split pressed on that was not sent, for the same reason: its TX dial was the other receiver's.
+  const splitDroppedRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!snap) return
+    const tick = snap.radio.splitDroppedTick ?? 0
+    if (splitDroppedRef.current != null && tick > splitDroppedRef.current) {
+      if (!snap.radio.receiver) return
+      pushToast(t('shell.receiver.splitDropped', { receiver: RECEIVER_NAME[snap.radio.receiver] }), 'error', 8000)
+    }
+    splitDroppedRef.current = tick
+  }, [snap?.radio.splitDroppedTick, snap?.radio.receiver])
+  // …and one not sent because the radio did not say which receiver it is on.
+  const receiverUnsaidRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!snap) return
+    const tick = snap.radio.receiverUnsaidTick ?? 0
+    if (receiverUnsaidRef.current != null && tick > receiverUnsaidRef.current) {
+      pushToast(t('shell.receiver.unsaid'), 'error', 8000)
+    }
+    receiverUnsaidRef.current = tick
+  }, [snap?.radio.receiverUnsaidTick])
+
   // A contact another program logged into Nexus through the contact port (WSJT-X, N1MM, the
   // S.A.T. box, FreeDV: `tempo_app::log_intake`): "Logged K1ABC from WSJT-X", once per contact.
   // The first value is adopted: a fresh window is not a contact.
@@ -1507,42 +1545,24 @@ function App() {
     }
   }, [])
   const [needAlerts, setNeedAlerts] = useState<NeedAlert[]>([])
-  // Refetch the needed board. Called on a 30 s poll AND immediately after any log so a
-  // just-worked station drops off the roster/needs at once (the backend rebuilds needs
+  // Refetch the needed board. Called when the spots change, on a 30 s timer behind that
+  // (features/spotFeed) AND immediately after any log so a just-worked station drops off the
+  // roster/needs at once (the backend rebuilds needs
   // from the full log, excluding the QSO we just wrote) instead of lingering up to 30 s.
   // On a slow disk the engine refuses the read until that QSO is saved; the refusal is
   // asked again a second later (`askAgainWhileSaving`), not left to the poll.
-  const refreshNeeds = useCallback(() => {
-    askAgainWhileSaving(getNeedAlerts)
-      .then((alerts) => setNeedAlerts(alerts))
-      .catch(() => {})
-  }, [])
-  useEffect(() => {
-    refreshNeeds()
-    const id = setInterval(refreshNeeds, 30_000)
-    return () => clearInterval(id)
-  }, [refreshNeeds])
-  // Raw spot firehose for the Spots panel (ungated, all modes). Polled faster than needs
-  // since it's a live "what's on the air" view; the backend command just reads the buffer.
+  const refreshNeeds = useNeedsFeedReads(snap?.spotsRev, 30_000, (owns) =>
+    askAgainWhileSaving(getNeedAlerts, owns).then((alerts) => {
+      if (owns()) setNeedAlerts(alerts)
+    }),
+  )
+  // Raw spot firehose for the Spots panel (ungated, all modes), read when the spots change; the
+  // backend command just reads the buffer. Every 15 s behind that, so the ages stay true.
   const [allSpots, setAllSpots] = useState<SpotRow[]>([])
   // The spots programs on the station's TCI server sent, for the cockpits' band strips: asked when
   // the station says they changed. A click on one only tunes (`handleTciSpot`).
   const tciSpots = useTciSpots(snap?.radio.tciServer?.spots)
-  useEffect(() => {
-    let live = true
-    const load = () =>
-      getAllSpots()
-        .then((s) => {
-          if (live) setAllSpots(s)
-        })
-        .catch(() => {})
-    load()
-    const id = setInterval(load, 15_000)
-    return () => {
-      live = false
-      clearInterval(id)
-    }
-  }, [])
+  useSpotsFeedReads(true, snap?.spotsRev, 15_000, (owns) => getAllSpots().then((s) => owns() && setAllSpots(s)))
   // Gate CW/Phone needs by the operator's enabled modes — the backend emits voice/CW
   // needs unconditionally, visibility is the frontend's call. A pure-digital op's board,
   // roster colouring, and map highlight all derive from THIS gated set, so they stay
@@ -3556,6 +3576,8 @@ function App() {
   useRadioOnAir(txNow)
   // …and no panel is moved by a gesture while TX is armed, keyed or not.
   useRadioArmed(snap?.radio.txEnabled === true)
+  // …and which receiver its dial is, named with each retune it sends (shownReceiver.ts).
+  useShownReceiver(snap?.radio.receiver)
   // A BOARD THAT IS GONE LEAVES NO WINDOW PLACE BEHIND: once, when the main window opens, the shell is told which
   // boards' windows to keep and forgets the rest. The board library and the window records are both this computer's
   // (the library is not one of the keys a driven station holds), so this is the same whether or not this computer

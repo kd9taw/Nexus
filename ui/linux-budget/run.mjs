@@ -8,8 +8,8 @@
 //
 // WHAT IT RUNS. The real app, built as it ships, over the probes' stand-in for the backend (probe/realapp.mjs) with a
 // busy station behind it (station.ts): no Rust, no radio, no network. page.py opens it in a bare WebKitGTK window on a
-// virtual screen and has it do the same work each time (three refreshes of 3,000 needed stations, with polls, decodes
-// and a live waterfall, counted in polls rather than seconds), on FT with the Spots and Needed lists hidden, on RTTY with both shown, and on FT again.
+// virtual screen and has it do the same work each time (three refreshes of 3,000 needed stations, with polls, decodes,
+// a live waterfall and a contest's flood of spots, counted in polls rather than seconds), on FT with the Spots and Needed lists hidden, on RTTY with both shown, and on FT again.
 //
 // WHAT IT JUDGES (judge.mjs, against limits.json). Counts first: they come out the same on every run, so their
 // limits are tight. The longest pause and the processor time are the kernel's count of time the page really ran, over

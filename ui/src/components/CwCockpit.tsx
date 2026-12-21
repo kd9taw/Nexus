@@ -146,7 +146,7 @@ import { SubReceiverStrip, MainReceiverPlate, subScopeMarker } from './SubReceiv
 import { subRowShown } from '../features/rigControls'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useWheelTune } from '../useWheelTune'
-import { wheelTuneOpen } from '../wheelTuningPolicy'
+import { wheelDialOf, wheelTuneOpen } from '../wheelTuningPolicy'
 import { useFilterWidth } from '../useFilterWidth'
 import { useScopePassband, useScopeTune } from '../useScopeTune'
 import { PASSBAND_LIMITS } from '../spectrum/markers'
@@ -699,6 +699,7 @@ export function CwCockpit({
   const scopeRef = useRef<HTMLElement>(null)
   useWheelTune(scopeRef, {
     dialMhz: snap.radio.dialMhz,
+    dialOf: wheelDialOf(snap.radio),
     sideband: snap.radio.sideband || 'USB',
     enabled: wheelTuneOpen(snap.radio),
     stepHz: tuneStep,
@@ -2351,6 +2352,7 @@ export function CwCockpit({
             // Wheel-tune from the strip (#96): same step + sensitivity + gate as the scope above.
             sideband={snap.radio.sideband || 'USB'}
             tuneEnabled={wheelTuneOpen(snap.radio)}
+            dialOf={wheelDialOf(snap.radio)}
             stepHz={tuneStep}
             wheelSensitivity={wheelSensitivity}
             onSnap={onSnap}

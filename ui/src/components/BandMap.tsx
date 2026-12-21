@@ -73,6 +73,8 @@ interface Props {
   sideband?: string
   /** Tune only when CAT is up and nothing is transmitting. Absent ⇒ read-only map. */
   tuneEnabled?: boolean
+  /** Which receiver's dial it is (`wheelDialOf`). */
+  dialOf?: string
   /** Wheel step (Hz), the operator's tuning step — same value the cockpit dials use. */
   stepHz?: number
   /** Settings ▸ Radio wheel sensitivity, so the map matches every other dial. */
@@ -144,6 +146,7 @@ export function BandMap({
   fieldDay,
   sideband,
   tuneEnabled,
+  dialOf,
   stepHz,
   wheelSensitivity,
   onSnap,
@@ -239,6 +242,7 @@ export function BandMap({
   // drifts. `enabled` false makes it inert, which is the read-only case.
   useWheelTune(trackEl, {
     dialMhz,
+    dialOf,
     sideband: sideband || 'USB',
     enabled: tuneEnabled === true,
     stepHz: stepHz ?? 1000,

@@ -1,5 +1,9 @@
 // The station behind the Linux budget check, appended to the probes' stub API (probe/realapp.mjs `stubApi`): a busy
 // FT8 band, 3,000 stations needed and 500 spots, the same on every run. Counters of what happened are on `__lb`.
+//
+// THE SPOTS ARE A CONTEST'S FLOOD: the snapshot says they changed (`spotsRev`) on every poll, so the app reads them as
+// fast as it ever will (features/spotFeed), and each read finds one new spot and one gone; a spot held keeps its call,
+// frequency and mode, and only its age moves, as a cluster's do.
 const lb: any = ((globalThis as any).__lb = { snaps: 0, rows: 0, needs: 0, spots: 0, inserts: 0, created: 0, errors: [] as string[] })
 addEventListener('error', (e) => { lb.errors.push(String(e.message)) })
 addEventListener('unhandledrejection', (e) => { lb.errors.push(String((e as any).reason)) })
@@ -44,7 +48,7 @@ export function subscribeSnapshot(fn: any): () => void {
       snapshot.stations = Array.from({ length: 40 }, (_, i) => ({ call: lbCall(i * 7), grid: 'EM' + (10 + i), snr: -20 + ((i * 7 + slot) % 30), lastHeardSlot: slot - (i % 3), heardCount: 1 + (slot % 5),
         presence: 'heard', worked: false, freqHz: 300 + i * 60, calling: null, country: 'United States' }))
     }
-    fn({ ...snapshot, radio: { ...snapshot.radio } })
+    fn({ ...snapshot, spotsRev: 1 + n, radio: { ...snapshot.radio } })
     if (n % REFRESH === 0) for (const refresh of [...onRefresh.values()]) refresh()
   }, 300)
   return () => realClearInterval(id)
@@ -62,8 +66,9 @@ export async function getNeedAlerts(): Promise<any> {
 }
 export async function getAllSpots(): Promise<any> {
   lb.spots++
-  return Array.from({ length: 500 }, (_, i) => ({ call: lbCall(i + lb.spots), entity: 'Entity ' + (i % 300), zone: 5, state: null, band: '20m', freqMhz: 14.07 + (i % 100) / 10000, mode: 'Digital',
-    submode: ['RTTY', 'PSK', 'FT8', 'JTTY', 'JS8'][i % 5], spotter: 'W3LPL', corroborators: [], ageSecs: i, comment: 'cq', licensed: true, spotterLocal: true }))
+  return Array.from({ length: 500 }, (_, i) => ({ call: lbCall(i + lb.spots), entity: 'Entity ' + ((i + lb.spots) % 300), zone: 5, state: null, band: '20m',
+    freqMhz: 14.07 + ((i + lb.spots) % 100) / 10000, mode: 'Digital', submode: ['RTTY', 'PSK', 'FT8', 'JTTY', 'JS8'][(i + lb.spots) % 5], spotter: 'W3LPL',
+    corroborators: [], ageSecs: i, comment: 'cq', licensed: true, spotterLocal: true }))
 }
 
 const HOSTS = ['operate', 'rtty', 'psk', 'jtty', 'sstv', 'aprs', 'js8']
@@ -96,7 +101,7 @@ lb.work = async (refreshes: number) => {
 const DIALOGS = '[role=dialog], [role=alertdialog], [aria-modal=true], .ui-dialog, .ui-dialog-overlay, dialog[open]'
 /** What is on the page now. */
 lb.look = () => JSON.stringify({
-  snaps: lb.snaps, rows: lb.rows, needs: lb.needs, inserts: lb.inserts, created: lb.created, errors: lb.errors.slice(0, 5),
+  snaps: lb.snaps, rows: lb.rows, needs: lb.needs, spots: lb.spots, inserts: lb.inserts, created: lb.created, errors: lb.errors.slice(0, 5),
   nodes: document.getElementsByTagName('*').length, width: innerWidth, height: innerHeight,
   hosts: HOSTS.filter((v) => host(v)).map((v) => ({ v, hidden: host(v)!.hidden, nodes: host(v)!.querySelectorAll('*').length,
     list: listed(host(v)!) })),

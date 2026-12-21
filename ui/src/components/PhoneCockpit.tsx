@@ -150,7 +150,7 @@ import { setFrequency, openPanelWindow, getSettings } from '../api'
 import { bandLabelForMhz, sidebandForMhz, sidebandForQsy } from '../band'
 import { isRfScopeSource, NO_NATIVE_SCOPE_REASON, WF_F_MAX } from '../waterfall'
 import { useWheelTune } from '../useWheelTune'
-import { wheelTuneOpen } from '../wheelTuningPolicy'
+import { wheelDialOf, wheelTuneOpen } from '../wheelTuningPolicy'
 import { useFilterWidth } from '../useFilterWidth'
 import { useScopePassband, useScopeTune } from '../useScopeTune'
 import { PASSBAND_LIMITS } from '../spectrum/markers'
@@ -1187,6 +1187,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const scopePanelRef = useRef<HTMLElement>(null)
   useWheelTune(scopeRef, {
     dialMhz: snap.radio.dialMhz,
+    dialOf: wheelDialOf(snap.radio),
     sideband: snap.radio.sideband || 'USB',
     enabled: wheelTuneOpen(snap.radio),
     stepHz: tuneStep,
@@ -2369,6 +2370,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           // Wheel-tune from the strip (#96): same step + sensitivity + gate as the scope above.
           sideband={snap.radio.sideband || 'USB'}
           tuneEnabled={wheelTuneOpen(snap.radio)}
+          dialOf={wheelDialOf(snap.radio)}
           stepHz={tuneStep}
           wheelSensitivity={wheelSensitivity}
           onSnap={onSnap}

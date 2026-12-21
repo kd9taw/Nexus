@@ -378,6 +378,10 @@ impl AppState {
                 xit_hz: 0,
                 xit_unsupported: false, // engine fills from the active radio's model
                 active_vfo: String::new(), // engine fills ("A"/"B")
+                receiver: None,         // engine fills
+                receiver_moved_tick: 0, // engine fills
+                receiver_unsaid_tick: 0, // engine fills
+                split_dropped_tick: 0,  // engine fills
                 rx_level: 0.0,
                 tx_level: 0.9,
                 tx_enabled: true,
@@ -1081,6 +1085,7 @@ impl AppState {
             work_call: None,
             work_park: None,
             work_afar: false,
+            spots_rev: 0,
             field_day: None,
             // The engine's club link (fills in snapshot()).
             club_link: None,

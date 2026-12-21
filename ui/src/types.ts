@@ -2268,6 +2268,14 @@ export interface RadioStatus {
   xitUnsupported?: boolean
   /** Active VFO ("A" / "B") — last commanded. */
   activeVfo?: string
+  /** Which receiver the dial belongs to, on a radio that says which one is selected; absent on every other. */
+  receiver?: 'main' | 'sub' | null
+  /** Goes up each time a retune was not sent because the receiver had been changed at the radio. Absent = never. */
+  receiverMovedTick?: number
+  /** Goes up each time a retune was not sent because the radio did not say which receiver is selected. Absent = never. */
+  receiverUnsaidTick?: number
+  /** Goes up each time a split pressed on was not sent because the receiver had been changed at the radio. Absent = never. */
+  splitDroppedTick?: number
   rxLevel: number
   /** Whether transmit is enabled (Monitor on). Off = muted/listening only. */
   txEnabled: boolean
@@ -7369,6 +7377,9 @@ export interface AppSnapshot {
    *  arming Enable TX: App opens its cockpit without re-asserting the section, which from the
    *  station's own screen would arm the latch. Absent for a Work made at the station. */
   workAfar?: boolean
+  /** Moves on with every change to the cluster and RBN spots: a window reads them, and the needs, then
+   *  (features/spotFeed). Absent until the first spot and from a station older than it. */
+  spotsRev?: number
   /** Pending one-click POTA/SOTA hunt (next QSO with this call auto-tags). */
   /** `states`: where the hunted park or summit is ("US-ND"; two or more for a park on a state
    *  line), absent when the hunt could not place it. */

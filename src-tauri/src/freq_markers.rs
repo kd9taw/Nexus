@@ -346,8 +346,13 @@ pub fn qsy_target(engine: &Engine, markers: &Markers, id: u64) -> Result<Marker,
 /// Jump back to a marker: the operator's own QSY (`set_frequency`'s), keeping the sideband, and
 /// refused while anything transmits.
 #[tauri::command(async)]
-pub fn freq_marker_qsy(state: State<'_, SharedEngine>, id: u64) -> Result<AppSnapshot, String> {
+pub fn freq_marker_qsy(
+    state: State<'_, SharedEngine>,
+    id: u64,
+    seen_receiver: Option<String>,
+) -> Result<AppSnapshot, String> {
     let mut eng = crate::engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     let (target, _, unwritten) = with_markers(&eng, &markers_path(), now(), |m, e| {
         Ok((qsy_target(e, m, id)?, false))
     })?;
@@ -356,6 +361,7 @@ pub fn freq_marker_qsy(state: State<'_, SharedEngine>, id: u64) -> Result<AppSna
         .unwrap_or_default()
         .to_string();
     eng.set_frequency(target.dial_hz as f64 / 1e6, &band, &mode);
+    eng.retune_seen_on(seen);
     crate::persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });

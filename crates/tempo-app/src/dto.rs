@@ -2251,6 +2251,24 @@ pub struct RadioStatus {
     /// Active VFO ("A" / "B") — last commanded. Optimistic (no read-back).
     #[serde(default)]
     pub active_vfo: String,
+    /// Which receiver the dial belongs to, "main" or "sub", on a radio that says which one is
+    /// selected. ABSENT on every other, so every snapshot without it is byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver: Option<String>,
+    /// Goes up each time a retune was not sent because the receiver had been changed at the radio
+    /// ([`crate::engine::Engine::drop_retune_for_receiver`]): the UI says so once per step. ABSENT
+    /// while none has been, so every snapshot without it is byte-identical.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub receiver_moved_tick: u32,
+    /// The same for a retune not sent because the radio did not say in time which receiver is
+    /// selected. ABSENT while none has been.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub receiver_unsaid_tick: u32,
+    /// Goes up each time a split pressed on in Nexus was not sent, because the receiver had been
+    /// changed at the radio since the screen it was pressed on last showed its dial
+    /// ([`crate::engine::Engine::drop_split_press`]). ABSENT while none has been.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub split_dropped_tick: u32,
     /// RX input audio level (0.0–1.0), a decaying peak meter for the UI.
     #[serde(default)]
     pub rx_level: f32,
@@ -5811,6 +5829,11 @@ pub struct AppSnapshot {
     /// latch that Work withheld. Absent from the wire for a Work made at the station.
     #[serde(default, skip_serializing_if = "is_false")]
     pub work_afar: bool,
+    /// Moves on with every change to the cluster and RBN spots, so a window asks for them
+    /// (`get_all_spots`, `get_need_alerts`) when they changed and not on a timer alone. 0, and
+    /// absent from the wire, until the first spot and from an older station.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub spots_rev: u64,
     /// Bumped by an inbound UDP Clear of Band Activity — the UI erases that pane on change.
     #[serde(default)]
     pub clear_tick: u32,
@@ -6218,6 +6241,10 @@ pub const WINLINK_OUTCOMES: [&str; 4] = ["complete", "stopped", "peerClosed", "i
 
 /// For `skip_serializing_if`: a count of nothing is left out.
 fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
+}
+
+fn is_zero_u64(n: &u64) -> bool {
     *n == 0
 }
 

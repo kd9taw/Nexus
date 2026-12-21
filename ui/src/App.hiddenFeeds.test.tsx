@@ -137,6 +137,11 @@ const SPOTS = [spot('JA4RTY', 'RTTY'), spot('JA5PSK', 'PSK'), spot('JA6DIG', 'Di
 let pollers: { ms: number; fn: () => void }[] = []
 const realSetInterval = globalThis.setInterval
 let intervals: { mockRestore(): void }
+/** The page's clock runs this far ahead: a poll run here comes as long after the last as a real one does, so the
+ *  feeds' least gap between two reads (features/spotFeed) is behind it. */
+let ahead = 0
+let clock: { mockRestore(): void }
+const realNow = performance.now.bind(performance)
 let alertListeners: ((e: { payload: unknown }) => void)[] = []
 let toasts: Toast[] = []
 let unsubscribe = () => {}
@@ -161,6 +166,8 @@ beforeEach(() => {
   unsubscribe = subscribeToasts((now) => {
     toasts = now
   })
+  ahead = 0
+  clock = vi.spyOn(performance, 'now').mockImplementation(() => realNow() + ahead)
   intervals = vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
     pollers.push({ ms: ms ?? 0, fn })
     return realSetInterval(fn, ms, ...rest)
@@ -187,6 +194,7 @@ afterEach(() => {
   unsubscribe()
   delete (window as unknown as { __TAURI__?: unknown }).__TAURI__
   intervals.mockRestore()
+  clock.mockRestore()
 })
 
 const hostOf = (c: string) => document.querySelector<HTMLElement>(`.${c}-host`)!
@@ -211,6 +219,7 @@ async function mount(view: string) {
 async function refresh(needs: unknown[], spots: unknown[] = h.spots) {
   h.needs = needs
   h.spots = spots
+  ahead += 30_000
   await act(async () => {
     for (const p of pollers) if (p.ms === 15_000 || p.ms === 30_000) p.fn()
   })

@@ -215,7 +215,7 @@ use tauri::State;
 use tauri_plugin_updater::UpdaterExt;
 use tempo_app::dto::{
     AppSnapshot, DiagnosticsReportDto, ImportStats, LoggedQso, LotwSyncResult, MeterReadout,
-    SourceKind, Spectrum, Tier, UploadReportDto,
+    QsoStatus, SourceKind, Spectrum, Tier, UploadReportDto,
 };
 use tempo_app::engine::contest_entry::EntryClaim;
 use tempo_app::engine::remote_stream::OnItsOwn;
@@ -11591,7 +11591,11 @@ fn archive_conversation(
 /// 7.5 s; DX1 = robust non-coherent 15 s. All decode/encode natively through the
 /// engine's signal source.
 #[tauri::command(async)]
-fn set_tier(state: State<'_, SharedEngine>, tier: String) -> Result<AppSnapshot, String> {
+fn set_tier(
+    state: State<'_, SharedEngine>,
+    tier: String,
+    seen_receiver: Option<String>,
+) -> Result<AppSnapshot, String> {
     let tier: Tier =
         serde_json::from_value(serde_json::Value::String(tier.clone())).map_err(|_| {
             format!(
@@ -11603,7 +11607,9 @@ fn set_tier(state: State<'_, SharedEngine>, tier: String) -> Result<AppSnapshot,
             )
         })?;
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.set_tier(tier);
+    eng.retune_seen_on(seen);
     Ok(eng.snapshot())
 }
 
@@ -17822,18 +17828,28 @@ async fn set_sat_transponder(
     name: String,
     index: Option<usize>,
     auto: Option<bool>,
+    seen_receiver: Option<String>,
 ) -> Result<(), String> {
-    pick_sat_transponder(&state, name, index, auto.unwrap_or(false))
+    pick_sat_transponder(
+        &state,
+        name,
+        index,
+        auto.unwrap_or(false),
+        seen_receiver.as_deref(),
+    )
 }
 
 /// The pick itself, with no Tauri in it, so a Remote browser's transponder card and its lock-on
 /// reach exactly this code — the same index rule, the same mid-pass re-pick refusal, the same
 /// tune-on-pick — rather than a second copy of it.
+///
+/// `seen`: the receiver the screen showed, named with the tune (`Engine::retune_from_a_screen`).
 fn pick_sat_transponder(
     state: &SharedEngine,
     name: String,
     index: Option<usize>,
     auto: bool,
+    seen: Option<&str>,
 ) -> Result<(), String> {
     let Some(index) = index else {
         engine_lock(state).set_sat_transponder(None);
@@ -17877,7 +17893,7 @@ fn pick_sat_transponder(
         // by name, rather than shifting everything after it.
         .filter(|t| t.norad == norad)
         .collect();
-    hold_sat_row(state, &name, &rows, index)
+    hold_sat_row(state, &name, &rows, index, seen)
 }
 
 /// The pick's engine half: hold row `index` of `rows` — the list `get_sat_detail` showed for
@@ -17889,6 +17905,7 @@ fn hold_sat_row(
     name: &str,
     rows: &[&propagation::live::satnogs::Transmitter],
     index: usize,
+    seen: Option<&str>,
 ) -> Result<(), String> {
     let tp = (*rows
         .get(index)
@@ -17945,6 +17962,7 @@ fn hold_sat_row(
         .filter(|&hz| hz != 0 && hz != uplink)
         .collect();
     let mut eng = engine_lock(state);
+    let seen = eng.retune_from_a_screen(seen);
     // A bird no radio here can receive is refused before anything is held, and the reason is
     // the pick's answer: a hold that can drive nothing would still take the dial from FT8, FT4
     // and the TX gate (`Engine::hold_sat_transponder`). Everything below describes a hold made.
@@ -17991,6 +18009,7 @@ fn hold_sat_row(
     // disturbs the hold, and its reason is stored for the readiness rail. NO TX
     // gate is involved: this moves the dial and the split RX state, nothing else.
     eng.sat_tune_nominal(class, (now_unix().max(0) as u64).saturating_mul(1_000));
+    eng.retune_seen_on(seen);
     Ok(())
 }
 
@@ -20408,6 +20427,7 @@ fn set_mode(
     state: State<'_, SharedEngine>,
     mode: String,
     afar: Option<command_dispatch::Afar>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     // A switch that opens a contest session — Field Day entered from another mode — has the
     // session's rows read from the logbook first, off the lock, and opens the session with its
@@ -20418,6 +20438,7 @@ fn set_mode(
         &state,
         |eng| eng.mode_opens_session(&mode),
         |eng, rows| {
+            let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
             // Refuse to enter a keying structured mode without the identity its messages need,
             // so the operator gets a clear reason instead of a silently-suppressed over. The
             // mode plugin decides which tiers are gated (Capabilities::structured_identity —
@@ -20441,6 +20462,7 @@ fn set_mode(
             if let Some(rows) = rows {
                 eng.open_session_from(rows);
             }
+            eng.retune_seen_on(seen);
             Ok(eng.snapshot())
         },
     )?
@@ -24877,7 +24899,7 @@ fn restart_live_feeds(
         ));
         // Old-call data must not linger on the boards/map.
         if let Ok(mut b) = spots.lock() {
-            *b = tempo_net::cluster::SpotBuffer::default();
+            b.clear();
         }
         clear_spot_iota();
         if let Ok(mut b) = live_paths.lock() {
@@ -31200,10 +31222,9 @@ fn set_unassisted_mode(
     // so no packet slips through between the setting and the gate.
     UNASSISTED.store(on, std::sync::atomic::Ordering::Relaxed);
     if on {
-        // Same reset the callsign-rename drain uses (`restart_live_feeds`) — the buffer is
-        // built with `default()` at startup, so this is an exact re-init, not a cap change.
+        // Same reset the callsign-rename drain uses (`restart_live_feeds`).
         if let Ok(mut b) = spots.lock() {
-            *b = tempo_net::cluster::SpotBuffer::default();
+            b.clear();
         }
         clear_spot_iota();
     }
@@ -31566,13 +31587,16 @@ fn aprs_tune(
     state: State<'_, SharedEngine>,
     dial_mhz: f64,
     on_open: Option<bool>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     if on_open == Some(true) {
         eng.aprs_open(dial_mhz)?;
     } else {
         eng.aprs_tune(dial_mhz)?;
     }
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -31594,9 +31618,12 @@ fn repeater_tune(
     shift: String,
     offset_hz: i64,
     tone_hz: f32,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.repeater_tune(output_mhz, &shift, offset_hz, tone_hz)?;
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -32281,9 +32308,14 @@ fn js8_set_qsy_center(
 /// RIG through the operator's own tune path; refused while anything transmits or a JS8 message
 /// is going out (the engine says why). Persisted, as every QSY is.
 #[tauri::command(async)]
-fn js8_qsy_to_centre(state: State<'_, SharedEngine>) -> Result<tempo_app::dto::Js8State, String> {
+fn js8_qsy_to_centre(
+    state: State<'_, SharedEngine>,
+    seen_receiver: Option<String>,
+) -> Result<tempo_app::dto::Js8State, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.js8_qsy_to_centre()?;
+    eng.retune_seen_on(seen);
     js8_persist_settings(&eng);
     Ok(eng.js8_state())
 }
@@ -32294,9 +32326,12 @@ fn js8_qsy_to_centre(state: State<'_, SharedEngine>) -> Result<tempo_app::dto::J
 fn js8_hop_answer(
     state: State<'_, SharedEngine>,
     go: bool,
+    seen_receiver: Option<String>,
 ) -> Result<tempo_app::dto::Js8State, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.js8_hop_answer(go)?;
+    eng.retune_seen_on(seen);
     js8_persist_settings(&eng);
     Ok(eng.js8_state())
 }
@@ -34780,9 +34815,12 @@ fn set_frequency(
     dial_mhz: f64,
     band: String,
     mode: String,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.set_frequency(dial_mhz, &band, &mode);
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -34800,9 +34838,12 @@ fn sstv_tune(
     band: String,
     mode: String,
     afar: Option<command_dispatch::Afar>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.sstv_tune_with_arming(dial_mhz, &band, &mode, afar.is_none());
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -34819,9 +34860,12 @@ fn sstv_tune_recall(
     dial_mhz: f64,
     band: String,
     mode: String,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.sstv_tune_with_arming(dial_mhz, &band, &mode, false);
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -34839,9 +34883,12 @@ fn work_spot_recall(
     mode: String,
     freq_mhz: f64,
     band: String,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.work_spot_tiered_with_arming(None, &mode, freq_mhz, &band, None, false);
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist worked spot: {e}")
     });
@@ -34859,13 +34906,16 @@ fn sstv_tune_on_open(
     dial_mhz: f64,
     band: String,
     mode: String,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     if eng.sstv_tune_on_open(dial_mhz, &band, &mode) {
         persist_settings(eng.settings().clone(), |e| {
             eprintln!("tempo: failed to persist frequency: {e}")
         });
     }
+    eng.retune_seen_on(seen);
     Ok(eng.snapshot())
 }
 
@@ -34882,9 +34932,12 @@ fn tune_channel(
     dial_mhz: f64,
     band: String,
     mode: String,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.tune_channel(dial_mhz, &band, &mode);
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -34904,9 +34957,12 @@ fn pick_band(
     state: State<'_, SharedEngine>,
     band: String,
     mode: Option<String>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.pick_band(&band, mode.as_deref());
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -34935,13 +34991,16 @@ fn set_operating_mode(
     follow_freq: bool,
     afar: Option<command_dispatch::Afar>,
     keep_dial: Option<bool>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     if keep_dial == Some(true) {
         eng.set_operating_mode_keeping_dial(&mode, follow_freq, afar.is_none());
     } else {
         eng.set_operating_mode_with_arming(&mode, follow_freq, afar.is_none());
     }
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist operating mode: {e}")
     });
@@ -34964,6 +35023,7 @@ fn work_spot(
     tier: Option<String>,
     park: Option<tempo_app::dto::WorkPark>,
     afar: Option<command_dispatch::Afar>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     // A digital spot names its protocol (FT8/FT4). The tier switch must happen under the
     // SAME engine lock as the QSY: as two commands, the radio loop could tick in the gap
@@ -34988,9 +35048,11 @@ fn work_spot(
             .and_then(|buf| work_spot_split_offset(&buf, c, freq_mhz, std::time::Instant::now()))
     });
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.work_spot_tiered_with_arming(tier, &mode, freq_mhz, &band, split_up_khz, afar.is_none());
     eng.note_work_call(call); // cross-window prefill hint (pop-out band map → main window log)
     eng.note_work_park(park); // …and a Needed row's park, which that log line fills with the call
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist worked spot: {e}")
     });
@@ -35403,11 +35465,17 @@ fn set_agc(state: State<'_, SharedEngine>, speed: String) -> Result<AppSnapshot,
 /// Set (`Some`) or clear (`None`) the desired split TX dial (MHz); the radio loop applies it.
 /// `Some(tx)` = TX split to that dial (e.g. "up 5"), `None` = back to simplex. A TX dial the
 /// licence would refuse is refused here with the reason, and nothing reaches the radio
-/// (`Engine::request_operator_split`).
+/// (`Engine::request_operator_split`). `seen_receiver`: the receiver the screen showed, whose
+/// dial the TX dial was computed from (`Engine::split_seen_on`).
 #[tauri::command(async)]
-fn set_split(state: State<'_, SharedEngine>, tx_mhz: Option<f64>) -> Result<AppSnapshot, String> {
+fn set_split(
+    state: State<'_, SharedEngine>,
+    tx_mhz: Option<f64>,
+    seen_receiver: Option<String>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.request_operator_split(tx_mhz)?;
+    eng.split_seen_on(seen_receiver.as_deref());
     Ok(eng.snapshot())
 }
 
@@ -35431,9 +35499,12 @@ fn set_rig_func(
 fn set_sideband_override(
     state: State<'_, SharedEngine>,
     mode: Option<String>,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.request_sideband_override(mode.as_deref());
+    eng.retune_seen_on(seen);
     Ok(eng.snapshot())
 }
 
@@ -36834,9 +36905,15 @@ fn set_skip_tx1(state: State<'_, SharedEngine>, enabled: bool) -> Result<AppSnap
 /// Switch the top-level operating area: "dx" (FT8/FT4 structured) or "msg"
 /// (FT1/DX1 free-text chat). Atomically sets the area-appropriate tier + mode.
 #[tauri::command(async)]
-fn set_area(state: State<'_, SharedEngine>, area: String) -> Result<AppSnapshot, String> {
+fn set_area(
+    state: State<'_, SharedEngine>,
+    area: String,
+    seen_receiver: Option<String>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.set_area(&area);
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_area save failed: {e}")
     });
@@ -38191,11 +38268,14 @@ fn click_tci_spot(
     state: State<'_, SharedEngine>,
     call: String,
     freq_mhz: f64,
+    seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     let hz = (freq_mhz * 1_000_000.0).round() as i64;
     eng.tci_program_spot_clicked(&call, hz)
         .map_err(str::to_string)?;
+    eng.retune_seen_on(seen);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: failed to persist frequency: {e}")
     });
@@ -57993,20 +58073,39 @@ fn install_block_reason(
     None
 }
 
+/// What of the QSO strip the update gate waits on: the station a contact is ON THE AIR with, and
+/// whether a CQ run is. Both need TX on, because with it off Nexus sends nothing, and a restart
+/// with nothing to send loses no over.
+///
+/// The DX call alone is not a contact in progress. The sequencer keeps it after the 73 has gone,
+/// and after a call nobody answered, until another station is clicked or CQ is called, so waiting
+/// on it held the update until Nexus was restarted. A contact is on the air while a message to
+/// that station is queued and not capped, past calling CQ; one that is over, abandoned or
+/// withheld leaves only the latch, and the latch says so itself.
+///
+/// The run is `cq_running`, never `running`: that one is also set by a direct call and nothing
+/// clears it after the contact (see [`QsoStatus::running`]).
+fn live_qso(q: Option<&QsoStatus>, tx_enabled: bool) -> (Option<&str>, bool) {
+    let Some(q) = q.filter(|_| tx_enabled) else {
+        return (None, false);
+    };
+    let on_air =
+        q.tx_now.is_some() && !q.stalled && !matches!(q.state.as_str(), "Listening" | "CallingCq");
+    (q.dxcall.as_deref().filter(|_| on_air), q.cq_running)
+}
+
 #[tauri::command]
 async fn update_install_block(state: State<'_, SharedEngine>) -> Result<Option<String>, String> {
     with_engine(&state, |eng| {
         let snap = eng.snapshot();
-        let (dxcall, running) = match snap.qso.as_ref() {
-            Some(q) => (q.dxcall.clone(), q.running),
-            None => (None, false),
-        };
+        let tx_enabled = eng.tx_enabled();
+        let (dxcall, running) = live_qso(snap.qso.as_ref(), tx_enabled);
         install_block_reason(
             snap.radio.transmitting,
             eng.tuning(),
-            dxcall.as_deref(),
+            dxcall,
             running,
-            eng.tx_enabled(),
+            tx_enabled,
         )
     })
     .await
@@ -60040,6 +60139,10 @@ pub fn run() {
     // no restart needed. The cluster is opt-in (`cluster_enabled`); the firehose
     // mirrors the nowcast's existing PSK Reporter use, so it has no extra toggle.
     let spots: SharedSpots = Arc::new(Mutex::new(tempo_net::cluster::SpotBuffer::default()));
+    // The snapshot says when they change, so a window reads them then.
+    if let Ok(b) = spots.lock() {
+        engine_lock(&engine).set_spots_revision(b.revision());
+    }
     let live_paths: SharedLivePaths = Arc::new(Mutex::new(propagation::LiveSpots::default()));
     // Live POTA/SOTA activator cache — warmed by a background poller (below) so the Needed
     // board's park/summit chase rows appear from launch, and read by both the hunter panel
@@ -68587,7 +68690,7 @@ mod tests {
     use super::{
         arm_moon_track, assistance_posture_changed, b64_decode, b64_encode, callbook_candidates,
         catalog_marks, cluster_spot_heards, dxped_page_url, engine_lock, install_block_reason,
-        is_complete_lotw_body, iso_from_stamp, iss_pass_from_tles, jtty_heards,
+        is_complete_lotw_body, iso_from_stamp, iss_pass_from_tles, jtty_heards, live_qso,
         load_tle_snapshot_from, migrate_sstv_gallery_between, moon_drives_elevation,
         moon_track_now, own_decode_heards, parse_sstv_mode, profile_dir_name, qso_is_sat,
         reconcile_gallery, rect_lands_on_work_area, redact_for_backup, resolve_bird, resolve_birds,
@@ -70687,7 +70790,7 @@ mod tests {
         }
         for reset in ["restart_live_feeds", "set_unassisted_mode"] {
             let b = body(reset);
-            let cleared = b.find("SpotBuffer::default();").expect("the buffer reset");
+            let cleared = b.find("b.clear();").expect("the buffer reset");
             let after = &b[cleared..];
             let iota = after
                 .find("clear_spot_iota();")
@@ -70701,6 +70804,49 @@ mod tests {
         assert!(offer.contains("SPOT_IOTA"), "the offer reads the spot log");
         assert!(offer.contains(".group_for(std::time::Instant::now(), &call)"));
         assert!(offer.contains("spot_iota.as_deref()"));
+    }
+
+    /// The snapshot says when the spots changed: a spot either feed takes moves it, at once and
+    /// with no lock of the buffer; a second node's relay of the same spot does not; and a station
+    /// with no spot yet says nothing of it. `run` gives the engine the buffer's own count.
+    #[test]
+    fn the_snapshot_moves_on_with_each_new_spot() {
+        use std::sync::{Arc, Mutex};
+        let engine: SharedEngine = Arc::new(Mutex::new(tempo_app::engine::Engine::new(
+            "KD9TAW", "EN52", 0,
+        )));
+        let spots: crate::SharedSpots = Arc::default();
+        let health: crate::SharedHealth = Arc::default();
+        engine_lock(&engine).set_spots_revision(spots.lock().unwrap().revision());
+        let rev = || engine_lock(&engine).snapshot().spots_rev;
+        let wire = serde_json::to_value(engine_lock(&engine).snapshot()).unwrap();
+        assert!(wire.get("spotsRev").is_none(), "none yet");
+        let spot = |dx: &str| tempo_net::cluster::ClusterSpot {
+            spotter: "W3LPL".into(),
+            dx_call: dx.into(),
+            freq_khz: 14_025.0,
+            comment: "CW 18 dB".into(),
+            time_utc: Some("1200Z".into()),
+            received_unix: 0,
+            corroborators: Vec::new(),
+            rbn: false,
+        };
+        crate::take_node_spot(&spots, &health, &spot("DL1ABC"));
+        assert_eq!(rev(), 1, "a human node's spot");
+        crate::take_node_spot(&spots, &health, &spot("DL1ABC"));
+        assert_eq!(rev(), 1, "the same spot from a second node");
+        crate::take_rbn_spot(&spots, &health, &spot("K1ABC"));
+        let held = spots.lock().unwrap();
+        assert_eq!(rev(), 2, "a skimmer's, read while the buffer is in use");
+        drop(held);
+        let wire = serde_json::to_value(engine_lock(&engine).snapshot()).unwrap();
+        assert_eq!(wire["spotsRev"], 2);
+
+        let src = include_str!("lib.rs");
+        assert!(src.contains(concat!(
+            "engine_lock(&engine).set_spots_",
+            "revision(b.revision());"
+        )));
     }
 
     /// The evidence ranking is the locality question the board asks OF THAT BAND, and
@@ -72204,7 +72350,7 @@ mod tests {
             let bird: Vec<&propagation::live::satnogs::Transmitter> =
                 rows.iter().filter(|t| t.norad == norad).collect();
             assert_eq!(bird.len(), 1, "scene: {name} parsed");
-            super::hold_sat_row(&shared, name, &bird, 0).expect("the pick lands");
+            super::hold_sat_row(&shared, name, &bird, 0, None).expect("the pick lands");
             assert_eq!(
                 engine_lock(&shared).sat_tx_mode().as_deref(),
                 Some(want),
@@ -72232,6 +72378,28 @@ mod tests {
     /// tags every live narrowband segment FM up and down. Each of the five, through the real
     /// pick into each section: the section's ordinary linear form on both legs, and the FM
     /// class gone from the routing binding. Non-inverting, so both legs take the same side.
+    /// #698: a transponder picked on a screen tunes the dial, so it names the receiver that screen
+    /// showed, as every other tune from a screen does; the radio loop drops it when another
+    /// receiver is selected at the radio by then. Picked from nowhere that says, it names none.
+    #[test]
+    fn a_transponder_pick_names_the_receiver_its_screen_showed() {
+        let rows = propagation::live::satnogs::parse_transmitters(
+            r#"[{"norad_cat_id":43700,"description":"SSB Only Transpoder","alive":true,"type":"Transponder","invert":false,"uplink_low":2400150000,"uplink_high":2400245000,"uplink_mode":"FM","downlink_low":10489650000,"downlink_high":10489745000,"mode":"FM"}]"#,
+        );
+        for (seen, named) in [
+            (Some("sub"), Some(tempo_app::dualrx::ReceiverId::Sub)),
+            (None, None),
+        ] {
+            let shared = sat_pick_station("phone");
+            super::hold_sat_row(&shared, "QO-100", &[&rows[0]], 0, seen).expect("the pick lands");
+            assert_eq!(
+                engine_lock(&shared).retune_seen_on_now(),
+                named.map(tempo_app::engine::SeenOn::Receiver),
+                "{seen:?}"
+            );
+        }
+    }
+
     #[test]
     fn qo100_narrowband_is_worked_linear_in_every_section() {
         // The five live narrowband segments, the fields the parser reads, values verbatim
@@ -72253,7 +72421,7 @@ mod tests {
         ] {
             let shared = sat_pick_station(section);
             for row in &rows {
-                super::hold_sat_row(&shared, "QO-100", &[row], 0).expect("the pick lands");
+                super::hold_sat_row(&shared, "QO-100", &[row], 0, None).expect("the pick lands");
                 let e = engine_lock(&shared);
                 let b = e.sat_binding().expect("the pick leaves a binding");
                 assert!(
@@ -72295,7 +72463,7 @@ mod tests {
             e.set_frequency(14.074, "20m", "USB");
             e.observe_rig_rx_ranges(Some(vec![(30_000, 56_000_000)]));
         }
-        let picked = super::hold_sat_row(&shared, "AO-91", &[&rows[0]], 0);
+        let picked = super::hold_sat_row(&shared, "AO-91", &[&rows[0]], 0, None);
         let e = engine_lock(&shared);
         let r = e.snapshot().radio;
         assert_eq!(
@@ -72345,7 +72513,7 @@ mod tests {
         assert_eq!(rows.len(), want.len(), "scene: every guard parsed");
         let shared = sat_pick_station("phone");
         for (row, (name, fm, down, up, tone)) in rows.iter().zip(want) {
-            super::hold_sat_row(&shared, name, &[row], 0).expect("the pick lands");
+            super::hold_sat_row(&shared, name, &[row], 0, None).expect("the pick lands");
             let e = engine_lock(&shared);
             let d = &row.description;
             assert_eq!(
@@ -74335,6 +74503,115 @@ mod tests {
         // The operator acts on the first thing they read, so the most immediate hazard wins.
         let r = install_block_reason(true, true, Some("K1ABC"), true, true).expect("refuses");
         assert!(r.starts_with("Transmitting"), "got {r:?}");
+    }
+
+    /// The QSO strip as the snapshot carries it, for the update gate's reading of it.
+    fn qso(state: &str, dx: Option<&str>, tx_now: Option<&str>) -> super::QsoStatus {
+        super::QsoStatus {
+            state: state.into(),
+            dxcall: dx.map(Into::into),
+            dxgrid: None,
+            rx_report: None,
+            running: false,
+            cq_running: false,
+            tx_now: tx_now.map(Into::into),
+            stalled: false,
+            tx_count: 0,
+            watchdog_stopped: false,
+        }
+    }
+
+    /// What the update banner says for this QSO strip and latch, with the radio otherwise idle.
+    fn update_refusal(q: &super::QsoStatus, tx_enabled: bool) -> Option<String> {
+        let (dx, run) = live_qso(Some(q), tx_enabled);
+        install_block_reason(false, false, dx, run, tx_enabled)
+    }
+
+    /// The update waited on "In a QSO with <call>" until Nexus was restarted: the sequencer keeps
+    /// the DX call after a contact ends, so a call that was over (or never answered) held the
+    /// install for ever. Only a contact Nexus is still sending to holds it now.
+    #[test]
+    fn a_contact_that_is_over_no_longer_holds_the_update() {
+        // A search-and-pounce contact that completed: the 73 went out, the DX call stays in
+        // the strip, and a direct call leaves the run flag set behind it.
+        let mut done = qso("Done", Some("K1ABC"), None);
+        done.running = true;
+        assert_eq!(
+            update_refusal(&done, false),
+            None,
+            "TX off: nothing holds it"
+        );
+        assert_eq!(
+            update_refusal(&done, true).as_deref(),
+            Some("Transmit is armed — turn Enable TX off first"),
+            "TX on: the latch is what holds it, not a contact or a run that ended"
+        );
+
+        // A call made by a click that was never answered, then TX turned off (by hand or by the
+        // watchdog): its grid is still queued and its state still waits for a report.
+        let mut unanswered = qso("AwaitReport", Some("K1ABC"), Some("K1ABC KD9XXX EN52"));
+        unanswered.running = true;
+        assert_eq!(update_refusal(&unanswered, false), None);
+        unanswered.watchdog_stopped = true;
+        assert_eq!(update_refusal(&unanswered, false), None);
+
+        // The same call capped (the sequencer withholds it) with TX still on.
+        let mut capped = unanswered.clone();
+        capped.watchdog_stopped = false;
+        capped.stalled = true;
+        assert_eq!(
+            update_refusal(&capped, true).as_deref(),
+            Some("Transmit is armed — turn Enable TX off first")
+        );
+
+        // An exchange left half-way with TX off, at every step it can stop on.
+        for state in ["AwaitRoger", "AwaitRr73", "Confirming"] {
+            let q = qso(state, Some("K1ABC"), Some("K1ABC KD9XXX R-07"));
+            assert_eq!(update_refusal(&q, false), None, "{state}");
+        }
+
+        // A DX call typed or kept while only monitoring.
+        assert_eq!(
+            update_refusal(&qso("Listening", Some("K1ABC"), None), false),
+            None
+        );
+    }
+
+    /// The positive half: a contact Nexus is still sending to holds the update, by name.
+    #[test]
+    fn a_contact_still_on_the_air_holds_the_update_by_name() {
+        for (state, msg) in [
+            ("AwaitReport", "K1ABC KD9XXX EN52"),
+            ("AwaitRoger", "K1ABC KD9XXX -07"),
+            ("AwaitRr73", "K1ABC KD9XXX R-07"),
+            ("Confirming", "K1ABC KD9XXX RR73"),
+            // Complete, with our closing 73 still queued.
+            ("Done", "K1ABC KD9XXX 73"),
+        ] {
+            let q = qso(state, Some("K1ABC"), Some(msg));
+            let r = update_refusal(&q, true).expect("a live contact refuses");
+            assert!(r.contains("K1ABC"), "{state}: got {r:?}");
+        }
+    }
+
+    /// A CQ run holds the update while it runs, and only then: the run flag a direct call leaves
+    /// set after its contact is not a run.
+    #[test]
+    fn only_a_cq_run_in_progress_holds_the_update_as_a_run() {
+        let mut run = qso("CallingCq", None, Some("CQ KD9XXX EN52"));
+        run.running = true;
+        run.cq_running = true;
+        let r = update_refusal(&run, true).expect("a run refuses");
+        assert!(r.starts_with("Running CQ"), "got {r:?}");
+
+        // The run flag alone, with no DX call to answer first.
+        let mut after_call = qso("Listening", None, None);
+        after_call.running = true;
+        assert_eq!(update_refusal(&after_call, false), None);
+        assert_eq!(
+            update_refusal(&after_call, true).as_deref(),
+            Some("Transmit is armed — turn Enable TX off first")
+        );
     }
 
     /// ONE UPDATE PROMPT (2026-09-29). The self-updater is the prompt only where it can replace

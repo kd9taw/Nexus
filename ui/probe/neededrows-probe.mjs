@@ -85,8 +85,11 @@ const LIB = `(() => {
   W.__frames = (n = 2) => new Promise((ok) => { const f = (k) => k ? requestAnimationFrame(() => f(k - 1)) : setTimeout(ok, 0); f(n) })
   return 1
 })()`
-// App's own pollers, so a refresh comes when the probe asks for one.
-const INIT = `(() => { const real = window.setInterval; window.__polls = []; window.setInterval = (fn, ms, ...a) => { if (ms === 30000 || ms === 15000) window.__polls.push(fn); return real(fn, ms, ...a) } })()`
+// App's own pollers, so a refresh comes when the probe asks for one. The page's clock is moved on a poll's period
+// at each refresh, as the real timer's would have: a timer's read waits out a gap after the last read
+// (features/spotFeed, five seconds for the needs), so two refreshes run by hand 2.5 s apart would read nothing new.
+const INIT = `(() => { const real = window.setInterval; window.__polls = []; window.setInterval = (fn, ms, ...a) => { if (ms === 30000 || ms === 15000) window.__polls.push(fn); return real(fn, ms, ...a) }
+  window.__ahead = 0; const rn = performance.now.bind(performance); performance.now = () => rn() + window.__ahead })()`
 
 const reds = []
 const red = (why) => { reds.push(why); console.error(`neededrows: RED — ${why}`) }
@@ -113,7 +116,7 @@ async function open(route, size, storage = {}) {
   p.refresh = async (opts = {}) => {
     const r = await p.evaluate(`new Promise((ok) => { Object.assign(window.__opts, ${JSON.stringify(opts)}); let last = performance.now(), worst = 0, on = true
       const f = () => { const t = performance.now(); worst = Math.max(worst, t - last); last = t; if (on) requestAnimationFrame(f) }; requestAnimationFrame(f)
-      window.__polls.forEach((fn) => fn()); setTimeout(() => { on = false; ok(Math.round(worst)) }, 2500) })`)
+      window.__ahead += 30000; last += 30000; window.__polls.forEach((fn) => fn()); setTimeout(() => { on = false; ok(Math.round(worst)) }, 2500) })`)
     return r
   }
   p.mouse = (type, x, y, more = {}) => p.call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...more })

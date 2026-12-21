@@ -316,3 +316,31 @@ fn going_back_to_the_standing_split_replaces_a_change_that_waits() {
     e.hold_split_changes(false);
     assert_eq!(e.take_split_request(), Some(None));
 }
+
+/// A split the Remote page presses on is the operator's press, as the station's own SPLIT is: the
+/// radio loop asks the radio which receiver is selected before it goes (#698), and when that
+/// changed at the radio it is taken back and said. The page names no receiver, so it is judged by
+/// the radio's answer alone. Split off carries no frequency, and is never held back.
+#[test]
+fn a_remote_split_on_is_checked_with_the_radio_like_the_station_s_own_press() {
+    let mut s = Station::new(OperatingMode::Digital);
+    attempt(&mut s, split).unwrap();
+    let e = &mut s.engine;
+    assert!(e.split_press_waiting(), "asked about before it goes");
+    assert_eq!(e.split_press_seen_on(), None, "the page names no receiver");
+    let said = e.snapshot().radio.split_dropped_tick;
+    e.drop_split_press(crate::engine::RetuneDropped::ReceiverMoved);
+    assert_eq!(e.take_split_request(), None, "nothing of it is sent");
+    assert_eq!(e.split_tx_mhz, None, "the split is what it was before");
+    assert_eq!(e.snapshot().radio.split_dropped_tick, said + 1, "and said");
+
+    let mut s = Station::new(OperatingMode::Digital);
+    s.engine.split_tx_mhz = Some(14.076);
+    let connection = link(&s);
+    let permit = s.authority.permit(unexpired_deadline()).unwrap();
+    let e = &mut s.engine;
+    e.queue_remote_split(Some(14.076), None, connection, &permit)
+        .unwrap();
+    assert!(!e.split_press_waiting(), "split off is not held back");
+    assert_eq!(e.take_split_request(), Some(None));
+}

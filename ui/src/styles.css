@@ -7876,8 +7876,19 @@ select optgroup {
   background: none;
 }
 .readout-unit {
+  position: relative;
   font-size: calc(11px * var(--text-scale));
   color: var(--text-faint);
+}
+/* Main or Sub, above the unit and beside the top of the digits. Out of the flow: it comes when the radio first says
+   which receiver is selected, and nothing in the header may move for that. */
+.readout-receiver {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--readout);
 }
 .readout-input {
   font-family: var(--font-mono);

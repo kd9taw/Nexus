@@ -17,6 +17,7 @@
       "waterfall": 100,
       "colours": 100,
       "list": 1000,
+      "spots": 20,
       "screens": 7
     },
     "ft again, lists hidden": {
@@ -33,6 +34,8 @@
   "phases": {
     "ft, lists hidden": {
       "hidden": { "typical": 0, "limit": 0 },
+      "spots": { "typical": 3, "limit": 4 },
+      "needs": { "typical": 7, "limit": 9 },
       "nodes": { "typical": 6122, "limit": 7300 },
       "created": { "typical": 8614, "limit": 10300 },
       "inserts": { "typical": 9489, "limit": 11400 },
@@ -42,15 +45,19 @@
     },
     "rtty, lists shown": {
       "hidden": { "typical": 0, "limit": 0 },
+      "spots": { "typical": 33, "limit": 40 },
+      "needs": { "typical": 7, "limit": 9 },
       "nodes": { "typical": 9109, "limit": 10900 },
-      "created": { "typical": 23017, "limit": 27600 },
-      "inserts": { "typical": 26092, "limit": 31300 },
+      "created": { "typical": 20917, "limit": 25100 },
+      "inserts": { "typical": 22987, "limit": 27600 },
       "pause": { "typical": 0.14, "limit": 0.6 },
       "main": { "typical": 5.5, "limit": 12 },
       "memory": { "typical": 630, "limit": 950 }
     },
     "ft again, lists hidden": {
       "hidden": { "typical": 0, "limit": 0 },
+      "spots": { "typical": 3, "limit": 4 },
+      "needs": { "typical": 7, "limit": 9 },
       "nodes": { "typical": 7085, "limit": 8500 },
       "created": { "typical": 18743, "limit": 22500 },
       "inserts": { "typical": 20650, "limit": 24800 },

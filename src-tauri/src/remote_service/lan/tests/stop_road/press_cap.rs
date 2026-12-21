@@ -18,8 +18,12 @@ const PAST_CAP: Duration = Duration::from_millis(220);
 struct Heard {
     /// Each message on the road, and when it was read.
     road: Vec<(Instant, Down)>,
-    /// The lease's answer to each heartbeat sent on the link.
+    /// The lease's answer to each heartbeat sent on the link, a busy answer aside.
     leases: Vec<Value>,
+    /// Heartbeats answered busy: the shack's authority was taken that moment by something else
+    /// (its radio loop, the road's presence renewal), which is contention, not a refusal. A
+    /// computer keeps its lease through one and asks again, and so does [`held`], on the next frame.
+    busy: usize,
 }
 
 impl Heard {
@@ -61,6 +65,7 @@ async fn held(
     let mut holds = Vec::new();
     let mut heard = Heard::default();
     let start = tokio::time::Instant::now();
+    let mut lease_again = false;
     for frame in first..first + frames {
         let n = frame - first;
         if n.is_multiple_of(every) {
@@ -72,7 +77,7 @@ async fn held(
                 seat.heartbeat(state).await;
             }
         }
-        if n % 50 == 25 {
+        if n % 50 == 25 || std::mem::take(&mut lease_again) {
             let request = json!({"type":"heartbeat","leaseId":lease,"requestId":id()});
             send(
                 &mut seat.socket,
@@ -102,7 +107,12 @@ async fn held(
                 Message::Text(text) => {
                     let said: Value = serde_json::from_str(&text).unwrap();
                     if said["type"] == "operationResponse" {
-                        heard.leases.push(said);
+                        if said["error"] == "stationBusy" || said["error"] == "remoteBusy" {
+                            heard.busy += 1;
+                            lease_again = true;
+                        } else {
+                            heard.leases.push(said);
+                        }
                     }
                 }
                 _ => {}
@@ -215,7 +225,7 @@ fn ends_at_its_cap(run: &Run, first: Instant, what: &str) {
 /// every 200 ms and the lease on the link every second, the press comes off the air at its cap from
 /// its first hold, is said let go, and nothing keys again while the holds and the renewals go on.
 /// CONTROL: renewals were answered before the cap and after it, every lease heartbeat found this
-/// computer still controlling, and presence is live at the end: it was the cap that ended the over,
+/// computer still controlling (one answered busy is asked again, as a computer does), and presence is live at the end: it was the cap that ended the over,
 /// not a lapse.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_press_cap_counts_from_its_first_hold_however_often_presence_is_renewed() {
@@ -257,7 +267,8 @@ async fn a_press_cap_counts_from_its_first_hold_however_often_presence_is_renewe
                 .leases
                 .iter()
                 .all(|said| said["value"]["phase"] == "controlling"),
-        "CONTROL: the lease renewed on the link: {:?}",
+        "CONTROL: the lease renewed on the link ({} busy answers asked again): {:?}",
+        heard.busy,
         heard.leases
     );
     assert!(

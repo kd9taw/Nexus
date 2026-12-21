@@ -45,10 +45,17 @@ const calls = () => [...document.querySelectorAll('.np-row:not(.np-header) .qrz-
 let polls: (() => void)[] = []
 let intervals: { mockRestore(): void }
 const realSetInterval = globalThis.setInterval
+/** The page's clock runs this far ahead: a poll run here comes as long after the last as a real one does, so the
+ *  feeds' least gap between two reads (features/spotFeed) is behind it. */
+let ahead = 0
+let clock: { mockRestore(): void }
+const realNow = performance.now.bind(performance)
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   polls = []
+  ahead = 0
+  clock = vi.spyOn(performance, 'now').mockImplementation(() => realNow() + ahead)
   intervals = vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
     if ((ms ?? 0) >= 10_000) polls.push(fn)
     return realSetInterval(fn, ms, ...rest)
@@ -58,6 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   intervals.mockRestore()
+  clock.mockRestore()
   window.history.replaceState(null, '', '/')
 })
 
@@ -70,6 +78,7 @@ describe('a popped-out board follows every poll', () => {
     render(<DetachedPanel panel={panel} />)
     await waitFor(() => expect(calls()).toEqual(['JA1AAA']))
     next()
+    ahead += 15_000
     await act(async () => {
       for (const p of polls) p()
     })
