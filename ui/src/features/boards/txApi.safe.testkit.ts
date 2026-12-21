@@ -88,7 +88,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'restartApp', 'restoreDeletedQso', 'restoreEqslSentMarks', 'resumeActivation', 'retireWantedCalls', 'revealAllTxt',
   'problemReportBuild', 'problemReportLastRun', 'problemReportRender', 'problemReportSave',
   'revealDiagLog', 'revealInDownloads', 'revealRecordings', 'revealSstvGallery', 'rotatorBearingToCall',
-  'routePreview', 'routePreviewDraft', 'rttyAfcReset', 'rttyClear', 'saveCustomContest', 'savePngToDownloads',
+  'routePreview', 'routePreviewDraft', 'rttyAfcReset', 'rttyClear', 'runningAsAdmin', 'saveCustomContest', 'savePngToDownloads',
   'satScreenShown', 'saveTextAs', 'saveTextToDownloads', 'scpEnsure', 'searchParks', 'selectPeer', 'selfSpot',
   'setActivation', 'setActivationGrid', 'setActivationState', 'setAfGain', 'setAgc', 'setAiCw',
   'setArea', 'setAttDb', 'setBetaUpdates', 'setBlockedCalls', 'setClientAudio', 'setClublogPassword',

@@ -62370,6 +62370,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         cat_trace_status,
         all_txt_location,
         mail_dev,
+        running_as_admin,
         mail::winlink_mailbox_list,
         mail::winlink_message,
         mail::winlink_folder_list,
@@ -63381,6 +63382,18 @@ fn remote_service_for(
 fn mail_dev() -> bool {
     static MAIL_DEV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *MAIL_DEV.get_or_init(|| mail_dev_from(std::env::var("NEXUS_MAIL_DEV").ok().as_deref()))
+}
+
+/// Whether this Nexus runs as administrator, so a file button that opened no window can say what to
+/// do (#678). Always false off Windows, where the report does not arise.
+#[tauri::command]
+fn running_as_admin() -> bool {
+    #[cfg(windows)]
+    // SAFETY: takes no arguments and only reads this process's own token.
+    let admin = unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() } != 0;
+    #[cfg(not(windows))]
+    let admin = false;
+    admin
 }
 
 /// `NEXUS_MAIL_DEV`'s value to the switch: exactly `1` (spaces trimmed) turns it on.
