@@ -28854,7 +28854,8 @@ mod tests {
     /// the switch is on.
     #[test]
     fn a_window_refused_wsjtx_udp_sends_nothing_and_says_why() {
-        let listener = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        // A launch port, never a `:0` one: any datagram this socket hears fails the test.
+        let listener = tempo_app::test_ports::launch_udp();
         listener
             .set_read_timeout(Some(std::time::Duration::from_millis(300)))
             .unwrap();

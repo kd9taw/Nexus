@@ -806,9 +806,18 @@ pub struct SocketRadio {
 }
 
 impl SocketRadio {
-    pub fn start(mut radio: SimRadio) -> SocketRadio {
-        let bind = || {
-            let s = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("an ephemeral port");
+    pub fn start(radio: SimRadio) -> SocketRadio {
+        Self::start_on(radio, || {
+            UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("an ephemeral port")
+        })
+    }
+
+    /// [`SocketRadio::start`] on the three sockets `bind` gives. A test that asserts the radio
+    /// heard nothing binds them below the ephemeral range: an ephemeral port may be one another
+    /// sender on this computer still aims at after its owner let it go.
+    pub fn start_on(mut radio: SimRadio, mut bind: impl FnMut() -> UdpSocket) -> SocketRadio {
+        let mut bind = || {
+            let s = bind();
             s.set_nonblocking(true).expect("non-blocking");
             s
         };

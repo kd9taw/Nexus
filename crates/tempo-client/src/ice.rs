@@ -1063,6 +1063,26 @@ mod tests {
         "127.0.0.1:0".parse().unwrap()
     }
 
+    /// A loopback UDP socket below the kernel's ephemeral range, for one a test asserts hears
+    /// NOTHING. Any datagram fails such a test, and a `:0` port lies in the ephemeral range, where a
+    /// sender anywhere on this computer may still be aiming at a port its last owner let go; below
+    /// the range only a bind that names the port can land. Drawn at random, and again if taken.
+    fn below_the_ephemeral_range() -> std::net::UdpSocket {
+        use std::hash::BuildHasher;
+        let low = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range")
+            .ok()
+            .and_then(|range| range.split_whitespace().next()?.parse().ok())
+            .unwrap_or(32_768u16);
+        let (floor, ceiling) = (20_000u16, low.min(32_768));
+        (0..64u8)
+            .find_map(|attempt| {
+                let r = std::hash::RandomState::new().hash_one(attempt);
+                let port = floor + (r % u64::from(ceiling - floor)) as u16;
+                std::net::UdpSocket::bind(("127.0.0.1", port)).ok()
+            })
+            .expect("a free port below the ephemeral range")
+    }
+
     fn host_only() -> Gather {
         Gather {
             direct: true,
@@ -2220,7 +2240,7 @@ mod tests {
 
         // And once a pair is selected, a check from any other address is never answered, and is
         // no candidate.
-        let other = UdpSocket::bind(loopback()).unwrap();
+        let other = below_the_ephemeral_range();
         other
             .set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();
@@ -2255,7 +2275,7 @@ mod tests {
         assert_eq!(peer_reflexive(&computer), 1, "CONTROL: a candidate");
 
         lock(&computer.state).nominated = Some((computer.host(), stranger.local_addr().unwrap()));
-        let later = UdpSocket::bind(loopback()).unwrap();
+        let later = below_the_ephemeral_range();
         later
             .set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();
@@ -2893,7 +2913,7 @@ mod tests {
             (ufrag.as_str(), pwd.as_str())
         );
         assert!(shack.answer(&offer_naming(Vec::new())));
-        let observer = UdpSocket::bind(loopback()).unwrap();
+        let observer = below_the_ephemeral_range();
         observer
             .set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();

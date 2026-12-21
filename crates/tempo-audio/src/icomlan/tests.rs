@@ -87,7 +87,8 @@ fn bench_with(model: IcomModel, advertised: &str, tune: impl FnOnce(&mut SimRadi
     }));
     tune(&mut radio);
     Bench {
-        radio: SocketRadio::start(radio),
+        // Launch ports, never `:0` ones: tests here assert the radio heard not one datagram.
+        radio: SocketRadio::start_on(radio, tempo_app::test_ports::launch_udp),
         regs,
         push,
     }
