@@ -1342,3 +1342,305 @@ fn a_switch_that_adopts_the_next_radio_leaves_an_unconfirmed_episode_as_an_alarm
     assert_eq!(left[0]["radioId"], s.a_id, "{left:?}");
     assert_eq!(s.state.unkey_left, [(s.a_id, None)]);
 }
+
+/// Radio B live in the monitor pool, for a switch to ADOPT its connection rather than rebuild.
+fn radio_b_pooled(s: &TwoRadios) -> MonitorPool {
+    let want_b = {
+        let e = s.engine.lock().unwrap();
+        Transport::from_station(e.settings(), e.cat_share_port())
+    };
+    let b_conn = MonitorConn {
+        id: s.b_id,
+        transport: want_b,
+        rig: Rig::rigctld(&s.b_addr),
+        rigctld_proc: None,
+        last_poll: 0.0,
+        ticks: 0,
+        smeter_supported: None,
+        freq_misses: 0,
+        open_failures: 0,
+        retry_after_ms: 0.0,
+    };
+    Arc::new(MonitorConnections::new(vec![b_conn]))
+}
+
+/// Radio A owes a refused unkey, said, and the operator starts Test CAT: the hold has taken the
+/// port, and the link in its place is a stand-in with no CAT channel, believed unkeyed.
+fn hold_test_cat_with_radio_a_unconfirmed(s: &mut TwoRadios) {
+    s.owe_radio_a_an_unkey();
+    assert!(
+        s.line().is_some_and(|l| l.contains("confirm")),
+        "premise: said {:?}",
+        s.line()
+    );
+    s.engine.lock().unwrap().hold_cat_port();
+    let t = s.t + 200.0;
+    s.run_to(t);
+    assert!(
+        s.engine.lock().unwrap().cat_port_released(),
+        "premise: hold acked"
+    );
+    assert!(!s.rig.has_control(), "premise: the stand-in link");
+    assert!(
+        s.state.unkey_owed_since.is_some(),
+        "premise: episode open in the hold"
+    );
+}
+
+/// ⛔ AN UNKEY EPISODE ENDS ONLY ON ITS OWN RADIO'S CONFIRMATION, ON ITS OWN LINE. Test CAT's hold
+/// swaps the link for a stand-in that has no line and believes nothing keyed. A switch to Radio B
+/// made during the hold (the rebuild way) used to carry Radio A's episode onto Radio B, whose own
+/// confirmed unkey then ended it: the line went and the log said "the radio took the unkey", about
+/// a radio that never confirmed. Now the switch leaves it as Radio A's alarm, on the line that
+/// keyed Radio A, Radio B's answer does not touch it, and it goes when Radio A, back on that line,
+/// confirms.
+#[test]
+fn a_switch_during_a_test_cat_hold_keeps_the_left_radios_alarm_until_it_confirms() {
+    let Some(log) = diag_log(
+        "a_switch_during_a_test_cat_hold_keeps_the_left_radios_alarm_until_it_confirms",
+        || {
+            let mut s = TwoRadios::new(ACCEPT);
+            hold_test_cat_with_radio_a_unconfirmed(&mut s);
+            s.switch_to(s.b_id);
+            s.engine.lock().unwrap().release_cat_port();
+            let t = s.t + 600.0;
+            s.run_to(t);
+            assert_eq!(s.state.remote_radio_id, Some(s.b_id), "premise: on Radio B");
+            assert!(
+                s.b_log.lock().unwrap().iter().any(|l| l == "T 0"),
+                "premise: Radio B was sent the unkey"
+            );
+            assert!(s.rig.last_release_confirmed(), "premise: Radio B confirmed");
+            let t = s.t + OWED_SAID_AFTER_MS * 2.0;
+            s.run_to(t);
+            let left = s.left_alarms();
+            assert_eq!(
+                left.len(),
+                1,
+                "FALSE ALL-CLEAR: Radio A never confirmed: line {:?}, {:?}",
+                s.line(),
+                s.alarms()
+            );
+            assert_eq!(left[0]["radioId"], s.a_id, "{left:?}");
+            assert_eq!(
+                s.state.unkey_left,
+                [(s.a_id, Some(crate::rig::ReleasePath::Cat))],
+                "the line that keyed Radio A"
+            );
+            assert_eq!(s.state.unkey_owed_since, None, "carried onto Radio B");
+            tempo_core::applog::info("test", "the control is over");
+
+            // Radio A, back on its CAT line, confirms: its alarm goes.
+            s.a.store(ACCEPT, Ordering::SeqCst);
+            s.switch_to(s.a_id);
+            let t = s.t + 400.0;
+            s.run_to(t);
+            assert_eq!(
+                s.state.remote_radio_id,
+                Some(s.a_id),
+                "premise: back on Radio A"
+            );
+            assert!(
+                s.left_alarms().is_empty(),
+                "Radio A confirmed on its line: {:?}",
+                s.alarms()
+            );
+            assert!(s.state.unkey_left.is_empty());
+        },
+    ) else {
+        return;
+    };
+    let scenes: Vec<&str> = log.split(SPLIT).collect();
+    assert!(
+        !scenes[0].contains("took the unkey"),
+        "Radio B's answer was logged as Radio A's:\n{log}"
+    );
+    assert!(
+        scenes[0].contains("Radio A did not confirm the unkey"),
+        "Radio A's alarm was not said:\n{log}"
+    );
+}
+
+/// The control: the same hold with no switch, Radio A still refusing once the hold ends, keeps
+/// the warning.
+#[test]
+fn a_test_cat_hold_on_the_same_radio_still_refusing_keeps_the_warning() {
+    let mut s = TwoRadios::new(ACCEPT);
+    hold_test_cat_with_radio_a_unconfirmed(&mut s);
+    s.engine.lock().unwrap().release_cat_port();
+    let t = s.t + 600.0 + OWED_SAID_AFTER_MS * 2.0;
+    s.run_to(t);
+    assert_eq!(s.state.remote_radio_id, Some(s.a_id), "premise: on Radio A");
+    assert!(s.rig.has_control(), "premise: Radio A's link rebuilt");
+    assert!(
+        s.line().is_some_and(|l| l.contains("confirm")),
+        "Radio A still refusing went quiet: {:?}",
+        s.line()
+    );
+    assert!(
+        s.left_alarms().is_empty(),
+        "the same radio on the same line is not left: {:?}",
+        s.alarms()
+    );
+    assert!(s.state.unkey_owed_since.is_some(), "the episode stands");
+}
+
+/// ⛔ A SWITCH THAT ADOPTS THE NEXT RADIO DURING THE HOLD LEAVES THE ALARM ON THE LINE THAT KEYED
+/// THE RADIO LEFT. The stand-in has no line, and the alarm was recorded against it: Radio A, back
+/// and confirming on its CAT line, never matched it, so only the operator's ✕ could end it. Now it
+/// records Radio A's CAT line, and goes when Radio A confirms there.
+#[test]
+fn an_adoption_during_a_test_cat_hold_clears_when_the_left_radio_confirms_on_its_line() {
+    let mut s = TwoRadios::new(ACCEPT);
+    hold_test_cat_with_radio_a_unconfirmed(&mut s);
+    s.engine.lock().unwrap().set_active_radio(s.b_id);
+    let pool = radio_b_pooled(&s);
+    let mut last_active = s.a_id;
+    handoff_if_switched(
+        &s.engine,
+        &pool,
+        &mut s.rig,
+        &mut s.backend,
+        &mut s.state,
+        &mut last_active,
+        &std::sync::atomic::AtomicBool::new(false),
+    );
+    assert_eq!(last_active, s.b_id, "premise: adopted");
+    let left = s.left_alarms();
+    assert_eq!(left.len(), 1, "no alarm about Radio A: {:?}", s.alarms());
+    assert_eq!(left[0]["radioId"], s.a_id, "{left:?}");
+    assert_eq!(
+        s.state.unkey_left,
+        [(s.a_id, Some(crate::rig::ReleasePath::Cat))],
+        "the line that keyed Radio A"
+    );
+    // In the app the handoff runs before every step.
+    let run = |s: &mut TwoRadios, last_active: &mut u32, ms: f64| {
+        let end = s.t + ms;
+        while s.t <= end {
+            handoff_if_switched(
+                &s.engine,
+                &pool,
+                &mut s.rig,
+                &mut s.backend,
+                &mut s.state,
+                last_active,
+                &std::sync::atomic::AtomicBool::new(false),
+            );
+            let t = s.t;
+            s.run_to(t);
+        }
+    };
+    s.engine.lock().unwrap().release_cat_port();
+    run(&mut s, &mut last_active, 400.0);
+    assert_eq!(
+        s.left_alarms().len(),
+        1,
+        "Radio B's link cleared it: {:?}",
+        s.alarms()
+    );
+    s.a.store(ACCEPT, Ordering::SeqCst);
+    s.engine.lock().unwrap().set_active_radio(s.a_id);
+    run(&mut s, &mut last_active, 800.0);
+    assert_eq!(
+        s.state.remote_radio_id,
+        Some(s.a_id),
+        "premise: back on Radio A"
+    );
+    assert!(
+        s.rig.last_release_confirmed(),
+        "premise: Radio A confirmed on CAT"
+    );
+    assert!(
+        s.left_alarms().is_empty(),
+        "STALE ALARM: Radio A confirmed on its CAT line: {:?}",
+        s.alarms()
+    );
+    assert!(s.state.unkey_left.is_empty());
+}
+
+/// ⛔ A PTT METHOD CHANGED DURING THE HOLD IS ANOTHER LINE. Radio A, keyed by CAT, owes its unkey;
+/// during Test CAT's hold the operator moves its PTT to RTS on a port whose release goes out. The
+/// new line's confirmation says nothing about the CAT line that keyed the radio: the warning
+/// becomes Radio A's alarm on its CAT line, and stays.
+#[cfg(feature = "serial")]
+#[test]
+fn a_ptt_method_changed_during_a_test_cat_hold_keeps_the_alarm() {
+    use crate::control_line::fake_ports;
+    const PORT: &str = "/dev/tempo-test-ptt-hold";
+    fake_ports::install(PORT);
+    let mut s = TwoRadios::new(ACCEPT);
+    hold_test_cat_with_radio_a_unconfirmed(&mut s);
+    s.edit_profile(s.a_id, |p| {
+        p.ptt_method = "rts".into();
+        p.ptt_serial_port = PORT.into();
+    });
+    s.engine.lock().unwrap().release_cat_port();
+    let open = keying_as_set(&s.a_addr, &s.b_addr);
+    let t = s.t + 600.0 + OWED_SAID_AFTER_MS * 2.0;
+    s.run_opening(t, &open);
+    assert!(
+        matches!(s.rig.ptt_mode(), crate::rig::PttMode::Serial { port, .. } if port == PORT),
+        "premise: keyed by RTS now: {:?}",
+        s.rig.ptt_mode()
+    );
+    assert!(
+        s.rig.last_release_confirmed(),
+        "premise: the new line confirmed"
+    );
+    let left = s.left_alarms();
+    assert_eq!(
+        left.len(),
+        1,
+        "FALSE ALL-CLEAR: the CAT line that keyed Radio A never confirmed: line {:?}, {:?}",
+        s.line(),
+        s.alarms()
+    );
+    assert_eq!(left[0]["radioId"], s.a_id, "{left:?}");
+    assert_eq!(
+        s.state.unkey_left,
+        [(s.a_id, Some(crate::rig::ReleasePath::Cat))]
+    );
+}
+
+/// ⛔ THE WATCH ENDS AN EPISODE ONLY ON ITS OWN LINE. A link changed under the loop without a
+/// rebuild (here Radio A's keying moved to RTS on a port whose release goes out; Test CAT's
+/// stand-in is the shipped case) confirms a release on another line: that says nothing about the
+/// CAT line that keyed the radio, and the warning stays. The control: a release confirmed on the
+/// CAT line itself ends it.
+#[cfg(feature = "serial")]
+#[test]
+fn a_confirmation_on_another_line_of_the_same_link_does_not_end_the_episode() {
+    use crate::control_line::fake_ports;
+    const PORT: &str = "/dev/tempo-test-ptt-swapped";
+    fake_ports::install(PORT);
+    let mut s = TwoRadios::new(ACCEPT);
+    s.owe_radio_a_an_unkey();
+    s.rig.set_ptt_mode(crate::rig::PttMode::Serial {
+        port: PORT.into(),
+        line: crate::rig::SerialLine::Rts,
+    });
+    s.rig.ptt(false).unwrap();
+    assert!(
+        !s.rig.keyed && s.rig.last_release_confirmed(),
+        "premise: confirmed on the serial line"
+    );
+    let t = s.t + OWED_SAID_AFTER_MS * 2.0;
+    s.run_to(t);
+    assert!(
+        s.line().is_some_and(|l| l.contains("confirm")),
+        "FALSE ALL-CLEAR: the CAT line that keyed Radio A never confirmed: {:?}",
+        s.line()
+    );
+    assert!(s.state.unkey_owed_since.is_some(), "the episode ended");
+
+    // The control: Radio A takes the unkey on its CAT line.
+    s.rig.set_ptt_mode(crate::rig::PttMode::Cat);
+    s.a.store(ACCEPT, Ordering::SeqCst);
+    s.rig.ptt(false).unwrap();
+    assert!(s.rig.last_release_confirmed(), "premise: confirmed on CAT");
+    let t = s.t + 200.0;
+    s.run_to(t);
+    assert_eq!(s.line(), None, "control: Radio A confirmed on its line");
+    assert_eq!(s.state.unkey_owed_since, None);
+}
