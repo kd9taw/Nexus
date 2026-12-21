@@ -58025,6 +58025,12 @@ fn hand_over_for_update(engine: &SharedEngine, wait: std::time::Duration) -> Opt
             return Some(why);
         }
         eng.halt_tx();
+        // …all of Stop TX's halt but one stop: the one it owes the radio's own voice memory. A
+        // memory the radio plays by itself (from its front panel, or a logger through the CAT
+        // broker) keys without the TX latch and is seen only by the once-a-second PTT read, so the
+        // gate can pass while one has just begun. This hand-off runs only when nothing is seen on
+        // the air, so that stop could only ever reach such a message, and it would cut it.
+        let _ = eng.take_voice_mem_halt();
     }
     confirm_update_unkey(engine, wait)
 }
@@ -74639,6 +74645,34 @@ mod tests {
         );
         assert!(stops.presses() > before, "the halt ran");
         assert!(!engine_lock(&engine).tx_enabled());
+    }
+
+    /// The hand-off runs only when nothing is seen on the air, so a stop it sent the radio's own
+    /// voice memory could reach only a message Nexus cannot see: one the radio plays by itself
+    /// (from its front panel, or a logger through the CAT broker), keyed without the TX latch and
+    /// seen only by the once-a-second PTT read. It would cut that message, so an idle hand-off owes
+    /// the radio no voice-memory stop. Stop TX's own halt still owes one.
+    #[test]
+    fn an_idle_handoff_owes_the_radio_no_voice_memory_stop() {
+        use std::sync::{Arc, Mutex};
+        use tempo_app::engine::{engine_lock, Engine};
+        let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        assert_eq!(
+            super::hand_over_for_update(&engine, std::time::Duration::from_millis(200)),
+            None,
+            "idle: the install goes ahead"
+        );
+        assert!(
+            !engine_lock(&engine).take_voice_mem_halt(),
+            "the hand-off must not tell the radio to stop a voice memory it cannot see"
+        );
+
+        let mut stop_tx = Engine::new("KD9TAW", "EN52", 0);
+        stop_tx.halt_tx();
+        assert!(
+            stop_tx.take_voice_mem_halt(),
+            "CONTROL: Stop TX's halt still stops the radio's voice memory"
+        );
     }
 
     /// The hand-off waits for the radio loop to say the station is unkeyed, and returns on it; one
