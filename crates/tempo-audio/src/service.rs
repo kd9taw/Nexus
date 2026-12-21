@@ -7484,6 +7484,71 @@ impl RadioLoop {
             && self.rigctld_proc.as_ref().is_none_or(CatDaemon::is_hamlib)
     }
 
+    /// The split request's `None`: [`Self::write_split_off`], unless there is no split to end
+    /// ([`Self::no_split_to_end`]). Then nothing is sent, and Nexus settles simplex as after a
+    /// confirmed split off. `off_owed`: this is the split off a refused split still owes.
+    fn end_split(
+        &mut self,
+        engine: &Mutex<Engine>,
+        rig: &mut Rig,
+        off_owed: bool,
+        now: f64,
+    ) -> Option<String> {
+        if !self.no_split_to_end(engine, rig, off_owed, now) {
+            return self.write_split_off(engine, rig);
+        }
+        self.operator_split_mode = None;
+        self.operator_split_mode_owed = None;
+        self.last_split_mode = None;
+        engine_lock(engine).rig_split_cleared();
+        None
+    }
+
+    /// Is there no split to end: none in Nexus, none owed by this loop, nothing keyed, and the
+    /// radio itself reads its split off and transmits on the receiver selected
+    /// ([`Self::radio_transmits_where_it_listens`])?
+    ///
+    /// `S 0` is not free where there is no split. Behind Hamlib an FTX-1 puts its transmitter on
+    /// Main with it, and an Icom selects VFO A, so a Split OFF pressed with no split standing
+    /// could move an operator listening on Sub.
+    ///
+    /// ⛔ BOTH SIDES, AND ONLY THE RADIO'S NATIVE "OFF" WITH ITS TRANSMITTER WHERE IT LISTENS. The
+    /// split off goes as it always did when Nexus has a split standing or in doubt (a split off
+    /// not confirmed, a radio handoff), when this loop owes one, when the Sub band's satellite
+    /// mode or a Split Operation hold is on, and when the radio reads split on, does not answer,
+    /// cannot be read without moving it, or names a transmitter other than the receiver it says
+    /// is selected, or none, or names a VFO rather than a receiver: never a split left standing
+    /// on a guess. The flag alone is not enough: Hamlib's FTX-1 answers it from its own memory of
+    /// the `S` commands it was sent, so a split set at the radio reads "off"; only the
+    /// transmitter's side is read from the radio. Nor is a VFO answer to `v`: Hamlib's FT-991
+    /// gives its own memory there. Nor is the radio asked where the receiver check asks nothing
+    /// (near a key, with FT transmit armed, on a satellite pass): there the split off goes at
+    /// once, as before.
+    fn no_split_to_end(
+        &mut self,
+        engine: &Mutex<Engine>,
+        rig: &mut Rig,
+        off_owed: bool,
+        now: f64,
+    ) -> bool {
+        let may_ask = {
+            let eng = engine_lock(engine);
+            eng.standing_split().is_none()
+                && !eng.split_unknown()
+                // The receiver check's own "receive time only": no key down or due, no FT over
+                // armed, no satellite pass, no radio being swapped or lent to Test CAT.
+                && self.receiver_check_may_go(&eng, rig, now)
+        };
+        may_ask
+            && !off_owed
+            && self.refused_split_off_at.is_none()
+            && !self.split_on_sub
+            && rig.has_control()
+            && !rig.tx_split_held
+            && !rig.split_release_pending
+            && self.radio_transmits_where_it_listens(engine, rig)
+    }
+
     /// Send the radio back to simplex, the split request's `None`, and settle what Nexus believes
     /// of it. The note for the operator, when there is one: the split off was not confirmed.
     fn write_split_off(&mut self, engine: &Mutex<Engine>, rig: &mut Rig) -> Option<String> {
@@ -11299,6 +11364,12 @@ impl RadioLoop {
     /// radio that never confirmed the `S 1` it may have taken. A capability Nexus could not ask
     /// is not cached, so a link that comes back is asked again.
     fn radio_reads_split_off(&mut self, rig: &mut Rig) -> bool {
+        self.split_reads_natively(rig) && matches!(rig.read_split(), Some((false, _)))
+    }
+
+    /// Whether the rig's split can be read natively ([`crate::baud_ladder::SplitDetect::Native`]),
+    /// as [`Self::radio_reads_split_off`] needs it.
+    fn split_reads_natively(&mut self, rig: &mut Rig) -> bool {
         use crate::baud_ladder::SplitDetect;
         let detect = match self.split_detect {
             Some(detect) => detect,
@@ -11307,7 +11378,7 @@ impl RadioLoop {
                 None => SplitDetect::Absent,
             },
         };
-        detect == SplitDetect::Native && matches!(rig.read_split(), Some((false, _)))
+        detect == SplitDetect::Native
     }
 
     /// Nexus stopping: flush the queued audio, unkey through the still-alive rig, then let go of a
@@ -14187,7 +14258,7 @@ impl RadioLoop {
                         self.split_written_unread = Some(now);
                         self.split_unread_missed = false;
                         self.last_freq_poll = 0.0;
-                        split_off_note = self.write_split_off(engine, rig);
+                        split_off_note = self.end_split(engine, rig, false, now);
                     }
                     // ⭐ MODE FIRST, THEN THE DIAL. A frequency written over CAT is a number in
                     // the CURRENT mode's convention, and on a Yaesu with CW FREQ DISPLAY = PITCH
@@ -17088,7 +17159,7 @@ impl RadioLoop {
                             }
                         }
                         None => {
-                            let mut note = self.write_split_off(engine, rig);
+                            let mut note = self.end_split(engine, rig, off_owed, now);
                             // A radio that refuses the write but reads its split off is out of it
                             // (as `retry_rig_split_release`): the operator's way out of the hold.
                             if off_owed && note.is_some() && self.radio_reads_split_off(rig) {
