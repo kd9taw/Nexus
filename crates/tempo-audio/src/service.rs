@@ -34870,11 +34870,16 @@ mod tests {
     /// The open's wiring: Native Icom CI-V on a pseudo-terminal (wfview's kind of port) starts the
     /// daemon on the virtual-port link, and the `Rig` the open hands the radio loop waits for the
     /// unkey's retry on a release.
+    ///
+    /// The daemon listens on port 0, the one the system picks as it binds
+    /// ([`crate::civ::broker::CivDaemon::local_addr`]): a free port found first and let go was
+    /// anyone's until the daemon bound it, and another test's listener taking it in between made
+    /// the daemon's start fail with AddrInUse and the open fall back to rigctld.
     #[cfg(all(target_os = "linux", feature = "serial"))]
     #[test]
     fn the_open_on_a_virtual_port_waits_for_the_unkey_retry() {
         let (_master, pty) = crate::ports::tests::open_pty();
-        let mut t = cat_transport(tempo_app::test_ports::launch_port(), None);
+        let mut t = cat_transport(0, None);
         t.rig_model = 3073; // IC-7300
         t.icom_native_cat = true;
         t.serial_port = pty;
@@ -41787,7 +41792,10 @@ mod tests {
                 break;
             }
         }
-        assert!(drained, "straggler decode drained");
+        assert!(
+            drained,
+            "the straggler decode did not finish within 120 s (a wait for the shared modem, not a keying fault)"
+        );
         assert_eq!(
             backend.played.len(),
             played_after_key,
@@ -42572,7 +42580,7 @@ mod tests {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            got.expect("the straggler decode finished and was intercepted")
+            got.expect("the straggler decode did not finish within 120 s (a wait for the shared modem, not a keying fault)")
         };
         // Replace the worker with a hand-held channel so the test controls delivery.
         let (late_tx, late_rx) = std::sync::mpsc::channel::<WorkerOut>();
