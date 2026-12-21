@@ -6,18 +6,64 @@
 //! a settings save. Nothing here gates anything either: the dial, Tune, PTT and the CAT verdict
 //! are exactly as they were.
 //!
+//! ONE ALARM THE RADIO ITSELF CAN ANSWER (operator decision 2026-12-20): a radio whose keying line
+//! Nexus let go of (another radio, or another PTT method or port) before it confirmed its unkey
+//! ([`TxAlarmWords::UnkeyLeftUnconfirmed`]). It stays until the operator dismisses it, or that
+//! radio, keyed on that line again, confirms the unkey; the radio loop clears it then, and nothing
+//! else does. The screens without the TX strip's alarm cell show it in the status lane.
+//!
 //! A newer alarm QUEUES behind the ones on screen and never replaces one: replacing is how the CAT
 //! line lost them. The same words about the same radio again are one alarm, not two, with the new
 //! time and a new id, so a dismissal of the earlier one (sent before the operator could see this
 //! one) leaves it on screen.
 
 use super::Engine;
-use crate::dto::TxAlarm;
+use crate::dto::{TxAlarm, TxAlarmWords};
+
+/// The alarm about a radio left behind with its unkey unconfirmed, in English: the log's words, and
+/// a screen's that does not know [`TxAlarmWords::UnkeyLeftUnconfirmed`]. Every screen that does
+/// words it in its own language.
+pub const UNKEY_LEFT_UNCONFIRMED: &str =
+    "the radio has not confirmed it stopped transmitting, and \
+                                          Nexus can no longer reach it. If it is still on the \
+                                          air, unkey it at the radio.";
 
 impl Engine {
     /// Raise a transmitter alarm about radio `radio_id`: `text` in the radio loop's own words, at
     /// `at_ms` (unix ms). It names the radio as the station names it now.
     pub fn raise_tx_alarm(&mut self, radio_id: u32, text: String, at_ms: u64) {
+        self.raise_tx_alarm_as(radio_id, text, None, at_ms);
+    }
+
+    /// Raise the alarm about radio `radio_id`, its keying line let go of before it confirmed its
+    /// unkey.
+    pub fn raise_unkey_left_alarm(&mut self, radio_id: u32, at_ms: u64) {
+        self.raise_tx_alarm_as(
+            radio_id,
+            UNKEY_LEFT_UNCONFIRMED.to_string(),
+            Some(TxAlarmWords::UnkeyLeftUnconfirmed),
+            at_ms,
+        );
+    }
+
+    /// Radio `radio_id`, keyed on that line again, confirmed the unkey it had left unconfirmed: its
+    /// alarm goes.
+    /// Whether one was still on screen (the operator may have dismissed it already).
+    pub fn clear_unkey_left_alarm(&mut self, radio_id: u32) -> bool {
+        let before = self.tx_alarms.len();
+        self.tx_alarms.retain(|a| {
+            a.radio_id != radio_id || a.words != Some(TxAlarmWords::UnkeyLeftUnconfirmed)
+        });
+        self.tx_alarms.len() != before
+    }
+
+    fn raise_tx_alarm_as(
+        &mut self,
+        radio_id: u32,
+        text: String,
+        words: Option<TxAlarmWords>,
+        at_ms: u64,
+    ) {
         self.tx_alarm_seq += 1;
         let alarm = TxAlarm {
             id: self.tx_alarm_seq,
@@ -31,6 +77,7 @@ impl Engine {
             text,
             radio_id,
             at_ms,
+            words,
         };
         match self
             .tx_alarms
@@ -176,6 +223,34 @@ mod tests {
             unnamed["radioName"], "",
             "a radio the station does not name"
         );
+    }
+
+    /// ⭐ The alarm about a radio left with its unkey unconfirmed carries its words for the screen,
+    /// and the radio loop clears exactly it, for that radio only: never another radio's, never an
+    /// alarm in the loop's own words about the same radio. A dismissal clears it too.
+    #[test]
+    fn a_left_radios_alarm_is_cleared_for_that_radio_only() {
+        let mut e = two_radios();
+        e.raise_tx_alarm(1, UNCONFIRMED.into(), 1_000);
+        e.raise_unkey_left_alarm(1, 2_000);
+        e.raise_unkey_left_alarm(2, 3_000);
+        let words: Vec<_> = shown(&e).iter().map(|a| a["words"].clone()).collect();
+        assert_eq!(
+            words,
+            [
+                serde_json::Value::Null,
+                "unkeyLeftUnconfirmed".into(),
+                "unkeyLeftUnconfirmed".into()
+            ]
+        );
+        assert_eq!(shown(&e)[1]["radioName"], "FLEX-6600");
+        assert!(e.clear_unkey_left_alarm(1));
+        assert_eq!(texts(&e), [UNCONFIRMED, UNKEY_LEFT_UNCONFIRMED]);
+        assert_eq!(shown(&e)[1]["radioId"], 2);
+        assert!(!e.clear_unkey_left_alarm(1), "none left about radio 1");
+        let id = ids(&e)[1];
+        e.dismiss_tx_alarm(id);
+        assert_eq!(texts(&e), [UNCONFIRMED]);
     }
 
     /// ⭐ Only the operator clears it: not a later CAT status (the bug), not the reconnect's

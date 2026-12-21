@@ -31,8 +31,8 @@
 // dismissal is the station's.
 //
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). The alarm's own words are
-// the station's, as the CAT status's are, and pass through verbatim; the radio's name and the time
-// are invariant tokens.
+// the station's, as the CAT status's are, and pass through verbatim, except for an alarm the station
+// names (`words`), which this words itself; the radio's name and the time are invariant tokens.
 import { useEffect, useState } from 'react'
 import { dismissTxAlarm } from '../api'
 import { withErrorToast } from '../toast'
@@ -43,13 +43,29 @@ import type { AppSnapshot, TxAlarm } from '../types'
 /** When an alarm was raised, as UTC HH:MM:SS: the clock a station logs by. */
 const utc = (atMs: number) => new Date(atMs).toISOString().slice(11, 19)
 
-/** The words of one transmitter alarm, its lead first. */
+/** The words of one transmitter alarm, its lead first: the station's own, or, for an alarm the station
+ *  names (`words`), the screen's in the operator's language (a radio whose keying line Nexus let go of before it
+ *  confirmed its unkey, operator decision 2026-12-20). */
 export function alarmWords(a: TxAlarm): string {
   const time = utc(a.atMs)
   const lead = a.radioName
     ? t('cockpit.txAlarm.lead.radio', { radio: a.radioName, time })
     : t('cockpit.txAlarm.lead.noRadio', { time })
-  return `${lead} ${a.text}`
+  const text = a.words === 'unkeyLeftUnconfirmed' ? t('cockpit.txAlarm.unkeyLeftUnconfirmed') : a.text
+  return `${lead} ${text}`
+}
+
+/** The status-lane item for the alarms about a radio that has not confirmed its unkey (`words`), on a screen with
+ *  NO alarm cell (`alarmCell` false): there the lane is the only place a critical item shows, and these alarms
+ *  stand in for the PTT OFF NOT CONFIRMED line the station takes down when it raises one, so leaving them to the
+ *  cockpits' TX strip made that warning vanish from Settings, where the change that raises one is saved. Critical,
+ *  under the same headline as that line, every such alarm's words whole on hover; `null` with none, and on a
+ *  screen whose TX strip shows the alarms themselves. It clears with the alarm (a dismissal, or the radio
+ *  confirming); the ✕ stays the TX strip's. */
+export function unkeyAlarmLane(alarms: TxAlarm[] | undefined, alarmCell: boolean): Omit<StatusItem, 'id'> | null {
+  const unkey = (alarms ?? []).filter((a) => a.words === 'unkeyLeftUnconfirmed')
+  if (alarmCell || unkey.length === 0) return null
+  return { tier: 'critical', message: t('shell.lane.audio.unkeyUnconfirmed'), detail: unkey.map(alarmWords).join('\n') }
 }
 
 /** The critical lane items, live (the lane's own store). */

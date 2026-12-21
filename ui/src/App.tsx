@@ -62,6 +62,7 @@ import { withErrorToast, pushToast, dismissToast, setPopupNotifications, setPopu
 import { patchSettings } from './settings/patch'
 import { setPopupCorner } from './features/popupCorner'
 import { contestStartWarning } from './features/contestLocation'
+import { ALARM_CELL_VIEWS } from './features/alarmCellViews'
 import { keptFileMessage } from './features/keptFiles'
 import { intakeToast } from './features/logIntake'
 import { flexVoiceNeedsDax } from './features/flexDaxNote'
@@ -141,7 +142,7 @@ import { welcomeChanges } from './shell/welcomeChanges'
 import { StationList, type StationFilter } from './components/StationList'
 import { TempoFrame } from './components/TempoFrame'
 import { CockpitTxStrip } from './components/CockpitTxStrip'
-import { TxAlarmBanner } from './components/TxAlarmBanner'
+import { TxAlarmBanner, unkeyAlarmLane } from './components/TxAlarmBanner'
 import { Waterfall } from './components/Waterfall'
 import { FT_PALETTE_SCOPE } from './waterfallPalette'
 import { markerWidthHz } from './waterfall'
@@ -1071,6 +1072,12 @@ function App() {
         : null,
     )
   }, [snap?.radio.txWatchdog])
+
+  // A radio that has not confirmed its unkey, as a transmitter alarm: on a screen with no TX strip alarm cell
+  // the lane is the only place it can show (TxAlarmBanner `unkeyAlarmLane`).
+  useEffect(() => {
+    setStatus('txAlarmUnkey', unkeyAlarmLane(snap?.txAlarms, ALARM_CELL_VIEWS.has(view)))
+  }, [snap?.txAlarms, view])
 
   // A clock repair holds transmit: from the press of Repair clock until the repair ends, the
   // station starts no transmission, and the lane says so on every screen while it lasts. Not on

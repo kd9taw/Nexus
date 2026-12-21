@@ -225,6 +225,8 @@ impl RadioLoop {
             |eng| {
                 self.rx_tap.retire_receive_audio();
                 let (connection, claim) = incoming.take().expect("prepared connection").adopt();
+                // An unkey episode is the outgoing radio's, and goes with it.
+                self.let_go_of_unkey_episode(eng, rig, *last_active);
                 connections.push(self.install_handoff_connection(
                     rig,
                     connection,

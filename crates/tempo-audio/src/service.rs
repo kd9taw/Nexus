@@ -4022,6 +4022,18 @@ impl MonitorConn {
     }
 }
 
+/// Radio `radio` by the name the operator gave it in Nexus, for the log: "radio <id>" when it has
+/// none, as the radio switch's own log line says it.
+fn radio_name(eng: &Engine, radio: u32) -> String {
+    eng.settings()
+        .radios
+        .iter()
+        .find(|p| p.id == radio)
+        .map(|p| p.name.clone())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("radio {radio}"))
+}
+
 /// Put on screen, naming `radio`, what Nexus's own client in `daemon` (the Flex client or the TCI
 /// client) has said about the transmitter since it was last read
 /// ([`CatDaemon::take_new_client_alarm`]): each alarm once. A session that has ended is read up to
@@ -4795,6 +4807,8 @@ fn handoff_if_switched<B: AudioBackend>(
             // reset_for_handoff clears the meter bus; clear its Engine mirror
             // too, so neither can show the outgoing radio's strength.
             e.clear_rig_smeter();
+            // An unkey episode is the outgoing radio's, and goes with it.
+            state.let_go_of_unkey_episode(&mut e, rig, *last_active);
         }
         // The outgoing radio lets go of a Rig split Nexus held on it (it is not keyed: above).
         let at = SplitLetGo::of(&engine_lock(engine));
@@ -5200,6 +5214,29 @@ const PTT_UNCONFIRMED_DROPPED: (AudioErrorKind, &str) = (
     AudioErrorKind::PttUnconfirmed,
     "The radio didn't confirm PTT, so nothing was sent — check the CAT link to the radio.",
 );
+
+/// The PTT line for a Tune whose release the radio did not confirm (refused, or no answer in
+/// time). Nexus goes on sending the unkey (the idle self-heal) and clears the line once the radio
+/// takes it; until then the radio may still be on the air, and only the operator can know.
+const PTT_TUNE_UNKEY_UNCONFIRMED: (AudioErrorKind, &str) = (
+    AudioErrorKind::UnkeyUnconfirmed,
+    "Tune ended but the radio did not confirm it stopped transmitting. If it is still on the air, \
+     unkey it at the radio.",
+);
+
+/// The PTT line for any other unkey still owed [`UNKEY_OWED_SAID_AFTER_MS`] after Nexus let go of
+/// the transmitter, whichever over it ended: cleared, as the Tune's, once the radio takes it.
+const PTT_UNKEY_UNCONFIRMED: (AudioErrorKind, &str) = (
+    AudioErrorKind::UnkeyUnconfirmed,
+    "The radio has not confirmed it stopped transmitting. If it is still on the air, unkey it at \
+     the radio.",
+);
+
+/// How long an unkey may stay owed (the rig still believed keyed, nothing of Nexus's holding the
+/// transmitter) before the operator is told. Long enough that a radio a moment slow to answer, or
+/// a daemon that tries an unanswered unkey twice (about 2 s on Nexus's CI-V daemon behind
+/// wfview), is no alarm; short enough that a transmitter left on the air is said within seconds.
+const UNKEY_OWED_SAID_AFTER_MS: f64 = 2_000.0;
 
 /// Whether the operator has selected the Sub band BY HAND on a radio whose Sub window moves the
 /// selection (the IC-9700), told without asking the radio: Nexus has no verified CI-V read of the
@@ -5729,6 +5766,26 @@ struct RadioLoop {
     /// the rest of it, and the tee sync then ends it. Matches `tx_until_ms` only while that over is
     /// the one held.
     voice_tee_until_ms: Option<f64>,
+    /// Since when (same clock as `tx_until_ms`) the rig has been believed keyed with nothing of
+    /// Nexus's holding the transmitter: an unkey the radio has not confirmed, which the idle
+    /// self-heal keeps sending. `None` while no unkey is owed.
+    unkey_owed_since: Option<f64>,
+    /// That owed unkey has been said, once, in the log (a Tune's failed release at once, any other
+    /// after [`UNKEY_OWED_SAID_AFTER_MS`]); its PTT line stays up until the radio takes the unkey.
+    unkey_owed_said: bool,
+    /// Whose episode it is, recorded as it opens: (radio id, the line that keyed it). It ends only
+    /// on a release that radio confirms on that line, or becomes that radio's left alarm on that
+    /// line; a link put in its place (Test CAT's stand-in, another radio, another keying line)
+    /// never ends it with an answer of its own. `Some` exactly while `unkey_owed_since` is.
+    unkey_owner: Option<(u32, Option<crate::rig::ReleasePath>)>,
+    /// The radios left before they confirmed their unkey, each as (radio id, the line that keyed
+    /// it), whose transmitter alarm stays up until the operator dismisses it or that radio, keyed
+    /// on that line again, confirms the unkey (`Engine::raise_unkey_left_alarm`).
+    unkey_left: Vec<(u32, Option<crate::rig::ReleasePath>)>,
+    /// The owed unkey's PTT line names the radio being left and the one switched to, as (left,
+    /// to): a switch held because that radio has not confirmed its unkey. `None` for the line in
+    /// the radio's own words.
+    unkey_line_named: Option<(u32, u32)>,
     tuning_keyed: bool,
     /// The tune keyed is the radio's own carrier (Nexus's Flex client, `transmit tune`), not PTT and
     /// Nexus's tone: its release is the client's own stop. Read only while `tuning_keyed`.
@@ -7002,6 +7059,11 @@ impl RadioLoop {
             flex_voice_until_ms: None,
             voice_until_ms: None,
             voice_tee_until_ms: None,
+            unkey_owed_since: None,
+            unkey_owed_said: false,
+            unkey_owner: None,
+            unkey_left: Vec::new(),
+            unkey_line_named: None,
             tuning_keyed: false,
             tune_native: false,
             tune_keyer: None,
@@ -9406,6 +9468,67 @@ impl RadioLoop {
         } else {
             self.report_ptt(engine, key.warns());
         }
+    }
+
+    /// Put an unconfirmed unkey's PTT line up, with the engine already locked: only over no other
+    /// line, so a key's own refusal or a failed sound card is never replaced by it.
+    fn say_unkey_unconfirmed(&mut self, eng: &mut Engine, line: (AudioErrorKind, &str)) {
+        if self.err_owner == ErrOwner::None {
+            eng.set_audio_error(Some((line.0, line.1.to_string())));
+            self.err_owner = ErrOwner::Ptt;
+            self.unkey_line_named = None;
+        }
+    }
+
+    /// A switch adopts another radio's connection (`handoff_if_switched`, a Remote selection) and
+    /// lets go of `radio`, whose link `rig` still is: an unkey episode still open is that radio's,
+    /// and ends here, never carried onto the radio adopted. With the engine already locked. Neither
+    /// switch lets go of a radio believed keyed, so the episode's last release went out: confirmed
+    /// on the line that keys it, the radio took the unkey (said as the rebuild says it); confirmed
+    /// on no line (VOX, no CAT channel), nothing says it did, and Nexus can no longer send it one,
+    /// so it is a radio left with its unkey unconfirmed, as at a rebuild. Only the episode's own
+    /// link counts (`unkey_owner`): a link in its place that is not that radio on that line (Test
+    /// CAT's stand-in) confirms nothing, and the alarm records the line that keyed the radio, so
+    /// that radio confirming there later takes it down. Wording only: nothing is sent.
+    fn let_go_of_unkey_episode(&mut self, eng: &mut Engine, rig: &Rig, radio: u32) {
+        if self.unkey_owed_since.take().is_none() {
+            return;
+        }
+        let said = std::mem::take(&mut self.unkey_owed_said);
+        // The episode's own radio and line, as recorded when it opened: only a release confirmed
+        // through that same radio's link on that same line ends it (Test CAT's stand-in in its
+        // place confirms nothing, and has no line to record).
+        let owner = self
+            .unkey_owner
+            .take()
+            .unwrap_or_else(|| (radio, rig.release_path()));
+        let name = radio_name(eng, owner.0);
+        if rig.last_release_confirmed() && owner == (radio, rig.release_path()) {
+            if said {
+                tempo_core::applog::info(
+                    "tx",
+                    &format!("{name} took the unkey as Nexus let go of the line that keyed it"),
+                );
+            }
+        } else {
+            tempo_core::applog::warn(
+                "tx",
+                &format!(
+                    "{name} did not confirm the unkey before Nexus let go of the line that keyed \
+                     it, and Nexus can no longer reach it; it may still be on the air"
+                ),
+            );
+            eng.raise_unkey_left_alarm(owner.0, now_unix_ms() as u64);
+            self.unkey_left.retain(|l| *l != owner);
+            self.unkey_left.push(owner);
+        }
+        if self.err_owner == ErrOwner::Ptt
+            && eng.audio_error_kind() == Some(AudioErrorKind::UnkeyUnconfirmed)
+        {
+            eng.set_audio_error(None);
+            self.err_owner = ErrOwner::None;
+        }
+        self.unkey_line_named = None;
     }
 
     /// The PTT line itself: set to `line`, or with `None` cleared if it is this line's.
@@ -13062,6 +13185,12 @@ impl RadioLoop {
                 // The outgoing client is read until it goes (`raise_client_alarm`): about the radio
                 // it served, which `remote_radio_id` still names.
                 let served = self.remote_radio_id.unwrap_or(remote_want_radio);
+                // What the radio being let go of still owes, for the rebuild below to judge once the
+                // new link is open: whether its unkey is still unconfirmed, and on which line.
+                let left_owed = rig.keyed;
+                let left_path = rig.release_path();
+                // …or whether its last unkey through that still-live link is the one it confirmed.
+                let left_confirmed = !rig.keyed && rig.last_release_confirmed();
                 raise_client_alarm(self.rigctld_proc.as_ref(), served, engine);
                 // What the Icom network session said as it ended, before it goes.
                 let lan_loss = self
@@ -13190,6 +13319,88 @@ impl RadioLoop {
                 // (`let _ =`), so a failed open-time tune must be retried. Leaving these at the OLD
                 // radio's values makes the retune block below (same tick) see `dial != last_dial` and
                 // re-apply until it sticks, instead of silently stranding the new rig off-frequency.
+                // ⛔ A RADIO LEFT BEFORE IT CONFIRMED ITS UNKEY IS SAID, BY ITS NAME, AND STAYS SAID
+                // (operator decision 2026-12-20). Its unkeys above went through its still-live link;
+                // `keyed` still set means none was confirmed. When this rebuild leaves the line that
+                // keyed it (another radio, or the same radio now keyed another way: another PTT
+                // method, port or line, or no CAT channel), Nexus can no longer send it the unkey,
+                // and the unkey below cannot confirm anything about it: under VOX, or with no CAT
+                // channel, it answers Ok having sent nothing, and another radio's or another port's
+                // answer is not this one's. That used to take the line down and log that "the radio"
+                // took it: a false all-clear about a transmitter that may still be on the air. So the
+                // warning becomes a transmitter alarm about this radio, which only the operator's
+                // dismissal clears, or this radio confirming the unkey on that same line (below).
+                // The episode and its line were this radio's, and go with it. The same radio on the
+                // same line (a port, baud or model change of its profile) is not left: the warning
+                // stays the line, and goes when the new link confirms the unkey, as for any owed
+                // unkey (`Self::step`'s watch). Wording only: nothing is sent.
+                //
+                // ⛔ THE EPISODE IS ITS OWN RADIO'S, ON ITS OWN LINE, WHATEVER LINK IS BEING LET GO
+                // OF. Test CAT's hold puts a stand-in in the radio's place, with no line and nothing
+                // believed keyed, and a switch or a PTT change made during the hold rebuilds from
+                // that stand-in: read off it, the episode was carried onto the next radio or line,
+                // whose own confirmed unkey then ended it, a false all-clear. So the episode is
+                // judged by the owner it recorded as it opened (`unkey_owner`): ended here only by
+                // the old link's confirmed release when that link is the owner's; carried only onto
+                // the owner's own radio and line; anything else is the owner's alarm, on its line.
+                let path = rig.release_path();
+                let owner = match &self.unkey_owner {
+                    Some(o) if self.unkey_owed_since.is_some() => Some(o.clone()),
+                    _ => left_owed.then(|| (served, left_path.clone())),
+                };
+                let ended_by_old_link = left_confirmed
+                    && self.unkey_owed_since.is_some()
+                    && owner.as_ref() == Some(&(served, left_path.clone()));
+                if ended_by_old_link {
+                    // The radio took the owed unkey through the link being let go of: the episode
+                    // ends here, as `Self::step`'s watch ends it on a confirmed unkey. Left to that
+                    // watch it never would where the new link can confirm nothing (VOX, no CAT
+                    // channel, another port), and the line would stay up about a radio that
+                    // answered. Wording only: nothing is sent.
+                    self.unkey_owed_since = None;
+                    self.unkey_owner = None;
+                    let mut eng = engine_lock(engine);
+                    if std::mem::take(&mut self.unkey_owed_said) {
+                        let name = radio_name(&eng, served);
+                        tempo_core::applog::info(
+                            "tx",
+                            &format!(
+                                "{name} took the unkey as Nexus let go of the line that keyed it"
+                            ),
+                        );
+                    }
+                    if self.err_owner == ErrOwner::Ptt
+                        && eng.audio_error_kind() == Some(AudioErrorKind::UnkeyUnconfirmed)
+                    {
+                        eng.set_audio_error(None);
+                        self.err_owner = ErrOwner::None;
+                    }
+                    self.unkey_line_named = None;
+                } else if let Some(left) = owner.filter(|o| *o != (remote_want_radio, path.clone()))
+                {
+                    let mut eng = engine_lock(engine);
+                    let name = radio_name(&eng, left.0);
+                    tempo_core::applog::warn(
+                        "tx",
+                        &format!(
+                            "{name} did not confirm the unkey before Nexus let go of the line that \
+                             keyed it, and Nexus can no longer reach it; it may still be on the air"
+                        ),
+                    );
+                    eng.raise_unkey_left_alarm(left.0, now_unix_ms() as u64);
+                    if self.err_owner == ErrOwner::Ptt
+                        && eng.audio_error_kind() == Some(AudioErrorKind::UnkeyUnconfirmed)
+                    {
+                        eng.set_audio_error(None);
+                        self.err_owner = ErrOwner::None;
+                    }
+                    self.unkey_left.retain(|l| *l != left);
+                    self.unkey_left.push(left);
+                    self.unkey_owed_since = None;
+                    self.unkey_owner = None;
+                    self.unkey_owed_said = false;
+                    self.unkey_line_named = None;
+                }
                 // ⚠️ AND UNKEY THROUGH THE NEW CHANNEL AFTER ANY REBUILD. The unkey above is
                 // "the last chance through a LIVE channel" — which a crashed daemon (dead socket)
                 // AND a suspect_rebuild (the serial link stayed silent) both fail to give us. A rig
@@ -13199,6 +13410,28 @@ impl RadioLoop {
                 // it is a no-op. #stuck-tx-1.10.2: gating this on `daemon_died` was exactly the hole
                 // that stranded a keyed Yaesu on the Enhanced port when the port reopened working.
                 let _ = rig.ptt(false);
+                // …and a radio left before it confirmed its unkey, used again on that same line,
+                // that confirms it now, takes its alarm down (above). Only a release that went out
+                // on that line and was answered (`Rig::last_release_confirmed`).
+                let back = (remote_want_radio, path);
+                if rig.last_release_confirmed() && self.unkey_left.contains(&back) {
+                    self.unkey_left.retain(|l| *l != back);
+                    // The screen has one alarm per radio, and the radio may have been left keyed
+                    // on another line as well: the alarm goes only once no line it was left on
+                    // remains.
+                    if self.unkey_left.iter().all(|l| l.0 != remote_want_radio) {
+                        let mut eng = engine_lock(engine);
+                        eng.clear_unkey_left_alarm(remote_want_radio);
+                        let name = radio_name(&eng, remote_want_radio);
+                        tempo_core::applog::info(
+                            "tx",
+                            &format!(
+                                "{name} took the unkey it had not confirmed when Nexus let go of \
+                                 the line that keyed it"
+                            ),
+                        );
+                    }
+                }
                 self.mode_fail_count = 0; // fresh rig — the retune retry budget resets
                 self.mode_giveup = None; // and a fresh rig may well accept what the old rejected
                 self.mode_saw_reject = false;
@@ -21361,7 +21594,26 @@ impl RadioLoop {
                     d.tune_off();
                 }
                 _ => {
-                    let _ = rig.ptt(false);
+                    // An unkey the radio did not confirm is said, at once: the operator let go of
+                    // Tune and may believe the radio did too. `keyed` stays set, so the self-heal
+                    // below goes on sending the unkey exactly as before, and the line goes once
+                    // the radio takes it.
+                    if let Err(why) = rig.ptt(false) {
+                        tempo_core::applog::warn(
+                            "tx",
+                            &format!(
+                                "tune ended: the radio did not confirm the unkey ({why}); it goes \
+                                 on being sent until the radio takes it"
+                            ),
+                        );
+                        self.unkey_owed_since = Some(now);
+                        self.unkey_owner = Some((
+                            self.remote_radio_id.unwrap_or(eng.settings().active_radio),
+                            rig.release_path(),
+                        ));
+                        self.unkey_owed_said = true;
+                        self.say_unkey_unconfirmed(&mut eng, PTT_TUNE_UNKEY_UNCONFIRMED);
+                    }
                 }
             }
             if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::native) {
@@ -21482,6 +21734,7 @@ impl RadioLoop {
         // deadline (`Rig::ptt`), so the lock is held at most that deadline per try and the daemon
         // is never handed unkeys faster than it can answer them.
         let spaced = Duration::from_millis(crate::rig::RETRIED_RELEASE_DEADLINE_MS);
+        let mut heal_failed = None;
         if rig.keyed
             && self.tx_until_ms.is_none()
             && !self.tuning_keyed
@@ -21489,7 +21742,109 @@ impl RadioLoop {
             && !(rig.unkey_retried() && rig.released_within(spaced))
         {
             crate::civ::diag::note("idle self-heal: rig still keyed but loop thinks RX → unkey");
-            let _ = rig.ptt(false);
+            heal_failed = rig.ptt(false).err();
+        }
+
+        // ⚠️ AN UNKEY STILL OWED IS SAID, ONCE AN EPISODE, AND UNSAID WHEN THE RADIO TAKES IT. The
+        // self-heal above retried in silence: a radio left on the air (held keyed by its own mic,
+        // data port or tuner, or behind a rigctld that stopped answering) showed the operator
+        // nothing. Past `UNKEY_OWED_SAID_AFTER_MS` with the unkey still owed, whichever over it
+        // ended (a Tune's failed release says so at once, above), one WARN and the PTT line; the
+        // line goes on the tick the radio confirms the unkey. Wording only: when and how the unkey
+        // is sent is the self-heal's, unchanged.
+        let owed = rig.keyed
+            && self.tx_until_ms.is_none()
+            && !self.tuning_keyed
+            && !self.manual_ptt_applied;
+        // The radio this link is, and the line a release goes out on through it: what an episode
+        // records as its owner as it opens, and what a confirmation must come through to end it.
+        let link = (
+            self.remote_radio_id.unwrap_or(eng.settings().active_radio),
+            rig.release_path(),
+        );
+        if owed {
+            if self.unkey_owed_since.is_none() {
+                self.unkey_owner = Some(link.clone());
+            }
+            let since = *self.unkey_owed_since.get_or_insert(now);
+            if !self.unkey_owed_said && now - since >= UNKEY_OWED_SAID_AFTER_MS {
+                self.unkey_owed_said = true;
+                // The radio's own answer to the last unkey, whichever sent it: a tick the self-heal
+                // was spaced out on sent none, and a refusal read as "no answer".
+                let why = heal_failed.map(|e| e.to_string()).unwrap_or_else(|| {
+                    rig.last_unkey_error()
+                        .unwrap_or("no answer yet")
+                        .to_string()
+                });
+                tempo_core::applog::warn(
+                    "tx",
+                    &format!(
+                        "unkey still owed: the radio did not confirm the unkey within {:.1} s of \
+                         Nexus letting go ({why}); it goes on being sent until the radio takes it",
+                        (now - since) / 1000.0
+                    ),
+                );
+            }
+            // Up again if another line held the place and has gone, for as long as it is owed.
+            // ⛔ While a radio switch is held for it (`handoff_if_switched` never lets a radio go
+            // still keyed), the screen already shows the radio switched to: the line names the
+            // radio being left, by its name, and the one the switch waits to reach (operator
+            // decision: stay up, naming the radio). Back in the radio's own words if the switch is
+            // undone.
+            if self.unkey_owed_said {
+                let active = eng.settings().active_radio;
+                let named = self
+                    .remote_radio_id
+                    .filter(|&left| left != active)
+                    .map(|left| (left, active));
+                let ours = self.err_owner == ErrOwner::Ptt
+                    && eng.audio_error_kind() == Some(AudioErrorKind::UnkeyUnconfirmed);
+                if named != self.unkey_line_named && (ours || self.err_owner == ErrOwner::None) {
+                    let words = match named {
+                        Some((left, to)) => format!(
+                            "{} has not confirmed it stopped transmitting, so the switch to {} \
+                             waits until it does. If it is still on the air, unkey it at the radio.",
+                            radio_name(&eng, left),
+                            radio_name(&eng, to)
+                        ),
+                        None => PTT_UNKEY_UNCONFIRMED.1.to_string(),
+                    };
+                    eng.set_audio_error(Some((AudioErrorKind::UnkeyUnconfirmed, words)));
+                    self.err_owner = ErrOwner::Ptt;
+                    self.unkey_line_named = named;
+                } else {
+                    self.say_unkey_unconfirmed(&mut eng, PTT_UNKEY_UNCONFIRMED);
+                }
+            }
+        } else if (rig.keyed || rig.last_release_confirmed())
+            && self.unkey_owner.as_ref().is_none_or(|o| *o == link)
+        {
+            // (Not keyed on a release that went out on no line, VOX or no CAT channel, confirms
+            // nothing: the episode and its line stand. A rebuild that left the line that keyed
+            // the radio has already said it as a radio left, above. Nor does a link that is not
+            // the episode's own radio on its own line: Test CAT's stand-in in its place, until the
+            // link rebuilt after it is judged against the owner.)
+            self.unkey_owner = None;
+            if let Some(since) = self.unkey_owed_since.take() {
+                if self.unkey_owed_said && !rig.keyed {
+                    tempo_core::applog::info(
+                        "tx",
+                        &format!(
+                            "the radio took the unkey {:.1} s after Nexus let go",
+                            (now - since) / 1000.0
+                        ),
+                    );
+                }
+            }
+            self.unkey_owed_said = false;
+            if !rig.keyed
+                && self.err_owner == ErrOwner::Ptt
+                && eng.audio_error_kind() == Some(AudioErrorKind::UnkeyUnconfirmed)
+            {
+                eng.set_audio_error(None);
+                self.err_owner = ErrOwner::None;
+                self.unkey_line_named = None;
+            }
         }
 
         // ⛔ A KEY NEXUS GAVE UP ON THAT REACHED THE RADIO AFTER ALL IS UNKEYED AGAIN AT ONCE, AND
@@ -26749,6 +27104,7 @@ mod tests {
     mod udp_decode_time;
     mod udp_low_confidence;
     mod udp_requests;
+    mod unkey_unconfirmed;
     mod vfo_b;
     mod wfview;
     mod yaesu_alc;
