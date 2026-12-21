@@ -84442,6 +84442,62 @@ mod tests {
         assert_eq!(e.sat_tx_mode().as_deref(), Some("FM"));
     }
 
+    /// ⭐ #725, the Doppler half: AN SSB LINEAR BIRD ON THE SATELLITES SCREEN STEERS EVERY TICK.
+    /// After FT8 the section is still Digital there, and a linear bird used to take FT8's
+    /// quiet-window timing: the track loop ticks every 3 whole seconds, so a pass whose ticks
+    /// land 1, 4, 7, 10 and 13 s into the slot never met the window and the downlink drifted
+    /// off the passband for the whole pass. Worked by hand on that screen, it steers like
+    /// Phone; the FT cockpit entered with the bird still held brings the window back.
+    #[test]
+    fn a_linear_bird_on_the_satellites_screen_is_steered_on_every_tick() {
+        let (mut e, _, _) = sat_station();
+        e.set_operating_mode("digital", false);
+        e.set_sat_transponder(Some(("RS-44|linear".into(), 0, RS44)));
+        e.sat_tune_nominal(SSB_BIRD, 1_000_000);
+        // A slot boundary; every tick below is 3 s on, and so 1, 4, 7, 10, 13 s into the slot.
+        let slot = 1_500_000u64;
+        // 0.5 km/s a step is ≥ 700 Hz on 70 cm: never under the 20 Hz minimum.
+        let rate = |n: u64| -6.0 + n as f64 * 0.5;
+        // Precondition: in the FT cockpit those phases are all outside the window.
+        for n in 0..5u64 {
+            assert_eq!(
+                e.sat_doppler_tick(rate(n), slot + 1_000 + n * 3_000, false),
+                None,
+                "FT section, {} s into the slot: the window holds the dial",
+                1 + n * 3
+            );
+        }
+
+        e.set_sat_screen_shown();
+        for n in 5..15u64 {
+            let at = slot + 1_000 + n * 3_000;
+            let c = e.sat_doppler_tick(rate(n), at, false).unwrap_or_else(|| {
+                panic!(
+                    "{} s into the slot: no correction",
+                    (at - slot) % 15_000 / 1_000
+                )
+            });
+            assert!(
+                c.downlink_hz.is_some() && c.uplink_hz.is_some(),
+                "tick {n}: both legs, {c:?}"
+            );
+        }
+
+        // The FT cockpit entered again, the bird still held: the window is back. The phase
+        // 0 tick after it is the control that the bird is still steered at all.
+        e.set_operating_mode("digital", false);
+        let slot = 1_800_000u64;
+        assert_eq!(
+            e.sat_doppler_tick(rate(20), slot + 4_000, false),
+            None,
+            "back in FT8, 4 s into the slot"
+        );
+        assert!(
+            e.sat_doppler_tick(rate(21), slot + 15_000, false).is_some(),
+            "back in FT8, at the slot boundary"
+        );
+    }
+
     // ===================== tune-on-pick (the S.A.T.-box behaviour) =====================
     //
     // Operator field report (IC-9700 as radio 1, FTDX10 as radio 0): "when I
