@@ -58038,9 +58038,10 @@ const UPDATE_UNKEY_WAIT: std::time::Duration = std::time::Duration::from_millis(
 ///
 /// The press asked the gate, but a transmission can start after it: while the logbook is saved
 /// before the installer, while a beta build downloads, while the new files are put in place. So
-/// the gate is asked again here, and only when it is clear does the engine go through the
-/// ordinary halt ([`Engine::halt_tx`], Stop TX's own: TX off and held off, every latch dropped),
-/// in the same hold of the lock, so nothing can start between the two. A refusal halts nothing:
+/// the gate is asked again here, and only when it is clear does the engine halt
+/// ([`Engine::halt_tx_for_update`]: Stop TX's halt, TX off and held off, every latch dropped, but
+/// with no new stop of a voice or CW memory the radio may be playing by itself), in the same hold
+/// of the lock, so nothing can start between the two. A refusal halts nothing:
 /// stopping a transmission to install would be the very cut this exists to prevent.
 ///
 /// Then, with the lock let go so the radio loop can run, it waits for the loop's word that the
@@ -74753,6 +74754,38 @@ mod tests {
         assert!(
             stop_tx.take_voice_mem_halt(),
             "CONTROL: Stop TX's halt still stops the radio's voice memory"
+        );
+    }
+
+    /// A voice memory a logger played through the CAT broker is one Nexus sent, and the engine
+    /// owes it a stop. Leaving Phone for FT8 lowers TX without turning that into a stop, so the
+    /// hand-off's halt must still send it: Nexus closes next, and the logger's way to stop the
+    /// message closes with it.
+    #[test]
+    fn the_handoff_still_stops_a_logger_memory_after_leaving_phone() {
+        use std::sync::{Arc, Mutex};
+        use tempo_app::engine::{engine_lock, Engine, VoiceMemCmd};
+        let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        {
+            let mut e = engine_lock(&engine);
+            e.set_license_class("extra");
+            e.set_frequency(14.290, "20m", "USB");
+            e.set_operating_mode("phone", false);
+            assert!(e.tx_enabled(), "premise: entering Phone arms TX");
+            assert!(e.request_voice_mem(1), "premise: the logger's memory is accepted");
+            assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
+            assert!(e.confirm_voice_mem_play(), "the loop sends it");
+            e.set_operating_mode("digital", false);
+            assert!(!e.tx_enabled(), "premise: leaving Phone lowered TX");
+        }
+        assert_eq!(
+            super::hand_over_for_update(&engine, std::time::Duration::from_millis(200)),
+            None,
+            "nothing seen on the air: the install goes ahead"
+        );
+        assert!(
+            engine_lock(&engine).take_voice_mem_halt(),
+            "the hand-off still stops the logger's message Nexus sent"
         );
     }
 

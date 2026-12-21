@@ -25842,17 +25842,24 @@ Pick the one you operate from on the Contesting tab in Settings.",
 
     /// Stop TX's halt for a self-update's hand-off, which runs only when nothing is seen on the
     /// air: [`Self::halt_tx`] whole, except that it adds no stop of a playback the RADIO runs by
-    /// itself. A voice memory or a CW keyer memory played from the radio's front panel (or a voice
-    /// memory a logger asked for through the CAT broker) keys without the TX latch and is seen only
-    /// by the once-a-second PTT read, so the gate can pass while one has just begun; the halt's
-    /// voice-memory stop and CW abort (`\stop_morse`, and a Yaesu's `KY` playback stop) could
-    /// reach only such a message, and would cut it. Nothing of Nexus's own is keying when the gate
-    /// is clear, so neither has anything of ours to stop. A stop already owed before (a Stop TX the
-    /// radio loop has not taken yet) is kept: only what this halt added is taken back.
+    /// itself. A voice memory or a CW keyer memory played from the radio's front panel keys without
+    /// the TX latch and is seen only by the once-a-second PTT read, so the gate can pass while one
+    /// has just begun; the halt's voice-memory stop and CW abort (`\stop_morse`, and a Yaesu's `KY`
+    /// playback stop) could reach only such a message, and would cut it. Nothing of Nexus's own is
+    /// keying when the gate is clear, so neither has anything of ours to stop. A stop already owed
+    /// before (a Stop TX the radio loop has not taken yet) is kept: only what this halt added is
+    /// taken back.
+    ///
+    /// One voice-memory stop is kept although the latch may already be down: a logger's memory that
+    /// Nexus itself sent through the CAT broker (`program_voice_mem_sent`). The engine owes it a
+    /// stop at the next TX off, but the paths that lower the latch directly (leaving Phone, a
+    /// watchdog trip) leave that record unspent, and once Nexus hands over the logger can no longer
+    /// stop the message through it. As with TX off, a message already over gets a stop it ignores.
+    /// The broker serves no CW, so there is no CW counterpart.
     pub fn halt_tx_for_update(&mut self) {
         let (voice_mem_halt, cw_abort) = (self.voice_mem_halt, self.cw_abort);
         self.halt_tx();
-        self.voice_mem_halt = voice_mem_halt;
+        self.voice_mem_halt = voice_mem_halt || self.program_voice_mem_sent;
         self.cw_abort = cw_abort;
     }
 
@@ -49835,6 +49842,39 @@ mod tests {
         e.request_voice_mem_stop();
         e.set_tx_enabled(false);
         assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Stop));
+    }
+
+    /// ⛔ A self-update's halt adds no stop of a playback the radio runs by itself, but a voice
+    /// memory Nexus itself sent for a program is not that: the engine still owes it a stop. The
+    /// paths that lower the latch directly (leaving Phone, a watchdog trip) do not turn that record
+    /// into a stop, only TX off does, so the hand-off's halt must keep the stop the record asks for.
+    /// CONTROL: Stop TX's own halt owes it too.
+    #[test]
+    fn the_update_halt_still_stops_a_program_memory_nexus_sent() {
+        type Lower = fn(&mut Engine);
+        let lowers: [(&str, Lower); 2] = [
+            ("leaving Phone for FT8", |e| e.set_operating_mode("digital", false)),
+            ("a TX watchdog trip", |e| e.trip_tx_watchdog_for_test()),
+        ];
+        for (how, lower) in lowers {
+            for (name, update) in [("Stop TX's halt (control)", false), ("the update halt", true)] {
+                let mut e = phone_armed_engine();
+                assert!(e.request_voice_mem(1), "premise: accepted");
+                assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
+                assert!(e.confirm_voice_mem_play(), "the loop sends it");
+                lower(&mut e);
+                assert!(!e.tx_enabled(), "premise: {how} lowered the latch");
+                if update {
+                    e.halt_tx_for_update();
+                } else {
+                    e.halt_tx();
+                }
+                assert!(
+                    e.take_voice_mem_halt(),
+                    "{how}, {name}: the program's message Nexus sent is still owed its stop"
+                );
+            }
+        }
     }
 
     /// ⛔ TX off asks the loop to stop a voice memory a program started, as it ends a program's key:
