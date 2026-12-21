@@ -916,6 +916,26 @@ mod tests {
         assert!(receive_ends_session(&Error::from(ErrorKind::NetworkDown)));
     }
 
+    /// A loopback UDP socket below the kernel's ephemeral range, for one a test asserts hears
+    /// NOTHING. Any datagram fails such a test, and a `:0` port lies in the ephemeral range, where a
+    /// sender anywhere on this computer may still be aiming at a port its last owner let go; below
+    /// the range only a bind that names the port can land. Drawn at random, and again if taken.
+    fn below_the_ephemeral_range() -> std::net::UdpSocket {
+        use std::hash::BuildHasher;
+        let low = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range")
+            .ok()
+            .and_then(|range| range.split_whitespace().next()?.parse().ok())
+            .unwrap_or(32_768u16);
+        let (floor, ceiling) = (20_000u16, low.min(32_768));
+        (0..64u8)
+            .find_map(|attempt| {
+                let r = std::hash::RandomState::new().hash_one(attempt);
+                let port = floor + (r % u64::from(ceiling - floor)) as u16;
+                std::net::UdpSocket::bind(("127.0.0.1", port)).ok()
+            })
+            .expect("a free port below the ephemeral range")
+    }
+
     /// The same on a real socket: a datagram sent where nobody listens is refused, and the socket
     /// still receives what arrives next. On Windows the refusal is that ConnectionReset
     /// (WSAECONNRESET, os error 10054). Measured against Chrome, it arrived tens of milliseconds
@@ -924,7 +944,7 @@ mod tests {
     #[test]
     fn a_datagram_refused_on_a_real_socket_leaves_it_receiving() {
         use std::net::UdpSocket;
-        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let socket = below_the_ephemeral_range();
         // Bound and dropped at once: nobody listens there.
         let nobody = UdpSocket::bind("127.0.0.1:0")
             .unwrap()
