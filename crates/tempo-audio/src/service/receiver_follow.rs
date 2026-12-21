@@ -639,7 +639,7 @@ impl RadioLoop {
     }
 
     /// ⛔ May the radio be asked anything ahead of this tick's retune? See the module header.
-    fn receiver_check_may_go(&self, eng: &Engine, rig: &Rig, now: f64) -> bool {
+    pub(super) fn receiver_check_may_go(&self, eng: &Engine, rig: &Rig, now: f64) -> bool {
         // Nor a radio that is down, or still owes an answer to a key line.
         self.cat_ok != Some(false) && !rig.owes_answers() && self.nothing_keys(eng, rig, now)
     }

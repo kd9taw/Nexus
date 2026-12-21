@@ -24,6 +24,10 @@ struct Stub {
     dial_silent: bool,
     /// `S 0` selects the first receiver, as Hamlib's FTDX101 does.
     split_off_selects_main: bool,
+    /// The radio's split, as `S` sets it and `s` reads it.
+    split_on: bool,
+    /// The split cannot be read: the capabilities name no split read, and `s` is refused.
+    split_unreadable: bool,
     /// Picks 14.260 from Nexus while the next dial read after a `v` is under way.
     pick_during_the_read: Option<Arc<Mutex<Engine>>>,
     /// The radio's own PTT, as `t` reads it.
@@ -44,6 +48,9 @@ impl Stub {
         let words: Vec<&str> = line.split_whitespace().collect();
         let i = usize::from(self.aimed_at_sub);
         Some(match words.as_slice() {
+            ["\\dump_caps"] if self.split_unreadable => "Caps dump for model: 1\n\
+                 Can set VFO:\tY\nCan get VFO:\tY\nTargetable features: FREQ MODE\n"
+                .to_string(),
             ["\\dump_caps"] => "Caps dump for model: 1\nCan set VFO:\tY\nCan get VFO:\tY\n\
                  Targetable features: FREQ MODE\nCan get Split VFO:\tY\nCan get Split Freq:\tY\n"
                 .to_string(),
@@ -69,12 +76,17 @@ impl Stub {
                 self.mode[i] = mode.to_string();
                 "RPRT 0\n".into()
             }
-            ["S", "0", _] if self.split_off_selects_main => {
-                self.on_sub = false;
-                self.aimed_at_sub = false;
+            ["S", on, _] => {
+                self.split_on = *on == "1";
+                if !self.split_on && self.split_off_selects_main {
+                    self.on_sub = false;
+                    self.aimed_at_sub = false;
+                }
                 "RPRT 0\n".into()
             }
             ["t"] => format!("{}\n", u8::from(self.keyed)),
+            ["s"] if self.split_unreadable => "RPRT -11\n".into(),
+            ["s"] if self.split_on => "1\nVFOB\n".into(),
             ["s"] => "0\nVFOA\n".into(),
             _ => "RPRT 0\n".into(),
         })
@@ -105,6 +117,8 @@ impl Scene {
             aimed_at_sub: false,
             dial_silent: false,
             split_off_selects_main: false,
+            split_on: false,
+            split_unreadable: false,
             pick_during_the_read: None,
             keyed: false,
             v_takes_ms: 0,
@@ -1389,7 +1403,8 @@ fn a_split_pressed_while_a_pick_is_checked_goes_with_a_dropped_pick_unless_it_is
 /// A split pressed on from a screen that still shows the receiver before the press at the radio:
 /// its TX dial is that receiver's dial plus the offset, and these radios write it into the Sub
 /// receiver's VFO. It is not sent, and said. From a screen that shows the receiver selected, it
-/// goes; split off goes from either.
+/// goes; split off goes from either, while a split stands (with none, there is nothing to send:
+/// `split_off_with_no_split_on_either_side_sends_nothing_and_keeps_the_receiver`).
 #[test]
 fn a_split_pressed_on_a_screen_still_showing_the_old_receiver_is_not_sent() {
     for (seen, tx, sent) in [
@@ -1399,6 +1414,14 @@ fn a_split_pressed_on_a_screen_still_showing_the_old_receiver_is_not_sent() {
     ] {
         let what = format!("{seen} {tx:?}");
         let mut s = Scene::before_the_press(true);
+        if tx.is_none() {
+            s.engine.lock().unwrap().request_split(Some(14.260));
+            s.run_ms(1_000);
+            assert!(
+                s.stub.lock().unwrap().split_on,
+                "{what}: scene: a split stands"
+            );
+        }
         s.press_at_the_radio(true);
         s.run_past_a_read_of_the_vfo();
         assert_eq!(
@@ -1823,4 +1846,98 @@ fn a_spot_worked_with_a_split_just_after_a_checked_notch_is_asked_about_again() 
             assert_eq!(s.radio().0[0], 14_200_000, "{what}: the spot went to Main");
         }
     }
+}
+
+// ---- Split OFF with no split to end ------------------------------------------------------------
+
+/// An FTDX101 (Hamlib selects Main behind `S 0`) listening on Sub, Nexus simplex, and Split OFF
+/// pressed: `scene` sets up what stands, and the press is made from the screen showing Sub.
+fn split_off_on_sub(scene: impl Fn(&mut Scene)) -> Scene {
+    let mut s = Scene::two_receivers();
+    s.stub.lock().unwrap().split_off_selects_main = true;
+    scene(&mut s);
+    s.press_at_the_radio(true);
+    s.run_past_a_read_of_the_vfo();
+    s.run_ms(1_200);
+    assert_eq!(
+        s.shown().0.as_deref(),
+        Some("sub"),
+        "scene: Nexus shows Sub"
+    );
+    s.clear();
+    s.split_seen("sub", None);
+    s.run_ms(4_000);
+    s
+}
+
+fn split_off_sent(s: &Scene) -> bool {
+    s.writes().iter().any(|l| l.starts_with("S 0"))
+}
+
+#[test]
+fn split_off_with_no_split_on_either_side_sends_nothing_and_keeps_the_receiver() {
+    let s = split_off_on_sub(|_| {});
+    assert!(s.writes().is_empty(), "nothing sent: {:?}", s.writes());
+    assert!(s.stub.lock().unwrap().on_sub, "the radio stays on Sub");
+    assert_eq!(s.shown(), (Some("sub".into()), 0), "and Nexus shows Sub");
+    assert_eq!(s.dial(), SUB_HZ, "with Sub's dial");
+    let e = s.engine.lock().unwrap();
+    assert_eq!(e.split_tx_mhz(), None, "simplex");
+    assert!(!e.split_unknown(), "and known simplex: the radio said so");
+}
+
+#[test]
+fn split_off_with_a_split_standing_is_sent_as_before() {
+    let s = split_off_on_sub(|s| {
+        s.engine.lock().unwrap().request_split(Some(14.260));
+        s.run_ms(1_000);
+        assert!(s.stub.lock().unwrap().split_on, "scene: the radio is split");
+    });
+    assert!(split_off_sent(&s), "{:?}", s.writes());
+    assert!(!s.stub.lock().unwrap().split_on, "the split is off");
+    assert_eq!(s.engine.lock().unwrap().standing_split(), None);
+}
+
+#[test]
+fn split_off_goes_when_the_radio_says_split_or_cannot_say() {
+    type Arm = fn(&mut Stub);
+    let cases: [(&str, Arm); 2] = [
+        ("the radio reads split on", |st| st.split_on = true),
+        ("the radio's split cannot be read", |st| {
+            st.split_unreadable = true
+        }),
+    ];
+    for (what, arm) in cases {
+        let s = split_off_on_sub(|s| arm(&mut s.stub.lock().unwrap()));
+        assert!(split_off_sent(&s), "{what}: {:?}", s.writes());
+        assert!(!s.stub.lock().unwrap().split_on, "{what}: the split is off");
+    }
+}
+
+#[test]
+fn split_off_goes_when_nexus_does_not_know_the_split() {
+    let s = split_off_on_sub(|s| s.engine.lock().unwrap().rig_split_unknown());
+    assert!(split_off_sent(&s), "{:?}", s.writes());
+}
+
+/// Near a key the radio is not asked: under a held PTT the split off goes at once, as before.
+#[test]
+fn split_off_near_a_key_asks_nothing_and_goes_as_before() {
+    let mut s = Scene::two_receivers();
+    s.stub.lock().unwrap().split_off_selects_main = true;
+    s.press_at_the_radio(true);
+    s.run_past_a_read_of_the_vfo();
+    s.run_ms(1_200);
+    s.engine.lock().unwrap().set_ptt(true);
+    s.run_ms(200);
+    assert!(s.state.manual_ptt_applied, "scene: the PTT is held");
+    s.clear();
+    s.split_seen("sub", None);
+    s.run_ms(200);
+    assert!(
+        !s.lines().iter().any(|l| l == "s"),
+        "the split was not asked: {:?}",
+        s.lines()
+    );
+    assert!(split_off_sent(&s), "{:?}", s.writes());
 }
