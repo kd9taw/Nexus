@@ -5625,7 +5625,7 @@ pub struct Engine {
     /// and a held bird's sideband was commanded in that section's DATA form: DATA-USB, which on
     /// a normally wired radio takes transmit audio from the data port, not the microphone.
     ///
-    /// While set, a held bird's sideband is commanded PLAIN on both legs
+    /// While set, a held bird's sideband is commanded PLAIN on both legs, on the bird's own side
     /// ([`Engine::sat_voice_form`]) and Doppler steers as it does for every hand-keyed mode.
     /// Entering a digital cockpit with the bird still held clears it, and the section's form
     /// comes back with it: FT8 through a transponder is still sent in the DATA submode.
@@ -14782,10 +14782,8 @@ impl Engine {
                 return self.fm_mode_word();
             }
             if let Some(class) = self.sat_linear_mode() {
-                return self.sat_voice_form(
-                    self.settings
-                        .rig_mode_on_sideband(class == tempo_core::doppler::DownlinkClass::Lsb),
-                );
+                let lsb = class == tempo_core::doppler::DownlinkClass::Lsb;
+                return self.sat_voice_form(self.settings.rig_mode_on_sideband(lsb), lsb);
             }
         }
         self.settings.rig_mode()
@@ -27869,11 +27867,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
     }
 
     /// A held bird's sideband in the form it is worked in: the section's own (`word`), or on the
-    /// Satellites screen the plain sideband of it (`sat_screen_voice`). Only the two
-    /// sideband-named DATA words change; CW, RTTY and FM have no voice form to fall back to.
-    fn sat_voice_form(&self, word: String) -> String {
-        if self.sat_screen_voice {
-            crate::settings::plain_ssb_word(&word)
+    /// Satellites screen plain USB or LSB on the BIRD's side (`lsb`, `sat_screen_voice`). The side
+    /// comes from the bird, never from the section's word: sound-card RTTY's word names its own
+    /// side (the RTTY AFSK side setting, whatever the bird is), so stripping DATA from it put a
+    /// USB bird on LSB. Only sideband words change; CW, RTTY and FM have no voice form.
+    fn sat_voice_form(&self, word: String, lsb: bool) -> String {
+        let sideband = matches!(word.as_str(), "USB" | "LSB" | "PKTUSB" | "PKTLSB");
+        if self.sat_screen_voice && sideband {
+            if lsb { "LSB" } else { "USB" }.to_string()
         } else {
             word
         }
@@ -28739,12 +28740,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // policy exactly as for a linear bird, and the Satellites screen's voice form applies to
         // it as it does to the downlink of a linear one.
         if let Some(side) = st.uplink_sideband {
-            return Some(
-                self.sat_voice_form(
-                    self.settings
-                        .rig_mode_on_sideband(side == tempo_core::doppler::DownlinkClass::Lsb),
-                ),
-            );
+            let lsb = side == tempo_core::doppler::DownlinkClass::Lsb;
+            return Some(self.sat_voice_form(self.settings.rig_mode_on_sideband(lsb), lsb));
         }
         // The DOWNLINK mode is whatever the loop is commanding for the dial —
         // read from the one write-side canon rather than a second guess at it,
@@ -84440,6 +84437,74 @@ mod tests {
         e.set_sat_screen_shown();
         assert_eq!(e.rig_mode_effective(), "FM");
         assert_eq!(e.sat_tx_mode().as_deref(), Some("FM"));
+    }
+
+    /// ⭐ THE SATELLITES SCREEN TAKES THE SIDEBAND FROM THE BIRD, NEVER FROM THE SECTION. Sound-card
+    /// RTTY's section word carries its own sideband — the RTTY AFSK side setting, whatever the
+    /// bird is — so a voice form made by stripping DATA from it put a USB bird on LSB down and USB
+    /// up after RTTY on default settings: an unreadable downlink and a wrong-sideband uplink. Every
+    /// side setting, with "Data modes use plain SSB" either way, inverting or not: the bird's side
+    /// down, and its mirror up only when it inverts. PSK was already right and stays so; CW with
+    /// the radio's keyer stays CW (it has no voice form).
+    #[test]
+    fn the_satellites_screen_takes_the_sideband_from_the_bird_after_rtty() {
+        for afsk in ["lsb", "usb"] {
+            for plain in [false, true] {
+                for (class, invert, down, up) in [
+                    (SSB_BIRD, true, "USB", "LSB"),
+                    (LSB_BIRD, true, "LSB", "USB"),
+                    (SSB_BIRD, false, "USB", "USB"),
+                    (LSB_BIRD, false, "LSB", "LSB"),
+                ] {
+                    let case = format!("rtty afsk={afsk} plain={plain} {class:?} invert={invert}");
+                    let (mut e, _, _) = sat_station();
+                    e.set_operating_mode("rtty", false);
+                    e.settings.rtty_afsk_sideband = afsk.into();
+                    e.settings.data_modes_plain_ssb = plain;
+                    let tp = tempo_core::doppler::Transponder { invert, ..RS44 };
+                    e.set_sat_transponder(Some(("RS-44|linear".into(), 0, tp)));
+                    e.sat_tune_nominal(class, 1_000_000);
+                    e.set_sat_screen_shown();
+                    assert_eq!(e.rig_mode_effective(), down, "{case}: the downlink");
+                    assert_eq!(e.sat_tx_mode().as_deref(), Some(up), "{case}: the uplink");
+                }
+            }
+        }
+        // PSK (Keyboard): already right, unchanged.
+        for (class, down, up) in [(SSB_BIRD, "USB", "LSB"), (LSB_BIRD, "LSB", "USB")] {
+            let (mut e, _, _) = sat_station();
+            e.set_operating_mode("keyboard", false);
+            e.settings.data_modes_plain_ssb = false;
+            e.set_sat_transponder(Some(("RS-44|linear".into(), 0, RS44)));
+            e.sat_tune_nominal(class, 1_000_000);
+            e.set_sat_screen_shown();
+            assert_eq!(e.rig_mode_effective(), down, "psk {class:?}: the downlink");
+            assert_eq!(
+                e.sat_tx_mode().as_deref(),
+                Some(up),
+                "psk {class:?}: the uplink"
+            );
+        }
+        // CW with the radio's keyer: no voice form, CW on both legs as before.
+        for class in [SSB_BIRD, LSB_BIRD] {
+            let (mut e, _, _) = sat_station();
+            e.set_operating_mode("cw", false);
+            e.settings.cw_keyer = crate::settings::CwKeyerBackend::Cat;
+            e.settings.cw_reverse = false;
+            e.set_sat_transponder(Some(("RS-44|linear".into(), 0, RS44)));
+            e.sat_tune_nominal(class, 1_000_000);
+            e.set_sat_screen_shown();
+            assert_eq!(
+                e.rig_mode_effective(),
+                "CW",
+                "cw keyer {class:?}: the downlink"
+            );
+            assert_eq!(
+                e.sat_tx_mode().as_deref(),
+                Some("CW"),
+                "cw keyer {class:?}: the uplink"
+            );
+        }
     }
 
     /// ⭐ #725, the Doppler half: AN SSB LINEAR BIRD ON THE SATELLITES SCREEN STEERS EVERY TICK.

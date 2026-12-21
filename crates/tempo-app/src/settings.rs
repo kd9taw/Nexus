@@ -10461,22 +10461,15 @@ impl Settings {
         if !self.data_modes_plain_ssb && !self.link_refusals.refused(self.rig_model, m) {
             return m.to_string();
         }
-        plain_ssb_word(m)
-    }
-}
-
-/// A DATA submode's plain equivalent (`PKTUSB` → `USB`, `PKTLSB` → `LSB`, `PKTFM` → `FM`);
-/// anything else as it is. The map behind [`Settings::plain_ssb_if_configured`], and the one the
-/// Satellites screen's voice form uses (`Engine::sat_voice_form`).
-pub(crate) fn plain_ssb_word(m: &str) -> String {
-    match m {
-        "PKTUSB" => "USB".to_string(),
-        "PKTLSB" => "LSB".to_string(),
-        // The FM data submode an SSTV image on an FM channel is sent in
-        // (`Engine::fm_mode_word`). Same opt-out for the same reason: on a mic-jack
-        // interface the picture has to go in the mic input, which is plain FM.
-        "PKTFM" => "FM".to_string(),
-        other => other.to_string(),
+        match m {
+            "PKTUSB" => "USB".to_string(),
+            "PKTLSB" => "LSB".to_string(),
+            // The FM data submode an SSTV image on an FM channel is sent in
+            // (`Engine::fm_mode_word`). Same opt-out for the same reason: on a mic-jack
+            // interface the picture has to go in the mic input, which is plain FM.
+            "PKTFM" => "FM".to_string(),
+            other => other.to_string(),
+        }
     }
 }
 

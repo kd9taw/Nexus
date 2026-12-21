@@ -72632,6 +72632,24 @@ mod tests {
             Some("USB"),
             "the Satellites screen: the uplink"
         );
+        drop(e);
+        // …and after sound-card RTTY, whose section word names its own side (LSB by default), the
+        // record's USB still wins there: never a wrong-sideband uplink.
+        let shared = sat_pick_station("rtty");
+        super::hold_sat_row(&shared, "HADES-L", &[&rows[0]], 0, None).expect("the pick lands");
+        let mut e = engine_lock(&shared);
+        assert_eq!(
+            e.sat_tx_mode().as_deref(),
+            Some("PKTLSB"),
+            "precondition: the RTTY section's own word is on the other side"
+        );
+        e.set_sat_screen_shown();
+        assert_eq!(e.rig_mode_effective(), "FM", "after RTTY: the downlink");
+        assert_eq!(
+            e.sat_tx_mode().as_deref(),
+            Some("USB"),
+            "after RTTY, the Satellites screen: the uplink"
+        );
     }
 
     /// One tick of a simulated pass, read off the engine after the track loop ran it: where the
