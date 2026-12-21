@@ -761,6 +761,9 @@ pub struct RigctldProc {
     said: Arc<Mutex<Said>>,
     /// Which daemon this is (`rigctld` / `rotctld`), for the line that says why it exited.
     tag: &'static str,
+    /// The TCP port it listens on: with `tag`, the key that makes successive daemons for the
+    /// same radio share one throttled exit line ([`RigctldProc::note_exit`]).
+    port: u16,
     /// Whether its exit has been written to the diagnostic log yet — it is written ONCE, the
     /// first time the exit is seen ([`RigctldProc::note_exit`]).
     exit_logged: bool,
@@ -932,6 +935,9 @@ pub fn said_ring(raw: &[u8]) -> Vec<String> {
 /// plus the kept diagnosis, and a line Hamlib fills with a rig's garbage has no length limit.
 const EXIT_SAID_LINES: usize = 5;
 const EXIT_SAID_CHARS: usize = 600;
+/// How often one daemon on one port may write its exit line ([`RigctldProc::note_exit`]): the
+/// rotator supervisor's window for the same condition.
+const EXIT_LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Why a daemon ended, in words: its exit code, the signal that ended it (Unix), or on Windows
 /// the NTSTATUS of a crash (`0xC0000005` is an access violation), which as a plain exit code
@@ -1025,8 +1031,18 @@ impl RigctldProc {
     /// The daemon has been found exited: write why to the diagnostic log, once. Only ever
     /// called with a status `try_wait` returned before Nexus killed it, so a daemon Nexus stops
     /// on purpose (a rebuild, a radio change, the quit) never reads as a crash.
+    ///
+    /// Once per daemon is not once per cause: a radio that is off, or a port another program
+    /// holds, kills every daemon the reopen backoff starts, and each is a new handle. So the
+    /// line is throttled to one a minute per daemon and port (never per pid, which every retry
+    /// changes), and the count of the ones held back rides on the next line — the log's size
+    /// bound only works while a repeating condition stays one line.
+    ///
+    /// rotctld writes nothing here: its supervisor already logs the exit, throttled the same
+    /// way, with Hamlib's most telling words and a networked rotator's host masked
+    /// (`rotctld_exited_lines` in the app). A line here would only repeat it, unmasked.
     fn note_exit(&mut self, status: std::process::ExitStatus) {
-        if std::mem::replace(&mut self.exit_logged, true) {
+        if std::mem::replace(&mut self.exit_logged, true) || self.tag == "rotctld" {
             return;
         }
         let line = exit_line(
@@ -1035,9 +1051,19 @@ impl RigctldProc {
             &exit_reason(status),
             &self.said(),
         );
+        let written = tempo_core::applog::throttled(
+            tempo_core::applog::Level::Warn,
+            "proc",
+            &format!("{}-exited-{}", self.tag, self.port),
+            EXIT_LOG_EVERY,
+            &line,
+        );
         #[cfg(test)]
-        EXIT_LINES.with(|l| l.borrow_mut().push(line.clone()));
-        tempo_core::applog::warn("proc", &line);
+        if written {
+            EXIT_LINES.with(|l| l.borrow_mut().push(line.clone()));
+        }
+        #[cfg(not(test))]
+        let _ = written;
     }
 
     /// True if the daemon is still running. rigctld that fails to bind its TCP port (e.g. the port is
@@ -1076,10 +1102,20 @@ impl RigctldProc {
             child,
             said,
             tag: "rigctld",
+            port: 0,
             exit_logged: false,
             #[cfg(windows)]
             job: 0,
         }
+    }
+
+    /// Name the daemon and its port — TEST SEAM ONLY, so a test can stand in for a rotctld,
+    /// or keep its exit lines from sharing a throttle key with another test's.
+    #[cfg(test)]
+    pub(crate) fn named_for_test(mut self, tag: &'static str, port: u16) -> Self {
+        self.tag = tag;
+        self.port = port;
+        self
     }
 }
 
@@ -1411,6 +1447,7 @@ pub fn spawn_rotctld(
         child,
         said,
         tag: "rotctld",
+        port: tcp_port,
         exit_logged: false,
         #[cfg(windows)]
         job,
@@ -2236,6 +2273,7 @@ pub fn spawn_rigctld_at(
         child,
         said,
         tag: "rigctld",
+        port: tcp_port,
         exit_logged: false,
         #[cfg(windows)]
         job,
@@ -4977,8 +5015,10 @@ mod exit_reason_tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    /// A child with a piped stderr, wrapped exactly as a spawned daemon is.
-    fn daemon(script: &str) -> RigctldProc {
+    /// A child with a piped stderr, wrapped exactly as a spawned daemon is: a rigctld on
+    /// `port`. Each test takes its own port, because the exit line's throttle is process-wide
+    /// and keyed by daemon and port.
+    fn daemon(script: &str, port: u16) -> RigctldProc {
         let child = Command::new("sh")
             .args(["-c", script])
             .stdin(Stdio::null())
@@ -4986,7 +5026,15 @@ mod exit_reason_tests {
             .stderr(Stdio::piped())
             .spawn()
             .expect("spawn sh");
-        RigctldProc::from_child_for_test(child)
+        RigctldProc::from_child_for_test(child).named_for_test("rigctld", port)
+    }
+
+    /// Start a daemon that dies at once, wait for it to be seen dead, and let it go — one
+    /// round of a radio that is off, or a supervisor's retry.
+    fn dies(d: RigctldProc) {
+        let mut d = d;
+        until("the exit", || !d.is_alive());
+        drop(d);
     }
 
     fn until(what: &str, mut ok: impl FnMut() -> bool) {
@@ -5003,7 +5051,7 @@ mod exit_reason_tests {
     #[test]
     fn a_daemon_that_exits_nonzero_logs_its_code_and_last_stderr_lines_once() {
         take_exit_lines_for_test();
-        let mut d = daemon(LOUD_EXIT);
+        let mut d = daemon(LOUD_EXIT, 47_101);
         // Everything it printed has been drained before anyone looks at whether it is alive.
         until("the drain", || {
             d.said().iter().any(|l| l.contains("does not exist"))
@@ -5033,7 +5081,7 @@ mod exit_reason_tests {
     #[test]
     fn a_daemon_found_dead_when_it_is_replaced_still_says_why() {
         take_exit_lines_for_test();
-        let d = daemon("echo 'rig_open: cannot set RTS' >&2; exit 5");
+        let d = daemon("echo 'rig_open: cannot set RTS' >&2; exit 5", 47_102);
         until("the drain", || d.said().iter().any(|l| l.contains("RTS")));
         // A zombie: exited, not yet reaped.
         let stat = format!("/proc/{}/stat", d.id());
@@ -5049,10 +5097,58 @@ mod exit_reason_tests {
     #[test]
     fn a_daemon_nexus_stops_on_purpose_is_not_logged_as_an_exit() {
         take_exit_lines_for_test();
-        let mut d = daemon("echo 'listening' >&2; exec sleep 30");
+        let mut d = daemon("echo 'listening' >&2; exec sleep 30", 47_103);
         until("the drain", || !d.said().is_empty());
         assert!(d.is_alive());
         drop(d); // a rebuild, a radio change, the quit: Nexus kills it
+        assert_eq!(take_exit_lines_for_test(), Vec::<String>::new());
+    }
+
+    /// A radio that is off, or a daemon that cannot take its port, dies on every retry. Each
+    /// retry is a new daemon, so "once per daemon" alone is a line per retry: the log keeps one
+    /// per daemon and port a minute, and the count of the rest rides on the next one
+    /// (`applog::throttled`, whose accounting is pinned in its own tests).
+    #[test]
+    fn ten_daemons_dying_on_one_port_within_a_minute_write_one_line() {
+        take_exit_lines_for_test();
+        for _ in 0..10 {
+            dies(daemon("echo 'rig_open: port busy' >&2; exit 4", 47_104));
+        }
+        let lines = take_exit_lines_for_test();
+        assert_eq!(lines.len(), 1, "one line, not one per daemon: {lines:?}");
+        assert!(lines[0].contains("exit code 4"), "{}", lines[0]);
+    }
+
+    /// The throttle is per daemon and port, never per pid and never global: a second radio's
+    /// daemon dying is its own news, even inside the first one's window.
+    #[test]
+    fn a_daemon_on_another_port_still_gets_its_own_line() {
+        take_exit_lines_for_test();
+        dies(daemon("exit 6", 47_105));
+        dies(daemon("exit 6", 47_105));
+        dies(daemon("exit 7", 47_106));
+        let lines = take_exit_lines_for_test();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains("exit code 6") && lines[1].contains("exit code 7"));
+    }
+
+    /// rotctld's exit is the rotator supervisor's line (`rotctld_exited_lines` in the app): it
+    /// carries Hamlib's most telling words, masks a networked rotator's host, and is throttled
+    /// there. A second line here would duplicate it, unmasked.
+    #[test]
+    fn a_rotctld_exit_is_left_to_its_supervisor() {
+        take_exit_lines_for_test();
+        let child = Command::new("sh")
+            .args([
+                "-c",
+                "echo 'serial_open: serial port COM99 does not exist' >&2; exit 2",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn sh");
+        dies(RigctldProc::from_child_for_test(child).named_for_test("rotctld", 47_107));
         assert_eq!(take_exit_lines_for_test(), Vec::<String>::new());
     }
 
