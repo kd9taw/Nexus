@@ -499,7 +499,7 @@ describe('the track templates and placements a browser is handed', () => {
   const win = { tier: 'lg' as const, width: 1900, fontPx: 14 }
   const layout = normalizeLayout({ cols: 3, cells: [cell(S1, 0, 0), cell(F1, 0, 1), cell(F2, 1, 0, 1, 2), cell(F3, 2, 0, 1, 2)], colWeights: [1.2, 1, 0.5], rowWeights: [1, 3] }, sizing)
   const out = resolveLayout({ xs: layout }, win, sizing)
-  const EVEN = 'calc\\(\\(100% - 2 \\* var\\(--board-gap, 0px\\)\\) \\/ 3\\)'
+  const EVEN = 'calc\\(\\(var\\(--board-room, 100%\\) - 2 \\* var\\(--board-gap, 0px\\)\\) \\/ 3\\)'
 
   it('every column is a grower with a floor that yields to its even share: never a bare fr, never a hard floor', () => {
     const tracks = out.colTemplate.split(/(?<=fr\))\s+/)
