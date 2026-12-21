@@ -770,6 +770,14 @@ fn split_reply(reply: &str) -> Option<(bool, String)> {
     Some((on, vfo))
 }
 
+/// [`split_reply`], with the transmitting VFO only as the answer named it: `None` beside the flag
+/// when there is no second line, never the VFO B filled in there.
+fn split_reply_as_said(reply: &str) -> Option<(bool, Option<String>)> {
+    let mut lines = reply.lines().map(str::trim).filter(|l| !l.is_empty());
+    let on = lines.next()?.parse::<u8>().ok()? != 0;
+    Some((on, lines.next().map(str::to_string)))
+}
+
 /// What Fake It's split read ([`Rig::fake_it_read_split`]) got from the radio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SplitRead {
@@ -3230,6 +3238,13 @@ impl Rig {
         let reply = self.command_expecting("s\n", 2).ok()?;
         split_reply(&reply)
     }
+    /// [`Self::read_split`], with the transmitting VFO as the radio named it, or `None` beside the
+    /// flag where it named none ([`split_reply_as_said`]).
+    pub fn read_split_as_said(&mut self) -> Option<(bool, Option<String>)> {
+        self.control.as_ref()?;
+        let reply = self.command_expecting("s\n", 2).ok()?;
+        split_reply_as_said(&reply)
+    }
     /// Read the split (TX) frequency in Hz via rigctld `i` (get_split_freq) — the other half of
     /// what a restore needs: `set_split_freq` overwrites the TX VFO's frequency with no snapshot,
     /// so even restoring split=ON would leave the operator's TX frequency clobbered.
@@ -3908,6 +3923,28 @@ pub(crate) mod tests {
         assert_eq!(parse_func_reply("RPRT -11\n"), None); // ENAVAIL — rig lacks the func
         assert_eq!(parse_func_reply("RPRT -5\n"), None); // transient — caller keeps last state
         assert_eq!(parse_func_reply(""), None); // no answer
+    }
+
+    /// The split off skip compares the transmitting VFO with the receiver selected, so a VFO the
+    /// answer did not name must stay unnamed: `split_reply`'s VFO B is a guess.
+    #[test]
+    fn a_split_answer_as_said_names_no_transmitter_it_was_not_given() {
+        assert_eq!(
+            split_reply("0\n"),
+            Some((false, "VFOB".into())),
+            "the guess"
+        );
+        assert_eq!(split_reply_as_said("0\n"), Some((false, None)));
+        assert_eq!(
+            split_reply_as_said("0\nMain\n"),
+            Some((false, Some("Main".into())))
+        );
+        assert_eq!(
+            split_reply_as_said("1\nVFOB\n"),
+            Some((true, Some("VFOB".into())))
+        );
+        assert_eq!(split_reply_as_said("RPRT -11\n"), None);
+        assert_eq!(split_reply_as_said(""), None);
     }
 
     #[test]

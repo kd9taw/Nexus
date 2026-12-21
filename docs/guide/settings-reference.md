@@ -469,6 +469,11 @@ the rig that ends up active.
   value.
 - **Save current as** — snapshots the current settings under a name.
 
+No profile is "in use" and none loads at start: Nexus runs on your saved settings.
+**Save current as** stores your last saved settings under a name (not edits in the
+form you have not saved); **Load** puts one back at once (it never changes your
+call, licence or radio list).
+
 ### Rig & CAT
 
 Most controls here are **per radio**: they belong to whichever card you pressed

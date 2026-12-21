@@ -66977,7 +66977,8 @@ mod tests {
     /// stubbed: the send is the same `push_to_n1mm` an operator's QSO fires.
     #[test]
     fn logging_an_ordinary_qso_broadcasts_to_the_configured_port() {
-        let listener = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        // A launch port, never a `:0` one: a second datagram here, anyone's, fails the test.
+        let listener = crate::test_ports::launch_udp();
         listener
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
@@ -67093,7 +67094,8 @@ mod tests {
     /// The switch OFF is silence — not "sends to a default", not "sends anyway".
     #[test]
     fn the_broadcast_is_silent_while_the_toggle_is_off() {
-        let listener = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        // A launch port, never a `:0` one: any datagram this socket hears fails the test.
+        let listener = crate::test_ports::launch_udp();
         listener
             .set_read_timeout(Some(std::time::Duration::from_millis(400)))
             .unwrap();
