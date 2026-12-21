@@ -30,6 +30,7 @@ import { createPortal } from 'react-dom'
 import type { AppSnapshot, FieldDayStatus, NeedTag, RadioStatus, SpotRow } from '../types'
 import { bandLabelForMhz, bandRangeForLabel } from '../band'
 import { useWheelTune } from '../useWheelTune'
+import { wheelDialOf } from '../wheelTuningPolicy'
 import { useContestSpotMarker } from '../features/contestSpotMarks'
 import { usePrivilegeSpans } from '../spectrum/usePrivilegeSpans'
 import { BandPlanBar } from '../features/widgets/radio/BandPlanBar'
@@ -187,7 +188,7 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
     ro.observe(el)
     return () => ro.disconnect()
   }, [markers])
-  useWheelTune(box, { dialMhz: radio.dialMhz, sideband: radio.sideband || 'USB', enabled: !sub && tuneEnabled === true, stepHz: stepHz ?? 1000, sensitivity: wheelSensitivity, onSnap })
+  useWheelTune(box, { dialMhz: radio.dialMhz, dialOf: wheelDialOf(radio), sideband: radio.sideband || 'USB', enabled: !sub && tuneEnabled === true, stepHz: stepHz ?? 1000, sensitivity: wheelSensitivity, onSnap })
 
   // The station under the pointer or the keyboard, spelled out in the line under the bar.
   const [hot, setHot] = useState<string | null>(null)

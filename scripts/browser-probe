@@ -441,7 +441,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         board and on a board whose head holds every strip declared for the head and the stock
                         head's own panels: idle, in a
                         contact and on the air the head, every panel in it and Stop TX keep their height and
-                        place to the pixel; a head panel planted a line taller on the air must be caught
+                        place to the pixel; a head panel planted a line taller on the air must be caught.
+                        And the receiver a radio names for the dial ("Sub") is drawn whole and moves nothing
                         (ui/probe/headheight-probe.mjs; it builds nothing)
   --desktop simplestop  the Simple layout on every operating screen in the real app (FT, Tempo, Phone, CW, RTTY, PSK,
                         JTTY, SSTV, APRS, JS8) at 1280×720 and 1366×768, in every state, with every sheet open

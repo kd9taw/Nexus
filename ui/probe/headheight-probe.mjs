@@ -19,7 +19,14 @@
 // height, every head panel's height, and where Stop TX stands. All three states must agree to the pixel, panel by
 // panel.
 //
-// THE CONTROL, run every time: a head panel planted to be one line taller while transmitting must come back red.
+// And THE RECEIVER'S NAME: on the stock board the station then says which receiver the dial belongs to ("Sub", on a
+// radio that names one). Nothing above may move for it, nor the dial's own box or digits, and the name must be drawn
+// whole: inside the dial's well, clear of the digits, and on top where it stands. (Under the comfort floor Phone's
+// sticky dock may stand over the dial, its digits too, until the screen is scrolled: there, and only while the digits
+// are covered as well, the name may be.)
+//
+// THE CONTROLS, run every time: a head panel planted to be one line taller while transmitting must come back red, and
+// so must the receiver's name laid in the dial's row instead of above the unit.
 //
 // exit: 0 every head held its height · 1 a red, or the control not caught · 2 a screen never drew
 import { BELOW_FLOOR, FHD, FLOOR } from './sizes.mjs'
@@ -55,6 +62,26 @@ const READ = (frame) => `(() => {
   return { head: head ? r(head) : 0, panels: Object.fromEntries([...(head?.querySelectorAll('.board-widget') ?? [])].map((w) => [w.dataset.item, r(w)])), stop: stop ? Math.round(stop.getBoundingClientRect().top * 100) / 100 : null, onAir: !!document.querySelector('.txrx-indicator.tx') }
 })()`
 
+/** The dial as drawn: its well and its digits, and the receiver's name when there is one. `name.ok`: whole inside the
+ *  well, clear of the digits, and what a pointer at its middle finds. `covered`: something stands over the digits. */
+const DIAL = (frame, belowFloor) => `(() => {
+  const well = [...document.querySelectorAll('main.board-frame[data-frame="${frame}"] .ch-readout')].find((e) => e.getBoundingClientRect().width > 0)
+  const val = well?.querySelector('.readout-val')
+  if (!val) return null
+  const box = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom].map((n) => Math.round(n * 100) / 100) }
+  const el = well.querySelector('.readout-receiver')
+  let name = null
+  if (el) {
+    const [l, t, r, b] = box(el), w = box(well), v = box(val)
+    const inside = l >= w[0] - 0.5 && t >= w[1] - 0.5 && r <= w[2] + 0.5 && b <= w[3] + 0.5
+    name = { text: el.textContent, box: [l, t, r, b], inside, clear: l >= v[2] - 0.5, onTop: document.elementFromPoint((l + r) / 2, (t + b) / 2) === el }
+    const d = document.elementFromPoint((v[0] + v[2]) / 2, (v[1] + v[3]) / 2)
+    name.covered = !val.contains(d)
+    name.ok = inside && name.clear && (name.onTop || (${belowFloor} && name.covered))
+  }
+  return { well: box(well), val: box(val), name }
+})()`
+
 /** A board of the operator's own for the frame: its stock board with the head replaced by every head panel the frame
  *  may host, one under another, shown on the frame's screen. Answers the ids put in the head. */
 const OWN_HEAD = (frame) => `Promise.all([import('/src/features/widgets/boardHost.ts'), import('/src/features/boards/boardLibrary.ts'), import('/src/features/widgets/factoryBoards.ts'), import('/src/features/widgets/registry.ts'), import('/src/features/boards/boardSchema.ts')]).then(([h, lib, fb, reg, schema]) => {
@@ -88,6 +115,8 @@ let rows = 0
 let panelsSeen = new Set()
 const declared = new Set()
 let control = null
+let named = 0
+let nameControl = null
 try {
   try { await fetch(app.origin + '/src/main.tsx') } catch {}
   const jobs = []
@@ -127,6 +156,28 @@ try {
           lines.push(`ok   ${at.padEnd(28)} ${board.padEnd(18)} head ${idle.head} px, ${Object.keys(idle.panels).length} panels, Stop TX at ${idle.stop}`)
           // Back to idle before the next board.
           await p.evaluate(`globalThis.__push(${JSON.stringify(STATES[0].radio)}, ${JSON.stringify(STATES[0].top)})`)
+          if (board !== 'stock') continue
+          // The radio names the receiver the dial belongs to.
+          await app.settle(p, READ(screen.frame))
+          const plain = await app.settle(p, DIAL(screen.frame, size === BELOW_FLOOR))
+          if (!plain) { reds.push(`${at}: no dial was found to name a receiver on`); continue }
+          await p.evaluate(`globalThis.__push({ receiver: 'sub' })`)
+          const head = await app.settle(p, READ(screen.frame))
+          const dial = await app.settle(p, DIAL(screen.frame, size === BELOW_FLOOR))
+          const same = (d) => JSON.stringify([d.well, d.val]) === JSON.stringify([plain.well, plain.val])
+          if (plain.name) reds.push(`${at}: a receiver is named before the radio names one`)
+          if (dial?.name?.text !== 'Sub' || !dial.name.ok) reds.push(`${at}: the receiver's name is not drawn whole: ${JSON.stringify(dial)}`)
+          if (!dial || !same(dial)) reds.push(`${at}: the dial moved when the receiver was named: ${JSON.stringify(plain)} then ${JSON.stringify(dial)}`)
+          if (head?.head !== idle.head || head?.stop !== idle.stop) reds.push(`${at}: the head is ${idle.head} px high with Stop TX at ${idle.stop}, and ${head?.head} px and ${head?.stop} with the receiver named`)
+          named++
+          lines.push(`ok   ${at.padEnd(28)} the receiver's name ${JSON.stringify(dial?.name?.box)} in the well ${JSON.stringify(dial?.well)}, digits ${JSON.stringify(dial?.val)}`)
+          if (nameControl == null && screen.frame === 'ft' && size === FLOOR) {
+            await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'planted-name'; s.textContent = '.readout-receiver { position: static !important }'; document.head.appendChild(s); return 1 })()`)
+            const planted = await app.settle(p, DIAL(screen.frame, size === BELOW_FLOOR))
+            nameControl = !!planted && !same(planted)
+            await p.evaluate(`document.getElementById('planted-name').remove(); 1`)
+          }
+          await p.evaluate(`globalThis.__push({ receiver: null })`)
         }
         // THE CONTROL, once: a head panel made a line taller while transmitting is caught by the same reading.
         if (control == null && screen.frame === 'ft' && size === FLOOR) {
@@ -149,9 +200,11 @@ console.log(`\nheadheight: ${rows} boards read in three states; panels seen in a
 const unmeasured = [...declared].filter((id) => !panelsSeen.has(id)).sort()
 if (unmeasured.length) reds.push(`declared for the head and never drawn in one: ${unmeasured.join(', ')}`)
 console.log(`CONTROL — a head panel planted a line taller on the air: ${control ? 'caught' : 'NOT caught'}`)
+console.log(`CONTROL — the receiver's name laid in the dial's row: ${nameControl ? 'caught' : 'NOT caught'}`)
+if (named !== SIZES.length * SCREENS.length) reds.push(`the receiver's name was read on ${named} of ${SIZES.length * SCREENS.length} screens`)
 for (const r of reds) console.log('RED  ' + r)
 if (never) { console.log(`headheight: ${never} screens never drew`); process.exit(2) }
 if (rows === 0) { console.log('RED the case is vacuous: no head was read'); process.exit(1) }
-if (reds.length || control !== true) { console.log(`headheight: RED — ${reds.length} reds`); process.exit(1) }
-console.log('headheight: PASS — every head, and every panel in it, is the same height idle, in a contact and on the air, and Stop TX stands where it stood')
+if (reds.length || control !== true || nameControl !== true) { console.log(`headheight: RED — ${reds.length} reds`); process.exit(1) }
+console.log('headheight: PASS — every head, and every panel in it, is the same height idle, in a contact and on the air, and Stop TX stands where it stood; a receiver\'s name is drawn whole and moves nothing')
 process.exit(0)

@@ -10,7 +10,7 @@ import { setFrequency, setRit, setXit, setVfo, swapVfo } from '../api'
 import { bandLabelForMhz, sidebandForQsy } from '../band'
 import { FrequencyReadout } from './FrequencyReadout'
 import { useWheelTune } from '../useWheelTune'
-import { stepFrom, wheelTuneOpen } from '../wheelTuningPolicy'
+import { stepFrom, wheelDialOf, wheelTuneOpen } from '../wheelTuningPolicy'
 import { t } from '../i18n'
 import { showWhenDriving } from '../features/drivingRefusal'
 
@@ -103,6 +103,7 @@ export function TuningStrip({
   const readoutRef = useRef<HTMLSpanElement>(null)
   useWheelTune(readoutRef, {
     dialMhz: dial,
+    dialOf: wheelDialOf(snap.radio),
     sideband: snap.radio.sideband || 'USB',
     enabled: wheelTuneOpen(snap.radio),
     stepHz: step,

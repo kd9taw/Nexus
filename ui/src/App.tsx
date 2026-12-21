@@ -3,6 +3,7 @@ import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
 import type { AppSnapshot, ArrivalOutlook, BandChannel, ExperienceLevel, KpForecast, LoggedQso, ModeRequest, Settings, SourceKind, Tier } from './types'
 import { useRadioArmed, useRadioOnAir } from './features/widgets/boardLocks'
+import { useShownReceiver } from './shownReceiver'
 import { isOnAir } from './types'
 import { rigModeTransition, RIG_MODE_BY_VIEW, type RigMode } from './rigModeForView'
 import {
@@ -70,6 +71,7 @@ import { useCrashReportNotice } from './useCrashReportNotice'
 import { ReportProblemDialog } from './components/ReportProblemDialog'
 import type { ReportSectionId } from './api'
 import { t } from './i18n'
+import { RECEIVER_NAME } from './components/FrequencyReadout'
 import { resolveUnits, setUnitsMirror } from './units'
 import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
 import { setScaleDigitsMirror } from './features/scaleDigits'
@@ -1100,6 +1102,41 @@ function App() {
       }
     }
   }, [snap?.uploadTick, snap?.uploadNote, snap?.uploadOk])
+
+  // A retune that was not sent, because the receiver had been changed at the radio since the operator
+  // last saw its dial (`radio.receiverMovedTick`). The first value is adopted, as above a fresh window is no event.
+  const receiverMovedRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!snap) return
+    const tick = snap.radio.receiverMovedTick ?? 0
+    if (receiverMovedRef.current != null && tick > receiverMovedRef.current) {
+      // Not known for a moment (the radio was just taken out of split): said when the radio names it again.
+      if (!snap.radio.receiver) return
+      pushToast(t('shell.receiver.moved', { receiver: RECEIVER_NAME[snap.radio.receiver] }), 'error', 8000)
+    }
+    receiverMovedRef.current = tick
+  }, [snap?.radio.receiverMovedTick, snap?.radio.receiver])
+  // …and a split pressed on that was not sent, for the same reason: its TX dial was the other receiver's.
+  const splitDroppedRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!snap) return
+    const tick = snap.radio.splitDroppedTick ?? 0
+    if (splitDroppedRef.current != null && tick > splitDroppedRef.current) {
+      if (!snap.radio.receiver) return
+      pushToast(t('shell.receiver.splitDropped', { receiver: RECEIVER_NAME[snap.radio.receiver] }), 'error', 8000)
+    }
+    splitDroppedRef.current = tick
+  }, [snap?.radio.splitDroppedTick, snap?.radio.receiver])
+  // …and one not sent because the radio did not say which receiver it is on.
+  const receiverUnsaidRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!snap) return
+    const tick = snap.radio.receiverUnsaidTick ?? 0
+    if (receiverUnsaidRef.current != null && tick > receiverUnsaidRef.current) {
+      pushToast(t('shell.receiver.unsaid'), 'error', 8000)
+    }
+    receiverUnsaidRef.current = tick
+  }, [snap?.radio.receiverUnsaidTick])
 
   // A contact another program logged into Nexus through the contact port (WSJT-X, N1MM, the
   // S.A.T. box, FreeDV: `tempo_app::log_intake`): "Logged K1ABC from WSJT-X", once per contact.
@@ -3532,6 +3569,8 @@ function App() {
   useRadioOnAir(txNow)
   // …and no panel is moved by a gesture while TX is armed, keyed or not.
   useRadioArmed(snap?.radio.txEnabled === true)
+  // …and which receiver its dial is, named with each retune it sends (shownReceiver.ts).
+  useShownReceiver(snap?.radio.receiver)
   // A BOARD THAT IS GONE LEAVES NO WINDOW PLACE BEHIND: once, when the main window opens, the shell is told which
   // boards' windows to keep and forgets the rest. The board library and the window records are both this computer's
   // (the library is not one of the keys a driven station holds), so this is the same whether or not this computer

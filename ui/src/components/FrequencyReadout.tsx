@@ -12,6 +12,8 @@ import { t } from '../i18n'
 
 /** The unit printed beside the dial. A unit symbol, not a word. */
 const MHZ = 'MHz'
+/** The radio's own names for its two receivers, the same on every front panel. */
+export const RECEIVER_NAME = { main: 'Main', sub: 'Sub' } as const
 /** Trails a dial the station has not read back yet. A glyph, not prose: it says "still going",
  * the same in every language, and it is paired with `aria-busy` for a reader that cannot see it. */
 const PENDING = '…'
@@ -101,6 +103,9 @@ interface Props {
    * dial. Nothing passes it since the hosted page's wheel tuning went; whatever passes it next must
    * not leave it standing: revert it, and say so, if the station never confirms it. */
   provisionalMhz?: number
+  /** The receiver this dial belongs to, on a radio that says which one is selected: named above the unit, out of the
+   *  row's flow, so it never moves a digit or the header. Omitted on every other radio. */
+  receiver?: 'main' | 'sub' | null
 }
 
 /**
@@ -128,6 +133,7 @@ export function FrequencyReadout({
   digitTune = false,
   onTuneHz,
   provisionalMhz,
+  receiver,
 }: Props) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -327,7 +333,14 @@ export function FrequencyReadout({
           meaning is on `aria-busy` above. */}
       {provisionalMhz !== undefined &&
         <span className={`readout-awaiting${awaiting ? '' : ' settled'}`} aria-hidden="true">{PENDING}</span>}
-      <span className="readout-unit">{MHZ}</span>
+      <span className="readout-unit">
+        {receiver && (
+          <span className="readout-receiver" title={t('freq.readout.receiver.title', { receiver: RECEIVER_NAME[receiver] })}>
+            {RECEIVER_NAME[receiver]}
+          </span>
+        )}
+        {MHZ}
+      </span>
       {band && <span className="band-chip active">{band}</span>}
     </span>
   )
