@@ -5990,8 +5990,9 @@ pub struct TxAlarm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TxAlarmWords {
-    /// The operator switched to another radio while this one had not confirmed its unkey: it may
-    /// still be on the air, and Nexus can no longer reach it.
+    /// Nexus let go of the line that keyed this radio (another radio, or another PTT method or
+    /// port) while it had not confirmed its unkey: it may still be on the air, and Nexus can no
+    /// longer send it the unkey that way.
     UnkeyLeftUnconfirmed,
 }
 

@@ -37,6 +37,18 @@ pub enum SerialLine {
     Dtr,
 }
 
+/// The line a release goes out on and the radio answers on ([`Rig::release_path`]): what an
+/// unkey must have gone through to count as confirmed ([`Rig::last_release_confirmed`]). Every CAT
+/// release is the same `T 0` to the radio, whatever its model or port, and the radio's own answer;
+/// a serial release is only the level of one line on one port, so the port and line are part of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ReleasePath {
+    /// The CAT control channel ([`PttMode::Cat`], [`PttMode::CatData`]).
+    Cat,
+    /// A control line on a serial port ([`PttMode::Serial`]).
+    Serial { port: String, line: SerialLine },
+}
+
 /// How transmit keying is performed — INDEPENDENT of CAT control. The WSJT-X model:
 /// a rig can have full CAT freq/mode control while keying via VOX or a serial line,
 /// so PTT and control are separate concerns (see [`Rig`]).
@@ -888,6 +900,9 @@ pub struct Rig {
     /// Why the last release was not confirmed, `None` once one is ([`Self::last_unkey_error`]).
     /// Read only, for the words: nothing decides on it.
     last_unkey_error: Option<String>,
+    /// The last release went out on a line that keys the radio and was answered
+    /// ([`Self::last_release_confirmed`]). Read only: what the unkey warning may clear on.
+    last_release_confirmed: bool,
     /// Answers still owed on `stream` by ordered lines (a key, a release, a stop) whose deadline
     /// passed with the line sent ([`Self::command_lines`]): one terminator each
     /// ([`ends_an_answer`]). Zero whenever `stream` is `None`.
@@ -1228,6 +1243,7 @@ impl Rig {
             last_long_release: None,
             last_release: None,
             last_unkey_error: None,
+            last_release_confirmed: false,
             owed_replies: 0,
             owed_since: None,
             owed_key_down: false,
@@ -1335,6 +1351,28 @@ impl Rig {
     #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
     pub(crate) fn last_unkey_error(&self) -> Option<&str> {
         self.last_unkey_error.as_deref()
+    }
+    /// Whether the last release went out on the line that keys the radio ([`Self::release_path`])
+    /// and was answered there. A release under VOX, or under CAT keying with no CAT channel,
+    /// answers Ok having sent nothing, and clears `keyed` all the same: only this says the radio
+    /// itself was told and took it.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn last_release_confirmed(&self) -> bool {
+        self.last_release_confirmed
+    }
+    /// The line a release goes out on and is answered on: `None` where it goes out on none (VOX,
+    /// CAT keying with no CAT channel, a serial line in a build with no serial backend).
+    pub(crate) fn release_path(&self) -> Option<ReleasePath> {
+        match &self.ptt_mode {
+            PttMode::Vox => None,
+            PttMode::Cat | PttMode::CatData => self.control.is_some().then_some(ReleasePath::Cat),
+            PttMode::Serial { port, line } => {
+                cfg!(feature = "serial").then(|| ReleasePath::Serial {
+                    port: port.clone(),
+                    line: *line,
+                })
+            }
+        }
     }
     /// Name the (verb, token) pairs this link must never send (#381, #385). Everything else is
     /// sent as before, so a power or a switch the radio's driver maps correctly still goes out.
@@ -2461,6 +2499,7 @@ impl Rig {
         };
         if !on {
             self.last_unkey_error = result.as_ref().err().map(ToString::to_string);
+            self.last_release_confirmed = result.is_ok() && self.release_path().is_some();
         }
         if !on && result.is_ok() {
             self.keyed = false;

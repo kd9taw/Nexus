@@ -500,20 +500,28 @@ impl TwoRadios {
     }
 
     fn run_to(&mut self, until: f64) {
-        let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
         let (a, b) = (self.a_addr.clone(), self.b_addr.clone());
         let a_unreachable = self.a_unreachable;
-        let mut rr = move |t: &Transport, _c: bool| {
+        self.run_opening(until, move |t| {
             if t.rig_model == MODEL_A && a_unreachable {
-                let rig = Rig::with_control(None, crate::rig::PttMode::Cat);
-                return (rig, None, CatProbe::status(Some(false), "no port"));
+                return Rig::with_control(None, crate::rig::PttMode::Cat);
             }
-            let addr = if t.rig_model == MODEL_A { &a } else { &b };
-            (
-                Rig::rigctld(addr),
-                None,
-                CatProbe::status(Some(true), "reopened"),
-            )
+            Rig::rigctld(if t.rig_model == MODEL_A { &a } else { &b })
+        });
+    }
+
+    /// Run the loop to `until`, a rebuild opening the link `open` gives for the transport (a link
+    /// with no CAT channel reads as a failed open).
+    fn run_opening(&mut self, until: f64, open: impl Fn(&Transport) -> Rig) {
+        let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
+        let mut rr = move |t: &Transport, _c: bool| {
+            let rig = open(t);
+            let probe = if rig.has_control() {
+                CatProbe::status(Some(true), "reopened")
+            } else {
+                CatProbe::status(Some(false), "no port")
+            };
+            (rig, None, probe)
         };
         let mut station = StationSinks::new();
         while self.t <= until {
@@ -568,6 +576,36 @@ impl TwoRadios {
 
     fn line(&self) -> Option<String> {
         self.engine.lock().unwrap().snapshot().radio.audio_error
+    }
+
+    /// Edit radio `id`'s profile, as the screen's profile save does.
+    fn edit_profile(
+        &self,
+        id: u32,
+        edit: impl FnOnce(&mut tempo_app::settings::RadioProfilePatch),
+    ) {
+        let mut e = self.engine.lock().unwrap();
+        let p = e
+            .settings()
+            .radios
+            .iter()
+            .find(|p| p.id == id)
+            .unwrap()
+            .clone();
+        let mut patch: tempo_app::settings::RadioProfilePatch =
+            serde_json::from_value(serde_json::to_value(&p).unwrap()).expect("profile as a patch");
+        edit(&mut patch);
+        e.update_radio_profile(id, patch).unwrap();
+    }
+}
+
+/// The link the app opens for a transport: its rigctld (Radio A's for [`MODEL_A`], Radio B's
+/// otherwise), keying as the transport's PTT method says (`ptt_mode_for`), as `open_rig` does.
+fn keying_as_set(a: &str, b: &str) -> impl Fn(&Transport) -> Rig {
+    let (a, b) = (a.to_string(), b.to_string());
+    move |t| {
+        let addr = if t.rig_model == MODEL_A { &a } else { &b };
+        Rig::with_control(Some(addr.clone()), ptt_mode_for(t))
     }
 }
 
@@ -744,74 +782,240 @@ fn the_operator_dismisses_the_warning() {
     assert!(s.left_alarms().is_empty(), "{:?}", s.alarms());
 }
 
-/// ⛔ THE REVIEW'S CASE: ONE RADIO PROFILE WHOSE MODEL IS CHANGED, ITS UNKEY OWED AND SAID. The old
-/// radio refuses the unkey; the radio the new model opens takes it. The line used to be cleared by
-/// that unkey. Now the warning about the radio left behind stays up.
+/// ⛔ AN UNKEY THAT WENT OUT ON NO LINE CONFIRMS NOTHING: THE PTT METHOD CHANGED TO VOX WITH THE
+/// UNKEY OWED. Radio A refuses its unkey and the operator, the natural thing to try, sets its PTT
+/// method to VOX. The rebuild's unkey on a VOX link sends nothing and answers Ok, which took the
+/// warning down and logged that the radio took the unkey: a false all-clear about a transmitter
+/// that may still be on the air. The line that keyed it is the one being left, so the warning
+/// becomes the alarm naming Radio A, and the log never says it took the unkey.
 #[test]
-fn a_model_change_with_an_owed_unkey_keeps_the_warning() {
-    let (old_addr, _old_log) = rigctld(Arc::new(AtomicU8::new(REFUSE)));
-    let (new_addr, new_log) = rigctld(Arc::new(AtomicU8::new(ACCEPT)));
-    let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
-    {
-        let mut e = engine.lock().unwrap();
-        let mut st = e.settings().clone();
-        st.ptt_method = "cat".to_string();
-        st.rig_model = 2014;
-        st.serial_port = "/dev/tempo-test-qdx".to_string();
-        e.apply_settings(st);
-        e.set_audio_error(Some((
-            AudioErrorKind::UnkeyUnconfirmed,
-            OWED_LINE.to_string(),
-        )));
-    }
-    let mut state = loop_state();
-    state.unkey_owed_since = Some(-5_000.0);
-    state.unkey_owed_said = true;
-    state.err_owner = ErrOwner::Ptt;
-    let mut backend = MockBackend::new();
-    let mut rig = Rig::rigctld(&old_addr);
-    rig.keyed = true;
-    let na = new_addr.clone();
-    let mut rr = move |_t: &Transport, _c: bool| {
-        (
-            Rig::rigctld(&na),
-            None,
-            CatProbe::status(Some(true), "reopened"),
-        )
+fn a_ptt_method_changed_to_vox_with_an_owed_unkey_keeps_the_warning() {
+    let Some(log) = diag_log(
+        "a_ptt_method_changed_to_vox_with_an_owed_unkey_keeps_the_warning",
+        || {
+            let mut s = TwoRadios::new(ACCEPT);
+            s.owe_radio_a_an_unkey();
+            assert!(s.line().is_some(), "premise: the Tune line is up");
+            s.edit_profile(s.a_id, |p| p.ptt_method = "vox".into());
+            let t = s.t + 400.0;
+            let open = keying_as_set(&s.a_addr, &s.b_addr);
+            s.run_opening(t, open);
+            assert_eq!(
+                *s.rig.ptt_mode(),
+                crate::rig::PttMode::Vox,
+                "premise: rebuilt"
+            );
+            assert!(!s.rig.keyed, "premise: the VOX unkey answered Ok");
+            let left = s.left_alarms();
+            assert_eq!(left.len(), 1, "the warning went: {:?}", s.alarms());
+            assert_eq!(left[0]["radioName"], "Radio A");
+        },
+    ) else {
+        return;
     };
-    let mut ra = mock_reopen_audio();
-    let sinks = no_sinks();
-    let mut station = StationSinks::new();
-    for t in [0.0, 20.0, 40.0] {
-        state
-            .step(
-                &engine,
-                &mut backend,
-                &mut rig,
-                &sinks,
-                t,
-                &mut ra,
-                &mut rr,
-                &mut station,
-            )
-            .unwrap();
-    }
     assert!(
-        new_log.lock().unwrap().iter().any(|l| l == "T 0"),
-        "premise: the new radio was sent the unkey"
+        !log.contains("took the unkey"),
+        "the log says the radio took an unkey never sent:\n{log}"
     );
-    assert!(!rig.keyed, "premise: the new radio took it");
-    let snap = serde_json::to_value(engine.lock().unwrap().snapshot()).unwrap();
-    let left: Vec<_> = snap["txAlarms"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|a| a["words"] == "unkeyLeftUnconfirmed")
-        .collect();
+}
+
+/// ⛔ …AND A RETURN TO THAT RADIO, NOW KEYED ANOTHER WAY, DOES NOT CLEAR ITS ALARM. Radio A left
+/// owing its unkey, its PTT method set to VOX, the operator back on it with Radio A still refusing
+/// `T 0`: the VOX unkey reached nothing, so the alarm stays.
+#[test]
+fn a_return_to_a_radio_keyed_another_way_keeps_its_alarm() {
+    let mut s = TwoRadios::new(ACCEPT);
+    s.owe_radio_a_an_unkey();
+    s.switch_to(s.b_id);
+    assert_eq!(s.left_alarms().len(), 1, "premise: warned");
+    s.edit_profile(s.a_id, |p| p.ptt_method = "vox".into());
+    s.engine.lock().unwrap().set_active_radio(s.a_id);
+    let t = s.t + 400.0;
+    let open = keying_as_set(&s.a_addr, &s.b_addr);
+    s.run_opening(t, open);
+    assert_eq!(*s.rig.ptt_mode(), crate::rig::PttMode::Vox, "premise");
+    assert!(s.rig.has_control(), "premise: Radio A's CAT link is up");
+    assert_eq!(s.a.load(Ordering::SeqCst), REFUSE, "premise");
     assert_eq!(
-        left.len(),
+        s.left_alarms().len(),
         1,
-        "the warning went with the new radio's unkey: {snap}"
+        "cleared by a VOX unkey that sent nothing: {:?}",
+        s.alarms()
     );
+}
+
+/// ⛔ A SERIAL PTT LINE MOVED TO ANOTHER PORT LEAVES THE LINE THAT KEYED THE RADIO. Radio A keys by
+/// RTS on one port, whose release fails; the operator moves PTT to another port, whose release goes
+/// out. The radio was keyed on the first port, and nothing on the second says it stopped: the
+/// warning becomes the alarm naming Radio A, and stays. The control: PTT back on the first port,
+/// whose release now goes out, clears it.
+#[cfg(feature = "serial")]
+#[test]
+fn a_serial_ptt_moved_to_another_port_keeps_the_alarm() {
+    use crate::control_line::fake_ports;
+    const PORT_X: &str = "/dev/tempo-test-ptt-x";
+    const PORT_Y: &str = "/dev/tempo-test-ptt-y";
+    fake_ports::install(PORT_X);
+    fake_ports::install(PORT_Y);
+    let mut s = TwoRadios::new(ACCEPT);
+    s.edit_profile(s.a_id, |p| {
+        p.ptt_method = "rts".into();
+        p.ptt_serial_port = PORT_X.into();
+    });
+    let open = keying_as_set(&s.a_addr, &s.b_addr);
+    let t = s.t + 200.0;
+    s.run_opening(t, &open);
+    assert!(
+        matches!(s.rig.ptt_mode(), crate::rig::PttMode::Serial { port, .. } if port == PORT_X),
+        "premise: keyed by RTS on X: {:?}",
+        s.rig.ptt_mode()
+    );
+    s.engine.lock().unwrap().set_tune(true);
+    let t = s.t + 300.0;
+    s.run_opening(t, &open);
+    assert!(fake_ports::state(PORT_X).rts, "premise: keyed on X");
+    fake_ports::fail_writes(PORT_X, true);
+    s.engine.lock().unwrap().set_tune(false);
+    let t = s.t + 100.0;
+    s.run_opening(t, &open);
+    assert!(s.rig.keyed, "premise: the release on X failed");
+    assert!(s.line().is_some(), "premise: said");
+
+    s.edit_profile(s.a_id, |p| p.ptt_serial_port = PORT_Y.into());
+    let t = s.t + 400.0;
+    s.run_opening(t, &open);
+    assert!(
+        matches!(s.rig.ptt_mode(), crate::rig::PttMode::Serial { port, .. } if port == PORT_Y),
+        "premise: rebuilt onto Y"
+    );
+    assert!(!s.rig.keyed, "premise: the release on Y went out");
+    assert!(fake_ports::state(PORT_X).rts, "premise: X is still keyed");
+    let left = s.left_alarms();
+    assert_eq!(left.len(), 1, "the warning went: {:?}", s.alarms());
+    assert_eq!(left[0]["radioName"], "Radio A");
+
+    // The control: back on X, whose release goes out now.
+    fake_ports::fail_writes(PORT_X, false);
+    s.edit_profile(s.a_id, |p| p.ptt_serial_port = PORT_X.into());
+    let t = s.t + 400.0;
+    s.run_opening(t, &open);
+    assert!(!fake_ports::state(PORT_X).rts, "control: X released");
+    assert!(
+        s.left_alarms().is_empty(),
+        "control: the release on X itself did not clear it: {:?}",
+        s.alarms()
+    );
+}
+
+/// ⛔ A HELD SWITCH NAMES THE RADIO BEING LEFT (operator decision: stay up, naming it). In the app
+/// the handoff runs before every step, and it holds a switch while the radio being left is still
+/// keyed: the screen already shows the new radio, Nexus stays on the old one and keeps sending its
+/// unkey. The warning named no radio. Now, while the switch is held, it names the radio being left
+/// by its profile name, and the new radio is not touched; once that radio confirms, the switch
+/// lands, the warning goes, and no alarm is left behind.
+#[test]
+fn a_held_switch_names_the_radio_being_left() {
+    let mut s = TwoRadios::new(ACCEPT);
+    s.owe_radio_a_an_unkey();
+    let pool: MonitorPool = Arc::new(MonitorConnections::new(vec![]));
+    let pending = std::sync::atomic::AtomicBool::new(false);
+    let mut last_active = s.a_id;
+    s.engine.lock().unwrap().set_active_radio(s.b_id);
+    // As `run` does: the handoff, then the step, each tick.
+    let tick = |s: &mut TwoRadios, last_active: &mut u32| {
+        handoff_if_switched(
+            &s.engine,
+            &pool,
+            &mut s.rig,
+            &mut s.backend,
+            &mut s.state,
+            last_active,
+            &pending,
+        );
+        let t = s.t;
+        s.run_to(t);
+    };
+    let end = s.t + 3_000.0;
+    while s.t <= end {
+        tick(&mut s, &mut last_active);
+    }
+    assert!(s.state.handoff_deferred, "premise: the switch is held");
+    assert_eq!(last_active, s.a_id, "premise");
+    let b_unkeys = || {
+        s.b_log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| *l == "T 0")
+            .count()
+    };
+    assert_eq!(b_unkeys(), 0, "Radio B was reached while held");
+    let line = s.line().unwrap_or_default();
+    assert!(
+        line.contains("Radio A"),
+        "the warning does not name the radio being left: {line:?}"
+    );
+    assert!(line.contains("confirm"), "{line:?}");
+    assert!(s.left_alarms().is_empty(), "{:?}", s.alarms());
+
+    s.a.store(ACCEPT, Ordering::SeqCst);
+    let end = s.t + 1_500.0;
+    while s.t <= end {
+        tick(&mut s, &mut last_active);
+    }
+    assert_eq!(last_active, s.b_id, "the switch did not land");
+    // (The new radio's own lines, its sound card reopening, are not this warning.)
+    let line = s.line().unwrap_or_default();
+    assert!(
+        !line.contains("confirm"),
+        "the warning stayed after Radio A confirmed: {line:?}"
+    );
+    assert!(s.left_alarms().is_empty(), "{:?}", s.alarms());
+}
+
+/// ⛔ A MODEL CHANGE ON THE SAME RADIO PROFILE FOLLOWS ITS NEW LINK. Radio A's unkey owed and said,
+/// the operator picks another rig model for it (what one tries when a radio will not unkey). It is
+/// the same radio, on the same CAT line: when the new link confirms the unkey the warning goes and
+/// the log says the radio took it; when the new link does not, the warning stays, saying the radio
+/// has not confirmed, never that Nexus can no longer reach it, and no alarm about a radio left is
+/// raised. (Operator decision pending: if a model change is to count as leaving the radio, only the
+/// left-radio rule in the rebuild changes.)
+#[test]
+fn a_model_change_on_the_same_radio_follows_its_new_link() {
+    let Some(log) = diag_log(
+        "a_model_change_on_the_same_radio_follows_its_new_link",
+        || {
+            // The new link does not confirm: the warning stays, worded as before.
+            let mut s = TwoRadios::new(ACCEPT);
+            s.owe_radio_a_an_unkey();
+            s.edit_profile(s.a_id, |p| p.rig_model = MODEL_B);
+            let a = s.a_addr.clone();
+            let t = s.t + OWED_SAID_AFTER_MS * 1.5;
+            s.run_opening(t, move |_| Rig::rigctld(&a));
+            assert_eq!(s.state.applied.rig_model, MODEL_B, "premise: rebuilt");
+            assert!(s.rig.keyed, "premise: still refused");
+            let line = s.line().unwrap_or_default();
+            assert!(line.contains("confirm"), "the warning went: {line:?}");
+            assert!(!line.contains("no longer reach"), "{line:?}");
+            assert!(s.left_alarms().is_empty(), "{:?}", s.alarms());
+            tempo_core::applog::info("test", "the control is over");
+
+            // The new link confirms: the warning goes.
+            let mut s = TwoRadios::new(ACCEPT);
+            s.owe_radio_a_an_unkey();
+            s.edit_profile(s.a_id, |p| p.rig_model = MODEL_B);
+            let t = s.t + 400.0;
+            s.run_to(t);
+            assert_eq!(s.state.applied.rig_model, MODEL_B, "premise: rebuilt");
+            assert!(!s.rig.keyed, "premise: the new link took the unkey");
+            assert_eq!(s.line(), None, "the warning stayed");
+            assert!(s.left_alarms().is_empty(), "{:?}", s.alarms());
+        },
+    ) else {
+        return;
+    };
+    let (control, scene) = log.split_once(SPLIT).expect("the child wrote its marker");
+    assert!(!control.contains("took the unkey"), "{log}");
+    assert!(scene.contains("took the unkey"), "{log}");
+    assert!(!log.contains("no longer reach"), "{log}");
 }

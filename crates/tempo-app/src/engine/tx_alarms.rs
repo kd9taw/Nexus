@@ -6,10 +6,11 @@
 //! a settings save. Nothing here gates anything either: the dial, Tune, PTT and the CAT verdict
 //! are exactly as they were.
 //!
-//! ONE ALARM THE RADIO ITSELF CAN ANSWER (operator decision 2026-12-20): a radio the operator
-//! switched away from before it confirmed its unkey ([`TxAlarmWords::UnkeyLeftUnconfirmed`]). It
-//! stays until the operator dismisses it, or switches back and that radio confirms the unkey; the
-//! radio loop clears it then, and nothing else does.
+//! ONE ALARM THE RADIO ITSELF CAN ANSWER (operator decision 2026-12-20): a radio whose keying line
+//! Nexus let go of (another radio, or another PTT method or port) before it confirmed its unkey
+//! ([`TxAlarmWords::UnkeyLeftUnconfirmed`]). It stays until the operator dismisses it, or that
+//! radio, keyed on that line again, confirms the unkey; the radio loop clears it then, and nothing
+//! else does. The screens without the TX strip's alarm cell show it in the status lane.
 //!
 //! A newer alarm QUEUES behind the ones on screen and never replaces one: replacing is how the CAT
 //! line lost them. The same words about the same radio again are one alarm, not two, with the new
@@ -34,7 +35,8 @@ impl Engine {
         self.raise_tx_alarm_as(radio_id, text, None, at_ms);
     }
 
-    /// Raise the alarm about radio `radio_id`, switched away from before it confirmed its unkey.
+    /// Raise the alarm about radio `radio_id`, its keying line let go of before it confirmed its
+    /// unkey.
     pub fn raise_unkey_left_alarm(&mut self, radio_id: u32, at_ms: u64) {
         self.raise_tx_alarm_as(
             radio_id,
@@ -44,7 +46,8 @@ impl Engine {
         );
     }
 
-    /// Radio `radio_id`, back in use, confirmed the unkey it had left unconfirmed: its alarm goes.
+    /// Radio `radio_id`, keyed on that line again, confirmed the unkey it had left unconfirmed: its
+    /// alarm goes.
     /// Whether one was still on screen (the operator may have dismissed it already).
     pub fn clear_unkey_left_alarm(&mut self, radio_id: u32) -> bool {
         let before = self.tx_alarms.len();
