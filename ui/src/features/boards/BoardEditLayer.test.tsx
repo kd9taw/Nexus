@@ -536,7 +536,7 @@ describe('what a pause takes away, and what the editor never takes', () => {
   })
 })
 
-describe('the palette on a screen with a table of its own stands beside the board, never over it', () => {
+describe('the palette stands beside the board, never over it', () => {
   const entries = [{ id: 'a', name: 'Alpha', describe: 'The first one', group: 'radio', groupLabel: 'Radio and scope', role: 'fill' as const, on: false, minWidthEm: 24 }]
   const palette = (open: boolean) => ({ open, entries, close: () => {}, add: () => {}, find: () => {} })
   const cat = boardCatalog([...SHARED_SPECS, { id: 'table', role: 'fill', frames: ['free'], transmits: 'never', fixed: true }])
@@ -548,6 +548,7 @@ describe('the palette on a screen with a table of its own stands beside the boar
   }
   const cols = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-canvas')!.style.getPropertyValue('--board-cols')
   const width = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-canvas')!.style.getPropertyValue('--board-palette-width')
+  const room = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-canvas')!.style.getPropertyValue('--board-room')
 
   it('the board keeps its columns and gives the open palette a column of its own at the right, as wide as the palette; shut, the board has its room back', () => {
     const { container } = drawn([{ x: 0, y: 0, items: [{ widget: 'table' }] }, { x: 1, y: 0, items: one(F1, F2) }])
@@ -570,14 +571,20 @@ describe('the palette on a screen with a table of its own stands beside the boar
     expect(container.querySelector('.board-edit-guide')).not.toBeNull()
   })
 
-  it('a board with no table of its screen’s own keeps the drawer over its right edge: nothing gives way', () => {
+  // #717: a drawer laid over the board's right edge hid the ✕ of the panel there, so it stands beside every board.
+  it('a board with no table of its screen’s own gives the drawer its column too: it never lies over a panel', () => {
     const { container } = drawn([{ x: 0, y: 0, items: one(F1) }, { x: 1, y: 0, items: one(F2) }])
     act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'section-sats', palette: palette(false) })))
     const shut = cols(container)
     act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'section-sats', palette: palette(true) })))
     expect(container.querySelector('.board-palette')).not.toBeNull()
-    expect([cols(container), width(container)]).toEqual([shut, ''])
-    expect(container.querySelector('.board-edit-guide')).not.toBeNull()
+    expect([cols(container), width(container)]).toEqual([`${shut} ${PALETTE_BESIDE}`, PALETTE_BESIDE])
+    // The columns' floors share the room the palette leaves, not the whole canvas: a narrow canvas never overflows.
+    expect(room(container)).toBe(`calc(100% - ${PALETTE_BESIDE} - var(--board-gap, 0px))`)
+    expect(shut).toContain('var(--board-room, 100%)')
+    expect(container.querySelector('.board-edit-guide')).toBeNull()
+    act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'section-sats', palette: palette(false) })))
+    expect([cols(container), width(container), room(container)]).toEqual([shut, '', ''])
   })
 })
 

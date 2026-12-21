@@ -1883,6 +1883,9 @@
   position: relative;
   z-index: 0;
   isolation: isolate;
+  /* The room the column floors share (boardGrid): the whole canvas, set here so a board drawn inside another never
+     inherits the room an open palette leaves its host (BoardCanvas narrows it inline while the palette is open). */
+  --board-room: 100%;
   --cockpit-pane-flex: initial;
   --cockpit-fill-min: initial;
 }
@@ -1891,6 +1894,7 @@
   min-width: 0;
   display: grid;
   grid-template-columns: var(--board-cols, minmax(0, 1fr));
+  --board-room: 100%; /* as the canvas's (above) */
   grid-template-rows: var(--board-rows, none);
   grid-auto-rows: auto;
   gap: var(--board-gap, 6px);
@@ -1969,8 +1973,8 @@
 }/* THE PALETTE (`.board-palette`, features/boards/BoardPalette) is the drawer a panel is added from: a child of the
    canvas, out of flow against its right edge and never wider than the canvas, a column that scrolls its own list. It
    is inside the canvas's box and its stacking context, so it cannot reach the transmit strip or the dock. Its width
-   is the canvas's to narrow (`--board-palette-width`): on a screen with a table of its own the canvas gives the
-   palette a column of exactly that width, so the drawer stands beside the board and never under the table. */
+   is the canvas's to set (`--board-palette-width`): on every board the canvas gives the open palette a column of
+   exactly that width, so the drawer stands beside the board, never over a panel's ✕ nor under a screen's table. */
 .board-palette {
   position: absolute;
   top: 0;
