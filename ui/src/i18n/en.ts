@@ -16852,7 +16852,7 @@ export const EN = {
   'cockpit.txAlarm.queue': '1 of {{total}}',
   'cockpit.txAlarm.dismiss.title': 'Clear this alarm once you have checked the radio. An alarm raised since stays on screen.',
   'cockpit.txAlarm.dismiss.failed': 'Could not clear the transmitter alarm',
-  'cockpit.txAlarm.unkeyLeftUnconfirmed': 'the radio has not confirmed it stopped transmitting, and Nexus can no longer reach it. If it is still on the air, unkey it at the radio.',
+  'cockpit.txAlarm.unkeyLeftUnconfirmed': 'the radio has not confirmed it stopped transmitting. If it is still on the air, unkey it at the radio.',
 
   // ── The cockpit tuning strip ────────────────────────────────────────────────────────
   // ⚠️ Every step in Hz, the RIT/XIT offsets and the two VFO letters are invariant: `{{hz}}` and

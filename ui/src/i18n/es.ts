@@ -1485,7 +1485,7 @@ export const ES: PartialCatalog = {
   "cockpit.tuning.xit.title": "Clarificador XIT — clic para ponerlo a cero",
   "cockpit.tuning.xit.up.aria": "XIT arriba",
   "cockpit.txAlarm.dismiss.failed": "No se pudo cerrar la alarma del transmisor",
-  "cockpit.txAlarm.unkeyLeftUnconfirmed": "el equipo no ha confirmado que dejó de transmitir, y Nexus ya no puede comunicarse con él. Si sigue en el aire, quita el PTT en el propio equipo.",
+  "cockpit.txAlarm.unkeyLeftUnconfirmed": "el equipo no ha confirmado que dejó de transmitir. Si sigue en el aire, quita el PTT en el propio equipo.",
   "cockpit.txAlarm.dismiss.title": "Cierre esta alarma cuando haya comprobado el equipo. Una alarma posterior sigue en pantalla.",
   "cockpit.txAlarm.lead.noRadio": "Alarma del transmisor, {{time}} UTC:",
   "cockpit.txAlarm.lead.radio": "Alarma del transmisor, {{radio}}, {{time}} UTC:",

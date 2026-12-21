@@ -10783,7 +10783,7 @@ export const JA: PartialCatalog = {
   "cockpit.txAlarm.queue": "{{total}}件中1件",
   "cockpit.txAlarm.dismiss.title": "無線機を確認してから、このアラームを消してください。その後に出たアラームは表示されたままです。",
   "cockpit.txAlarm.dismiss.failed": "送信機アラームを消せませんでした",
-  "cockpit.txAlarm.unkeyLeftUnconfirmed": "無線機が送信の停止を確認していません。Nexus からはもう制御できません。まだ送信中なら、無線機本体で送信を止めてください。",
+  "cockpit.txAlarm.unkeyLeftUnconfirmed": "無線機が送信の停止を確認していません。まだ送信中なら、無線機本体で送信を止めてください。",
   "cockpit.tuning.aria": "同調",
   "cockpit.tuning.down.title": "{{hz}} Hz下へ",
   "cockpit.tuning.down.aria": "{{hz}} Hz下へ同調",
