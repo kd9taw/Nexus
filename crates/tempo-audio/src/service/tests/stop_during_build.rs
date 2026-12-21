@@ -27,14 +27,11 @@ use tempo_app::settings::SplitMode;
 ///
 /// ⚠️ THE MODEM LOCK IS THE WHOLE PROCESS'S: every other test's decode and build waits while a
 /// scene holds it, and a timing test whose build waits behind it can be pushed past its slot. So
-/// it is held only in the scenes that press during the build, briefly, by one scene at a time
-/// ([`ONE_HOLD`]).
+/// it is held only in the scenes that press during the build, briefly, and never beside another
+/// test that holds it on purpose: each such scene holds [`crate::one_modem_holder`] for its whole
+/// body.
 const HOLD: Duration = Duration::from_millis(300);
 const PRESS_AT: Duration = Duration::from_millis(200);
-
-/// Taken by a scene while it holds the modem, so this file's scenes never hold it back to back from
-/// parallel tests.
-static ONE_HOLD: Mutex<()> = Mutex::new(());
 
 /// Free text the lock-free FT8/FT4 encoder hands to the vendored one, which waits for the modem.
 const LOCKED_TEXT: &str = "<...> KD9TAW 73";
@@ -176,9 +173,6 @@ impl Scene {
     /// [`PRESS_AT`] into the hold (its halt once the loop lets go of the engine). Returns whether
     /// the run waited for the modem: it ended only once the modem was let go.
     fn run_to_pressing_stop_during_the_build(&mut self, until: f64) -> bool {
-        let _one = ONE_HOLD
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let stop = self.engine.lock().unwrap().stop_tx_handle();
         let (holding, held) = std::sync::mpsc::channel();
         let holder = std::thread::spawn(move || {
@@ -228,6 +222,7 @@ const LATE_START_TIERS: [Tier; 3] = [Tier::Ft8, Tier::Ft4, Tier::Ft2];
 /// that builds there; the halt that follows leaves TX off.
 #[test]
 fn stop_tx_pressed_while_the_boundary_builds_its_over_keys_nothing() {
+    let _one = crate::one_modem_holder();
     let mut keyed = Vec::new();
     for tier in BOUNDARY_TIERS {
         let mut s = Scene::new(tier);
@@ -257,6 +252,7 @@ fn stop_tx_pressed_while_the_boundary_builds_its_over_keys_nothing() {
 /// keys nothing.
 #[test]
 fn stop_tx_pressed_while_a_late_start_builds_its_over_keys_nothing() {
+    let _one = crate::one_modem_holder();
     let mut keyed = Vec::new();
     for tier in LATE_START_TIERS {
         let mut s = Scene::new(tier);
@@ -409,6 +405,7 @@ fn to_the_busy_boundary(s: &mut Scene, old: bool) {
 /// over (`old`) does not stop it.
 #[test]
 fn stop_tx_pressed_while_the_busy_boundary_builds_its_over_keys_nothing() {
+    let _one = crate::one_modem_holder();
     for old in [false, true] {
         let mut s = Scene::new(Tier::Ft8);
         // The early pass is dispatched and never comes back: the decoder is busy at the boundary.
@@ -562,6 +559,7 @@ fn split_scene(split: SplitMode, late: bool) -> (Scene, f64, usize) {
 /// (`RadioLoop::preset_rig_split_due`).
 #[test]
 fn stop_tx_pressed_while_the_over_is_built_sends_no_split_writes() {
+    let _one = crate::one_modem_holder();
     for split in [SplitMode::Rig, SplitMode::FakeIt] {
         for late in [false, true] {
             // Control: with no press, the same key writes split and keys.

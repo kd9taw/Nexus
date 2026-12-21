@@ -2722,7 +2722,9 @@ mod tests {
         // free text naming an unresolved hashed call.
         //
         // ⚠️ THE MODEM LOCK IS THE WHOLE PROCESS'S: held here for about 250 ms, the decision's build
-        // only.
+        // only. No other test that holds it on purpose runs beside this one (`one_modem_holder`):
+        // one taking it as the stand-in lets go would hold the build past the window.
+        let _one = crate::one_modem_holder();
         let mut eng = Engine::new("W9XYZ", "EN37", 0);
         eng.set_tier(tempo_app::dto::Tier::Ft4);
         let _ = eng.take_slot_tx_abort();
