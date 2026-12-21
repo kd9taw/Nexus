@@ -28,6 +28,10 @@ struct Stub {
     split_on: bool,
     /// The split cannot be read: the capabilities name no split read, and `s` is refused.
     split_unreadable: bool,
+    /// A capabilities dump answered instead of the default one. The default reads the split
+    /// natively (`Can get Split VFO` and `Can get Split Freq` both Y), as Hamlib 4.7.1 declares
+    /// for the FTX-1, IC-7610 and IC-9700, but NOT for the FTDX101: see `FTDX101_CAPS`.
+    caps: Option<&'static str>,
     /// Picks 14.260 from Nexus while the next dial read after a `v` is under way.
     pick_during_the_read: Option<Arc<Mutex<Engine>>>,
     /// The radio's own PTT, as `t` reads it.
@@ -48,6 +52,7 @@ impl Stub {
         let words: Vec<&str> = line.split_whitespace().collect();
         let i = usize::from(self.aimed_at_sub);
         Some(match words.as_slice() {
+            ["\\dump_caps"] if self.caps.is_some() => self.caps.unwrap().to_string(),
             ["\\dump_caps"] if self.split_unreadable => "Caps dump for model: 1\n\
                  Can set VFO:\tY\nCan get VFO:\tY\nTargetable features: FREQ MODE\n"
                 .to_string(),
@@ -119,6 +124,7 @@ impl Scene {
             split_off_selects_main: false,
             split_on: false,
             split_unreadable: false,
+            caps: None,
             pick_during_the_read: None,
             keyed: false,
             v_takes_ms: 0,
@@ -1850,8 +1856,10 @@ fn a_spot_worked_with_a_split_just_after_a_checked_notch_is_asked_about_again() 
 
 // ---- Split OFF with no split to end ------------------------------------------------------------
 
-/// An FTDX101 (Hamlib selects Main behind `S 0`) listening on Sub, Nexus simplex, and Split OFF
-/// pressed: `scene` sets up what stands, and the press is made from the screen showing Sub.
+/// A two-receiver radio whose `S 0` selects Main (as Hamlib's FTDX101 does) and whose split reads
+/// natively (the stub's default capabilities; Hamlib 4.7.1 gives an FTDX101 other ones, see
+/// `FTDX101_CAPS`), listening on Sub, Nexus simplex, and Split OFF pressed: `scene` sets up what
+/// stands, and the press is made from the screen showing Sub.
 fn split_off_on_sub(scene: impl Fn(&mut Scene)) -> Scene {
     let mut s = Scene::two_receivers();
     s.stub.lock().unwrap().split_off_selects_main = true;
@@ -1940,4 +1948,41 @@ fn split_off_near_a_key_asks_nothing_and_goes_as_before() {
         s.lines()
     );
     assert!(split_off_sent(&s), "{:?}", s.writes());
+}
+
+/// The FTDX-101D's capability lines that decide how its split is read, verbatim (line ends aside)
+/// from Hamlib 4.7.1 (the version Nexus ships), `rigctl -m 1040 -u`: the split on/off read is
+/// native, the split frequency read is emulated (E). The FTDX-101MP (1044) and FTDX-5000 (1032)
+/// declare the same.
+const FTDX101_CAPS: &str = "Caps dump for model: 1040\nModel name:\tFTDX-101D\n\
+     Has targetable VFO: Y\n\
+     Targetable features: FREQ MODE TONE FUNC LEVEL RITXIT PTT MEM BANK ANT ROOFING\n\
+     Can set VFO:\tY\nCan get VFO:\tY\n\
+     Can set Split Freq:\tE\nCan get Split Freq:\tE\n\
+     Can set Split Mode:\tE\nCan get Split Mode:\tE\n\
+     Can set Split VFO:\tY\nCan get Split VFO:\tY\n";
+
+/// On an FTDX101 with the Hamlib Nexus ships, Split OFF with no split on either side still sends
+/// `S 0`, and so still puts the radio back on Main: its split cannot be read natively in the way
+/// the skip needs (the split frequency read is emulated), so it is never asked and the split off
+/// goes as before. This pins today's behaviour there; it is not the fix, which reaches only radios
+/// whose split reads natively.
+#[test]
+fn split_off_with_no_split_on_an_ftdx101_still_goes_as_before() {
+    let s = split_off_on_sub(|s| s.stub.lock().unwrap().caps = Some(FTDX101_CAPS));
+    assert!(
+        s.lines().iter().any(|l| l == "\\dump_caps"),
+        "scene: the capabilities were read: {:?}",
+        s.lines()
+    );
+    assert!(
+        !s.lines().iter().any(|l| l == "s"),
+        "an emulated split read is never asked: {:?}",
+        s.lines()
+    );
+    assert!(split_off_sent(&s), "S 0 sent as before: {:?}", s.writes());
+    assert!(
+        !s.stub.lock().unwrap().on_sub,
+        "and the radio is back on Main, as before"
+    );
 }
