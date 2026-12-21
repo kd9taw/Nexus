@@ -1551,6 +1551,8 @@ fn routed_workspace_enters_js8_only_after_confirmed_channel_handoff() {
 #[test]
 fn selection_worker_refuses_a_held_modem_and_an_explicit_later_gesture_can_succeed() {
     let _station = selection_test_lock();
+    // It holds the modem itself; always taken after `selection_test_lock`, never before.
+    let _one = crate::one_modem_holder();
     let outgoing = retuning_peer(14_074_000, "PKTUSB", |_, _| None);
     let incoming = retuning_peer(7_100_000, "LSB", |_, _| None);
     let mut s = configured_station(&outgoing, |settings| {
@@ -1600,6 +1602,8 @@ fn selection_worker_refuses_a_held_modem_and_an_explicit_later_gesture_can_succe
 #[test]
 fn workspace_return_retains_the_original_connection_and_confirms_before_native_commit() {
     let _station = selection_test_lock();
+    // It holds the modem itself; always taken after `selection_test_lock`, never before.
+    let _one = crate::one_modem_holder();
     use tempo_app::dto::Tier;
     use tempo_app::engine::remote_radio::Workspace;
     use tempo_app::settings::{RouteMode, RoutingRule};
@@ -2263,4 +2267,57 @@ fn a_remote_selection_knows_nexuss_own_cat_broker() {
     );
     let broker = engine_lock(&s.engine).settings().cat_broker_port;
     assert_eq!(handed.into_inner(), Some((Some(broker), None)));
+}
+
+/// ⛔ A REMOTE SELECTION THAT ADOPTS THE NEXT RADIO ENDS THE EPISODE OF THE RADIO IT LEAVES, as
+/// the switch's own adoption does (`unkey_unconfirmed`). An unkey the outgoing radio owed and has
+/// since confirmed, on a tick whose watch has not seen it yet, is that radio's and goes with it:
+/// carried onto the incoming radio it stood for good where that radio's release confirms nothing,
+/// and the next unconfirmed unkey there was said at once instead of after the threshold.
+#[test]
+fn a_selection_ends_the_outgoing_radios_unkey_episode() {
+    let _station = selection_test_lock();
+    let outgoing = retuning_peer(14_074_000, "PKTUSB", |_, _| None);
+    let incoming = retuning_peer(7_100_000, "LSB", |_, _| None);
+    let mut s = station(&outgoing);
+    let pool = Arc::new(MonitorConnections::new(vec![connection(&s, &incoming)]));
+    let mut held = 0;
+    handoff_if_switched(
+        &s.engine,
+        &pool,
+        &mut s.rig,
+        &mut s.backend,
+        &mut s.state,
+        &mut held,
+        &AtomicBool::new(false),
+    );
+    // The outgoing radio took its owed unkey; the episode and its line are still up.
+    s.rig.ptt(false).unwrap();
+    assert!(!s.rig.keyed && s.rig.last_release_confirmed(), "premise");
+    s.state.unkey_owed_since = Some(0.0);
+    s.state.unkey_owed_said = true;
+    s.state.err_owner = ErrOwner::Ptt;
+    engine_lock(&s.engine).set_audio_error(Some((
+        AudioErrorKind::UnkeyUnconfirmed,
+        "The radio has not confirmed it stopped transmitting.".into(),
+    )));
+    let receipt = apply_gesture(
+        &mut s,
+        &pool,
+        |s| queue(s, 1),
+        |_| (Rig::rigctld(&incoming.address), None, Some(true)),
+    );
+    assert_eq!(
+        receipt.outcome(),
+        Outcome::Applied {
+            evidence: Evidence::RadioReadback
+        }
+    );
+    assert_eq!(s.state.remote_radio_id, Some(1), "premise: adopted");
+    assert_eq!(
+        s.state.unkey_owed_since, None,
+        "the outgoing radio's episode rode onto the incoming radio"
+    );
+    assert!(!s.state.unkey_owed_said);
+    assert_eq!(engine_lock(&s.engine).audio_error_kind(), None);
 }

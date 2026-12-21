@@ -30,3 +30,13 @@ pub fn launch_port() -> u16 {
         })
         .expect("a free port below the ephemeral range")
 }
+
+/// A loopback UDP socket on a [`launch_port`], for a listener a test asserts hears NOTHING. Any
+/// datagram fails such a test, and a `:0` port lies in the ephemeral range, where a sender anywhere
+/// on this computer may still be aiming at a port its last owner let go; below the range only a bind
+/// that names the port can land. Drawn again if another socket takes the drawn port first.
+pub fn launch_udp() -> std::net::UdpSocket {
+    (0..50)
+        .find_map(|_| std::net::UdpSocket::bind(("127.0.0.1", launch_port())).ok())
+        .expect("a free port below the ephemeral range")
+}

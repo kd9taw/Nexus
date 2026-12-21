@@ -7541,6 +7541,7 @@ export type AudioErrorKind =
   | 'noReceiveAudio'
   | 'ptt'
   | 'pttUnconfirmed'
+  | 'unkeyUnconfirmed'
   | 'flexAudio'
   | 'flexAddress'
   | 'monitor'
@@ -7723,6 +7724,9 @@ export interface TxAlarm {
   radioName: string
   /** When it was raised (unix ms). */
   atMs: number
+  /** Words the screen has for this alarm in every language, in place of `text` (mirror of the Rust
+   *  TxAlarmWords); absent for an alarm in the station's own words. */
+  words?: 'unkeyLeftUnconfirmed'
 }
 
 /** A file the station could not read, and kept (mirror of the Rust KeptFile). */

@@ -183,3 +183,21 @@ pub mod device;
 mod import_worker;
 #[cfg(feature = "device")]
 pub mod service;
+
+/// Taken for its whole body by every test here that holds the process's modem lock on purpose (a
+/// stand-in for a decode in flight), so no two of them run at once.
+///
+/// ⚠️ THE MODEM LOCK IS THE WHOLE PROCESS'S, and it is not fair: a test that polls for it can take
+/// it the moment another test's stand-in lets it go, ahead of the build that was waiting for it.
+/// One such scene keys a boundary whose build waited for its own stand-in, and asserts WSJT-X's
+/// window from where that key lands; a sibling's hold of up to 1.5 s taken in between pushes the
+/// key past the window, and the over is then keyed late or not at all, exactly as the product
+/// should. Holding this for the whole test keeps every such hold out of every other such test.
+/// Only these tests take it; ordinary decodes and builds elsewhere do not wait on it.
+#[cfg(test)]
+pub(crate) fn one_modem_holder() -> std::sync::MutexGuard<'static, ()> {
+    static MODEM_HOLDERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    MODEM_HOLDERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

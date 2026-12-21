@@ -94,7 +94,8 @@ fn an_intake_contact_is_held_while_contest_mode_is_on() {
 /// to each.
 #[test]
 fn an_intake_contact_is_not_rebroadcast_to_wsjtx_hrd_n1mm_or_dxkeeper() {
-    let n1mm = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    // A launch port, never a `:0` one: any datagram this socket hears fails the test.
+    let n1mm = crate::test_ports::launch_udp();
     n1mm.set_read_timeout(Some(std::time::Duration::from_millis(400)))
         .unwrap();
     let mut e = Engine::new("K2DEF", "FN31", 0);

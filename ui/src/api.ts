@@ -504,6 +504,13 @@ export async function setSatTransponder(
   return invoke('set_sat_transponder', { name, index, auto })
 }
 
+/** The main window entered the Satellites screen (#725): a bird held there is worked by hand, so
+ * the station commands its sideband plain (USB, not DATA-USB) until an operating section is
+ * entered. Moves no dial and keys nothing. */
+export async function satScreenShown(): Promise<void> {
+  return invoke('sat_screen_shown')
+}
+
 /** The transponder the ENGINE holds right now (bird + the raw index into the
  * getSatDetail list), or null when the dial is the operator's. Poll this for
  * read-back rather than trusting the last local click: the hold is released

@@ -62,6 +62,7 @@ import { withErrorToast, pushToast, dismissToast, setPopupNotifications, setPopu
 import { patchSettings } from './settings/patch'
 import { setPopupCorner } from './features/popupCorner'
 import { contestStartWarning } from './features/contestLocation'
+import { ALARM_CELL_VIEWS } from './features/alarmCellViews'
 import { keptFileMessage } from './features/keptFiles'
 import { intakeToast } from './features/logIntake'
 import { flexVoiceNeedsDax } from './features/flexDaxNote'
@@ -141,7 +142,7 @@ import { welcomeChanges } from './shell/welcomeChanges'
 import { StationList, type StationFilter } from './components/StationList'
 import { TempoFrame } from './components/TempoFrame'
 import { CockpitTxStrip } from './components/CockpitTxStrip'
-import { TxAlarmBanner } from './components/TxAlarmBanner'
+import { TxAlarmBanner, unkeyAlarmLane } from './components/TxAlarmBanner'
 import { Waterfall } from './components/Waterfall'
 import { FT_PALETTE_SCOPE } from './waterfallPalette'
 import { markerWidthHz } from './waterfall'
@@ -187,6 +188,7 @@ import {
   sstvArm,
   sstvAutoDisarm,
   leaveDecoderScreen,
+  satScreenShown,
   rttyAutoArm,
   pskAutoArm,
   jttyAutoArm,
@@ -712,6 +714,11 @@ function App() {
     // Esc, TX Off or the watchdog leaves TX off: the engine arms only where nothing stopped it.
     const from = prevViewRef.current
     prevViewRef.current = view
+    // THE SATELLITES SCREEN WORKS A BIRD BY HAND (#725). It enters no section, so the one in force
+    // there is the last one entered — FT8's Digital, often — and a held bird's sideband went out
+    // DATA-USB, deaf to the microphone. Told on entry, launch included (it moves nothing by
+    // itself); the next section entered takes its own form back.
+    if (view === 'sats') void satScreenShown().catch(() => {})
     if (!didMountOpMode.current) {
       didMountOpMode.current = true
       return
@@ -1071,6 +1078,12 @@ function App() {
         : null,
     )
   }, [snap?.radio.txWatchdog])
+
+  // A radio that has not confirmed its unkey, as a transmitter alarm: on a screen with no TX strip alarm cell
+  // the lane is the only place it can show (TxAlarmBanner `unkeyAlarmLane`).
+  useEffect(() => {
+    setStatus('txAlarmUnkey', unkeyAlarmLane(snap?.txAlarms, ALARM_CELL_VIEWS.has(view)))
+  }, [snap?.txAlarms, view])
 
   // A clock repair holds transmit: from the press of Repair clock until the repair ends, the
   // station starts no transmission, and the lane says so on every screen while it lasts. Not on

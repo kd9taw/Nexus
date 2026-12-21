@@ -158,6 +158,35 @@ impl Transmitter {
                 .is_some_and(tempo_core::doppler::mode_is_cw)
     }
 
+    /// ⭐ The SIDEBAND the uplink takes when it is **SSB over an FM-class downlink** — the second
+    /// shape whose TX mode cannot come from the downlink (KOSEN-1's CW is the first,
+    /// [`Self::uplink_is_cw_only`]). HADES-L's voice repeater (NORAD 101102) takes USB on
+    /// 29.472 MHz and repeats it in FM on 436.665 MHz; deriving the uplink from the downlink
+    /// commanded the TX VFO FM, an FM carrier into an SSB receiver.
+    ///
+    /// Read from the record's own `uplink_mode`, per token: `USB` or `LSB`, nothing else. With no
+    /// downlink sideband to mirror, the side the record names is the only source there is. `None`
+    /// for every linear-class downlink (its uplink is derived from the downlink's side, inverting
+    /// or not, as before) and for any other uplink mode, so a record that says nothing changes
+    /// nothing.
+    pub fn uplink_sideband(&self) -> Option<tempo_core::doppler::DownlinkClass> {
+        use tempo_core::doppler::DownlinkClass;
+        if !self.is_fm() {
+            return None;
+        }
+        let up = self.uplink_mode.as_deref()?;
+        up.split(|c: char| !c.is_ascii_alphanumeric())
+            .find_map(|tok| {
+                if tok.eq_ignore_ascii_case("USB") {
+                    Some(DownlinkClass::Usb)
+                } else if tok.eq_ignore_ascii_case("LSB") {
+                    Some(DownlinkClass::Lsb)
+                } else {
+                    None
+                }
+            })
+    }
+
     /// Centre of the downlink passband (or the single downlink frequency).
     pub fn downlink_centre_hz(&self) -> Option<u64> {
         centre(self.downlink_low_hz, self.downlink_high_hz)
@@ -507,6 +536,43 @@ mod tests {
         assert!(!quiet.uplink_is_cw_only(), "absent uplink_mode");
         quiet.uplink_mode = Some(String::new());
         assert!(!quiet.uplink_is_cw_only(), "empty uplink_mode");
+    }
+
+    #[test]
+    fn only_a_sideband_uplink_over_an_fm_downlink_names_its_side() {
+        use tempo_core::doppler::DownlinkClass;
+        // HADES-L's voice repeater (NORAD 101102), verbatim as db.satnogs.org served it on
+        // 2026-12-20: USB up on 10 m, FM down on 70 cm.
+        let hades = &parse_transmitters(
+            r#"[{"uuid":"5iBwWg2Mw6oFoNTYrhRgjY","description":"Mode A/U - USB/FM Voice Repeater","alive":true,"type":"Transceiver","uplink_low":29472000,"uplink_high":null,"uplink_drift":null,"uplink_drifted":29472000,"downlink_low":436665000,"downlink_high":null,"downlink_drift":null,"downlink_drifted":436665000,"mode":"FM","mode_id":1,"uplink_mode":"USB","invert":false,"baud":null,"sat_id":"FJFL-4353-5428-1545-1976","norad_cat_id":101102,"norad_follow_id":null,"status":"active","updated":"2026-10-05T20:01:11.444966Z","citation":"https://iaru.amsat-uk.org/finished_detail.php?serialnum=1111","service":"Amateur","iaru_coordination":"IARU Coordinated","iaru_coordination_url":"https://iaru.amsat-uk.org/finished_detail.php?serialnum=1111","itu_notification":{"urls":[]},"frequency_violation":false,"unconfirmed":false,"params":null}]"#,
+        )[0];
+        assert!(hades.is_fm(), "scene: FM down");
+        assert_eq!(hades.uplink_sideband(), Some(DownlinkClass::Usb));
+        assert!(!hades.uplink_is_cw_only());
+        let mut lsb = hades.clone();
+        lsb.uplink_mode = Some("LSB".into());
+        assert_eq!(lsb.uplink_sideband(), Some(DownlinkClass::Lsb));
+
+        // Every other shape names no side: a linear bird's uplink is derived from its
+        // downlink (RS-44 inverting, a non-inverting USB pair), an FM or packet uplink is FM,
+        // KOSEN-1's is CW, and a record that says nothing says nothing.
+        let others = parse_transmitters(
+            r#"[
+              {"norad_cat_id":44909,"description":"Mode V/U - Transponder","alive":true,"type":"Transponder","invert":true,"uplink_low":145935000,"uplink_high":145995000,"uplink_mode":"LSB","downlink_low":435610000,"downlink_high":435670000,"mode":"USB"},
+              {"norad_cat_id":99054,"description":"Mode U/V Transponder","alive":true,"type":"Transponder","invert":true,"uplink_low":435012500,"uplink_high":435037500,"uplink_mode":"USB","downlink_low":145962500,"downlink_high":145987500,"mode":"USB"},
+              {"norad_cat_id":27607,"description":"Mode V/U FM Voice CTCSS 67.0 Hz","alive":true,"type":"Transceiver","invert":false,"uplink_low":145850000,"uplink_high":null,"uplink_mode":"FM","downlink_low":436795000,"downlink_high":null,"mode":"FM"},
+              {"norad_cat_id":25544,"description":"Mode V APRS","alive":true,"type":"Transceiver","invert":false,"uplink_low":145825000,"uplink_high":null,"uplink_mode":"AFSK","downlink_low":145825000,"downlink_high":null,"mode":"AFSK"},
+              {"norad_cat_id":49402,"description":"Mode HF/U - Onboard SDR","alive":true,"type":"Transponder","invert":false,"uplink_low":21125000,"uplink_high":21150000,"uplink_mode":"CW","downlink_low":435525000,"downlink_high":435525000,"mode":"AFSK"},
+              {"norad_cat_id":43700,"description":"SSB Only Transpoder","alive":true,"type":"Transponder","invert":false,"uplink_low":2400150000,"uplink_high":2400245000,"uplink_mode":"FM","downlink_low":10489650000,"downlink_high":10489745000,"mode":"FM"}
+            ]"#,
+        );
+        assert_eq!(others.len(), 6, "scene: six records parsed");
+        for t in &others {
+            assert_eq!(t.uplink_sideband(), None, "{} {:?}", t.norad, t.description);
+        }
+        let mut quiet = hades.clone();
+        quiet.uplink_mode = None;
+        assert_eq!(quiet.uplink_sideband(), None, "absent uplink_mode");
     }
 
     #[test]

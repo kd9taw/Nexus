@@ -12,6 +12,8 @@ import type { AudioErrorKind } from '../types'
 const PTT = "The rig didn't accept PTT — check your PTT method and CAT/port."
 const PTT_BRIEF = 'PTT NOT ACCEPTED: check PTT method & port (Settings ▸ Radio ▸ Rig & CAT)'
 const PTT_UNCONFIRMED = 'The rig did not answer the PTT key in time — check the CAT link to the radio.'
+const TUNE_UNKEY_UNCONFIRMED =
+  'Tune ended but the radio did not confirm it stopped transmitting. If it is still on the air, unkey it at the radio.'
 
 // Each kind the station names (crates/tempo-app/src/dto.rs, AudioErrorKind, by its wire name):
 // a sentence its writer puts on the line, the headline, and the tier.
@@ -31,6 +33,7 @@ const KINDS: [AudioErrorKind, string, string, 'critical' | 'warning'][] = [
   ['noReceiveAudio', 'Audio device reopened, waiting for samples…', 'NO RECEIVE AUDIO', 'critical'],
   ['ptt', PTT, 'PTT NOT ACCEPTED', 'critical'],
   ['pttUnconfirmed', PTT_UNCONFIRMED, 'PTT NOT CONFIRMED', 'warning'],
+  ['unkeyUnconfirmed', TUNE_UNKEY_UNCONFIRMED, 'PTT OFF NOT CONFIRMED', 'critical'],
   [
     'flexAudio',
     'Native Flex audio is selected but no audio is arriving — switched back to the sound card.',
@@ -98,6 +101,17 @@ describe('the status lane for the station audio-error line', () => {
     expect(lane?.message).not.toBe(audioErrorLane(PTT, 'ptt')?.message)
     expect(lane?.tier).toBe('warning')
     expect(lane?.detail).toBe(PTT_UNCONFIRMED)
+  })
+
+  // An unkey the radio has not confirmed may leave a transmitter on the air: critical, and never read
+  // as the key's own trouble, which is a different thing to go and look at.
+  it('an unkey the radio did not confirm reads PTT OFF NOT CONFIRMED, critical, not the key\'s headline', () => {
+    const lane = audioErrorLane(TUNE_UNKEY_UNCONFIRMED, 'unkeyUnconfirmed')
+    expect(lane?.message).toBe('PTT OFF NOT CONFIRMED')
+    expect(lane?.message).not.toBe(audioErrorLane(PTT_UNCONFIRMED, 'pttUnconfirmed')?.message)
+    expect(lane?.tier).toBe('critical')
+    expect(lane?.detail).toBe(TUNE_UNKEY_UNCONFIRMED)
+    expect(lane?.brief).toBeUndefined()
   })
 
   it('gives every kind words of its own', () => {

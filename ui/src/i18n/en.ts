@@ -15449,6 +15449,7 @@ export const EN = {
   'shell.lane.audio.ptt': 'PTT NOT ACCEPTED',
   'shell.lane.audio.ptt.brief': 'PTT NOT ACCEPTED: check PTT method & port (Settings ▸ Radio ▸ Rig & CAT)',
   'shell.lane.audio.pttUnconfirmed': 'PTT NOT CONFIRMED',
+  'shell.lane.audio.unkeyUnconfirmed': 'PTT OFF NOT CONFIRMED',
   'shell.lane.audio.flexAudio': 'NO FLEX AUDIO',
   'shell.lane.audio.flexAddress': 'NO FLEX RADIO IP',
   'shell.lane.audio.monitor': 'HEADPHONE MONITOR OFF',
@@ -16851,6 +16852,7 @@ export const EN = {
   'cockpit.txAlarm.queue': '1 of {{total}}',
   'cockpit.txAlarm.dismiss.title': 'Clear this alarm once you have checked the radio. An alarm raised since stays on screen.',
   'cockpit.txAlarm.dismiss.failed': 'Could not clear the transmitter alarm',
+  'cockpit.txAlarm.unkeyLeftUnconfirmed': 'the radio has not confirmed it stopped transmitting, and Nexus can no longer reach it. If it is still on the air, unkey it at the radio.',
 
   // ── The cockpit tuning strip ────────────────────────────────────────────────────────
   // ⚠️ Every step in Hz, the RIT/XIT offsets and the two VFO letters are invariant: `{{hz}}` and

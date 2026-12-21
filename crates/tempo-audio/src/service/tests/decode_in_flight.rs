@@ -57,6 +57,8 @@ pub(super) fn ft8_frame(msg: &str) -> Vec<f32> {
 
 #[test]
 fn a_loggers_reply_during_a_decode_does_not_stall_the_radio_loop() {
+    // It holds the modem below: never beside another test that does (`one_modem_holder`).
+    let _one = crate::one_modem_holder();
     let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
     {
         let mut e = engine.lock().unwrap();

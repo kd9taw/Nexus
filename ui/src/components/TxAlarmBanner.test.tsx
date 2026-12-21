@@ -16,7 +16,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { render, cleanup, screen, fireEvent, act } from '@testing-library/react'
 import { CockpitHeader } from './CockpitHeader'
 import { CockpitTxStrip } from './CockpitTxStrip'
-import { TxAlarmBanner } from './TxAlarmBanner'
+import { TxAlarmBanner, unkeyAlarmLane } from './TxAlarmBanner'
 import { css, loadSheets } from '../cssCascade.testkit'
 import { dismissTxAlarm } from '../api'
 import { setStatus } from '../status'
@@ -115,6 +115,32 @@ describe('the transmitter alarm cell on the TX strip', () => {
     mount(snapWith([alarm(7, UNCONFIRMED, AT, '')]))
     expect(words()!.textContent).toContain(`Transmitter alarm, 14:22:33 UTC: ${UNCONFIRMED}`)
     expect(document.querySelector('.ch-txalarm-queue'), 'one alarm: no count').toBeNull()
+  })
+
+  // A radio switched away from before it confirmed its unkey (operator decision 2026-12-20): the station
+  // names the alarm, and the screen words it in the operator's language, after the same lead with that radio.
+  it('an alarm the station names is worded by the screen, about the radio it names, with its Dismiss', () => {
+    const left: TxAlarm = { ...alarm(9, 'the station’s English words', AT, 'IC-7300'), words: 'unkeyLeftUnconfirmed' }
+    mount(snapWith([left]))
+    const line = `Transmitter alarm, IC-7300, 14:22:33 UTC: ${t('cockpit.txAlarm.unkeyLeftUnconfirmed')}`
+    expect(words()!.textContent).toContain(line)
+    expect(words()!.textContent).not.toContain('the station’s English words')
+    expect(words()!.title).toBe(line)
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy()
+  })
+
+  // The station takes the PTT OFF NOT CONFIRMED line down when it raises this alarm, so on a screen with no alarm
+  // cell (Settings, where the change that raises it is saved) the lane must carry it, or the warning vanishes there.
+  it('an alarm about a radio that has not confirmed its unkey is a critical lane item where no alarm cell shows it', () => {
+    const left: TxAlarm = { ...alarm(9, 'the station’s English words', AT, 'IC-7300'), words: 'unkeyLeftUnconfirmed' }
+    const lane = unkeyAlarmLane([alarm(8, HELD, AT), left], false)
+    expect(lane?.tier).toBe('critical')
+    expect(lane?.message).toBe(t('shell.lane.audio.unkeyUnconfirmed'))
+    expect(lane?.detail).toBe(`Transmitter alarm, IC-7300, 14:22:33 UTC: ${t('cockpit.txAlarm.unkeyLeftUnconfirmed')}`)
+    // Where the TX strip's cell shows the alarm itself, not a second time; and nothing without one.
+    expect(unkeyAlarmLane([left], true)).toBeNull()
+    expect(unkeyAlarmLane([alarm(8, HELD, AT)], false)).toBeNull()
+    expect(unkeyAlarmLane(undefined, false)).toBeNull()
   })
 
   it('Dismiss clears exactly the alarm on screen, and takes the snapshot it answers with', async () => {
