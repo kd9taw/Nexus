@@ -85,6 +85,7 @@ export interface FtLogFeed {
   /** Is the contest switch on (Settings)? The card's contest dupe is scoped to it. */
   fdActive: boolean
   b4MatchMode?: AppSnapshot['b4MatchMode']
+  newModeByClass?: AppSnapshot['newModeByClass']
   hunt?: AppSnapshot['hunt']
   activation?: AppSnapshot['activation']
 }
@@ -151,6 +152,7 @@ export function ftSlicesFrom(
       fieldDay: snap.fieldDay,
       fdActive,
       ...(snap.b4MatchMode !== undefined ? { b4MatchMode: snap.b4MatchMode } : {}),
+      ...(snap.newModeByClass !== undefined ? { newModeByClass: snap.newModeByClass } : {}),
       ...(snap.hunt !== undefined ? { hunt: snap.hunt } : {}),
       ...(snap.activation !== undefined ? { activation: snap.activation } : {}),
     },

@@ -271,6 +271,24 @@ export function SettingsAlerts({
                 <span className="settings-hint">{t('settings.alerts.confirmTier.hint')}</span>
               </div>
 
+              {/* What a "new mode" is, on every surface that shows one: each mode on its own, as it ships, or
+                  CW / Phone / Digital as the DXCC mode awards count. */}
+              <div className="settings-field">
+                <label className="settings-toggle">
+                  <span className="settings-label">{t('settings.alerts.newModeByClass.label')}</span>
+                  <button disabled={locked('newModeByClass')}
+                    type="button"
+                    role="switch"
+                    aria-checked={form.newModeByClass === true}
+                    className={`toggle${form.newModeByClass === true ? ' on' : ''}`}
+                    onClick={() => updateBool('newModeByClass', form.newModeByClass !== true)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <span className="settings-hint">{t('settings.alerts.newModeByClass.hint')}</span>
+              </div>
+
               {/* The Needed board's opt-in WPX and WAE chips (operator ruling 2026-10-25): off as they
                   ship, since almost every station is an unworked WPX prefix. Chips only, no alert. */}
               <div className="settings-field">

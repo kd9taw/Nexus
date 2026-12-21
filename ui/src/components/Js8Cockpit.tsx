@@ -1549,7 +1549,7 @@ export function Js8Cockpit({
   // THE STATS PANE over the log pane: what the log holds for the call the strip reports, settled.
   // In the frame it follows the call in the dock's log box, so it is built while that box stands, its own tick aside.
   const statsPane = snap && (framed ? shown('log') : paneShown('stats')) && (
-    <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={JS8} logTick={snap.logTick} />
+    <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={JS8} logTick={snap.logTick} newModeByClass={snap.newModeByClass} />
   )
 
   // THE LOG STRIP — CW's shape (a LogEntry in the log column), prefilled from the selected

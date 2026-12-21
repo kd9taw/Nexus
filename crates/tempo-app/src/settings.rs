@@ -3971,6 +3971,13 @@ pub struct Settings {
     /// station (`propagation::mark_county_needs`); the board never looks a call up for it.
     #[serde(default)]
     pub show_county_needs: bool,
+    /// Count a "new mode" by class, CW / Phone / Digital, as the DXCC mode awards do: an entity
+    /// worked on FT8 is then no new mode on RTTY. OFF by default, and off for a settings file from
+    /// before it: each mode counts on its own (operator ruling, 2026-10-07). One switch for every
+    /// answer to "is this a new mode": the needs model, the Stats pane's flag, and the callsign
+    /// cards (through `AppSnapshot::new_mode_by_class`).
+    #[serde(default)]
+    pub new_mode_by_class: bool,
     /// Band scope for new-DXCC alerts: "off" | "hf" | "vhf" | "all". `alert_new`
     /// stays the master gate (backward compat); these scopes refine it per type.
     #[serde(default = "default_alert_scope_all")]
@@ -8116,6 +8123,7 @@ impl Default for Settings {
             show_wpx_needs: false,
             show_wae_needs: false,
             show_county_needs: false,
+            new_mode_by_class: false,
             log_reports_to_comments: false, // WSJT-X parity: dBtoComments defaults false
             log_prop_mode: String::new(),
             best_caller: default_best_caller(),
@@ -15239,6 +15247,29 @@ mod tests {
         };
         let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
         assert!(back.show_county_needs, "on survives a save and a load");
+    }
+
+    /// Counting a new mode by class ships off, on the exact wire key the UI writes, a settings
+    /// file from before it loads it off, and a choice of on survives a save.
+    #[test]
+    fn counting_a_new_mode_by_class_ships_off_on_its_wire_key_and_round_trips() {
+        let s = Settings::default();
+        assert!(!s.new_mode_by_class, "ships off");
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(
+            json.contains("\"newModeByClass\":false"),
+            "the wire key the UI writes"
+        );
+        let mut older: serde_json::Value = serde_json::from_str(&json).unwrap();
+        older.as_object_mut().unwrap().remove("newModeByClass");
+        let older: Settings = serde_json::from_value(older).unwrap();
+        assert!(!older.new_mode_by_class, "a file from before it: off");
+        let on = Settings {
+            new_mode_by_class: true,
+            ..Settings::default()
+        };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.new_mode_by_class, "on survives a save and a load");
     }
 
     /// The CW turn cue's sound ships off, on the exact wire key the UI writes (`soundCwTurn`), a

@@ -3411,6 +3411,8 @@ export const ZH: PartialCatalog = {
   "settings.alerts.myCall.hint": "当有人定向呼叫你时，蜂鸣 + 闪烁。",
   "settings.alerts.confirmTier.label": "确认机会",
   "settings.alerts.confirmTier.hint": "在需求板和解码上的芯片中显示已通联但未确认的奖项槽位 — LoTW 确认机会。关闭则仅追逐新联络。",
+  "settings.alerts.newModeByClass.label": "按类别计算新模式",
+  "settings.alerts.newModeByClass.hint": "与 DXCC 相同，按 CW、话音、数字三类计算：已用 FT8 通联过的国家，在 RTTY 上不再是新模式。关闭时，每种模式单独计算。适用于需求板、各列表、DX 远征和呼号卡片；奖项总数不变。",
   "settings.alerts.wpxNeeds.label": "显示 WPX 前缀需求",
   "settings.alerts.wpxNeeds.hint": "为需求板上在该频段和模式将成为新前缀的电台添加 WPX 芯片。默认关闭，因为大多数电台已是。无声音或弹窗。",
   "settings.alerts.waeNeeds.label": "显示 WAE 国家需求",

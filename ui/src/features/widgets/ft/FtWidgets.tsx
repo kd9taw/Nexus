@@ -346,6 +346,7 @@ export function CallsignCardWidget({ instance }: CockpitWidgetProps) {
     fieldDay: log.fieldDay,
     logTick: log.logTick,
     b4MatchMode: log.b4MatchMode,
+    newModeByClass: log.newModeByClass,
     hunt: log.hunt,
     activation: log.activation,
   }
@@ -375,7 +376,7 @@ export function CallStatsWidget(_: CockpitWidgetProps) {
   const log = useFtLog()
   const call = useCardCall()
   if (!r || !log) return null
-  return <CallStatsFrame close={frame.paneClose?.('stats') ?? NO_CLOSE} call={call && lookupCall(call)} band={r.band} mode={r.tier} logTick={log.logTick} empty={t('callStats.emptyPicked')} />
+  return <CallStatsFrame close={frame.paneClose?.('stats') ?? NO_CLOSE} call={call && lookupCall(call)} band={r.band} mode={r.tier} logTick={log.logTick} newModeByClass={log.newModeByClass} empty={t('callStats.emptyPicked')} />
 }
 
 /** The last few contacts in the log. */

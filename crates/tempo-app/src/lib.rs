@@ -1073,6 +1073,7 @@ impl AppState {
             ft8_step_down: None,
             decode_load: None,
             b4_match_mode: false,
+            new_mode_by_class: false,
             link: self.link.clone(),
             chat_cq: String::new(), // Engine fills the run state in snapshot()
             stations,

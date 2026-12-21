@@ -3193,7 +3193,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
 
   // The call the Stats pane follows: the one the log strip reports to the Rotor box, settled.
   const statsPane = (
-    <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={logMode} logTick={snap.logTick} />
+    <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={logMode} logTick={snap.logTick} newModeByClass={snap.newModeByClass} />
   )
 
   // The last few contacts, a row a click into the Logbook's editor (App's handoff).
