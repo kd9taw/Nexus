@@ -4576,6 +4576,96 @@ pub fn width_refused_by_data_mode<'a>(commanded: &'a str, reported: &'a str) -> 
     [reported, commanded].into_iter().find(|m| mode_is_data(m))
 }
 
+/// Why the radio loop dropped a retune ([`Engine::drop_retune_for_receiver`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetuneDropped {
+    /// Another receiver had been selected at the radio.
+    ReceiverMoved,
+    /// The radio did not say in time which receiver is selected.
+    ReceiverUnsaid,
+}
+
+/// Phone's mode, the repeater shift, its offset override (Hz) and the CTCSS tone, from Settings.
+type FmSettings = (String, String, i64, f32);
+
+/// What a retune replaced besides the dial ([`Engine::note_before_retune`]).
+#[derive(Debug)]
+struct BeforeRetune {
+    aprs_fm: bool,
+    aprs_band: &'static str,
+    fm_channel: bool,
+    fm_channel_kept: bool,
+    fm_channel_simplex: bool,
+    /// For a repeater: the FM settings before it, and those it wrote.
+    fm: Option<(FmSettings, FmSettings)>,
+    /// The split as the retune found it. `None` once something since then has returned the radio
+    /// to simplex in its own right: a section entry, a knob QSY or a radio handoff.
+    split: Option<SplitBefore>,
+    /// The last split the operator pressed in Nexus since the retune was made
+    /// ([`Engine::request_operator_split`]): `Some(true)` on, `Some(false)` off.
+    split_pressed: Option<bool>,
+}
+
+/// Whose dial a screen's retune was worked out from ([`Engine::retune_seen_on_now`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeenOn {
+    /// The receiver that screen showed.
+    Receiver(crate::dualrx::ReceiverId),
+    /// Two screens that showed different receivers retuned in one look, and what waits carries
+    /// something of each: it is the other receiver's, whichever is selected.
+    Both,
+}
+
+/// A retune a screen made, the receiver that screen showed, the dial and mode the retune left
+/// waiting, and which of the two it moved ([`Engine::retune_seen_on`]).
+#[derive(Debug, Clone, PartialEq)]
+struct RetuneSeen {
+    on: SeenOn,
+    hz: u64,
+    mode: String,
+    hz_moved: bool,
+    mode_moved: bool,
+}
+
+/// The receiver a screen named: `"main"` or `"sub"`; anything else names none.
+fn receiver_named(receiver: Option<&str>) -> Option<crate::dualrx::ReceiverId> {
+    match receiver {
+        Some("main") => Some(crate::dualrx::ReceiverId::Main),
+        Some("sub") => Some(crate::dualrx::ReceiverId::Sub),
+        _ => None,
+    }
+}
+
+/// The dial and mode waiting before a screen's retune ([`Engine::retune_from_a_screen`]).
+#[derive(Debug)]
+pub struct RetuneFromAScreen {
+    on: Option<crate::dualrx::ReceiverId>,
+    hz: u64,
+    mode: String,
+}
+
+/// A split the operator pressed on in Nexus and the radio loop has not taken yet
+/// ([`Engine::split_seen_on`]): the receiver the screen showed, and the split before the press.
+#[derive(Debug)]
+struct SplitPress {
+    on: Option<crate::dualrx::ReceiverId>,
+    before: SplitBefore,
+}
+
+/// The split a retune found ([`BeforeRetune::split`]): what Nexus asked for and believed of it,
+/// and, to know that it still describes the radio, what the radio had acknowledged.
+#[derive(Debug)]
+struct SplitBefore {
+    tx_mhz: Option<f64>,
+    dirty: bool,
+    confirmed_hz: Option<u64>,
+    on_vfo_a_hz: Option<u64>,
+    observed: Option<(bool, Option<u64>, u64)>,
+    qsy_gen: u64,
+    standing: Option<StandingSplit>,
+    unknown: bool,
+}
+
 /// ⛔ NO IF SHIFT AND NO CONTOUR IN A DATA MODE, by the width's rule
 /// ([`width_refused_by_data_mode`]): commanded now (`commanded`), or when it was `asked`, or the
 /// radio still in one (`reported`) because the change out of it has not landed. A radio may apply
@@ -4792,6 +4882,9 @@ pub struct Engine {
     /// lowers the latch (plan_tx refuses the NEXT over) WITHOUT arming this, and
     /// the over in flight plays to its frame end. Mirrors `cw_abort`.
     slot_tx_abort: bool,
+    /// The stop now pending ([`Self::stop_tx_pending`]) came with a change of band, mode or radio
+    /// ([`Self::halt_tx_for_context_change`]), and nobody pressed Stop TX.
+    halt_for_context: bool,
     /// Skip Tx1 (WSJT-X parity): when answering a CQ, open the QSO with the report
     /// (Tx2) instead of the grid (Tx1). A SESSION flag — deliberately not persisted, so
     /// it resets to off every launch exactly like WSJT-X's control. Set by the UI via
@@ -5108,6 +5201,12 @@ pub struct Engine {
     /// `mode_giveup` so a click is never ignored — even if a prior attempt gave up on
     /// that mode. One-shot, drained by the loop.
     immediate_retune: bool,
+    /// The "apply now" above is TX On's alone, which has the mode set ahead of the first key:
+    /// nobody asked for a retune ([`Self::retune_asked`]).
+    retune_for_tx_on: bool,
+    /// What the retune the radio loop has yet to take replaced, should it be dropped
+    /// ([`Self::drop_retune_for_receiver`]).
+    before_retune: Option<BeforeRetune>,
     /// One-shot override for the mode class the NEXT `set_frequency` routes on, for callers whose
     /// mode intent isn't in `Settings`/engine state yet at QSY time. Only [`Engine::aprs_tune`]
     /// needs it: `set_frequency` clears `aprs_fm` (a QSY leaves the APRS context), so without the
@@ -5644,6 +5743,24 @@ pub struct Engine {
     /// which is the commanded value wearing a read's clothes. `None` = never asked or never
     /// answered, which must degrade to exactly the old write-only behaviour.
     observed_vfo: Option<(bool, u64)>,
+    /// The receiver the radio last said is selected, so whose frequency the dial is. `None` on a
+    /// radio that names none ([`Self::observe_rig_receiver`]).
+    rig_receiver: Option<crate::dualrx::ReceiverId>,
+    /// The receiver the screen showed when the operator asked for the retune made since the radio
+    /// loop last looked, with what that retune left waiting ([`Self::retune_seen_on`]). `None` =
+    /// not said: a program over CAT, or a screen that showed none.
+    retune_seen_on: Option<RetuneSeen>,
+    /// A split the operator pressed on in Nexus, not yet taken by the radio loop
+    /// ([`Self::split_seen_on`]).
+    split_press: Option<SplitPress>,
+    /// Splits pressed in Nexus and not sent, because the receiver had been changed at the radio
+    /// ([`Self::drop_split_press`], [`Self::drop_retune_for_receiver`]).
+    split_dropped_tick: u32,
+    /// Retunes not sent because the receiver had been changed at the radio
+    /// ([`Self::drop_retune_for_receiver`]).
+    receiver_moved_tick: u32,
+    /// Retunes not sent because the radio did not say which receiver is selected.
+    receiver_unsaid_tick: u32,
     rit_dirty: bool,
     xit_dirty: bool,
     vfo_dirty: bool,
@@ -8736,6 +8853,7 @@ impl Engine {
             tx_stop_hold: false,
             tx_on_held: false,
             slot_tx_abort: false,
+            halt_for_context: false,
             skip_tx1: false,
             tuning: false,
             tx_watchdog: false,
@@ -8809,6 +8927,8 @@ impl Engine {
             last_decode_slot: None,
             immediate_tx: false,
             immediate_retune: false,
+            retune_for_tx_on: false,
+            before_retune: None,
             route_intent: None,
             route_target: None,
             auto_radio_switch: None,
@@ -8938,6 +9058,12 @@ impl Engine {
             xit_hz: 0,
             active_vfo_b: false,
             observed_vfo: None,
+            rig_receiver: None,
+            retune_seen_on: None,
+            split_press: None,
+            split_dropped_tick: 0,
+            receiver_moved_tick: 0,
+            receiver_unsaid_tick: 0,
             rit_dirty: false,
             xit_dirty: false,
             vfo_dirty: false,
@@ -10967,6 +11093,7 @@ impl Engine {
         if self.split_tx_mhz.take().is_some() || was_unknown {
             self.split_dirty = true;
         }
+        self.void_split_before_retune();
         // ⚠️ AND THE CLARIFIER BELIEFS, for the split's reason. RIT/XIT is a write-only
         // optimistic path: `xit_hz` is what Nexus COMMANDED the OUTGOING radio, and nothing else
         // ever writes it. Since XIT is part of the key-time licence gate
@@ -11418,6 +11545,7 @@ impl Engine {
         {
             self.bank_dial_memory();
         }
+        self.note_before_retune();
         // A fresh QSY request is a fresh attempt: drop any earlier refusal so a stale "the radio
         // refused 144.390" can't sit on screen next to a frequency that worked.
         self.rig_refused_dial_mhz = None;
@@ -11809,6 +11937,7 @@ impl Engine {
             if self.split_tx_mhz.take().is_some() || self.split_unknown {
                 self.split_dirty = true;
             }
+            self.void_split_before_retune();
             // …and one well away from where a satellite pass left the radio has left the pass.
             if self
                 .sat_left_this_radio_at()
@@ -13085,11 +13214,16 @@ impl Engine {
         // A spot worked into FT sets its own split after this entry (`work_spot_split`), and a
         // re-assert of the FT section (the screen opening for that spot, an FT8/FT4 click) is no
         // entry, so it keeps that cluster SPLIT-on-Work.
-        if entry.mode == OperatingMode::Digital
+        let ends_split = entry.mode == OperatingMode::Digital
             && !was_digital
-            && (self.split_tx_mhz.is_some() || self.split_unknown || self.split_held.is_some())
             && self.sat_tune.is_none()
-            && self.sat_dial_owner.is_none()
+            && self.sat_dial_owner.is_none();
+        // A retune waiting may have ended the split already: if it is dropped, the split still ends.
+        if ends_split {
+            self.void_split_before_retune();
+        }
+        if ends_split
+            && (self.split_tx_mhz.is_some() || self.split_unknown || self.split_held.is_some())
         {
             self.split_held = None; // …and one still waiting for the key to go up
             self.split_tx_mhz = None;
@@ -13621,6 +13755,287 @@ impl Engine {
         self.observed_vfo = Some((vfo_b, now_unix_secs()));
     }
 
+    /// The radio loop's report of which receiver the radio says is selected, `None` when it names
+    /// none or is no longer known. For the screen: every frequency is judged from the dial, which
+    /// the loop has read from that receiver.
+    pub fn observe_rig_receiver(&mut self, receiver: Option<crate::dualrx::ReceiverId>) {
+        self.rig_receiver = receiver;
+    }
+
+    pub fn rig_receiver(&self) -> Option<crate::dualrx::ReceiverId> {
+        self.rig_receiver
+    }
+
+    /// A screen's retune names the receiver that screen showed when the operator acted (`"main"`
+    /// or `"sub"`, from the snapshot's `radio.receiver`). Anything else, or nothing, says nothing:
+    /// such a retune is checked as a program's is. Said in two halves under the one lock that
+    /// makes the retune: this ahead of it, and [`Self::retune_seen_on`] behind it.
+    pub fn retune_from_a_screen(&self, receiver: Option<&str>) -> RetuneFromAScreen {
+        RetuneFromAScreen {
+            on: receiver_named(receiver),
+            hz: self.settings.dial_hz(),
+            mode: self.rig_mode_effective(),
+        }
+    }
+
+    /// …behind the retune: the receiver is bound to the dial and mode the retune left waiting, so
+    /// it judges that retune and no other ([`Self::retune_seen_on_now`]). A retune made after it
+    /// that names nothing (a program over CAT) leaves another dial or mode waiting, which it does
+    /// not fit. A command that moved neither binds nothing: what is waiting then was asked by
+    /// somebody else.
+    ///
+    /// Two screens in one look: when this retune leaves waiting a half (the dial, or the mode) the
+    /// one before it moved, what waits is both of theirs. Named for two receivers, it is named
+    /// [`SeenOn::Both`], so a stale window's mode never rides out under a caught-up window's notch.
+    pub fn retune_seen_on(&mut self, from: RetuneFromAScreen) {
+        let (hz, mode) = (self.settings.dial_hz(), self.rig_mode_effective());
+        let Some(on) = from.on else {
+            return;
+        };
+        let (hz_moved, mode_moved) = (hz != from.hz, mode != from.mode);
+        if !hz_moved && !mode_moved {
+            return;
+        }
+        let mut seen = RetuneSeen {
+            on: SeenOn::Receiver(on),
+            hz,
+            mode,
+            hz_moved,
+            mode_moved,
+        };
+        let before = self
+            .retune_seen_on
+            .take()
+            .filter(|b| b.hz == from.hz && b.mode == from.mode);
+        if let Some(before) = before {
+            if (before.hz_moved && !hz_moved) || (before.mode_moved && !mode_moved) {
+                seen.hz_moved |= before.hz_moved;
+                seen.mode_moved |= before.mode_moved;
+                if before.on != seen.on {
+                    seen.on = SeenOn::Both;
+                }
+            }
+        }
+        self.retune_seen_on = Some(seen);
+    }
+
+    /// The receiver named with the retune waiting now: `None` when the dial or the mode waiting is
+    /// no longer the one a screen's retune left ([`Self::retune_seen_on`]).
+    pub fn retune_seen_on_now(&self) -> Option<SeenOn> {
+        self.retune_seen_on
+            .as_ref()
+            .filter(|t| t.hz == self.settings.dial_hz() && t.mode == self.rig_mode_effective())
+            .map(|t| t.on)
+    }
+
+    /// [`Self::retune_seen_on_now`], spent: the radio loop takes it once a tick, at its last look
+    /// before the send, so a name never outlives the retune it came with.
+    pub fn take_retune_seen_on(&mut self) -> Option<SeenOn> {
+        let on = self.retune_seen_on_now();
+        self.retune_seen_on = None;
+        on
+    }
+
+    /// A split pressed on in Nexus (`set_split`) names the receiver the screen showed, as a retune
+    /// does ([`Self::retune_from_a_screen`]): its TX dial was computed from that receiver's dial,
+    /// and on a radio with two receivers Hamlib writes it into the Sub receiver's VFO. Said behind
+    /// [`Self::request_operator_split`], under the same lock. A press of split off names nothing.
+    pub fn split_seen_on(&mut self, receiver: Option<&str>) {
+        if let Some(press) = &mut self.split_press {
+            press.on = receiver_named(receiver);
+        }
+    }
+
+    /// A split pressed on in Nexus is waiting for the radio loop: it is checked with the radio
+    /// ahead of the send, as a retune is.
+    pub fn split_press_waiting(&self) -> bool {
+        self.split_press.is_some() && self.split_dirty
+    }
+
+    /// The receiver named with the split pressed on that is waiting for the radio loop.
+    pub fn split_press_seen_on(&self) -> Option<crate::dualrx::ReceiverId> {
+        self.split_press
+            .as_ref()
+            .filter(|_| self.split_dirty)
+            .and_then(|p| p.on)
+    }
+
+    /// A split on is waiting for the radio loop, whoever asked for it (a press, a spot's "UP n",
+    /// the Remote page): on a radio with two receivers its TX dial lands in the Sub receiver's VFO
+    /// whichever one Hamlib is aimed at, so it is never sent on an old answer about which is
+    /// selected.
+    pub fn split_on_waiting(&self) -> bool {
+        self.split_dirty && self.split_tx_mhz.is_some()
+    }
+
+    /// The radio loop found another receiver selected than the one the screen showed when the
+    /// operator pressed split on, or the radio did not say which one is (`why`): nothing of the
+    /// press is sent, and the split goes back to what it was before it, as for a dropped retune
+    /// ([`Self::drop_retune_for_receiver`]). When the radio's own word on its split changed in
+    /// between, only the press is taken back.
+    pub fn drop_split_press(&mut self, why: RetuneDropped) {
+        let Some(press) = self.split_press.take() else {
+            return;
+        };
+        let (tx_mhz, dirty) = (press.before.tx_mhz, press.before.dirty);
+        if !self.put_split_back(Some(press.before)) {
+            self.split_tx_mhz = tx_mhz;
+            self.split_dirty = dirty;
+        }
+        match why {
+            RetuneDropped::ReceiverMoved => {
+                self.split_dropped_tick = self.split_dropped_tick.wrapping_add(1)
+            }
+            RetuneDropped::ReceiverUnsaid => {
+                self.receiver_unsaid_tick = self.receiver_unsaid_tick.wrapping_add(1)
+            }
+        }
+    }
+
+    /// The FM settings a repeater pick writes: Phone's mode, the shift, its offset and the tone.
+    fn fm_settings(&self) -> FmSettings {
+        let s = &self.settings;
+        (
+            s.phone_mode.clone(),
+            s.rptr_shift.clone(),
+            s.rptr_offset_override_hz,
+            s.ctcss_tone_hz,
+        )
+    }
+
+    /// A retune is about to change the FM holds (and, for a repeater, the FM settings): keep what
+    /// they are until the radio loop takes it. Of several before the loop looks, the first counts.
+    fn note_before_retune(&mut self) {
+        if !self.immediate_retune || self.before_retune.is_none() {
+            self.before_retune = Some(BeforeRetune {
+                aprs_fm: self.aprs_fm,
+                aprs_band: self.aprs_band,
+                fm_channel: self.fm_channel,
+                fm_channel_kept: self.fm_channel_kept,
+                fm_channel_simplex: self.fm_channel_simplex,
+                fm: None,
+                split: Some(self.split_before()),
+                split_pressed: None,
+            });
+        }
+        self.immediate_retune = true;
+        self.retune_for_tx_on = false;
+    }
+
+    /// The split as it stands, to be put back by a drop ([`Self::put_split_back`]).
+    fn split_before(&self) -> SplitBefore {
+        SplitBefore {
+            tx_mhz: self.split_tx_mhz,
+            dirty: self.split_dirty,
+            confirmed_hz: self.tx_split_confirmed_hz,
+            on_vfo_a_hz: self.split_tx_on_vfo_a_hz,
+            observed: self.observed_split,
+            qsy_gen: self.split_qsy_gen,
+            standing: self.split_standing,
+            unknown: self.split_unknown,
+        }
+    }
+
+    /// Put `split` back, unless the radio's own word on its split has changed since (then it no
+    /// longer describes the radio). `true` when it was.
+    fn put_split_back(&mut self, split: Option<SplitBefore>) -> bool {
+        let Some(split) =
+            split.filter(|b| b.standing == self.split_standing && b.unknown == self.split_unknown)
+        else {
+            return false;
+        };
+        self.split_tx_mhz = split.tx_mhz;
+        self.split_dirty = split.dirty;
+        self.tx_split_confirmed_hz = split.confirmed_hz;
+        self.split_tx_on_vfo_a_hz = split.on_vfo_a_hz;
+        self.observed_split = split.observed;
+        self.split_qsy_gen = split.qsy_gen;
+        true
+    }
+
+    /// The radio has been returned to simplex in its own right since the retune waiting now was
+    /// made: a drop of that retune leaves the split as this left it.
+    fn void_split_before_retune(&mut self) {
+        if let Some(before) = &mut self.before_retune {
+            before.split = None;
+        }
+    }
+
+    /// The radio loop found another receiver selected than the one this dial was asked for, or the
+    /// radio did not say which one is: the retune waiting to be sent is dropped, and the dial is
+    /// `hz`, what the radio has, as after a VFO select. Nothing of the retune may reach the radio
+    /// later either, so with it go the "apply now", a Phone mode picked with it (`mode_waiting`),
+    /// a split it asked for, and the FM hold of a repeater, APRS or SSTV channel. A repeater's
+    /// shift, offset and tone go too, and those from before it come back, unless the settings have
+    /// been changed again since. `tell` = what the screen is to say of it.
+    ///
+    /// A section change that came with the retune stands: Nexus is in that section, and the radio
+    /// is put in its mode at the next key or retune.
+    ///
+    /// ⛔ THE SPLIT GOES BACK TO WHAT IT WAS, AND NOTHING OF IT IS SENT. The retune's return to
+    /// simplex is part of the retune, and so is a split asked for with it. Sent anyway, `S 0` puts
+    /// an FTDX101 back on Main and, behind Hamlib's FTX-1 code, moves an FTX-1's transmitter to
+    /// Main: it undid the press of the other receiver that the drop exists to respect. So the split
+    /// the radio is in stays shown, acknowledged and judged, exactly as before the pick. Only when
+    /// something since then has returned the radio to simplex in its own right (a section entry, a
+    /// knob QSY, a radio handoff: [`BeforeRetune::split`]), or the radio's own word on its split
+    /// has changed, is the split left as that left it: a split the radio is in then still goes off.
+    /// A split the operator pressed in Nexus since the retune ([`BeforeRetune::split_pressed`]):
+    /// split ON was computed from the dial the retune put on screen, so it goes with the retune,
+    /// put back like the retune's own, and the screen is told it was not sent either
+    /// (`split_dropped_tick`); split OFF carries no frequency, and is sent as pressed.
+    pub fn drop_retune_for_receiver(
+        &mut self,
+        hz: u64,
+        mode_waiting: bool,
+        tell: Option<RetuneDropped>,
+    ) {
+        self.immediate_retune = false;
+        self.retune_for_tx_on = false;
+        let mut split_kept = false;
+        if let Some(before) = self.before_retune.take() {
+            // The operator's own split off since the pick is newer than both: it stands, and goes.
+            split_kept = before.split_pressed == Some(false) || self.put_split_back(before.split);
+            if before.split_pressed == Some(true) {
+                self.split_press = None;
+                self.split_dropped_tick = self.split_dropped_tick.wrapping_add(1);
+            }
+            self.aprs_fm = before.aprs_fm;
+            self.aprs_band = before.aprs_band;
+            self.fm_channel = before.fm_channel;
+            self.fm_channel_kept = before.fm_channel_kept;
+            self.fm_channel_simplex = before.fm_channel_simplex;
+            if let Some((was, picked)) = before.fm {
+                if self.fm_settings() == picked {
+                    let s = &mut self.settings;
+                    (
+                        s.phone_mode,
+                        s.rptr_shift,
+                        s.rptr_offset_override_hz,
+                        s.ctcss_tone_hz,
+                    ) = was;
+                }
+            }
+        }
+        if mode_waiting {
+            self.sideband_override = None;
+        }
+        if !split_kept && self.split_dirty && self.split_tx_mhz.is_some() {
+            self.split_tx_mhz = None;
+            self.split_dirty = self.split_standing.is_some() || self.split_unknown;
+        }
+        self.observe_rig_freq_after_vfo_select(hz, false);
+        match tell {
+            Some(RetuneDropped::ReceiverMoved) => {
+                self.receiver_moved_tick = self.receiver_moved_tick.wrapping_add(1)
+            }
+            Some(RetuneDropped::ReceiverUnsaid) => {
+                self.receiver_unsaid_tick = self.receiver_unsaid_tick.wrapping_add(1)
+            }
+            None => {}
+        }
+    }
+
     /// The radio loop's report that a split command put the radio back on VFO A by itself: on an
     /// Icom behind Hamlib every `S` selects the receive VFO first (`07 00`). The belief and the
     /// reading both become A, as the radio now is: an IC-7300, IC-705 or IC-905 cannot be asked
@@ -13660,6 +14075,7 @@ impl Engine {
     pub fn take_split_request(&mut self) -> Option<Option<f64>> {
         if self.split_dirty {
             self.split_dirty = false;
+            self.split_press = None;
             Some(self.split_tx_mhz)
         } else {
             None
@@ -13846,7 +14262,14 @@ impl Engine {
                 return Err(SPLIT_REFUSED_PRIVILEGES.to_string());
             }
         }
+        let before = self.split_before();
         self.request_split(tx_mhz);
+        if let Some(retune) = &mut self.before_retune {
+            retune.split_pressed = Some(tx_mhz.is_some());
+        }
+        if tx_mhz.is_some() {
+            self.split_press = Some(SplitPress { on: None, before });
+        }
         Ok(())
     }
 
@@ -13976,6 +14399,8 @@ impl Engine {
     /// returns to simplex. Marks the request dirty so `take_split_request` picks it up.
     pub fn request_split(&mut self, tx_mhz: Option<f64>) {
         self.remote_actuation.revoke();
+        // Another request than the operator's press: the press is no longer what waits.
+        self.split_press = None;
         if self.split_changes_held {
             // The radio goes on transmitting on the split it has, and that one stays judged.
             self.queue_split(tx_mhz);
@@ -14008,6 +14433,7 @@ impl Engine {
     /// band change clears it (see `set_frequency`), so a QSY re-asserts the band-auto sideband.
     pub fn request_sideband_override(&mut self, mode: Option<&str>) {
         self.remote_actuation.revoke();
+        self.note_before_retune();
         // Whitelist the Phone voice modes — a broker/devtools caller can't smuggle "CW" etc. in.
         self.sideband_override = mode
             .map(|m| m.trim().to_ascii_uppercase())
@@ -25729,6 +26155,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // (2026-07-31): "TX Off should disable TX for the next cycle, but allow
         // any ongoing TX to complete."
         self.slot_tx_abort = true;
+        self.halt_for_context = false;
         let was_tuning = self.tuning;
         self.tuning = false;
         self.osn_heard_tune(was_tuning);
@@ -25945,7 +26372,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // came to nothing, and nothing the operator did said so: it is told, with the cause. An
         // operator's own Stop TX drops it too and says nothing, since the operator asked for that.
         let atu_press_dropped = self.pending_atu_tune.is_some();
+        let stopping = self.stop_tx_pending();
         self.halt_tx();
+        self.halt_for_context = !stopping;
         if atu_press_dropped {
             self.note_atu_failed(
                 crate::dto::AtuFailCause::Dropped,
@@ -25964,6 +26393,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if restore {
             self.set_tx_enabled(true);
             self.immediate_retune = retune;
+            self.retune_for_tx_on &= retune;
             self.tx_watchdog_start = watchdog_start;
             // …but the restore is the OPERATOR's mic, not a foreign client's key. Set AFTER
             // the arm above, which clears it.
@@ -26813,6 +27243,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // instant can burn most of a slot). The key-site latch remains the backstop
         // for Tune/manual PTT, which have no arm step.
         if on {
+            self.retune_for_tx_on |= !self.immediate_retune;
             self.immediate_retune = true;
         }
         if !on {
@@ -27068,6 +27499,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// phantom-kill a later over. A plain TX-disable never arms it (the over
     /// completes; see [`Engine::set_tx_enabled`]).
     pub fn take_slot_tx_abort(&mut self) -> bool {
+        self.halt_for_context = false;
         std::mem::take(&mut self.slot_tx_abort)
     }
 
@@ -27097,7 +27529,29 @@ Pick the one you operate from on the Contesting tab in Settings.",
     pub fn take_immediate_retune(&mut self) -> bool {
         let v = self.immediate_retune;
         self.immediate_retune = false;
+        self.retune_for_tx_on = false;
+        if v {
+            self.before_retune = None;
+        }
         v
+    }
+
+    /// Is an "apply now" waiting ([`Self::take_immediate_retune`]) that somebody asked for as a
+    /// retune? TX On's own is none.
+    pub fn retune_asked(&self) -> bool {
+        self.immediate_retune && !self.retune_for_tx_on
+    }
+
+    /// A Stop TX, or one cockpit's own stop, that the radio loop has yet to act on. A band, mode or
+    /// radio change stops what is on the air through the same one-shots and is not one: what it
+    /// cuts is seen in [`Self::on_air`] and in the loop's own holds.
+    pub fn stop_tx_pending(&self) -> bool {
+        (self.slot_tx_abort || self.cw_abort) && !self.halt_for_context
+    }
+
+    /// A tune-up of the radio's own tuner, pressed and not yet sent ([`Self::take_atu_tune`]).
+    pub fn atu_tune_pending(&self) -> bool {
+        self.pending_atu_tune.is_some()
     }
 
     /// Approximate on-air duration of one transmit over for the active tier (s) —
@@ -30549,10 +31003,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         // The FM plumbing lands BEFORE the QSY so the radio loop's first retune after it already
         // carries this machine's shift and tone (fm_repeater_config reads these three fields).
+        let was = self.fm_settings();
+        self.note_before_retune();
         self.settings.phone_mode = "fm".to_string();
         self.settings.rptr_shift = shift.to_string();
         self.settings.rptr_offset_override_hz = offset_hz;
         self.settings.ctcss_tone_hz = tone_hz;
+        let picked = self.fm_settings();
+        if let Some(before) = &mut self.before_retune {
+            let was = before.fm.take().map_or(was, |(first, _)| first);
+            before.fm = Some((was, picked));
+        }
         // Name the mode class EXPLICITLY for the routing step: the operator may be arriving from
         // Program, Operate or CW, and `route_mode` would otherwise answer for the section being
         // LEFT. Set only after the gates pass, so a refusal can't leave a stale intent behind.
@@ -36831,6 +37292,16 @@ contact yourself."
             "A"
         }
         .to_string();
+        s.radio.receiver = self.rig_receiver.map(|r| {
+            match r {
+                crate::dualrx::ReceiverId::Main => "main",
+                crate::dualrx::ReceiverId::Sub => "sub",
+            }
+            .to_string()
+        });
+        s.radio.receiver_moved_tick = self.receiver_moved_tick;
+        s.radio.split_dropped_tick = self.split_dropped_tick;
+        s.radio.receiver_unsaid_tick = self.receiver_unsaid_tick;
         s.radio.hold_tx_freq = self.hold_tx_freq;
         s.radio.skip_tx1 = self.skip_tx1;
         // ⭐ THE RECEIVERS, beside the flat fields above — built from the engine's one receiver
@@ -54848,6 +55319,216 @@ mod tests {
             "section entry re-arms and the mic keys on the downlink — the shipped behaviour, \
              reachable with or without the context-halt restore"
         );
+    }
+
+    /// A dropped retune puts the split back as it was, and owes the radio no split write: the
+    /// return to simplex was the retune's, and so was a split asked for with it. Something since
+    /// that returned the radio to simplex in its own right, or a change in what the radio says of
+    /// its split, leaves the split as that left it. One case per path that owes a split write.
+    #[test]
+    fn a_dropped_retune_puts_the_split_back_unless_something_since_ended_it() {
+        // (what happens between the pick and the drop, the split write owed after the drop)
+        type Since = fn(&mut Engine);
+        let cases: [(&str, Since, Option<Option<f64>>); 7] = [
+            ("nothing", |_| {}, None),
+            (
+                "a split asked for with the pick",
+                |e| e.request_split(Some(7.205)),
+                None,
+            ),
+            (
+                "a spot worked with a split",
+                |e| e.work_spot_split("phone", 7.190, "40m", Some(5.0)),
+                None,
+            ),
+            (
+                "an FT section entered",
+                |e| e.set_operating_mode("digital", false),
+                Some(None),
+            ),
+            ("a knob QSY", |e| e.observe_rig_freq(14_300_000), Some(None)),
+            (
+                "the radio says it is not split",
+                |e| e.observe_rig_split(false, None),
+                Some(None),
+            ),
+            (
+                "a radio handoff",
+                |e| {
+                    let other = e.add_radio();
+                    e.set_active_radio(other);
+                },
+                Some(None),
+            ),
+        ];
+        for (what, since, owed) in cases {
+            let mut e = Engine::new("K2DEF", "FN31", 0);
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", false);
+            e.set_frequency(14.250, "20m", "USB");
+            let _ = e.take_immediate_retune();
+            e.request_split(Some(14.260));
+            assert_eq!(e.take_split_request(), Some(Some(14.260)));
+            e.rig_split_applied(14_260_000);
+            e.set_frequency(7.200, "40m", "LSB");
+            since(&mut e);
+            e.drop_retune_for_receiver(14_250_000, true, None);
+            assert_eq!(e.take_split_request(), owed, "{what}");
+            if owed.is_none() {
+                assert_eq!(e.split_tx_mhz(), Some(14.260), "{what}: still shown");
+                assert_eq!(
+                    e.tx_split_confirmed_hz,
+                    Some(14_260_000),
+                    "{what}: still judged"
+                );
+                assert_eq!(e.standing_split(), Some((14_260_000, false)), "{what}");
+            }
+        }
+        // A split asked for of the radio being left, not yet written, never reaches the one handed
+        // to: a handoff with a pick waiting sends the new radio to simplex whether or not the pick
+        // goes.
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.set_license_class("extra");
+        e.set_frequency(14.250, "20m", "USB");
+        let _ = e.take_immediate_retune();
+        e.request_split(Some(14.260));
+        e.set_frequency(7.200, "40m", "LSB");
+        let other = e.add_radio();
+        e.set_active_radio(other);
+        e.drop_retune_for_receiver(14_250_000, true, None);
+        assert_eq!(e.take_split_request(), Some(None));
+        // A split the radio did not confirm off stays unknown, and is not written for the drop.
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.set_frequency(14.250, "20m", "USB");
+        let _ = e.take_immediate_retune();
+        e.rig_split_unknown();
+        e.set_frequency(7.200, "40m", "LSB");
+        e.drop_retune_for_receiver(14_250_000, true, None);
+        assert_eq!(e.take_split_request(), None);
+        assert!(e.split_unknown());
+        // …but one the radio settles in between is its word changed: the old rule, as for the
+        // radio saying it is not split above (the guard's `split_unknown` half).
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.set_frequency(14.250, "20m", "USB");
+        let _ = e.take_immediate_retune();
+        e.rig_split_unknown();
+        e.set_frequency(7.200, "40m", "LSB");
+        e.observe_rig_split(false, None);
+        e.drop_retune_for_receiver(14_250_000, true, None);
+        assert_eq!(e.take_split_request(), Some(None));
+        assert!(!e.split_unknown());
+    }
+
+    /// A split put back by a drop is the split the radio has, QSY count included: a split asked
+    /// later and refused while keyed keeps it, and owes no return to simplex (which on an FTDX101
+    /// would put the radio back on Main).
+    #[test]
+    fn a_split_put_back_by_a_drop_is_no_qsy_for_a_later_keyed_refusal() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.set_license_class("extra");
+        e.set_operating_mode("phone", false);
+        e.set_frequency(14.250, "20m", "USB");
+        let _ = e.take_immediate_retune();
+        e.request_split(Some(14.260));
+        assert_eq!(e.take_split_request(), Some(Some(14.260)));
+        e.rig_split_applied(14_260_000);
+        e.set_frequency(7.200, "40m", "LSB");
+        e.drop_retune_for_receiver(14_250_000, true, None);
+        assert_eq!(e.take_split_request(), None, "scene: the split is put back");
+        e.request_split(Some(14.270));
+        assert_eq!(e.take_split_request(), Some(Some(14.270)));
+        e.split_refused_while_keyed(14.270);
+        assert_eq!(e.take_split_request(), None, "no write owed");
+        assert_eq!(
+            e.split_tx_mhz(),
+            Some(14.260),
+            "the split the radio has stands"
+        );
+    }
+
+    /// A split the operator presses in Nexus after a pick and before its drop: split OFF carries no
+    /// frequency and goes as pressed; split ON was computed from the dial the pick put on screen,
+    /// so it goes with the pick, the split before the pick is put back, and the screen is told.
+    #[test]
+    fn a_split_pressed_after_a_dropped_pick_goes_off_or_with_the_pick() {
+        for (press, owed, shown, told) in [
+            (None, Some(None), None, 0),
+            (Some(14.265), None, Some(14.260), 1),
+        ] {
+            let mut e = Engine::new("K2DEF", "FN31", 0);
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", false);
+            e.set_frequency(14.250, "20m", "USB");
+            let _ = e.take_immediate_retune();
+            e.request_split(Some(14.260));
+            assert_eq!(e.take_split_request(), Some(Some(14.260)));
+            e.rig_split_applied(14_260_000);
+            e.set_frequency(7.200, "40m", "LSB");
+            e.request_operator_split(press).unwrap();
+            e.drop_retune_for_receiver(14_250_000, true, None);
+            assert_eq!(e.take_split_request(), owed, "press {press:?}");
+            assert_eq!(e.split_tx_mhz(), shown, "press {press:?}: shown");
+            assert_eq!(
+                e.snapshot().radio.split_dropped_tick,
+                told,
+                "press {press:?}: told"
+            );
+        }
+    }
+
+    /// A dropped repeater pick takes its FM settings back, but never over ones saved since.
+    #[test]
+    fn a_dropped_repeater_puts_back_the_fm_settings_before_it_unless_they_were_changed_since() {
+        for saved_since in [false, true] {
+            let mut e = Engine::new("K2DEF", "FN31", 0);
+            e.set_license_class("extra");
+            e.set_frequency(14.250, "20m", "USB");
+            let _ = e.take_immediate_retune();
+            let was = e.fm_settings();
+            e.repeater_tune(146.940, "minus", 600_000, 100.0).unwrap();
+            assert_ne!(e.fm_settings(), was);
+            if saved_since {
+                e.settings.ctcss_tone_hz = 67.0;
+            }
+            let now = e.fm_settings();
+            e.drop_retune_for_receiver(50_125_000, true, None);
+            let want = if saved_since { &now } else { &was };
+            assert_eq!(&e.fm_settings(), want, "saved_since {saved_since}");
+            assert!(!e.fm_channel, "the hold goes either way");
+            assert_ne!(e.rig_mode_effective(), "FM");
+            // One the loop has taken is the radio's: the next drop leaves it alone.
+            e.repeater_tune(146.940, "minus", 600_000, 100.0).unwrap();
+            assert!(e.take_immediate_retune());
+            let taken = e.fm_settings();
+            e.set_frequency(146.520, "2m", "FM");
+            e.drop_retune_for_receiver(146_940_000, false, None);
+            assert_eq!(e.fm_settings(), taken);
+            assert!(e.fm_channel);
+        }
+    }
+
+    /// The radio loop puts nothing ahead of a Stop TX, and a band change, which stops what is on
+    /// the air the same way, is no Stop TX: a retune's own halt must not read as one, nor hide one.
+    #[test]
+    fn a_stop_is_pending_until_the_loop_takes_it_and_a_band_changes_own_halt_is_not_one() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        assert!(!e.stop_tx_pending());
+        e.halt_tx_for_context_change("band change");
+        assert!(!e.stop_tx_pending(), "a band change");
+        e.halt_tx();
+        assert!(e.stop_tx_pending(), "Stop TX on top of it");
+        e.halt_tx_for_context_change("band change");
+        assert!(e.stop_tx_pending(), "a band change does not hide it");
+        assert!(e.take_slot_tx_abort());
+        assert!(e.take_cw_abort());
+        assert!(!e.stop_tx_pending(), "acted on");
+        e.halt_tx_for_context_change("band change");
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        e.stop_cw();
+        assert!(e.stop_tx_pending(), "the CW screen's own stop");
     }
 
     #[test]
