@@ -75380,7 +75380,10 @@ mod tests {
     #[test]
     fn the_radio_loop_says_it_runs_from_before_it_starts_until_it_ends() {
         let lib = include_str!("lib.rs");
-        let rest = &lib[lib.find("\nfn start_radio_loop(").expect("start_radio_loop") + 1..];
+        let rest = &lib[lib
+            .find("\nfn start_radio_loop(")
+            .expect("start_radio_loop")
+            + 1..];
         let body = &rest[..rest.find("\n}\n").expect("the end of the function")];
         let at = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("{needle}"));
         assert!(
