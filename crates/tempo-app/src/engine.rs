@@ -84459,14 +84459,30 @@ mod tests {
                     let case = format!("rtty afsk={afsk} plain={plain} {class:?} invert={invert}");
                     let (mut e, _, _) = sat_station();
                     e.set_operating_mode("rtty", false);
-                    e.settings.rtty_afsk_sideband = afsk.into();
-                    e.settings.data_modes_plain_ssb = plain;
                     let tp = tempo_core::doppler::Transponder { invert, ..RS44 };
                     e.set_sat_transponder(Some(("RS-44|linear".into(), 0, tp)));
                     e.sat_tune_nominal(class, 1_000_000);
+                    // The pick routes the bird to the IC-9700, and the radio switch loads that
+                    // radio's own settings over the flat ones: the station's are set after it,
+                    // or every "plain" case silently repeats the other.
+                    e.settings.rtty_backend = "afsk".into();
+                    e.settings.rtty_afsk_sideband = afsk.into();
+                    e.settings.data_modes_plain_ssb = plain;
+                    // Precondition: the settings landed — off the Satellites screen the RTTY
+                    // section's own word is on its own side, in the form "plain" names.
+                    let own = format!("{}{}", if plain { "" } else { "PKT" }, afsk.to_uppercase());
+                    assert_eq!(
+                        e.rig_mode_effective(),
+                        own,
+                        "{case}: precondition, the RTTY section's own word"
+                    );
                     e.set_sat_screen_shown();
                     assert_eq!(e.rig_mode_effective(), down, "{case}: the downlink");
                     assert_eq!(e.sat_tx_mode().as_deref(), Some(up), "{case}: the uplink");
+                    assert_eq!(
+                        e.settings.data_modes_plain_ssb, plain,
+                        "{case}: the plain-SSB switch still reads as set"
+                    );
                 }
             }
         }
@@ -84474,9 +84490,14 @@ mod tests {
         for (class, down, up) in [(SSB_BIRD, "USB", "LSB"), (LSB_BIRD, "LSB", "USB")] {
             let (mut e, _, _) = sat_station();
             e.set_operating_mode("keyboard", false);
-            e.settings.data_modes_plain_ssb = false;
             e.set_sat_transponder(Some(("RS-44|linear".into(), 0, RS44)));
             e.sat_tune_nominal(class, 1_000_000);
+            e.settings.data_modes_plain_ssb = false;
+            assert_eq!(
+                e.rig_mode_effective(),
+                format!("PKT{down}"),
+                "psk {class:?}: precondition, the section's own word"
+            );
             e.set_sat_screen_shown();
             assert_eq!(e.rig_mode_effective(), down, "psk {class:?}: the downlink");
             assert_eq!(
@@ -84489,10 +84510,16 @@ mod tests {
         for class in [SSB_BIRD, LSB_BIRD] {
             let (mut e, _, _) = sat_station();
             e.set_operating_mode("cw", false);
-            e.settings.cw_keyer = crate::settings::CwKeyerBackend::Cat;
-            e.settings.cw_reverse = false;
             e.set_sat_transponder(Some(("RS-44|linear".into(), 0, RS44)));
             e.sat_tune_nominal(class, 1_000_000);
+            e.settings.cw_keyer = crate::settings::CwKeyerBackend::Cat;
+            e.settings.cw_reverse = false;
+            // Precondition: the keyer landed (the sound-card keyer's word would be DATA here).
+            assert_eq!(
+                e.rig_mode_effective(),
+                "CW",
+                "cw keyer {class:?}: precondition, the radio's keyer is in force"
+            );
             e.set_sat_screen_shown();
             assert_eq!(
                 e.rig_mode_effective(),
