@@ -1109,3 +1109,236 @@ fn an_unkey_confirmed_by_the_old_link_at_a_rebuild_ends_the_warning() {
     };
     assert!(log.contains("took the unkey"), "{log}");
 }
+
+/// ⛔ A RADIO LEFT OWING ITS UNKEY ON TWO LINES KEEPS ITS ALARM UNTIL BOTH CONFIRM. The loop keeps
+/// every line a radio was left keyed on, but the screen has one alarm per radio: the radio's return
+/// to one of its lines, confirmed there, took that one alarm down while the other line was still
+/// keyed (a false all-clear about a transmitter that may still be on the air). Radio A is keyed by
+/// RTS on X, whose release fails, then moved to Y; keyed by RTS on Y, whose release fails too, then
+/// moved to VOX. Back on X, whose release goes out: the alarm stays, as Y is still keyed. Back on
+/// Y, whose release goes out now: the alarm goes.
+#[cfg(feature = "serial")]
+#[test]
+fn a_radio_left_on_two_lines_keeps_its_alarm_until_both_confirm() {
+    use crate::control_line::fake_ports;
+    const PORT_X: &str = "/dev/tempo-test-unkey-two-lines-x";
+    const PORT_Y: &str = "/dev/tempo-test-unkey-two-lines-y";
+    fake_ports::install(PORT_X);
+    fake_ports::install(PORT_Y);
+    let mut s = TwoRadios::new(ACCEPT);
+    let open = keying_as_set(&s.a_addr, &s.b_addr);
+    // Keyed by RTS on X; the release on X fails.
+    s.edit_profile(s.a_id, |p| {
+        p.ptt_method = "rts".into();
+        p.ptt_serial_port = PORT_X.into();
+    });
+    let t = s.t + 200.0;
+    s.run_opening(t, &open);
+    s.engine.lock().unwrap().set_tune(true);
+    let t = s.t + 300.0;
+    s.run_opening(t, &open);
+    assert!(fake_ports::state(PORT_X).rts, "premise: keyed on X");
+    fake_ports::fail_writes(PORT_X, true);
+    s.engine.lock().unwrap().set_tune(false);
+    let t = s.t + 100.0;
+    s.run_opening(t, &open);
+    assert!(s.rig.keyed, "premise: the release on X failed");
+    // Moved to Y: X is left keyed.
+    s.edit_profile(s.a_id, |p| p.ptt_serial_port = PORT_Y.into());
+    let t = s.t + 400.0;
+    s.run_opening(t, &open);
+    assert_eq!(s.left_alarms().len(), 1, "premise: X left");
+    // Keyed on Y; the release on Y fails.
+    s.engine.lock().unwrap().set_tune(true);
+    let t = s.t + 300.0;
+    s.run_opening(t, &open);
+    assert!(fake_ports::state(PORT_Y).rts, "premise: keyed on Y");
+    fake_ports::fail_writes(PORT_Y, true);
+    s.engine.lock().unwrap().set_tune(false);
+    let t = s.t + 100.0;
+    s.run_opening(t, &open);
+    assert!(s.rig.keyed, "premise: the release on Y failed");
+    // Moved to VOX: Y is left keyed too, and the screen still has one alarm about Radio A.
+    s.edit_profile(s.a_id, |p| p.ptt_method = "vox".into());
+    let t = s.t + 400.0;
+    s.run_opening(t, &open);
+    assert_eq!(*s.rig.ptt_mode(), crate::rig::PttMode::Vox, "premise");
+    assert_eq!(s.left_alarms().len(), 1, "premise: one alarm about A");
+    assert_eq!(s.state.unkey_left.len(), 2, "premise: two lines left");
+    // Back on X, whose release goes out now. Y is still keyed: the alarm stays.
+    fake_ports::fail_writes(PORT_X, false);
+    s.edit_profile(s.a_id, |p| {
+        p.ptt_method = "rts".into();
+        p.ptt_serial_port = PORT_X.into();
+    });
+    let t = s.t + 400.0;
+    s.run_opening(t, &open);
+    assert!(!fake_ports::state(PORT_X).rts, "premise: X released");
+    assert!(fake_ports::state(PORT_Y).rts, "premise: Y is still keyed");
+    assert_eq!(
+        s.left_alarms().len(),
+        1,
+        "the alarm went while Radio A on Y never confirmed: {:?}",
+        s.alarms()
+    );
+    // Back on Y, whose release goes out now: both lines confirmed, the alarm goes.
+    fake_ports::fail_writes(PORT_Y, false);
+    s.edit_profile(s.a_id, |p| p.ptt_serial_port = PORT_Y.into());
+    let t = s.t + 400.0;
+    s.run_opening(t, &open);
+    assert!(!fake_ports::state(PORT_Y).rts, "premise: Y released");
+    assert!(s.state.unkey_left.is_empty(), "{:?}", s.state.unkey_left);
+    assert!(
+        s.left_alarms().is_empty(),
+        "the alarm stayed after both lines confirmed: {:?}",
+        s.alarms()
+    );
+}
+
+/// The switch from Radio A, its unkey owed, to Radio B, with Radio B live in the monitor pool (the
+/// steady state with both radios configured), so the switch ADOPTS Radio B's connection rather
+/// than rebuilding. `b_ptt` is Radio B's PTT method. The switch is held while Radio A owes the
+/// unkey; Radio A then takes it, and the switch lands.
+fn switch_adopting_radio_b_after_radio_a_confirms(b_ptt: &str) -> TwoRadios {
+    let mut s = TwoRadios::new(ACCEPT);
+    s.edit_profile(s.b_id, |p| p.ptt_method = b_ptt.into());
+    s.owe_radio_a_an_unkey();
+    s.engine.lock().unwrap().set_active_radio(s.b_id);
+    let want_b = {
+        let e = s.engine.lock().unwrap();
+        Transport::from_station(e.settings(), e.cat_share_port())
+    };
+    let b_conn = MonitorConn {
+        id: s.b_id,
+        transport: want_b,
+        rig: Rig::rigctld(&s.b_addr),
+        rigctld_proc: None,
+        last_poll: 0.0,
+        ticks: 0,
+        smeter_supported: None,
+        freq_misses: 0,
+        open_failures: 0,
+        retry_after_ms: 0.0,
+    };
+    let pool: MonitorPool = Arc::new(MonitorConnections::new(vec![b_conn]));
+    let pending = std::sync::atomic::AtomicBool::new(false);
+    let mut last_active = s.a_id;
+    let mut run = |s: &mut TwoRadios, last_active: &mut u32, ms: f64| {
+        let end = s.t + ms;
+        while s.t <= end {
+            handoff_if_switched(
+                &s.engine,
+                &pool,
+                &mut s.rig,
+                &mut s.backend,
+                &mut s.state,
+                last_active,
+                &pending,
+            );
+            let t = s.t;
+            s.run_to(t);
+        }
+    };
+    run(&mut s, &mut last_active, 3_000.0);
+    assert!(s.state.handoff_deferred, "premise: the switch is held");
+    assert!(s.state.unkey_owed_said, "premise: said");
+    let held = s.line().unwrap_or_default();
+    assert!(held.contains("Radio A"), "premise: named {held:?}");
+    s.a.store(ACCEPT, Ordering::SeqCst);
+    run(&mut s, &mut last_active, 3_000.0);
+    assert_eq!(last_active, s.b_id, "premise: Radio B adopted");
+    assert_eq!(s.state.remote_radio_id, Some(s.b_id), "premise: adopted");
+    s
+}
+
+/// ⛔ A SWITCH THAT ADOPTS THE NEXT RADIO DOES NOT CARRY THE OLD RADIO'S EPISODE ONTO IT. The held
+/// switch lands on the tick Radio A takes the unkey, before the watch that ends the episode on a
+/// confirmed unkey has seen it; the episode used to ride onto Radio B. Keyed by VOX, Radio B's
+/// unkey confirms nothing, so it stood for good: Radio A's "took the unkey" never logged, and the
+/// next unconfirmed unkey on Radio B said at once instead of after the threshold. Keyed by CAT,
+/// Radio B's own unkey ended it, logged as if Radio B had taken Radio A's unkey. Now the switch
+/// ends it as Radio A's, both ways.
+#[test]
+fn a_switch_that_adopts_the_next_radio_ends_the_old_radios_episode() {
+    let Some(log) = diag_log(
+        "a_switch_that_adopts_the_next_radio_ends_the_old_radios_episode",
+        || {
+            for b_ptt in ["vox", "cat"] {
+                let s = switch_adopting_radio_b_after_radio_a_confirms(b_ptt);
+                assert_eq!(
+                    s.state.unkey_owed_since, None,
+                    "B on {b_ptt}: Radio A's episode rode onto Radio B"
+                );
+                assert!(!s.state.unkey_owed_said, "B on {b_ptt}");
+                let line = s.line().unwrap_or_default();
+                assert!(!line.contains("confirm"), "B on {b_ptt}: {line:?}");
+                assert!(s.left_alarms().is_empty(), "B on {b_ptt}: {:?}", s.alarms());
+                assert!(s.state.unkey_left.is_empty(), "B on {b_ptt}");
+                tempo_core::applog::info("test", "the control is over");
+            }
+        },
+    ) else {
+        return;
+    };
+    let scenes: Vec<&str> = log.split(SPLIT).collect();
+    for scene in &scenes[..2] {
+        assert!(
+            scene.contains("Radio A took the unkey as Nexus let go"),
+            "Radio A's unkey was not logged as Radio A's: {log}"
+        );
+        assert!(!scene.contains("the radio took the unkey"), "{log}");
+    }
+}
+
+/// ⛔ …AND AN EPISODE THE RADIO BEING LEFT NEVER CONFIRMED BECOMES ITS ALARM, NEVER AN ALL-CLEAR. A
+/// switch lets go only of a radio not believed keyed, so an episode still open then ended on a
+/// release that went out on no line (VOX, no CAT channel) and confirmed nothing: Nexus can no
+/// longer send that radio anything, as for a radio left owing its unkey at a rebuild. No scene
+/// reaches this today (such a release never fails, so it never opens an episode); the state is set
+/// by hand.
+#[test]
+fn a_switch_that_adopts_the_next_radio_leaves_an_unconfirmed_episode_as_an_alarm() {
+    let mut s = TwoRadios::new(ACCEPT);
+    s.rig.set_ptt_mode(crate::rig::PttMode::Vox);
+    s.rig.ptt(false).unwrap();
+    assert!(!s.rig.keyed && !s.rig.last_release_confirmed(), "premise");
+    s.state.unkey_owed_since = Some(s.t);
+    s.state.unkey_owed_said = true;
+    s.engine.lock().unwrap().set_active_radio(s.b_id);
+    let want_b = {
+        let e = s.engine.lock().unwrap();
+        Transport::from_station(e.settings(), e.cat_share_port())
+    };
+    let b_conn = MonitorConn {
+        id: s.b_id,
+        transport: want_b,
+        rig: Rig::rigctld(&s.b_addr),
+        rigctld_proc: None,
+        last_poll: 0.0,
+        ticks: 0,
+        smeter_supported: None,
+        freq_misses: 0,
+        open_failures: 0,
+        retry_after_ms: 0.0,
+    };
+    let pool: MonitorPool = Arc::new(MonitorConnections::new(vec![b_conn]));
+    let mut last_active = s.a_id;
+    handoff_if_switched(
+        &s.engine,
+        &pool,
+        &mut s.rig,
+        &mut s.backend,
+        &mut s.state,
+        &mut last_active,
+        &std::sync::atomic::AtomicBool::new(false),
+    );
+    assert_eq!(last_active, s.b_id, "premise: Radio B adopted");
+    assert_eq!(
+        s.state.unkey_owed_since, None,
+        "the episode rode onto Radio B"
+    );
+    let left = s.left_alarms();
+    assert_eq!(left.len(), 1, "no alarm about Radio A: {:?}", s.alarms());
+    assert_eq!(left[0]["radioId"], s.a_id, "{left:?}");
+    assert_eq!(s.state.unkey_left, [(s.a_id, None)]);
+}

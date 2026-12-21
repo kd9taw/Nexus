@@ -4807,6 +4807,8 @@ fn handoff_if_switched<B: AudioBackend>(
             // reset_for_handoff clears the meter bus; clear its Engine mirror
             // too, so neither can show the outgoing radio's strength.
             e.clear_rig_smeter();
+            // An unkey episode is the outgoing radio's, and goes with it.
+            state.let_go_of_unkey_episode(&mut e, rig, *last_active);
         }
         // The outgoing radio lets go of a Rig split Nexus held on it (it is not keyed: above).
         let at = SplitLetGo::of(&engine_lock(engine));
@@ -9407,6 +9409,49 @@ impl RadioLoop {
         }
     }
 
+    /// A switch adopts another radio's connection (`handoff_if_switched`, a Remote selection) and
+    /// lets go of `radio`, whose link `rig` still is: an unkey episode still open is that radio's,
+    /// and ends here, never carried onto the radio adopted. With the engine already locked. Neither
+    /// switch lets go of a radio believed keyed, so the episode's last release went out: confirmed
+    /// on the line that keys it, the radio took the unkey (said as the rebuild says it); confirmed
+    /// on no line (VOX, no CAT channel), nothing says it did, and Nexus can no longer send it one,
+    /// so it is a radio left with its unkey unconfirmed, as at a rebuild. Wording only: nothing is
+    /// sent.
+    fn let_go_of_unkey_episode(&mut self, eng: &mut Engine, rig: &Rig, radio: u32) {
+        if self.unkey_owed_since.take().is_none() {
+            return;
+        }
+        let said = std::mem::take(&mut self.unkey_owed_said);
+        let name = radio_name(eng, radio);
+        if rig.last_release_confirmed() {
+            if said {
+                tempo_core::applog::info(
+                    "tx",
+                    &format!("{name} took the unkey as Nexus let go of the line that keyed it"),
+                );
+            }
+        } else {
+            tempo_core::applog::warn(
+                "tx",
+                &format!(
+                    "{name} did not confirm the unkey before Nexus let go of the line that keyed \
+                     it, and Nexus can no longer reach it; it may still be on the air"
+                ),
+            );
+            eng.raise_unkey_left_alarm(radio, now_unix_ms() as u64);
+            let left = (radio, rig.release_path());
+            self.unkey_left.retain(|l| *l != left);
+            self.unkey_left.push(left);
+        }
+        if self.err_owner == ErrOwner::Ptt
+            && eng.audio_error_kind() == Some(AudioErrorKind::UnkeyUnconfirmed)
+        {
+            eng.set_audio_error(None);
+            self.err_owner = ErrOwner::None;
+        }
+        self.unkey_line_named = None;
+    }
+
     /// The PTT line itself: set to `line`, or with `None` cleared if it is this line's.
     fn report_ptt_as(&mut self, engine: &Arc<Mutex<Engine>>, line: Option<(AudioErrorKind, &str)>) {
         if let Some((kind, words)) = line {
@@ -13268,16 +13313,21 @@ impl RadioLoop {
                 let back = (remote_want_radio, path);
                 if rig.last_release_confirmed() && self.unkey_left.contains(&back) {
                     self.unkey_left.retain(|l| *l != back);
-                    let mut eng = engine_lock(engine);
-                    eng.clear_unkey_left_alarm(remote_want_radio);
-                    let name = radio_name(&eng, remote_want_radio);
-                    tempo_core::applog::info(
-                        "tx",
-                        &format!(
-                            "{name} took the unkey it had not confirmed when Nexus let go of \
-                             the line that keyed it"
-                        ),
-                    );
+                    // The screen has one alarm per radio, and the radio may have been left keyed
+                    // on another line as well: the alarm goes only once no line it was left on
+                    // remains.
+                    if self.unkey_left.iter().all(|l| l.0 != remote_want_radio) {
+                        let mut eng = engine_lock(engine);
+                        eng.clear_unkey_left_alarm(remote_want_radio);
+                        let name = radio_name(&eng, remote_want_radio);
+                        tempo_core::applog::info(
+                            "tx",
+                            &format!(
+                                "{name} took the unkey it had not confirmed when Nexus let go of \
+                                 the line that keyed it"
+                            ),
+                        );
+                    }
                 }
                 self.mode_fail_count = 0; // fresh rig — the retune retry budget resets
                 self.mode_giveup = None; // and a fresh rig may well accept what the old rejected
