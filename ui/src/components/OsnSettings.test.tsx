@@ -47,8 +47,8 @@ function Section(props: Omit<ComponentProps<typeof OsnSettingsSection>, 'heardCh
 
 afterEach(cleanup)
 
-async function mount(value: OsnSettings | undefined = undefined, onChange = vi.fn()) {
-  const out = render(<Section value={value} saved={value} onChange={onChange} />)
+async function mount(value: OsnSettings | undefined = undefined, onChange = vi.fn(), locked = false) {
+  const out = render(<Section value={value} saved={value} onChange={onChange} locked={locked} />)
   await act(async () => {})
   return { ...out, onChange }
 }
@@ -66,6 +66,16 @@ describe('Settings ▸ Open Spotting Network', () => {
     } finally {
       view = before
     }
+  })
+
+  it('says the count and the file waiting are this radio window\'s own; from afar, the window driven', async () => {
+    const { container } = await mount()
+    expect(container.querySelector('.osn-sent')?.textContent).toBe('Records sent from this window: 1,234')
+    expect(container.querySelector('.osn-outbox-hint')?.textContent).toBe('This window’s file, exactly as it will be sent.')
+    cleanup()
+    const far = await mount(undefined, vi.fn(), true)
+    expect(far.container.querySelector('.osn-sent')?.textContent).toBe('Records sent from the radio window you drive: 1,234')
+    expect(far.container.querySelector('.osn-outbox-hint')?.textContent).toBe(EN['osn.settings.outbox.hint.remote'])
   })
 
   it('shows the outbox exactly as the file is', async () => {
@@ -151,7 +161,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     expect(screen.getByRole('status').textContent).toBe(`Last sent ${zonePair(1796392920)}`)
     expect(screen.getByRole('status').textContent).toMatch(/^Last sent 14:02 UTC · \d\d:\d\d local/)
     // A plain running count: there is no limit.
-    expect(screen.getByText('Records sent: 1,234')).toBeTruthy()
+    expect(screen.getByText('Records sent from this window: 1,234')).toBeTruthy()
     expect(screen.getByText('Data from PSK Reporter.')).toBeTruthy()
   })
 

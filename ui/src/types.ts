@@ -3316,7 +3316,7 @@ export interface SpectrumFrameWire {
   bins: number[]
 }
 
-/** Live meter readout (`get_meters`) — polled fast (~100 ms); lock-free backend-side, so a
+/** Live meter readout (`get_meters`) — polled fast; lock-free backend-side, so a
  * CAT stall can never freeze it (unlike the snapshot, whose engine lock the radio loop holds
  * across blocking CAT). */
 export interface MeterReadout {
@@ -3334,6 +3334,36 @@ export interface MeterReadout {
    * Absent from a station too old to send them (and from a test or probe that mocks the readout):
    * the meters then read the snapshot, as they always did. A DISPLAY ONLY. */
   tx?: TxMeterReadout
+  /** How often the S-meter moves, measured: only while "Extra detail in the diagnostic log" is on. */
+  stats?: MeterStats
+}
+
+/** Whether the S-meter is read on a connection of its own (`on`), or why not just now. */
+export type SmeterPath =
+  | 'on'
+  | 'notQuiet'
+  | 'measuring'
+  | 'tooSlow'
+  | 'slowSerial'
+  | 'virtualPort'
+  | 'otherLink'
+  | 'noMeter'
+  | 'linkDown'
+
+/** The last whole ten seconds of S-meter readings (`MeterReadout.stats`), transmit time left out. */
+export interface MeterStats {
+  readsPerS: number
+  /** Readings that differed from the one before. */
+  distinctPerS: number
+  missed: number
+  readMedianMs: number
+  readP90Ms: number
+  readMaxMs: number
+  /** Waits over 150 ms between two readings. */
+  gaps: number
+  longestGapMs: number
+  pollsPerS: number
+  path: SmeterPath
 }
 
 /** The transmit meters on the live meter bus (`MeterReadout.tx`); each field means what its namesake

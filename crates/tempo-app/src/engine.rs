@@ -179,6 +179,7 @@ mod live_level_tests;
 mod log_intake;
 #[cfg(test)]
 mod lotw_location_tests;
+mod meter_stats;
 mod mode_entry;
 /// Your state on a contact (ADIF `MY_STATE`): a US or Canadian one only as a state code.
 #[cfg(test)]
@@ -1490,6 +1491,8 @@ pub struct MeterFeed {
     /// mutex, not atomics, so a reader never sees half of one write (a Po with the previous Po's
     /// derived mark); it is held only to copy six small values in or out.
     tx: Arc<Mutex<crate::dto::TxMeterReadout>>,
+    /// How often the S-meter moves, measured — see [`meter_stats`].
+    stats: Arc<Mutex<meter_stats::StatsWindow>>,
 }
 
 /// Raw 20 ms RMS power samples, retained — the data behind the MSK144 Fast Graph.
@@ -2529,6 +2532,10 @@ const CLOCK_REPAIR_DROPPED: &str = "Not sent: a clock repair was in progress, so
 /// dropped a send: dropped, not held for later, as a refused send is.
 const REMOTE_HOLD_DROPPED: &str = "Not sent: this device was signed in moments ago and cannot \
      transmit for the first 15 minutes. Send it again once the hold has passed.";
+
+/// How soon the radio loop keys a continuous TX that nothing holds up, with room to spare: it looks
+/// every few tens of milliseconds.
+const LATCH_KEYS_WITHIN_MS: u64 = 250;
 
 /// How long past the word's own length (its word space included) a CW word the radio loop handed
 /// a keyer still owns the transmitter if the loop's end of it never arrives
@@ -5408,6 +5415,10 @@ pub struct Engine {
     mic_end: Option<crate::mic::MicEnded>,
     /// Why the last over ended, for the page, until the next arm.
     mic_ended: Option<crate::mic::MicEnded>,
+    /// The radio owes an answer and nothing may be keyed over CAT yet ([`Self::observe_key_waits`]).
+    key_waits: bool,
+    /// The continuous TX latched last (RTTY's or PSK's) has put nothing on the air yet.
+    latch_unkeyed: bool,
     /// The no-power warning's evidence for the current over (display only): the rig reported
     /// power out, or reported ~0 while the operator's voice was arriving.
     mic_rf_seen: bool,
@@ -5533,7 +5544,18 @@ pub struct Engine {
     /// the radio loop to also tell the rig in hand to stop a voice memory it may be playing, after
     /// the unkey and the aborts. Nexus never keyed that transmission, so nothing else in the halt
     /// reaches it. A context halt neither sets nor clears it ([`Self::halt_tx_for_context_change`]).
+    /// A program's own stop taken under the Test CAT hold waits here too
+    /// ([`Self::defer_voice_mem_stop`]). A radio switch leaves it; the loop's handoff spends it on
+    /// the stop it sends the radio left, so a switch away and back with no handoff keeps it.
     voice_mem_halt: bool,
+    /// A program's voice-memory PLAY went to the radio ([`Self::confirm_voice_mem_play`]) and may
+    /// still be playing, so the next TX off asks for its stop ([`Self::set_tx_enabled`]). The radio
+    /// never says when a message ends (and may repeat one by itself), so no clock ends it: only
+    /// what certainly stopped it does: a voice-memory stop the loop takes, from that TX off or a
+    /// Stop TX ([`Self::take_voice_mem_halt`]) or from the program itself, and a radio switch (the
+    /// handoff stops the radio being left).
+    /// One already over gets a stop it ignores.
+    program_voice_mem_sent: bool,
     /// The TX frequency Nexus COMMANDED and the rig ACKNOWLEDGED — the ONLY transmit frequency
     /// the privilege gate is allowed to judge.
     ///
@@ -8871,6 +8893,8 @@ impl Engine {
             mic_abort: false,
             mic_end: None,
             mic_ended: None,
+            key_waits: false,
+            latch_unkeyed: false,
             mic_rf_seen: false,
             mic_zero_seen: false,
             tci: tci::TciState::default(),
@@ -8906,6 +8930,7 @@ impl Engine {
             pending_voice_mem: None,
             pending_voice_mem_stand_down: 0,
             voice_mem_halt: false,
+            program_voice_mem_sent: false,
             rit_hz: 0,
             xit_hz: 0,
             active_vfo_b: false,
@@ -10915,6 +10940,13 @@ impl Engine {
         self.pending_atu_tune = None;
         self.pending_atu_bypass = None;
         self.pending_voice_mem = None;
+        // The handoff stops one the radio being left may be playing; the new radio plays none.
+        self.program_voice_mem_sent = false;
+        // A halt's stop the loop has not sent yet (one waiting out the Test CAT hold, or one asked
+        // for this tick) is NOT cleared here: it is for the radio in hand, and a switch away and
+        // back before the loop's next tick is no handoff, so it is still that radio's. The loop's
+        // handoff spends it on the stop it sends the radio being left (`handoff_if_switched`, and
+        // a Remote selection's own), so the radio switched to gets none.
         // …and exactly like a QSY, take the queued split one-shot
         // (`set_frequency` / `observe_rig_freq` do the identical three lines).
         // A pending split was authorized against the OUTGOING radio — for the
@@ -13654,23 +13686,17 @@ impl Engine {
             .filter(|_| self.split_receives_on_vfo_a())
     }
 
-    /// Queue a voice-memory playback (`\send_voice_mem ch`, the FT-991A DVS ask). Whether it was
-    /// accepted, which the CAT broker answers the client with: refused while a clock repair holds
-    /// transmit ([`Self::hold_tx_for_clock_repair`]), because the playback keys the rig.
+    /// Queue a voice-memory playback a program asked for (`\send_voice_mem ch`, the FT-991A DVS
+    /// ask). Whether it was accepted, which the CAT broker answers the client with.
+    ///
+    /// ⛔ THE PLAYBACK KEYS THE RIG, so it is granted exactly where that program's fresh `T 1` would
+    /// be ([`Self::program_may_start_voice_mem`]). It used to ask only about a clock repair and a
+    /// newly signed-in device, and so transmitted with TX off and straight after a Stop TX.
     pub fn request_voice_mem(&mut self, ch: u32) -> bool {
-        if self.clock_repair_holds_tx() {
+        if !self.program_may_start_voice_mem() {
             tempo_core::applog::info(
                 "tx",
-                "voice memory not played: a clock repair is in progress (refused)",
-            );
-            return false;
-        }
-        // ⛔ A SIGN-IN AUTO-GRANTED DEVICE HOLDS TRANSMIT (the 2026-10-23 sign-in decision): voice-memory playback keys
-        // the rig without the TX-enable latch, so refuse it here as well ([`Self::remote_transmit_held`]).
-        if self.remote_transmit_held() {
-            tempo_core::applog::info(
-                "tx",
-                "voice memory not played: a newly signed-in device is on hold (refused)",
+                "voice memory not played: a program may not key the radio now (refused)",
             );
             return false;
         }
@@ -13679,15 +13705,17 @@ impl Engine {
         true
     }
 
-    /// Queue a voice-memory abort (`\stop_voice_mem`).
+    /// Queue a voice-memory abort (`\stop_voice_mem`). Once the loop takes it, a program's message
+    /// is no longer playing, and TX off no longer asks for a stop of its own.
     pub fn request_voice_mem_stop(&mut self) {
         self.pending_voice_mem = Some(VoiceMemCmd::Stop);
     }
 
     /// One-shot consume for the radio loop — `take_split_request`'s shape. ⛔ A PLAY asked before
     /// the transmit stand-down moved (a Stop TX, a presence lapse, Remote's Stop, a lease lost) is
-    /// dropped, never played: Stop wins over a press the loop had not reached yet. A STOP always
-    /// goes out.
+    /// dropped, never played: Stop wins over a press the loop had not reached yet. So is one that
+    /// would be refused if it were asked for now ([`Self::program_may_start_voice_mem`]). A STOP
+    /// always goes out.
     pub fn take_voice_mem(&mut self) -> Option<VoiceMemCmd> {
         match self.pending_voice_mem.take() {
             Some(VoiceMemCmd::Play(_))
@@ -13700,14 +13728,58 @@ impl Engine {
                 );
                 None
             }
-            cmd => cmd,
+            Some(VoiceMemCmd::Play(_)) if !self.program_may_start_voice_mem() => {
+                tempo_core::applog::info(
+                    "tx",
+                    "voice memory not played: a program may no longer key the radio (dropped)",
+                );
+                None
+            }
+            cmd => {
+                // A PLAY is marked only as the loop sends it ([`Self::confirm_voice_mem_play`]): it
+                // may still drop this one. A STOP always goes out, and ends the message.
+                if matches!(cmd, Some(VoiceMemCmd::Stop)) {
+                    self.program_voice_mem_sent = false;
+                }
+                cmd
+            }
         }
+    }
+
+    /// The radio loop is about to send a program's voice-memory PLAY it took
+    /// ([`Self::take_voice_mem`]), after any split writes: may it still? A Stop TX or TX off that
+    /// came meanwhile wins. If it may, it is marked as sent in the same lock, so a TX off between
+    /// this answer and the send still asks for its stop ([`Self::set_tx_enabled`]).
+    pub fn confirm_voice_mem_play(&mut self) -> bool {
+        if !self.program_may_start_voice_mem() {
+            return false;
+        }
+        self.program_voice_mem_sent = true;
+        true
     }
 
     /// Did a halt ask for a voice-memory stop since the loop last looked? One-shot; see
     /// [`Self::halt_tx`] and the `voice_mem_halt` field.
+    ///
+    /// The stop it answers ends a program's message too, so a later TX off sends none for it: the
+    /// radio may by then be playing one the operator pressed on its own panel. Cleared HERE, where
+    /// the stop is taken, and not in the halt: the halts that put the stop back unsent (a band
+    /// change, a refused key; [`Self::halt_tx_for_context_change`] and its kind) leave the
+    /// program's message playing, and the next TX off must still stop it.
     pub fn take_voice_mem_halt(&mut self) -> bool {
-        std::mem::take(&mut self.voice_mem_halt)
+        let stop = std::mem::take(&mut self.voice_mem_halt);
+        if stop {
+            self.program_voice_mem_sent = false;
+        }
+        stop
+    }
+
+    /// The loop took a program's voice-memory STOP ([`Self::take_voice_mem`]) while Test CAT holds
+    /// the radio's port, so it has no link to send it on. It goes out as a halt's stop does
+    /// ([`Self::take_voice_mem_halt`]): on the tick the port comes back, to the same radio, and the
+    /// handoff of a radio switch before then spends it on the radio being left.
+    pub fn defer_voice_mem_stop(&mut self) {
+        self.voice_mem_halt = true;
     }
 
     /// The rig REJECTED the split command at `tx_mhz` — drop the desired state
@@ -15547,6 +15619,17 @@ impl Engine {
             self.broker_ptt = false;
             return true; // un-key always succeeds
         }
+        if !self.program_may_key() {
+            return false;
+        }
+        self.broker_ptt = true;
+        true
+    }
+
+    /// May a program on the shared CAT port start transmitting right now? The whole of a program's
+    /// `T 1` arbitration ([`Self::broker_ptt`]); a voice memory it asks the radio to play asks the
+    /// same checks without the re-assert exception ([`Self::program_may_start_voice_mem`]).
+    pub fn program_may_key(&self) -> bool {
         // Anything owning the transmitter — a mic key, a tune carrier, a slot
         // over, a voice/CW/RTTY/SSTV over — refuses the foreign key: granting it
         // mid-transmission double-keys the rig. One arbiter, not a partial copy.
@@ -15554,7 +15637,20 @@ impl Engine {
         // current holder (a retry, a periodic assert) is idempotent — real
         // rigctld answers RPRT 0 to a redundant key-down, and refusing it fails
         // the client mid-over while the rig stays keyed. Nexus's own mic wins.
-        let re_assert = self.broker_ptt && !self.manual_ptt;
+        self.program_may_key_as(self.broker_ptt && !self.manual_ptt)
+    }
+
+    /// May a program on the shared CAT port have the radio play a voice memory right now? A
+    /// program's `T 1` checks ([`Self::program_may_key`]) with no re-assert exception: a playback
+    /// is a NEW transmission the radio times by itself, which outlives the program's `T 0`. So a
+    /// program's own held key refuses one (two sources on one transmitter), and so do a clock
+    /// repair and an unapproved Remote device, which a held key otherwise rides through.
+    pub fn program_may_start_voice_mem(&self) -> bool {
+        self.program_may_key_as(false)
+    }
+
+    /// The checks of [`Self::program_may_key`]; `re_assert` is whether the key is one already held.
+    fn program_may_key_as(&self, re_assert: bool) -> bool {
         // …and never onto a context the client never asked for. The station may have changed
         // band or radio under it since the last operator arm (`broker_context_hold`), in which
         // case a fresh `T 1` is a key on a frequency the client has not seen yet. The operator's
@@ -15579,13 +15675,19 @@ impl Engine {
         {
             return false;
         }
-        self.broker_ptt = true;
         true
     }
 
     /// Whether a broker client currently holds PTT (for tests/inspection).
     pub fn broker_ptt_active(&self) -> bool {
         self.broker_ptt
+    }
+
+    /// Whether a program's own CAT key is what holds the transmitter, and not the operator's mic
+    /// beside it: the held PTT [`Self::tx_owner`] reports is then the program's. For the words of a
+    /// voice memory refused under that key ([`Self::program_may_start_voice_mem`]).
+    pub fn program_key_holds_tx(&self) -> bool {
+        self.broker_ptt && !self.manual_ptt && !self.pc_mic.over.active()
     }
 
     /// Set desired RF output power (0.0–1.0). The radio loop applies it via the rig.
@@ -26688,7 +26790,16 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.immediate_retune = true;
         }
         if !on {
-            self.broker_ptt = false; // a TX kill switch drops a foreign key too
+            // A TX kill switch drops a foreign key too…
+            self.broker_ptt = false;
+            // …and a program's voice memory: one still queued goes, one the radio may be playing
+            // is stopped.
+            if matches!(self.pending_voice_mem, Some(VoiceMemCmd::Play(_))) {
+                self.pending_voice_mem = None;
+            }
+            if std::mem::take(&mut self.program_voice_mem_sent) {
+                self.voice_mem_halt = true;
+            }
         }
         // ANY operator arm cancels a deferred after-73 disable from the PREVIOUS
         // contact — every arm path funnels here (Enable-Tx button, Call CQ,
@@ -30689,6 +30800,30 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.tx_owner_with(self.voice_tx.is_some() || self.voice_on_air)
     }
 
+    /// Whether anything waits to be keyed, or is on the air: [`Self::tx_owner`]'s, an FT over due in
+    /// this period, or an APRS frame.
+    pub fn key_waiting(&self) -> bool {
+        self.tx_owner().is_some() || self.immediate_tx || !self.aprs_tx_queue.is_empty()
+    }
+
+    /// The radio loop's word, each tick ahead of the polls, that it keys nothing for now because the
+    /// radio owes it an answer. It is never said under a key already down. The polls that answer the
+    /// loop with a key of their own (RTTY's and PSK's latch, JTTY, the two microphones, a TCI
+    /// program's over) then hold what has not keyed: every gate is still judged, nothing is sent, and
+    /// letting go ends it.
+    pub fn observe_key_waits(&mut self, waits: bool) {
+        self.key_waits = waits;
+    }
+
+    /// ⛔ Continuous TX let go of before it ever keyed, though it had the time to: the radio held it
+    /// up, and what was typed must not go out after the operator let go. The loop has said so, or
+    /// was itself held up by the radio and has said nothing for [`LATCH_KEYS_WITHIN_MS`]; one let go
+    /// of sooner than that plays out as it always has.
+    fn latch_waited_in_vain(&self, since_ms: Option<u64>) -> bool {
+        let held = since_ms.map_or(0, |t| now_unix_millis().saturating_sub(t));
+        self.latch_unkeyed && (self.key_waits || held >= LATCH_KEYS_WITHIN_MS)
+    }
+
     /// [`Self::tx_owner`] apart from the voice keyer's own message, pending or playing: what ELSE
     /// holds the transmitter. Asked for a message that waits for Nexus's own Flex client to switch
     /// the radio to DAX, at its send and while it waits: anything here refuses or drops it.
@@ -31319,7 +31454,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if !on {
             // Intent down; the typed buffer drains on the air, still under the
             // ceiling (`psk_latch_start_ms` deliberately LEFT SET — see
-            // `KeyboardLatch::latch_off`).
+            // `KeyboardLatch::latch_off`). One the radio never took: as RTTY's.
+            if self.latch_waited_in_vain(self.psk_latch_start_ms) {
+                self.psk_latch().drop_latch();
+            }
             self.psk_latch().latch_off();
             return Ok(());
         }
@@ -31329,6 +31467,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.psk_tx_gate()?;
         let now = now_unix_millis();
         self.psk_latch().latch_on(now);
+        self.latch_unkeyed = true;
         // Keying up is an operator action, exactly like a send.
         self.reset_tx_watchdog();
         Ok(())
@@ -31398,6 +31537,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if !self.psk_streaming() {
             return PskStreamTick::Idle;
         }
+        // As [`Self::poll_rtty_stream`] holds.
+        let mut max_chars = max_chars;
+        if self.key_waits {
+            if !self.psk_latched {
+                self.psk_latch().drop_latch();
+                return PskStreamTick::Idle;
+            }
+            max_chars = 0;
+        }
         let gates = KbGates {
             tx_enabled: self.tx_enabled,
             tx_allowed: self.tx_allowed(),
@@ -31415,6 +31563,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // The TX line: what the latch hands the loop this tick is what this session's line
         // shows as keyed — only when it will actually radiate (`poll_rtty_stream`'s rule: a
         // gate that went down or a stop in flight means the loop keys none of it).
+        self.latch_unkeyed &= matches!(res.tick, PskStreamTick::Idle | PskStreamTick::Ahead);
         if res.drop.is_none() && !self.psk_abort {
             if let PskStreamTick::Text(sent) = &res.tick {
                 self.psk_stream_keyed(sent);
@@ -32139,6 +32288,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
             // so the hard ceiling has to bound the whole keyed period and not just
             // the part with the operator's intent still up. `drop_rtty_latch` is
             // what clears it, together with everything else.
+            //
+            // One the radio never took has nothing on the air to finish, and is gone.
+            if self.latch_waited_in_vain(self.rtty_latch_start_ms) {
+                self.rtty_latch().drop_latch();
+            }
             self.rtty_latch().latch_off();
             return Ok(());
         }
@@ -32159,6 +32313,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         let now = now_unix_millis();
         self.rtty_latch().latch_on(now);
+        self.latch_unkeyed = true;
         // Keying up is an operator action, exactly like a send: restart the
         // watchdog clock so the ceiling is measured from here.
         self.reset_tx_watchdog();
@@ -32250,6 +32405,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if !self.rtty_streaming() {
             return RttyStreamTick::Idle;
         }
+        // Not yet keyed, and the loop may not key ([`Self::observe_key_waits`]): the latch holds,
+        // its gates judged below and nothing taken from what was typed. Let go of first, there is
+        // nothing on the air to play out, and it is gone with its text.
+        let mut max_chars = max_chars;
+        if self.key_waits {
+            if !self.rtty_latched {
+                self.rtty_latch().drop_latch();
+                return RttyStreamTick::Idle;
+            }
+            max_chars = 0;
+        }
         // ⚠️ THE PER-TICK PREDICATE, and it is not written here — it is
         // [`crate::keyboard::KeyboardLatch::tick`], shared by every keyboard
         // mode, with the gate-for-gate table in its doc. Every gate
@@ -32298,6 +32464,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         //
         // #379: the same characters are what this latch session's TX line shows as keyed —
         // one helper, so the transcript and the line cannot disagree about what went out.
+        self.latch_unkeyed &= matches!(res.tick, RttyStreamTick::Idle | RttyStreamTick::Ahead);
         if res.drop.is_none() && !self.rtty_abort {
             if let RttyStreamTick::Text(sent) = &res.tick {
                 self.rtty_stream_keyed(sent);
@@ -44720,6 +44887,103 @@ mod tests {
     /// A latched PSK engine, keyed and ready to stream (the Keyboard section's
     /// entry arms TX as a manual mode does; the default 20 m dial is inside
     /// General data privileges at the PSK audio offset).
+    /// ⛔ A LATCH PRESSED WHILE THE RADIO OWES AN ANSWER WAITS AS PTT DOES
+    /// ([`Engine::observe_key_waits`]): it keys nothing and takes nothing from what was typed, goes
+    /// when the radio answers, is gone with its text when let go of first, and every gate still
+    /// ends it.
+    #[test]
+    fn a_latch_not_yet_keyed_waits_for_the_radio() {
+        let on = || {
+            let mut r = Engine::new("W9XYZ", "EN61", 0);
+            r.set_operating_mode("rtty", false);
+            r.set_rtty_latched(true).unwrap();
+            r.rtty_type("CQ").unwrap();
+            let mut p = Engine::new("W9XYZ", "EN61", 0);
+            p.set_operating_mode("keyboard", false);
+            p.set_psk_latched(true).unwrap();
+            p.psk_type("cq").unwrap();
+            for e in [&mut r, &mut p] {
+                e.observe_key_waits(true);
+            }
+            (r, p)
+        };
+        let text = |r: &mut Engine, p: &mut Engine| {
+            let r = match r.poll_rtty_stream(9) {
+                RttyStreamTick::Text(t) => Some(t),
+                RttyStreamTick::Diddle => panic!("keyed"),
+                _ => None,
+            };
+            let p = match p.poll_psk_stream(9) {
+                PskStreamTick::Text(t) => Some(t),
+                PskStreamTick::Diddle => panic!("keyed"),
+                _ => None,
+            };
+            (r, p)
+        };
+        // Held: it waits, and goes with its text.
+        let (mut r, mut p) = on();
+        for _ in 0..3 {
+            assert_eq!(text(&mut r, &mut p), (None, None));
+        }
+        assert!(r.rtty_latched() && p.psk_latched());
+        r.observe_key_waits(false);
+        p.observe_key_waits(false);
+        assert_eq!(text(&mut r, &mut p), (Some("CQ".into()), Some("cq".into())));
+        // Let go of first: nothing goes, then or later, and nothing is aborted.
+        let (mut r, mut p) = on();
+        assert_eq!(text(&mut r, &mut p), (None, None));
+        r.set_rtty_latched(false).unwrap();
+        p.set_psk_latched(false).unwrap();
+        assert_eq!(text(&mut r, &mut p), (None, None));
+        r.observe_key_waits(false);
+        p.observe_key_waits(false);
+        assert_eq!(text(&mut r, &mut p), (None, None));
+        assert!(r.tx_owner().is_none() && p.tx_owner().is_none());
+        assert!(!r.take_rtty_abort() && !p.take_psk_abort());
+        // The same with no tick of the loop's between the press, the release and the radio's
+        // answer: the radio held the loop itself up. The second never heard that anything waits.
+        for told in [true, false] {
+            let (mut r, mut p) = on();
+            r.observe_key_waits(told);
+            p.observe_key_waits(told);
+            if !told {
+                let earlier = Some(now_unix_millis() - LATCH_KEYS_WITHIN_MS);
+                r.rtty_latch_start_ms = earlier;
+                p.psk_latch_start_ms = earlier;
+            }
+            r.set_rtty_latched(false).unwrap();
+            p.set_psk_latched(false).unwrap();
+            r.observe_key_waits(false);
+            p.observe_key_waits(false);
+            assert_eq!(text(&mut r, &mut p), (None, None), "told {told}");
+            assert!(!r.take_rtty_abort() && !p.take_psk_abort());
+        }
+        // One that has keyed is on the air: let go of, what was typed plays out, as ever, even if
+        // the radio owes an answer by then, and long after it keyed.
+        let (mut r, mut p) = on();
+        r.observe_key_waits(false);
+        p.observe_key_waits(false);
+        assert_eq!(text(&mut r, &mut p), (Some("CQ".into()), Some("cq".into())));
+        r.rtty_type("DE").unwrap();
+        p.psk_type("de").unwrap();
+        let earlier = Some(now_unix_millis() - LATCH_KEYS_WITHIN_MS);
+        r.rtty_latch_start_ms = earlier;
+        p.psk_latch_start_ms = earlier;
+        r.observe_key_waits(true);
+        p.observe_key_waits(true);
+        r.set_rtty_latched(false).unwrap();
+        p.set_psk_latched(false).unwrap();
+        r.observe_key_waits(false);
+        p.observe_key_waits(false);
+        assert_eq!(text(&mut r, &mut p), (Some("DE".into()), Some("de".into())));
+        // A gate that goes down while it waits ends it.
+        let (mut r, mut p) = on();
+        r.tx_enabled = false;
+        p.tx_enabled = false;
+        assert_eq!(text(&mut r, &mut p), (None, None));
+        assert!(!r.rtty_latched() && !p.psk_latched());
+    }
+
     fn psk_latched_engine() -> Engine {
         let mut e = Engine::new("W9XYZ", "EN61", 0);
         e.set_operating_mode("keyboard", false);
@@ -49500,16 +49764,228 @@ mod tests {
         );
     }
 
+    /// ⛔ A voice memory a program asked for, still waiting for the radio loop, is judged again as
+    /// the loop takes it: anything that would refuse the program's key by then drops it, and TX off
+    /// drops it for good, TX back on or not. CONTROL: left alone, it goes.
+    #[test]
+    fn a_queued_voice_memory_is_dropped_by_whatever_would_refuse_a_programs_key() {
+        type Then = fn(&mut Engine);
+        let cases: [(&str, Then, Option<VoiceMemCmd>); 9] = [
+            ("nothing", |_| {}, Some(VoiceMemCmd::Play(1))),
+            ("Stop TX", |e| e.halt_tx(), None),
+            (
+                "Stop TX, then TX on",
+                |e| {
+                    e.halt_tx();
+                    e.set_tx_enabled(true);
+                },
+                None,
+            ),
+            ("TX off", |e| e.set_tx_enabled_by_operator(false), None),
+            (
+                "TX off, then TX on",
+                |e| {
+                    e.set_tx_enabled_by_operator(false);
+                    e.set_tx_enabled(true);
+                },
+                None,
+            ),
+            (
+                "programs may no longer key",
+                |e| e.settings.cat_broker_ptt = false,
+                None,
+            ),
+            ("the operator's own mic", |e| e.set_ptt(true), None),
+            ("a split nobody can place", |e| e.rig_split_unknown(), None),
+            // The watchdog lowers the latch itself, not through TX off: only the
+            // take's own question about TX on catches it.
+            (
+                "a TX watchdog trip",
+                |e| e.trip_tx_watchdog_for_test(),
+                None,
+            ),
+        ];
+        for (then, act, want) in cases {
+            let mut e = phone_armed_engine();
+            assert!(e.request_voice_mem(1), "premise: accepted");
+            act(&mut e);
+            assert_eq!(e.take_voice_mem(), want, "{then}");
+        }
+        // A STOP is never dropped by TX off.
+        let mut e = phone_armed_engine();
+        e.request_voice_mem_stop();
+        e.set_tx_enabled(false);
+        assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Stop));
+    }
+
+    /// ⛔ TX off asks the loop to stop a voice memory a program started, as it ends a program's key:
+    /// once, and only when one went to the radio (a memory played from the radio's own panel is the
+    /// operator's, and stays Stop TX's to end).
+    #[test]
+    fn tx_off_asks_for_a_voice_memory_stop_only_for_one_a_program_started() {
+        let mut e = phone_armed_engine();
+        e.set_tx_enabled(false);
+        assert!(!e.take_voice_mem_halt(), "no program's message: no stop");
+        e.set_tx_enabled(true);
+        assert!(e.request_voice_mem(1));
+        assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
+        assert!(e.confirm_voice_mem_play(), "the loop sends it");
+        assert!(!e.take_voice_mem_halt(), "playing, TX on: no stop");
+        e.set_tx_enabled(false);
+        assert!(e.take_voice_mem_halt(), "TX off stops it");
+        e.set_tx_enabled(true);
+        e.set_tx_enabled(false);
+        assert!(!e.take_voice_mem_halt(), "...once");
+    }
+
+    /// ⛔ A voice memory is a transmission of its own, so it never rides the re-assert exception a
+    /// program's held key has: while the program holds `T 1` a memory is refused, and a clock
+    /// repair or an unapproved Remote device refuses one whether or not a key is held, at the ask,
+    /// at the loop's take and as the loop sends it. The held key itself is still re-asserted.
+    /// CONTROL: after `T 0`, with no hold, the memory goes.
+    #[test]
+    fn a_program_holding_its_key_starts_no_voice_memory_and_no_hold_lets_one_past() {
+        type Hold = fn(&mut Engine);
+        let holds: [(&str, Hold); 3] = [
+            ("no hold", |_| {}),
+            ("a clock repair", |e| {
+                e.hold_tx_for_clock_repair(Instant::now() + Duration::from_secs(600))
+            }),
+            ("an unapproved Remote device", |e| {
+                e.set_remote_transmit_held(true)
+            }),
+        ];
+        for (what, hold) in holds {
+            let mut e = phone_armed_engine();
+            assert!(e.broker_ptt(true), "premise: the program keys ({what})");
+            hold(&mut e);
+            assert!(
+                e.broker_ptt(true),
+                "{what}: a repeated T 1 is still answered"
+            );
+            assert!(!e.request_voice_mem(1), "{what}: no memory under the key");
+            // …and one asked for before the key went up is dropped at the take…
+            let mut e = phone_armed_engine();
+            assert!(e.request_voice_mem(1), "premise: accepted ({what})");
+            assert!(e.broker_ptt(true), "premise: the program keys ({what})");
+            hold(&mut e);
+            assert_eq!(e.take_voice_mem(), None, "{what}: dropped at the take");
+            // …and one taken before the key went up is not sent.
+            let mut e = phone_armed_engine();
+            assert!(e.request_voice_mem(1), "premise: accepted ({what})");
+            assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
+            assert!(e.broker_ptt(true), "premise: the program keys ({what})");
+            hold(&mut e);
+            assert!(!e.confirm_voice_mem_play(), "{what}: not sent");
+            // A PLAY refused at that last check never reached the radio, so TX off asks no stop
+            // for it: the radio may by then be playing a message the operator pressed.
+            assert!(e.broker_ptt(false));
+            e.set_tx_enabled(false);
+            assert!(
+                !e.take_voice_mem_halt(),
+                "{what}: TX off stops nothing for a PLAY refused as it was sent"
+            );
+        }
+        // CONTROL: the program lets go, nothing holds transmit: it plays.
+        let mut e = phone_armed_engine();
+        assert!(e.broker_ptt(true));
+        assert!(e.broker_ptt(false));
+        assert!(e.request_voice_mem(1), "after T 0 a memory is accepted");
+        assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
+        assert!(e.confirm_voice_mem_play());
+    }
+
+    /// ⛔ TX off asks the radio to stop a voice memory only while one a program started may still
+    /// be playing: one the loop took and did not send gets no stop, and neither does a message
+    /// played from the radio's own panel after Stop TX (which sent its own stop) or after the
+    /// program's own stop went out. CONTROL: one sent and not stopped is stopped by TX off.
+    #[test]
+    fn tx_off_sends_no_voice_memory_stop_once_the_programs_message_cannot_be_playing() {
+        type Then = fn(&mut Engine);
+        let cases: [(&str, Then, bool); 10] = [
+            ("sent, nothing since", |_| {}, true),
+            // A halt that sends no voice-memory stop of its own leaves the program's message
+            // playing, so the next TX off must still stop it. One case per such halt.
+            (
+                "a band change",
+                |e| e.halt_tx_for_context_change("band change"),
+                true,
+            ),
+            ("a refused key", |e| e.halt_tx_for_refused_key("test"), true),
+            (
+                "a refused split",
+                |e| e.halt_tx_for_refused_split("test", false, false, false),
+                true,
+            ),
+            ("lost TX audio", |e| e.halt_tx_for_tx_audio("test"), true),
+            (
+                "a failed unkey",
+                |e| e.halt_tx_for_failed_unkey("test"),
+                true,
+            ),
+            ("lost slot audio", |e| e.halt_tx_for_lost_slot_audio(), true),
+            (
+                "Stop TX, then TX on",
+                |e| {
+                    e.halt_tx();
+                    assert!(
+                        e.take_voice_mem_halt(),
+                        "premise: Stop TX sends its own stop"
+                    );
+                    e.set_tx_enabled(true);
+                },
+                false,
+            ),
+            (
+                "the program's own stop went out",
+                |e| {
+                    e.request_voice_mem_stop();
+                    assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Stop));
+                },
+                false,
+            ),
+            (
+                "a new radio",
+                |e| {
+                    let other = e.add_radio();
+                    e.set_active_radio(other);
+                    e.set_tx_enabled(true);
+                },
+                false,
+            ),
+        ];
+        for (then, act, want) in cases {
+            let mut e = phone_armed_engine();
+            assert!(e.request_voice_mem(1), "premise: accepted ({then})");
+            assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
+            assert!(e.confirm_voice_mem_play(), "premise: sent ({then})");
+            act(&mut e);
+            // …an hour later the operator plays a memory from the radio's panel, then TX off.
+            e.set_tx_enabled(false);
+            assert_eq!(e.take_voice_mem_halt(), want, "{then}");
+        }
+        // Taken by the loop but never sent (a split not ready, a switch held): no stop.
+        let mut e = phone_armed_engine();
+        assert!(e.request_voice_mem(1));
+        assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
+        e.set_tx_enabled(false);
+        assert!(
+            !e.take_voice_mem_halt(),
+            "a memory the loop dropped gets no stop"
+        );
+    }
+
     /// ★ …and a voice-memory command pending at a switch goes with it, PLAY or STOP. The loop
     /// would send either to the radio switched TO: the PLAY was meant for the radio being left,
     /// and the STOP is not for the radio that may be playing, which is the one being left.
     #[test]
     fn a_switch_drops_a_pending_voice_memory_command() {
-        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        let mut e = phone_armed_engine();
         let other = e.add_radio();
         e.set_active_radio(0);
         let play: fn(&mut Engine) = |e| {
-            e.request_voice_mem(1);
+            e.set_tx_enabled(true); // a switch holds programs off until the operator arms again
+            assert!(e.request_voice_mem(1), "premise: accepted");
         };
         let stop: fn(&mut Engine) = Engine::request_voice_mem_stop;
         for (queue, cmd) in [(play, VoiceMemCmd::Play(1)), (stop, VoiceMemCmd::Stop)] {
@@ -49526,8 +50002,25 @@ mod tests {
             );
         }
         // A PLAY asked for after the switch is the new radio's, and stays.
-        e.request_voice_mem(2);
+        e.set_tx_enabled(true);
+        assert!(e.request_voice_mem(2), "premise: accepted");
         assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(2)));
+        // …and once it went to the radio, the switch leaves no mark behind for it: the handoff
+        // stops the radio being left, and the next TX off sends the new radio no stop for a
+        // message it never played.
+        assert!(e.confirm_voice_mem_play(), "premise: it goes out");
+        let from = e.settings().active_radio;
+        e.set_active_radio(if from == 0 { other } else { 0 });
+        assert!(
+            !e.take_voice_mem_halt(),
+            "premise: the switch itself asks for none"
+        );
+        e.set_tx_enabled(true);
+        e.set_tx_enabled(false);
+        assert!(
+            !e.take_voice_mem_halt(),
+            "TX off on the new radio asks for no voice-memory stop"
+        );
     }
 
     #[test]

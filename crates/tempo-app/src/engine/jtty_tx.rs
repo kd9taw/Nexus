@@ -1541,6 +1541,8 @@ impl Engine {
         if !self.jtty_tx.active() {
             return JttyTick::Idle;
         }
+        // The loop may not key yet ([`Engine::observe_key_waits`]): the gates, and no frame.
+        let want = want && !self.key_waits;
         if self.clock_repair_holds_tx() {
             self.jtty_drop(REFUSED_CLOCK);
             return JttyTick::Idle;
@@ -3084,6 +3086,28 @@ mod tests {
         let e = jtty_engine();
         engine_lock(&e).jtty_stop();
         assert!(!engine_lock(&e).take_jtty_abort());
+    }
+
+    /// ⛔ A send pressed while the radio owes an answer waits for it, every gate still judged, and a
+    /// stop takes it back.
+    #[test]
+    fn a_send_waits_for_the_radio_and_a_stop_takes_it_back() {
+        for stop in [false, true] {
+            let e = jtty_engine();
+            send_text(&e, "CQ CQ", "").unwrap();
+            let mut g = engine_lock(&e);
+            g.observe_key_waits(true);
+            for _ in 0..3 {
+                assert!(!matches!(g.poll_jtty(true, 0.0), JttyTick::Frame(_)));
+            }
+            assert!(g.jtty_tx_active(), "it waits");
+            if stop {
+                g.jtty_stop();
+            }
+            g.observe_key_waits(false);
+            let goes = matches!(g.poll_jtty(true, 0.0), JttyTick::Frame(_));
+            assert_eq!(goes, !stop);
+        }
     }
 
     /// THE WATCHDOG: a live session left running on the filler trips it (TX disarmed, everything
