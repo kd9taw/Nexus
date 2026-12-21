@@ -27382,8 +27382,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// at the old drive was the drive the next save of anything put back over this one.
     ///
     /// On an FT mode it is also remembered for the band and mode, and brought back there
-    /// (`engine/ft_drive.rs`). This is the operator's own pick and the memory's one writer; a
-    /// restore goes around it.
+    /// (`engine/ft_drive.rs`). This is the operator's own pick; a restore goes around it.
     pub fn set_tx_level(&mut self, level: f32) {
         let level = level.clamp(0.0, 1.0);
         self.settings.tx_level = level;

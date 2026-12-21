@@ -5,7 +5,29 @@
 //! remembered for that band and mode on the radio in use ([`RadioProfile::ft_drive`]), and when
 //! the station lands on another band, mode or radio the level last used there comes back
 //! ([`Engine::settle_ft_drive`]). A band+mode with nothing saved takes the band's last level from
-//! any FT mode; a band with nothing saved keeps the drive as it is.
+//! any FT mode; a band with nothing saved keeps the drive as it is, and that drive is recorded as
+//! the band's level.
+//!
+//! ## Why a landing records
+//!
+//! This memory used to hold the operator's slider moves and nothing else. A band never adjusted
+//! then had no level of its own and took whatever the last band used: 20 m at 0.30, 40 m set to
+//! 0.60, and 20 m came back at 0.60 (#493), a higher drive into an amplifier the operator had left
+//! at 0.30. WSJT-X 3.0.2, with "Remember power settings by band" on for transmit, records a band's
+//! level the first time the station lands on it (`MainWindow::band_changed`):
+//!
+//! ```text
+//! if (m_pwrBandTxMemory.contains(curBand)) {
+//!   ui->outAttenuation->setValue(m_pwrBandTxMemory[curBand].toInt());
+//! }
+//! else {
+//!   m_pwrBandTxMemory[curBand] = ui->outAttenuation->value();
+//! }
+//! ```
+//!
+//! Nexus does the same. WSJT-X keeps one level per band whatever the mode, so a landing records the
+//! BAND's level and never a band+mode one: a mode the operator has not driven on the band goes on
+//! taking the band's last level.
 //!
 //! ## The rules, and where each is held
 //!
@@ -14,16 +36,22 @@
 //!   runs on every radio-loop tick and does nothing while the loop or the engine reports the
 //!   radio on the air ([`Engine::on_air`], the loop's own hold); the place it has not settled stays
 //!   pending and is settled on the first tick after the unkey, before the next over keys.
-//! - **Only the operator's pick is saved.** [`Engine::set_tx_level`] is the one writer of the
-//!   memory; the restore writes the live level only ([`Engine::restore_tx_level`]).
-//! - **Only a level the operator set on that band.** A restore brings back a level the operator
-//!   chose on that band (in that mode, else in another FT mode), never one from another band or a
-//!   default; with nothing saved the drive is left alone. Levels are clamped to the slider's
-//!   0–1 range when saved and validated on load (`lenient_ft_drive` in `settings.rs`).
+//! - **A landing never changes the drive it records**, and records only where the band has no level
+//!   at all. The operator's pick always replaces it. A restore writes the live level only
+//!   ([`Engine::restore_tx_level`]).
+//! - **Only a level used on that band.** A restore brings back the level the operator chose on that
+//!   band (in that mode, else in another FT mode), else the one the station landed there with.
+//!   Levels are clamped to the slider's 0–1 range when saved and validated on load
+//!   (`lenient_ft_drive` in `settings.rs`).
 //! - **FT modes only.** The Operate section on a WSJT-X-family mode ([`ft_drive_mode`]); Phone,
-//!   CW, RTTY, PSK, JS8 and the Tempo modes neither save nor restore.
+//!   CW, RTTY, PSK, JS8 and the Tempo modes neither start a memory nor restore one. ⛔ One thing
+//!   they do: a drive the operator changes there, or in a Settings save, moves the level a landing
+//!   recorded for the band ([`RadioProfile::move_landed_ft_drive`]), as any slider move in WSJT-X
+//!   saves the band's level. Without it, a drive turned down there would be put back up on the
+//!   return to the FT screen. A level picked on an FT mode is not touched.
 //!
 //! [`RadioProfile::ft_drive`]: crate::settings::RadioProfile::ft_drive
+//! [`RadioProfile::move_landed_ft_drive`]: crate::settings::RadioProfile::move_landed_ft_drive
 
 use super::*;
 
@@ -60,13 +88,19 @@ impl Engine {
         })
     }
 
-    /// The operator's own drive pick on an FT mode: remembered for this band and mode on the
-    /// radio in use. Called by [`Engine::set_tx_level`] only.
+    /// The operator's own drive pick: on an FT mode, remembered for this band and mode on the
+    /// radio in use; on any other screen, it moves only a level a landing recorded for the band.
+    /// Called by [`Engine::set_tx_level`] only.
     pub(super) fn remember_ft_drive(&mut self, level: f32) {
         let slot = self.ft_drive_slot();
         if let Some(at) = &slot {
             if let Some(p) = self.settings.radios.iter_mut().find(|p| p.id == at.radio) {
                 p.remember_ft_drive(&at.band, at.mode, level);
+            }
+        } else {
+            let active = self.settings.active_radio;
+            if let Some(p) = self.settings.radios.iter_mut().find(|p| p.id == active) {
+                p.move_landed_ft_drive(&self.settings.band, level);
             }
         }
         // The operator has settled the drive for where the station is: a restore still waiting
@@ -77,8 +111,9 @@ impl Engine {
     /// Bring back the FT drive last used on the band, mode and radio the station is now on —
     /// once per change of any of the three, and never while the radio is on the air. Called by
     /// the radio loop every tick, with `loop_keyed` its own word that it holds the key (an over's
-    /// PTT hold, a tune carrier, the operator's PTT, a radio handoff not yet done). Returns
-    /// whether the drive changed.
+    /// PTT hold, a tune carrier, the operator's PTT, a radio handoff not yet done). A band with no
+    /// level yet keeps the drive as it is, which becomes its level. Returns whether the drive
+    /// changed.
     pub fn settle_ft_drive(&mut self, loop_keyed: bool) -> bool {
         let slot = self.ft_drive_slot();
         if slot == self.ft_drive_at {
@@ -95,13 +130,12 @@ impl Engine {
         let Some(at) = slot else {
             return false;
         };
-        let Some(level) = self
-            .settings
-            .radios
-            .iter()
-            .find(|p| p.id == at.radio)
-            .and_then(|p| p.ft_drive_for(&at.band, at.mode))
-        else {
+        let live = self.settings.tx_level;
+        let Some(p) = self.settings.radios.iter_mut().find(|p| p.id == at.radio) else {
+            return false;
+        };
+        let Some(level) = p.ft_drive_for(&at.band, at.mode) else {
+            p.land_ft_drive(&at.band, live);
             return false;
         };
         if (level - self.settings.tx_level).abs() <= f32::EPSILON {
@@ -392,5 +426,171 @@ mod tests {
         assert!((profile(&e).ft_drive["20m/FT8"] - 1.0).abs() < 1e-6);
         e.set_tx_level(-0.2);
         assert_eq!(profile(&e).ft_drive["20m/FT8"], 0.0);
+    }
+
+    /// A station on 20 m FT8 whose drive slider has never been moved: nothing is remembered, and
+    /// the drive is what its settings file holds. Its first tick is taken.
+    fn untouched_station(level: f32) -> Engine {
+        let mut e = Engine::new("K1ABC", "EN50", 0);
+        e.settings.operating_mode = OperatingMode::Digital;
+        e.set_tier(Tier::Ft8);
+        e.set_frequency(14.074, "20m", "USB");
+        e.settings.ensure_radio_profiles();
+        e.settings.tx_level = level;
+        for p in &mut e.settings.radios {
+            p.tx_level = level;
+        }
+        assert!(profile(&e).ft_drive.is_empty(), "premise: nothing saved");
+        e.settle_ft_drive(false);
+        e
+    }
+
+    fn assert_drive(e: &Engine, want: f32, why: &str) {
+        let got = drive(e);
+        assert!((got - want).abs() < 1e-6, "{why}: {got}, not {want}");
+    }
+
+    /// The reported case (#493): 20 m at 0.30 and never adjusted, 40 m set to 0.60. 20 m comes
+    /// back at its own 0.30, as in WSJT-X, whose `band_changed` records a band's level the first
+    /// time the station lands on it.
+    #[test]
+    fn a_band_visited_but_never_adjusted_comes_back_at_its_own_level() {
+        let mut e = untouched_station(0.30);
+        qsy(&mut e, 7.074, "40m");
+        assert!(!e.settle_ft_drive(false), "landing changes no drive");
+        assert_drive(&e, 0.30, "40 m's first visit keeps the drive as it is");
+        e.set_tx_level(0.60);
+        qsy(&mut e, 14.074, "20m");
+        assert!(e.settle_ft_drive(false));
+        assert_drive(&e, 0.30, "20 m, never adjusted");
+        qsy(&mut e, 7.074, "40m");
+        e.settle_ft_drive(false);
+        assert_drive(&e, 0.60, "40 m, adjusted");
+    }
+
+    /// The level is recorded at the FIRST landing and not again: later landings bring it back.
+    #[test]
+    fn a_later_landing_does_not_record_the_level_again() {
+        let mut e = untouched_station(0.30);
+        qsy(&mut e, 7.074, "40m");
+        e.settle_ft_drive(false); // 40 m: 0.30
+        qsy(&mut e, 14.074, "20m");
+        e.settle_ft_drive(false);
+        e.set_tx_level(0.55); // 20 m
+        for _ in 0..2 {
+            qsy(&mut e, 7.074, "40m");
+            e.settle_ft_drive(false);
+            assert_drive(&e, 0.30, "40 m's own");
+            qsy(&mut e, 14.074, "20m");
+            e.settle_ft_drive(false);
+            assert_drive(&e, 0.55, "20 m's own");
+        }
+    }
+
+    /// WSJT-X keeps one level per band. A landing records the BAND's level only, so the mode
+    /// landed in still takes the level the operator sets on that band later in another FT mode.
+    #[test]
+    fn a_landing_does_not_stand_in_for_a_pick_in_that_mode() {
+        let mut e = untouched_station(0.30); // 20 m FT8, landed only
+        e.set_tier(Tier::Ft4);
+        e.settle_ft_drive(false);
+        assert_drive(&e, 0.30, "FT4 takes the band's level");
+        e.set_tx_level(0.20); // 20 m FT4, the operator's own
+        e.set_tier(Tier::Ft8);
+        e.settle_ft_drive(false);
+        assert_drive(&e, 0.20, "FT8, never driven here, takes the band's last");
+    }
+
+    /// Nothing is recorded inside an over: the level is recorded at the unkey.
+    #[test]
+    fn a_landing_while_keyed_is_recorded_only_after_the_unkey() {
+        let mut e = untouched_station(0.30);
+        qsy(&mut e, 7.074, "40m");
+        let before = profile(&e).ft_drive.clone();
+        assert!(!e.settle_ft_drive(true));
+        e.rig_keyed = true;
+        assert!(!e.settle_ft_drive(false));
+        assert_eq!(profile(&e).ft_drive, before, "nothing recorded while keyed");
+        e.rig_keyed = false;
+        e.settle_ft_drive(false);
+        assert_eq!(profile(&e).ft_drive.get("40m"), Some(&0.30));
+    }
+
+    /// In WSJT-X every slider move saves the level of the band the station is on. On a band that
+    /// holds only a landing level, a move made on another screen does the same here, so the return
+    /// to FT8 never puts back a higher level than the operator last left on that band.
+    #[test]
+    fn a_drive_lowered_on_another_screen_is_not_raised_again_on_the_return() {
+        let mut e = untouched_station(0.60);
+        e.settings.operating_mode = OperatingMode::Phone;
+        e.settle_ft_drive(false);
+        e.set_tx_level(0.25);
+        e.settings.operating_mode = OperatingMode::Digital;
+        e.settle_ft_drive(false);
+        assert_drive(&e, 0.25, "20 m FT8 after the drive was lowered on Phone");
+        // CONTROL: an FT pick on the band stands, as before.
+        e.set_tx_level(0.40);
+        e.settings.operating_mode = OperatingMode::Phone;
+        e.settle_ft_drive(false);
+        e.set_tx_level(0.95);
+        e.settings.operating_mode = OperatingMode::Digital;
+        e.settle_ft_drive(false);
+        assert_drive(&e, 0.40, "the operator's own FT pick");
+    }
+
+    /// A move on another screen starts no memory: only a landing on an FT mode or an FT pick does.
+    #[test]
+    fn another_screen_starts_no_memory_for_a_band() {
+        let mut e = untouched_station(0.30);
+        e.settings.operating_mode = OperatingMode::Phone;
+        qsy(&mut e, 7.074, "40m");
+        e.settle_ft_drive(false);
+        e.set_tx_level(0.95);
+        assert_eq!(profile(&e).ft_drive.len(), 1);
+        assert_eq!(profile(&e).ft_drive.get("20m"), Some(&0.30));
+    }
+
+    /// The Drive in a Settings save is the operator's level for the band too.
+    #[test]
+    fn a_settings_save_that_lowers_the_drive_is_not_raised_again() {
+        let mut e = untouched_station(0.60);
+        let mut form = e.settings().clone();
+        form.tx_level = 0.25;
+        e.apply_settings(form);
+        assert_drive(&e, 0.25, "premise: the save applied");
+        qsy(&mut e, 7.074, "40m");
+        e.settle_ft_drive(false);
+        qsy(&mut e, 14.074, "20m");
+        e.settle_ft_drive(false);
+        assert_drive(&e, 0.25, "20 m");
+    }
+
+    /// Two radios on one band: each records its own level on its own landing.
+    #[test]
+    fn a_landing_is_recorded_for_the_radio_in_use_only() {
+        let mut e = untouched_station(0.30); // radio 0, 20 m
+        let mut p1 = profile(&e).clone();
+        p1.id = 1;
+        p1.name = "second".into();
+        p1.ft_drive.clear();
+        p1.tx_level = 0.70;
+        p1.last_band = "20m".into();
+        p1.last_dial_mhz = 14.074;
+        p1.last_sideband = "USB".into();
+        e.settings.radios.push(p1);
+        let first = e.settings.active_radio;
+        e.set_active_radio(1);
+        assert_eq!(e.settings.active_radio, 1, "premise: switched");
+        // The loop has not handed the radio over yet: nothing is recorded.
+        e.settle_ft_drive(true);
+        assert!(profile(&e).ft_drive.is_empty());
+        e.settle_ft_drive(false);
+        assert_drive(&e, 0.70, "the second radio keeps its own drive");
+        assert_eq!(profile(&e).ft_drive.get("20m"), Some(&0.70));
+        e.set_tx_level(0.80);
+        e.set_active_radio(first);
+        e.settle_ft_drive(false);
+        assert_drive(&e, 0.30, "the first radio's own");
+        assert_eq!(profile(&e).ft_drive.get("20m"), Some(&0.30));
     }
 }
