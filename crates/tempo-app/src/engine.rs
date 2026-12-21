@@ -15642,6 +15642,13 @@ impl Engine {
         });
     }
 
+    /// Whether the radio loop still holds the key on a deadline of its own
+    /// ([`Self::observe_loop_tx_hold`]). A read, for the self-update's gate, which must not hand
+    /// over while a frame is still playing: it keys nothing and gates no key.
+    pub fn loop_tx_hold(&self) -> bool {
+        self.loop_tx_hold_until.is_some_and(|t| Instant::now() < t)
+    }
+
     /// Whether the rig is still sending the CW word the radio loop handed it
     /// ([`Self::observe_cw_keying`]): never past that word's hard end.
     fn cw_keying(&self) -> bool {
@@ -24729,6 +24736,22 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // added to name. Nothing else reads the ring (`snapshot` appends it, `record_own_tx`
         // pushes and ring-caps it), so keeping it weakens no transmit invariant.
         self.app.set_transmitting(false);
+    }
+
+    /// Stop TX's halt for a self-update's hand-off, which runs only when nothing is seen on the
+    /// air: [`Self::halt_tx`] whole, except that it adds no stop of a playback the RADIO runs by
+    /// itself. A voice memory or a CW keyer memory played from the radio's front panel (or a voice
+    /// memory a logger asked for through the CAT broker) keys without the TX latch and is seen only
+    /// by the once-a-second PTT read, so the gate can pass while one has just begun; the halt's
+    /// voice-memory stop and CW abort (`\stop_morse`, and a Yaesu's `KY` playback stop) could
+    /// reach only such a message, and would cut it. Nothing of Nexus's own is keying when the gate
+    /// is clear, so neither has anything of ours to stop. A stop already owed before (a Stop TX the
+    /// radio loop has not taken yet) is kept: only what this halt added is taken back.
+    pub fn halt_tx_for_update(&mut self) {
+        let (voice_mem_halt, cw_abort) = (self.voice_mem_halt, self.cw_abort);
+        self.halt_tx();
+        self.voice_mem_halt = voice_mem_halt;
+        self.cw_abort = cw_abort;
     }
 
     /// Halt TX for a CONTEXT CHANGE — a band QSY, a radio handoff, a transport rebuild the
