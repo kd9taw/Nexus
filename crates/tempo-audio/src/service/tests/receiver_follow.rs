@@ -24,14 +24,20 @@ struct Stub {
     dial_silent: bool,
     /// `S 0` selects the first receiver, as Hamlib's FTDX101 does.
     split_off_selects_main: bool,
-    /// The radio's split, as `S` sets it and `s` reads it.
+    /// The radio's split, as `S` sets it and `s` reads it. (Hamlib's FTX-1 reads only the split it
+    /// was sent itself: a split set at the radio is modelled by `split_off_reply`.)
     split_on: bool,
     /// The split cannot be read: the capabilities name no split read, and `s` is refused.
     split_unreadable: bool,
-    /// A capabilities dump answered instead of the default one. The default reads the split
-    /// natively (`Can get Split VFO` and `Can get Split Freq` both Y), as Hamlib 4.7.1 declares
-    /// for the FTX-1, IC-7610 and IC-9700, but NOT for the FTDX101: see `FTDX101_CAPS`.
+    /// A capabilities dump answered instead of the default one. The default reads the split and
+    /// the VFO natively (`Can get Split VFO`, `Can get Split Freq` and `Can get VFO` all Y), as
+    /// Hamlib 4.7.1 declares for the FTX-1 and IC-7610, but NOT for the FTDX101 (`FTDX101_CAPS`)
+    /// or the IC-9700 (`IC9700_CAPS`).
     caps: Option<&'static str>,
+    /// What `s` answers while the split is off, instead of "0" and the receiver selected, which
+    /// is what Hamlib 4.7.1 gives for the FTX-1 (the second line read from the radio by `FT;`,
+    /// whose transmitter is on the receiver selected) and for an Icom (its current VFO).
+    split_off_reply: Option<&'static str>,
     /// Picks 14.260 from Nexus while the next dial read after a `v` is under way.
     pick_during_the_read: Option<Arc<Mutex<Engine>>>,
     /// The radio's own PTT, as `t` reads it.
@@ -92,7 +98,11 @@ impl Stub {
             ["t"] => format!("{}\n", u8::from(self.keyed)),
             ["s"] if self.split_unreadable => "RPRT -11\n".into(),
             ["s"] if self.split_on => "1\nVFOB\n".into(),
-            ["s"] => "0\nVFOA\n".into(),
+            ["s"] if self.split_off_reply.is_some() => self.split_off_reply.unwrap().into(),
+            ["s"] => {
+                let (a, b) = self.names.unwrap_or(("VFOA", "VFOB"));
+                format!("0\n{}\n", if self.on_sub { b } else { a })
+            }
             _ => "RPRT 0\n".into(),
         })
     }
@@ -125,6 +135,7 @@ impl Scene {
             split_on: false,
             split_unreadable: false,
             caps: None,
+            split_off_reply: None,
             pick_during_the_read: None,
             keyed: false,
             v_takes_ms: 0,
@@ -1856,24 +1867,26 @@ fn a_spot_worked_with_a_split_just_after_a_checked_notch_is_asked_about_again() 
 
 // ---- Split OFF with no split to end ------------------------------------------------------------
 
-/// A two-receiver radio whose `S 0` selects Main (as Hamlib's FTDX101 does) and whose split reads
-/// natively (the stub's default capabilities; Hamlib 4.7.1 gives an FTDX101 other ones, see
-/// `FTDX101_CAPS`), listening on Sub, Nexus simplex, and Split OFF pressed: `scene` sets up what
+/// A two-receiver radio whose `S 0` selects Main (as Hamlib's FTDX101 does) and whose split and
+/// VFO read natively (the stub's default capabilities; Hamlib 4.7.1 gives an FTDX101 other ones,
+/// see `FTDX101_CAPS`), listening on Sub, Nexus simplex, and Split OFF pressed: `scene` sets up what
 /// stands, and the press is made from the screen showing Sub.
 fn split_off_on_sub(scene: impl Fn(&mut Scene)) -> Scene {
+    split_off_on(true, scene)
+}
+
+/// [`split_off_on_sub`], listening on Sub (`sub`) or on Main.
+fn split_off_on(sub: bool, scene: impl Fn(&mut Scene)) -> Scene {
+    let on = if sub { "sub" } else { "main" };
     let mut s = Scene::two_receivers();
     s.stub.lock().unwrap().split_off_selects_main = true;
     scene(&mut s);
-    s.press_at_the_radio(true);
+    s.press_at_the_radio(sub);
     s.run_past_a_read_of_the_vfo();
     s.run_ms(1_200);
-    assert_eq!(
-        s.shown().0.as_deref(),
-        Some("sub"),
-        "scene: Nexus shows Sub"
-    );
+    assert_eq!(s.shown().0.as_deref(), Some(on), "scene: Nexus shows {on}");
     s.clear();
-    s.split_seen("sub", None);
+    s.split_seen(on, None);
     s.run_ms(4_000);
     s
 }
@@ -1985,4 +1998,137 @@ fn split_off_with_no_split_on_an_ftdx101_still_goes_as_before() {
         !s.stub.lock().unwrap().on_sub,
         "and the radio is back on Main, as before"
     );
+}
+
+/// Hamlib 4.7.1's FTX-1 answers `s` with a split flag of its own, set only by the `S` commands
+/// that went through that rigctld, and reads only the transmitter's side from the radio (`FT;`).
+/// So a split set at the radio's front panel, or left by an earlier session, reads "0" with the
+/// transmitter on the other receiver. Split OFF must still go then: skipped, it would leave the
+/// radio transmitting on the other receiver while Nexus shows simplex. And a second line that
+/// names nothing Nexus can place, or none at all, is no "same receiver" either.
+#[test]
+fn split_off_goes_when_the_radio_transmits_on_another_receiver_than_the_one_selected() {
+    let cases: [(&str, bool, &str); 7] = [
+        ("Main selected, transmitting on Sub", false, "0\nSub\n"),
+        ("Main selected, transmitting on VFO B", false, "0\nVFOB\n"),
+        ("Sub selected, transmitting on Main", true, "0\nMain\n"),
+        ("Sub selected, transmitting on VFO A", true, "0\nVFOA\n"),
+        ("a transmitter Nexus cannot place", false, "0\nMainA\n"),
+        ("no transmitter named, Main selected", false, "0\n"),
+        ("no transmitter named, Sub selected", true, "0\n"),
+    ];
+    for (what, sub, reply) in cases {
+        let s = split_off_on(sub, |s| {
+            s.stub.lock().unwrap().split_off_reply = Some(reply)
+        });
+        assert!(
+            s.lines().iter().any(|l| l == "s"),
+            "{what}: scene: the split was read: {:?}",
+            s.lines()
+        );
+        assert!(split_off_sent(&s), "{what}: S 0 sent: {:?}", s.writes());
+    }
+}
+
+/// The skip the split off exists for, on either receiver: split off, and the radio transmits on
+/// the receiver selected.
+#[test]
+fn split_off_with_no_split_and_the_transmitter_on_the_receiver_selected_sends_nothing() {
+    for (what, sub, reply) in [
+        ("on Main", false, "0\nMain\n"),
+        ("on Sub", true, "0\nSub\n"),
+    ] {
+        let s = split_off_on(sub, |s| {
+            s.stub.lock().unwrap().split_off_reply = Some(reply)
+        });
+        assert!(
+            s.lines().iter().any(|l| l == "s"),
+            "{what}: scene: the split was read: {:?}",
+            s.lines()
+        );
+        assert!(
+            s.writes().is_empty(),
+            "{what}: nothing sent: {:?}",
+            s.writes()
+        );
+        assert_eq!(
+            s.stub.lock().unwrap().on_sub,
+            sub,
+            "{what}: the receiver kept"
+        );
+    }
+}
+
+/// A radio that answers `v` with VFO A or B (an Icom in VFO mode): its split read names the same
+/// VFO with the split off, and the skip holds; a transmitter on the other VFO sends `S 0`.
+#[test]
+fn split_off_on_a_radio_that_names_vfos_compares_the_transmitter_with_the_vfo_selected() {
+    for (reply, skipped) in [("0\nVFOA\n", true), ("0\nVFOB\n", false)] {
+        let mut s = Scene::new(Some(("VFOA", "VFOB")));
+        s.stub.lock().unwrap().split_off_reply = Some(reply);
+        s.run_past_a_read_of_the_vfo();
+        s.split_seen("main", None);
+        s.run_ms(4_000);
+        assert!(
+            s.lines().iter().any(|l| l == "s"),
+            "{reply:?}: scene: the split was read: {:?}",
+            s.lines()
+        );
+        assert_eq!(split_off_sent(&s), !skipped, "{reply:?}: {:?}", s.writes());
+    }
+}
+
+/// The receiver changed at the radio since Nexus last asked, and the radio transmits on the new
+/// one: `v` and the split read agree with each other, but not with Nexus. That answer is not
+/// taken on the way past (the dial on screen is still the other receiver's), so the split off
+/// goes, as before, and the poll asks again behind it.
+#[test]
+fn split_off_goes_when_the_radio_names_a_receiver_nexus_has_not_seen_yet() {
+    let mut s = Scene::two_receivers();
+    s.run_past_a_read_of_the_vfo();
+    s.press_at_the_radio(true);
+    s.split_seen("main", None);
+    s.run_ms(200);
+    let lines = s.lines();
+    let (split, v) = (
+        lines.iter().position(|l| l == "s"),
+        lines.iter().position(|l| l == "v"),
+    );
+    assert!(
+        split.is_some() && v > split,
+        "scene: the split was read, then the receiver: {lines:?}"
+    );
+    assert!(split_off_sent(&s), "S 0 sent: {:?}", s.writes());
+}
+
+/// The IC-9700's capability lines that decide the split off, verbatim (line ends aside) from
+/// Hamlib 4.7.1, `rigctl -m 3081 -u`: its split reads natively, but `v` does not (`Can get VFO: N`).
+const IC9700_CAPS: &str = "Caps dump for model: 3081\nModel name:\tIC-9700\n\
+     Has targetable VFO: Y\nTargetable features: FREQ MODE SPECTRUM\n\
+     Can set VFO:\tY\nCan get VFO:\tN\n\
+     Can set Split Freq:\tY\nCan get Split Freq:\tY\n\
+     Can set Split Mode:\tY\nCan get Split Mode:\tY\n\
+     Can set Split VFO:\tY\nCan get Split VFO:\tY\n";
+
+/// A radio whose split reads natively but whose selected receiver cannot be read (the IC-9700 on
+/// Hamlib 4.7.1): nothing tells Nexus that the radio transmits where it listens, so the split off
+/// goes, as before. (In satellite mode the IC-9700 reads split off and transmits on Sub.)
+#[test]
+fn split_off_goes_where_the_receiver_selected_cannot_be_read() {
+    let mut s = Scene::two_receivers();
+    s.stub.lock().unwrap().caps = Some(IC9700_CAPS);
+    s.stub.lock().unwrap().split_off_reply = Some("0\nMain\n");
+    s.state.vfo_read_native = None;
+    s.state.split_detect = None;
+    s.run_ms(4_000);
+    assert_eq!(
+        s.state.vfo_read_native,
+        Some(false),
+        "scene: the capabilities were read again: {:?}",
+        s.lines()
+    );
+    s.clear();
+    s.split_seen("main", None);
+    s.run_ms(4_000);
+    assert!(split_off_sent(&s), "S 0 sent: {:?}", s.writes());
 }

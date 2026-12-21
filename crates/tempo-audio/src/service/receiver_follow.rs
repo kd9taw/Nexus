@@ -638,6 +638,56 @@ impl RadioLoop {
             || (md != self.last_mode && self.mode_giveup.as_deref() != Some(md.as_str()))
     }
 
+    /// Does the radio say there is no split to end ([`Self::no_split_to_end`]): its split read
+    /// natively off, AND the side it names as transmitting is the one `v` says is selected, read
+    /// in the same receive-time window? VFO A and Main are one side, VFO B and Sub the other, as
+    /// Hamlib's FTX-1 backend takes them.
+    ///
+    /// ⛔ THE TRANSMITTER'S SIDE IS THE RADIO'S WORD, THE FLAG MAY NOT BE. Hamlib 4.7.1's FTX-1
+    /// answers the split flag from its own memory of the `S` commands sent through it, and reads
+    /// only the transmitter's side from the radio (`FT;`): a split set at the radio's front
+    /// panel, or left by an earlier session, reads "off" with the transmitter on the other
+    /// receiver. An IC-9700 in satellite mode reads "off" with the transmitter on Sub. So a
+    /// transmitter on the other side, an answer naming none (never `split_reply`'s VFO B guess),
+    /// a name Nexus cannot place, a radio whose `v` is not a native read, or a `v` naming another
+    /// receiver than Nexus knows of, is a split to end.
+    ///
+    /// A `v` answer is never thrown away ([`Rig::read_vfo`]): a VFO is recorded as the poll does,
+    /// and a receiver Nexus did not know of is read again at once by the poll, behind the `S 0`
+    /// that then goes, which makes that answer Nexus's own doing ([`Self::note_split_writes`]).
+    pub(super) fn radio_transmits_where_it_listens(
+        &mut self,
+        engine: &Mutex<Engine>,
+        rig: &mut Rig,
+    ) -> bool {
+        if self.vfo_read_native != Some(true) || !self.split_reads_natively(rig) {
+            return false;
+        }
+        let Some((false, Some(tx))) = rig.read_split_as_said() else {
+            return false;
+        };
+        let tx_on_b = match tx.as_str() {
+            "VFOA" | "A" | "Main" => false,
+            "VFOB" | "B" | "Sub" => true,
+            _ => return false,
+        };
+        let wait = (!self.receiver.slow).then_some(ANSWER_WITHIN_MS);
+        let on_b = match rig.read_vfo_within(wait) {
+            Some(VfoAnswer::Vfo(on_b)) => {
+                engine_lock(engine).observe_rig_vfo(on_b);
+                on_b
+            }
+            Some(VfoAnswer::Receiver(on)) if self.receiver.last == Some(on) => {
+                on == ReceiverId::Sub
+            }
+            _ => {
+                self.read_turns.owe_now(HeavyRead::Vfo);
+                return false;
+            }
+        };
+        tx_on_b == on_b
+    }
+
     /// ⛔ May the radio be asked anything ahead of this tick's retune? See the module header.
     pub(super) fn receiver_check_may_go(&self, eng: &Engine, rig: &Rig, now: f64) -> bool {
         // Nor a radio that is down, or still owes an answer to a key line.
