@@ -103,6 +103,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   repeaterTune: 'hardware',
   rttyAutoAbort: 'hardware',
   rttyStop: 'hardware',
+  satScreenShown: 'hardware',
   setActiveRadio: 'hardware',
   setAfGain: 'hardware',
   setAgc: 'hardware',

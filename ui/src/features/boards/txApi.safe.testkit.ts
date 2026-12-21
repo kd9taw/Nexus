@@ -89,7 +89,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'problemReportBuild', 'problemReportLastRun', 'problemReportRender', 'problemReportSave',
   'revealDiagLog', 'revealInDownloads', 'revealRecordings', 'revealSstvGallery', 'rotatorBearingToCall',
   'routePreview', 'routePreviewDraft', 'rttyAfcReset', 'rttyClear', 'saveCustomContest', 'savePngToDownloads',
-  'saveTextAs', 'saveTextToDownloads', 'scpEnsure', 'searchParks', 'selectPeer', 'selfSpot',
+  'satScreenShown', 'saveTextAs', 'saveTextToDownloads', 'scpEnsure', 'searchParks', 'selectPeer', 'selfSpot',
   'setActivation', 'setActivationGrid', 'setActivationState', 'setAfGain', 'setAgc', 'setAiCw',
   'setArea', 'setAttDb', 'setBetaUpdates', 'setBlockedCalls', 'setClientAudio', 'setClublogPassword',
   'setContour', 'setContourFreq', 'setContourLevel', 'setCustomAwards', 'setCwPeerInfo', 'setCwRstSent', 'setDataFolder',

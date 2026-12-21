@@ -17839,6 +17839,14 @@ async fn set_sat_transponder(
     )
 }
 
+/// The main window entered the Satellites screen (#725): a bird held there is worked by hand, so
+/// its sideband is commanded plain until an operating section is entered. Moves no dial and keys
+/// nothing — see [`tempo_app::engine::Engine::set_sat_screen_shown`].
+#[tauri::command(async)]
+fn sat_screen_shown(state: State<'_, SharedEngine>) {
+    engine_lock(&state).set_sat_screen_shown();
+}
+
 /// The pick itself, with no Tauri in it, so a Remote browser's transponder card and its lock-on
 /// reach exactly this code — the same index rule, the same mid-pass re-pick refusal, the same
 /// tune-on-pick — rather than a second copy of it.
@@ -18002,6 +18010,9 @@ fn hold_sat_row(
     // The downlink cannot say so, and the TX VFO's mode is otherwise derived from it
     // (`Engine::sat_tx_mode`), which put FM on a CW-only uplink.
     eng.set_sat_uplink_cw(tp.uplink_is_cw_only());
+    // …and whether it takes SSB over that FM downlink, on which side (HADES-L, #724): the same
+    // gap, the other emission (`Engine::sat_tx_mode`).
+    eng.set_sat_uplink_sideband(tp.uplink_sideband());
     // TUNE ON PICK — the click IS the consent for the dial, exactly as it is for
     // a spot, a repeater favourite or a band-map click. The hold is set FIRST so
     // the tune reads the transponder it is tuning to; a refused tune (Doppler
@@ -62402,6 +62413,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_iss_pass,
         get_sat_detail,
         set_sat_transponder,
+        sat_screen_shown,
         get_sat_transponder,
         start_sat_track,
         stop_sat_track,
@@ -72526,6 +72538,159 @@ mod tests {
             if fm {
                 assert_eq!(e.fm_repeater_config().2, tone, "{name} {d:?}: CTCSS");
             }
+        }
+    }
+
+    /// HADES-L's voice repeater verbatim as db.satnogs.org served it on 2026-12-20: USB up on
+    /// 10 m, FM down on 70 cm, one channel each way, not inverting.
+    const HADES_L_VOICE: &str = r#"[{"uuid":"5iBwWg2Mw6oFoNTYrhRgjY","description":"Mode A/U - USB/FM Voice Repeater","alive":true,"type":"Transceiver","uplink_low":29472000,"uplink_high":null,"uplink_drift":null,"uplink_drifted":29472000,"downlink_low":436665000,"downlink_high":null,"downlink_drift":null,"downlink_drifted":436665000,"mode":"FM","mode_id":1,"uplink_mode":"USB","invert":false,"baud":null,"sat_id":"FJFL-4353-5428-1545-1976","norad_cat_id":101102,"norad_follow_id":null,"status":"active","updated":"2026-10-05T20:01:11.444966Z","citation":"https://iaru.amsat-uk.org/finished_detail.php?serialnum=1111","service":"Amateur","iaru_coordination":"IARU Coordinated","iaru_coordination_url":"https://iaru.amsat-uk.org/finished_detail.php?serialnum=1111","itu_notification":{"urls":[]},"frequency_violation":false,"unconfirmed":false,"params":null}]"#;
+
+    /// ⭐ #724: AN SSB UPLINK OVER AN FM DOWNLINK IS COMMANDED IN ITS SIDEBAND, NOT FM. HADES-L's
+    /// voice repeater takes USB on 29.472 MHz and repeats it in FM on 436.665 MHz. The TX VFO's
+    /// mode was derived from the downlink's, so it went out `X FM` — an FM carrier into an SSB
+    /// receiver. Through the real pick, in every section the downlink stays FM and the uplink
+    /// takes the record's side in that section's form.
+    #[test]
+    fn hades_l_uplink_is_usb_and_its_downlink_stays_fm() {
+        let rows = propagation::live::satnogs::parse_transmitters(HADES_L_VOICE);
+        assert_eq!(rows.len(), 1, "scene: HADES-L parsed");
+        for (section, up) in [("phone", "USB"), ("digital", "PKTUSB"), ("cw", "CW")] {
+            let shared = sat_pick_station(section);
+            super::hold_sat_row(&shared, "HADES-L", &[&rows[0]], 0, None).expect("the pick lands");
+            let e = engine_lock(&shared);
+            let b = e.sat_binding().expect("the pick leaves a binding");
+            assert!(b.fm, "{section}: the downlink is an FM channel");
+            assert_eq!(
+                (b.pending_downlink_mhz, b.pending_uplink_mhz),
+                (Some(436.665), Some(29.472)),
+                "{section}: both legs tuned"
+            );
+            assert_eq!(e.rig_mode_effective(), "FM", "{section}: the downlink");
+            assert_eq!(
+                e.sat_tx_mode().as_deref(),
+                Some(up),
+                "{section}: the uplink, in the record's sideband"
+            );
+        }
+        // #725 on the same bird: worked from the Satellites screen after FT8, the uplink is plain
+        // USB for the microphone, never DATA-USB.
+        let shared = sat_pick_station("digital");
+        super::hold_sat_row(&shared, "HADES-L", &[&rows[0]], 0, None).expect("the pick lands");
+        let mut e = engine_lock(&shared);
+        e.set_sat_screen_shown();
+        assert_eq!(
+            e.rig_mode_effective(),
+            "FM",
+            "the Satellites screen: the downlink"
+        );
+        assert_eq!(
+            e.sat_tx_mode().as_deref(),
+            Some("USB"),
+            "the Satellites screen: the uplink"
+        );
+    }
+
+    /// One tick of a simulated pass, read off the engine after the track loop ran it: where the
+    /// radio's two VFOs stand (the downlink dial, VFO A; the split TX dial, VFO B) and where
+    /// Doppler wants them at that instant, all in Hz.
+    struct VfoTick {
+        dial_hz: u64,
+        split_hz: Option<u64>,
+        want_down_hz: u64,
+        want_up_hz: u64,
+    }
+
+    /// One whole simulated pass through the shipped track loop, its clock started `lead` seconds
+    /// after AOS. The track loop ticks every 3 whole seconds, so `lead` picks which seconds of
+    /// each 15 s slot it ever lands on.
+    fn run_simulated_pass_reading_vfos(engine: &SharedEngine, lead: i64) -> Vec<VfoTick> {
+        let _one_at_a_time = crate::TEST_SAT_TRACK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let tle = iss_tle();
+        let pass = propagation::sat::passes(&tle, EN52, ISS_EPOCH_UNIX, 24)
+            .into_iter()
+            .next()
+            .expect("at least one ISS pass in 24 h");
+        let gen = SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let now = std::cell::Cell::new(pass.aos_unix + lead);
+        let ticks = std::cell::RefCell::new(Vec::new());
+        let geometry = tle.clone();
+        run_sat_track(
+            SatTrackRun {
+                name: ISS_NAME.to_string(),
+                tle,
+                obs: EN52,
+                pass,
+                addr: None,
+                rot_cfg: tempo_core::rotator::RotatorConfig::default(),
+                engine: engine.clone(),
+                gen,
+                element_age_days: 0.0,
+                element_epoch_unix: ISS_EPOCH_UNIX,
+                standing: None,
+            },
+            &|| now.get(),
+            &|| {
+                let t = now.get();
+                now.set(t + 3);
+                let Some((_, rate)) = propagation::sat::range_rate(&geometry, EN52, t) else {
+                    return;
+                };
+                let e = engine_lock(engine);
+                let Some(want) = e.sat_tuning_now(rate) else {
+                    return;
+                };
+                ticks.borrow_mut().push(VfoTick {
+                    dial_hz: (e.settings().dial_mhz * 1e6).round() as u64,
+                    split_hz: e.split_tx_mhz().map(|m| (m * 1e6).round() as u64),
+                    want_down_hz: want.downlink_hz.expect("the downlink leg is driven"),
+                    want_up_hz: want.uplink_hz.expect("the uplink leg is driven"),
+                });
+            },
+        );
+        ticks.into_inner()
+    }
+
+    /// ⭐ #724: DOPPLER REACHES THE RADIO ON AN FM BIRD WHATEVER SECTION WAS LAST ENTERED. The
+    /// Satellites screen enters no section, so a station that last worked FT8 is still in Digital
+    /// there, and the tick held every FM bird to FT8's slot windows: dial steps only before 0.4 s
+    /// or after 13.74 s into a 15 s slot. The loop ticks every 3 whole seconds, so on a pass whose
+    /// ticks land 1, 4, 7, 10 and 13 s into the slot NOTHING was ever corrected, and on any other
+    /// pass one tick in five was. An FM receiver's audio does not move with a small dial step, so
+    /// that window protects nothing here. Every tick, both of the radio's VFOs stand within the
+    /// 20 Hz write threshold of where Doppler wants them: the dial (VFO A) on the 70 cm downlink,
+    /// the split TX dial (VFO B) on the 10 m uplink.
+    #[test]
+    fn doppler_reaches_both_vfos_on_an_fm_bird_from_a_digital_section() {
+        let rows = propagation::live::satnogs::parse_transmitters(HADES_L_VOICE);
+        for lead in [0, 1, 2] {
+            let shared = sat_pick_station("digital");
+            super::hold_sat_row(&shared, "HADES-L", &[&rows[0]], 0, None).expect("the pick lands");
+            // The pick stamps its first write with today's clock and the simulated pass runs
+            // on 2008's, which would read as every correction coming too soon after it. Stamp
+            // it before the pass instead, as a pick made ahead of AOS is.
+            engine_lock(&shared).sat_tune_nominal(tempo_core::doppler::DownlinkClass::Fm, 0);
+            let ticks = run_simulated_pass_reading_vfos(&shared, lead);
+            assert!(
+                ticks.len() > 100,
+                "scene: a whole pass ({} ticks)",
+                ticks.len()
+            );
+            let worst_down = ticks
+                .iter()
+                .map(|k| k.dial_hz.abs_diff(k.want_down_hz))
+                .max();
+            let worst_up = ticks
+                .iter()
+                .map(|k| k.split_hz.map_or(u64::MAX, |s| s.abs_diff(k.want_up_hz)))
+                .max();
+            assert!(
+                worst_down < Some(20) && worst_up < Some(20),
+                "lead {lead}: the furthest VFO A stood from its Doppler was {worst_down:?} Hz, \
+                 VFO B {worst_up:?} Hz, over {} ticks",
+                ticks.len()
+            );
         }
     }
 
