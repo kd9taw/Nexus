@@ -759,6 +759,11 @@ pub struct RigctldProc {
     /// the newest lines, plus the best-ranked line of this whole connection attempt — see
     /// [`Said`] and [`RigctldProc::said`].
     said: Arc<Mutex<Said>>,
+    /// Which daemon this is (`rigctld` / `rotctld`), for the line that says why it exited.
+    tag: &'static str,
+    /// Whether its exit has been written to the diagnostic log yet — it is written ONCE, the
+    /// first time the exit is seen ([`RigctldProc::note_exit`]).
+    exit_logged: bool,
     /// Job-object handle (Windows) as an `isize`; 0 = none. Held for the daemon's
     /// lifetime so the kill-on-close guarantee is in force until Tempo exits.
     #[cfg(windows)]
@@ -922,6 +927,81 @@ pub fn said_ring(raw: &[u8]) -> Vec<String> {
     said.lines()
 }
 
+/// How many of the daemon's last stderr lines the exit line carries, and how many characters
+/// of them at most. Bounded so one line stays one line: the ring holds up to [`SAID_KEPT`] lines
+/// plus the kept diagnosis, and a line Hamlib fills with a rig's garbage has no length limit.
+const EXIT_SAID_LINES: usize = 5;
+const EXIT_SAID_CHARS: usize = 600;
+
+/// Why a daemon ended, in words: its exit code, the signal that ended it (Unix), or on Windows
+/// the NTSTATUS of a crash (`0xC0000005` is an access violation), which as a plain exit code
+/// reads as a meaningless negative number.
+pub(crate) fn exit_reason(status: std::process::ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = status.signal() {
+            return format!("ended by signal {sig}");
+        }
+    }
+    #[cfg(windows)]
+    if let Some(crash) = status.code().and_then(ntstatus) {
+        return crash;
+    }
+    match status.code() {
+        Some(code) => format!("exit code {code}"),
+        None => "no exit code".to_string(),
+    }
+}
+
+/// A Windows exit code that is a system crash status (`0xC0000005` an access violation,
+/// `0xC00000FD` a stack overflow, `0xC0000409` a failed security check), written as the hex
+/// every reference lists it by. Only the `0xC0000000`–`0xCFFFFFFF` block counts, so a program's
+/// own `exit(-1)` (`0xFFFFFFFF`) still reads as the exit code it is. Only Windows calls it; it
+/// is plain arithmetic, so it is tested everywhere.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn ntstatus(code: i32) -> Option<String> {
+    let c = code as u32;
+    (0xC000_0000..=0xCFFF_FFFF)
+        .contains(&c)
+        .then(|| format!("crashed (0x{c:08X})"))
+}
+
+/// The one diagnostic-log line for a daemon found exited: which daemon, why, and its last
+/// stderr lines (at most [`EXIT_SAID_LINES`] lines and [`EXIT_SAID_CHARS`] characters, the
+/// newest kept when it is cut).
+///
+/// Pure, so the bound is testable without a daemon. Nothing here scrubs: the line goes through
+/// `applog`, whose one writer masks credentials and the operator's home folder and account name
+/// on every line, and a problem report re-scrubs it (serial device names among the rest).
+pub(crate) fn exit_line(tag: &str, pid: u32, reason: &str, said: &[String]) -> String {
+    let last = &said[said.len().saturating_sub(EXIT_SAID_LINES)..];
+    let mut words = last.join(" | ");
+    let chars = words.chars().count();
+    if chars > EXIT_SAID_CHARS {
+        let keep: String = words.chars().skip(chars - (EXIT_SAID_CHARS - 1)).collect();
+        words = format!("…{keep}");
+    }
+    if words.is_empty() {
+        format!("{tag} (pid {pid}) exited on its own: {reason}; it said nothing on stderr")
+    } else {
+        format!("{tag} (pid {pid}) exited on its own: {reason}; its last words: {words}")
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The exit lines written on this thread, so a test can see what the log was handed (the
+    /// log itself is inert in tests).
+    static EXIT_LINES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Take the exit lines written on this thread so far — TEST SEAM ONLY.
+#[cfg(test)]
+pub(crate) fn take_exit_lines_for_test() -> Vec<String> {
+    EXIT_LINES.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
 impl RigctldProc {
     /// The underlying child's process id, for logging.
     pub fn id(&self) -> u32 {
@@ -942,12 +1022,40 @@ impl RigctldProc {
         self.said.lock().map(|s| s.lines()).unwrap_or_default()
     }
 
+    /// The daemon has been found exited: write why to the diagnostic log, once. Only ever
+    /// called with a status `try_wait` returned before Nexus killed it, so a daemon Nexus stops
+    /// on purpose (a rebuild, a radio change, the quit) never reads as a crash.
+    fn note_exit(&mut self, status: std::process::ExitStatus) {
+        if std::mem::replace(&mut self.exit_logged, true) {
+            return;
+        }
+        let line = exit_line(
+            self.tag,
+            self.child.id(),
+            &exit_reason(status),
+            &self.said(),
+        );
+        #[cfg(test)]
+        EXIT_LINES.with(|l| l.borrow_mut().push(line.clone()));
+        tempo_core::applog::warn("proc", &line);
+    }
+
     /// True if the daemon is still running. rigctld that fails to bind its TCP port (e.g. the port is
     /// already taken by another radio's daemon or the CAT broker) exits immediately — so a `false`
     /// here means "did NOT get the port": the caller must NOT connect, or it would land on whatever
     /// FOREIGN daemon holds the port (the dual-radio crossed-CAT bug). Non-blocking.
+    ///
+    /// The first time it answers that the daemon has exited, it writes why (see
+    /// [`note_exit`](Self::note_exit)); the answer itself is unchanged.
     pub fn is_alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        match self.child.try_wait() {
+            Ok(None) => true,
+            Ok(Some(status)) => {
+                self.note_exit(status);
+                false
+            }
+            Err(_) => false,
+        }
     }
 
     /// Wrap an arbitrary child as a daemon handle — TEST SEAM ONLY, for the one thing that
@@ -960,10 +1068,15 @@ impl RigctldProc {
     /// and it is silenced the same way rather than left to fail a plain `--all-targets` clippy.
     #[cfg(test)]
     #[cfg_attr(not(feature = "device"), allow(dead_code))]
-    pub(crate) fn from_child_for_test(child: Child) -> Self {
+    pub(crate) fn from_child_for_test(mut child: Child) -> Self {
+        // A child spawned with a piped stderr gets the real drain; one without has nothing to
+        // drain and gets an empty ring, exactly as before.
+        let said = drain_stderr(&mut child, "rigctld");
         RigctldProc {
             child,
-            said: Arc::new(Mutex::new(Said::default())),
+            said,
+            tag: "rigctld",
+            exit_logged: false,
             #[cfg(windows)]
             job: 0,
         }
@@ -972,6 +1085,12 @@ impl RigctldProc {
 
 impl Drop for RigctldProc {
     fn drop(&mut self) {
+        // A daemon that had already exited before Nexus let it go — found dead only when it is
+        // replaced — says why. One still running is about to be killed on purpose and is not
+        // an exit worth a line. Non-blocking, so the teardown below is unchanged.
+        if let Ok(Some(status)) = self.child.try_wait() {
+            self.note_exit(status);
+        }
         // Deregister BEFORE reaping: once `wait` returns, the pid is free for the OS to
         // recycle, and a ledger record naming a recyclable pid is exactly what the
         // identity check exists to defuse — better never to write that state at all.
@@ -1291,6 +1410,8 @@ pub fn spawn_rotctld(
     Ok(RigctldProc {
         child,
         said,
+        tag: "rotctld",
+        exit_logged: false,
         #[cfg(windows)]
         job,
     })
@@ -2114,6 +2235,8 @@ pub fn spawn_rigctld_at(
     Ok(RigctldProc {
         child,
         said,
+        tag: "rigctld",
+        exit_logged: false,
         #[cfg(windows)]
         job,
     })
@@ -4841,5 +4964,144 @@ mod rts_declaration_tests {
         assert!(parse_ps_for_port(PS, 4599).is_none());
         // And a process list with no rigctld in it at all is the same answer.
         assert!(parse_ps_for_port("  1 /sbin/launchd\n  2 /usr/bin/ssh-agent", 4533).is_none());
+    }
+}
+
+/// Why the daemon exited is written down once, and only when it exited on its own.
+///
+/// A field report had rigctld vanish in the middle of an over: the unkey met a refused
+/// connection, transmit was halted and the daemon rebuilt, and nothing anywhere said why it had
+/// gone, because the exit status `try_wait` returned was thrown away.
+#[cfg(all(test, unix))]
+mod exit_reason_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// A child with a piped stderr, wrapped exactly as a spawned daemon is.
+    fn daemon(script: &str) -> RigctldProc {
+        let child = Command::new("sh")
+            .args(["-c", script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn sh");
+        RigctldProc::from_child_for_test(child)
+    }
+
+    fn until(what: &str, mut ok: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ok() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    const LOUD_EXIT: &str = "for i in 1 2 3 4 5 6; do echo \"line $i\" >&2; done; \
+        echo 'serial_open: serial port /dev/ttyUSB9 does not exist' >&2; exit 3";
+
+    #[test]
+    fn a_daemon_that_exits_nonzero_logs_its_code_and_last_stderr_lines_once() {
+        take_exit_lines_for_test();
+        let mut d = daemon(LOUD_EXIT);
+        // Everything it printed has been drained before anyone looks at whether it is alive.
+        until("the drain", || {
+            d.said().iter().any(|l| l.contains("does not exist"))
+        });
+        until("the exit", || !d.is_alive());
+        assert!(!d.is_alive(), "asked again");
+        drop(d);
+        let lines = take_exit_lines_for_test();
+        assert_eq!(
+            lines.len(),
+            1,
+            "one line, however often it is asked: {lines:?}"
+        );
+        let line = &lines[0];
+        assert!(line.starts_with("rigctld (pid "), "{line}");
+        assert!(line.contains("exit code 3"), "{line}");
+        assert!(line.contains("does not exist"), "{line}");
+        // Bounded to the last five lines.
+        assert!(
+            line.contains("line 3") && !line.contains("line 2"),
+            "{line}"
+        );
+    }
+
+    /// Found dead only when it is replaced: nothing asked `is_alive` first.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_daemon_found_dead_when_it_is_replaced_still_says_why() {
+        take_exit_lines_for_test();
+        let d = daemon("echo 'rig_open: cannot set RTS' >&2; exit 5");
+        until("the drain", || d.said().iter().any(|l| l.contains("RTS")));
+        // A zombie: exited, not yet reaped.
+        let stat = format!("/proc/{}/stat", d.id());
+        until("the exit", || {
+            std::fs::read_to_string(&stat).is_ok_and(|s| s.contains(") Z "))
+        });
+        drop(d);
+        let lines = take_exit_lines_for_test();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("exit code 5") && lines[0].contains("cannot set RTS"));
+    }
+
+    #[test]
+    fn a_daemon_nexus_stops_on_purpose_is_not_logged_as_an_exit() {
+        take_exit_lines_for_test();
+        let mut d = daemon("echo 'listening' >&2; exec sleep 30");
+        until("the drain", || !d.said().is_empty());
+        assert!(d.is_alive());
+        drop(d); // a rebuild, a radio change, the quit: Nexus kills it
+        assert_eq!(take_exit_lines_for_test(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_reason_names_a_code_or_a_signal() {
+        use std::os::unix::process::ExitStatusExt;
+        let code = |raw| exit_reason(std::process::ExitStatus::from_raw(raw));
+        assert_eq!(code(3 << 8), "exit code 3");
+        assert_eq!(code(0), "exit code 0");
+        assert_eq!(code(9), "ended by signal 9");
+        // Windows: an access violation is an NTSTATUS, not the negative number it reads as.
+        assert_eq!(
+            ntstatus(0xC000_0005_u32 as i32).as_deref(),
+            Some("crashed (0xC0000005)")
+        );
+        assert_eq!(
+            ntstatus(0xC000_0409_u32 as i32).as_deref(),
+            Some("crashed (0xC0000409)")
+        );
+        assert_eq!(ntstatus(1), None);
+        assert_eq!(
+            ntstatus(-1),
+            None,
+            "a program's own exit(-1) is not a crash"
+        );
+        assert_eq!(ntstatus(i32::MAX), None);
+    }
+
+    #[test]
+    fn the_stderr_carried_is_bounded_and_keeps_the_newest() {
+        let said: Vec<String> = (0..9).map(|i| format!("{i}{}", "x".repeat(299))).collect();
+        let line = exit_line("rigctld", 7, "exit code 1", &said);
+        let words = line.split("its last words: ").nth(1).expect("has words");
+        assert!(words.chars().count() <= EXIT_SAID_CHARS, "{}", words.len());
+        assert!(
+            words.ends_with(&said[8]),
+            "the newest line survives the cut"
+        );
+        assert!(
+            !words.contains(&said[3]),
+            "older than five lines is not carried"
+        );
+        // Short lines: the line bound alone, newest five.
+        let short: Vec<String> = (0..9).map(|i| format!("L{i}")).collect();
+        assert!(exit_line("rigctld", 7, "exit code 1", &short)
+            .ends_with("its last words: L4 | L5 | L6 | L7 | L8"));
+        assert_eq!(
+            exit_line("rotctld", 7, "exit code 2", &[]),
+            "rotctld (pid 7) exited on its own: exit code 2; it said nothing on stderr"
+        );
     }
 }

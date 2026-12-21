@@ -2529,3 +2529,22 @@ fn a_name_that_only_looks_like_an_alsa_pcm_name_is_masked_whole() {
         assert_eq!(sc.removed.hardware_addresses, 1, "{line:?}");
     }
 }
+
+/// The line that says why the CAT helper (rigctld) exited carries Hamlib's own last words, which
+/// can name the serial port by a link holding the adapter's serial number and a path in the home
+/// folder. A report keeps the reason and masks both.
+#[test]
+fn a_rigctld_exit_line_keeps_its_reason_and_masks_the_port_and_home() {
+    let (out, _) = scrub(
+        "2026-12-20 14:39:31Z  WARN   proc: rigctld (pid 4120) exited on its own: exit code 1; \
+         its last words: serial_open: Unable to open \
+         /dev/serial/by-id/usb-FTDI_FT232R_USB_UART_FAKESN31-if00-port0 - Permission denied \
+         | rig_open: error = IO error | reading /home/qzxacct/.hamlib_settings",
+    );
+    assert!(!out.contains("FAKESN31"), "serial number kept: {out}");
+    assert!(!out.contains("qzxacct"), "account kept: {out}");
+    assert!(
+        out.contains("rigctld (pid 4120) exited on its own: exit code 1; its last words:"),
+        "{out}"
+    );
+}
