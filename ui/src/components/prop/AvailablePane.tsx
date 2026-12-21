@@ -61,7 +61,10 @@ export function availableAnswer(c: Pick<PaneContext, 'fieldDay' | 'spotsFeed'>):
 
 export function AvailablePane({ ctx }: { ctx: PaneContext }) {
   const a = useMemo(() => availableOf(ctx), [ctx.fieldDay, ctx.spotsFeed])
-  if (!a || a.bands.length === 0) return <p className="pane-basic">{t('connect.avail.none')}</p>
+  if (!a) return <p className="pane-basic">{t('connect.avail.none')}</p>
+  // `avail` with a contest running, spots or none: the window reads the spots as they change while the box shows
+  // (features/spotFeed), so the first station spotted is in it as soon as any list's would be.
+  if (a.bands.length === 0) return <p className="pane-basic avail">{t('connect.avail.none')}</p>
   const mults = countsMults(ctx)
   const richest = mults ? a.richest : a.bands.reduce((x, y) => (y.stations > x.stations ? y : x)).band
   const mark = (band: string) => (band === richest ? { 'data-richest': '', 'data-band': band } : { 'data-band': band })

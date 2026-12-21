@@ -407,17 +407,41 @@ function boardControls(): { canvas: Element[]; head: Element[] } {
   return { canvas: of('main.board-frame > .board-canvas'), head: of('main.board-frame > .board-head') }
 }
 
-/** Presses each control as a mouse does (pointer down, mouse down, click), skipping any an earlier press removed. */
-async function pressAll(controls: Element[]) {
-  for (const el of controls) {
-    if (!el.isConnected) continue
-    await act(async () => {
-      fireEvent.pointerDown(el, { button: 0, pointerType: 'mouse' })
-      fireEvent.mouseDown(el, { button: 0 })
-      fireEvent.click(el)
+/** Presses each control `controls()` finds as a mouse does (pointer down, mouse down, click), once each, asking again
+ *  after every pass until a pass finds none it has not pressed: a press that draws a control again (a row re-rendered
+ *  by a selection, a toggle's other face) leaves the old element gone and a new one standing, and that one is pressed
+ *  too. A control is known by its widget, its name and its place among the widget's controls of that name. */
+async function pressAll(controls: () => Element[]) {
+  const pressed = new Set<string>()
+  const keyed = () => {
+    const seen = new Map<string, number>()
+    return controls().map((el) => {
+      const base = `${(el.closest('.board-widget') as HTMLElement | null)?.dataset.widget ?? ''}|${nameOf(el)}`
+      const nth = seen.get(base) ?? 0
+      seen.set(base, nth + 1)
+      return [`${base}|${nth}`, el] as const
     })
   }
-  await settle()
+  for (let pass = 0; ; pass++) {
+    const fresh = keyed().filter(([k]) => !pressed.has(k))
+    if (fresh.length === 0) break
+    expect(pass, `presses keep drawing controls not pressed yet: ${fresh.map(([k]) => k).join(', ')}`).toBeLessThan(10)
+    for (const [k, el] of fresh) {
+      if (pressed.has(k)) continue
+      pressed.add(k)
+      // Gone since this pass asked: an earlier press of the pass drew it again, and the next pass finds the new one.
+      if (!el.isConnected) {
+        pressed.delete(k)
+        continue
+      }
+      await act(async () => {
+        fireEvent.pointerDown(el, { button: 0, pointerType: 'mouse' })
+        fireEvent.mouseDown(el, { button: 0 })
+        fireEvent.click(el)
+      })
+    }
+    await settle()
+  }
 }
 
 describe('pressing everything a board holds stops nothing and keys nothing', () => {
@@ -431,7 +455,10 @@ describe('pressing everything a board holds stops nothing and keys nothing', () 
       expect(q('main.board-frame > .board-head'), 'the fullest board drew no head').not.toBeNull()
       expect(canvas.length, 'the fullest board drew no control in the canvas').toBeGreaterThan(10)
       expect(head.length, 'the fullest board drew no control in the head').toBeGreaterThan(10)
-      await pressAll([...canvas, ...head])
+      await pressAll(() => {
+        const now = boardControls()
+        return [...now.canvas, ...now.head]
+      })
       for (const [k, f] of Object.entries(s)) expect(f.mock.calls.length, `a widget control called ${k}`).toBe(0)
       expect(txApiCalls(), 'a widget control called the backend to transmit').toEqual([])
       // …and the strip and the dock are still all there and wired.
@@ -816,6 +843,32 @@ describe('PLANTED: each breach is caught', () => {
     expect(stopLineProblems('cw', board)).toEqual([])
   })
 
+  it('a control an earlier press drew again, which only then calls the backend to transmit: the press check names it', async () => {
+    const catalog = boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id: 'innocent', role: 'fill', transmits: 'never' })])
+    const board = gated({ v: 1, id: 'r', name: 'Planted redrawn row', frame: 'cw',
+      layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'innocent' }] }] } } }, catalog)
+    // A selection redraws the row (a new element under the same name), as FT's station rows are redrawn, and the row
+    // drawn after it is the one that keys.
+    function Rows() {
+      const [picked, setPicked] = useState(0)
+      return (
+        <>
+          <button type="button" onClick={() => setPicked((n) => n + 1)}>Select</button>
+          <button key={picked} type="button" onClick={() => void (picked > 0 && api.haltTx())}>K1CW</button>
+        </>
+      )
+    }
+    const draw = (ctx: BoardItemContext) => (
+      <BoardPane item={ctx.item} title="Innocent">
+        <Rows />
+      </BoardPane>
+    )
+    await mount(<Frame frame="cw" board={board} s={spies()} catalog={catalog} draw={draw} />)
+    expect(boardControls().canvas.map(nameOf), 'the planted controls are not in the canvas').toEqual(['Select', 'K1CW'])
+    await pressAll(() => boardControls().canvas)
+    expect(txApiCalls()).toEqual(['haltTx ×1'])
+  })
+
   it('a control in a widget of the HEAD that calls the backend to transmit or a strip handler: the press check names it', async () => {
     const s = spies()
     const catalog = boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id: 'innocent', role: 'fill', transmits: 'never' })])
@@ -833,13 +886,13 @@ describe('PLANTED: each breach is caught', () => {
         renderWidget('cw')(ctx)
       )
     await mount(<Frame frame="cw" board={board} s={s} catalog={catalog} draw={draw} />)
-    const { canvas, head } = boardControls()
+    const { head } = boardControls()
     expect(head.map(nameOf), 'the planted controls are not in the head').toEqual(expect.arrayContaining(['Details', 'More']))
     // Pressing the canvas alone misses them: it is the head's press that finds them.
-    await pressAll(canvas)
+    await pressAll(() => boardControls().canvas)
     expect(txApiCalls()).toEqual([])
     expect(s.stopTx).not.toHaveBeenCalled()
-    await pressAll(head)
+    await pressAll(() => boardControls().head)
     expect(txApiCalls()).toEqual(['haltTx ×1'])
     expect(s.stopTx).toHaveBeenCalledTimes(1)
     // No name on screen says transmit: the name sweep alone is blind to both.

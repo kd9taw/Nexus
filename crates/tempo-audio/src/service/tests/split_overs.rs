@@ -5574,6 +5574,91 @@ fn a_voice_memory_with_tx_turned_off_during_its_split_writes_plays_nothing() {
     );
 }
 
+/// ⛔ Once a program's voice memory has asked what the radio owes the S-meter's reader, no read of
+/// the reader's can begin through the split writes the PLAY then makes, so the PLAY never goes out
+/// behind one: the radio owes nothing when `\send_voice_mem` is sent. The scene of
+/// [`let_go_during_the_split_writes`] (12 m, the radio left in its 10 m split, 300 ms a split write), with a reader's gate on the loop and the rig
+/// before every tick, open, as the loop leaves one after a quiet tick. A stand-in for the reader
+/// thread tries to begin a read every 2 ms from the first split write until the PLAY is on the wire;
+/// it ignores the reader's lease, so what holds it off is the pause ([`Gate::pause`]).
+///
+/// [`Gate::pause`]: crate::smeter_reader::Gate::pause
+#[test]
+fn no_s_meter_read_begins_during_a_voice_memorys_split_writes() {
+    let engine = engine_at(SplitMode::Rig, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+    b.rig.test_reply_deadline_ms = Some(2_000);
+    b.radio.vfos.lock().unwrap().split_write_delay_ms = 300;
+    // The gate the stand-in reader follows: the one on the loop this tick.
+    let current = Arc::new(Mutex::new(Arc::new(crate::smeter_reader::Gate::default())));
+    // Settled first: the bench's first ticks make the link, and forget any reader's gate. (The
+    // loop also lets go of a gate that owes nothing at the end of a tick here, as the bench has no
+    // reader of its own: hence a fresh one before every tick below.)
+    let _ = b.ticks(5);
+    let first = b.radio.peer.lines.lock().unwrap().len();
+    {
+        let mut e = b.engine.lock().unwrap();
+        e.set_tx_enabled(true);
+        assert!(e.request_voice_mem(1), "premise: accepted");
+    }
+    let done = Arc::new(AtomicBool::new(false));
+    let (lines, cur, d) = (
+        b.radio.peer.lines.clone(),
+        Arc::clone(&current),
+        done.clone(),
+    );
+    let reader = std::thread::spawn(move || {
+        let (mut began, mut tried) = (0usize, 0usize);
+        let mut writing = false;
+        while !d.load(Ordering::SeqCst) {
+            let (split_write, played) = {
+                let l = lines.lock().unwrap();
+                let new = &l[first..];
+                (
+                    new.iter().any(|l| l.starts_with(['S', 'I', 'X'])),
+                    new.iter().any(|l| l.starts_with("\\send_voice_mem")),
+                )
+            };
+            writing |= split_write;
+            if writing && !played {
+                tried += 1;
+                if Arc::clone(&cur.lock().unwrap()).begin_read_for_test() {
+                    began += 1;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        (began, tried)
+    });
+    let mut owes = false;
+    for _ in 0..6 {
+        let gate = Arc::new(crate::smeter_reader::Gate::default());
+        gate.open();
+        *current.lock().unwrap() = Arc::clone(&gate);
+        b.state.smeter_gate = Some(GateHold::new(Arc::clone(&gate)));
+        b.rig.set_smeter_gate(Some(Arc::clone(&gate)));
+        let _ = b.ticks(1);
+        owes |= gate.owes();
+    }
+    done.store(true, Ordering::SeqCst);
+    let (began, tried) = reader.join().unwrap();
+    let raw = b.radio.peer.lines.lock().unwrap()[first..].to_vec();
+    assert!(
+        raw.iter().any(|l| l == "I 24915000"),
+        "premise: the split writes ran: {raw:?}"
+    );
+    assert!(
+        tried > 0,
+        "premise: the stand-in tried during the split writes"
+    );
+    assert!(
+        raw.iter().any(|l| l.starts_with("\\send_voice_mem")),
+        "premise: the PLAY went out: {raw:?}"
+    );
+    assert_eq!(began, 0, "a read began during the split writes: {raw:?}");
+    assert!(!owes, "the radio owes the reader an answer");
+}
+
 /// The scene of [`a_ptt_let_go_of_during_its_split_writes_keys_nothing`] for one key: `press`, then
 /// `release` 400 ms into the split writes, from another thread; `keys` tells its key on the wire.
 fn let_go_during_the_split_writes(
