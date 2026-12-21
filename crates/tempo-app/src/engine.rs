@@ -16777,18 +16777,36 @@ impl Engine {
         self.loop_keyed
     }
 
-    /// Set by the thread that runs the radio loop, `true` before the loop starts and `false` once
-    /// it has ended, however it ended ([`Self::radio_loop_running`]).
+    /// Set `true` by the radio loop where it starts to tick, past its sound card and radio opens,
+    /// and `false` by the thread that ran it once it has ended, however it ended
+    /// ([`Self::radio_loop_running`]).
     pub fn set_radio_loop_running(&mut self, running: bool) {
         self.radio_loop_running = running;
     }
 
-    /// Whether a radio loop runs in this process: the only thing that takes a stop the engine
+    /// Whether a radio loop ticks in this process: the only thing that takes a stop the engine
     /// keeps ([`Self::take_cw_abort`], [`Self::take_voice_mem_halt`]) and sends it to the radio.
-    /// None runs while the launch radio is open in another Nexus window, or after the loop ended;
-    /// a stop owed then has no radio link to go to, and a self-update does not wait for it.
+    /// None does while the launch radio is open in another Nexus window, while the loop is still
+    /// opening a sound card at launch (it retries for as long as none opens, with no radio link
+    /// yet), or after it ended; a stop owed then has no radio link to go to, and a self-update does
+    /// not wait for it.
     pub fn radio_loop_running(&self) -> bool {
         self.radio_loop_running
+    }
+
+    /// The radio loop is ending and the radio took its last unkey: every "on the air" the loop
+    /// reports is taken back, since nobody is left to. A report only: it keys nothing, unkeys
+    /// nothing and drops no latch or queue (TX off and Stop TX still do that). A CW word handed to
+    /// a keyer keeps its own hard end ([`Self::observe_cw_keying`]).
+    pub fn radio_loop_ended_unkeyed(&mut self) {
+        self.app.set_transmitting(false);
+        self.loop_keyed = false;
+        self.observe_rig_ptt(false);
+        self.set_voice_on_air(false);
+        self.set_rtty_sending(false);
+        self.set_psk_sending(false);
+        self.set_sstv_sending(false);
+        self.set_jtty_sending(false);
     }
 
     /// Whether the rig is still sending the CW word the radio loop handed it
@@ -26328,16 +26346,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.cw_abort = cw_abort;
     }
 
-    /// Whether a self-update's hand-off still owes the radio a stop the radio loop has not taken
-    /// to send: a CW abort or a voice-memory stop already asked for, or the stop a program's voice
-    /// memory Nexus sent is owed (`program_voice_mem_sent`, which [`Self::halt_tx_for_update`]
-    /// turns into one). The same answer before that halt (what it would leave owed) and after it
-    /// (what the loop has yet to take). The loop takes the CW abort ([`Self::take_cw_abort`]) and
-    /// the voice-memory stop ([`Self::take_voice_mem_halt`], which also spends the record) on its
-    /// tick and sends each straight after, on its own thread; a radio switch's handoff takes both
-    /// for the radio being left. Under Test CAT's port hold the voice-memory stop is not taken.
+    /// Whether a self-update's hand-off still owes the radio a stop the radio loop has not taken to
+    /// send: a CW abort or a voice-memory stop already asked for (a program's own included,
+    /// [`Self::request_voice_mem_stop`]), or the stop a program's voice memory Nexus sent is owed
+    /// (`program_voice_mem_sent`, which [`Self::halt_tx_for_update`] turns into one). The same
+    /// answer before that halt (what it would leave owed) and after it (what the loop has yet to
+    /// take). The loop takes the CW abort ([`Self::take_cw_abort`]) and the voice-memory stop
+    /// ([`Self::take_voice_mem_halt`], which also spends the record) on its tick and sends each
+    /// straight after, on its own thread; a radio switch's handoff takes both for the radio being
+    /// left. Under Test CAT's port hold the voice-memory stop is not taken.
     pub fn update_stops_owed(&self) -> bool {
-        self.cw_abort || self.voice_mem_halt || self.program_voice_mem_sent
+        self.update_stops_unsent() || self.program_voice_mem_sent
     }
 
     /// The part of [`Self::update_stops_owed`] already asked for and not yet taken by the radio
@@ -26345,7 +26364,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// stands until the next TX off and asks for nothing until then. After a self-update's halt
     /// this is everything still owed, so it is what a refused hand-off is waiting on.
     pub fn update_stops_unsent(&self) -> bool {
-        self.cw_abort || self.voice_mem_halt
+        self.cw_abort
+            || self.voice_mem_halt
+            || matches!(self.pending_voice_mem, Some(VoiceMemCmd::Stop))
     }
 
     /// Halt TX for a CONTEXT CHANGE — a band QSY, a radio handoff, a transport rebuild the

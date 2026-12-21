@@ -58149,13 +58149,21 @@ fn live_qso(q: Option<&QsoStatus>, tx_enabled: bool) -> (Option<&str>, bool) {
     (q.dxcall.as_deref().filter(|_| on_air), q.cq_running)
 }
 
+/// Whether anything is on the air, as far as Nexus knows, for the update gate and the hand-off's
+/// wait: [`Engine::on_air`] (whoever owns the transmitter, or the radio read as keyed), or the
+/// radio loop's own word ([`Engine::loop_keyed`]).
+fn update_keyed(eng: &Engine) -> bool {
+    eng.on_air() || eng.loop_keyed()
+}
+
 /// The update gate as the engine answers it now ([`install_block_reason`]).
 ///
 /// "Transmitting" is ANY mode's transmission, not FT's over flag alone: whoever owns the
 /// transmitter ([`Engine::tx_owner`]: a slot over, a held PTT, the microphone, a TCI program, a
-/// voice message, CW, RTTY, PSK, SSTV, JTTY), or the radio loop's own word that the station is
-/// keyed ([`Engine::loop_keyed`]: an APRS frame or voice message it plays on its own deadline, a CW
-/// word on the rig's keyer, the rig keyed at the radio). A tune carrier is named as such.
+/// voice message, CW, RTTY, PSK, SSTV, JTTY), the radio read as keyed, or the radio loop's own word
+/// that the station is keyed ([`Engine::loop_keyed`]: an APRS frame or voice message it plays on its
+/// own deadline, a CW word on the rig's keyer, the rig keyed at the radio). A tune carrier is named
+/// as such.
 ///
 /// And Test CAT's port hold while a stop is owed ([`update_stops_awaited`]): the radio loop sends
 /// no stop while the prober has the port, so the update waits for the test to end, and the button
@@ -58164,7 +58172,7 @@ fn update_block(eng: &Engine) -> Option<String> {
     let snap = eng.snapshot();
     let tx_enabled = eng.tx_enabled();
     let tuning = eng.tuning();
-    let keyed = eng.tx_owner().is_some() || eng.loop_keyed();
+    let keyed = update_keyed(eng);
     let (dxcall, running) = live_qso(snap.qso.as_ref(), tx_enabled);
     install_block_reason(keyed && !tuning, tuning, dxcall, running, tx_enabled).or_else(|| {
         (eng.cat_port_hold() && update_stops_awaited(eng)).then(|| UPDATE_HELD_BY_TEST_CAT.into())
@@ -58172,10 +58180,11 @@ fn update_block(eng: &Engine) -> Option<String> {
 }
 
 /// Whether a self-update waits for the radio loop to take a stop the engine keeps
-/// ([`Engine::update_stops_owed`]). Only while a radio loop runs in this process
-/// ([`Engine::radio_loop_running`]): with none (the radio is open in another Nexus window, or the
-/// loop has ended) nothing would ever take it, there is no radio link for it to go to, and nothing
-/// of this window's can be keyed, so waiting would only hold every update until a restart.
+/// ([`Engine::update_stops_owed`]). Only while a radio loop ticks in this process
+/// ([`Engine::radio_loop_running`]): with none (the radio is open in another Nexus window, no sound
+/// card has opened since the launch, or the loop has ended) nothing would take it and there is no
+/// radio link for it to go to, so waiting would only hold every update, until a card opened or
+/// Nexus restarted.
 fn update_stops_awaited(eng: &Engine) -> bool {
     eng.radio_loop_running() && eng.update_stops_owed()
 }
@@ -58247,7 +58256,7 @@ fn hand_over_for_update(engine: &SharedEngine, wait: std::time::Duration) -> Opt
 fn confirm_update_unkey(engine: &SharedEngine, wait: std::time::Duration) -> Option<String> {
     let unkeyed = await_update_unkey(std::time::Instant::now() + wait, || {
         let eng = engine_lock(engine);
-        eng.loop_keyed() || eng.tx_owner().is_some() || update_stops_awaited(&eng)
+        update_keyed(&eng) || update_stops_awaited(&eng)
     });
     if unkeyed {
         let eng = engine_lock(engine);
@@ -58261,7 +58270,7 @@ fn confirm_update_unkey(engine: &SharedEngine, wait: std::time::Duration) -> Opt
         return None;
     }
     let eng = engine_lock(engine);
-    if eng.loop_keyed() || eng.tx_owner().is_some() {
+    if update_keyed(&eng) {
         tempo_core::applog::warn(
             "updater",
             "hand-off refused: the radio did not confirm its unkey after the halt",
@@ -60715,13 +60724,11 @@ fn start_radio_loop((radio_engine, radio_cfg): (SharedEngine, tempo_audio::servi
         // renders as a persistent banner) instead of an invisible eprintln.
         let eng_for_report = radio_engine.clone();
         let eng_for_loop = radio_engine;
-        // A loop runs in this process from here until it returns, however it returns: what a
-        // self-update reads to know whether a stop it keeps can still reach a radio
-        // (`Engine::radio_loop_running`).
-        engine_lock(&eng_for_report).set_radio_loop_running(true);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
             tempo_audio::service::run_radio(eng_for_loop, radio_cfg)
         }));
+        // The loop says it runs once it ticks (`Engine::radio_loop_running`); it no longer does,
+        // however it returned, so a self-update waits for no stop it would have taken.
         engine_lock_result(&eng_for_report)
             .unwrap_or_else(|e| e.into_inner())
             .set_radio_loop_running(false);
@@ -75161,8 +75168,8 @@ mod tests {
     }
 
     /// A stand-in for the radio loop: after `after` it takes the stops a tick sends (the CW abort,
-    /// then the voice-memory stop at the end of the tick, unless Test CAT holds the port) and
-    /// says which it took.
+    /// a program's queued voice-memory stop, then the voice-memory stop at the end of the tick,
+    /// unless Test CAT holds the port) and says which it took.
     fn stand_in_radio_loop(
         engine: &super::SharedEngine,
         after: std::time::Duration,
@@ -75172,7 +75179,8 @@ mod tests {
         std::thread::spawn(move || {
             std::thread::sleep(after);
             let mut e = engine_lock(&engine);
-            (e.take_cw_abort(), e.take_voice_mem_halt())
+            let asked = e.take_voice_mem() == Some(tempo_app::engine::VoiceMemCmd::Stop);
+            (e.take_cw_abort(), e.take_voice_mem_halt() || asked)
         })
     }
 
@@ -75556,12 +75564,13 @@ mod tests {
         );
     }
 
-    /// The word the hand-off waits on is real only if the loop's own thread gives it: set before
-    /// the loop runs, and dropped once it has returned, on every way out (the quit's return, an
-    /// error, a panic), before anything else. Source-scanned, as the launch's gate is: no type sees
-    /// the wiring.
+    /// The word the hand-off waits on is dropped once the loop has returned, on every way out (the
+    /// quit's return, an error, a panic), before anything else. It is raised by the loop itself,
+    /// where it starts to tick, and never here: this thread runs before the loop has a sound card
+    /// or a radio (tempo-audio's `the_loop_says_it_runs_only_where_it_starts_to_tick`).
+    /// Source-scanned, as the launch's gate is: no type sees the wiring.
     #[test]
-    fn the_radio_loop_says_it_runs_from_before_it_starts_until_it_ends() {
+    fn the_radio_loops_word_is_dropped_once_it_has_ended_and_never_raised_before_it() {
         let lib = include_str!("lib.rs");
         let rest = &lib[lib
             .find("\nfn start_radio_loop(")
@@ -75570,14 +75579,167 @@ mod tests {
         let body = &rest[..rest.find("\n}\n").expect("the end of the function")];
         let at = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("{needle}"));
         assert!(
-            at("set_radio_loop_running(true)") < at("run_radio("),
-            "the word is up before the loop runs"
+            !body.contains("set_radio_loop_running(true)"),
+            "raised before the loop ticks, a stop holds every update while no sound card opens"
         );
         assert!(
             at("run_radio(") < at("set_radio_loop_running(false)")
                 && at("set_radio_loop_running(false)") < at("radio loop stopped for the quit")
                 && at("set_radio_loop_running(false)") < at("radio_loop_end(result)"),
-            "and down once it has returned, before the quit's return and the fault report"
+            "down once it has returned, before the quit's return and the fault report"
+        );
+    }
+
+    /// Every way a stop comes to be owed to the radio, each on an engine of its own with nothing on
+    /// the air: what a self-update's hand-off may have to wait on.
+    fn every_owed_stop() -> Vec<(&'static str, super::SharedEngine)> {
+        use std::sync::{Arc, Mutex};
+        use tempo_app::engine::{engine_lock, Engine};
+        let owed = |arm: fn(&mut Engine)| -> super::SharedEngine {
+            let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+            arm(&mut engine_lock(&engine));
+            engine
+        };
+        let all = vec![
+            (
+                "TX Off",
+                owed(|e| {
+                    e.set_tx_enabled_by_operator(true);
+                    e.set_tx_enabled_by_operator(false);
+                }),
+            ),
+            ("Stop TX or Esc", owed(|e| e.halt_tx())),
+            ("CW's own stop", owed(|e| e.stop_cw())),
+            (
+                "a program's voice-memory stop just asked for",
+                owed(|e| e.request_voice_mem_stop()),
+            ),
+            (
+                "a program's voice-memory stop kept back by Test CAT",
+                owed(|e| e.defer_voice_mem_stop()),
+            ),
+            (
+                "the halt of a band change",
+                owed(|e| e.halt_tx_for_context_change("band change")),
+            ),
+            (
+                "a logger's voice memory after leaving Phone",
+                logger_memory_then_ft8(),
+            ),
+        ];
+        for (what, engine) in &all {
+            assert!(
+                engine_lock(engine).update_stops_owed(),
+                "{what}: premise, a stop is owed"
+            );
+        }
+        all
+    }
+
+    /// The hand-off goes ahead at once and the button is clear, whichever stop is owed.
+    fn assert_no_owed_stop_holds_the_update(
+        state: &str,
+        owed: &[(&'static str, super::SharedEngine)],
+    ) {
+        use std::time::{Duration, Instant};
+        for (what, engine) in owed {
+            assert_eq!(
+                super::update_install_reason(&tempo_app::engine::engine_lock(engine)),
+                None,
+                "{state}, {what}: the button is clear"
+            );
+            let started = Instant::now();
+            assert_eq!(
+                super::hand_over_for_update(engine, Duration::from_secs(3)),
+                None,
+                "{state}, {what}: the install goes ahead"
+            );
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "{state}, {what}: at once, not at the deadline"
+            );
+        }
+    }
+
+    /// No radio loop has said it ticks: it was never started (the radio is open in another Nexus
+    /// window), or it is still opening a sound card at launch, which it retries for as long as none
+    /// opens. The loop raises its word only past that, so both read the same here.
+    #[test]
+    fn before_the_radio_loop_ticks_no_owed_stop_holds_the_update() {
+        assert_no_owed_stop_holds_the_update("before the loop ticks", &every_owed_stop());
+    }
+
+    /// A ticking loop that has not taken the stop holds the update, whichever stop is owed; once
+    /// it has taken it, the update goes ahead.
+    #[test]
+    fn while_the_radio_loop_ticks_every_owed_stop_is_waited_for() {
+        use std::time::Duration;
+        use tempo_app::engine::engine_lock;
+        for (what, engine) in every_owed_stop() {
+            engine_running_a_radio_loop(&engine);
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_millis(60)).as_deref(),
+                Some(super::UPDATE_STOP_NOT_SENT),
+                "{what}: held while it has not been taken"
+            );
+            let radio_loop = stand_in_radio_loop(&engine, Duration::from_millis(60));
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_secs(3)),
+                None,
+                "{what}: taken, so the install goes ahead"
+            );
+            let (cw, voice) = radio_loop.join().unwrap();
+            assert!(cw || voice, "{what}: the loop had a stop to take");
+            assert!(
+                !engine_lock(&engine).update_stops_owed(),
+                "{what}: none left"
+            );
+        }
+    }
+
+    /// The loop ended (an error, or a panic) with the stop never taken: nothing will take it now.
+    #[test]
+    fn after_the_radio_loop_has_ended_no_owed_stop_holds_the_update() {
+        let owed = every_owed_stop();
+        for (_, engine) in &owed {
+            engine_running_a_radio_loop(engine);
+            tempo_app::engine::engine_lock(engine).set_radio_loop_running(false);
+        }
+        assert_no_owed_stop_holds_the_update("after the loop ended", &owed);
+    }
+
+    /// A loop that starts to tick again (or late, once a sound card opens) is waited for again.
+    #[test]
+    fn a_radio_loop_that_ticks_again_is_waited_for_again() {
+        use std::time::Duration;
+        for (what, engine) in every_owed_stop() {
+            engine_running_a_radio_loop(&engine);
+            tempo_app::engine::engine_lock(&engine).set_radio_loop_running(false);
+            assert_eq!(
+                super::update_install_reason(&tempo_app::engine::engine_lock(&engine)),
+                None,
+                "{what}: premise, ended"
+            );
+            engine_running_a_radio_loop(&engine);
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_millis(60)).as_deref(),
+                Some(super::UPDATE_STOP_NOT_SENT),
+                "{what}"
+            );
+        }
+    }
+
+    /// The radio read as keyed at the radio holds the update on that read alone, as in every
+    /// release that has had this check: not only once the loop's own word follows it.
+    #[test]
+    fn a_radio_read_as_keyed_refuses_the_install() {
+        use tempo_app::engine::Engine;
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.observe_rig_ptt(true);
+        assert!(!e.loop_keyed(), "premise: the read alone");
+        assert_eq!(
+            super::update_block(&e).as_deref(),
+            Some("Transmitting — finish the over first")
         );
     }
 

@@ -3550,11 +3550,17 @@ fn hot_apply_psk(e: &Engine, psk: &mut Option<PskReporter>, applied: &mut bool) 
 /// best-effort unkey on EVERY error exit, not only the SHUTDOWN path. The queued audio is cleared
 /// first, as at every stop. After the unkey, the APRS on-air report this loop stamped is taken
 /// back (a report only, see `RadioLoop::aprs_on_air`): nobody is left to clear it, and the
-/// receivers would say "transmitting" with nothing on the air.
+/// receivers would say "transmitting" with nothing on the air. So are the loop's other on-air
+/// reports, which a self-update waits on, but only when the radio took the unkey: one that did not
+/// may still be transmitting.
 fn loop_error_exit<B: AudioBackend>(engine: &Arc<Mutex<Engine>>, backend: &mut B, rig: &mut Rig) {
     backend.flush_output();
-    let _ = rig.ptt(false);
-    engine_lock(engine).set_aprs_on_air(false);
+    let unkeyed = rig.ptt(false).is_ok();
+    let mut eng = engine_lock(engine);
+    eng.set_aprs_on_air(false);
+    if unkeyed {
+        eng.radio_loop_ended_unkeyed();
+    }
 }
 
 /// Run the radio slot loop until an unrecoverable error. Blocks — call on a
@@ -3806,6 +3812,10 @@ pub fn run_radio(engine: Arc<Mutex<Engine>>, mut cfg: RadioConfig) -> Result<(),
         let scope = MonitorScope::of(&cfg);
         std::thread::spawn(move || monitor_loop(mon_engine, mon_pool, mon_pending, scope));
     }
+    // From here every tick takes the stops the engine keeps (`Engine::radio_loop_running`). Not
+    // sooner: the sound card's open above is retried for as long as none opens, and a self-update
+    // would wait on a stop nothing takes. `run_radio`'s caller lowers it, however this returns.
+    engine_lock(&engine).set_radio_loop_running(true);
     loop {
         state.apply_remote_selection(
             &engine,
@@ -46987,6 +46997,68 @@ mod tests {
         assert!(
             !engine.lock().unwrap().aprs_on_air(),
             "the error exit left the APRS packet reported on the air"
+        );
+    }
+
+    /// A loop that dies keyed and unkeys on its way out takes back every "on the air" it told the
+    /// engine: nobody is left to, and a self-update would be held with "Transmitting" until a
+    /// restart, with nothing on the air. CONTROL: a radio that refuses that last unkey may still be
+    /// transmitting, so the reports stand.
+    #[test]
+    fn the_loop_error_exit_takes_back_its_on_air_reports_only_once_the_radio_has_unkeyed() {
+        for refuses in [false, true] {
+            let peer =
+                crate::rig::remote_tests::retuning_peer(14_074_000, "PKTUSB", move |line, _| {
+                    match line {
+                        "T 1" => Some("RPRT 0\n".to_string()),
+                        "T 0" if refuses => Some("RPRT -1\n".to_string()),
+                        _ => None,
+                    }
+                });
+            let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+            let (mut backend, mut rig) = (MockBackend::new(), Rig::rigctld(&peer.address));
+            rig.ptt(true).unwrap();
+            {
+                let mut e = engine.lock().unwrap();
+                e.observe_loop_keyed(true);
+                e.observe_rig_ptt(true);
+                e.set_voice_on_air(true);
+                e.set_rtty_sending(true);
+                e.set_psk_sending(true);
+                e.set_sstv_sending(true);
+                e.set_jtty_sending(true);
+            }
+            loop_error_exit(&engine, &mut backend, &mut rig);
+            assert_eq!(rig.keyed, refuses, "premise: what the radio did");
+            let e = engine.lock().unwrap();
+            assert_eq!(
+                e.loop_keyed(),
+                refuses,
+                "refuses {refuses}: the loop's word"
+            );
+            assert_eq!(
+                e.on_air(),
+                refuses,
+                "refuses {refuses}: the engine's reports"
+            );
+        }
+    }
+
+    /// The loop says it runs only where it starts to tick, past the launch's sound card and radio
+    /// opens. The card's open is retried there for as long as none opens, and no stop is taken
+    /// meanwhile: raised before it, a TX Off, Esc or Stop TX held every self-update until a card
+    /// appeared. `run_radio` opens real devices, so it is source-scanned.
+    #[test]
+    fn the_loop_says_it_runs_only_where_it_starts_to_tick() {
+        let src = include_str!("service.rs");
+        let rest = &src[src.find("\npub fn run_radio(").expect("run_radio") + 1..];
+        let body = &rest[..rest.find("\n}\n").expect("the end of run_radio")];
+        let raise = "engine_lock(&engine).set_radio_loop_running(true);";
+        assert_eq!(body.matches(raise).count(), 1, "raised once");
+        let after = &body[body.find(raise).unwrap() + raise.len()..];
+        assert!(
+            after.trim_start().starts_with("loop {") && after.contains("state.step("),
+            "raised right before the tick loop"
         );
     }
 
