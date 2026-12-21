@@ -50324,11 +50324,16 @@ mod tests {
     fn the_update_halt_still_stops_a_program_memory_nexus_sent() {
         type Lower = fn(&mut Engine);
         let lowers: [(&str, Lower); 2] = [
-            ("leaving Phone for FT8", |e| e.set_operating_mode("digital", false)),
+            ("leaving Phone for FT8", |e| {
+                e.set_operating_mode("digital", false)
+            }),
             ("a TX watchdog trip", |e| e.trip_tx_watchdog_for_test()),
         ];
         for (how, lower) in lowers {
-            for (name, update) in [("Stop TX's halt (control)", false), ("the update halt", true)] {
+            for (name, update) in [
+                ("Stop TX's halt (control)", false),
+                ("the update halt", true),
+            ] {
                 let mut e = phone_armed_engine();
                 assert!(e.request_voice_mem(1), "premise: accepted");
                 assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));

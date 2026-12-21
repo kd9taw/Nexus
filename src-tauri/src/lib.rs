@@ -74875,7 +74875,10 @@ mod tests {
             e.set_frequency(14.290, "20m", "USB");
             e.set_operating_mode("phone", false);
             assert!(e.tx_enabled(), "premise: entering Phone arms TX");
-            assert!(e.request_voice_mem(1), "premise: the logger's memory is accepted");
+            assert!(
+                e.request_voice_mem(1),
+                "premise: the logger's memory is accepted"
+            );
             assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
             assert!(e.confirm_voice_mem_play(), "the loop sends it");
             e.set_operating_mode("digital", false);
