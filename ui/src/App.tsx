@@ -188,6 +188,7 @@ import {
   sstvArm,
   sstvAutoDisarm,
   leaveDecoderScreen,
+  satScreenShown,
   rttyAutoArm,
   pskAutoArm,
   jttyAutoArm,
@@ -713,6 +714,11 @@ function App() {
     // Esc, TX Off or the watchdog leaves TX off: the engine arms only where nothing stopped it.
     const from = prevViewRef.current
     prevViewRef.current = view
+    // THE SATELLITES SCREEN WORKS A BIRD BY HAND (#725). It enters no section, so the one in force
+    // there is the last one entered — FT8's Digital, often — and a held bird's sideband went out
+    // DATA-USB, deaf to the microphone. Told on entry, launch included (it moves nothing by
+    // itself); the next section entered takes its own form back.
+    if (view === 'sats') void satScreenShown().catch(() => {})
     if (!didMountOpMode.current) {
       didMountOpMode.current = true
       return
