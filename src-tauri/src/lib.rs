@@ -56944,13 +56944,9 @@ fn hand_over_for_update(engine: &SharedEngine, wait: std::time::Duration) -> Opt
             tempo_core::applog::info("updater", &format!("hand-off refused: {why}"));
             return Some(why);
         }
-        eng.halt_tx();
-        // …all of Stop TX's halt but one stop: the one it owes the radio's own voice memory. A
-        // memory the radio plays by itself (from its front panel, or a logger through the CAT
-        // broker) keys without the TX latch and is seen only by the once-a-second PTT read, so the
-        // gate can pass while one has just begun. This hand-off runs only when nothing is seen on
-        // the air, so that stop could only ever reach such a message, and it would cut it.
-        let _ = eng.take_voice_mem_halt();
+        // Stop TX's halt, less the stops of a playback the radio runs by itself, which the gate
+        // cannot see and which they could only cut ([`Engine::halt_tx_for_update`]).
+        eng.halt_tx_for_update();
     }
     confirm_update_unkey(engine, wait)
 }
@@ -74316,12 +74312,13 @@ mod tests {
     }
 
     /// The hand-off runs only when nothing is seen on the air, so a stop it sent the radio's own
-    /// voice memory could reach only a message Nexus cannot see: one the radio plays by itself
-    /// (from its front panel, or a logger through the CAT broker), keyed without the TX latch and
-    /// seen only by the once-a-second PTT read. It would cut that message, so an idle hand-off owes
-    /// the radio no voice-memory stop. Stop TX's own halt still owes one.
+    /// playback could reach only a message Nexus cannot see: a voice memory or a CW keyer memory
+    /// the radio plays by itself (from its front panel, or a voice memory a logger asked for
+    /// through the CAT broker), keyed without the TX latch and seen only by the once-a-second PTT
+    /// read. It would cut it. So an idle hand-off adds neither the voice-memory stop nor the CW
+    /// abort; Stop TX's own halt still arms both.
     #[test]
-    fn an_idle_handoff_owes_the_radio_no_voice_memory_stop() {
+    fn an_idle_handoff_adds_no_stop_of_the_radios_own_playback() {
         use std::sync::{Arc, Mutex};
         use tempo_app::engine::{engine_lock, Engine};
         let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
@@ -74331,15 +74328,46 @@ mod tests {
             "idle: the install goes ahead"
         );
         assert!(
+            !engine_lock(&engine).cw_abort_pending(),
+            "the hand-off must not stop a CW keyer memory it cannot see"
+        );
+        assert!(
             !engine_lock(&engine).take_voice_mem_halt(),
-            "the hand-off must not tell the radio to stop a voice memory it cannot see"
+            "the hand-off must not stop a voice memory it cannot see"
         );
 
         let mut stop_tx = Engine::new("KD9TAW", "EN52", 0);
         stop_tx.halt_tx();
         assert!(
+            stop_tx.cw_abort_pending(),
+            "CONTROL: Stop TX's halt still stops the radio's CW keyer"
+        );
+        assert!(
             stop_tx.take_voice_mem_halt(),
             "CONTROL: Stop TX's halt still stops the radio's voice memory"
+        );
+    }
+
+    /// A stop the operator asked for a moment before (Stop TX, which the radio loop has not taken
+    /// yet) is still owed after an idle hand-off: the hand-off drops only what its own halt added.
+    #[test]
+    fn a_stop_owed_before_the_handoff_is_still_owed_after_it() {
+        use std::sync::{Arc, Mutex};
+        use tempo_app::engine::{engine_lock, Engine};
+        let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        engine_lock(&engine).halt_tx();
+        assert_eq!(
+            super::hand_over_for_update(&engine, std::time::Duration::from_millis(200)),
+            None,
+            "idle after the stop: the install goes ahead"
+        );
+        assert!(
+            engine_lock(&engine).cw_abort_pending(),
+            "the CW abort Stop TX asked for is still owed"
+        );
+        assert!(
+            engine_lock(&engine).take_voice_mem_halt(),
+            "the voice-memory stop Stop TX asked for is still owed"
         );
     }
 

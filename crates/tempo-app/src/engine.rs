@@ -24738,6 +24738,22 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.app.set_transmitting(false);
     }
 
+    /// Stop TX's halt for a self-update's hand-off, which runs only when nothing is seen on the
+    /// air: [`Self::halt_tx`] whole, except that it adds no stop of a playback the RADIO runs by
+    /// itself. A voice memory or a CW keyer memory played from the radio's front panel (or a voice
+    /// memory a logger asked for through the CAT broker) keys without the TX latch and is seen only
+    /// by the once-a-second PTT read, so the gate can pass while one has just begun; the halt's
+    /// voice-memory stop and CW abort (`\stop_morse`, and a Yaesu's `KY` playback stop) could
+    /// reach only such a message, and would cut it. Nothing of Nexus's own is keying when the gate
+    /// is clear, so neither has anything of ours to stop. A stop already owed before (a Stop TX the
+    /// radio loop has not taken yet) is kept: only what this halt added is taken back.
+    pub fn halt_tx_for_update(&mut self) {
+        let (voice_mem_halt, cw_abort) = (self.voice_mem_halt, self.cw_abort);
+        self.halt_tx();
+        self.voice_mem_halt = voice_mem_halt;
+        self.cw_abort = cw_abort;
+    }
+
     /// Halt TX for a CONTEXT CHANGE — a band QSY, a radio handoff, a transport rebuild the
     /// loop performs under the operator — as opposed to an operator "stop transmitting".
     ///
