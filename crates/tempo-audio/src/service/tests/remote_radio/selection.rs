@@ -1551,6 +1551,8 @@ fn routed_workspace_enters_js8_only_after_confirmed_channel_handoff() {
 #[test]
 fn selection_worker_refuses_a_held_modem_and_an_explicit_later_gesture_can_succeed() {
     let _station = selection_test_lock();
+    // It holds the modem itself; always taken after `selection_test_lock`, never before.
+    let _one = crate::one_modem_holder();
     let outgoing = retuning_peer(14_074_000, "PKTUSB", |_, _| None);
     let incoming = retuning_peer(7_100_000, "LSB", |_, _| None);
     let mut s = configured_station(&outgoing, |settings| {
@@ -1600,6 +1602,8 @@ fn selection_worker_refuses_a_held_modem_and_an_explicit_later_gesture_can_succe
 #[test]
 fn workspace_return_retains_the_original_connection_and_confirms_before_native_commit() {
     let _station = selection_test_lock();
+    // It holds the modem itself; always taken after `selection_test_lock`, never before.
+    let _one = crate::one_modem_holder();
     use tempo_app::dto::Tier;
     use tempo_app::engine::remote_radio::Workspace;
     use tempo_app::settings::{RouteMode, RoutingRule};

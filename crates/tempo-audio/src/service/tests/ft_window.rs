@@ -799,6 +799,9 @@ const BOUNDARY_WAIT: Duration = Duration::from_secs(10);
 
 /// A decode in flight: it holds the modem until told to let go, or `hold` passes. Returns the
 /// way to tell it, and the thread, which returns when it let go.
+///
+/// A test that calls it holds [`crate::one_modem_holder`] for its whole body, so no other test's
+/// stand-in holds the modem beside it.
 fn a_decode_holding_the_modem(
     hold: Duration,
 ) -> (
@@ -839,6 +842,7 @@ fn a_decode_holding_the_modem(
 /// key ever waits for it again.
 #[test]
 fn a_busy_decoder_does_not_delay_the_key_of_the_over_built_before_it() {
+    let _one = crate::one_modem_holder();
     for built_ahead in [true, false] {
         let what = if built_ahead {
             "built ahead"
@@ -954,6 +958,7 @@ const FT4_WAVE: usize = 3_600 + 72_576;
 /// and it is the over the plan asked for, sample for sample.
 #[test]
 fn an_over_changed_after_the_early_pass_keys_on_time_while_a_decode_holds_the_modem() {
+    let _one = crate::one_modem_holder();
     for (tier, period, early_at, wave_len, end) in [
         (Tier::Ft8, 15_000.0, 11_700.0, FT8_WAVE, 13_840.0),
         (Tier::Ft4, 7_500.0, 5_400.0, FT4_WAVE, 6_240.0),
@@ -1089,6 +1094,7 @@ fn press_on_its_own_thread(
 /// (the control). It used to drop only once the decode let go of the modem, about 1.45 s later.
 #[test]
 fn stop_tx_right_after_call_cq_or_a_tx_button_pressed_during_a_decode_unkeys_at_once() {
+    let _one = crate::one_modem_holder();
     let presses: [(&str, Option<Press>); 7] = [
         ("no press (control)", None),
         (
@@ -1186,6 +1192,7 @@ fn stop_tx_right_after_call_cq_or_a_tx_button_pressed_during_a_decode_unkeys_at_
 /// lock, and the boundary's tick waited for it.
 #[test]
 fn an_over_chosen_while_a_decode_runs_keys_on_time_at_its_boundary() {
+    let _one = crate::one_modem_holder();
     let presses: [(&str, bool, Press); 2] = [
         ("Call CQ with the Tx6 row's text", false, |e| {
             e.start_running_as_typed("CQ KD9TAW EN52")
