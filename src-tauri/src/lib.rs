@@ -48689,7 +48689,7 @@ mod upload_record_tests {
         /// other socket (another test's `:0` bind, an outgoing connection's own port) can be handed
         /// it. A port the test let go could be: a later `listen` then failed with AddrInUse, or a
         /// "closed" N3FJP was someone else's listener and took the contact. Below the ephemeral
-        /// range, as [`close`] lets it go for a moment.
+        /// range, where only a bind that names the port can land.
         fn free_port() -> u16 {
             let (port, s) = crate::lan_client::tests::ports_below_the_ephemeral_range()
                 .find_map(|port| {
@@ -48723,29 +48723,65 @@ mod upload_record_tests {
                     .expect("a port from free_port, held closed");
                 held.swap_remove(i)
             });
-            // For [`close`]: a connection taken here gets it too.
-            #[cfg(unix)]
-            s.set_reuse_address(true).unwrap();
-            s.listen(128).unwrap();
+            // Never with SO_REUSEADDR, which would let another socket share the port while it is
+            // not listening (a bind with it is refused only by a socket without it, or one
+            // listening). So a connection this listener took and has not yet finished closing
+            // refuses the listen again for a moment: only this test's own, as nothing else can be
+            // on the port.
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while let Err(e) = s.listen(128) {
+                assert!(
+                    e.kind() == std::io::ErrorKind::AddrInUse && std::time::Instant::now() < until,
+                    "listen at {port}: {e}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
             let l: TcpListener = s.into();
             l.set_nonblocking(true).unwrap();
             l
         }
 
         /// The program at `l` closes: nothing answers there again, and the port is held as
-        /// [`free_port`] holds one, for a later [`listen`]. Two things can still be on the port, and
-        /// either would fail that bind with AddrInUse: a connection the listener took, still closing,
-        /// and a copy of the listener in a program another test is starting, until it execs.
-        /// SO_REUSEADDR on both sides ([`listen`] sets it too) allows the first, and the second once
-        /// the shutdown has stopped the copy listening.
+        /// [`free_port`] holds one, for a later [`listen`]. It is the same socket, never let go: the
+        /// shutdown stops it listening (a copy in a program another test is starting included, as
+        /// it is the same socket) and leaves it bound, without SO_REUSEADDR, so no other socket can
+        /// share the port. Letting the port go and binding a new socket with SO_REUSEADDR, as this
+        /// did, left two ways in, each failing a later step with AddrInUse: a bind landing in the
+        /// moment between, and a bind with SO_REUSEADDR (std's `TcpListener`, any daemon) sharing
+        /// the new socket and listening first.
         fn close(l: TcpListener) {
-            let at = l.local_addr().unwrap();
-            let _ = socket2::Socket::from(l).shutdown(std::net::Shutdown::Both);
-            let s = unlistened();
-            #[cfg(unix)]
-            s.set_reuse_address(true).unwrap();
-            s.bind(&at.into()).unwrap();
+            let s = socket2::Socket::from(l);
+            let _ = s.shutdown(std::net::Shutdown::Both);
             HELD.with(|held| held.borrow_mut().push(s));
+        }
+
+        /// The helpers' own promise, which the tests above stand on: a port [`close`] holds is this
+        /// test's alone, refused to a bind with SO_REUSEADDR as to one without, refuses a connect,
+        /// and [`listen`] opens it again.
+        #[test]
+        fn a_closed_port_stays_this_tests_alone() {
+            let port = free_port();
+            let l = listen(port);
+            close(l);
+            assert!(
+                std::net::TcpListener::bind(("127.0.0.1", port)).is_err(),
+                "another test's listener took the closed port"
+            );
+            assert!(
+                unlistened()
+                    .bind(&std::net::SocketAddr::from(([127, 0, 0, 1], port)).into())
+                    .is_err(),
+                "and a plain bind"
+            );
+            assert!(
+                std::net::TcpStream::connect(("127.0.0.1", port)).is_err(),
+                "nothing answers"
+            );
+            let l = listen(port);
+            let c = std::net::TcpStream::connect(("127.0.0.1", port));
+            assert!(c.is_ok(), "open again");
+            drop(c);
+            assert_eq!(arrived(&l).len(), 1);
         }
 
         /// What has come in, one entry a connection: the directive, empty if it brought none.
@@ -48778,6 +48814,14 @@ mod upload_record_tests {
                     return got;
                 }
             }
+        }
+
+        /// The connections that have come in at a stand-in N3FJP carrying a command, as everything
+        /// Nexus sends it does. One with none is not Nexus's: a socket elsewhere still aimed at a
+        /// port the test was then handed (CI once counted one, in a run where Nexus wrote no N3FJP
+        /// line at all).
+        fn n3fjp_commands(l: &TcpListener) -> usize {
+            arrived(l).iter().filter(|d| d.contains("<CMD>")).count()
         }
 
         /// The calls in what `arrived` read. A connection that brought no contact panics.
@@ -49247,7 +49291,7 @@ mod upload_record_tests {
 
             pass(&engine, gone, port, true, &mut wait);
             assert_eq!(arrived(&dxkeeper).len(), 0, "not DXKeeper");
-            assert_eq!(arrived(&n3fjp).len(), 0, "and not a service");
+            assert_eq!(n3fjp_commands(&n3fjp), 0, "and not a service");
             assert!(take(&engine).is_empty());
             assert_eq!(waiting(&engine), 0);
 
