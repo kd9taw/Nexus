@@ -5,7 +5,7 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.26.3] — 2026-12-19
+## [1.26.3] — 2026-12-21
 
 ### Changed
 - **The popped-out waterfall's card on the FT screen says why it is still there.** When you pop the waterfall out while TX is on, while the radio reports it is transmitting, or while tuning or another transmission is going, a dashed card keeps the waterfall's space on the board, so Stop TX does not move under you. The card now says which of these is holding the space and that the space comes back when it ends, for example "space kept while TX is on, freed at TX Off". In board edit mode, which keeps the space by itself until you leave it, the card names no reason, since TX Off would not free it there. Clicking it still docks the waterfall again. Nothing else changes: the space is freed exactly when it was before. (#604)
