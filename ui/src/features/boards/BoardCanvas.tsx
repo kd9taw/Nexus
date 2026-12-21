@@ -208,11 +208,12 @@ function titleBarOf(target: EventTarget | null, canvas: HTMLElement | null): str
  *  test holds it above the sheet's highest layer (boardSheet.test). */
 export const ABOVE_THE_EDITOR = 4
 
-/** THE PALETTE BESIDE THE BOARD, on a screen with a table of its own. The table stands above the palette's drawer
- *  (above), so a drawer over the board would lie UNDER the table wherever the two met, out of reach. There the board
- *  gives way instead: while the palette is open the canvas has one more column track at its right, this wide, that no
- *  cell stands in, and the palette is told to be exactly as wide (`--board-palette-width`, cockpit-panes.css). Never
- *  more than half the canvas, so the table keeps at least the other half.
+/** THE PALETTE BESIDE THE BOARD, on every board. A drawer laid over the board's right edge hid what stood there: on a
+ *  screen with a table of its own the drawer lay UNDER the table (above), out of reach, and on every other board it
+ *  covered the ✕ of the panel at the right edge, so that panel could not be taken off while the palette was open
+ *  (#717). So the board gives way instead: while the palette is open the canvas has one more column track at its
+ *  right, this wide, that no cell stands in, and the palette is told to be exactly as wide (`--board-palette-width`,
+ *  cockpit-panes.css). Never more than half the canvas, so the board keeps at least the other half.
  *  KNOWN: a divider dragged meanwhile snaps by the 24 units of the WHOLE canvas, the palette's column included, so its
  *  steps are coarser than the columns it moves until the palette is shut. The widths it leaves are still whole units
  *  of the board, and nothing is clipped; adding and resizing are seldom done at once. */
@@ -468,9 +469,11 @@ export function BoardCanvas({
     if (live.paused) return void live.sayPaused?.()
     watchBoardDrag(e, { kind: 'panel', key }, ref.current?.closest<HTMLElement>('.board-frame') ?? null, live.place)
   }
-  // The open palette stands beside a board that holds its screen's own table, never over it (PALETTE_BESIDE).
-  const beside = edit?.palette.open === true && region != null && resolved.cells.some((c) => c.items.some((i) => region.fixed(i.widget)))
-  const style = beside ? ({ ...gridStyle(resolved), '--board-cols': `${resolved.colTemplate} ${PALETTE_BESIDE}`, '--board-palette-width': PALETTE_BESIDE } as CSSProperties) : gridStyle(resolved)
+  // The open palette stands beside the board, never over it (PALETTE_BESIDE).
+  const beside = edit?.palette.open === true && region != null
+  // The board's columns yield to the room the palette's column leaves them (`--board-room`, boardGrid), so on a narrow
+  // canvas they never add up to more than it and push the palette's column out of sight.
+  const style = beside ? ({ ...gridStyle(resolved), '--board-cols': `${resolved.colTemplate} ${PALETTE_BESIDE}`, '--board-palette-width': PALETTE_BESIDE, '--board-room': `calc(100% - ${PALETTE_BESIDE} - var(--board-gap, 0px))` } as CSSProperties) : gridStyle(resolved)
   return (
     <div
       className="board-canvas"
