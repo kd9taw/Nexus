@@ -31,8 +31,9 @@ struct Stub {
     split_unreadable: bool,
     /// A capabilities dump answered instead of the default one. The default reads the split and
     /// the VFO natively (`Can get Split VFO`, `Can get Split Freq` and `Can get VFO` all Y), as
-    /// Hamlib 4.7.1 declares for the FTX-1 and IC-7610, but NOT for the FTDX101 (`FTDX101_CAPS`)
-    /// or the IC-9700 (`IC9700_CAPS`).
+    /// Hamlib 4.7.1 declares for the FTX-1 and IC-7610 (and the FT-991, `FT991_CAPS`), but NOT for
+    /// the FTDX101 (`FTDX101_CAPS`) or the IC-9700 (`IC9700_CAPS`). Declared or not, a `v` that
+    /// names VFO A or B is not trusted to say where the radio listens: only Main or Sub is.
     caps: Option<&'static str>,
     /// What `s` answers while the split is off, instead of "0" and the receiver selected, which
     /// is what Hamlib 4.7.1 gives for the FTX-1 (the second line read from the radio by `FT;`,
@@ -44,6 +45,8 @@ struct Stub {
     keyed: bool,
     /// How long `v` takes to answer. Nothing else is served meanwhile, as in rigctld.
     v_takes_ms: u64,
+    /// What `v` answers instead of the side selected (a refusal, an empty line).
+    v_reply: Option<&'static str>,
     log: Vec<String>,
 }
 
@@ -67,6 +70,9 @@ impl Stub {
                 .to_string(),
             ["v"] => {
                 std::thread::sleep(std::time::Duration::from_millis(self.v_takes_ms));
+                if let Some(reply) = self.v_reply {
+                    return Some(reply.into());
+                }
                 let (a, b) = self.names?;
                 self.aimed_at_sub = self.on_sub;
                 format!("{}\n", if self.on_sub { b } else { a })
@@ -139,6 +145,7 @@ impl Scene {
             pick_during_the_read: None,
             keyed: false,
             v_takes_ms: 0,
+            v_reply: None,
             log: Vec::new(),
         }));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2059,11 +2066,12 @@ fn split_off_with_no_split_and_the_transmitter_on_the_receiver_selected_sends_no
     }
 }
 
-/// A radio that answers `v` with VFO A or B (an Icom in VFO mode): its split read names the same
-/// VFO with the split off, and the skip holds; a transmitter on the other VFO sends `S 0`.
+/// A radio that answers `v` with VFO A or B: its answer may be Hamlib's own memory of the last
+/// `V` it was sent rather than a read of the radio (the FT-991, below), so it never says where the
+/// radio listens, and the split off goes whatever VFO the split read names.
 #[test]
-fn split_off_on_a_radio_that_names_vfos_compares_the_transmitter_with_the_vfo_selected() {
-    for (reply, skipped) in [("0\nVFOA\n", true), ("0\nVFOB\n", false)] {
+fn split_off_on_a_radio_that_names_vfos_goes_whatever_vfo_it_names() {
+    for reply in ["0\nVFOA\n", "0\nVFOB\n"] {
         let mut s = Scene::new(Some(("VFOA", "VFOB")));
         s.stub.lock().unwrap().split_off_reply = Some(reply);
         s.run_past_a_read_of_the_vfo();
@@ -2074,7 +2082,93 @@ fn split_off_on_a_radio_that_names_vfos_compares_the_transmitter_with_the_vfo_se
             "{reply:?}: scene: the split was read: {:?}",
             s.lines()
         );
-        assert_eq!(split_off_sent(&s), !skipped, "{reply:?}: {:?}", s.writes());
+        assert!(split_off_sent(&s), "{reply:?}: S 0 sent: {:?}", s.writes());
+    }
+}
+
+/// The FT-991's capability lines that decide the split off, verbatim (line ends aside) from
+/// Hamlib 4.7.1, `rigctl -m 1035 -u`: its split and its VFO both read "natively".
+const FT991_CAPS: &str = "Caps dump for model: 1035\nModel name:\tFT-991\n\
+     Has targetable VFO: Y\nTargetable features: FREQ\n\
+     Can set VFO:\tY\nCan get VFO:\tY\n\
+     Can set Split Freq:\tY\nCan get Split Freq:\tY\n\
+     Can set Split Mode:\tY\nCan get Split Mode:\tY\n\
+     Can set Split VFO:\tY\nCan get Split VFO:\tY\n";
+
+/// Hamlib 4.7.1's FT-991 answers `v` from its own memory of the last `V` it was sent (ft991.c
+/// `ft991_get_vfo`, no CAT command), and its split flag compares the radio's real `FT;` with that
+/// same memory. With VFO B selected through Hamlib (Nexus's VFO B, or a program on the shared CAT
+/// address) the radio still receives on A, and a split set at the radio (transmitting on B) reads
+/// "0" with VFO B, `v` VFO B: flag, transmitter and `v` all agree, and the radio is split. Split
+/// OFF must go, on either VFO.
+#[test]
+fn split_off_on_an_ft991_goes_though_its_vfo_answer_agrees_with_the_transmitter() {
+    for (what, memory_on_b, reply) in [
+        ("Hamlib's memory on VFO B", true, "0\nVFOB\n"),
+        ("Hamlib's memory on VFO A", false, "0\nVFOA\n"),
+    ] {
+        let mut s = Scene::new(Some(("VFOA", "VFOB")));
+        s.stub.lock().unwrap().caps = Some(FT991_CAPS);
+        s.state.vfo_read_native = None;
+        s.state.split_detect = None;
+        s.run_ms(4_000);
+        assert_eq!(
+            s.state.vfo_read_native,
+            Some(true),
+            "{what}: scene: the FT-991's capabilities read: {:?}",
+            s.lines()
+        );
+        s.press_at_the_radio(memory_on_b);
+        s.stub.lock().unwrap().split_off_reply = Some(reply);
+        s.run_past_a_read_of_the_vfo();
+        s.split_seen("main", None);
+        s.run_ms(4_000);
+        let lines = s.lines();
+        assert!(
+            lines.iter().any(|l| l == "s"),
+            "{what}: scene: the split was read: {lines:?}"
+        );
+        assert_eq!(
+            s.state.split_detect,
+            Some(crate::baud_ladder::SplitDetect::Native),
+            "{what}: scene: the FT-991's split reads natively"
+        );
+        assert!(split_off_sent(&s), "{what}: S 0 sent: {:?}", s.writes());
+    }
+}
+
+/// A `v` that does not answer in time, is refused, or answers nothing says nothing about where the
+/// radio listens: the split off goes. The first case is the control: the same scene with `v`
+/// answering skips.
+#[test]
+fn split_off_goes_when_the_receiver_selected_does_not_answer() {
+    let cases: [(&str, u64, Option<&'static str>, bool); 4] = [
+        ("control: `v` answers Main", 0, None, false),
+        ("`v` outlasts the half-second deadline", 900, None, true),
+        ("`v` refused", 0, Some("RPRT -11\n"), true),
+        ("`v` answers an empty line", 0, Some("\n"), true),
+    ];
+    for (what, takes_ms, reply, sent) in cases {
+        let mut s = Scene::two_receivers();
+        s.stub.lock().unwrap().split_off_reply = Some("0\nMain\n");
+        s.run_past_a_read_of_the_vfo();
+        {
+            let mut stub = s.stub.lock().unwrap();
+            stub.v_takes_ms = takes_ms;
+            stub.v_reply = reply;
+        }
+        s.split_seen("main", None);
+        s.run_ms(4_000);
+        let lines = s.lines();
+        let (split, v) = (
+            lines.iter().position(|l| l == "s"),
+            lines.iter().position(|l| l == "v"),
+        );
+        assert!(
+            split.is_some() && v > split,
+            "{what}: scene: the split was read, then the receiver: {lines:?}"
+        );
+        assert_eq!(split_off_sent(&s), sent, "{what}: {:?}", s.writes());
     }
 }
 

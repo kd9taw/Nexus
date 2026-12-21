@@ -639,9 +639,9 @@ impl RadioLoop {
     }
 
     /// Does the radio say there is no split to end ([`Self::no_split_to_end`]): its split read
-    /// natively off, AND the side it names as transmitting is the one `v` says is selected, read
-    /// in the same receive-time window? VFO A and Main are one side, VFO B and Sub the other, as
-    /// Hamlib's FTX-1 backend takes them.
+    /// natively off, AND the side it names as transmitting is the receiver `v` says is selected,
+    /// read in the same receive-time window? VFO A and Main are one side of the transmitter's
+    /// line, VFO B and Sub the other, as Hamlib's FTX-1 backend takes them.
     ///
     /// ⛔ THE TRANSMITTER'S SIDE IS THE RADIO'S WORD, THE FLAG MAY NOT BE. Hamlib 4.7.1's FTX-1
     /// answers the split flag from its own memory of the `S` commands sent through it, and reads
@@ -651,6 +651,16 @@ impl RadioLoop {
     /// transmitter on the other side, an answer naming none (never `split_reply`'s VFO B guess),
     /// a name Nexus cannot place, a radio whose `v` is not a native read, or a `v` naming another
     /// receiver than Nexus knows of, is a split to end.
+    ///
+    /// ⛔ ONLY A `v` THAT NAMES A RECEIVER (Main or Sub). A `v` naming VFO A or B is a split to
+    /// end, whatever it says: "Can get VFO" does not make it a read of the radio. Hamlib 4.7.1's
+    /// FT-991 answers `v` from its own memory of the last `V` it was sent, and its split flag
+    /// compares the radio's real `FT;` with that same memory, so with VFO B selected through
+    /// Hamlib and a split set at the radio, flag, transmitter and `v` all say "off, on VFO B"
+    /// while the radio receives on A and transmits on B. The radios whose `v` names a receiver
+    /// (the FTX-1 by `VS;`, the IC-7600, 7610, 7800 and 7850 by their band select) are the
+    /// two-receiver radios this skip exists for; Hamlib's Icom path makes up a "VFOA" after a
+    /// failed read, which this refuses as well. No answer is no "same side" either.
     ///
     /// A `v` answer is never thrown away ([`Rig::read_vfo`]): a VFO is recorded as the poll does,
     /// and a receiver Nexus did not know of is read again at once by the poll, behind the `S 0`
@@ -675,7 +685,7 @@ impl RadioLoop {
         let on_b = match rig.read_vfo_within(wait) {
             Some(VfoAnswer::Vfo(on_b)) => {
                 engine_lock(engine).observe_rig_vfo(on_b);
-                on_b
+                return false;
             }
             Some(VfoAnswer::Receiver(on)) if self.receiver.last == Some(on) => {
                 on == ReceiverId::Sub

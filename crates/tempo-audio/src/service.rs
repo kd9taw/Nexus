@@ -7517,11 +7517,13 @@ impl RadioLoop {
     /// not confirmed, a radio handoff), when this loop owes one, when the Sub band's satellite
     /// mode or a Split Operation hold is on, and when the radio reads split on, does not answer,
     /// cannot be read without moving it, or names a transmitter other than the receiver it says
-    /// is selected, or none: never a split left standing on a guess. The flag alone is not
-    /// enough: Hamlib's FTX-1 answers it from its own memory of the `S` commands it was sent, so
-    /// a split set at the radio reads "off"; only the transmitter's side is read from the radio. Nor is the radio asked where the receiver check asks
-    /// nothing (near a key, with FT transmit armed, on a satellite pass): there the split off goes
-    /// at once, as before.
+    /// is selected, or none, or names a VFO rather than a receiver: never a split left standing
+    /// on a guess. The flag alone is not enough: Hamlib's FTX-1 answers it from its own memory of
+    /// the `S` commands it was sent, so a split set at the radio reads "off"; only the
+    /// transmitter's side is read from the radio. Nor is a VFO answer to `v`: Hamlib's FT-991
+    /// gives its own memory there. Nor is the radio asked where the receiver check asks nothing
+    /// (near a key, with FT transmit armed, on a satellite pass): there the split off goes at
+    /// once, as before.
     fn no_split_to_end(
         &mut self,
         engine: &Mutex<Engine>,
