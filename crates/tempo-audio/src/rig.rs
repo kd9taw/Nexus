@@ -516,6 +516,11 @@ pub fn rprt_is_link_fault(code: i32) -> bool {
     matches!(code, -5 | -6 | -13 | -14)
 }
 
+/// Did the radio answer, whatever it said? Not when rigctld reports a [`rprt_is_link_fault`].
+pub(crate) fn radio_answered(reply: &str) -> bool {
+    !rprt_code(reply).is_some_and(rprt_is_link_fault)
+}
+
 /// Turn a non-OK rigctld reply into the error the radio loop can act on: a link fault is
 /// `TimedOut` (so the loop's "no reply from the rig" wording and its circuit breaker apply);
 /// anything else stays `Other` — a genuine refusal.
@@ -870,6 +875,8 @@ pub struct Rig {
     /// ([`Self::set_tx_gate`]). `None` = a link with no such state (every daemon but Nexus's own
     /// CI-V one).
     tx_gate: Option<std::sync::Arc<crate::civ::broker::TxGate>>,
+    /// The S-meter reader beside this rig's own connection ([`Self::set_smeter_gate`]).
+    smeter_gate: Option<std::sync::Arc<crate::smeter_reader::Gate>>,
     /// The word this rig took its key claim on (`TxGate::RIG_KEY`), while it holds it, whatever
     /// line keys the radio: a release lets go of only a claim this rig made, and a reconnect of
     /// its connection keeps it.
@@ -1213,6 +1220,7 @@ impl Rig {
             network_chain: false,
             unkey_retried: false,
             tx_gate: None,
+            smeter_gate: None,
             line_claim: None,
             last_long_release: None,
             last_release: None,
@@ -1294,6 +1302,17 @@ impl Rig {
     /// unkey is confirmed. A release is never refused.
     pub fn set_tx_gate(&mut self, gate: Option<std::sync::Arc<crate::civ::broker::TxGate>>) {
         self.tx_gate = gate;
+    }
+    /// The S-meter reader on this radio's rigctld (`crate::smeter_reader`). Every command of this
+    /// rig's that keys, unkeys or stops a transmission closes its gate first, on whatever line it
+    /// goes out, so no more than the one read already on the wire is ever in front of it.
+    pub fn set_smeter_gate(&mut self, gate: Option<std::sync::Arc<crate::smeter_reader::Gate>>) {
+        self.smeter_gate = gate;
+    }
+    fn hold_smeter_reader(&self) {
+        if let Some(gate) = &self.smeter_gate {
+            gate.close();
+        }
     }
     /// Whether the radio's selection may stand on Sub right now ([`Self::set_tx_gate`]): a
     /// key-down is then refused with nothing sent.
@@ -1672,6 +1691,9 @@ impl Rig {
         }
         match result {
             Ok(reply) => {
+                if let Some(gate) = self.smeter_gate.as_ref().filter(|_| radio_answered(&reply)) {
+                    gate.heard(sent);
+                }
                 self.owed_since = None;
                 // A key confirmed behind a late one is the key the radio holds now.
                 if key_down == Some(true) {
@@ -2325,6 +2347,7 @@ impl Rig {
 
     #[track_caller]
     fn key(&mut self, on: bool, nexus_audio: bool, link_window: bool) -> std::io::Result<()> {
+        self.hold_smeter_reader();
         // Diagnostic: name the exact caller of every PTT change. A CI-V capture that shows an
         // unexplained unkey mid-TX can then be traced to the precise line that dropped it —
         // this is how the IC-9700 flicker's true source gets pinned instead of inferred. Cheap
@@ -2850,6 +2873,10 @@ impl Rig {
         // started (the FTX-1's `U TUNER` is a menu write, #385).
         if let Some(why) = self.refused_line(&line) {
             return FuncSet::Refused(why);
+        }
+        if token == "TUNER" {
+            // A tune-up: the radio keys itself.
+            self.hold_smeter_reader();
         }
         match self.command(&line) {
             Ok(reply) if reply_ok(&reply) => FuncSet::Ok,
@@ -3465,6 +3492,7 @@ impl Rig {
     /// ⛔ Text the radio's keyer may not be handed ([`cw_text_refusal`]) is refused before anything
     /// is sent (`InvalidInput`, with the CW screen's words), whoever asks.
     pub fn send_morse(&mut self, text: &str) -> std::io::Result<()> {
+        self.hold_smeter_reader();
         if let Some(why) = cw_text_refusal(text) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, why));
         }
@@ -3475,6 +3503,7 @@ impl Rig {
     /// A stop: written behind any answer a late key still owes, never held back by it
     /// ([`Self::command_lines`]).
     pub fn stop_morse(&mut self) -> std::io::Result<()> {
+        self.hold_smeter_reader();
         if self.control.is_none() {
             return Ok(());
         }
@@ -3486,10 +3515,12 @@ impl Rig {
     /// its own NET client uses (on a Yaesu it becomes `PB0<ch>;`). ⚠️ The RIG transmits the
     /// message itself; this only relays the ask.
     pub fn send_voice_mem(&mut self, ch: u32) -> std::io::Result<()> {
+        self.hold_smeter_reader();
         self.cat(&format!("\\send_voice_mem {ch}\n"))
     }
     /// Abort a voice-memory playback in progress.
     pub fn stop_voice_mem(&mut self) -> std::io::Result<()> {
+        self.hold_smeter_reader();
         self.cat("\\stop_voice_mem\n")
     }
 

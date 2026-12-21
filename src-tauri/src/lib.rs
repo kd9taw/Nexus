@@ -56,6 +56,9 @@ mod callbook_update;
 /// The CAT broker as programs see it: recorded client sessions replayed, and the program reads.
 #[cfg(all(test, feature = "radio"))]
 mod cat_broker_conformance_tests;
+/// A voice memory asked for over the shared CAT port passes what a program's key passes.
+#[cfg(all(test, feature = "radio"))]
+mod cat_broker_voice_mem_tests;
 /// Window → radio-chain addressing: the `(panel, instance)` token grammar, the window-label
 /// parser both the geometry store and the (future) chain resolver share, and the one-entry
 /// chain registry. Inert at runtime — see the module docs.
@@ -20384,11 +20387,16 @@ fn get_fast_power(
 /// ~100 ms so the needle tracks the audio instead of the 300 ms snapshot cadence.
 #[tauri::command(async)]
 fn get_meters(meters: State<'_, tempo_app::engine::MeterFeed>) -> Result<MeterReadout, String> {
+    meters.note_meter_poll();
     Ok(MeterReadout {
         rx_level: meters.rx_level(),
         smeter_db: meters.smeter_db(),
         cw_tone_hz: meters.cw_tone_hz(),
         tx: meters.tx_meters(),
+        // With "Extra detail in the diagnostic log" on: the line under the meter.
+        stats: tempo_core::applog::debug_enabled()
+            .then(|| meters.meter_stats())
+            .flatten(),
     })
 }
 
@@ -57554,6 +57562,44 @@ fn shared_mode_change(e: &mut Engine, mode: &str) -> Result<(), String> {
     Err(commanded)
 }
 
+/// Why a program's key, or a voice memory it asked for (`voice_mem`), is refused right now, for the
+/// connection log: the checks of [`Engine::program_may_key`] and
+/// [`Engine::program_may_start_voice_mem`] in words.
+#[cfg(feature = "radio")]
+fn program_key_refusal(e: &Engine, voice_mem: bool) -> String {
+    // First matching gate, in the order the arbiter applies them. The fallthrough is the
+    // context hold — the band or radio moved under a client that had permission — which
+    // has no accessor of its own and is the only remaining way to get here.
+    if !e.settings().cat_broker_ptt {
+        "\"Other programs may key transmit\" is off in Settings ▸ Radio".to_string()
+    } else if !e.tx_enabled() {
+        "Enable TX is off in Nexus — arm transmit before an external program can key".to_string()
+    } else if !e.tx_allowed() {
+        "transmit is not allowed here (license privileges or band edge on this dial)".to_string()
+    } else if let Some(why) = e.outside_key_passband_refusal() {
+        why
+    } else if !e.outside_key_allowed() {
+        tempo_app::engine::OUTSIDE_KEY_VOICE_ONLY.to_string()
+    } else if voice_mem && e.program_key_holds_tx() {
+        // A program's own held key refuses a memory and not its re-asserted `T 1`. The arbiter
+        // counts that key as a held PTT, whose words name the operator's mic, which is not held.
+        "a program on the shared CAT port is holding PTT itself — it must release it (T 0) \
+         before the radio can play a voice memory"
+            .to_string()
+    } else if let Some(o) = e.tx_owner() {
+        o.busy_reason()
+    } else if e.remote_transmit_held() {
+        "a newly signed-in Remote device controls the station and is not yet approved — \
+         approve it at the shack"
+            .to_string()
+    } else if e.clock_repair_holds_tx() {
+        "the clock is being repaired; transmit resumes when it is done".to_string()
+    } else {
+        "the band or radio changed since this client last keyed — re-arm transmit in Nexus"
+            .to_string()
+    }
+}
+
 /// The mode the CAT broker reports ([`EngineRig::mode`]'s reasoning): the commanded mode, else the
 /// stored sideband, else USB.
 #[cfg(feature = "radio")]
@@ -57579,13 +57625,14 @@ fn broker_mode(e: &Engine) -> String {
 #[cfg(feature = "radio")]
 struct EngineRig {
     engine: SharedEngine,
-    /// The last mode refusal and the last PTT refusal we WROTE to the connection log.
+    /// The last mode, PTT and voice-memory refusals we WROTE to the connection log.
     /// A client that re-sends `M` or `T 1` on a timer would otherwise fill the log at its own
     /// poll rate — the same 1 Hz spam the bind retry used to produce (#165). Only a refusal
     /// that says something NEW gets a line; a grant clears the slot, so the next one is
     /// reported again.
     last_mode_refusal: Mutex<Option<String>>,
     last_ptt_refusal: Mutex<Option<String>>,
+    last_voice_mem_refusal: Mutex<Option<String>>,
 }
 
 #[cfg(feature = "radio")]
@@ -57595,6 +57642,7 @@ impl EngineRig {
             engine,
             last_mode_refusal: Mutex::new(None),
             last_ptt_refusal: Mutex::new(None),
+            last_voice_mem_refusal: Mutex::new(None),
         }
     }
 
@@ -57618,9 +57666,25 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
         // Queue for the radio loop; RPRT 0 = accepted by Nexus, the broker's whole
         // write-surface contract. The RIG transmits the message itself (a front-panel PB
         // press over the wire) and a backend refusal is surfaced on the CAT diagnostics,
-        // exactly like a rejected send_morse. Refused while a clock repair holds transmit:
-        // the playback keys the rig.
-        Some(engine_lock(&self.engine).request_voice_mem(ch))
+        // exactly like a rejected send_morse. ⛔ The playback keys the rig, so it is refused
+        // wherever this client's `T 1` would be, and the operator is told in the same words.
+        let why = {
+            let mut e = engine_lock(&self.engine);
+            if e.request_voice_mem(ch) {
+                None
+            } else {
+                Some(program_key_refusal(&e, true))
+            }
+        };
+        let Some(why) = why else {
+            clear_refusal(&self.last_voice_mem_refusal);
+            return Some(true);
+        };
+        let line = format!("refused a voice memory from a client: {why}");
+        if refusal_is_new(&self.last_voice_mem_refusal, &line) {
+            conn_log("CAT broker", "error", line);
+        }
+        Some(false)
     }
     fn stop_voice_mem(&self) -> Option<bool> {
         engine_lock(&self.engine).request_voice_mem_stop();
@@ -57721,52 +57785,18 @@ impl tempo_audio::rigctld_server::RigBackend for EngineRig {
         // which defaults OFF at launch and is the app's universal transmit gate. What was
         // missing is that a refused client got `RPRT -1` and the operator got NOTHING: no line
         // anywhere, which is why pressing PTT in Phone looked like it "woke the broker up" (it
-        // armed Nexus, not the radio). The reasons are read BEFORE the arbiter runs so the line
-        // describes the state it actually judged.
+        // armed Nexus, not the radio). The reasons are read under the arbiter's own lock, and a
+        // refusal changes nothing, so the line describes the state it actually judged.
         let mut e = engine_lock(&self.engine);
-        let opted_in = e.settings().cat_broker_ptt;
-        let tx_enabled = e.tx_enabled();
-        let tx_allowed = e.tx_allowed();
-        let passband = e.outside_key_passband_refusal();
-        let outside_key = e.outside_key_allowed();
-        let owner = e.tx_owner();
-        let clock_repair = e.clock_repair_holds_tx();
-        let held = e.remote_transmit_held();
         let granted = e.broker_ptt(on);
+        let why = (!granted).then(|| program_key_refusal(&e, false));
         drop(e);
         if !on {
             return granted; // un-key always lands; nothing to explain
         }
-        if granted {
+        let Some(why) = why else {
             clear_refusal(&self.last_ptt_refusal);
             return true;
-        }
-        // First matching gate, in the order the arbiter applies them. The fallthrough is the
-        // context hold — the band or radio moved under a client that had permission — which
-        // has no accessor of its own and is the only remaining way to get here.
-        let why = if !opted_in {
-            "\"Other programs may key transmit\" is off in Settings ▸ Radio".to_string()
-        } else if !tx_enabled {
-            "Enable TX is off in Nexus — arm transmit before an external program can key"
-                .to_string()
-        } else if !tx_allowed {
-            "transmit is not allowed here (license privileges or band edge on this dial)"
-                .to_string()
-        } else if let Some(why) = passband {
-            why
-        } else if !outside_key {
-            tempo_app::engine::OUTSIDE_KEY_VOICE_ONLY.to_string()
-        } else if let Some(o) = owner {
-            o.busy_reason()
-        } else if held {
-            "a newly signed-in Remote device controls the station and is not yet approved — \
-             approve it at the shack"
-                .to_string()
-        } else if clock_repair {
-            "the clock is being repaired; transmit resumes when it is done".to_string()
-        } else {
-            "the band or radio changed since this client last keyed — re-arm transmit in Nexus"
-                .to_string()
         };
         let line = format!("refused PTT from a client: {why}");
         if refusal_is_new(&self.last_ptt_refusal, &line) {

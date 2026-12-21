@@ -1477,3 +1477,40 @@ fn the_release_is_timed_from_the_moment_ptt_is_let_go() {
     e.set_ptt(false);
     assert!(!e.pc_mic_armed() && !e.take_pc_mic_abort());
 }
+
+/// ⛔ A press held while the radio owes an answer waits, judged on every tick: nothing said meanwhile
+/// is sent later, the release ends it with nothing sent and the microphone not blamed, and a gate
+/// that goes down ends it too.
+#[test]
+fn a_press_waits_for_the_radio_and_sends_nothing_said_meanwhile() {
+    let t0 = Instant::now();
+    let waiting = || {
+        let mut e = station();
+        e.set_ptt(true);
+        e.observe_key_waits(true);
+        for k in 0..60 {
+            let t = t0 + ms(k * 20);
+            e.push_pc_mic(&audio(20, 0.5), t);
+            assert_eq!(e.poll_pc_mic(t, TICK, 1), MicTick::Armed);
+        }
+        e
+    };
+    let t = t0 + ms(1_200);
+    let mut e = waiting();
+    e.observe_key_waits(false);
+    assert_eq!(e.poll_pc_mic(t, TICK, 1), MicTick::Armed, "nothing is kept");
+    e.push_pc_mic(&audio(40, 0.25), t);
+    assert_eq!(e.poll_pc_mic(t, TICK, 1), MicTick::Key);
+
+    let mut e = waiting();
+    assert_eq!(e.snapshot().radio.pc_mic_ended, None, "premise");
+    e.release_pc_mic_at(t0 + ms(60_000));
+    assert_eq!(e.snapshot().radio.pc_mic_ended, None, "its own fault");
+    e.observe_key_waits(false);
+    assert_eq!(e.poll_pc_mic(t, TICK, 1), MicTick::Idle);
+
+    let mut e = waiting();
+    e.tx_enabled = false;
+    assert_eq!(e.poll_pc_mic(t, TICK, 1), MicTick::Idle);
+    assert!(!e.pc_mic_armed());
+}

@@ -2166,6 +2166,59 @@ fn a_selection_stops_the_outgoing_radios_voice_memory_after_its_unkey() {
     );
 }
 
+/// ★ …and a Stop TX pressed for the radio being left, whose voice-memory stop the loop has not
+/// sent yet when the selection commits, is spent by the selection's own stop to that radio. The
+/// selection hands the loop over itself, so no loop handoff runs after it: left pending, that
+/// stop would go to the radio selected at the end of the tick.
+#[test]
+fn a_selection_spends_a_pending_stop_tx_voice_memory_stop_on_the_radio_left() {
+    let _station = selection_test_lock();
+    let outgoing = retuning_peer(14_074_000, "PKTUSB", |_, _| None);
+    let incoming = retuning_peer(7_100_000, "LSB", |_, _| None);
+    let mut s = station(&outgoing);
+    let pool = Arc::new(MonitorConnections::new(vec![connection(&s, &incoming)]));
+    let receipt = apply_gesture(
+        &mut s,
+        &pool,
+        |s| {
+            outgoing.lines.lock().unwrap().clear();
+            // Stop TX, pressed this tick: its voice-memory stop waits for the end of the tick.
+            engine_lock(&s.engine).halt_tx();
+            queue(s, 1)
+        },
+        |_| panic!("warm radio must be reused"),
+    );
+    assert_eq!(
+        receipt.outcome(),
+        Outcome::Applied {
+            evidence: Evidence::RadioReadback
+        },
+        "premise: the Icom is selected"
+    );
+    let stops = |lines: &Mutex<Vec<String>>| {
+        lines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| *line == "\\stop_voice_mem")
+            .count()
+    };
+    assert_eq!(
+        stops(&outgoing.lines),
+        1,
+        "premise: the radio left is told to stop, once"
+    );
+    assert!(
+        !engine_lock(&s.engine).take_voice_mem_halt(),
+        "the Stop TX's voice-memory stop is spent: the end of the tick sends the radio selected none"
+    );
+    assert_eq!(
+        stops(&incoming.lines),
+        0,
+        "…and the radio selected gets none"
+    );
+}
+
 /// ⭐ A REMOTE SELECTION KNOWS NEXUS'S OWN CAT BROKER, AS THE ACTIVE RADIO DOES. The incoming radio
 /// is NET rigctl at the broker's own port (a clash an older build could store; the status lane
 /// says it). The transport the selection hands its opener names that port as the broker's, so the

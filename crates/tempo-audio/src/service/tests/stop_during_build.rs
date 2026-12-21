@@ -44,20 +44,20 @@ const LOCKED_TEXT: &str = "<...> KD9TAW 73";
 /// real one (`slot::slot_tx_phase`), so it lands at exactly the phase a scene ticks it at. The
 /// loop's clock starts 200 ms before it, past every early decode pass's moment in the other
 /// station's slot.
-struct Scene {
-    engine: Arc<Mutex<Engine>>,
-    state: RadioLoop,
+pub(super) struct Scene {
+    pub(super) engine: Arc<Mutex<Engine>>,
+    pub(super) state: RadioLoop,
     backend: MockBackend,
     rig: Rig,
     peer: Peer,
     armed: Arc<std::sync::atomic::AtomicBool>,
     pressed: Arc<std::sync::atomic::AtomicBool>,
     t: f64,
-    t0: f64,
+    pub(super) t0: f64,
 }
 
 impl Scene {
-    fn new(tier: Tier) -> Scene {
+    pub(super) fn new(tier: Tier) -> Scene {
         Scene::with(tier, None, None)
     }
 
@@ -118,14 +118,14 @@ impl Scene {
         self.pressed.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn period_ms(&self) -> f64 {
+    pub(super) fn period_ms(&self) -> f64 {
         self.engine.lock().unwrap().active_slot_secs() * 1000.0
     }
 
     /// Queue the over whose build waits for the modem: [`LOCKED_TEXT`] from Tx 5 on FT8, FT4 and
     /// FT2, a CQ on every other tier. `now`: it keys at once if it can (a press inside this
     /// station's own slot); otherwise at the next own boundary.
-    fn ask_for_an_over(&self, now: bool) {
+    pub(super) fn ask_for_an_over(&self, now: bool) {
         let mut e = self.engine.lock().unwrap();
         match e.tier() {
             Tier::Ft8 | Tier::Ft4 | Tier::Ft2 => {
@@ -150,7 +150,7 @@ impl Scene {
     }
 
     /// Run the loop, a 20 ms tick at a time, to `until` ms (inclusive).
-    fn run_to(&mut self, until: f64) {
+    pub(super) fn run_to(&mut self, until: f64) {
         step_to(
             &self.engine,
             &mut self.state,
@@ -205,7 +205,7 @@ impl Scene {
     }
 
     /// How many times `line` went on the wire.
-    fn sent(&self, line: &str) -> usize {
+    pub(super) fn sent(&self, line: &str) -> usize {
         writes(&self.peer).iter().filter(|l| *l == line).count()
     }
 }

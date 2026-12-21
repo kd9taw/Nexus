@@ -962,7 +962,7 @@ the bottom of Rig & CAT.
   connect to, and:
   - **Other programs may key transmit** — "Let the connected app key transmit
     when Nexus is idle. Off = other apps control the rig but never key it (Nexus
-    owns TX)." Default off.
+    owns TX)." Default on. Asking the radio to play a voice memory counts as keying.
   - **Sharing port** — the one control of this group that stays on **Rig & CAT**,
     beside the other port settings, and appears only once sharing is on. Hamlib
     NET rigctl default 4532; change it only if something else on this computer
@@ -3511,13 +3511,20 @@ and only FT8 and FT4 calls are recorded.
   hour to an area on your watch list. While this is on, Nexus asks for band figures about every 15
   minutes while it runs, except during a contest; sooner after a failed or late answer. Opening and
   closing notices start on the first time you say yes to the band figures.
-- **Last activity**, **Records sent** — what happened last, its time in UTC and on your own clock
-  (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server; trying again in
-  10 minutes"; a lost connection is never a dialog), and how many records the server has accepted.
-- **Waiting to be sent** — the outbox file, `osn-outbox.jsonl` in Nexus's data folder, shown
-  exactly as it is: what you see is what is posted. **Delete unsent records** removes it. With **Share how my calls
-  end** off, nothing new is recorded, and records already waiting stay until you delete them; turn it
-  on again and those no more than six days old are sent.
+- **Last activity**, **Records sent from this window** — what happened last, its time in UTC and on
+  your own clock (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server;
+  trying again in 10 minutes"; a lost connection is never a dialog), and how many records the server
+  has accepted from this window. Each window counts its own, from 0 when the count became per
+  window, except a main window that had always been the only one, which kept its count. From a
+  computer driving the station it reads **Records sent from the radio window you drive**.
+- **Waiting to be sent** — the outbox file, `osn-calls.jsonl` in the radio window's own settings
+  folder (each radio window has its own, up to 500 records; past that the oldest is dropped), shown
+  exactly as it is: what you see is what is posted. **Delete unsent records** removes this window's
+  file only: another radio window's records stay, and that window sends them while its own
+  **Share how my calls end** is on and no contest pauses it. From a computer driving the station,
+  the count, the list and the Delete are those of the radio window you are driving. With **Share
+  how my calls end** off, nothing new is recorded, and records already waiting stay until you
+  delete them; turn it on again and those no more than six days old are sent.
 - **What your radio decodes** — how many periods, and decoded messages in them, the server has
   taken, and how many wait to be sent, in a file of their own, `osn-heard.jsonl` in the settings
   folder of that window, as each radio's window keeps its own (at most 2,000 batches, none older than about a week). They are too many to show line by
