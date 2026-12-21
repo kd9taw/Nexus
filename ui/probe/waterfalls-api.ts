@@ -52,6 +52,8 @@ export async function logActivations(): Promise<any> { return [] }
 export async function radioLaunchInfo(): Promise<any> { return { showPicker: false } }
 export async function uiStateLoad(): Promise<any> { return {} }
 export async function getAllSpots(): Promise<any> { return [] }
+// The band map pop-outs' markers are a list; the generated `{}` crashed both (BandMap filters them).
+export async function getFreqMarkers(): Promise<any> { return [] }
 export async function getNeedAlerts(): Promise<any> { return [] }
 export async function getPropagation(): Promise<any> { return null }
 // The path and band outlooks are a PathPrediction or null; the generated `{}` / `[]` default has no

@@ -369,6 +369,24 @@ impl Gate {
         });
     }
 
+    /// Tests: the reader thread's own test at [`Self::start`], with no socket and as if the lease
+    /// never ran out: a read begins, and is owed, unless the gate is retired, not yet opened or
+    /// paused. So what a caller tests is the pause alone, not the lease behind it.
+    #[cfg(all(test, feature = "device"))]
+    pub(crate) fn begin_read_for_test(&self) -> bool {
+        let mut s = self.lock();
+        let at = Instant::now();
+        if s.retired || s.open_until.is_none() || s.paused {
+            return false;
+        }
+        s.last_start = Some(at);
+        s.owed = Some(Owed {
+            asked: at,
+            given_up: None,
+        });
+        true
+    }
+
     /// Tests: the radio has answered since [`Self::owe`].
     #[cfg(all(test, feature = "device"))]
     pub(crate) fn settle(&self) {

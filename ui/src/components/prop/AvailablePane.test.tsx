@@ -9,6 +9,15 @@ import type { FieldDayStatus, SpotRow } from '../../types'
 import type { PaneContext } from '../connect/paneContext'
 import { AvailablePane, MAX_LISTED, availableAnswer } from './AvailablePane'
 import { paneById } from '../connect/panes'
+import * as api from '../../api'
+
+// Every call to the station, counted: the box reads nothing of its own (the window's one spot feed does).
+vi.mock('../../api', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>('../../api')
+  const out: Record<string, unknown> = {}
+  for (const k of Object.keys(actual)) out[k] = typeof actual[k] === 'function' ? vi.fn().mockResolvedValue(null) : actual[k]
+  return out
+})
 
 const spot = (call: string, band: string, over: Partial<SpotRow> = {}): SpotRow =>
   ({ call, entity: '', zone: 0, band, freqMhz: 21.02, mode: 'CW', spotter: 'W3LPL', corroborators: [], ageSecs: 60, comment: '', licensed: true, ...over }) as SpotRow
@@ -87,6 +96,21 @@ describe('Available now', () => {
     expect(container.querySelector('.avail-mults')).toBeNull()
     expect(container.querySelector('.avail-list')).toBeNull()
     expect(container.querySelectorAll('.avail-stations td')).toHaveLength(3)
+  })
+
+  it('asks the station for nothing, however long it shows: the window\u2019s one spot feed reads the spots for it', async () => {
+    vi.useFakeTimers()
+    try {
+      const { rerender } = render(<AvailablePane ctx={ctx()} />)
+      for (let s = 0; s < 60; s++) {
+        rerender(<AvailablePane ctx={ctx({ spotsFeed: { rows: [spot(`K${s}NEW`, '20m'), ...ROWS], board: {} } } as never)} />)
+        await vi.advanceTimersByTimeAsync(1_000)
+      }
+      const asked = Object.entries(api).filter(([, f]) => vi.isMockFunction(f) && f.mock.calls.length > 0).map(([k]) => k)
+      expect(asked).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('with nothing to work it says so in the box’s own words', () => {
