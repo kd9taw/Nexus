@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -521,6 +521,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         Home and the arrows reach rows not drawn; and a press, a click and Enter work the station they were
                         on through a re-sort. A row taken out and bad readings must be caught (controls)
                         (ui/probe/neededrows-probe.mjs; it builds nothing)
+  --desktop spotrev     Spots and Needed in the real app at 1920×1080 over a station whose spots the probe makes: a new
+                        spot is drawn in time, a quiet band reads the list by its timer alone, a flood reads it no
+                        oftener than its gap and never twice at once, and the row under a real pointer stays put
+                        through the flood. The same row with the pointer elsewhere must move (control)
+                        (ui/probe/spotrev-probe.mjs; it builds nothing)
   --desktop awardsstate the LoTW state panel on the Awards screen in the real app, from the insights fixture's state
                         difference, at 1366×768 and every COMFORT screen: drawn, wholly on screen when scrolled to,
                         topmost at its heading and row, uncut, and naming the call and both states. The panel hidden
@@ -682,7 +687,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -776,6 +781,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 #   13 1600: radioframe 595, simplestop 533, wfpopout 261, boardedit4k 136, mail 53, contestsetup 22
 #   14 1600: stripfit 554, radioframestagecw 546, radioframematrix 286, analog 139, reportdialog 53, voicenote 22
 # The tables above are the record of the earlier cuts.
+# spotrev (2026-12-19) joined list 9 after that cut, the lightest at 1579 s, at one local run's time (about two and a half minutes).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty"
@@ -786,7 +792,7 @@ DESKTOP_SHARDS=(
   "stopvisible1 settings journeys profiles atu journeygrid"
   "toastcorner waterfalls header space aprsmap contactcard"
   "boardedit satstop logbook recallcard awardsstate"
-  "boardeditwide alarmcell wheeltune txmeters activation"
+  "boardeditwide alarmcell wheeltune txmeters activation spotrev"
   "boardsafety topbar areamenu cardcell needchip"
   "digishell ftdock stopabove overflow radioswitch"
   "overlaystop ftline guided logwaiting perf"
@@ -958,6 +964,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = awardsstate ] && exec node "$ROOT/ui/probe/awardsstate-probe.mjs"
   [ "$DESKTOP" = hiddenfeeds ] && exec node "$ROOT/ui/probe/hiddenfeeds-probe.mjs"
   [ "$DESKTOP" = neededrows ] && exec node "$ROOT/ui/probe/neededrows-probe.mjs"
+  [ "$DESKTOP" = spotrev ] && exec node "$ROOT/ui/probe/spotrev-probe.mjs"
   [ "$DESKTOP" = wfpopout ] && exec node "$ROOT/ui/probe/wfpopout-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"

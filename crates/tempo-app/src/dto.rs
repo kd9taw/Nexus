@@ -5807,6 +5807,11 @@ pub struct AppSnapshot {
     /// latch that Work withheld. Absent from the wire for a Work made at the station.
     #[serde(default, skip_serializing_if = "is_false")]
     pub work_afar: bool,
+    /// Moves on with every change to the cluster and RBN spots, so a window asks for them
+    /// (`get_all_spots`, `get_need_alerts`) when they changed and not on a timer alone. 0, and
+    /// absent from the wire, until the first spot and from an older station.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub spots_rev: u64,
     /// Bumped by an inbound UDP Clear of Band Activity — the UI erases that pane on change.
     #[serde(default)]
     pub clear_tick: u32,
@@ -6200,6 +6205,10 @@ pub const WINLINK_OUTCOMES: [&str; 4] = ["complete", "stopped", "peerClosed", "i
 
 /// For `skip_serializing_if`: a count of nothing is left out.
 fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
+}
+
+fn is_zero_u64(n: &u64) -> bool {
     *n == 0
 }
 

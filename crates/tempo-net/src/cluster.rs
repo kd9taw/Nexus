@@ -10,8 +10,8 @@ pub mod pool;
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// One parsed cluster spot. Band derivation is left to the consumer (which owns
@@ -405,6 +405,8 @@ pub struct SpotBuffer {
     /// Spots older than this are dropped on push. Set ≥ the consumer's read window
     /// (`get_need_alerts` reads 900 s) so the read never misses a still-valid spot.
     max_age: Duration,
+    /// See [`revision`](Self::revision).
+    revision: Arc<AtomicU64>,
 }
 
 impl SpotBuffer {
@@ -413,6 +415,24 @@ impl SpotBuffer {
             spots: VecDeque::new(),
             cap: cap.max(1),
             max_age: Duration::from_secs(1200),
+            revision: Arc::default(),
+        }
+    }
+    /// Moves on each time the spots change: a station spotted, or spotted again by someone else,
+    /// elsewhere or later by the spot's own time, and a [`clear`](Self::clear). NOT when a second
+    /// node relays a spot already held, and not as spots grow old. 0 until the first. A window
+    /// reads the spots again when it moves; the handle reads it without this buffer's lock.
+    pub fn revision(&self) -> Arc<AtomicU64> {
+        self.revision.clone()
+    }
+    fn changed(&self) {
+        self.revision.fetch_add(1, Ordering::Relaxed);
+    }
+    /// Forget every spot. Never by assigning a new buffer, whose revision no one would be reading.
+    pub fn clear(&mut self) {
+        if !self.spots.is_empty() {
+            self.spots.clear();
+            self.changed();
         }
     }
     /// Add a spot stamped now; a prior spot of the same DX call is replaced.
@@ -463,10 +483,18 @@ impl SpotBuffer {
         // replacement silently reduced every DX to one voice. Only the FIRST match is carried,
         // exactly as the `find` did.
         let mut carried: Option<Vec<String>> = None;
+        // Rows this spot replaces, and whether one of them said all it says.
+        let (mut replaced, mut said) = (0, false);
         self.spots.retain(|(_, s)| {
             if !same(s) {
                 return true;
             }
+            replaced += 1;
+            said |= s.spotter == spot.spotter
+                && s.freq_khz == spot.freq_khz
+                && s.comment == spot.comment
+                && s.time_utc == spot.time_utc
+                && s.rbn == spot.rbn;
             if carried.is_none() {
                 carried = Some(
                     s.corroborators
@@ -507,6 +535,9 @@ impl SpotBuffer {
             }
         }
         self.spots.push_back((at, spot));
+        if replaced != 1 || !said {
+            self.changed();
+        }
         // Age-based retention is PRIMARY: drop spots older than `max_age` so a sparse
         // source (human SSB) survives the read window even while the RBN firehose floods.
         while let Some((t, _)) = self.spots.front() {
@@ -1308,6 +1339,38 @@ mod tests {
             corroborators: Vec::new(),
             rbn: false,
         }
+    }
+
+    /// The revision moves when the spots change and at no other time: a second node's relay of a
+    /// spot already held and a read leave it, a clear moves it on (never back to 0), once.
+    #[test]
+    fn the_revision_moves_only_when_the_spots_change() {
+        let mut b = SpotBuffer::new(100);
+        let handle = b.revision();
+        let rev = || handle.load(Ordering::Relaxed);
+        let at = |time: &str, spot: ClusterSpot| ClusterSpot {
+            time_utc: Some(time.into()),
+            ..spot
+        };
+        assert_eq!(rev(), 0);
+        let first = at("1200Z", mk_spot("K1ABC", 14025.0, "CW", "W3LPL"));
+        b.push(first.clone());
+        assert_eq!(rev(), 1, "a new station");
+        b.push(first.clone());
+        b.recent();
+        assert_eq!(rev(), 1, "the same spot from a second node");
+        b.push(at("1201Z", mk_spot("K1ABC", 14025.0, "CW", "W3LPL")));
+        assert_eq!(rev(), 2, "spotted again a minute later");
+        b.push(at("1201Z", mk_spot("K1ABC", 14025.0, "CW", "K3LR")));
+        assert_eq!(rev(), 3, "another spotter");
+        b.push(at("1201Z", mk_spot("K1ABC", 14025.5, "CW", "K3LR")));
+        assert_eq!(rev(), 4, "another frequency");
+        b.clear();
+        assert_eq!((rev(), b.len()), (5, 0), "cleared");
+        b.clear();
+        assert_eq!(rev(), 5, "nothing to clear");
+        b.push(first);
+        assert_eq!(rev(), 6, "the same handle after a clear");
     }
 
     #[test]
