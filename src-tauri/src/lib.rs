@@ -7014,6 +7014,66 @@ mod lotw_location_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// `MY_CNTY` is written for a station in each country ADIF gives a county list, by the names
+    /// the shipped country file has for them, and for no other (#730). The names are matched as
+    /// text, so one the country file spells another way would lose that country's county.
+    #[test]
+    fn a_county_is_logged_in_every_country_with_an_adif_list_and_no_other() {
+        let profile = StationProfile {
+            county: "0101".into(),
+            ..StationProfile::default()
+        };
+        for (call, entity) in [
+            ("UA9AAA", "Asiatic Russia"),
+            ("UA3AAA", "European Russia"),
+            ("RI1FJ", "Franz Josef Land"),
+            ("UA2FAA", "Kaliningrad"),
+            ("UR5AAA", "Ukraine"),
+            ("JA1AAA", "Japan"),
+            ("ZL1AAA", "New Zealand"),
+            ("EA6AAA", "Balearic Islands"),
+            ("EA8AAA", "Canary Islands"),
+            ("EA9AAA", "Ceuta & Melilla"),
+            ("EA4AAA", "Spain"),
+        ] {
+            let placed = country_of(call);
+            assert_eq!(placed.as_deref(), Some(entity), "premise: {call}");
+            assert_eq!(
+                profile.my_cnty(placed.as_deref()).as_deref(),
+                Some("0101"),
+                "{call}"
+            );
+        }
+        let us = StationProfile {
+            county: "WI,Dane".into(),
+            ..StationProfile::default()
+        };
+        for (call, entity) in [
+            ("K1AAA", "United States"),
+            ("KL7AAA", "Alaska"),
+            ("KH6AAA", "Hawaii"),
+        ] {
+            let placed = country_of(call);
+            assert_eq!(placed.as_deref(), Some(entity), "premise: {call}");
+            assert_eq!(
+                us.my_cnty(placed.as_deref()).as_deref(),
+                Some("WI,Dane"),
+                "{call}"
+            );
+        }
+        for call in [
+            "G4AAA", "GM4AAA", "DL1AAA", "VE3AAA", "I1AAA", "F5AAA", "KP4AAA", "KH2AAA", "ZL7AAA",
+            "K1AAA/MM",
+        ] {
+            let placed = country_of(call);
+            assert_eq!(
+                profile.my_cnty(placed.as_deref()),
+                None,
+                "{call} {placed:?}"
+            );
+        }
+    }
+
     /// With no Station Location in Settings, contacts whose profiles name one are signed; a batch
     /// with a contact that needs the station's own is refused before TQSL runs, with today's words,
     /// and nothing is stamped. CONTROL: no profile naming a location refuses as it always did.

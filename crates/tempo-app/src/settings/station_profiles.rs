@@ -91,7 +91,8 @@ pub struct StationProfile {
     pub grid: String,
     /// `MY_STATE` (US state, or province).
     pub state: String,
-    /// `MY_CNTY`. "Dane" with a state of WI is written "WI,Dane", the form ADIF asks for.
+    /// `MY_CNTY`. "Dane" with a state of WI is written "WI,Dane", the form ADIF asks for. Kept
+    /// anywhere, written only where ADIF has a county list ([`Self::my_cnty`]).
     pub county: String,
     /// `MY_CQ_ZONE`, 1–40.
     pub cq_zone: Option<u8>,
@@ -119,6 +120,33 @@ pub struct StationProfile {
     /// with the station's own (Settings ▸ Logging). A name in TQSL, never a secret.
     pub lotw_location: String,
 }
+
+/// The DXCC entities ADIF gives a list of counties, by the country file's names: the Secondary
+/// Administrative Subdivision enumeration of ADIF 3.1.8 (<https://adif.org/318/ADIF_318.htm>,
+/// III.B; the same entities in 3.1.5 and 3.1.7). Its Malyj Vysotskij (151) is a deleted entity the
+/// country file does not carry.
+const ADIF_COUNTY_ENTITIES: [&str; 14] = [
+    // US counties
+    "United States",
+    "Alaska",
+    "Hawaii",
+    // Russian districts
+    "Asiatic Russia",
+    "European Russia",
+    "Franz Josef Land",
+    "Kaliningrad",
+    // Ukrainian districts
+    "Ukraine",
+    // Japanese cities, ku and guns
+    "Japan",
+    // New Zealand counties
+    "New Zealand",
+    // Spanish DMEs
+    "Balearic Islands",
+    "Canary Islands",
+    "Ceuta & Melilla",
+    "Spain",
+];
 
 impl StationProfile {
     /// The profile as Nexus keeps it: trimmed, the call, grid, state, IOTA and park in the forms
@@ -173,15 +201,19 @@ impl StationProfile {
     /// state and the county; nothing without a county. `entity` is the country file's name for
     /// the station call's DXCC entity, as [`tempo_core::contest::adif::own_state`] takes it.
     ///
+    /// Only a station in one of [`ADIF_COUNTY_ENTITIES`] writes it. ADIF defines no county for any
+    /// other country (or for `/MM`, in none), and TQSL refuses a contact that carries one there
+    /// (`ENGLAND,SURREY`). The profile keeps the county as typed.
+    ///
     /// The state in front is the one `MY_STATE` carries, never the box as typed: ADIF writes a US
     /// county as `state,county`, so where the state is no state code of the station's country
     /// (`OKL` in the United States) no `MY_CNTY` is written at all, rather than `OKL,Tulsa` or a
     /// bare `Tulsa`. The same holds in the United States for a county typed with its state in
     /// front (`ok,Tulsa` writes `OK,Tulsa`, `OKL,Tulsa` nothing) and for a county with no State
-    /// at all. Anywhere else the subdivision goes in front as typed, as before.
+    /// at all. In the other listed countries the subdivision goes in front as typed, as before.
     pub fn my_cnty(&self, entity: Option<&str>) -> Option<String> {
         let county = self.county.trim();
-        if county.is_empty() {
+        if county.is_empty() || !entity.is_some_and(|e| ADIF_COUNTY_ENTITIES.contains(&e)) {
             return None;
         }
         let us = matches!(entity, Some("United States" | "Alaska" | "Hawaii"));
@@ -604,11 +636,12 @@ mod tests {
     #[test]
     fn the_county_carries_its_state() {
         let mut p = portable();
+        let us = Some("United States");
         p.county = "Dane".into();
-        assert_eq!(p.my_cnty(None).as_deref(), Some("WI,Dane"));
+        assert_eq!(p.my_cnty(us).as_deref(), Some("WI,Dane"));
         p.county = "IL,Cook".into();
-        assert_eq!(p.my_cnty(None).as_deref(), Some("IL,Cook"));
+        assert_eq!(p.my_cnty(us).as_deref(), Some("IL,Cook"));
         p.county.clear();
-        assert_eq!(p.my_cnty(None), None);
+        assert_eq!(p.my_cnty(us), None);
     }
 }

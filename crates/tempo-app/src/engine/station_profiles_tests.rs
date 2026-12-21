@@ -14,6 +14,7 @@ const ME: &str = "KD9TAW";
 
 fn station() -> Engine {
     let mut e = Engine::new(ME, "EN52", 0);
+    e.set_dxcc_resolver(|_| Some("United States".to_string()));
     e.settings.op_state = "WI".into();
     e.settings.station_power_w = Some(100.0);
     e.settings.rig_model_name = "Icom IC-7300".into();
