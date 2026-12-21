@@ -523,8 +523,10 @@ function templates(layout: BoardLayout, kinds: ReadonlyArray<'auto' | 'fr'>, siz
   const n = layout.cols
   const floors = colFloors(layout, sizing)
   // The column floor YIELDS: the useful minimum, or the track's even share of the canvas where
-  // that is less, so the tracks can never add up to more than the canvas.
-  const colFloor = (x: number) => (n === 1 ? '0' : `min(${floors[x].css}, calc((100% - ${n - 1} * var(--board-gap, 0px)) / ${n}))`)
+  // that is less, so the tracks can never add up to more than the canvas. The canvas's room is its
+  // whole width (`--board-room`, cockpit-panes.css), less the palette's column while that stands
+  // beside the board (BoardCanvas, PALETTE_BESIDE).
+  const colFloor = (x: number) => (n === 1 ? '0' : `min(${floors[x].css}, calc((var(--board-room, 100%) - ${n - 1} * var(--board-gap, 0px)) / ${n}))`)
   const colTemplate = Array.from({ length: n }, (_, x) => `minmax(${colFloor(x)}, ${fr(layout.colWeights?.[x] ?? 1)})`).join(' ')
   // A sharing row floors at the tallest floor of any ONE feed among the one-row cells that stand in
   // it (the sheet's stock floor where there is none). Never the SUM of a stack's floors: the order
