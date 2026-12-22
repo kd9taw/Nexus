@@ -46,6 +46,7 @@ const STATES = [
   ['keyed', KEYED, []], ['keyed, one alarm', KEYED, [ONE]], ['keyed, two alarms', KEYED, [ONE, TWO]],
   ['VOX', { ...REST, vox: true }, []], ['VOX, one alarm', { ...REST, vox: true }, [ONE]],
   ['processor', { ...REST, ...PROC }, []], ['processor, keyed, one alarm', { ...KEYED, ...PROC }, [ONE]],
+  ['level, keyed, one alarm', { ...KEYED, compLevel: PROC.compLevel, txProcSwitch: false, txBw: null, txBwSteps: [] }, [ONE]],
   ['amplifier, keyed', { ...KEYED, ...PROC, ...AMP }, []], ['amplifier, keyed, one alarm', { ...KEYED, ...PROC, ...AMP }, [ONE]],
 ]
 
@@ -122,6 +123,8 @@ async function windowRows(p, size, states, tag) {
     const wide = size.w >= 1600 * { normal: 1, large: 1.12, larger: 1.25 }[tag.split(' ')[1]]
     if (m.cut.length && !(radio.amp && wide)) found.push(`${name}: cut: ${m.cut.join(' · ')}`)
     if (!bare && (!m.whole.includes('SWR') || !m.whole.includes('ALC'))) found.push(`${name}: no whole column of meters in the cell`)
+    // At the smallest supported window an alarm leaves two columns, unless the processor's buttons or VOX ON need the room.
+    if (alarms.length && size === FLOOR && tag.endsWith(' normal') && !radio.txProcSwitch && !radio.vox && !m.whole.includes('PO')) found.push(`${name}: PO is not in the cell`)
     if (m.covered) found.push(`${name}: ${m.covered} of TX On, Tune and Stop TX covered`)
     if (m.dialogs) found.push(`${name}: a dialog covers the page`)
     rest ??= m

@@ -93,5 +93,11 @@ for (const [view, c] of [['Phone', phoneFramed], ['CW', cwFramed]] as Array<[str
       })
       expect(bad).toEqual([])
     })
+
+    it('stand as far in from the side as in a display well: without its bezel they were 8 px further left', async () => {
+      const chain = await digits()
+      const at = chain.findIndex((e) => e.classes.includes('ch-readout'))
+      expect(win(chain.slice(0, at + 1), 'dark', 'padding')?.value).toBe('0 var(--space-2)')
+    })
   })
 }

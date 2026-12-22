@@ -472,8 +472,8 @@ button.rw-band {
   }
 }
 /* The meters' whole columns: three from 17.3em, else two from 11.5em, else one, the others scrolled to; two and three share
-   the cell as their words do. Where COMP carries the processor's controls it is two columns wide, so there it takes a column
-   of the cell's own width under 17.3em, and with both temperatures beside it the strip holds three of its four.
+   the cell as their words do. Where COMP carries the processor's buttons it takes a column of the cell's own width under
+   17.3em (a level to drag alone needs one like the rest), and with both temperatures beside it the strip holds three of its four.
    COMP's column is never under its controls (10.6em), so the temperatures beside it are never drawn over them. */
 .cockpit-txstrip-meters-words .ph-txmeter {
   scroll-snap-align: start;
@@ -492,7 +492,7 @@ button.rw-band {
     --col: calc(100% - var(--space-2));
     grid-auto-columns: calc(0.475 * var(--col)) calc(0.525 * var(--col));
   }
-  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid:has(> .has-ctl) {
+  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid:has(.ph-txmeter-btn) {
     grid-auto-columns: 100% max(100%, 10.6em) 100%;
   }
   .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid > .ph-txmeter.has-ctl {
