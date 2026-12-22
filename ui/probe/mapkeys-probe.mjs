@@ -21,20 +21,40 @@ import { FLOOR, QHD } from './sizes.mjs'
 const MAX_STRIP = 35
 const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 const PROP = JSON.parse(await readFile(join(UI, 'src/remote-web/__fixtures__/navigation-connect.json'), 'utf8')).prop
+// Every band open to the model, so the three highest are ringed: they have the widest skip zones.
+PROP.advisory.bands = PROP.advisory.bands.map((b) => ({ ...b, modeled: 'Open' }))
 /** Four stations round the operator's own grid (EN52), clear of one another on every map. */
 const CALLS = { K5TST: 'EM12', W7TST: 'DN17', VE1TST: 'FN84', KP4TST: 'FK68' }
 const STUB = `
+Object.assign(settingsFixture, { mygrid: 'EN52' })
 snapshot.stations = ${JSON.stringify(Object.entries(CALLS).map(([call, grid]) => ({ call, grid, snr: -10, lastHeardSlot: 1, heardCount: 2, presence: 'active', worked: false })))} as any
 export async function getPropagation(): Promise<any> { return ${JSON.stringify(PROP)} }
 export async function getKc2gMuf(): Promise<any> {
   return [[51, -89], [42, -77], [34, -89], [42, -101], [21, -157], [51, 0], [36, 140]].map(([lat, lon]) => ({ lat, lon, mufMhz: 24, fof2Mhz: 8, ageSecs: 300, confidence: 90 }))
 }
+// The station's state reaches a pop-out by its push alone; the station picked comes back in it, to every window.
+const windows = new Set<(s: any) => void>()
+export function subscribeSnapshot(fn: (s: any) => void): () => void { windows.add(fn); setTimeout(() => fn({ ...snapshot })); return () => windows.delete(fn) }
+export async function selectPeer(peer: string | null): Promise<any> { snapshot.activePeer = peer; windows.forEach((fn) => fn({ ...snapshot })); return { ...snapshot } }
+export async function getOtaMapSpots(): Promise<any> { return [] }
+export async function getOtaSpots(): Promise<any> { return [] }
+export async function getOpeningsLog(): Promise<any> { return [] }
+export async function getContests(): Promise<any> { return [] }
+export async function getPotaActivator(): Promise<any> { return { calls: [], parks: [] } }
+export async function getPca(): Promise<any> { return null }
+export async function getDeclination(): Promise<any> { return null }
+export async function getMoonStatus(): Promise<any> { return null }
+export async function readRotatorState(): Promise<any> { return null }
+export async function contactPathDay(): Promise<any> { return null }
+${['getLogStats', 'getBestTimes', 'getPathRegions', 'getArrivalOutlook', 'getAurora', 'getSolarIndices', 'getKpForecast', 'getSolarRegions']
+    .map((n) => `export async function ${n}(): Promise<any> { throw new Error('this station has none') }`).join('\n')}
 `
 const SEEN = Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen', 'nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen',
   'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.shell.osnFiguresSeen', 'nexus.shell.osnHeardSeen'].map((k) => [k, '1']))
 // Every circle the map draws, as a point in the window: from the canvas's own transform and box, before any hit test.
-const RECORD = `(() => { const C = CanvasRenderingContext2D.prototype, arc = C.arc, clear = C.clearRect
-  const onMap = (c) => c?.parentElement?.classList.contains('map-canvas-wrap') && !c.hasAttribute('aria-hidden')
+const RECORD = `(() => { const err = console.error; window.__errs = []; console.error = (...a) => { window.__errs.push(a.map(String).join(' ').slice(0, 400)); err(...a) }
+  const C = CanvasRenderingContext2D.prototype, arc = C.arc, clear = C.clearRect
+  const onMap = (c) => c?.parentElement?.classList.contains('map-canvas-wrap') && !c.hasAttribute('aria-hidden') && c.clientWidth > 0
   window.__arcs = []
   C.clearRect = function (...a) { if (onMap(this.canvas)) window.__arcs = []; return clear.apply(this, a) }
   C.arc = function (x, y, r, ...a) { if (onMap(this.canvas)) { const p = this.getTransform().transformPoint(new DOMPoint(x, y)); window.__arcs.push([p.x / this.canvas.width, p.y / this.canvas.height]) } return arc.call(this, x, y, r, ...a) } })()`
@@ -80,17 +100,15 @@ const until = async (p, what, expr, ms = 90_000) => {
   let why = ''
   for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(250)) if (await p.evaluate(`!!(${expr})`).catch((e) => ((why = String(e)), false))) return
   await shot(p, `never-${Date.now()}`)
-  throw new Error(`never: ${what}. ${why} The page says: ${(await p.evaluate(`document.body.innerText`).catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)}`)
+  throw new Error(`never: ${what}. ${why} The page says: ${(await p.evaluate(`document.body.innerText`).catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)} Its errors: ${await p.evaluate(`(window.__errs ?? []).slice(0, 5).join(' | ')`).catch(() => '')}`)
 }
 /** MAPKEYS_SHOTS=<dir>: a picture of each page judged. */
 const shot = async (p, name) => process.env.MAPKEYS_SHOTS && writeFile(join(process.env.MAPKEYS_SHOTS, `${name}.png`), Buffer.from((await p.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
-/** Press the map picker's nth choice: Globe, 3D, Flat, Beam. */
-const pick = async (p, n) => {
-  await until(p, 'the map picker', `document.querySelectorAll('.map-picker button').length >= 4`)
-  await p.evaluate(`(document.querySelectorAll('.map-picker button')[${n}].click(), 1)`)
-}
+/** Press the map picker's nth choice (Globe, 3D, Flat, Beam) until that map is up: a press while the board is still
+ *  mounting can be lost. The Conditions bar's own: the hidden APRS screen has a picker of its own, first in the page. */
+const pick = (p, n, kind) => until(p, `the ${kind} map picked`, `${CANVAS}?.closest('.map-view').dataset.projection === '${kind}' || ([...document.querySelectorAll('.map-picker')].find((m) => m.getClientRects().length)?.children[${n}].click(), false)`)
 const MAPS = [['Flat', 2, 'world'], ['Globe', 0, 'globe'], ['Beam', 3, 'aeqd']]
-const keysReady = (kind) => `document.querySelector('.map-view[data-projection="${kind}"]') && ${KEYS}?.reach`
+const keysReady = (kind) => `${CANVAS}?.closest('.map-view').dataset.projection === '${kind}' && ${KEYS}?.reach`
 
 function judgeKeys(tag, k) {
   const out = []
@@ -125,7 +143,10 @@ async function judgePointer(p, tag, kind) {
   await sleep(1200)
   let at = await drawn(p)
   const n = Object.keys(at).length
-  if (n < 3) return red(`${tag}: ${n} of ${Object.keys(CALLS).length} stations answer a hover where they are drawn`)
+  if (n < 3) {
+    await shot(p, `${tag.replace(/\W+/g, '-')}-unanswered`)
+    return red(`${tag}: ${n} of ${Object.keys(CALLS).length} stations answer a hover where they are drawn (${await p.evaluate('window.__arcs.length')} circles drawn)`)
+  }
   const [call, pt] = Object.entries(at)[0]
   if ((await hoverText(p, [pt[0], pt[1] - 60])).includes(call)) red(`${tag}: CONTROL FAILED — a hover 60 px off ${call} still finds it`)
   await click(p, pt)
@@ -151,20 +172,23 @@ async function judgePointer(p, tag, kind) {
 
 let code = 0
 /** One part of the probe. One that could not be judged does not hide the next. */
+/** MAPKEYS_ONLY=<words>: just the parts whose name has them, while working on one. */
+const only = process.env.MAPKEYS_ONLY
 const part = async (what, run) => {
+  if (only && !what.includes(only)) return
   try { await run() } catch (e) { console.error(`mapkeys: ${what} could not be judged: ${e.stack ?? e}`); code = 2 }
 }
 try {
   // The dev server builds the app on its first page, slowly on a busy machine.
-  const first = await app.openPage('connect', FLOOR, SEEN)
-  await until(first, 'the first page', `document.querySelector('.map-picker')`, 300_000)
+  const first = await open('connect', FLOOR)
+  await until(first, 'the first page', CANVAS, 300_000)
   await first.close()
 
   // KEYS and PAIRS in English on every map, then in every other language on Flat.
   for (const lang of LOCALES) await part(lang, async () => {
     const p = await open('connect', FLOOR, { 'nexus.locale': lang })
     for (const [name, n, kind] of lang === 'en' ? MAPS : MAPS.slice(0, 1)) {
-      await pick(p, n)
+      await pick(p, n, kind)
       for (const size of [FLOOR, QHD]) {
         await p.resize(size)
         await until(p, `${name} with its keys`, keysReady(kind))
@@ -200,6 +224,12 @@ try {
     say(`pop-out ${panel}: map ${k?.map.join('×')}, ${k?.under} px under it`)
     // Its reach rings follow the parks on the air: none here, so only what covers the map is judged.
     if (!k || k.over.length || k.lone.length || k.missing.length) red(`pop-out ${panel}: ${JSON.stringify(k)}`)
+    // Its Propagation panel starts open, over the stations on a map this small: folded first, as an operator would.
+    const fold = await p.evaluate(`(() => { const b = document.querySelector('.map-insights:not(.collapsed) .mi-collapse')?.getBoundingClientRect(); return b && [b.left + b.width / 2, b.top + b.height / 2] })()`)
+    if (fold) {
+      await click(p, fold)
+      await until(p, 'the Propagation panel folded', `!document.querySelector('.map-insights:not(.collapsed)')`)
+    }
     await judgePointer(p, `pop-out ${panel}`, kind)
     await p.resize({ w: 900, h: 640, scale: 1 })
     await judgePointer(p, `pop-out ${panel} made smaller`, kind)
