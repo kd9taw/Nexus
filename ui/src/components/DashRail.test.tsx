@@ -103,6 +103,7 @@ const NEED = {
 const props = (over: Partial<Parameters<typeof OwnedDashRail>[0]> = {}) => ({
   section: 'operate',
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark' as const,
   stations: [],
   prop: LIVE,

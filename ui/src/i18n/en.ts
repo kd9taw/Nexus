@@ -341,6 +341,9 @@ export const EN = {
   "remote.stream.mic.ended.ceiling": "The transmission ended at its 10-minute limit. Press PTT again to carry on.",
   "remote.stream.mic.ended.watchdog": "The TX watchdog stopped the transmission.",
   "remote.stream.mic.ended.routeChanged": "The station's audio changed, so the transmission stopped. Press PTT again.",
+  "remote.stream.mic.ended.radioSlow": "The radio answered the station too slowly, so the transmission stopped. Press PTT again.",
+  "remote.stream.mic.ended.stationSlow": "The station did not keep up, so the transmission stopped. Press PTT again.",
+  "remote.stream.mic.ended.other": "The transmission stopped. Press PTT again.",
   "remote.stream.id.due": "Time to give your call sign.",
   "remote.stream.id.end": "Remember to give your call sign at the end of the contact.",
   "remote.stream.idle.prompt": "Still there? The stream ends in a minute unless you click.",
@@ -778,6 +781,8 @@ export const EN = {
   "client.over.ended.ceiling": "Your over ended: it reached the 10-minute limit.",
   "client.over.ended.watchdog": "Your over ended: the station's TX watchdog stopped it.",
   "client.over.ended.routeChanged": "Your over ended: the station's transmit audio changed.",
+  "client.over.ended.radioSlow": "Your over ended: the radio answered the station too slowly.",
+  "client.over.ended.stationSlow": "Your over ended: the station did not keep up.",
   "client.over.ended.refused": "The station did not take your PTT.",
   "client.bench.label": "Test build: road switch",
   "client.bench.normal": "Normal",
@@ -3880,6 +3885,8 @@ export const EN = {
 
   // The 2-D Beam Map (components/MapView.tsx). Shared with the 3-D globe where the two
   // surfaces are deliberately identical — the legends and the ★-filter hint.
+  'map.from': 'From {{station}}',
+  'map.from.none': 'No grid set',
   'map.empty.title': 'Set your grid to see the map',
   'map.empty.detail':
     'The Beam Map centers on your Maidenhead grid — set it in Settings, then every heading and range ring is measured from your QTH.',
@@ -5716,6 +5723,12 @@ export const EN = {
   'ota.filter.onlyNew.hidden': 'Only new · {{count}}',
   'ota.filter.onlyNew.title':
     'Shows only the parks and summits you have never logged — the rows marked NEW PARK. Parks in your imported Hunted Parks list count as logged.',
+  // Stay on this board (#570): HUNT tunes and the board stays; the Hunting line then opens the cockpit.
+  // `{{screen}}` is the screen's own name (Phone, CW, FT8/FT4).
+  'ota.stay.label': 'Stay on this board',
+  'ota.stay.title':
+    'HUNT tunes the radio and stays here, so you can listen from spot to spot. When you hear one you can work, open its screen from the Hunting line at the top.',
+  'ota.stay.open': 'Open {{screen}}',
   'ota.badge.workedToday': 'WORKED TODAY',
   'ota.badge.workedToday.title':
     'You logged this activator at this park since 0000Z — the activation running now is hunted',
@@ -15572,6 +15585,10 @@ export const EN = {
   'shell.lane.pcMic.deviceLost':
     'the microphone went away during the over, so Nexus unkeyed the radio.',
   'shell.lane.pcMic.noAudio': 'no audio came from the microphone, so Nexus unkeyed the radio.',
+  'shell.lane.pcMic.radioSlow':
+    'the radio answered too slowly over CAT, so the transmission stopped. Press PTT again.',
+  'shell.lane.pcMic.stationSlow':
+    'Nexus did not keep up on this computer, so the transmission stopped. Press PTT again.',
   'shell.lane.pcMic.silent':
     'no sound came from the microphone while you held PTT (only silence, or nothing at all), so the radio was not keyed. Check that the microphone is not muted, and on Windows that Settings ▸ Privacy & security ▸ Microphone lets desktop apps use it.',
   'shell.lane.pcMic.ceiling': 'the over reached its 10-minute limit, so Nexus unkeyed the radio.',

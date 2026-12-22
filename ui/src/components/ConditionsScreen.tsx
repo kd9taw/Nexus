@@ -153,6 +153,8 @@ export function withoutKeys(board: Board, hidden: readonly string[]): Board {
 
 interface Props {
   myGrid: string
+  /** The operator's callsign, for the tag that marks their station on the map. */
+  myCall: string
   stationPowerW?: number | null
   antGainDbi?: number
   theme: Theme
@@ -329,6 +331,7 @@ export function ConditionsScreen(props: Props) {
               defaultMap={boardDefaultMap(intent)}
               homeZoom={boardBeamZoom(stockIdOf(active.id))}
               myGrid={myGrid}
+              myCall={props.myCall}
               theme={theme}
               stations={stations}
               prop={mapProp}

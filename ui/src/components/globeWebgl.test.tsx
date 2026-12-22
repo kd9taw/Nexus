@@ -146,7 +146,7 @@ import { t } from '../i18n'
 const QUIET = { source: 'live', asOf: 1, spots: [], openings: [], dxpeditions: { workableNow: [] } } as unknown as PropagationSnapshot
 /** Each globe, and whether its loop sleeps while nothing changes (Globe3D's does; QsoGlobe's spins). */
 const GLOBES: Array<[string, () => ReactElement, boolean]> = [
-  ['Globe3D', () => <Globe3D myGrid="EN52" prop={QUIET} selectedCall={null} onSelectCall={() => {}} stations={[]} />, true],
+  ['Globe3D', () => <Globe3D myGrid="EN52" myCall="" prop={QUIET} selectedCall={null} onSelectCall={() => {}} stations={[]} />, true],
   ['QsoGlobe', () => <QsoGlobe logTick={1} />, false],
 ]
 

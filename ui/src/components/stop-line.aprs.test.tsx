@@ -45,6 +45,7 @@ async function aprs() {
     <AprsCockpit
       theme="dark"
       myGrid="EN52"
+      myCall=""
       active
       onTune={() => {}}
       radio={radio as never}
@@ -84,6 +85,7 @@ describe('THE STOP LINE ON APRS', () => {
       <AprsCockpit
         theme="dark"
         myGrid="EN52"
+        myCall=""
         active
         onTune={() => {}}
         radio={radio as never}

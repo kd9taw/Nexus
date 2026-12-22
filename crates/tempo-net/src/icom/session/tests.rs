@@ -1497,7 +1497,10 @@ fn civ_port_refusing_is_socket_error_over_sockets() {
     // reaching a connected UDP socket) as an error on the next send or receive; Windows does not
     // report it for a local peer, which is why the fake-clock version exists. Frames are refused
     // at once, and the session is lost as a socket error, not a timeout.
-    let radio = SocketRadio::start(SimRadio::new());
+    //
+    // Launch ports, never `:0` ones: the session counts any datagram from the closed port as the
+    // radio still there, and a `:0` port let go can be given to another test's socket that answers.
+    let radio = SocketRadio::start_on(SimRadio::new(), crate::test_ports::launch_udp);
     let mut client = SocketClient::connect(&radio, sim::config(Model::Ic7610)).expect("sockets");
     assert!(client.run_until(Duration::from_secs(10), |c| c
         .events

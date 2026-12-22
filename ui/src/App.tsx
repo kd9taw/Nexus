@@ -98,6 +98,7 @@ import { useScaleFitNotice } from './useScaleFitNotice'
 import { useZoomResetNotice, type WelcomeAtLaunch } from './useZoomResetNotice'
 import { screenWorkArea, suggestedLayout, switchLayout, useLayout, type Layout } from './features/layout'
 import { layoutLockReason } from './shell/LayoutSwitch'
+import { COCKPITS } from './shell/screenChrome'
 import { useLayoutOffer } from './useLayoutOffer'
 import { DEFAULT_LOG_COLUMNS } from './features/logColumns'
 import { lotwSetUp } from './features/lotwSetUp'
@@ -164,7 +165,7 @@ import { js8ComposeConfig } from './js8Compose'
 import { SstvView as SstvViewScreen } from './components/SstvView'
 import { AprsCockpit as AprsCockpitView } from './components/AprsCockpit'
 import { keepAlivePropsEqual, operatePropsEqual } from './keepAliveProps'
-import { OTA_TITLE, PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
+import { OTA_TITLE, PotaSotaView, type OtaSpotClickArg, type OtaStay } from './components/PotaSotaView'
 import { MailView } from './components/MailView'
 import { StatsView } from './components/StatsView'
 import { DxpeditionsView } from './components/DxpeditionsView'
@@ -612,6 +613,13 @@ function App() {
     ts: number
     park?: { program: string; reference: string } | null
   } | null>(null)
+  // A HUNT THAT STAYS ON THE POTA/SOTA BOARD (#570, Stay on this board): the spot the radio is on and the cockpit it is
+  // worked in, for the board's Open button. It ends with any cockpit opened, or any other Work: the radio has moved on.
+  const [stayedWork, setStayedWork] = useState<{ call: string; view: 'cw' | 'phone' | 'operate' } | null>(null)
+  // Its Work moves the hint every window follows into the cockpit (`workTick`, below), and the snapshot poll can bring
+  // that hint before the Work's answer, or an older snapshot after it. `calls`: the staying Works still out; `from` to
+  // `to`: the ticks the last of them moved between. The follow effect passes over both.
+  const stayHintRef = useRef<{ calls: string[]; from: number; to: number }>({ calls: [], from: 0, to: -1 })
   // Roam settings panel (inside the Tempo cockpit) open/closed.
   const [roamOpen, setRoamOpen] = useState(false)
   const [view, setView] = useState<View>(() => {
@@ -1596,6 +1604,10 @@ function App() {
     }
     if (tick === workNavRef.current) return
     workNavRef.current = tick
+    // A HUNT that stays on the POTA/SOTA board opens nothing (`stayHintRef`). Any other window's Work still does.
+    const stay = stayHintRef.current
+    if ((tick >= stay.from && tick <= stay.to) || (snap?.workCall && stay.calls.includes(snap.workCall))) return
+    setStayedWork(null)
     // The hint is the section the Work told `work_spot` (WORK_SECTION): 'keyboard' opens PSK and
     // 'js8' JS8, the screens a Needed row of those modes works on.
     const target: View = workHintView(snap?.workView)
@@ -2718,7 +2730,7 @@ function App() {
 
   // resolvable frequency at all falls back to a plain band QSY.
   const handleWorkNeeded = useCallback(
-    async (alert: NeedAlert) => {
+    async (alert: NeedAlert, stay = false) => {
       // A row heard in JS8, JTTY or a PSK mode works on that mode's own screen (`ownScreen`) while it is
       // switched on, at the row's own frequency or that screen's channel for the band.
       const screen = ownScreen(alert)
@@ -2805,6 +2817,11 @@ function App() {
         let tier: 'FT8' | 'FT4' | 'JS8' | undefined
         const named = target.view === 'js8' ? 'JS8' : target.view === 'operate' ? workTier(alert) : null
         if (named && tierRef.current !== named) tier = named
+        const hint = stayHintRef.current
+        if (stay) {
+          if (hint.calls.length === 0) hint.from = workNavRef.current ?? 0
+          hint.calls.push(target.call)
+        }
         // The park rides the work too, so the work hint below says the same as this click, as it
         // does for a pop-out board's: the snapshot's echo of a park row must not hand the log line
         // the call alone.
@@ -2812,9 +2829,17 @@ function App() {
           () =>
             park && fillsLogLine
               ? workSpot(section, target.freqMhz, target.band, target.call, tier, park)
+              // A HUNT that stays on the board leaves Enable TX as it is (the operator, 2026-12-22): the cockpit's own
+              // entry arms it, when Open brings it up. An FT Work never arms it.
+              : stay && (section === 'phone' || section === 'cw')
+              ? workSpot(section, target.freqMhz, target.band, target.call, tier, null, true)
               : workSpot(section, target.freqMhz, target.band, target.call, tier),
           t('shell.work.failed.cat', { call: target.call }),
         )
+        if (stay) {
+          hint.calls.splice(hint.calls.indexOf(target.call), 1)
+          if (s) hint.to = s.workTick ?? 0
+        }
         // On failure DON'T navigate or poison the guard ref — the backend made no change
         // (atomic), so the view-effect can still apply the mode on a later nav.
         if (!s) return
@@ -2831,6 +2856,17 @@ function App() {
           if (psk && psk.mode !== slug) {
             await withErrorToast(() => pskSetMode(slug, psk.reverse === true), t('psk.mode.failed'))
           }
+        }
+        // Staying on the POTA/SOTA board (#570): the radio is on the spot, and the cockpit waits for the board's Open.
+        if (stay) {
+          const { call, view } = target
+          setStayedWork(view === 'cw' || view === 'phone' || view === 'operate' ? { call, view } : null)
+          pushToast(
+            t('shell.work.here', { call, band: target.band, freq: target.freqMhz.toFixed(3) }),
+            'success',
+            3000,
+          )
+          return
         }
         // CW/Phone log forms consume a prefill; the digital + RTTY cockpits don't (digital
         // auto-sequences on a decode double-click, RTTY has its own net picker) — just the QSY.
@@ -2913,11 +2949,24 @@ function App() {
         headline: '',
         mode: arg.modeClass,
         freqMhz: arg.freqMhz,
-      })
+      }, arg.stay)
       // (handleWorkNeeded toasts the QSY itself — one toast per action.)
     },
     [handleWorkNeeded],
   )
+
+  // The board's Open, after a HUNT that stayed: what that HUNT would have done next, the log line's call (the hunt
+  // brings the park) and the cockpit, whose section entry (the rig-mode effect) arms Enable TX unless a stop holds it. The radio is where the HUNT left it, or where the operator has tuned since.
+  const openStayedWork = useCallback(() => {
+    if (!stayedWork) return
+    const { call, view } = stayedWork
+    if (view !== 'operate') setPendingWork({ call, view, ts: Date.now(), park: null })
+    setView(view)
+  }, [stayedWork])
+  // A cockpit opened, by this or by the nav, may take the radio elsewhere: there is nothing left to open untuned.
+  useEffect(() => {
+    if (COCKPITS.has(view)) setStayedWork(null)
+  }, [view])
 
   // Work a raw spot from the Spots panel — synthesize a minimal NeedAlert so we reuse
   // handleWorkNeeded's workSpot → cockpit-open path (QSY to the spot's exact freq + mode).
@@ -3793,6 +3842,14 @@ function App() {
     </aside>
   )
 
+  // Stay on this board, for the POTA/SOTA screen's own board and no other host of it (PotaSotaView `stay`).
+  const otaStay: OtaStay = {
+    on: stayedWork && {
+      call: stayedWork.call,
+      screen: stayedWork.view === 'operate' ? 'FT8/FT4' : (featureById(stayedWork.view)?.label ?? ''),
+    },
+    onOpen: openStayedWork,
+  }
   // THE SPOTS AND NEEDED BOARDS' WIRING, one object each, shared by the two views below, by the
   // Phone and CW cockpits' Spots and Needed panes (#345) and by the Spots and Needed boxes on Connect
   // and in the rail — so a pane or a box can never be wired differently from its view, and working a
@@ -3850,6 +3907,7 @@ function App() {
   const antGainDbi = (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0)
   const boxSource: BoxSource = {
     myGrid: settings?.mygrid ?? '',
+    myCall: snap.mycall,
     stationPowerW: settings?.stationPowerW ?? null,
     antGainDbi,
     theme,
@@ -4299,7 +4357,7 @@ function App() {
           name={OTA_TITLE}
           source={boxSource}
           selected={sectionSelection}
-          renderLead={() => <PotaSotaView snap={snap} onHunt={handleHuntSpot} onSnap={setSnap} section />}
+          renderLead={() => <PotaSotaView snap={snap} onHunt={handleHuntSpot} onSnap={setSnap} section stay={otaStay} />}
         />
       )
       break
@@ -4396,6 +4454,7 @@ function App() {
         // TV page keep ConnectView's layouts.
         <ConditionsScreen
           myGrid={settings?.mygrid ?? ''}
+          myCall={snap.mycall}
           stationPowerW={settings?.stationPowerW ?? null}
           antGainDbi={antGainDbi}
           theme={theme}
@@ -5167,6 +5226,7 @@ function App() {
             <AprsCockpit
               theme={theme}
               myGrid={snap.mygrid}
+              myCall={snap.mycall}
               active={effectiveView === 'aprs'}
               onTune={handleAprsTune}
               radio={snap.radio}

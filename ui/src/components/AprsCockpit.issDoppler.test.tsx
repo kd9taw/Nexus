@@ -120,7 +120,7 @@ const settle = async () => {
 async function mount(over: Record<string, unknown>, h: Partial<AprsHealth> = {}) {
   vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, ...over } as never)
   vi.mocked(getAprsHealth).mockResolvedValue(health({ lastAudioUnix: Math.floor(Date.now() / 1000), ...h }))
-  render(<AprsCockpit active theme="dark" myGrid="EN52" onTune={() => {}} />)
+  render(<AprsCockpit active theme="dark" myGrid="EN52" myCall="" onTune={() => {}} />)
   await settle()
 }
 

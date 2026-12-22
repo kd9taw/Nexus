@@ -75,6 +75,7 @@ async function mount(theme: 'dark' | 'light') {
     render(
       <MapView
         myGrid="EN52"
+        myCall=""
         theme={theme as never}
         stations={[]}
         prop={null}
