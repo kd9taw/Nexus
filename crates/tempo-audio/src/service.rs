@@ -59259,6 +59259,31 @@ mod tests {
         assert!(said.starts_with("split ON — TX "), "no tone note: {said:?}");
     }
 
+    /// DIWATA-2B (PO-101) as its listing gives it, 437.500 up and 145.900 down: the radio is told
+    /// 141.3 Hz (#733) before the uplink's mode write, which is what carries the tone to an
+    /// FT-991's uplink VFO, and Doppler corrections leave the tone alone.
+    #[test]
+    fn holding_diwata_2b_sends_141_3_hz_and_doppler_keeps_it() {
+        let mut s = ToneScene::new();
+        let fm = tempo_core::doppler::Transponder::channel(437_500_000, 145_900_000);
+        s.hold("DIWATA-2B|FM VOICE", fm, FM_BIRD);
+        assert_eq!(s.tones(), ["C 1413"]);
+        {
+            let wire = s.wire.lock().unwrap();
+            let at = |line: &str| wire.iter().position(|l| l.starts_with(line));
+            let (tone, uplink_mode) = (at("C 1413"), at("X FM"));
+            assert!(
+                uplink_mode.is_some(),
+                "scene: the uplink mode went out: {wire:?}"
+            );
+            assert!(tone < uplink_mode, "the tone goes first: {wire:?}");
+        }
+        for _ in 0..3 {
+            s.doppler();
+        }
+        assert_eq!(s.tones(), ["C 1413"], "the tone stands through the pass");
+    }
+
     /// A release leaves whatever the status says alone: a high-SWR halt is still there to read.
     #[test]
     fn releasing_a_satellite_leaves_the_high_swr_message_up() {
