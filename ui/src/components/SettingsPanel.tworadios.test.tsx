@@ -450,7 +450,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     installStation([IN_USE, OTHER])
     const set = api.get('setTxLevel').getMockImplementation() as (level: number) => Promise<unknown>
     api.get('setTxLevel').mockImplementation((level: number) => {
-      named.push(driveFormMoving())
+      named.push(driveFormMoving()?.form ?? null)
       return set(level)
     })
   }

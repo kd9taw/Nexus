@@ -4412,8 +4412,8 @@ export async function setTxEnabled(enabled: boolean): Promise<AppSnapshot> {
 /** Set the TX audio drive level (0.0–1.0) — the "Drive" slider. Returns the snapshot. The one in
  *  Settings names its form (`settings/driveEdit.ts`). */
 export async function setTxLevel(level: number): Promise<AppSnapshot> {
-  const form = driveFormMoving()
-  return invoke<AppSnapshot>('set_tx_level', form ? { level, settings: { form } } : { level })
+  const settings = driveFormMoving()
+  return invoke<AppSnapshot>('set_tx_level', settings ? { level, settings } : { level })
 }
 
 /** The Save of the Settings form `form`: its Drive slider was left at `level`, on radio `savedRadio`.

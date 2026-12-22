@@ -57,11 +57,14 @@
 //!   it. Lower levels stay, and raising the Drive again restores none.
 //! - ⛔ **For the radio in use the engine decides whether it was lowered**, never the form: the
 //!   form's slider is live while it moves, and what the form shows can be behind the station. The
-//!   engine keeps the level the radio had before the present run of the form's moves
-//!   ([`DriveEdit`]); anything else that sets the level, or a change of band, mode, screen or radio,
-//!   ends the run. The Save says only which level the operator left
-//!   ([`Engine::save_drive_edit`]). What the engine cannot tell (a restart since, a second form)
-//!   counts as lowered: the lower power. The Save lowers and never raises, and records no pick.
+//!   engine keeps the level the radio had before a run of the form's moves ([`DriveEdit`]);
+//!   anything else that sets the level, or a change of band, mode, screen or radio, ends the run.
+//!   A new run keeps the HIGHER of that level and the live one, whichever form makes it, until the
+//!   radio's Drive is saved: started from the live drive alone, a small nudge up after a band change
+//!   hid that the operator had just turned the Drive far down, and the other bands stayed loud. The
+//!   Save says only which level the operator left ([`Engine::save_drive_edit`]). What the engine
+//!   cannot tell (a restart since, a second form) counts as lowered: the lower power. The Save
+//!   lowers and never raises, and records no pick.
 //! - **A Drive that comes with a whole settings save**, a named configuration loaded
 //!   ([`Engine::drive_saved_in_settings`]), lowers every level the radio only landed with, and
 //!   leaves the ones the operator set.
@@ -92,19 +95,22 @@ struct DrivePlace {
     tier: Tier,
 }
 
-/// The last run of moves a Settings form's Drive slider made on the radio in use. Never saved: after
-/// a restart there is none.
+/// The last run of moves a Settings form's Drive slider made on a radio while it was in use. Never
+/// written to disk: after a restart there is none.
 #[derive(Debug, Clone)]
 pub(super) struct DriveEdit {
     /// The form, by the name it gave itself: a new one each time it loads or is saved.
     form: String,
     place: DrivePlace,
-    /// The drive just before the run.
+    /// The highest drive any run found since the radio's Drive was last saved in Settings, forms
+    /// closed without a Save included; infinite where that is not known.
     from: f32,
     /// Where the run left it.
     to: f32,
     /// Whether the form's next move still belongs to it.
     running: bool,
+    /// Whether this is what a Save left: another form's first move starts afresh from the live drive.
+    saved: bool,
 }
 
 /// The FT mode `tier` names for the drive memory, or `None` for a tier that is not one: the
@@ -143,56 +149,67 @@ impl Engine {
 
     /// Something other than the Settings form's slider set the drive: its next move starts from there.
     pub(super) fn end_drive_edit(&mut self) {
-        if let Some(edit) = &mut self.drive_edit {
+        for edit in self.drive_edits.values_mut() {
             edit.running = false;
         }
     }
 
     /// The Drive slider in Settings moved on the radio in use: the operator's pick, as
-    /// [`Engine::set_tx_level`], in the run of the form `form`.
+    /// [`Engine::set_tx_level`], in the run of the form `form`. `first` is the form's word that its
+    /// slider had not moved before under that name.
     pub fn set_tx_level_in_settings(&mut self, level: f32, form: &str, first: bool) {
-        let _ = first;
         let to = level.clamp(0.0, 1.0);
         let place = self.drive_place();
-        match &mut self.drive_edit {
-            Some(edit) if edit.running && edit.form == form && edit.place == place => edit.to = to,
-            edit => {
-                *edit = Some(DriveEdit {
-                    form: form.to_string(),
-                    place,
-                    from: self.settings.tx_level,
-                    to,
-                    running: true,
-                })
+        let live = self.settings.tx_level;
+        let from = match self.drive_edits.get_mut(&place.radio) {
+            Some(edit) if edit.running && edit.form == form && edit.place == place => {
+                edit.to = to;
+                self.pick_tx_level(level);
+                return;
             }
-        }
+            Some(edit) if edit.form == form || (first && !edit.saved) => edit.from.max(live),
+            _ if first => live,
+            // The form moved before, and since then another form did or the station restarted.
+            _ => f32::INFINITY,
+        };
+        self.drive_edits.insert(
+            place.radio,
+            DriveEdit {
+                form: form.to_string(),
+                place,
+                from,
+                to,
+                running: true,
+                saved: false,
+            },
+        );
         self.pick_tx_level(level);
     }
 
     /// The Save of the Settings form `form`, whose Drive slider the operator left at `level` on
-    /// `radio`. Below the level that radio had before the slider's moves, or where that is not known,
-    /// it brings the radio's drive and every level it remembers down to `level`; otherwise it changes
-    /// nothing. It raises nothing and records no pick.
+    /// `radio`. Below the level that radio had before any run of slider moves since its Drive was last
+    /// saved, or where that is not known, it brings the radio's drive and every level it remembers
+    /// down to `level`; otherwise it changes nothing. It raises nothing and records no pick.
     pub fn save_drive_edit(&mut self, level: f32, form: &str, radio: u32) {
         let level = level.clamp(0.0, 1.0);
-        let not_lowered = self.drive_edit.as_ref().is_some_and(|edit| {
+        let not_lowered = self.drive_edits.get(&radio).is_some_and(|edit| {
             edit.form == form
-                && edit.place.radio == radio
                 // A run that ended at another level did not see the slider's last move.
                 && (edit.running || edit.to == level)
                 && level >= edit.from
         });
         // The same Save sent again finds what it saved.
-        self.drive_edit = Some(DriveEdit {
-            form: form.to_string(),
-            place: DrivePlace {
-                radio,
-                ..self.drive_place()
+        self.drive_edits.insert(
+            radio,
+            DriveEdit {
+                form: form.to_string(),
+                place: self.drive_place(),
+                from: level,
+                to: level,
+                running: false,
+                saved: true,
             },
-            from: level,
-            to: level,
-            running: false,
-        });
+        );
         if not_lowered {
             return;
         }
@@ -226,12 +243,17 @@ impl Engine {
     }
 
     /// The operator's Edit of radio `id` was saved: `was` is the Drive that radio had before. Lower,
-    /// it lowers every level the radio remembers above it, set ones included; otherwise it is as any
-    /// Drive saved in Settings.
+    /// or lower than the radio's own slider found it at while it was in use and has not saved since, it
+    /// lowers every level the radio remembers above it, set ones included; otherwise it is as any Drive
+    /// saved in Settings.
     pub(super) fn drive_edited(&mut self, id: u32, was: f32) {
         self.drive_saved_in_settings(id, was);
         if let Some(p) = self.settings.radios.iter_mut().find(|p| p.id == id) {
-            if p.tx_level < was {
+            if p.tx_level == was {
+                return;
+            }
+            let unsaved = self.drive_edits.remove(&id).filter(|edit| !edit.saved);
+            if p.tx_level < unsaved.map_or(was, |edit| edit.from.max(was)) {
                 p.lower_every_ft_drive(p.tx_level);
             }
         }
@@ -279,9 +301,10 @@ impl Engine {
     /// level yet keeps the drive as it is, which becomes its level. Returns whether the drive
     /// changed.
     pub fn settle_ft_drive(&mut self, loop_keyed: bool) -> bool {
-        if self.drive_edit.is_some() {
+        if self.drive_edits.values().any(|e| e.running) {
             let place = self.drive_place();
-            if self.drive_edit.as_ref().is_some_and(|e| e.place != place) {
+            let moved_on = |e: &DriveEdit| e.running && e.place != place;
+            if self.drive_edits.values().any(moved_on) {
                 self.end_drive_edit();
             }
         }
@@ -1796,6 +1819,21 @@ mod tests {
         there.save(&mut e, None);
         assert_eq!(landed(&e, id, "15m"), Some(0.90), "a raise, over both");
         e.set_tx_level(0.20);
+        here.slide(&mut e, 0.22);
+        here.save(&mut e, None);
+        assert_never_above(&mut e, 0.22, "this window took it down from 0.90");
+    }
+
+    /// …nor when the other window, saved, is moved again before this one is.
+    #[test]
+    fn a_window_moved_again_after_its_save_does_not_hide_the_others_lowering() {
+        let (mut e, _) = loud(0.90, None);
+        let (mut here, mut there) = (Form::default(), Form::default());
+        here.slide(&mut e, 0.20);
+        there.slide(&mut e, 0.95);
+        there.save(&mut e, None);
+        e.set_tx_level(0.20);
+        there.slide(&mut e, 0.21);
         here.slide(&mut e, 0.22);
         here.save(&mut e, None);
         assert_never_above(&mut e, 0.22, "this window took it down from 0.90");

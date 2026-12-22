@@ -6060,8 +6060,8 @@ pub struct Engine {
     /// `None` until the first radio-loop tick, and while the station is on no FT mode.
     ft_drive_at: Option<ft_drive::FtDriveSlot>,
     /// The last run of moves the Drive slider in Settings made ([`Self::set_tx_level_in_settings`]),
-    /// for the Save to be compared with. `None` until the first one.
-    drive_edit: Option<ft_drive::DriveEdit>,
+    /// per radio, for the Save to be compared with. None until a radio's first one.
+    drive_edits: std::collections::BTreeMap<u32, ft_drive::DriveEdit>,
     /// The turn the app takes to change a saved key a notice can ask about — see
     /// [`Self::key_changes`].
     key_changes: Arc<Mutex<()>>,
@@ -9163,7 +9163,7 @@ impl Engine {
             loop_tx_hold_until: None,
             loop_keyed: false,
             ft_drive_at: None,
-            drive_edit: None,
+            drive_edits: std::collections::BTreeMap::new(),
             key_changes: Arc::default(),
             qrz_book_turns: std::collections::BTreeMap::new(),
             rig_tx_swr: None,
