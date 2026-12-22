@@ -149,7 +149,7 @@ fn the_grids_are_the_awards_own_slots() {
         // A later contact in a confirmed slot, itself unconfirmed: the slot stays confirmed.
         q("DL5XYZ", "20m", "CW"),
     ]);
-    let st = ix.stats_for("dl9zzz ", "20m", "CW", None);
+    let st = ix.stats_for("dl9zzz ", "20m", "CW", None, false);
     assert_eq!(st.call, "DL9ZZZ");
     let dxcc = st.dxcc.as_ref().expect("Germany");
     assert_eq!(
@@ -199,7 +199,7 @@ fn the_flags_say_what_logging_this_contact_would_add() {
         q("DL4XYZ", "2m", "FM").qsl(LOTW).sat(),
     ]);
     let flags = |call: &str, band: &str, mode: &str| {
-        let s = ix.stats_for(call, band, mode, None);
+        let s = ix.stats_for(call, band, mode, None, false);
         (s.new_one, s.new_band, s.new_mode)
     };
     assert_eq!(
@@ -229,6 +229,34 @@ fn the_flags_say_what_logging_this_contact_would_add() {
     );
 }
 
+/// NEW MODE by class: with Germany on CW and FT8, FT4 and RTTY are no new mode and phone still is.
+/// The other two flags and the grids do not follow the setting.
+#[test]
+fn by_class_new_mode_asks_for_the_modes_class() {
+    let (_, ix) = fold(&[
+        q("DL1ABC", "20m", "CW").qsl(LOTW),
+        q("DL1ABC", "20m", "FT8"),
+    ]);
+    let new_mode =
+        |mode: &str, by_class: bool| ix.stats_for("DL9ZZZ", "20m", mode, None, by_class).new_mode;
+    for (mode, each, by_class) in [
+        ("CW", false, false),
+        ("FT8", false, false),
+        ("FT4", true, false),
+        ("RTTY", true, false),
+        ("SSB", true, true),
+        ("FREEDV", true, true),
+    ] {
+        assert_eq!(new_mode(mode, false), each, "{mode}, each mode on its own");
+        assert_eq!(new_mode(mode, true), by_class, "{mode}, by class");
+    }
+    let mut one = ix.stats_for("DL9ZZZ", "17m", "RTTY", None, true);
+    let each = ix.stats_for("DL9ZZZ", "17m", "RTTY", None, false);
+    assert!(one.new_band && !one.new_mode && each.new_mode);
+    one.new_mode = true;
+    assert_eq!(one, each, "nothing else follows the setting");
+}
+
 /// Each contact counts for the entity its record names, as in the Awards view: K1N's 2015
 /// contact (Navassa, 182) fills Navassa and not the United States, LoTW's number wins over the
 /// log's, a Sicilian contact is Italy's, a GDR contact (deleted) fills no current entity, and
@@ -243,7 +271,7 @@ fn a_contact_counts_for_the_entity_its_record_names() {
         q("W1MM", "20m", "CW").qsl(LOTW).dxcc(0),
     ]);
     let cw20 = |call: &str| {
-        let s = ix.stats_for(call, "20m", "CW", None);
+        let s = ix.stats_for(call, "20m", "CW", None, false);
         let d = s.dxcc.expect("an entity");
         (d.label, d.rows[0][5], s.new_one)
     };
@@ -279,7 +307,7 @@ fn the_source_rows_list_every_channel_for_the_country_and_the_call() {
         q("W1AW", "20m", "CW").qsl(EQSL),
     ]);
     let rows = |call: &str| {
-        let s = ix.stats_for(call, "20m", "CW", None);
+        let s = ix.stats_for(call, "20m", "CW", None, false);
         (s.country_qsl, s.call_qsl)
     };
     assert_eq!(
@@ -330,7 +358,7 @@ fn the_was_grid_is_the_states_slots_in_the_was_family_only() {
         q("N1ABC", "15m", "CW").qsl(EQSL_AG).state("ME"),
     ]);
     let was = |call: &str, state: Option<&str>| {
-        let s = ix.stats_for(call, "20m", "CW", state);
+        let s = ix.stats_for(call, "20m", "CW", state, false);
         (s.was_family, s.was.map(|g| (g.label.clone(), filled(&g))))
     };
     let only = |r: usize, slot: (&'static str, Slot)| {
@@ -366,7 +394,10 @@ fn the_was_grid_is_the_states_slots_in_the_was_family_only() {
 fn the_waz_grid_counts_the_zone_the_record_carries() {
     let (_, ix) = fold(&[q("K1ABC", "20m", "CW").qsl(LOTW).cqz(3)]);
     let zone = |call: &str| {
-        let g = ix.stats_for(call, "20m", "CW", None).waz.expect("a zone");
+        let g = ix
+            .stats_for(call, "20m", "CW", None, false)
+            .waz
+            .expect("a zone");
         (g.label.clone(), g.rows[0][5])
     };
     assert_eq!(
@@ -507,7 +538,10 @@ fn the_grids_add_up_to_the_awards_per_band_and_per_mode_counts() {
     let mut grids = std::collections::BTreeMap::new();
     // Every entity the log counts, by a call of its own (K1N's contacts are Navassa's).
     for c in calls.iter().chain(&["KP1AA"]) {
-        let g = ix.stats_for(c, "20m", "CW", None).dxcc.expect("an entity");
+        let g = ix
+            .stats_for(c, "20m", "CW", None, false)
+            .dxcc
+            .expect("an entity");
         grids.insert(g.label.clone(), g);
     }
     let count = |slot: &dyn Fn(Slot) -> bool, cell: &dyn Fn(&StatsGrid) -> Vec<Slot>| {

@@ -55,6 +55,9 @@ window of its own, and the RX audio level (aim for about 30 dB, as in WSJT-X).
 ![The right end of the row under the top bar on the FT screen: the settings gear, Help, Field, the slot timing, Radio, Classic and Roster, Arrange, Boards, Panels, Map, the pop-out button and the RX level.](../img/manual/shell-tools.webp)
 *The FT screen's tools in Nexus 1.26.0-beta.7.*
 
+**Help ▸ Support Nexus…** opens the PayPal donation page in your browser, if you would like to
+give something; the same button is at the top of Settings.
+
 **The waterfall** stands under the radio line, across the full width.
 Decoding is **always on** — there is no Monitor toggle to forget; the decoder
 runs every RX slot regardless of TX state. The controls in its header pick the

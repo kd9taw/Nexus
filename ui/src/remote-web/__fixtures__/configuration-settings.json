@@ -339,6 +339,7 @@
     "setRigMode": true,
     "showWaeNeeds": false,
     "showCountyNeeds": false,
+    "newModeByClass": false,
     "showWpxNeeds": false,
     "sideband": "USB",
     "simultaneousRadios": false,

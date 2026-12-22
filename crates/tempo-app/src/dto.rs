@@ -5797,6 +5797,10 @@ pub struct AppSnapshot {
     /// one setting must never disagree about what "worked before" means.
     #[serde(default)]
     pub b4_match_mode: bool,
+    /// Mirror of `Settings::new_mode_by_class`, so the callsign cards' "New mode-slot" counts a
+    /// mode as the needs model does. Absent while each mode counts on its own, as it ships.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_mode_by_class: bool,
     /// AI CW decoder (beta): enabled flag, status line, recent window decodes.
     #[serde(default)]
     pub ai_cw: AiCwStatus,

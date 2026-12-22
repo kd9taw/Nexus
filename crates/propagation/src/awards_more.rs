@@ -709,6 +709,7 @@ mod tests {
             headline: format!("New band — {call}"),
             mode: mode.into(),
             exact_mode: None,
+            new_mode_by_class: false,
             freq_mhz: Some(14.025),
             admitted_at: Some(1),
             rule: String::new(),

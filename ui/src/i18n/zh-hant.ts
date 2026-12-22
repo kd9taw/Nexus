@@ -3415,6 +3415,8 @@ export const ZH_HANT: PartialCatalog = {
   "settings.alerts.myCall.hint": "當有人定向呼叫你時，蜂鳴 + 閃爍。",
   "settings.alerts.confirmTier.label": "確認機會",
   "settings.alerts.confirmTier.hint": "在需求板和解碼上的晶片中顯示已通聯但未確認的獎項槽位 — LoTW 確認機會。關閉則僅追逐新聯絡。",
+  "settings.alerts.newModeByClass.label": "按類別計算新模式",
+  "settings.alerts.newModeByClass.hint": "與 DXCC 相同，按 CW、話音、數位三類計算：已用 FT8 通聯過的國家，在 RTTY 上不再是新模式。關閉時，每種模式單獨計算。適用於需求板、各列表、DX 遠征和呼號卡片；獎項總數不變。",
   "settings.alerts.wpxNeeds.label": "顯示 WPX 字首需求",
   "settings.alerts.wpxNeeds.hint": "為需求板上在該頻段和模式將成為新字首的電台新增 WPX 晶片。預設關閉，因為大多數電台已是。無聲音或彈窗。",
   "settings.alerts.waeNeeds.label": "顯示 WAE 國家需求",
@@ -12461,6 +12463,9 @@ export const ZH_HANT: PartialCatalog = {
   "layout.board.simple.phone.title": "簡潔：單行電台列下方是 Spots、最近聯絡和聯絡。其餘內容在面板中勾選一次即可。",
   "simple.speed.slower": "慢 1 wpm",
   "simple.speed.faster": "快 1 wpm",
+  // Support Nexus
+  "support.menu": "贊助 Nexus…",
+  "support.title": "在瀏覽器中開啟 PayPal 捐款頁面",
   // Report a problem
   "report.menu": "報告問題…",
   "report.settings.button": "報告問題…",

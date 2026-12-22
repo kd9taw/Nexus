@@ -90,7 +90,7 @@ describe('Help ▸ Getting started', () => {
     renderBar(vi.fn(), { onOpenWelcome, onOpenWalk: vi.fn() })
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Help' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
     const items = screen.getAllByRole('menuitem').map((i) => i.textContent)
-    expect(items).toEqual(['Welcome', 'Getting started', 'Your first FT8 contact'])
+    expect(items).toEqual(['Welcome', 'Getting started', 'Your first FT8 contact', 'Support Nexus…'])
     fireEvent.click(screen.getByText('Welcome'))
     expect(onOpenWelcome).toHaveBeenCalledTimes(1)
   })

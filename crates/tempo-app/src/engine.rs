@@ -6784,6 +6784,10 @@ pub struct Engine {
     /// The SSTV picture viewer's window is open at the station
     /// ([`Engine::set_sstv_viewer_open`]), which keeps the SSTV screen in its section.
     sstv_viewer_open: bool,
+    /// The SSTV screen was opened and has not been left for another section since
+    /// ([`Engine::decoder_screen_entered`], [`Engine::leave_decoder_screen`]), whatever its
+    /// receiver is doing. Read only by [`Engine::section_mode_name`].
+    sstv_screen: bool,
     /// Decoder screens left while a computer driving the station was attached, whose leave waits
     /// for it to go ([`Engine::leave_decoder_screen`]). Opening the screen again cancels its leave.
     decoder_leaves_held: Vec<decoder_screens::DecoderScreen>,
@@ -9343,6 +9347,7 @@ impl Engine {
             sstv_manual_rx: None,
             sstv_auto_arm_declined: false,
             sstv_viewer_open: false,
+            sstv_screen: false,
             decoder_leaves_held: Vec::new(),
             remote_lease_held: false,
             decoders_detached_since: None,
@@ -12893,6 +12898,36 @@ impl Engine {
                 tempo_core::psk::PskModeKind::Qpsk31 => "QPSK31",
                 tempo_core::psk::PskModeKind::Bpsk63 => "PSK63",
             },
+        }
+    }
+
+    /// The mode of the operating screen in use, by the name its contacts log under, or `None` on
+    /// the FT, Tempo and JS8 screens (the Digital section), whose mode is the tier. For what Nexus
+    /// tells other programs; nothing keys, tunes or commands a mode on it.
+    ///
+    /// APRS and SSTV are no sections of their own. APRS is named while it has the radio on its
+    /// channel (`aprs_fm`, gated on its band as [`Self::rig_mode_effective`] gates it), whatever
+    /// section it was opened from. SSTV is named while its screen is open, except over the Digital
+    /// section: until SSTV tunes (which claims Phone), the FT screen's mode is still running there.
+    pub fn section_mode_name(&self) -> Option<&'static str> {
+        use crate::settings::OperatingMode;
+        if self.aprs_fm && self.settings.band.eq_ignore_ascii_case(self.aprs_band) {
+            return Some("PKT");
+        }
+        let section = self.settings.operating_mode;
+        if self.sstv_screen && section != OperatingMode::Digital {
+            return Some("SSTV");
+        }
+        match section {
+            OperatingMode::Digital => None,
+            OperatingMode::Cw => Some("CW"),
+            OperatingMode::Rtty => Some("RTTY"),
+            OperatingMode::Keyboard => Some(self.keyboard_mode_name()),
+            OperatingMode::Phone => Some(match self.rig_mode_effective().as_str() {
+                "FM" | "PKTFM" => "FM",
+                "AM" => "AM",
+                _ => "SSB",
+            }),
         }
     }
 
@@ -37036,6 +37071,7 @@ contact yourself."
         // operator asked (`b4_match_mode`, default off — its HighlightByMode).
         let fold_mode = self.settings.b4_match_mode;
         s.b4_match_mode = fold_mode;
+        s.new_mode_by_class = self.settings.new_mode_by_class;
         let cur_band_key = tempo_core::logbook::Logbook::band_key(
             &self.settings.band,
             self.adif_mode_for_tier(),

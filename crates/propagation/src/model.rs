@@ -180,8 +180,9 @@ impl Band {
 /// DXCC mode-award class. The award totals count by class — CW / Phone / Digital — not by
 /// individual mode, as ARRL does. A "new mode" need does NOT: it compares exact modes
 /// ([`mode_key`]), and falls back to the class only for a station heard in a class alone
-/// ([`exact_mode`]). Nexus's work-now cards evaluate [`ModeClass::Digital`]; an imported ADIF
-/// log's CW/SSB contacts still classify correctly.
+/// ([`exact_mode`]) or while the operator has asked for a new mode to be counted by class too
+/// ([`crate::dxped::LogNeeds::count_new_mode_by_class`]). Nexus's work-now cards evaluate
+/// [`ModeClass::Digital`]; an imported ADIF log's CW/SSB contacts still classify correctly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ModeClass {
     Cw,

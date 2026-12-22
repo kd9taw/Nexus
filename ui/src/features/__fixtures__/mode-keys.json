@@ -1,5 +1,5 @@
 {
-  "about": "What a contact's mode is for the 'new mode' need, the same in the engine and in every window. A 'folds' row is a contact as an ADIF file logs it (MODE, SUBMODE), the mode Nexus stores for it (which is what every window is handed) and the key a mode need compares. A 'scenarios' row is a log and a station heard, with the needs engine's answer and the callsign card's. Read by crates/propagation (the needs engine), crates/tempo-core (the ADIF reader, and the card's answer from the engine) and ui/src/features/modeKeys.shared.test.ts (the UI's modeKey, the card, the roster's gate and Band Activity's). Change a row and all three must agree again.",
+  "about": "What a contact's mode is for the 'new mode' need, the same in the engine and in every window. A 'folds' row is a contact as an ADIF file logs it (MODE, SUBMODE), the mode Nexus stores for it (which is what every window is handed) and the key a mode need compares. A 'scenarios' row is a log and a station heard, with the needs engine's answer and the callsign card's. A 'byClassScenarios' row is the same with 'Count new modes by class' on, where CW, Phone and Digital are the three modes. Read by crates/propagation (the needs engine), crates/tempo-core (the ADIF reader, and the card's answer from the engine) and ui/src/features/modeKeys.shared.test.ts (the UI's modeKey, the card, the roster's gate and Band Activity's). Change a row and all three must agree again.",
   "folds": [
     { "mode": "FT8", "submode": null, "stored": "FT8", "key": "FT8" },
     { "mode": "ft8", "submode": null, "stored": "ft8", "key": "FT8", "note": "case is not a different mode" },
@@ -128,6 +128,92 @@
       "heard": { "call": "C5R", "band": "20m", "mode": "FT4" },
       "alert": { "tags": ["NewMode"], "mode": "FT4", "exactMode": "FT4", "headline": "New mode — FT4 The Gambia (any band)" },
       "cardNewMode": true
+    }
+  ],
+  "byClassScenarios": [
+    {
+      "name": "RTTY heard, SSB and FT8 worked: Digital is worked",
+      "entity": "The Gambia",
+      "log": [
+        { "call": "C56YK", "band": "20m", "mode": "SSB", "confirmed": true },
+        { "call": "C5AAA", "band": "40m", "mode": "FT8", "confirmed": false }
+      ],
+      "heard": { "call": "C5R", "band": "20m", "mode": "RTTY" },
+      "alert": null,
+      "cardNewMode": false
+    },
+    {
+      "name": "FT4 heard, SSB and FT8 worked: Digital is worked",
+      "entity": "The Gambia",
+      "log": [
+        { "call": "C56YK", "band": "20m", "mode": "SSB", "confirmed": true },
+        { "call": "C5AAA", "band": "40m", "mode": "FT8", "confirmed": false }
+      ],
+      "heard": { "call": "C5R", "band": "20m", "mode": "FT4" },
+      "alert": null,
+      "cardNewMode": false
+    },
+    {
+      "name": "FM heard, SSB and FT8 worked: Phone is worked",
+      "entity": "The Gambia",
+      "log": [
+        { "call": "C56YK", "band": "20m", "mode": "SSB", "confirmed": true },
+        { "call": "C5AAA", "band": "40m", "mode": "FT8", "confirmed": false }
+      ],
+      "heard": { "call": "C5R", "band": "20m", "mode": "FM" },
+      "alert": null,
+      "cardNewMode": false
+    },
+    {
+      "name": "CW heard, SSB and FT8 worked: CW is still a new mode",
+      "entity": "The Gambia",
+      "log": [
+        { "call": "C56YK", "band": "20m", "mode": "SSB", "confirmed": true },
+        { "call": "C5AAA", "band": "40m", "mode": "FT8", "confirmed": false }
+      ],
+      "heard": { "call": "C5R", "band": "20m", "mode": "CW" },
+      "alert": { "tags": ["NewMode"], "mode": "CW", "exactMode": "CW", "newModeByClass": true, "headline": "New mode — CW The Gambia (any band)" },
+      "cardNewMode": true
+    },
+    {
+      "name": "RTTY heard, only SSB worked: a new mode, named by its class",
+      "entity": "The Gambia",
+      "log": [
+        { "call": "C56YK", "band": "20m", "mode": "SSB", "confirmed": true }
+      ],
+      "heard": { "call": "C5R", "band": "20m", "mode": "RTTY" },
+      "alert": { "tags": ["NewMode"], "mode": "RTTY", "exactMode": "RTTY", "newModeByClass": true, "headline": "New mode — Digital The Gambia (any band)" },
+      "cardNewMode": true
+    },
+    {
+      "name": "FREEDV heard, only SSB worked: digital voice is Phone",
+      "entity": "The Gambia",
+      "log": [
+        { "call": "C56YK", "band": "20m", "mode": "SSB", "confirmed": true }
+      ],
+      "heard": { "call": "C5R", "band": "20m", "mode": "FREEDV" },
+      "alert": null,
+      "cardNewMode": false
+    },
+    {
+      "name": "FT8 heard, only N3FJP phone (PH) worked: Digital is new",
+      "entity": "The Gambia",
+      "log": [
+        { "call": "C56YK", "band": "20m", "mode": "PH", "confirmed": true }
+      ],
+      "heard": { "call": "C5R", "band": "20m", "mode": "FT8" },
+      "alert": { "tags": ["NewMode"], "mode": "FT8", "exactMode": "FT8", "newModeByClass": true, "headline": "New mode — Digital The Gambia (any band)" },
+      "cardNewMode": true
+    },
+    {
+      "name": "SSB heard, only N3FJP phone (PH) worked: Phone is worked",
+      "entity": "The Gambia",
+      "log": [
+        { "call": "C56YK", "band": "20m", "mode": "PH", "confirmed": true }
+      ],
+      "heard": { "call": "C5R", "band": "20m", "mode": "SSB" },
+      "alert": null,
+      "cardNewMode": false
     }
   ]
 }

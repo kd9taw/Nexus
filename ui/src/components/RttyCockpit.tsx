@@ -1549,7 +1549,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         </CockpitPaneFrame>
       ) : null,
       recent: snap && built('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
-      stats: snap && built('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={RTTY} logTick={snap.logTick} /> : null,
+      stats: snap && built('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={RTTY} logTick={snap.logTick} newModeByClass={snap.newModeByClass} /> : null,
     }
     const strip = snap ? (
       <DigitalStrip
@@ -1982,7 +1982,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           (PskCockpit's measured table, which this shell shares), one tick away in ⊞ Panels. No
           stop control, nothing sent. */}
       {snap && shown('stats') && (
-        <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={RTTY} logTick={snap.logTick} />
+        <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={RTTY} logTick={snap.logTick} newModeByClass={snap.newModeByClass} />
       )}
       </div>
       </div>

@@ -14,7 +14,7 @@
 // END CONTACT IS NOT A STOP CONTROL (`clear_dx_call`: nothing more goes to that station; whether it cuts an over on
 // the air was not established), so it is on no list here and goes away with the card. The sweep proves it is NOT
 // what holds the line up: with the card hidden it is gone and the stops are still all there.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TestRunner, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 
 vi.mock('../api', async (importOriginal) =>
@@ -132,7 +132,10 @@ async function mount(hide: readonly OperatePanelId[]) {
   showGuidedWithout(hide)
   const panels = panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? []).filter((id) => !(GUIDED_PANEL_IDS as readonly string[]).includes(id)), ...hide])
   render(<OperateCockpit snap={snap} theme="dark" tier="FT8" bandPlan={[]} roster={<div />} needByCall={new Map()} selectedCall={null} layoutMode="roster" panels={panels} active framed {...handlers} />)
+  // A run whose time is up ends here, before it can clean up the next test's screen (stop-line.testkit.tsx `settle`).
+  const signal = TestRunner.getCurrentTest()?.context.signal
   for (let i = 0; i < 4; i++) await act(async () => {})
+  signal?.throwIfAborted()
 }
 
 /** Each stop control by label: whether any is on screen and enabled, and where each stands. */

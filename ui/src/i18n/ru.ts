@@ -3602,6 +3602,8 @@ export const RU: PartialCatalog = {
   "settings.alerts.myCall.hint": "Сигнал + вспышка, когда кто-то вызывает именно вас.",
   "settings.alerts.confirmTier.label": "Возможности подтверждения",
   "settings.alerts.confirmTier.hint": "Показывать сработанные, но не подтверждённые позиции дипломов — шансы на подтверждение LoTW — на табло «Нужные» и метками на декодах. Выключите, чтобы охотиться только за новыми связями.",
+  "settings.alerts.newModeByClass.label": "Считать новые режимы по классам",
+  "settings.alerts.newModeByClass.hint": "CW, телефон и цифра — три режима, как в DXCC: страна, сработанная в FT8, уже не новый режим в RTTY. Если выключено, каждый режим считается отдельно. Действует на табло «Нужные», списки, DX-экспедиции и карточки позывных; итоги дипломов не меняются.",
   "settings.alerts.wpxNeeds.label": "Показывать нужные префиксы WPX",
   "settings.alerts.wpxNeeds.hint": "Добавляет метку WPX станциям на табло «Нужные», которые были бы новым префиксом на этом диапазоне и режиме. По умолчанию выключено, потому что таких большинство. Без звука и всплывающих окон.",
   "settings.alerts.waeNeeds.label": "Показывать нужные страны WAE",
@@ -12468,6 +12470,9 @@ export const RU: PartialCatalog = {
   "layout.board.simple.phone.title": "Простой: споты, недавние связи и связь под однострочной панелью радио. Всё остальное включается одной галочкой в Панелях.",
   "simple.speed.slower": "Медленнее на 1 сл/мин",
   "simple.speed.faster": "Быстрее на 1 сл/мин",
+  // Support Nexus
+  "support.menu": "Поддержать Nexus…",
+  "support.title": "Открывает страницу пожертвований PayPal в браузере",
   // Report a problem
   "report.menu": "Сообщить о проблеме…",
   "report.settings.button": "Сообщить о проблеме…",

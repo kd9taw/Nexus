@@ -201,6 +201,7 @@ mod tests {
             band: band.to_string(),
             mode: mode.to_string(),
             exact_mode: None,
+            new_mode_by_class: false,
             freq_mhz: Some(14.025),
             tags,
             entity: "Bouvet Island".to_string(),
