@@ -98905,6 +98905,23 @@ mod cq_r_report_tests {
         assert_eq!(e.pending_logs.len(), 1);
     }
 
+    /// Only the contact that opened at our roger takes an entry's place, and only while it is the
+    /// current one: another station's, and one held after a new Call CQ, are entries of their own.
+    #[test]
+    fn only_the_current_r_report_contact_takes_its_entrys_place() {
+        let mut e = resumed((false, true));
+        for call in ["PD0HLA", "PD0HLA", "F4LZZ", "F4LZZ"] {
+            let mut rec = e.qso_record("F4LZZ".into(), None, Some(-14));
+            rec.call = call.into();
+            e.hold_pending_log(HeldQso::new(rec, GridSource::LookedUp));
+        }
+        assert_eq!(e.pending_logs.len(), 3, "PD0HLA twice, F4LZZ once");
+        let rec = e.qso_record("F4LZZ".into(), None, Some(-14));
+        e.start_cq(None).unwrap();
+        e.hold_pending_log(HeldQso::new(rec, GridSource::LookedUp));
+        assert_eq!(e.pending_logs.len(), 4, "after Call CQ");
+    }
+
     /// Finished, however it goes to the log, it leaves no unfinished record in either slot.
     #[test]
     fn a_finished_contact_leaves_no_unfinished_record() {
