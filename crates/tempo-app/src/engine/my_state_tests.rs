@@ -19,6 +19,8 @@ fn engine(call: &str, state: &str) -> Engine {
             "Canada"
         } else if call.starts_with("KL7") {
             "Alaska"
+        } else if call.starts_with("KP4") {
+            "Puerto Rico"
         } else if call.starts_with('K') || call.starts_with('W') {
             "United States"
         } else if call.starts_with("DL") {
@@ -213,11 +215,34 @@ fn a_county_left_off_the_contact_stays_in_the_profile() {
     assert_eq!(kept.county, "Surrey");
 }
 
-/// A country outside the US that has a list writes its county exactly as before.
+/// A country outside the US that has a list writes the county alone, with or without a State: TQSL
+/// takes what stands before a comma for a US state and refuses the contact. One typed with a comma
+/// is therefore not written.
 #[test]
-fn a_dx_country_with_an_adif_county_list_writes_it_as_before() {
+fn a_dx_country_with_an_adif_county_list_writes_the_county_alone() {
     assert_eq!(my_cnty("JA1ABC", "", "100101").as_deref(), Some("100101"));
-    assert_eq!(my_cnty("JA1ABC", "10", "1001").as_deref(), Some("10,1001"));
+    assert_eq!(my_cnty("JA1ABC", "10", "1001").as_deref(), Some("1001"));
+    assert_eq!(my_cnty("JA1ABC", "", "10,1001"), None);
+    assert_eq!(my_cnty("JA1ABC", "10", "10,1001"), None);
+}
+
+/// A call of a US possession may live in one of the states: with a US state it writes the county
+/// as a US call does, and with none it writes nothing.
+#[test]
+fn a_us_possession_call_living_in_a_state_writes_its_county() {
+    for (state, county, written) in [
+        ("fl", "Orange", Some("FL,Orange")),
+        ("", "fl,Orange", Some("FL,Orange")),
+        ("", "Orange", None),
+        ("PR", "Orange", None),
+        ("", "PR,Adjuntas", None),
+    ] {
+        assert_eq!(
+            my_cnty("KP4ABC", state, county).as_deref(),
+            written,
+            "{state} {county}"
+        );
+    }
 }
 
 /// A station in no country (`/MM`, at sea) has no county list either.
