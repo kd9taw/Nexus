@@ -225,10 +225,10 @@ impl RxDsp {
             self.epoch = src.epoch;
             self.rate = src.rate;
         }
-        let mut dev: Vec<f32> = Vec::new();
-        while let Some(s) = src.ring.pop() {
-            dev.push(s);
-        }
+        // Only what is queued now, so a source that refills the ring as fast as it is emptied
+        // cannot hold this tick for ever (see `CpalBackend::capture`).
+        let queued = src.ring.len();
+        let dev: Vec<f32> = (0..queued).map_while(|_| src.ring.pop()).collect();
         if dev.is_empty() {
             return false; // nothing new this tick; the last row AND level stand (no new info)
         }
@@ -733,6 +733,50 @@ mod tests {
         ));
         assert!(!dsp.tick(&tap, &feed, &meters));
         assert_eq!(meters.rx_level(), 0.0);
+    }
+
+    /// A source that refills the ring as fast as it is emptied must not hold this thread or grow
+    /// its memory: one tick takes what was queued as it began, no more.
+    #[test]
+    fn one_tick_takes_only_what_was_queued_when_it_began() {
+        let tap = RxTap::new();
+        let ring = Arc::new(SpscRing::new(4096));
+        tap.publish_card(ring.clone(), ANALYSIS_RATE_HZ);
+        let source = crate::refilling_ring::RefillingRing::start(ring.clone());
+        let mut dsp = RxDsp::new();
+        assert!(dsp.tick(&tap, &SpectrumFeed::default(), &MeterFeed::default()));
+        assert_eq!(source.taken(), ring.capacity(), "taken from the ring");
+    }
+
+    /// Audio that arrives while ticks run is analysed once, in order. The samples count up, and
+    /// the rolling window outlasts what one tick can take, so a gap or a repeat between two ticks
+    /// shows as a step that is not 1.
+    #[test]
+    fn audio_that_arrives_during_a_tick_is_neither_lost_nor_doubled() {
+        const SENT: usize = 200_000;
+        let tap = RxTap::new();
+        let ring = Arc::new(SpscRing::new(1024));
+        assert!(ring.capacity() < MAX_WINDOW, "premise");
+        tap.publish_card(ring.clone(), ANALYSIS_RATE_HZ);
+        let card = std::thread::spawn(move || {
+            for i in 0..SENT {
+                while !ring.push(i as f32) {
+                    std::thread::yield_now();
+                }
+            }
+        });
+        let (feed, meters) = (SpectrumFeed::default(), MeterFeed::default());
+        let mut dsp = RxDsp::new();
+        loop {
+            let last = card.is_finished();
+            dsp.tick(&tap, &feed, &meters);
+            assert!(dsp.window.windows(2).all(|w| w[1] - w[0] == 1.0));
+            if last {
+                break;
+            }
+        }
+        card.join().unwrap();
+        assert_eq!(dsp.window.last(), Some(&((SENT - 1) as f32)));
     }
 
     /// THE REGRESSION THIS WHOLE CHANGE EXISTS FOR.

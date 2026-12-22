@@ -27028,6 +27028,7 @@ impl MskEarly {
 mod tests {
     mod amp_tx_delay;
     mod bound_monitor;
+    mod capture_drain;
     mod civ_coverage;
     mod clock_repair_tests;
     mod comp_level;
