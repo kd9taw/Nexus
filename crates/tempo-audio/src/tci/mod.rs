@@ -601,6 +601,12 @@ impl TciDaemon {
         self.conn().ours_on_air()
     }
 
+    /// [`Self::keyed`] for the radio loop to go on asking once it has let go of this client: its
+    /// last word when it closed, if it has.
+    pub(crate) fn keyed_word(&self) -> impl Fn() -> bool + Send + 'static {
+        self.conn().on_air_word()
+    }
+
     /// The session's state: the server's model of the radio, the dialect, the evidence and timing
     /// for the bench, the counts of what was refused.
     pub fn snapshot(&self) -> Snapshot {

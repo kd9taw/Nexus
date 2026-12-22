@@ -4030,6 +4030,8 @@ export const DE: PartialCatalog = {
   "update.readyDownloaded": "Nexus {{version}} kann installiert werden ({{percent}}% geladen)",
   "update.install.label": "Installieren und neu starten",
   "update.install.title": "Update installieren und Nexus neu starten",
+  "update.unkeyOwed": "Nexus weiß noch nicht, ob das Funkgerät aufgehört hat zu senden. Falls es noch sendet, beenden Sie die Aussendung am Funkgerät selbst. Das Update wartet, bis Nexus es weiß. Kann Nexus es nicht feststellen (das Funkgerät ist ausgeschaltet, oder Nexus hat keine Verbindung mehr zu ihm), starten Sie Nexus neu und installieren Sie dann.",
+  "update.mayBeOnAir": "Sendet noch?",
   "update.notNow.label": "Später",
   "update.notNow.title": "Später — das Update bleibt heruntergeladen",
   "update.held": "Nexus {{version}} ist bereit, aber dieser Computer steuert eine Station mit Nexus {{station}}. Aktualisiere zuerst die Station vor Ort oder beide zusammen: Eine Installation hier beendet den Fernbetrieb, bis auch die Station {{version}} hat.",

@@ -51,7 +51,7 @@ pub(super) fn logging_rigctld(
 }
 
 /// An engine in the CW section on 40 m with `keyer`, on `model`, its macro word queued.
-fn cw_engine(
+pub(super) fn cw_engine(
     model: u32,
     keyer: &str,
     set: impl FnOnce(&mut tempo_app::settings::Settings),

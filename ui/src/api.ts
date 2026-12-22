@@ -3377,6 +3377,14 @@ export async function updateInstallBlock(): Promise<string | null> {
   return invoke<string | null>('update_install_block')
 }
 
+/** The last word before a self-update hands over to the installer or relaunches: why it may not
+ * now (a transmission that started since the press), or null once the backend has halted through
+ * the ordinary stop and the radio has unkeyed. Asked immediately before the plugin's `install()`
+ * and again before `restartApp()`. */
+export async function updateHandoff(): Promise<string | null> {
+  return invoke<string | null>('update_handoff')
+}
+
 /** Flush the conversations, the Field Day log, the open propagation episodes and the window
  * geometry to disk before a self-update hands off to the installer. Called immediately BEFORE
  * the plugin's `install()`, because on Windows that call ends the process outright
@@ -3424,9 +3432,12 @@ export async function checkBetaUpdate(): Promise<BetaUpdateInfo | null> {
 /** Download and install the beta build the last `checkBetaUpdate()` stashed. Call the SAME guards
  * the stable install uses first — `updateInstallBlock()` then `prepareUpdateInstall()` — and, on
  * macOS/Linux, `restartApp()` after it resolves (on Windows the installer exits the process here).
- * No progress is reported; the banner shows an indeterminate installing state. */
-export async function installBetaUpdate(): Promise<void> {
-  return invoke<void>('install_beta_update')
+ * Between the download and the installer the backend runs the hand-off (`updateHandoff()`): a
+ * transmission started meanwhile is returned as the reason, nothing is installed, and the download
+ * is kept for the next press. Null = installed. No progress is reported; the banner shows an
+ * indeterminate installing state. */
+export async function installBetaUpdate(): Promise<string | null> {
+  return invoke<string | null>('install_beta_update')
 }
 
 /** One selectable radio in the launch picker. */
