@@ -8432,6 +8432,8 @@ export const ZH_HANT: PartialCatalog = {
   "remote.account.allowTransmitGone": "該裝置已不再等待發射。它已被移除，或並非透過登入新增。",
   "remote.account.unconfirmed": "遠端服務聲稱該裝置屬於你，但 Nexus 無法確認。僅當你親自新增時才批准。",
   "remote.account.removalWaiting": "已在此移除。待該台站重新上線後，遠端服務會獲知此事。",
+  "remote.account.waitingRemovalsUnreadable": "Nexus 無法讀取遠端服務尚未獲知的已移除裝置清單，因此還沒有任何瀏覽器恢復台站控制。每次查詢您的裝置時，Nexus 都會重試。如果此訊息一直存在，請按「建立新清單」。然後對每個要保留的瀏覽器開啟「詳情」並按「允許台站控制」，並移除不需要的瀏覽器。",
+  "remote.account.startNewList": "建立新清單",
   "remote.removeElsewhere": "已移除。Nexus 無法確認此電腦是否也作為另一行出現在「裝置」中。請檢查清單，若有則一併移除。",
   "remote.devices.title": "裝置",
   "remote.devices.hint": "所有能訪問該台站的電腦、手機和瀏覽器，歸在各自所屬人名下。",

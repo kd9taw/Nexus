@@ -463,6 +463,8 @@ export const EN = {
   "remote.account.allowTransmitGone": "That device is no longer waiting to transmit. It was removed, or it was not added by signing in.",
   "remote.account.unconfirmed": "The Remote service says this device is yours, but Nexus could not confirm it. Approve it only if you added it yourself.",
   "remote.account.removalWaiting": "Removed here. The Remote service hears of it when this station is back online.",
+  "remote.account.waitingRemovalsUnreadable": "Nexus could not read its list of removed devices that the Remote service has not heard about, so no browser has its station controls back yet. It tries again each time it asks for your devices. If this message stays, press Start a new list. Then, for each browser you still want, open Details and press Allow station controls, and remove any you do not want.",
+  "remote.account.startNewList": "Start a new list",
   "remote.removeElsewhere": "Removed. Nexus could not confirm whether this computer also shows as another row under Devices. Check the list, and remove it there too if it does.",
   "remote.devices.title": "Devices",
   "remote.devices.hint": "Every computer, phone and browser that can reach this station, under whoever it belongs to.",

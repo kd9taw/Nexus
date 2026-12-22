@@ -367,6 +367,8 @@ export const DE: PartialCatalog = {
   "remote.account.allowTransmitGone": "Dieses Gerät wartet nicht mehr auf das Senden. Es wurde entfernt oder nicht durch Anmeldung hinzugefügt.",
   "remote.account.unconfirmed": "Der Remote-Dienst sagt, dieses Gerät gehöre dir, aber Nexus konnte das nicht bestätigen. Gib es nur frei, wenn du es selbst hinzugefügt hast.",
   "remote.account.removalWaiting": "Hier entfernt. Der Remote-Dienst erfährt davon, sobald diese Station wieder online ist.",
+  "remote.account.waitingRemovalsUnreadable": "Nexus konnte die Liste der entfernten Geräte nicht lesen, von denen der Remote-Dienst noch nichts weiß. Deshalb hat noch kein Browser seine Stationssteuerung zurück. Nexus versucht es bei jeder Abfrage deiner Geräte erneut. Bleibt diese Meldung stehen, drücke „Neue Liste beginnen“. Öffne danach bei jedem Browser, den du behalten willst, „Details“ und drücke „Stationssteuerung erlauben“, und entferne die, die du nicht willst.",
+  "remote.account.startNewList": "Neue Liste beginnen",
   "remote.removeElsewhere": "Entfernt. Nexus konnte nicht bestätigen, ob dieser Computer unter Geräte noch als weitere Zeile steht. Prüfe die Liste und entferne ihn dort ebenfalls, falls er dort steht.",
   "remote.devices.title": "Geräte",
   "remote.devices.hint": "Jeder Computer, jedes Telefon und jeder Browser, der diese Station erreichen kann, unter der Person, der er gehört.",
