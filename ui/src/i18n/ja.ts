@@ -7549,6 +7549,7 @@ export const JA: PartialCatalog = {
   "settings.dataFolder.source.env": "この起動ではNEXUS_DATA_DIRで指定されており、この設定より優先されます。",
   "settings.dataFolder.source.chosen": "ここで選択済み。",
   "settings.dataFolder.source.default": "既定のフォルダー。",
+  "settings.dataFolder.locked.profile": "このウィンドウは独自のプロファイルで動作しています。フォルダーはNexusのメインウィンドウで変更してください。",
   "settings.dataFolder.pending": "選択済み: {{path}} — 次回の起動から使用します。",
   "settings.dataFolder.path.label": "新しいフォルダー",
   "settings.dataFolder.browse": "参照…",

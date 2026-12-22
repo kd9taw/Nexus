@@ -9738,6 +9738,7 @@ export const FR: PartialCatalog = {
   "settings.dataFolder.source.env": "Défini par NEXUS_DATA_DIR pour ce lancement, ce qui l'emporte sur ce réglage.",
   "settings.dataFolder.source.chosen": "Choisi ici.",
   "settings.dataFolder.source.default": "Le dossier par défaut.",
+  "settings.dataFolder.locked.profile": "Cette fenêtre utilise son propre profil. Changez le dossier dans la fenêtre principale de Nexus.",
   "settings.dataFolder.pending": "Choisi : {{path}} — Nexus l'utilisera au prochain démarrage.",
   "settings.dataFolder.path.label": "Nouveau dossier",
   "settings.dataFolder.browse": "Parcourir…",

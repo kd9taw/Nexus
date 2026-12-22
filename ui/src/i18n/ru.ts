@@ -4171,6 +4171,7 @@ export const RU: PartialCatalog = {
   "settings.dataFolder.source.env": "Задано через NEXUS_DATA_DIR для этого запуска — имеет приоритет над этой настройкой.",
   "settings.dataFolder.source.chosen": "Выбрана здесь.",
   "settings.dataFolder.source.default": "Папка по умолчанию.",
+  "settings.dataFolder.locked.profile": "Это окно работает со своим профилем. Папку можно изменить в главном окне Nexus.",
   "settings.dataFolder.pending": "Выбрано: {{path}} — Nexus использует её при следующем запуске.",
   "settings.dataFolder.path.label": "Новая папка",
   "settings.dataFolder.browse": "Просмотр…",

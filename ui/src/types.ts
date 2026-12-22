@@ -3260,6 +3260,9 @@ export interface DataFolderInfo {
   source: 'env' | 'chosen' | 'default'
   /** The folder Settings has chosen, when one is set — may differ from `current` until restart. */
   chosen: string | null
+  /** Why this window may not change the station's folder: it was started with a profile of its own,
+   *  or NEXUS_DATA_DIR names the folder for this launch. Null when it may. */
+  locked: 'profile' | 'env' | null
   /** Is there a log.adi in the folder in use? */
   logPresent: boolean
   /** The folder in use is certainly on network storage, where the logbook database is at risk. */

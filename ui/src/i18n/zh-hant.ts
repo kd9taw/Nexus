@@ -3977,6 +3977,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.dataFolder.source.env": "由本次啟動的 NEXUS_DATA_DIR 設定，優先於本設定。",
   "settings.dataFolder.source.chosen": "在此處選擇。",
   "settings.dataFolder.source.default": "預設資料夾。",
+  "settings.dataFolder.locked.profile": "此視窗使用自己的設定檔。請在 Nexus 主視窗中變更資料夾。",
   "settings.dataFolder.pending": "已選擇：{{path}} — Nexus 下次啟動時啟用。",
   "settings.dataFolder.path.label": "新資料夾",
   "settings.dataFolder.browse": "瀏覽…",

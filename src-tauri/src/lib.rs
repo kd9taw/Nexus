@@ -5466,6 +5466,9 @@ struct DataFolderInfo {
     /// The folder the pointer names, when one is set — which may differ from `current` until the
     /// operator restarts. Null when no pointer is set.
     chosen: Option<String>,
+    /// Why this window may not change the station's choice ([`station_folder_locked`]): "profile",
+    /// "env", or null when it may.
+    locked: Option<&'static str>,
     /// Is there a log.adi in the folder in use?
     log_present: bool,
     /// C8 — the folder in use is CERTAINLY on network storage, where a database can be corrupted.
@@ -5716,6 +5719,37 @@ async fn stop_logging_to_home(
     .map_err(|e| e.to_string())?
 }
 
+/// Why this window may not change the station's folder: "profile" for one started with a profile
+/// of its own (`--profile EVENT-2026`), "env" where `NEXUS_DATA_DIR` names the folder for this
+/// launch. The choice is one file every window of the station reads at its next start, so only
+/// the station's own windows, the main one and the radio windows, may write it.
+fn station_folder_locked() -> Option<&'static str> {
+    if active_profile().is_some() && bound_radio_id().is_none() {
+        Some("profile")
+    } else if std::env::var_os("NEXUS_DATA_DIR").is_some_and(|d| !d.is_empty()) {
+        Some("env")
+    } else {
+        None
+    }
+}
+
+/// Refuse a change of the station's folder from a window [`station_folder_locked`] keeps from it.
+fn may_change_station_folder() -> Result<(), String> {
+    match station_folder_locked() {
+        None => Ok(()),
+        Some("profile") => Err(
+            "This window was started with a profile of its own. Change the folder in the main \
+             Nexus window."
+                .into(),
+        ),
+        Some(_) => Err(
+            "NEXUS_DATA_DIR is set for this launch, and it wins over this setting. Clear it to \
+             choose the folder here."
+                .into(),
+        ),
+    }
+}
+
 /// Read the data folder for Settings.
 #[tauri::command(async)]
 fn get_data_folder() -> DataFolderInfo {
@@ -5741,6 +5775,7 @@ fn get_data_folder() -> DataFolderInfo {
             "default"
         }
         .to_string(),
+        locked: station_folder_locked(),
         log_present: current.join("log.adi").is_file(),
         current: current.to_string_lossy().into_owned(),
         default: config_base().join("tempo").to_string_lossy().into_owned(),
@@ -5832,16 +5867,7 @@ async fn set_data_folder(
 ) -> Result<DataCopyReport, String> {
     let engine = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        if std::env::var_os("NEXUS_DATA_DIR")
-            .filter(|s| !s.is_empty())
-            .is_some()
-        {
-            return Err(
-                "NEXUS_DATA_DIR is set for this launch, and it wins over this setting. Clear it \
-                 to choose the folder here."
-                    .to_string(),
-            );
-        }
+        may_change_station_folder()?;
         let base = config_dir_for(None);
         let install = std::env::current_exe()
             .ok()
@@ -5866,6 +5892,7 @@ async fn set_data_folder(
 /// Go back to the default folder (clears the pointer). Applies at the next launch.
 #[tauri::command(async)]
 fn clear_data_folder() -> Result<(), String> {
+    may_change_station_folder()?;
     clear_data_dir_pointer_in(&config_dir_for(None))
 }
 
@@ -9119,6 +9146,110 @@ mod data_folder_tests {
             "the marker names the sync root, not the target"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const WHO_MAY_CHOOSE: &str = "NEXUS_WHO_MAY_CHOOSE_CHILD";
+
+    /// The child half of the test below, in a process started as the case names: the station's
+    /// folder is already chosen, and this window tries to clear the choice and to change it.
+    fn who_may_choose_child(refused_as: Option<&str>) {
+        use tauri::Manager as _;
+        let base = config_dir_for(None);
+        let root = scratch("who-may-choose")
+            .canonicalize()
+            .expect("canonical scratch");
+        let (station_folder, other) = (root.join("station"), root.join("other"));
+        station(&station_folder);
+        station(&other);
+        write_data_dir_pointer_in(&base, &station_folder).expect("the station's choice");
+        let held = || std::fs::read(base.join(DATA_DIR_POINTER)).ok();
+        let chosen = held();
+        assert!(chosen.is_some(), "premise: the station chose a folder");
+
+        let (dir, engine) = super::durable_command_tests::engine_on_store("who-may-choose", 1);
+        let app = tauri::test::mock_app();
+        app.manage(engine);
+        let set = || {
+            tauri::async_runtime::block_on(set_data_folder(
+                app.state(),
+                other.to_string_lossy().into_owned(),
+                false,
+            ))
+            .map(|_| ())
+        };
+        let locked = get_data_folder().locked;
+        assert_eq!(locked, refused_as, "what Settings is told");
+        if refused_as.is_some() {
+            let why = clear_data_folder().expect_err("the clear is refused");
+            assert_eq!(
+                held(),
+                chosen,
+                "a refused clear leaves the station's choice"
+            );
+            // The change is made on a thread of its own, whose folders are not this test's
+            // (`test_dirs`), so what it answers is what can be read here.
+            assert_eq!(
+                set().expect_err("the change is refused"),
+                why,
+                "both name the same reason"
+            );
+        } else {
+            set().expect("this window may choose");
+            clear_data_folder().expect("and may go back to the default");
+            assert_eq!(held(), None);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The station's folder is one choice for every window of the station, so a window that is not
+    /// one of the station's never changes it: a profile started by hand (`--profile EVENT-2026`)
+    /// used to clear it with "Use the default folder", and the main window then opened another log
+    /// at its next start. The same goes for any window started with `NEXUS_DATA_DIR`, which does
+    /// not use the choice at all. The main window and the radio windows, which work on the
+    /// station's log, still choose.
+    ///
+    /// The profile is read once per process, so each case runs in a child, as
+    /// `bound_radio_wiring_tests` does.
+    #[test]
+    fn only_a_window_of_the_station_changes_the_station_s_folder() {
+        if let Ok(refused_as) = std::env::var(WHO_MAY_CHOOSE) {
+            who_may_choose_child((!refused_as.is_empty()).then_some(refused_as.as_str()));
+            return;
+        }
+        for (profile, variable, refused_as) in [
+            (None, false, ""),
+            (Some("r1"), false, ""),
+            (Some("EVENT-2026"), false, "profile"),
+            (Some("radio"), false, "profile"),
+            (None, true, "env"),
+            (Some("r1"), true, "env"),
+            (Some("EVENT-2026"), true, "profile"),
+        ] {
+            let mut child = std::process::Command::new(std::env::current_exe().expect("test exe"));
+            child
+                .args([
+                    "--exact",
+                    "data_folder_tests::only_a_window_of_the_station_changes_the_station_s_folder",
+                    "--nocapture",
+                ])
+                .env(WHO_MAY_CHOOSE, refused_as)
+                .env_remove("NEXUS_PROFILE")
+                .env_remove("NEXUS_DATA_DIR");
+            if let Some(p) = profile {
+                child.env("NEXUS_PROFILE", p);
+            }
+            if variable {
+                child.env("NEXUS_DATA_DIR", scratch("who-may-choose-variable"));
+            }
+            let out = child.output().expect("re-run this test binary");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && stdout.contains("1 passed"),
+                "profile {profile:?}, variable {variable}: {stdout}\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
     }
 }
 

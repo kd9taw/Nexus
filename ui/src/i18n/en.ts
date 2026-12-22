@@ -11967,6 +11967,7 @@ export const EN = {
   'settings.dataFolder.source.env': 'Set by NEXUS_DATA_DIR for this launch, which wins over this setting.',
   'settings.dataFolder.source.chosen': 'Chosen here.',
   'settings.dataFolder.source.default': 'The default folder.',
+  'settings.dataFolder.locked.profile': 'This window runs a profile of its own. Change the folder in the main Nexus window.',
   'settings.dataFolder.pending': 'Chosen: {{path}} — Nexus uses it the next time it starts.',
   'settings.dataFolder.path.label': 'New folder',
   'settings.dataFolder.browse': 'Browse…',
