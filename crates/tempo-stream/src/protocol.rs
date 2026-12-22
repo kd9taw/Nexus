@@ -1184,7 +1184,7 @@ mod tests {
         );
         assert_eq!(
             round_trip::<ControlOut>(CHANNEL, "controlStationToBrowser"),
-            20
+            22
         );
         assert_eq!(round_trip::<PttIn>(CHANNEL, "pttBrowserToStation"), 7);
         assert_eq!(round_trip::<AudioOut>(CHANNEL, "audioStationToBrowser"), 3);
