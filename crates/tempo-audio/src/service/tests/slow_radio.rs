@@ -520,6 +520,7 @@ fn audio_that_comes_late_is_not_called_a_slow_station() {
         ("a slower network", "AudioGap"),
         ("the page's clock jumps", "AudioGap"),
         ("one lump", "AudioGap"),
+        ("the loop late, a slower network a second later", "AudioGap"),
         ("the loop away", "StationSlow"),
     ] {
         let mut s = MicScene::new();
@@ -531,6 +532,7 @@ fn audio_that_comes_late_is_not_called_a_slow_station() {
             let t = START + (20 * k) as f64;
             let late = match what {
                 "a slower network" if k >= 30 => 150.0,
+                "the loop late, a slower network a second later" if k >= 70 => 150.0,
                 "one lump" if k < 50 => 1_000.0 - (20 * k) as f64,
                 _ => 0.0,
             };
@@ -554,6 +556,10 @@ fn audio_that_comes_late_is_not_called_a_slow_station() {
                 continue;
             }
             s.step(t);
+            if k == 20 && what.starts_with("the loop late") {
+                let mut e = s.engine.lock().unwrap();
+                e.observe_radio_wait(Duration::from_millis(250), s.mono(t));
+            }
             keyed |= s.rig.keyed;
             if keyed && !s.state.mic_keyed {
                 break;
