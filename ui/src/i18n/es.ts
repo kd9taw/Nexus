@@ -10402,6 +10402,7 @@ export const ES: PartialCatalog = {
   "spots.post.failed": "Falló el spot",
   "spots.post.rfOnly": "No publicado: el concurso en curso solo permite spots por radio de aficionado mientras dura.",
   "spots.post.freq.label": "Frecuencia (MHz)",
+  "spots.post.freq.outside": "Eso no está en ninguna banda de radioaficionado. Escribe la frecuencia en MHz, por ejemplo 14.2926.",
   "spots.post.submit": "Spot",
   "spots.post.title": "Publicar spot en el DX cluster",
   "spots.row.mode.submode.title": "Spot de {{submode}} ({{mode}})",

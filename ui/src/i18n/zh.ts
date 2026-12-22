@@ -2705,6 +2705,7 @@ export const ZH: PartialCatalog = {
   "spots.post.title": "报点至 DX 集群",
   "spots.post.call.label": "呼号",
   "spots.post.freq.label": "频率（MHz）",
+  "spots.post.freq.outside": "该频率不在任何业余频段内。请以 MHz 为单位输入，例如 14.2926。",
   "spots.post.comment.label": "备注",
   "spots.post.cancel": "取消",
   "spots.post.submit": "报点",

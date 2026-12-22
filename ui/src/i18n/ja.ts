@@ -3245,6 +3245,7 @@ export const JA: PartialCatalog = {
   "spots.post.title": "DXクラスターにスポット",
   "spots.post.call.label": "コールサイン",
   "spots.post.freq.label": "周波数（MHz）",
+  "spots.post.freq.outside": "アマチュアバンド外の周波数です。MHz 単位で入力してください（例: 14.2926）。",
   "spots.post.comment.label": "コメント",
   "spots.post.cancel": "キャンセル",
   "spots.post.submit": "スポット",

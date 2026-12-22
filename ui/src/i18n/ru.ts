@@ -2887,6 +2887,7 @@ export const RU: PartialCatalog = {
   "spots.post.title": "Спот в DX-кластер",
   "spots.post.call.label": "Позывной",
   "spots.post.freq.label": "Частота (MHz)",
+  "spots.post.freq.outside": "Эта частота не входит ни в один любительский диапазон. Введите её в MHz, например 14.2926.",
   "spots.post.comment.label": "Комментарий",
   "spots.post.cancel": "Отмена",
   "spots.post.submit": "Отспотить",

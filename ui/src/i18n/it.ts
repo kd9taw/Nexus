@@ -2647,6 +2647,7 @@ export const IT: PartialCatalog = {
   "spots.post.title": "Segnala al DX cluster",
   "spots.post.call.label": "Nominativo",
   "spots.post.freq.label": "Frequenza (MHz)",
+  "spots.post.freq.outside": "Non è in nessuna banda radioamatoriale. Scrivi la frequenza in MHz, per esempio 14.2926.",
   "spots.post.comment.label": "Commento",
   "spots.post.cancel": "Annulla",
   "spots.post.submit": "Segnala",
