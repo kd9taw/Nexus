@@ -725,14 +725,16 @@ radio had before you moved the slider. If the band, mode or screen changed, or
 another slider moved the Drive, before you moved this one again, the Drive at that
 moment counts too, and the higher one is used. So a Drive turned far down and then
 nudged up a little still counts as lowered, also when you closed Settings without
-**Save** in between. Now and then it lowers levels after a raise: up from 20 % to
-50 %, then down to 40 % on a band Nexus had no level for, and every level above
-40 % comes down.
+**Save** in between.
 
-Where Nexus cannot be sure that you did not lower the Drive (the station restarted
-while Settings was open, or two Settings windows moved it), every level above the
-number you save comes down. After a restart it no longer knows of a slider moved in
-a Settings window that was closed without **Save**.
+Where Nexus cannot be sure you only raised the Drive (the band, mode or screen
+changed or another Drive slider moved before **Save**, a second Settings window, or a
+slider move that did not reach the radio), it takes the lower power: every level
+above the number you save comes down. So raise the Drive and press **Save** before you
+change band if you want the other bands left as they are.
+
+Only **Save** lowers the other bands: a Drive you turned down and did not save before
+closing Nexus is forgotten.
 
 ### Receive audio on this computer
 

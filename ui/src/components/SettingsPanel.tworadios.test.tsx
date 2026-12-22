@@ -543,7 +543,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     rerender(panel({ txLevel: 0.2 }))
     rerender(panel({ txLevel: 0.16 }))
     await save()
-    expect(told()).toEqual([[0.4 ** 2, 0]])
+    expect(told()).toEqual([[0.16, 0]])
   })
 
   it('a Drive moved before a radio was added and removed again is not taken for an Edit', async () => {

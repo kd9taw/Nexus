@@ -2679,9 +2679,12 @@ export function SettingsPanel({
     } else {
       await saveForm({ ...next, mycall: next.mycall.trim().toUpperCase() }, forced)
       const drive = driveLeftRef.current
-      if (drive) await saveDriveEdit(drive.level, drive.form, next.activeRadio ?? 0)
-      // A move made while that was on its way is the next Save's.
-      if (driveLeftRef.current === drive) driveLeftRef.current = null
+      // A move made while that is on its way is the next Save's, under a name of its own.
+      const left = drive && { ...drive, form: newDriveForm() }
+      driveLeftRef.current = left
+      // The form can show a lower level than the slider was left at: nothing may stay above what it shows.
+      if (drive) await saveDriveEdit(Math.min(drive.level, next.txLevel), drive.form, next.activeRadio ?? 0)
+      if (driveLeftRef.current === left) driveLeftRef.current = null
     }
     // The form's `radios` is a copy, and the writes above changed the profiles it copies, so take
     // it again. Edit loads a radio from this copy and `withActiveRadioConfig` writes the operating

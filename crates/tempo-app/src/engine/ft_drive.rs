@@ -62,9 +62,11 @@
 //!   A new run keeps the HIGHER of that level and the live one, whichever form makes it, until the
 //!   radio's Drive is saved: started from the live drive alone, a small nudge up after a band change
 //!   hid that the operator had just turned the Drive far down, and the other bands stayed loud. The
-//!   Save says only which level the operator left ([`Engine::save_drive_edit`]). What the engine
-//!   cannot tell (a restart since, a second form) counts as lowered: the lower power. The Save
-//!   lowers and never raises, and records no pick.
+//!   Save says only which level the operator left ([`Engine::save_drive_edit`]). It leaves the other
+//!   bands alone only where the last thing that set the drive was that form's own slider, at exactly
+//!   that level. What the engine cannot tell (a move that never arrived, a change of band since, a
+//!   second form) counts as lowered: the lower power. A Save lowers and never raises, and records no
+//!   pick. A drive lowered and not saved before Nexus closes is forgotten.
 //! - **A Drive that comes with a whole settings save**, a named configuration loaded
 //!   ([`Engine::drive_saved_in_settings`]), lowers every level the radio only landed with, and
 //!   leaves the ones the operator set.
@@ -187,15 +189,19 @@ impl Engine {
     }
 
     /// The Save of the Settings form `form`, whose Drive slider the operator left at `level` on
-    /// `radio`. Below the level that radio had before any run of slider moves since its Drive was last
-    /// saved, or where that is not known, it brings the radio's drive and every level it remembers
-    /// down to `level`; otherwise it changes nothing. It raises nothing and records no pick.
+    /// `radio`. It changes nothing only where the last thing that set that radio's drive was this same
+    /// form, moving it to exactly `level`, and the radio was not above `level` before any run of slider
+    /// moves since its Drive was last saved. Otherwise it brings the radio's drive and every level it
+    /// remembers down to `level`. It raises nothing and records no pick.
     pub fn save_drive_edit(&mut self, level: f32, form: &str, radio: u32) {
         let level = level.clamp(0.0, 1.0);
+        let here = self.drive_place();
         let not_lowered = self.drive_edits.get(&radio).is_some_and(|edit| {
             edit.form == form
-                // A run that ended at another level did not see the slider's last move.
-                && (edit.running || edit.to == level)
+                // Nothing else set the drive since, whether or not a tick has seen a change of place.
+                && ((edit.running && edit.place == here) || edit.saved)
+                // Another level: the slider's last move did not arrive.
+                && edit.to == level
                 && level >= edit.from
         });
         // The same Save sent again finds what it saved.
@@ -203,7 +209,7 @@ impl Engine {
             radio,
             DriveEdit {
                 form: form.to_string(),
-                place: self.drive_place(),
+                place: here,
                 from: level,
                 to: level,
                 running: false,
@@ -1475,16 +1481,17 @@ mod tests {
     }
 
     /// Raised, then a band with a lower level of its own before the Save: it is not raised, and no
-    /// pick is recorded there.
+    /// pick is recorded there. The band change came last, so the louder bands come down.
     #[test]
     fn a_save_never_raises_the_band_the_radio_is_on() {
         let (mut e, id) = banded();
         e.set_tx_level_in_settings(0.55, "form", true);
         go(&mut e, 50.313, "6m");
-        let before = memory(&e, id);
+        let mut want = memory(&e, id);
+        want.values_mut().for_each(|l| *l = l.min(0.55));
         e.save_drive_edit(0.55, "form", id);
         assert_drive(&e, 0.10, "6 m's own");
-        assert_eq!(memory(&e, id), before);
+        assert_eq!(memory(&e, id), want);
     }
 
     /// The radio changed between the slider and the Save: the Save is the radio's it names, and the
