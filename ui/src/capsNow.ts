@@ -317,6 +317,13 @@ export function auroraStorm(k: KpNow | null, outlook: ArrivalOutlook | null | un
   return (k != null && k.kp >= 5) || (outlook?.watch?.maxG ?? 0) >= 1
 }
 
+/** How strong the storm is, on NOAA's G scale, by what the aurora chip gives as its reason (`auroraStormWhy`): the Kp's
+ *  level, or without a storm Kp the watch's; 0 without a storm. */
+export function stormLevel(k: KpNow | null, outlook: ArrivalOutlook | null | undefined): number {
+  if (k != null && k.kp >= 5) return Math.min(5, Math.floor(k.kp) - 4)
+  return outlook?.watch?.maxG ?? 0
+}
+
 // ───────────────────────────── the storm's untick ─────────────────────────────
 //
 // ONE UNTICK FOR THE WHOLE STORM, ON EVERY MAP. An operator who unticks the aurora layer while a storm

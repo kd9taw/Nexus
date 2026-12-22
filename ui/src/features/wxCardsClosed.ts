@@ -1,0 +1,170 @@
+// CLOSED SPACE-WEATHER CARDS. An operator closes a card on the map (its X) and it stays closed, on every map and in
+// every window, until there is something new to read. What counts as new, card by card:
+//   · flare: a stronger one than the card closed (NOAA's R level), or any flare a day after the close: a flare is
+//     over in hours, so by then it is another;
+//   · proton event: a stronger one (NOAA's S level), or one that comes after a day without any;
+//   · aurora: a stronger storm (NOAA's G level, of the Kp or the watch the card names, none being 0), or a card that
+//     comes after a day without one;
+//   · storm watch: another watch from NOAA (its code and serial number), a higher G level, or a new arrival measured
+//     at L1.
+// A countdown, a newer reading or a new time on the card is not new. A card that has come back stays until it is
+// closed again, though the event weakens.
+//
+// Nothing here touches a layer: a closed aurora card leaves the aurora drawn.
+//
+// ONE RECORD FOR THE STATION'S WINDOWS, in localStorage, read again before each write and shared through the `storage`
+// event. Whatever is on record is checked as it is read: what is not a close of a known card is no close.
+import { useSyncExternalStore } from 'react'
+
+export type LevelCard = 'flare' | 'pca' | 'aurora'
+/** What a card shows now, for telling old from new. */
+export type CardNow =
+  | { card: LevelCard; level: number }
+  | { card: 'watch'; watch: { id: string; g: number } | null; arrivedAt: number | null }
+export type WxCard = CardNow['card']
+
+interface LevelClose {
+  level: number
+  /** Unix seconds: when it was closed; for the proton and aurora cards, when the event was last seen since. */
+  at: number
+}
+interface WatchClose {
+  watch: { id: string; g: number } | null
+  arrivedAt: number | null
+}
+export type Closes = Partial<Record<LevelCard, LevelClose> & { watch: WatchClose }>
+
+export const CLOSED_KEY = 'nexus.map.wxClosed'
+const DAY = 86_400
+/** How often a closed event still going on is noted as seen. */
+const NOTE_EVERY = 3600
+/** The shack dates an arrival at the largest step of the last hour, so one arrival's time can move within it. */
+const SAME_ARRIVAL = 3600
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** The record as stored, with everything in it that is not a close of a known card left out. */
+export function readCloses(raw: string | null, now: number): Closes {
+  let v: Record<string, unknown>
+  try {
+    const parsed: unknown = JSON.parse(raw ?? '{}')
+    if (typeof parsed !== 'object' || parsed === null) return {}
+    v = parsed as Record<string, unknown>
+  } catch {
+    return {}
+  }
+  const out: Closes = {}
+  for (const card of ['flare', 'pca', 'aurora'] as const) {
+    const c = v[card] as Partial<LevelClose> | null | undefined
+    // A time ahead of the clock (the clock was put back) counts as now, or the card could stay closed for years.
+    if (c && isNum(c.level) && isNum(c.at)) out[card] = { level: Math.min(5, Math.max(0, c.level)), at: Math.min(c.at, now) }
+  }
+  const w = v.watch as Partial<WatchClose> | null | undefined
+  if (w && typeof w === 'object') {
+    const watch = w.watch && typeof w.watch.id === 'string' && isNum(w.watch.g) ? { id: w.watch.id, g: w.watch.g } : null
+    const arrivedAt = isNum(w.arrivedAt) ? Math.min(w.arrivedAt, now) : null
+    if (watch || arrivedAt != null) out.watch = { watch, arrivedAt }
+  }
+  return out
+}
+
+/** Whether the card is closed: it was, and nothing on it is new since. */
+export function isClosed(c: CardNow, closes: Closes, now: number): boolean {
+  if (c.card !== 'watch') {
+    const was = closes[c.card]
+    return was != null && c.level <= was.level && now - was.at < DAY
+  }
+  const was = closes.watch
+  if (!was) return false
+  if (c.watch && (c.watch.id !== was.watch?.id || c.watch.g > was.watch.g)) return false
+  return c.arrivedAt == null || (was.arrivedAt != null && c.arrivedAt - was.arrivedAt < SAME_ARRIVAL)
+}
+
+// What this window holds: the stored text, or its own copy where storage refuses the write.
+let held: string | null = null
+let loaded = false
+const listeners = new Set<() => void>()
+const read = (): string | null => {
+  try {
+    return localStorage.getItem(CLOSED_KEY)
+  } catch {
+    return held
+  }
+}
+function raw(): string | null {
+  if (!loaded) {
+    held = read()
+    loaded = true
+  }
+  return held
+}
+const tell = () => listeners.forEach((l) => l())
+function write(change: (c: Closes) => Closes, now: number): void {
+  held = JSON.stringify(change(readCloses(read(), now)))
+  loaded = true
+  try {
+    localStorage.setItem(CLOSED_KEY, held)
+  } catch {
+    // Refused (private mode, quota): this window still keeps it until it is shut.
+  }
+  tell()
+}
+function onStorage(e: StorageEvent): void {
+  if (e.key !== CLOSED_KEY && e.key !== null) return
+  held = read()
+  tell()
+}
+
+const nowSecs = () => Math.floor(Date.now() / 1000)
+
+export function closeCard(c: CardNow): void {
+  const now = nowSecs()
+  write((was) => ({
+    ...was,
+    ...(c.card === 'watch'
+      ? { watch: { watch: c.watch ?? was.watch?.watch ?? null, arrivedAt: c.arrivedAt ?? was.watch?.arrivedAt ?? null } }
+      : { [c.card]: { level: c.level, at: now } }),
+  }), now)
+}
+
+export function reopenCards(cards: readonly WxCard[]): void {
+  write((was) => {
+    const next = { ...was }
+    for (const c of cards) delete next[c]
+    return next
+  }, nowSecs())
+}
+
+/** Keep the record true to the cards there are now: a card that has come back is closed no more, and a proton event
+ *  or a storm still going on is noted as seen. Writes only when one of those changes something. */
+export function noteCards(cards: readonly CardNow[]): void {
+  const now = nowSecs()
+  const closes = readCloses(raw(), now)
+  const back = cards.filter((c) => closes[c.card] && !isClosed(c, closes, now)).map((c) => c.card)
+  if (back.length) reopenCards(back)
+  const seen = cards.flatMap((c) =>
+    (c.card === 'pca' || c.card === 'aurora') && !back.includes(c.card) && now - (closes[c.card]?.at ?? now) >= NOTE_EVERY ? [c.card] : [])
+  if (seen.length) write((was) => ({ ...was, ...Object.fromEntries(seen.flatMap((k) => (was[k] ? [[k, { ...was[k], at: now }]] : []))) }), now)
+}
+
+/** The closes, re-rendering the caller when any map or window changes them. */
+export function useCloses(): Closes {
+  const text = useSyncExternalStore((l) => {
+    if (listeners.size === 0) window.addEventListener('storage', onStorage)
+    listeners.add(l)
+    return () => {
+      listeners.delete(l)
+      if (listeners.size === 0) {
+        window.removeEventListener('storage', onStorage)
+        loaded = false // another window may write while nothing here listens
+      }
+    }
+  }, raw)
+  return readCloses(text, nowSecs())
+}
+
+/** Tests: no close carried from one test to the next (src/test-setup.ts). */
+;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => {
+  held = null
+  loaded = false
+})
