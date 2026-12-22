@@ -12452,6 +12452,9 @@ export const ZH: PartialCatalog = {
   "layout.board.simple.phone.title": "简洁：单行电台栏下方是 Spots、最近联络和联络。其余内容在面板中勾选一次即可。",
   "simple.speed.slower": "慢 1 wpm",
   "simple.speed.faster": "快 1 wpm",
+  // Support Nexus
+  "support.menu": "赞助 Nexus…",
+  "support.title": "在浏览器中打开 PayPal 捐款页面",
   // Report a problem
   "report.menu": "报告问题…",
   "report.settings.button": "报告问题…",
