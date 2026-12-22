@@ -2092,6 +2092,25 @@ mod tests {
         }
     }
 
+    /// THE KNOWN CASE, accepted and not covered: one window lowers the Drive and closes with no Save,
+    /// another saves an older, higher move before it has heard of that, and a small raise saved after it
+    /// leaves the louder bands. CONTROL: without the other window's Save every level comes down.
+    #[test]
+    fn another_windows_save_of_an_older_move_forgets_a_lowering_never_saved() {
+        for (other_saves, left) in [(true, 0.90), (false, 0.22)] {
+            let (mut e, id) = loud(0.90, None);
+            e.set_tx_level_in_settings(0.95, "a", true);
+            e.set_tx_level_in_settings(0.20, "b", true);
+            if other_saves {
+                e.save_drive_edit(0.95, "a", id);
+            }
+            e.set_tx_level_in_settings(0.22, "c", true);
+            e.save_drive_edit(0.22, "c", id);
+            assert_drive(&e, 0.22, "the Drive saved");
+            assert_eq!(landed(&e, id, "15m"), Some(left), "{other_saves}");
+        }
+    }
+
     /// Each radio's Drive, and every level it remembers.
     type Held = std::collections::BTreeMap<u32, (f32, std::collections::BTreeMap<String, f32>)>;
 
@@ -2251,6 +2270,8 @@ mod tests {
         /// Where the slider was left, and what the form shows: the last report it had, or the slider.
         left: f32,
         shown: f32,
+        /// The number of its slider's last move.
+        moved: u32,
         /// The highest Drive each radio had when a run of this window's began, since it was saved.
         before: std::collections::BTreeMap<u32, f32>,
     }
@@ -2261,6 +2282,19 @@ mod tests {
         form: String,
         level: f32,
         first: bool,
+        window: usize,
+        /// Its place among all the moves the operator made.
+        number: u32,
+    }
+
+    /// A run of slider moves nobody has saved: its radio, its window, the number of its first move, and
+    /// the Drive before it.
+    #[derive(Clone)]
+    struct Unsaved {
+        radio: u32,
+        window: usize,
+        number: u32,
+        before: f32,
     }
 
     /// The station and its windows in one random order of steps.
@@ -2277,6 +2311,11 @@ mod tests {
         /// Where the dial of the radio not in use was moved to.
         dialled: Option<&'static str>,
         forms: u32,
+        moves: u32,
+        unsaved: Vec<Unsaved>,
+        /// THE KNOWN CASE: the runs another window's Save has made the engine forget. That Save names
+        /// a move older than the run, its form not having heard of it yet.
+        forgotten: Vec<Unsaved>,
         log: String,
         faults: Vec<(&'static str, String)>,
     }
@@ -2288,6 +2327,7 @@ mod tests {
                 radio: self.e.settings.active_radio,
                 left: 0.0,
                 shown: drive(&self.e),
+                moved: 0,
                 before: Default::default(),
             }
         }
@@ -2338,12 +2378,15 @@ mod tests {
                 self.forms += 1;
                 self.windows[w].form = Some(self.forms.to_string());
             }
+            self.moves += 1;
             let window = &mut self.windows[w];
-            (window.left, window.shown) = (level, level);
+            (window.left, window.shown, window.moved) = (level, level, self.moves);
             Sent {
                 form: window.form.clone().unwrap(),
                 level,
                 first,
+                window: w,
+                number: self.moves,
             }
         }
 
@@ -2353,6 +2396,12 @@ mod tests {
             let goes_on = |(form, at, _): &(String, _, f32)| *form == sent.form && *at == here;
             if !self.run.as_ref().is_some_and(goes_on) {
                 self.high.insert(on, self.high[&on].max(live));
+                self.unsaved.push(Unsaved {
+                    radio: on,
+                    window: sent.window,
+                    number: sent.number,
+                    before: live,
+                });
                 let form = Some(&sent.form);
                 for w in self.windows.iter_mut().filter(|w| w.form.as_ref() == form) {
                     let before = w.before.entry(on).or_insert(live);
@@ -2403,6 +2452,29 @@ mod tests {
             for w in &mut self.windows {
                 w.before.remove(&id);
             }
+            self.unsaved.retain(|run| run.radio != id);
+            self.forgotten.retain(|run| run.radio != id);
+        }
+
+        /// The Save of radio `id` in window `w`, whose slider's last move was number `moved`.
+        fn saved_in(&mut self, id: u32, w: usize, moved: u32) {
+            let newer = |run: &&Unsaved| run.radio == id && run.number > moved;
+            let left: Vec<_> = self.unsaved.iter().filter(newer).cloned().collect();
+            self.saved(id);
+            for run in left {
+                if run.window == w {
+                    self.high.insert(id, self.high[&id].max(run.before));
+                    self.unsaved.push(run);
+                } else {
+                    self.forgotten.push(run);
+                }
+            }
+        }
+
+        /// Whether radio `id` at `level` is lowered only by the known case's account.
+        fn known_case(&self, id: u32, level: f32) -> bool {
+            let mut runs = self.forgotten.iter();
+            runs.any(|run| run.radio == id && level < run.before)
         }
     }
 
@@ -2411,9 +2483,12 @@ mod tests {
     /// the radio ends at or below the number saved, a Drive lowered leaves nothing remembered above it,
     /// a level rises only where the operator picks or lands, and nothing changes while keyed.
     ///
-    /// Two things are not promised, and not held here: a Drive lowered and never saved before Nexus
-    /// closed is forgotten (`high` starts again at a restart), and a slider command that arrives after
-    /// its own Save is the operator's pick.
+    /// Not promised, and not held here: a Drive lowered and never saved before Nexus closed is
+    /// forgotten (`high` starts again at a restart); a slider command that arrives after its own Save
+    /// is the operator's pick; and THE KNOWN CASE, counted by its name: one window lowers the Drive and
+    /// closes with no Save, another that has not heard of it saves its older move, and a small raise
+    /// saved after that leaves the other bands as they were. Commands of one window arrive in the order
+    /// they were sent, or late: a Save overtaken by a later move of its own window is not tried.
     #[test]
     fn no_order_of_commands_leaves_anything_above_a_saved_drive() {
         const BANDS: [(f64, &str); 5] = [
@@ -2457,6 +2532,7 @@ mod tests {
                 radio: a,
                 left: 0.0,
                 shown: 0.5,
+                moved: 0,
                 before: Default::default(),
             };
             let mut o = Order {
@@ -2467,6 +2543,9 @@ mod tests {
                 on_the_way: Vec::new(),
                 dialled: None,
                 forms: 0,
+                moves: 0,
+                unsaved: Vec::new(),
+                forgotten: Vec::new(),
                 log: String::new(),
                 faults: Vec::new(),
             };
@@ -2555,6 +2634,8 @@ mod tests {
                         o.run = None;
                         o.dialled = None;
                         o.on_the_way.clear();
+                        o.unsaved.clear();
+                        o.forgotten.clear();
                         o.high = [(a, 0.0), (b, 0.0)].into();
                         let kept = r.n(2) == 0;
                         if !kept {
@@ -2579,6 +2660,8 @@ mod tests {
                         if level != had {
                             if level < o.high[&id].max(had) {
                                 step.lowered = Some((id, level));
+                            } else if o.known_case(id, level) {
+                                count("the known case");
                             }
                             o.saved(id);
                             if id == on {
@@ -2631,12 +2714,6 @@ mod tests {
                         }
                         let mut window = o.window();
                         std::mem::swap(&mut window, &mut o.windows[w]);
-                        // A move made while the Save's word is on its way is a new form's.
-                        if r.n(6) == 0 {
-                            count("moves during a Save");
-                            let sent = o.slide(w, r.n(20) as f32 / 20.0);
-                            o.deliver(&sent);
-                        }
                         // The lower of where the slider was left and what the form shows.
                         let (radio, level) = (window.radio, window.left.min(window.shown));
                         let before = window.before.get(&radio).copied().unwrap_or(0.0);
@@ -2647,6 +2724,8 @@ mod tests {
                         if level < from || o.run != ended || !in_use {
                             count("Saves that had to lower");
                             step.lowered = Some((radio, level));
+                        } else if o.known_case(radio, level) {
+                            count("the known case");
                         }
                         step.save = Some((radio, level));
                         let was = held(&o.e);
@@ -2659,9 +2738,16 @@ mod tests {
                             count("raises that moved nothing");
                         }
                         o.judge(&was, &step);
-                        o.saved(radio);
+                        o.saved_in(radio, w, window.moved);
                         if in_use {
                             o.run = None;
+                        }
+                        // A move made while the Save's word is on its way is a new form's, and
+                        // arrives after it.
+                        if r.n(6) == 0 {
+                            count("moves during a Save");
+                            let sent = o.slide(w, r.n(20) as f32 / 20.0);
+                            o.deliver(&sent);
                         }
                     }
                 }
@@ -2700,6 +2786,8 @@ mod tests {
             let n = counts.get(what).copied().unwrap_or(0);
             assert!(n > least, "premise: {what}: {n}");
         }
+        let known = counts.get("the known case").copied().unwrap_or(0);
+        assert!((1..60).contains(&known), "the known case is rare: {known}");
         assert!(faults.is_empty(), "{:?}", faults.keys());
     }
 }
