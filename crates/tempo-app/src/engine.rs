@@ -26695,7 +26695,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             mode: self.adif_mode_for_tier().to_string(),
             resumed: false,
         };
-        let here = |key| same_contact(key, (dx, &made_on.band, &made_on.mode));
+        let here = |key: (&str, &str, &str)| same_contact(key, (dx, &made_on.band, &made_on.mode));
         // The last report we sent it here, if no roger of ours has closed that exchange.
         let last_sent = self
             .sent_reports
