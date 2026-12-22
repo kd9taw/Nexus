@@ -95,6 +95,7 @@ export const IT: PartialCatalog = {
   "crash.reload": "Ricarica finestra",
   "crash.panelWindow": "La finestra {{panel}}",
   "externalLink.failed": "Impossibile aprire il link: {{detail}}",
+  "filePicker.asAdmin": "Nexus è in esecuzione come amministratore e Windows potrebbe non aprirgli la finestra dei file. Se non se ne è aperta nessuna, chiudi Nexus e avvialo normalmente, senza «Esegui come amministratore».",
   "logEntry.title": "Registra questo QSO",
   "logEntry.clear.label": "Cancella",
   "logEntry.clear.title": "Svuota i campi del log",

@@ -25,7 +25,7 @@
 //  * A pane following the radio's band: this board's worth is the bands you are NOT on.
 //  * Mode chips stay mode classes (Digital/CW/Phone), the board's own routing.
 import { useCallMenu } from './useCallMenu'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useRowWindow } from './useRowWindow'
 import { useRovingList } from '../useRovingList'
 import { useScreenShown } from './LiveMeters'
@@ -358,6 +358,23 @@ export interface NeededPanelProps {
   section?: boolean
 }
 
+// THE ROW LAST WORKED, which stays lit until another is (#567), as the hunted row does on the POTA board.
+// One per window, not per board: working a row leaves the board for a cockpit, whose Needed pane lights the
+// same row, and it is still lit on the way back. Held in memory only, and matched on the row (call, band and
+// mode), for a station needed on two bands is two rows.
+let workedRow: string | null = null
+const workedRowSubs = new Set<() => void>()
+function setWorkedRow(key: string) {
+  workedRow = key
+  workedRowSubs.forEach((f) => f())
+}
+function subscribeWorkedRow(f: () => void) {
+  workedRowSubs.add(f)
+  return () => {
+    workedRowSubs.delete(f)
+  }
+}
+
 /**
  * The board as a PANE of another screen (#345: the Phone cockpit's Needed pane), its THIRD host
  * after the Needed view and the pop-out. Its filters live in a record of its own (`filterKey`, per
@@ -633,6 +650,9 @@ export function NeededPanel({
       return n ? `${k}|${n}` : k // the same station listed twice is two rows
     })
   }, [rows])
+  const worked = useSyncExternalStore(subscribeWorkedRow, () => workedRow)
+  // Until a row is worked, the station selected elsewhere in the window (the map, a cockpit) is lit.
+  const isLit = (i: number) => (worked === null ? rows[i].call === selectedCall : keys[i] === worked)
   const placeOf = useMemo(() => new Map(keys.map((k, i) => [k, i])), [keys])
   const gridRef = useRef<HTMLDivElement>(null)
 
@@ -643,6 +663,7 @@ export function NeededPanel({
     (i) => {
       const a = rows[i]
       if (!a) return
+      setWorkedRow(keys[i])
       onSelect(a.call)
       if (onWork) onWork(a)
       else onQsy(a)
@@ -1001,7 +1022,7 @@ export function NeededPanel({
                 data-index={placed['data-index']}
                 role="row"
                 aria-rowindex={i + 2}
-                aria-selected={a.call === selectedCall}
+                aria-selected={isLit(i)}
                 aria-label={
                   az
                     ? t('needed.row.ariaAzimuth', {
@@ -1023,13 +1044,14 @@ export function NeededPanel({
                 tabIndex={roving.rowProps(i).tabIndex}
                 ref={roving.rowProps(i).ref as (el: HTMLDivElement | null) => void}
                 onFocus={roving.rowProps(i).onFocus}
-                className={`np-row${a.call === selectedCall ? ' selected' : ''} need-${
+                className={`np-row${isLit(i) ? ' selected' : ''} need-${
                   a.tags[0] ? chipFor(a.tags[0]).cls : 'confirm'
                 }`}
                 title={fullTooltip}
                 style={{ ...placed.style, ...(a.tags.includes('Wanted') ? watchColorStyle(watchOf({ call: a.call, entity: a.entity })?.color) : undefined) }}
                 onClick={() => {
                   roving.setActive(i)
+                  setWorkedRow(keys[i])
                   onSelect(a.call)
                   if (workable) onWork(a)
                   else if (canQsy) onQsy(a)

@@ -1213,6 +1213,8 @@ export const EN = {
   'crash.reload': 'Reload window',
   'crash.panelWindow': 'The {{panel}} window',
   'externalLink.failed': 'Could not open the link: {{detail}}',
+  'filePicker.asAdmin':
+    'Nexus is running as administrator, and Windows may not open a file window for it. If none opened, close Nexus and start it normally, without Run as administrator.',
 
   // ── The callbook lookup (QRZ, then HamQTH) ──────────────────────────────────────────
   // Shared by the Logbook form and the cockpit log strip, because looking a callsign up in
