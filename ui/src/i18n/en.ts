@@ -2764,7 +2764,7 @@ export const EN = {
     'Look up name + QTH in the callbook — QRZ first, then HamQTH (grid/state need a QRZ subscription)',
   'logEntry.start.label': 'Start',
   'logEntry.start.title': 'Start this contact now: its start time (TIME_ON) becomes the current time. For a long contact whose call went in early. Log still stamps the end time.',
-  'logEntry.start.setLabel': 'Start {{time}}',
+  'logEntry.start.setLabel': 'Started {{time}}',
   'logEntry.start.setTitle': 'This contact now starts at {{time}} UTC. Press again to restart it.',
   'logEntry.rstSent.label': 'Sent',
   'logEntry.rstSent.title': 'Signal report you SENT them',
@@ -17786,6 +17786,9 @@ export const EN = {
   'radio.dock.form.openNote': 'The full form is open above',
   'radio.dock.form.pinned': 'The contest entry stays open while a contest runs',
   'radio.dock.form.close': 'Close the full log form',
+  'radio.dock.form.startedTitle': 'Contact with {{call}} started {{time}} UTC, not logged yet. Open the full log form',
+  'frame.waiting.started': '{{call}} is waiting in {{screen}}: started {{time}} UTC, not logged yet',
+  'frame.waiting.plain': '{{call}} is waiting in {{screen}}, not logged yet',
   'radioWidgets.bands.notLicensed': 'not in your licence’s plan for this mode',
   // The board control (components/BoardControl): which board a screen shows, and what is done to a board.
   'boards.control.aria': 'Boards',

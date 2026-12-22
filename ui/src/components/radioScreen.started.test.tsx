@@ -8,7 +8,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { RadioDockLog } from './radioScreen'
 import { BLANK_LINE, writeLogDraft, type LogDraft } from '../features/logDraft'
-import { css, loadSheets } from '../cssCascade.testkit'
+import { TOKENS, css, loadSheets } from '../cssCascade.testkit'
 
 const START = 1_790_001_200 // 14:33 UTC
 const line = (over: Partial<LogDraft> = {}): LogDraft => ({ ...BLANK_LINE, call: 'K1ABC', enteredUnix: START, startedUnix: START, ...over })
@@ -17,7 +17,12 @@ const btn = () => document.querySelector<HTMLButtonElement>('.radio-dock-formbtn
 const face = () => [...btn().querySelectorAll('.radio-dock-formfaces > *')].filter((f) => !f.hasAttribute('data-off')).map((f) => f.textContent)
 const mount = (screen: 'phone' | 'cw' = 'phone') => render(<RadioDockLog screen={screen}><i /></RadioDockLog>)
 
-beforeAll(() => loadSheets(['styles.css', 'components/radioScreen.css']))
+beforeAll(() => {
+  loadSheets(['styles.css', 'components/radioScreen.css'])
+  // The accent is each theme's own, which the kit's token table does not hold: named, to be read back.
+  TOKENS.set('--accent', 'ACCENT')
+  TOKENS.set('--accent-ink', 'ACCENT INK')
+})
 beforeEach(() => localStorage.clear())
 afterEach(cleanup)
 
@@ -29,8 +34,8 @@ describe('the Form key', () => {
     keep('phone', line())
     expect(face()).toEqual(['14:33 ▴'])
     expect(btn().hasAttribute('data-started')).toBe(true)
-    expect(css(btn(), 'background')).toBe('var(--accent)')
-    expect(css(btn(), 'color')).toBe('var(--accent-ink)')
+    expect(css(btn(), 'background-color')).toBe('ACCENT')
+    expect(css(btn(), 'color')).toBe('ACCENT INK')
     const words = 'Contact with K1ABC started 14:33 UTC, not logged yet. Open the full log form'
     expect(btn().title).toBe(words)
     expect(btn().getAttribute('aria-label')).toBe(words)

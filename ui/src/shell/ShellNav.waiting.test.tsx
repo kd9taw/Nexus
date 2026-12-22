@@ -9,7 +9,7 @@ import { ChromeNav, ALL_ON } from './chrome.testkit'
 import type { View } from '../features/registry'
 import { BLANK_LINE, writeLogDraft, type LogDraft } from '../features/logDraft'
 import { resetSatellitesArea } from './areas'
-import { css, loadSheets } from '../cssCascade.testkit'
+import { TOKENS, css, loadSheets } from '../cssCascade.testkit'
 
 const START = 1_790_001_200 // 14:33 UTC
 const line = (over: Partial<LogDraft> = {}): LogDraft => ({ ...BLANK_LINE, call: 'K1ABC', enteredUnix: START, startedUnix: START, bandChangeTick: 4, ...over })
@@ -21,7 +21,12 @@ const tab = (view: string) => document.querySelector<HTMLElement>(`.shell-sectio
 /** Every button that carries the dot. */
 const dotted = () => [...document.querySelectorAll('.shell-waiting-dot')].map((d) => d.closest<HTMLElement>('button')!).map((b) => b.dataset.area ?? b.dataset.section)
 
-beforeAll(() => loadSheets(['styles.css', 'shell/shell.css']))
+beforeAll(() => {
+  loadSheets(['styles.css', 'shell/shell.css'])
+  // The accent is each theme's own, which the kit's token table does not hold: named, to be read back.
+  TOKENS.set('--accent', 'ACCENT')
+  TOKENS.set('--accent-ink', 'ACCENT INK')
+})
 beforeEach(() => {
   localStorage.clear()
   resetSatellitesArea()
@@ -90,7 +95,7 @@ describe('the dot', () => {
     render(nav('cw'))
     const dot = document.querySelector('.shell-waiting-dot')!
     expect(css(dot, 'position')).toBe('absolute')
-    expect(css(dot, 'background')).toBe('var(--accent)')
+    expect(css(dot, 'background-color')).toBe('ACCENT')
     expect(css(tab('phone'), 'position')).toBe('relative')
   })
 })

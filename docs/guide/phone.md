@@ -303,6 +303,14 @@ half-typed contact survives opening and closing it, and a form you leave open is
 again when you come back to the screen or restart Nexus. **Ctrl+W** or **Alt+W** wipes the
 line; a second Alt+W right after puts it back.
 
+**Start**, in the form, sets the contact's start time to now, for a long contact whose call
+went in early. The button then stays filled and reads **Started 15:42** (UTC) until you log or
+clear the contact. With the form folded, the **Form ▴** key shows that time instead. If you go
+to another screen, the contact stays in the line, and a dot marks where it waits: on the
+**Phone** tab, or on **Operate** from another area. Point at the dot to read whose contact it
+is. A change of band sets the contact aside with a **Restore** button on this screen, and the
+dot goes. Closing Nexus does not keep the line.
+
 ### The Simple layout
 
 In the Simple layout (the layout switch in the top bar) Phone opens on a

@@ -19,6 +19,8 @@
 //   · SATELLITES TAKES ITS OWN PLACE IN THE BAR THE MOMENT A SATELLITE IS STARRED (areas.ts says why and
 //     when): both navs hear the star, read the areas and the saved order again, and draw the bar with
 //     Satellites after Hunt. Until then it is in Hunt's row and list, as it always was.
+//   · A CONTACT LEFT IN A LOG LINE IS MARKED ON THE WAY BACK TO IT (#737): a dot on the tab of the screen that holds it,
+//     and on its area's button from another area. The screen on show has none: its own log line says it.
 import type { OpMode, Tier } from '../types'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -76,6 +78,7 @@ import {
 } from './areas'
 import { useLastSections } from './shellPrefs'
 import { AreaMenu, useAreaMenus } from './AreaMenu'
+import { useWaitingContacts } from '../features/logDraft'
 
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). Every button's
 // TOOLTIP is prose and lives in the catalog. Its LABEL is prose only where the section is
@@ -316,6 +319,32 @@ export function sectionWords(view: View, contest?: string): { label: string; tit
   return { label: it.label, title: view === 'fieldDay' && contest ? t('nav.fieldDay.title', { contest }) : it.title }
 }
 
+// ── the contacts waiting in a log line ───────────────────────────────────────────────────────────
+/** The screens whose log line keeps its contact while they are away, and the key each keeps it under (`LogEntry` `draft`). */
+const KEEPS_CONTACT: Partial<Record<View, string>> = { phone: 'phone', cw: 'cw', sats: 'sats' }
+/** What a dot says for these screens: each contact waiting there, or null for none. A band change while the operator was
+ *  away sets Phone's and CW's line aside on the way back (LogEntry `clearCallOnBandChange`; Satellites has no such rule),
+ *  so that contact is no longer the one waiting in the line. */
+function useWaitingWords(): (views: readonly View[]) => string | null {
+  const contacts = useWaitingContacts()
+  const tick = useShellChrome()?.now.snap?.bandChangeTick
+  return (views) => {
+    const words = views.flatMap((view) => {
+      const w = contacts.get(KEEPS_CONTACT[view] ?? '')
+      if (!w || (view !== 'sats' && w.bandChangeTick != null && tick != null && w.bandChangeTick !== tick)) return []
+      const { label } = sectionWords(view)
+      return w.startedUnix == null
+        ? t('frame.waiting.plain', { call: w.call, screen: label })
+        : t('frame.waiting.started', { call: w.call, screen: label, time: new Date(w.startedUnix * 1000).toISOString().slice(11, 16) })
+    })
+    return words.length ? words.join(' · ') : null
+  }
+}
+/** `titled`: for a button with no tooltip of its own to carry the words. */
+function WaitingDot({ words, titled }: { words: string; titled?: boolean }) {
+  return <span className="shell-waiting-dot" role="img" aria-label={words} title={titled ? words : undefined} />
+}
+
 // ── the order, shared by the bar's areas and the row's sections ──────────────────────────────────
 // One value for the window, read from the saved list on first use (module state + listeners, the
 // codebase's store pattern): the two navs are separate components and must never disagree.
@@ -416,6 +445,7 @@ export function AreaNav() {
   const menus = useAreaMenus()
   const menuId = useId()
   const buttons = useRef(new Map<AreaId, HTMLButtonElement>())
+  const waitingWords = useWaitingWords()
   if (!c) return null
   const isOn = (v: View) => c.enabled[v as FeatureId] !== false
   const here = areaOf(c.view)
@@ -438,8 +468,10 @@ export function AreaNav() {
           // the tooltip leads with it, so the name says what the bar shows.
           const words = area.sections.length === 1 && !reserved ? sectionWords(area.sections[0], c.contest) : undefined
           const named = words?.label === label
-          const single = words && (named ? words.title : `${label} — ${words.title}`)
           const on = orderedSections(area, saved).filter(isOn)
+          const waiting = active ? null : waitingWords(on)
+          const alone = words && (named ? words.title : `${label} — ${words.title}`)
+          const single = alone && waiting ? `${alone} — ${waiting}` : alone
           // More than one section to choose from: the area opens their list (AreaMenu.tsx).
           const hasMenu = on.length > 1
           const title = reserved ? t('frame.networks.soon') : (single ?? `${label} — ${on.map((v) => sectionWords(v).label).join(' · ')}`)
@@ -479,6 +511,7 @@ export function AreaNav() {
             >
               {area.id === 'settings' && <Settings size={14} strokeWidth={1.75} aria-hidden="true" />}
               <span className="shell-area-label">{label}</span>
+              {waiting && <WaitingDot words={waiting} titled={hasMenu} />}
             </button>
           )
           // An area with a list needs no tooltip naming its sections: the list is them.
@@ -523,6 +556,7 @@ export function SectionNav({ over }: { over?: ReactNode }) {
   const saved = useShellOrder()
   const area: AreaDef | null = c ? areaById(areaOf(c.view)) : null
   const sections = area && area.sections.length > 1 ? orderedSections(area, saved) : []
+  const waitingWords = useWaitingWords()
   const drag = useDragOrder(sections, (next) => {
     if (area) writeOrder({ ...saved, sections: { ...saved.sections, [area.id as AreaId]: next } })
   })
@@ -536,8 +570,10 @@ export function SectionNav({ over }: { over?: ReactNode }) {
     <TooltipProvider passThrough>
       <nav className="shell-sections" data-fit-content="" aria-label={t('frame.sections.aria', { area: areaLabel(area) })} data-editing={over ? '' : undefined}>
         {sections.filter(isOn).map((view) => {
-          const { label, title } = sectionWords(view, c.contest)
+          const { label, title: name } = sectionWords(view, c.contest)
           const active = view === c.view
+          const waiting = active ? null : waitingWords([view])
+          const title = waiting ? `${name} — ${waiting}` : name
           return (
             <Fragment key={view}>
               <Tooltip side="bottom" content={title}>
@@ -552,6 +588,7 @@ export function SectionNav({ over }: { over?: ReactNode }) {
                   {...unseen}
                 >
                   {label}
+                  {waiting && <WaitingDot words={waiting} />}
                 </button>
               </Tooltip>
               {/* The club band board, straight to its own window. It rides WITH the Contest

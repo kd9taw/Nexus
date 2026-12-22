@@ -12,7 +12,7 @@ import { LogEntry } from './LogEntry'
 import { logQso } from '../api'
 import type { AppSnapshot } from '../types'
 import { readLogDraft } from '../features/logDraft'
-import { css, loadSheets } from '../cssCascade.testkit'
+import { TOKENS, css, loadSheets } from '../cssCascade.testkit'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -46,7 +46,12 @@ function started() {
   fireEvent.click(startBtn())
 }
 
-beforeAll(() => loadSheets(['styles.css']))
+beforeAll(() => {
+  loadSheets(['styles.css'])
+  // The accent is each theme's own, which the kit's token table does not hold: named, to be read back.
+  TOKENS.set('--accent', 'ACCENT')
+  TOKENS.set('--accent-ink', 'ACCENT INK')
+})
 beforeEach(() => {
   mockedLog.mockClear()
   now.mockReturnValue(T0 * 1000)
@@ -67,8 +72,8 @@ describe('Start pressed: a filled mark until the contact is logged or cleared', 
     expect(shown()).toBe('Started 14:33')
     expect(startBtn().getAttribute('aria-label')).toBe('Started 14:33')
     expect(marked()).toBe(true)
-    expect(css(startBtn(), 'background')).toBe('var(--accent)')
-    expect(css(startBtn(), 'color')).toBe('var(--accent-ink)')
+    expect(css(startBtn(), 'background-color')).toBe('ACCENT')
+    expect(css(startBtn(), 'color')).toBe('ACCENT INK')
   })
 
   it('Log takes it away, and wrote the start', async () => {
@@ -162,6 +167,7 @@ describe('a contact a band change set aside', () => {
   it('is not kept as the contact in the line; Restore brings its Start back with it', async () => {
     const view = render(strip())
     started()
+    await act(() => new Promise((r) => setTimeout(r, 750))) // the press's own ring is over
     view.rerender(strip({ snap: snapAt(2, '40m') }))
     await settle()
     expect(call().value).toBe('')
