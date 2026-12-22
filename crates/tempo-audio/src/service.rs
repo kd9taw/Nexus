@@ -1369,7 +1369,9 @@ const PSK_FLUSH_SECS: f64 = 300.0;
 const N3FJP_BAND_REPORT_MS: f64 = 60_000.0;
 
 /// Tune-carrier audio tone (Hz): the engine's [`tempo_app::engine::TUNE_TONE_HZ`], the one number
-/// the licence gate judges the tune at, so the two cannot drift apart.
+/// the licence gate judges the tune at, so the two cannot drift apart. The loop plays
+/// `Engine::tune_tone_hz`, which is this but in a Flex's own RTTY mode; the tests measure this.
+#[cfg(test)]
 const TUNE_FREQ_HZ: f32 = tempo_app::engine::TUNE_TONE_HZ;
 /// How much tune carrier to keep QUEUED AHEAD of the sound card, in ms — the carrier's LEAD.
 ///
@@ -8738,7 +8740,16 @@ impl RadioLoop {
             self.flex_client_audio_failed = false;
             return;
         };
-        let wanted = engine_lock(engine).settings().flex_native_audio;
+        let (wanted, rtty) = {
+            let eng = engine_lock(engine);
+            (eng.settings().flex_native_audio, eng.rtty_radio_tones())
+        };
+        // Sound-card RTTY in the radio's own RTTY mode: what the radio must report before a key.
+        d.set_rtty_tones(rtty.map(|(mark, shift, low)| crate::flex::RttyTones {
+            mark,
+            shift,
+            low,
+        }));
         if !wanted {
             // Turned off: the next time it is turned on is a fresh try.
             self.flex_client_audio_failed = false;
@@ -9558,6 +9569,21 @@ impl RadioLoop {
         if let Some((why, Some(cause))) = flex.and_then(|d| d.key_refused_since(asked)) {
             eng.explain_refused_key(&why, cause);
         }
+    }
+
+    /// The RTTY screen's line for a soundcard over asked for at `asked` that the radio did not
+    /// key as it should: in a Flex's own RTTY mode, the client's own words when it was the client
+    /// that kept it off the air (the mark not confirmed, the transmit filter off the tones, ...).
+    fn afsk_not_keyed_line(&self, asked: Instant) -> String {
+        self.rigctld_proc
+            .as_ref()
+            .and_then(CatDaemon::flex)
+            .and_then(|d| d.rtty_refused_since(asked))
+            .unwrap_or_else(|| {
+                "AFSK keyer: the rig didn't accept PTT. Check your PTT method + that Nexus's \
+                 audio output is routed to the rig (like FT8)."
+                    .to_string()
+            })
     }
 
     /// A slot key Fake It just refused for a split read ON ([`Engine::halt_tx_for_refused_split`]):
@@ -14669,12 +14695,26 @@ impl RadioLoop {
                                             self.data_word_not_taken(engine, &md, "refused it");
                                         }
                                     }
-                                    retune_note = Some(mode_giveup_note(
-                                        &md,
-                                        saw_reject,
-                                        fallback,
-                                        &self.cat_link(),
-                                    ));
+                                    retune_note = Some(match fallback {
+                                        // Sound-card RTTY in the radio's own RTTY mode: the
+                                        // DATA mode is its word from now on, on this connection.
+                                        Some(base)
+                                            if mode_is_rtty(&md)
+                                                && engine_lock(engine)
+                                                    .refuse_radio_rtty(self.applied.rig_model) =>
+                                        {
+                                            format!(
+                                                "the radio refused its RTTY mode: RTTY runs in the \
+                                                 data mode ({base}) on this connection"
+                                            )
+                                        }
+                                        _ => mode_giveup_note(
+                                            &md,
+                                            saw_reject,
+                                            fallback,
+                                            &self.cat_link(),
+                                        ),
+                                    });
                                 }
                             }
                         }
@@ -18413,6 +18453,7 @@ impl RadioLoop {
                             // tx_level / drive / ALC discipline applies unchanged.
                             if !buf.is_empty() {
                                 let mut key = KeyUp::Keyed;
+                                let asked = Instant::now();
                                 if need_key {
                                     self.ensure_commanded(rig); // assert before key
                                     self.publish_tx_intent_now(); // before keying
@@ -18440,13 +18481,8 @@ impl RadioLoop {
                                     note_refused_key("RTTY not keyed", why);
                                 }
                                 if key.warns() {
-                                    let mut eng = engine_lock(engine);
-                                    eng.set_rtty_keyer_error(Some(
-                                        "AFSK keyer: the rig didn't accept PTT. Check your PTT \
-                                         method + that Nexus's audio output is routed to the rig \
-                                         (like FT8)."
-                                            .to_string(),
-                                    ));
+                                    let line = self.afsk_not_keyed_line(asked);
+                                    engine_lock(engine).set_rtty_keyer_error(Some(line));
                                 }
                             }
                         }
@@ -18591,6 +18627,7 @@ impl RadioLoop {
                         if !buf.is_empty() {
                             self.ensure_commanded(rig); // read-only launch: assert before key
                             self.publish_tx_intent_now(); // before keying
+                            let asked = Instant::now();
                             let key = self.key_over(engine, rig, false, "RTTY");
                             // An over the rig would not key is not played (`key_over`).
                             if key.sends() {
@@ -18614,12 +18651,9 @@ impl RadioLoop {
                                 if key.sends() {
                                     eng.rtty_over_keyed(&text, baud, now);
                                 }
-                                eng.set_rtty_keyer_error(key.warns().then(|| {
-                                    "AFSK keyer: the rig didn't accept PTT. Check your PTT \
-                                     method + that Nexus's audio output is routed to the rig \
-                                     (like FT8)."
-                                        .to_string()
-                                }));
+                                eng.set_rtty_keyer_error(
+                                    key.warns().then(|| self.afsk_not_keyed_line(asked)),
+                                );
                             }
                         }
                     }
@@ -21558,12 +21592,9 @@ impl RadioLoop {
             let top_up_ms = (TUNE_LEAD_MS - self.tune_queued_ms).max(0.0);
             self.tune_queued_ms += top_up_ms;
             let n = (tempo_fast::SAMPLE_RATE * (top_up_ms / 1000.0)) as usize;
-            let chunk = tune_carrier(
-                TUNE_FREQ_HZ,
-                n,
-                tempo_fast::SAMPLE_RATE,
-                &mut self.tune_phase,
-            );
+            // Read before the call below, which borrows the loop's own phase.
+            let tone_hz = engine_lock(engine).tune_tone_hz();
+            let chunk = tune_carrier(tone_hz, n, tempo_fast::SAMPLE_RATE, &mut self.tune_phase);
             backend.play(&chunk);
             self.rx.clear(); // don't decode our own carrier
             return Ok(());

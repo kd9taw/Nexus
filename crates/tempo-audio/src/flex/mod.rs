@@ -198,6 +198,11 @@ pub(crate) struct ClientState {
     /// shim keys it only while the radio takes its transmit audio from Nexus's DAX
     /// ([`FlexDaemon::set_voice_key`]). Set by the radio loop around that one key.
     pub(crate) voice_key: AtomicBool,
+    /// What the slice must report before an over may key in the radio's own RTTY mode, while the
+    /// operator runs sound-card RTTY in it ([`FlexDaemon::set_rtty_tones`]).
+    pub(crate) rtty: Mutex<Option<RttyTones>>,
+    /// When the shim last wrote a slice's RTTY mark or shift.
+    pub(crate) rtty_asked: Mutex<Option<Instant>>,
     /// The Rig split the shim holds (`S 1`): the receive slice it keeps serving as the dial, and
     /// the slice of ours it made and moved the transmit flag to. Held between overs, until `S 0`
     /// puts the flag back and removes that slice; bound to the session that made it, and cleared
@@ -209,6 +214,15 @@ pub(crate) struct ClientState {
     /// The last `I` and `X` the radio took for the split slice ([`shim::SplitWritten`]): a held
     /// over that writes them again unchanged costs no round trip.
     pub(crate) split_written: Mutex<Option<shim::SplitWritten>>,
+}
+
+/// Sound-card RTTY in the radio's own RTTY mode, Hz: the mark and shift the slice is given, and
+/// the lower of the two tones Nexus sends (the mark, until a waterfall click moves it).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RttyTones {
+    pub mark: u32,
+    pub shift: u32,
+    pub low: f32,
 }
 
 /// The mode an over on `slice` goes out in: the one the shim commanded while the radio has not
@@ -739,6 +753,20 @@ impl FlexDaemon {
         self.audio.as_ref().and_then(audio::Audio::radio_dax)
     }
 
+    /// Sound-card RTTY runs in the radio's own RTTY mode on `tones`, or not (`None`). While it
+    /// does, every key waits for the radio to report that mode and those tones
+    /// ([`shim::FlexShim::rtty_refuses_key`]). Said by the radio loop every tick.
+    pub fn set_rtty_tones(&self, tones: Option<RttyTones>) {
+        *lock(&self.state.rtty) = tones;
+    }
+
+    /// [`Self::key_refused_since`]'s words while sound-card RTTY runs in the radio's own RTTY mode,
+    /// for the RTTY screen; nothing in any other mode, whose line there is its own.
+    pub fn rtty_refused_since(&self, asked: Instant) -> Option<String> {
+        (*lock(&self.state.rtty))?;
+        self.key_refused_since(asked).map(|(why, _)| why)
+    }
+
     /// Why the shim kept a key asked for at or after `asked` off the air, if it did: its words,
     /// once, and for the audio route its cause. A CW word the client did not send (`b`) carries
     /// words only, for the CW line. The rigctld answer the radio loop reads for that key or word,
@@ -904,6 +932,8 @@ impl FlexDaemon {
         }
         // The Rig split's owed work belongs at the same quiet point ([`shim::settle_split`]).
         shim::settle_split(conn, &self.state);
+        // So does the transmit slice's RTTY mark and shift, when a change left them behind.
+        shim::settle_rtty_tones(conn, &self.state);
         let snap = conn.snapshot();
         let view = routing_view(&snap, &self.state);
         let native = self.state.native_audio.load(Ordering::Relaxed);

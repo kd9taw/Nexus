@@ -198,3 +198,77 @@ fn an_out_of_range_saved_tone_falls_back_to_the_standard_pair() {
     assert_eq!(saved_pair(300).rtty_center_hz(), 385.0);
     assert_eq!(saved_pair(2700).rtty_center_hz(), 2785.0);
 }
+
+/// A Flex on Nexus's own client with AFSK in the radio's own RTTY mode.
+fn flex_rtty(low: u32) -> Engine {
+    let mut e = saved_pair(low);
+    let mut s = e.settings().clone();
+    s.rig_model = 2036;
+    s.rig_conn = "network".into();
+    s.flex_radio_ip = "192.0.2.10".into();
+    s.flex_native_cat = true;
+    s.ptt_method = "cat".into();
+    s.rtty_afsk_sideband = "rtty".into();
+    e.apply_settings(s);
+    e
+}
+
+/// Where the log writes the mark, as `logged_signal_offset` gives it.
+fn logged_mark(e: &Engine, dial: f64) -> f64 {
+    let (offset, below) = e.logged_signal_offset();
+    if below {
+        dial - offset
+    } else {
+        dial + offset
+    }
+}
+
+/// ⭐ THE RADIO'S RTTY MODE: its dial reads the mark. So the plan's frequency is the dial, a
+/// contact is logged on the dial, and the gate judges mark and space at and below it, whatever
+/// the saved tones; the tones keep LSB's order. A waterfall net moves all three by what it moved.
+#[test]
+fn in_the_radios_rtty_mode_the_dial_is_the_mark() {
+    for low in [2125, 1275] {
+        let mut e = flex_rtty(low);
+        assert_eq!(e.rig_mode_effective(), "RTTY", "{low}");
+        assert!(!e.rtty_reverse(), "{low}: mark is the lower tone");
+        assert!((e.rtty_plan_dial(14.083) - 14.083).abs() < 1e-9, "{low}");
+        assert!((logged_mark(&e, 14.083) - 14.083).abs() < 1e-9, "{low}");
+        // 20 m data ends at 14.150: the mark on the dial, the space 170 Hz below it.
+        assert!(e.rtty_emission_ok(14.1499), "{low}: inside");
+        assert!(!e.rtty_emission_ok(14.1501), "{low}: the mark is outside");
+        assert!(e.rtty_emission_allowed(14.1499, "RTTY"), "{low}");
+        assert!(!e.rtty_emission_allowed(14.1501, "RTTY"), "{low}");
+        assert!(!e.rtty_emission_ok(14.0001), "{low}: the space is outside");
+        // Netted 100 Hz up in audio: 100 Hz down on the air.
+        e.rtty_net(low as f32 + 85.0 + 100.0).expect("unkeyed");
+        assert!((logged_mark(&e, 14.083) - 14.0829).abs() < 1e-9, "{low}");
+        assert!((e.rtty_plan_dial(14.083) - 14.0831).abs() < 1e-9, "{low}");
+        assert!(e.rtty_emission_ok(14.15005), "{low}: netted back inside");
+    }
+}
+
+/// Only Nexus's own Flex client, keying by CAT, can put the radio's tones where Nexus needs them
+/// and check them: any other radio with the choice saved stays on the LSB data mode, as an older
+/// Nexus reads it.
+#[test]
+fn the_radios_rtty_mode_is_the_flex_clients_alone() {
+    let on = |f: fn(&mut crate::settings::Settings)| {
+        let mut e = flex_rtty(2125);
+        let mut s = e.settings().clone();
+        f(&mut s);
+        e.apply_settings(s);
+        (
+            e.rig_mode_effective(),
+            e.rtty_reverse(),
+            format!("{:.6}", logged_mark(&e, 14.085)),
+        )
+    };
+    let today = ("PKTLSB".to_string(), false, "14.082875".to_string());
+    assert_eq!(on(|_| {}).0, "RTTY", "control");
+    assert_eq!(on(|s| s.flex_native_cat = false), today);
+    assert_eq!(on(|s| s.rig_model = 3073), today);
+    assert_eq!(on(|s| s.rig_conn = "tci".into()), today);
+    assert_eq!(on(|s| s.ptt_method = "vox".into()), today);
+    assert_eq!(on(|s| s.rtty_afsk_sideband = "lsb".into()), today);
+}

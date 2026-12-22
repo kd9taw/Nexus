@@ -11492,9 +11492,9 @@ impl Engine {
         if self.settings.rtty_backend.eq_ignore_ascii_case("fsk") {
             return dial_mhz;
         }
-        // The SAME live mark the gate judges (`rtty_tx_mark_hz`) — a channel pick must land the
-        // signal where the plan says regardless of where the operator has netted.
-        dial_mhz + self.rtty_tx_mark_hz() / 1_000_000.0
+        // The SAME live mark the gate judges (`rtty_mark_from_dial_hz`) — a channel pick must land
+        // the signal where the plan says regardless of where the operator has netted.
+        dial_mhz + self.rtty_mark_from_dial_hz() / 1_000_000.0
     }
 
     /// The RTTY band plan as this station tunes it: each row at the dial its keying backend needs
@@ -12541,7 +12541,7 @@ impl Engine {
             // outside a privileged segment. Netting UP moves an AFSK emission DOWN, so the
             // dangerous direction is the one an operator reaches for to work a station low in
             // the passband.
-            let mark = self.rtty_tx_mark_hz() / 1_000_000.0;
+            let mark = self.rtty_mark_from_dial_hz() / 1_000_000.0;
             // ⛔ AND WHICH SIDE OF THE DIAL THE AUDIO LANDS ON. This subtracted
             // unconditionally, i.e. it assumed LSB — the RTTY convention, and right for the
             // common case. On the OTHER sideband an AFSK emission sits ABOVE the dial, so the
@@ -12577,6 +12577,11 @@ impl Engine {
     /// use: a rig sitting on a sideband Nexus did not command is exactly the case this
     /// exists for, and reading our own command back would answer the wrong question.
     fn rtty_afsk_usb_side(&self) -> Option<bool> {
+        // The radio's own RTTY mode on Nexus's tones is lower sideband, and the Flex client keys
+        // it only once the radio reports that mode.
+        if self.settings.rtty_radio_mode() {
+            return Some(false);
+        }
         let word = self
             .rig_mode
             .as_deref()
@@ -12603,6 +12608,56 @@ impl Engine {
     /// gate judging a constant.
     fn rtty_tx_mark_hz(&self) -> f64 {
         self.rtty_center_hz() as f64 - self.settings.rtty_shift_hz as f64 / 2.0
+    }
+
+    /// The low tone of the saved pair, which the radio's own RTTY mode is given as its mark
+    /// ([`crate::settings::Settings::rtty_radio_mode`]): the audio tone its dial reads.
+    fn rtty_radio_mark_hz(&self) -> u32 {
+        (self.rtty_home_center_hz() - self.rtty_shift_hz() as f32 / 2.0).round() as u32
+    }
+
+    /// How far below an LSB-side dial (above a USB-side one) the transmitted AFSK mark lands, Hz.
+    /// The dial is the suppressed carrier in a DATA mode, so that is the tone itself
+    /// ([`Self::rtty_tx_mark_hz`]); in the radio's own RTTY mode the dial reads the mark, so it is
+    /// only what a waterfall net has moved the tone by.
+    ///
+    /// The gate, the log and the band plan all read this one, so they cannot disagree.
+    fn rtty_mark_from_dial_hz(&self) -> f64 {
+        let dial_reads = if self.settings.rtty_radio_mode() {
+            f64::from(self.rtty_radio_mark_hz())
+        } else {
+            0.0
+        };
+        self.rtty_tx_mark_hz() - dial_reads
+    }
+
+    /// What the radio must be set to, and the lower tone Nexus will send, while the RTTY section
+    /// runs in the radio's own RTTY mode: `(mark, shift, low tone)`, Hz. `None` otherwise. The
+    /// radio loop hands it to the Flex client, which keys nothing until the radio reports it.
+    pub fn rtty_radio_tones(&self) -> Option<(u32, u32, f32)> {
+        (self.settings.operating_mode == crate::settings::OperatingMode::Rtty
+            && self.settings.rtty_radio_mode())
+        .then(|| {
+            (
+                self.rtty_radio_mark_hz(),
+                self.rtty_shift_hz(),
+                self.rtty_tx_mark_hz() as f32,
+            )
+        })
+    }
+
+    /// The radio refused its own RTTY mode for sound-card RTTY: the DATA mode from now on, on this
+    /// connection. `false` when that was not what it was commanded for, or is no news.
+    pub fn refuse_radio_rtty(&mut self, model: u32) -> bool {
+        self.settings.rtty_radio_mode() && self.settings.link_refusals.refuse_rtty(model)
+    }
+
+    /// The tone of Nexus's own Tune carrier: [`TUNE_TONE_HZ`], but the mark in the radio's own
+    /// RTTY mode, whose transmit filter passes little else; that puts the carrier where the
+    /// section's gate judges the mark.
+    pub fn tune_tone_hz(&self) -> f32 {
+        self.rtty_radio_tones()
+            .map_or(TUNE_TONE_HZ, |(_, _, low)| low)
     }
 
     /// Declare the provenance of the dial that was JUST written — the one place the
@@ -35652,7 +35707,7 @@ contact yourself."
             return true;
         }
         let shift = self.settings.rtty_shift_hz as f64 / 1_000_000.0;
-        let mark = self.rtty_tx_mark_hz() / 1_000_000.0;
+        let mark = self.rtty_mark_from_dial_hz() / 1_000_000.0;
         let span = |lo: f64, hi: f64| {
             crate::privileges::tx_span_allowed(
                 self.settings.license_class,
@@ -35664,6 +35719,8 @@ contact yourself."
         match Self::side_is_lsb(word) {
             Some(false) => span(dial + mark, dial + mark + shift),
             Some(true) => span(dial - mark - shift, dial - mark),
+            // The radio's own RTTY mode: lower sideband from a dial that reads the mark.
+            None if self.settings.rtty_radio_mode() => span(dial - mark - shift, dial - mark),
             None => true,
         }
     }
@@ -41519,7 +41576,7 @@ contact yourself."
                     (0.0, false)
                 } else {
                     (
-                        self.rtty_tx_mark_hz() / 1e6,
+                        self.rtty_mark_from_dial_hz() / 1e6,
                         self.rtty_afsk_usb_side() != Some(true),
                     )
                 }

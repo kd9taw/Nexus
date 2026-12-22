@@ -5781,7 +5781,8 @@ export interface Settings {
   rttyReverse?: boolean
   /** The sideband AFSK RTTY runs on: 'lsb' (the convention, default) or 'usb'.
    * USB commands the upper DATA submode and swaps the tones itself, so mark
-   * stays high on RF. FSK ignores it. */
+   * stays high on RF. FSK ignores it. 'rtty' is a FlexRadio's own RTTY mode on
+   * the same tones, behind Nexus's own Flex client only; LSB on any other radio. */
   rttyAfskSideband?: string
   band: string
   dialMhz: number

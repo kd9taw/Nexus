@@ -2638,6 +2638,10 @@ pub struct Settings {
     /// and swaps the AFSK tones, so mark stays HIGH on RF and the decoder still copies.
     /// Anything other than "usb" is LSB. True FSK ignores it: the rig's own RTTY mode sets
     /// the sense there.
+    ///
+    /// "rtty", on a FlexRadio behind Nexus's own Flex client only
+    /// ([`rtty_radio_mode`](Self::rtty_radio_mode)): the radio's own RTTY mode, still on
+    /// Nexus's tones, the slice's frequency reading the mark. LSB on every other radio.
     #[serde(default = "default_rtty_afsk_sideband")]
     pub rtty_afsk_sideband: String,
     /// AI CW decoder (DeepCW model): the PRIMARY CW decode — dramatically better
@@ -10171,6 +10175,23 @@ impl Settings {
             && self.rtty_afsk_sideband.trim().eq_ignore_ascii_case("usb")
     }
 
+    /// Does AFSK RTTY run in the radio's OWN RTTY mode, on the tones Nexus sends? The operator's
+    /// choice ([`rtty_afsk_sideband`](Self::rtty_afsk_sideband) = "rtty") on a FlexRadio served by
+    /// Nexus's own Flex client and keyed by CAT, until that radio refuses the mode.
+    ///
+    /// A Flex has no FSK input: in RTTY mode it transmits the audio it is sent, on lower sideband,
+    /// with its mark setting (`rtty_mark`) added, so the slice's frequency reads the mark. Only
+    /// that client can set the mark and read it back before a key, and it checks at `T 1`: hence
+    /// that client and that keying alone.
+    pub fn rtty_radio_mode(&self) -> bool {
+        self.rtty_afsk_sideband.trim().eq_ignore_ascii_case("rtty")
+            && !self.rtty_backend.eq_ignore_ascii_case("fsk")
+            && self.flex_native_cat
+            && flex_client_reachable(self.rig_model, &self.rig_conn, &self.flex_radio_ip)
+            && self.ptt_method.eq_ignore_ascii_case("cat")
+            && !self.link_refusals.rtty_refused(self.rig_model)
+    }
+
     /// The saved RTTY low tone, if it is inside [`RTTY_LOW_TONE_HZ_MIN`]–[`RTTY_LOW_TONE_HZ_MAX`];
     /// otherwise the 2125 standard. Every reader goes through here, so a junk value from any
     /// writer (a hand-edited file, a Remote write-back) never moves RTTY to the passband's edge.
@@ -10391,6 +10412,9 @@ impl Settings {
             // is a DATA submode for the same reason FT8 is, can be switched.
             OperatingMode::Rtty => {
                 if self.rtty_backend.eq_ignore_ascii_case("fsk") {
+                    "RTTY".to_string()
+                } else if self.rtty_radio_mode() {
+                    // The radio's own RTTY mode on Nexus's tones: never "plain SSB" either.
                     "RTTY".to_string()
                 } else if self.rtty_afsk_usb() {
                     self.plain_ssb_if_configured("PKTUSB")
