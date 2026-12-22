@@ -26,7 +26,8 @@ import { Dialog } from './ui/Dialog'
 //
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). The callsign and the
 // frequency the operator types are wire values that go to the cluster untouched — the dialog
-// never formats either, and `.toFixed(3)` is the only thing it does to the dial.
+// never formats either. The dial it opens on is filled in to 100 Hz (`.toFixed(4)`), as a spot
+// is given: to the nearest kHz, a spot from 7.1733 went out as 7.173.
 export function SpotDialog({
   open,
   onClose,
@@ -52,7 +53,7 @@ export function SpotDialog({
   useEffect(() => {
     if (open) {
       setCall(initialCall)
-      setFreq(freqMhz > 0 ? freqMhz.toFixed(3) : '')
+      setFreq(freqMhz > 0 ? freqMhz.toFixed(4) : '')
       setComment(defaultComment)
     }
   }, [open, initialCall, freqMhz, defaultComment])

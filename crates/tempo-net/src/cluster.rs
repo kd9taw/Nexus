@@ -191,8 +191,9 @@ pub fn parse_dx_spot(line: &str) -> Option<ClusterSpot> {
 /// Format a cluster "post spot" command line — the outbound counterpart of
 /// [`parse_dx_spot`]. Convention (universal across cluster software):
 /// `DX <freq_khz> <dxcall> <comment>` terminated with the same `\r\n` the login
-/// uses. `freq_khz` is rendered in its shortest exact form (14074.0 → "14074",
-/// 14025.5 → "14025.5"). The call is uppercased with ALL whitespace removed
+/// uses. `freq_khz` is rendered to the whole hertz, in its shortest form (14074.0 →
+/// "14074", 14025.5 → "14025.5"): a dial in MHz times 1000 carries float noise (1.8014
+/// gives 1801.3999999999999), which must not reach the wire. The call is uppercased with ALL whitespace removed
 /// (a callsign is a single token) and the comment has CR/LF stripped — both
 /// close the injection vector where an embedded newline would smuggle a second
 /// command onto the wire. An empty comment is omitted (no trailing space).
@@ -200,6 +201,7 @@ pub fn parse_dx_spot(line: &str) -> Option<ClusterSpot> {
 /// Purely a formatter: the caller is responsible for validating `freq_khz`
 /// (finite, > 0) and that `call` is a real callsign before posting.
 pub fn format_dx_spot(freq_khz: f64, call: &str, comment: &str) -> String {
+    let freq_khz = (freq_khz * 1000.0).round() / 1000.0;
     // A callsign carries no internal whitespace; dropping all of it (incl. CR/LF)
     // means a hostile call field can't inject an extra telnet command.
     let call: String = call
@@ -1726,6 +1728,13 @@ mod tests {
             format_dx_spot(14025.5, "UA9CDC", "CW 599"),
             "DX 14025.5 UA9CDC CW 599\r\n"
         );
+        // A dial in MHz, as every caller multiplies it: the 100 Hz digit, and no float noise.
+        for (mhz, khz) in [(7.1733, "7173.3"), (1.8014, "1801.4"), (14.2926, "14292.6")] {
+            assert_eq!(
+                format_dx_spot(mhz * 1000.0, "JA2DEF", ""),
+                format!("DX {khz} JA2DEF\r\n")
+            );
+        }
         // Empty comment → no trailing space before the CRLF.
         assert_eq!(format_dx_spot(7005.0, "ja1abc", ""), "DX 7005 JA1ABC\r\n");
         // A comment that is only whitespace is treated as empty.

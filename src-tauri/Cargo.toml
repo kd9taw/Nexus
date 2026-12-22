@@ -218,8 +218,9 @@ windows-core = "0.61"
 # The shack PC's identifiers for the Remote trial (`remote_service::pc_identity`): the firmware's
 # SMBIOS table and the registry's MachineGuid. Already in the build through tempo-audio and
 # street-map at this version (MIT OR Apache-2.0), so this adds features, not a crate. Dwm: the
-# main window cloaked while a launch maximises it hidden (`window_state::maximize_hidden`).
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_System_SystemInformation"] }
+# main window cloaked while a launch maximises it hidden (`window_state::maximize_hidden`). Shell:
+# whether Nexus runs as administrator (`running_as_admin`).
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_UI_Shell"] }
 
 [dev-dependencies]
 # The same crate as above with one more feature, for this crate's tests only: `test_util`, the log
