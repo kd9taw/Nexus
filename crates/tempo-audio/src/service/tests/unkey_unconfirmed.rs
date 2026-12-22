@@ -444,6 +444,7 @@ pub(super) struct TwoRadios {
     backend: MockBackend,
     rig: Rig,
     pub(super) a: Arc<AtomicU8>,
+    a_log: Arc<Mutex<Vec<String>>>,
     b_log: Arc<Mutex<Vec<String>>>,
     pub(super) a_id: u32,
     pub(super) b_id: u32,
@@ -461,7 +462,7 @@ impl TwoRadios {
     /// On Radio A, whose `T 0` answers as `a` says; Radio B takes every unkey.
     pub(super) fn new(a: u8) -> TwoRadios {
         let a = Arc::new(AtomicU8::new(a));
-        let (a_addr, _) = rigctld(Arc::clone(&a));
+        let (a_addr, a_log) = rigctld(Arc::clone(&a));
         let (b_addr, b_log) = rigctld(Arc::new(AtomicU8::new(ACCEPT)));
         let mut st = tempo_app::settings::Settings {
             mycall: "KD9TAW".into(),
@@ -495,6 +496,7 @@ impl TwoRadios {
             backend: MockBackend::new(),
             rig: Rig::vox(),
             a,
+            a_log,
             b_log,
             a_id,
             b_id,
@@ -2051,4 +2053,242 @@ fn a_ptt_method_tried_and_put_back_settles_on_the_next_confirmation() {
         assert_eq!(update_reads(&s.engine), (true, false), "first {first}");
         assert!(s.left_alarms().is_empty(), "{:?}", s.alarms());
     }
+}
+
+// ── An owed unkey across every rebuild of the link that owes it ──
+
+/// How many times that rigctld was sent the unkey.
+fn unkeys_in(log: &Arc<Mutex<Vec<String>>>) -> usize {
+    log.lock().unwrap().iter().filter(|l| *l == "T 0").count()
+}
+
+/// Whether that rigctld was sent a key since its line `from`.
+fn keyed_since(log: &Arc<Mutex<Vec<String>>>, from: usize) -> bool {
+    log.lock().unwrap()[from..]
+        .iter()
+        .any(|l| l.starts_with("T ") && l != "T 0")
+}
+
+/// Run the loop `ms` on, each link opened as its transport says: no rig model has no link, Radio A
+/// has no CAT channel while `a_unreachable`. Gives back the serial ports opened.
+fn run_as_set(s: &mut TwoRadios, ms: f64) -> Vec<String> {
+    let as_set = keying_as_set(&s.a_addr, &s.b_addr);
+    let gone = s.a_unreachable;
+    let opened = std::cell::RefCell::new(Vec::new());
+    let t = s.t + ms;
+    s.run_opening(t, |t| {
+        if t.rig_model == 0 {
+            return Rig::vox();
+        }
+        opened.borrow_mut().push(t.serial_port.clone());
+        if t.rig_model == MODEL_A && gone {
+            return Rig::with_control(None, crate::rig::PttMode::Cat);
+        }
+        as_set(t)
+    });
+    opened.into_inner()
+}
+
+/// Test CAT takes the port. While it has it Nexus opens no port and sends the radio nothing.
+fn hold_the_port(s: &mut TwoRadios) {
+    s.engine.lock().unwrap().hold_cat_port();
+    run_as_set(s, 40.0);
+    assert!(
+        s.engine.lock().unwrap().cat_port_released() && !s.rig.has_control(),
+        "premise: the port handed over"
+    );
+    let sent = s.a_log.lock().unwrap().len();
+    let opened = run_as_set(s, 200.0);
+    assert_eq!(opened, Vec::<String>::new(), "a port opened under Test CAT");
+    assert_eq!(s.a_log.lock().unwrap().len(), sent, "sent under Test CAT");
+}
+
+fn give_the_port_back(s: &mut TwoRadios) {
+    s.engine.lock().unwrap().release_cat_port();
+}
+
+/// The CAT breaker has given up on a silent link and a reopen is due, its port still there.
+fn trip_the_breaker(s: &mut TwoRadios) {
+    s.state.cat_port_present = None;
+    s.state.cat_port_check_at = f64::MAX;
+    s.state.cat_ok = Some(false);
+    s.state.cat_dead_probes = CAT_DEAD_PROBES_BEFORE_REBUILD;
+    s.state.cat_rebuild_at = 0.0;
+}
+
+/// Radio A's port, gone when the link was reopened, is there again and the next reopen is due.
+fn the_port_is_back(s: &mut TwoRadios) {
+    s.a_unreachable = false;
+    s.state.cat_port_present = None;
+    s.state.cat_port_check_at = f64::MAX;
+    s.state.cat_reopen_at = 0.0;
+}
+
+/// ⛔ NO REBUILD OF THE LINK FORGETS AN UNKEY THE RADIO HAS NOT TAKEN, AND STOP TX STILL SENDS IT. The
+/// link rebuilt after Test CAT's port hold started from a stand-in that believes nothing keyed: with
+/// the radio refusing the rebuild's own unkey too, no other was ever sent, not by the idle
+/// self-heal and not by Stop TX, whose cut asks that same belief. So did CAT turned off and on, VOX
+/// tried and put back, and a radio switched away from and back to. Whatever rebuilt it, and whether
+/// the unkey was owed before or by an over the rebuild cut: the radio goes on being asked, Stop TX
+/// asks it too, nothing keys it, and one accepted unkey ends it.
+#[test]
+fn no_rebuild_forgets_an_owed_unkey_and_stop_tx_still_sends_it() {
+    type Way = fn(&mut TwoRadios);
+    let ways: [(&str, Way); 14] = [
+        ("control: nothing rebuilt", |_| {}),
+        ("Test CAT that needs no port", |s| {
+            s.engine.lock().unwrap().request_cat_reprobe();
+        }),
+        ("Test CAT's hold", |s| {
+            hold_the_port(s);
+            give_the_port_back(s);
+        }),
+        ("two holds", |s| {
+            for _ in 0..2 {
+                hold_the_port(s);
+                give_the_port_back(s);
+                run_as_set(s, 400.0);
+            }
+        }),
+        ("Stop TX during the hold", |s| {
+            hold_the_port(s);
+            s.engine.lock().unwrap().halt_tx();
+            run_as_set(s, 100.0);
+            give_the_port_back(s);
+        }),
+        ("the port changed during the hold", |s| {
+            hold_the_port(s);
+            s.edit_profile(s.a_id, |p| {
+                p.serial_port = "/dev/tempo-test-radio-a2".into()
+            });
+            run_as_set(s, 100.0);
+            give_the_port_back(s);
+        }),
+        ("a hold whose reopen fails at first", |s| {
+            hold_the_port(s);
+            s.a_unreachable = true;
+            give_the_port_back(s);
+            run_as_set(s, 400.0);
+            assert!(!s.rig.has_control(), "premise: the reopen failed");
+            the_port_is_back(s);
+        }),
+        ("the port changed", |s| {
+            s.edit_profile(s.a_id, |p| {
+                p.serial_port = "/dev/tempo-test-radio-a2".into()
+            })
+        }),
+        ("the baud rate changed", |s| {
+            s.edit_profile(s.a_id, |p| p.baud = 4_800)
+        }),
+        ("CAT off and on", |s| {
+            s.edit_profile(s.a_id, |p| p.rig_model = 0);
+            run_as_set(s, 40.0);
+            let opened = run_as_set(s, 400.0);
+            assert_eq!(opened, Vec::<String>::new(), "a port opened with CAT off");
+            s.edit_profile(s.a_id, |p| p.rig_model = MODEL_A);
+        }),
+        ("PTT by VOX and back", |s| {
+            s.edit_profile(s.a_id, |p| p.ptt_method = "vox".into());
+            run_as_set(s, 400.0);
+            s.edit_profile(s.a_id, |p| p.ptt_method = "cat".into());
+        }),
+        ("the breaker's rebuild", |s| {
+            trip_the_breaker(s);
+            assert_eq!(run_as_set(s, 40.0).len(), 1, "premise: reopened");
+        }),
+        ("a breaker rebuild that fails at first", |s| {
+            s.a_unreachable = true;
+            trip_the_breaker(s);
+            run_as_set(s, 400.0);
+            assert!(!s.rig.has_control(), "premise: the reopen failed");
+            the_port_is_back(s);
+        }),
+        ("a switch to Radio B and back", |s| {
+            let before = unkeys_in(&s.b_log);
+            s.engine.lock().unwrap().set_active_radio(s.b_id);
+            run_as_set(s, 400.0);
+            let on_a = unkeys_in(&s.a_log);
+            s.engine.lock().unwrap().halt_tx();
+            run_as_set(s, 1_000.0);
+            assert_eq!(
+                unkeys_in(&s.b_log) - before,
+                1,
+                "Radio B was sent Radio A's unkey, not only its own reopen's"
+            );
+            assert_eq!(unkeys_in(&s.a_log), on_a, "Radio A reached from Radio B");
+            s.engine.lock().unwrap().set_active_radio(s.a_id);
+        }),
+    ];
+    for (way, rebuild) in ways {
+        for cuts_an_over in [false, true] {
+            // Nothing in the first two cuts an over, and the breaker's rebuild waits one out.
+            if cuts_an_over
+                && ["control", "no port", "breaker"]
+                    .iter()
+                    .any(|w| way.contains(w))
+            {
+                continue;
+            }
+            let what = format!("{way}, cuts an over: {cuts_an_over}");
+            let mut s = TwoRadios::new(ACCEPT);
+            if cuts_an_over {
+                s.engine.lock().unwrap().set_tune(true);
+                run_as_set(&mut s, 300.0);
+                assert!(s.rig.keyed, "{what}: premise, keyed");
+                s.a.store(REFUSE, Ordering::SeqCst);
+            } else {
+                s.owe_radio_a_an_unkey();
+            }
+            let from = s.a_log.lock().unwrap().len();
+            rebuild(&mut s);
+            run_as_set(&mut s, 600.0);
+            assert!(s.rig.has_control(), "{what}: premise, the link is open");
+            assert!(!s.engine.lock().unwrap().tuning(), "{what}: premise, idle");
+
+            let before = unkeys_in(&s.a_log);
+            run_as_set(&mut s, 1_000.0);
+            assert!(
+                unkeys_in(&s.a_log) >= before + 40,
+                "{what}: {} unkeys in a second",
+                unkeys_in(&s.a_log) - before
+            );
+            // Stop TX's own, on the tick it is pressed: one more than that tick's self-heal.
+            let before = unkeys_in(&s.a_log);
+            s.engine.lock().unwrap().halt_tx();
+            let next = s.t;
+            let as_set = keying_as_set(&s.a_addr, &s.b_addr);
+            s.run_opening(next, as_set);
+            assert_eq!(unkeys_in(&s.a_log) - before, 2, "{what}: Stop TX");
+            assert_eq!(update_reads(&s.engine), (true, true), "{what}: owed");
+
+            s.a.store(ACCEPT, Ordering::SeqCst);
+            let before = unkeys_in(&s.a_log);
+            run_as_set(&mut s, 1_000.0);
+            assert_eq!(unkeys_in(&s.a_log) - before, 1, "{what}: accepted");
+            assert!(!s.rig.keyed, "{what}: accepted");
+            assert_eq!(update_reads(&s.engine), (true, false), "{what}: accepted");
+            assert!(!keyed_since(&s.a_log, from), "{what}: Radio A was keyed");
+        }
+    }
+}
+
+/// ⛔ …NOR ONE A SILENT RADIO NEVER ANSWERED, the radio Test CAT takes the port for: silent as the port
+/// is taken, as it comes back and after. (Every silent tick waits out the CAT deadline on the real
+/// clock, and a connection waits up to half a minute for answers owed, so the scene ends silent.)
+#[test]
+fn a_silent_radio_is_still_unkeyed_after_test_cats_hold() {
+    let mut s = TwoRadios::new(ACCEPT);
+    s.owe_radio_a_an_unkey();
+    s.a.store(SILENT, Ordering::SeqCst);
+    hold_the_port(&mut s);
+    give_the_port_back(&mut s);
+    assert_eq!(run_as_set(&mut s, 60.0).len(), 1, "premise: reopened");
+    let before = unkeys_in(&s.a_log);
+    run_as_set(&mut s, 60.0);
+    assert!(
+        unkeys_in(&s.a_log) >= before + 2,
+        "{} unkeys to the silent radio",
+        unkeys_in(&s.a_log) - before
+    );
+    assert_eq!(update_reads(&s.engine), (true, true), "still owed");
 }
