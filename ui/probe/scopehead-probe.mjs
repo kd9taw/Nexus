@@ -357,7 +357,7 @@ const control = async (what, size, route, style, stored, reads) => {
 }
 await control('the row’s shortening parts at their full width', FLOOR, 'cw', '.radio-scope-cell .ph-scope-head > *, .radio-scope-cell .ph-scope-head > .ph-scope-palette > *{flex:none!important;max-width:none!important}', { 'nexus.locale': 'ru', 'probe.radio': JSON.stringify(REST), ...ROWS[1].stored },
   async (p) => rowReds(await p.evaluate('window.__sh.measure()'), await p.evaluate('window.__sh.row()'), ROWS[1]).filter((x) => x.startsWith('more than one row')))
-await control('the meters’ columns with no floor, at an equal share', FLOOR, 'phone', '.cockpit-txstrip-meters{flex:1 1 0!important;--txstrip-meters-col-floor:0!important}.cockpit-txstrip-readout,.ch-txalarm{flex:1 1 0!important}', { 'probe.radio': JSON.stringify(KEYED) },
+await control('the meters’ columns with no floor, at an equal share', FLOOR, 'phone', '.cockpit-txstrip-meters-laptop{container-type:normal!important;max-width:11.5em!important;--txstrip-meters-col-floor:0!important}', { 'probe.radio': JSON.stringify(KEYED) },
   async (p) => meterReds(await p.evaluate('window.__sh.meters()')).filter((x) => x.startsWith('overlap')))
 
 if (process.env.SCOPEHEAD_OUT) await writeFile(process.env.SCOPEHEAD_OUT, JSON.stringify(out, null, 1))
