@@ -137,6 +137,7 @@ const calls = (name: (typeof CONNECT_FEEDS)[number] | 'getXrayNow' | 'getDxpedWi
 
 const connectProps = {
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark' as const,
   stations: [],
   prop: null,

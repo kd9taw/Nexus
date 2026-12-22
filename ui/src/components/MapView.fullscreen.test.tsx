@@ -54,6 +54,7 @@ const FULL_KEY = 'nexus.connect.mapfull'
 function props(extra: Record<string, unknown> = {}) {
   return {
     myGrid: 'EN52',
+    myCall: '',
     theme: 'dark' as never,
     stations: [],
     prop: null,

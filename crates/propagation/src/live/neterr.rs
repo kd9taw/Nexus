@@ -127,10 +127,9 @@ mod tests {
 
     #[test]
     fn a_network_that_is_genuinely_unreachable_still_says_check_your_network() {
-        // The negative control for the TLS split below: bind a port, drop it, connect to nothing.
-        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = l.local_addr().expect("addr").port();
-        drop(l);
+        // The negative control for the TLS split below: connect to nothing. A launch port, never one
+        // a `:0` bind let go, which another test's server can be given.
+        let port = crate::live::test_ports::launch_port();
         let e = err_for(port);
         assert!(e.is_connect(), "a refused connect is is_connect()");
         assert_eq!(
@@ -190,9 +189,8 @@ mod tests {
     fn the_following_variant_differs_on_redirects_and_nowhere_else() {
         // The control for the split above: everything that is not a redirect must reach the same
         // message either way, so the special case cannot quietly change a second category.
-        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = l.local_addr().expect("addr").port();
-        drop(l);
+        // A launch port, as above: nobody may answer there.
+        let port = crate::live::test_ports::launch_port();
         let e = err_for(port);
         assert!(!e.is_redirect());
         assert_eq!(redact_following_redirects("Test", &e), redact("Test", &e));

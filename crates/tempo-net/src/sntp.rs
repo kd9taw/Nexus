@@ -366,11 +366,10 @@ mod tests {
         assert_eq!(measure(&hosts, timeout()), None, "offline means unknown");
     }
 
-    /// A `127.0.0.1` address nothing is listening on: bind, read the port, drop
-    /// the socket. (Racy in principle; the port is not reused in these tests.)
+    /// A `127.0.0.1` address nothing is listening on: a launch port, never one a
+    /// `:0` bind let go, which the next [`mock_ntp`] can be given and answer on.
     fn dead_port() -> String {
-        let s = UdpSocket::bind("127.0.0.1:0").expect("bind");
-        s.local_addr().expect("addr").to_string()
+        format!("127.0.0.1:{}", crate::test_ports::launch_port())
     }
 
     // The kernel, without sockets — the cases the mock cannot make deterministic.
