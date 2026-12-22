@@ -4328,6 +4328,15 @@ struct RecentPartner {
     owed: Option<Msg>,
 }
 
+/// The report we last sent a station in a contact not closed since ([`Engine::sent_reports`]).
+#[derive(Debug, Clone)]
+struct SentReport {
+    call: String,
+    band: String,
+    mode: String,
+    snr: i32,
+}
+
 /// A contact that is finished, logged or waiting to be, and when ([`Engine::note_finished`]).
 #[derive(Debug, Clone)]
 struct FinishedQso {
@@ -4431,30 +4440,6 @@ fn ft_contact_complete(station: &QsoStation, report_sent: Option<i32>) -> bool {
         QsoState::Confirming => station.tx_count >= 1,
         _ => false,
     }
-}
-
-/// The report we last sent `call` on `band` in a contact we have not closed, from the overs we
-/// have sent (`Engine::own_tx`): `None` when we sent it none, or when our roger or 73 to it went
-/// out after. WSJT-X's `m_rptSent` is likewise the report as transmitted (`widgets/mainwindow.cpp`
-/// 3.0.2 8153-8176) and outlives whatever ended the exchange; it is not per station there, and a
-/// report sent to another call is never taken here.
-fn open_report_sent(own_tx: &VecDeque<OwnTx>, band: &str, call: &str) -> Option<i32> {
-    own_tx
-        .iter()
-        .rev()
-        .filter(|o| o.band.eq_ignore_ascii_case(band))
-        .find_map(|o| match Msg::parse(&o.text).unhashed() {
-            Msg::Report { to, snr, .. } | Msg::RReport { to, snr, .. } if same_call(&to, call) => {
-                Some(Some(snr))
-            }
-            Msg::Rr73 { to, .. } | Msg::Rrr { to, .. } | Msg::Bye73 { to, .. }
-                if same_call(&to, call) =>
-            {
-                Some(None)
-            }
-            _ => None,
-        })
-        .flatten()
 }
 
 /// This slot's DUAL frames (`K1ABC RR73; W9XYZ <K5MGY> -08`, [`tempo_core::message::dual_frame_rr73`]),
@@ -5096,6 +5081,15 @@ pub struct Engine {
     /// The contacts just finished, for [`Self::r_reports_passed_by`]. Session-only, and pruned
     /// to the log's own duplicate window.
     finished_qsos: Vec<FinishedQso>,
+    /// The report we last sent each station, on each band and in each mode, from the overs as they
+    /// keyed ([`Self::note_report_sent`]): the one logged for a caller that answers a later CQ
+    /// with an R-report. WSJT-X's `m_rptSent` is likewise the report as transmitted
+    /// (`widgets/mainwindow.cpp` 3.0.2 8153-8176) and outlives whatever ended the exchange, a Call
+    /// CQ or another contact; it is not per station there, and here one station's is never
+    /// another's. Session-only, one per station, band and mode, with no time limit. One goes when
+    /// our roger or 73 to that station keys, or a contact with it there is logged, so no later
+    /// contact takes it.
+    sent_reports: Vec<SentReport>,
     /// Every caller Clear DX has dropped from a CQ run since TX was last armed. A cleared caller
     /// usually calls again, since it never got our report, and until the operator arms TX again
     /// (Enable Tx, Call CQ) the run answers none of them: nothing is sent to a station after its
@@ -8947,6 +8941,7 @@ impl Engine {
             queued_73_click: None,
             recent_partner: None,
             finished_qsos: Vec::new(),
+            sent_reports: Vec::new(),
             cleared_dx_calls: Vec::new(),
             pending_logs: VecDeque::new(),
             unconfirmed_auto_logs: Vec::new(),
@@ -22029,6 +22024,8 @@ impl Engine {
         // abandoned exchange instead of saying there is nothing to log.
         //
         self.stalled_qso = None;
+        // The report we sent this station is in the log now, and no later contact's.
+        self.drop_report_sent(&rec.call, &rec.band, &rec.mode);
         // A contact a BAND CHANGE set aside (`band_change_qso`) is not ended by the next contact
         // on the new band, which is not the operator moving on from it: clearing it there lost
         // it for good. It goes when it is itself logged, by this or any other path.
@@ -26569,6 +26566,32 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.stamp_hold(&mut held.record);
         self.set_aside_qsos.push(held);
         self.persist_pending_qso();
+    }
+
+    /// Follow an over of ours that is keying into [`Self::sent_reports`]: a report is kept in
+    /// place of the last one to that station, and our roger or 73 to it drops that one.
+    fn note_report_sent(&mut self, over: &str) {
+        let (call, sent) = match Msg::parse(over).unhashed() {
+            Msg::Report { to, snr, .. } | Msg::RReport { to, snr, .. } => (to, Some(snr)),
+            Msg::Rr73 { to, .. } | Msg::Rrr { to, .. } | Msg::Bye73 { to, .. } => (to, None),
+            _ => return,
+        };
+        let (band, mode) = (self.settings.band.clone(), self.adif_mode_for_tier());
+        self.drop_report_sent(&call, &band, mode);
+        if let Some(snr) = sent {
+            self.sent_reports.push(SentReport {
+                call,
+                band,
+                mode: mode.into(),
+                snr,
+            });
+        }
+    }
+
+    fn drop_report_sent(&mut self, call: &str, band: &str, mode: &str) {
+        self.sent_reports.retain(|r| {
+            !(same_call(&r.call, call) && r.band.eq_ignore_ascii_case(band) && r.mode == mode)
+        });
     }
 
     /// Remember a contact just finished, however it goes to the log, for
@@ -38517,6 +38540,7 @@ contact yourself."
                         || tempo_core::inbox::parse_broadcast(&t).is_some());
                 if !chat_wire {
                     self.record_own_tx(t.clone());
+                    self.note_report_sent(&t);
                     // ALL.TXT parity with WSJT-X: log OUR over as a `Tx` line too. The RX-only
                     // ALL.TXT left the operator's own CQ / reports / RR73 invisible — to tailing
                     // loggers and GridTracker, AND to us when a sequencing question comes up (an
@@ -40884,6 +40908,7 @@ contact yourself."
         }
         // Read before the sequencer is borrowed: the R-reports it passes by while calling CQ.
         let passed_by = self.r_reports_passed_by(decodes);
+        let cur_mode = self.adif_mode_for_tier();
         match &mut self.mode {
             Mode::Chat => {}
             Mode::Qso { station, .. } => {
@@ -41010,15 +41035,29 @@ contact yourself."
                     self.qso_report_sent = Some(snr);
                 }
                 // A caller that answered our CQ with an R-report is closed with our roger, which
-                // carries no report. The one logged is the one we sent THIS CALL before, however
-                // that exchange was left ([`open_report_sent`]); with none sent, none is logged.
+                // carries no report. The one logged is the one we sent THIS CALL before, here and
+                // in this mode, however that exchange was left ([`Self::sent_reports`]); with none
+                // sent, none is logged. The give-up kept for the Log button, if it was this
+                // station's, is this contact, and is not logged beside it.
                 if state_before == QsoState::CallingCq
                     && matches!(station.pending, Some(Msg::Rr73 { .. } | Msg::Rrr { .. }))
                 {
-                    self.qso_report_sent = station
-                        .dxcall
-                        .as_deref()
-                        .and_then(|dx| open_report_sent(&self.own_tx, &self.settings.band, dx));
+                    if let Some(dx) = station.dxcall.as_deref() {
+                        self.qso_report_sent = self
+                            .sent_reports
+                            .iter()
+                            .find(|r| {
+                                same_call(&r.call, dx)
+                                    && r.band.eq_ignore_ascii_case(&self.settings.band)
+                                    && r.mode == cur_mode
+                            })
+                            .map(|r| r.snr);
+                        self.stalled_qso.take_if(|st| {
+                            same_call(&st.dxcall, dx)
+                                && st.band.eq_ignore_ascii_case(&self.settings.band)
+                                && st.mode == cur_mode
+                        });
+                    }
                 }
                 // The QSO start time (TIME_ON) follows the over the sequencer selects, as
                 // WSJT-X's auto-sequencer checks a Tx radio button: Tx2/Tx3 set it (a CQ's
@@ -97743,6 +97782,97 @@ mod cq_r_report_tests {
         }
     }
 
+    /// F4LZZ's R-14 comes at `slot`, and the run finishes the contact.
+    fn r_14_at(e: &mut Engine, slot: u64) {
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], slot);
+        e.poll_tx(slot + 1);
+        e.ingest_decodes_for_test(&[], slot + 2);
+    }
+
+    /// Nor does a long run of CQs after it lose the report.
+    #[test]
+    fn the_report_we_sent_outlives_a_long_cq_run() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        for slot in (10..110).step_by(2) {
+            e.start_cq(None).unwrap();
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        assert!(
+            !overs(&e).iter().any(|o| o.contains("F4LZZ")),
+            "premise: {:?}",
+            overs(&e)
+        );
+        r_14_at(&mut e, 111);
+        assert_eq!(logged(&e), [row("F4LZZ", Some("-12"), "-14")]);
+    }
+
+    /// The report is for the mode it was sent in: one sent in FT8 is not logged for an FT4
+    /// contact, and that contact, closed and logged, leaves it for one back in FT8.
+    #[test]
+    fn a_report_sent_in_another_mode_is_not_logged() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        e.set_tier(Tier::Ft4);
+        e.start_cq(None).unwrap();
+        e.poll_tx(10);
+        r_14_at(&mut e, 11);
+        assert_eq!(logged(&e), [row("F4LZZ", None, "-14")], "FT4");
+        e.set_tier(Tier::Ft8);
+        e.start_cq(None).unwrap();
+        e.poll_tx(16);
+        r_14_at(&mut e, 17);
+        assert_eq!(
+            logged(&e),
+            [row("F4LZZ", None, "-14"), row("F4LZZ", Some("-12"), "-14")],
+            "back in FT8"
+        );
+    }
+
+    /// A nonstandard call goes out hashed in our report and whole in our RR73: one station.
+    #[test]
+    fn the_report_we_sent_a_nonstandard_call_is_logged() {
+        let mut e = running(Tier::Ft8);
+        e.ingest_decodes_for_test(&[dec_snr("<SA7LAV> PJ4/K1ABC", -12)], 1);
+        for slot in [2u64, 4, 6] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        e.poll_tx(8);
+        assert!(overs(&e).contains(&"<PJ4/K1ABC> SA7LAV -12".to_string()));
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV <PJ4/K1ABC> R-14", -9)], 9);
+        e.poll_tx(10);
+        e.ingest_decodes_for_test(&[], 11);
+        assert_eq!(logged(&e), [row("PJ4/K1ABC", Some("-12"), "-14")]);
+    }
+
+    /// The report of a contact already in the log, here the give-up logged by hand, is not logged
+    /// again for a later one.
+    #[test]
+    fn a_logged_contacts_report_is_not_logged_for_the_next_one() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        assert!(e.log_current_qso());
+        // Later, past the log's duplicate window.
+        e.clear_logbook();
+        r_14_at(&mut e, 9);
+        assert_eq!(logged(&e), [row("F4LZZ", None, "-14")]);
+    }
+
+    /// A caller the run gave up on and then finished from its R-report is one contact: with the
+    /// popup on, the Log button does not hold the give-up beside it.
+    #[test]
+    fn a_give_up_then_finished_is_not_also_held_as_a_give_up() {
+        let mut e = running(Tier::Ft8);
+        e.settings.prompt_to_log = true;
+        gave_up_on_f4lzz(&mut e);
+        r_14_at(&mut e, 9);
+        assert_eq!(e.pending_logs.len(), 1, "premise");
+        assert!(!e.log_current_qso(), "nothing else to log");
+        assert_eq!(e.pending_logs.len(), 1);
+    }
+
     /// A report belongs to the contact it was sent in: a new contact with a station whose last
     /// one we closed logs none.
     #[test]
@@ -97750,14 +97880,28 @@ mod cq_r_report_tests {
         let mut e = running(Tier::Ft8);
         e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
         e.poll_tx(2);
-        let sent_to = |call| open_report_sent(&e.own_tx, &e.settings.band, call);
-        assert_eq!(sent_to("F4LZZ"), Some(-12));
-        assert_eq!(sent_to("F4LZZ/P"), Some(-12), "base call");
-        assert_eq!(sent_to("PD0HLA"), None);
-        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 3);
-        e.poll_tx(4);
-        let sent_to = open_report_sent(&e.own_tx, &e.settings.band, "F4LZZ");
-        assert_eq!(sent_to, None, "our RR73 closed it");
+        assert_eq!(e.sent_reports.len(), 1, "premise");
+        r_14_at(&mut e, 3);
+        assert_eq!(logged(&e), [row("F4LZZ", Some("-12"), "-14")]);
+        // Later, past the log's duplicate window, and with the repeat we owed it spent.
+        e.clear_logbook();
+        e.finished_qsos.clear();
+        e.recent_partner = None;
+        r_14_at(&mut e, 7);
+        assert_eq!(logged(&e), [row("F4LZZ", None, "-14")]);
+    }
+
+    /// Our RR73 alone ends it, where the contact is only held for the popup.
+    #[test]
+    fn our_roger_drops_the_report_we_sent() {
+        let mut e = running(Tier::Ft8);
+        e.settings.prompt_to_log = true;
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+        e.poll_tx(2);
+        assert_eq!(e.sent_reports.len(), 1, "premise");
+        r_14_at(&mut e, 3);
+        assert!(logged(&e).is_empty(), "premise");
+        assert!(e.sent_reports.is_empty());
     }
 
     /// The report is for the band it was sent on.
@@ -97765,11 +97909,8 @@ mod cq_r_report_tests {
     fn a_report_sent_on_another_band_is_not_logged() {
         let mut e = running(Tier::Ft8);
         gave_up_on_f4lzz(&mut e);
-        for o in &mut e.own_tx {
-            o.band = "6m".into();
-        }
-        if let Some(st) = e.stalled_qso.as_mut() {
-            st.band = "6m".into();
+        for r in &mut e.sent_reports {
+            r.band = "6m".into();
         }
         e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
         e.poll_tx(10);
