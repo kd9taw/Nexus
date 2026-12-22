@@ -935,6 +935,7 @@ export const JA: PartialCatalog = {
   "crash.reload": "ウィンドウを再読み込み",
   "crash.panelWindow": "{{panel}}ウィンドウ",
   "externalLink.failed": "リンクを開けませんでした: {{detail}}",
+  "filePicker.asAdmin": "Nexusは管理者として実行されているため、Windowsがファイル選択ウィンドウを開かないことがあります。開かなかった場合は、Nexusを終了し、「管理者として実行」を使わずに通常どおり起動してください。",
   "callbook.lookupFailed": "QRZ検索に失敗しました",
   "callbook.detail.grid": "グリッド {{grid}}",
   "callbook.detail.found": "見つかりました",

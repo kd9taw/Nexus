@@ -96,6 +96,7 @@ export const RU: PartialCatalog = {
   "crash.reload": "Перезагрузить окно",
   "crash.panelWindow": "Окно {{panel}}",
   "externalLink.failed": "Не удалось открыть ссылку: {{detail}}",
+  "filePicker.asAdmin": "Nexus запущен от имени администратора, и Windows может не открыть для него окно выбора файла. Если окно не появилось, закройте Nexus и запустите его обычным образом, без «Запуск от имени администратора».",
   "logEntry.title": "Записать это QSO",
   "logEntry.clear.label": "Очистить",
   "logEntry.clear.title": "Очистить поля журнала",

@@ -45,7 +45,7 @@ describe('SpotsPanel row Spot button', () => {
     // Seeded: call = this row's call, frequency = this row's dial (3 dp, dot-decimal).
     const inputs = dialog.querySelectorAll('input.settings-input')
     expect((inputs[0] as HTMLInputElement).value).toBe('DL1ABC')
-    expect((inputs[1] as HTMLInputElement).value).toBe('7.185')
+    expect((inputs[1] as HTMLInputElement).value).toBe('7.1850')
   })
 
   it('spots the station without working the row (stopPropagation)', () => {

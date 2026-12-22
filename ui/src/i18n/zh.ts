@@ -86,6 +86,7 @@ export const ZH: PartialCatalog = {
   "crash.reload": "重新加载窗口",
   "crash.panelWindow": "{{panel}} 窗口",
   "externalLink.failed": "无法打开链接：{{detail}}",
+  "filePicker.asAdmin": "Nexus 正以管理员身份运行，Windows 可能不会为它打开文件窗口。如果没有打开，请关闭 Nexus，然后正常启动，不要使用“以管理员身份运行”。",
   "logEntry.title": "记录此次 QSO",
   "logEntry.clear.label": "清除",
   "logEntry.clear.title": "清空日志字段",

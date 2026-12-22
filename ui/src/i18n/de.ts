@@ -6611,6 +6611,7 @@ export const DE: PartialCatalog = {
   "crash.reload": "Fenster neu laden",
   "crash.panelWindow": "Das Fenster {{panel}}",
   "externalLink.failed": "Link konnte nicht geöffnet werden: {{detail}}",
+  "filePicker.asAdmin": "Nexus läuft als Administrator, und Windows öffnet dafür möglicherweise kein Dateifenster. Falls keines erschienen ist, Nexus schließen und normal starten, ohne „Als Administrator ausführen“.",
   "callbook.lookupFailed": "QRZ-Abfrage fehlgeschlagen",
   "callbook.detail.grid": "Locator {{grid}}",
   "callbook.detail.found": "gefunden",

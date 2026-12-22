@@ -2146,6 +2146,7 @@ export const ES: PartialCatalog = {
   "dxped.showOnMap.label": "◎ ver en el mapa",
   "dxped.showOnMap.title": "Abrir Condiciones con esta expedición seleccionada en el mapa",
   "externalLink.failed": "No se pudo abrir el enlace: {{detail}}",
+  "filePicker.asAdmin": "Nexus se está ejecutando como administrador y es posible que Windows no le abra la ventana de archivos. Si no se abrió ninguna, cierra Nexus e inícialo normalmente, sin «Ejecutar como administrador».",
   "fastGraph.aria": "Fast Graph — arriba la imagen de frecuencia 0–3 kHz con el centro de Rx y la ventana de F Tol, debajo la potencia de señal a lo largo del periodo T/R; los pings salen como picos",
   "features.aprs.oneLine": "APRS — packet AFSK-1200: decodifica posiciones y mensajes, envía una baliza de posición.",
   "features.awards.label": "Diplomas",
