@@ -840,6 +840,8 @@ it('§7: an over the station ended is explained in words; one the operator let g
     ['ceiling', 'The transmission ended at its 10-minute limit. Press PTT again to carry on.'],
     ['watchdog', 'The TX watchdog stopped the transmission.'],
     ['routeChanged', "The station's audio changed, so the transmission stopped. Press PTT again."],
+    ['radioSlow', 'The radio answered the station too slowly, so the transmission stopped. Press PTT again.'],
+    ['stationSlow', 'The station did not keep up, so the transmission stopped. Press PTT again.'],
   ]) {
     v.station(`mic over ended: ${why}`)
     expect(screen.getByText(text).getAttribute('role'), why).toBe('alert')

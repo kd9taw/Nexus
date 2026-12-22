@@ -119,6 +119,8 @@ function endedLine(why: Extract<ClientOver, { phase: 'ended' }>['why']): string 
     case 'ceiling': return t('client.over.ended.ceiling')
     case 'watchdog': return t('client.over.ended.watchdog')
     case 'routeChanged': return t('client.over.ended.routeChanged')
+    case 'radioSlow': return t('client.over.ended.radioSlow')
+    case 'stationSlow': return t('client.over.ended.stationSlow')
     case 'refused': return t('client.over.ended.refused')
   }
 }

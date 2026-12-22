@@ -1047,6 +1047,8 @@ fn wire_ended(why: tempo_app::mic::MicEnded) -> tempo_stream::protocol::MicEnded
         Engine::Ceiling => Wire::Ceiling,
         Engine::Watchdog => Wire::Watchdog,
         Engine::RouteChanged => Wire::RouteChanged,
+        Engine::RadioSlow => Wire::RadioSlow,
+        Engine::StationSlow => Wire::StationSlow,
     }
 }
 

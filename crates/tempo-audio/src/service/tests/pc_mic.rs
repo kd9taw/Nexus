@@ -60,6 +60,11 @@ impl PcScene {
             self.backend
                 .queue_pc_mic(vec![level; PC_MIC.samples(20) as usize]);
         }
+        self.step(t);
+    }
+
+    /// One loop tick at `t` ms, with only what the microphone has already delivered.
+    fn step(&mut self, t: f64) {
         let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
         let mut station = StationSinks::new();
         self.now = t;
@@ -990,4 +995,160 @@ fn the_microphones_key_never_shortens_a_longer_hold() {
         holds.iter().any(|h| h.is_some_and(|h| h > 70.0)),
         "control: a shorter hold is never extended: {holds:?}"
     );
+}
+
+/// The computer microphone's operator talking, from a press at `slow_radio::START` to `for_ms`
+/// later, the dial moved under the press as the microphone opens: the scene, and the tick that
+/// keyed with the hold it took.
+fn talking_through_a_dial_change(
+    slow: &'static str,
+    late: impl FnOnce(Arc<std::sync::atomic::AtomicU64>) -> super::slow_radio::Late,
+    for_ms: f64,
+) -> (
+    PcScene,
+    super::slow_radio::SlowRadio,
+    Option<(f64, Option<f64>)>,
+) {
+    use super::slow_radio::{SlowRadio, START};
+    let mut s = PcScene::new(true);
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.set_license_class("extra");
+        e.set_frequency(14.250, "20m", "USB");
+    }
+    let late = late(Arc::clone(&s.state.tick_ms));
+    let radio = SlowRadio::new("14250000\n", slow, late, Box::new(|_| {}));
+    s.rig = Rig::rigctld(&radio.addr);
+    s.engine.lock().unwrap().set_tx_enabled(true);
+    s.ptt(true);
+    let (mut t, mut since, mut heard, mut keyed) = (START, 20, false, None);
+    while t < START + for_ms {
+        if s.backend.pc_mic_open {
+            // Everything the microphone took in since the last tick.
+            s.backend
+                .queue_pc_mic(vec![0.5; PC_MIC.samples(since) as usize]);
+            if !std::mem::replace(&mut heard, true) {
+                let mut e = s.engine.lock().unwrap();
+                e.set_frequency(14.260, "20m", "USB");
+            }
+        }
+        s.step(t);
+        if s.state.pc_mic_keyed && keyed.is_none() {
+            keyed = Some((t, s.state.tx_until_ms));
+        }
+        since = 20 + (s.state.tick_ms).swap(0, std::sync::atomic::Ordering::SeqCst);
+        t += since as f64;
+    }
+    (s, radio, keyed)
+}
+
+/// ⭐ A COMPUTER MICROPHONE OVER OUTLIVES THE CAT WORK BEFORE ITS KEY (`slow_radio`): the operator
+/// moves the dial under the press, and the radio answers that change late in the tick that keys. At
+/// 310 ms and more the wait used up the key's whole hold, and the over was cut before the lead-in
+/// was over. The key's own answer late makes the hold no longer.
+#[test]
+fn an_over_plays_though_the_dial_change_before_its_key_is_answered_late() {
+    use super::slow_radio::{assert_350_from_the_key, waits, Late};
+    let mut holds = Vec::new();
+    for (slow, late, before) in waits("F 14260000") {
+        let clock = |tick| Late::OnClock(tick, late);
+        let (s, radio, keyed) = talking_through_a_dial_change(slow, clock, late as f64 + 900.0);
+        let (t, hold) = keyed.expect("premise: the over keyed");
+        assert_eq!(radio.keys(), ["T 1"], "{slow:?} {late} ms late: cut");
+        assert!(s.rig.keyed && s.state.pc_mic_keyed, "{slow:?} {late}");
+        assert!(s.backend.played.contains(&0.5), "{slow:?} {late}: no voice");
+        holds.push((t, before, hold));
+    }
+    for (t, before, hold) in holds {
+        assert_350_from_the_key("computer microphone", t, before, hold);
+    }
+}
+
+/// ⛔ A LONGER WAIT BEFORE THE KEY STILL ENDS THE OVER, and the lane says the radio was slow: the
+/// microphone's audio came all along, so it never says none did.
+#[test]
+fn a_longer_wait_before_the_key_still_ends_the_over_and_says_why() {
+    let late = |tick| super::slow_radio::Late::Both(tick, 600);
+    let (s, radio, _) = talking_through_a_dial_change("F 14260000", late, 1_500.0);
+    assert_eq!(radio.keys().first().map(String::as_str), Some("T 1"));
+    assert_eq!(radio.keys().last().map(String::as_str), Some("T 0"));
+    assert!(!s.rig.keyed && s.state.tx_until_ms.is_none());
+    let snap = serde_json::to_value(s.engine.lock().unwrap().snapshot()).unwrap();
+    assert_eq!(snap["radio"]["pcMicEnded"]["cause"], "radioSlow");
+}
+
+/// ⛔ EVERY STOP ENDS THE OVER ON THE NEXT TICK, ALSO WHILE THE KEY'S ANSWER IS LATE.
+#[test]
+fn every_stop_during_a_late_key_answer_ends_the_over_on_the_next_tick() {
+    use super::slow_radio::{Late, SlowRadio};
+    type Stop = fn(&Mutex<Engine>, Instant);
+    let stops: [(&str, Stop); 4] = [
+        ("Stop TX and Esc", |e, _| e.lock().unwrap().halt_tx()),
+        ("the release, its tail spent", |e, at| {
+            let mut e = e.lock().unwrap();
+            e.release_pc_mic_at(at);
+            e.set_ptt(false);
+        }),
+        ("the watchdog", |e, _| {
+            e.lock().unwrap().trip_tx_watchdog_for_test()
+        }),
+        ("TX Off", |e, _| e.lock().unwrap().set_tx_enabled(false)),
+    ];
+    for (name, stop) in stops {
+        let mut s = PcScene::new(true);
+        // A release this long before the press's clock: its 200 ms tail is over by the next tick.
+        let long_ago = s.origin.checked_sub(Duration::from_millis(500)).unwrap();
+        let engine = Arc::clone(&s.engine);
+        let mut once = Some(stop);
+        let radio = SlowRadio::new(
+            "14250000\n",
+            "T 1",
+            Late::ForReal(120),
+            Box::new(move |_| {
+                if let Some(stop) = once.take() {
+                    stop(&engine, long_ago);
+                }
+            }),
+        );
+        s.rig = Rig::rigctld(&radio.addr);
+        s.ptt(true);
+        let mut t = 0.0;
+        while radio.keys().is_empty() {
+            assert!(t < 1_000.0, "{name}: premise: the over keyed");
+            s.tick(t, 0.5);
+            t += 20.0;
+        }
+        s.tick(t, 0.5);
+        let keys = radio.keys();
+        assert!(!s.rig.keyed, "{name}: still keyed: {keys:?}");
+        assert_eq!(keys.last().map(String::as_str), Some("T 0"), "{name}");
+        assert_eq!(s.state.tx_until_ms, None, "{name}");
+        assert!(s.backend.played.is_empty(), "{name}: audio went out");
+    }
+}
+
+/// ⭐ AN OVER WHOSE HOLD RAN OUT BEHIND A SLOW RADIO SAYS THE RADIO WAS SLOW, not that something else
+/// took it over; with the radio prompt, that the station did not keep up.
+#[test]
+fn an_over_cut_behind_a_slow_radio_says_so() {
+    use super::slow_radio::{Late, SlowRadio};
+    for (late, cause) in [(250, "radioSlow"), (0, "stationSlow")] {
+        let radio = SlowRadio::new("14250000\n", "T 1", Late::ForReal(late), Box::new(|_| {}));
+        let mut s = PcScene::new(true);
+        s.rig = Rig::rigctld(&radio.addr);
+        s.ptt(true);
+        let mut t = 0.0;
+        while !s.state.pc_mic_keyed {
+            assert!(t < 1_000.0, "premise: the over keyed");
+            s.tick(t, 0.5);
+            t += 20.0;
+        }
+        s.state.tx_until_ms = Some(t - 5.0); // run out, inside the lead-in
+        s.tick(t, 0.5);
+        assert!(!s.rig.keyed, "{late}: premise: the deadline unkeyed");
+        s.tick(t + 20.0, 0.5);
+        assert!(!s.state.pc_mic_keyed, "{late}: the over came back");
+        let snap = serde_json::to_value(s.engine.lock().unwrap().snapshot()).unwrap();
+        assert_eq!(snap["radio"]["pcMicEnded"]["cause"], cause, "{late}");
+    }
 }

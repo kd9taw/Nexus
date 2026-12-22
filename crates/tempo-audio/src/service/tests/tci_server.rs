@@ -1013,3 +1013,57 @@ fn a_programs_key_never_shortens_a_longer_hold() {
         "control: a shorter hold is never extended: {holds:?}"
     );
 }
+
+/// ⭐ A PROGRAM'S OVER OUTLIVES THE CAT WORK BEFORE ITS KEY (`slow_radio`): its audio comes while the
+/// radio still owes the answer to the mode set of the same tick. At 310 ms and more that wait used
+/// up the key's whole hold, and the over was cut before the lead-in was over. The key's own answer
+/// late makes the hold no longer.
+#[test]
+fn a_programs_over_plays_though_the_mode_set_before_its_key_is_answered_late() {
+    use super::slow_radio::{assert_350_from_the_key, waits, Late, SlowRadio, START};
+    use std::sync::atomic::Ordering::SeqCst;
+    let mut holds = Vec::new();
+    for (slow, late, before) in waits("M ") {
+        let mut s = Scene::new();
+        // The program's audio, 20 ms for every 20 ms since its key, up to the moment given: where
+        // the tick under way began, and how far into it.
+        let (tick, mut sent) = (Arc::new(Mutex::new(START)), 0);
+        let (engine, origin, began) = (Arc::clone(&s.engine), s.origin, Arc::clone(&tick));
+        let send = Arc::new(Mutex::new(move |into_the_tick: u64| {
+            let now = *began.lock().unwrap() + into_the_tick as f64;
+            while START + (20 * sent) as f64 <= now {
+                let at = START + (20 * sent) as f64;
+                let at = origin + Duration::from_secs_f64(at / 1000.0);
+                engine.lock().unwrap().tci_tx_audio(P1, &[0.5; FRAME], at);
+                sent += 1;
+            }
+        }));
+        let sends = Arc::clone(&send);
+        let radio = SlowRadio::new(
+            "14250000\n",
+            slow,
+            Late::OnClock(Arc::clone(&s.state.tick_ms), late),
+            Box::new(move |ms| (sends.lock().unwrap())(ms)),
+        );
+        s.rig = Rig::rigctld(&radio.addr);
+        assert_eq!(s.key(P1), Ok(()), "premise: admitted");
+        let (mut t, mut keyed) = (START, None);
+        while t < START + late as f64 + 700.0 {
+            *tick.lock().unwrap() = t;
+            (send.lock().unwrap())(0);
+            s.step(t);
+            if s.state.program_over_keyed && keyed.is_none() {
+                keyed = Some((t, s.state.tx_until_ms));
+            }
+            t += s.state.tick_ms.swap(0, SeqCst) as f64 + 20.0;
+        }
+        let (t, hold) = keyed.expect("premise: the over keyed");
+        assert_eq!(radio.keys(), ["T 1"], "{slow:?} {late} ms late: cut");
+        assert!(s.rig.keyed && s.state.program_over_keyed, "{slow:?} {late}");
+        assert!(s.backend.played.contains(&0.5), "{slow:?} {late}: no audio");
+        holds.push((t, before, hold));
+    }
+    for (t, before, hold) in holds {
+        assert_350_from_the_key("TCI program", t, before, hold);
+    }
+}

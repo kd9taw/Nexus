@@ -948,6 +948,9 @@ pub struct Rig {
     key_watch: bool,
     /// [`OWED_ANSWER_BOUND`]; a field so a test can shorten it.
     owed_bound: Duration,
+    /// How long the CAT exchanges have taken since [`Self::take_waited`] last said. Read to word why
+    /// an over ended, and for nothing else.
+    waited: Duration,
     /// How many times the connection has been dropped ([`Self::drop_connection`]), so an over can
     /// tell its split writes went out on the connection it took [`Self::split_confirmed`] from.
     connection_drops: u64,
@@ -1271,6 +1274,7 @@ impl Rig {
             owed_buf: Vec::new(),
             key_watch: false,
             owed_bound: OWED_ANSWER_BOUND,
+            waited: Duration::ZERO,
             connection_drops: 0,
             split_writes: 0,
             never_send: &[],
@@ -1687,6 +1691,33 @@ impl Rig {
     /// Stop TX sends with the unkey (`\stop_morse`, a radio's own CW playback stop): a stop must
     /// never wait out an owed answer and then not be sent. Each answers with one terminator.
     fn command_lines(
+        &mut self,
+        line: &str,
+        deadline_ms: Option<u64>,
+        permission: Option<&WritePermission>,
+        expected_lines: usize,
+        end_by_deadline: bool,
+        ordered: bool,
+    ) -> std::io::Result<String> {
+        let began = std::time::Instant::now();
+        let result = self.command_lines_inner(
+            line,
+            deadline_ms,
+            permission,
+            expected_lines,
+            end_by_deadline,
+            ordered,
+        );
+        self.waited += began.elapsed();
+        result
+    }
+
+    /// How long this rig's CAT exchanges have taken since the last call.
+    pub fn take_waited(&mut self) -> Duration {
+        std::mem::take(&mut self.waited)
+    }
+
+    fn command_lines_inner(
         &mut self,
         line: &str,
         deadline_ms: Option<u64>,
@@ -2295,14 +2326,14 @@ impl Rig {
     /// quiet and, like `command`, drops the stream on any failure so nothing is left behind.
     fn command_multiline(&mut self, line: &str) -> std::io::Result<String> {
         // A late key's owed answer is read first, as for every other command (`command_lines`).
-        self.settle_owed(2_000)?;
-        match self.command_multiline_inner(line) {
-            Ok(reply) => Ok(reply),
-            Err(e) => {
+        let began = std::time::Instant::now();
+        let result = (self.settle_owed(2_000)).and_then(|()| {
+            self.command_multiline_inner(line).inspect_err(|_| {
                 self.drop_connection(); // force a clean reconnect on the next call
-                Err(e)
-            }
-        }
+            })
+        });
+        self.waited += began.elapsed();
+        result
     }
 
     fn command_multiline_inner(&mut self, line: &str) -> std::io::Result<String> {

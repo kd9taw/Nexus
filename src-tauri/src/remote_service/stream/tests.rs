@@ -992,6 +992,8 @@ fn every_end_of_an_over_reaches_the_page_under_its_own_name() {
         Engine::Ceiling,
         Engine::Watchdog,
         Engine::RouteChanged,
+        Engine::RadioSlow,
+        Engine::StationSlow,
     ] {
         let name = format!("{why:?}");
         let camel = name[..1].to_lowercase() + &name[1..];

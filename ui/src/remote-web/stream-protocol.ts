@@ -329,7 +329,7 @@ export function parsePttState(raw: unknown): PttState {
 }
 
 /** Why the station's microphone over ended (the contract's `micState.ended`). */
-export const MIC_ENDED = ['released', 'stopped', 'audioGap', 'presence', 'ceiling', 'watchdog', 'routeChanged'] as const
+export const MIC_ENDED = ['released', 'stopped', 'audioGap', 'presence', 'ceiling', 'watchdog', 'radioSlow', 'stationSlow', 'routeChanged'] as const
 export type MicEnded = (typeof MIC_ENDED)[number]
 /** The station's microphone over: armed by a press, keyed by the operator's voice (a held PTT with
  *  no voice keys nothing), `noPowerOut` (display only: the voice arrives and the rig reports no power

@@ -326,8 +326,10 @@ SSB audio source is most likely its own microphone), it is never sent for a rig 
 reading, and it changes nothing about the over. `ended` appears only on the message that reports
 an over's end: `released` (the operator let go), `stopped` (a stop at the station, TX off,
 leaving Phone, a tune, the licence), `audioGap` (no audio for 200 ms), `presence` (the session's
-transmit presence lapsed), `ceiling` (the 10-minute limit), `watchdog` (the TX watchdog) or
-`routeChanged` (the station's transmit audio route changed).
+transmit presence lapsed), `ceiling` (the 10-minute limit), `watchdog` (the TX watchdog),
+`routeChanged` (the station's transmit audio route changed), `radioSlow` (the radio answered the
+station too slowly for the over to be kept on the air) or `stationSlow` (the station itself did not
+keep up).
 
 **Input** is a DOM-level description of what the operator did over the video, never an OS input
 event. `x` and `y` are fractions (0 to 1) of the decoded video frame, which is the station's

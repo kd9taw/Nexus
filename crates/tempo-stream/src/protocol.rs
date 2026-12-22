@@ -737,6 +737,10 @@ pub enum MicEnded {
     Watchdog,
     /// The station's transmit audio route changed under the over (G7).
     RouteChanged,
+    /// The radio answered the station too slowly for the over to be kept on the air.
+    RadioSlow,
+    /// The station did not keep up with the over, and it was not the radio it waited on.
+    StationSlow,
 }
 
 /// Why a held PTT is not keyed.

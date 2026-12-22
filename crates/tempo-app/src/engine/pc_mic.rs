@@ -449,6 +449,16 @@ impl Engine {
         self.drop_pc_mic_for(PcMicCause::Interrupted);
     }
 
+    /// The radio loop came back to the over too late: its PTT hold ran out under it, or so much
+    /// audio had piled up that the over could not take what came next. The over ends, and the lane
+    /// says what the station stalled on.
+    pub fn pc_mic_stalled(&mut self, now: Instant) {
+        self.drop_pc_mic_for(match self.stall_end(now) {
+            crate::mic::MicEnded::RadioSlow => PcMicCause::RadioSlow,
+            _ => PcMicCause::StationSlow,
+        });
+    }
+
     /// The radio did not accept the key for the over's first audio: nothing was sent.
     pub fn pc_mic_key_refused(&mut self) {
         self.drop_pc_mic_for(PcMicCause::KeyRefused);
@@ -615,6 +625,10 @@ impl Engine {
         let budget_ms = budget_ms.clamp(0.0, PC_MIC.max_push_ms as f64);
         let budget = (budget_ms * f64::from(PC_MIC.rate_hz) / 1000.0) as usize;
         let mut res = self.pc_mic.over.tick(gates, arrived, budget);
+        // A gap the latch raised with the microphone's audio still arriving is the station's own
+        // stall. (The digital-silence limit below raises its own, which is the microphone's.)
+        let gap = std::time::Duration::from_millis(PC_MIC.gap_ms);
+        let stalled = res.drop == Some(MicDrop::AudioGap) && self.pc_mic.feed.arriving(now, gap);
         if waiting {
             // The client's transmit route coming up for the switch is no change of route: the over
             // takes its route on the tick the radio is on DAX, the route then in place.
@@ -674,6 +688,7 @@ impl Engine {
                     self.drop_pc_mic_for(PcMicCause::Watchdog);
                 }
                 MicDrop::Ceiling => self.drop_pc_mic_for(PcMicCause::Ceiling),
+                MicDrop::AudioGap if stalled => self.pc_mic_stalled(now),
                 MicDrop::AudioGap => self.drop_pc_mic_for(PcMicCause::NoAudio),
                 // A gate went down under the over (TX Off, a QSY out of the licence, a tune,
                 // leaving Phone, the switch, another radio or microphone, a new transmit route,

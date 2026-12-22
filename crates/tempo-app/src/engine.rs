@@ -5516,6 +5516,9 @@ pub struct Engine {
     mic_end: Option<crate::mic::MicEnded>,
     /// Why the last over ended, for the page, until the next arm.
     mic_ended: Option<crate::mic::MicEnded>,
+    /// When the radio loop last came back from a long wait on the radio
+    /// ([`Self::observe_radio_wait`]). DISPLAY ONLY: it words an over's end.
+    radio_slow_at: Option<std::time::Instant>,
     /// The radio owes an answer and nothing may be keyed over CAT yet ([`Self::observe_key_waits`]).
     key_waits: bool,
     /// The continuous TX latched last (RTTY's or PSK's) has put nothing on the air yet.
@@ -9033,6 +9036,7 @@ impl Engine {
             mic_abort: false,
             mic_end: None,
             mic_ended: None,
+            radio_slow_at: None,
             key_waits: false,
             latch_unkeyed: false,
             mic_rf_seen: false,
@@ -37116,6 +37120,14 @@ contact yourself."
             Some(crate::dto::StreamMic::Armed)
         } else {
             None
+        };
+        // Why the last streamed over ended, where the station's own stall ended it (display only).
+        s.radio.stream_mic_ended = match self.mic_ended {
+            Some(crate::mic::MicEnded::RadioSlow) => Some(crate::dto::StreamMicEnded::RadioSlow),
+            Some(crate::mic::MicEnded::StationSlow) => {
+                Some(crate::dto::StreamMicEnded::StationSlow)
+            }
+            _ => None,
         };
         // Why a streamed operator's held PTT would not key right now (display only): the first gate
         // `arm_remote_mic` would hit, for the Phone cockpit and the client banner to word.

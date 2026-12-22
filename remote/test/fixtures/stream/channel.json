@@ -455,6 +455,26 @@
         "noPowerOut": false,
         "ended": "routeChanged"
       }
+    },
+    {
+      "name": "mic over ended: radioSlow",
+      "message": {
+        "type": "micState",
+        "armed": false,
+        "keyed": false,
+        "noPowerOut": false,
+        "ended": "radioSlow"
+      }
+    },
+    {
+      "name": "mic over ended: stationSlow",
+      "message": {
+        "type": "micState",
+        "armed": false,
+        "keyed": false,
+        "noPowerOut": false,
+        "ended": "stationSlow"
+      }
     }
   ],
   "pttBrowserToStation": [

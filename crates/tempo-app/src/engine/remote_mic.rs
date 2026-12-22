@@ -44,10 +44,18 @@ use super::{now_unix_millis, now_unix_secs};
 /// How much of the operator's voice must have arrived, with the rig reporting no power, before the
 /// no-power warning is believed: two seconds, the same settle as the loop's own zero-power watch.
 const MIC_NO_POWER_AFTER_MS: u64 = 2_000;
+
+/// How long one tick must have waited on the radio's CAT answers for an over that stall then ended
+/// to be put down to the radio: the microphone's own gap.
+const RADIO_SLOW: Duration = Duration::from_millis(200);
+
+/// How long after such a wait an over's end is still put down to it: past the 350 ms hold a key
+/// takes, so an over whose hold ran out behind the wait is.
+const RADIO_SLOW_RECENT: Duration = Duration::from_millis(500);
 use crate::dto::PttRefusal;
 use crate::mic::{MicDrop, MicEnded, MicFeed, MicGates, MicStatus, MicTick, MIC};
 use crate::settings::OperatingMode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 impl Engine {
     /// Share the stream's microphone feed with the engine. Installed once, when Remote is built;
@@ -198,6 +206,32 @@ impl Engine {
         self.drop_mic_latch_for(MicEnded::RouteChanged);
     }
 
+    /// The radio loop waited `waited` on the radio's CAT answers since it last said, as of `now`.
+    /// DISPLAY ONLY: it words why an over ended ([`Self::stall_end`]) and ends, keys and delays
+    /// nothing.
+    pub fn observe_radio_wait(&mut self, waited: Duration, now: Instant) {
+        if waited >= RADIO_SLOW {
+            self.radio_slow_at = Some(now);
+        }
+    }
+
+    /// What an over that ended at `now` with its audio still arriving stalled on: the radio, when
+    /// the loop has just waited on it, and otherwise the station itself.
+    pub(super) fn stall_end(&self, now: Instant) -> MicEnded {
+        match self.radio_slow_at {
+            Some(at) if now.saturating_duration_since(at) < RADIO_SLOW_RECENT => {
+                MicEnded::RadioSlow
+            }
+            _ => MicEnded::StationSlow,
+        }
+    }
+
+    /// End the microphone over because the loop came back to it too late: its PTT hold ran out under
+    /// it. Nobody stopped it, so the page is told what the station stalled on.
+    pub fn end_remote_mic_stalled(&mut self, now: Instant) {
+        self.drop_mic_latch_for(self.stall_end(now));
+    }
+
     /// [`Self::drop_mic_latch`], saying why for the page.
     pub(super) fn drop_mic_latch_for(&mut self, why: MicEnded) {
         self.mic_end = Some(why);
@@ -305,16 +339,22 @@ impl Engine {
                 self.tx_watchdog = true;
                 self.tx_enabled = false;
             }
-            self.drop_mic_latch_for(match why {
+            // A gap with the page's audio still arriving is the station's own stall.
+            let gap = Duration::from_millis(MIC.gap_ms);
+            let stalled = why == MicDrop::AudioGap
+                && (self.mic_feed.as_ref()).is_some_and(|feed| feed.arriving(now, gap));
+            let ended = match why {
                 MicDrop::GateDown => MicEnded::Stopped,
                 MicDrop::Presence => MicEnded::Presence,
                 MicDrop::DeviceChanged => MicEnded::RouteChanged,
                 MicDrop::Ceiling => MicEnded::Ceiling,
                 MicDrop::Watchdog => MicEnded::Watchdog,
+                MicDrop::AudioGap if stalled => self.stall_end(now),
                 MicDrop::AudioGap => MicEnded::AudioGap,
                 // Never: nothing releases the microphone's latch (its release is a drop).
                 MicDrop::Drained => MicEnded::Released,
-            });
+            };
+            self.drop_mic_latch_for(ended);
             // An unexplained unkey reads as a fault: say why.
             tempo_core::applog::info(
                 "tx",
@@ -327,6 +367,9 @@ impl Engine {
                         MicDrop::DeviceChanged => "the transmit audio route changed",
                         MicDrop::Ceiling => "it reached its 10-minute ceiling",
                         MicDrop::Watchdog => "the TX watchdog tripped",
+                        MicDrop::AudioGap if ended == MicEnded::RadioSlow =>
+                            "the radio answered over CAT too slowly",
+                        MicDrop::AudioGap if stalled => "the station did not keep up with it",
                         MicDrop::AudioGap => "no audio arrived for 200 ms",
                         MicDrop::Drained => "it was let go and played out",
                     }

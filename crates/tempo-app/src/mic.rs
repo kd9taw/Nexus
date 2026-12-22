@@ -234,6 +234,9 @@ struct FeedState {
     epoch: u64,
     frames: VecDeque<MicFrame>,
     last_seq: Option<u64>,
+    /// When the last frame came for the open over, taken or refused for want of room: whether its
+    /// audio is still arriving, which says whose fault a gap is ([`MicFeed::arriving`]).
+    offered: Option<Instant>,
     status: MicStatus,
 }
 
@@ -283,6 +286,7 @@ impl MicFeed {
         if s.last_seq.is_some_and(|last| frame.seq <= last) {
             return Err(Refused::OutOfOrder);
         }
+        s.offered = s.offered.max(Some(frame.arrived));
         if s.frames.len() >= self.cap {
             return Err(Refused::Full);
         }
@@ -301,6 +305,14 @@ impl MicFeed {
         self.state().open
     }
 
+    /// Whether audio came for the open over less than `gap` before `now`, even if there was no room
+    /// for it. DISPLAY ONLY: it words why an over ended, and ends none.
+    pub(crate) fn arriving(&self, now: Instant, gap: Duration) -> bool {
+        self.state()
+            .offered
+            .is_some_and(|at| now.saturating_duration_since(at) < gap)
+    }
+
     /// The over as the engine last published it, for the page.
     pub fn status(&self) -> MicStatus {
         self.state().status
@@ -317,6 +329,7 @@ impl MicFeed {
         s.open = true;
         s.frames.clear();
         s.last_seq = None;
+        s.offered = None;
     }
 
     /// The over was dropped. The epoch moves FIRST and the feed empties in the same step (M12).
