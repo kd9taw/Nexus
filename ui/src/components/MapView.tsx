@@ -76,6 +76,7 @@ import { useStableByKey } from '../features/useStableByKey'
 import { loadIntentSetup, saveIntentSetup, type MapChoice } from '../features/intentMapSettings'
 import { MapPicker, FLAT_MAP_CHOICES } from './MapPicker'
 import {
+  gridOnEarth,
   gridToLatLon,
   haversineKm,
   bearingDeg,
@@ -208,7 +209,7 @@ export type MapIntent = 'dx' | 'pota' | 'casual' | 'vhf' | 'contest' | 'sats' | 
 interface Props {
   myGrid: string
   /** The operator's callsign: the map tags their station with it, and its head names it. Empty, the grid stands in. */
-  myCall?: string
+  myCall: string
   theme: Theme
   stations: Station[]
   prop: PropagationSnapshot | null
@@ -795,7 +796,7 @@ function snrToken(snr: number): { v: string; r: number } {
 
 export function MapView({
   myGrid,
-  myCall = '',
+  myCall,
   theme,
   stations: stationsProp,
   prop,
@@ -945,10 +946,11 @@ export function MapView({
   // Same reuse for the flare-absorption field's offscreen canvas.
   const flareCanvasRef = useRef<HTMLCanvasElement | null>(null)
   // The cached base map (see "THE BASE MAP IS CACHED" in the draw effect) and the inputs it was
-  // drawn from.
-  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; deps: readonly unknown[] }>({
+  // drawn from, with where its lettering (grid names, zone numbers) stands.
+  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; deps: readonly unknown[]; letters: Box[] }>({
     canvas: null,
     deps: [],
+    letters: [],
   })
   // The colour roles (Settings ▸ Appearance ▸ Colours) move --accent and the SNR greens/ambers
   // this map paints; a draw dependency like `theme`, so a new pick repaints with fresh tokens.
@@ -1290,7 +1292,7 @@ export function MapView({
 
   // The operator's real QTH — drives the "you are here" marker, and normally the
   // projection centre too.
-  const myQth = useMemo(() => gridToLatLon(myGrid), [myGrid])
+  const myQth = useMemo(() => gridOnEarth(myGrid), [myGrid])
   // Projection centre. Identical to `myQth` everywhere except the APRS map, which
   // borrows the middle of the heard traffic when no grid is configured — without a
   // centre the draw below bails out entirely and the section shows a blank box.
@@ -1843,12 +1845,14 @@ export function MapView({
     // WHAT THE CALLSIGN TAG KEEPS OFF: every marker as it is drawn, and every word lettered on the map.
     const marks: Mark[] = []
     const words: Box[] = []
-    const noteWords = (s: string, x: number, y: number) => {
-      if (!c) return
+    const boxOf = (ctx: CanvasRenderingContext2D, s: string, x: number, y: number): Box => {
       const tw = ctx.measureText(s).width
       const x0 = ctx.textAlign === 'center' ? x - tw / 2 : ctx.textAlign === 'right' ? x - tw : x
       const y0 = y - (ctx.textBaseline === 'middle' ? 7 : 11) * ms
-      words.push({ x0, y0, x1: x0 + tw, y1: y0 + 14 * ms })
+      return { x0, y0, x1: x0 + tw, y1: y0 + 14 * ms }
+    }
+    const noteWords = (s: string, x: number, y: number) => {
+      if (c) words.push(boxOf(ctx, s, x, y))
     }
     /** A marker label with a halo, so it reads over land, sea, relief raster and the greyline
      *  alike — MARKER_HALO's contrast trick applied to text, in the halo that stands off the
@@ -1950,7 +1954,11 @@ export function MapView({
     // 2-D map's idle cost, so it is drawn once into an offscreen canvas of the same device size and
     // blitted. Everything that follows (APRS onward) still draws live, in the same order as before.
     // Cost: one extra backing store the size of the map canvas.
-    const drawBase = (ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>) => {
+    const drawBase = (ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>, letters: Box[]) => {
+      const letter = (s: string, x: number, y: number) => {
+        letters.push(boxOf(ctx, s, x, y))
+        ctx.fillText(s, x, y)
+      }
       // Globe space backdrop: a star field + an atmospheric halo, so the orthographic
       // disc reads as a planet in space rather than a flat green coin. Read the disc
       // geometry straight off the projection so everything aligns with the sphere path
@@ -2120,7 +2128,7 @@ export function MapView({
           ctx.textBaseline = 'middle'
           for (const cell of gridCells(l, streetBox.w, streetBox.s, streetBox.e, streetBox.n)) {
             const p = proj([cell.lon, cell.lat])
-            if (p) ctx.fillText(cell.name, p[0], p[1])
+            if (p) letter(cell.name, p[0], p[1])
           }
           ctx.globalAlpha = 1
         }
@@ -2136,7 +2144,7 @@ export function MapView({
         const mono = cssVar('--font-mono') || 'monospace'
         for (const l of maidenheadLabels(kind, proj, w, h)) {
           ctx.font = l.square ? `500 11px ${mono}` : `600 ${Math.min(22, 10 + l.fieldW / 40)}px ${mono}`
-          ctx.fillText(l.text, l.x, l.y)
+          letter(l.text, l.x, l.y)
         }
         ctx.globalAlpha = 1
       }
@@ -2158,7 +2166,7 @@ export function MapView({
         for (const f of cqzones) {
           const [lat, lon] = f.properties.cq_zone_name_loc
           const p = placePoint(kind, proj, { lat, lon })
-          if (p) ctx.fillText(String(f.properties.cq_zone_number), p[0], p[1])
+          if (p) letter(String(f.properties.cq_zone_number), p[0], p[1])
         }
         ctx.globalAlpha = 1
       }
@@ -2197,7 +2205,8 @@ export function MapView({
       if (bctx) {
         bctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         bctx.clearRect(0, 0, w, h)
-        drawBase(bctx, geoPath(proj, bctx))
+        cache.letters = []
+        drawBase(bctx, geoPath(proj, bctx), cache.letters)
         cache.deps = baseDeps
       }
     }
@@ -2684,6 +2693,7 @@ export function MapView({
             placedLabels.push(p)
             ctx.fillStyle = bandInk(ring.band)
             ctx.strokeText(ring.band, p[0], p[1])
+            noteWords(ring.band, p[0], p[1])
             ctx.fillText(ring.band, p[0], p[1])
           }
         }
@@ -3423,6 +3433,7 @@ export function MapView({
         marks,
         panels,
         words,
+        letters: cache.letters,
         last: tagSpotRef.current,
       })
       tagSpotRef.current = own?.tag?.spot ?? null

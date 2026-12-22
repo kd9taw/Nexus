@@ -102,6 +102,9 @@ export function placeOwnTag(o: {
   panels: readonly Box[]
   /** Words on the map (names, ring labels): kept clear while any place allows it. */
   words: readonly Box[]
+  /** The base map's own faint lettering (grid names, zone numbers): kept clear where a near side allows it. A tag is
+   *  never sent further out for it. */
+  letters?: readonly Box[]
   /** Where a tag that had to go further out stood last time. It stays there while the place is free, so that it
    *  does not hop about as spots come and go. */
   last?: TagSpot | null
@@ -122,23 +125,29 @@ export function placeOwnTag(o: {
     const cy = y + uy * (reach + size.h / 2)
     return { x0: cx - size.w / 2, y0: cy - size.h / 2, x1: cx + size.w / 2, y1: cy + size.h / 2 }
   }
-  const search = (keepOff: readonly Box[]): { box: Box; spot: TagSpot } | null => {
-    /** The tag at `spot` and the room round it, or null where it does not fit. */
-    const tryAt = (spot: TagSpot) => {
-      const box = boxAt(spot)
-      if (box.x0 < 3 || box.y0 < 3 || box.x1 > map.w - 3 || box.y1 > map.h - 3) return null
-      if (meet(box, own) || keepOff.some((b) => meet(box, b))) return null
-      let room = 40 * s
-      for (const m of marks) {
-        room = Math.min(room, clearOf(box, m))
-        if (room < 2 * s) return null
-      }
-      return { box, spot, room }
+  /** The tag at `spot` and the room round it, or null where it does not fit. */
+  const fits = (spot: TagSpot, keepOff: readonly Box[]) => {
+    const box = boxAt(spot)
+    if (box.x0 < 3 || box.y0 < 3 || box.x1 > map.w - 3 || box.y1 > map.h - 3) return null
+    if (meet(box, own) || keepOff.some((b) => meet(box, b))) return null
+    let room = 40 * s
+    for (const m of marks) {
+      room = Math.min(room, clearOf(box, m))
+      if (room < 2 * s) return null
     }
+    return { box, spot, room }
+  }
+  const beside = (keepOff: readonly Box[]) => {
     for (const [ux, uy] of NEAR) {
-      const t = tryAt({ ux, uy, reach: near })
+      const t = fits({ ux, uy, reach: near }, keepOff)
       if (t) return t
     }
+    return null
+  }
+  const search = (keepOff: readonly Box[]): { box: Box; spot: TagSpot } | null => {
+    const tryAt = (spot: TagSpot) => fits(spot, keepOff)
+    const close = beside(keepOff)
+    if (close) return close
     const kept = o.last && tryAt(o.last)
     if (kept) return kept
     for (let reach = near + size.h; reach < map.w + map.h; reach += size.h) {
@@ -157,7 +166,8 @@ export function placeOwnTag(o: {
     }
     return null
   }
-  const found = search([...o.panels, ...o.words]) ?? (o.words.length ? search(o.panels) : null)
+  const all = [...o.panels, ...o.words]
+  const found = (o.letters?.length ? beside([...all, ...o.letters]) : null) ?? search(all) ?? (o.words.length ? search(o.panels) : null)
   const tag = found && { box: found.box, spot: found.spot }
   // The ring and the leader stop at words too, so a name they pass stays readable: a box is a row of circles here.
   const inTheWay = [...marks]

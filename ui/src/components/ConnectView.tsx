@@ -361,7 +361,7 @@ function persisted<T extends string>(key: string, allow: readonly T[], fallback:
 interface Props {
   myGrid: string
   /** The operator's callsign, for the tag that marks their station on the map. */
-  myCall?: string
+  myCall: string
   /** Settings' station power and antenna gain (PaneContext `stationPowerW` / `antGainDbi`); the hosts
    *  with no settings to lend leave them out. */
   stationPowerW?: number | null

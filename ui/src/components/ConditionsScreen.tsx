@@ -154,7 +154,7 @@ export function withoutKeys(board: Board, hidden: readonly string[]): Board {
 interface Props {
   myGrid: string
   /** The operator's callsign, for the tag that marks their station on the map. */
-  myCall?: string
+  myCall: string
   stationPowerW?: number | null
   antGainDbi?: number
   theme: Theme

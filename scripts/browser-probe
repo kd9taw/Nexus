@@ -534,11 +534,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         APRS's panels start folded on a small window. A strip over the map and a hover off a
                         station must be caught (controls) (ui/probe/mapkeys-probe.mjs; it builds nothing)
   --desktop owntag      your own station on every map in the real app: the callsign tag on Conditions (Flat, Globe, Beam,
-                        3D), Satellites and APRS in both themes and at every Text size, inside the map, over no spot,
-                        station, sun or moon (their pixels before and after it), with spots, APRS stations and 3-D spots
-                        still answering the pointer, the 3-D globe's key on screen and the map head whole in all nine
-                        languages. A tag drawn on a spot must be caught (control) (ui/probe/owntag-probe.mjs; it builds
-                        nothing)
+                        3D), the Conditions board on the side stage beside FT at 3440×1440, Satellites and APRS in both
+                        themes and at every Text size, inside the map, over no spot, station, sun or moon (their pixels
+                        before and after it), with spots, APRS stations and 3-D spots still answering the pointer, the
+                        3-D globe's key on screen and the map head whole in all nine languages. A tag drawn on a spot
+                        must be caught (control) (ui/probe/owntag-probe.mjs; it builds nothing)
   --desktop awardsstate the LoTW state panel on the Awards screen in the real app, from the insights fixture's state
                         difference, at 1366×768 and every COMFORT screen: drawn, wholly on screen when scrolled to,
                         topmost at its heading and row, uncut, and naming the call and both states. The panel hidden

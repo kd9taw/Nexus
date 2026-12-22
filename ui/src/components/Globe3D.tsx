@@ -50,7 +50,7 @@ import {
   readMapInks,
 } from '../features/globeBasemap'
 import { usePaletteKey } from '../usePaletteRoles'
-import { gridToLatLon } from '../grid'
+import { gridOnEarth, gridToLatLon } from '../grid'
 import { placeHoverCard, MARKER_HALO, markerScaleFor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { STANDARD_SKY, type SkyToken } from '../features/skins'
@@ -318,7 +318,7 @@ interface Props {
   /** The operator's Maidenhead grid — places + frames the QTH. */
   myGrid: string
   /** The operator's callsign, on the tag that marks their station (the 2-D maps' own). Empty, the grid stands in. */
-  myCall?: string
+  myCall: string
   /** The UI theme: the tag is drawn in its inks. */
   theme?: Theme
   /** The propagation snapshot (spots + the on-map insight rail's data). */
@@ -552,7 +552,7 @@ const SPOT_ALT = 0.01
 
 function Globe3DView({
   myGrid,
-  myCall = '',
+  myCall,
   theme,
   prop,
   selectedCall,
@@ -735,7 +735,7 @@ function Globe3DView({
     return () => ro.disconnect()
   }, [])
 
-  const qth = useMemo(() => gridToLatLon(myGrid), [myGrid])
+  const qth = useMemo(() => gridOnEarth(myGrid), [myGrid])
 
   // Opening-sector FILLS (2D↔3D parity): the 2-D map fills each wedge at ~16% alpha;
   // the globe's outline-only sectors read as stray arcs (operator report). Same wedge

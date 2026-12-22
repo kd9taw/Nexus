@@ -57,6 +57,7 @@ vi.mock('react-globe.gl', async () => {
 })
 
 import Globe3D from './Globe3D'
+import { css, loadSheets } from '../cssCascade.testkit'
 
 let ops: { k: string; a: unknown[] }[] = []
 beforeEach(() => {
@@ -153,5 +154,21 @@ describe('the callsign tag on the 3-D globe', () => {
     const globe = c.querySelector('[data-testid="globe"]')!
     for (const sel of ['.globe3d-own', '.map-legend'])
       expect(globe.compareDocumentPosition(c.querySelector(sel)!) & Node.DOCUMENT_POSITION_FOLLOWING, sel).toBeTruthy()
+  })
+  it('neither its canvas nor the keys take the pointer from the globe', async () => {
+    loadSheets()
+    const c = await mount()
+    // `pointer-events` is inherited: the nearest element up the page that sets it decides.
+    const takes = (el: Element | null): boolean => {
+      for (let e = el; e; e = e.parentElement) {
+        const v = css(e, 'pointer-events')
+        if (v && v !== 'inherit') return v !== 'none'
+      }
+      return true
+    }
+    const own = [c.querySelector('.globe3d-own')!, ...c.querySelectorAll('.globe3d-keys, .globe3d-keys *')]
+    expect(own.length).toBeGreaterThan(5)
+    for (const el of own) expect(takes(el), el.className).toBe(false)
+    expect(takes(c.querySelector('[data-testid="globe"]')), 'the globe does').toBe(true)
   })
 })

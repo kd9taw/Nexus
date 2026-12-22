@@ -59,7 +59,7 @@ export interface ConditionsMapProps {
   homeZoom?: number
   myGrid: string
   /** The operator's callsign, for the tag that marks their station. */
-  myCall?: string
+  myCall: string
   theme: Theme
   stations: Station[]
   /** The snapshot the map draws (Conditions counts its "hearing you" dots from Getting Out's Start fresh). */

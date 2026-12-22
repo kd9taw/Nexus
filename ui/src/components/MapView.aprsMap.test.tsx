@@ -138,6 +138,7 @@ async function mount(p: P = {}) {
       aprs={[CAR, station('W9FIX')]}
       aprsNowSec={NOW}
       myGrid="EM28"
+      myCall=""
       theme="dark"
       stations={noStations}
       prop={null}

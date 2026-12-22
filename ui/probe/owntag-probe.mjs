@@ -1,7 +1,7 @@
 // YOUR OWN STATION ON EVERY MAP, in the real app in real Chrome: `scripts/browser-probe --desktop owntag`.
 //
-// The callsign tag (features/ownStationTag) on Conditions (Flat, Globe, Beam, 3D), Satellites and APRS, over a station
-// with a crowd of spots round it. Held here:
+// The callsign tag (features/ownStationTag) on Conditions (Flat, Globe, Beam, 3D), the Conditions board on the side stage
+// beside FT, Satellites and APRS, over a station with a crowd of spots round it. Held here:
 //   TAG      one tag, with the callsign, wholly inside the map, with nothing of the page standing over it, in the
 //            theme's reversed inks as pixels; in both themes and at Text size Normal, Large and Larger;
 //   SPOTS    no pixel of any spot, station, sun or moon on the map is changed by drawing it: the map is read just before
@@ -33,7 +33,7 @@ const STUB = `
 const CALL = (window as any).__call ?? '${CALL}'
 Object.assign(settingsFixture, { mygrid: 'EN52', mycall: CALL })
 Object.assign(snapshot, { mygrid: 'EN52', mycall: CALL })
-export async function getPropagation(): Promise<any> { const p: any = ${JSON.stringify(PROP)}; return (window as any).__few ? { ...p, spots: p.spots.filter((_: any, i: number) => i % 9 === 4) } : p }
+export async function getPropagation(): Promise<any> { const p: any = ${JSON.stringify(PROP)}; return (window as any).__few ? { ...p, spots: p.spots.filter((_: any, i: number) => i % 5 === 4) } : p }
 export async function getKc2gMuf(): Promise<any> {
   return [[51, -89], [42, -77], [34, -89], [42, -101], [21, -157], [51, 0], [36, 140]].map(([lat, lon]) => ({ lat, lon, mufMhz: 24, fof2Mhz: 8, ageSecs: 300, confidence: 90 }))
 }
@@ -235,7 +235,19 @@ try {
     await p.close()
   })
 
-  // An ordinary board: the tag beside its ring.
+  // THE STAGE: the Conditions board beside a cockpit, on a screen wide enough for it.
+  await part('stage', async () => {
+    const p = await open('operate', { w: 3440, h: 1440, scale: 1, name: '3440×1440' }, { 'nexus.dashrail.sections': JSON.stringify({ operate: true }), 'nexus.stage.board': 'conditions' })
+    await until(p, "the stage's map", `${CANVAS}?.closest('.dash-rail') && ${CANVAS}.__paint?.pills.length`)
+    await sleep(1500)
+    judgeTag('the stage beside FT', await app.settle(p, TAG(CANVAS)))
+    const head = await p.evaluate(`document.querySelector('.dash-rail .map-center')?.textContent.trim()`)
+    if (!head?.includes(`${CALL} · EN52`)) red(`the stage beside FT: its map head says "${head}"`)
+    await shot(p, 'stage-3440')
+    await p.close()
+  })
+
+  // An ordinary board of 100 spots: the tag beside its ring, or how far out.
   for (const theme of SHOTS ? ['dark', 'light'] : ['dark']) await part(`ordinary ${theme}`, async () => {
     const p = await open('connect', { w: 1920, h: 1080, scale: 1, name: '1920×1080' }, { 'tempo-theme': theme }, RECORD, null, true)
     for (const [name, n, kind] of [['Flat', 2, 'world'], ['Globe', 0, 'globe'], ['Beam', 3, 'aeqd']]) {

@@ -225,7 +225,7 @@ const ROSTER = [station('K1AB', 'FN42'), station('W6XY', 'CM87')]
 const clone = (s: Station[]) => s.map((x) => ({ ...x }))
 
 function props(prop: PropagationSnapshot, stations: Station[]) {
-  return { myGrid: 'EN52', prop, selectedCall: null, onSelectCall: () => {}, stations }
+  return { myGrid: 'EN52', myCall: '', prop, selectedCall: null, onSelectCall: () => {}, stations }
 }
 
 const lastArcs = () => renders[renders.length - 1].arcsData as unknown[]

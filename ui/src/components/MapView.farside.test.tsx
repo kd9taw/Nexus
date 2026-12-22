@@ -119,6 +119,7 @@ async function mount(over: Record<string, unknown> = {}) {
     r = render(
       <MapView
         myGrid="EN52"
+        myCall=""
         theme={'dark' as never}
         stations={[]}
         prop={null}

@@ -75,6 +75,13 @@ describe('placeOwnTag', () => {
     expect(full.tag).toBeNull()
     expect(full.ring).toBeGreaterThan(0)
   })
+  it('keeps off the base map’s own letters beside the ring, and goes no further out for them', () => {
+    const above = { x0: 340, y0: 170, x1: 360, y1: 184 }
+    expect(side(place({ letters: [above] }))).toBe('right')
+    const everywhere = { x0: 0, y0: 0, x1: MAP.w, y1: MAP.h }
+    expect(side(place({ letters: [everywhere] }))).toBe('above')
+    expect(place({ letters: [everywhere], marks: crowd(90) })!.tag).toEqual(place({ marks: crowd(90) })!.tag)
+  })
   it('stays inside the map beside every edge, a long call and Larger text included', () => {
     const size = ownTagSize(120 * 1.25, 1.25)
     for (const at of [[2, 2], [698, 2], [2, 398], [698, 398], [350, 1], [350, 399]] as const) {

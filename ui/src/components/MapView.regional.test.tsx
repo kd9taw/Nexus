@@ -65,7 +65,7 @@ const lastZoom = (kind: string) => seen.zooms.filter((z) => z.kind === kind).sli
 async function mount(props: { projection: 'aeqd' | 'world'; homeZoom?: number }) {
   let r!: ReturnType<typeof render>
   const el = (p: typeof props) => (
-    <MapView myGrid="EN52" theme={'dark' as never} stations={[]} prop={null} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="pota" {...p} />
+    <MapView myGrid="EN52" myCall="" theme={'dark' as never} stations={[]} prop={null} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="pota" {...p} />
   )
   await act(async () => {
     r = render(el(props))

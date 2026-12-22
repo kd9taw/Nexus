@@ -40,6 +40,7 @@ const LEGACY_LAYERS_KEY = 'nexus.connect.layers'
 function props(intent: MapIntent) {
   return {
     myGrid: 'EN52',
+    myCall: '',
     theme: 'dark' as never,
     stations: [],
     prop: null,
