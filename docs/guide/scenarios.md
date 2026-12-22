@@ -33,7 +33,8 @@ a time and then all at once, and look for the stop controls by name.
    contest is running, this stops the transmission from anywhere on that screen, even with the
    cursor in a text box. It is the same stop as **Stop TX**, so it turns transmit off as well: the
    strip's first button then reads **TX Off**. A menu or dialog open on that screen closes on
-   the same press. In CW, RTTY and PSK, with an F-key's editor open and nothing on the air,
+   the same press. With a drop-down list hanging open, such as **Sort** on POTA/SOTA, the first
+   `Esc` only closes the list: press it again. In CW, RTTY and PSK, with an F-key's editor open and nothing on the air,
    `Esc` closes the editor instead and leaves transmit on. In Phone, if you are holding the
    space bar or the **PUSH TO TALK** button, let go (with **Lock** on, press it again).
 2. **If `Esc` did nothing, press `Stop TX`.** On an operating screen it is in the transmit
