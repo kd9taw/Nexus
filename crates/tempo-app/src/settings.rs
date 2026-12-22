@@ -5382,17 +5382,34 @@ impl RadioProfile {
             .insert(band.to_string(), level.clamp(0.0, 1.0));
     }
 
-    /// The operator changed the drive on `band` other than by an FT pick (another screen, a
-    /// Settings save): a level only a landing recorded there moves with it. One the operator
-    /// picked on an FT mode, which always has its band+mode entry, stays; a band with nothing
-    /// saved gets nothing.
-    pub fn move_landed_ft_drive(&mut self, band: &str, level: f32) {
+    /// Whether `band`'s level is only a landing's ([`Self::land_ft_drive`]): the operator's pick on
+    /// an FT mode always has its band+mode entry beside it.
+    fn ft_drive_only_landed(&self, band: &str) -> bool {
         let picked = ft_drive_key(band, "");
-        if self.ft_drive.keys().any(|k| k.starts_with(&picked)) {
-            return;
+        self.ft_drive.contains_key(band) && !self.ft_drive.keys().any(|k| k.starts_with(&picked))
+    }
+
+    /// `band`'s level becomes `level` if only a landing recorded it. A level the operator picked on
+    /// an FT mode stays, and a band with nothing saved gets nothing.
+    pub fn move_landed_ft_drive(&mut self, band: &str, level: f32) {
+        if self.ft_drive_only_landed(band) {
+            self.land_ft_drive(band, level);
         }
-        if let Some(landed) = self.ft_drive.get_mut(band) {
-            *landed = level.clamp(0.0, 1.0);
+    }
+
+    /// As [`Self::move_landed_ft_drive`], but it only ever lowers the level.
+    pub fn lower_landed_ft_drive(&mut self, band: &str, level: f32) {
+        if self.ft_drive.get(band).is_some_and(|&l| l > level) {
+            self.move_landed_ft_drive(band, level);
+        }
+    }
+
+    /// [`Self::lower_landed_ft_drive`] on every band.
+    pub fn lower_every_landed_ft_drive(&mut self, level: f32) {
+        // The bands' own entries; a band+mode one (`ft_drive_key`) is the operator's pick.
+        let bands = self.ft_drive.keys().filter(|k| !k.contains('/'));
+        for band in bands.cloned().collect::<Vec<_>>() {
+            self.lower_landed_ft_drive(&band, level);
         }
     }
 
@@ -6221,13 +6238,14 @@ pub struct RadioProfile {
     /// `{"20m/FT8": 0.42, "20m": 0.42}`. A band+mode entry is the level the operator last set
     /// there; a bare band entry is the level last set on that band in ANY FT mode, the fallback for
     /// a mode never driven there. A bare band entry with no band+mode one beside it is the level
-    /// the station first landed on the band with, as WSJT-X records it. An amplifier is rarely flat across the bands, so the drive that is
-    /// right on 20 m is wrong on 6 m, and this brings each band's back without the operator
-    /// re-trimming it. Per radio, because the amplifier is wired to a radio.
+    /// the station first landed on the band with, as WSJT-X records it. An amplifier is rarely flat
+    /// across the bands, so the drive that is right on 20 m is wrong on 6 m, and this brings each
+    /// band's back without the operator re-trimming it. Per radio, because the amplifier is wired to
+    /// a radio.
     ///
-    /// WRITTEN by the operator's own slider move ([`crate::engine::Engine::set_tx_level`]) and, for a
-    /// band with nothing saved, by the landing ([`RadioProfile::land_ft_drive`]); a drive changed
-    /// off the FT modes moves a landing's level only ([`RadioProfile::move_landed_ft_drive`]). A
+    /// WRITTEN by the operator's own slider move ([`crate::engine::Engine::set_tx_level`]), by the
+    /// landing on a band with nothing saved ([`RadioProfile::land_ft_drive`]), and by a Drive saved
+    /// in Settings, which moves landings' levels only; `engine/ft_drive.rs` has the rules. A
     /// restore never writes it, so a restored level is never taken for an operator's pick.
     /// Applied by `Engine::settle_ft_drive`, and never while the radio is on the air.
     ///
@@ -6588,10 +6606,6 @@ impl RadioProfilePatch {
         }
         p.audio_in = self.audio_in;
         p.audio_out = self.audio_out;
-        if p.tx_level != self.tx_level {
-            let band = p.last_band.clone();
-            p.move_landed_ft_drive(&band, self.tx_level);
-        }
         p.tx_level = self.tx_level;
         p.rx_gain = self.rx_gain;
         p.rotator_model = self.rotator_model;
@@ -9237,9 +9251,6 @@ impl Settings {
             p.pc_mic_gain_db = pc_mic_gain_db;
             p.audio_in = audio_in;
             p.audio_out = audio_out;
-            if p.tx_level != tx_level {
-                p.move_landed_ft_drive(&self.band, tx_level);
-            }
             p.tx_level = tx_level;
             p.rx_gain = rx_gain;
             p.rotator_model = rotator_model;
@@ -11631,8 +11642,9 @@ mod tests {
             "lastDialMhz",
             "lastBand",
             "lastSideband",
-            // The FT drive memory: a form never carries it. The patch applies onto the stored profile, so an Edit leaves it as it is
-            // (`a_radio_edit_keeps_the_ft_drive_memory`).
+            // The FT drive memory: a form never carries it. The patch applies onto the stored
+            // profile, so an Edit leaves it as it is (`a_radio_edit_keeps_the_ft_drive_memory`);
+            // what an Edit's Drive does to it is the engine's (`Engine::drive_saved_in_settings`).
             "ftDrive",
             // Never shown, never edited: says the per-radio station fields are the radio's own.
             "perRadioSeeded",
@@ -12173,24 +12185,6 @@ mod tests {
         edit.apply_to(&mut p);
         assert_eq!(p.ft_drive, kept);
         assert_eq!(p.tx_level, 0.7, "CONTROL: the rest of the edit");
-    }
-
-    /// A radio's Edit that changes its Drive moves the level a landing recorded for the band that
-    /// radio is on, and no other band's: else the next switch to it would put the old one back.
-    #[test]
-    fn a_radio_edit_moves_a_landing_only_ft_drive_level() {
-        let mut p = RadioProfile {
-            tx_level: 0.6,
-            last_band: "20m".into(),
-            ..RadioProfile::default()
-        };
-        p.ft_drive.insert("20m".into(), 0.6);
-        p.ft_drive.insert("40m".into(), 0.5);
-        let mut edit = patch_of(&p);
-        edit.tx_level = 0.2;
-        edit.apply_to(&mut p);
-        assert_eq!(p.ft_drive_for("20m", "FT8"), Some(0.2));
-        assert_eq!(p.ft_drive_for("40m", "FT8"), Some(0.5));
     }
 
     /// Helper for the patch test above: the patch a Save would build from a profile.
