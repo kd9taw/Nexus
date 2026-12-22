@@ -1596,6 +1596,65 @@ mod tests {
         assert_never_above(&mut e, 0.40, "down from 0.64 on the new band");
     }
 
+    /// What came before does not make a plain raise lower the other bands, where a Save or an Edit has
+    /// settled it, or where it was another radio's or no change of the Drive at all.
+    #[test]
+    fn a_raise_leaves_the_louder_bands_whatever_was_settled_before_it() {
+        type Steps = fn(&mut Engine, u32, u32);
+        let cases: [(&str, Steps); 5] = [
+            ("a move that came after its own form's Save", |e, id, _| {
+                e.set_tx_level_in_settings(0.30, "a", true);
+                e.save_drive_edit(0.30, "a", id);
+                e.set_tx_level_in_settings(0.28, "a", false);
+                e.set_tx_level_in_settings(0.35, "b", true);
+                e.save_drive_edit(0.35, "b", id);
+            }),
+            ("a lowering an Edit has settled", |e, id, _| {
+                e.set_tx_level_in_settings(0.10, "a", true);
+                edit_drive(e, id, 0.15);
+                go(e, 21.074, "15m");
+                e.set_tx_level(0.90);
+                go(e, 14.074, "20m");
+                assert_drive(e, 0.10, "premise: 20 m's own");
+                e.set_tx_level_in_settings(0.18, "b", true);
+                e.save_drive_edit(0.18, "b", id);
+            }),
+            (
+                "a Drive saved, turned down, and raised by an Edit",
+                |e, id, _| {
+                    e.set_tx_level_in_settings(0.50, "a", true);
+                    e.save_drive_edit(0.50, "a", id);
+                    e.set_tx_level(0.10);
+                    edit_drive(e, id, 0.20);
+                },
+            ),
+            (
+                "an Edit of something else, the Drive not saved",
+                |e, id, _| {
+                    e.set_tx_level_in_settings(0.10, "a", true);
+                    edit_drive(e, id, 0.10);
+                },
+            ),
+            ("an Edit of another radio", |e, id, other| {
+                e.set_tx_level_in_settings(0.36, "a", true);
+                edit_drive(e, other, 0.05);
+                e.save_drive_edit(0.36, "a", id);
+            }),
+        ];
+        let mut lowered = Vec::new();
+        for (what, steps) in cases {
+            let (mut e, id) = loud(0.20, None);
+            let other = e.add_radio();
+            let p = e.settings.radios.iter_mut().find(|p| p.id == id).unwrap();
+            p.remember_ft_drive("15m", "FT8", 0.90);
+            steps(&mut e, id, other);
+            if landed(&e, id, "15m") != Some(0.90) {
+                lowered.push(what);
+            }
+        }
+        assert!(lowered.is_empty(), "15 m came down after: {lowered:?}");
+    }
+
     /// The Save lowers what is remembered and adds nothing to it: a mode never driven on the band
     /// still is not.
     #[test]
