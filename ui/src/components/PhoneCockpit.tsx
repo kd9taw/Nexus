@@ -35,7 +35,7 @@ import { boardFormOf } from '../features/widgets/formOption'
 import { PHONE_SIMPLE_BOARD } from '../features/widgets/radio/radioBoards'
 import { AmpStrip } from './AmpStrip'
 import { CockpitTxStrip } from './CockpitTxStrip'
-import { TxAlarmBanner } from './TxAlarmBanner'
+import { TxAlarmBanner, useTxAlarmUp } from './TxAlarmBanner'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 import { FreedvPane } from './FreedvPane'
 import { RegionColumnSeams } from './panes/RegionColumnSeams'
@@ -789,6 +789,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // dock is one row.
   const chrome = useCompactChrome()
   const laptopWide = useViewportClass() === 'md'
+  const alarmUp = useTxAlarmUp(snap.txAlarms)
   // The frame's Contact pane: where the log form draws its station card (LogEntry `recallHost`).
   const [contactHost, setContactHost] = useState<HTMLDivElement | null>(null)
   // The frame's scope: where its toolbar is drawn (the scope's title row).
@@ -3341,6 +3342,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       readout={more?.readout}
       tail={more?.tail}
       alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+      alarmUp={alarmUp}
       radio={snap.radio}
       onSetTxEnabled={
         driving

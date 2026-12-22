@@ -8738,6 +8738,10 @@ export const DE: PartialCatalog = {
   "cw.scope.filterLimit": "Sie sehen das {{hz}}-Hz-Filter Ihres Funkgeräts — verbreitern Sie es am Funkgerät, um mehr zu sehen.",
   "cw.scope.nativeHint.civOff": "Ihr Icom kann hier sein eigenes breites Scope zeigen: Schalten Sie <link>Natives Icom CI-V unter Einstellungen ▸ Funkgerät ▸ Rig & CAT ▸ Erweitert</link> ein.",
   "cw.scope.nativeHint.baud": "Das eigene breite Scope Ihres Icom braucht 115.200 Baud: Stellen Sie das unter <link>Einstellungen ▸ Funkgerät ▸ Rig & CAT</link> ein, und die CI-V-USB-Baudrate am Funkgerät passend dazu.",
+  "cw.scope.nativeHint.civOff.plain":
+    "Ihr Icom kann hier sein eigenes breites Scope zeigen: Schalten Sie Natives Icom CI-V unter Einstellungen ▸ Funkgerät ▸ Rig & CAT ▸ Erweitert ein.",
+  "cw.scope.nativeHint.baud.plain":
+    "Das eigene breite Scope Ihres Icom braucht 115.200 Baud: Stellen Sie das unter Einstellungen ▸ Funkgerät ▸ Rig & CAT ein, und die CI-V-USB-Baudrate am Funkgerät passend dazu.",
   "cw.scope.nativeHint.short": "Eigenes Icom-Scope nutzen…",
   "cw.rigScope.aria": "Steuerung des Geräte-Scopes",
   "cw.rigScope.label": "Rig-Scope",

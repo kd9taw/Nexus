@@ -9488,6 +9488,10 @@ export const JA: PartialCatalog = {
   "cw.scope.filterLimit": "無線機の {{hz}} Hz フィルターを表示しています — もっと見るには無線機側でフィルターを広げてください。",
   "cw.scope.nativeHint.civOff": "お使いの Icom は自身の広いスコープをここに表示できます: <link>設定 ▸ 無線機 ▸ Rig & CAT ▸ 詳細設定 で「ネイティブIcom CI-V」</link>をオンにしてください。",
   "cw.scope.nativeHint.baud": "Icom 自身の広いスコープには 115,200 baud が必要です: <link>設定 ▸ 無線機 ▸ Rig & CAT</link> で設定し、無線機の CI-V USB ボーレートも同じ値にしてください。",
+  "cw.scope.nativeHint.civOff.plain":
+    "お使いの Icom は自身の広いスコープをここに表示できます: 設定 ▸ 無線機 ▸ Rig & CAT ▸ 詳細設定 で「ネイティブIcom CI-V」をオンにしてください。",
+  "cw.scope.nativeHint.baud.plain":
+    "Icom 自身の広いスコープには 115,200 baud が必要です: 設定 ▸ 無線機 ▸ Rig & CAT で設定し、無線機の CI-V USB ボーレートも同じ値にしてください。",
   "cw.scope.nativeHint.short": "Icomのスコープを使う…",
   "cw.rigScope.aria": "無線機スコープ操作",
   "cw.rigScope.label": "リグ\u00a0スコープ",

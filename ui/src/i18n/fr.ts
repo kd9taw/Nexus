@@ -1991,6 +1991,10 @@ export const FR: PartialCatalog = {
   "cw.scope.filterLimit": "Affichage du filtre de {{hz}} Hz de votre radio — élargissez-le sur la radio pour en voir plus.",
   "cw.scope.nativeHint.civOff": "Votre Icom peut afficher ici son propre scope large : activez <link>CI-V Icom natif dans Réglages ▸ Radio ▸ Rig & CAT ▸ Avancé</link>.",
   "cw.scope.nativeHint.baud": "Le scope large propre à votre Icom demande 115 200 bauds : réglez-le dans <link>Réglages ▸ Radio ▸ Rig & CAT</link>, et le débit CI-V USB de la radio à la même valeur.",
+  "cw.scope.nativeHint.civOff.plain":
+    "Votre Icom peut afficher ici son propre scope large : activez CI-V Icom natif dans Réglages ▸ Radio ▸ Rig & CAT ▸ Avancé.",
+  "cw.scope.nativeHint.baud.plain":
+    "Le scope large propre à votre Icom demande 115 200 bauds : réglez-le dans Réglages ▸ Radio ▸ Rig & CAT, et le débit CI-V USB de la radio à la même valeur.",
   "cw.scope.nativeHint.short": "Utiliser le scope de l'Icom…",
   "cw.rigScope.aria": "Commande du scope de la radio",
   "cw.rigScope.label": "Scope\u00a0radio",

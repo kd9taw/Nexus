@@ -1115,8 +1115,12 @@ button.rw-band {
   margin-bottom: 2px;
 }
 .radio-scope-cell .ph-scope-head[data-one-row] > .ph-scope-title {
-  flex: 1 1 3em;
+  flex: 99 1 3em;
   max-width: max-content;
+}
+/* The row's free room is for the words: the title's first, then a hint's. The RF / Audio buttons take only their own. */
+.radio-scope-cell .ph-scope-head[data-one-row] > .radio-scope-tools + .ph-span {
+  flex: 0 0 auto;
 }
 .radio-scope-cell .ph-scope-head[data-one-row] .ph-span > .ph-scope-sub {
   width: 2em;

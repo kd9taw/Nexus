@@ -1991,6 +1991,10 @@ export const ES: PartialCatalog = {
   "cw.scope.filterLimit": "Se muestra el filtro de {{hz}} Hz de tu radio — ensánchalo en la radio para ver más.",
   "cw.scope.nativeHint.civOff": "Tu Icom puede mostrar aquí su propio scope ancho: activa <link>CI-V nativo de Icom en Ajustes ▸ Radio ▸ Rig & CAT ▸ Avanzado</link>.",
   "cw.scope.nativeHint.baud": "El scope ancho propio de tu Icom necesita 115.200 baudios: ajústalo en <link>Ajustes ▸ Radio ▸ Rig & CAT</link>, y la velocidad CI-V USB de la radio igual.",
+  "cw.scope.nativeHint.civOff.plain":
+    "Tu Icom puede mostrar aquí su propio scope ancho: activa CI-V nativo de Icom en Ajustes ▸ Radio ▸ Rig & CAT ▸ Avanzado.",
+  "cw.scope.nativeHint.baud.plain":
+    "El scope ancho propio de tu Icom necesita 115.200 baudios: ajústalo en Ajustes ▸ Radio ▸ Rig & CAT, y la velocidad CI-V USB de la radio igual.",
   "cw.scope.nativeHint.short": "Usar el scope del Icom…",
   "cw.rigScope.aria": "Control del scope del equipo",
   "cw.rigScope.label": "Scope\u00a0equipo",

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
 import { catSaysTxOff } from '../features/catDetail'
 import type { RadioStatus } from '../types'
@@ -6,6 +6,7 @@ import { isOnAir } from '../types'
 import { RadioTuneNote } from './RadioTuneNote'
 import { AtuSwitchOutMenu, useAtuSwitchOutMenu } from './AtuSwitchOutMenu'
 import { useTxMeterStyle } from '../txMeterStyle'
+import { useViewportClass } from '../useViewport'
 import { TxMetersPaneToggle, type TxMetersPaneToggleProps } from './TxMeters'
 // ⚠️ THIS FILE IS **PARTIAL** ON THE i18n LIST (i18n/hardcoded-strings.test.ts), for the same
 // deferral `CockpitHeader` carried until these controls moved here: THE TX-ENABLE LATCH (and its
@@ -57,6 +58,9 @@ export interface CockpitTxStripProps {
    *  item comes or goes. The screen passes it (`snap.txAlarms` is not in `radio`); every operating
    *  screen does, which stop-line.test.tsx renders and checks. */
   alarm?: ReactNode
+  /** Whether `alarm` has words to show (`useTxAlarmUp`). Read only beside bars and a readout under 1600 px (Phone), where the
+   *  line cannot hold the meters, the readout and an alarm's words at once: the readout gives way while it is true. */
+  alarmUp?: boolean
   /** A SCREEN'S OWN TRANSMIT-PATH SETTINGS, in a board frame (Phone's VOX and Split, CW's Split): the controls that
    *  change what keys the rig or where it transmits, which a board may never place, so they stand in the strip
    *  instead of a pane. Neither keys nor stops anything. Drawn after the TX state and its alarm cell and before the
@@ -87,6 +91,10 @@ export interface CockpitTxStripProps {
   tuneAlways?: boolean
 }
 
+/** Beside a laptop's meters (`metersFirst`) with no alarm up: the alarm cell gives its share and its floor to the readout,
+ *  which holds that floor meanwhile (cockpit-panes.css `.cockpit-txstrip-readout-rest`). */
+const ALARM_IDLE = { '--txstrip-alarm-grow': 0, '--txstrip-alarm-floor': '0px' } as CSSProperties
+
 /**
  * THE TRANSMIT STRIP — FT's transmit cluster, in FT's order and FT's look, on every operating
  * screen (2026-10-01: "FT's strip under the scope in every mode, FT's order,
@@ -106,12 +114,15 @@ export interface CockpitTxStripProps {
  * the header's did: in RTTY and SSTV the latch is a STOP (set_tx_enabled(false) arms the mode's
  * abort) and must stay a button through their overs, which `radio.transmitting` never marks.
  */
-export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, needleMeters = false, metersPane, tuneNote, tuneHint, alarm, extras, readout, readoutHoldsAlarm = false, tail, lead, atuAlways = false, tuneAlways = false }: CockpitTxStripProps) {
+export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, needleMeters = false, metersPane, tuneNote, tuneHint, alarm, alarmUp = false, extras, readout, readoutHoldsAlarm = false, tail, lead, atuAlways = false, tuneAlways = false }: CockpitTxStripProps) {
   const onAir = isOnAir(radio)
   const needle = useTxMeterStyle() === 'needle' && needleMeters
-  // Bars beside a readout of what goes out (Phone's frame strip): the meters' words have the line's room first, then
-  // the readout, then the alarm cell (`.cockpit-txstrip-meters-first`).
-  const metersFirst = meters != null && readout != null && !readoutHoldsAlarm && !needle
+  // Bars beside a readout of what goes out (Phone's frame strip): no meter goes under its words
+  // (`.cockpit-txstrip-meters-words`), and under 1600 px the meters have the line's room first
+  // (`.cockpit-txstrip-meters-first`). There the alarm cell grows when an alarm comes, so it stands after `extras`.
+  const metersWords = meters != null && readout != null && !readoutHoldsAlarm && !needle
+  const tier = useViewportClass()
+  const metersFirst = metersWords && (tier === 'xs' || tier === 'sm' || tier === 'md')
   // THE SIGN WAITS WITH AN ARMED OVER (the operator's pick "Header ON AIR waits too",
   // 2026-09-28; the sign moved here from the header with the rest of the strip). A streamed
   // operator's PTT, whichever they hold, arms an over that owns the transmitter from the arm, but
@@ -150,7 +161,7 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
   const atuTuneBlocked = !radio.txAllowed || !!radio.atuStartTuneUnsupported
 
   return (
-    <div className="cockpit-txstrip" ref={ref}>
+    <div className="cockpit-txstrip" ref={ref} style={metersFirst && !alarmUp ? ALARM_IDLE : undefined}>
       <div className="op-controls cq-txctl" role="group" aria-label={t('operate.strip.txControls.aria')}>
         {/* ⚠️ DEFERRED (i18n), the four controls below — see this file's header. */}
         {onSetTxEnabled && !radio.transmitting ? (
@@ -283,11 +294,12 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
       </span>
       {/* THE TRANSMITTER ALARM CELL, beside the TX state (`TxAlarmBanner`): always drawn at one minimum
           width, so an alarm coming or going never changes where the strip breaks its lines. */}
-      {alarm}
+      {!metersFirst && alarm}
       {/* The screen's own transmit-path settings, in a board frame (`extras`): after the state, before the meters. */}
       {extras != null && <div className="cockpit-txstrip-extras">{extras}</div>}
+      {metersFirst && alarm}
       {/* The screen's readout of what goes out (`readout`): a zero-basis cell, cut at its end. */}
-      {readout != null && <div className={`cockpit-txstrip-readout${readoutHoldsAlarm ? ' cockpit-txstrip-readout-alarm' : ''}${metersFirst ? ' cockpit-txstrip-readout-second' : ''}`}>{readout}</div>}
+      {readout != null && <div className={`cockpit-txstrip-readout${readoutHoldsAlarm ? ' cockpit-txstrip-readout-alarm' : ''}${metersWords ? ' cockpit-txstrip-readout-words' : ''}${metersFirst ? (alarmUp ? ' cockpit-txstrip-readout-yields' : ' cockpit-txstrip-readout-rest') : ''}`}>{readout}</div>}
       {/* Why transmit is off after a CAT outage: a zero-basis cell after the state, so it can never
           wrap the strip or move a control (`.cockpit-txstrip-catnote`). On a strip with a meters
           cell the words stand IN that cell, in place of the meters (#489): transmit is off, so
@@ -296,7 +308,7 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
       {/* THE METERS' CELL, at the strip's right end (`.cockpit-txstrip-meters`): after the cluster and
           the TX state, so nothing it shows can move a control. Two rows at most, the strip's own
           height, and the same readings before and after a key-down (TxMeters `strip`). */}
-      {meters != null && <div className={`cockpit-txstrip-meters${metersFirst ? ' cockpit-txstrip-meters-first' : ''}${needle ? ' cockpit-txstrip-meters-needle' : ''}`}>{catNoteWords ? <div {...catNoteWords} /> : meters}</div>}
+      {meters != null && <div className={`cockpit-txstrip-meters${metersWords ? ' cockpit-txstrip-meters-words' : ''}${metersFirst ? ' cockpit-txstrip-meters-first' : ''}${needle ? ' cockpit-txstrip-meters-needle' : ''}`}>{catNoteWords ? <div {...catNoteWords} /> : meters}</div>}
       {meters != null && metersPane && <TxMetersPaneToggle {...metersPane} />}
       {/* The screen's last group (`tail`): at the line's end, after the meters. */}
       {tail != null && <div className="cockpit-txstrip-extras cockpit-txstrip-tail">{tail}</div>}

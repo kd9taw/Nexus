@@ -14777,6 +14777,10 @@ export const EN = {
     'Your Icom can show its own wide scope here: turn on <link>Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced</link>.',
   'cw.scope.nativeHint.baud':
     "Your Icom's own wide scope needs 115,200 baud: set it in <link>Settings ▸ Radio ▸ Rig & CAT</link>, and the radio's CI-V USB Baud Rate to match.",
+  'cw.scope.nativeHint.civOff.plain':
+    'Your Icom can show its own wide scope here: turn on Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced.',
+  'cw.scope.nativeHint.baud.plain':
+    "Your Icom's own wide scope needs 115,200 baud: set it in Settings ▸ Radio ▸ Rig & CAT, and the radio's CI-V USB Baud Rate to match.",
   // The same link in the one-row scope head, where the sentence has no room: it is the link's tooltip.
   'cw.scope.nativeHint.short': "Use the Icom's own scope…",
 

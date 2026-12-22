@@ -1982,11 +1982,14 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     return parts[parts.length - 1]
   }
   const first = (v: string, vh: number) => lengthsAt(v.replace(/\bcalc\(/g, '('), vh)
+  /** A value of the cell where its strip sets no alarm variable: every strip but Phone's under 1600 px with no alarm up,
+   *  where the readout holds the same floor instead ('beside a readout of what goes out…', below). */
+  const unset = (v?: string) => v?.replace(/var\(--txstrip-alarm-(?:grow|floor), ([^)]+)\)/g, '$1')
   it.each(STRIPS)('in %s: gap + margin + padding + border is 0, and the rest is a fixed em floor', (_name, strip, classes) => {
     const cell = [...strip, classes]
     const gap = classChainWinner(strip, 'gap')
     expect(gap, 'the strip has a gap').not.toBeNull()
-    expect(classChainWinner(cell, 'flex')?.value).toBe('1 1 0')
+    expect(unset(classChainWinner(cell, 'flex')?.value)).toBe('1 1 0')
     const margin = classChainWinner(cell, 'margin')
     expect(margin, 'nothing cancels the strip’s gap in front of the cell').not.toBeNull()
     const [, , , left] = first(margin!.value, 1440)
@@ -2000,8 +2003,8 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     expect(classChainWinner(cell, 'border')?.value ?? '0').toBe('0')
     for (const p of ['padding-left', 'padding-inline-start', 'border-left', 'border-width', 'width'])
       expect(classChainWinner(cell, p), `${p} on the cell is width the breaker sees`).toBeNull()
-    expect(classChainWinner(cell, 'min-width')?.value, 'the floor: a length no content changes').toMatch(/^\d+(\.\d+)?em$/)
-    const floorEm = parseFloat(classChainWinner(cell, 'min-width')!.value)
+    expect(unset(classChainWinner(cell, 'min-width')?.value), 'the floor: a length no content changes').toMatch(/^\d+(\.\d+)?em$/)
+    const floorEm = parseFloat(unset(classChainWinner(cell, 'min-width')!.value)!)
     expect(floorEm).toBeGreaterThan(0)
     const height = classChainWinner(cell, 'height')
     expect(height, 'one height, empty or full: its own line is never 0 px tall').not.toBeNull()
@@ -2039,7 +2042,7 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     const meters = [['cockpit-txstrip'], ['cockpit-txstrip-meters']]
     const cell = [['cockpit-txstrip'], ['ch-txalarm']]
     expect(classChainWinner(meters, 'flex')?.value).toBe('1 1 0')
-    expect(classChainWinner(cell, 'flex')?.value, 'the alarm grows into what the meters leave').toBe('1 1 0')
+    expect(unset(classChainWinner(cell, 'flex')?.value), 'the alarm grows into what the meters leave').toBe('1 1 0')
     expect(classChainWinner(meters, 'max-width')?.value, 'the meters stop at their content').toBe('max-content')
     const operate = classChainWinner([['cq-telemetry']], 'width')?.value
     expect(operate, 'Operate’s cell has its fixed width').toMatch(/^\d+(\.\d+)?em$/)
@@ -2066,22 +2069,39 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     expect(classChainWinner(needleCell, 'min-width')?.value, 'no floor for the line breaker to see').toBe('0')
   })
 
-  it('beside a readout of what goes out the bars have the room first, no column goes under its words, and the line breaker still sees nothing', () => {
-    // Phone's frame strip. At an equal share the three columns were narrower than their words with no floor, so
-    // SWR's reading was drawn over PO and ALC's over COMP while the rig was keyed (1366x768 and 1280 wide).
-    const cell = [['cockpit-txstrip'], ['cockpit-txstrip-meters', 'cockpit-txstrip-meters-first']]
-    const read = [['cockpit-txstrip'], ['cockpit-txstrip-readout', 'cockpit-txstrip-readout-second']]
+  it('beside a readout of what goes out no meter goes under its words, the readout has no ceiling, and an alarm has its third of the line', () => {
+    // Phone's frame strip. At an equal share with no floor the three columns were narrower than their words, so SWR's
+    // reading was drawn over PO and ALC's over COMP while the rig was keyed (1366x768 and 1280 wide).
+    const words = ['cockpit-txstrip-meters', 'cockpit-txstrip-meters-words']
+    const read = ['cockpit-txstrip-readout', 'cockpit-txstrip-readout-words']
+    const cell = [['cockpit-txstrip'], words]
+    const laptop = [['cockpit-txstrip'], [...words, 'cockpit-txstrip-meters-first']]
+    const rest = [['cockpit-txstrip'], [...read, 'cockpit-txstrip-readout-rest']]
+    const yields = [['cockpit-txstrip'], [...read, 'cockpit-txstrip-readout-yields']]
     const alarm = [['cockpit-txstrip'], ['ch-txalarm']]
-    expect(classChainWinner(cell, '--txstrip-meters-col-floor')?.value).toBe('min-content')
-    expect(classChainWinner(cell, 'white-space')?.value, 'a reading is one line, so it never makes the strip taller').toBe('nowrap')
-    const grow = (chain: string[][]) => Number(classChainWinner(chain, 'flex-grow')?.value ?? classChainWinner(chain, 'flex')?.value.split(' ')[0])
-    expect(grow(cell)).toBeGreaterThan(grow(read))
-    expect(grow(read)).toBeGreaterThan(grow(alarm))
-    for (const chain of [cell, read]) {
-      expect(classChainWinner(chain, 'flex')?.value, 'the zero basis stands').toBe('1 1 0')
-      expect(classChainWinner(chain, 'flex-basis')).toBeNull()
-      expect(classChainWinner(chain, 'min-width')?.value, 'no floor for the line breaker to see').toBe('0')
+    const grow = (chain: string[][]) => Number(classChainWinner(chain, 'flex-grow')?.value)
+    for (const c of [cell, laptop]) {
+      expect(classChainWinner(c, '--txstrip-meters-col-floor')?.value).toBe('min-content')
+      expect(classChainWinner(c, 'white-space')?.value, 'a reading is one line, so it never makes the strip taller').toBe('nowrap')
+      expect(classChainWinner(c, 'flex')?.value, 'the zero basis stands').toBe('1 1 0')
+      expect(classChainWinner(c, 'min-width')?.value, 'no floor for the line breaker to see').toBe('0')
     }
+    for (const c of [[['cockpit-txstrip'], read], rest, yields]) {
+      expect(classChainWinner(c, 'max-width'), 'a wide line shows every item of the readout').toBeNull()
+      expect(classChainWinner(c, 'flex')?.value).toBe('1 1 0')
+    }
+    // From 1600 px the meters stop short of the others' thirds (how wide each is, scopehead-probe measures), and of the rest
+    // the alarm cell has no less than the readout.
+    expect(classChainWinner(cell, 'max-width')?.value).toBe('clamp(18.3em, 29% - 17.3em, 31.5em)')
+    expect(grow([['cockpit-txstrip'], read])).toBeLessThanOrEqual(1)
+    // Under it one of the two has the rest and the alarm cell's floor, so the breaker sees one width, alarm or none.
+    expect(classChainWinner(alarm, 'flex')?.value).toBe('var(--txstrip-alarm-grow, 1) 1 0')
+    expect(classChainWinner(alarm, 'min-width')?.value).toBe('var(--txstrip-alarm-floor, 4.5em)')
+    expect(classChainWinner(alarm, 'font-size')?.value).toBe('var(--fs-label)')
+    expect(classChainWinner(rest, 'min-width')?.value).toBe('calc(4.5 * var(--fs-label))')
+    expect(classChainWinner(yields, 'min-width')?.value).toBe('0')
+    expect(grow(yields), 'an alarm’s words come before the readout').toBe(0)
+    expect(grow(laptop)).toBeGreaterThan(grow(rest))
   })
 
   it('the TX-state caption is one width through the TX cycle, in the sheet’s units (#613)', () => {

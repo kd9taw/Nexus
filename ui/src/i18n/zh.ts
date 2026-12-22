@@ -7557,6 +7557,10 @@ export const ZH: PartialCatalog = {
   "cw.scope.filterLimit": "显示的是电台的 {{hz}} Hz 滤波器 — 在电台上放宽滤波器即可看到更多。",
   "cw.scope.nativeHint.civOff": "你的 Icom 可在此显示其自身的宽频谱：开启 <link>设置 ▸ 电台 ▸ 电台与 CAT ▸ 高级 中的“Icom 原生 CI-V”</link>。",
   "cw.scope.nativeHint.baud": "Icom 自身的宽频谱需要 115200 波特：在 <link>设置 ▸ 电台 ▸ 电台与 CAT</link> 中设置，并将电台的 CI-V USB Baud Rate 设为相同值。",
+  "cw.scope.nativeHint.civOff.plain":
+    "你的 Icom 可在此显示其自身的宽频谱：开启 设置 ▸ 电台 ▸ 电台与 CAT ▸ 高级 中的“Icom 原生 CI-V”。",
+  "cw.scope.nativeHint.baud.plain":
+    "Icom 自身的宽频谱需要 115200 波特：在 设置 ▸ 电台 ▸ 电台与 CAT 中设置，并将电台的 CI-V USB Baud Rate 设为相同值。",
   "cw.scope.nativeHint.short": "使用 Icom 自带频谱…",
   "cw.rigScope.aria": "电台频谱控制",
   "cw.rigScope.label": "电台频谱",

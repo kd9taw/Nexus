@@ -1444,7 +1444,9 @@ export function CwCockpit({
       <strong />
     )
   const cureWords = scopeCure
-    ? t(scopeCure === 'native-off' ? 'cw.scope.nativeHint.civOff' : 'cw.scope.nativeHint.baud').replace(/<\/?link>/g, '')
+    ? scopeCure === 'native-off'
+      ? t('cw.scope.nativeHint.civOff.plain')
+      : t('cw.scope.nativeHint.baud.plain')
     : undefined
   const scopeToolbar = (
     <>
