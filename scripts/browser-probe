@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|started
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -539,6 +539,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         a problem, and with the pointer on a menu's item; with Lock on it presses once and keys
                         nothing. A planted press must be caught (control) (ui/probe/spaceptt-probe.mjs; it builds
                         nothing)
+  --desktop started     a contact started and not logged, on Phone and CW in the real app at 1366×768 and 1920×1080,
+                        in English, German and Russian at every text size and in every theme: Start, the folded Form
+                        key and the tabs are marked until it is logged, the marks move nothing, Stop TX and PTT keep
+                        their box and are topmost at every step, the ring runs on the press only, and Log writes the
+                        start time after a trip away. A wider key and a cover over Stop TX must be caught (controls)
+                        (ui/probe/started-probe.mjs; it builds the app as it ships)
   --desktop awardsstate the LoTW state panel on the Awards screen in the real app, from the insights fixture's state
                         difference, at 1366×768 and every COMFORT screen: drawn, wholly on screen when scrolled to,
                         topmost at its heading and row, uncut, and naming the call and both states. The panel hidden
@@ -700,7 +706,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt started)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -797,6 +803,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # spotrev (2026-12-19) joined list 9 after that cut, the lightest at 1579 s, at one local run's time (about two and a half minutes).
 # mapkeys (2026-12-21) joined list 12, the lightest with 11 at 1579 s, at one local run's time (about two minutes).
 # spaceptt (2026-12-22) joined list 11, the lightest at 1579 s, at one local run's time (about a minute and a half).
+# started (2026-12-22) joined list 8, the next lightest at 1581 s, at one local run's time (about three minutes).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty"
@@ -806,7 +813,7 @@ DESKTOP_SHARDS=(
   "shell2 opchip boardeditlangs radiosetup headheight spots"
   "stopvisible1 settings journeys profiles atu journeygrid"
   "toastcorner waterfalls header space aprsmap contactcard"
-  "boardedit satstop logbook recallcard awardsstate"
+  "boardedit satstop logbook recallcard awardsstate started"
   "boardeditwide alarmcell wheeltune txmeters activation spotrev"
   "boardsafety topbar areamenu cardcell needchip"
   "digishell ftdock stopabove overflow radioswitch spaceptt"
@@ -981,6 +988,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = neededrows ] && exec node "$ROOT/ui/probe/neededrows-probe.mjs"
   [ "$DESKTOP" = mapkeys ] && exec node "$ROOT/ui/probe/mapkeys-probe.mjs"
   [ "$DESKTOP" = spaceptt ] && exec node "$ROOT/ui/probe/spaceptt-probe.mjs"
+  [ "$DESKTOP" = started ] && exec node "$ROOT/ui/probe/started-probe.mjs"
   [ "$DESKTOP" = spotrev ] && exec node "$ROOT/ui/probe/spotrev-probe.mjs"
   [ "$DESKTOP" = wfpopout ] && exec node "$ROOT/ui/probe/wfpopout-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
