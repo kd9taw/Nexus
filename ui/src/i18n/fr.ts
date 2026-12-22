@@ -6788,6 +6788,8 @@ export const FR: PartialCatalog = {
   "recall.full.open": "Ouvrir la fiche complète de {{call}}",
   "recall.full.aria": "{{call}} : la fiche complète",
   "recall.full.close": "Fermer la fiche complète",
+  "recall.idle.picked": "Personne de choisi. Cliquez sur une station ou un décodage pour voir qui c’est.",
+  "recall.idle.typed": "Personne encore. Saisissez un indicatif dans l’entrée du log pour voir qui c’est.",
   "recall.grid.map.title": "Ouvrir {{grid}} sur OpenStreetMap (navigateur)",
   "recall.grid.map.error": "Impossible d'ouvrir {{grid}} sur OpenStreetMap",
   "recall.log.comment.readAria": "Commentaire — l’ouvrir dans la ligne",

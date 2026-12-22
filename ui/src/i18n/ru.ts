@@ -3044,6 +3044,8 @@ export const RU: PartialCatalog = {
   "recall.full.open": "Открыть всю карточку {{call}}",
   "recall.full.aria": "{{call}}: вся карточка",
   "recall.full.close": "Закрыть всю карточку",
+  "recall.idle.picked": "Никто не выбран. Щёлкните станцию или декод, чтобы увидеть, кто это.",
+  "recall.idle.typed": "Пока никого. Введите позывной в строке журнала, чтобы увидеть, кто это.",
   "recall.grid.map.title": "Открыть {{grid}} на OpenStreetMap (браузер)",
   "recall.grid.map.error": "Не удалось открыть {{grid}} на OpenStreetMap",
   "recall.where.empty": "Нажмите Tab или «Поиск», чтобы получить имя / QTH",

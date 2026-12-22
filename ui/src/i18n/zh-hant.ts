@@ -2864,6 +2864,8 @@ export const ZH_HANT: PartialCatalog = {
   "recall.full.open": "開啟 {{call}} 的完整卡片",
   "recall.full.aria": "{{call}}：完整卡片",
   "recall.full.close": "關閉完整卡片",
+  "recall.idle.picked": "未選擇台站。點擊一個台站或一條解碼，即可查看對方是誰。",
+  "recall.idle.typed": "還沒有台站。在日誌輸入框中輸入呼號，即可查看對方是誰。",
   "recall.grid.map.title": "在 OpenStreetMap 上開啟 {{grid}}（瀏覽器）",
   "recall.grid.map.error": "無法在 OpenStreetMap 上開啟 {{grid}}",
   "recall.where.empty": "按 Tab 或 Lookup 查姓名 / QTH",

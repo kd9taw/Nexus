@@ -224,7 +224,7 @@ Each change shows one line with **Undo**.
 ![A board of the operator's own outside Arrange: Rx Frequency carried by its title bar over the lower part of the Call Roster, where a box reads Below Call Roster.](../img/manual/boards-carry.webp)
 *Carrying Rx Frequency on a board of the operator's own, outside Arrange.*
 
-This is off in four cases:
+This is off in three cases:
 
 - **On a factory board.** A factory board changes only in Arrange, where your first change makes
   your own copy.
@@ -232,9 +232,6 @@ This is off in four cases:
   Arrange, so that Stop TX never moves under your hand.
 - **While transmitting, while TX is on, or while a contest holds the boards.** A drag under way
   ends the moment any of them begins. With TX on, a line says **TX is on: panels move when you turn TX off**.
-- **While a panel with nothing to show has given its room away.** An empty Callsign card, for
-  example, hands its place to its neighbours until there is a callsign to show; while it does,
-  use Arrange.
 
 **Boards ▾ ▸ Lock layout** turns it off for that screen in this window, for a board you do not
 want to nudge by accident. The entry shows a tick while it is on. Arrange still works.

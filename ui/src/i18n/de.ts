@@ -4597,6 +4597,8 @@ export const DE: PartialCatalog = {
   "recall.full.open": "Die ganze Karte von {{call}} öffnen",
   "recall.full.aria": "{{call}}: die ganze Karte",
   "recall.full.close": "Die ganze Karte schließen",
+  "recall.idle.picked": "Niemand ausgewählt. Ein Klick auf Station oder Dekodierung zeigt, wer es ist.",
+  "recall.idle.typed": "Noch niemand. Ein Rufzeichen in die Logeingabe tippen, um zu sehen, wer es ist.",
   "recall.grid.map.title": "{{grid}} bei OpenStreetMap öffnen (Browser)",
   "recall.grid.map.error": "{{grid}} konnte bei OpenStreetMap nicht geöffnet werden",
   "recall.where.empty": "Tab drücken oder Abfrage für Name / QTH",

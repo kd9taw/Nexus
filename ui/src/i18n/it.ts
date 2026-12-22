@@ -2783,6 +2783,8 @@ export const IT: PartialCatalog = {
   "recall.full.open": "Apri la scheda completa di {{call}}",
   "recall.full.aria": "{{call}}: la scheda completa",
   "recall.full.close": "Chiudi la scheda completa",
+  "recall.idle.picked": "Nessuno scelto. Fai clic su una stazione o una decodifica per vedere chi è.",
+  "recall.idle.typed": "Ancora nessuno. Digita un nominativo nel campo di log per vedere chi è.",
   "recall.grid.map.title": "Apri {{grid}} su OpenStreetMap (browser)",
   "recall.grid.map.error": "Impossibile aprire {{grid}} su OpenStreetMap",
   "recall.where.empty": "Tab o premi Cerca per nome / QTH",

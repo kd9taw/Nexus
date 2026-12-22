@@ -5295,6 +5295,8 @@ export const JA: PartialCatalog = {
   "recall.full.open": "{{call}} のカード全体を開く",
   "recall.full.aria": "{{call}}：カード全体",
   "recall.full.close": "カード全体を閉じる",
+  "recall.idle.picked": "局が選ばれていません。局またはデコードをクリックすると、相手の情報が表示されます。",
+  "recall.idle.typed": "まだ局がありません。ログ入力にコールサインを入力すると、相手の情報が表示されます。",
   "recall.grid.map.title": "{{grid}} をOpenStreetMapで開く（ブラウザ）",
   "recall.grid.map.error": "{{grid}} をOpenStreetMapで開けませんでした",
   "recall.where.empty": "Tabキーまたは Lookup で名前・QTHを取得",
