@@ -43,7 +43,7 @@ A click on a group opens its buttons on a line under the toolbar; a second click
 | Group | What is in it |
 |---|---|
 | **Import** | **Import ADIF** (an ADIF, ADX or Cabrillo file; you see what the file holds before anything is written), **Sync confirmations** (a report you downloaded from the LoTW website) and **Import POTA** (a pota.app export; it adds park references to contacts you already have and never adds a contact) |
-| **Export** | The **from** and **to** dates, the **ADIF for** picker, **Export ADIF**, **Export selected** and **Export CSV**. When the log holds a park or summit activation, a picker for it and **Export activation**; when it holds contacts by more than one operator, **Export per operator** |
+| **Export** | The **from** and **to** dates, the **made as** and **ADIF for** pickers, **Export ADIF**, **Export selected** and **Export CSV**. When the log holds a park or summit activation, a picker for it and **Export activation**; when it holds contacts by more than one operator, **Export per operator** |
 | **Sync** | **Download confirmations** (LoTW and eQSL, whichever you have set up), **Fetch LoTW**, **Sync QRZ**, **Check confirmations** and **Mark on LoTW**. Two more appear only when there is something for them: **Check eQSL sent marks** and **Fix satellite uploads** |
 | **Tools** | **Check park states**, **Cards to send**, **Recently deleted**, **Clean up**, **Update from callbook** and **Purge log** |
 
@@ -167,14 +167,20 @@ field you set must match. Each filter in use shows as a chip beside the search b
 to remove it, the button counts them (**Filters (2)**), and a set you use often can be given a
 name and saved.
 
+**My call** is your own side: the call you made the contact under. It lists every call in your
+log with its number of contacts, for an old call and a new one, or a club or event call. It goes
+by the station call the contact records, or by its operator when it records no station call, as
+written: `KD9TAW` and `KD9TAW/P` are two entries. **None recorded** is there when some contacts
+name neither, as some imported ones do. Nexus never fills one in from your settings.
+
 ### Columns
 
 **Columns** chooses what the table shows, in six groups: Contact, Location, QSL, Uploads,
 Contest and My station. Tick a column to add it: the end time, name, satellite and
 propagation; QTH, state, their grid, IOTA, county, CQ and ITU zones, continent, distance, the
 park's name and the path; the dates a card was sent and received and LoTW and eQSL confirmed;
-each service's upload state; a contest contact's exchange; and your own grid, rig, power and
-operator. Untick one to hide it. Drag the right edge of a column's header to change its width
+each service's upload state; a contest contact's exchange; and your own grid, rig, power,
+operator and call (**My call**). Untick one to hide it. Drag the right edge of a column's header to change its width
 (or press Alt+← / Alt+→ on the header); double-click the edge to put it back. Drag a column's
 header left or right to move the column (or press Alt+Shift+← / Alt+Shift+→ on the header); a
 click on a header still sorts by it. A header too wide for its column breaks onto a second
@@ -274,6 +280,13 @@ fits.
 Open **Export**. **Export ADIF** writes the whole log, or, with a date in **from** or **to**,
 only the contacts in that range of UTC dates. **Export selected** writes the rows you picked,
 and **Export CSV** writes a spreadsheet. Each file goes to your Downloads folder.
+
+**made as** narrows **Export ADIF** and **Export CSV** to the contacts you made under one of your
+calls, as **Filters ▸ My call** counts them. With dates set as well, the file holds the contacts
+that match both. While a call or a date narrows the export, the two buttons show how many contacts
+the file will hold, and its name carries the call and the dates. A contact that records no call is
+written without one. **Export selected**, **Export activation** and **Export per operator** do not
+use it.
 
 **ADIF for** picks the file **Export ADIF** and **Export selected** write. **Nexus (full backup)**,
 the default, keeps every field, Nexus's own `APP_` fields included, so it loads back

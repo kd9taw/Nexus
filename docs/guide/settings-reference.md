@@ -3630,6 +3630,12 @@ live in one folder. By default that is `%APPDATA%\tempo` on Windows and
   left exactly as it was, so a bad copy costs you nothing.
 - **Use the default folder** — forget the choice and go back to the default.
 
+The folder belongs to the station, not to one window: the main window and the windows of your
+other radios can all change it. A window you started with a profile of its own (`--profile` or
+`NEXUS_PROFILE`) uses the same folder but cannot change it. It says so and shows no buttons;
+change the folder in the main Nexus window. While `NEXUS_DATA_DIR` is set there are no buttons
+either.
+
 A change takes effect the next time Nexus starts, and never half-way through a
 session — the logbook is opened once at launch.
 
