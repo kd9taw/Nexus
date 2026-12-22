@@ -827,6 +827,7 @@ export function SettingsPanel({
       setEditingRadioId(fresh.activeRadio)
       dirtyRef.current = false
       savedRef.current = fresh
+      driveMovedRef.current = null
       setOsnHeardChoice(null)
       setOsnFiguresChoice(null)
       onSaved?.()
@@ -868,6 +869,7 @@ export function SettingsPanel({
       setEditingRadioId(fresh.activeRadio)
       dirtyRef.current = false
       savedRef.current = fresh
+      driveMovedRef.current = null
       setOsnHeardChoice(null)
       setOsnFiguresChoice(null)
       onSaved?.()
@@ -1673,6 +1675,7 @@ export function SettingsPanel({
         setForm(withValidLowTone(s))
         dirtyRef.current = false
       savedRef.current = s
+        driveMovedRef.current = null
         setOsnHeardChoice(null)
         setOsnFiguresChoice(null)
         setEditingRadioId(activeRadioId) // form now mirrors the (new) active radio
@@ -1689,6 +1692,7 @@ export function SettingsPanel({
           setForm(withValidLowTone(s))
           dirtyRef.current = false
       savedRef.current = s
+          driveMovedRef.current = null
           setOsnHeardChoice(null)
           setOsnFiguresChoice(null)
           setStatus('idle')
@@ -1789,6 +1793,11 @@ export function SettingsPanel({
   // trade release-only jank for disk-thrash on every drag pixel. `force` (pointerUp/keyUp)
   // bypasses the throttle window so the final settled value is never silently dropped by it.
   const txLevelThrottleRef = useRef(0)
+  // The radio in use's Drive as this form's slider moved it since the last save: where it started and
+  // where it was left. The slider is live, so by the Save the station already has the level and cannot
+  // tell that it was lowered HERE; `persistRadioForm` says so, and the radio's other bands come down.
+  // Forgotten wherever the form is loaded again.
+  const driveMovedRef = useRef<{ from: number; to: number } | null>(null)
   const applyTxLevelLive = (value: number, force = false) => {
     if (editingOtherRadio) return
     const now = Date.now()
@@ -2067,6 +2076,7 @@ export function SettingsPanel({
     const fields = radioPatch(r)
     setForm((prev) => (prev ? { ...prev, ...fields } : prev))
     if (savedRef.current) savedRef.current = { ...savedRef.current, ...fields }
+    driveMovedRef.current = null
   }
   // After the radio setup's Finish: each field of the radio on the form that the form has NOT changed
   // takes the value the station holds now, in the form and its baseline, so the form shows a sound
@@ -2393,6 +2403,7 @@ export function SettingsPanel({
         setForm(full)
         dirtyRef.current = false
       savedRef.current = full
+        driveMovedRef.current = null
         setOsnHeardChoice(null)
         setOsnFiguresChoice(null)
         setEditingRadioId(id)
@@ -2661,6 +2672,11 @@ export function SettingsPanel({
       await patchRadio(editingRadioId, (stored) => radioPatch({ ...stored, ...radio }))
     } else {
       await saveForm({ ...next, mycall: next.mycall.trim().toUpperCase() }, forced)
+      // Lowered with this form's slider, and still what it shows: a level the cockpit or a band change
+      // put here since is not the operator's Edit. (The station reports the level back rounded.)
+      const drive = driveMovedRef.current
+      if (drive && drive.to < drive.from && Math.abs(next.txLevel - drive.to) < 1e-6) await setTxLevel(drive.to, true)
+      driveMovedRef.current = null
     }
     // The form's `radios` is a copy, and the writes above changed the profiles it copies, so take
     // it again. Edit loads a radio from this copy and `withActiveRadioConfig` writes the operating
@@ -2813,6 +2829,7 @@ export function SettingsPanel({
     // A profile is a whole-station config, so the form no longer describes whichever radio was
     // being edited — drop back to the active radio (the MACHINE's, never the profile's).
     setEditingRadioId(merged.activeRadio)
+    driveMovedRef.current = null
     await setSettings(merged)
     onSaved?.()
     pushToast(t('settings.profiles.loaded', { name: p.name }), 'success')
@@ -5601,6 +5618,7 @@ export function SettingsPanel({
                   value={String(Math.round(Math.sqrt(form.txLevel) * 100) / 100)}
                   onChange={(e) => {
                     const level = Number(e.target.value) ** 2
+                    if (!editingOtherRadio) driveMovedRef.current = { from: driveMovedRef.current?.from ?? form.txLevel, to: level }
                     updateNum('txLevel', level)
                     applyTxLevelLive(level)
                   }}

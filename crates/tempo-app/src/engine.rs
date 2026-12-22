@@ -11338,7 +11338,7 @@ impl Engine {
         // id != active.
         self.settings.sync_flat_from_active();
         if let Some(was) = drive_was {
-            self.drive_saved_in_settings(id, was);
+            self.drive_edited(id, was);
         }
         Ok(())
     }
@@ -27405,6 +27405,18 @@ Pick the one you operate from on the Contesting tab in Settings.",
             p.tx_level = level;
         }
         self.remember_ft_drive(level);
+    }
+
+    /// The Drive the operator lowered in Settings on the radio in use, at the Save: the slider there
+    /// is live while it moves ([`Self::set_tx_level`]), so nothing in the saved form says that it
+    /// was lowered. Every FT level this radio remembers above it comes down to it
+    /// (`engine/ft_drive.rs`).
+    pub fn set_tx_level_on_every_band(&mut self, level: f32) {
+        self.set_tx_level(level);
+        let active = self.settings.active_radio;
+        if let Some(p) = self.settings.radios.iter_mut().find(|p| p.id == active) {
+            p.lower_every_ft_drive(level);
+        }
     }
 
     /// Set the MSK144 T/R period (s) — the cockpit's narrow write. Clamped to the mode's

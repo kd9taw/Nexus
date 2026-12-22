@@ -4403,9 +4403,11 @@ export async function setTxEnabled(enabled: boolean): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_tx_enabled', { enabled, ...numbered() })
 }
 
-/** Set the TX audio drive level (0.0–1.0) — the "Drive" slider. Returns the snapshot. */
-export async function setTxLevel(level: number): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_tx_level', { level })
+/** Set the TX audio drive level (0.0–1.0) — the "Drive" slider. Returns the snapshot. `everyBand` is
+ *  the Save of a Drive lowered in Settings: every FT level the radio in use remembers above it comes
+ *  down to it too, the ones the operator set included. */
+export async function setTxLevel(level: number, everyBand?: true): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_tx_level', everyBand ? { level, everyBand } : { level })
 }
 
 /** Set the RX capture gain (≥1.0 multiplier on received audio before decode). Returns the snapshot. */

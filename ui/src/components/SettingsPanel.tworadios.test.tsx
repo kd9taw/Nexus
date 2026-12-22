@@ -435,6 +435,95 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     expect(levels(profile(0))).toEqual(levels(IN_USE))
   })
 
+  // The radio in use's slider is live while it moves, so the Save is where the station is told that
+  // the Drive was lowered here: every FT level that radio remembers above it comes down too.
+  const everyBand = () => api.get('setTxLevel').mock.calls.filter((c) => c[1] === true)
+
+  it('a Drive lowered on the radio in use lowers its other bands at the Save, once, and not before', async () => {
+    installStation([IN_USE, OTHER])
+    renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    move(txPower(), '0.3')
+    move(txPower(), '0.4')
+    expect(everyBand()).toEqual([])
+    await save()
+    expect(everyBand()).toEqual([[0.4 ** 2, true]])
+    // The next Save, of something else, lowers nothing again.
+    await save()
+    expect(everyBand()).toHaveLength(1)
+  })
+
+  it('a Drive raised, put back, or left alone on the radio in use lowers no other band', async () => {
+    installStation([IN_USE, OTHER])
+    renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    await save()
+    move(txPower(), '0.3')
+    move(txPower(), '0.5')
+    await save()
+    move(txPower(), '0.7')
+    await save()
+    expect(everyBand()).toEqual([])
+  })
+
+  it('a lower drive that came from the cockpit or a band change, not this slider, lowers no other band', async () => {
+    installStation([IN_USE, OTHER])
+    const { rerender } = renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    await setTxLevel(0.09)
+    rerender(panel({ txLevel: 0.09 }))
+    await save()
+    expect(everyBand()).toEqual([])
+    // Raised here, then the station goes to a band with a lower level of its own.
+    move(txPower(), '0.8')
+    await setTxLevel(0.04)
+    rerender(panel({ txLevel: 0.04 }))
+    await save()
+    expect(everyBand()).toEqual([])
+  })
+
+  it('a Drive lowered on the radio in use is not carried into the Edit of another radio', async () => {
+    installStation([IN_USE, OTHER])
+    renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    move(txPower(), '0.3')
+    await editTheOtherRadio('FT-991A')
+    await save()
+    await editTheOtherRadio('FT-710')
+    await save()
+    expect(everyBand()).toEqual([])
+    expect(profile(1).txLevel).toBe(0.36)
+  })
+
+  it('a Drive lowered here counts though the station reports it back late and rounded', async () => {
+    installStation([IN_USE, OTHER])
+    const { rerender } = renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    move(txPower(), '0.4')
+    // An older report lands after the slider was let go, then the level itself, as the station holds it.
+    rerender(panel({ txLevel: 0.2 }))
+    rerender(panel({ txLevel: 0.16 }))
+    await save()
+    expect(everyBand()).toEqual([[0.4 ** 2, true]])
+  })
+
+  it('a Drive moved before a radio was added and removed again is not taken for an Edit', async () => {
+    installStation([IN_USE])
+    renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    move(txPower(), '0.3')
+    fireEvent.click(screen.getByRole('button', { name: '+ Add radio' }))
+    await waitFor(() => expect(station.radios).toHaveLength(2))
+    await waitFor(() => expect(shown()).toEqual(held(station.radios[1])))
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Remove' }).find((b) => !(b as HTMLButtonElement).disabled)!,
+    )
+    await waitFor(() => expect(station.radios).toHaveLength(1))
+    await waitFor(() => expect(shown()).toEqual(held(IN_USE)))
+    await save()
+    expect(everyBand()).toEqual([])
+  })
+
   it('RX Gain, moved while editing a radio not in use, changes nothing live and Save stores it on that radio', async () => {
     installStation([IN_USE, OTHER])
     renderPanel({ txLevel: 0.25 })

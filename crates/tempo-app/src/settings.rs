@@ -5413,6 +5413,14 @@ impl RadioProfile {
         }
     }
 
+    /// Every level remembered above `level` comes down to it, the ones the operator picked too.
+    pub fn lower_every_ft_drive(&mut self, level: f32) {
+        let level = level.clamp(0.0, 1.0);
+        for held in self.ft_drive.values_mut() {
+            *held = held.min(level);
+        }
+    }
+
     /// The drive last set on `band` in FT mode `mode`, else the band's last drive in any FT mode,
     /// else `None` (nothing to restore: the drive stays as it is). An entry out of the slider's
     /// range counts as none, as on load ([`lenient_ft_drive`]).
@@ -6245,8 +6253,8 @@ pub struct RadioProfile {
     ///
     /// WRITTEN by the operator's own slider move ([`crate::engine::Engine::set_tx_level`]), by the
     /// landing on a band with nothing saved ([`RadioProfile::land_ft_drive`]), and by a Drive saved
-    /// in Settings, which moves landings' levels only; `engine/ft_drive.rs` has the rules. A
-    /// restore never writes it, so a restored level is never taken for an operator's pick.
+    /// in Settings: lowered in the radio's Edit, it lowers every level above it
+    /// ([`RadioProfile::lower_every_ft_drive`]). `engine/ft_drive.rs` has the rules. A restore never writes it, so a restored level is never taken for an operator's pick.
     /// Applied by `Engine::settle_ft_drive`, and never while the radio is on the air.
     ///
     /// Read LENIENTLY ([`lenient_ft_drive`]): a level that is not a number in the slider's 0–1
@@ -11644,7 +11652,7 @@ mod tests {
             "lastSideband",
             // The FT drive memory: a form never carries it. The patch applies onto the stored
             // profile, so an Edit leaves it as it is (`a_radio_edit_keeps_the_ft_drive_memory`);
-            // what an Edit's Drive does to it is the engine's (`Engine::drive_saved_in_settings`).
+            // what an Edit's Drive does to it is the engine's (`Engine::drive_edited`).
             "ftDrive",
             // Never shown, never edited: says the per-radio station fields are the radio's own.
             "perRadioSeeded",
@@ -12173,8 +12181,9 @@ mod tests {
         }
     }
 
-    /// A radio's Edit saves through the patch, which carries no FT drive memory: the memory the
-    /// drive slider wrote stays as it was, and the drive the form states is still applied.
+    /// A radio's Edit saves through the patch, which carries no FT drive memory: applying it leaves
+    /// the memory as it was, and the drive the form states is still applied. What that drive then
+    /// does to the memory is the engine's (`engine/ft_drive.rs`).
     #[test]
     fn a_radio_edit_keeps_the_ft_drive_memory() {
         let mut p = RadioProfile::default();

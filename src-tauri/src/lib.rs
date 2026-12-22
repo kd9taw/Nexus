@@ -26152,6 +26152,33 @@ mod live_key_hold_tests {
         );
     }
 
+    /// The Save of a Drive lowered in Settings lowers every remembered FT level of the radio in use;
+    /// the slider's own call lowers no other band's.
+    #[test]
+    fn the_drive_command_lowers_every_band_only_when_told_to() {
+        let engine = station();
+        let level_on_20m = || {
+            let eng = engine_lock(&engine);
+            let s = eng.settings();
+            let radio = s.radios.iter().find(|r| r.id == s.active_radio).unwrap();
+            radio.ft_drive_for("20m", "FT8")
+        };
+        {
+            let mut eng = engine_lock(&engine);
+            let mut s = eng.settings().clone();
+            s.band = "40m".into();
+            for r in &mut s.radios {
+                r.remember_ft_drive("20m", "FT8", 0.5);
+            }
+            eng.apply_replacement_settings(s);
+        }
+        assert_eq!(level_on_20m(), Some(0.5), "premise");
+        set_tx_level_in(&engine, 0.2, false).expect("set");
+        assert_eq!(level_on_20m(), Some(0.5), "the slider");
+        set_tx_level_in(&engine, 0.2, true).expect("set");
+        assert_eq!(level_on_20m(), Some(0.2), "the Save");
+    }
+
     /// ⛔ A radio edit that moves its Icom network address holds the radio's password: it does not
     /// sign in there until the operator chooses Use. CONTROL: an edit that keeps the address.
     #[test]
@@ -33213,11 +33240,29 @@ fn set_msk144_ftol(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsho
     Ok(eng.snapshot())
 }
 
-/// Set the TX audio drive level (0.0-1.0).
+/// Set the TX audio drive level (0.0-1.0). `every_band` is the Save of a Drive lowered in Settings:
+/// the radio in use's remembered FT levels above it come down to it.
 #[tauri::command(async)]
-fn set_tx_level(state: State<'_, SharedEngine>, level: f32) -> Result<AppSnapshot, String> {
-    let mut eng = engine_lock(&state);
-    eng.set_tx_level(level);
+fn set_tx_level(
+    state: State<'_, SharedEngine>,
+    level: f32,
+    every_band: Option<bool>,
+) -> Result<AppSnapshot, String> {
+    set_tx_level_in(&state, level, every_band.unwrap_or(false))
+}
+
+/// [`set_tx_level`] on the engine itself.
+fn set_tx_level_in(
+    state: &SharedEngine,
+    level: f32,
+    every_band: bool,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(state);
+    if every_band {
+        eng.set_tx_level_on_every_band(level);
+    } else {
+        eng.set_tx_level(level);
+    }
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_tx_level save failed: {e}")
     });

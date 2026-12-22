@@ -51,10 +51,18 @@
 //!   ruling; in WSJT-X any move saves the band's level). It lowers the level a landing recorded for
 //!   the band, or a drive turned down there would be put back up on the return to the FT screen.
 //!   Raised again there, the lower level stays until the slider is moved on an FT screen.
-//! - **A Drive saved in Settings** ([`Engine::drive_saved_in_settings`]) that is lower than before
-//!   lowers every level that radio only landed with: the save names no band, and the radio may come
-//!   up on any. A higher one raises the band the radio is on, and no other.
-//! - **A level picked on an FT mode** is moved by a pick on an FT mode and by nothing above.
+//! - ⛔ **A Drive lowered in a radio's Edit** ([`Engine::drive_edited`]) lowers every level that
+//!   radio remembers above it, the ones the operator set on an FT screen included (an operator
+//!   ruling): after an Edit to a level, nothing brings back a higher one until the operator raises
+//!   it. Lower levels stay, and raising the Drive again restores none. For the radio in use the
+//!   form's slider is live while it moves, so the Save says that the operator lowered it there
+//!   ([`Engine::set_tx_level_on_every_band`]).
+//! - **A Drive that comes with a whole settings save**, a named configuration loaded
+//!   ([`Engine::drive_saved_in_settings`]), lowers every level the radio only landed with, and
+//!   leaves the ones the operator set.
+//! - **A Drive raised either way** raises a landing's level on the band the radio is on, and no
+//!   other.
+//! - Otherwise **a level picked on an FT mode** is moved only by the next pick there.
 //! - **Tune has no level of its own here.** Its audio tone goes out at the live drive. WSJT-X's
 //!   separate Tune memory, a second option that is also off by default, has no counterpart.
 //!
@@ -115,10 +123,22 @@ impl Engine {
         self.ft_drive_at = slot;
     }
 
-    /// The operator saved a Drive for radio `id` in Settings (its Edit, or the whole form): `was` is
-    /// what that radio had before. Lower, it lowers every level the radio only landed with; higher,
-    /// it raises the one for the band the radio is on, unless that radio is in use off the FT modes.
-    /// The same Drive moves nothing, so a save of something else leaves the memory alone.
+    /// The operator's Edit of radio `id` was saved: `was` is the Drive that radio had before. Lower,
+    /// it lowers every level the radio remembers above it, set ones included; otherwise it is as any
+    /// Drive saved in Settings.
+    pub(super) fn drive_edited(&mut self, id: u32, was: f32) {
+        self.drive_saved_in_settings(id, was);
+        if let Some(p) = self.settings.radios.iter_mut().find(|p| p.id == id) {
+            if p.tx_level < was {
+                p.lower_every_ft_drive(p.tx_level);
+            }
+        }
+    }
+
+    /// A settings save carried a Drive for radio `id`: `was` is what that radio had before. Lower,
+    /// it lowers every level the radio only landed with; higher, it raises the one for the band the
+    /// radio is on, unless that radio is in use off the FT modes. The same Drive moves nothing, so a
+    /// save of something else leaves the memory alone.
     pub(super) fn drive_saved_in_settings(&mut self, id: u32, was: f32) {
         let band = self.band_of_radio(id);
         let off_ft = id == self.settings.active_radio && self.ft_drive_slot().is_none();
@@ -827,16 +847,180 @@ mod tests {
         assert_eq!(landed(&e, second, "20m"), Some(0.60));
     }
 
-    /// A level the operator picked on an FT screen is not a landing's: an Edit's Drive leaves it.
+    /// Every band and mode the station can go to, on the FT screens and off them, from where it is:
+    /// none of it is driven above `most`.
+    fn assert_never_above(e: &mut Engine, most: f32, why: &str) {
+        for (mhz, band) in [
+            (14.074, "20m"),
+            (7.074, "40m"),
+            (21.074, "15m"),
+            (50.313, "6m"),
+        ] {
+            for tier in [Tier::Ft8, Tier::Ft4, Tier::Js8] {
+                for section in [
+                    OperatingMode::Digital,
+                    OperatingMode::Phone,
+                    OperatingMode::Digital,
+                ] {
+                    e.settings.operating_mode = section;
+                    e.set_tier(tier);
+                    qsy(e, mhz, band);
+                    e.settle_ft_drive(false);
+                    let got = drive(e);
+                    assert!(
+                        got <= most + 1e-6,
+                        "{why}: {band} {tier:?} {section:?} at {got}, above {most}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Radio `id` with levels the operator set on 20 m (two modes) and 40 m, over a landing on 15 m.
+    fn set_levels(e: &mut Engine, id: u32) {
+        let p = e.settings.radios.iter_mut().find(|p| p.id == id).unwrap();
+        p.ft_drive.clear();
+        p.land_ft_drive("15m", 0.60);
+        p.remember_ft_drive("20m", "FT4", 0.45);
+        p.remember_ft_drive("20m", "FT8", 0.50);
+        p.remember_ft_drive("40m", "FT8", 0.10);
+    }
+
+    fn memory(e: &Engine, id: u32) -> std::collections::BTreeMap<String, f32> {
+        let p = e.settings.radios.iter().find(|p| p.id == id).unwrap();
+        p.ft_drive.clone()
+    }
+
+    /// What [`set_levels`] leaves once everything above 0.20 is down to it.
+    fn lowered() -> std::collections::BTreeMap<String, f32> {
+        [
+            ("15m", 0.20),
+            ("20m", 0.20),
+            ("20m/FT4", 0.20),
+            ("20m/FT8", 0.20),
+            ("40m", 0.10),
+            ("40m/FT8", 0.10),
+        ]
+        .map(|(k, l)| (k.to_string(), l))
+        .into()
+    }
+
+    /// The operator's rule: an Edit that lowers a radio's Drive lowers every level above it, the
+    /// ones set on an FT screen too. Here a radio not in use, then switched to.
     #[test]
-    fn an_edit_leaves_a_level_picked_on_an_ft_screen() {
-        let (mut e, _, second) = two_radios(0.60);
-        let p = e.settings.radios.iter_mut().find(|p| p.id == second);
-        p.unwrap().remember_ft_drive("20m", "FT8", 0.50);
+    fn an_edit_that_lowers_the_drive_lowers_the_levels_set_on_the_ft_screens_too() {
+        let (mut e, first, second) = two_radios(0.60);
+        // The other radio's own Drive is low, its set levels above it.
+        e.set_tx_level(0.05);
+        set_levels(&mut e, first);
+        set_levels(&mut e, second);
+        let others = memory(&e, first);
         edit_drive(&mut e, second, 0.20);
-        assert_eq!(landed(&e, second, "20m"), Some(0.50));
-        assert_eq!(landed(&e, second, "20m/FT8"), Some(0.50));
-        assert_eq!(landed(&e, second, "40m"), Some(0.20), "CONTROL: a landing");
+        assert_eq!(memory(&e, second), lowered());
+        assert_eq!(memory(&e, first), others, "another radio's levels stay");
+        e.set_active_radio(second);
+        e.settle_ft_drive(false);
+        assert_drive(&e, 0.20, "20 m FT8, switched to");
+        assert_never_above(&mut e, 0.20, "after the switch");
+    }
+
+    /// The same for the radio in use, edited by its id, on an FT screen and off one.
+    #[test]
+    fn an_edit_of_the_radio_in_use_lowers_its_set_levels_too() {
+        for section in [OperatingMode::Digital, OperatingMode::Phone] {
+            let mut e = untouched_station(0.60);
+            let id = e.settings.active_radio;
+            set_levels(&mut e, id);
+            e.settings.operating_mode = section;
+            e.settle_ft_drive(false);
+            edit_drive(&mut e, id, 0.20);
+            assert_eq!(memory(&e, id), lowered(), "{section:?}");
+            assert_drive(&e, 0.20, "at once");
+            assert_never_above(&mut e, 0.20, "the radio in use");
+        }
+    }
+
+    /// …and the way Settings saves the radio in use: its Drive slider is live while it moves, so the
+    /// Save itself says that the operator lowered it there.
+    #[test]
+    fn a_drive_lowered_in_the_form_of_the_radio_in_use_lowers_every_level() {
+        for section in [OperatingMode::Digital, OperatingMode::Phone] {
+            let (mut e, first, second) = two_radios(0.60);
+            set_levels(&mut e, first);
+            set_levels(&mut e, second);
+            let others = memory(&e, second);
+            e.settings.operating_mode = section;
+            e.settle_ft_drive(false);
+            e.set_tx_level(0.20); // the slider, live
+            assert_eq!(
+                landed(&e, first, "15m"),
+                Some(0.60),
+                "CONTROL: a slider move alone is this band's"
+            );
+            e.set_tx_level_on_every_band(0.20); // Save
+            for (at, level) in memory(&e, first) {
+                assert!(level <= 0.20, "{section:?}: {at} at {level}");
+            }
+            assert_eq!(landed(&e, first, "40m/FT8"), Some(0.10), "a lower one");
+            assert_eq!(memory(&e, second), others, "another radio's levels stay");
+            assert_never_above(&mut e, 0.20, "the radio in use");
+        }
+    }
+
+    /// The lowered levels are what the settings file holds, so a restart brings back no other.
+    #[test]
+    fn a_restart_keeps_the_levels_an_edit_lowered() {
+        let mut e = untouched_station(0.60);
+        let id = e.settings.active_radio;
+        set_levels(&mut e, id);
+        edit_drive(&mut e, id, 0.20);
+        let saved = serde_json::to_string(e.settings()).unwrap();
+        let mut e = Engine::with_settings(serde_json::from_str(&saved).unwrap());
+        assert_eq!(memory(&e, id), lowered());
+        assert_never_above(&mut e, 0.20, "after a restart");
+    }
+
+    /// Raising the Drive again restores nothing: each set level stays where the lower Edit put it
+    /// until the operator sets it on the FT screen.
+    #[test]
+    fn raising_the_drive_again_restores_no_set_level() {
+        let (mut e, _, second) = two_radios(0.60);
+        set_levels(&mut e, second);
+        edit_drive(&mut e, second, 0.20);
+        edit_drive(&mut e, second, 0.70);
+        assert_eq!(memory(&e, second), lowered());
+        e.set_active_radio(second);
+        e.settle_ft_drive(false);
+        assert_drive(&e, 0.20, "20 m FT8");
+        e.set_tx_level(0.55);
+        assert_eq!(landed(&e, second, "20m/FT8"), Some(0.55), "until set again");
+    }
+
+    /// An Edit that leaves the Drive as it was, or raises it, moves no level the operator set.
+    #[test]
+    fn an_edit_that_does_not_lower_the_drive_moves_no_set_level() {
+        let (mut e, _, second) = two_radios(0.30);
+        set_levels(&mut e, second);
+        let before = memory(&e, second);
+        edit_drive(&mut e, second, 0.30);
+        assert_eq!(memory(&e, second), before, "the same Drive");
+        edit_drive(&mut e, second, 0.40);
+        assert_eq!(memory(&e, second), before, "a higher one");
+    }
+
+    /// Loading a named configuration is not an Edit of a radio: its lower Drive lowers the levels a
+    /// landing recorded, and leaves the ones the operator set.
+    #[test]
+    fn a_named_configuration_leaves_the_set_levels() {
+        let mut e = untouched_station(0.60);
+        let id = e.settings.active_radio;
+        set_levels(&mut e, id);
+        let mut saved = e.settings().clone();
+        saved.tx_level = 0.20;
+        e.apply_settings(saved);
+        assert_eq!(landed(&e, id, "20m/FT8"), Some(0.50));
+        assert_eq!(landed(&e, id, "20m/FT4"), Some(0.45));
+        assert_eq!(landed(&e, id, "15m"), Some(0.20), "CONTROL: a landing");
     }
 
     /// A named configuration saved on another band at a lower Drive.
