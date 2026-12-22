@@ -1094,7 +1094,7 @@ fn a_hung_folder_holds_up_no_logging() {
     assert_eq!(log_at_rest(&d, &engine), before);
     // Nobody reads this pipe, so opening it to write hangs as a dead share does.
     let pipe = beside(&s.path(), ".tmp");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    let made = tempo_core::process::command("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
     let (p, e) = (s.places.clone(), Arc::clone(&engine));
     let hung = std::thread::spawn(move || copy_now(&p, &e));
@@ -1125,7 +1125,7 @@ fn a_quit_does_not_wait_for_a_hung_folder() {
     assert_eq!(copy_now(&s.places, &engine), COPIED);
     assert!(mark_due(&s.places.data));
     let pipe = beside(&s.path(), ".tmp");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    let made = tempo_core::process::command("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
     let start = Instant::now();
     at_exit(&s.places, &engine, None, Duration::from_millis(300));
