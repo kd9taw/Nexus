@@ -59350,6 +59350,19 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
         )
     };
     times.logbook = step.elapsed();
+    // The last approval or removal made at the shack for Remote, still on its way to the credential
+    // store on the writer's thread: one lost here would leave a removed browser in the record the
+    // next launch reads. Over at once with nothing to save, and bounded: a store that does not
+    // answer holds the quit for a second and no more.
+    let kept = app_handle
+        .try_state::<remote_service::Service>()
+        .is_none_or(|remote| remote.saved(std::time::Duration::from_secs(1)));
+    if !kept {
+        tempo_core::applog::warn(
+            "remote",
+            "quit: the credential store did not take the last change to Remote within 1 s",
+        );
+    }
     // LAST: a clean exit is itself diagnostic — its absence in the file says the process
     // died rather than quit. Bounded wait; a wedged writer can never hold up an exit. The line
     // must keep starting `clean shutdown`: the problem report's last-run check looks for it.

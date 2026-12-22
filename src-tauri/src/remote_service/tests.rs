@@ -15,6 +15,8 @@ mod account_grants;
 /// Remote over this network beside the hosted mode: a paired computer's grant through hosted
 /// decisions.
 mod lan_grants;
+/// A browser removed at the shack stays removed until it is approved there again.
+mod removed_browser;
 /// One rule for every device: a tunnel computer's station control, and End remote control holding
 /// for everyone until Remote is turned on again.
 mod tunnel_grants;
@@ -29,6 +31,8 @@ pub(super) struct MemoryVault {
     /// The remembered entries (`state`, `pins`, `waivers`) asked to be saved or removed, in order,
     /// refused or not.
     written: Arc<Mutex<Vec<&'static str>>>,
+    /// How long each save or removal of a remembered entry takes, in milliseconds.
+    slow_ms: Arc<std::sync::atomic::AtomicU64>,
 }
 impl MemoryVault {
     /// Whether the store refuses `entry`: every entry while `fail` is set, or this one alone.
@@ -37,6 +41,7 @@ impl MemoryVault {
     }
     fn wrote(&self, entry: &'static str) {
         self.written.lock().unwrap().push(entry);
+        std::thread::sleep(Duration::from_millis(self.slow_ms.load(Ordering::SeqCst)));
     }
     fn account_entry<T: serde::de::DeserializeOwned>(
         &self,
@@ -104,6 +109,10 @@ impl vault::AccountVault for MemoryVault {
     }
     fn save_revokes(&self, revokes: &vault::Revokes) -> Result<(), &'static str> {
         self.save_account_entry("account-revokes", revokes)
+    }
+    fn remove_revokes(&self) -> Result<(), &'static str> {
+        self.values.lock().unwrap().remove("account-revokes");
+        Ok(())
     }
     fn uninvites(&self) -> Result<Option<vault::Uninvites>, &'static str> {
         self.account_entry("account-uninvites")
@@ -1533,6 +1542,12 @@ struct FakeCloud {
     approvals: Arc<Mutex<Vec<serde_json::Value>>>,
     /// While set, a removal alone is not answered (a 503), while the list still is.
     refusing_removals: Arc<AtomicBool>,
+    /// While set, a removal is refused by name (a 403), and the list is still served.
+    denying_removals: Arc<AtomicBool>,
+    /// While set, a removal is answered only once it is cleared.
+    holding_removals: Arc<AtomicBool>,
+    /// While set, an approval is refused by name (a 403).
+    denying_approvals: Arc<AtomicBool>,
     /// Every invitation and its removal, as sent: the route's last word and the body.
     invites: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
     /// While set, the device list is answered only once it is cleared, as a slow service answers.
@@ -1565,6 +1580,12 @@ async fn fake_cloud() -> FakeCloud {
     let approved_bodies = approvals.clone();
     let refusing_removals = Arc::new(AtomicBool::new(false));
     let removals_down = refusing_removals.clone();
+    let denying_removals = Arc::new(AtomicBool::new(false));
+    let removals_denied = denying_removals.clone();
+    let holding_removals = Arc::new(AtomicBool::new(false));
+    let removals_held = holding_removals.clone();
+    let denying_approvals = Arc::new(AtomicBool::new(false));
+    let approvals_denied = denying_approvals.clone();
     let invites = Arc::new(Mutex::new(Vec::new()));
     let invited = invites.clone();
     let holding_lists = Arc::new(AtomicBool::new(false));
@@ -1576,6 +1597,9 @@ async fn fake_cloud() -> FakeCloud {
             let down = down.clone();
             let approved_bodies = approved_bodies.clone();
             let removals_down = removals_down.clone();
+            let removals_denied = removals_denied.clone();
+            let removals_held = removals_held.clone();
+            let approvals_denied = approvals_denied.clone();
             let invited = invited.clone();
             let slow = slow.clone();
             tokio::spawn(async move {
@@ -1615,7 +1639,18 @@ async fn fake_cloud() -> FakeCloud {
                 while head.contains("/native/devices ") && slow.load(Ordering::SeqCst) {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-                let (status, body) = if head.contains("/enroll ") {
+                while head.contains("/native/revoke-device ")
+                    && removals_held.load(Ordering::SeqCst)
+                {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                let denied = (head.contains("/native/revoke-device ")
+                    && removals_denied.load(Ordering::SeqCst))
+                    || (head.contains("/native/approve-device ")
+                        && approvals_denied.load(Ordering::SeqCst));
+                let (status, body) = if denied {
+                    ("403 Forbidden", "{}".to_string())
+                } else if head.contains("/enroll ") {
                     let enrollment = json!({"id":STATION,"proof":"a".repeat(64),
                         "code":"0123456789abcdef","expiresAt":now_ms() + 600000});
                     ("200 OK", enrollment.to_string())
@@ -1828,6 +1863,9 @@ async fn fake_cloud() -> FakeCloud {
         refusing,
         approvals,
         refusing_removals,
+        denying_removals,
+        holding_removals,
+        denying_approvals,
         invites,
         holding_lists,
     }
@@ -3079,6 +3117,9 @@ async fn a_closed_service_is_named_on_http_and_on_the_station_socket() {
         refusing: Default::default(),
         approvals: Default::default(),
         refusing_removals: Default::default(),
+        denying_removals: Default::default(),
+        holding_removals: Default::default(),
+        denying_approvals: Default::default(),
         invites: Default::default(),
         holding_lists: Default::default(),
     };

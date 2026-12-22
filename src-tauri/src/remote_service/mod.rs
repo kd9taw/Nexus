@@ -623,6 +623,9 @@ enum Write {
     /// The shack's waivers' own entry.
     SaveWaivers(vault::Waivers),
     RemoveWaivers,
+    /// Nothing to write: answered once every write asked for before it has been tried
+    /// ([`Service::saved`]).
+    Saved(std::sync::mpsc::Sender<()>),
 }
 /// The record for the current pairing, kept in step with every decision.
 #[derive(Default)]
@@ -1601,6 +1604,31 @@ impl Service {
             control,
         }
     }
+    /// Waits until every decision made so far has been put to the credential store, for `limit` at
+    /// most; `false` when that ran out. For the quit: the writer's thread ends with the process, and
+    /// a save it had not made would leave the store as it was before the decision.
+    pub(crate) fn saved(&self, limit: std::time::Duration) -> bool {
+        let until = std::time::Instant::now() + limit;
+        let (done, saved) = std::sync::mpsc::channel();
+        let asked = loop {
+            match self.control.try_lock() {
+                Ok(control) => {
+                    break control
+                        .vault_writer
+                        .as_ref()
+                        .is_some_and(|writer| writer.send(Write::Saved(done)).is_ok())
+                }
+                Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(_) => break false,
+            }
+        };
+        asked
+            && saved
+                .recv_timeout(until.saturating_duration_since(std::time::Instant::now()))
+                .is_ok()
+    }
     pub fn status(&self) -> Result<Status, &'static str> {
         let mut status = self
             .status
@@ -1698,6 +1726,8 @@ impl Service {
                         .iter()
                         .find(|d| d.id == *device_id && d.approved == 1 && d.kind == Kind::Browser)
                         .filter(|_| control.enabled)
+                        // Removed here and the service not told yet: only Approve gives it back.
+                        .filter(|d| !status.account.removals.contains(&d.id))
                     else {
                         return Err("accessDenied");
                     };
@@ -2307,6 +2337,14 @@ impl Controller {
                 return;
             }
         };
+        // With the removals unreadable any of these may be a browser removed here, so none is given
+        // back its station control: Approve at the shack is what gives it.
+        let remembered = remembered.map(|mut state| {
+            if self.removals.is_none() {
+                state.grants.clear();
+            }
+            state
+        });
         // A5: the pins, from their own entry. One that is locked, unreadable or out of shape pins
         // nothing: every browser is then approved again at the radio before it streams.
         let pins = self.vault.pins().ok().flatten().filter(|p| {
@@ -2355,6 +2393,13 @@ impl Controller {
             ));
             let restored = control.remembered.waivers.clone();
             control.operations.restore_transmit_waivers(restored);
+            // ⛔ Each removal the service has not heard is taken again, as at its press: a record
+            // whose save was lost still names the browser, and the service still lists its approval,
+            // so nothing else would keep the two from giving it back. The store's record is put
+            // right with it.
+            for device_id in self.removals.iter().flatten() {
+                control.revoke_browser(device_id);
+            }
             if enabled {
                 control.start();
                 Some(control.generation)
@@ -2531,8 +2576,9 @@ impl Controller {
             let _ = self.queue_removal(id);
         }
     }
-    /// Tells the service of each removal made here while it could not be reached, in order, until
-    /// one cannot be sent. Each it answers is no longer waiting.
+    /// Tells the service of each removal it has not heard, in order, until one cannot be sent. Each
+    /// waits until a list no longer names it approved ([`Controller::list`]), whatever is answered
+    /// here: one the service refused still stands at the shack.
     async fn send_removals(&mut self) {
         let Some(waiting) = self.removals.clone().filter(|w| !w.is_empty()) else {
             return;
@@ -2552,7 +2598,6 @@ impl Controller {
             if matches!(sent, Err("serviceUnavailable" | "tryLater")) {
                 break;
             }
-            let _ = self.keep_removals(|removals| removals.retain(|id| *id != device_id));
         }
     }
     /// Tells the service of each invitation taken back here while it could not be reached, in order,
@@ -2594,8 +2639,9 @@ impl Controller {
             people: people.clone(),
         })
     }
-    /// A removal made here that the service could not be told of: kept, so it is sent before the
-    /// next list and no proof grants the device again meanwhile.
+    /// A removal made here that the service has not heard: kept, so it is sent before the next list
+    /// and nothing gives the device its access back meanwhile, not its proof, a record read at a
+    /// launch or the control switch. Only Approve at the shack does.
     fn queue_removal(&mut self, device_id: String) -> Result<(), &'static str> {
         if self.removals.is_none() {
             return Err("credentialStoreUnavailable");
@@ -4165,7 +4211,11 @@ impl Controller {
                 if !identifier(&device_id) || key.as_deref().is_some_and(|key| !pin_shape(key)) {
                     return Err("invalidRequest");
                 }
+                let mut kept = Ok(());
                 if !approve {
+                    // Waiting from before the service is asked until it answers, so neither a quit
+                    // meanwhile nor a refusal loses it.
+                    kept = self.queue_removal(device_id.clone());
                     // Taken when the press was made (`Service::action`); taken again here, after
                     // any approval of this device that was already on its way when it was made,
                     // so that approval cannot hand the grants back.
@@ -4199,8 +4249,16 @@ impl Controller {
                 match sent {
                     Ok(_) => {}
                     // Removed here already; the service is told before the station's next list.
-                    Err("serviceUnavailable" | "tryLater") if !approve => {
-                        return self.queue_removal(device_id);
+                    Err("serviceUnavailable" | "tryLater") if !approve => return kept,
+                    // The service has ended this station for good (pairing again makes another), and
+                    // every device's access with it: nothing is left to tell it.
+                    Err("stationRevoked") if !approve => {
+                        if self.removals.is_some() {
+                            self.removals = Some(Vec::new());
+                            let _ = self.accounts.vault.remove_revokes();
+                            self.reflect_removals();
+                        }
+                        return Err("stationRevoked");
                     }
                     Err(error) => return Err(error),
                 }
@@ -4213,6 +4271,15 @@ impl Controller {
                         // The list less the one removed: still the list to go by.
                         status.devices.retain(|d| d.id != device_id);
                     }
+                }
+                // The service took the removal, or the device is approved again: either way none waits,
+                // and the list below does not send one after the new approval.
+                if self
+                    .removals
+                    .as_ref()
+                    .is_some_and(|removals| removals.contains(&device_id))
+                {
+                    let _ = self.keep_removals(|removals| removals.retain(|id| *id != device_id));
                 }
                 if approve {
                     // The list names the approval the service just wrote; the grant binds to it.
@@ -4265,12 +4332,14 @@ fn write_remembered(vault: Arc<dyn Vault>, mut writes: mpsc::UnboundedReceiver<W
     let (mut unwritten, mut deferred) = (None, None);
     while let Some(first) = writes.blocking_recv() {
         let (mut state, mut pins, mut waivers) = (deferred.take(), None, unwritten.take());
+        let mut asked = Vec::new();
         let mut next = Some(first);
         while let Some(write) = next {
             match write {
                 Write::Save(_) | Write::Remove => state = Some(write),
                 Write::SavePins(_) | Write::RemovePins => pins = Some(write),
                 Write::SaveWaivers(_) | Write::RemoveWaivers => waivers = Some(write),
+                Write::Saved(done) => asked.push(done),
             }
             next = writes.try_recv().ok();
         }
@@ -4308,7 +4377,12 @@ fn write_remembered(vault: Arc<dyn Vault>, mut writes: mpsc::UnboundedReceiver<W
                         unwritten = Some(Write::RemoveWaivers);
                     }
                 }
+                // Never kept as an entry's write, above.
+                Write::Saved(_) => {}
             }
+        }
+        for done in asked {
+            let _ = done.send(());
         }
     }
 }
