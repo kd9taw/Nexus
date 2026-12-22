@@ -1582,6 +1582,20 @@ mod tests {
         }
     }
 
+    /// A band change and a slider move there, both before a tick: the move begins a run of its own, so a
+    /// later nudge up does not hide that it came down from the Drive the last band left.
+    #[test]
+    fn a_move_on_a_new_band_before_a_tick_begins_a_run_of_its_own() {
+        let (mut e, first, _) = level_everywhere(0.25);
+        e.set_tx_level_in_settings(0.64, "form", true);
+        qsy(&mut e, 7.074, "40m");
+        e.set_tx_level_in_settings(0.36, "form", false);
+        e.settle_ft_drive(false);
+        e.set_tx_level_in_settings(0.40, "form", false);
+        e.save_drive_edit(0.40, "form", first);
+        assert_never_above(&mut e, 0.40, "down from 0.64 on the new band");
+    }
+
     /// The Save lowers what is remembered and adds nothing to it: a mode never driven on the band
     /// still is not.
     #[test]
