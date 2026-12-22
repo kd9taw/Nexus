@@ -1103,7 +1103,7 @@ export const ZH_HANT: PartialCatalog = {
   "cockpit.txAlarm.queue": "共 {{total}} 條中的第 1 條",
   "cockpit.txAlarm.dismiss.title": "檢查電台後清除此報警。之後新產生的報警會保留在螢幕上。",
   "cockpit.txAlarm.dismiss.failed": "無法清除發射機報警",
-  "cockpit.txAlarm.unkeyLeftUnconfirmed": "電台尚未確認已停止發射，且 Nexus 已無法再連線到它。如果它仍在發射，請直接在電台上停止發射。",
+  "cockpit.txAlarm.unkeyLeftUnconfirmed": "電台尚未確認已停止發射。如果它仍在發射，請直接在電台上停止發射。",
   "cockpit.tuning.aria": "調諧",
   "cockpit.tuning.down.title": "下調 {{hz}} Hz",
   "cockpit.tuning.down.aria": "下調 {{hz}} Hz",
