@@ -103,7 +103,7 @@ afterEach(() => {
 const station = (call: string, grid: string): Station =>
   ({ call, grid, snr: -10, lastHeardSlot: 1, heardCount: 2, presence: 'active', worked: false }) as unknown as Station
 const ROSTER = [station('K1AB', 'FN42'), station('W6XY', 'CM87')]
-const connect = { myGrid: 'EN52', theme: 'light' as never, stations: ROSTER, prop: null, selectedCall: null, onSelectCall: () => {}, needByCall: new Map(), intent: 'dx' as const }
+const connect = { myGrid: 'EN52', myCall: '', theme: 'light' as never, stations: ROSTER, prop: null, selectedCall: null, onSelectCall: () => {}, needByCall: new Map(), intent: 'dx' as const }
 
 const pick = () => screen.getByRole('combobox', { name: 'Map style' }) as HTMLSelectElement
 const options = () => [...pick().options].map((o) => o.value)

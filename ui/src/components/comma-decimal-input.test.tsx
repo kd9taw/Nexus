@@ -88,7 +88,7 @@ describe('AprsCockpit beacon latitude/longitude', () => {
   /** Mount and let the mount-time polls settle. */
   async function mountAprs() {
     const view = render(
-      <AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />,
+      <AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />,
     )
     await act(async () => {
       await Promise.resolve()

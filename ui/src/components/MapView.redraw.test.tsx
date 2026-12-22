@@ -115,6 +115,7 @@ const NEEDS = new Map()
 function props(stations: Station[], prop: PropagationSnapshot | null = null) {
   return {
     myGrid: 'EN52',
+    myCall: '',
     theme: 'dark' as never,
     stations,
     prop,

@@ -49,6 +49,7 @@ const OWN_LEGACY = 'nexus.connect.layers.operatemap'
 function props(intent: MapIntent, dedicatedIntent?: boolean) {
   return {
     myGrid: 'EN52',
+    myCall: '',
     theme: 'dark' as never,
     stations: [],
     prop: null,

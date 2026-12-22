@@ -55,6 +55,7 @@ const GLOBE = 'nexus.connect.globe3d.layers'
 
 const props = {
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark' as const,
   stations: [],
   prop: null,

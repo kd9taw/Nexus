@@ -64,6 +64,7 @@ const mountRail = () => {
     <OwnedDashRail
       section="operate"
       myGrid="EN52"
+      myCall=""
       theme="dark"
       stations={[]}
       prop={LIVE}

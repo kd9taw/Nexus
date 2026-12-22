@@ -135,7 +135,7 @@ vi.mock('./SpotDialog', () => ({ SpotDialog: () => null }))
 vi.mock('./panes/BoxBody', () => ({ BoxBody: () => <div data-testid="box-body-stub" /> }))
 
 /** What App lends the boxes on the desktop (any pane in any area, 2026-10-07). */
-const BOX_SOURCE: BoxSource = { myGrid: 'EN52', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
+const BOX_SOURCE: BoxSource = { myGrid: 'EN52', myCall: '', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
 const isBox = (id: string) => (BOX_IDS as readonly string[]).includes(id)
 /** The ⊞ menu's entries: the vocabulary without its boxes, which come and go through ⊞ Arrange's
  *  "+ Add a box" and their own ✕, and THE KEYER'S FOLD, which is the dock's entry and no pane's: it stands

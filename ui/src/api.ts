@@ -3937,7 +3937,8 @@ export async function setOperatingMode(
  * exact frequency atomically — one round-trip, so the rig can't end up in the new mode at the
  * old dial and the UI never sees a half-applied state. `mode` is the section, and comes back as
  * the snapshot's `workView`: 'keyboard' is PSK's, and 'js8' is Digital named for the JS8 screen
- * (`WORK_SECTION`, features/needs.ts). */
+ * (`WORK_SECTION`, features/needs.ts). `keepTx`: a HUNT that stays on the POTA / SOTA board leaves
+ * Enable TX as it was; opening the cockpit arms it, as every cockpit's opening does. */
 export async function workSpot(
   mode: 'digital' | 'phone' | 'cw' | 'rtty' | 'keyboard' | 'js8' | 'jtty',
   freqMhz: number,
@@ -3945,6 +3946,7 @@ export async function workSpot(
   call?: string,
   tier?: 'FT8' | 'FT4' | 'JS8',
   park?: { program: string; reference: string } | null,
+  keepTx = false,
 ): Promise<AppSnapshot> {
   // `call` lets the backend look up the spot's pile-up split ("UP 2") and
   // configure rig split automatically. `tier` is the digital
@@ -3962,6 +3964,8 @@ export async function workSpot(
     // Only when there is one: the hosted page's control transport refuses a work_spot carrying
     // any other key, and a browser's Work never carries a park.
     ...(park ? { park } : {}),
+    // Only when asked, so every other Work's wire is unchanged.
+    ...(keepTx ? { keepTx } : {}),
   })
 }
 

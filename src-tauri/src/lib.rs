@@ -201,6 +201,9 @@ mod test_dirs;
 /// Windows: the installer an automatic update leaves in Temp, removed at the next start.
 mod updater_leftovers;
 mod window_state;
+/// A HUNT that stays on the POTA / SOTA board leaves Enable TX alone, and Open arms it by HUNT's rule.
+#[cfg(all(test, feature = "radio"))]
+mod work_spot_keep_tx_tests;
 
 use chains::{panel_key, panel_label, Instance};
 #[cfg(test)]
@@ -35432,6 +35435,10 @@ fn set_operating_mode(
 /// exact frequency atomically (one engine lock, one round-trip) — so the rig can't end up in
 /// the new mode at the old dial, and the UI never sees a half-applied state. Persists,
 /// returns the snapshot. `afar`: as [`set_operating_mode`]'s.
+///
+/// `keep_tx`: a HUNT that stays on the POTA / SOTA board (the operator, 2026-12-22). Enable TX stays
+/// as it was, off or on, as for a Work from afar; opening the cockpit then arms it, by the rule every
+/// entry arms by (`set_operating_mode`). Absent everywhere else.
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)] // one per wire argument after the two managed states, and the lane's
 fn work_spot(
@@ -35443,6 +35450,7 @@ fn work_spot(
     call: Option<String>,
     tier: Option<String>,
     park: Option<tempo_app::dto::WorkPark>,
+    keep_tx: Option<bool>,
     afar: Option<command_dispatch::Afar>,
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
@@ -35470,7 +35478,8 @@ fn work_spot(
     });
     let mut eng = engine_lock(&state);
     let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
-    eng.work_spot_tiered_with_arming(tier, &mode, freq_mhz, &band, split_up_khz, afar.is_none());
+    let arm_manual = afar.is_none() && keep_tx != Some(true);
+    eng.work_spot_tiered_with_arming(tier, &mode, freq_mhz, &band, split_up_khz, arm_manual);
     eng.note_work_call(call); // cross-window prefill hint (pop-out band map → main window log)
     eng.note_work_park(park); // …and a Needed row's park, which that log line fills with the call
     eng.retune_seen_on(seen);
