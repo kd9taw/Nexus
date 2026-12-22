@@ -4422,8 +4422,8 @@ struct MadeOn {
     band: String,
     freqs: (f64, Option<f64>),
     mode: String,
-    /// The contact opened at our roger to an R-report ([`Engine::resume_unfinished`]), so it goes
-    /// on from an earlier exchange.
+    /// The contact goes on from the unfinished record kept of its first exchange
+    /// ([`Engine::resume_unfinished`]).
     resumed: bool,
 }
 
@@ -18585,7 +18585,7 @@ impl Engine {
         self.fill_iota_at_log(&mut held.record);
         let rec = &held.record;
         if let Some(i) = self.pending_logs.iter().position(|w| {
-            self.is_resumed(&rec.call)
+            self.made_on_for(&rec.call).is_some()
                 && !w.confirm_only
                 && same_contact(
                     (&w.record.call, &w.record.band, &w.record.mode),
@@ -23963,7 +23963,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // The R-report of an exchange that was left goes on from its record. A contact worked here
         // from the start is its own, whatever an old give-up with the station says.
         let goes_on_from = (station.state == QsoState::Confirming
-            && (live_report.is_none() || self.is_resumed(dxcall)))
+            && (live_report.is_none() || self.made_on_for(dxcall).is_some()))
         .then_some(station.rx_report);
         self.rescue_replaced_contact();
         // Offered for the log only when the last over we sent was not already a 73
@@ -26659,7 +26659,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         });
     }
 
-    /// Does the current contact, with `call`, go on from an R-report
+    /// Does the current contact, with `call`, go on from an unfinished record
     /// ([`Self::resume_unfinished`])?
     fn is_resumed(&self, call: &str) -> bool {
         self.made_on_for(call).is_some_and(|m| m.resumed)
@@ -26682,7 +26682,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// The current contact opened at our roger to `dx`'s R-report. If an exchange with that
     /// station here and in this mode was left, by the run's give-up or a band change, it is that
     /// contact going on: the report just received is written into its record WHERE IT LIES, and the
-    /// contact takes its report sent and its start. The record stays until the contact is logged,
+    /// contact takes its report sent and its start. A record with another report than the last we
+    /// sent the station is not that exchange but an older one: it is left alone, and the contact is
+    /// a new one beside it. The record stays until the contact is logged,
     /// held or set aside ([`Self::drop_unfinished`]), so nothing has to give it back.
     fn resume_unfinished(&mut self, dx: &str, rx_report: Option<i32>) {
         let mut made_on = MadeOn {
@@ -26691,18 +26693,25 @@ Pick the one you operate from on the Contesting tab in Settings.",
             band: self.settings.band.clone(),
             freqs: self.log_frequencies(),
             mode: self.adif_mode_for_tier().to_string(),
-            resumed: true,
+            resumed: false,
         };
+        let here = |key| same_contact(key, (dx, &made_on.band, &made_on.mode));
+        // The last report we sent it here, if no roger of ours has closed that exchange.
+        let last_sent = self
+            .sent_reports
+            .iter()
+            .find(|r| here((&r.call, &r.band, &r.mode)))
+            .map(|r| r.snr);
         if let Some(st) = [&mut self.stalled_qso, &mut self.band_change_qso]
             .into_iter()
             .flatten()
-            .find(|st| same_contact(st.key(), (dx, &made_on.band, &made_on.mode)))
+            .find(|st| here(st.key()) && (last_sent.is_none() || last_sent == st.tx_report))
         {
             st.rx_report = rx_report;
             st.end_unix = now_unix_secs();
             self.qso_report_sent = self.qso_report_sent.or(st.tx_report);
             self.qso_start_unix = st.start_unix;
-            made_on.freqs = st.freqs;
+            (made_on.freqs, made_on.resumed) = (st.freqs, true);
         }
         self.qso_made_on = Some(made_on);
     }
