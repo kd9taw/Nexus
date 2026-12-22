@@ -45,7 +45,7 @@ import type {
 import { MapInsightRail } from './prop/MapInsightRail'
 import { WxChipStack } from './prop/WxChipStack'
 import { agoLabel } from './prop/SpaceWxGauges'
-import { MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
+import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
 import type { Theme } from '../useTheme'
 import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, readRotatorState, setWindowFullscreen } from '../api'
 import { ROTATOR_POLL_MS } from '../features/rotorTargets'
@@ -2798,7 +2798,7 @@ export function MapView({
 
     // REACH FROM HERE: where each band's first hop from the grid lands (features/conditions/reach), in the band's
     // own colour. The outer edge is a solid line carrying the band's name; the skip zone's edge is dashed and
-    // says so, so the hole never reads as the reach.
+    // carries no words. The key under the map (MapLegend) says what the two lines are.
     if (layers.reach.visible && reachLines.length > 0) {
       ctx.save()
       ctx.globalAlpha = layers.reach.opacity
@@ -2810,9 +2810,9 @@ export function MapView({
         path({ type: 'MultiLineString', coordinates: lines.map((l) => l.map(([la, lo]) => [lo, la])) })
         ctx.stroke()
       }
-      // Each ring's words start at a bearing of their own (the rings are a third of a turn apart, the skip
-      // zone's a sixth on from its ring's) and move on along their line, a twelfth of a turn at a time, past
-      // any words already placed or the canvas edge. Words with no clear place on their line are left off: on
+      // Each ring's name starts at a bearing of its own (the rings are a third of a turn apart) and moves on
+      // along its line, a twelfth of a turn at a time, past any name already placed or the canvas edge. A name
+      // with no clear place on its line is left off: on
       // a small map the rings crowd round the grid, and a pile of names there reads as none.
       // Haloed like every other map label (`haloText`), so a band's ink reads on a pale map as on a dark one.
       const placed: { x0: number; y0: number; x1: number; y1: number }[] = []
@@ -2841,15 +2841,13 @@ export function MapView({
         ctx.lineWidth = 1.8 * ms
         ctx.setLineDash([])
         stroke(ring.outer)
-        // The outer edge is where one hop ends, not where the band stops: it says so.
-        label(ring.outer[0], t('map.reach.edge', { band: ring.band }), turn)
+        label(ring.outer[0], ring.band, turn)
         if (ring.skip.length) {
           ctx.strokeStyle = ink // the label's halo borrowed the stroke
           ctx.lineWidth = 1.2 * ms
           ctx.setLineDash([4 * ms, 4 * ms])
           stroke(ring.skip)
           ctx.setLineDash([])
-          label(ring.skip[0], t('map.reach.skip', { band: ring.band }), turn + 1 / 6)
         }
       }
       ctx.restore()
@@ -4081,6 +4079,7 @@ export function MapView({
   // null snapshot = still LOADING the first poll — show a neutral loading badge
   // rather than "no live data" for the first poll.
   const prov = prop ? prop.source : 'loading'
+  const mufKey = layers.muf.visible && intent !== 'vhf'
 
   return (
     <div className={`map-view${full ? ' map-full' : ''}`} data-projection={kind}>
@@ -4322,14 +4321,10 @@ export function MapView({
               {t('map.sats.allHidden', { count: satAllHidden })}
             </div>
           )}
-          {!embedded && <MapLegend reach={layers.reach.visible && reachLines.length > 0} />}
-          {/* The MUF key reads 40 m to 10 m: an HF scale, so the 6m/VHF board, which asks about 6 m and up,
-              does not carry it (the diamonds keep their hover). */}
-          {layers.muf.visible && intent !== 'vhf' && <MufLegend />}
           {/* The APRS map's Layers panel: the same overlay as Connect's, with the layers that mean
               something on a 2 m packet map (APRS_LAYER_CHOICES). */}
           {embedded?.aprs && (
-            <MapLayersPanel className="map-layers" title={t('map.layers.head')} narrow={size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX}>
+            <MapLayersPanel className="map-layers" title={t('map.layers.head')} narrow={size.w > 0 && size.w < APRS_LAYERS_OPEN_PX}>
               <MapStylePick pick={mapStyle} onPick={setMapStyle} />
               {APRS_LAYER_CHOICES.map((k) => (
                 <div
@@ -4559,6 +4554,15 @@ export function MapView({
           <span ref={inkWellRef} className="well" hidden />
         </div>
       </div>
+      {/* THE KEYS, in a strip under the map so that neither covers any of it (`.map-keys` in styles.css). The MUF
+          key reads 40 m to 10 m: an HF scale, so the 6m/VHF board, which asks about 6 m and up, does not carry it
+          (the diamonds keep their hover). */}
+      {(!embedded || mufKey) && (
+        <div className="map-keys">
+          {mufKey && <MufLegend />}
+          {!embedded && <MapLegend reach={layers.reach.visible && reachLines.length > 0} />}
+        </div>
+      )}
     </div>
   )
 }

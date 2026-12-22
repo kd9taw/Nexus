@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 //
-// THE REACH RINGS' WORDS. On a small map (the Beam map in a short cell) the rings crowd round the grid;
-// their names must never land on one another, and each is haloed like every other map label so a band's
-// light ink reads on the light theme's pale map. jsdom has no 2-D canvas, so the canvas gets a context
-// that records its calls. MapView is the REAL component.
+// THE REACH RINGS' WORDS. A ring carries its band and nothing else, and its dashed skip zone line carries no
+// words: the key under the map says what the two lines are. On a small map (the Beam map in a short cell) the
+// rings crowd round the grid; their names must never land on one another, and each is haloed like every other
+// map label so a band's light ink reads on the light theme's pale map. jsdom has no 2-D canvas, so the canvas
+// gets a context that records its calls. MapView is the REAL component.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
 import type { MufStation } from '../types'
@@ -90,7 +91,8 @@ async function mount(theme: 'dark' | 'light') {
   await act(async () => {})
 }
 
-const isReach = (s: string) => /first hop|skip zone/.test(s)
+// The MUF rings, whose lines are named by their band too, are off on this board, so a band's name is a reach ring's.
+const isReach = (s: string) => /\d+ ?m\b/.test(s)
 const reachFills = () => ops.filter((o) => o.k === 'fillText' && isReach(String(o.a[0])))
 
 describe('MapView: the reach rings name themselves without a pile-up', () => {
@@ -117,9 +119,18 @@ describe('MapView: the reach rings name themselves without a pile-up', () => {
     })
   }
 
-  it('on a big map every ring keeps its name', async () => {
+  it('on a big map every ring keeps its name: the band alone, once a paint', async () => {
     side = 1400
     await mount('dark')
-    expect(new Set(reachFills().map((f) => f.a[0])).size).toBeGreaterThanOrEqual(3)
+    const names = reachFills().map((f) => String(f.a[0]))
+    expect(new Set(names).size).toBeGreaterThanOrEqual(3)
+    for (const n of names) expect(n).toMatch(/^\d+m$/)
+    // The dashed skip zone lines are drawn (a dash pattern is set for each) and no name is added for them.
+    expect(ops.some((o) => o.k === 'setLineDash' && (o.a[0] as number[]).length === 2)).toBe(true)
+    const paint = ops.slice(ops.map((o) => o.k).lastIndexOf('clearRect'))
+    const last = paint.filter((o) => o.k === 'fillText' && isReach(String(o.a[0]))).map((o) => String(o.a[0]))
+    expect(last.length).toBeGreaterThanOrEqual(3)
+    expect(last, 'a band named twice in one paint: its skip zone is lettered too').toEqual([...new Set(last)])
+    expect(ops.filter((o) => o.k === 'fillText' && /hop|skip/i.test(String(o.a[0])))).toEqual([])
   })
 })

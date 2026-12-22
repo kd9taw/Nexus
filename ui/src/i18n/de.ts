@@ -4986,7 +4986,8 @@ export const DE: PartialCatalog = {
   "map.legend.confirm": "Bestätigung",
   "map.legend.worked": "gearbeitet",
   "map.legend.txPath": "hat Sie gehört",
-  "map.legend.reach": "Reichweite, modelliert: erster Sprung (gestrichelt: tote Zone)",
+  "map.legend.reach": "Reichweite, modelliert: erster Sprung",
+  "map.legend.skip": "tote Zone",
   "map.legend.rxPath": "von Ihnen gehört",
   "map.legend.opening": "Öffnung",
   "map.legend.heat.label": "Hitze = Bandaktivität",
@@ -11995,8 +11996,6 @@ export const DE: PartialCatalog = {
   "map.style.dusk": "Dämmerung",
   // Reach from here: the map layer and the Reach by band box
   "map.layer.reach.label": "Reichweite von hier (modelliert)",
-  "map.reach.skip": "{{band}} tote Zone",
-  "map.reach.edge": "{{band}} erster Sprung",
   "connect.pane.reach.title": "Reichweite je Band",
   "connect.reach.noData": "Derzeit gibt es keine Ionosonden-Messung in deiner Nähe, daher lässt sich keine Reichweite zeigen.",
   "connect.reach.noGrid": "Trage dein Locatorfeld in den Einstellungen ein, um zu sehen, wo dein Signal ankommt.",

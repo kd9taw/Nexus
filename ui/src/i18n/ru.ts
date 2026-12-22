@@ -4862,7 +4862,8 @@ export const RU: PartialCatalog = {
   "map.legend.confirm": "подтвердить",
   "map.legend.worked": "сработан",
   "map.legend.txPath": "слышали вас",
-  "map.legend.reach": "досягаемость, модель: первый скачок (пунктир: мёртвая зона)",
+  "map.legend.reach": "досягаемость, модель: первый скачок",
+  "map.legend.skip": "мёртвая зона",
   "map.legend.rxPath": "слышали вы",
   "map.legend.opening": "прохождение",
   "map.legend.heat.label": "тепло = активность диапазона",
@@ -11967,8 +11968,6 @@ export const RU: PartialCatalog = {
   "map.style.dusk": "Сумерки",
   // Reach from here: the map layer and the Reach by band box
   "map.layer.reach.label": "Досягаемость отсюда (модель)",
-  "map.reach.skip": "мёртвая зона {{band}}",
-  "map.reach.edge": "первый скачок {{band}}",
   "connect.pane.reach.title": "Досягаемость по диапазонам",
   "connect.reach.noData": "Сейчас рядом с вами нет показаний ионозондов, поэтому показать досягаемость нельзя.",
   "connect.reach.noGrid": "Укажите свой квадрат в настройках, чтобы увидеть, куда приходит ваш сигнал.",

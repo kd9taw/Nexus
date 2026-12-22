@@ -4492,7 +4492,8 @@ export const ES: PartialCatalog = {
   "map.legend.opening": "apertura",
   "map.legend.worked": "trabajado",
   "map.legend.txPath": "le oyeron",
-  "map.legend.reach": "alcance, modelado: primer salto (a trazos: zona de silencio)",
+  "map.legend.reach": "alcance, modelado: primer salto",
+  "map.legend.skip": "zona de silencio",
   "map.legend.rxPath": "usted oyó",
   "map.legend.zoneMode": "zona/modo",
   "map.path.aria": "Camino",
@@ -12005,8 +12006,6 @@ export const ES: PartialCatalog = {
   "map.style.dusk": "Crepúsculo",
   // Reach from here: the map layer and the Reach by band box
   "map.layer.reach.label": "Alcance desde aquí (modelado)",
-  "map.reach.skip": "zona de silencio {{band}}",
-  "map.reach.edge": "primer salto {{band}}",
   "connect.pane.reach.title": "Alcance por banda",
   "connect.reach.noData": "Ahora mismo no hay ninguna lectura de ionosonda cerca de ti, así que no hay alcance que mostrar.",
   "connect.reach.noGrid": "Configura tu cuadrícula en Ajustes para ver dónde aterriza tu señal.",

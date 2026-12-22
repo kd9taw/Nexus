@@ -116,6 +116,8 @@ beforeEach(() => {
     return ctxs.get(this) as RenderingContext
   })
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  // A wide window, where the Layers panel these tests click in starts open (useViewport publishes the width).
+  document.documentElement.style.setProperty('--vw-eff', '1600px')
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
 })
