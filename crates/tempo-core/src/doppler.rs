@@ -452,6 +452,14 @@ pub fn uplink_tone_hz(uplink_centre_hz: u64) -> Option<f32> {
         145_990_000 => 67.0,
         // PO-101 (Diwata-2), 437.500 up: 141.3 Hz PL.
         437_500_000 => 141.3,
+        // TAURUS-1 (Jinniuzuo-1, NORAD 44530), 145.820 up: 67.0 Hz PL — SatNOGS DB
+        // ("Mode V/U FM 67.0 PL") and ARRL News, September 2019 ("receiving FM with
+        // 67 Hz CTCSS on 145.820 MHz").
+        145_820_000 => 67.0,
+        // IO-86 (LAPAN-A2, NORAD 40931), 145.880 up: 88.5 Hz PL — SatNOGS DB ("V/U FM
+        // Voice (PL 88.5Hz)") and AMSAT's FM satellite frequency summary ("145.880 MHz
+        // (88.5 Hz CTCSS)").
+        145_880_000 => 88.5,
         _ => return None,
     })
 }
@@ -942,6 +950,26 @@ mod tests {
             (up_bird_frame - expected_up_centre).abs() <= 2,
             "uplink lost the operator's position: {up_bird_frame} vs {expected_up_centre}"
         );
+    }
+
+    /// The whole tone table, and uplinks near it or in use on the air that must stay toneless:
+    /// 145.825 is the packet digipeaters' channel, 5 kHz from TAURUS-1, AO-91 and TEVEL-2 are
+    /// voice birds that need no tone, and 145.920 is one voice bird's and one data bird's.
+    #[test]
+    fn an_fm_uplink_gets_its_own_tone_and_no_other() {
+        let want = [
+            (145_850_000, Some(67.0)),  // SO-50
+            (145_990_000, Some(67.0)),  // ISS
+            (437_500_000, Some(141.3)), // PO-101
+            (145_820_000, Some(67.0)),  // TAURUS-1 (#733)
+            (145_880_000, Some(88.5)),  // IO-86
+            (145_825_000, None),        // packet digipeaters
+            (435_250_000, None),        // AO-91
+            (145_970_000, None),        // TEVEL-2
+            (145_920_000, None),        // RS95S wants 67.0, ERMINAZ-2V's data none
+        ];
+        let got = want.map(|(uplink_hz, _)| (uplink_hz, uplink_tone_hz(uplink_hz)));
+        assert_eq!(got, want);
     }
 
     #[test]

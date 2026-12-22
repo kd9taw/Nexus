@@ -58914,6 +58914,24 @@ mod tests {
         half_width_hz: 0,
     };
 
+    /// TAURUS-1's FM uplink wants 67.0 Hz and IO-86's 88.5, and the radio was told no tone for
+    /// either (#733). At the wire, because the question is what the RADIO is told; TEVEL-2, which
+    /// needs none, is the control that the tone belongs to the bird and goes off with it.
+    #[test]
+    fn holding_taurus_1_and_io_86_tells_the_radio_their_tones() {
+        let fm = tempo_core::doppler::Transponder::channel;
+        let said = sat_tone_holds(
+            false,
+            &[
+                ("TAURUS-1|FM", fm(145_820_000, 436_760_000)),
+                ("TEVEL-2|FM", fm(145_970_000, 436_400_000)),
+                ("IO-86|FM", fm(145_880_000, 435_880_000)),
+            ],
+        );
+        let tones: Vec<_> = said.iter().map(|(t, _)| t.join(",")).collect();
+        assert_eq!(tones, ["C 670", "C 0", "C 885"]);
+    }
+
     /// Hold each `(label, transponder)` in turn on an FT-991A (Hamlib 1035, one A/B pair) through
     /// the real loop, with the A/B uplink mapping confirmed (`split`) or not, and answer, per
     /// hold, the tone lines the radio was sent and the CAT status after it.
