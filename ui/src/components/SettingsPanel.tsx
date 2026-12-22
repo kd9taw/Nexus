@@ -204,6 +204,7 @@ import { useQsyWipe } from '../features/qsyWipe'
 import type { FeaturesApi } from '../useFeatures'
 import { useLayout } from '../features/layout'
 import { checkForUpdateManual } from '../features/updateCheck'
+import { openDonatePage } from '../features/supportNexus'
 
 // Serial-port examples and walkthroughs are platform prose: a Mac's ports are /dev/cu.* and
 // there is no Device Manager, so a "COM16" placeholder or a CP210x "Enhanced" label is a dead
@@ -3233,6 +3234,9 @@ export function SettingsPanel({
         <span className="settings-build" title={t('settings.panel.build.title')}>
           {t('settings.panel.build', { id: __BUILD_ID__ })}
         </span>
+        <button type="button" className="settings-update-btn" onClick={openDonatePage} title={t('support.title')}>
+          {t('support.menu')}
+        </button>
         <button
           type="button"
           className="settings-update-btn"

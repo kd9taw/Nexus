@@ -24,7 +24,8 @@ The tabs, in the order they appear:
 [Appearance](#appearance) · [App](#app)
 
 The panel header carries the **build stamp** (confirm a fresh install actually
-took), a **Check for updates** button and a **Licenses** button (the license
+took), a **Support Nexus…** button (opens the PayPal donation page in your browser), a
+**Check for updates** button and a **Licenses** button (the license
 texts of the packages built into the interface and of the Rust crates the app
 is built from), all at the right-hand end of the same row as the search box (**Find a setting…**,
 Ctrl+K).
@@ -2050,6 +2051,13 @@ a new one is genuinely an event.
 - **New POTA activation** — off by default. Beeps and shows a pop-up naming the
   park when a park is freshly spotted on the air (the map's Parks on the air
   layer). The pop-up follows **Pop-up notifications**.
+- **Count new modes by class** — what a "new mode" is, everywhere Nexus shows one. Off (the
+  default), every mode counts on its own: a country worked on FT8 is still a new mode on RTTY.
+  On, CW, phone and digital are the three modes, as DXCC counts them, so any digital contact
+  covers FT8, FT4, RTTY, PSK31 and the rest, and FM, AM and FreeDV count as phone. The Needed
+  board, the MODE marks on the lists, the DXpeditions screen, the callsign card and the Stats
+  pane follow it straight away, except that DXpeditions can take up to five minutes. Award totals
+  count by class either way and do not change.
 - **Show WPX prefix needs** — adds a WPX chip to a Needed-board station that would be a new
   CQ WPX prefix on that band and mode (CW, phone or digital). Off by default: almost every
   station is a new prefix, so with it on most rows carry the chip. A chip only: no sound, no

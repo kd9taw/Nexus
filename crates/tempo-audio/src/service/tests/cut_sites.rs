@@ -317,10 +317,16 @@ fn remote_mic_stop_mid_over_flushes_then_unkeys_and_drops_the_hold() {
     }
     s.rig = Rig::rigctld(&addr);
     s.backend.events = Some(Arc::clone(&log));
-    // `MicScene::keyed`, on this rig: press at 0 ms, audio from 20 ms.
-    s.hold.hold(MIC_PRESS, s.mono(0.0));
+    // The radio is settled before the press. The first tick sends it the mode and the dial, waits
+    // for each answer, and then crosses a slot boundary, where the engine checks the press against
+    // the real clock (`Engine::plan_tx`). The press is stamped on the test's clock, which does not
+    // move while the radio answers: made before that tick, it lapsed there whenever the answers
+    // took 200 ms, and the over never keyed.
     s.step(0.0);
-    let mut t = 20.0;
+    // `MicScene::keyed`, on this rig: press at 20 ms, audio from 40 ms.
+    s.hold.hold(MIC_PRESS, s.mono(20.0));
+    s.step(20.0);
+    let mut t = 40.0;
     while t <= 600.0 {
         s.tick(t, true);
         t += 20.0;

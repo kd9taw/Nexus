@@ -543,6 +543,7 @@ impl Engine {
         if self.settings.prompt_to_log || held.confirm_only {
             // Stamped as the desktop's hold stamps it: the confirm logs the park it was made from.
             self.stamp_hold(&mut held.record);
+            self.drop_unfinished(&held.record);
             self.replace_pending_log(Some(held));
             // The journal still lists it as waiting for Log QSO until the publication rewrites
             // it ([`Self::publish_pending_qso_journal`]), so a crash between keeps it.

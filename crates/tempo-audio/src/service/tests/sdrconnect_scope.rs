@@ -125,7 +125,8 @@ fn the_loop_draws_sdrconnect_while_chosen_and_follows_the_dial() {
 /// scope at all.
 #[test]
 fn sdrconnect_away_is_said_on_the_status_line_and_cleared_with_the_radio() {
-    let port = Fake::start(FakeConfig::default()).addr().port();
+    // A launch port, never one a closed fake let go: another test's server can be given that.
+    let port = tempo_app::test_ports::launch_port();
     let engine = engine_with("radio", port, 14.074);
     let mut state = loop_state();
     state.reconcile_sdrconnect(&engine);

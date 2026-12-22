@@ -40,6 +40,12 @@ pub mod wrl;
 pub mod wspr;
 pub mod wwff;
 
+// tempo-app's own file: this crate is below it, and a second copy would drift.
+#[cfg(test)]
+#[allow(dead_code)] // the UDP half has no test here
+#[path = "../../../tempo-app/src/test_ports.rs"]
+mod test_ports;
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::dxped::OperatorNeeds;

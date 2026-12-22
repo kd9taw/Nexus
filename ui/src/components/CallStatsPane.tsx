@@ -89,6 +89,8 @@ export interface CallStatsPaneProps {
   mode: string
   /** The snapshot's log tick, which moves on every change to the log: the pane asks again. */
   logTick?: number
+  /** Settings ▸ Count new modes by class: NEW MODE follows it, so the pane asks again when it moves. */
+  newModeByClass?: boolean
   /** What the pane says with no call: FT's follows a station picked, not a call typed. */
   empty?: string
 }
@@ -100,7 +102,7 @@ interface Held {
   error?: string
 }
 
-export function CallStatsPane({ call, band, mode, logTick, empty }: CallStatsPaneProps) {
+export function CallStatsPane({ call, band, mode, logTick, newModeByClass, empty }: CallStatsPaneProps) {
   const c = (call ?? '').trim().toUpperCase()
   const key = `${c}|${band}|${mode}`
   const [held, setHeld] = useState<Held | null>(null)
@@ -114,8 +116,8 @@ export function CallStatsPane({ call, band, mode, logTick, empty }: CallStatsPan
     return () => {
       live = false
     }
-    // `logTick` asks again for the same call: the answer on screen stays until the new one lands.
-  }, [c, band, mode, key, logTick])
+    // `logTick` and `newModeByClass` ask again for the same call: the answer on screen stays until the new one lands.
+  }, [c, band, mode, key, logTick, newModeByClass])
 
   const answer = c && held?.key === key ? held : null
   // An answer without its grids' columns is no answer (a stand-in api's `{}` among them).

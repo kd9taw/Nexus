@@ -470,6 +470,11 @@ pub const SELF_FILLED_FIELD: &str = "APP_NEXUS_SELF_FILLED";
 /// files, and withheld from everything Nexus sends off the machine ([`Audience::Outbound`]).
 pub const VIA_FIELD: &str = "APP_NEXUS_VIA";
 
+/// The `MY_CNTY` the log holds, in an exported file whose own `MY_CNTY` is not that one or is left
+/// out because TQSL would refuse the contact with it (#730). Only ever in a file: loading it back
+/// into Nexus puts the value in `MY_CNTY` again, so an export loses nothing.
+pub const MY_CNTY_STORED_FIELD: &str = "APP_NEXUS_MY_CNTY";
+
 /// The fields Nexus fills in itself and marks ([`mark_self_filled`]): the only names in a
 /// [`SELF_FILLED_FIELD`] list the LoTW upload honours. The list rides files the operator imports,
 /// so a name outside these strips nothing.
@@ -5549,6 +5554,10 @@ fn record_from(mut f: std::collections::HashMap<String, String>) -> Option<QsoRe
         .remove("CALL")
         .map(|c| c.trim().to_string())
         .filter(|c| !c.is_empty())?;
+    // The county the log held when Nexus exported the file, over the one written for TQSL.
+    if let Some(stored) = f.remove(MY_CNTY_STORED_FIELD) {
+        f.insert("MY_CNTY".to_string(), stored);
+    }
     // `.get()` slicing (not `s[a..b]`): arbitrary UTF-8 from the file — a
     // multibyte char inside the fixed date offsets must degrade, never panic.
     let (y, mo, d) = f

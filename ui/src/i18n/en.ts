@@ -5276,6 +5276,8 @@ export const EN = {
   'settings.alerts.confirmTier.label': 'Confirmation opportunities',
   'settings.alerts.confirmTier.hint':
     'Show worked-but-unconfirmed award slots — LoTW confirmation chances — on the Needed board and as chips on decodes. Turn off to chase only new contacts.',
+  'settings.alerts.newModeByClass.label': 'Count new modes by class',
+  'settings.alerts.newModeByClass.hint': 'CW, phone and digital are the three modes, as for DXCC: a country worked on FT8 is no new mode on RTTY. Off, every mode counts on its own. The Needed board, the lists, DXpeditions and callsign cards follow this; award totals do not change.',
   'settings.alerts.wpxNeeds.label': 'Show WPX prefix needs',
   'settings.alerts.wpxNeeds.hint': 'Add a WPX chip to Needed-board stations that would be a new prefix on that band and mode. Off by default, because most stations are. No sound or pop-up.',
   'settings.alerts.waeNeeds.label': 'Show WAE country needs',
@@ -18165,6 +18167,9 @@ export const EN = {
   'layout.board.simple.phone.title': 'Simple: Spots, recent contacts and the contact under a one-line radio head. Everything else is one Panels tick away.',
   'simple.speed.slower': 'Slower by 1 wpm',
   'simple.speed.faster': 'Faster by 1 wpm',
+  // Support Nexus (features/supportNexus): Help's item and the button in the Settings header, and that button's tooltip.
+  'support.menu': 'Support Nexus…',
+  'support.title': 'Opens the PayPal donation page in your browser',
   // Report a problem (components/ReportProblemDialog, useCrashReportNotice). The file's own keys and
   // section names stay English in every language; these are the dialog's words.
   'report.menu': 'Report a problem…',
