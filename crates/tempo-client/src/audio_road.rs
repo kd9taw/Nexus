@@ -819,8 +819,9 @@ mod tests {
             .collect()
     }
 
-    /// A microphone, speaking a 1 kHz tone into `rings` 10 ms at a time until the returned flag is
-    /// cleared.
+    /// A microphone on the machine's clock, speaking a 1 kHz tone into `rings` until the returned
+    /// flag is cleared: 10 ms of it, then at least 13 ms of the clock, so it always runs slow, and
+    /// slower on a loaded machine.
     fn speak(rings: &Arc<Rings>) -> Arc<AtomicBool> {
         let speaking = Arc::new(AtomicBool::new(true));
         let (rings, on) = (rings.clone(), speaking.clone());
@@ -832,7 +833,7 @@ mod tests {
                     0.4 * (2.0 * std::f32::consts::PI * 1_000.0 * t).sin()
                 }));
                 n += 480;
-                std::thread::sleep(Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(13));
             }
         });
         speaking
@@ -992,26 +993,35 @@ mod tests {
 
     /// ★ The microphone goes only while a press is live: one 20 ms frame a datagram, Opus at the
     /// constant 80 bytes, numbered from 1 under the press, and taken by the shack's own decoder as
-    /// 20 ms at its 12 kHz. CONTROL: before the press, and after it, nothing goes.
+    /// 20 ms at its 12 kHz. Every frame captured in the press goes, on the test's clock. CONTROL:
+    /// before the press, and after it, nothing goes.
     #[test]
     fn the_microphone_goes_only_while_a_press_is_live() {
-        let (_road, mut station, headset, on_air) = road();
-        let speaking = speak(&headset.rings);
+        let (road, mut station, headset, on_air) = road();
+        // The microphone's `n`th 20 ms, handed over at its own moment.
+        let start = Instant::now();
+        let hands = |n: u64| {
+            road.clock(start + Duration::from_millis(MIC_FRAME_MS * n));
+            headset
+                .rings
+                .captured(spoken(MIC_FRAME_MS * n, MIC_FRAME_MS));
+            turned(&road);
+        };
+        (0..15).for_each(hands);
         assert!(
-            mics(&station.heard(Duration::from_millis(300))).is_empty(),
+            mics(&station.drain(&road)).is_empty(),
             "no press, no microphone"
         );
         on_air.pressing(Some(3));
-        let sent = mics(&station.heard(Duration::from_millis(1000)));
+        // The road starts a press on fresh audio: the microphone speaks once it has.
+        turned(&road);
+        (15..65).for_each(hands);
+        let sent = mics(&station.drain(&road));
         on_air.pressing(None);
-        let _ = station.heard(Duration::from_millis(40));
-        let after = mics(&station.heard(Duration::from_millis(300)));
-        speaking.store(false, Ordering::SeqCst);
-        assert!(
-            (40..=55).contains(&sent.len()),
-            "{} frames in a second",
-            sent.len()
-        );
+        turned(&road);
+        (65..80).for_each(hands);
+        let after = mics(&station.drain(&road));
+        assert_eq!(sent.len(), 50, "frames in a second");
         assert!(sent.iter().all(|(press, ..)| *press == 3));
         let numbers: Vec<u32> = sent.iter().map(|(_, n, ..)| *n).collect();
         assert_eq!(numbers[0], 1, "{numbers:?}");
@@ -1025,21 +1035,62 @@ mod tests {
         assert!(headset.inputs.load(Ordering::SeqCst) > 0);
     }
 
+    /// ★ On the machine's own clock, with a microphone that runs slow: the press is still speaking
+    /// a second on, however much the microphone has lost by then, and no frame goes ahead of its
+    /// moment. A loaded machine makes the microphone slower and the frames later, never the
+    /// reverse, so neither half depends on the load.
+    #[test]
+    fn a_press_keeps_pace_with_the_machines_clock() {
+        let (_road, mut station, headset, on_air) = road();
+        let speaking = speak(&headset.rings);
+        let pressed = Instant::now();
+        on_air.pressing(Some(3));
+        let mut sent: Vec<(u64, u32, Vec<u8>, Instant)> = Vec::new();
+        while sent.last().is_none_or(|(_, n, ..)| *n < 50)
+            && pressed.elapsed() < Duration::from_secs(20)
+        {
+            sent.extend(mics(&station.heard(TICK)));
+        }
+        speaking.store(false, Ordering::SeqCst);
+        let last = sent.last().map(|(_, n, ..)| *n);
+        assert!(last >= Some(50), "the press fell silent after {last:?}");
+        for (_, n, _, at) in &sent {
+            // The microphone's 10 ms under way at the press may count toward the first frame.
+            let due = Duration::from_millis(MIC_FRAME_MS * u64::from(n - 1));
+            let went = at.duration_since(pressed) + Duration::from_millis(10);
+            assert!(went >= due, "frame {n}, due at {due:?}, came at {went:?}");
+        }
+    }
+
     /// ★ A press that went on from the one speaking (an answered Lock) carries the microphone on:
     /// its frames go under the new press, numbered on from the old press's last, so the station
     /// places them on the same over's clock. CONTROL: the old press's frames were numbered from 1,
     /// and a press begun afresh after it starts again at frame 1.
     #[test]
     fn a_press_that_goes_on_carries_the_microphone_on() {
-        let (_road, mut station, headset, on_air) = road();
-        let speaking = speak(&headset.rings);
+        let (road, mut station, headset, on_air) = road();
+        // The microphone's `n`th 20 ms, handed over at its own moment.
+        let start = Instant::now();
+        let hands = |n: u64| {
+            road.clock(start + Duration::from_millis(MIC_FRAME_MS * n));
+            headset
+                .rings
+                .captured(spoken(MIC_FRAME_MS * n, MIC_FRAME_MS));
+            turned(&road);
+        };
         on_air.pressing(Some(3));
-        let before = mics(&station.heard(Duration::from_millis(400)));
+        // The road starts a press on fresh audio: the microphone speaks once it has.
+        turned(&road);
+        (0..20).for_each(hands);
+        let before = mics(&station.drain(&road));
         assert!(on_air.renew(3, 4));
-        let after = mics(&station.heard(Duration::from_millis(400)));
+        turned(&road);
+        (20..40).for_each(hands);
+        let after = mics(&station.drain(&road));
         on_air.pressing(Some(9));
-        let fresh = mics(&station.heard(Duration::from_millis(300)));
-        speaking.store(false, Ordering::SeqCst);
+        turned(&road);
+        (40..55).for_each(hands);
+        let fresh = mics(&station.drain(&road));
         let numbers = |sent: &[(u64, u32, Vec<u8>, Instant)], press: u64| -> Vec<u32> {
             sent.iter()
                 .filter(|(p, ..)| *p == press)
