@@ -26778,7 +26778,9 @@ button.cq-skiptx1.on {
 /* THE HUNTED ROW, IN EVERY THEME (operator, 2026-09-30, "Fix both"). On the row's accent tint the frequency line, in the
    faint ink, read 3.64:1 in the dark theme and 4.40:1 on the paper one, and HUNT, the accent on its own tint over the
    row's, 4.20:1 on Slate (Chrome). Both take the theme's ink; HUNT keeps the accent on its border at full strength, as
-   in the light themes. The rest of the board's dark look is unchanged. */
+   in the light themes. The rest of the board's dark look is unchanged. The Hunting line's Open button (2026-12-22) sits
+   on the same kind of tint, read 4.38:1 at night under Violet, and takes HUNT's ink and border. */
+.pota-view .pota-hunt-banner .pota-hunt-btn,
 .pota-view .pota-spot-v2.selected .pota-hunt-btn {
   color: var(--text);
   border-color: var(--accent);
