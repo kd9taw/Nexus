@@ -4223,7 +4223,8 @@ export const EN = {
   'map.legend.confirm': 'confirm',
   'map.legend.worked': 'worked',
   'map.legend.txPath': 'heard you',
-  'map.legend.reach': 'reach, modelled: first hop (dashed: skip zone)',
+  'map.legend.reach': 'reach, modelled: first hop',
+  'map.legend.skip': 'skip zone',
   'map.legend.rxPath': 'you heard',
   'map.legend.opening': 'opening',
   'map.legend.heat.label': 'heat = band activity',
@@ -17396,8 +17397,6 @@ export const EN = {
   'map.mufBands.closed': '{{band}} closed',
   // Reach from here: the map layer and the Reach by band box
   'map.layer.reach.label': 'Reach from here (modelled)',
-  'map.reach.skip': '{{band}} skip zone',
-  'map.reach.edge': '{{band}} first hop',
   'connect.pane.reach.title': 'Reach by band',
   'connect.reach.noData': 'No ionosonde reading near you right now, so there is no reach to show.',
   'connect.reach.noGrid': 'Set your grid in Settings to see where your signal lands.',

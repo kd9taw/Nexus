@@ -4597,7 +4597,8 @@ export const IT: PartialCatalog = {
   "map.legend.confirm": "conferma",
   "map.legend.worked": "collegato",
   "map.legend.txPath": "ti hanno ricevuto",
-  "map.legend.reach": "portata, modellata: primo salto (tratteggio: zona di silenzio)",
+  "map.legend.reach": "portata, modellata: primo salto",
+  "map.legend.skip": "zona di silenzio",
   "map.legend.rxPath": "hai ricevuto",
   "map.legend.opening": "apertura",
   "map.legend.heat.label": "calore = attività di banda",
@@ -11800,8 +11801,6 @@ export const IT: PartialCatalog = {
   "map.style.dusk": "Crepuscolo",
   // Reach from here: the map layer and the Reach by band box
   "map.layer.reach.label": "Portata da qui (modellata)",
-  "map.reach.skip": "zona di silenzio {{band}}",
-  "map.reach.edge": "primo salto {{band}}",
   "connect.pane.reach.title": "Portata per banda",
   "connect.reach.noData": "In questo momento non c’è alcuna lettura di ionosonda vicino a te, quindi non c’è portata da mostrare.",
   "connect.reach.noGrid": "Imposta il tuo locatore nelle Impostazioni per vedere dove arriva il tuo segnale.",

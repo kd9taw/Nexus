@@ -79,9 +79,10 @@ import { ribbonFor } from '../features/pathRibbon'
 import type { RibbonInk } from '../features/pathRoute'
 import { t, type MessageKey } from '../i18n'
 import { fmtDistanceKm, useUnits } from '../units'
+import { useEffectiveWidthAtLeast } from '../useViewport'
 import { MapInsightRail } from './prop/MapInsightRail'
 import { WxChipStack } from './prop/WxChipStack'
-import { MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
+import { GLOBE_PANELS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
 import { MapLegend, MufLegend } from './MapLegend'
 import { GlobePaused, useGlobeWebgl } from './globeWebgl'
 import type {
@@ -579,6 +580,8 @@ function Globe3DView({
   // is written (a material opacity, a marker position, a rebuilt cloud). No-op while awake.
   const frameRef = useRef<() => void>(() => {})
   const [size, setSize] = useState({ w: 0, h: 0 })
+  // On a smaller window both side panels start folded, until the operator opens one.
+  const panelsOpen = useEffectiveWidthAtLeast(GLOBE_PANELS_OPEN_PX)
   // Spot hover tooltip (mirrors the 2-D map's .map-hover) — text + wrap-relative position.
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null)
   // Placed by the same `placeHoverCard` the 2-D map uses, in a layout effect for the same
@@ -2121,11 +2124,11 @@ function Globe3DView({
       {/* Layers panel — the same place and the same fold as the 2-D map's (MapLayersPanel). Grows
           as Phase B adds layers. (Was gated on the Expert detail level, removed 2026-07-26.) */}
       {(
-        // Folded by default where it would cover the Conditions rail (the 2-D map's rule).
+        // Folded by default on a small window, and where it would cover the Conditions rail (the 2-D map's rule).
         <MapLayersPanel
           className="globe3d-layers"
           title={t('globe.layers.head')}
-          narrow={prop != null && size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX}
+          narrow={!panelsOpen || (prop != null && size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX)}
         >
           {LAYER_ROWS.map((row) => (
             <Fragment key={row.k}>
@@ -2240,6 +2243,7 @@ function Globe3DView({
           outlook={outlook}
           onBandClick={onBandClick}
           activeBand={activeBand}
+          foldedByDefault={!panelsOpen}
         />
       )}
       {/* The pass in WORDS. The scene above is WebGL, which a screen reader

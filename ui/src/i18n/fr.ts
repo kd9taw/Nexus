@@ -4493,7 +4493,8 @@ export const FR: PartialCatalog = {
   "map.legend.opening": "ouverture",
   "map.legend.worked": "contacté",
   "map.legend.txPath": "vous ont entendu",
-  "map.legend.reach": "portée, modélisée : premier bond (tirets : zone de silence)",
+  "map.legend.reach": "portée, modélisée : premier bond",
+  "map.legend.skip": "zone de silence",
   "map.legend.rxPath": "vous avez entendu",
   "map.legend.zoneMode": "zone/mode",
   "map.path.aria": "Trajet",
@@ -12006,8 +12007,6 @@ export const FR: PartialCatalog = {
   "map.style.dusk": "Crépuscule",
   // Reach from here: the map layer and the Reach by band box
   "map.layer.reach.label": "Portée depuis ici (modélisée)",
-  "map.reach.skip": "zone de silence {{band}}",
-  "map.reach.edge": "premier bond {{band}}",
   "connect.pane.reach.title": "Portée par bande",
   "connect.reach.noData": "Aucune mesure d’ionosonde près de chez vous pour le moment : aucune portée à afficher.",
   "connect.reach.noGrid": "Renseignez votre locator dans les Réglages pour voir où tombe votre signal.",

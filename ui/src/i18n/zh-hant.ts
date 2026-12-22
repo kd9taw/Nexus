@@ -4566,7 +4566,8 @@ export const ZH_HANT: PartialCatalog = {
   "map.legend.confirm": "已確認",
   "map.legend.worked": "已通聯",
   "map.legend.txPath": "對方聽到你",
-  "map.legend.reach": "可達範圍（模型）：第一跳（虛線：跳越區）",
+  "map.legend.reach": "可達範圍（模型）：第一跳",
+  "map.legend.skip": "跳越區",
   "map.legend.rxPath": "你聽到對方",
   "map.legend.opening": "開通",
   "map.legend.heat.label": "熱度 = 波段活躍度",
@@ -11961,8 +11962,6 @@ export const ZH_HANT: PartialCatalog = {
   "map.style.dusk": "暮色",
   // Reach from here: the map layer and the Reach by band box
   "map.layer.reach.label": "從此處的可達範圍（模型）",
-  "map.reach.skip": "{{band}} 跳越區",
-  "map.reach.edge": "{{band}} 第一跳",
   "connect.pane.reach.title": "各波段可達範圍",
   "connect.reach.noData": "目前您附近沒有電離層探測儀讀數，無法顯示可達範圍。",
   "connect.reach.noGrid": "在設定中填寫您的網格，即可查看訊號落在何處。",
