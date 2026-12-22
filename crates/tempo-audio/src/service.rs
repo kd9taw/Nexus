@@ -12347,7 +12347,8 @@ impl RadioLoop {
         // synthetic clock. What this guard exists to watch is the REAL system
         // clock against the REAL monotonic one, so it reads both, together,
         // here. `ClockJumpDetector::seeded` is how the tests place a baseline.
-        if self.clock_jump.observe(now_unix_ms(), Instant::now()) {
+        let clock_stepped = self.clock_jump.observe(now_unix_ms(), Instant::now());
+        if clock_stepped {
             self.clock_offset_ms = 0;
             // ⚠️ TX INTERLOCK. `tx_until_ms` is a PTT-hold deadline built on the
             // timebase that just ceased to exist, and nothing else will notice:
@@ -19485,8 +19486,8 @@ impl RadioLoop {
                      from Nexus's DAX",
                 );
             }
-            // How long the radio has kept the loop waiting since the last tick got here, for the
-            // words of an over that did not outlive it.
+            // That the loop is here, and how long the radio has kept it waiting since the last tick
+            // was, for the words of an over that did not outlive it.
             let waited = rig.take_waited();
             let (abort, tick) = {
                 let mut eng = engine_lock(engine);
@@ -20472,7 +20473,8 @@ impl RadioLoop {
                     }
                 }
                 self.tx_until_ms = None;
-                self.hold_ran_out = true;
+                // One the interlock ended because the clock was changed did not run out.
+                self.hold_ran_out = !clock_stepped;
                 // Split restore happens in the catch-all below (single drain
                 // point — per-site restores leaked through HaltTx/tune paths).
             }

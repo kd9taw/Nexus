@@ -1067,3 +1067,24 @@ fn a_programs_over_plays_though_the_mode_set_before_its_key_is_answered_late() {
         assert_350_from_the_key("TCI program", t, before, hold);
     }
 }
+
+/// ⛔ NO KEY WHILE THE RADIO OWES THE SPLIT RELEASE (`slow_radio`): a program's over keys nothing and
+/// plays nothing. CONTROL: the same over with nothing owed keys.
+#[test]
+fn a_programs_over_does_not_key_while_a_split_release_is_owed() {
+    for owed in [true, false] {
+        let mut s = Scene::new();
+        s.rig.split_release_pending = owed;
+        assert_eq!(s.key(P1), Ok(()), "premise: admitted");
+        let mut keyed = false;
+        for k in 0..20 {
+            let t = 20.0 * f64::from(k);
+            s.audio(P1, t, 0.5);
+            s.step(t);
+            keyed |= s.rig.keyed || s.state.program_over_keyed;
+        }
+        assert_eq!(s.rig.split_release_pending, owed, "premise: still owed");
+        assert_eq!(keyed, !owed, "owed: {owed}");
+        assert_eq!(s.backend.played.contains(&0.5), !owed, "owed: {owed}");
+    }
+}

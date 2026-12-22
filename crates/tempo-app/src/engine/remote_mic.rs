@@ -46,12 +46,13 @@ use super::{now_unix_millis, now_unix_secs};
 const MIC_NO_POWER_AFTER_MS: u64 = 2_000;
 
 /// How long one tick must have waited on the radio's CAT answers for an over that stall then ended
-/// to be put down to the radio: the microphone's own gap.
-const RADIO_SLOW: Duration = Duration::from_millis(200);
+/// to be put down to the radio, and how long the loop must have been away from the over for the
+/// station to have stalled at all: the microphone's own gap.
+const STALL: Duration = Duration::from_millis(200);
 
 /// How long after such a wait an over's end is still put down to it: past the 350 ms hold a key
 /// takes, so an over whose hold ran out behind the wait is.
-const RADIO_SLOW_RECENT: Duration = Duration::from_millis(500);
+const STALL_RECENT: Duration = Duration::from_millis(500);
 use crate::dto::PttRefusal;
 use crate::mic::{MicDrop, MicEnded, MicFeed, MicGates, MicStatus, MicTick, MIC};
 use crate::settings::OperatingMode;
@@ -206,22 +207,31 @@ impl Engine {
         self.drop_mic_latch_for(MicEnded::RouteChanged);
     }
 
-    /// The radio loop waited `waited` on the radio's CAT answers since it last said, as of `now`.
-    /// DISPLAY ONLY: it words why an over ended ([`Self::stall_end`]) and ends, keys and delays
-    /// nothing.
+    /// The radio loop is at the overs, as of `now`, having waited `waited` on the radio's CAT answers
+    /// since it last was: said on every tick. DISPLAY ONLY: it words why an over ended
+    /// ([`Self::stall_end`], [`Self::loop_was_late`]) and ends, keys and delays nothing.
     pub fn observe_radio_wait(&mut self, waited: Duration, now: Instant) {
-        if waited >= RADIO_SLOW {
+        let last = self.loop_seen_at.replace(now);
+        if waited >= STALL {
             self.radio_slow_at = Some(now);
         }
+        if waited >= STALL || last.is_some_and(|at| now.saturating_duration_since(at) >= STALL) {
+            self.loop_late_at = Some(now);
+        }
+    }
+
+    /// Whether the radio loop came back late to an over that ended at `now`. Without that, audio
+    /// that arrived and could not be played was itself late or out of place: a network that slowed
+    /// down, a page or a microphone whose clock jumped. That is a gap in the audio, not a stall.
+    pub(super) fn loop_was_late(&self, now: Instant) -> bool {
+        (self.loop_late_at).is_some_and(|at| now.saturating_duration_since(at) < STALL_RECENT)
     }
 
     /// What an over that ended at `now` with its audio still arriving stalled on: the radio, when
     /// the loop has just waited on it, and otherwise the station itself.
     pub(super) fn stall_end(&self, now: Instant) -> MicEnded {
         match self.radio_slow_at {
-            Some(at) if now.saturating_duration_since(at) < RADIO_SLOW_RECENT => {
-                MicEnded::RadioSlow
-            }
+            Some(at) if now.saturating_duration_since(at) < STALL_RECENT => MicEnded::RadioSlow,
             _ => MicEnded::StationSlow,
         }
     }
@@ -339,9 +349,11 @@ impl Engine {
                 self.tx_watchdog = true;
                 self.tx_enabled = false;
             }
-            // A gap with the page's audio still arriving is the station's own stall.
+            // A gap with the page's audio still arriving is the station's own stall, where the loop
+            // came back to the over late.
             let gap = Duration::from_millis(MIC.gap_ms);
             let stalled = why == MicDrop::AudioGap
+                && self.loop_was_late(now)
                 && (self.mic_feed.as_ref()).is_some_and(|feed| feed.arriving(now, gap));
             let ended = match why {
                 MicDrop::GateDown => MicEnded::Stopped,

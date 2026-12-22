@@ -626,9 +626,12 @@ impl Engine {
         let budget = (budget_ms * f64::from(PC_MIC.rate_hz) / 1000.0) as usize;
         let mut res = self.pc_mic.over.tick(gates, arrived, budget);
         // A gap the latch raised with the microphone's audio still arriving is the station's own
-        // stall. (The digital-silence limit below raises its own, which is the microphone's.)
+        // stall, where the loop came back to the over late. (The digital-silence limit below raises
+        // its own, which is the microphone's.)
         let gap = std::time::Duration::from_millis(PC_MIC.gap_ms);
-        let stalled = res.drop == Some(MicDrop::AudioGap) && self.pc_mic.feed.arriving(now, gap);
+        let stalled = res.drop == Some(MicDrop::AudioGap)
+            && self.loop_was_late(now)
+            && self.pc_mic.feed.arriving(now, gap);
         if waiting {
             // The client's transmit route coming up for the switch is no change of route: the over
             // takes its route on the tick the radio is on DAX, the route then in place.

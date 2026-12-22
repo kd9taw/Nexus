@@ -1152,3 +1152,122 @@ fn an_over_cut_behind_a_slow_radio_says_so() {
         assert_eq!(snap["radio"]["pcMicEnded"]["cause"], cause, "{late}");
     }
 }
+
+/// Why the lane says the last over ended.
+fn cause(s: &PcScene) -> serde_json::Value {
+    let snap = serde_json::to_value(s.engine.lock().unwrap().snapshot()).unwrap();
+    snap["radio"]["pcMicEnded"]["cause"].clone()
+}
+
+/// ⛔ A MICROPHONE THAT FELL BEHIND IS NOT A SLOW STATION: it delivers nothing for 160 ms and then
+/// goes on, so all it delivers from there on is for moments already played. The loop ticks every
+/// 20 ms all along. The over ends as it always did, and the lane says no audio came. CONTROL: the
+/// loop away for 600 ms just before the key, the microphone delivering all of it, leaves the over
+/// further behind than it may run, and that is Nexus not keeping up.
+#[test]
+fn a_microphone_that_fell_behind_is_not_called_a_slow_station() {
+    for (what, ended) in [
+        ("the microphone", "noAudio"),
+        ("the loop away", "stationSlow"),
+    ] {
+        let mut s = PcScene::new(true);
+        s.ptt(true);
+        let mut t = 0.0;
+        while !s.backend.pc_mic_open {
+            s.step(t);
+            t += 20.0;
+        }
+        if what == "the microphone" {
+            for _ in 0..30 {
+                s.tick(t, 0.5);
+                t += 20.0;
+            }
+            for _ in 0..8 {
+                s.step(t);
+                t += 20.0;
+            }
+            assert!(s.rig.keyed, "premise: the pause alone does not end it");
+        } else {
+            t += 580.0;
+            s.backend
+                .queue_pc_mic(vec![0.5; PC_MIC.samples(600) as usize]);
+            s.step(t);
+            t += 20.0;
+            assert!(s.rig.keyed, "premise: the late tick keys");
+        }
+        for _ in 0..30 {
+            s.tick(t, 0.5);
+            t += 20.0;
+        }
+        assert!(!s.rig.keyed, "{what}: the over no longer ends");
+        assert_eq!(cause(&s), ended, "{what}");
+    }
+}
+
+/// ⛔ A CHANGED PC CLOCK IS NOT A SLOW STATION: the clock steps back 10 s under the over, the
+/// interlock ends its hold at once, and the lane says what it said before (`slow_radio`).
+#[test]
+fn an_over_a_changed_clock_ended_is_not_called_a_slow_station() {
+    const BACK: f64 = 10_000.0;
+    let mut s = PcScene::new(true);
+    s.ptt(true);
+    let mut t = BACK;
+    while t <= BACK + 400.0 {
+        s.tick(t, 0.5);
+        t += 20.0;
+    }
+    assert!(s.state.pc_mic_keyed && s.rig.keyed, "premise: keyed");
+    stage_clock_step(&mut s.state, -BACK);
+    s.origin += Duration::from_millis(BACK as u64);
+    s.state.mono_origin = Some(s.origin);
+    s.tick(t - BACK, 0.5);
+    assert!(!s.rig.keyed, "the over outlived its clock");
+    s.tick(t - BACK + 20.0, 0.5);
+    assert!(!s.state.pc_mic_keyed, "the over came back");
+    assert_eq!(cause(&s), "interrupted");
+}
+
+/// ⛔ AN OVER SOMETHING ELSE UNKEYED IS NOT NEXUS'S STALL, though the over before it was
+/// (`slow_radio`).
+#[test]
+fn an_over_unkeyed_under_it_is_no_stall_though_the_last_one_was() {
+    let mut s = PcScene::new(true);
+    let mut t = 0.0;
+    for (runs_out, ended) in [(true, "stationSlow"), (false, "interrupted")] {
+        s.ptt(true);
+        let by = t + 1_000.0;
+        while !s.state.pc_mic_keyed {
+            assert!(t < by, "{ended}: premise: the over keyed");
+            s.tick(t, 0.5);
+            t += 20.0;
+        }
+        s.state.tx_until_ms = runs_out.then_some(t);
+        s.tick(t, 0.5);
+        s.tick(t + 20.0, 0.5);
+        assert!(!s.state.pc_mic_keyed && !s.rig.keyed, "{ended}: keyed");
+        assert_eq!(cause(&s), ended);
+        s.now = t + 20.0;
+        s.release();
+        s.tick(t + 40.0, 0.5);
+        t += 60.0;
+    }
+}
+
+/// ⛔ NO KEY WHILE THE RADIO OWES THE SPLIT RELEASE (`slow_radio`): the press keys nothing and plays
+/// nothing. CONTROL: the same press with nothing owed keys.
+#[test]
+fn an_over_does_not_key_while_a_split_release_is_owed() {
+    for owed in [true, false] {
+        let mut s = PcScene::new(true);
+        s.rig.split_release_pending = owed;
+        s.ptt(true);
+        let mut keyed = false;
+        for k in 0..20 {
+            s.tick(20.0 * f64::from(k), 0.5);
+            keyed |= s.rig.keyed || s.state.pc_mic_keyed;
+        }
+        assert_eq!(s.rig.split_release_pending, owed, "premise: still owed");
+        assert_eq!(keyed, !owed, "owed: {owed}");
+        assert_eq!(s.backend.played.contains(&0.5), !owed, "owed: {owed}");
+    }
+}

@@ -5519,6 +5519,10 @@ pub struct Engine {
     /// When the radio loop last came back from a long wait on the radio
     /// ([`Self::observe_radio_wait`]). DISPLAY ONLY: it words an over's end.
     radio_slow_at: Option<std::time::Instant>,
+    /// When the radio loop last looked at the overs, and when it last came back to them late
+    /// ([`Self::observe_radio_wait`]). DISPLAY ONLY, as above.
+    loop_seen_at: Option<std::time::Instant>,
+    loop_late_at: Option<std::time::Instant>,
     /// The radio owes an answer and nothing may be keyed over CAT yet ([`Self::observe_key_waits`]).
     key_waits: bool,
     /// The continuous TX latched last (RTTY's or PSK's) has put nothing on the air yet.
@@ -9037,6 +9041,8 @@ impl Engine {
             mic_end: None,
             mic_ended: None,
             radio_slow_at: None,
+            loop_seen_at: None,
+            loop_late_at: None,
             key_waits: false,
             latch_unkeyed: false,
             mic_rf_seen: false,

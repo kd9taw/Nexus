@@ -235,7 +235,7 @@ struct FeedState {
     frames: VecDeque<MicFrame>,
     last_seq: Option<u64>,
     /// When the last frame came for the open over, taken or refused for want of room: whether its
-    /// audio is still arriving, which says whose fault a gap is ([`MicFeed::arriving`]).
+    /// audio is still arriving, which helps to say whose fault a gap is ([`MicFeed::arriving`]).
     offered: Option<Instant>,
     status: MicStatus,
 }
