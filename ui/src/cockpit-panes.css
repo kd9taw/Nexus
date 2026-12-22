@@ -783,6 +783,20 @@
 .cockpit-txstrip-meters-grid {
   grid-auto-columns: minmax(var(--txstrip-meters-col-floor, 0), calc((21em - var(--space-2)) / 2));
 }
+/* …BESIDE A READOUT OF WHAT GOES OUT (Phone's frame strip, the one with Split, XIT and that readout): THE METERS HAVE
+   THE ROOM FIRST, then the readout, then the alarm cell. At an equal share of the line the meters' three columns got
+   183 px at 1366×768 and 151 at 1280, less than their own words, and with no floor under a column SWR's reading was
+   drawn over PO, and ALC's over COMP, while the rig was keyed. Now no column goes under its name and reading, a reading
+   is one line (a kilowatt's two made the strip taller and moved Stop TX), and the cell grows until its three columns
+   have their words and a bar, wider with the strip up to their useful width. The readout comes next, so VOX and the
+   transmit frequency stay in it at 1366×768; the alarm cell keeps its own floor. Still zero bases and no minimum
+   width: the line breaker sees what it saw, and no control on the strip moves. */
+.cockpit-txstrip-meters-first {
+  flex-grow: 9;
+  max-width: clamp(19.5em, 20%, 31.5em);
+  white-space: nowrap;
+  --txstrip-meters-col-floor: min-content;
+}
 /* …WITH NEEDLES, a higher ceiling: the three largest faces and the COMP row beside them. The same zero
    basis and auto margin, so the same promise; it still only takes the strip's empty right side. The faces'
    column shrinks to what the cell has (styles.css `.ph-txmeters.inline.strip.needle`), so COMP's and the
@@ -2383,6 +2397,12 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+}
+/* …SECOND TO THE METERS (Phone's frame strip with bars, `.cockpit-txstrip-meters-first`): most of what they leave, up to
+   the length of what it says, so the alarm cell has the rest of a wide line. */
+.cockpit-txstrip-readout-second {
+  flex-grow: 3;
+  max-width: 24em;
 }
 /* …HOLDING THE ALARM CELL (the digital frames: DigitalStrip's note, CockpitTxStrip `readoutHoldsAlarm`): the readout keeps
    the note's floor (`.dstrip-note`, 4.5em: the alarm's ⚠, its ✕ and the start of its words) and the gap before it, so

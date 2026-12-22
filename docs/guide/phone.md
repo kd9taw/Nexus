@@ -127,6 +127,9 @@ above the audio scope (Auto / Full / Voice / 1.5k / 800) zoom the view to the pa
 the passband you care about; Auto follows the filter width. To the right are how far the
 strongest signal stands above the noise, **G** and **Z** (visual gain and floor), **⚙**
 for the display settings, the 3D view, pause, the scroll direction and the colour palette.
+On a window under 1600 pixels wide the radio's panadapter keeps its buttons to one row:
+**G**, **Z**, the 3D view, pause and the scroll direction are then behind **⚙**, which
+shows a mark for each one you have changed (**⏸** while the scope is paused).
 
 Where your radio reports its filter width, the scope shades the passband it is listening
 through, hung on the dial. Drag the far edge (the one away from the carrier) to set the

@@ -45,7 +45,7 @@ import { PaneCloseButton } from './panes/PaneCloseButton'
 import { PaneSeam } from './PaneSeam'
 import { SCOPE_SPLIT_MAX, SCOPE_SPLIT_MIN } from '../features/paneSeam'
 import { LEFT_SIDE_MIN_VW, regionColsStyle } from '../features/paneColumns'
-import { useEffectiveHeightAtLeast, useEffectiveWidthAtLeast } from '../useViewport'
+import { useEffectiveHeightAtLeast, useEffectiveWidthAtLeast, useViewportClass } from '../useViewport'
 import { useCompactChrome } from '../features/compactChrome'
 import { HeaderOverflow } from './HeaderOverflow'
 import { SpotsPanel } from './SpotsPanel'
@@ -788,6 +788,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // The compact chrome (features/compactChrome): md and up, the meters stand in the TX strip and the
   // dock is one row.
   const chrome = useCompactChrome()
+  const laptopWide = useViewportClass() === 'md'
   // The frame's Contact pane: where the log form draws its station card (LogEntry `recallHost`).
   const [contactHost, setContactHost] = useState<HTMLDivElement | null>(null)
   // The frame's scope: where its toolbar is drawn (the scope's title row).
@@ -3841,7 +3842,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         </>
       }
     >
-      <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />
+      <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} well={false} />
       <VfoBandActivity
         radio={snap.radio}
         markers={hasBandPane}
@@ -4011,12 +4012,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               {/* Said, not pretended: the source sweeps less than the band (an IC-9700's ±500 kHz on
                   2 m, a 48 kHz TCI stream), so what is drawn is the part it covers. */}
               {bandFit && onlyPart(scopeFeed, bandFit) && (
-                <span className="ph-scope-sub" role="status">
+                <span className="ph-scope-sub" role="status" title={t('phone.rfZoom.band.partial')}>
                   {t('phone.rfZoom.band.partial')}
                 </span>
               )}
               {slowScope && (
-                <span className="ph-scope-sub" role="status">
+                <span className="ph-scope-sub" role="status" title={t('scope.slow.hint')}>
                   {t('scope.slow.hint')}
                 </span>
               )}
@@ -4060,10 +4061,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // `inFrame && scopeCompact` (the placement's form): the picture only, its head row (the title, the span controls,
   // the scope's own toolbar, the view chips, the palette and the ✕) behind the ⚙ at its corner (components/FrameSheet
   // `PanelTools`); every control is the same.
+  // ONE ROW OVER THE RADIO'S SCOPE on a laptop-wide window (md, under 1600 px): its nine span buttons and the full
+  // toolbar took two, from a picture 70 px high. The set-once controls stand behind the scope's ⚙ there (PhoneScope
+  // `oneRow`). The audio view, whose span buttons are few, is one row with everything in it at every width.
+  const scopeOneRow = laptopWide && nativeRf && !scopeCompact
   const scopeSectionEl = (inFrame: boolean) => (
       <section className={`ph-scope-panel${inFrame ? ' radio-scope-cell' : ''}`} ref={scopePanelRef} data-form={inFrame && scopeCompact ? 'compact' : undefined}>
         <PanelTools compact={inFrame && scopeCompact} label={t('simple.tools.aria')} title={t('simple.tools.title')}>
-        <div className="ph-scope-head">
+        <div className="ph-scope-head" data-one-row={inFrame && scopeOneRow ? '' : undefined}>
           {(() => {
             // Honest per feed: soundcard FFT = the demodulated RX audio; a native
             // panadapter = the real RF spectrum, so name it a panadapter and show its span.
@@ -4111,6 +4116,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             key={singleFeed}
             feed={singleFeed}
             toolbarHost={inFrame && chrome.wide ? scopeTools : undefined}
+            oneRow={inFrame && scopeOneRow}
             hideSmeter
             wheelSliders
             active={active}

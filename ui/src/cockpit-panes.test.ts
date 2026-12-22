@@ -2066,6 +2066,24 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     expect(classChainWinner(needleCell, 'min-width')?.value, 'no floor for the line breaker to see').toBe('0')
   })
 
+  it('beside a readout of what goes out the bars have the room first, no column goes under its words, and the line breaker still sees nothing', () => {
+    // Phone's frame strip. At an equal share the three columns were narrower than their words with no floor, so
+    // SWR's reading was drawn over PO and ALC's over COMP while the rig was keyed (1366x768 and 1280 wide).
+    const cell = [['cockpit-txstrip'], ['cockpit-txstrip-meters', 'cockpit-txstrip-meters-first']]
+    const read = [['cockpit-txstrip'], ['cockpit-txstrip-readout', 'cockpit-txstrip-readout-second']]
+    const alarm = [['cockpit-txstrip'], ['ch-txalarm']]
+    expect(classChainWinner(cell, '--txstrip-meters-col-floor')?.value).toBe('min-content')
+    expect(classChainWinner(cell, 'white-space')?.value, 'a reading is one line, so it never makes the strip taller').toBe('nowrap')
+    const grow = (chain: string[][]) => Number(classChainWinner(chain, 'flex-grow')?.value ?? classChainWinner(chain, 'flex')?.value.split(' ')[0])
+    expect(grow(cell)).toBeGreaterThan(grow(read))
+    expect(grow(read)).toBeGreaterThan(grow(alarm))
+    for (const chain of [cell, read]) {
+      expect(classChainWinner(chain, 'flex')?.value, 'the zero basis stands').toBe('1 1 0')
+      expect(classChainWinner(chain, 'flex-basis')).toBeNull()
+      expect(classChainWinner(chain, 'min-width')?.value, 'no floor for the line breaker to see').toBe('0')
+    }
+  })
+
   it('the TX-state caption is one width through the TX cycle, in the sheet’s units (#613)', () => {
     // "▼ Receiving" and "▲ TRANSMITTING" were 106 and 146 px: every key and unkey handed the difference to the
     // zero-basis cells beside it, so the needle faces changed size on every over (416 → 392 px at 1600x900).

@@ -1105,6 +1105,67 @@ button.rw-band {
   white-space: nowrap;
 }
 
+/* ONE ROW (`data-one-row`: a laptop-wide window, the scope's set-once controls behind its ⚙). What can shorten gives
+   way before the row wraps: each such item asks for a short length and grows to its words where there is room. They
+   are the title, the hints and the way to an Icom's own scope (each whole on hover), and on CW the zero beat's name
+   (its lamp, needle and reading keep their size: 17em is the longest reading's) and the word before the palette, whose
+   select carries the name itself. No reading shortens, and no control but the palette's select. A frame too narrow for
+   even that still wraps, so nothing is ever out of reach. */
+.radio-scope-cell .ph-scope-head[data-one-row] {
+  margin-bottom: 2px;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] > .ph-scope-title {
+  flex: 1 1 3em;
+  max-width: max-content;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] .ph-span > .ph-scope-sub {
+  width: 2em;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] .ph-scope-smeter > :is(.ph-scope-sub, .settings-linkbtn) {
+  flex: 1 1 auto;
+  width: 3em;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] > .zb {
+  flex: 1 1 17em;
+  max-width: max-content;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] > .ph-scope-palette {
+  flex: 1 1 7em;
+  min-width: 0;
+  max-width: max-content;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] .ph-scope-head-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] > .ph-scope-palette > .wf-palette {
+  flex: 0 1 auto;
+  min-width: 6em;
+}
+/* CW's toolbar in the row: never under what it holds, and it takes the row's free room for the S bar. */
+.radio-scope-tools-grow {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+.radio-scope-tools-grow .ph-scope-smeter {
+  flex: 1 1 auto;
+}
+.radio-scope-tools-grow .ph-scope-smeter-track {
+  min-width: 2em;
+}
+.radio-scope-cell .ph-scope-head .radio-scope-tools-grow .ph-span {
+  flex: 0 1 auto;
+  min-width: min-content;
+  flex-wrap: nowrap;
+}
+
 /* ── The dock stacked (a narrow frame) or folded: its cells are columns again ──────────────── */
 .radio-dock-stack,
 .radio-dock[data-fold='on'] {

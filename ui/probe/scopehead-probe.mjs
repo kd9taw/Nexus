@@ -18,6 +18,25 @@
 // THE CONTROL, run every time: the span group made to shrink under its buttons again (the rule #607 shipped with) on
 // Phone at 4K at 200 % with the CI-V scope must be caught by (a).
 //
+// ONE ROW ON A LAPTOP (1366×768, all nine languages). Phone's radio scope and CW's (the radio's scope and the audio
+// view) had two rows over the picture there: the span controls and the full toolbar. The set-once controls (G, Z, the
+// 3-D view, pause, the scroll direction, the source badge, the ▲dB readout) stand behind the scope's ⚙ now. Checked:
+//   (c) ONE ROW: every atom of the row crosses one common line, and the row is no taller than its buttons;
+//   (d) THE PICTURE is at least 98 px high on Phone and 112 on CW;
+//   (e) WHAT STAYS IS IN THE ROW: Phone's nine span buttons, CW's zero beat and S reading, and its audio view's HiDef;
+//   (f) NOTHING IS LOST, BY KEYBOARD: Enter on the ⚙ opens it, Tab from there reaches all of G, Z, 3-D, pause and the
+//       scroll direction, the badge and the ▲dB readout are drawn, and TX On, Tune and Stop TX keep their boxes;
+//   (g) A CHANGED ONE SHOWS on the closed ⚙: paused, the 3-D view and scrolling up, still in one row.
+// The rows carry what may stand in them at worst: the widest S reading, the hints that the radio's scope is slow and
+// sweeps part of the band, CW's filter note and the way to an Icom's own scope.
+//
+// THE KEYED METERS OF PHONE'S STRIP (1366×768 and 1280×720, all nine languages, a kilowatt's readings). SWR's reading
+// was drawn over PO, and ALC's over COMP, where the strip's meters cell was narrower than its three columns. Checked:
+//   (h) no name, reading or button of the meters overlaps another or is cut, none stands outside the cell or under the
+//       control after it, and TX On, Tune and Stop TX stand where they stand with nothing keyed (1366×768).
+// THEIR CONTROLS, run every time: the row's shortening parts held at their full width must be caught by (c), and the
+// meters' columns with no floor at an equal share of the line by (h).
+//
 // Every screen visited must draw: one that never does is a red, not a skip.
 //
 // exit: 0 every check held · 1 a red (a screen that never drew is one), or a control that could not fail · 2 no screen drew
@@ -27,7 +46,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, QHD, at, css, metrics } from './sizes.mjs'
+import { FHD, FHD_150, FLOOR, QHD, at, css, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -38,7 +57,11 @@ const VIEWS = [['Phone', 'phone'], ['CW', 'cw']]
 const FEEDS = [['CI-V scope', true], ['audio scope', false]]
 
 const realSrc = await readFile(REAL_API, 'utf8')
-const stub = (await readFile(join(UI, 'probe', 'waterfalls-api.ts'), 'utf8')) + `
+const waterfallsApi = await readFile(join(UI, 'probe', 'waterfalls-api.ts'), 'utf8')
+const SETTINGS = 'getSettings(): Promise<any> { return settingsFixture }'
+if (!waterfallsApi.includes(SETTINGS)) throw new Error('waterfalls-api.ts answers getSettings another way: teach this probe its new line')
+// A page's own settings over the fixture's (`probe.settings`, JSON).
+const stub = waterfallsApi.replace(SETTINGS, "getSettings(): Promise<any> { return { ...settingsFixture, ...JSON.parse(localStorage.getItem('probe.settings') ?? '{}') } }") + `
 export async function resolveEntity(): Promise<any> { return 'United States' }
 export async function qrzLookup(): Promise<any> { return null }
 export async function haltTx(): Promise<any> { return {} }
@@ -81,7 +104,41 @@ const HELPERS = (frame) => `(() => {
     const set = [...new Set(all)]
     return set.filter((el) => !set.some((o) => o !== el && o.contains(el)))
   }
+  const overlapsOf = (list) => {
+    const out = []
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j]
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+      if (ox > 0.5 && oy > 0.5) out.push(a.label + ' × ' + b.label + ' (' + Math.round(ox) + '×' + Math.round(oy) + ' px)')
+    }
+    return out
+  }
+  const gear = () => [...fr().querySelectorAll('.radio-scope-cell button[aria-expanded]')].find((b) => b.textContent.includes('⚙'))
+  // The set-once controls, by their place (their names are in nine languages): G's and Z's sliders, and 3-D, pause and
+  // the scroll direction, the first three buttons of the ⚙'s own before the look of a slow scope.
+  const setOnce = () => {
+    const g = fr().querySelector('.ph-scope-gear')
+    return g ? [...g.querySelectorAll(':scope > label.ph-scope-gz input'), ...[...g.querySelectorAll(':scope > .ph-scope-btn')].slice(0, -1)] : []
+  }
   window.__sh = {
+    gear, setOnce,
+    strip: () => ['.op-btn.monitor', '.op-btn.tune', '.op-btn.stop'].map((q) => { const e = fr().querySelector('.cockpit-txstrip ' + q); const b = e && box(e); return b ? [b.x, b.y, b.w, b.h].map((n) => Math.round(n * 10) / 10).join(',') : 'none' }).join(' '),
+    row: () => {
+      const list = atoms().map((el) => ({ label: label(el), ...box(el) }))
+      const top = Math.max(...list.map((a) => a.y)), bottom = Math.min(...list.map((a) => a.y + a.h))
+      const h = head()
+      return { one: top < bottom, h: box(h).h, spans: Math.max(0, ...[...h.querySelectorAll('.ph-span')].map((g) => g.querySelectorAll('button').length)),
+        hidef: [...h.querySelectorAll('.ph-scope-smeter > .ph-scope-btn[aria-pressed]')].some(seen), zb: !!h.querySelector('.zb-read') && seen(h.querySelector('.zb-read')),
+        s: !!h.querySelector('.ph-scope-smeter-track') && seen(h.querySelector('.ph-scope-smeter-track')), mark: gear()?.querySelector('.ph-scope-gear-marks')?.textContent ?? '' }
+    },
+    open: () => ({ open: gear().getAttribute('aria-expanded') === 'true', setOnce: setOnce().filter(seen).length, src: [...fr().querySelectorAll('.ph-scope-gear .ph-scope-src')].some(seen), dyn: [...fr().querySelectorAll('.ph-scope-gear .ph-scope-dyn')].some(seen) }),
+    meters: () => {
+      const cell = fr().querySelector('.cockpit-txstrip-meters'), cb = box(cell), next = cell.nextElementSibling && box(cell.nextElementSibling)
+      const parts = [...cell.querySelectorAll('.ph-txmeter-label, .ph-txmeter-value, .ph-txmeter button')].filter(seen)
+      const list = parts.map((el) => ({ label: label(el), ...box(el) }))
+      return { n: list.length, overlaps: overlapsOf(list), cut: parts.filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0).map(label),
+        outside: list.filter((a) => a.x < cb.x - 0.5 || a.x + a.w > cb.x + cb.w + 0.5 || (next && a.x + a.w > next.x + 0.5)).map((a) => a.label) }
+    },
     ready: () => !!(fr() && head() && fr().querySelector('.op-btn.stop')),
     measure: () => {
       const h = head()
@@ -111,8 +168,10 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function openPage(size, route, rigScope, style = null) {
-  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
+async function openPage(size, route, rigScope, style = null, stored = {}) {
+  // A profile of its own: pages open side by side, and a shared store would hand one page another's language and view.
+  const { browserContextId } = await browser.call('Target.createBrowserContext', {})
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true, browserContextId })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
   const evaluate = async (expression) => {
@@ -123,7 +182,7 @@ async function openPage(size, route, rigScope, style = null) {
   await call('Emulation.setDeviceMetricsOverride', metrics(size))
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(500)
-  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale', 'en'); localStorage.setItem('nexus-ui-scale-mode', '"100"'); localStorage.setItem('nexus.firstRunDismissed','1'); ${rigScope ? "localStorage.setItem('probe.rigScope','1');" : ''} 1`)
+  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale', 'en'); localStorage.setItem('nexus-ui-scale-mode', '"100"'); localStorage.setItem('nexus.firstRunDismissed','1'); ${rigScope ? "localStorage.setItem('probe.rigScope','1');" : ''} for (const [k, v] of Object.entries(${JSON.stringify(stored)})) localStorage.setItem(k, v); 1`)
   await call('Page.navigate', { url: `${origin}/#${route}` })
   let ok = false
   for (let i = 0; i < 160 && !ok; i++) {
@@ -133,7 +192,7 @@ async function openPage(size, route, rigScope, style = null) {
   if (ok && style) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(style)}; document.head.appendChild(s); return 1 })()`)
   // The CI-V sweep's first frames arrive after the mount; the toolbar's badge and readout come with them.
   if (ok) await sleep(2500)
-  return { ok, evaluate, close: () => browser.call('Target.closeTarget', { targetId }) }
+  return { ok, evaluate, call, close: () => browser.call('Target.disposeBrowserContext', { browserContextId }) }
 }
 
 const t0 = Date.now()
@@ -143,7 +202,9 @@ const out = []
 let drew = 0
 const r1 = (n) => Math.round(n * 10) / 10
 
-for (const size of SIZES) for (const [view, route] of VIEWS) for (const [feed, rig] of FEEDS) {
+// SCOPEHEAD_ONLY=laptop runs the one-row and keyed-meter checks alone (a working run: it says so, and exits 3 when green).
+const LAPTOP_ONLY = process.env.SCOPEHEAD_ONLY === 'laptop'
+for (const size of LAPTOP_ONLY ? [] : SIZES) for (const [view, route] of VIEWS) for (const [feed, rig] of FEEDS) {
   const p = await openPage(size, route, rig)
   try {
     const tag = `${size.name} (${css(size)}) ${view}, ${feed}`
@@ -177,6 +238,106 @@ let caught = false
   }
 }
 
+// ONE ROW ON A LAPTOP, and THE KEYED METERS (the header says what is checked).
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
+const REST = { smeterDb: 60, scopeRate: { speed: 'slow', sweepsPerSec: 1 }, ratedWatts: 100, paTempC: 41, txEnabled: true, atu: true, filterWidthHz: 500 }
+const KEYED = { transmitting: true, rigKeyed: true, txEnabled: true, smeterDb: null, txPoW: 1480, ratedWatts: 1500, txAlc: 1, txAlcZone: 0.5, txSwr: 12.5, swrScaleVerified: true, txCompDb: 24, compLevel: 40, comp: true, paTempC: 104, atu: true }
+const ICOM_OFF = { rigModel: 3073, rigConn: 'serial', icomNativeCat: false, baud: 115200, nativeScope: undefined }
+const ROWS = [
+  { name: 'Phone, the radio’s scope', route: 'phone', rig: true, minPic: 98, stored: {} },
+  { name: 'CW, the radio’s scope', route: 'cw', rig: true, minPic: 112, stored: { 'nexus.cw.scopeView': 'rf', 'nexus.cw.rfSpan': 'band' } },
+  { name: 'CW, the audio view', route: 'cw', rig: false, minPic: 112, stored: { 'probe.settings': JSON.stringify(ICOM_OFF) } },
+]
+const ROW_MAX = 34 // the row's buttons, 32 px, and rounding
+const press = async (p, key, code, vk) => {
+  for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && key === 'Enter' ? { text: '\r' } : {}) })
+  await sleep(120)
+}
+const rowReds = (m, r, row) => [
+  ...(!r.one || r.h > ROW_MAX ? [`more than one row: ${r1(r.h)} px high`] : []),
+  ...(!(m.pic[0]?.h >= row.minPic) ? [`the picture is ${r1(m.pic[0]?.h ?? 0)} px high, under ${row.minPic}`] : []),
+  ...m.overlaps.map((o) => `overlap ${o}`),
+  ...(m.outside.length ? [`outside the row's width: ${m.outside.join(' · ')}`] : []),
+  ...(row.route === 'phone' && r.spans !== 9 ? [`${r.spans} span buttons in the row, not nine`] : []),
+  // HiDef is the audio view's: an audio analysis, which does nothing to the radio's own sweep.
+  ...(row.route === 'cw' && !((r.hidef || row.rig) && r.zb && r.s) ? [`not in the row: ${[['HiDef', r.hidef || row.rig], ['zero beat', r.zb], ['the S reading', r.s]].filter(([, on]) => !on).map(([n]) => n).join(', ')}`] : []),
+]
+const restStrip = {}
+const jobs = []
+for (const locale of LOCALES) for (const row of ROWS) jobs.push(async () => {
+  const tag = `one row: ${FLOOR.name} ${locale} ${row.name}`
+  const p = await openPage(FLOOR, row.route, row.rig, null, { 'nexus.locale': locale, 'probe.radio': JSON.stringify(REST), ...row.stored })
+  try {
+    if (!p.ok) { red(`${tag}: the screen never drew`); return }
+    drew++
+    const m = await p.evaluate('window.__sh.measure()'), r = await p.evaluate('window.__sh.row()'), strip = await p.evaluate('window.__sh.strip()')
+    if (row.route === 'phone') restStrip[locale] = strip
+    out.push({ size: FLOOR.name, view: row.name, locale, strip, ...m })
+    console.log(`${tag}: row ${r1(m.head.h)} px, picture ${r1(m.pic[0]?.h ?? 0)} px, TX On · Tune · Stop TX ${strip}`)
+    for (const x of rowReds(m, r, row)) red(`${tag}: ${x}`)
+    if (r.mark) red(`${tag}: the ⚙ is marked "${r.mark}" with nothing changed`)
+    // (f) by keyboard.
+    if (!await p.evaluate('(() => { const g = window.__sh.gear(); g?.focus(); return document.activeElement === g && !!g })()')) { red(`${tag}: no ⚙ to focus`); return }
+    await press(p, 'Enter', 'Enter', 13)
+    await sleep(400)
+    const o = await p.evaluate('window.__sh.open()')
+    if (!o.open || o.setOnce !== 5) red(`${tag}: ⚙ ${o.open ? 'opened' : 'did not open'} by Enter with ${o.setOnce} of the 5 set-once controls`)
+    if (!o.dyn || (row.rig && !o.src)) red(`${tag}: behind the ⚙ there is no ${!o.dyn ? '▲dB readout' : 'source badge'}`)
+    const reached = new Set()
+    for (let i = 0; i < 40 && reached.size < 5; i++) {
+      await press(p, 'Tab', 'Tab', 9)
+      const at = await p.evaluate('window.__sh.setOnce().indexOf(document.activeElement)')
+      if (at >= 0) reached.add(at)
+    }
+    if (reached.size !== 5) red(`${tag}: Tab from the ⚙ reaches ${reached.size} of the 5 set-once controls`)
+    const after = await p.evaluate('window.__sh.strip()')
+    if (after !== strip) red(`${tag}: opening the ⚙ moved TX On · Tune · Stop TX: ${strip} -> ${after}`)
+    // (g) changed, then closed.
+    await p.evaluate('(() => { for (const b of window.__sh.setOnce().filter((e) => e.tagName === "BUTTON")) b.click(); return 1 })()')
+    await sleep(300)
+    await p.evaluate('(() => { window.__sh.gear().click(); return 1 })()')
+    await sleep(500)
+    const r2 = await p.evaluate('window.__sh.row()'), m2 = await p.evaluate('window.__sh.measure()')
+    if (r2.mark !== '⏸◭↑') red(`${tag}: paused, in 3-D and scrolling up, the closed ⚙ shows "${r2.mark}"`)
+    for (const x of rowReds(m2, r2, row)) red(`${tag}, marked: ${x}`)
+  } finally { await p.close() }
+})
+const pool = async (list) => { let i = 0; await Promise.all(Array.from({ length: 4 }, async () => { while (i < list.length) await list[i++]() })) }
+await pool(jobs)
+const meterReds = (m) => [
+  ...(m.n < 10 ? [`${m.n} names and readings; five meters have ten`] : []),
+  ...m.overlaps.map((o) => `overlap ${o}`),
+  ...(m.cut.length ? [`cut: ${m.cut.join(' · ')}`] : []),
+  ...(m.outside.length ? [`outside the meters' cell: ${m.outside.join(' · ')}`] : []),
+]
+await pool(LOCALES.flatMap((locale) => [FLOOR, FHD_150].map((size) => async () => {
+  const tag = `keyed meters: ${size.name} (${css(size)}) ${locale} Phone`
+  const p = await openPage(size, 'phone', true, null, { 'nexus.locale': locale, 'probe.radio': JSON.stringify(KEYED) })
+  try {
+    if (!p.ok) { red(`${tag}: the screen never drew`); return }
+    drew++
+    const m = await p.evaluate('window.__sh.meters()'), strip = await p.evaluate('window.__sh.strip()')
+    out.push({ size: size.name, view: 'keyed', locale, strip, ...m })
+    console.log(`${tag}: ${m.n} names, readings and buttons, ${m.overlaps.length} overlaps, TX On · Tune · Stop TX ${strip}`)
+    for (const x of meterReds(m)) red(`${tag}: ${x}`)
+    // Keyed, the strip draws TX On as a lamp of the same place; what is compared is where the three stand.
+    if (size === FLOOR && restStrip[locale] && strip !== restStrip[locale]) red(`${tag}: keying moved TX On · Tune · Stop TX: ${restStrip[locale]} -> ${strip}`)
+  } finally { await p.close() }
+})))
+// Their controls.
+const control = async (what, size, route, style, stored, reads) => {
+  const p = await openPage(size, route, true, style, stored)
+  try {
+    const found = p.ok ? await reads(p) : []
+    console.log(`CONTROL — ${what}: ${found.length ? `caught (${found[0]})` : 'NOT caught'}`)
+    if (!found.length) red(`CONTROL: ${what} was not caught`)
+  } finally { await p.close() }
+}
+await control('the row’s shortening parts at their full width', FLOOR, 'cw', '.radio-scope-cell .ph-scope-head > *, .radio-scope-cell .ph-scope-head > .ph-scope-palette > *{flex:none!important;max-width:none!important}', { 'nexus.locale': 'ru', 'probe.radio': JSON.stringify(REST), ...ROWS[1].stored },
+  async (p) => rowReds(await p.evaluate('window.__sh.measure()'), await p.evaluate('window.__sh.row()'), ROWS[1]).filter((x) => x.startsWith('more than one row')))
+await control('the meters’ columns with no floor, at an equal share', FLOOR, 'phone', '.cockpit-txstrip-meters{flex:1 1 0!important;--txstrip-meters-col-floor:0!important}.cockpit-txstrip-readout{flex-grow:1!important}', { 'probe.radio': JSON.stringify(KEYED) },
+  async (p) => meterReds(await p.evaluate('window.__sh.meters()')).filter((x) => x.startsWith('overlap')))
+
 if (process.env.SCOPEHEAD_OUT) await writeFile(process.env.SCOPEHEAD_OUT, JSON.stringify(out, null, 1))
 await browser.close?.()
 await server.close()
@@ -184,4 +345,5 @@ await rm(cacheDir, { recursive: true, force: true }).catch(() => {})
 if (!drew) { console.log('scopehead: ERROR no screen drew'); process.exit(2) }
 if (!caught) red('CONTROL: the span group squeezed under its buttons was not caught — check (a) cannot fail')
 console.log(reds.length ? `scopehead: FAIL — ${reds.length} red` : `scopehead: PASS — ${drew} screens, the control caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
+if (LAPTOP_ONLY && !reds.length) { console.log('scopehead: PARTIAL — SCOPEHEAD_ONLY=laptop left the size sweep out'); process.exit(3) }
 process.exit(reds.length ? 1 : 0)

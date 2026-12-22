@@ -487,7 +487,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop scopehead   the scope's title row on Phone and CW in the real app, with a radio's own scope (CI-V) and
                         the audio scope, at 1366×768, 1920×1080, 2560×1440 and 3840×2160 at 100-200 %: no two of
                         its controls, readouts and labels overlap and none stands outside the row (a row that cannot
-                        hold them wraps). The span group squeezed under its buttons again must be caught (control)
+                        hold them wraps). The span group squeezed under its buttons again must be caught (control).
+                        At 1366×768 in all nine languages Phone's radio scope and CW's have one row, their set-once
+                        controls behind the ⚙ and reached by keyboard, a changed one marked on it; and Phone's keyed
+                        meters overlap nowhere there or at 1280×720 (each with a control that must be caught)
                         (ui/probe/scopehead-probe.mjs; it builds nothing)
   --desktop wfpopout     FT's waterfall popped out in the real app (Roster and Classic), at 3840×2160 and 1920×1080:
                         on the factory board it leaves the head and the board takes the room; closed and ticked back
