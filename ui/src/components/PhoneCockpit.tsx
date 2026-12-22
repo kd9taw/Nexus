@@ -778,6 +778,31 @@ const YAESU_SPANS = [
  *  notch, the scope references and the scope's G and Z move one of their own steps. */
 const LEVEL_WHEEL_STEP = 2
 
+/** The controls that keep Space for themselves on Phone: there it presses them and does not talk.
+ *  · The ⊞ Panels popover: it is buttons (Undo, Reset), and as a talk key Space keyed the rig there AND swallowed
+ *    the press (operator ruling, 2026-09-29).
+ *  · The dial, which Space opens for typing (FrequencyReadout), and a past contact's comment arrow (RecallPanel).
+ *  · The right-click menus of a call and of a band, while one is open: their anchor keeps every key from the
+ *    screen under them (CallRowMenu, BandHideMenu), and their submenus stand elsewhere in the page.
+ *  Text fields and tick boxes keep it too (`isField`). Everywhere else Space talks and Enter presses. */
+const keepsSpace = (t: EventTarget | null) =>
+  t instanceof Element &&
+  (t.closest('.panels-menu-pop, .readout.editable, .recall-log-cmt-toggle') != null ||
+    (t.closest('[role="menu"]') != null && document.querySelector('.call-row-menu-anchor') != null))
+
+/** From a press of Space until the next one, its repeats reach nothing in the window, wherever the keyboard has gone
+ *  meanwhile. Kept outside the screen's own listeners: Lock ticked, or Phone left, with Space still down must not
+ *  hand the rest of the hold to whatever has the keyboard then. The key-up is left alone: it is what unkeys. */
+function muteSpaceRepeats() {
+  const down = (e: KeyboardEvent) => {
+    if (e.code !== 'Space') return
+    if (!e.repeat) return window.removeEventListener('keydown', down, true)
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  window.addEventListener('keydown', down, true)
+}
+
 export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeContest, active = true, snap, theme, pendingWork, freedvPane, onConsumeWork, onSnap, fieldDay, phoneMode, wheelSensitivity, spots, tciSpots, onTciSpot, needByCall, typeByCall, onWorkSpot, onRecallMemory, onOpenMemories, onOpenSettings, onOpenLogbook, onOpenSatellite, onEntryCall, panels, boxes, framed = false }: Props) {
   // The Spots board exactly as App wires the Spots VIEW (#345) — its handlers, not a copy of them — so
   // working a row from the Spots pane is the view's own act, and the Needed board as App wires the Needed
@@ -1592,25 +1617,24 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
 
   // …and nothing else: no list in the window works its focused row with it.
   useSpaceIsPtt()
-  // Spacebar = push-to-talk (hold), unless typing in a field or pressing a control in the ⊞ menu.
+  // Spacebar = push-to-talk (hold), unless typing in a field or on a control that keeps Space (`keepsSpace`).
   useEffect(() => {
     const isField = (t: EventTarget | null) =>
       t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')
-    // THE ⊞ POPOVER IS BUTTONS (⊞ Arrange's moves, Undo, Reset), and Space is how a keyboard presses
-    // a focused button. As a talk key there it keyed the rig AND swallowed the press, so inside
-    // the popover Space presses the button, as it does everywhere else in a browser (operator
-    // ruling, 2026-09-29). The PRESS only: the release below is untouched, so an over keyed from
-    // outside still unkeys when Space comes up with focus in the menu.
-    const inPanelsMenu = (t: EventTarget | null) => t instanceof Element && t.closest('.panels-menu-pop') != null
+    // ONE PRESS DOES ONE THING: it talks, or it presses the focused control. So it is taken on its way DOWN
+    // (capture), before the control hears it: a menu button acts on the key-down itself, and Help opened as the
+    // rig keyed. Where it talks nothing else hears it, and Enter presses the control.
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !isField(e.target) && !inPanelsMenu(e.target) && !lock) {
-        // A held key's repeats as well: one left to the browser presses the focused button on release.
-        e.preventDefault()
-        if (e.repeat) return
-        key(true)
-        // Held over the Remote stream, its release comes over the stream, whatever this window's focus.
-        if (!isStreamInput()) spaceHeld = true
-      }
+      if (e.code !== 'Space' || isField(e.target)) return
+      if (!e.repeat) muteSpaceRepeats()
+      if (lock || keepsSpace(e.target)) return
+      // A held key's repeats as well: one left to the browser presses the focused button on release.
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.repeat) return
+      key(true)
+      // Held over the Remote stream, its release comes over the stream, whatever this window's focus.
+      if (!isStreamInput()) spaceHeld = true
     }
     // ⚠️ THE RELEASE ASKS ONLY WHETHER WE ARE KEYED. It used to carry the same
     // `!isField` guard as the press, on the reasoning that nothing here moves focus by
@@ -1620,6 +1644,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     // reading "release to stop", which is exactly what had just been done. An unkey a guard
     // can swallow is a stuck transmitter. The PRESS keeps its guard — a space typed into a
     // field must never start a transmission — and the asymmetry is the whole point.
+    // Heard on its way down (capture) too, so no control can keep it from here.
     const up = (e: KeyboardEvent) => {
       if (e.code === 'Space') spaceHeld = false
       if (e.code === 'Space' && keyedRef.current && !lock) {
@@ -1655,12 +1680,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     }
     const takes = ['mousedown', 'keydown', 'contextmenu', 'dragstart', 'click']
     for (const type of takes) window.addEventListener(type, taken, true)
-    window.addEventListener('keydown', down)
-    window.addEventListener('keyup', up)
+    window.addEventListener('keydown', down, true)
+    window.addEventListener('keyup', up, true)
     window.addEventListener('blur', blurred)
     return () => {
-      window.removeEventListener('keydown', down)
-      window.removeEventListener('keyup', up)
+      window.removeEventListener('keydown', down, true)
+      window.removeEventListener('keyup', up, true)
       window.removeEventListener('blur', blurred)
       for (const type of takes) window.removeEventListener(type, taken, true)
       stopHolding()
