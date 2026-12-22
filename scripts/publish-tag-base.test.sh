@@ -20,7 +20,14 @@
 # `publish` job that comes before the FRS upload, in order, with the mirror skipped
 # (SF_MIRROR=no), a fake key and ssh-keyscan/ssh-keygen stubbed. FRS must then find the
 # key and a known_hosts entry for its host. Before the SSH setup had its own step, the
-# skipped mirror step was the only writer of both, and FRS had neither.
+# skipped mirror step was the only writer of both, and FRS had neither. Then the key step
+# again with the FRS host silent, as in SourceForge's December 2026 SSH outage: it must say
+# so in words and report `frs=down` (which skips the upload), not fail the step; and with
+# every SourceForge SSH host silent, where known_hosts ends up with no key at all.
+#
+# Section 4 runs the step that turns an incomplete SourceForge leg into a red run, over the
+# outcomes its inputs can take: it must blame an outage only when the key step positively
+# found the FRS host down, and call the site "not held back" only when both live checks passed.
 set -u
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -134,13 +141,27 @@ FRS='SourceForge — upload the installers to FRS'
 # Built from two halves so no commit holds the whole key header (the push scrub refuses it, fake or not).
 FAKEKEY="-----BEGIN OPENSSH PRIV""ATE KEY-----fake-for-the-test-only"
 mkdir -p "$LAB/home" "$LAB/stub" "$LAB/repo"
+# FRS_SILENT=1: the FRS host gives no key, and says so on stderr, as a real outage does.
+# GIT_SILENT=1: the same for the git host.
 cat > "$LAB/stub/ssh-keyscan" <<'EOF'
 #!/usr/bin/env bash
-for h in "$@"; do case "$h" in -*|[0-9]*) ;; *) echo "$h ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKE";; esac; done
+for h in "$@"; do case "$h" in
+  -*|[0-9]*) ;;
+  frs.*) if [ -n "${FRS_SILENT:-}" ]; then echo "$h: Connection closed by remote host" >&2
+         else echo "$h ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKE"; fi ;;
+  *) if [ -n "${GIT_SILENT:-}" ]; then echo "$h: Connection closed by remote host" >&2
+     else echo "$h ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKE"; fi ;;
+esac; done
 EOF
-printf '#!/usr/bin/env bash\necho "256 SHA256:fake (ED25519)"\n' > "$LAB/stub/ssh-keygen"
+# Like the real one on a file with no key in it: "not a public key file", exit 255.
+cat > "$LAB/stub/ssh-keygen" <<'EOF'
+#!/usr/bin/env bash
+f="${*: -1}"
+grep -q '^[^#]' "$f" 2>/dev/null || { echo "$f is not a public key file." >&2; exit 255; }
+echo "256 SHA256:fake (ED25519)"
+EOF
 chmod +x "$LAB/stub/ssh-keyscan" "$LAB/stub/ssh-keygen"
-: > "$LAB/summary"
+: > "$LAB/summary"; : > "$LAB/output"
 ran=0 runrc=0 outlog="$LAB/steps.out"
 : > "$outlog"
 if [ ! -f "$YML" ]; then
@@ -156,7 +177,7 @@ else
     (cd "$LAB/repo" && env HOME="$LAB/home" PATH="$LAB/stub:$PATH" \
        SF_MIRROR=no TAG=v1.26.2 TAG_BASE=release/1.26 SF_SSH_KEY="$FAKEKEY" \
        SF_HOST=frs.sourceforge.net GITHUB_REPOSITORY=owner/repo \
-       GITHUB_STEP_SUMMARY="$LAB/summary" bash -e -c "$b") >>"$outlog" 2>&1 || {
+       GITHUB_STEP_SUMMARY="$LAB/summary" GITHUB_OUTPUT="$LAB/output" bash -e -c "$b") >>"$outlog" 2>&1 || {
       echo "  step '$name' exited non-zero"; runrc=1; break; }
     ran=$((ran+1))
   done < <(steps "$YML")
@@ -182,6 +203,75 @@ not_printed() { ! grep -qF -- "$FAKEKEY" "$outlog"; }
 check "the secret was never printed" not_printed
 check "the skip summary names the tag's GitHub URL" \
   grep -qF 'https://github.com/owner/repo/tree/v1.26.2' "$LAB/summary"
+check "the key step reports the FRS host as answering" \
+  grep -qx 'frs=up' "$LAB/output"
+
+# The key step alone, FRS host silent, in a fresh home.
+KEYS='SourceForge — install the SSH key and host keys'
+kb=$(body "$YML" "$KEYS")
+mkdir -p "$LAB/home2"; : > "$LAB/output2"; downlog="$LAB/down.out"
+(cd "$LAB/repo" && env HOME="$LAB/home2" PATH="$LAB/stub:$PATH" FRS_SILENT=1 \
+   TAG=v1.26.2 SF_SSH_KEY="$FAKEKEY" SF_HOST=frs.sourceforge.net GITHUB_REPOSITORY=owner/repo \
+   GITHUB_OUTPUT="$LAB/output2" bash -e -c "$kb") >"$downlog" 2>&1; downrc=$?
+outlog="$downlog"
+check "FRS silent: the key step still exits 0 (the site leg must not be blocked)" \
+  test -n "$kb" -a "$downrc" = 0
+check "FRS silent: it reports frs=down" grep -qx 'frs=down' "$LAB/output2"
+check "FRS silent: it says it is a SourceForge outage, with the status page and the re-run" \
+  grep -qF '::error::frs.sourceforge.net is not answering SSH — a SourceForge-side outage; status: https://fosstodon.org/@sourceforgestatus; re-run: gh workflow run publish.yml --repo owner/repo -f tag=v1.26.2 when it answers' "$downlog"
+check "FRS silent: the keyscan's own words are printed, not discarded" \
+  grep -qF 'keyscan| frs.sourceforge.net: Connection closed by remote host' "$downlog"
+check "FRS silent: the secret was never printed" not_printed
+
+# Every SourceForge SSH host silent: known_hosts gets no key at all, and the fingerprint
+# listing must not end the step before it has said why.
+mkdir -p "$LAB/home3"; : > "$LAB/output3"; alllog="$LAB/alldown.out"
+(cd "$LAB/repo" && env HOME="$LAB/home3" PATH="$LAB/stub:$PATH" FRS_SILENT=1 GIT_SILENT=1 \
+   TAG=v1.26.2 SF_SSH_KEY="$FAKEKEY" SF_HOST=frs.sourceforge.net GITHUB_REPOSITORY=owner/repo \
+   GITHUB_OUTPUT="$LAB/output3" bash -e -c "$kb") >"$alllog" 2>&1; allrc=$?
+outlog="$alllog"
+check "every SF host silent: the key step still exits 0" test -n "$kb" -a "$allrc" = 0
+check "every SF host silent: it reports frs=down" grep -qx 'frs=down' "$LAB/output3"
+check "every SF host silent: it still says it is a SourceForge outage" \
+  grep -qF '::error::frs.sourceforge.net is not answering SSH' "$alllog"
+check "every SF host silent: the secret was never printed" not_printed
+
+echo
+echo "4. publish.yml, the step that ends the run red when SourceForge missed the release"
+LEG='SourceForge — the leg must have landed'
+lb=$(body "$YML" "$LEG")
+# leg <name> <want-exit> <KEYS> <FRS_HOST> <MIRROR> <UPLOAD> <VERIFY> <LIVEFEED> <URLS>
+#     <grep -F that must match, or -> <grep -F that must NOT match, or ->
+leg() {
+  local name="$1" want="$2" yes="${10}" no="${11}" out rc
+  out=$(cd "$LAB/repo" && : > "$LAB/legsum" && env KEYS="$3" FRS_HOST="$4" MIRROR="$5" \
+          UPLOAD="$6" VERIFY="$7" LIVEFEED="$8" URLS="$9" TAG=v1.26.3 VER=1.26.3 \
+          SF_HOST=frs.sourceforge.net VERSION_URL=https://example.invalid/version.json \
+          GITHUB_REPOSITORY=owner/repo GITHUB_STEP_SUMMARY="$LAB/legsum" \
+          bash -e -c "$lb" 2>&1); rc=$?
+  if [ -n "$lb" ] && [ "$rc" = "$want" ] \
+     && { [ "$yes" = - ] || grep -qF -- "$yes" <<< "$out"; } \
+     && { [ "$no" = - ] || ! grep -qF -- "$no" <<< "$out"; }; then
+    pass=$((pass+1)); printf '  ok   %-62s exit %s\n' "$name" "$rc"
+  else
+    fail=$((fail+1)); printf '  FAIL %-62s exit %s (wanted %s)\n' "$name" "$rc" "$want"
+    printf '%s\n' "$out" | sed 's/^/       out| /'
+  fi
+}
+OUTAGE='a SourceForge-side outage'
+HELD='The site was not held back'
+S=success F=failure K=skipped
+leg "all passed                          => green"            0 $S up   $S $S $S $S $S "SourceForge carries v1.26.3" -
+leg "SF all passed, site failed          => green here (site step is red)" 0 $S up $S $S $S $F "" "SourceForge carries v1.26.3" -
+leg "FRS down                            => red, outage named" 1 $S down $S $K $K $S $S "$OUTAGE" -
+leg "FRS down, site died too             => red, both named"  1 $S down $S $K $K $F "" "$OUTAGE" "$HELD"
+leg "mirror failed                       => red, mirror named" 1 $S up  $F $K $K $S $S "git mirror step failed" "$OUTAGE"
+leg "upload failed                       => red, upload named" 1 $S up  $S $F $K $S $S "FRS upload failed" "$OUTAGE"
+leg "byte check failed                   => red, check named"  1 $S up  $S $S $F $S $S "FRS byte check failed" "$OUTAGE"
+leg "key step died, no frs output        => key step, no outage" 1 $F "" $F $K $K $S $S "SSH key setup step failed" "$OUTAGE"
+leg "key step died after frs=down        => both named"        1 $F down $F $K $K $S $S "$OUTAGE" -
+leg "live feed ok, a download URL failed => site not called fine" 1 $S down $S $K $K $S $F "download URL" "$HELD"
+leg "site not reached                    => says so"            1 $S down $S $K $K "" "" "not reached" "$HELD"
 
 echo
 echo "$pass passed, $fail failed"
