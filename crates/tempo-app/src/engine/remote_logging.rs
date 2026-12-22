@@ -441,6 +441,7 @@ impl Engine {
     }
 
     pub(super) fn reset_qso_log_identity(&mut self) {
+        self.return_give_up();
         self.qso_logged = false;
         self.qso_log_epoch = next_identity();
         self.qso_moved_unix = super::now_unix_secs();
