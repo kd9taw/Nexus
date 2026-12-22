@@ -411,6 +411,8 @@ enum Reopen {
     Never,
     /// A fresh client on the same server, as `open_cat` starts one.
     Client,
+    /// Nothing: a failed open, its link with no CAT channel.
+    NoLink,
     /// A rigctld at this address, with no daemon of ours.
     Rigctld(String),
 }
@@ -525,6 +527,11 @@ impl TciScene {
                     let probe = finish_cat_open(&mut rig, t);
                     (rig, Some(CatDaemon::Tci(daemon)), probe)
                 }
+                Reopen::NoLink => (
+                    Rig::with_control(None, crate::rig::PttMode::Cat),
+                    None,
+                    CatProbe::status(Some(false), "no session"),
+                ),
                 Reopen::Rigctld(addr) => (
                     Rig::rigctld(addr),
                     None,
@@ -2158,6 +2165,49 @@ fn a_rebuild_while_our_unkey_is_unconfirmed_carries_the_keyed_belief() {
         stops > stops_before,
         "no stop between the change and the close ({stops} before the close, {stops_before} before \
          the change)"
+    );
+    registry::forget(key);
+}
+
+/// ⛔ …AND SO DOES ONE WHOSE FIRST REOPEN FAILS. The keyed belief carried onto a link with no CAT
+/// channel goes with that link's first release, which is answered Ok with nothing sent; the link
+/// opened after it refused its one unkey and was sent no other. The program's own word, never
+/// withdrawn, is what is still owed there.
+#[test]
+fn an_unconfirmed_unkey_outlives_a_reopen_that_fails() {
+    let mut s = TciScene::new([Fault::StuckTrx], patient(), phone);
+    let id = s.engine().settings().active_radio;
+    s.state.remote_radio_id = Some(id);
+    let key = s.daemon().key();
+    s.run(300);
+    s.engine().set_ptt(true);
+    s.run_until("the PTT never keyed", |s| s.sent(0, "trx:0,true") == 1);
+    s.engine().set_ptt(false);
+    s.run_until("no unkey", |s| s.sent(0, "trx:0,false") == 1);
+    s.run(300);
+    assert!(s.daemon().keyed(), "premise: not confirmed");
+    assert!(!s.rig.keyed, "premise: the loop's rig believes it unkeyed");
+    let change = |s: &TciScene, dialect: &str| {
+        let mut e = s.engine();
+        let mut settings = e.settings().clone();
+        settings.tci_dialect = dialect.into();
+        e.apply_settings(settings);
+    };
+    s.reopen = Reopen::NoLink;
+    change(&s, "expertsdr3");
+    s.step();
+    assert!(!s.rig.has_control(), "premise: the reopen failed");
+    let (addr, log) = refusing_unkey_rigctld();
+    s.reopen = Reopen::Rigctld(addr);
+    change(&s, "auto");
+    s.run_until("never reopened", |s| s.rig.has_control());
+    let unkeys = || log.lock().unwrap().iter().filter(|l| *l == "T 0").count();
+    let before = unkeys();
+    s.run(500);
+    assert!(
+        unkeys() >= before + 5,
+        "{} unkeys in half a second",
+        unkeys() - before
     );
     registry::forget(key);
 }

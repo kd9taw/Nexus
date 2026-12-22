@@ -6010,10 +6010,10 @@ struct RadioLoop {
     /// that link ([`Self::settle_confirmed_release`]).
     unkeys_failed: Vec<(u32, Option<crate::rig::ReleasePath>)>,
     /// The Flex and TCI clients let go of while they believed a key of ours may be on the air, by
-    /// link as above, each with that belief to go on asking. Kept only for [`Self::unkey_is_owed`];
-    /// each goes once the client's belief falls, or a release is confirmed on that link: a changed
-    /// connection of the same radio answers for it, another keying line of it does not, as for an
-    /// unkey episode.
+    /// link as above, each with that belief to go on asking, for [`Self::unkey_is_owed`] and
+    /// [`Self::believe_owed_link_keyed`]; each goes once the client's belief falls, or a release is
+    /// confirmed on that link: a changed connection of the same radio answers for it, another keying
+    /// line of it does not, as for an unkey episode.
     clients_left_keyed: Vec<LeftClient>,
     /// The serial CW key lines whose keyer went with the key still down
     /// ([`Self::let_go_of_serial_keyer`]).
@@ -9855,16 +9855,21 @@ impl RadioLoop {
 
     /// `rig`, the link just taken in hand for `radio`, still owes an unkey from before (that radio
     /// left before it confirmed and used again on that same line, an over or an episode Test CAT's
-    /// hold parted from its radio) and did not take the one it was just sent: it is believed keyed,
-    /// so the idle self-heal goes on asking. A new link starts with no belief, and that refused
-    /// unkey was the last anybody sent. It only ever adds an unkey.
+    /// hold parted from its radio, a Flex or TCI client let go of that never withdrew its own word)
+    /// and did not take the one it was just sent: it is believed keyed, so the idle self-heal goes on
+    /// asking. A new link starts with no belief, and that refused unkey was the last anybody sent. It
+    /// only ever adds an unkey.
     fn believe_owed_link_keyed(&self, rig: &mut Rig, radio: u32) {
         let link = (radio, rig.release_path());
         rig.keyed |= link.1.is_some()
             && !rig.last_release_confirmed()
             && (self.unkey_left.contains(&link)
                 || self.unkeys_failed.contains(&link)
-                || self.unkey_owner.as_ref() == Some(&link));
+                || self.unkey_owner.as_ref() == Some(&link)
+                || self
+                    .clients_left_keyed
+                    .iter()
+                    .any(|(left, keyed)| *left == link && keyed()));
     }
 
     /// Whether the loop counts any radio it keyed as keyed still, for a self-update to wait on
