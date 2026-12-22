@@ -1080,7 +1080,7 @@ fn a_contact_the_logbook_refused_is_counted() {
 // ── the log goes on ───────────────────────────────────────────────────────────────────────────
 
 /// ★ A copy hung in its folder, as on a share that died, holds nothing else up: a contact is logged
-/// and saved, Settings answer, and a quit takes its cap. The log's own files are only ever read:
+/// and saved, and Settings answer. The log's own files are only ever read:
 /// `log.adi` is the same bytes and the database has the same changes after a copy as before it.
 #[cfg(unix)]
 #[test]
@@ -1109,12 +1109,35 @@ fn a_hung_folder_holds_up_no_logging() {
     let start = Instant::now();
     assert!(window().view(&s.places, &engine).unwrap().on);
     assert!(start.elapsed() < quick, "shown in {:?}", start.elapsed());
-    let start = Instant::now();
-    at_exit(&s.places, &engine, None, Duration::from_millis(300));
-    assert!(start.elapsed() < quick, "quit in {:?}", start.elapsed());
 
     let _reader = std::fs::File::open(&pipe).unwrap();
     hung.join().unwrap();
+}
+
+/// ★ The quit's own copy hangs in such a folder: the quit takes its cap, and the copy stays owed.
+#[cfg(unix)]
+#[test]
+fn a_quit_does_not_wait_for_a_hung_folder() {
+    let s = shack("copy-hungquit").on();
+    let d = Dir::new("copy-hungquit-log");
+    std::fs::write(d.log(), adif(5)).unwrap();
+    let engine = Arc::new(Mutex::new(engine_on_store(&d)));
+    assert_eq!(copy_now(&s.places, &engine), COPIED);
+    assert!(mark_due(&s.places.data));
+    let pipe = beside(&s.path(), ".tmp");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let start = Instant::now();
+    at_exit(&s.places, &engine, None, Duration::from_millis(300));
+    let took = start.elapsed();
+    assert!(took >= Duration::from_millis(300), "premise: it hangs");
+    assert!(took < Duration::from_secs(5), "quit in {took:?}");
+    assert!(read_state(&s.places.data).due);
+    // Let the copy left behind go, and end, before its folder is taken away.
+    let _reader = std::fs::File::open(&pipe).unwrap();
+    until("it ends", || {
+        lock(&s.places.data, Duration::ZERO).unwrap().is_some()
+    });
 }
 
 /// What a copy costs a big log. A measurement, run by hand:
