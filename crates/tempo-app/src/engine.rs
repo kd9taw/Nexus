@@ -97790,6 +97790,11 @@ mod cq_r_report_tests {
         e.ingest_decodes_for_test(&[], 3);
         assert_eq!(overs(&e), ["CQ SA7LAV JO76", "CQ SA7LAV JO76"]);
         assert!(logged(&e).is_empty());
+
+        let mut e = running(Tier::Ft8);
+        e.pending_tx_disable = true;
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 1);
+        assert_eq!(e.qso_dxcall(), None, "TX about to go off");
     }
 
     /// A partner of a contact just logged, repeating its R-report: the one late RR73, as before,
@@ -97821,6 +97826,50 @@ mod cq_r_report_tests {
                 assert_eq!(e.qso_dxcall(), Some("F4LZZ"), "a new contact by then");
             }
         }
+    }
+
+    /// Only a contact finished on this band and in this mode is passed by: on another it is a new
+    /// one.
+    #[test]
+    fn a_partner_finished_on_another_band_or_mode_is_answered() {
+        for (band, mode, answered) in [
+            ("20m", "FT8", None),
+            ("6m", "FT8", Some("F4LZZ")),
+            ("20m", "FT4", Some("F4LZZ")),
+        ] {
+            let mut e = running(Tier::Ft8);
+            e.settings.band = "20m".into();
+            e.finished_qsos.push(FinishedQso {
+                call: "F4LZZ".into(),
+                band: band.into(),
+                mode: mode.into(),
+                end_unix: now_unix_secs(),
+            });
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 1);
+            assert_eq!(e.qso_dxcall(), answered, "{band} {mode}");
+        }
+    }
+
+    /// The Log button on a contact that was not finished: in the log, its partner is a duplicate
+    /// and is passed by; only held for the popup, it is still to be finished, and is answered.
+    #[test]
+    fn a_contact_logged_by_hand_before_its_r_report() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        assert!(e.log_current_qso());
+        assert_eq!(logged(&e).len(), 1);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
+        assert_eq!(e.qso_dxcall(), None, "in the log");
+
+        let mut e = running(Tier::Ft8);
+        e.settings.prompt_to_log = true;
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+        e.poll_tx(2);
+        assert!(e.log_current_qso());
+        assert_eq!(e.pending_logs.len(), 1);
+        e.start_cq(None).unwrap();
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 5);
+        assert_eq!(e.qso_dxcall(), Some("F4LZZ"), "held for the popup");
     }
 
     /// The operator's caller rules cover an R-report as they cover a grid: a blocked call is
