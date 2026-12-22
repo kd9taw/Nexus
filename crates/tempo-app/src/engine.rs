@@ -16821,7 +16821,7 @@ impl Engine {
     /// Nexus's holding the key ([`Self::on_air`] and [`Self::loop_keyed`] both down) the unkey is
     /// owed, and the radio may still be on the air. The radios let go of before they confirmed
     /// count too, as do a CW key line whose key-up has not gone out, a voice memory whose stop the
-    /// radio did not take, and what the radio may still be sending by itself
+    /// radio did not take (the last such radio's only), and what the radio may still be sending by itself
     /// ([`Self::observe_radio_sending_until`]). It falls on the proof only, so a loop that ended or crashed with
     /// it up leaves it up until Nexus restarts.
     ///

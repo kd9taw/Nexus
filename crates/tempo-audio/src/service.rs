@@ -6038,6 +6038,7 @@ struct RadioLoop {
     /// When a voice memory was last played through Nexus, until the radio is known done with it.
     voice_mem_played: Option<Instant>,
     /// The radio, by id, that did not take the stop of such a memory: it may be playing it still.
+    /// Only the last such radio: a second one takes the first one's place.
     voice_mem_unstopped: Option<u32>,
     /// Last FM repeater config (shift, offset Hz, CTCSS Hz) the RIG ACCEPTED — so the
     /// shift/offset/CTCSS commands only fire on change, not every loop. `None` when not
@@ -9687,7 +9688,8 @@ impl RadioLoop {
 
     /// How much is left of the ATU tune-up Nexus started (the cycle [`ATU_REPROBE_AFTER_TUNE_MS`]
     /// waits out before it reads the tuner again), or `None` when none is running. The radio keys
-    /// itself for it, so neither the watch for a late key nor the late-key block unkeys it.
+    /// itself for it, so neither the watch for a late key nor the late-key block unkeys it. The idle
+    /// self-heal does not ask: with an unkey still owed from before, it can cut the cycle short.
     fn atu_cycle_left(&self, now: f64) -> Option<Duration> {
         self.atu_tune_started_at
             .map(|t| t + ATU_REPROBE_AFTER_TUNE_MS - now)
@@ -9858,7 +9860,7 @@ impl RadioLoop {
     /// hold parted from its radio, a Flex or TCI client let go of that never withdrew its own word)
     /// and did not take the one it was just sent: it is believed keyed, so the idle self-heal goes on
     /// asking. A new link starts with no belief, and that refused unkey was the last anybody sent. It
-    /// only ever adds an unkey.
+    /// only ever adds an unkey, which can cut short a CW word or a tune-up started since.
     fn believe_owed_link_keyed(&self, rig: &mut Rig, radio: u32) {
         let link = (radio, rig.release_path());
         rig.keyed |= link.1.is_some()
@@ -20894,7 +20896,8 @@ impl RadioLoop {
                     // only reached with nothing held: no over, no tune, no PTT, no CW) is unkeyed,
                     // and the operator is told. It only ever adds an unkey.
                     if watching && ptt_read == Some(true) && self.atu_cycle_left(now).is_none() {
-                        // Not taken: believed keyed, so the idle self-heal goes on asking.
+                        // Not taken: believed keyed, so the idle self-heal goes on asking, also
+                        // through a CW word or a tune-up started since, which it can cut short.
                         rig.keyed |= rig.ptt(false).is_err();
                         // A radio on semi break-in holds its transmitter for its hang time after
                         // the last CW element: keyed then is that, not a late key. The unkey is
@@ -22249,7 +22252,8 @@ impl RadioLoop {
                 && now >= self.cw_keying_until
                 && self.atu_cycle_left(now).is_none()
             {
-                // Not taken: believed keyed, so the idle self-heal goes on asking.
+                // Not taken: believed keyed, so the idle self-heal goes on asking, also through a CW
+                // word or a tune-up started since, which it can cut short.
                 rig.keyed |= rig.ptt(false).is_err();
                 let words = format!(
                     "The radio keyed {:.1} s late, after Nexus had already let go of the key — \

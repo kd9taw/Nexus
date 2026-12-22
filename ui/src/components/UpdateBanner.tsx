@@ -21,10 +21,12 @@
 // formatted. `blockReason` and `error` arrive already-worded from the update hook, and are shown as
 // they come. One reason is shown in the operator's language: Nexus does not know yet that the radio
 // stopped transmitting (the backend's UPDATE_UNKEY_OWED), known by its English. It is too long for
-// the button, so the button asks it in a few words, no longer than its Install label (a wider banner
-// reached the docks' Esc/Stop), and the sentence is a sticky notice, which keeps
-// off every stop control (Toasts.tsx). ⛔ Not a line of this banner's: a taller banner stood over the
-// RTTY, PSK and JTTY docks' Esc/Stop at 1366×768, while the radio may still be on the air.
+// the button, so the button asks it in a few words, no longer than its Install label, and the
+// sentence is a sticky notice, which keeps off every stop control (Toasts.tsx). ⛔ Not a line of this
+// banner's: a taller or wider banner covers more of what is under it, while the radio may still be on
+// the air. Nothing here keeps the banner off a stop control: at 1366×768 it covers the RTTY, PSK, JTTY
+// and SSTV docks' Stop with its Install label too, and shorter words do not cure that. Stop TX in the
+// TX strip stays clear.
 
 import { useEffect, useState } from 'react'
 import type { SelfUpdate } from '../useSelfUpdate'
