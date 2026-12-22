@@ -145,6 +145,6 @@ describe('Phone cockpit toolbar Spot button', () => {
     const dialog = screen.getByRole('dialog')
     const inputs = dialog.querySelectorAll('input.settings-input')
     expect((inputs[0] as HTMLInputElement).value).toBe('JA2DEF')
-    expect((inputs[1] as HTMLInputElement).value).toBe('14.250')
+    expect((inputs[1] as HTMLInputElement).value).toBe('14.2500')
   })
 })

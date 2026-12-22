@@ -9,7 +9,7 @@
 // stays here: band names, callsigns, grid squares, octants, km, MHz, dB, degrees, the ★/☆
 // glyphs, and the `dualStateLabel` state WORD, which is the backend's `BandModeled` enum
 // passed through and is compared against by `components/connect/paneFormat.ts`.
-import { sampleLut } from './colormaps'
+import { relLuminance, sampleLut } from './colormaps'
 import { t } from './i18n'
 import { STATUS, type StatusMeta } from './statusMeta'
 import { fmtDistanceKm, type Units } from './units'
@@ -122,6 +122,13 @@ export function heatColor(score: number, alpha = 1): string {
   // legible while giving the page back to the text. Full strength is still the
   // default, so ActivityMatrix is untouched.
   return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+/** Black or white, whichever reads on `heatColor(score)` at full strength. The ramp runs near-black to
+ *  pale yellow in every theme, so no one theme ink reads on all of it; the better of these two is never
+ *  under 4.5:1 (0.179 is the luminance where they are equal). */
+export function heatInk(score: number): string {
+  return relLuminance(sampleLut('inferno', Math.max(0, Math.min(1, score)))) > 0.179 ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)'
 }
 
 /** Current UTC hour (0–23). Not pure — kept out of the tested set. */

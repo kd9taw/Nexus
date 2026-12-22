@@ -1046,7 +1046,9 @@ jobs:
       # main's newer tree is not these binaries' source), and never older than the live feed.
       # It runs once per release, in public, after the tag is out, so it is exercised here.
       # Hermetic (throwaway repos, no network, ~1 s), both directions. It also runs publish.yml's
-      # own SourceForge step bodies with the mirror skipped, so FRS is proven to get its SSH key.
+      # own SourceForge step bodies with the mirror skipped, so FRS is proven to get its SSH key;
+      # runs the key step with the FRS host, and then every SF host, silent, which must report an
+      # outage and not fail; and runs the step that ends a run red when SF missed the release.
       - name: The publish gate accepts a tag on main or one release branch, and nothing else
         run: bash scripts/publish-tag-base.test.sh
 

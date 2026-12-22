@@ -1,7 +1,8 @@
 // Continent×Band live-activity matrix, operator-anchored — "which
 // band×region is alive FOR YOU, in the last window," not the global firehose. Cell
-// intensity = distinct anchored stations, colored by the existing inferno heatColor LUT.
-import { heatColor } from '../../propViz'
+// intensity = distinct anchored stations, colored by the existing inferno heatColor LUT, and the
+// count in the ink that reads on it (the ramp is the same in every theme).
+import { heatColor, heatInk } from '../../propViz'
 import type { RegionBandCell } from '../../types'
 import { t } from '../../i18n'
 
@@ -49,7 +50,7 @@ export function ActivityMatrix({
                 <td
                   key={region}
                   className="amx-cell"
-                  style={n > 0 ? { background: heatColor(n / max) } : undefined}
+                  style={n > 0 ? { background: heatColor(n / max), color: heatInk(n / max) } : undefined}
                   title={
                     cell
                       ? t('prop.activityMatrix.cell.title', {
