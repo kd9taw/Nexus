@@ -30,6 +30,8 @@
 //! - `QSOLogged.adif_propmode` (schema 3) is the ADIF propagation mode string;
 //!   left empty for HF skywave QSOs.
 
+use std::borrow::Cow;
+
 use crate::qds::{QdsReader, QdsWriter};
 
 /// WSJT-X datagram magic number.
@@ -73,6 +75,30 @@ fn header(id: &str, message_type: u32) -> QdsWriter {
         .put_u32(message_type)
         .put_utf8(Some(id));
     w
+}
+
+/// The station's own grid as WSJT-X sends it: capitals throughout, subsquare included. Its grid box
+/// turns the letters to capitals as they are typed (3.0.2 `MaidenheadLocatorValidator::validate`),
+/// so a program on this feed may read a small letter as no grid at all. Anything but a 4- or
+/// 6-character grid goes out as it stands.
+///
+/// Done here, not in the operator's setting: what is typed stays as typed, and nothing that
+/// transmits reads a different grid.
+fn own_grid(grid: &str) -> Cow<'_, str> {
+    let letter = u8::is_ascii_alphabetic;
+    let digit = u8::is_ascii_digit;
+    let is_grid = match grid.trim().as_bytes() {
+        [f1, f2, d1, d2] => letter(f1) && letter(f2) && digit(d1) && digit(d2),
+        [f1, f2, d1, d2, s1, s2] => {
+            letter(f1) && letter(f2) && digit(d1) && digit(d2) && letter(s1) && letter(s2)
+        }
+        _ => false,
+    };
+    if is_grid {
+        Cow::Owned(grid.trim().to_ascii_uppercase())
+    } else {
+        Cow::Borrowed(grid)
+    }
 }
 
 /// **Heartbeat (type 0).** Sent periodically so consumers learn we are alive
@@ -128,7 +154,7 @@ pub fn encode_status(id: &str, s: &Status) -> Vec<u8> {
         .put_u32(s.rx_df)
         .put_u32(s.tx_df)
         .put_utf8(Some(s.de_call))
-        .put_utf8(Some(s.de_grid))
+        .put_utf8(Some(&own_grid(s.de_grid)))
         .put_utf8(Some(s.dx_grid))
         .put_bool(s.tx_watchdog)
         .put_utf8(Some(s.sub_mode))
@@ -225,7 +251,7 @@ pub fn encode_qso_logged(id: &str, q: &QsoLogged) -> Vec<u8> {
         .put_qdatetime(q.time_on)
         .put_utf8(Some(q.op_call))
         .put_utf8(Some(q.my_call))
-        .put_utf8(Some(q.my_grid))
+        .put_utf8(Some(&own_grid(q.my_grid)))
         .put_utf8(Some(q.exchange_sent))
         .put_utf8(Some(q.exchange_recvd))
         .put_utf8(Some(q.adif_propmode))
@@ -691,6 +717,77 @@ mod tests {
         assert_eq!(r.read_bool(), Some(false)); // low_confidence
         assert_eq!(r.read_bool(), Some(false)); // off_air
         assert_eq!(r.remaining(), 0);
+    }
+
+    /// The DE grid of a Status and the My grid of a QSOLogged, as they are on the wire.
+    fn own_grids_on_the_wire(grid: &str) -> [String; 2] {
+        let status = encode_status(
+            "Tempo",
+            &Status {
+                de_grid: grid,
+                ..Default::default()
+            },
+        );
+        let mut r = check_header(&status, msg_type::STATUS);
+        r.read_u64().unwrap(); // dial frequency
+        for _ in 0..4 {
+            r.read_utf8().unwrap(); // mode, DX call, report, Tx mode
+        }
+        for _ in 0..3 {
+            r.read_bool().unwrap(); // Tx enabled, transmitting, decoding
+        }
+        r.read_u32().unwrap(); // Rx offset
+        r.read_u32().unwrap(); // Tx offset
+        r.read_utf8().unwrap(); // DE call
+        let de_grid = r.read_utf8().unwrap().unwrap();
+
+        let logged = encode_qso_logged(
+            "Tempo",
+            &QsoLogged {
+                my_grid: grid,
+                ..Default::default()
+            },
+        );
+        match parse_inbound(&logged) {
+            Some(Inbound::QsoLogged { qso, .. }) => [de_grid, qso.my_grid],
+            other => panic!("expected QsoLogged, got {other:?}"),
+        }
+    }
+
+    /// #729: a program on this feed may take a grid only when its field letters are capitals, and
+    /// WSJT-X's own grid box never holds any others. A grid typed in small letters went out as typed.
+    #[test]
+    fn our_own_grid_goes_out_in_capitals_however_it_was_typed() {
+        for (typed, sent) in [
+            ("dm33tr", "DM33TR"),
+            ("DM33tr", "DM33TR"),
+            ("dM33Tr", "DM33TR"),
+            ("dm33", "DM33"),
+            (" dm33tr ", "DM33TR"),
+            ("DM33TR", "DM33TR"),
+        ] {
+            assert_eq!(
+                own_grids_on_the_wire(typed),
+                [sent, sent],
+                "typed {typed:?}"
+            );
+        }
+    }
+
+    /// What is no 4- or 6-character grid goes out as it always has: as it stands.
+    #[test]
+    fn what_is_no_grid_goes_out_as_it_stands() {
+        for typed in [
+            "",
+            "dm3",
+            "dm33t",
+            "33dmtr",
+            "dm33tr12",
+            "home",
+            "dm33\u{e9}",
+        ] {
+            assert_eq!(own_grids_on_the_wire(typed), [typed, typed]);
+        }
     }
 
     #[test]
