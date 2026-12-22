@@ -4346,7 +4346,16 @@ struct FinishedQso {
     end_unix: u64,
 }
 
+/// The same station, by its base call, on the same band in the same mode: (call, band, mode).
+fn same_contact(a: (&str, &str, &str), b: (&str, &str, &str)) -> bool {
+    same_call(a.0, b.0) && a.1.eq_ignore_ascii_case(b.1) && a.2.eq_ignore_ascii_case(b.2)
+}
+
 impl StalledQso {
+    fn key(&self) -> (&str, &str, &str) {
+        (&self.dxcall, &self.band, &self.mode)
+    }
+
     /// With station profiles, the station as it is now, stamped on a record of the contact's own
     /// ([`StalledQso::station`]); with none, nothing, as before profiles.
     fn with_station(mut self, e: &Engine) -> Self {
@@ -4403,7 +4412,8 @@ struct StalledQso {
 const PARK_SPOT_GRACE_SECS: u64 = 120;
 
 /// Where and in what mode a finished contact was made, kept when a tier change comes before Log
-/// QSO with Auto-log and the popup both off ([`Engine::qso_made_on`]). It names its contact, by
+/// QSO with Auto-log and the popup both off ([`Engine::qso_made_on`]), or where a contact resumed
+/// by its R-report was ([`Engine::resume_unfinished`]). It names its contact, by
 /// call and by the contact's identity (`Engine::qso_log_epoch`), so it can never stamp another.
 #[derive(Debug, Clone)]
 struct MadeOn {
@@ -4412,6 +4422,9 @@ struct MadeOn {
     band: String,
     freqs: (f64, Option<f64>),
     mode: String,
+    /// The contact opened at our roger to an R-report ([`Engine::resume_unfinished`]), so it goes
+    /// on from an earlier exchange.
+    resumed: bool,
 }
 
 /// What a Log QSO press did ([`Engine::log_current_qso_press`]): the station it logged or held,
@@ -5039,12 +5052,11 @@ pub struct Engine {
     ///
     /// One deep and replaced by the next abandonment: this is a rescue for the contact the
     /// operator just watched fail, not a history.
+    ///
+    /// It never moves out of its slot while its contact goes on: when the station comes back with
+    /// an R-report, the report is written into it here ([`Self::resume_unfinished`]), so whatever
+    /// ends that contact, there is nothing to give back.
     stalled_qso: Option<StalledQso>,
-    /// The give-up above while the station's R-report has it going on as the current contact
-    /// ([`Self::resume_give_up`]): one contact, so the Log button has the current one and not this
-    /// beside it. Claimed (logged, held for the popup or set aside), it is spent; replaced before
-    /// that, by Call CQ after a Stop TX say, it goes back ([`Self::return_give_up`]).
-    resumed_give_up: Option<StalledQso>,
     /// A contact a BAND CHANGE ended before it was logged ([`Engine::on_band_change`]), in a
     /// slot of its own so the run's give-up above never replaces it. The operator did not watch
     /// this one fail, they changed band, and a contact logged on the new band is another
@@ -8939,7 +8951,6 @@ impl Engine {
             spots_rev: Arc::default(),
             qso_report_sent: None,
             stalled_qso: None,
-            resumed_give_up: None,
             band_change_qso: None,
             set_aside_qsos: Vec::new(),
             qso_made_on: None,
@@ -18532,7 +18543,12 @@ impl Engine {
     /// that contact is the one the operator will log or discard, and this one has no report to
     /// add. The rule is for those offers only: a contact that carries a report is always held,
     /// whatever waits (operator decisions, 2026-10-27). Returns whether it was held.
+    ///
+    /// A contact that goes on from an R-report ([`Self::resume_unfinished`]) may be waiting here
+    /// already, unfinished, because the Log button sent it: it then takes that entry's place, since
+    /// it is the same contact with the report that was missing. No other entry is ever replaced.
     pub(crate) fn hold_pending_log(&mut self, mut held: HeldQso) -> bool {
+        self.drop_unfinished(&held.record);
         if held.confirm_only
             && held.record.rst_sent.is_none()
             && held.record.rst_rcvd.is_none()
@@ -18567,6 +18583,26 @@ impl Engine {
         // Its IOTA reference, filled now so the popup shows it for the operator to change or clear
         // before the contact is logged, and Remote's confirm logs it ([`Self::fill_iota_at_log`]).
         self.fill_iota_at_log(&mut held.record);
+        let rec = &held.record;
+        if let Some(i) = self.pending_logs.iter().position(|w| {
+            self.is_resumed(&rec.call)
+                && !w.confirm_only
+                && same_contact(
+                    (&w.record.call, &w.record.band, &w.record.mode),
+                    (&rec.call, &rec.band, &rec.mode),
+                )
+                && w.record.rst_sent == rec.rst_sent
+                && (w.record.rst_rcvd.is_none() || w.record.rst_rcvd == rec.rst_rcvd)
+        }) {
+            held.record.when_unix = self.pending_logs[i].record.when_unix;
+            if i == 0 {
+                self.replace_pending_log(Some(held));
+            } else {
+                self.pending_logs[i] = held;
+            }
+            self.persist_pending_qso();
+            return true;
+        }
         if self.pending_logs.is_empty() {
             self.replace_pending_log(Some(held));
             self.persist_pending_qso();
@@ -22030,7 +22066,6 @@ impl Engine {
         // abandoned exchange instead of saying there is nothing to log.
         //
         self.stalled_qso = None;
-        self.resumed_give_up = None;
         // The report we sent this station is in the log now, and no later contact's.
         self.drop_report_sent(&rec.call, &rec.band, &rec.mode);
         // A contact a BAND CHANGE set aside (`band_change_qso`) is not ended by the next contact
@@ -23907,16 +23942,16 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // complete by its report, so a carried one would make a re-click's 73 a second copy of
         // the contact it closes; and one opened before our report records its own when sent.
         // Read before the rescue below replaces anything. Logging only: the overs are unchanged.
+        let live_report = match &self.mode {
+            Mode::Qso { station: was, .. }
+                if was.dxcall.as_deref().is_some_and(|c| same_call(c, dxcall)) =>
+            {
+                self.qso_report_sent
+            }
+            _ => None,
+        };
         let report_already_sent = if station.state == QsoState::Confirming {
-            let live = match &self.mode {
-                Mode::Qso { station: was, .. }
-                    if was.dxcall.as_deref().is_some_and(|c| same_call(c, dxcall)) =>
-                {
-                    self.qso_report_sent
-                }
-                _ => None,
-            };
-            live.or_else(|| {
+            live_report.or_else(|| {
                 self.stalled_qso
                     .as_ref()
                     .filter(|st| same_call(&st.dxcall, dxcall))
@@ -23925,13 +23960,16 @@ Pick the one you operate from on the Contesting tab in Settings.",
         } else {
             None
         };
+        // The R-report of an exchange that was left goes on from its record. A contact worked here
+        // from the start is its own, whatever an old give-up with the station says.
+        let goes_on_from = (station.state == QsoState::Confirming
+            && (live_report.is_none() || self.is_resumed(dxcall)))
+        .then_some(station.rx_report);
         self.rescue_replaced_contact();
         // Offered for the log only when the last over we sent was not already a 73
         // ([`Self::last_over_was_73`]), read before this click's 73 goes out.
         let first_73 = !queued_73_to_them && !self.last_over_was_73();
         let opening_report = report_in(station.outgoing()).or(report_already_sent);
-        let opened_at_our_roger =
-            (station.state == QsoState::Confirming).then_some(station.rx_report);
         self.mode = Mode::Qso {
             station: Box::new(station),
             running: true,
@@ -23939,8 +23977,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.reset_qso_log_identity();
         self.qso_report_sent = opening_report;
         self.qso_start_unix = None; // mainwindow.cpp:9271
-        if let Some(rx_report) = opened_at_our_roger {
-            self.resume_give_up(dxcall, rx_report);
+        if let Some(rx_report) = goes_on_from {
+            self.resume_unfinished(dxcall, rx_report);
         }
 
         self.roger_click = (first_73
@@ -24057,9 +24095,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
         let Some(cleared) = cleared else {
             return; // calling CQ, or nobody: :10078 leaves Enable Tx as it is
         };
-        self.resumed_give_up = None;
         // An earlier abandoned contact with this same station goes too, so the Log button cannot
-        // log the station just cleared; one with another station stays for the Log button.
+        // log the station just cleared; one with another station stays for the Log button. So does
+        // the record of the contact itself where a band change keeps it.
+        let rec = self.qso_record(cleared.clone(), None, None);
+        if self.unfinished_records(&rec.call, &rec.band, &rec.mode)[1] {
+            self.band_change_qso = None;
+        }
         if self
             .stalled_qso
             .as_ref()
@@ -25175,15 +25217,21 @@ Pick the one you operate from on the Contesting tab in Settings.",
         made_on: (String, (f64, Option<f64>)),
     ) -> StalledQso {
         let station_callsign = self.contact_station_callsign(&dxcall);
+        // Where and in what mode it was made, when that was kept ([`MadeOn`]): the dial or the
+        // mode has moved under it since.
+        let kept = self.made_on_for(&dxcall).cloned();
+        let mode_now = self.adif_mode_for_tier();
+        let mode = kept.as_ref().map_or(mode_now, |m| &m.mode).to_string();
+        let (band, freqs) = kept.map_or(made_on, |m| (m.band, m.freqs));
         StalledQso {
             dxcall,
             dxgrid,
             rx_report,
             tx_report: self.qso_report_sent,
             start_unix: self.qso_start_unix,
-            band: made_on.0,
-            freqs: made_on.1,
-            mode: self.adif_mode_for_tier().to_string(),
+            band,
+            freqs,
+            mode,
             end_unix: now_unix_secs(),
             confirm_only: false,
             station: None,
@@ -25808,7 +25856,6 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if self.tier_is_rx_only(tier) || leaving_a_long_over {
             self.halt_tx();
             self.cq_running = false;
-            self.return_give_up();
             if matches!(self.mode, Mode::Qso { .. } | Mode::FieldDay { .. }) {
                 self.mode = Mode::Qso {
                     station: Box::new(QsoStation::monitoring(
@@ -26485,6 +26532,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             band,
             freqs,
             mode,
+            resumed: false,
         });
     }
 
@@ -26536,7 +26584,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             {
                 let made_on = (self.settings.band.clone(), self.log_frequencies());
                 let st = self.set_aside(dx, was.dxgrid.clone(), was.rx_report, made_on);
-                self.stalled_qso = Some(st);
+                self.keep_unfinished(st, false);
             }
             return;
         }
@@ -26575,6 +26623,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             (rec.freq_mhz, rec.freq_rx_mhz) = freqs;
         }
         self.note_finished(&rec);
+        self.drop_unfinished(&rec);
         let mut held = self.built_qso(rec, grid_source);
         held.confirm_only = confirm_only;
         self.stamp_hold(&mut held.record);
@@ -26610,27 +26659,86 @@ Pick the one you operate from on the Contesting tab in Settings.",
         });
     }
 
-    /// The current contact opened at our roger to `dx`'s R-report. If the run gave up on that
-    /// station here and in this mode, it is that contact going on: the give-up moves out of the
-    /// Log button's reach ([`Self::resumed_give_up`]), with the report just received.
-    fn resume_give_up(&mut self, dx: &str, rx_report: Option<i32>) {
-        let mode = self.adif_mode_for_tier();
-        self.resumed_give_up = self.stalled_qso.take_if(|st| {
-            same_call(&st.dxcall, dx)
-                && st.band.eq_ignore_ascii_case(&self.settings.band)
-                && st.mode == mode
-        });
-        if let Some(st) = &mut self.resumed_give_up {
+    /// Does the current contact, with `call`, go on from an R-report
+    /// ([`Self::resume_unfinished`])?
+    fn is_resumed(&self, call: &str) -> bool {
+        self.made_on_for(call).is_some_and(|m| m.resumed)
+    }
+
+    /// Which unfinished records, the give-up's slot and the band change's, are the contact with
+    /// `call` on `band` in `mode`: the one it goes on from ([`Self::is_resumed`]), or one that has
+    /// only our report and so is no contact of its own. One with a report from the station, that
+    /// the current contact does not go on from, is another contact and is kept beside it (operator
+    /// decision, 2026-10-27).
+    fn unfinished_records(&self, call: &str, band: &str, mode: &str) -> [bool; 2] {
+        let resumed = self.is_resumed(call);
+        [&self.stalled_qso, &self.band_change_qso].map(|slot| {
+            slot.as_ref().is_some_and(|st| {
+                same_contact(st.key(), (call, band, mode)) && (resumed || st.rx_report.is_none())
+            })
+        })
+    }
+
+    /// The current contact opened at our roger to `dx`'s R-report. If an exchange with that
+    /// station here and in this mode was left, by the run's give-up or a band change, it is that
+    /// contact going on: the report just received is written into its record WHERE IT LIES, and the
+    /// contact takes its report sent and its start. The record stays until the contact is logged,
+    /// held or set aside ([`Self::drop_unfinished`]), so nothing has to give it back.
+    fn resume_unfinished(&mut self, dx: &str, rx_report: Option<i32>) {
+        let mut made_on = MadeOn {
+            call: dx.to_string(),
+            epoch: self.qso_log_epoch,
+            band: self.settings.band.clone(),
+            freqs: self.log_frequencies(),
+            mode: self.adif_mode_for_tier().to_string(),
+            resumed: true,
+        };
+        if let Some(st) = [&mut self.stalled_qso, &mut self.band_change_qso]
+            .into_iter()
+            .flatten()
+            .find(|st| same_contact(st.key(), (dx, &made_on.band, &made_on.mode)))
+        {
             st.rx_report = rx_report;
+            st.end_unix = now_unix_secs();
+            self.qso_report_sent = self.qso_report_sent.or(st.tx_report);
+            self.qso_start_unix = st.start_unix;
+            made_on.freqs = st.freqs;
+        }
+        self.qso_made_on = Some(made_on);
+    }
+
+    /// Keep an unfinished contact for the Log button, the one way into both slots: the give-up's,
+    /// or, for a `band_change`, its own, which a log of another contact does not end. A contact
+    /// already kept is not kept twice: this takes its record's place, and one it goes on from
+    /// keeps the station and grid of its first exchange. Where a band change would push out
+    /// another contact, the record stays in the slot it has.
+    fn keep_unfinished(&mut self, mut st: StalledQso, band_change: bool) {
+        let [given_up, moved] = self.unfinished_records(&st.dxcall, &st.band, &st.mode);
+        let for_band_change =
+            moved || (band_change && !(given_up && self.band_change_qso.is_some()));
+        let band_changed = self.band_change_qso.take_if(|_| moved);
+        let old = band_changed.or(self.stalled_qso.take_if(|_| given_up));
+        if let Some(old) = old.filter(|_| self.is_resumed(&st.dxcall)) {
+            st.dxgrid = st.dxgrid.or(old.dxgrid);
+            (st.station, st.station_callsign) = (old.station, old.station_callsign);
+        }
+        if for_band_change {
+            self.band_change_qso = Some(st);
+        } else {
+            self.stalled_qso = Some(st);
         }
     }
 
-    /// The current contact is leaving the sequencer: a give-up it resumed goes back to the Log
-    /// button, unless the contact was claimed ([`Self::qso_logged`]) or set aside itself.
-    fn return_give_up(&mut self) {
-        if let Some(st) = self.resumed_give_up.take().filter(|_| !self.qso_logged) {
-            self.stalled_qso.get_or_insert(st);
+    /// `rec` is going to the popup or to the contacts waiting for Log QSO: the unfinished records
+    /// of that contact ([`Self::unfinished_records`]) go. An offer with no report is not the
+    /// reason for any to go. The log's own funnel ends them itself ([`Self::log_qso_inner`]).
+    fn drop_unfinished(&mut self, rec: &QsoRecord) {
+        if rec.rst_sent.is_none() && rec.rst_rcvd.is_none() {
+            return;
         }
+        let [given_up, moved] = self.unfinished_records(&rec.call, &rec.band, &rec.mode);
+        self.stalled_qso.take_if(|_| given_up);
+        self.band_change_qso.take_if(|_| moved);
     }
 
     /// Remember a contact just finished, however it goes to the log, for
@@ -26660,8 +26768,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         made_on: Option<(String, (f64, Option<f64>))>,
     ) {
         let grid_source = GridSource::of(dxgrid.as_deref());
+        let kept = self.made_on_for(&dxcall).is_some();
         let mut rec = self.qso_record(dxcall, dxgrid, rx_report);
-        if let Some((band, (freq_mhz, freq_rx_mhz))) = made_on {
+        if let Some((band, (freq_mhz, freq_rx_mhz))) = made_on.filter(|_| !kept) {
             rec.band = band;
             rec.freq_mhz = freq_mhz;
             rec.freq_rx_mhz = freq_rx_mhz;
@@ -26795,7 +26904,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
                     st.start_unix = st
                         .start_unix
                         .or_else(|| Some(self.start_time_at_log(&st.dxcall)));
-                    self.band_change_qso = Some(st);
+                    self.keep_unfinished(st, true);
                 } else if roger_click_73_sent(station, self.roger_click.as_deref()) {
                     if self.settings.auto_log || self.settings.prompt_to_log {
                         tempo_core::applog::info(
@@ -26813,8 +26922,6 @@ Pick the one you operate from on the Contesting tab in Settings.",
                 }
             }
         }
-        // Logged, held or set aside above, with every report a give-up it resumed had.
-        self.resumed_give_up = None;
         let Mode::Qso { station, .. } = &self.mode else {
             return;
         };
@@ -41230,7 +41337,7 @@ contact yourself."
             }
         }
         if let Some((dx, rx_report)) = r_report_caller {
-            self.resume_give_up(&dx, rx_report);
+            self.resume_unfinished(&dx, rx_report);
         }
         // The one over still owed to a partner the run has already left (#170, #153). Runs
         // AFTER the sequencer has had this slot's decodes, so it can never take a message the
@@ -41361,12 +41468,13 @@ contact yourself."
                             // In its own slot: a contact a band change set aside
                             // (`band_change_qso`) stays.
                             let made_on = (self.settings.band.clone(), self.log_frequencies());
-                            self.stalled_qso = Some(self.set_aside(
+                            let st = self.set_aside(
                                 dx,
                                 station.dxgrid.clone(),
                                 station.rx_report,
                                 made_on,
-                            ));
+                            );
+                            self.keep_unfinished(st, false);
                         }
                     }
                 }
@@ -98034,7 +98142,8 @@ mod cq_r_report_tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
-    /// A mode change with the contact open: it goes on in the new mode, and is logged once, there.
+    /// A mode change with the contact open: it goes on in the new mode, and is logged once, as the
+    /// FT8 contact its reports were exchanged in, which is how the give-up alone is logged.
     #[test]
     fn a_resumed_give_up_finished_in_another_mode_is_one_contact() {
         for settings in LOG_SETTINGS {
@@ -98042,7 +98151,7 @@ mod cq_r_report_tests {
             e.set_tier(Tier::Ft4);
             rr73_goes_out(&mut e);
             let got = all_pressed(&mut e);
-            assert_eq!(got, ["F4LZZ 20m FT4 -12 -14"], "{settings:?}");
+            assert_eq!(got, ONE, "{settings:?}");
         }
     }
 
@@ -98771,6 +98880,7 @@ mod cq_r_report_tests {
         for r in &mut e.sent_reports {
             r.band = "6m".into();
         }
+        e.stalled_qso.as_mut().unwrap().band = "6m".into();
         e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
         e.poll_tx(10);
         e.ingest_decodes_for_test(&[], 11);
