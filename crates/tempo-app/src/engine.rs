@@ -98621,6 +98621,44 @@ mod cq_r_report_tests {
         assert!(kept(&e, "W1AAA").is_empty());
     }
 
+    /// Opened by a click on its R-report with no earlier exchange kept, a contact is in the mode
+    /// it is logged in, as any open contact is: FT8 to FT4 before the Log button logs FT4.
+    #[test]
+    fn an_r_report_contact_with_no_record_follows_a_mode_change() {
+        for (from, to, mode) in [(Tier::Ft8, Tier::Ft4, "FT4"), (Tier::Ft4, Tier::Ft8, "FT8")] {
+            for settings in LOG_SETTINGS {
+                let mut e = running(from);
+                (e.settings.auto_log, e.settings.prompt_to_log) = settings;
+                e.set_mode("qso-monitor").unwrap();
+                e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 1);
+                e.call_station("F4LZZ");
+                e.set_tier(to);
+                assert_eq!(e.qso_dxcall(), Some("F4LZZ"), "premise");
+                let got = all_pressed(&mut e);
+                assert_eq!(got.len(), 1, "{settings:?}: {got:?}");
+                let want = format!("{mode} - -14");
+                assert!(got[0].ends_with(&want), "{settings:?}: {got:?}");
+            }
+        }
+    }
+
+    /// Finished and logged on 20m, the station is a new contact on 40m: its R-report to our CQ
+    /// there is answered, and logged on 40m.
+    #[test]
+    fn a_resumed_contact_logged_on_one_band_is_answered_on_the_next() {
+        let mut e = resumed((true, false));
+        rr73_goes_out(&mut e);
+        assert_eq!(e.stored_log().len(), 1, "premise");
+        e.set_frequency(7.074, "40m", "USB");
+        e.start_cq(None).unwrap();
+        e.poll_tx(14);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-10", -9)], 15);
+        assert_eq!(e.qso_dxcall(), Some("F4LZZ"));
+        let got = all_pressed(&mut e);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!(got.contains(&"F4LZZ 40m FT8 - -10".to_string()), "{got:?}");
+    }
+
     /// The give-up resumed is the one made here: one on another band or in another mode is left
     /// as it was.
     #[test]
