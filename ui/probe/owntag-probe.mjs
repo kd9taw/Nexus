@@ -17,7 +17,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { startApp, sleep, UI } from './realapp.mjs'
-import { FLOOR, QHD } from './sizes.mjs'
+import { FLOOR, FLOOR_125, QHD } from './sizes.mjs'
 
 const CALL = 'N0CALL'
 const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
@@ -275,7 +275,7 @@ try {
     const p = await open('connect', FLOOR, storage, RECORD, long)
     for (const [map, n, kind] of [['Flat', 2, 'world']]) {
       await pick(p, n, kind)
-      for (const size of [FLOOR, QHD, { w: 1024, h: 768, scale: 1, name: '1024×768' }]) {
+      for (const size of [FLOOR, QHD, FLOOR_125]) {
         await p.resize(size)
         await sleep(1000)
         const tag = `${map} ${name} ${size.name}, a long call`
