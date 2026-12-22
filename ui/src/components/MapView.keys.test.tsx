@@ -44,7 +44,7 @@ async function mount(layers: Record<string, { visible: boolean }>) {
   localStorage.setItem('nexus.connect.intents', JSON.stringify({ dx: { layers } }))
   let r!: ReturnType<typeof render>
   await act(async () => {
-    r = render(<MapView myGrid="EN52" theme={'dark' as never} stations={[]} prop={null} muf={DAY} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="aeqd" />)
+    r = render(<MapView myGrid="EN52" myCall="" theme={'dark' as never} stations={[]} prop={null} muf={DAY} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="aeqd" />)
   })
   return r.container
 }

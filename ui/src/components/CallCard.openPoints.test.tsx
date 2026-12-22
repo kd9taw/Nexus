@@ -240,7 +240,7 @@ describe('(D) the map', () => {
     const station = { call: 'W9NEAR', grid: 'EN61', snr: -10, lastHeardSlot: 1, heardCount: 2, presence: 'active', worked: false } as unknown as Station
     await act(async () => {
       withHost(
-        <MapView myGrid="EN52" theme={'dark' as never} stations={[station]} prop={null} selectedCall="W9NEAR" onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="globe" />,
+        <MapView myGrid="EN52" myCall="" theme={'dark' as never} stations={[station]} prop={null} selectedCall="W9NEAR" onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="globe" />,
       )
     })
     fireEvent.click(screen.getByRole('button', { name: 'W9NEAR' }))

@@ -45,7 +45,7 @@ const SPOT = {
 } as unknown as SpotRow
 
 function source(over: Partial<BoxSource> = {}): BoxSource {
-  return { myGrid: 'EN52', theme: 'dark', stations: [], prop: null, needByCall: new Map(), ...over }
+  return { myGrid: 'EN52', myCall: '', theme: 'dark', stations: [], prop: null, needByCall: new Map(), ...over }
 }
 function selection(over: Partial<BoxSelection> = {}): BoxSelection {
   return { selectedCall: null, onSelectCall: () => {}, focusBand: null, toggleFocusBand: () => {}, intent: 'dx', ...over }

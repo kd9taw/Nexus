@@ -30,7 +30,7 @@ const PROP = { source: 'live', spots: [spot('DL1HF', '20m'), spot('W9SIX', '6m')
 
 function show(intent: MapIntent) {
   render(
-    <ConditionsMap intent={intent} myGrid="EN52" theme="dark" stations={[]} prop={PROP} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} focusBand={null} onFocusBand={() => {}} outlook={null} muf={[]} xrayLong={null} flareNoaa={null} />,
+    <ConditionsMap intent={intent} myGrid="EN52" myCall="" theme="dark" stations={[]} prop={PROP} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} focusBand={null} onFocusBand={() => {}} outlook={null} muf={[]} xrayLong={null} flareNoaa={null} />,
   )
   return seen.spots[seen.spots.length - 1]
 }

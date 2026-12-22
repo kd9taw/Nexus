@@ -4422,6 +4422,8 @@ export const ZH_HANT: PartialCatalog = {
   "stats.timeline.col.pastDay": "小時（UTC）",
   "stats.timeline.col.past30Days": "日（UTC）",
   "stats.timeline.col.pastYear": "月（UTC）",
+  "map.from": "從 {{station}}",
+  "map.from.none": "未設定網格",
   "map.empty.title": "設定你的網格以檢視地圖",
   "map.empty.detail": "波束地圖以你的 Maidenhead 網格為中心 — 在設定中設定後，每個方位角和距離環都從你的 QTH 測量。",
   "map.projection.aria": "地圖檢視",

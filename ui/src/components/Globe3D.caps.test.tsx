@@ -157,7 +157,7 @@ async function mount(kp: number) {
   vi.useFakeTimers({ now: NOW })
   let r!: ReturnType<typeof render>
   await act(async () => {
-    r = render(<Globe3D myGrid="EN52" prop={snap(kp)} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={2e-7} />)
+    r = render(<Globe3D myGrid="EN52" myCall="" prop={snap(kp)} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={2e-7} />)
   })
   await act(async () => {
     await vi.advanceTimersByTimeAsync(10)
@@ -300,7 +300,7 @@ describe('round 4: one untick for the whole storm, on the 3-D globe too', () => 
     [...c.querySelectorAll('.globe3d-layers label')]
       .find((l) => l.textContent?.includes(t('globe.layer.aurora')))!
       .querySelector('input') as HTMLInputElement
-  const globe = (kp: number) => <Globe3D myGrid="EN52" prop={snap(kp)} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={2e-7} />
+  const globe = (kp: number) => <Globe3D myGrid="EN52" myCall="" prop={snap(kp)} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={2e-7} />
 
   it('G4: an untick of the storm’s layer survives a remount during the same storm', async () => {
     feeds.aurora = OVAL
@@ -321,7 +321,7 @@ describe('round 4: one untick for the whole storm, on the 3-D globe too', () => 
     let m!: ReturnType<typeof render>
     await act(async () => {
       m = render(
-        <MapView myGrid="EN52" theme={'dark' as never} stations={[]} prop={snap(6)} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="world" />,
+        <MapView myGrid="EN52" myCall="" theme={'dark' as never} stations={[]} prop={snap(6)} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="world" />,
       )
     })
     await act(async () => {
@@ -369,7 +369,7 @@ describe('round 5: the globe’s own clearing of the storm’s untick', () => {
     [...c.querySelectorAll('.globe3d-layers label')]
       .find((l) => l.textContent?.includes(t('globe.layer.aurora')))!
       .querySelector('input') as HTMLInputElement
-  const globe = (kp: number) => <Globe3D myGrid="EN52" prop={snap(kp)} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={2e-7} />
+  const globe = (kp: number) => <Globe3D myGrid="EN52" myCall="" prop={snap(kp)} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={2e-7} />
 
   it('R5: the globe mounting on a quiet sky keeps a held untick (it has seen no storm end)', async () => {
     setAuroraDismissal(true)

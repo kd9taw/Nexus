@@ -116,7 +116,7 @@ const PROP = {
   spots: [{ call: 'DL1ABC', lat: 50, lon: 8, band: '20m', heardMe: true, ageSecs: 90, approx: false, freqMhz: 14.074, mode: 'FT8', entity: 'Germany', cqZone: 14 }],
 } as unknown as PropagationSnapshot
 lendAppWidgetData({
-  myGrid: 'EN52', stationPowerW: 100, antGainDbi: 2, theme: 'dark', stations: [STATION], prop: PROP, needByCall: new Map([['K1CW', 'NewBand']]),
+  myGrid: 'EN52', myCall: '', stationPowerW: 100, antGainDbi: 2, theme: 'dark', stations: [STATION], prop: PROP, needByCall: new Map([['K1CW', 'NewBand']]),
   needAlerts: [NEED], radioOnAir: false, rigBand: '20m', onWorkSpot: noop, onPoint: noop, entryCall: 'DL1ABC',
 })
 publishFeedBoards({

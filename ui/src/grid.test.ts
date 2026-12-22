@@ -3,6 +3,7 @@ import {
   isValidGrid,
   isValidLoggedGrid,
   gridToLatLon,
+  gridOnEarth,
   bearingDeg,
   haversineKm,
   distanceLabel,
@@ -40,6 +41,13 @@ describe('isValidGrid', () => {
 // value is FOR: `isValidGrid` gates the operator's OWN square, which Nexus
 // stores and prints at 4/6; this one gates a square he was PASSED, which goes to
 // ADIF's GRIDSQUARE and may be 4, 6 or 8 characters.
+describe('gridOnEarth', () => {
+  it('is the locator’s place, or nothing where it names none on Earth', () => {
+    for (const g of ['EN52', 'AA00', 'RR99xx', 'JO20ab']) expect(gridOnEarth(g), g).toEqual(gridToLatLon(g))
+    for (const g of ['ZZ99', 'SA00', '', 'EN']) expect(gridOnEarth(g), g).toBeNull()
+  })
+})
+
 describe('isValidLoggedGrid', () => {
   it('takes everything isValidGrid takes', () => {
     for (const g of ['EN52', 'en52', 'JJ00', 'RR73', 'EN52xa', 'IO91WM', ' EN52 ']) {

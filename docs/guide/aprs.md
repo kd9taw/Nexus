@@ -133,6 +133,8 @@ addressee, the sender's line number if any, and the text.
 in every direction, which keeps WIDE2-2 digipeated traffic on screen while a
 local net spreads across it instead of stacking into one smear. It centres on
 your grid (or, with no grid set, on the mean position of what you have heard).
+Your own station carries your callsign on a filled tag, as on every map; with no
+grid set it is not marked, because Nexus does not guess where you are.
 Drag to pan, wheel to zoom. Relief, coastlines, state borders and the grid are
 on; nothing propagation-related is, because APRS is a local terrestrial picture.
 

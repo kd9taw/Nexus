@@ -65,6 +65,7 @@ async function mount(width: number, prop: PropagationSnapshot | null = PROP) {
     render(
       <MapView
         myGrid="EN52"
+        myCall=""
         theme={'dark' as never}
         stations={[]}
         prop={prop}

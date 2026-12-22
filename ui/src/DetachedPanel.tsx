@@ -919,6 +919,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   const stageBoardData = (snap: AppSnapshot) => {
     stageAppWidgetData({
       myGrid: snap.mygrid ?? '',
+      myCall: snap.mycall ?? '',
       stationPowerW: settings?.stationPowerW ?? null,
       antGainDbi: (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0),
       theme,
@@ -973,6 +974,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
         </DashboardBar>
         <ConnectView
           myGrid={snap?.mygrid ?? ''}
+          myCall={snap?.mycall ?? ''}
           stationPowerW={settings?.stationPowerW ?? null}
           antGainDbi={(settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0)}
           theme={theme}
@@ -1385,6 +1387,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       <DetachedShell>
         <MapView
           myGrid={snap.mygrid ?? ''}
+          myCall={snap.mycall ?? ''}
           theme={theme}
           stations={snap.stations ?? []}
           prop={prop}

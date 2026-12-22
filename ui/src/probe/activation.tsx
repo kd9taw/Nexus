@@ -151,6 +151,7 @@ function Probe() {
         <OwnedDashRail
           section="phone"
           myGrid="EN52"
+          myCall=""
           theme="dark"
           stations={[]}
           prop={null}

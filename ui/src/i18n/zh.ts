@@ -4420,6 +4420,8 @@ export const ZH: PartialCatalog = {
   "stats.timeline.col.pastDay": "小时（UTC）",
   "stats.timeline.col.past30Days": "日（UTC）",
   "stats.timeline.col.pastYear": "月（UTC）",
+  "map.from": "从 {{station}}",
+  "map.from.none": "未设置网格",
   "map.empty.title": "设置你的网格以查看地图",
   "map.empty.detail": "波束地图以你的 Maidenhead 网格为中心 — 在设置中设定后，每个方位角和距离环都从你的 QTH 测量。",
   "map.projection.aria": "地图视图",

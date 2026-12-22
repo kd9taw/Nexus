@@ -152,7 +152,7 @@ function outlook(): PathPrediction {
 
 describe('the path ribbon on the globe', () => {
   it('draws both routes for a selected station, rebuilds nothing on an identical snapshot, and disposes it all when the selection goes', async () => {
-    const base = { myGrid: 'EN52', onSelectCall: () => {}, stations: [] }
+    const base = { myGrid: 'EN52', myCall: '', onSelectCall: () => {}, stations: [] }
     const r = render(<Globe3D {...base} prop={snap()} selectedCall={null} />)
     await act(async () => {})
     const before = ribbon()
@@ -195,7 +195,7 @@ describe('the path ribbon on the globe', () => {
   })
 
   it('draws what a flare hits NOW on the drawn band over each route, in its own ink, and drops it when the flare goes', async () => {
-    const base = { myGrid: 'EN52', onSelectCall: () => {}, stations: [] }
+    const base = { myGrid: 'EN52', myCall: '', onSelectCall: () => {}, stations: [] }
     const over = (kind: 'flareOut' | 'flareWeak' | 'pca') => ({
       unix: 1,
       kp: 2,

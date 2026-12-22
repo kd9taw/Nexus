@@ -38,6 +38,7 @@ import { ConnectView } from './ConnectView'
 
 const props = (selectedCall: string | null) => ({
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark' as const,
   stations: [],
   prop: null,

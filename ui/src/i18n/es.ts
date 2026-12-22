@@ -4342,6 +4342,8 @@ export const ES: PartialCatalog = {
   "map.style.title": "Cómo pintan la tierra y el mar los mapas Globo, Plano y Beam. Auto sigue el tema: Atlas con un tema claro, Crepúsculo con uno oscuro. Fija Atlas, Crepúsculo o Noche para conservar uno sea cual sea el tema. El lado diurno es siempre el más claro. El globo 3D conserva su foto de la Tierra.",
   "map.style.atlas": "Atlas",
   "map.empty.detail": "El Mapa de rumbos se centra en tu locator Maidenhead — indícalo en Ajustes y cada rumbo y cada anillo de distancia se miden desde tu QTH.",
+  "map.from": "Desde {{station}}",
+  "map.from.none": "Sin locator",
   "map.empty.title": "Pon tu locator para ver el mapa",
   "map.emptyHint": "Aún no se ha decodificado ninguna estación con locator — según se decodifiquen, las que envían locator salen aquí, centradas en tu locator {{grid}}, coloreadas según lo que te falta.",
   "map.arrival.watch.ahead": "🧲 Vigilancia G{{g}} · NOAA prevé {{days}} ({{in}})",

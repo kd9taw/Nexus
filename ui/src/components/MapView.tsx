@@ -28,7 +28,7 @@ import {
 } from '../aprsSymbols'
 import { MapLegend, MufLegend } from './MapLegend'
 import { geoPath, type GeoPermissibleObjects, type GeoProjection } from 'd3-geo'
-import { Crosshair, Layers as LayersIcon, Maximize2, Minimize2, RotateCcw } from 'lucide-react'
+import { Crosshair, Layers as LayersIcon, Maximize2, Minimize2, RadioTower, RotateCcw } from 'lucide-react'
 import type {
   AuroraOval,
   AuroraPoint,
@@ -66,6 +66,9 @@ import {
   SAT_CHASE_EVENT,
 } from '../features/satChase'
 import { decollideLabels } from '../features/mapLabels'
+import { drawOwnTag, ownTagFont, ownTagSize, placeOwnTag, type Box, type Mark, type TagSpot } from '../features/ownStationTag'
+import { useMapPanels } from './useMapPanels'
+import { useRootFontPx } from '../useTextSize'
 import { aprsLabelOrder, aprsTrail, placeAprsLabels } from '../features/aprsMap'
 import { SAT_ICON_RECTS, SAT_ICON_TILT_DEG } from '../features/satIcon'
 import { surfaceGet, surfaceHasOwn, surfaceSet } from '../features/windowScope'
@@ -73,6 +76,7 @@ import { useStableByKey } from '../features/useStableByKey'
 import { loadIntentSetup, saveIntentSetup, type MapChoice } from '../features/intentMapSettings'
 import { MapPicker, FLAT_MAP_CHOICES } from './MapPicker'
 import {
+  gridOnEarth,
   gridToLatLon,
   haversineKm,
   bearingDeg,
@@ -204,6 +208,8 @@ export type MapIntent = 'dx' | 'pota' | 'casual' | 'vhf' | 'contest' | 'sats' | 
 
 interface Props {
   myGrid: string
+  /** The operator's callsign: the map tags their station with it, and its head names it. Empty, the grid stands in. */
+  myCall: string
   theme: Theme
   stations: Station[]
   prop: PropagationSnapshot | null
@@ -790,6 +796,7 @@ function snrToken(snr: number): { v: string; r: number } {
 
 export function MapView({
   myGrid,
+  myCall,
   theme,
   stations: stationsProp,
   prop,
@@ -939,10 +946,11 @@ export function MapView({
   // Same reuse for the flare-absorption field's offscreen canvas.
   const flareCanvasRef = useRef<HTMLCanvasElement | null>(null)
   // The cached base map (see "THE BASE MAP IS CACHED" in the draw effect) and the inputs it was
-  // drawn from.
-  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; deps: readonly unknown[] }>({
+  // drawn from, with where its lettering (grid names, zone numbers) stands.
+  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; deps: readonly unknown[]; letters: Box[] }>({
     canvas: null,
     deps: [],
+    letters: [],
   })
   // The colour roles (Settings ▸ Appearance ▸ Colours) move --accent and the SNR greens/ambers
   // this map paints; a draw dependency like `theme`, so a new pick repaints with fresh tokens.
@@ -1284,7 +1292,7 @@ export function MapView({
 
   // The operator's real QTH — drives the "you are here" marker, and normally the
   // projection centre too.
-  const myQth = useMemo(() => gridToLatLon(myGrid), [myGrid])
+  const myQth = useMemo(() => gridOnEarth(myGrid), [myGrid])
   // Projection centre. Identical to `myQth` everywhere except the APRS map, which
   // borrows the middle of the heard traffic when no grid is configured — without a
   // centre the draw below bails out entirely and the section shows a blank box.
@@ -1292,6 +1300,8 @@ export function MapView({
     () => (embedded?.aprs ? aprsMapCenter(myQth, aprs ?? []) : myQth),
     [embedded?.aprs, myQth, aprs],
   )
+  /** The station in words: "KD9TAW · EN52", or the grid alone. */
+  const myStation = myCall.trim() ? `${myCall.trim()} · ${myGrid}` : myGrid
   // Never draw "you are here" at a borrowed centre — that would invent a QTH.
   const showQth = myQth != null
   // THE APRS MAP'S FOCUS: the followed station's position while one is followed, else the centre
@@ -1446,6 +1456,12 @@ export function MapView({
 
   /** One scale factor for every marker + marker label — see `markerScaleFor`. */
   const markerScale = useMemo(() => markerScaleFor(size.w, size.h), [size.w, size.h])
+
+  // What the callsign tag is placed by (features/ownStationTag): the panels over the map, the text size, and where
+  // it stood last time.
+  const panels = useMapPanels(wrapRef, mapReady, size)
+  const textScale = useRootFontPx() / 16
+  const tagSpotRef = useRef<TagSpot | null>(null)
 
   // Project all stations once per draw input (also used for hit-testing).
   const placed = useMemo(() => {
@@ -1826,11 +1842,24 @@ export function MapView({
     const ctx = canvas.getContext('2d')!
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, w, h)
+    // WHAT THE CALLSIGN TAG KEEPS OFF: every marker as it is drawn, and every word lettered on the map.
+    const marks: Mark[] = []
+    const words: Box[] = []
+    const boxOf = (ctx: CanvasRenderingContext2D, s: string, x: number, y: number): Box => {
+      const tw = ctx.measureText(s).width
+      const x0 = ctx.textAlign === 'center' ? x - tw / 2 : ctx.textAlign === 'right' ? x - tw : x
+      const y0 = y - (ctx.textBaseline === 'middle' ? 7 : 11) * ms
+      return { x0, y0, x1: x0 + tw, y1: y0 + 14 * ms }
+    }
+    const noteWords = (s: string, x: number, y: number) => {
+      if (c) words.push(boxOf(ctx, s, x, y))
+    }
     /** A marker label with a halo, so it reads over land, sea, relief raster and the greyline
      *  alike — MARKER_HALO's contrast trick applied to text, in the halo that stands off the
      *  label's own ink (`labelHalo`). Preserves the caller's fillStyle (the label's own ink) and
      *  only borrows the stroke. */
     const haloText = (s: string, x: number, y: number) => {
+      noteWords(s, x, y)
       const fill = ctx.fillStyle
       ctx.lineJoin = 'round'
       ctx.lineWidth = Math.max(2, 2.6 * ms)
@@ -1925,7 +1954,11 @@ export function MapView({
     // 2-D map's idle cost, so it is drawn once into an offscreen canvas of the same device size and
     // blitted. Everything that follows (APRS onward) still draws live, in the same order as before.
     // Cost: one extra backing store the size of the map canvas.
-    const drawBase = (ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>) => {
+    const drawBase = (ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>, letters: Box[]) => {
+      const letter = (s: string, x: number, y: number) => {
+        letters.push(boxOf(ctx, s, x, y))
+        ctx.fillText(s, x, y)
+      }
       // Globe space backdrop: a star field + an atmospheric halo, so the orthographic
       // disc reads as a planet in space rather than a flat green coin. Read the disc
       // geometry straight off the projection so everything aligns with the sphere path
@@ -2095,7 +2128,7 @@ export function MapView({
           ctx.textBaseline = 'middle'
           for (const cell of gridCells(l, streetBox.w, streetBox.s, streetBox.e, streetBox.n)) {
             const p = proj([cell.lon, cell.lat])
-            if (p) ctx.fillText(cell.name, p[0], p[1])
+            if (p) letter(cell.name, p[0], p[1])
           }
           ctx.globalAlpha = 1
         }
@@ -2111,7 +2144,7 @@ export function MapView({
         const mono = cssVar('--font-mono') || 'monospace'
         for (const l of maidenheadLabels(kind, proj, w, h)) {
           ctx.font = l.square ? `500 11px ${mono}` : `600 ${Math.min(22, 10 + l.fieldW / 40)}px ${mono}`
-          ctx.fillText(l.text, l.x, l.y)
+          letter(l.text, l.x, l.y)
         }
         ctx.globalAlpha = 1
       }
@@ -2133,7 +2166,7 @@ export function MapView({
         for (const f of cqzones) {
           const [lat, lon] = f.properties.cq_zone_name_loc
           const p = placePoint(kind, proj, { lat, lon })
-          if (p) ctx.fillText(String(f.properties.cq_zone_number), p[0], p[1])
+          if (p) letter(String(f.properties.cq_zone_number), p[0], p[1])
         }
         ctx.globalAlpha = 1
       }
@@ -2172,7 +2205,8 @@ export function MapView({
       if (bctx) {
         bctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         bctx.clearRect(0, 0, w, h)
-        drawBase(bctx, geoPath(proj, bctx))
+        cache.letters = []
+        drawBase(bctx, geoPath(proj, bctx), cache.letters)
         cache.deps = baseDeps
       }
     }
@@ -2353,6 +2387,7 @@ export function MapView({
           ctx.stroke()
         }
         placedAprsRef.current.push({ call: a.call, x: p[0], y: p[1] })
+        marks.push({ x: p[0], y: p[1], r: (drawSymbols ? 17 : isSel ? 10 : 5) * ms })
       }
       // LABELS THAT DO NOT COLLIDE (features/aprsMap `placeAprsLabels`): in priority order — the
       // selection, the moving stations, then the most recently heard — each takes the first free
@@ -2526,6 +2561,7 @@ export function MapView({
           y: p[1],
         })
         placedSatsRef.current.push({ name: b.name, norad: b.norad, x: p[0], y: p[1], chased: isChased })
+        marks.push({ x: p[0], y: p[1], r: 11 * sc })
       }
       // Designation labels, de-collided (band-map push-down/compress-up adapted
       // to 2-D — mapLabels.ts) and in explicit label ink: the old inline
@@ -2657,6 +2693,7 @@ export function MapView({
             placedLabels.push(p)
             ctx.fillStyle = bandInk(ring.band)
             ctx.strokeText(ring.band, p[0], p[1])
+            noteWords(ring.band, p[0], p[1])
             ctx.fillText(ring.band, p[0], p[1])
           }
         }
@@ -2679,12 +2716,16 @@ export function MapView({
       // class is on the disc's hover. A flare-layer visual: with that layer off the sun stays the
       // theme's, as it does on a scrubbed sky (another hour's).
       const sunInk = warmSunInk(skyInk('--map-sun'), layers.flare.visible && !skyScrubbed ? sunWarmth(xrayEff) : 0)
-      if (sp) drawSun(ctx, sp[0], sp[1], SUN_DISC * ms, sunInk, MARKER_HALO)
+      if (sp) {
+        marks.push({ x: sp[0], y: sp[1], r: 1.6 * SUN_DISC * ms })
+        drawSun(ctx, sp[0], sp[1], SUN_DISC * ms, sunInk, MARKER_HALO)
+      }
       // The moon, in its phase, lit as it looks from the operator's hemisphere: a waxing moon is lit
       // on the right in the north and on the left in the south. A flare leaves it alone.
       const moon = moonAt(skyMs)
       const mp = inView(kind, proj, moon.sublunar) ? project(proj, moon.sublunar) : null
       if (mp) {
+        marks.push({ x: mp[0], y: mp[1], r: 1.3 * MOON_DISC * ms })
         const south = (myQth ?? me).lat < 0
         const inks = { lit: skyInk('--map-moon-lit'), dark: skyInk('--map-moon-dark') }
         drawMoon(ctx, mp[0], mp[1], MOON_DISC * ms, moon.illuminated, moon.waxing !== south, inks, MARKER_HALO)
@@ -2707,6 +2748,7 @@ export function MapView({
         const p = placePoint(kind, proj, { lat: s.lat, lon: s.lon })
         if (!p) continue
         const r = 3.8 * ms
+        marks.push({ x: p[0], y: p[1], r: r + ms })
         ctx.beginPath()
         ctx.moveTo(p[0], p[1] - r)
         ctx.lineTo(p[0] + r, p[1])
@@ -2790,7 +2832,10 @@ export function MapView({
           if (!ring.closedInside[i] && i !== plain) return
           const mid = line[Math.floor(line.length / 2)]
           const at = mid ? placePoint(kind, proj, { lat: mid[0], lon: mid[1] }) : null
-          if (at) ctx.fillText(ring.closedInside[i] ? t('map.mufBands.closed', { band: ring.band }) : ring.band, at[0] + 3, at[1] - 3)
+          if (!at) return
+          const name = ring.closedInside[i] ? t('map.mufBands.closed', { band: ring.band }) : ring.band
+          noteWords(name, at[0] + 3, at[1] - 3)
+          ctx.fillText(name, at[0] + 3, at[1] - 3)
         })
       }
       ctx.globalAlpha = 1
@@ -3009,6 +3054,7 @@ export function MapView({
           ctx.textAlign = 'center'
           ctx.textBaseline = 'bottom'
           ctx.fillStyle = color
+          noteWords(label, tag[0], tag[1])
           ctx.fillText(label, tag[0], tag[1])
         }
         ctx.globalAlpha = 1
@@ -3093,6 +3139,7 @@ export function MapView({
           drawSquare(sq, ink, spotAlpha, sp.call, isSel || isHover)
           continue
         }
+        marks.push({ x: p[0], y: p[1], r: (isSel ? 7 : rarityRing(sp.gridRarity) ? 6.1 : sp.heardMe ? 5 : 3.3) * ms })
         ctx.beginPath()
         ctx.arc(p[0], p[1], (sp.heardMe ? 3.5 : 2.8) * ms, 0, Math.PI * 2)
         ctx.fillStyle = sp.heardMe ? GETTING_OUT : bandColor(sp.band)
@@ -3242,6 +3289,7 @@ export function MapView({
           drawSquare(sq, isSel ? cssVar('--accent') : fill, layers.stations.opacity * ageF * dim, s.call, isSel || isHover || !!ringed)
           continue
         }
+        marks.push({ x: xy[0], y: xy[1], r: r + (rarityRing(s.gridRarity) ? (ringed ? 5.6 : 3.1) : ringed ? 3.5 : 0.5) * ms })
         ctx.beginPath()
         ctx.arc(xy[0], xy[1], r, 0, Math.PI * 2)
         ctx.fillStyle = fill
@@ -3294,6 +3342,7 @@ export function MapView({
         // when the operator focuses 20 m, or the focus reads as broken.
         ctx.globalAlpha = dimBand(card.band)
         ctx.fillStyle = cssVar(nm.cssVar)
+        marks.push({ x: p[0], y: p[1], r: 8 * ms })
         haloText(nm.glyph, p[0], p[1])
       }
       ctx.globalAlpha = 1
@@ -3319,6 +3368,7 @@ export function MapView({
           drawSquare(sq, sp.newRef ? accent : faint, parkAlpha, sp.activator, sp.activator === hoverKey)
           continue
         }
+        marks.push({ x: p[0], y: p[1], r: 6.3 * ms })
         ctx.beginPath()
         ctx.moveTo(p[0], p[1] - 5 * ms)
         ctx.lineTo(p[0] + 4.5 * ms, p[1] + 3.5 * ms)
@@ -3343,6 +3393,7 @@ export function MapView({
       const good = cssVar('--state-good')
       for (const { park, xy: p } of placedMyParks) {
         const r = (park.activating ? 6.5 : 4) * ms
+        marks.push({ x: p[0], y: p[1], r: r + 1.5 * ms })
         ctx.globalAlpha = layers.ota.opacity
         ctx.beginPath()
         ctx.moveTo(p[0], p[1] - r)
@@ -3368,63 +3419,36 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
-    // Own station marker (on top) — a clear "you are here" QTH locus, one of the two
-    // things an operator must read at a glance. A soft glow + two concentric rings +
-    // crosshair make it unmistakable against the spot firehose, without animation
-    // (a low-end shack PC redraws this every frame free).
+    // YOUR OWN STATION, last, so that it knows what else is on the map (features/ownStationTag): an open ring, a
+    // leader and your callsign in a filled tag. Every marker keeps its place and stays uncovered; the tag moves.
     if (c) {
-      const accent = cssVar('--accent')
-      ctx.save()
-      // Additive glow halo so the QTH reads as "lit" even over a busy area.
-      ctx.globalCompositeOperation = 'lighter'
-      const glow = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], 16 * ms)
-      glow.addColorStop(0, accent)
-      glow.addColorStop(1, fadeStop('#4ea1ff'))
-      ctx.globalAlpha = 0.45
-      ctx.fillStyle = glow
-      ctx.beginPath()
-      ctx.arc(c[0], c[1], 16 * ms, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.restore()
-      // Two faint locus rings (the "you are here" target).
-      ctx.strokeStyle = accent
-      ctx.globalAlpha = 0.65
-      ctx.lineWidth = 1 * ms
-      for (const rr of [8, 12]) {
-        ctx.beginPath()
-        ctx.arc(c[0], c[1], rr * ms, 0, Math.PI * 2)
-        ctx.stroke()
-      }
-      // Crosshair ticks.
-      ctx.globalAlpha = 0.85
-      ctx.beginPath()
-      ctx.moveTo(c[0] - 14 * ms, c[1])
-      ctx.lineTo(c[0] - 6 * ms, c[1])
-      ctx.moveTo(c[0] + 6 * ms, c[1])
-      ctx.lineTo(c[0] + 14 * ms, c[1])
-      ctx.moveTo(c[0], c[1] - 14 * ms)
-      ctx.lineTo(c[0], c[1] - 6 * ms)
-      ctx.moveTo(c[0], c[1] + 6 * ms)
-      ctx.lineTo(c[0], c[1] + 14 * ms)
-      ctx.stroke()
-      ctx.globalAlpha = 1
-      // The solid center dot with a dark outline for contrast on any basemap.
-      ctx.beginPath()
-      ctx.arc(c[0], c[1], 4 * ms, 0, Math.PI * 2)
-      ctx.fillStyle = accent
-      ctx.fill()
-      haloStroke(1.5)
+      const text = (myCall.trim() || myGrid).toUpperCase()
+      const k = ms * textScale
+      ctx.font = ownTagFont(k)
+      const own = placeOwnTag({
+        at: c,
+        size: ownTagSize(ctx.measureText(text).width, k),
+        map: { w, h },
+        s: ms,
+        marks,
+        panels,
+        words,
+        letters: cache.letters,
+        last: tagSpotRef.current,
+      })
+      tagSpotRef.current = own?.tag?.spot ?? null
+      if (own) drawOwnTag(ctx, own, text, { s: ms, k, ink: cssVar('--text', '#e7edf6'), paper: cssVar('--bg', '#0b111a') })
     }
-    // At street scale the station is its own grid square: the crosshair above would name a street.
+    // At street scale the station is its own grid square: a ring would name a street.
     if (showQth && streetScale) {
       const b = locatorBounds(myGrid)
-      if (b) drawSquare(b, cssVar('--accent'), 0.9, myGrid, true)
+      if (b) drawSquare(b, cssVar('--accent'), 0.9, myStation, true)
     }
     // theme and the colour roles are draw dependencies so colors refresh when either changes (the
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
+  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the
@@ -3630,6 +3654,11 @@ export function MapView({
   if (!me) {
     return (
       <div className="map-view">
+        {!embedded && (
+          <div className="map-toolbar">
+            <span className="map-center">{t('map.from.none')}</span>
+          </div>
+        )}
         <StateBlock kind="empty" title={t('map.empty.title')} detail={t('map.empty.detail')} />
         {/* The APRS card still opens for a station picked in the list (one without a position). */}
         {embedded?.aprs && aprsOverlay}
@@ -4110,7 +4139,9 @@ export function MapView({
             {t('map.colorBy.snr.label')}
           </button>
         </div>
-        <span className="map-center">◎ {myGrid}</span>
+        <span className="map-center">
+          <RadioTower size={13} aria-hidden="true" /> {t('map.from', { station: myStation })}
+        </span>
         <span className={`map-prov prov-${prov}`}>
           {prov === 'live'
             ? t('map.prov.live')
