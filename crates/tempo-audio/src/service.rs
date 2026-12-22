@@ -14740,12 +14740,20 @@ impl RadioLoop {
                 && mode_is_fm_family(&md)
                 && self.rig_asserted
             {
-                if self.last_fm.as_ref() != Some(&fm) {
+                // A radio whose tone is switched by a command of its own (an Icom or a Kenwood
+                // through Hamlib) is asked about it, and sent the repeater, only while the station
+                // is not keyed: the switch is one more line than the radio ever got mid-over, so
+                // the whole push stays pending until the unkey. Nexus's own daemons use `C` alone.
+                let tone_switch = self.rigctld_proc.as_ref().is_none_or(CatDaemon::is_hamlib)
+                    && rig.tone_switch_possible();
+                if self.last_fm.as_ref() != Some(&fm) && !(tone_switch && self.station_keyed(now)) {
+                    // Not known = not booked below: the tone may not be on.
+                    let tone_known = !tone_switch || rig.learn_tone_switch();
                     // The tone the radio had from Nexus before this push: none known on the first
                     // push of an FM stretch, which is the hold whose split (and its TX-mode write)
                     // is still to come.
                     let tone_was = self.last_fm.as_ref().map(|f| f.2);
-                    if rig.set_fm_repeater(&fm.0, fm.1, fm.2) {
+                    if rig.set_fm_repeater(&fm.0, fm.1, fm.2) && tone_known {
                         // A tone CHANGED with a satellite split already standing: the split's
                         // TX-mode write is not sent again for it, so on some radios the uplink
                         // VFO keeps the old tone. The engine decides whether that is so here, and
@@ -27112,6 +27120,7 @@ mod tests {
     mod refused_key;
     mod refused_split;
     mod remote_radio;
+    mod repeater_tone;
     mod rf_pane;
     mod rf_power_read_from;
     mod sdrconnect_scope;

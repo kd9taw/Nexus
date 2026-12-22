@@ -963,6 +963,9 @@ pub struct Rig {
     /// width ([`tuning::hamlib_mode_width`]) and the FTX-1's AGC codes
     /// ([`crate::rigmodels::hamlib_agc_to_wire`]). Set where the link is opened.
     hamlib_model: u32,
+    /// Whether this radio's repeater tone is switched by `U TONE`, apart from its frequency
+    /// ([`Self::learn_tone_switch`]). `None` = not known yet.
+    tone_switch: Option<bool>,
     /// This link reads the speech compressor's level as Icom's `14 0E` byte over 255, one of
     /// eleven steps (#633; [`crate::civ::commands::comp_level_from_read`]), so every `l COMP` it
     /// reads is turned into the step there ([`Self::level_as_read`]). Set where the link is opened.
@@ -1275,6 +1278,7 @@ impl Rig {
             split_writes: 0,
             never_send: &[],
             hamlib_model: 0,
+            tone_switch: None,
             comp_level_in_civ_steps: false,
             #[cfg(test)]
             before_remote_write: None,
@@ -2758,7 +2762,8 @@ impl Rig {
     }
 
     /// Apply FM repeater settings: shift direction (`R`), offset magnitude (`O`), and
-    /// CTCSS tone (`C`). Every command is still ATTEMPTED whatever the one before it
+    /// CTCSS tone (`C`, and `U TONE` on a radio that switches its tone apart from its frequency,
+    /// [`Self::learn_tone_switch`]). Every command is still ATTEMPTED whatever the one before it
     /// answered — a rig that supports shift but not CTCSS must still get its shift — but
     /// the outcome is now REPORTED: `true` only when every command sent was accepted.
     /// No-op (and `true`) without a CAT control channel; `tone_hz` 0 disables CTCSS.
@@ -2779,8 +2784,39 @@ impl Rig {
         // refusal and leave the tone unsaid on a rig that merely has no repeater shift.
         let shift_ok = self.cat(&rptr_shift_line(shift)).is_ok();
         let offset_ok = offset_hz <= 0 || self.set_rptr_offset(offset_hz);
-        let tone_ok = self.cat(&ctcss_line(tone_hz)).is_ok();
+        let tone_ok = if self.tone_switch != Some(true) {
+            self.cat(&ctcss_line(tone_hz)).is_ok()
+        } else if tone_hz > 0.0 {
+            // Switched on only once its frequency is in, or the radio would send the tone it held.
+            self.cat(&ctcss_line(tone_hz)).is_ok() && self.cat(&func_line("TONE", 1)).is_ok()
+        } else {
+            // Never `C 0` here: it sends an Icom 0.0 Hz and a Kenwood a number past its list.
+            self.cat(&func_line("TONE", 0)).is_ok()
+        };
         shift_ok && offset_ok && tone_ok
+    }
+
+    /// May this radio's tone be switched by `U TONE`: known to be, or not asked yet and an Icom, a
+    /// Kenwood or a shared rigctld (NET rigctl, model 2) that may drive one?
+    pub(crate) fn tone_switch_possible(&self) -> bool {
+        self.tone_switch
+            .unwrap_or(matches!(self.hamlib_model, 2 | 2000..=3999))
+    }
+
+    /// Ask the radio, once per connection, whether its tone is switched apart from its frequency
+    /// ([`crate::baud_ladder::tone_switched_apart`]), for [`Self::set_fm_repeater`] and the Remote
+    /// one. `false` = nothing answered, so it is still not known; a radio that cannot be one is
+    /// never asked.
+    pub(crate) fn learn_tone_switch(&mut self) -> bool {
+        if self.tone_switch.is_none() && self.tone_switch_possible() {
+            self.tone_switch = self
+                .command_multiline("\\dump_caps\n")
+                .ok()
+                .map(|dump| crate::baud_ladder::tone_switched_apart(&dump));
+            // A shared server that never answers this (it need not be Hamlib's) is sent `C` as before.
+            return self.tone_switch.is_some() || self.hamlib_model == 2;
+        }
+        true
     }
 
     /// The repeater offset magnitude, as `O <hz>`, except on an FTX-1 on 2 m or 70 cm, whose offset

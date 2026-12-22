@@ -76,6 +76,7 @@ impl Rig {
         permission: &WritePermission,
     ) -> Result<RepeaterConfig, Reason> {
         let menu = self.remote_ftx1_offset_menu(dial_hz);
+        let switched_apart = self.tone_switch == Some(true);
         let mut query = |line: &str| {
             permission.check(Instant::now())?;
             let reply = self.command(line).map_err(|_| Reason::ReadingUnavailable)?;
@@ -107,10 +108,18 @@ impl Rig {
         }
         .filter(|v| *v >= 0)
         .ok_or(Reason::ReadingUnavailable)?;
-        let tone_tenths = query("c\n")?
-            .lines()
-            .find_map(|s| s.trim().parse::<u32>().ok())
-            .ok_or(Reason::ReadingUnavailable)?;
+        let mut number = |line: &str| {
+            query(line)?
+                .lines()
+                .find_map(|s| s.trim().parse::<u32>().ok())
+                .ok_or(Reason::ReadingUnavailable)
+        };
+        // A tone switched off is no tone, whatever frequency the radio keeps for it.
+        let tone_tenths = if switched_apart && number("u TONE\n")? == 0 {
+            0
+        } else {
+            number("c\n")?
+        };
         Ok(RepeaterConfig {
             shift,
             offset_hz,
@@ -155,6 +164,10 @@ impl Rig {
                 },
                 ..target.clone()
             };
+            // As the desktop's own push: the frequency, then the switch where it is apart.
+            let retone = before.tone_tenths != target.tone_tenths;
+            let on = target.tone_tenths > 0;
+            let apart = self.tone_switch == Some(true);
             let changes = [
                 (
                     before.shift != target.shift,
@@ -165,8 +178,12 @@ impl Rig {
                     offset_line,
                 ),
                 (
-                    before.tone_tenths != target.tone_tenths,
+                    retone && (on || !apart),
                     format!("C {}\n", target.tone_tenths),
+                ),
+                (
+                    retone && apart,
+                    super::super::func_line("TONE", u8::from(on)),
                 ),
             ];
             for (needed, line) in changes {

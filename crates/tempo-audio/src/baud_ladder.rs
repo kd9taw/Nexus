@@ -465,6 +465,27 @@ pub fn parse_caps(dump_caps: &str) -> RigCaps {
     caps
 }
 
+/// Does the radio this `\dump_caps` describes switch its repeater tone with a command of its own?
+///
+/// `C <tone>` sets the tone AND switches it on in Hamlib's Yaesu drivers. In its Icom and Kenwood
+/// drivers (4.7.1: `icom_set_ctcss_tone`, `kenwood_set_ctcss_tone_tn`) it only sets the frequency,
+/// and the switch is the function TONE. A Yaesu lists TONE as well, so the list alone does not say
+/// which it is: the driver family does (backend 2 or 3 of the dump's own model number, as
+/// [`crate::rigmodels::hamlib_atu_start_tune_reaches`] reads it).
+pub fn tone_switched_apart(dump_caps: &str) -> bool {
+    let field = |name| {
+        dump_caps
+            .lines()
+            .find_map(move |l| l.trim().strip_prefix(name))
+            .unwrap_or("")
+    };
+    let model = field("Caps dump for model:").trim().parse::<u32>();
+    model.is_ok_and(|m| matches!(m / 1000, 2 | 3))
+        && field("Set functions:")
+            .split_whitespace()
+            .any(|f| f == "TONE")
+}
+
 /// [`RigCaps`] as the `--dump-caps` lines [`parse_caps`] reads — for a backend whose capabilities
 /// are AUTHORED rather than read out of Hamlib (Nexus's own Flex client), so the radio loop's one
 /// reader takes them unchanged. Only the lines [`parse_caps`] reads are written: this is not a
