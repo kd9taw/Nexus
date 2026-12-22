@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { bandLabelForMhz, bandRangeForLabel } from './band'
+import { bandLabelForMhz, bandRangeForLabel, onAmateurBand } from './band'
 import { PANEL_TEXT } from './settings/panelSource.testkit'
 
 // BAND TABLES — the UI's hand-written band data against the Rust band plan, which is
@@ -181,5 +181,34 @@ describe('band.ts names every band band_for_dial does, with the same edges', () 
     for (const f of [5.0599, 39.99, 45.5, 69.95, 0.4719, 0.1356]) {
       expect(bandLabelForMhz(f), `${f} MHz`).toBe('')
     }
+  })
+})
+
+describe('a spot is taken on the same bands here and in the engine', () => {
+  // The bands above 24 GHz, which the dial table leaves out: src-tauri's list, edge by edge.
+  const list = read('src-tauri/src/lib.rs').match(/const SPOT_BANDS_ABOVE: [^=]*= \[([\s\S]*?)\n\];/)?.[1] ?? ''
+  const above = [...list.matchAll(/\(([\d_.]+), ([\d_.]+)\)/g)].map((m) =>
+    [m[1], m[2]].map((n) => Number(n.replace(/_/g, ''))),
+  )
+
+  it('has the engine edges above 24 GHz', () => {
+    expect(above).toHaveLength(5)
+    for (const [lo, hi] of above) {
+      expect([lo - 0.1, lo, hi - 0.1, hi + 0.1].map(onAmateurBand), `${lo}-${hi}`).toEqual([false, true, true, false])
+    }
+    // And no band of its own between them.
+    const gaps = [24250, ...above.flat(), 300000]
+    for (let i = 0; i < gaps.length; i += 2) {
+      expect(onAmateurBand((gaps[i] + gaps[i + 1]) / 2), `${gaps[i]}-${gaps[i + 1]}`).toBe(false)
+    }
+  })
+
+  // 30 m is the one that cannot be told apart: 10136 is also a frequency on 3 cm.
+  it('takes no HF or 6 m frequency typed in kHz, 30 m excepted', () => {
+    for (const khz of [1840, 3573, 5330.5, 7173.3, 14292.6, 18100, 21074, 24915, 28074, 50313]) {
+      expect(onAmateurBand(khz), `${khz}`).toBe(false)
+      expect(onAmateurBand(khz / 1000), `${khz / 1000}`).toBe(true)
+    }
+    expect(onAmateurBand(10136)).toBe(true)
   })
 })

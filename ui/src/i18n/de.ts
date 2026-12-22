@@ -5820,6 +5820,7 @@ export const DE: PartialCatalog = {
   "spots.post.title": "Ins DX-Cluster spotten",
   "spots.post.call.label": "Rufzeichen",
   "spots.post.freq.label": "Frequenz (MHz)",
+  "spots.post.freq.outside": "Das liegt in keinem Amateurfunkband. Gib die Frequenz in MHz ein, zum Beispiel 14.2926.",
   "spots.post.comment.label": "Kommentar",
   "spots.post.cancel": "Abbrechen",
   "spots.post.submit": "Spotten",

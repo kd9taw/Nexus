@@ -15924,13 +15924,33 @@ fn post_spot(
     queue_spot(freq_mhz, call, comment)
 }
 
+/// The amateur bands above `band_for_dial`'s last, in MHz (ITU Radio Regulations, Article 5). That
+/// table feeds the transmit path and stops at 24 GHz on purpose; a spot from 47 GHz up is real all
+/// the same. `SPOT_BANDS_ABOVE` in ui/src/band.ts is this list, and a test there compares them.
+const SPOT_BANDS_ABOVE: [(f64, f64); 5] = [
+    (47_000.0, 47_200.0),
+    (75_500.0, 81_000.0),
+    (122_250.0, 123_000.0),
+    (134_000.0, 141_000.0),
+    (241_000.0, 250_000.0),
+];
+
+/// Is this frequency in an amateur band, for a spot? A name, never a licence claim.
+fn on_amateur_band(freq_mhz: f64) -> bool {
+    tempo_app::bandplan::band_for_dial(freq_mhz).is_some()
+        || SPOT_BANDS_ABOVE
+            .iter()
+            .any(|&(lo, hi)| (lo..hi).contains(&freq_mhz))
+}
+
 /// The cluster half of a spot, after the station's own checks: formats a canonical
 /// `DX <freq_khz> <call> <comment>` line and queues it for the connected human
 /// node(s) to send. Gated on a node being connected NOW — a spot must not buffer
-/// and post stale hours later — and on a real callsign + a sane frequency.
+/// and post stale hours later — and on a real callsign + a frequency in an amateur
+/// band ([`on_amateur_band`]), so kHz typed for MHz is refused, not posted.
 fn queue_spot(freq_mhz: f64, call: String, comment: String) -> Result<(), String> {
-    if !freq_mhz.is_finite() || freq_mhz <= 0.0 {
-        return Err("invalid frequency".into());
+    if !on_amateur_band(freq_mhz) {
+        return Err("no amateur band there: give the frequency in MHz, such as 14.2926".into());
     }
     let call = call.trim().to_ascii_uppercase();
     if !is_real_call(&call) {
@@ -71287,6 +71307,39 @@ mod tests {
             body.find("queue_spot(").expect("post_spot queues"),
         );
         assert!(asks < queues, "post_spot queues before it asks:\n{body}");
+    }
+
+    /// A DX cluster spot goes out only on an amateur band: kHz typed for MHz ("14292.6") went to
+    /// every reader of the cluster as `DX 14292600`. No callsign is given, so a frequency that
+    /// passes is refused for the call, and nothing is queued either way.
+    #[test]
+    fn a_cluster_spot_outside_every_amateur_band_is_refused() {
+        let refusal =
+            |mhz: f64| super::queue_spot(mhz, String::new(), String::new()).expect_err("no call");
+        for mhz in [
+            14292.6,
+            7173.3,
+            14.36,
+            4.2,
+            50_313.0,
+            144_300.0,
+            432_100.0,
+            0.0,
+            -14.2,
+            f64::NAN,
+            f64::INFINITY,
+        ] {
+            let said = refusal(mhz);
+            assert!(said.contains("in MHz"), "{mhz}: {said}");
+            // The callers read "cluster" in a refusal as no node connected.
+            assert!(!said.contains("cluster"), "{mhz}: {said}");
+        }
+        for mhz in [
+            0.1365, 0.475, 1.8014, 5.2585, 5.3305, 14.2926, 70.2, 144.3, 1296.1, 2320.2, 5760.1,
+            10_368.1, 24_048.2, 47_088.1, 76_032.1, 122_250.1, 134_928.1, 241_920.1,
+        ] {
+            assert_eq!(refusal(mhz), "enter a valid callsign to spot", "{mhz}");
+        }
     }
 
     #[test]

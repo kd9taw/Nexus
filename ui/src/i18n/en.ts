@@ -4876,6 +4876,7 @@ export const EN = {
   'spots.post.title': 'Spot to the DX cluster',
   'spots.post.call.label': 'Callsign',
   'spots.post.freq.label': 'Frequency (MHz)',
+  'spots.post.freq.outside': 'This is not in an amateur band. Type the frequency in MHz, such as 14.2926.',
   'spots.post.comment.label': 'Comment',
   'spots.post.cancel': 'Cancel',
   'spots.post.submit': 'Spot',

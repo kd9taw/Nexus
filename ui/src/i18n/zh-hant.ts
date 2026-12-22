@@ -2707,6 +2707,7 @@ export const ZH_HANT: PartialCatalog = {
   "spots.post.title": "報點至 DX 叢集",
   "spots.post.call.label": "呼號",
   "spots.post.freq.label": "頻率（MHz）",
+  "spots.post.freq.outside": "此頻率不在任何業餘頻段內。請以 MHz 為單位輸入，例如 14.2926。",
   "spots.post.comment.label": "備註",
   "spots.post.cancel": "取消",
   "spots.post.submit": "報點",

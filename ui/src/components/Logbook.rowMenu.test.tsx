@@ -370,6 +370,18 @@ describe('Spot from the ⋯ menu', () => {
     expect(postSpot).not.toHaveBeenCalled()
   })
 
+  it('the dial moving while it is open leaves the contact’s frequency and what was typed', async () => {
+    engineLog.mockResolvedValue([contact({ freqMhz: 14.2926, mode: 'SSB' })])
+    const log = (dial: number) => <Logbook defaultBand="20m" defaultFreqMhz={dial} defaultMode="FT8" />
+    const { container, rerender } = render(log(14.2926))
+    await waitFor(() => expect(container.querySelector('.logbook-row:not(.head):not(.placeholder)')).not.toBeNull())
+    await chooseRowAction('K0ABC', t('logbook.row.menu.spot'))
+    fireEvent.change(within(spotDialog()).getByLabelText(t('spots.post.comment.label')), { target: { value: 'loud' } })
+    rerender(log(14.263))
+    fireEvent.click(within(spotDialog()).getByRole('button', { name: t('spots.post.submit') }))
+    await waitFor(() => expect(postSpot).toHaveBeenCalledExactlyOnceWith(14.2926, 'K0ABC', 'loud'))
+  })
+
   it('CONTROL: an item that opens nothing still gives the keyboard back to ⋯', async () => {
     await renderLog()
     const more = rowMore('K0ABC')
