@@ -124,6 +124,8 @@ beforeEach(() => {
   shown.lights = []
   loaded = []
   localStorage.clear()
+  // A window wide enough that the 3-D globe's Layers panel starts open.
+  document.documentElement.style.setProperty('--vw-eff', '1600px')
   const real = THREE.TextureLoader.prototype.load
   vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(function (this: THREE.TextureLoader, url, onLoad, onProgress, onError) {
     loaded.push(url)
