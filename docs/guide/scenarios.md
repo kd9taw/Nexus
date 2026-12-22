@@ -29,9 +29,9 @@ a time and then all at once, and look for the stop controls by name.
 ### Steps
 
 1. **Press `Esc`.** On every operating screen (Phone, CW, FT, Tempo, RTTY, PSK, JTTY, SSTV,
-   APRS and JS8), on Conditions, on Satellites, and on the Contest screen while a contest is
-   running, this stops the transmission from anywhere on that screen, even with the cursor in
-   a text box. It is the same stop as **Stop TX**, so it turns transmit off as well: the
+   APRS and JS8), on Conditions, on Satellites, on POTA/SOTA, and on the Contest screen while a
+   contest is running, this stops the transmission from anywhere on that screen, even with the
+   cursor in a text box. It is the same stop as **Stop TX**, so it turns transmit off as well: the
    strip's first button then reads **TX Off**. A menu or dialog open on that screen closes on
    the same press. In CW, RTTY and PSK, with an F-key's editor open and nothing on the air,
    `Esc` closes the editor instead and leaves transmit on. In Phone, if you are holding the
@@ -41,8 +41,8 @@ a time and then all at once, and look for the stop controls by name.
    DXpeditions, Logbook, Awards, Stats, Contest, POTA/SOTA, Memories, Repeaters, Mail and
    Settings) it is at the right end of the row under the top bar, beside **Tune**. It is
    never disabled and never hidden. Conditions and Satellites draw no **Stop TX**; `Esc` is
-   the stop there. On the other screens without a strip `Esc` is not a stop, so use the
-   button.
+   the stop there. On POTA/SOTA, and on Contest while a contest is running, either one stops.
+   On the other screens without a strip `Esc` is not a stop, so use the button.
 3. **Press `TX Off`, in RTTY, PSK, JTTY, SSTV and APRS.** The strip's first button reads
    **TX On** while transmit is on; pressing it cuts what is on the air, drops what is queued,
    and leaves transmit off so nothing can start again. **In FT, Tempo and JS8 it is not a stop:**
@@ -76,7 +76,8 @@ The controls that stop a transmission, screen by screen, by the names they have 
 | Satellites | No strip and no **Stop TX** | — | `Esc` |
 | Conditions | No strip and no **Stop TX** | — | `Esc` |
 | Contest, while a contest is running | No strip: **Stop TX** and **Tune** at the right end of the row under the top bar | — | `Esc` |
-| Needed, Spots, DXpeditions, Logbook, Awards, Stats, POTA/SOTA, Memories, Repeaters, Mail, Settings, and Contest with no contest running | No strip: **Stop TX** and **Tune** at the right end of the row under the top bar | — | None: `Esc` is not a stop on these screens |
+| POTA/SOTA | No strip: **Stop TX** and **Tune** at the right end of the row under the top bar | — | `Esc` |
+| Needed, Spots, DXpeditions, Logbook, Awards, Stats, Memories, Repeaters, Mail, Settings, and Contest with no contest running | No strip: **Stop TX** and **Tune** at the right end of the row under the top bar | — | None: `Esc` is not a stop on these screens |
 
 Three notes on the table:
 

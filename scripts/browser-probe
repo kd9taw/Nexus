@@ -530,8 +530,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop potastay    the POTA/SOTA screen's Stay on this board in the real app at the CORE screens in English, German
                         and Russian: the choice, the hunted row, the Hunting line's Open and Stop TX are on screen,
                         topmost and whole, a real press on HUNT tunes once and leaves the board up, and one on Open
-                        opens the cockpit and tunes nothing; in a 780×438 window all of them can be reached. HUNT
-                        with the choice off, a covered Open and an overlong word must be caught (controls)
+                        opens the cockpit and tunes nothing; in a 780×438 window all of them can be reached. One
+                        real Esc there sends one halt, and closes the menu or dialog that is open. HUNT with
+                        the choice off, a covered Open, an overlong word and the Logbook's Esc are its controls
                         (ui/probe/potastay-probe.mjs; it builds nothing)
   --desktop mapkeys     Conditions' maps in the real app: on Flat, Globe and Beam the colour key and the MUF scale
                         stand under the map, cover none of it and take at most 35 px, each sample beside its words,

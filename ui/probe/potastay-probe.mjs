@@ -7,6 +7,9 @@
 //           the board is no wider than its window: at the CORE screens in English, German and Russian. In a 780×438
 //           window under the floor, Stop TX and Open are on screen and topmost, and the choice can be scrolled to;
 //   PRESS   the press on HUNT sends one Work and leaves the board up; the press on Open opens the cockpit, sends none.
+//   ESC     with the board up over a radio on the air, ONE real Esc sends one halt and the board stays: with nothing
+//           open, from the reference box (its words kept), and with a spot's menu, the Help menu and the dialog it opens
+//           open, each of which closes on that same press. On the Logbook, the control, Esc sends none.
 // CONTROLS, run every time: with the choice off the same press on HUNT leaves the board, and a box laid over Open and a
 // word planted far too long in the choice must be caught by PLACE.
 // POTASTAY_SHOTS=<dir>: a picture of each board judged.
@@ -27,6 +30,9 @@ const SPOTS = [
 const STUB = `
 Object.assign(snapshot, { hunt: null, workTick: 0, logTick: 1 })
 ;(window as any).__works = []
+;(window as any).__halts = 0
+;(window as any).__key = () => { snapshot.radio = { ...snapshot.radio, transmitting: true } }
+export async function haltTx(): Promise<any> { (window as any).__halts++; snapshot.radio = { ...snapshot.radio, transmitting: false, txEnabled: false }; return { ...snapshot } }
 export async function getOtaSpots(): Promise<any> { return ${JSON.stringify(SPOTS)} }
 export async function getActivation(): Promise<any> { return { program: null, reference: null, qsoCount: 0 } }
 export async function parksCount(): Promise<any> { return 1 }
@@ -111,6 +117,54 @@ async function boardAt(size, loc) {
   if (!m?.stay || !m.stop) { await shot(p, `never-${css(size)}-${loc}`); red(`${css(size)} ${loc}: the board never drew the choice and Stop TX (${JSON.stringify(m)})`); await p.close(); return null }
   return p
 }
+/** ESC, with the real key, at the floor in English. */
+async function escOnBoard() {
+  const p = await boardAt(FLOOR, 'en')
+  if (!p) return
+  const key = async () => { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }) }
+  const read = (x) => p.evaluate(`(() => { ${LIB} return ${x} })()`)
+  const wait = async (x, ms = 10_000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(50)) if (await read(x).catch(() => false)) return true; return false }
+  const click = async (x, button = 'left') => {
+    const c = await read(`at(${x})`)
+    if (!c?.top) return false
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: c.x, y: c.y, button: type === 'mouseMoved' ? 'none' : button, clickCount: 1 })
+    return true
+  }
+  const MENU = `document.querySelector('[role="menu"]')`, DIALOG = `document.querySelector('[role="dialog"]')`
+  const BOX = `board.querySelector('input.pota-act-ref')`, HELP = `document.querySelector('header.shell-bar [data-probe-help]')`
+  await read(`[...document.querySelectorAll('header.shell-bar button')].filter((b) => b.getAttribute('aria-label') === 'Help' || b.textContent.trim() === 'Help').forEach((b) => (b.dataset.probeHelp = '')), 1`)
+  const openMenu = async () => (await click(HELP)) && (await wait(MENU))
+  const CASES = [
+    ['nothing open', async () => true, null],
+    ['typing in the reference box', async () => { if (!(await click(BOX))) return false; await p.call('Input.insertText', { text: 'US-1234' }); return wait(`${BOX}.value === 'US-1234' && document.activeElement === ${BOX}`) }, null, `${BOX}.value === 'US-1234'`],
+    ["a spot's menu open", async () => (await click(`row('W9TST')?.querySelector('.pota-spot-call')`, 'right')) && (await wait(MENU)), MENU],
+    ['the Help menu open', openMenu, MENU],
+    ['a dialog open', async () => (await openMenu()) && (await click(`[...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.includes('Getting started'))`)) && (await wait(DIALOG)), DIALOG],
+  ]
+  for (const [name, open, up, kept] of CASES) {
+    if (!(await open())) { red(`ESC ${name}: it never opened`); await shot(p, `esc-never-${name.replace(/\W+/g, '-')}`); continue }
+    const before = await read('(window.__key(), window.__halts)')
+    await key()
+    const sent = await wait(`window.__halts > ${before}`, 3000)
+    const closed = !up || (await wait(`!${up}`, 3000))
+    await sleep(300)
+    const n = (await read('window.__halts')) - before
+    if (!sent || n !== 1) red(`ESC ${name}: one press sent ${n} halts`)
+    if (!closed) red(`ESC ${name}: it stayed open`)
+    if (kept && !(await read(kept))) red(`ESC ${name}: what was typed is gone`)
+    if ((await read(`localStorage.getItem('nexus.view')`)) !== 'pota') red(`ESC ${name}: the board was left`)
+    say(`esc, ${name}: ${n} halt, ${up ? (closed ? 'closed' : 'STILL OPEN') : 'board stays'}`)
+  }
+  await p.close()
+  const q = await app.openPage('logbook', FLOOR, { ...SEEN, 'nexus.locale': 'en' })
+  for (const t0 = Date.now(); Date.now() - t0 < 60_000; await sleep(200)) if (await q.evaluate(`!!document.querySelector('.shell-row') && localStorage.getItem('nexus.view') === 'logbook'`).catch(() => false)) break
+  for (const type of ['keyDown', 'keyUp']) await q.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await sleep(500)
+  const other = await q.evaluate(`({ view: localStorage.getItem('nexus.view'), halts: window.__halts })`)
+  if (other.view !== 'logbook' || other.halts !== 0) red(`ESC CONTROL: on the Logbook (${other.view}) Esc sent ${other.halts} halts`)
+  else say('control: on the Logbook Esc sent no halt')
+  await q.close()
+}
 const scrollTo = (p, what) => p.evaluate(`(() => { ${LIB} ${what}?.scrollIntoView({ block: 'nearest' }); return 1 })()`)
 
 try {
@@ -157,6 +211,7 @@ try {
     }
     await p.close()
   }
+  await escOnBoard()
   // CONTROL: with the choice off, the same press opens the cockpit, as HUNT always has.
   const p = await boardAt(FLOOR, 'en')
   if (p) {
