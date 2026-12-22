@@ -35,6 +35,7 @@ vi.mock('../features/ownStationTag', async (importOriginal) => {
 })
 
 import { MapView } from './MapView'
+import { SUN_REACH } from '../features/skyGlyphs'
 
 type Op = { k: string; a: unknown[]; fill: unknown }
 let ops: Op[] = []
@@ -233,6 +234,16 @@ describe('what the tag keeps off', () => {
       expect(near().length - none, 'a mark for each').toBe(3)
       for (const m of near()) expect(clear(pill(), m)).toBeGreaterThan(0)
     })
+
+  it('the whole sun, out to the edge of its glow', async () => {
+    await mount({ intent: 'dx', projection: 'world' })
+    // The sun's glow is the one gradient that runs from 0.6 of its disc out to `SUN_REACH` discs.
+    const glow = ops.filter((o) => o.k === 'createRadialGradient').map((o) => o.a as number[]).filter((a) => Math.abs(a[5] / a[2] - SUN_REACH / 0.6) < 1e-6)
+    expect(glow.length, 'the sun is on a whole-world map').toBe(1)
+    const [x, y, , , , r] = glow[0]
+    const sun = told().marks.filter((m) => Math.hypot(m.x - x, m.y - y) < 0.5)
+    expect(Math.max(0, ...sun.map((m) => m.r))).toBeGreaterThanOrEqual(r - 1e-6)
+  })
 
   it('the names lettered on the map', async () => {
     await mount({ embedded: { aprs: true }, aprs: aprs as never, aprsNowSec: now, projection: 'aeqd', aprsLabels: true })

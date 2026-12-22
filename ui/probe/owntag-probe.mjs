@@ -145,9 +145,19 @@ const reds = []
 const red = (why) => { reds.push(why); console.error(`owntag: RED — ${why}`) }
 const say = (s) => console.log(`owntag: ${s}`)
 const app = await startApp('owntag', { stub: STUB, switches: ['--enable-unsafe-swiftshader'] })
+// Every page's clock starts here and runs on, so the sun stands where it did on the last run. At this hour it is
+// closest to the tag's line on a small flat map: with the sun marked smaller than its glow, the long call went red.
+const CLOCK = `(() => {
+  const Real = Date, off = ${Date.UTC(2026, 11, 22, 18, 7)} - Real.now()
+  window.Date = class extends Real {
+    constructor(...a) { if (a.length) super(...a); else super(Real.now() + off) }
+    static now() { return Real.now() + off }
+  }
+})()`
 async function open(route, size, storage = {}, script = RECORD, call = null, few = false) {
   const p = await app.openPage(route, size, { ...SEEN, ...storage })
   await p.call('Page.enable', {})
+  await p.call('Page.addScriptToEvaluateOnNewDocument', { source: CLOCK })
   await p.call('Page.addScriptToEvaluateOnNewDocument', { source: script })
   if (few) await p.call('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__few = true' })
   if (call) await p.call('Page.addScriptToEvaluateOnNewDocument', { source: `window.__call = '${call}'` })

@@ -147,7 +147,7 @@ function flatPick(map: MapChoice | undefined): Projection | null {
   return map && map !== '3d' && map !== 'street' ? map : null
 }
 import { MapStylePick } from './MapStylePick'
-import { MOON_DISC, SUN_DISC, drawMoon, drawSun } from '../features/skyGlyphs'
+import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { bandRings, flareFootprint, sunWarmth, warmSunInk, XRAY_LIVE_SECS, type FlareNoaa } from '../flareNow'
 import { FlareChip } from './prop/FlareChip'
 import { AuroraChip, PcaChip } from './prop/CapsChips'
@@ -2717,7 +2717,7 @@ export function MapView({
       // theme's, as it does on a scrubbed sky (another hour's).
       const sunInk = warmSunInk(skyInk('--map-sun'), layers.flare.visible && !skyScrubbed ? sunWarmth(xrayEff) : 0)
       if (sp) {
-        marks.push({ x: sp[0], y: sp[1], r: 1.6 * SUN_DISC * ms })
+        marks.push({ x: sp[0], y: sp[1], r: SUN_REACH * SUN_DISC * ms })
         drawSun(ctx, sp[0], sp[1], SUN_DISC * ms, sunInk, MARKER_HALO)
       }
       // The moon, in its phase, lit as it looks from the operator's hemisphere: a waxing moon is lit
