@@ -626,7 +626,7 @@ fn keying_as_set(a: &str, b: &str) -> impl Fn(&Transport) -> Rig {
 
 /// ⛔ A SWITCH TO ANOTHER RADIO WITH THE OLD ONE'S UNKEY UNCONFIRMED KEEPS THE WARNING, NAMING IT.
 /// The new radio's confirmed unkey cleared the line and logged "the radio took the unkey": a false
-/// all-clear, while the radio left behind may still be on the air and Nexus can no longer reach it.
+/// all-clear, while the radio left behind may still be on the air.
 /// Now the warning stays up, about that radio by its name, and the new radio's unkey neither clears
 /// it nor is logged as that radio's. The control: the same switch after Radio A took its unkey
 /// raises nothing.
@@ -674,12 +674,12 @@ fn a_switch_away_from_an_unconfirmed_unkey_keeps_the_warning_naming_that_radio()
     };
     let (control, scene) = log.split_once(SPLIT).expect("the child wrote its marker");
     assert!(
-        !control.contains("Nexus can no longer reach it"),
+        !control.contains("before Nexus let go of the line"),
         "control:\n{log}"
     );
     let warned: Vec<_> = scene
         .lines()
-        .filter(|l| l.contains("WARN") && l.contains("Nexus can no longer reach it"))
+        .filter(|l| l.contains("WARN") && l.contains("before Nexus let go of the line"))
         .collect();
     assert_eq!(warned.len(), 1, "one WARN for the switch:\n{log}");
     assert!(warned[0].contains("Radio A"), "{}", warned[0]);
@@ -992,8 +992,8 @@ fn a_held_switch_names_the_radio_being_left() {
 /// the operator picks another rig model for it (what one tries when a radio will not unkey). It is
 /// the same radio, on the same CAT line: when the new link confirms the unkey the warning goes and
 /// the log says the radio took it; when the new link does not, the warning stays, saying the radio
-/// has not confirmed, never that Nexus can no longer reach it, and no alarm about a radio left is
-/// raised. (The operator's decision: a model or CAT port change of the same radio profile is the
+/// has not confirmed, never that Nexus let go of the line that keyed it, and no alarm about a
+/// radio left is raised. (The operator's decision: a model or CAT port change of the same radio profile is the
 /// same radio, and the warning clears when its new link confirms the unkey.)
 #[test]
 fn a_model_change_on_the_same_radio_follows_its_new_link() {
@@ -1011,7 +1011,7 @@ fn a_model_change_on_the_same_radio_follows_its_new_link() {
             assert!(s.rig.keyed, "premise: still refused");
             let line = s.line().unwrap_or_default();
             assert!(line.contains("confirm"), "the warning went: {line:?}");
-            assert!(!line.contains("no longer reach"), "{line:?}");
+            assert!(!line.contains("let go of the line"), "{line:?}");
             assert!(s.left_alarms().is_empty(), "{:?}", s.alarms());
             tempo_core::applog::info("test", "the control is over");
 
@@ -1032,7 +1032,7 @@ fn a_model_change_on_the_same_radio_follows_its_new_link() {
     let (control, scene) = log.split_once(SPLIT).expect("the child wrote its marker");
     assert!(!control.contains("took the unkey"), "{log}");
     assert!(scene.contains("took the unkey"), "{log}");
-    assert!(!log.contains("no longer reach"), "{log}");
+    assert!(!log.contains("before Nexus let go of the line"), "{log}");
 }
 
 /// ⛔ AN UNKEY THE RADIO CONFIRMS LATE TAKES THE WARNING DOWN. On a link whose daemon retries an

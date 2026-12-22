@@ -719,6 +719,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   rotatorBearingToCall: 'read',
   routePreview: 'read',
   routePreviewDraft: 'read',
+  runningAsAdmin: 'read', // whether Windows started Nexus as administrator
   searchParks: 'read',
   shackFileList: 'read',
   shackFileRead: 'read',

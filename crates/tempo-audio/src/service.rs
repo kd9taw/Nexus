@@ -9607,7 +9607,7 @@ impl RadioLoop {
                 "tx",
                 &format!(
                     "{name} did not confirm the unkey before Nexus let go of the line that keyed \
-                     it, and Nexus can no longer reach it; it may still be on the air"
+                     it; it may still be on the air"
                 ),
             );
             eng.raise_unkey_left_alarm(owner.0, now_unix_ms() as u64);
@@ -13749,7 +13749,7 @@ impl RadioLoop {
                         "tx",
                         &format!(
                             "{name} did not confirm the unkey before Nexus let go of the line that \
-                             keyed it, and Nexus can no longer reach it; it may still be on the air"
+                             keyed it; it may still be on the air"
                         ),
                     );
                     eng.raise_unkey_left_alarm(left.0, now_unix_ms() as u64);
@@ -28889,6 +28889,19 @@ mod tests {
             &on_air, // Tx Message: m_currentMessage, msgsent's 37 blank-padded characters
         ];
         assert_eq!(wsjtx_status_on_the_wire(&status), expect);
+    }
+
+    /// #729: a settings file saved with the grid in small letters needs no re-typing: the Status
+    /// built from it carries capitals, and the setting itself stays as the operator typed it.
+    #[test]
+    fn a_grid_saved_in_small_letters_reaches_the_wsjtx_status_in_capitals() {
+        let saved: Settings =
+            serde_json::from_str(r#"{"mycall":"W9XYZ","mygrid":"dm33tr"}"#).unwrap();
+        let e = Engine::with_settings(saved);
+        let snap = e.snapshot();
+        let status = wsjtx_status(&e, 14_074_000, &snap.mycall, &snap.mygrid, 0, false);
+        assert_eq!(wsjtx_status_on_the_wire(&status)[12], "DM33TR");
+        assert_eq!(e.settings().mygrid, "dm33tr", "nothing typed is rewritten");
     }
 
     /// WSJT-X sends a Status on each change (Enable Tx, a new over, the TX start and stop,

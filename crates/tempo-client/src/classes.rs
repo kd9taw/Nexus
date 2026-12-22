@@ -519,6 +519,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("rtty_set_latched",               StartsTx,    "Keys continuous RTTY transmit."),
     ("rtty_stop",                      StopsTx,     "Stops RTTY transmit now."),
     ("rtty_type",                      StartsTx,    "Types into a live RTTY transmission."),
+    ("running_as_admin",               RunsHere,    "Whether Windows started this computer's Nexus as administrator; its own file windows are what it is asked for."),
     ("sat_screen_shown",               RunsAtShack, "The shack's satellite tracking: a held bird's sideband in its voice form; keys nothing."),
     ("sat_track_status",               RunsAtShack, "The shack's satellite tracking."),
     ("save_custom_contest",            RunsAtShack, "Saves one of the shack's own contests; touches no contact."),

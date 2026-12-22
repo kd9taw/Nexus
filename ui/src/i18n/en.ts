@@ -1216,6 +1216,8 @@ export const EN = {
   'crash.reload': 'Reload window',
   'crash.panelWindow': 'The {{panel}} window',
   'externalLink.failed': 'Could not open the link: {{detail}}',
+  'filePicker.asAdmin':
+    'Nexus is running as administrator, and Windows may not open a file window for it. If none opened, close Nexus and start it normally, without Run as administrator.',
 
   // ── The callbook lookup (QRZ, then HamQTH) ──────────────────────────────────────────
   // Shared by the Logbook form and the cockpit log strip, because looking a callsign up in
@@ -16855,7 +16857,7 @@ export const EN = {
   'cockpit.txAlarm.queue': '1 of {{total}}',
   'cockpit.txAlarm.dismiss.title': 'Clear this alarm once you have checked the radio. An alarm raised since stays on screen.',
   'cockpit.txAlarm.dismiss.failed': 'Could not clear the transmitter alarm',
-  'cockpit.txAlarm.unkeyLeftUnconfirmed': 'the radio has not confirmed it stopped transmitting, and Nexus can no longer reach it. If it is still on the air, unkey it at the radio.',
+  'cockpit.txAlarm.unkeyLeftUnconfirmed': 'the radio has not confirmed it stopped transmitting. If it is still on the air, unkey it at the radio.',
 
   // ── The cockpit tuning strip ────────────────────────────────────────────────────────
   // ⚠️ Every step in Hz, the RIT/XIT offsets and the two VFO letters are invariant: `{{hz}}` and
