@@ -796,7 +796,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # The tables above are the record of the earlier cuts.
 # spotrev (2026-12-19) joined list 9 after that cut, the lightest at 1579 s, at one local run's time (about two and a half minutes).
 # mapkeys (2026-12-21) joined list 12, the lightest with 11 at 1579 s, at one local run's time (about two minutes).
-# potastay (2026-12-22) joined list 11, the lightest at 1579 s, at one local run's time (LOCALTIME).
+# potastay (2026-12-22) joined list 11, the lightest at 1579 s, at one local run's time (about a minute and a half).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty"

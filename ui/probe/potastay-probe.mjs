@@ -34,6 +34,7 @@ export async function huntedParksCount(): Promise<any> { return 1 }
 export async function setHuntTarget(call: string, program: string, reference: string): Promise<any> { snapshot.hunt = { call, program, reference }; return { ...snapshot } }
 export async function workSpot(...a: any[]): Promise<any> {
   ;(window as any).__works.push(a); snapshot.workTick++; snapshot.workCall = a[3]
+  snapshot.workView = a[0] // the section, as the station sends it: the hint the main window follows
   snapshot.radio = { ...snapshot.radio, dialMhz: a[1], band: a[2], txEnabled: true }
   return { ...snapshot }
 }
