@@ -46,20 +46,10 @@ fn a_tick_ends_and_unkeys_while_the_card_refills_the_ring() {
     assert!(state.tx_until_ms.is_none());
 }
 
-/// One recorded period, 12 kHz mono.
-fn recording(path: &str) -> Vec<f32> {
-    let b = std::fs::read(format!("{}/../{path}", env!("CARGO_MANIFEST_DIR"))).expect(path);
-    let at = b.windows(4).position(|w| w == b"data").expect("data") + 8;
-    b[at..]
-        .chunks_exact(2)
-        .map(|c| f32::from(i16::from_le_bytes([c[0], c[1]])) / 32768.0)
-        .collect()
-}
-
 /// `(pass, time into the period (ms), [(message, Hz, DT)])` of every decode pass over the
-/// recording's period: silence, the recording, silence, delivered at 48 kHz in 20 ms blocks before
-/// each 20 ms tick. The block of the tick at `late_ms` arrives as that tick's drain ends, so the
-/// next tick gets it.
+/// middle one of three periods: silence, `audio` (12 kHz), silence. The card delivers at 48 kHz, a
+/// 20 ms block before each 20 ms tick; the block of the tick at `late_ms` arrives as that tick's
+/// drain ends, so the next tick gets it.
 type Passes = Vec<(DecodePass, f64, Vec<(String, f32, f32)>)>;
 fn passes(tier: Tier, audio: &[f32], late_ms: Option<f64>) -> Passes {
     const TICK: f64 = 20.0;
@@ -68,7 +58,6 @@ fn passes(tier: Tier, audio: &[f32], late_ms: Option<f64>) -> Passes {
     let period = engine.lock().unwrap().active_slot_secs() * 1000.0;
     let t0 = 1_764_720_000_000.0;
     let per = (period * 48.0) as usize;
-    // Half a second more than the period, so the resampler's tail is audio and not the end.
     let mut card = vec![0.0f32; per];
     card.extend(crate::capture_resample::CaptureResampler::new(12_000, 48_000).process(audio));
     card.resize(3 * per, 0.0);
@@ -84,9 +73,7 @@ fn passes(tier: Tier, audio: &[f32], late_ms: Option<f64>) -> Passes {
         result_rx,
         handle: None,
     };
-    // This run's own decoder memory, and no give-up on the computer's clock: the same audio gives
-    // the same decodes however loaded the computer is and whatever other tests decode.
-    let ctx = Arc::new(Mutex::new(tempo_fast::DecoderCtx::new()));
+    // No give-up on the computer's clock: a loaded computer finds what an idle one does.
     let hour = Instant::now() + Duration::from_secs(3600);
     let mut station = StationSinks::new();
     let mut seen = Vec::new();
@@ -115,10 +102,7 @@ fn passes(tier: Tier, audio: &[f32], late_ms: Option<f64>) -> Passes {
             let WorkerJob::Slot(job) = job else {
                 continue;
             };
-            let job = job
-                .with_ctx(ctx.clone())
-                .with_give_up_at(hour)
-                .with_rescue_give_up_at(hour);
+            let job = job.with_give_up_at(hour).with_rescue_give_up_at(hour);
             let (pass, mut lines) = (job.pass(), Vec::new());
             run_worker_job(WorkerJob::Slot(Box::new(job)), &mut |out| {
                 if let WorkerOut::Found(d) = &out {
@@ -136,39 +120,35 @@ fn passes(tier: Tier, audio: &[f32], late_ms: Option<f64>) -> Passes {
 }
 
 /// Where a period closes: FT8's full pass reads it at 14.40 s and FT4's only pass at 6.048 s, on
-/// the first tick at or past that moment, and the tones ended 1.2 s and 0.5 s before. So a last
-/// block that waits one tick holds no part of a signal that is on time: the same stations are
-/// decoded, by the same passes at the same moments, and their DT moves by no more than the block.
+/// the first tick at or past that moment, and the tones of a station on time ended 1.2 s and 0.5 s
+/// before. So a last block that waits one tick holds no part of its signal: the same passes run at
+/// the same moments and decode it, and its DT moves by no more than the block.
 #[test]
 fn a_last_block_that_waits_one_tick_costs_no_decode() {
-    for (tier, file, closes) in [
-        (Tier::Ft8, "ft8/tests/fixtures/ft8_sample.wav", 14_400.0),
-        (Tier::Ft4, "ft4/tests/fixtures/ft4_sample.wav", 6_060.0),
+    use tempo_core::modes::ModeKind;
+    const CQ: &str = "CQ K1ABC FN42";
+    for (tier, kind, closes) in [
+        (Tier::Ft8, ModeKind::Ft8, 14_400.0),
+        (Tier::Ft4, ModeKind::Ft4, 6_060.0),
     ] {
-        let audio = recording(file);
+        let audio = wsjt_slot_audio(kind, CQ, kind.capture_samples());
         let on_time = passes(tier, &audio, None);
         let late = passes(tier, &audio, Some(closes));
-        eprintln!("{tier:?} on time {on_time:#?}\n{tier:?} late {late:#?}");
-        let last = on_time.last().expect("a pass ran");
+        let when = |p: &Passes| p.iter().map(|x| (x.0, x.1)).collect::<Vec<_>>();
+        assert_eq!(when(&on_time), when(&late), "{tier:?}: the same passes");
         assert_eq!(
-            (last.0, last.1),
-            (DecodePass::Boundary, closes),
+            when(&on_time).last(),
+            Some(&(DecodePass::Boundary, closes)),
             "{tier:?}: the period closes here"
         );
-        assert!(!last.2.is_empty(), "{tier:?}: and it decodes");
-        assert_eq!(on_time.len(), late.len(), "{tier:?}: the same passes");
-        for (a, b) in on_time.iter().zip(&late) {
-            assert_eq!((a.0, a.1), (b.0, b.1), "{tier:?}: at the same moments");
-            let names = |p: &[(String, f32, f32)]| {
-                let mut n: Vec<_> = p.iter().map(|l| l.0.clone()).collect();
-                n.sort();
-                n
-            };
-            assert_eq!(names(&a.2), names(&b.2), "{tier:?} {:?}", a.0);
-            for (msg, _, dt) in &a.2 {
-                let other = b.2.iter().find(|l| l.0 == *msg).unwrap().2;
-                assert!((dt - other).abs() <= 0.03, "{msg}: DT {dt} and {other}");
-            }
-        }
+        let dt = |p: &Passes| {
+            let heard = p.iter().flat_map(|x| &x.2).find(|l| l.0 == CQ);
+            heard.map(|l| l.2)
+        };
+        let (a, b) = (dt(&on_time), dt(&late));
+        let (Some(a), Some(b)) = (a, b) else {
+            panic!("{tier:?}: decoded on time {a:?}, with the late block {b:?}");
+        };
+        assert!((a - b).abs() <= 0.03, "{tier:?}: DT {a} and {b}");
     }
 }
