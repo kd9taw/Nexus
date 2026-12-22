@@ -1670,7 +1670,7 @@ pub(super) fn update_reads(engine: &Arc<Mutex<Engine>>) -> (bool, bool) {
 /// air. CONTROL: the same over confirmed owes nothing.
 #[test]
 fn every_over_whose_unkey_is_not_confirmed_is_owed_until_the_radio_confirms() {
-    type Ends = fn(&mut Scene);
+    type Act = fn(&mut Scene);
     let voice = |s: &mut Scene| {
         s.engine
             .lock()
@@ -1678,7 +1678,7 @@ fn every_over_whose_unkey_is_not_confirmed_is_owed_until_the_radio_confirms() {
             .send_voice(vec![0.05; 12_000])
             .unwrap()
     };
-    let ways: [(&str, fn(&mut Scene), Ends); 5] = [
+    let ways: [(&str, Act, Act); 5] = [
         ("its own end", voice, |_| {}),
         ("Stop TX", voice, |s| s.engine.lock().unwrap().halt_tx()),
         ("TX off", voice, |s| {

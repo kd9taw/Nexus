@@ -53,7 +53,7 @@ pub(super) mod winkeyer {
         pub port: String,
         master: Arc<Mutex<serialport::TTYPort>>,
         sent: Arc<Mutex<Vec<u8>>>,
-        _slave: serialport::TTYPort,
+        slave: serialport::TTYPort,
         /// The Host Open responder. It holds a clone of the master, so the keyer's end of the
         /// pty stays open (and every write to it succeeds) until this thread has ended.
         responder: Option<std::thread::JoinHandle<()>>,
@@ -78,7 +78,7 @@ pub(super) mod winkeyer {
                 port,
                 master: Arc::new(Mutex::new(master)),
                 sent: Arc::new(Mutex::new(Vec::new())),
-                _slave: slave,
+                slave,
                 responder: Some(answered),
             }
         }
@@ -86,13 +86,34 @@ pub(super) mod winkeyer {
         /// The keyer goes away under the open port: its end of the pty closes, and from then on
         /// every write Nexus makes to the port fails. The responder is joined first: its clone
         /// of the master would otherwise keep the pty open for as long as that thread had not
-        /// yet ended, and under load that outlasts the steps that follow.
+        /// yet ended, and under load that outlasts the steps that follow. So would a copy in a
+        /// child another test has just forked and that has not yet exec'd, which close-on-exec does
+        /// not reach: the keyer has gone once the port's own end reads a hang-up, and this waits for
+        /// that.
         pub fn unplug(&mut self) {
             if let Some(r) = self.responder.take() {
                 r.join().expect("the Host Open responder");
             }
             let (master, _) = pty_pair();
             *self.master.lock().unwrap() = master;
+            let start = Instant::now();
+            while !self.hung_up() {
+                assert!(start.elapsed() < Duration::from_secs(10), "still open");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        /// Whether every copy of the keyer's end is closed.
+        fn hung_up(&self) -> bool {
+            use std::os::fd::AsRawFd;
+            let mut end = libc::pollfd {
+                fd: self.slave.as_raw_fd(),
+                events: 0,
+                revents: 0,
+            };
+            // SAFETY: one valid pollfd, on a port alive for this call; no wait.
+            unsafe { libc::poll(&mut end, 1, 0) };
+            end.revents & libc::POLLHUP != 0
         }
 
         /// A handle the rigctld's hook can pull with.
