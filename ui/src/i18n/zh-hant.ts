@@ -12453,6 +12453,9 @@ export const ZH_HANT: PartialCatalog = {
   "layout.board.simple.phone.title": "簡潔：單行電台列下方是 Spots、最近聯絡和聯絡。其餘內容在面板中勾選一次即可。",
   "simple.speed.slower": "慢 1 wpm",
   "simple.speed.faster": "快 1 wpm",
+  // Support Nexus
+  "support.menu": "贊助 Nexus…",
+  "support.title": "在瀏覽器中開啟 PayPal 捐款頁面",
   // Report a problem
   "report.menu": "報告問題…",
   "report.settings.button": "報告問題…",

@@ -24,7 +24,8 @@ The tabs, in the order they appear:
 [Appearance](#appearance) · [App](#app)
 
 The panel header carries the **build stamp** (confirm a fresh install actually
-took), a **Check for updates** button and a **Licenses** button (the license
+took), a **Support Nexus…** button (opens the PayPal donation page in your browser), a
+**Check for updates** button and a **Licenses** button (the license
 texts of the packages built into the interface and of the Rust crates the app
 is built from), all at the right-hand end of the same row as the search box (**Find a setting…**,
 Ctrl+K).

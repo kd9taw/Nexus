@@ -18163,6 +18163,9 @@ export const EN = {
   'layout.board.simple.phone.title': 'Simple: Spots, recent contacts and the contact under a one-line radio head. Everything else is one Panels tick away.',
   'simple.speed.slower': 'Slower by 1 wpm',
   'simple.speed.faster': 'Faster by 1 wpm',
+  // Support Nexus (features/supportNexus): Help's item and the button in the Settings header, and that button's tooltip.
+  'support.menu': 'Support Nexus…',
+  'support.title': 'Opens the PayPal donation page in your browser',
   // Report a problem (components/ReportProblemDialog, useCrashReportNotice). The file's own keys and
   // section names stay English in every language; these are the dialog's words.
   'report.menu': 'Report a problem…',

@@ -12488,6 +12488,9 @@ export const DE: PartialCatalog = {
   "layout.board.simple.phone.title": "Einfach: Spots, letzte Kontakte und der Kontakt unter einer einzeiligen Funkgerätezeile. Alles andere ist einen Haken unter Panels entfernt.",
   "simple.speed.slower": "1 WpM langsamer",
   "simple.speed.faster": "1 WpM schneller",
+  // Support Nexus
+  "support.menu": "Nexus unterstützen …",
+  "support.title": "Öffnet die PayPal-Spendenseite im Browser",
   // Report a problem
   "report.menu": "Problem melden …",
   "report.settings.button": "Problem melden …",

@@ -12,6 +12,7 @@ import type { ProblemReport, ReportLastRun } from './api'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 import { EN } from './i18n'
 import { pushToast } from './toast'
+import { openExternalUrl } from './api'
 
 const REPORT: ProblemReport = {
   id: 1,
@@ -239,5 +240,60 @@ describe('Report a problem — the entry points in the app', () => {
     await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
     await new Promise((r) => setTimeout(r, 200))
     expect(vi.mocked(pushToast).mock.calls.some(([m]) => m === EN['report.notice'])).toBe(false)
+  })
+})
+
+// SUPPORT NEXUS, the menu's item above it and the same button in Settings: each opens the PayPal page in the browser
+// through the app's one external-link opener, and a browser that will not open is said. The address is written out
+// here, not read from the constant, so a changed address fails.
+describe('Support Nexus: Help and Settings', () => {
+  const PAYPAL = 'https://www.paypal.com/donate/?hosted_button_id=XEJZ3SGVN3RWJ'
+  const LABEL = 'Support Nexus…'
+
+  /** The control at each of the two places, on screen and ready to press. */
+  const PLACES: Record<string, () => Promise<HTMLElement>> = {
+    'Help': async () => {
+      window.location.hash = '#operate'
+      render(<App />)
+      await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
+      fireEvent.pointerDown(screen.getByRole('button', { name: EN['topbar.help.label'] }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
+      return screen.findByRole('menuitem', { name: LABEL })
+    },
+    'Settings': async () => {
+      window.location.hash = '#settings'
+      render(<App />)
+      await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
+      return screen.findByRole('button', { name: LABEL })
+    },
+  }
+
+  beforeEach(() => {
+    vi.mocked(openExternalUrl).mockReset().mockResolvedValue(undefined)
+  })
+
+  it('in Help it stands directly above Report a problem…, which stays last', async () => {
+    await PLACES['Help']()
+    const items = screen.getAllByRole('menuitem').map((i) => i.textContent)
+    expect(items.slice(-2)).toEqual([LABEL, EN['report.menu']])
+  })
+
+  it('in Settings it stands beside Check for updates', async () => {
+    const button = await PLACES['Settings']()
+    expect(button.nextElementSibling).toBe(screen.getByRole('button', { name: EN['settings.panel.update.label'] }))
+  })
+
+  it.each(Object.keys(PLACES))('%s: a click opens exactly the PayPal page, once, and nothing opens before it', async (place) => {
+    const control = await PLACES[place]()
+    expect(openExternalUrl, 'nothing opens by itself').not.toHaveBeenCalled()
+    fireEvent.click(control)
+    await waitFor(() => expect(vi.mocked(openExternalUrl).mock.calls).toEqual([[PAYPAL]]))
+    expect(vi.mocked(pushToast).mock.calls.filter(([, kind]) => kind === 'error')).toEqual([])
+  })
+
+  it.each(Object.keys(PLACES))('%s: a browser that will not open is said', async (place) => {
+    const control = await PLACES[place]()
+    vi.mocked(openExternalUrl).mockRejectedValue(new Error('no browser'))
+    fireEvent.click(control)
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith('Could not open the link: no browser', 'error'))
   })
 })

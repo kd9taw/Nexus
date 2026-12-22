@@ -12481,6 +12481,9 @@ export const JA: PartialCatalog = {
   "layout.board.simple.phone.title": "シンプル：1 行の無線機ヘッドの下にスポット、最近のコンタクト、コンタクト。その他はパネルのチェック 1 つで表示。",
   "simple.speed.slower": "1 wpm 遅く",
   "simple.speed.faster": "1 wpm 速く",
+  // Support Nexus
+  "support.menu": "Nexusを支援…",
+  "support.title": "ブラウザーでPayPalの寄付ページを開きます",
   // Report a problem
   "report.menu": "問題を報告…",
   "report.settings.button": "問題を報告…",

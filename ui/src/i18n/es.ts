@@ -12498,6 +12498,9 @@ export const ES: PartialCatalog = {
   "layout.board.simple.phone.title": "Simple: Spots, contactos recientes y el contacto bajo una cabecera de radio de una línea. Todo lo demás queda a una marca en Paneles.",
   "simple.speed.slower": "1 ppm más lento",
   "simple.speed.faster": "1 ppm más rápido",
+  // Support Nexus
+  "support.menu": "Apoyar a Nexus…",
+  "support.title": "Abre la página de donaciones de PayPal en el navegador",
   // Report a problem
   "report.menu": "Informar de un problema…",
   "report.settings.button": "Informar de un problema…",
