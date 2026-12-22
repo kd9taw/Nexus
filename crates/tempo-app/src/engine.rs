@@ -98063,6 +98063,546 @@ mod cq_r_report_tests {
         }
     }
 
+    /// Every unfinished contact with `call` still kept for the Log button, as `all_pressed` prints.
+    fn kept(e: &Engine, call: &str) -> Vec<String> {
+        let dash = |r: Option<i32>| r.map_or("-".into(), tempo_core::message::fmt_report);
+        [&e.stalled_qso, &e.band_change_qso]
+            .into_iter()
+            .flatten()
+            .filter(|st| same_call(&st.dxcall, call))
+            .map(|st| {
+                let (sent, rcvd) = (dash(st.tx_report), dash(st.rx_report));
+                format!("{call} {} {} {sent} {rcvd}", st.band, st.mode)
+            })
+            .collect()
+    }
+
+    /// `end` in all three log settings, then `all_pressed`, sorted: `want`, or the list of those
+    /// that differ.
+    fn each_setting(what: &str, want: &[&str], end: impl Fn(&mut Engine)) {
+        let mut wrong = Vec::new();
+        for settings in LOG_SETTINGS {
+            let mut e = resumed(settings);
+            end(&mut e);
+            let mut got = all_pressed(&mut e);
+            got.sort();
+            if got != want {
+                wrong.push(format!("{what} {settings:?}: {got:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// On 40m W1AAA answered, had our report and was left there by a band change to 20m, where the
+    /// run calls CQ.
+    fn w1aaa_set_aside_on_40m((auto_log, prompt): (bool, bool)) -> Engine {
+        let mut e = Engine::new("SA7LAV", "JO76", 0);
+        e.set_tier(Tier::Ft8);
+        e.set_license_class("extra");
+        e.set_frequency(7.074, "40m", "USB");
+        e.settings.auto_log = auto_log;
+        e.settings.prompt_to_log = prompt;
+        e.set_mode("qso-run").unwrap();
+        e.poll_tx(0);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV W1AAA FN42", -9)], 1);
+        e.poll_tx(2);
+        e.set_frequency(14.074, "20m", "USB");
+        assert_eq!(kept(&e, "W1AAA"), ["W1AAA 40m FT8 -09 -"], "premise");
+        e.start_cq(None).unwrap();
+        e.poll_tx(4);
+        e
+    }
+
+    /// The report received is written into the give-up at once, where it lies: nothing has to
+    /// give it back, whatever happens next.
+    #[test]
+    fn the_r_report_is_written_into_the_give_up_where_it_lies() {
+        for settings in LOG_SETTINGS {
+            let mut e = resumed(settings);
+            assert_eq!(kept(&e, "F4LZZ"), ONE, "{settings:?}: at the R-14");
+            assert!(e.stalled_qso.is_some(), "{settings:?}: in its own slot");
+            e.halt_tx();
+            e.start_cq(None).unwrap();
+            assert_eq!(kept(&e, "F4LZZ"), ONE, "{settings:?}: after Call CQ");
+            assert_eq!(all_pressed(&mut e), ONE, "{settings:?}");
+        }
+    }
+
+    /// Whatever ends the contact on its band, the give-up is still in the slot the run put it in.
+    #[test]
+    fn a_resumed_give_up_never_leaves_its_slot() {
+        type End = (&'static str, fn(&mut Engine));
+        let ends: [End; 5] = [
+            ("S&P", |e| e.set_mode("qso-monitor").unwrap()),
+            ("Chat and back", |e| {
+                e.set_mode("chat").unwrap();
+                e.set_mode("qso-monitor").unwrap();
+            }),
+            ("a contest and back", |e| {
+                e.settings.fd_class = "1D".into();
+                e.settings.fd_section = "WI".into();
+                e.set_mode("fieldday-sp").unwrap();
+                e.set_mode("qso-monitor").unwrap();
+            }),
+            ("Phone and back", |e| {
+                e.set_operating_mode("phone", true);
+                e.set_operating_mode("digital", true);
+            }),
+            ("a click on another station", |e| e.call_station("W9XYZ")),
+        ];
+        for (what, end) in ends {
+            each_setting(what, &ONE, |e| {
+                end(e);
+                assert!(e.stalled_qso.is_some(), "{what}");
+                assert_eq!(kept(e, "F4LZZ"), ONE, "{what}");
+            });
+        }
+    }
+
+    /// A band change before the RR73 goes out does not push out the contact an earlier band change
+    /// set aside: both are kept.
+    #[test]
+    fn a_band_change_during_a_resumed_give_up_keeps_the_contact_already_set_aside() {
+        for settings in LOG_SETTINGS {
+            let mut e = w1aaa_set_aside_on_40m(settings);
+            gave_up_on_f4lzz(&mut e);
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
+            e.set_frequency(10.136, "30m", "USB");
+            assert_eq!(kept(&e, "F4LZZ"), ONE, "{settings:?}");
+            assert_eq!(kept(&e, "W1AAA").len(), 1, "{settings:?}");
+        }
+    }
+
+    /// With no other contact waiting, a band change keeps it where a contact logged on the new
+    /// band does not end it.
+    #[test]
+    fn a_resumed_give_up_a_band_change_ends_outlives_a_contact_on_the_new_band() {
+        let mut e = resumed((true, false));
+        e.set_frequency(7.074, "40m", "USB");
+        let rec = e.qso_record("PD0HLA".into(), None, Some(-3));
+        e.log_qso(rec);
+        assert_eq!(kept(&e, "F4LZZ"), ONE);
+    }
+
+    /// Through JS8 or WSPR, with a QSY there, it is still the 20m FT8 contact.
+    #[test]
+    fn a_resumed_give_up_through_js8_or_wspr_logs_20m_ft8() {
+        for tier in [Tier::Js8, Tier::Wspr] {
+            each_setting(&format!("{tier:?}"), &ONE, |e| {
+                e.halt_tx();
+                e.set_tier(tier);
+                e.set_frequency(7.078, "40m", "USB");
+                e.set_tier(Tier::Ft8);
+            });
+        }
+    }
+
+    /// …and so it is when a band change then sets it aside from the band JS8 was left on.
+    #[test]
+    fn a_resumed_give_up_through_js8_then_a_second_band_change_is_one_record_on_20m() {
+        each_setting("JS8, 40m, FT8, 30m", &ONE, |e| {
+            e.halt_tx();
+            e.set_tier(Tier::Js8);
+            e.set_frequency(7.078, "40m", "USB");
+            e.set_tier(Tier::Ft8);
+            assert_eq!(e.qso_dxcall(), Some("F4LZZ"), "premise");
+            e.set_frequency(10.136, "30m", "USB");
+        });
+    }
+
+    /// …and when our RR73 goes out on the band JS8 was left on and a band change comes before the
+    /// contact is claimed.
+    #[test]
+    fn a_resumed_give_up_finished_after_js8_is_one_record_on_20m() {
+        each_setting("JS8, 40m, FT8, RR73, 30m", &ONE, |e| {
+            e.halt_tx();
+            e.set_tier(Tier::Js8);
+            e.set_frequency(7.078, "40m", "USB");
+            e.set_tier(Tier::Ft8);
+            e.set_tx_enabled(true);
+            e.poll_tx(10);
+            assert_eq!(overs(e).last().unwrap(), "F4LZZ SA7LAV RR73", "premise");
+            e.set_frequency(10.136, "30m", "USB");
+        });
+    }
+
+    /// Switched to FT4 before our RR73 went out, it is still the FT8 contact the run gave up on.
+    #[test]
+    fn a_resumed_give_up_switched_to_ft4_before_its_rr73_is_the_ft8_contact() {
+        each_setting("Log pressed in FT4", &ONE, |e| e.set_tier(Tier::Ft4));
+        each_setting("a band change in FT4", &ONE, |e| {
+            e.set_tier(Tier::Ft4);
+            e.set_frequency(7.0475, "40m", "USB");
+        });
+    }
+
+    /// No give-up here: the contact was open when a band change set it aside. Back on the band its
+    /// R-report finishes it, once.
+    #[test]
+    fn a_contact_set_aside_by_a_band_change_then_finished_by_its_r_report_is_held_once() {
+        for settings in LOG_SETTINGS {
+            let mut e = running(Tier::Ft8);
+            (e.settings.auto_log, e.settings.prompt_to_log) = settings;
+            e.set_license_class("extra");
+            e.set_frequency(14.074, "20m", "USB");
+            e.start_cq(None).unwrap();
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+            e.poll_tx(2);
+            e.set_frequency(7.074, "40m", "USB");
+            e.set_frequency(14.074, "20m", "USB");
+            e.start_cq(None).unwrap();
+            e.poll_tx(4);
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 5);
+            goes_out(&mut e, "F4LZZ SA7LAV RR73");
+            assert_eq!(all_pressed(&mut e), ONE, "{settings:?}");
+        }
+    }
+
+    /// The resumed contact, a band change and back, and its R-report again.
+    #[test]
+    fn a_resumed_give_up_there_and_back_then_r_14_again_is_held_once() {
+        each_setting("there and back, R-14 again", &ONE, |e| {
+            e.set_frequency(7.074, "40m", "USB");
+            e.set_frequency(14.074, "20m", "USB");
+            e.start_cq(None).unwrap();
+            e.poll_tx(12);
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 13);
+            goes_out(e, "F4LZZ SA7LAV RR73");
+        });
+    }
+
+    /// The run gave up on F4LZZ with only our report sent, and then worked it from the start: the
+    /// give-up is no second contact. (One with both reports is: see
+    /// `two_contacts_with_one_station_set_aside_with_both_off_are_both_kept`.)
+    #[test]
+    fn a_give_up_then_worked_again_from_its_grid_is_held_once() {
+        for call_cq_first in [false, true] {
+            for (auto_log, prompt) in LOG_SETTINGS {
+                let mut e = running(Tier::Ft8);
+                (e.settings.auto_log, e.settings.prompt_to_log) = (auto_log, prompt);
+                e.settings.band = "20m".into();
+                gave_up_on_f4lzz(&mut e);
+                e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -8)], 9);
+                e.poll_tx(10);
+                e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 11);
+                e.poll_tx(12);
+                assert_eq!(overs(&e).last().unwrap(), "F4LZZ SA7LAV RR73", "premise");
+                if !call_cq_first {
+                    e.ingest_decodes_for_test(&[], 13);
+                }
+                assert_eq!(
+                    all_pressed(&mut e),
+                    ["F4LZZ 20m FT8 -08 -14"],
+                    "{auto_log} {prompt}, Call CQ first {call_cq_first}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_give_up_then_worked_again_from_a_click_on_its_cq_is_held_once() {
+        for settings in LOG_SETTINGS {
+            let mut e = running(Tier::Ft8);
+            (e.settings.auto_log, e.settings.prompt_to_log) = settings;
+            e.settings.band = "20m".into();
+            gave_up_on_f4lzz(&mut e);
+            e.ingest_decodes_for_test(&[dec_snr("CQ F4LZZ JN03", -9)], 9);
+            e.call_station_ctx("F4LZZ", None, Some("CQ F4LZZ JN03"), Some(-9), None)
+                .unwrap();
+            e.poll_tx(10);
+            e.poll_tx(11);
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ -11", -7)], 12);
+            e.poll_tx(13);
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ RR73", -7)], 14);
+            e.poll_tx(15);
+            e.ingest_decodes_for_test(&[], 16);
+            assert_eq!(
+                all_pressed(&mut e),
+                ["F4LZZ 20m FT8 -07 -11"],
+                "{settings:?}"
+            );
+        }
+    }
+
+    /// Our 73 to a roger the operator clicked is offered with no reports: it is never the reason
+    /// an unfinished contact goes, in either slot.
+    #[test]
+    fn a_report_less_offer_drops_no_unfinished_record() {
+        let mut e = running(Tier::Ft8);
+        e.settings.prompt_to_log = true;
+        gave_up_on_f4lzz(&mut e);
+        e.band_change_qso = e.stalled_qso.clone();
+        let offer = HeldQso {
+            confirm_only: true,
+            ..HeldQso::new(
+                e.qso_record("F4LZZ".into(), None, None),
+                GridSource::LookedUp,
+            )
+        };
+        assert!(e.hold_pending_log(offer));
+        assert!(e.stalled_qso.is_some() && e.band_change_qso.is_some());
+    }
+
+    /// The give-up went to the popup by the Log button, unanswered there when the R-report came:
+    /// the finished contact takes its place, in the front or behind another.
+    #[test]
+    fn a_give_up_held_in_the_popup_then_finished_by_r_14_is_held_once() {
+        for behind in [false, true] {
+            let mut e = resumed((false, true));
+            e.halt_tx();
+            // As if the Log button had come before the R-14.
+            e.stalled_qso = None;
+            e.start_cq(None).unwrap();
+            if behind {
+                let rec = e.qso_record("W1AAA".into(), None, Some(-3));
+                e.hold_pending_log(HeldQso::new(rec, GridSource::LookedUp));
+            }
+            e.qso_report_sent = Some(-12);
+            let mut rec = e.qso_record("F4LZZ".into(), None, None);
+            e.qso_report_sent = None;
+            rec.when_unix = 1_000;
+            e.hold_pending_log(HeldQso::new(rec, GridSource::LookedUp));
+            let key = e.pending_qso_log_key();
+            e.poll_tx(12);
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 13);
+            goes_out(&mut e, "F4LZZ SA7LAV RR73");
+            assert_eq!(e.pending_logs.len(), 1 + usize::from(behind));
+            let held = &e.pending_logs[usize::from(behind)].record;
+            assert_eq!(held.call, "F4LZZ");
+            assert_eq!(held.when_unix, 1_000, "it began with the first exchange");
+            assert_eq!(e.pending_qso_log_key() == key, behind, "a new popup front");
+            let got = all_pressed(&mut e);
+            assert_eq!(got.last().unwrap(), ONE[0], "{got:?}");
+        }
+    }
+
+    /// Only its own unfinished entry: one with another report received, on another band or in
+    /// another mode, and one that is only an offer, all stay beside it.
+    #[test]
+    fn a_resumed_contact_takes_no_other_entrys_place_in_the_popup() {
+        type Change = fn(&mut HeldQso);
+        let others: [Change; 5] = [
+            |h| h.record.rst_rcvd = Some("-01".into()),
+            |h| h.record.rst_sent = Some("-20".into()),
+            |h| h.record.band = "6m".into(),
+            |h| h.record.mode = "FT4".into(),
+            |h| h.confirm_only = true,
+        ];
+        for (i, change) in others.into_iter().enumerate() {
+            let mut e = resumed((false, true));
+            e.qso_report_sent = Some(-12);
+            let rec = e.qso_record("F4LZZ".into(), None, None);
+            let mut held = HeldQso::new(rec, GridSource::LookedUp);
+            change(&mut held);
+            e.pending_logs.push_back(held);
+            rr73_goes_out(&mut e);
+            assert_eq!(e.pending_logs.len(), 2, "{i}");
+        }
+        // A contact made anew is held beside a waiting one with the same reports.
+        let mut e = running(Tier::Ft8);
+        e.settings.prompt_to_log = true;
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+        e.poll_tx(2);
+        let rec = e.qso_record("F4LZZ".into(), None, None);
+        e.pending_logs
+            .push_back(HeldQso::new(rec, GridSource::LookedUp));
+        r_14_at(&mut e, 3);
+        assert_eq!(e.pending_logs.len(), 2);
+    }
+
+    /// Log QSO pressed from Remote with the popup on, before our RR73: held once.
+    #[test]
+    fn a_resumed_give_up_held_from_remote_is_held_once() {
+        each_setting("Log QSO from Remote, Call CQ", &ONE, |e| {
+            e.halt_tx();
+            let _ = e.log_current_qso_for_sync();
+            e.start_cq(None).unwrap();
+        });
+    }
+
+    /// TIME_ON is the first exchange's, whether the run answers the R-report or the operator
+    /// clicks it.
+    #[test]
+    fn the_resumed_contact_logs_the_first_exchanges_start_time() {
+        for click in [false, true] {
+            let mut e = running(Tier::Ft8);
+            gave_up_on_f4lzz(&mut e);
+            let began = now_unix_secs() - 600;
+            e.stalled_qso.as_mut().unwrap().start_unix = Some(began);
+            if click {
+                e.set_mode("qso-monitor").unwrap();
+            }
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
+            if click {
+                e.call_station("F4LZZ");
+            }
+            rr73_goes_out(&mut e);
+            assert_eq!(logged(&e), [row("F4LZZ", Some("-12"), "-14")]);
+            assert_eq!(e.stored_log()[0].when_unix, began, "click {click}");
+        }
+    }
+
+    /// A click on the R-report of a contact worked from the start is that contact, not an old
+    /// give-up with the same station.
+    #[test]
+    fn a_click_on_a_new_contacts_r_report_does_not_take_an_old_give_ups_start() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        e.stalled_qso.as_mut().unwrap().start_unix = Some(now_unix_secs() - 3_000);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -8)], 9);
+        e.poll_tx(10);
+        e.halt_tx();
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 11);
+        e.call_station("F4LZZ");
+        rr73_goes_out(&mut e);
+        assert_eq!(logged(&e), [row("F4LZZ", Some("-08"), "-14")]);
+        assert!(e.stored_log()[0].when_unix > now_unix_secs() - 600);
+    }
+
+    /// Set aside again by a band change, it still names the station and the grid of its first
+    /// exchange.
+    #[test]
+    fn a_resumed_give_up_set_aside_again_keeps_its_station_and_grid() {
+        let mut e = running(Tier::Ft8);
+        e.set_frequency(14.074, "20m", "USB");
+        e.start_cq(None).unwrap();
+        e.poll_tx(0);
+        gave_up_on_f4lzz(&mut e);
+        e.stalled_qso.as_mut().unwrap().station_callsign = Some("SA7OLD".into());
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
+        e.set_frequency(7.074, "40m", "USB");
+        let st = e.band_change_qso.as_ref().unwrap();
+        assert_eq!(st.dxgrid.as_deref(), Some("JN03"));
+        assert_eq!(st.station_callsign.as_deref(), Some("SA7OLD"));
+    }
+
+    /// Clear DX ends the contact for the log wherever its record lies.
+    #[test]
+    fn clear_dx_drops_the_unfinished_record_in_either_slot() {
+        each_setting("the give-up's slot", &[], |e| e.clear_dx_call());
+        each_setting("the band change's slot", &[], |e| {
+            e.set_frequency(7.074, "40m", "USB");
+            e.set_frequency(14.074, "20m", "USB");
+            e.start_cq(None).unwrap();
+            e.poll_tx(12);
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 13);
+            assert_eq!(e.qso_dxcall(), Some("F4LZZ"), "premise");
+            e.clear_dx_call();
+        });
+    }
+
+    /// A new caller's R-report has no record: a band change sets it aside as it does any
+    /// unfinished contact, in place of the one an earlier band change set aside.
+    #[test]
+    fn a_new_r_report_caller_set_aside_by_a_band_change_is_as_main() {
+        let mut e = w1aaa_set_aside_on_40m((false, false));
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV PD0HLA R-07", 3)], 5);
+        assert!(kept(&e, "PD0HLA").is_empty(), "no record of its own yet");
+        e.set_frequency(10.136, "30m", "USB");
+        assert_eq!(kept(&e, "PD0HLA"), ["PD0HLA 20m FT8 - -07"]);
+        assert!(kept(&e, "W1AAA").is_empty());
+    }
+
+    /// The give-up resumed is the one made here: one on another band or in another mode is left
+    /// as it was.
+    #[test]
+    fn a_give_up_on_another_band_or_in_another_mode_is_not_resumed() {
+        type Change = fn(&mut StalledQso);
+        let others: [(&str, Change); 2] = [
+            ("band", |st| st.band = "6m".into()),
+            ("mode", |st| st.mode = "FT4".into()),
+        ];
+        for (what, change) in others {
+            let mut e = running(Tier::Ft8);
+            e.settings.prompt_to_log = true;
+            gave_up_on_f4lzz(&mut e);
+            change(e.stalled_qso.as_mut().unwrap());
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
+            assert_eq!(e.qso_dxcall(), Some("F4LZZ"), "premise");
+            let left = |e: &Engine| {
+                e.stalled_qso
+                    .as_ref()
+                    .is_some_and(|st| st.rx_report.is_none())
+            };
+            assert!(left(&e), "{what}: at the R-14");
+            rr73_goes_out(&mut e);
+            assert_eq!(e.pending_logs.len(), 1, "premise");
+            assert!(left(&e), "{what}: after it is held");
+        }
+    }
+
+    /// The reported log (15m FT8): EA2BKH never answered our -03 in time, DO9PV was worked and
+    /// finished, and EA2BKH's R-14 came to the next CQ. It gets its RR73 and is logged with the
+    /// report we sent it.
+    #[test]
+    fn the_reported_log_finishes_ea2bkh_after_do9pv() {
+        for settings in LOG_SETTINGS {
+            let mut e = Engine::new("EA8CPU", "IL27", 0);
+            e.set_tier(Tier::Ft8);
+            e.set_license_class("extra");
+            e.set_frequency(21.074, "15m", "USB");
+            (e.settings.auto_log, e.settings.prompt_to_log) = settings;
+            e.set_mode("qso-run").unwrap();
+            e.poll_tx(0);
+            e.ingest_decodes_for_test(&[dec_snr("EA8CPU EA2BKH IN83", -3)], 1);
+            for slot in [2u64, 4, 6] {
+                e.poll_tx(slot);
+                e.ingest_decodes_for_test(&[], slot + 1);
+            }
+            e.poll_tx(8);
+            e.ingest_decodes_for_test(&[dec_snr("EA8CPU DO9PV JO31", 1)], 9);
+            e.poll_tx(10);
+            e.ingest_decodes_for_test(&[dec_snr("EA8CPU DO9PV R-08", 1)], 11);
+            e.poll_tx(12);
+            e.ingest_decodes_for_test(&[], 13);
+            if settings == (false, false) {
+                assert!(e.log_current_qso(), "the run waits for Log QSO");
+                e.ingest_decodes_for_test(&[], 13);
+            }
+            e.poll_tx(14);
+            assert_eq!(overs(&e).last().unwrap(), "CQ EA8CPU IL27", "premise");
+            e.ingest_decodes_for_test(&[dec_snr("EA8CPU EA2BKH R-14", -3)], 15);
+            e.poll_tx(16);
+            assert_eq!(overs(&e).last().unwrap(), "EA2BKH EA8CPU RR73");
+            e.ingest_decodes_for_test(&[], 17);
+            let got = all_pressed(&mut e);
+            assert_eq!(got[1..], ["EA2BKH 15m FT8 -03 -14"], "{settings:?}");
+            assert_eq!(got[0], "DO9PV 15m FT8 +01 -08", "{settings:?}");
+        }
+    }
+
+    /// With both settings off it waits for Log QSO after our RR73. FT4 then, and the RR73 again
+    /// for a repeated R-report: it stays the FT8 contact it was finished as.
+    #[test]
+    fn a_resumed_give_up_finished_in_ft8_stays_ft8() {
+        let mut e = resumed((false, false));
+        rr73_goes_out(&mut e);
+        e.set_tier(Tier::Ft4);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 13);
+        let sent = overs(&e).len();
+        e.set_tx_enabled(true);
+        e.poll_tx(14);
+        e.poll_tx(15);
+        assert_eq!(overs(&e)[sent..], ["F4LZZ SA7LAV RR73"], "premise");
+        assert_eq!(all_pressed(&mut e), ONE);
+    }
+
+    /// The record alone names the report we sent: a contact a band change set aside, worked again
+    /// by a click on the R-report, is logged with it.
+    #[test]
+    fn a_click_on_the_r_report_takes_the_report_sent_from_the_record() {
+        for settings in LOG_SETTINGS {
+            let mut e = resumed(settings);
+            e.set_frequency(7.074, "40m", "USB");
+            e.set_frequency(14.074, "20m", "USB");
+            e.sent_reports.clear();
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 13);
+            e.call_station("F4LZZ");
+            rr73_goes_out(&mut e);
+            assert_eq!(all_pressed(&mut e), ONE, "{settings:?}");
+        }
+    }
+
     /// Another station's R-report is another contact: the give-up still waits for the Log button.
     #[test]
     fn another_stations_r_report_leaves_the_give_up() {
