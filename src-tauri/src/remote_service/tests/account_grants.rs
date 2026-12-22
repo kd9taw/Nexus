@@ -2781,6 +2781,30 @@ async fn waivers_become(vault: &MemoryVault, want: &[&str]) -> Vec<String> {
     }
     names()
 }
+/// Wait until the vault writer (its own thread, the waivers first) has kept the browser's station
+/// control and its pin too: a restart before they land finds a waiver with nothing beside it.
+async fn grant_kept(vault: &MemoryVault) {
+    let kept = || {
+        vault
+            .state()
+            .unwrap()
+            .is_some_and(|s| s.grants.iter().any(|g| g.device_id == BROWSER && g.control))
+            && vault
+                .pins()
+                .unwrap()
+                .is_some_and(|p| p.keys.contains_key(BROWSER))
+    };
+    for _ in 0..250 {
+        if kept() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        kept(),
+        "premise: the browser's grant and pin were remembered"
+    );
+}
 /// Launch again from `vault`, granting on a sign-in, and wait until the pairing has loaded.
 async fn restarted(cloud: &FakeCloud, vault: &MemoryVault) -> Service {
     let service = launch_granting_on_sign_in(cloud, vault);
@@ -2826,6 +2850,7 @@ async fn a_waiver_given_at_the_shack_outlasts_a_restart() {
         // Only a waiver is kept: a device held, here in no window at all, never is.
         let want: &[&str] = if waived { &[BROWSER] } else { &[] };
         assert_eq!(waivers_become(&vault, want).await, want, "{how}: kept");
+        grant_kept(&vault).await;
         drop(first);
 
         let service = restarted(&cloud, &vault).await;
@@ -2848,6 +2873,7 @@ async fn allowed(cloud: &FakeCloud, vault: &MemoryVault) -> Service {
         [BROWSER],
         "premise"
     );
+    grant_kept(vault).await;
     service
 }
 
@@ -3197,6 +3223,7 @@ async fn a_restrict_the_store_refused_then_allowed_again_frees_nothing_after_a_r
     let vault = owned_vault(&cloud.origin, Vec::new());
     let service = allowed(&cloud, &vault).await;
     vault.refusing.lock().unwrap().insert("waivers");
+    let before = vault.written.lock().unwrap().len();
     for allow in [false, true] {
         service
             .action(Action::StationPermission {
@@ -3208,16 +3235,21 @@ async fn a_restrict_the_store_refused_then_allowed_again_frees_nothing_after_a_r
     }
     assert!(held_at(&service, past_the_window()), "premise: held now");
     // Until the writer has written the allow: the state removed, or (as it was) saved with control.
+    // Written since: the control kept before the restrict reads the same.
+    let written = || {
+        vault.written.lock().unwrap()[before..].contains(&"state")
+            && vault
+                .state()
+                .unwrap()
+                .is_none_or(|s| s.grants.iter().any(|g| g.control))
+    };
     for _ in 0..100 {
-        if vault
-            .state()
-            .unwrap()
-            .is_none_or(|s| s.grants.iter().any(|g| g.control))
-        {
+        if written() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert!(written(), "premise: the allow was written");
     drop(service);
     vault.refusing.lock().unwrap().clear();
     assert!(
@@ -3791,11 +3823,26 @@ async fn with_no_list_heard_a_paired_computer_is_removed_on_both_roads_and_the_s
     )
     .await;
     assert_eq!(pinned(&service), vec![COMPUTER_ID.to_string()], "premise");
+    // The vault writer keeps the pin on a thread of its own: a restart before it lands finds none.
+    let kept = || {
+        vault
+            .pins()
+            .unwrap()
+            .is_some_and(|p| p.keys.contains_key(COMPUTER_ID))
+    };
+    for _ in 0..250 {
+        if kept() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(kept(), "premise: the first run's pin was remembered");
     drop(service);
     cloud.refusing.store(true, Ordering::SeqCst);
     let service = relaunched(&cloud, &vault, &store, &scratch, fixture_now);
-    eventually(&service, "the book read", |s| {
-        s.lan.as_ref().is_some_and(|lan| lan.devices.len() == 1)
+    // The book and the pairing, its pins with it, are read on threads of their own.
+    eventually(&service, "the book and the pairing read", |s| {
+        s.station_id.is_some() && s.lan.as_ref().is_some_and(|lan| lan.devices.len() == 1)
     })
     .await;
     assert_eq!(pinned(&service), vec![COMPUTER_ID.to_string()], "premise");
