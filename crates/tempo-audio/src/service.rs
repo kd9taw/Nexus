@@ -24016,8 +24016,21 @@ fn wsjtx_status(
     decoding: bool,
 ) -> WsjtxStatusOwned {
     let tier = eng.tier();
-    let (sub_mode, freq_tol, tr_period) =
-        wsjtx_mode_fields(tier, eng.settings(), eng.active_slot_secs());
+    // On a screen that is not an FT one the Status names that screen's mode (#702), and nothing of
+    // the FT screen's rides beside it: not its sub-mode, F Tol and T/R period, nor (below) the
+    // station, report and message of its contact, which a logger would take for a contact in the
+    // mode named.
+    let section_mode = eng.section_mode_name();
+    let (sub_mode, freq_tol, tr_period) = if section_mode.is_some() {
+        (String::new(), u32::MAX, u32::MAX)
+    } else {
+        wsjtx_mode_fields(
+            tier,
+            eng.settings(),
+            eng.msk144_ftol_hz(),
+            eng.active_slot_secs(),
+        )
+    };
     let mut tx = eng.wsjtx_tx_status();
     // In the JTTY section the Status names JTTY, as WSJT-X's does (its mode and TX mode are both
     // `m_mode`), and its RX offset is the JTTY Rx frequency: WSJT-X keeps its two Rx spin boxes in
@@ -24031,10 +24044,16 @@ fn wsjtx_status(
             eng.jtty_tx_hz().max(0.0) as u32,
         )
     } else {
+        if section_mode.is_some() {
+            tx.dx_call.clear();
+            tx.dx_grid.clear();
+            tx.report.clear();
+            tx.tx_message.clear();
+        }
         // REAL audio offsets (GridTracker/JTAlert show these) —
         // hardcoded 1500s confused every cooperating logger.
         (
-            tier_mode(tier),
+            section_mode.unwrap_or(tier_mode(tier)),
             eng.rx_offset_hz().max(0.0) as u32,
             eng.tx_offset_hz().max(0.0) as u32,
         )
@@ -24076,13 +24095,19 @@ fn wsjtx_status_change(last: &WsjtxStatusOwned, eng: &Engine) -> Option<WsjtxSta
 /// - Sub-mode: `current_submode ()` (mainwindow.cpp:13126-13134), a letter for JT65 and Q65 (and
 ///   JT4, not built here) when VHF features are on, else empty. Nexus always offers the JT65 and
 ///   Q65 submode, as WSJT-X does only with VHF features on, so those report their letter.
-/// - Frequency Tolerance: the F Tol box, or `quint32_max` when the mode does not show it. Nexus
-///   has no F Tol control in any mode, so it always reports `u32::MAX`, WSJT-X's "not offered".
+/// - Frequency Tolerance: the F Tol box, or `quint32_max` when the mode does not show it. Of these
+///   modes Nexus has an F Tol control in MSK144 only (`msk144_ftol`); every other reports
+///   `u32::MAX`, WSJT-X's "not offered".
 /// - T/R Period: the T/R box, or `quint32_max` when the mode hides it. WSJT-X shows it for FST4,
 ///   Q65 and MSK144 (and FST4W's own box), and hides it for FT8, FT4, JT65 and WSPR (the
 ///   `displayWidgets` strings, mainwindow.cpp:10836-11515, position 5). The modes WSJT-X does not
 ///   have (FT1, DX1, FT2, JS8) report their real period, the only honest value there.
-fn wsjtx_mode_fields(tier: Tier, settings: &Settings, slot_secs: f64) -> (String, u32, u32) {
+fn wsjtx_mode_fields(
+    tier: Tier,
+    settings: &Settings,
+    msk144_ftol: u32,
+    slot_secs: f64,
+) -> (String, u32, u32) {
     let letter = |n: u8| char::from(b'A' + n.min(25)).to_string();
     let sub_mode = match tier {
         Tier::Jt65 => letter(settings.jt65_submode),
@@ -24093,7 +24118,11 @@ fn wsjtx_mode_fields(tier: Tier, settings: &Settings, slot_secs: f64) -> (String
         Tier::Ft8 | Tier::Ft4 | Tier::Jt65 | Tier::Wspr => u32::MAX,
         _ => slot_secs.round() as u32,
     };
-    (sub_mode, u32::MAX, tr_period)
+    let freq_tol = match tier {
+        Tier::Msk144 => msk144_ftol,
+        _ => u32::MAX,
+    };
+    (sub_mode, freq_tol, tr_period)
 }
 
 fn tier_mode(tier: Tier) -> &'static str {
@@ -24185,18 +24214,20 @@ fn js8_due_speeds(
     due
 }
 
-/// Whether FT decodes may go out as WSJT-X UDP Decode datagrams now. Not in the JTTY section:
-/// WSJT-X sends no Decode in JTTY (its JTTY receive path never calls the message client, and its
-/// FT decoder is not running), and its Status says JTTY there. Nexus's FT decoder keeps running
-/// under the Keyboard section, so its lines are held off the wire there rather than sent beside a
-/// Status that names another mode. PSK Reporter still hears them: they were decoded.
+/// Whether FT decodes may go out as WSJT-X UDP Decode datagrams now: only while the Status names
+/// the FT mode they were decoded in. WSJT-X sends no Decode in JTTY (its JTTY receive path never
+/// calls the message client, and its FT decoder is not running), and its Status says JTTY there.
+/// Nexus's FT decoder can keep running under the other sections, and GridTracker files every Decode
+/// under the mode of the last Status, not the Decode's own: an FT8 line sent beside `SSB` would be
+/// a station heard, and offered to call, on Phone (#702). PSK Reporter still hears them: they were
+/// decoded.
 /// The least time between two answers to one logger's WSJT-X Replay (ms).
 const REPLAY_GAP_MS: u64 = 1_000;
 /// The most loggers whose Replay is answered within one [`REPLAY_GAP_MS`].
 const REPLAY_SOURCES: usize = 4;
 
 fn udp_decodes_allowed(eng: &Engine) -> bool {
-    !eng.jtty_section()
+    eng.section_mode_name().is_none()
 }
 
 fn emit_rx_decodes(
@@ -27028,6 +27059,7 @@ impl MskEarly {
 mod tests {
     mod amp_tx_delay;
     mod bound_monitor;
+    mod capture_drain;
     mod civ_coverage;
     mod clock_repair_tests;
     mod comp_level;
@@ -27104,6 +27136,7 @@ mod tests {
     mod udp_decode_time;
     mod udp_low_confidence;
     mod udp_requests;
+    mod udp_status_mode;
     mod unkey_unconfirmed;
     mod vfo_b;
     mod wfview;
@@ -28532,35 +28565,35 @@ mod tests {
         };
         let max = u32::MAX;
         assert_eq!(
-            wsjtx_mode_fields(Tier::Ft8, &s, 15.0),
+            wsjtx_mode_fields(Tier::Ft8, &s, 100, 15.0),
             (String::new(), max, max)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Ft4, &s, 7.5),
+            wsjtx_mode_fields(Tier::Ft4, &s, 100, 7.5),
             (String::new(), max, max)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Wspr, &s, 120.0),
+            wsjtx_mode_fields(Tier::Wspr, &s, 100, 120.0),
             (String::new(), max, max)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Jt65, &s, 60.0),
+            wsjtx_mode_fields(Tier::Jt65, &s, 100, 60.0),
             ("B".into(), max, max)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Q65, &s, 30.0),
+            wsjtx_mode_fields(Tier::Q65, &s, 100, 30.0),
             ("C".into(), max, 30)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Msk144, &s, 15.0),
-            (String::new(), max, 15)
+            wsjtx_mode_fields(Tier::Msk144, &s, 100, 15.0),
+            (String::new(), 100, 15)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Fst4, &s, 60.0),
+            wsjtx_mode_fields(Tier::Fst4, &s, 100, 60.0),
             (String::new(), max, 60)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::TempoFast, &s, 4.0),
+            wsjtx_mode_fields(Tier::TempoFast, &s, 100, 4.0),
             (String::new(), max, 4)
         );
     }

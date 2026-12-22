@@ -392,6 +392,25 @@ describe('the stop line, computed against the real cockpits', () => {
   })
 })
 
+describe('a sweep whose budget runs out stops there, and leaves the next test alone', () => {
+  let laps = 0
+  let over = false
+  // Times out ON PURPOSE (`it.fails` expects it), in the middle of a sweep's loop.
+  it.fails('a sweep past its budget', async () => {
+    while (!over) {
+      await settle()
+      laps++
+    }
+  }, 50)
+  it('has not gone on while this test runs', async () => {
+    expect(laps, 'control: the sweep above ran').toBeGreaterThan(0)
+    const at = laps
+    await new Promise((r) => setTimeout(r, 50))
+    over = true
+    expect(laps, 'the timed-out sweep is still running, and would clean up this test’s screen').toBe(at)
+  })
+})
+
 // ── THE ARRANGEMENT SWEEPS, ONE FILE PER COCKPIT ────────────────────────────────────────────────
 // The sweep itself (fifty seeded placements of a cockpit's panes, each with every id hidden singly and all
 // at once) is stop-line.testkit.tsx's `arrangementRun`, run from stop-line.<view>.test.tsx for each

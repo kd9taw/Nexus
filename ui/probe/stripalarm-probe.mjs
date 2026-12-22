@@ -97,6 +97,19 @@ const open = (locale, text) => app.openPage('phone', FLOOR, { ...SEEN, 'nexus.fe
   'nexus-text-size': text, 'probe.rigScope': '1', 'probe.radio': JSON.stringify(REST) })
 const styled = (p, id, css) => p.evaluate(`(() => { document.getElementById('${id}')?.remove(); if (${JSON.stringify(css)}) { const s = document.createElement('style'); s.id = '${id}'; s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s) } return 1 })()`)
 
+/** The strip once two readings 120 ms apart are the same (settle's rule, at a pace for 2800 rows). */
+async function steady(p) {
+  let last = null
+  for (let i = 0; i < 40; i++) {
+    await sleep(120)
+    const m = await p.evaluate(READ).catch(() => null)
+    const k = m && JSON.stringify(m)
+    if (k && k === last) return m
+    last = k
+  }
+  return null
+}
+
 /** One window's rows on one page: its reds. */
 async function windowRows(p, size, states, tag) {
   const found = []
@@ -105,12 +118,13 @@ async function windowRows(p, size, states, tag) {
   let rest = null
   for (const [name, radio, alarms] of states) {
     await p.evaluate(`globalThis.__push(${JSON.stringify(radio)}, ${JSON.stringify({ txAlarms: alarms })})`)
-    await sleep(250)
-    const m = await app.settle(p, READ, 40, 100)
+    await sleep(100)
+    const m = await steady(p)
     if (!m || m.alarms !== alarms.length) { found.push(`${name}: ${m ? `${m.alarms} alarm(s) drawn` : 'the strip never drew'}`); continue }
     await styled(p, 'equal', EQUAL)
-    const eq = await app.settle(p, READ, 40, 100)
+    const eq = await steady(p)
     await styled(p, 'equal', '')
+    if (!eq) { found.push(`${name}: the strip never came to rest at equal shares`); continue }
     rows.push({ tag, size: size.name, state: name, ...m, equal: { words: eq.words, shown: eq.shown, controls: eq.controls } })
     if (alarms.length && m.words < eq.words - 0.5) found.push(`${name}: the alarm's words have ${m.words} px; at equal shares ${eq.words}`)
     const lost = eq.shown.filter((c) => (!alarms.length || c === 'vox' || c === 'freq') && !m.shown.includes(c))

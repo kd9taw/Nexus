@@ -62,6 +62,9 @@ impl Engine {
     /// reasons above — so the caller can ask again at the next section change. A decoder the
     /// operator armed, or one already off, returns false: there is nothing left to ask about.
     pub fn leave_decoder_screen(&mut self, screen: DecoderScreen) -> bool {
+        if screen == DecoderScreen::Sstv {
+            self.sstv_screen = false;
+        }
         let auto_armed = match screen {
             DecoderScreen::Rtty => self.rtty_armed && self.rtty_auto_armed,
             DecoderScreen::Psk => self.psk_armed && self.psk_auto_armed,
@@ -130,6 +133,7 @@ impl Engine {
 
     /// Opening `screen` again cancels a leave held for it: it is in front once more.
     pub(super) fn decoder_screen_entered(&mut self, screen: DecoderScreen) {
+        self.sstv_screen = screen == DecoderScreen::Sstv;
         self.decoder_leaves_held.retain(|held| *held != screen);
     }
 

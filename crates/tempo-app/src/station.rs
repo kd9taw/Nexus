@@ -593,6 +593,34 @@ pub fn lotw_owed(rows: &crate::logstore::LogRows) -> Result<bool, String> {
     Ok(any)
 }
 
+/// `r` as an upload or an export carries it, where that is not the record as stored: its `MY_CNTY`
+/// in the form TQSL takes for the country it was made from, or left out (#730,
+/// [`crate::settings::station_profiles::county_sent`]). `None`: as it is. The country is that of
+/// the call the contact was made under (`live_call` where it names none), by `entity`. The log is
+/// not changed.
+pub fn with_county_sent(r: &QsoRecord, live_call: &str, entity: &DxccResolve) -> Option<QsoRecord> {
+    let stored = tempo_core::logbook::record_field(r, "MY_CNTY")?;
+    let call = r
+        .station_callsign
+        .as_deref()
+        .filter(|c| !c.trim().is_empty())
+        .unwrap_or(live_call);
+    let sent =
+        crate::settings::station_profiles::county_sent(call, entity(call).as_deref(), stored);
+    if sent == Some(stored) {
+        return None;
+    }
+    let mut out = r.clone();
+    out.extra.retain(|(k, _)| k != "MY_CNTY");
+    if let Some(c) = out.contest.as_deref_mut() {
+        c.adif.retain(|(k, _)| k != "MY_CNTY");
+    }
+    if let Some(county) = sent {
+        tempo_core::logbook::fill_extra(&mut out, "MY_CNTY", county.to_string());
+    }
+    Some(out)
+}
+
 /// The ADIF upload payload for TQSL: the header, then `batch` in its order.
 ///
 /// In ADIF-location mode (`adif_location`), each record is stamped with STATION_CALLSIGN +
@@ -618,6 +646,8 @@ pub fn lotw_owed(rows: &crate::logstore::LogRows) -> Result<bool, String> {
 /// filled go as stored ([`tempo_core::logbook::without_self_filled_grid`]), and a contact with
 /// none goes without, as before. A portable contact keeps the place it was made from, whatever
 /// the station has when it is uploaded.
+///
+/// `batch` comes with each contact's county already as TQSL takes it ([`with_county_sent`]).
 pub fn lotw_batch_adif(batch: &[QsoRecord], adif_location: bool, call: &str, grid: &str) -> String {
     let mut out = tempo_core::logbook::adif_header();
     for stored in batch {

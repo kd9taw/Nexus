@@ -172,6 +172,7 @@ mod tests {
             headline: String::new(),
             mode: "CW".into(),
             exact_mode: None,
+            new_mode_by_class: false,
             freq_mhz,
             admitted_at: Some(1_000),
             rule: String::new(),

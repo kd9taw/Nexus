@@ -444,11 +444,13 @@ const MODE_GATED_TAGS: ReadonlySet<NeedTag> = new Set<NeedTag>(['NewMode', 'Conf
  * the backend names it in `exactMode`, and the chip shows only where the surface is that mode,
  * both sides through `modeKey` — an FT4 need never paints the FT8 roster, and USB and LSB are one
  * mode. An alert that names no exact mode (a station heard in a class alone, or a build that
- * sends none) keeps the class rule, as Confirm does.
+ * sends none) keeps the class rule, as Confirm does. So does one the engine judged by class
+ * (`newModeByClass`, the operator's setting): any mode of the class fills it.
  */
 export function tagsForSurface(alert: NeedAlert, band: string, feedMode: string): NeedTag[] {
   const sameModeClass = modeClassOf(alert.mode) === modeClassOf(feedMode)
-  const sameMode = alert.exactMode ? modeKey(alert.exactMode) === modeKey(feedMode) : sameModeClass
+  const sameMode =
+    alert.exactMode && !alert.newModeByClass ? modeKey(alert.exactMode) === modeKey(feedMode) : sameModeClass
   const sameBandLabel = sameBand(alert.band, band)
   return alert.tags.filter((t) => {
     const modeOk = t === 'NewMode' ? sameMode : !MODE_GATED_TAGS.has(t) || sameModeClass

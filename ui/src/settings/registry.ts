@@ -574,7 +574,9 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       // The board's opt-in WPX and WAE chips, by the awards' names and by what they mark.
       'wpx', 'prefix', 'wae', 'worked all europe',
       // …and the county chip, by the award's name and the county hunter's.
-      'county', 'counties', 'usa-ca'],
+      'county', 'counties', 'usa-ca',
+      // …and what a new mode is: each mode on its own, or by DXCC class.
+      'new mode', 'by class', 'mode class', 'mixed digital'],
   },
   {
     // How the alert sounds and the cues play (#637): one volume, a beep switch per alert, a tone
