@@ -46,7 +46,8 @@ function recordingContext(canvas: HTMLCanvasElement) {
       if (k in t) return t[k]
       if (k === 'canvas') return canvas
       return (...a: unknown[]) => {
-        if (k === 'clearRect') ops = []
+        // Only the map's own canvas starts a new picture: the flare's, laid over it, clears itself on its own beat.
+        if (k === 'clearRect' && canvas.getAttribute('aria-hidden') !== 'true') ops = []
         ops.push({ k: String(k), a, fill: store.fillStyle })
         if (k === 'measureText') return { width: String(a[0]).length * 7 }
         return { addColorStop() {} }
