@@ -1218,6 +1218,8 @@ export const EN = {
   'crash.reload': 'Reload window',
   'crash.panelWindow': 'The {{panel}} window',
   'externalLink.failed': 'Could not open the link: {{detail}}',
+  'filePicker.asAdmin':
+    'Nexus is running as administrator, and Windows may not open a file window for it. If none opened, close Nexus and start it normally, without Run as administrator.',
 
   // ── The callbook lookup (QRZ, then HamQTH) ──────────────────────────────────────────
   // Shared by the Logbook form and the cockpit log strip, because looking a callsign up in
@@ -4226,7 +4228,8 @@ export const EN = {
   'map.legend.confirm': 'confirm',
   'map.legend.worked': 'worked',
   'map.legend.txPath': 'heard you',
-  'map.legend.reach': 'reach, modelled: first hop (dashed: skip zone)',
+  'map.legend.reach': 'reach, modelled: first hop',
+  'map.legend.skip': 'skip zone',
   'map.legend.rxPath': 'you heard',
   'map.legend.opening': 'opening',
   'map.legend.heat.label': 'heat = band activity',
@@ -4879,6 +4882,7 @@ export const EN = {
   'spots.post.title': 'Spot to the DX cluster',
   'spots.post.call.label': 'Callsign',
   'spots.post.freq.label': 'Frequency (MHz)',
+  'spots.post.freq.outside': 'This is not in an amateur band. Type the frequency in MHz, such as 14.2926.',
   'spots.post.comment.label': 'Comment',
   'spots.post.cancel': 'Cancel',
   'spots.post.submit': 'Spot',
@@ -16861,7 +16865,7 @@ export const EN = {
   'cockpit.txAlarm.queue': '1 of {{total}}',
   'cockpit.txAlarm.dismiss.title': 'Clear this alarm once you have checked the radio. An alarm raised since stays on screen.',
   'cockpit.txAlarm.dismiss.failed': 'Could not clear the transmitter alarm',
-  'cockpit.txAlarm.unkeyLeftUnconfirmed': 'the radio has not confirmed it stopped transmitting, and Nexus can no longer reach it. If it is still on the air, unkey it at the radio.',
+  'cockpit.txAlarm.unkeyLeftUnconfirmed': 'the radio has not confirmed it stopped transmitting. If it is still on the air, unkey it at the radio.',
 
   // ── The cockpit tuning strip ────────────────────────────────────────────────────────
   // ⚠️ Every step in Hz, the RIT/XIT offsets and the two VFO letters are invariant: `{{hz}}` and
@@ -17403,8 +17407,6 @@ export const EN = {
   'map.mufBands.closed': '{{band}} closed',
   // Reach from here: the map layer and the Reach by band box
   'map.layer.reach.label': 'Reach from here (modelled)',
-  'map.reach.skip': '{{band}} skip zone',
-  'map.reach.edge': '{{band}} first hop',
   'connect.pane.reach.title': 'Reach by band',
   'connect.reach.noData': 'No ionosonde reading near you right now, so there is no reach to show.',
   'connect.reach.noGrid': 'Set your grid in Settings to see where your signal lands.',

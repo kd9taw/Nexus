@@ -42,19 +42,21 @@ export function MapInsightRail({
   onBandClick?: (band: string) => void
   activeBand?: string | null
   /** With no fold on record for this window, the rail starts folded (a board whose boxes already stand
-   *  beside the map). The operator's own fold or unfold is kept either way. */
+   *  beside the map, or a 3-D globe in a small window). The operator's own fold or unfold is kept either way. */
   foldedByDefault?: boolean
 }) {
-  const [collapsed, setCollapsed] = useState(() => {
+  // What the operator chose, or null: nothing on record. Only then does `foldedByDefault` decide, and it
+  // may change with the window (MapLayersPanel's rule).
+  const [chosen, setChosen] = useState<boolean | null>(() => {
     const stored = surfaceGet(COLLAPSE_KEY)
-    return stored === '1' || (stored !== '0' && foldedByDefault)
+    return stored === '1' ? true : stored === '0' ? false : null
   })
-  const toggle = () =>
-    setCollapsed((v) => {
-      const nv = !v
-      surfaceSet(COLLAPSE_KEY, nv ? '1' : '0')
-      return nv
-    })
+  const collapsed = chosen ?? foldedByDefault
+  const toggle = () => {
+    const nv = !collapsed
+    surfaceSet(COLLAPSE_KEY, nv ? '1' : '0')
+    setChosen(nv)
+  }
 
   if (collapsed) {
     return (

@@ -4,7 +4,7 @@
 // click opens the reviewable cluster-spot popup (SpotDialog), seeded with the call being logged.
 // It brings the phone/SSB operator to parity with Operate/DXped, where the button already lives.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { PhoneCockpit } from './PhoneCockpit'
 import { PHONE_PANELS, usePanelLayout } from '../features/panelState'
 import type { AppSnapshot } from '../types'
@@ -40,7 +40,7 @@ const api = vi.hoisted(() => ({
   getDeclination: vi.fn(async () => null),
   stopVoice: vi.fn(async () => ({})),
   playVoiceMessage: vi.fn(async () => ({})),
-  // SpotDialog posts through this — only ever on submit, which these tests do not do.
+  // SpotDialog posts through this, on submit only.
   postSpot: vi.fn(async () => {}),
 }))
 vi.mock('../api', () => api)
@@ -88,12 +88,12 @@ afterEach(() => {
   for (const f of Object.values(api)) f.mockClear()
 })
 
-function makeSnap(): AppSnapshot {
+function makeSnap(dialMhz = 14.25): AppSnapshot {
   return {
     mycall: 'KD9TAW',
     mygrid: 'EN52',
     radio: {
-      dialMhz: 14.25,
+      dialMhz,
       band: '20m',
       catOk: true,
       sideband: 'USB',
@@ -122,9 +122,9 @@ function makeSnap(): AppSnapshot {
   } as unknown as AppSnapshot
 }
 
-function Live() {
+function Live({ dialMhz }: { dialMhz?: number }) {
   const panels = usePanelLayout(PHONE_PANELS)
-  return <PhoneCockpit snap={makeSnap()} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels} />
+  return <PhoneCockpit snap={makeSnap(dialMhz)} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels} />
 }
 
 const spotBtn = () => screen.getByRole('button', { name: 'Spot a callsign to the DX cluster' })
@@ -145,6 +145,16 @@ describe('Phone cockpit toolbar Spot button', () => {
     const dialog = screen.getByRole('dialog')
     const inputs = dialog.querySelectorAll('input.settings-input')
     expect((inputs[0] as HTMLInputElement).value).toBe('JA2DEF')
-    expect((inputs[1] as HTMLInputElement).value).toBe('14.250')
+    expect((inputs[1] as HTMLInputElement).value).toBe('14.2500')
+  })
+
+  // Filled from the live dial on every change of it, the box posted JA2DEF where the radio had gone.
+  it('tuning on while the popup is open does not move the spot', async () => {
+    const { rerender } = render(<Live dialMhz={14.2926} />)
+    fireEvent.click(screen.getByText('seed-call'))
+    fireEvent.click(spotBtn())
+    rerender(<Live dialMhz={14.263} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Spot' }))
+    await waitFor(() => expect(api.postSpot).toHaveBeenCalledExactlyOnceWith(14.2926, 'JA2DEF', 'USB'))
   })
 })

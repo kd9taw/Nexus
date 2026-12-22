@@ -333,7 +333,7 @@ describe('Spot from the ⋯ menu', () => {
     await expectKeyboardInDialog()
     // Seeded with the contact's call, its frequency and its mode.
     const boxes = within(spotDialog()).getAllByRole('textbox') as HTMLInputElement[]
-    expect(boxes.map((b) => b.value)).toEqual(['K0ABC', '14.074', 'FT8'])
+    expect(boxes.map((b) => b.value)).toEqual(['K0ABC', '14.0740', 'FT8'])
     fireEvent.keyDown(callBox(), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.activeElement, 'the keyboard is back on the row’s ⋯').toBe(more)
@@ -368,6 +368,18 @@ describe('Spot from the ⋯ menu', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.activeElement, 'the keyboard is back on the row’s ⋯').toBe(more)
     expect(postSpot).not.toHaveBeenCalled()
+  })
+
+  it('the dial moving while it is open leaves the contact’s frequency and what was typed', async () => {
+    engineLog.mockResolvedValue([contact({ freqMhz: 14.2926, mode: 'SSB' })])
+    const log = (dial: number) => <Logbook defaultBand="20m" defaultFreqMhz={dial} defaultMode="FT8" />
+    const { container, rerender } = render(log(14.2926))
+    await waitFor(() => expect(container.querySelector('.logbook-row:not(.head):not(.placeholder)')).not.toBeNull())
+    await chooseRowAction('K0ABC', t('logbook.row.menu.spot'))
+    fireEvent.change(within(spotDialog()).getByLabelText(t('spots.post.comment.label')), { target: { value: 'loud' } })
+    rerender(log(14.263))
+    fireEvent.click(within(spotDialog()).getByRole('button', { name: t('spots.post.submit') }))
+    await waitFor(() => expect(postSpot).toHaveBeenCalledExactlyOnceWith(14.2926, 'K0ABC', 'loud'))
   })
 
   it('CONTROL: an item that opens nothing still gives the keyboard back to ⋯', async () => {

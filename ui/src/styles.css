@@ -5010,8 +5010,20 @@ body.resizing-row {
 .snr-key.weak {
   background: var(--snr-weak);
 }
+/* A sample and its words: one item of a key, which moves to the next line whole. */
+.map-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.map-key > .map-legend-dot,
+.map-key > .map-legend-line,
+.map-key > .map-legend-bar {
+  flex: none;
+}
 /* MUF overlay legend (Phase E2) — color scale → band, bottom-left so it clears the
-   center spot legend. Shown only while the MUF layer is on. */
+   center spot legend. Shown only while the MUF layer is on. (Over the 3-D globe; the 2-D
+   map's keys stand in the strip below.) */
 .muf-legend {
   position: absolute;
   left: var(--space-3);
@@ -5030,6 +5042,52 @@ body.resizing-row {
 .muf-legend-title {
   font-weight: 600;
   color: var(--text-dim);
+}
+/* THE 2-D MAP'S KEYS, UNDER IT (MapView): one strip after `.map-body`, so no key covers any of the map. The MUF
+   scale and the colour key's items run on together and wrap as one, each item whole; the separators are the
+   globe's, since a wrap would leave one at a line's end. `flex: none`: the strip is as tall as its lines, and the
+   map above is the grower that gives them the room. */
+.map-keys {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px 10px;
+  min-width: 0;
+  padding: 2px var(--space-2);
+  background: var(--bg-elev);
+  border-top: 1px solid var(--border);
+  line-height: 1.35;
+}
+.map-keys > .map-legend {
+  display: contents;
+}
+.map-keys .map-legend-sep {
+  display: none;
+}
+/* The scale on one line: its name, then the bands over the bar they mark. */
+.map-keys > .muf-legend {
+  position: static;
+  display: grid;
+  grid-template-columns: auto 96px;
+  column-gap: 6px;
+  row-gap: 0;
+  align-items: center;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 1.1;
+}
+.map-keys .muf-legend-title {
+  grid-row: 1 / 3;
+}
+.map-keys .muf-legend-ticks {
+  grid-area: 1 / 2;
+}
+.map-keys .muf-legend-bar {
+  grid-area: 2 / 2;
+  height: 3px;
 }
 /* Phone bandscope span chips row above the scope. */
 .ph-scope-wrap {
@@ -5325,10 +5383,14 @@ body.resizing-row {
   border-top-style: dotted;
   border-top-color: var(--raw-8fb8d8);
 }
-/* Reach from here: each ring is in its band's own colour, so the swatch is a neutral solid line (the outer
-   edge); the words say the dashed one is the skip zone. */
+/* Reach from here: each ring is in its band's own colour, so the swatches are neutral: the outer edge solid,
+   the skip zone's edge dashed, as MapView strokes them. */
 .map-legend-line.reach {
   border-top-style: solid;
+  border-top-color: var(--text-dim);
+}
+.map-legend-line.skip {
+  border-top-style: dashed;
   border-top-color: var(--text-dim);
 }
 .map-empty-hint {

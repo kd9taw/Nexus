@@ -15,14 +15,26 @@ use tempo_core::logbook::extra_field;
 fn engine(call: &str, state: &str) -> Engine {
     let mut e = Engine::new(call, "EM15", 0);
     e.set_dxcc_resolver(|call| {
-        let entity = if call.starts_with("VE") {
+        // An affix that names a place decides, as in the country file.
+        let place = |p: &str| call.split('/').count() > 1 && call.split('/').any(|s| s == p);
+        let entity = if place("KP4") {
+            "Puerto Rico"
+        } else if place("KL7") {
+            "Alaska"
+        } else if call.starts_with("VE") {
             "Canada"
         } else if call.starts_with("KL7") {
             "Alaska"
+        } else if call.starts_with("KP4") {
+            "Puerto Rico"
         } else if call.starts_with('K') || call.starts_with('W') {
             "United States"
         } else if call.starts_with("DL") {
             "Fed. Rep. of Germany"
+        } else if call.starts_with('G') {
+            "England"
+        } else if call.starts_with("JA") {
+            "Japan"
         } else {
             return None;
         };
@@ -162,17 +174,121 @@ fn a_us_profile_typing_ok_writes_ok_and_its_county() {
     assert_eq!(my_cnty("K5ABC", "ok", "Tulsa").as_deref(), Some("OK,Tulsa"));
 }
 
-/// Anywhere else the county goes on behind the subdivision as typed, exactly as before.
+/// A country ADIF gives no county list writes no `MY_CNTY`, with or without a State, and however
+/// the county is typed: TQSL refuses a contact that carries one (#730).
 #[test]
-fn a_dx_profiles_county_is_written_as_before() {
+fn a_country_with_no_adif_county_list_writes_no_county() {
+    for (call, state, county) in [
+        ("G4ABC", "England", "Surrey"),
+        ("G4ABC", "", "Surrey"),
+        ("G4ABC", "", "ENGLAND,SURREY"),
+        ("DL1ABC", "by", "Oberbayern"),
+        ("DL1ABC", "", "Oberbayern"),
+        ("VE3ABC", "", "York"),
+        ("VE3ABC", "on", "York"),
+    ] {
+        assert_eq!(
+            my_cnty(call, state, county),
+            None,
+            "{call} {state} {county}"
+        );
+    }
+}
+
+/// Leaving the county off the contact leaves it in the profile, as the operator typed it.
+#[test]
+fn a_county_left_off_the_contact_stays_in_the_profile() {
+    let mut e = engine("G4ABC", "");
+    let id = e
+        .save_station_profile(StationProfile {
+            name: "Portable".into(),
+            call: "G4ABC".into(),
+            grid: "IO91".into(),
+            state: "England".into(),
+            county: "Surrey".into(),
+            ..StationProfile::default()
+        })
+        .unwrap();
+    e.switch_station_profile(&id).unwrap();
+    let rec = e.qso_record("W1AW".into(), None, Some(-5));
+    e.log_qso(rec);
     assert_eq!(
-        my_cnty("DL1ABC", "by", "Oberbayern").as_deref(),
-        Some("BY,Oberbayern")
+        extra_field(&e.stored_log()[0], "MY_CNTY"),
+        None,
+        "premise: left off"
     );
-    assert_eq!(
-        my_cnty("DL1ABC", "", "Oberbayern").as_deref(),
-        Some("Oberbayern")
-    );
+    let kept = e.settings.active_station_profile().expect("the profile");
+    assert_eq!(kept.county, "Surrey");
+}
+
+/// A country outside the US that has a list writes the county alone, with or without a State: TQSL
+/// takes what stands before a comma for a US state and refuses the contact. One typed with a comma
+/// is therefore not written.
+#[test]
+fn a_dx_country_with_an_adif_county_list_writes_the_county_alone() {
+    assert_eq!(my_cnty("JA1ABC", "", "100101").as_deref(), Some("100101"));
+    assert_eq!(my_cnty("JA1ABC", "10", "1001").as_deref(), Some("1001"));
+    assert_eq!(my_cnty("JA1ABC", "", "10,1001"), None);
+    assert_eq!(my_cnty("JA1ABC", "10", "10,1001"), None);
+}
+
+/// A US call whose affix puts the station somewhere else keeps no county of its home state: TQSL
+/// compares the state in front with the Station Location's US state, which is that place's own
+/// (Alaska, Hawaii, or none on the other islands). An affix that names no place changes nothing.
+#[test]
+fn a_us_call_operating_from_somewhere_else_writes_no_home_county() {
+    for (call, state, county, written) in [
+        ("K1ABC/KP4", "WI", "Dane", None),
+        ("KP4/K1ABC", "WI", "Dane", None),
+        ("KP4/K1ABC", "", "WI,Dane", None),
+        ("KP4ABC/KP4", "FL", "Orange", None),
+        ("KP4ABC", "FL", "Orange", Some("FL,Orange")),
+        ("KP4ABC/4", "FL", "Orange", Some("FL,Orange")),
+        ("KP4ABC/P", "FL", "Orange", Some("FL,Orange")),
+        ("W1ABC/KL7", "WI", "Dane", None),
+        ("W1ABC/KL7", "AK", "Anchorage", Some("AK,Anchorage")),
+        ("KL7ABC", "WI", "Dane", Some("WI,Dane")),
+        ("KL7ABC/KP4", "AK", "Anchorage", None),
+        ("K1ABC/4", "WI", "Dane", Some("WI,Dane")),
+    ] {
+        assert_eq!(
+            my_cnty(call, state, county).as_deref(),
+            written,
+            "{call} {state} {county}"
+        );
+    }
+}
+
+/// A call of a US possession may live in one of the states: with a US state it writes the county
+/// as a US call does, and with none it writes nothing.
+#[test]
+fn a_us_possession_call_living_in_a_state_writes_its_county() {
+    for (state, county, written) in [
+        ("fl", "Orange", Some("FL,Orange")),
+        ("", "fl,Orange", Some("FL,Orange")),
+        ("", "Orange", None),
+        ("PR", "Orange", None),
+        ("", "PR,Adjuntas", None),
+    ] {
+        assert_eq!(
+            my_cnty("KP4ABC", state, county).as_deref(),
+            written,
+            "{state} {county}"
+        );
+    }
+}
+
+/// A station in no country (`/MM`, at sea) has no county list either.
+#[test]
+fn a_station_in_no_country_writes_no_county() {
+    let mut p = StationProfile {
+        county: "Tulsa".into(),
+        state: "OK".into(),
+        ..StationProfile::default()
+    };
+    assert_eq!(p.my_cnty("K5ABC/MM", None), None);
+    p.county = "OK,Tulsa".into();
+    assert_eq!(p.my_cnty("K5ABC/MM", None), None);
 }
 
 /// A US profile with no State writes no `MY_CNTY` rather than a bare county: ADIF writes a US
@@ -195,11 +311,4 @@ fn a_us_county_typed_with_its_state_is_checked_like_the_state() {
         Some("OK,Tulsa")
     );
     assert_eq!(my_cnty("K5ABC", "", "OKL,Tulsa"), None);
-}
-
-/// Canada has no ADIF county list, so its county goes on as before.
-#[test]
-fn a_canadian_profiles_county_is_written_as_before() {
-    assert_eq!(my_cnty("VE3ABC", "", "York").as_deref(), Some("York"));
-    assert_eq!(my_cnty("VE3ABC", "on", "York").as_deref(), Some("ON,York"));
 }

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { postSpot } from '../api'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 import { parseOperatorNumber } from '../numInput'
+import { onAmateurBand } from '../band'
 import { useFocusReturn } from '../focusReturn'
 import { Dialog } from './ui/Dialog'
 
@@ -26,7 +27,8 @@ import { Dialog } from './ui/Dialog'
 //
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). The callsign and the
 // frequency the operator types are wire values that go to the cluster untouched — the dialog
-// never formats either, and `.toFixed(3)` is the only thing it does to the dial.
+// never formats either. The dial it opens on is filled in to 100 Hz (`.toFixed(4)`), as a spot
+// is given: to the nearest kHz, a spot from 7.1733 went out as 7.173.
 export function SpotDialog({
   open,
   onClose,
@@ -44,25 +46,31 @@ export function SpotDialog({
   const [freq, setFreq] = useState('')
   const [comment, setComment] = useState(defaultComment)
   const [busy, setBusy] = useState(false)
+  const freqNoteId = useId()
 
   // The call box is the dialog's first control, so the trap puts the keyboard there as it opens.
   const returnFocus = useFocusReturn(open)
 
-  // Re-seed from the current call/dial each time the dialog opens.
+  // Filled as the dialog opens, and only then: the cockpits pass the LIVE dial and mode, and a box that
+  // followed them posted the station on the frequency the radio had moved to, over whatever was typed.
   useEffect(() => {
     if (open) {
       setCall(initialCall)
-      setFreq(freqMhz > 0 ? freqMhz.toFixed(3) : '')
+      setFreq(freqMhz > 0 ? freqMhz.toFixed(4) : '')
       setComment(defaultComment)
     }
-  }, [open, initialCall, freqMhz, defaultComment])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the values of the moment it opens
+  }, [open])
 
   // `parseFloat('14,074')` is 14 — a comma-decimal operator (Greek-Windows report, 2026-08)
   // spotted the whole cluster onto 14 MHz, out of band, and the Spot button looked perfectly
-  // happy about it. The `canSpot` guard below is what turns an unreadable entry into a
-  // greyed-out button instead of a wrong spot in front of everyone.
+  // happy about it. The guard below is what turns an unreadable entry, or one in no amateur
+  // band (kHz typed for MHz), into a greyed-out button and a line that says why, instead of a
+  // wrong spot in front of everyone.
   const freqNum = parseOperatorNumber(freq)
-  const canSpot = call.trim().length > 0 && Number.isFinite(freqNum) && freqNum > 0
+  const freqOk = onAmateurBand(freqNum)
+  const freqRefused = freq.trim() !== '' && !freqOk
+  const canSpot = call.trim().length > 0 && freqOk
 
   const submit = async () => {
     if (!canSpot || busy) return
@@ -117,14 +125,21 @@ export function SpotDialog({
         <label className="settings-field">
           <span className="settings-label">{t('spots.post.freq.label')}</span>
           <input
-            className="settings-input"
+            className={freqRefused ? 'settings-input invalid' : 'settings-input'}
             value={freq}
             inputMode="decimal"
+            aria-invalid={freqRefused}
+            aria-describedby={freqRefused ? freqNoteId : undefined}
             onChange={(e) => setFreq(e.target.value)}
             onKeyDown={onKey}
             autoComplete="off"
           />
         </label>
+        {freqRefused && (
+          <div id={freqNoteId} className="settings-error" role="alert">
+            {t('spots.post.freq.outside')}
+          </div>
+        )}
         <label className="settings-field">
           <span className="settings-label">{t('spots.post.comment.label')}</span>
           <input
