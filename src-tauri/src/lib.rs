@@ -15924,9 +15924,10 @@ fn post_spot(
     queue_spot(freq_mhz, call, comment)
 }
 
-/// The amateur bands above `band_for_dial`'s last, in MHz (ITU Radio Regulations, Article 5). That
-/// table feeds the transmit path and stops at 24 GHz on purpose; a spot from 47 GHz up is real all
-/// the same. `SPOT_BANDS_ABOVE` in ui/src/band.ts is this list, and a test there compares them.
+/// The amateur bands above `band_for_dial`'s last, in MHz: 47 CFR 97.301's edges, with 4 mm from
+/// ADIF's 75.5 GHz. ADIF draws 2 mm up to 149 GHz, which would take 2 m typed in kHz (144300).
+/// `band_for_dial` feeds the transmit path and stops at 24 GHz on purpose; a spot from 47 GHz up is
+/// real all the same. `SPOT_BANDS_ABOVE` in ui/src/band.ts is this list, and a test there compares them.
 const SPOT_BANDS_ABOVE: [(f64, f64); 5] = [
     (47_000.0, 47_200.0),
     (75_500.0, 81_000.0),
