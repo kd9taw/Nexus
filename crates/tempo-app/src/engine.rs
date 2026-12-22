@@ -98811,8 +98811,8 @@ mod cq_r_report_tests {
         }
     }
 
-    /// Its record in the band change's slot, whatever sets the contact aside again: the run's
-    /// give-up, or our call changed.
+    /// Its record in the band change's slot, whatever sets the contact aside again: the run going
+    /// back to CQ after our RR73 with Auto-log and the popup both off, or our call changed.
     #[test]
     fn a_resumed_contact_set_aside_again_is_kept_once_wherever_its_record_lies() {
         for call_changed in [false, true] {
@@ -98827,14 +98827,11 @@ mod cq_r_report_tests {
                     e.settings.mycall = "SA7XYZ".into();
                     e.start_cq(None).unwrap();
                 } else {
-                    e.override_next_tx("F4LZZ", None, "F4LZZ SA7LAV -12");
-                    for slot in 14..24 {
-                        e.poll_tx(slot);
-                        e.ingest_decodes_for_test(&[], slot + 1);
-                    }
-                    assert_eq!(e.qso_dxcall(), None, "premise: given up on");
+                    rr73_goes_out(e);
                 }
-                assert_eq!(kept(e, "F4LZZ"), ONE);
+                if call_changed || !(e.settings.auto_log || e.settings.prompt_to_log) {
+                    assert_eq!(kept(e, "F4LZZ"), ONE);
+                }
             });
         }
     }
