@@ -19,6 +19,9 @@
 //      400 rows drawn (it draws the rest as they are scrolled to), and scrolling to the end, again and again, draws
 //      every row the head counts and brings the last one on screen. A board that draws every row at once is red
 //      here: two thousand rows redrawn on each poll starved the waterfall beside them (#611).
+//   2c. THE SPOT BOX, opened from the first row with a frequency in kHz typed into it ("14292.6"), at the smallest
+//      and default sizes: the line that asks for MHz, the frequency box, Cancel and Spot must each be inside the
+//      window and the topmost thing where they stand, and Spot must be off.
 //   3. THE CONTROL, run every time: the smallest window 120 px narrower, at the same floor, where the columns
 //      cannot fit. It must come back NOT on screen; if it does not, the check cannot fail and the probe says so.
 //
@@ -147,6 +150,28 @@ const SCROLL_ALL = `(async () => {
   const top = document.elementFromPoint(r.left + Math.min(r.width, g.width) / 4, r.top + r.height / 2)
   const reach = r.top >= g.top - 0.5 && r.bottom <= g.bottom + 0.5 && r.bottom <= innerHeight + 0.5 && top != null && last.contains(top)
   return { atOpen, drawn: rows.length, counted: Number(document.querySelector('main.spots-panel .np-count')?.textContent), reach }
+})()`
+
+/** Step 2c: open the first row's Spot box, type kHz, and say for each part whether it can be seen. */
+const SPOT_BOX = `(async () => {
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  document.querySelector('main.spots-panel .sp-spot-btn')?.click()
+  await new Promise((r) => setTimeout(r, 400))
+  const box = document.querySelector('.spot-dialog')
+  const freq = box?.querySelectorAll('input')[1]
+  if (!freq) return null
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(freq, '14292.6')
+  freq.dispatchEvent(new Event('input', { bubbles: true }))
+  await frames()
+  const seen = (el) => {
+    if (!el) return false
+    const r = el.getBoundingClientRect()
+    if (r.width < 1 || r.height < 1 || r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) return false
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return top != null && (top === el || el.contains(top))
+  }
+  const spot = box.querySelector('.logconfirm-log')
+  return { asksForMhz: seen(box.querySelector('[role=alert]')), freq: seen(freq), cancel: seen(box.querySelector('.logconfirm-discard')), spot: seen(spot), spotOff: spot.disabled }
 })()`
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-spots-probe-'))
@@ -278,6 +303,19 @@ try {
       }
     }
 
+    // 2c. THE SPOT BOX WITH kHz TYPED INTO IT.
+    for (const box of [min, def]) {
+      const win = await open(box.w, box.h, 'panel=spots&theme=dark')
+      const m = await settled(win)
+      const spot = m ? await win.evaluate(SPOT_BOX) : null
+      await win.close()
+      console.log(`spots-probe: the Spot box at ${box.w}×${box.h}, 14292.6 typed: ${JSON.stringify(spot)}`)
+      if (!spot || !Object.values(spot).every(Boolean)) {
+        console.error(`spots-probe: RED — at ${box.w}×${box.h} the Spot box took 14292.6, or a part of it cannot be seen`)
+        code = code || 1
+      }
+    }
+
     // 3. THE CONTROL: narrower than the smallest window, at the same floor, the columns cannot fit.
     const narrow = await open(min.w - 120, min.h, 'panel=spots&theme=dark')
     const c = await settled(narrow)
@@ -292,7 +330,7 @@ try {
         `spots-probe: PASS — the board fits its declared ${natural.w}×${natural.h} at 100%; the head, every filter chip, every column ` +
           `heading and the first rows on screen, nothing sideways and the last row reached, at ${def.w}×${def.h} (100%) and ` +
           `${min.w}×${min.h} (the 65% floor) in both themes; a feed of ${LONG_FEED} opened with at most ${MAX_DRAWN_AT_OPEN} ` +
-          `rows drawn and scrolled to its last; and the control below the smallest clipped`,
+          `rows drawn and scrolled to its last; the Spot box asked for MHz; and the control below the smallest clipped`,
       )
     }
     process.exitCode = code

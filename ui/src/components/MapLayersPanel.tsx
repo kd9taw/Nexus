@@ -22,6 +22,14 @@ const COLLAPSE_KEY = 'nexus.connect.layersPanel.collapsed'
  *  about 445 px wide. */
 export const OVERLAYS_SIDE_BY_SIDE_PX = 8 + 200 + 8 + 248 + 12
 
+/** The narrowest APRS map (layout px) this panel starts open on: open, it takes a fifth of a map the size a
+ *  1366×768 window has. */
+export const APRS_LAYERS_OPEN_PX = 900
+
+/** The narrowest window (effective px) the 3-D globe starts with this panel and the Conditions rail open on:
+ *  below it the two cover the sides of the globe. */
+export const GLOBE_PANELS_OPEN_PX = 1600
+
 export function MapLayersPanel({
   className,
   title,
@@ -33,10 +41,11 @@ export function MapLayersPanel({
   /** The panel's heading, which is also its accessible name and the pill's label. */
   title: string
   children: ReactNode
-  /** The map is narrower than OVERLAYS_SIDE_BY_SIDE_PX while the Conditions rail is on it. This
+  /** The map is narrower than OVERLAYS_SIDE_BY_SIDE_PX while the Conditions rail is on it (this
    *  panel stacks above the rail on purpose, so open it would cover the left edge of the rail's
-   *  band list (at 1024×768 it covered four band names). While the operator has no fold of their
-   *  own on record, the panel is folded here, and opens by itself again on a wider map. */
+   *  band list; at 1024×768 it covered four band names), or it is a small APRS map or a 3-D globe
+   *  in a small window (the two lengths above). While the operator has no fold of their own on
+   *  record, the panel is folded here, and opens by itself again on a wider map. */
   narrow?: boolean
 }) {
   // What the operator chose, or null: nothing on record. Only then does `narrow` decide.

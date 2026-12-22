@@ -71,6 +71,21 @@ export function bandLabelForMhz(mhz: number): string {
   return ''
 }
 
+// The amateur bands above the table, in MHz: the engine's `SPOT_BANDS_ABOVE` (src-tauri lib.rs), held to
+// it by `band-tables.test.ts`. No dial is named by them; they only let a spot from 47 GHz up be posted.
+const SPOT_BANDS_ABOVE: readonly (readonly [number, number])[] = [
+  [47000, 47200],
+  [75500, 81000],
+  [122250, 123000],
+  [134000, 141000],
+  [241000, 250000],
+]
+
+/** Whether a spot on this frequency (MHz) is in an amateur band. The engine asks the same of every spot. */
+export function onAmateurBand(mhz: number): boolean {
+  return bandLabelForMhz(mhz) !== '' || SPOT_BANDS_ABOVE.some(([lo, hi]) => mhz >= lo && mhz <= hi)
+}
+
 /**
  * The two bands of a cross-band (satellite) contact, or null for a contact on one band.
  *
