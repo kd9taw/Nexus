@@ -192,6 +192,25 @@ describe('MapView on Street — the map under the overlays', () => {
     expect(streetProps().center).toEqual([ME.lon, ME.lat])
   })
 
+  it('on the APRS map, opens reaching the stations heard, and wide enough for a first one with none', async () => {
+    const heard = (call: string, north: number) => ({ call, lat: ME.lat + north / 111.2, lon: ME.lon, symbolTable: '/', symbolCode: '-', lastHeardUnix: Date.now() / 1000, firstHeardUnix: 0, sourceKind: 'rf', path: [], text: '' })
+    /** How far the opening view reaches from the middle to the nearer edge, in km. */
+    const reach = () => {
+      const { center, zoom } = streetProps()
+      expect(center).toEqual([ME.lon, ME.lat])
+      const cam = camera(ME.lon, ME.lat, zoom!)
+      return ((Math.min(W, H) / 2) * 10) / (cam.project([ME.lon, ME.lat])[1] - cam.project([ME.lon, ME.lat + 10 / 111.2])[1])
+    }
+    const aprs = [heard('N0AAA', 12), heard('N0BBB', -20), heard('N0CCC', 26)] as never
+    await mountStreet({ embedded: { aprs: true }, aprs })
+    expect(reach()).toBeGreaterThan(26)
+    expect(reach()).toBeLessThan(45)
+    cleanup()
+    await mountStreet({ embedded: { aprs: true }, aprs: [] })
+    expect(reach()).toBeGreaterThan(60)
+    expect(reach()).toBeLessThan(110)
+  })
+
   it('keeps the pointer on the overlay canvas everywhere else', () => {
     const { container } = render(
       <MapView

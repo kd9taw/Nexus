@@ -60,16 +60,18 @@ export function trackSummary(track: readonly AprsTrackPoint[] | undefined): { km
   return { km, secs: track[track.length - 1].atUnix - track[0].atUnix }
 }
 
-const moving = (st: AprsStation) => st.speedKnots != null && st.speedKnots > 1
+/** Under way: a parked station keeps a stale course, so the speed decides. */
+export const isMoving = (st: AprsStation): boolean => st.speedKnots != null && st.speedKnots > 1
 
-/** Which stations get a label, in the order they claim space: the selection first, then anything
- *  moving, then the most recently heard. With labels off only the selection and the moving
+/** Which stations get a label, in the order they claim space: the selection first, then what the
+ *  radio heard (moving first), then what only the internet reports, each most recently heard first. With labels off only the selection and the moving
  *  stations are named (the map's behaviour before labels could be turned on). */
 export function aprsLabelOrder(stations: readonly AprsStation[], selected: string | null, all: boolean): string[] {
   const sel = selected?.toUpperCase() ?? null
-  const rank = (st: AprsStation) => (st.call.toUpperCase() === sel ? 0 : moving(st) ? 1 : 2)
+  const rank = (st: AprsStation) => 
+    st.call.toUpperCase() === sel ? 0 : (st.sourceKind === 'inet' ? 3 : 1) + (isMoving(st) ? 0 : 1)
   return stations
-    .filter((st) => all || rank(st) < 2)
+    .filter((st) => all || rank(st) === 0 || isMoving(st))
     .slice()
     .sort((a, b) => rank(a) - rank(b) || b.lastHeardUnix - a.lastHeardUnix || a.call.localeCompare(b.call))
     .map((st) => st.call)
@@ -103,9 +105,11 @@ export function placeAprsLabels(
   cands: readonly LabelCandidate[],
   bounds: { w: number; h: number },
   symbols: ReadonlyArray<{ x: number; y: number; r: number }>,
+  /** Boxes no label may stand on: panels, other words, the operator's own mark. */
+  keepOff: ReadonlyArray<{ x0: number; x1: number; y0: number; y1: number }> = [],
 ): PlacedLabel[] {
   type Rect = { x0: number; x1: number; y0: number; y1: number }
-  const taken: Rect[] = []
+  const taken: Rect[] = [...keepOff]
   const hits = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
   const out: PlacedLabel[] = []
   for (const c of cands) {

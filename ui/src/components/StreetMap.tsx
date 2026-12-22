@@ -87,6 +87,8 @@ export interface StreetMapHandle {
   zoomBy: (steps: number) => void
   /** Move the centre to (lon, lat), animated, keeping the zoom (the APRS map's Centre and Follow). */
   centreOn: (lon: number, lat: number) => void
+  /** Move the centre to (lon, lat) at this zoom, animated (the APRS map's Local, Region and counted circles). */
+  moveTo: (lon: number, lat: number, zoom: number) => void
 }
 
 export interface StreetMapProps {
@@ -157,6 +159,7 @@ export default forwardRef<StreetMapHandle, StreetMapProps>(function StreetMap(
     () => ({
       zoomBy: (steps) => mapRef.current?.zoomTo(mapRef.current.getZoom() + steps),
       centreOn: (lon, lat) => mapRef.current?.easeTo({ center: [lon, lat] }),
+      moveTo: (lon, lat, zoom) => mapRef.current?.easeTo({ center: [lon, lat], zoom }),
     }),
     [],
   )

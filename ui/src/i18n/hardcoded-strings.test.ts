@@ -340,6 +340,9 @@ const MIGRATED = [
   'components/MapPicker.tsx',
   'components/MapStylePick.tsx',
   'components/MapLegend.tsx',
+  // The APRS map's own pieces (its groups, the list, the street map's offer, the key) and its paint.
+  'components/AprsMapParts.tsx',
+  'features/aprsMapDraw.ts',
   'components/Globe3D.tsx',
   'components/QsoGlobe.tsx',
   'components/globeWebgl.tsx',

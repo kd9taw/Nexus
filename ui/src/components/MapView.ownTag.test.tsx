@@ -94,10 +94,11 @@ async function mount(props: Partial<ComponentProps<typeof MapView>>) {
   await act(async () => {})
   return view.container
 }
-/** The words written inside a filled pill (a `roundRect`), which nothing else on the map draws. */
+/** The words written inside a filled pill (a `roundRect`): the tag's, and the APRS map's ring distances, left out here. */
+const DISTANCE = /^[\d.]+ (mi|km)$/
 const tags = () => {
   const at = ops.flatMap((o, i) => (o.k === 'roundRect' ? [i] : []))
-  return at.map((i) => String(ops.slice(i).find((o) => o.k === 'fillText')?.a[0]))
+  return at.map((i) => String(ops.slice(i).find((o) => o.k === 'fillText')?.a[0])).filter((x) => !DISTANCE.test(x))
 }
 const lettered = () => ops.filter((o) => o.k === 'fillText').map((o) => String(o.a[0]))
 const head = (c: HTMLElement) => c.querySelector('.map-center')?.textContent?.trim()
@@ -173,7 +174,8 @@ type Box = Placing['panels'][number]
 const clear = (b: Box, m: { x: number; y: number; r: number }) =>
   Math.hypot(Math.max(b.x0 - m.x, 0, m.x - b.x1), Math.max(b.y0 - m.y, 0, m.y - b.y1)) - m.r
 const pill = (): Box => {
-  const [x, y, w, h] = ops.find((o) => o.k === 'roundRect')!.a as number[]
+  // The tag is drawn last of all.
+  const [x, y, w, h] = ops.filter((o) => o.k === 'roundRect').pop()!.a as number[]
   return { x0: x, y0: y, x1: x + w, y1: y + h }
 }
 const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
@@ -185,8 +187,9 @@ describe('what the tag keeps off', () => {
   const live = (o: object) => ({ source: 'live', asOf: now, spots: [], openings: [], dxpeditions: { workableNow: [], upcoming: [] }, ...o }) as never
   const layers = (o: Record<string, boolean>) =>
     localStorage.setItem('nexus.connect.intents', JSON.stringify({ dx: { layers: Object.fromEntries(Object.entries(o).map(([k, visible]) => [k, { visible }])) } }))
-  // The APRS map opens on the station's own surroundings.
-  const aprs = NORTH.map(([lat, lon], i) => ({ call: `K9XY${i}`, lat: 42.5 + (lat - 42.5) / 8, lon: -89 + (lon + 89) / 8, symbolTable: '/', symbolCode: '-', lastHeardUnix: now, sourceKind: 'rf', path: [], text: '' }))
+  // The APRS map opens fitted to what is heard: a far station to the south keeps the three close by.
+  const aprs = NORTH.map(([lat, lon], i) => ({ call: `K9XY${i}`, lat: 42.5 + (lat - 42.5) / 32, lon: -89 + (lon + 89) / 32, symbolTable: '/', symbolCode: '-', lastHeardUnix: now, sourceKind: 'rf', path: [], text: '' }))
+  aprs.push({ ...aprs[0], call: 'K9FAR', lat: 41.2, lon: -89 })
   const birds = NORTH.map(([lat, lon], i) => ({
     name: `B${i}`, norad: 90000 + i, lat, lon, altKm: 500, footprintKm: 2000, amateur: true, status: 'alive', classes: ['fm'],
     track: [[now - 60, lat, lon], [now + 3600, lat, lon]],
@@ -248,9 +251,19 @@ describe('what the tag keeps off', () => {
 
   it('the names lettered on the map', async () => {
     await mount({ embedded: { aprs: true }, aprs: aprs as never, aprsNowSec: now, projection: 'aeqd', aprsLabels: true })
-    const names = lettered().filter((n) => n.startsWith('K9XY'))
+    const names = lettered().filter((n) => n.startsWith('K9') || DISTANCE.test(n))
     expect(names.length).toBeGreaterThan(0)
     expect(told().words.length).toBe(names.length)
+    for (const w of told().words) expect(meets(pill(), w)).toBe(false)
+  })
+  it('a counted circle on the APRS map, and the path of the picked station', async () => {
+    const net = [0, 1, 2, 3].map((i) => ({ ...aprs[0], call: `N9ET${i}`, sourceKind: 'inet' }))
+    await mount({ embedded: { aprs: true }, aprs: [...net, aprs[3], { ...aprs[1], path: [] }] as never, selectedAprs: 'K9XY1', aprsNowSec: now, projection: 'aeqd', aprsLabels: true })
+    expect(lettered()).toContain('4')
+    const [x, y] = ((o) => [o.a[1], o.a[2]] as number[])(ops.find((o) => o.k === 'fillText' && o.a[0] === '4')!)
+    expect(told().marks.some((m) => Math.hypot(m.x - x, m.y - y) < 1 && m.r >= 12)).toBe(true)
+    for (const m of told().marks) expect(clear(pill(), m)).toBeGreaterThan(0)
+    expect(lettered().some((w) => /° · direct$/.test(w))).toBe(true)
     for (const w of told().words) expect(meets(pill(), w)).toBe(false)
   })
   it('the band names of the flare rings', async () => {

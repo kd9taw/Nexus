@@ -45,11 +45,16 @@ function recordingContext(canvas: HTMLCanvasElement) {
       if (k in t) return t[k]
       if (k === 'canvas') return canvas
       return (...a: unknown[]) => {
+        // Each pass of the live canvas is a new picture.
+        if (k === 'clearRect' && canvas.isConnected) {
+          strokes = []
+          texts = []
+        }
         if (k === 'beginPath') path = []
         if (k === 'moveTo' || k === 'lineTo') path.push([Number(a[0]), Number(a[1])])
         if (k === 'stroke') strokes.push({ ink: String(t.strokeStyle), pts: path.slice() })
-        // The stations' own labels: the tag on the operator's station is not one of them.
-        if (k === 'fillText' && a[0] !== 'EM28') texts.push({ text: String(a[0]), x: Number(a[1]), y: Number(a[2]) })
+        // The stations' own labels: not the operator's tag, the rings' distances, a speed or a grid square.
+        if (k === 'fillText' && String(a[0]).startsWith('W9')) texts.push({ text: String(a[0]), x: Number(a[1]), y: Number(a[2]) })
         if (k === 'measureText') return { width: String(a[0]).length * 6 }
         return { addColorStop() {} }
       }
@@ -181,7 +186,7 @@ describe('the APRS map', () => {
       'Relief (World view)',
       'Coastlines',
       'US states',
-      'Grid (20°×10°)',
+      'Grid squares',
       'Grid labels (AA…RR)',
       'Satellites (amateur)',
       'APRS stations',
