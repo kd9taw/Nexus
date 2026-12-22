@@ -194,7 +194,7 @@ downloaded once and kept on your computer, with your Conditions layers drawn on 
 download an area it carries a download badge, and pressing it opens the download sheet:
 
 - **Where** — around your station (from your grid square) or around the map's centre,
-- **How big** — a square 50, 100, **200** or 400 km across,
+- **How big** — a square 50, 100, **200** or 400 km across, shown in your own units,
 - **Detail** — **All streets** or Main roads.
 
 The sheet shows the exact size before anything downloads, your free disk space (a download needs
