@@ -15,7 +15,13 @@ use tempo_core::logbook::extra_field;
 fn engine(call: &str, state: &str) -> Engine {
     let mut e = Engine::new(call, "EM15", 0);
     e.set_dxcc_resolver(|call| {
-        let entity = if call.starts_with("VE") {
+        // An affix that names a place decides, as in the country file.
+        let place = |p: &str| call.split('/').count() > 1 && call.split('/').any(|s| s == p);
+        let entity = if place("KP4") {
+            "Puerto Rico"
+        } else if place("KL7") {
+            "Alaska"
+        } else if call.starts_with("VE") {
             "Canada"
         } else if call.starts_with("KL7") {
             "Alaska"
@@ -226,6 +232,33 @@ fn a_dx_country_with_an_adif_county_list_writes_the_county_alone() {
     assert_eq!(my_cnty("JA1ABC", "10", "10,1001"), None);
 }
 
+/// A US call whose affix puts the station somewhere else keeps no county of its home state: TQSL
+/// compares the state in front with the Station Location's US state, which is that place's own
+/// (Alaska, Hawaii, or none on the other islands). An affix that names no place changes nothing.
+#[test]
+fn a_us_call_operating_from_somewhere_else_writes_no_home_county() {
+    for (call, state, county, written) in [
+        ("K1ABC/KP4", "WI", "Dane", None),
+        ("KP4/K1ABC", "WI", "Dane", None),
+        ("KP4/K1ABC", "", "WI,Dane", None),
+        ("KP4ABC/KP4", "FL", "Orange", None),
+        ("KP4ABC", "FL", "Orange", Some("FL,Orange")),
+        ("KP4ABC/4", "FL", "Orange", Some("FL,Orange")),
+        ("KP4ABC/P", "FL", "Orange", Some("FL,Orange")),
+        ("W1ABC/KL7", "WI", "Dane", None),
+        ("W1ABC/KL7", "AK", "Anchorage", Some("AK,Anchorage")),
+        ("KL7ABC", "WI", "Dane", Some("WI,Dane")),
+        ("KL7ABC/KP4", "AK", "Anchorage", None),
+        ("K1ABC/4", "WI", "Dane", Some("WI,Dane")),
+    ] {
+        assert_eq!(
+            my_cnty(call, state, county).as_deref(),
+            written,
+            "{call} {state} {county}"
+        );
+    }
+}
+
 /// A call of a US possession may live in one of the states: with a US state it writes the county
 /// as a US call does, and with none it writes nothing.
 #[test]
@@ -253,9 +286,9 @@ fn a_station_in_no_country_writes_no_county() {
         state: "OK".into(),
         ..StationProfile::default()
     };
-    assert_eq!(p.my_cnty(None), None);
+    assert_eq!(p.my_cnty("K5ABC/MM", None), None);
     p.county = "OK,Tulsa".into();
-    assert_eq!(p.my_cnty(None), None);
+    assert_eq!(p.my_cnty("K5ABC/MM", None), None);
 }
 
 /// A US profile with no State writes no `MY_CNTY` rather than a bare county: ADIF writes a US

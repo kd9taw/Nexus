@@ -605,7 +605,8 @@ pub fn with_county_sent(r: &QsoRecord, live_call: &str, entity: &DxccResolve) ->
         .as_deref()
         .filter(|c| !c.trim().is_empty())
         .unwrap_or(live_call);
-    let sent = crate::settings::station_profiles::county_sent(entity(call).as_deref(), stored);
+    let sent =
+        crate::settings::station_profiles::county_sent(call, entity(call).as_deref(), stored);
     if sent == Some(stored) {
         return None;
     }

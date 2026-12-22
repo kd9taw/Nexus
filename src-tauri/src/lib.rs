@@ -7039,7 +7039,7 @@ mod lotw_location_tests {
             let placed = country_of(call);
             assert_eq!(placed.as_deref(), Some(entity), "premise: {call}");
             assert_eq!(
-                profile.my_cnty(placed.as_deref()).as_deref(),
+                profile.my_cnty(call, placed.as_deref()).as_deref(),
                 Some("0101"),
                 "{call}"
             );
@@ -7056,7 +7056,7 @@ mod lotw_location_tests {
             let placed = country_of(call);
             assert_eq!(placed.as_deref(), Some(entity), "premise: {call}");
             assert_eq!(
-                us.my_cnty(placed.as_deref()).as_deref(),
+                us.my_cnty(call, placed.as_deref()).as_deref(),
                 Some("WI,Dane"),
                 "{call}"
             );
@@ -7070,7 +7070,7 @@ mod lotw_location_tests {
             ("KH2AAA", "Guam"),
             ("KG4AA", "Guantanamo Bay"),
             ("KH3AAA", "Johnston Island"),
-            ("KH7K/K1AAA", "Kure Island"),
+            ("KH7KAA", "Kure Island"),
             ("KH0AAA", "Mariana Islands"),
             ("KH4AAA", "Midway Island"),
             ("KP1AAA", "Navassa Island"),
@@ -7083,7 +7083,7 @@ mod lotw_location_tests {
             let placed = country_of(call);
             assert_eq!(placed.as_deref(), Some(entity), "premise: {call}");
             assert_eq!(
-                us.my_cnty(placed.as_deref()).as_deref(),
+                us.my_cnty(call, placed.as_deref()).as_deref(),
                 Some("WI,Dane"),
                 "{call}"
             );
@@ -7094,7 +7094,7 @@ mod lotw_location_tests {
         ] {
             let placed = country_of(call);
             assert_eq!(
-                profile.my_cnty(placed.as_deref()),
+                profile.my_cnty(call, placed.as_deref()),
                 None,
                 "{call} {placed:?}"
             );
@@ -7109,7 +7109,7 @@ mod lotw_location_tests {
     #[test]
     fn a_logged_county_tqsl_would_refuse_leaves_in_no_upload_and_no_export() {
         // The contact's call, the call it was made under, the county held, the county sent.
-        const CONTACTS: [(&str, &str, &str, Option<&str>); 14] = [
+        const CONTACTS: [(&str, &str, &str, Option<&str>); 33] = [
             ("K1AAA", "G4ABC", "ENGLAND,SURREY", None),
             ("K1AAB", "G4ABC", "Surrey", None),
             ("K1AAC", "JA1ABC", "10,1001", Some("1001")),
@@ -7125,6 +7125,31 @@ mod lotw_location_tests {
             ("K1AAM", "W4/G4ABC", "GA,Fulton", Some("GA,Fulton")),
             // No call of its own: made under the live one, K2DEF.
             ("K1AAN", "", "NY,Kings", Some("NY,Kings")),
+            // A US call with an affix. TQSL refuses the contact when the state in front is not the
+            // Station Location's US state, which only a location in the United States, Alaska or
+            // Hawaii has. On another US island there is none: no state matches.
+            ("K1ABA", "K1ABC/KP4", "WI,Dane", None),
+            ("K1ABB", "KP4/K1ABC", "WI,Dane", None),
+            ("K1ABD", "KP2/K1ABC", "WI,Dane", None),
+            ("K1ABT", "K1ABC/KP4/P", "WI,Dane", None),
+            ("K1ABE", "K1ABC/KH0", "WI,Dane", None),
+            ("K1ABF", "KH2/W4XYZ", "GA,Fulton", None),
+            ("K1ABG", "KH7K/K1ABC", "WI,Dane", None),
+            ("K1ABH", "KH6ABC/KH2", "HI,Honolulu", None),
+            ("K1ABI", "KL7ABC/KP4", "AK,Anchorage", None),
+            ("K1ABJ", "KP4ABC/KP2", "FL,Orange", None),
+            // In Hawaii or Alaska the location's state is HI or AK: that one matches, no other.
+            ("K1ABK", "W1ABC/KH6", "WI,Dane", None),
+            ("K1ABL", "W1ABC/KH6", "HI,Honolulu", Some("HI,Honolulu")),
+            ("K1ABM", "KL7/W1ABC", "WI,Dane", None),
+            // In the United States proper it is one of the states there.
+            ("K1ABN", "KP4ABC/W4", "FL,Orange", Some("FL,Orange")),
+            ("K1ABO", "KH6ABC/W4", "HI,Honolulu", None),
+            // An affix that names no place, or none at all: the operator lives in that state.
+            ("K1ABP", "KP4ABC/4", "FL,Orange", Some("FL,Orange")),
+            ("K1ABQ", "KP4ABC/P", "FL,Orange", Some("FL,Orange")),
+            ("K1ABR", "KH6ABC", "WI,Dane", Some("WI,Dane")),
+            ("K1ABS", "K1ABC/4", "WI,Dane", Some("WI,Dane")),
         ];
         let (dir, engine) = engine_on_store("county-sent", 0);
         wire_country_resolvers(&mut engine_lock(&engine));
@@ -7172,7 +7197,7 @@ mod lotw_location_tests {
         let log_adi = dir.join("log.adi");
         let on_disk = || std::fs::read_to_string(&log_adi).expect("log.adi");
         let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while !on_disk().contains("K1AAN") {
+        while !on_disk().contains("K1ABS") {
             assert!(std::time::Instant::now() < until, "log.adi is written");
             std::thread::sleep(std::time::Duration::from_millis(50));
         }

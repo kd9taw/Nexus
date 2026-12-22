@@ -388,10 +388,14 @@ impl Engine {
             rec.ota.my_ref.is_none()
         };
         if made_there {
+            let call = rec
+                .station_callsign
+                .as_deref()
+                .unwrap_or(&self.settings.mycall);
             let place = [
                 (
                     "MY_CNTY",
-                    profile.my_cnty(self.station_entity_now(rec).as_deref()),
+                    profile.my_cnty(call, self.station_entity_now(rec).as_deref()),
                 ),
                 ("MY_CQ_ZONE", profile.cq_zone.map(|z| z.to_string())),
                 ("MY_ITU_ZONE", profile.itu_zone.map(|z| z.to_string())),
