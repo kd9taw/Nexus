@@ -4328,6 +4328,15 @@ struct RecentPartner {
     owed: Option<Msg>,
 }
 
+/// A contact that is finished, logged or waiting to be, and when ([`Engine::note_finished`]).
+#[derive(Debug, Clone)]
+struct FinishedQso {
+    call: String,
+    band: String,
+    mode: String,
+    end_unix: u64,
+}
+
 impl StalledQso {
     /// With station profiles, the station as it is now, stamped on a record of the contact's own
     /// ([`StalledQso::station`]); with none, nothing, as before profiles.
@@ -4422,6 +4431,30 @@ fn ft_contact_complete(station: &QsoStation, report_sent: Option<i32>) -> bool {
         QsoState::Confirming => station.tx_count >= 1,
         _ => false,
     }
+}
+
+/// The report we last sent `call` on `band` in a contact we have not closed, from the overs we
+/// have sent (`Engine::own_tx`): `None` when we sent it none, or when our roger or 73 to it went
+/// out after. WSJT-X's `m_rptSent` is likewise the report as transmitted (`widgets/mainwindow.cpp`
+/// 3.0.2 8153-8176) and outlives whatever ended the exchange; it is not per station there, and a
+/// report sent to another call is never taken here.
+fn open_report_sent(own_tx: &VecDeque<OwnTx>, band: &str, call: &str) -> Option<i32> {
+    own_tx
+        .iter()
+        .rev()
+        .filter(|o| o.band.eq_ignore_ascii_case(band))
+        .find_map(|o| match Msg::parse(&o.text).unhashed() {
+            Msg::Report { to, snr, .. } | Msg::RReport { to, snr, .. } if same_call(&to, call) => {
+                Some(Some(snr))
+            }
+            Msg::Rr73 { to, .. } | Msg::Rrr { to, .. } | Msg::Bye73 { to, .. }
+                if same_call(&to, call) =>
+            {
+                Some(None)
+            }
+            _ => None,
+        })
+        .flatten()
 }
 
 /// This slot's DUAL frames (`K1ABC RR73; W9XYZ <K5MGY> -08`, [`tempo_core::message::dual_frame_rr73`]),
@@ -5060,6 +5093,9 @@ pub struct Engine {
     /// ONE more over (#170, #153) — see [`RecentPartner`] for the three bounds. Session-only,
     /// one deep, and dropped the moment it is spent or expires.
     recent_partner: Option<RecentPartner>,
+    /// The contacts just finished, for [`Self::r_reports_passed_by`]. Session-only, and pruned
+    /// to the log's own duplicate window.
+    finished_qsos: Vec<FinishedQso>,
     /// Every caller Clear DX has dropped from a CQ run since TX was last armed. A cleared caller
     /// usually calls again, since it never got our report, and until the operator arms TX again
     /// (Enable Tx, Call CQ) the run answers none of them: nothing is sent to a station after its
@@ -8910,6 +8946,7 @@ impl Engine {
             roger_click: None,
             queued_73_click: None,
             recent_partner: None,
+            finished_qsos: Vec::new(),
             cleared_dx_calls: Vec::new(),
             pending_logs: VecDeque::new(),
             unconfirmed_auto_logs: Vec::new(),
@@ -25070,6 +25107,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         let grid_source = GridSource::of(dxgrid.as_deref());
         let rec = self.qso_record(dxcall, dxgrid, rx_report);
+        let finished = matches!(&self.mode, Mode::Qso { station, .. }
+            if ft_contact_complete(station, self.qso_report_sent));
+        if finished {
+            self.note_finished(&rec);
+        }
         self.qso_logged = true;
         self.qso_start_unix = None;
         let mut held = self.built_qso(rec, grid_source);
@@ -26521,11 +26563,26 @@ Pick the one you operate from on the Contesting tab in Settings.",
             rec.band = band;
             (rec.freq_mhz, rec.freq_rx_mhz) = freqs;
         }
+        self.note_finished(&rec);
         let mut held = self.built_qso(rec, grid_source);
         held.confirm_only = confirm_only;
         self.stamp_hold(&mut held.record);
         self.set_aside_qsos.push(held);
         self.persist_pending_qso();
+    }
+
+    /// Remember a contact just finished, however it goes to the log, for
+    /// [`Self::r_reports_passed_by`].
+    fn note_finished(&mut self, rec: &QsoRecord) {
+        let now = now_unix_secs();
+        self.finished_qsos
+            .retain(|f| now.abs_diff(f.end_unix) <= tempo_core::logbook::dedup::DEDUP_WINDOW_SECS);
+        self.finished_qsos.push(FinishedQso {
+            call: rec.call.clone(),
+            band: rec.band.clone(),
+            mode: rec.mode.clone(),
+            end_unix: now,
+        });
     }
 
     /// Write a contact the auto-log found complete ([`ft_contact_complete`]): to the
@@ -26547,6 +26604,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             rec.freq_mhz = freq_mhz;
             rec.freq_rx_mhz = freq_rx_mhz;
         }
+        self.note_finished(&rec);
         if self.settings.prompt_to_log {
             // Hold for the operator's confirm-before-log popup instead of writing it
             // silently — behind whatever it is already showing, never over it. The
@@ -26575,6 +26633,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             rec.freq_mhz = freq_mhz;
             rec.freq_rx_mhz = freq_rx_mhz;
         }
+        self.note_finished(&rec);
         self.hold_pending_log(HeldQso {
             confirm_only: true,
             ..self.built_qso(rec, grid_source)
@@ -40698,6 +40757,50 @@ contact yourself."
         }
     }
 
+    /// The senders among `decodes` whose R-report a station calling CQ does NOT answer as a new
+    /// caller's ([`QsoStation::observe`]):
+    ///
+    /// * every one while TX is off or about to go off: WSJT-X answers a caller only with Enable Tx
+    ///   on (`m_auto`, `widgets/mainwindow.cpp:7021`), and an RR73 queued now would go out
+    ///   whenever TX came back;
+    /// * the partner of a contact just finished, which did not copy our closing roger. The one
+    ///   late answer is [`Self::observe_late_reply`]'s, and the contact is never made, logged or
+    ///   offered a second time. After the log's own duplicate window it is a caller like any other.
+    fn r_reports_passed_by(&self, decodes: &[modes::Decode]) -> Vec<String> {
+        let calling = matches!(&self.mode, Mode::Qso { station, .. }
+            if station.state == QsoState::CallingCq);
+        if !calling {
+            return Vec::new();
+        }
+        let tx_off = !self.tx_enabled || self.pending_tx_disable;
+        decodes
+            .iter()
+            .filter_map(|d| match Msg::parse(&d.message).unhashed() {
+                Msg::RReport { de, .. } => Some(de),
+                _ => None,
+            })
+            .filter(|de| tx_off || self.just_finished_with(de))
+            .collect()
+    }
+
+    /// Was a contact with `call` finished on this band and in this mode within the log's duplicate
+    /// window, or is its one late roger still to be answered ([`RecentPartner`])?
+    fn just_finished_with(&self, call: &str) -> bool {
+        let now = now_unix_secs();
+        let mode = self.adif_mode_for_tier();
+        self.recent_partner.as_ref().is_some_and(|p| {
+            matches!(p.answer, LateAnswer::Roger | LateAnswer::RogerOrBye73)
+                && same_call(&p.call, call)
+        }) || self.finished_qsos.iter().any(|f| {
+            same_call(&f.call, call)
+                && f.band.eq_ignore_ascii_case(&self.settings.band)
+                && f.mode == mode
+                && now.abs_diff(f.end_unix) <= tempo_core::logbook::dedup::DEDUP_WINDOW_SECS
+        }) || self
+            .station
+            .is_duplicate(&self.qso_record(call.to_string(), None, None))
+    }
+
     /// The decodes of `slot` automation may act on. An UNCHECKED decode (`modes::Decode::unchecked`:
     /// the JTDX-style decoder's FT8S/FT8SD and matched filters, which accept the expected message
     /// on correlation alone, with no LDPC and no CRC) is shown, marked `^`, and written to ALL.TXT,
@@ -40779,29 +40882,37 @@ contact yourself."
         if matches!(self.mode, Mode::FieldDay { .. }) {
             self.sync_fd_band();
         }
+        // Read before the sequencer is borrowed: the R-reports it passes by while calling CQ.
+        let passed_by = self.r_reports_passed_by(decodes);
         match &mut self.mode {
             Mode::Chat => {}
             Mode::Qso { station, .. } => {
                 let state_before = station.state;
-                // A caller Clear DX dropped is not answered until the operator arms TX again. It is
-                // set aside before the best-caller pick, so it never hides another caller.
+                // A caller Clear DX dropped is not answered until the operator arms TX again, and an
+                // R-report may be passed by ([`Self::r_reports_passed_by`]). Each is set aside
+                // before the best-caller pick, so it never hides another caller.
                 let unheld;
-                let answerable: &[modes::Decode] =
-                    if !self.cleared_dx_calls.is_empty() && state_before == QsoState::CallingCq {
-                        let cleared = &self.cleared_dx_calls;
-                        unheld = decodes
-                            .iter()
-                            .filter(|d| {
-                                !Msg::parse(&d.message).sender().is_some_and(|s| {
-                                    cleared.iter().any(|c| tempo_core::message::same_call(s, c))
-                                })
+                let answerable: &[modes::Decode] = if (!self.cleared_dx_calls.is_empty()
+                    || !passed_by.is_empty())
+                    && state_before == QsoState::CallingCq
+                {
+                    let cleared = &self.cleared_dx_calls;
+                    unheld = decodes
+                        .iter()
+                        .filter(|d| {
+                            let m = Msg::parse(&d.message);
+                            let r_report = matches!(m, Msg::RReport { .. });
+                            !m.sender().is_some_and(|s| {
+                                cleared.iter().any(|c| tempo_core::message::same_call(s, c))
+                                    || (r_report && passed_by.iter().any(|c| same_call(s, c)))
                             })
-                            .cloned()
-                            .collect::<Vec<_>>();
-                        &unheld
-                    } else {
-                        decodes
-                    };
+                        })
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    &unheld
+                } else {
+                    decodes
+                };
                 // W1.4 best-caller selection: when RUNNING CQ and several stations
                 // answer in the same slot, reorder the decodes so the sequencer
                 // locks onto the operator's preferred caller instead of stock
@@ -40897,6 +41008,17 @@ contact yourself."
                 // by RR73/73 by the time the QSO reaches Done.
                 if let Some(snr) = report_in(station.outgoing()) {
                     self.qso_report_sent = Some(snr);
+                }
+                // A caller that answered our CQ with an R-report is closed with our roger, which
+                // carries no report. The one logged is the one we sent THIS CALL before, however
+                // that exchange was left ([`open_report_sent`]); with none sent, none is logged.
+                if state_before == QsoState::CallingCq
+                    && matches!(station.pending, Some(Msg::Rr73 { .. } | Msg::Rrr { .. }))
+                {
+                    self.qso_report_sent = station
+                        .dxcall
+                        .as_deref()
+                        .and_then(|dx| open_report_sent(&self.own_tx, &self.settings.band, dx));
                 }
                 // The QSO start time (TIME_ON) follows the over the sequencer selects, as
                 // WSJT-X's auto-sequencer checks a Tx radio button: Tx2/Tx3 set it (a CQ's
@@ -43938,8 +44060,8 @@ fn best_caller_decodes(
             _ => None,
         })
         .collect();
-    // Distill the stations answering MY CQ this slot: a grid reply or a bare
-    // report addressed to me — the two forms the sequencer auto-answers from
+    // Distill the stations answering MY CQ this slot: a grid reply, a bare report
+    // or an R-report addressed to me — the forms the sequencer auto-answers from
     // CallingCq, and by the sequencer's own test, my WHOLE call
     // (`names_whole_call`, as WSJT-X answers a caller to its CQ): a caller to my
     // base call with another prefix or suffix is not an answer, so it can neither
@@ -43954,7 +44076,11 @@ fn best_caller_decodes(
             Msg::Grid { to, de, grid } if names_whole_call(&to, mycall) => {
                 (de, (!grid.is_empty()).then_some(grid))
             }
-            Msg::Report { to, de, .. } if names_whole_call(&to, mycall) => (de, None),
+            Msg::Report { to, de, .. } | Msg::RReport { to, de, .. }
+                if names_whole_call(&to, mycall) =>
+            {
+                (de, None)
+            }
             _ => continue,
         };
         answers.push(idx);
@@ -97468,5 +97594,307 @@ mod rst_sent_carry_tests {
             Some("-20"),
             "the report last sent, not the set-aside -12"
         );
+    }
+}
+
+/// #726: a station that sends us an R-report while we call CQ is answered with the roger, as WSJT-X
+/// 3.0.2 answers it (`widgets/mainwindow.cpp`: CQ: First 7021-7032, `processMessage` 9276-9280),
+/// and what must not change with it.
+#[cfg(test)]
+mod cq_r_report_tests {
+    use super::tests::dec_snr;
+    use super::*;
+    use crate::test_util::StoredLog;
+
+    fn running(tier: Tier) -> Engine {
+        let mut e = Engine::new("SA7LAV", "JO76", 0);
+        e.set_tier(tier);
+        e.settings.auto_log = true;
+        e.settings.prompt_to_log = false;
+        e.set_mode("qso-run").unwrap();
+        e.poll_tx(0);
+        e
+    }
+
+    fn overs(e: &Engine) -> Vec<String> {
+        e.own_tx.iter().map(|o| o.text.clone()).collect()
+    }
+
+    /// (call, RST_SENT, RST_RCVD) of every contact logged.
+    fn logged(e: &Engine) -> Vec<(String, Option<String>, Option<String>)> {
+        e.stored_log()
+            .iter()
+            .map(|r| (r.call.clone(), r.rst_sent.clone(), r.rst_rcvd.clone()))
+            .collect()
+    }
+
+    fn row(call: &str, sent: Option<&str>, rcvd: &str) -> (String, Option<String>, Option<String>) {
+        (call.into(), sent.map(Into::into), Some(rcvd.into()))
+    }
+
+    /// F4LZZ answers our CQ, our -12 goes out until the run gives up, and the CQ is back.
+    fn gave_up_on_f4lzz(e: &mut Engine) {
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+        for slot in [2u64, 4, 6] {
+            e.poll_tx(slot);
+            e.ingest_decodes_for_test(&[], slot + 1);
+        }
+        e.poll_tx(8);
+        assert_eq!(overs(e).last().unwrap(), "CQ SA7LAV JO76", "premise");
+    }
+
+    /// The reported case, FT8 and FT4: the run gave up on the caller, who comes back with R-14.
+    /// It gets one RR73, the contact is logged once with the -12 we sent it, and the CQ goes on.
+    #[test]
+    fn a_dropped_caller_back_with_an_r_report_is_finished_and_logged() {
+        for tier in [Tier::Ft8, Tier::Ft4] {
+            let mut e = running(tier);
+            gave_up_on_f4lzz(&mut e);
+            let tx_hz = e.tx_offset_hz;
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
+            for slot in [10u64, 12, 14] {
+                e.poll_tx(slot);
+                e.ingest_decodes_for_test(&[], slot + 1);
+            }
+            assert_eq!(
+                overs(&e)[5..],
+                ["F4LZZ SA7LAV RR73", "CQ SA7LAV JO76", "CQ SA7LAV JO76"],
+                "{tier:?}"
+            );
+            assert_eq!(logged(&e), [row("F4LZZ", Some("-12"), "-14")], "{tier:?}");
+            assert_eq!(e.tx_offset_hz, tx_hz, "the run keeps its Tx offset");
+        }
+    }
+
+    /// No earlier exchange is needed, as in WSJT-X. We sent the station no report, so none is
+    /// logged, least of all the one the give-up kept for another call.
+    #[test]
+    fn a_new_caller_with_an_r_report_logs_no_report_we_never_sent() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV PD0HLA R-07", 3)], 9);
+        e.poll_tx(10);
+        e.ingest_decodes_for_test(&[], 11);
+        assert_eq!(overs(&e).last().unwrap(), "PD0HLA SA7LAV RR73");
+        assert_eq!(logged(&e), [row("PD0HLA", None, "-07")]);
+    }
+
+    /// The report we sent is still the one logged after another contact was made and logged in
+    /// between.
+    #[test]
+    fn the_report_we_sent_outlives_another_contact() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV PD0HLA JO22", 3)], 9);
+        e.poll_tx(10);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV PD0HLA R-05", 3)], 11);
+        e.poll_tx(12);
+        e.ingest_decodes_for_test(&[], 13);
+        e.poll_tx(14);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 15);
+        e.poll_tx(16);
+        e.ingest_decodes_for_test(&[], 17);
+        assert_eq!(
+            logged(&e),
+            [
+                row("PD0HLA", Some("+03"), "-05"),
+                row("F4LZZ", Some("-12"), "-14")
+            ]
+        );
+    }
+
+    /// Nor is it lost when the operator pressed Call CQ before the run gave up.
+    #[test]
+    fn the_report_we_sent_outlives_call_cq() {
+        let mut e = running(Tier::Ft8);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+        e.poll_tx(2);
+        e.start_cq(None).unwrap();
+        e.poll_tx(4);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 5);
+        e.poll_tx(6);
+        e.ingest_decodes_for_test(&[], 7);
+        assert_eq!(logged(&e), [row("F4LZZ", Some("-12"), "-14")]);
+    }
+
+    /// With Auto-log and the popup both off, a finished contact Call CQ set aside for Log QSO is
+    /// not made, or set aside, a second time when its partner repeats the R-report; nor is one the
+    /// Log button logged.
+    #[test]
+    fn a_finished_contact_waiting_for_log_qso_is_not_made_twice() {
+        for by_button in [false, true] {
+            let mut e = running(Tier::Ft8);
+            e.settings.auto_log = false;
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+            e.poll_tx(2);
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 3);
+            e.poll_tx(4);
+            e.ingest_decodes_for_test(&[], 5);
+            if by_button {
+                assert!(e.log_current_qso());
+                // A long contact: its row's start is past the log's own duplicate window.
+                e.clear_logbook();
+            }
+            e.start_cq(None).unwrap();
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 7);
+            assert_eq!(e.qso_dxcall(), None, "by_button {by_button}");
+            e.start_cq(None).unwrap();
+            assert_eq!(e.set_aside_qsos.len(), usize::from(!by_button));
+        }
+    }
+
+    /// A report belongs to the contact it was sent in: a new contact with a station whose last
+    /// one we closed logs none.
+    #[test]
+    fn a_closed_contacts_report_is_not_logged_for_the_next_one() {
+        let mut e = running(Tier::Ft8);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+        e.poll_tx(2);
+        let sent_to = |call| open_report_sent(&e.own_tx, &e.settings.band, call);
+        assert_eq!(sent_to("F4LZZ"), Some(-12));
+        assert_eq!(sent_to("F4LZZ/P"), Some(-12), "base call");
+        assert_eq!(sent_to("PD0HLA"), None);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 3);
+        e.poll_tx(4);
+        let sent_to = open_report_sent(&e.own_tx, &e.settings.band, "F4LZZ");
+        assert_eq!(sent_to, None, "our RR73 closed it");
+    }
+
+    /// The report is for the band it was sent on.
+    #[test]
+    fn a_report_sent_on_another_band_is_not_logged() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        for o in &mut e.own_tx {
+            o.band = "6m".into();
+        }
+        if let Some(st) = e.stalled_qso.as_mut() {
+            st.band = "6m".into();
+        }
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
+        e.poll_tx(10);
+        e.ingest_decodes_for_test(&[], 11);
+        assert_eq!(logged(&e), [row("F4LZZ", None, "-14")]);
+    }
+
+    /// WSJT-X answers a caller only with Enable Tx on (`m_auto`, 7021): with TX off nothing is
+    /// queued, and TX back on sends the CQ. A tripped watchdog leaves TX off the same way.
+    #[test]
+    fn with_tx_off_an_r_report_queues_nothing() {
+        let mut e = running(Tier::Ft8);
+        e.set_tx_enabled(false);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 1);
+        assert_eq!(e.qso_dxcall(), None);
+        e.set_tx_enabled(true);
+        e.poll_tx(2);
+        e.ingest_decodes_for_test(&[], 3);
+        assert_eq!(overs(&e), ["CQ SA7LAV JO76", "CQ SA7LAV JO76"]);
+        assert!(logged(&e).is_empty());
+
+        let mut e = running(Tier::Ft8);
+        e.pending_tx_disable = true;
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 1);
+        assert_eq!(e.qso_dxcall(), None, "TX about to go off");
+    }
+
+    /// A partner of a contact just logged, repeating its R-report: the one late RR73, as before,
+    /// and no second contact, in the log or in the popup, however often it repeats. After the
+    /// log's own duplicate window it is a caller like any other.
+    #[test]
+    fn a_finished_partner_repeating_its_r_report_is_not_worked_again() {
+        for prompt in [false, true] {
+            let mut e = running(Tier::Ft8);
+            e.settings.prompt_to_log = prompt;
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+            e.poll_tx(2);
+            for slot in [3u64, 7, 11, 15] {
+                e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], slot);
+                e.poll_tx(slot + 1);
+                e.ingest_decodes_for_test(&[], slot + 2);
+                e.poll_tx(slot + 3);
+            }
+            let to_him = overs(&e).iter().filter(|o| o.ends_with("RR73")).count();
+            assert_eq!(to_him, 2, "the RR73 and one repeat: {:?}", overs(&e));
+            assert_eq!(e.stored_log().len() + e.pending_logs.len(), 1);
+            assert_eq!(e.qso_dxcall(), None, "the run calls CQ");
+
+            for f in &mut e.finished_qsos {
+                f.end_unix -= tempo_core::logbook::dedup::DEDUP_WINDOW_SECS + 1;
+            }
+            if prompt {
+                e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 19);
+                assert_eq!(e.qso_dxcall(), Some("F4LZZ"), "a new contact by then");
+            }
+        }
+    }
+
+    /// Only a contact finished on this band and in this mode is passed by: on another it is a new
+    /// one.
+    #[test]
+    fn a_partner_finished_on_another_band_or_mode_is_answered() {
+        for (band, mode, answered) in [
+            ("20m", "FT8", None),
+            ("6m", "FT8", Some("F4LZZ")),
+            ("20m", "FT4", Some("F4LZZ")),
+        ] {
+            let mut e = running(Tier::Ft8);
+            e.settings.band = "20m".into();
+            e.finished_qsos.push(FinishedQso {
+                call: "F4LZZ".into(),
+                band: band.into(),
+                mode: mode.into(),
+                end_unix: now_unix_secs(),
+            });
+            e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 1);
+            assert_eq!(e.qso_dxcall(), answered, "{band} {mode}");
+        }
+    }
+
+    /// The Log button on a contact that was not finished: in the log, its partner is a duplicate
+    /// and is passed by; only held for the popup, it is still to be finished, and is answered.
+    #[test]
+    fn a_contact_logged_by_hand_before_its_r_report() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        assert!(e.log_current_qso());
+        assert_eq!(logged(&e).len(), 1);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
+        assert_eq!(e.qso_dxcall(), None, "in the log");
+
+        let mut e = running(Tier::Ft8);
+        e.settings.prompt_to_log = true;
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ JN03", -12)], 1);
+        e.poll_tx(2);
+        assert!(e.log_current_qso());
+        assert_eq!(e.pending_logs.len(), 1);
+        e.start_cq(None).unwrap();
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 5);
+        assert_eq!(e.qso_dxcall(), Some("F4LZZ"), "held for the popup");
+    }
+
+    /// The operator's caller rules cover an R-report as they cover a grid: a blocked call is
+    /// passed over, and the pick is made among all who answered.
+    #[test]
+    fn the_caller_rules_cover_an_r_report() {
+        let heard = [
+            dec_snr("SA7LAV F4LZZ R-14", -9),
+            dec_snr("SA7LAV PD0HLA JO22", 5),
+        ];
+        let mut e = running(Tier::Ft8);
+        e.set_blocked_calls(vec!["F4LZZ".into()]);
+        e.ingest_decodes_for_test(&heard[..1], 1);
+        assert_eq!(e.qso_dxcall(), None, "blocked");
+        e.ingest_decodes_for_test(&heard, 3);
+        assert_eq!(e.qso_dxcall(), Some("PD0HLA"));
+
+        let mut e = running(Tier::Ft8);
+        e.settings.best_caller = "strongest".into();
+        e.ingest_decodes_for_test(&heard, 1);
+        assert_eq!(e.qso_dxcall(), Some("PD0HLA"), "the stronger");
+
+        let mut e = running(Tier::Ft8);
+        e.settings.best_caller_min_snr = Some(0);
+        e.ingest_decodes_for_test(&heard[..1], 1);
+        assert_eq!(e.qso_dxcall(), None, "below the floor");
     }
 }
