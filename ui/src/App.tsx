@@ -3907,6 +3907,7 @@ function App() {
   const antGainDbi = (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0)
   const boxSource: BoxSource = {
     myGrid: settings?.mygrid ?? '',
+    myCall: snap.mycall,
     stationPowerW: settings?.stationPowerW ?? null,
     antGainDbi,
     theme,
@@ -4453,6 +4454,7 @@ function App() {
         // TV page keep ConnectView's layouts.
         <ConditionsScreen
           myGrid={settings?.mygrid ?? ''}
+          myCall={snap.mycall}
           stationPowerW={settings?.stationPowerW ?? null}
           antGainDbi={antGainDbi}
           theme={theme}
@@ -5224,6 +5226,7 @@ function App() {
             <AprsCockpit
               theme={theme}
               myGrid={snap.mygrid}
+              myCall={snap.mycall}
               active={effectiveView === 'aprs'}
               onTune={handleAprsTune}
               radio={snap.radio}

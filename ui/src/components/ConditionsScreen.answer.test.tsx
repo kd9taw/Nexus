@@ -15,7 +15,7 @@ vi.mock('./connect/ConditionsMap', () => ({ ConditionsMap: () => <div data-testi
 
 import { ConditionsScreen } from './ConditionsScreen'
 
-const props = { myGrid: 'EN52', theme: 'dark' as const, stations: [], prop: null, selectedCall: null, onSelectCall: () => {}, needByCall: new Map() }
+const props = { myGrid: 'EN52', myCall: '', theme: 'dark' as const, stations: [], prop: null, selectedCall: null, onSelectCall: () => {}, needByCall: new Map() }
 
 beforeEach(() => localStorage.clear())
 afterEach(cleanup)

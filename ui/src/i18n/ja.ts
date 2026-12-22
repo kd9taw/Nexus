@@ -2610,6 +2610,8 @@ export const JA: PartialCatalog = {
   "stats.timeline.col.pastDay": "時（UTC）",
   "stats.timeline.col.past30Days": "日（UTC）",
   "stats.timeline.col.pastYear": "月（UTC）",
+  "map.from": "{{station}}から",
+  "map.from.none": "グリッド未設定",
   "map.empty.title": "マップを表示するには自局グリッドを設定してください",
   "map.empty.detail": "ビームマップは自局のグリッドロケーターを中心に表示します。設定でグリッドを設定すると、すべての方位と距離リングが自局のQTHから測られます。",
   "map.projection.aria": "マップ表示",

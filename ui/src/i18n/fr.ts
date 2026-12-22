@@ -4342,6 +4342,8 @@ export const FR: PartialCatalog = {
   "map.style.title": "Comment les cartes Globe, Plate et Beam peignent la terre et la mer. Auto suit le thème : Atlas avec un thème clair, Crépuscule avec un thème sombre. Épinglez Atlas, Crépuscule ou Nuit pour en garder un quel que soit le thème. Le côté jour est toujours le plus clair. Le globe 3D garde sa photo de la Terre.",
   "map.style.atlas": "Atlas",
   "map.empty.detail": "La carte azimutale se centre sur votre locator Maidenhead — indiquez-le dans les Réglages, et tous les caps et cercles de distance seront mesurés depuis votre QTH.",
+  "map.from": "Depuis {{station}}",
+  "map.from.none": "Aucun locator indiqué",
   "map.empty.title": "Indiquez votre locator pour voir la carte",
   "map.emptyHint": "Aucune station décodée avec un locator pour l'instant — au fil des décodages, celles qui envoient un locator apparaissent ici, centrées sur votre locator {{grid}}, colorées selon ce qui vous manque encore.",
   "map.arrival.watch.ahead": "🧲 Veille G{{g}} · la NOAA prévoit {{days}} ({{in}})",
