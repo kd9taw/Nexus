@@ -72,6 +72,11 @@ pub mod tci;
 pub mod wl2k;
 pub mod wsjtx;
 
+// tempo-app's own file: this crate is below it, and a second copy would drift.
+#[cfg(test)]
+#[path = "../../tempo-app/src/test_ports.rs"]
+mod test_ports;
+
 // Convenience re-exports for the common entry points.
 pub use cluster::{parse_dx_spot, ClusterSpot};
 pub use mqtt::subscribe as mqtt_subscribe;

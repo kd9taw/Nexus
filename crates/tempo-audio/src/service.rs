@@ -64888,10 +64888,8 @@ mod tests {
     /// contact logs and is forwarded as usual.
     #[test]
     fn a_refused_silent_or_absent_n3fjp_never_holds_up_logging() {
-        let absent = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().port()
-        };
+        // A launch port, never one a `:0` bind let go: another test's server can be given that.
+        let absent = tempo_app::test_ports::launch_port();
         n3fjp_country_file();
         for (what, added) in [("refused", Some(0)), ("silent", None), ("absent", Some(1))] {
             let (mut port, seen) = fake_n3fjp(added);
