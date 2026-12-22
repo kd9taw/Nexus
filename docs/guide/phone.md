@@ -309,7 +309,8 @@ clear the contact. With the form folded, the **Form ▴** key shows that time in
 to another screen, the contact stays in the line, and a dot marks where it waits: on the
 **Phone** tab, or on **Operate** from another area. Point at the dot to read whose contact it
 is. A change of band sets the contact aside with a **Restore** button on this screen, and the
-dot goes. Closing Nexus does not keep the line.
+dot goes. While a contest runs there is no dot: the contest's log line does not keep the
+contact. Closing Nexus does not keep the line.
 
 ### The Simple layout
 

@@ -14,8 +14,8 @@ import { TOKENS, css, loadSheets } from '../cssCascade.testkit'
 const START = 1_790_001_200 // 14:33 UTC
 const line = (over: Partial<LogDraft> = {}): LogDraft => ({ ...BLANK_LINE, call: 'K1ABC', enteredUnix: START, startedUnix: START, bandChangeTick: 4, ...over })
 const keep = (key: string, l: LogDraft | null) => act(() => writeLogDraft(key, l))
-const nav = (view: View, tick = 4, enabled = ALL_ON) =>
-  <ChromeNav view={view} enabled={enabled} onSelect={vi.fn()} onDigitalMode={vi.fn()} now={{ snap: { bandChangeTick: tick } as never }} />
+const nav = (view: View, tick = 4, enabled = ALL_ON, fieldDay: unknown = null) =>
+  <ChromeNav view={view} enabled={enabled} onSelect={vi.fn()} onDigitalMode={vi.fn()} now={{ snap: { bandChangeTick: tick, fieldDay } as never }} />
 const area = (id: string) => document.querySelector<HTMLElement>(`.shell-area[data-area="${id}"]`)!
 const tab = (view: string) => document.querySelector<HTMLElement>(`.shell-section[data-section="${view}"]`)!
 /** Every button that carries the dot. */
@@ -88,6 +88,18 @@ describe('the dot', () => {
     expect(dotted()).toEqual(['operate'])
     view.rerender(nav('logbook', 4, { ...ALL_ON, phone: false }))
     expect(dotted()).toEqual([])
+  })
+
+  it('is on no tab while a contest runs, whose log line drops the contact on the way back', () => {
+    keep('phone', line())
+    keep('cw', line())
+    keep('sats', line())
+    const view = render(nav('logbook'))
+    expect(dotted()).toEqual(['operate', 'hunt'])
+    view.rerender(nav('logbook', 4, ALL_ON, { running: true }))
+    expect(dotted()).toEqual([])
+    view.rerender(nav('logbook'))
+    expect(dotted(), 'the contest is over and nobody went there: the contact still waits').toEqual(['operate', 'hunt'])
   })
 
   it('takes no room: it is out of the tab’s flow, and the tab holds it', () => {

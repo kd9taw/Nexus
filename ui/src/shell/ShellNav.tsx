@@ -324,11 +324,14 @@ export function sectionWords(view: View, contest?: string): { label: string; tit
 const KEEPS_CONTACT: Partial<Record<View, string>> = { phone: 'phone', cw: 'cw', sats: 'sats' }
 /** What a dot says for these screens: each contact waiting there, or null for none. A band change while the operator was
  *  away sets Phone's and CW's line aside on the way back (LogEntry `clearCallOnBandChange`; Satellites has no such rule),
- *  so that contact is no longer the one waiting in the line. */
+ *  so that contact is no longer the one waiting in the line. Nothing waits while a contest runs: its log line takes no
+ *  kept contact up (`LogEntry`, the draft effect). */
 function useWaitingWords(): (views: readonly View[]) => string | null {
   const contacts = useWaitingContacts()
-  const tick = useShellChrome()?.now.snap?.bandChangeTick
+  const snap = useShellChrome()?.now.snap
+  const tick = snap?.bandChangeTick
   return (views) => {
+    if (snap?.fieldDay != null) return null
     const words = views.flatMap((view) => {
       const w = contacts.get(KEEPS_CONTACT[view] ?? '')
       if (!w || (view !== 'sats' && w.bandChangeTick != null && tick != null && w.bandChangeTick !== tick)) return []
