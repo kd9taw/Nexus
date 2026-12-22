@@ -370,10 +370,8 @@ fn a_refused_bind_is_said_once_and_a_new_port_is_tried_at_once() {
         slot.reconcile(Some(taken), bind_log, serve).is_none(),
         "said once"
     );
-    let free = {
-        let probe = bind_log(0).unwrap();
-        probe.local_addr().unwrap().port()
-    };
+    // A launch port, never one a `:0` bind let go: another test can be given that first.
+    let free = crate::test_ports::launch_port();
     assert!(matches!(slot.reconcile(Some(free), bind_log, serve), Some(Ok(p)) if p == free));
     let flag = Arc::clone(&slot.running.as_ref().unwrap().shutdown);
     assert!(slot.reconcile(None, bind_log, serve).is_none());

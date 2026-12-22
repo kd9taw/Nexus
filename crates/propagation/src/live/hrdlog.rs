@@ -491,9 +491,8 @@ mod tests {
 
     #[test]
     fn nothing_listening_says_check_your_network() {
-        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = l.local_addr().expect("addr").port();
-        drop(l);
+        // A launch port, never one a `:0` bind let go: another test's server can be given that.
+        let port = crate::live::test_ports::launch_port();
         let err = tls_connect("127.0.0.1", port, Duration::from_secs(5))
             .err()
             .expect("a refused connect must fail");
