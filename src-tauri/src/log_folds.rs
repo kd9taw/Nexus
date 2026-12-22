@@ -235,17 +235,27 @@ pub(crate) async fn off_the_runtime<T: Send + 'static>(
 /// of pointers on the 1.13 path — to fold once the lock is released ([`needs_finish`]).
 pub(crate) enum NeedsCapture {
     Kept(Arc<propagation::LogNeeds>),
-    Fold { mark: u64, rows: LogRows },
+    Fold {
+        mark: u64,
+        /// The operator's "Count new modes by class", which the model answers by.
+        new_mode_by_class: bool,
+        rows: LogRows,
+    },
 }
 
 /// The needs model's half that runs UNDER the engine lock: a watermark and, only when the model
 /// must be folded again, the log's rows. No read of the log.
-pub(crate) fn needs_capture(eng: &Engine, kept: &Tally<(), propagation::LogNeeds>) -> NeedsCapture {
+pub(crate) fn needs_capture(
+    eng: &Engine,
+    kept: &Tally<bool, propagation::LogNeeds>,
+) -> NeedsCapture {
     let mark = eng.log_index_rev();
-    match kept.get(mark, &()) {
+    let new_mode_by_class = eng.settings().new_mode_by_class;
+    match kept.get(mark, &new_mode_by_class) {
         Some(needs) => NeedsCapture::Kept(needs),
         None => NeedsCapture::Fold {
             mark,
+            new_mode_by_class,
             rows: eng.log_rows(),
         },
     }
@@ -256,21 +266,26 @@ pub(crate) fn needs_capture(eng: &Engine, kept: &Tally<(), propagation::LogNeeds
 /// log order, into `LogNeeds::add_qso` — so the model is the same model.
 pub(crate) fn needs_finish(
     capture: NeedsCapture,
-    kept: &Tally<(), propagation::LogNeeds>,
+    kept: &Tally<bool, propagation::LogNeeds>,
 ) -> Result<Arc<propagation::LogNeeds>, String> {
-    let (mark, rows) = match capture {
+    let (mark, new_mode_by_class, rows) = match capture {
         NeedsCapture::Kept(needs) => return Ok(needs),
-        NeedsCapture::Fold { mark, rows } => (mark, rows),
+        NeedsCapture::Fold {
+            mark,
+            new_mode_by_class,
+            rows,
+        } => (mark, new_mode_by_class, rows),
     };
     tempo_core::logbook::io_fence::whole_log_off_engine_lock("the needs model's fold");
     let mut needs = propagation::LogNeeds::new();
+    needs.count_new_mode_by_class(new_mode_by_class);
     let fresh = rows
         .each_with(NEEDS, AWARD_EXTRAS, Scope::All, Order::Log, &mut |q| {
             needs_add(&mut needs, q);
             ControlFlow::Continue(())
         })
         .map_err(unreadable)?;
-    keep(kept, mark, (), needs, fresh)
+    keep(kept, mark, new_mode_by_class, needs, fresh)
 }
 
 /// One record into the needs model.
@@ -294,7 +309,8 @@ fn needs_add(needs: &mut propagation::LogNeeds, q: &QsoRecord) {
     needs.add_iota(q.ota.iota.as_deref(), q.award_confirmed);
 }
 
-/// The award-needs model of the whole log, folded again only when the log's content moves.
+/// The award-needs model of the whole log, folded again only when the log's content or the
+/// operator's "Count new modes by class" moves.
 pub(crate) fn needs_kept(
     engine: &Mutex<Engine>,
     tallies: &LogTallies,
@@ -412,8 +428,10 @@ pub(crate) fn call_stats_for(
     state_of: impl Fn(&str) -> Option<String>,
 ) -> Result<propagation::CallStats, String> {
     let index = call_stats_kept(engine, tallies)?;
+    let new_mode_by_class = engine_lock(engine).settings().new_mode_by_class;
     let call = call.trim().to_ascii_uppercase();
-    Ok(index.stats_for(&call, band, mode, state_of(&call).as_deref()))
+    let state = state_of(&call);
+    Ok(index.stats_for(&call, band, mode, state.as_deref(), new_mode_by_class))
 }
 
 /// The award fold, kept against the log's content and the operator's call.
@@ -2213,8 +2231,8 @@ mod tests {
             "KP1AA", "K1N", "KH1AA", "W6XYZ", "W4XYZ", "JA1ABC", "VK2XYZ", "DL1ABC",
         ] {
             assert_eq!(
-                from_store.stats_for(call, "20m", "FT8", state_of(call).as_deref()),
-                whole.stats_for(call, "20m", "FT8", state_of(call).as_deref()),
+                from_store.stats_for(call, "20m", "FT8", state_of(call).as_deref(), false),
+                whole.stats_for(call, "20m", "FT8", state_of(call).as_deref(), false),
                 "{call}"
             );
         }

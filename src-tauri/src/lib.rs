@@ -296,7 +296,7 @@ impl<K: PartialEq, V> Tally<K, V> {
 /// (native and Remote), a satellite pass's needs, the pounce detector — so an unchanged log is
 /// folded once, not once per poll per reader. Shared as an `Arc` with the two that are not
 /// Tauri commands (Remote's reader and the pounce thread).
-type NeedsKept = Arc<Tally<(), propagation::LogNeeds>>;
+type NeedsKept = Arc<Tally<bool, propagation::LogNeeds>>;
 
 /// The kept whole-log tallies. Managed state, so every window's polls share one of each; each
 /// is an `Arc`, so a command can take them to the blocking pool, where a read of the log runs.
@@ -40433,7 +40433,7 @@ fn place_heards(
 // native command's shared-log reconciliation or any logbook write/recovery path.
 fn read_need_alerts(
     eng: tempo_app::engine::EngineGuard<'_>,
-    needs_kept: &Tally<(), propagation::LogNeeds>,
+    needs_kept: &Tally<bool, propagation::LogNeeds>,
     live_paths: &SharedLivePaths,
     region_paths: &SharedRegionPaths,
     spots: &SharedSpots,
@@ -80825,7 +80825,7 @@ mod tests {
     /// across reads (`kept`), as the app keeps one for its whole run.
     fn own_radio_board(
         engine: &SharedEngine,
-        kept: &crate::Tally<(), propagation::LogNeeds>,
+        kept: &crate::Tally<bool, propagation::LogNeeds>,
     ) -> Vec<propagation::NeedAlert> {
         use std::sync::{Arc, Mutex};
         let live: crate::SharedLivePaths = Arc::new(Mutex::new(propagation::LiveSpots::default()));
@@ -80929,6 +80929,54 @@ mod tests {
         log("12m", "FT8", "FL02");
         let t = tags();
         assert!(!t.contains(&NewMode), "{t:?}");
+    }
+
+    /// "Count new modes by class" is ONE switch, and the next read follows it with no contact
+    /// logged: the Needed board through the kept model, the model the DXpedition cards and the
+    /// Pounce detector share, the Stats pane's flag, and the snapshot the callsign cards read. Cuba
+    /// is worked on 12 m FT4 and heard on FT8. Off again, every one is back to mode by mode.
+    #[test]
+    fn counting_a_new_mode_by_class_moves_every_reader_at_once_and_back() {
+        use propagation::{Band, NeedKind, NeedTag::NewMode, OperatorNeeds};
+        use std::sync::{Arc, Mutex};
+        let mut e = tempo_app::engine::Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(tempo_app::dto::Tier::Ft8);
+        e.set_frequency(24.915, "12m", "USB");
+        e.hear_for_test("CQ CO6XX FL02", -5, crate::now_unix() as u64 / 15);
+        let mut rec = pass_qso("CO6XX", "FL02", "12m", 24.915);
+        rec.mode = "FT4".into();
+        rec.when_unix = crate::now_unix() as u64;
+        e.log_qso(rec);
+        let engine: SharedEngine = Arc::new(Mutex::new(e));
+        let tallies = crate::LogTallies::default();
+        let set = |on: bool| {
+            let mut e = engine_lock(&engine);
+            let mut s = e.settings().clone();
+            s.new_mode_by_class = on;
+            e.apply_settings(s);
+        };
+        // Whether FT8 is a new mode with Cuba, as each reader answers it.
+        let new_mode = || {
+            let board = own_radio_board(&engine, &tallies.needs);
+            assert!(board.iter().any(|a| a.call == "CO6XX"), "{board:?}");
+            let shared = crate::needs_kept(&engine, &tallies).expect("the log reads");
+            let stats =
+                crate::log_folds::call_stats_for(&engine, &tallies, "CO6XX", "12m", "FT8", |_| {
+                    None
+                })
+                .expect("the log reads");
+            [
+                tags_on(&board, "CO6XX", "12m").contains(&NewMode),
+                shared.need("Cuba", Band::B12, "FT8") == NeedKind::NewMode,
+                stats.new_mode,
+                !engine_lock(&engine).snapshot().new_mode_by_class,
+            ]
+        };
+        assert_eq!(new_mode(), [true; 4], "as it ships, FT4 does not cover FT8");
+        set(true);
+        assert_eq!(new_mode(), [false; 4], "Digital is worked");
+        set(false);
+        assert_eq!(new_mode(), [true; 4], "and back");
     }
 
     /// The same, with the contact made and logged the way the operator makes it: a double-click
