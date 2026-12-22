@@ -167,11 +167,15 @@ const ringLayer = (
   ReactGlobe as unknown as { __ringLayer: { objs: Map<object, object>; pings: number } }
 ).__ringLayer
 
-/** The last ResizeObserver callback Globe3D installed — fired by hand to simulate a resize. */
+/** Every ResizeObserver callback Globe3D installed — fired by hand to simulate a resize. */
 let roCallback: (() => void) | null = null
 class RO {
   constructor(cb: () => void) {
-    roCallback = cb
+    const rest = roCallback
+    roCallback = () => {
+      rest?.()
+      cb()
+    }
   }
   observe() {}
   unobserve() {}

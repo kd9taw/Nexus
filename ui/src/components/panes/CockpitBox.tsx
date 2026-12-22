@@ -75,6 +75,8 @@ export type BoxSource = Pick<
   | 'activation'
   | 'entryCall'
 > & {
+  /** The operator's callsign, for the tag that marks their station on a board's map. */
+  myCall?: string
   /** The dashboard rail beside this cockpit, while it is on screen (App lends it the cockpit on screen only). */
   rail?: RailLink
 }

@@ -51,7 +51,7 @@ import {
 } from '../features/globeBasemap'
 import { usePaletteKey } from '../usePaletteRoles'
 import { gridToLatLon } from '../grid'
-import { placeHoverCard, MARKER_HALO } from './MapView'
+import { placeHoverCard, MARKER_HALO, markerScaleFor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { STANDARD_SKY, type SkyToken } from '../features/skins'
 import { bandColor, openingModeColor } from '../bandColors'
@@ -84,6 +84,10 @@ import { MapInsightRail } from './prop/MapInsightRail'
 import { WxChipStack } from './prop/WxChipStack'
 import { GLOBE_PANELS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
 import { MapLegend, MufLegend } from './MapLegend'
+import { drawOwnTag, ownTagFont, ownTagSize, placeOwnTag, type Box, type Mark, type TagSpot } from '../features/ownStationTag'
+import { useMapPanels } from './useMapPanels'
+import { useRootFontPx } from '../useTextSize'
+import type { Theme } from '../useTheme'
 import { GlobePaused, useGlobeWebgl } from './globeWebgl'
 import type {
   PropagationSnapshot,
@@ -313,6 +317,10 @@ const hexRgb = (hex: string): RGB => {
 interface Props {
   /** The operator's Maidenhead grid — places + frames the QTH. */
   myGrid: string
+  /** The operator's callsign, on the tag that marks their station (the 2-D maps' own). Empty, the grid stands in. */
+  myCall?: string
+  /** The UI theme: the tag is drawn in its inks. */
+  theme?: Theme
   /** The propagation snapshot (spots + the on-map insight rail's data). */
   prop: PropagationSnapshot | null | undefined
   /** The selected station's call (drives the highlighted arc), or null. */
@@ -539,8 +547,13 @@ export default function Globe3D(props: Props) {
   return <Globe3DView key={mount} {...props} onReload={() => setMount((n) => n + 1)} />
 }
 
+/** How high the live spots float over the globe, in globe radii: what they are drawn at, and what the tag keeps off. */
+const SPOT_ALT = 0.01
+
 function Globe3DView({
   myGrid,
+  myCall = '',
+  theme,
   prop,
   selectedCall,
   onSelectCall,
@@ -2041,6 +2054,100 @@ function Globe3DView({
     frameRef.current()
   }, [stations, prop, muf, xrayLong, auroraPts, pca, sats, cqzones, workedGrids, nowMs, pulseTick, satFav, satChaseRev, qth])
 
+  // YOUR OWN STATION, as on the 2-D maps: the same mark, placed and drawn by the same code (features/ownStationTag),
+  // on a canvas over the globe that takes no pointer. Drawn as the scene is, frame for frame, so it follows the globe
+  // through a turn and costs nothing while the loop sleeps.
+  const ownRef = useRef<HTMLCanvasElement>(null)
+  const tagSpotRef = useRef<TagSpot | null>(null)
+  const panels = useMapPanels(wrapRef, true, size)
+  const textScale = useRootFontPx() / 16
+  /** Every marker lying on the globe, for the tag to keep off: where, and how large it is drawn (px). */
+  const markers = useMemo(() => {
+    const at = (lat: number, lon: number, r: number, alt = 0) => ({ lat, lon, r, alt })
+    return [
+      ...(show.spots ? points.map((p) => at(p.lat, p.lng, 7, SPOT_ALT)) : []),
+      ...(show.decodes ? (stations ?? []).flatMap((s) => {
+        const ll = s.grid ? gridToLatLon(s.grid) : null
+        return ll ? [at(ll.lat, ll.lon, 5)] : []
+      }) : []),
+      ...(show.dxped && qth ? (prop?.dxpeditions?.workableNow ?? []).map((c) => {
+        const d = destinationPoint(qth, c.bearingDeg, c.distanceKm)
+        return at(d.lat, d.lon, 6)
+      }) : []),
+      ...(show.muf ? (muf ?? []).filter((m) => m.mufMhz != null).map((m) => at(m.lat, m.lon, 5)) : []),
+    ]
+  }, [show.spots, show.decodes, show.dxped, show.muf, points, stations, qth, prop, muf])
+  useEffect(() => {
+    const g = globeRef.current
+    const canvas = ownRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!g || !ready || !canvas || !ctx || size.w === 0 || size.h === 0) return
+    const { w, h } = size
+    // Device px per layout px, the UI zoom included.
+    const dpr = (window.devicePixelRatio || 1) * (canvas.getBoundingClientRect().width / w || 1)
+    const [devW, devH] = [Math.round(w * dpr), Math.round(h * dpr)]
+    if (canvas.width !== devW || canvas.height !== devH) {
+      canvas.width = devW
+      canvas.height = devH
+    }
+    const css = getComputedStyle(document.documentElement)
+    const ink = css.getPropertyValue('--text').trim() || '#e7edf6'
+    const paper = css.getPropertyValue('--bg').trim() || '#0b111a'
+    const s = markerScaleFor(w, h)
+    const k = s * textScale
+    const text = (myCall.trim() || myGrid).toUpperCase()
+    ctx.font = ownTagFont(k)
+    const tagSize = ownTagSize(ctx.measureText(text).width, k)
+    const onGlobe = (lat: number, lon: number, alt = 0) => {
+      const c = g.getCoords(lat, lon, alt)
+      return new THREE.Vector3(c.x, c.y, c.z)
+    }
+    const me = qth && onGlobe(qth.lat, qth.lon)
+    const placed = markers.map((m) => ({ v: onGlobe(m.lat, m.lon, m.alt), r: m.r }))
+    const scene = g.scene()
+    const p = new THREE.Vector3()
+    const draw = (_r: unknown, _s: unknown, cam: THREE.Camera) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, w, h)
+      /** Where a point is drawn, or null where the globe hides it. */
+      const onScreen = (v: THREE.Vector3): [number, number] | null => {
+        if (cam.position.dot(v) <= v.lengthSq()) return null
+        p.copy(v).project(cam)
+        return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h]
+      }
+      const at = me && onScreen(me)
+      if (!at) return
+      const marks: Mark[] = []
+      for (const m of placed) {
+        const xy = onScreen(m.v)
+        if (xy) marks.push({ x: xy[0], y: xy[1], r: m.r })
+      }
+      for (const bird of Object.values(satMarkersRef.current)) {
+        p.copy(bird.position).project(cam)
+        marks.push({ x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, r: 10 })
+      }
+      // The words on the globe (an opening's name, a path's heading, a bird's name) are sprites.
+      const words: Box[] = []
+      scene.traverseVisible((o) => {
+        if (!(o as THREE.Sprite).isSprite) return
+        const v = o.getWorldPosition(new THREE.Vector3())
+        const xy = onScreen(v)
+        if (!xy) return
+        const perUnit = (cam.projectionMatrix.elements[5] * h) / 2 / -v.applyMatrix4(cam.matrixWorldInverse).z
+        const [dx, dy] = [(o.scale.x * perUnit) / 2, (o.scale.y * perUnit) / 2]
+        words.push({ x0: xy[0] - dx, y0: xy[1] - dy, x1: xy[0] + dx, y1: xy[1] + dy })
+      })
+      const own = placeOwnTag({ at, size: tagSize, map: { w, h }, s, marks, panels, words, last: tagSpotRef.current })
+      tagSpotRef.current = own?.tag?.spot ?? null
+      if (own) drawOwnTag(ctx, own, text, { s, k, ink, paper })
+    }
+    scene.onBeforeRender = draw
+    frameRef.current()
+    return () => {
+      scene.onBeforeRender = () => {}
+    }
+  }, [ready, size, qth, myGrid, myCall, markers, panels, textScale, theme, paletteKey])
+
   // Pointer event → wrap LAYOUT coords (the .map-hover tooltip is positioned in the
   // same layout space the globe is sized in). The .app UI zoom makes visual px ≠ layout
   // px, so undo it via the rect ratio — same fix as the 2-D map's canvasXY. Reads the
@@ -2286,7 +2393,7 @@ function Globe3DView({
           htmlElementsData={show.spots ? points : []}
           htmlLat="lat"
           htmlLng="lng"
-          htmlAltitude={0.01}
+          htmlAltitude={SPOT_ALT}
           htmlElement={spotElement}
           arcsData={arcs}
           arcColor="color"
@@ -2309,6 +2416,7 @@ function Globe3DView({
           ringRepeatPeriod={2600}
         />
       )}
+      <canvas ref={ownRef} className="globe3d-own" aria-hidden="true" />
       {/* The same keys the 2-D map shows under it, over the globe's foot. After the globe in the page: before it,
           the globe's own canvas was painted over them. */}
       <div className="map-keys globe3d-keys">

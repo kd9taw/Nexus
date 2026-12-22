@@ -4715,6 +4715,8 @@ export const DE: PartialCatalog = {
   "radios.peg.off.label": "🔓 Fixieren",
   "radios.peg.on.title": "Fixierung EIN — das aktive Funkgerät bleibt; die Bandwahl wechselt das Gerät nicht automatisch. Zum Lösen klicken.",
   "radios.peg.off.title": "Fixierung AUS — die Bandwahl kann automatisch auf das Gerät wechseln, das dieses Band abdeckt. Klicken, um das aktive Gerät festzuhalten.",
+  "map.from": "Von {{station}}",
+  "map.from.none": "Kein Locator gesetzt",
   "map.empty.title": "Locator setzen, um die Karte zu sehen",
   "map.empty.detail": "Die Beam-Karte wird auf Ihren Maidenhead-Locator zentriert — in den Einstellungen setzen, dann werden alle Richtungen und Entfernungsringe vom eigenen QTH aus gemessen.",
   "map.projection.aria": "Kartenansicht",

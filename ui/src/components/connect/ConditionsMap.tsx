@@ -58,6 +58,8 @@ export interface ConditionsMapProps {
   /** The zoom the beam map opens on and Reset returns to, for a board about the region round the grid. */
   homeZoom?: number
   myGrid: string
+  /** The operator's callsign, for the tag that marks their station. */
+  myCall?: string
   theme: Theme
   stations: Station[]
   /** The snapshot the map draws (Conditions counts its "hearing you" dots from Getting Out's Start fresh). */
@@ -97,6 +99,7 @@ export function ConditionsMap({
   defaultMap = 'globe',
   homeZoom,
   myGrid,
+  myCall,
   theme,
   stations,
   prop: propIn,
@@ -261,6 +264,8 @@ export function ConditionsMap({
           <Suspense fallback={<div className="globe3d-loading">{t('connect.globe3d.loading')}</div>}>
             <Globe3D
               myGrid={myGrid}
+              myCall={myCall}
+              theme={theme}
               prop={prop}
               selectedCall={selectedCall}
               onSelectCall={onSelectCall}
@@ -278,6 +283,7 @@ export function ConditionsMap({
       ) : (
         <MapView
           myGrid={myGrid}
+          myCall={myCall}
           theme={theme}
           stations={stations}
           prop={prop}

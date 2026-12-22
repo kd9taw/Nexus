@@ -4613,6 +4613,8 @@ export const RU: PartialCatalog = {
   "stats.timeline.col.pastDay": "Час (UTC)",
   "stats.timeline.col.past30Days": "День (UTC)",
   "stats.timeline.col.pastYear": "Месяц (UTC)",
+  "map.from": "От {{station}}",
+  "map.from.none": "Локатор не задан",
   "map.empty.title": "Укажите свой локатор, чтобы увидеть карту",
   "map.empty.detail": "Карта направлений строится с центром в вашем локаторе Maidenhead — укажите его в Настройках, и все азимуты и кольца дальности будут отсчитываться от вашего QTH.",
   "map.projection.aria": "Просмотр карты",

@@ -74,11 +74,12 @@ describe('MapView layer persistence round-trip', () => {
         view.rerender(<MapView {...base} myGrid="FN31" />)
         const wrap=view.container.querySelector('.map-canvas-wrap')
         expect(wrap).not.toBeNull()
-        expect(observe).toHaveBeenLastCalledWith(wrap)
-        expect(observe).toHaveBeenCalledTimes(attempt+1)
+        // The map itself, once for each canvas; the panels over it are observed as well (useMapPanels).
+        expect((observe.mock.calls as unknown[][]).filter(([el])=>el===wrap)).toHaveLength(1)
         view.rerender(<MapView {...base} myGrid="" />)
         expect(view.container.querySelector('canvas')).toBeNull()
-        expect(disconnect).toHaveBeenCalledTimes(attempt+1)
+        // Every observer that was opened is closed again.
+        for(const o of observe.mock.instances) expect(disconnect.mock.instances).toContain(o)
       }
     } finally { observe.mockRestore();disconnect.mockRestore() }
   })

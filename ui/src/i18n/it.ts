@@ -4351,6 +4351,8 @@ export const IT: PartialCatalog = {
   "stats.timeline.col.pastDay": "Ora (UTC)",
   "stats.timeline.col.past30Days": "Giorno (UTC)",
   "stats.timeline.col.pastYear": "Mese (UTC)",
+  "map.from": "Da {{station}}",
+  "map.from.none": "Nessun locatore impostato",
   "map.empty.title": "Imposta il tuo locatore per vedere la mappa",
   "map.empty.detail": "La Beam Map è centrata sul tuo locatore Maidenhead: impostalo in Impostazioni, poi ogni direzione e cerchio di distanza viene misurato dal tuo QTH.",
   "map.projection.aria": "Vista mappa",

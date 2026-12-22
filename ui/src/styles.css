@@ -4502,6 +4502,9 @@ body.resizing-row {
   color: var(--text-dim);
   font-size: var(--fs-label);
 }
+.map-center > svg {
+  vertical-align: -2px;
+}
 .map-prov {
   font-size: var(--fs-micro);
   font-weight: 700;
@@ -5041,6 +5044,14 @@ body.resizing-row {
   position: absolute;
   inset: auto 0 0;
   z-index: 1;
+  pointer-events: none;
+}
+/* The callsign tag's canvas over the globe: under the panels, and never in the pointer's way. */
+.globe3d-own {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 /* Phone bandscope span chips row above the scope. */

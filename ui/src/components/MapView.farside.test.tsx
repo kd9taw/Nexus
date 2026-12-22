@@ -410,16 +410,16 @@ describe('on the Globe, a far-side marker is not drawn through the planet — an
   it('my own QTH, when the globe is turned away from it (the satellite detail globe centres on the bird)', async () => {
     const bird = (name: string, ll: LatLon) => ({ name, norad: null, lat: ll.lat, lon: ll.lon, altKm: 420, footprintKm: 2200, track: [], amateur: true, status: 'alive', classes: ['fm'] })
     feeds.sats = { tleAgeDays: 1, usableCount: 1, agingCount: 0, heldBackCount: 0, tleFetchedAt: 0, tleSource: 'bundled', birds: [bird('FARBIRD', FAR), bird('NEARBIRD', NEAR)] } as unknown as SatView
-    const qthGlow = (c: HTMLCanvasElement, view: MapView3) => {
+    const qthMark = (c: HTMLCanvasElement, view: MapView3) => {
       const p = at(ME, 'globe', view)
-      return (opsOf.get(c) ?? []).some((o) => o.k === 'arc' && Math.hypot((o.a[0] as number) - p[0], (o.a[1] as number) - p[1]) < 0.5 && Math.abs((o.a[2] as number) - 16) < 0.01)
+      return (opsOf.get(c) ?? []).some((o) => o.k === 'arc' && Math.hypot((o.a[0] as number) - p[0], (o.a[1] as number) - p[1]) < 0.5)
     }
     const away = await mount({ embedded: { focusSat: 'FARBIRD' } })
-    expect(qthGlow(mapCanvas(away.container), { ...HOME, rotate: [-FAR.lon, -FAR.lat] }), 'the QTH, drawn through the globe').toBe(false)
+    expect(qthMark(mapCanvas(away.container), { ...HOME, rotate: [-FAR.lon, -FAR.lat] }), 'the QTH, drawn through the globe').toBe(false)
     cleanup()
     opsOf.clear()
     const toward = await mount({ embedded: { focusSat: 'NEARBIRD' } })
-    expect(qthGlow(mapCanvas(toward.container), { ...HOME, rotate: [-NEAR.lon, -NEAR.lat] }), 'CONTROL: facing it, the QTH is drawn').toBe(true)
+    expect(qthMark(mapCanvas(toward.container), { ...HOME, rotate: [-NEAR.lon, -NEAR.lat] }), 'CONTROL: facing it, the QTH is drawn').toBe(true)
   })
 
   it('the long path of a selected station: the stretch behind the globe is not drawn across its face', async () => {

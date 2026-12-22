@@ -3880,6 +3880,8 @@ export const EN = {
 
   // The 2-D Beam Map (components/MapView.tsx). Shared with the 3-D globe where the two
   // surfaces are deliberately identical — the legends and the ★-filter hint.
+  'map.from': 'From {{station}}',
+  'map.from.none': 'No grid set',
   'map.empty.title': 'Set your grid to see the map',
   'map.empty.detail':
     'The Beam Map centers on your Maidenhead grid — set it in Settings, then every heading and range ring is measured from your QTH.',
