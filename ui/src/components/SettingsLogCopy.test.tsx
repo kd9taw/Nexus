@@ -4,8 +4,9 @@
 // the section: what it says of the last good copy and of a failed one, what each control calls, and that
 // a folder is never picked through the Remote stream or from a computer that drives another station.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import type { LogCopyView } from '../types'
+import { t } from '../i18n'
 import { LogCopySettings } from './SettingsLogCopy'
 
 const m = vi.hoisted(() => ({
@@ -21,7 +22,7 @@ vi.mock('../features/durableStore', async (original) => ({
   drivesAnotherStation: m.driving,
 }))
 
-const OFF: LogCopyView = { on: false, folder: null, last: null, failed: null, kept: null }
+const OFF: LogCopyView = { on: false, folder: null, last: null, failed: null, kept: null, missing: null, held: 0 }
 const FILE = 'Nexus log W9XYZ 3f9a1c.adi'
 const ON: LogCopyView = {
   ...OFF,
@@ -94,6 +95,37 @@ describe('the automatic log copy in Settings', () => {
   it('says which copy was kept, and why', async () => {
     await show({ ...ON, kept: { at: 1_787_000_600, path: '/nas/log/Nexus log W9XYZ 3f9a1c kept 2026-12-22 0716.adi', had: 950, has: 3 } })
     screen.getByText(/the log held 3 contacts and its copy held 950.+ kept as Nexus log W9XYZ 3f9a1c kept 2026-12-22 0716\.adi\./)
+  })
+
+  it('says how many contacts the logbook refused, in the words the Export uses, and nothing at none', async () => {
+    await show({ ...ON, held: 2 })
+    const words = t('logbook.export.lacks.held', { count: 2 }).replace('the export', 'the copy')
+    expect(words).toContain('the copy')
+    screen.getByText(words)
+    cleanup()
+    await show(ON)
+    expect(screen.queryByText(/the logbook refused/)).toBeNull()
+  })
+
+  it('says that the last copy was missing from the folder', async () => {
+    await show({ ...ON, missing: { at: 1_787_000_600, path: `/nas/log/${FILE}` } })
+    screen.getByText(/^On .+ the earlier copy, Nexus log W9XYZ 3f9a1c\.adi, was not in the folder, so Nexus wrote a new one\./)
+  })
+
+  it('a choice the station cannot read is said, and is not shown as off', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const toggle = await show(ON)
+      m.get.mockRejectedValue({ why: 'other', detail: 'log-copy.json: Permission denied' })
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      screen.getByText(/could not read .+ log-copy\.json: Permission denied/)
+      expect(toggle.getAttribute('aria-checked')).toBe('true')
+      m.get.mockResolvedValue(ON)
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(screen.queryByText(/Permission denied/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says a refused folder in the section', async () => {

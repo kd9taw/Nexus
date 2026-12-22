@@ -3580,7 +3580,8 @@ export async function pickDataFolder(): Promise<string | null> {
   return invoke<string | null>('pick_data_folder')
 }
 
-/** Settings ▸ Logbook ▸ Automatic log copy (#700): on or off, the folder, and how the copies went. */
+/** Settings ▸ Logbook ▸ Automatic log copy (#700): on or off, the folder, and how the copies went.
+ *  Rejects with a `LogCopyRefusal` when the station cannot read whether the copy is on. */
 export async function getLogCopy(): Promise<import('./types').LogCopyView> {
   return invoke<import('./types').LogCopyView>('get_log_copy')
 }

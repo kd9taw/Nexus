@@ -299,6 +299,11 @@ the file: the sync program does the rest, and Nexus needs no account or password
   and the old one stays.
 - **If a copy fails,** because the disk is full, a share is away or another program has the
   file open, the last good copy stays as it was. Settings says why, and Nexus tries again.
+- **If the earlier copy is missing from the folder,** Nexus writes a new one and Settings says
+  so. On a removable drive or a network share that can mean the drive is not connected, so
+  check that it is.
+- **Contacts the logbook refused** are not in the copy. Settings says how many there are, as
+  **Export** does.
 - **If the log is suddenly empty or more than a tenth smaller,** the earlier copy is kept
   beside the new one with `kept` and the date in its name, and Settings says so. Nexus never
   deletes a kept copy, so clear them out yourself when you no longer want them.

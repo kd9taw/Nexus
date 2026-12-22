@@ -45,6 +45,8 @@ export function LogCopySettings() {
   const [view, setView] = useState<LogCopyView | null>(null)
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
+  /** The station cannot read its own choice: no copy is being made, whatever was shown before. */
+  const [unread, setUnread] = useState<string | null>(null)
   // The newest question asked: an older look that answers after a press never puts the old state back.
   const asked = useRef(0)
 
@@ -53,8 +55,11 @@ export function LogCopySettings() {
     const look = () => {
       const mine = ++asked.current
       void getLogCopy().then(
-        (v) => { if (!gone && mine === asked.current && v) setView(v) },
-        () => {},
+        (v) => { if (!gone && mine === asked.current && v) { setView(v); setUnread(null) } },
+        (err: unknown) => {
+          if (gone || mine !== asked.current || !err || typeof err !== 'object' || !('why' in err)) return
+          setUnread(t('settings.logCopy.unread', { why: inWords(err as LogCopyRefusal) }))
+        },
       )
     }
     look()
@@ -70,7 +75,7 @@ export function LogCopySettings() {
     setRefused(null)
     void act()
       .then(
-        (v) => { asked.current++; if (v) setView(v) },
+        (v) => { asked.current++; if (v) { setView(v); setUnread(null) } },
         (err: unknown) => setRefused(refusal(err)),
       )
       .finally(() => setBusy(false))
@@ -85,7 +90,7 @@ export function LogCopySettings() {
   }
 
   const on = view?.on === true
-  const { last, failed, kept, folder } = view ?? {}
+  const { last, failed, kept, missing, held = 0, folder } = view ?? {}
   return (
     <>
       <label className="settings-field">
@@ -120,9 +125,18 @@ export function LogCopySettings() {
             : t('settings.logCopy.never')}
         </span>
         {refused && <span className="settings-warn" role="alert">{refused}</span>}
+        {unread && <span className="settings-warn" role="status">{unread}</span>}
+        {on && last && held > 0 && (
+          <span className="settings-warn" role="status">{t('settings.logCopy.held', { count: held })}</span>
+        )}
         {on && failed && (
           <span className="settings-warn" role="status">
             {t('settings.logCopy.failed', { when: at(failed.at), why: inWords(failed) })}
+          </span>
+        )}
+        {missing && (
+          <span className="settings-hint log-copy-path" role="status">
+            {t('settings.logCopy.missing', { when: at(missing.at), file: nameOf(missing.path) })}
           </span>
         )}
         {kept && (

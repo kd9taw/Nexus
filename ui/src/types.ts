@@ -3289,6 +3289,10 @@ export interface LogCopyView {
   failed: { at: number; why: LogCopyWhy; detail: string } | null
   /** The last copy set aside because the log had become empty or much smaller. */
   kept: { at: number; path: string; had: number; has: number } | null
+  /** The last copy that was not in the folder when the next one was made. */
+  missing: { at: number; path: string } | null
+  /** Changes the logbook refused, so in no copy: `LogExport.held`, as it is now. */
+  held: number
 }
 
 /** What a verified data-folder copy carried. */

@@ -2165,7 +2165,9 @@ and how to load a copy back, is in [Logbook](logbook-qsl.md#keep-a-copy-in-a-syn
   computer, never through Remote. Nexus's own data folder is refused.
 - **Copy now** — makes a copy at once.
 - The line under the buttons says when the last good copy was made, how many contacts it
-  holds and its file name. If the newest copy failed, a second line says why.
+  holds and its file name. If the newest copy failed, a second line says why. More lines
+  appear if the logbook refused contacts that are therefore not in the copy, or if the
+  earlier copy was missing from the folder.
 
 ### Callbook lookups
 

@@ -1,33 +1,19 @@
-//! The automatic log copy (#700), from the shell's side: its commands, the thread that looks for
-//! changes while it is on, and the quit's copy. The copy itself, its rules and what it keeps are
-//! [`tempo_app::logcopy`].
+//! The automatic log copy (#700), from the shell's side: its commands, and when the launch, the
+//! running window and the quit call on it. The copy itself, its look-out, its rules and what it
+//! keeps are [`tempo_app::logcopy`].
 //!
 //! No command takes a path. The folder comes from the system's own dialog, opened here, so no page,
 //! a streamed or a remote one included, can point Nexus at a folder.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
+use std::sync::Arc;
 
 use tauri::State;
-use tempo_app::logcopy::{self, Lookout, Places, Refused, Tried, View, Why};
+use tempo_app::logcopy::{self, Places, Refused, View, Why, Window};
 
 use crate::{config_dir, config_dir_for, shared_data_dir, SharedEngine};
 
-/// The look-out's thread: running or not, and the log's counters at its last look.
-struct Running {
-    on: bool,
-    seen: Option<(u64, u64)>,
-}
-
-static RUNNING: Mutex<Running> = Mutex::new(Running {
-    on: false,
-    seen: None,
-});
-
-fn running() -> std::sync::MutexGuard<'static, Running> {
-    RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
-}
+static WINDOW: Window = Window::new();
 
 /// The data folder, and Nexus's other folders a copy may not go in.
 fn places() -> Places {
@@ -43,50 +29,19 @@ fn places() -> Places {
     }
 }
 
-/// Look for changes from now on, if the copy is on and nothing looks yet. Off, there is no thread:
-/// the one that runs ends at its next look.
-pub(crate) fn start(engine: &SharedEngine) {
-    let places = places();
-    let mut r = running();
-    if r.on || !logcopy::config(&places.data).on {
-        return;
-    }
-    let engine = Arc::clone(engine);
-    let spawned = std::thread::Builder::new()
-        .name("nexus-log-copy".into())
-        .spawn(move || {
-            let mut lookout = Lookout::default();
-            loop {
-                let on = lookout.look(&places, &engine, Instant::now());
-                let mut r = running();
-                r.seen = lookout.seen();
-                // Asked again under the lock `start` takes: a copy turned back on since the look
-                // is either seen here or finds no thread and starts one.
-                if !on && !logcopy::config(&places.data).on {
-                    r.on = false;
-                    return;
-                }
-                drop(r);
-                std::thread::sleep(logcopy::TICK);
-            }
-        });
-    match spawned {
-        Ok(_) => r.on = true,
-        Err(e) => tempo_core::applog::warn("logbook", &format!("the log's copy: {e}")),
-    }
+/// The launch has attached the log: copy it from now on, while the copy is on.
+pub(crate) fn log_open(engine: &SharedEngine) {
+    WINDOW.log_open(&places(), engine);
+}
+
+/// Now and then: another window on this data folder may have turned the copy on.
+pub(crate) fn look_out(engine: &SharedEngine) {
+    WINDOW.look_out(&places(), engine);
 }
 
 /// The quit's copy, when one is due: after the radio has stopped and the logbook is saved.
 pub(crate) fn at_exit(engine: &SharedEngine) {
-    // No look-out, no copy: it is off, or this computer drives another station and has no log.
-    let seen = {
-        let r = running();
-        if !r.on {
-            return;
-        }
-        r.seen
-    };
-    logcopy::at_exit(&places(), engine, seen, logcopy::AT_EXIT);
+    WINDOW.at_exit(&places(), engine, logcopy::AT_EXIT);
 }
 
 async fn off_the_runtime<T: Send + 'static>(
@@ -102,19 +57,10 @@ async fn off_the_runtime<T: Send + 'static>(
         })
 }
 
-/// Copy the log now and say how the copy stands. A copy that failed is in the answer, beside the
-/// last good one; only one never tried is an error.
-fn copy_and_view(places: &Places, engine: &SharedEngine) -> Result<View, Refused> {
-    match logcopy::copy_now(places, engine) {
-        Tried::Refused(r) if r.why == Why::Busy => Err(r),
-        _ => Ok(logcopy::view(&places.data)),
-    }
-}
-
 /// How the log's copy stands, for Settings.
 #[tauri::command(async)]
-pub(crate) fn get_log_copy() -> View {
-    logcopy::view(&shared_data_dir())
+pub(crate) fn get_log_copy(state: State<'_, SharedEngine>) -> Result<View, Refused> {
+    WINDOW.view(&places(), &state)
 }
 
 /// Turn the copy on, which makes one now, or off. On is refused while no folder is picked.
@@ -127,11 +73,11 @@ pub(crate) async fn set_log_copy(
     off_the_runtime(move || {
         let places = places();
         logcopy::set_on(&places, on)?;
-        if !on {
-            return Ok(logcopy::view(&places.data));
+        if on {
+            WINDOW.copy_now(&places, &engine)
+        } else {
+            WINDOW.view(&places, &engine)
         }
-        start(&engine);
-        copy_and_view(&places, &engine)
     })
     .await
 }
@@ -147,7 +93,10 @@ pub(crate) async fn pick_log_copy_folder(
     use tauri_plugin_dialog::DialogExt;
     let engine = Arc::clone(&state);
     let mut dialog = app.dialog().file();
-    if let Some(folder) = logcopy::config(&shared_data_dir()).folder {
+    if let Some(folder) = logcopy::config(&shared_data_dir())
+        .ok()
+        .and_then(|c| c.folder)
+    {
         dialog = dialog.set_directory(folder);
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -160,8 +109,7 @@ pub(crate) async fn pick_log_copy_folder(
     off_the_runtime(move || {
         let places = places();
         logcopy::set_folder(&places, &folder)?;
-        start(&engine);
-        copy_and_view(&places, &engine).map(Some)
+        WINDOW.copy_now(&places, &engine).map(Some)
     })
     .await
 }
@@ -170,5 +118,5 @@ pub(crate) async fn pick_log_copy_folder(
 #[tauri::command]
 pub(crate) async fn log_copy_now(state: State<'_, SharedEngine>) -> Result<View, Refused> {
     let engine = Arc::clone(&state);
-    off_the_runtime(move || copy_and_view(&places(), &engine)).await
+    off_the_runtime(move || WINDOW.copy_now(&places(), &engine)).await
 }

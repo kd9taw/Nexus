@@ -11096,6 +11096,15 @@ export const EN = {
     "The newest copy failed ({{when}}): {{why}} The last good copy is untouched, and Nexus will try again.",
   'settings.logCopy.kept':
     "On {{when}} the log held {{has}} contacts and its copy held {{had}}, so the earlier copy was kept as {{file}}. Nexus never deletes a kept copy.",
+  'settings.logCopy.held': {
+    one: '{{count}} change the logbook refused is not in the copy. Nexus keeps it in memory for this session and asks about it when you quit.',
+    other:
+      '{{count}} changes the logbook refused are not in the copy. Nexus keeps them in memory for this session and asks about them when you quit.',
+  },
+  'settings.logCopy.missing':
+    'On {{when}} the earlier copy, {{file}}, was not in the folder, so Nexus wrote a new one. If the folder is on a removable drive or a network share, check that it is connected.',
+  'settings.logCopy.unread':
+    'Nexus could not read whether this copy is on, so none is being made. It keeps trying. {{why}}',
   'settings.logCopy.why.noFolder': 'Choose a folder first.',
   'settings.logCopy.why.folderGone':
     "The folder is not there. A drive may be unplugged, or a network share away.",

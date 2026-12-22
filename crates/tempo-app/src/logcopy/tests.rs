@@ -3,9 +3,19 @@
 use super::*;
 use crate::logstore::tests::{engine_on_store, open_fast, Dir};
 use crate::test_util::StoredLog;
-use std::cell::Cell;
-use std::sync::Arc;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use tempo_core::logbook::parse_adif;
+
+thread_local! {
+    /// What the next flushes on this thread answer, one each: an error number, or the real flush.
+    static FLUSHES: RefCell<VecDeque<Option<i32>>> = const { RefCell::new(VecDeque::new()) };
+}
+
+pub(super) fn flush_answer() -> Option<std::io::Result<()>> {
+    let next = FLUSHES.with_borrow_mut(VecDeque::pop_front).flatten();
+    next.map(|n| Err(std::io::Error::from_raw_os_error(n)))
+}
 
 /// A station's data folder and a folder to copy into, both this test's own.
 struct Shack {
@@ -47,7 +57,7 @@ impl Shack {
     }
 
     fn view(&self) -> View {
-        view(&self.places.data)
+        view(&self.places.data).expect("the choice is read")
     }
 
     /// The last good copy's path.
@@ -93,6 +103,15 @@ fn log(n: usize) -> Backup {
         saving: 0,
         marks: (n as u64, n as u64),
     }
+}
+
+/// The log as its own files hold it, once Nexus has written `log.adi` after the changes so far: that
+/// file is written a little after the database, so a look before then is not of a log at rest.
+fn log_at_rest(d: &Dir, engine: &Mutex<Engine>) -> (Vec<u8>, Option<(u64, u64)>) {
+    until("log.adi is written", || {
+        engine_lock(engine).log_unsaved().is_empty()
+    });
+    (std::fs::read(d.log()).unwrap(), marks(engine))
 }
 
 fn held(path: &Path) -> usize {
@@ -186,7 +205,7 @@ fn a_change_is_copied_once_it_is_quiet_and_nothing_is_done_without_one() {
     });
     assert_eq!(made.expect("imported").0, 1);
     durable.wait(Duration::from_secs(60)).expect("saved");
-    let before = std::fs::read(d.log()).unwrap();
+    let before = log_at_rest(&d, &engine);
     assert!(out.look(&s.places, &engine, t0 + h * 2));
     assert_eq!(
         s.view().last.unwrap(),
@@ -201,9 +220,9 @@ fn a_change_is_copied_once_it_is_quiet_and_nothing_is_done_without_one() {
     assert_eq!(held(&s.path()), 6);
     assert!(!read_state(&s.places.data).due);
     assert_eq!(
-        std::fs::read(d.log()).unwrap(),
+        log_at_rest(&d, &engine),
         before,
-        "log.adi untouched by the copy"
+        "the log untouched by the copy"
     );
     assert_eq!(engine.lock().unwrap().stored_log().len(), 6);
 }
@@ -351,6 +370,185 @@ fn a_full_disk_leaves_the_last_copy() {
     assert_eq!(s.names().len(), 1, "{:?}", s.names());
     assert_eq!(s.copy("W9XYZ", 6), COPIED, "and works once there is room");
     assert_eq!(held(&s.path()), 6);
+}
+
+/// ★ A volume that has no full flush, as a Mac finds on some network shares, takes the copy all the
+/// same: by the ordinary flush, or by none where it has not that one either.
+#[cfg(unix)]
+#[test]
+fn a_volume_without_a_full_flush_takes_the_copy() {
+    const ENOTSUP: i32 = if cfg!(target_vendor = "apple") {
+        45
+    } else {
+        95
+    };
+    let s = shack("copy-noflush").on();
+    for (n, answers) in [(5, vec![Some(ENOTSUP)]), (6, vec![Some(ENOTSUP); 2])] {
+        FLUSHES.set(answers.into());
+        assert_eq!(s.copy("W9XYZ", n), COPIED);
+        assert!(FLUSHES.take().is_empty(), "both flushes were asked");
+        assert_eq!(held(&s.path()), n);
+        assert_eq!(s.names().len(), 1, "{:?}", s.names());
+    }
+}
+
+/// ★ Any other refusal of a flush, the ordinary one's too, is a copy that failed.
+#[cfg(unix)]
+#[test]
+fn a_flush_that_fails_leaves_the_last_copy() {
+    const ENOTSUP: i32 = if cfg!(target_vendor = "apple") {
+        45
+    } else {
+        95
+    };
+    const EIO: i32 = 5;
+    const ENOSPC: i32 = 28;
+    let s = shack("copy-flushfail").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    for (answers, reason) in [
+        (vec![Some(EIO)], Why::Other),
+        (vec![Some(ENOSPC)], Why::Full),
+        (vec![Some(ENOTSUP), Some(EIO)], Why::Other),
+    ] {
+        FLUSHES.set(answers.into());
+        assert_eq!(why(&s.copy("W9XYZ", 6)), Some(reason));
+        assert!(FLUSHES.take().is_empty());
+        assert_eq!(held(&s.path()), 5);
+        assert_eq!(s.names().len(), 1, "{:?}", s.names());
+        assert_eq!(s.view().failed.map(|f| f.why), Some(reason));
+    }
+}
+
+/// ★ The lock beside the log cannot be taken: the copy is refused, and the screen says so although
+/// the record could not be touched. The next copy that works clears it.
+#[test]
+fn a_lock_that_fails_is_said() {
+    let s = shack("copy-lockfail").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    let lock_file = s.places.data.join(LOCK_NAME);
+    std::fs::remove_file(&lock_file).unwrap();
+    std::fs::create_dir(&lock_file).unwrap();
+    let Tried::Refused(r) = s.copy("W9XYZ", 6) else {
+        panic!("copied with no lock");
+    };
+    let failed = s.view().failed.expect("said on the screen");
+    assert_eq!((failed.why, failed.detail), (r.why, r.detail));
+    std::fs::remove_dir(&lock_file).unwrap();
+    assert_eq!(s.copy("W9XYZ", 6), COPIED);
+    assert_eq!(s.view().failed, None);
+}
+
+/// ★ The data folder takes no writes, so the record cannot be kept: said all the same. The first
+/// reason is the one shown: a folder that is gone, not the record that could not say so.
+#[cfg(unix)]
+#[test]
+fn a_record_that_cannot_be_written_is_said() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = shack("copy-norecord").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    let mode = |m| {
+        let m = std::fs::Permissions::from_mode(m);
+        std::fs::set_permissions(&s.places.data, m).unwrap();
+    };
+    mode(0o555);
+    if std::fs::File::create(s.places.data.join("probe")).is_ok() {
+        mode(0o755);
+        return; // Running as root, which no folder refuses.
+    }
+    let tried = s.copy("W9XYZ", 6);
+    let shown = s.view().failed;
+    let away = s.out.with_file_name("away");
+    std::fs::rename(&s.out, &away).unwrap();
+    let gone = s.copy("W9XYZ", 6);
+    let shown_gone = s.view().failed;
+    std::fs::rename(&away, &s.out).unwrap();
+    mode(0o755);
+    assert_eq!(why(&tried), Some(Why::Other));
+    assert_eq!(shown.expect("said on the screen").why, Why::Other);
+    assert_eq!(why(&gone), Some(Why::FolderGone));
+    assert_eq!(shown_gone.unwrap().why, Why::FolderGone);
+    assert_eq!(held(&s.path()), 5);
+}
+
+/// ★ A choice that is there and cannot be read is not "off": the look-out goes on, the screen has
+/// the error and not an "off", and turning it off does not forget the folder.
+#[test]
+fn a_choice_that_cannot_be_read_is_not_off() {
+    let s = shack("copy-unread").on();
+    let d = Dir::new("copy-unread-log");
+    std::fs::write(d.log(), adif(5)).unwrap();
+    let engine = Mutex::new(engine_on_store(&d));
+    let choice = s.places.data.join(CONFIG_NAME);
+    let away = s.places.data.join("away");
+    std::fs::rename(&choice, &away).unwrap();
+    std::fs::create_dir(&choice).unwrap(); // A read of it fails, whoever runs this.
+    let mut out = Lookout::default();
+    assert!(
+        out.look(&s.places, &engine, Instant::now()),
+        "still looking"
+    );
+    assert!(!is_off(&s.places.data));
+    let refused = view(&s.places.data).expect_err("not shown as off");
+    assert!(refused.detail.contains(CONFIG_NAME), "{refused:?}");
+    assert!(matches!(s.copy("W9XYZ", 5), Tried::Refused(_)));
+    assert!(set_on(&s.places, false).is_err());
+    std::fs::remove_dir(&choice).unwrap();
+    std::fs::rename(&away, &choice).unwrap();
+    assert!(out.look(&s.places, &engine, Instant::now()));
+    assert_eq!(held(&s.path()), 5, "and copies once it can be read");
+}
+
+/// ★ A name in the folder that is not there while the folder is: not said to be the folder gone.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_is_there_is_not_called_gone() {
+    let s = shack("copy-there").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    std::os::unix::fs::symlink("/no/such/place", beside(&s.path(), ".tmp")).unwrap();
+    let Tried::Refused(r) = s.copy("W9XYZ", 6) else {
+        panic!("copied");
+    };
+    assert_eq!(r.why, Why::Other);
+    assert!(!r.detail.is_empty(), "the system's words");
+}
+
+/// ★ A folder nobody lets this user into is refused for that, not called gone.
+#[cfg(unix)]
+#[test]
+fn a_folder_behind_a_closed_door_is_not_called_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = shack_into("copy-door", "door/copies").on();
+    let door = s.out.parent().unwrap();
+    let mode = |m| std::fs::set_permissions(door, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    if s.out.is_dir() {
+        mode(0o755);
+        return; // Running as root, which no folder refuses.
+    }
+    let tried = s.copy("W9XYZ", 5);
+    mode(0o755);
+    assert_eq!(why(&tried), Some(Why::ReadOnly));
+}
+
+/// ★ The last copy was not in its folder, as when an unmounted drive leaves an empty mount point:
+/// the copy is made, and the screen says which file was missing. Only for the folder in use, and
+/// never for one that was there.
+#[test]
+fn a_missing_copy_is_said() {
+    let s = shack("copy-missing").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    assert_eq!(s.copy("W9XYZ", 6), COPIED);
+    assert_eq!(s.view().missing, None, "the first, and one that was there");
+    let path = s.path();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(s.copy("W9XYZ", 7), COPIED);
+    assert_eq!(s.view().missing.expect("said").path, path);
+    assert_eq!(held(&path), 7);
+    let other = s.out.with_file_name("other");
+    std::fs::create_dir(&other).unwrap();
+    set_folder(&s.places, &other).unwrap();
+    assert_eq!(s.copy("W9XYZ", 7), COPIED);
+    assert_eq!(s.view().missing, None, "not of a folder no longer used");
 }
 
 /// Another program holds the last copy open the way Windows programs do.
@@ -565,7 +763,7 @@ fn the_kept_files_hold_only_the_copys_own_record() {
     keys.sort();
     assert_eq!(
         keys,
-        ["due", "failed", "files", "id", "kept", "last", "marks", "pending", "readAt"]
+        ["due", "failed", "files", "id", "kept", "last", "marks", "missing", "pending", "readAt"]
     );
 }
 
@@ -629,11 +827,42 @@ fn nexus_own_folders_are_refused() {
             Why::NexusFolder
         );
     }
-    assert_eq!(config(&s.places.data).folder.as_deref(), Some(&*s.out));
+    assert_eq!(
+        config(&s.places.data).unwrap().folder.as_deref(),
+        Some(&*s.out)
+    );
     // Beside it is fine, however alike the names.
     let beside = s.places.data.with_file_name("data copies");
     std::fs::create_dir_all(&beside).unwrap();
     assert_eq!(set_folder(&s.places, &beside), Ok(()));
+}
+
+/// ★ A drive that cannot say a folder's own name, as some virtual ones on Windows: the folder is
+/// taken if it is there, Nexus's own are still refused, and one that is not there is gone.
+#[test]
+fn a_folder_the_disk_cannot_name_is_taken_and_nexus_own_still_refused() {
+    let s = shack("copy-noname");
+    let inside = s.places.data.join("winlink");
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::create_dir_all(&s.places.refused[0]).unwrap();
+    let check = |p: &Path| {
+        check_folder_by(p, &s.places, |_| Err(std::io::Error::other("no name"))).map_err(|r| r.why)
+    };
+    assert_eq!(check(&s.out), Ok(()));
+    for own in [&s.places.data, &inside, &s.places.refused[0]] {
+        assert_eq!(check(own), Err(Why::NexusFolder), "{}", own.display());
+    }
+    assert_eq!(check(&s.out.join("nothing")), Err(Why::FolderGone));
+}
+
+/// Windows paths are one folder in any letter case, with or without the mark a resolved one has.
+#[cfg(windows)]
+#[test]
+fn windows_spellings_of_one_folder_compare_equal() {
+    let plain = spelled(Path::new(r"G:\My Drive\Nexus"));
+    assert_eq!(spelled(Path::new(r"\\?\g:\my drive\nexus")), plain);
+    let share = spelled(Path::new(r"\\NAS\log"));
+    assert_eq!(spelled(Path::new(r"\\?\UNC\nas\Log")), share);
 }
 
 /// Spaces, letters beyond ASCII, and a path longer than Windows' old 260-character limit.
@@ -701,6 +930,191 @@ fn a_quit_makes_the_copy_that_is_due_within_its_cap() {
     drop(another);
     at_exit(&s.places, &engine, out.seen(), AT_EXIT);
     assert_eq!(held(&s.path()), 6);
+}
+
+// ── two windows on one data folder ────────────────────────────────────────────────────────────
+
+fn window() -> &'static Window {
+    Box::leak(Box::default())
+}
+
+fn until(what: &str, done: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(60), "{what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn log_one(engine: &Mutex<Engine>, call: &str) {
+    let (_, durable) = crate::logwrite::until_written(|| {
+        crate::logwrite::import_adif(
+            engine,
+            &format!(
+                "<CALL:{}>{call}<BAND:3>40m<MODE:2>CW<QSO_DATE:8>20260902<TIME_ON:6>010203<EOR>\n",
+                call.len()
+            ),
+        )
+    });
+    durable.wait(Duration::from_secs(60)).expect("saved");
+}
+
+/// ★ The copy is turned on in another window. This one, which found it off at its launch, starts to
+/// look as soon as its Settings show it, or at its next tick; and what it logged is copied when it
+/// quits even if neither came.
+#[test]
+fn a_window_copies_what_another_turned_on() {
+    let s = shack("copy-other");
+    let d = Dir::new("copy-other-log");
+    std::fs::write(d.log(), adif(5)).unwrap();
+    let engine = Arc::new(Mutex::new(engine_on_store(&d)));
+    let (quits, shows, ticks) = (window(), window(), window());
+    for w in [quits, shows, ticks] {
+        w.log_open(&s.places, &engine);
+        assert!(!w.running().on, "off: no thread");
+    }
+    // The other window: it has the choice and the first copy to its name, and is gone.
+    let s = s.on();
+    assert_eq!(copy_now(&s.places, &engine), COPIED);
+    let state = std::fs::read(s.places.data.join(STATE_NAME)).unwrap();
+    quits.at_exit(&s.places, &engine, AT_EXIT);
+    assert_eq!(
+        std::fs::read(s.places.data.join(STATE_NAME)).unwrap(),
+        state,
+        "a quit with nothing owed does nothing"
+    );
+    log_one(&engine, "W1NEW");
+    quits.at_exit(&s.places, &engine, AT_EXIT);
+    assert_eq!(held(&s.path()), 6, "copied at the quit");
+
+    log_one(&engine, "W2NEW");
+    assert!(shows.view(&s.places, &engine).expect("read").on);
+    assert!(shows.running().on, "On on the screen, and a look-out runs");
+    until("the look-out copies", || held(&s.path()) == 7);
+    ticks.look_out(&s.places, &engine);
+    assert!(ticks.running().on);
+    // Off ends them.
+    set_on(&s.places, false).unwrap();
+    until("the threads end", || {
+        !shows.running().on && !ticks.running().on
+    });
+}
+
+/// ★ A window that keeps no log, as one that drives another station: nothing it is asked starts a
+/// look-out, and its quit copies nothing.
+#[test]
+fn a_window_without_a_log_never_looks_or_copies() {
+    let s = shack("copy-nolog").on();
+    let d = Dir::new("copy-nolog-log");
+    let engine = Arc::new(Mutex::new(engine_on_store(&d)));
+    let w = window();
+    w.look_out(&s.places, &engine);
+    assert!(w.view(&s.places, &engine).expect("read").on);
+    assert!(!w.running().on);
+    w.at_exit(&s.places, &engine, AT_EXIT);
+    assert!(s.names().is_empty(), "{:?}", s.names());
+}
+
+/// ★ The choice could not be read when Nexus started, nor at the next look: the look-out is there
+/// when it can be.
+#[test]
+fn a_choice_unreadable_at_the_launch_does_not_end_the_copies() {
+    let s = shack("copy-launch").on();
+    let d = Dir::new("copy-launch-log");
+    std::fs::write(d.log(), adif(5)).unwrap();
+    let engine = Arc::new(Mutex::new(engine_on_store(&d)));
+    let choice = s.places.data.join(CONFIG_NAME);
+    let away = s.places.data.join("away");
+    std::fs::rename(&choice, &away).unwrap();
+    std::fs::create_dir(&choice).unwrap();
+    let w = window();
+    w.log_open(&s.places, &engine);
+    assert!(w.running().on);
+    std::thread::sleep(Duration::from_millis(500));
+    std::fs::remove_dir(&choice).unwrap();
+    std::fs::rename(&away, &choice).unwrap();
+    until("the copy is made", || s.view().last.is_some());
+    assert_eq!(held(&s.path()), 5);
+    set_on(&s.places, false).unwrap();
+    until("the thread ends", || !w.running().on);
+}
+
+// ── what the logbook refused ──────────────────────────────────────────────────────────────────
+
+/// ★ A contact the logbook refused is in no copy, and the screen has the count the Logbook's own
+/// Export gives.
+#[test]
+fn a_contact_the_logbook_refused_is_counted() {
+    use tempo_core::logbook::{sqlite, writer::Change};
+    let s = shack("copy-refused").on();
+    let d = Dir::new("copy-refused-log");
+    std::fs::write(d.log(), adif(5)).unwrap();
+    let engine = Arc::new(Mutex::new(engine_on_store(&d)));
+    let w = window();
+    assert_eq!(w.copy_now(&s.places, &engine).unwrap().held, 0);
+    // A contact with no id, which the store refuses for good.
+    let mut orphan = crate::logstore::tests::qso("K5ORPHAN", 1_788_000_100);
+    orphan.id = None;
+    let ticket = {
+        let mut e = engine_lock(&engine);
+        let rev = e.log_store_writer().submitted_rev() + 1;
+        let refused = Change {
+            rev,
+            upsert: vec![sqlite::RowWrite::new(Arc::new(orphan))],
+            ..Change::default()
+        };
+        e.station_mut().store.submit(refused).expect("a ticket")
+    };
+    until("the store answers", || ticket.is_resolved());
+    let shown = w.copy_now(&s.places, &engine).expect("copied");
+    assert_eq!(shown.held, 1);
+    assert_eq!(shown.last.unwrap().contacts, 5);
+    let source = crate::logexport::Source::of(&engine_lock(&engine));
+    let export = crate::logexport::export_logbook(&source, "adif", None, None, false).unwrap();
+    assert_eq!(export.held, shown.held, "as the Export counts them");
+    assert!(!std::fs::read_to_string(s.path())
+        .unwrap()
+        .contains("K5ORPHAN"));
+}
+
+// ── the log goes on ───────────────────────────────────────────────────────────────────────────
+
+/// ★ A copy hung in its folder, as on a share that died, holds nothing else up: a contact is logged
+/// and saved, Settings answer, and a quit takes its cap. The log's own files are only ever read:
+/// `log.adi` is the same bytes and the database has the same changes after a copy as before it.
+#[cfg(unix)]
+#[test]
+fn a_hung_folder_holds_up_no_logging() {
+    let s = shack("copy-hung").on();
+    let d = Dir::new("copy-hung-log");
+    std::fs::write(d.log(), adif(5)).unwrap();
+    let engine = Arc::new(Mutex::new(engine_on_store(&d)));
+    let before = log_at_rest(&d, &engine);
+    assert_eq!(copy_now(&s.places, &engine), COPIED);
+    assert_eq!(log_at_rest(&d, &engine), before);
+    // Nobody reads this pipe, so opening it to write hangs as a dead share does.
+    let pipe = beside(&s.path(), ".tmp");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let (p, e) = (s.places.clone(), Arc::clone(&engine));
+    let hung = std::thread::spawn(move || copy_now(&p, &e));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!hung.is_finished(), "premise: the copy hangs");
+
+    let quick = Duration::from_secs(5);
+    let start = Instant::now();
+    log_one(&engine, "W1NEW");
+    assert!(start.elapsed() < quick, "logged in {:?}", start.elapsed());
+    assert_eq!(engine.stored_records().len(), 6);
+    let start = Instant::now();
+    assert!(window().view(&s.places, &engine).unwrap().on);
+    assert!(start.elapsed() < quick, "shown in {:?}", start.elapsed());
+    let start = Instant::now();
+    at_exit(&s.places, &engine, None, Duration::from_millis(300));
+    assert!(start.elapsed() < quick, "quit in {:?}", start.elapsed());
+
+    let _reader = std::fs::File::open(&pipe).unwrap();
+    hung.join().unwrap();
 }
 
 /// What a copy costs a big log. A measurement, run by hand:

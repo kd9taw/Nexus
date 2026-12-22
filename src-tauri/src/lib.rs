@@ -8518,7 +8518,7 @@ mod data_folder_tests {
             tempo_app::logcopy::config(&target),
             tempo_app::logcopy::config(&current)
         );
-        assert!(tempo_app::logcopy::config(&target).on);
+        assert!(tempo_app::logcopy::config(&target).expect("read").on);
         assert!(target.join(tempo_app::logcopy::STATE_NAME).is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -60857,7 +60857,7 @@ fn start_on_the_logbook(
     // The log's automatic copy, when the operator keeps one (#700): after the attach, so it is the
     // log it copies, and not in client mode, which keeps no log of its own.
     if client_mode::requested().is_none() {
-        log_copy::start(&engine);
+        log_copy::log_open(&engine);
     }
 
     // Parsec presence mode — reads Parsec's log off the engine lock and passes only a verdict in.
@@ -60898,6 +60898,9 @@ fn start_on_the_logbook(
         let sync_engine = engine.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(300));
+            // Nothing to do with QRZ: this thread's tick is where a window learns that another one
+            // on its data folder turned the log's automatic copy on.
+            log_copy::look_out(&sync_engine);
             // On a Client of a shared station log the sync is Home's: its confirmations reach
             // this computer on Home's feed.
             let (on, hours, last) = {
