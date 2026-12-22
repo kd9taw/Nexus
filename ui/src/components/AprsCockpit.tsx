@@ -716,6 +716,7 @@ export function AprsCockpit({
   txStrip,
   theme,
   myGrid = '',
+  myCall,
   onOpenSettings,
   frame,
 }: {
@@ -724,6 +725,8 @@ export function AprsCockpit({
   theme: Theme
   /** Operator's grid — centers the map on the station. */
   myGrid?: string
+  /** Operator's callsign — the tag that marks the station on the map. */
+  myCall: string
   /** QSY to an APRS dial (MHz): FM simplex, auto-routing to the radio for that band. `onOpen`: the
    * screen opened and the operator picked nothing, so a satellite pass they hold keeps the dial. */
   onTune?: (dialMhz: number, onOpen?: boolean) => void
@@ -1838,6 +1841,7 @@ export function AprsCockpit({
             streetPack={shownPick === 'street' ? (streetPack ?? undefined) : undefined}
             centreRef={mapCentreRef}
             myGrid={derivedGrid}
+            myCall={myCall}
             theme={theme}
             stations={noStations}
             prop={null}

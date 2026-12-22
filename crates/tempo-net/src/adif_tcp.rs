@@ -228,10 +228,8 @@ mod tests {
     /// send: nothing left, so the caller may try again without a duplicate.
     #[test]
     fn no_logger_is_not_connected_and_quick() {
-        let port = {
-            let l = TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().port()
-        };
+        // A launch port, never one a `:0` bind let go: another test's logger can be given that.
+        let port = crate::test_ports::launch_port();
         let started = std::time::Instant::now();
         let err = send_qso("127.0.0.1", port, "<CALL:5>W1ABC <EOR>").unwrap_err();
         assert!(matches!(err, SendError::NotConnected(_)), "{err}");

@@ -2244,6 +2244,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   const [nativeRotorOn, setRotorOn] = useState(false)
   const [nativeGridSet, setGridSet] = useState(true) // optimistic until settings load
   const [nativeMyGrid, setMyGrid] = useState('') // for the embedded detail globe's center
+  const [myCall, setMyCall] = useState('') // …and the tag on it
   const [theme] = useTheme()
   const units = useUnits()
   const [nativeTrack, setTrack] = useState<SatTrackStatus | null>(null)
@@ -2525,6 +2526,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         setRotorOn((s.rotatorModel ?? 0) > 0 || s.rotatorHost.trim() !== '')
         setGridSet(s.mygrid.trim().length >= 4) // passes need a real locator
         setMyGrid(s.mygrid)
+        setMyCall(s.mycall)
         setDopplerOn(!s.satDopplerOff)
         setVfoMap(s.satVfoMap ?? 'off')
       })
@@ -4333,6 +4335,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
               <MapView
                 embedded={{ focusSat: detail.name }}
                 myGrid={myGrid}
+                myCall={myCall}
                 theme={theme}
                 stations={noStations}
                 prop={null}

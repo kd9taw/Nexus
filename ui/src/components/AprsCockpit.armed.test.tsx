@@ -88,7 +88,7 @@ function health(over: Partial<AprsHealth> = {}): AprsHealth {
 /** Render and let the mount-time polls settle. */
 async function mount(active = true) {
   const view = render(
-    <AprsCockpit active={active} theme="dark" myGrid="EM28" onTune={() => {}} />,
+    <AprsCockpit active={active} theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />,
   )
   await act(async () => {
     await Promise.resolve()
@@ -126,17 +126,17 @@ describe('auto-arm on entering the view is receive-only and never fights the ope
     const { rerender } = await mount()
     expect(aprsAutoArm).toHaveBeenCalledTimes(1)
     await act(async () => {
-      rerender(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+      rerender(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
       await Promise.resolve()
     })
     expect(aprsAutoArm).toHaveBeenCalledTimes(1)
     // Leave and come back — that is a new entry.
     await act(async () => {
-      rerender(<AprsCockpit active={false} theme="dark" myGrid="EM28" onTune={() => {}} />)
+      rerender(<AprsCockpit active={false} theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
       await Promise.resolve()
     })
     await act(async () => {
-      rerender(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+      rerender(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
       await Promise.resolve()
     })
     expect(aprsAutoArm).toHaveBeenCalledTimes(2)

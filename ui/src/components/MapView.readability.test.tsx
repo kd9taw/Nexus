@@ -152,6 +152,7 @@ function mount() {
   return render(
     <MapView
       myGrid={MY_GRID}
+      myCall=""
       theme="dark"
       stations={[]}
       prop={null}

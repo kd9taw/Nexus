@@ -96,6 +96,7 @@ export function ConnectTv() {
       ) : (
         <ConnectView
           myGrid={station?.grid ?? ''}
+          myCall={station?.call ?? ''}
           theme="dark"
           stations={[]}
           prop={prop}

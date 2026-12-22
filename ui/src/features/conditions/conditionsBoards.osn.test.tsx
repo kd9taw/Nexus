@@ -79,7 +79,7 @@ describe('the stock boards', () => {
 })
 
 describe('the Conditions screen', () => {
-  const props = { myGrid: 'EN52', theme: 'dark' as const, stations: [], prop: null, selectedCall: null, onSelectCall: () => {}, needByCall: new Map() }
+  const props = { myGrid: 'EN52', myCall: '', theme: 'dark' as const, stations: [], prop: null, selectedCall: null, onSelectCall: () => {}, needByCall: new Map() }
   const tabsFor = async (gate: OsnGate | 'silent') => {
     setOsnFiguresSource(osnStation({ state: gate === 'silent' ? () => Promise.reject(new Error('no such command')) : async () => stateOf({ gate }) }))
     const { container, unmount } = render(<ConditionsScreen {...props} />)
@@ -106,7 +106,7 @@ describe('a stock board the operator has touched', () => {
     Element.prototype.releasePointerCapture = () => {}
     Element.prototype.scrollIntoView = () => {}
   })
-  const props = { myGrid: 'EN52', theme: 'dark' as const, stations: [], prop: null, selectedCall: null, onSelectCall: () => {}, needByCall: new Map() }
+  const props = { myGrid: 'EN52', myCall: '', theme: 'dark' as const, stations: [], prop: null, selectedCall: null, onSelectCall: () => {}, needByCall: new Map() }
   const NAMES = { osnBands: 'Next hour by area', osnDxcc: 'Entities heard here', osnReach: 'Who may hear me' }
   const ALL_THREE = Object.values(NAMES).sort()
   const open = async (gate: OsnGate, stage = false) => {

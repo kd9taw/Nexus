@@ -139,6 +139,7 @@ async function mount(over: Record<string, unknown> = {}) {
     r = render(
       <MapView
         myGrid="EN52"
+        myCall=""
         theme={'dark' as never}
         stations={[]}
         prop={null}
@@ -510,7 +511,7 @@ describe('round 3: the storm rule and the untick, on the 2-D map', () => {
 
 describe('round 4: one untick for the whole storm, on every map', () => {
   const view = (kp: number) => (
-    <MapView myGrid="EN52" theme={'dark' as never} stations={[]} prop={snap(kp)} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="world" />
+    <MapView myGrid="EN52" myCall="" theme={'dark' as never} stations={[]} prop={snap(kp)} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="world" />
   )
 
   it('P7: an untick of the storm’s layer survives a remount during the same storm', async () => {

@@ -81,6 +81,22 @@ describe('starter packs', () => {
     expect(sixty.some((m) => m.mode === 'FT4' && m.rxMhz === 5.357)).toBe(true)
   })
 
+  it('the satellite pack gives each FM bird the uplink and tone Nexus sets', () => {
+    // The same facts as `uplink_tone_hz` in crates/tempo-core/src/doppler.rs: change both together.
+    const sats = STARTER_PACKS.find((p) => p.id === 'na-sats')!
+    for (const [bird, uplink, tone] of [
+      ['SO-50', '145.850', '67.0 Hz'],
+      ['ISS FM', '145.990', '67.0 Hz'],
+      ['PO-101', '437.500', '141.3 Hz'],
+      ['TAURUS-1', '145.820', '67.0 Hz'],
+      ['IO-86', '145.880', '88.5 Hz'],
+    ]) {
+      const notes = sats.memories.find((m) => m.name.startsWith(bird))?.notes
+      expect(notes, bird).toContain(`Uplink ${uplink}`)
+      expect(notes, bird).toContain(`${tone} PL`)
+    }
+  })
+
   it('installs a scheduled net with its reminder default off', () => {
     // The bundled packs ship no net schedules today (net times are volatile), so this
     // exercises the machinery with the fixture — an installed net keeps its schedule and

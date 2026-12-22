@@ -91,6 +91,7 @@ const PROP = {
 
 const connectProps = {
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark' as const,
   stations: [],
   prop: PROP,

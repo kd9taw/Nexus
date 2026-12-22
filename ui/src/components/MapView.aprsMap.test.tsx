@@ -48,7 +48,8 @@ function recordingContext(canvas: HTMLCanvasElement) {
         if (k === 'beginPath') path = []
         if (k === 'moveTo' || k === 'lineTo') path.push([Number(a[0]), Number(a[1])])
         if (k === 'stroke') strokes.push({ ink: String(t.strokeStyle), pts: path.slice() })
-        if (k === 'fillText') texts.push({ text: String(a[0]), x: Number(a[1]), y: Number(a[2]) })
+        // The stations' own labels: the tag on the operator's station is not one of them.
+        if (k === 'fillText' && a[0] !== 'EM28') texts.push({ text: String(a[0]), x: Number(a[1]), y: Number(a[2]) })
         if (k === 'measureText') return { width: String(a[0]).length * 6 }
         return { addColorStop() {} }
       }
@@ -137,6 +138,7 @@ async function mount(p: P = {}) {
       aprs={[CAR, station('W9FIX')]}
       aprsNowSec={NOW}
       myGrid="EM28"
+      myCall=""
       theme="dark"
       stations={noStations}
       prop={null}

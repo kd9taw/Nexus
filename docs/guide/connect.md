@@ -154,8 +154,15 @@ What some of the layers draw:
   event. On a quiet sun it draws nothing.
 - **Beam heading (rotator)** shows where your rotator points and how wide the beam is.
 
+**Your own station** is an open ring with a dot in it, on your grid, with a line to a filled tag that
+carries your callsign (your grid, until a call is set). It is on every map: these, the 3D globe, the
+satellites' globe and the APRS map. The tag stands beside the ring where there is room; on a crowded
+map it moves further out along a longer line, and it never covers a spot or gets in the way of a
+click. With no grid set there is no mark. Zoomed in to **Street**, the map outlines your grid square
+instead: Nexus knows your grid, not your address.
+
 **The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (colour the spots by
-what you still need, or by signal strength), your grid, a chip saying whether the data is live,
+what you still need, or by signal strength), **From** your call and grid (or **No grid set**), a chip saying whether the data is live,
 **Reset** (the view and the layers) and **Full screen**. Full screen fills the window with the
 map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back.
 
