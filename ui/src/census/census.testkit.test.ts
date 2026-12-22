@@ -8,7 +8,7 @@
 // from the manifest unnoticed.
 import { computeAccessibleName } from 'dom-accessibility-api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { INTERACTIVE, controls, interactive, newControls, pressKey, readsWhatItShows, snapshot } from './census.testkit'
+import { INTERACTIVE, SURFACE, controls, interactive, isSurface, letGoOfLastCopy, newControls, pressKey, readsWhatItShows, sig, snapshot, watchListeners } from './census.testkit'
 
 const names = (els: Element[]) => els.map((el) => computeAccessibleName(el))
 
@@ -233,6 +233,92 @@ describe('controls', () => {
       <div style="visibility:hidden"><button>e</button></div><button hidden>f</button>
       <div style="display: block"><button>shown</button></div>`
     expect(controls().map((el) => el.textContent)).toEqual(['shown'])
+  })
+})
+
+describe('the reading kept between two changes', () => {
+  // The census reads the screen once per change of it (census.testkit.tsx `reading`). A reading that outlived a
+  // change would leave a control that was taken away in the manifest: every kind of change must be seen by the
+  // very next question, with nothing awaited in between.
+  const screen = () => {
+    document.body.innerHTML = '<div id="pane"><label id="l">Power <input id="i"></label><button id="b">Stop TX</button><select id="s"></select></div>'
+    expect(ids()).toEqual(['i', 'b', 's'])
+  }
+  const ids = () => controls().map((el) => el.id)
+  const by = (id: string) => document.getElementById(id)!
+
+  it('sees a control taken away, put back and hidden, by attribute and by style, at once', () => {
+    screen()
+    const stop = by('b')
+    stop.remove()
+    expect(ids()).toEqual(['i', 's'])
+    by('pane').prepend(stop)
+    expect(ids()).toEqual(['b', 'i', 's'])
+    stop.hidden = true
+    expect(ids()).toEqual(['i', 's'])
+    stop.hidden = false
+    expect(ids()).toEqual(['b', 'i', 's'])
+    by('pane').style.display = 'none'
+    expect(ids()).toEqual([])
+  })
+
+  it('sees an element become a control, or stop being one, by an attribute alone, at once', () => {
+    screen()
+    by('pane').setAttribute('role', 'button')
+    expect(ids()).toEqual(['pane', 'i', 'b', 's'])
+    by('pane').removeAttribute('role')
+    expect(ids()).toEqual(['i', 'b', 's'])
+    by('pane').setAttribute('aria-hidden', 'true')
+    ;(by('b') as HTMLButtonElement).disabled = true
+    expect(ids()).toEqual(['i', 's'])
+  })
+
+  it("sees a control's name change, in its own text or in its label's, at once", () => {
+    screen()
+    const now = () => controls().map(sig)
+    const before = now()
+    by('b').firstChild!.nodeValue = 'Stop'
+    const renamed = now()
+    expect(renamed.map((s, i) => s !== before[i])).toEqual([false, true, false])
+    by('l').firstChild!.nodeValue = 'Drive '
+    expect(now().map((s, i) => s !== renamed[i])).toEqual([true, false, false])
+  })
+
+  it('reads a surface alone, on screen and once it has left it', () => {
+    screen()
+    const pane = by('pane')
+    pane.tabIndex = 0
+    document.body.append(document.createElement('button'))
+    expect(controls(pane).map((el) => el.id)).toEqual(['i', 'b', 's'])
+    pane.remove()
+    expect(controls(pane).map((el) => el.id)).toEqual(['i', 'b', 's'])
+    expect(controls()).toHaveLength(1)
+  })
+
+  it('finds the surfaces the SURFACE selector finds, element for element', () => {
+    document.body.innerHTML = `
+      <div role="dialog">a</div><div role="alertdialog"><div role="menu">b</div></div><dialog open>c</dialog>
+      <dialog>shut</dialog><div role="Dialog">case</div><div role="dialog menu">two</div><div open>d</div><div role="menuitem">e</div>`
+    const all = [...document.body.querySelectorAll('*')]
+    expect(all.filter(isSurface)).toEqual([...document.body.querySelectorAll(SURFACE)])
+    expect(all.filter(isSurface)).toHaveLength(4)
+  })
+})
+
+describe('letGoOfLastCopy', () => {
+  it("takes off what the last copy of the app left listening, and leaves what was there before", () => {
+    const heard: string[] = []
+    const target = new EventTarget()
+    const on = (who: string) => () => heard.push(who)
+    target.addEventListener('storage', on('before'))
+    watchListeners(target)
+    target.addEventListener('storage', on('last copy'))
+    target.addEventListener('keydown', on('another kind'))
+    letGoOfLastCopy()
+    target.addEventListener('storage', on('this copy'))
+    target.dispatchEvent(new Event('storage'))
+    target.dispatchEvent(new Event('keydown'))
+    expect(heard).toEqual(['before', 'this copy', 'another kind'])
   })
 })
 
