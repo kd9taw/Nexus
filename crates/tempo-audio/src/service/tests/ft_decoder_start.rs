@@ -138,8 +138,7 @@ fn the_jtdx_style_full_pass_starts_at_13_824_s() {
 }
 
 /// What does not move: the standard decoder's three moments, a SuperFox Hound's (the standard
-/// decoder's, whatever is chosen), the JTDX-style decoder's SWL search, and FT4's one pass on
-/// either decoder.
+/// decoder's, whatever is chosen), and FT4's one pass on either decoder.
 #[test]
 fn every_other_full_pass_keeps_its_moment() {
     use DecodePass::{Boundary, Early, Residual};
@@ -156,18 +155,6 @@ fn every_other_full_pass_keeps_its_moment() {
     })
     .period(&quiet(), 14_990.0, |_| 20.0);
     assert_eq!(moments(&ran), stock, "a SuperFox Hound");
-    let swl = |st: &mut Settings| {
-        jtdx(JtdxPreset::Custom)(st);
-        st.jtdx_custom = JtdxCustom {
-            swl: true,
-            ..st.jtdx_custom
-        };
-    };
-    let ran = Scene::new(Tier::Ft8, swl).period(&quiet(), 14_990.0, |_| 20.0);
-    assert_eq!(moments(&ran), stock, "SWL");
-    let ran =
-        Scene::new(Tier::Ft8, jtdx(JtdxPreset::Ludicrous)).period(&quiet(), 14_990.0, |_| 20.0);
-    assert_eq!(moments(&ran), stock, "Ludicrous, which searches as SWL");
     for style in [DecoderStyle::Standard, DecoderStyle::Jtdx] {
         let ran = Scene::new(Tier::Ft4, |st| st.ft4_decoder = style).period(
             &quiet()[..90_000],
@@ -176,6 +163,30 @@ fn every_other_full_pass_keeps_its_moment() {
         );
         assert_eq!(moments(&ran), [(Boundary, 6_048.0)], "FT4 {style:?}");
     }
+}
+
+/// Ludicrous keeps 14.40 s, by choice: it searches as SWL, for stations with very late clocks (JTDX
+/// waits until 14.688 s there). So does Custom with SWL mode on.
+#[test]
+fn ludicrous_and_swl_mode_start_at_14_40_s() {
+    use DecodePass::{Boundary, Early, Residual};
+    let kept = [
+        (Early, 11_808.0),
+        (Residual, 13_536.0),
+        (Boundary, 14_400.0),
+    ];
+    let ran =
+        Scene::new(Tier::Ft8, jtdx(JtdxPreset::Ludicrous)).period(&quiet(), 14_990.0, |_| 20.0);
+    assert_eq!(moments(&ran), kept, "Ludicrous");
+    let swl = |st: &mut Settings| {
+        jtdx(JtdxPreset::Custom)(st);
+        st.jtdx_custom = JtdxCustom {
+            swl: true,
+            ..st.jtdx_custom
+        };
+    };
+    let ran = Scene::new(Tier::Ft8, swl).period(&quiet(), 14_990.0, |_| 20.0);
+    assert_eq!(moments(&ran), kept, "Custom with SWL mode on");
 }
 
 /// A decoder still busy at 13.824 s: the full pass starts when it is free, once, and no period is
