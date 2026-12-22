@@ -601,7 +601,13 @@ mod tests {
 
     /// A log made under four calls, some contacts naming none, in every way a record can say so:
     /// `(call worked, STATION_CALLSIGN, OPERATOR, the call it was made under)`.
-    const MADE_UNDER: [(&str, Option<&str>, Option<&str>, Option<&str>); 9] = [
+    type MadeUnder = (
+        &'static str,
+        Option<&'static str>,
+        Option<&'static str>,
+        Option<&'static str>,
+    );
+    const MADE_UNDER: [MadeUnder; 9] = [
         ("K1A", Some("KD9TAW"), None, Some("KD9TAW")),
         ("K1B", Some("KD9TAW/P"), None, Some("KD9TAW/P")),
         ("K1C", Some("K9EVT"), Some("KD9TAW"), Some("K9EVT")),
