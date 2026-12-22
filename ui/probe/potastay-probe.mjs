@@ -123,7 +123,7 @@ async function escOnBoard() {
   if (!p) return
   const key = async () => { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }) }
   const read = (x) => p.evaluate(`(() => { ${LIB} return ${x} })()`)
-  const wait = async (x, ms = 10_000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(50)) if (await read(x).catch(() => false)) return true; return false }
+  const wait = async (x, ms = 10_000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(50)) if (await read(`!!(${x})`).catch(() => false)) return true; return false }
   const click = async (x, button = 'left') => {
     const c = await read(`at(${x})`)
     if (!c?.top) return false
@@ -131,8 +131,8 @@ async function escOnBoard() {
     return true
   }
   const MENU = `document.querySelector('[role="menu"]')`, DIALOG = `document.querySelector('[role="dialog"]')`
-  const BOX = `board.querySelector('input.pota-act-ref')`, HELP = `document.querySelector('header.shell-bar [data-probe-help]')`
-  await read(`[...document.querySelectorAll('header.shell-bar button')].filter((b) => b.getAttribute('aria-label') === 'Help' || b.textContent.trim() === 'Help').forEach((b) => (b.dataset.probeHelp = '')), 1`)
+  const BOX = `document.querySelector('input.pota-act-ref')`, HELP = `document.querySelector('[data-probe-help]')`
+  await read(`[...document.querySelectorAll('.shell-row button')].filter((b) => b.getAttribute('aria-label') === 'Help' || b.textContent.trim() === 'Help').forEach((b) => (b.dataset.probeHelp = '')), 1`)
   const openMenu = async () => (await click(HELP)) && (await wait(MENU))
   const CASES = [
     ['nothing open', async () => true, null],
