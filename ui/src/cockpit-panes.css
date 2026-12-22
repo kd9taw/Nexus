@@ -789,23 +789,42 @@
    beside each little bar goes to the words, so a kilowatt station's three columns are 240 px, about a third of the line at
    1600 px. The meters have the room first, from their words up to their useful width, but on a wide line no more than
    leaves the alarm cell and the readout the third each they had at equal shares: 33% of the line less 19.7em, which is
-   what stands before the three. A hair over that third from 1600 px, it comes off the readout, never the alarm cell. */
+   what stands before the three. A hair over that third from 1600 px, it comes off the readout, never the alarm cell.
+   Where a processor's controls and an amplifier's temperature need more than that, the cell scrolls. */
 .cockpit-txstrip-meters-words {
   flex-grow: 72;
   max-width: clamp(17.2em, 33% - 19.7em, 31.5em);
   white-space: nowrap;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
   --txmeter-gap: var(--space-1);
   --txstrip-meters-col-floor: min-content;
 }
-/* …AND ON A WINDOW UNDER 1600 px, where a third of the line is less than three columns' words (164 px at 1366×768, 132 at
-   1280, for up to 240): THE METERS HAVE THE ROOM FIRST, up to their words and a little bar, and ONE of the other two has the rest.
-   With no alarm the readout, so VOX, the transmit frequency and the mode stay in it; WITH AN ALARM UP ITS WORDS, which
-   have at least the third of the line they had at equal shares, and the readout gives way until the alarm is gone.
-   WHICHEVER HAS THE REST HOLDS THE ALARM CELL'S FLOOR (`--txstrip-alarm-floor`, CockpitTxStrip `alarmUp`), so the line
-   breaker sees one constant width, alarm or none; and the alarm cell stands after VOX and Split there, so its growing
-   moves no control. */
-.cockpit-txstrip-meters-first {
-  max-width: clamp(17.2em, 20%, 31.5em);
+/* …AND ON A LAPTOP'S LINE (CockpitTxStrip `laptopLine`: a window under 1600 px of Normal text), where a third of the line is
+   less than three columns' words (160 px at 1366×768 for 232, and at a larger Text size the words grow while the line does not):
+   AN ALARM'S WORDS HAVE THEIR THIRD OF THE LINE FIRST, at every Text size, and the readout and the meters share the other two
+   in one box. One to two of the free room, so the third needs no width in em and no language can take it. With no alarm up the
+   box has all of it, and the alarm cell's floor (`--txstrip-alarm-floor`), so the line breaker sees one constant width, alarm or
+   none; and the alarm cell stands after VOX and Split there, so its growing moves no control.
+   THE BOX IS A SIZE CONTAINER: which of the readout's items and how many of the meters' columns it holds is decided by its own
+   width (radioScreen.css "THE LAPTOP'S LINE"). */
+.cockpit-txstrip-share {
+  flex: 2 1 0;
+  min-width: calc(4.5 * var(--fs-label));
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  container: txstrip-share / inline-size;
+}
+.cockpit-txstrip-share-alarm {
+  min-width: 0;
+}
+/* …where the meters go up to their words and a little bar, and the cell scrolls what it has no whole column for: a column is
+   never cut, and the processor's controls by COMP stay in reach by the wheel and by Tab. */
+.cockpit-txstrip-meters-laptop {
+  max-width: clamp(17.2em, 12.2em + 19.5%, 31.5em);
+  container: txstrip-meters / inline-size;
 }
 /* …WITH NEEDLES, a higher ceiling: the three largest faces and the COMP row beside them. The same zero
    basis and auto margin, so the same promise; it still only takes the strip's empty right side. The faces'
@@ -2408,18 +2427,10 @@
   overflow: hidden;
   white-space: nowrap;
 }
-/* …BESIDE THE METERS' WORDS, and under 1600 px THE REST OF THE LINE with no alarm up, NONE of it with one (Phone's frame
-   strip with bars: the reasons stand at `.cockpit-txstrip-meters-words` and `.cockpit-txstrip-meters-first`). No ceiling:
+/* …BESIDE THE METERS' WORDS (Phone's frame strip with bars: the reasons stand at `.cockpit-txstrip-meters-words`). No ceiling:
    a wide line shows every item. */
 .cockpit-txstrip-readout-words {
   flex-grow: 0.99;
-}
-.cockpit-txstrip-readout-rest {
-  flex-grow: 6;
-  min-width: calc(4.5 * var(--fs-label));
-}
-.cockpit-txstrip-readout-yields {
-  flex-grow: 0;
 }
 /* …HOLDING THE ALARM CELL (the digital frames: DigitalStrip's note, CockpitTxStrip `readoutHoldsAlarm`): the readout keeps
    the note's floor (`.dstrip-note`, 4.5em: the alarm's ⚠, its ✕ and the start of its words) and the gap before it, so

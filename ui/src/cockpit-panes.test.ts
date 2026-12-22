@@ -2075,9 +2075,9 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     const words = ['cockpit-txstrip-meters', 'cockpit-txstrip-meters-words']
     const read = ['cockpit-txstrip-readout', 'cockpit-txstrip-readout-words']
     const cell = [['cockpit-txstrip'], words]
-    const laptop = [['cockpit-txstrip'], [...words, 'cockpit-txstrip-meters-first']]
-    const rest = [['cockpit-txstrip'], [...read, 'cockpit-txstrip-readout-rest']]
-    const yields = [['cockpit-txstrip'], [...read, 'cockpit-txstrip-readout-yields']]
+    const share = [['cockpit-txstrip'], ['cockpit-txstrip-share']]
+    const alarmed = [['cockpit-txstrip'], ['cockpit-txstrip-share', 'cockpit-txstrip-share-alarm']]
+    const laptop = [...share, [...words, 'cockpit-txstrip-meters-laptop']]
     const alarm = [['cockpit-txstrip'], ['ch-txalarm']]
     const grow = (chain: string[][]) => Number(classChainWinner(chain, 'flex-grow')?.value)
     for (const c of [cell, laptop]) {
@@ -2086,7 +2086,7 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
       expect(classChainWinner(c, 'flex')?.value, 'the zero basis stands').toBe('1 1 0')
       expect(classChainWinner(c, 'min-width')?.value, 'no floor for the line breaker to see').toBe('0')
     }
-    for (const c of [[['cockpit-txstrip'], read], rest, yields]) {
+    for (const c of [[['cockpit-txstrip'], read], [...share, read]]) {
       expect(classChainWinner(c, 'max-width'), 'a wide line shows every item of the readout').toBeNull()
       expect(classChainWinner(c, 'flex')?.value).toBe('1 1 0')
     }
@@ -2094,14 +2094,19 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     // the alarm cell has no less than the readout.
     expect(classChainWinner(cell, 'max-width')?.value).toBe('clamp(17.2em, 33% - 19.7em, 31.5em)')
     expect(grow([['cockpit-txstrip'], read])).toBeLessThanOrEqual(1)
-    // Under it one of the two has the rest and the alarm cell's floor, so the breaker sees one width, alarm or none.
+    // On a laptop's line the readout and the meters are one box. An alarm's cell and that box grow one to two from nothing,
+    // so the words have a third of the free room at every Text size: no length in em stands before them.
     expect(classChainWinner(alarm, 'flex')?.value).toBe('var(--txstrip-alarm-grow, 1) 1 0')
+    expect(classChainWinner(share, 'flex')?.value).toBe('2 1 0')
+    for (const p of ['max-width', 'width', 'padding', 'margin']) expect(classChainWinner(alarmed, p), `${p} on the box`).toBeNull()
+    // Whichever of the two is idle has no floor, the other the alarm cell's, so the breaker sees one width, alarm or none.
     expect(classChainWinner(alarm, 'min-width')?.value).toBe('var(--txstrip-alarm-floor, 4.5em)')
     expect(classChainWinner(alarm, 'font-size')?.value).toBe('var(--fs-label)')
-    expect(classChainWinner(rest, 'min-width')?.value).toBe('calc(4.5 * var(--fs-label))')
-    expect(classChainWinner(yields, 'min-width')?.value).toBe('0')
-    expect(grow(yields), 'an alarm’s words come before the readout').toBe(0)
-    expect(grow(laptop)).toBeGreaterThan(grow(rest))
+    expect(classChainWinner(share, 'min-width')?.value).toBe('calc(4.5 * var(--fs-label))')
+    expect(classChainWinner(alarmed, 'min-width')?.value).toBe('0')
+    // The box decides by its own width, and a column it has no room for is scrolled to, never cut or lost.
+    expect(classChainWinner(share, 'container')?.value).toBe('txstrip-share / inline-size')
+    expect(classChainWinner(laptop, 'overflow')?.value).toBe('auto hidden')
   })
 
   it('the TX-state caption is one width through the TX cycle, in the sheet’s units (#613)', () => {

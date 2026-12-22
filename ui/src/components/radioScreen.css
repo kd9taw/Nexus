@@ -100,12 +100,12 @@
   border-radius: var(--radius-pill, var(--radius-sm));
   background: var(--bg-elev);
 }
-/* The digits: the hero readout at the panel's width. */
+/* The digits: the hero readout at the panel's width, standing where a display well's bezel put them. */
 .radio-vfo .ch-readout {
   align-self: flex-start;
   background: transparent;
   border: 0;
-  padding: 0;
+  padding: 0 var(--space-2);
   margin: 0;
 }
 .radio-vfo .readout.hero .readout-val,
@@ -423,6 +423,107 @@ button.rw-band {
   height: 1.5em;
   align-self: flex-start;
   margin-inline-end: calc(-1 * var(--space-3));
+}
+/* THE LAPTOP'S LINE (`.cockpit-txstrip-share`, cockpit-panes.css: the readout and the meters in one box, two thirds of the
+   line's free room under an alarm and all of it with none). In order: VOX ON, then the transmit frequency wherever it fits
+   beside one column of meters, then the meters' columns, then the rest of the readout. The widths are the widest there are,
+   in em, so they follow Text size: a kilowatt station's columns 5.15em, PO and COMP's 5.75em, and VOX ON with a frequency
+   11.6em, 12.5em in French. A frequency alone has its own width, whatever the language's word for its mark; one the rig does not report has a
+   longer word and no number, and takes only 8.6em, as the reason the transmitter is busy does. */
+.cockpit-txstrip-share > .cockpit-txstrip-readout:has(.ph-txc-warn) {
+  min-width: 2.4em;
+}
+.cockpit-txstrip-share-alarm .ph-txc-busy {
+  max-width: 8.6em;
+}
+/* …so the items the box never has room for under an alarm, some of them wider than the frequency, stand out of it. */
+.cockpit-txstrip-share-alarm .ph-txc-cell:is([data-txc='split'], [data-txc='xit'], [data-txc='power']) {
+  display: none;
+}
+@container txstrip-share (max-width: 14.4em) {
+  .cockpit-txstrip-share-alarm > .cockpit-txstrip-readout:not(:has(.ph-txc-warn)) {
+    display: none;
+  }
+}
+@container txstrip-share (min-width: 14.4em) {
+  .cockpit-txstrip-share-alarm > .cockpit-txstrip-readout {
+    min-width: min-content;
+  }
+  .cockpit-txstrip-share-alarm > .cockpit-txstrip-readout:has(.ph-truth--off) {
+    min-width: 8.6em;
+  }
+}
+@container txstrip-share (min-width: 17.4em) {
+  .cockpit-txstrip-share-alarm > .cockpit-txstrip-readout:has(.ph-txc-warn) {
+    min-width: 11.6em;
+  }
+}
+@container txstrip-share (min-width: 22.5em) {
+  .cockpit-txstrip-share:not(.cockpit-txstrip-share-alarm) > .cockpit-txstrip-readout {
+    min-width: 8.9em;
+  }
+  .cockpit-txstrip-share > .cockpit-txstrip-readout:has(.ph-txc-warn) {
+    min-width: 11.6em;
+  }
+}
+@container txstrip-share (min-width: 25em) {
+  .cockpit-txstrip-share > .cockpit-txstrip-readout:has(.ph-txc-warn) {
+    min-width: 12.5em;
+  }
+}
+/* The meters' whole columns: three from 17.3em, else two from 11.5em, else one, the others scrolled to; two and three share
+   the cell as their words do. Where COMP carries the processor's controls it is two columns wide, so there it takes a column
+   of the cell's own width under 17.3em, and with both temperatures beside it the strip holds three of its four.
+   COMP's column is never under its controls (10.6em), so the temperatures beside it are never drawn over them. */
+.cockpit-txstrip-meters-words .ph-txmeter {
+  scroll-snap-align: start;
+}
+.cockpit-txstrip-meters-words .ph-txmeter-btn {
+  scroll-snap-align: end;
+}
+@container txstrip-meters (min-width: 17.3em) and (max-width: 22.9em) {
+  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid:has(> .has-ctl):has(> :nth-child(6)) {
+    --col: calc(100% - 2 * var(--space-2));
+    grid-auto-columns: calc(0.322 * var(--col)) calc(0.356 * var(--col)) calc(0.322 * var(--col));
+  }
+}
+@container txstrip-meters (max-width: 17.29em) {
+  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid {
+    --col: calc(100% - var(--space-2));
+    grid-auto-columns: calc(0.475 * var(--col)) calc(0.525 * var(--col));
+  }
+  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid:has(> .has-ctl) {
+    grid-auto-columns: 100% max(100%, 10.6em) 100%;
+  }
+  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid > .ph-txmeter.has-ctl {
+    grid-column: span 1;
+  }
+}
+@container txstrip-meters (max-width: 11.49em) {
+  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid {
+    grid-auto-columns: 100%;
+  }
+}
+/* …and in less than one column (the smallest windows at a larger Text size), its words alone, without the bar. */
+@container txstrip-meters (max-width: 5.2em) {
+  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid {
+    --txmeter-gap: 2px;
+  }
+  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid :is(.ph-txmeter-label, .ph-txmeter-value) {
+    min-width: 0;
+  }
+  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid .ph-txmeter-track {
+    flex: none;
+    width: 0;
+    border-width: 0;
+    margin-inline-start: calc(-1 * var(--txmeter-gap, 0px));
+  }
+}
+/* …and none at all where VOX ON beside an alarm leaves not even that (a window under 1100 px at Larger): never half a word. */
+@container txstrip-meters (max-width: 4.6em) {
+  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid {
+    visibility: hidden;
+  }
 }
 /* An empty cell (a narrow frame draws the contract and the rotator elsewhere) takes no room and no gap. */
 .cockpit-txstrip-readout:empty,

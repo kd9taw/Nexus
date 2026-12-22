@@ -4083,7 +4083,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             return (
               <span
                 className="ph-scope-title"
-                title={rf ? t('phone.scope.nativeRf.title') : t('phone.scope.audio.title')}
+                // The range too: the row cuts it first where it is short of room.
+                title={rf ? `${t('phone.scope.nativeRf.title')}\n${scopeSub.slice(2)}` : t('phone.scope.audio.title')}
               >
                 {rf ? t('phone.scope.nativeRf.label') : t('phone.scope.audio.label')}{' '}
                 <span className="ph-scope-sub">{scopeSub}</span>

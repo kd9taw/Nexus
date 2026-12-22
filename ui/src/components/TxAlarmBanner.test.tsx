@@ -295,18 +295,19 @@ describe('beside Phone’s meters and readout, the cell makes room for an alarm�
       />,
     )
     const el = document.querySelector<HTMLElement>('.cockpit-txstrip')!
-    const cells = ['ch-txalarm', 'cockpit-txstrip-extras', 'cockpit-txstrip-readout', 'cockpit-txstrip-meters']
+    const cells = ['ch-txalarm', 'cockpit-txstrip-extras', 'cockpit-txstrip-share', 'cockpit-txstrip-readout', 'cockpit-txstrip-meters']
     return { el, order: [...el.children].map((c) => cells.find((n) => c.classList.contains(n))).filter(Boolean) }
   }
   afterEach(() => document.documentElement.removeAttribute('data-viewport'))
 
-  const readout = () => document.querySelector('.cockpit-txstrip-readout')!.classList
+  const share = () => document.querySelector('.cockpit-txstrip-share')!
 
-  it('on a laptop it has the readout’s room, and stands after VOX and Split, which it so cannot move', () => {
+  it('on a laptop its words share the line with one box, the readout and the meters, and stand after VOX and Split, which they so cannot move', () => {
     const { el, order } = strip('md', [alarm(1, 'High SWR', AT)])
-    expect(order).toEqual(['cockpit-txstrip-extras', 'ch-txalarm', 'cockpit-txstrip-readout', 'cockpit-txstrip-meters'])
+    expect(order).toEqual(['cockpit-txstrip-extras', 'ch-txalarm', 'cockpit-txstrip-share'])
+    expect([...share().children].map((c) => c.textContent), 'the frequency stays, beside the meters').toEqual(['14.285', 'PO'])
     expect(el.style.getPropertyValue('--txstrip-alarm-floor'), 'its own floor').toBe('')
-    expect(readout().contains('cockpit-txstrip-readout-yields')).toBe(true)
+    expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(true)
   })
 
   it('…and keeps its room on a screen that does not say whether an alarm is up', () => {
@@ -316,12 +317,23 @@ describe('beside Phone’s meters and readout, the cell makes room for an alarm�
     expect(document.querySelector<HTMLElement>('.cockpit-txstrip')!.style.getPropertyValue('--txstrip-alarm-floor')).toBe('')
   })
 
-  it('…and with no alarm it stands in the same place, its room and its floor with the readout', () => {
+  it('…and with no alarm it stands in the same place, its room and its floor with that box', () => {
     const { el, order } = strip('md')
     expect(order[1]).toBe('ch-txalarm')
     expect(el.style.getPropertyValue('--txstrip-alarm-grow')).toBe('0')
     expect(el.style.getPropertyValue('--txstrip-alarm-floor')).toBe('0px')
-    expect(readout().contains('cockpit-txstrip-readout-rest')).toBe(true)
+    expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(false)
+  })
+
+  it('…and a wider window with larger text is a laptop’s line too: the words grew, the line did not', () => {
+    const html = document.documentElement
+    html.style.fontSize = '20px'
+    html.style.setProperty('--vw-eff', '1920px')
+    expect(strip('lg', [alarm(1, 'High SWR', AT)]).order).toEqual(['cockpit-txstrip-extras', 'ch-txalarm', 'cockpit-txstrip-share'])
+    cleanup()
+    html.style.setProperty('--vw-eff', '2000px')
+    expect(strip('lg', [alarm(1, 'High SWR', AT)]).order[0]).toBe('ch-txalarm')
+    html.removeAttribute('style')
   })
 
   it('from 1600 px its share never changes, and it stands beside the TX state as on every screen', () => {

@@ -3051,7 +3051,7 @@ export function CwCockpit({
             className="ph-scope-title"
             title={
               nativeRf
-                ? t('cw.scope.nativeRf.title')
+                ? `${t('cw.scope.nativeRf.title')}\n${scopeSub.slice(2)}`
                 : audioSpan === 'filter' || audioSpan === 'pitch'
                   ? t('cw.scope.audio.title', { lo: cwView.loHz, hi: cwView.hiHz })
                   // Std and Full are not centred on the pitch, so the title says what they are.

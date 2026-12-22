@@ -34,17 +34,12 @@
 // was drawn over PO, and ALC's over COMP, where the strip's meters cell was narrower than its three columns. Checked:
 //   (h) no name, reading or button of the meters overlaps another or is cut, none stands outside the cell or under the
 //       control after it, and TX On, Tune and Stop TX stand where they stand with nothing keyed (1366×768).
-// PHONE'S STRIP WITH A TRANSMITTER ALARM UP, and with none (1280×720 to 2560×1440, all nine languages, VOX off and on,
-// no alarm, one, two). The alarm's words come first there. What each cell is held to is the EQUAL SHARE: the alarm, the
-// readout and the meters each a third of the line's free room, and past the meters' useful width half of the rest.
-//   (i) with an alarm up its cell is never narrower than its equal share;
-//   (j) with none, the readout shows every item its equal share would hold;
-//   (k) the meters overlap nowhere, alarm or none, and an alarm moves no control: TX On, Tune, Stop TX, VOX and Split;
-//   (l) at 1366×768 the scope's row leaves no idle room by the RF / Audio buttons while its title or a hint is cut, and
-//       in English both are whole.
-// THEIR CONTROLS, run every time: the row's shortening parts held at their full width must be caught by (c), the meters'
-// columns with no floor at an equal share of the line by (h), an alarm cell that does not grow by (i), and a readout
-// capped short of its items by (j).
+// THE ROW'S IDLE ROOM (1366×768, all nine languages):
+//   (i) no idle room by the RF / Audio buttons while the title or a hint is cut, and in English both are whole.
+// Phone's strip with a transmitter alarm up is stripalarm-probe's: it was checked here at Text size Normal and from 1280 px
+// up only, and stayed green while an alarm's words had 31 px at Larger.
+// THEIR CONTROLS, run every time: the row's shortening parts held at their full width must be caught by (c), and the
+// meters' columns with no floor at an equal share of the line by (h).
 //
 // Every screen visited must draw: one that never does is a red, not a skip.
 //
@@ -66,16 +61,11 @@ const VIEWS = [['Phone', 'phone'], ['CW', 'cw']]
 const FEEDS = [['CI-V scope', true], ['audio scope', false]]
 
 const realSrc = await readFile(REAL_API, 'utf8')
-const SUBSCRIBE = 'export function subscribeSnapshot(_fn: unknown): () => void { return () => {} }'
 const waterfallsApi = await readFile(join(UI, 'probe', 'waterfalls-api.ts'), 'utf8')
 const SETTINGS = 'getSettings(): Promise<any> { return settingsFixture }'
 if (!waterfallsApi.includes(SETTINGS)) throw new Error('waterfalls-api.ts answers getSettings another way: teach this probe its new line')
 // A page's own settings over the fixture's (`probe.settings`, JSON).
-if (!waterfallsApi.includes(SUBSCRIBE)) throw new Error('waterfalls-api.ts has another subscribeSnapshot: teach this probe its new line')
-// …and a live snapshot to push (`__push`), so an alarm comes and goes on a drawn page.
-const stub = waterfallsApi.replace(SUBSCRIBE, `const __subs: any[] = []
-;(globalThis as any).__push = (top: any) => { Object.assign(snapshot, top); const s = { ...snapshot }; __subs.forEach((f) => f(s)); return __subs.length }
-export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }`).replace(SETTINGS, "getSettings(): Promise<any> { return { ...settingsFixture, ...JSON.parse(localStorage.getItem('probe.settings') ?? '{}') } }") + `
+const stub = waterfallsApi.replace(SETTINGS, "getSettings(): Promise<any> { return { ...settingsFixture, ...JSON.parse(localStorage.getItem('probe.settings') ?? '{}') } }") + `
 export async function resolveEntity(): Promise<any> { return 'United States' }
 export async function qrzLookup(): Promise<any> { return null }
 export async function haltTx(): Promise<any> { return {} }
@@ -146,24 +136,6 @@ const HELPERS = (frame) => `(() => {
         s: !!h.querySelector('.ph-scope-smeter-track') && seen(h.querySelector('.ph-scope-smeter-track')), mark: gear()?.querySelector('.ph-scope-gear-marks')?.textContent ?? '' }
     },
     open: () => ({ open: gear().getAttribute('aria-expanded') === 'true', setOnce: setOnce().filter(seen).length, src: [...fr().querySelectorAll('.ph-scope-gear .ph-scope-src')].some(seen), dyn: [...fr().querySelectorAll('.ph-scope-gear .ph-scope-dyn')].some(seen) }),
-    push: (alarms) => globalThis.__push({ txAlarms: alarms }),
-    alarmed: () => (fr().querySelector('.ch-txalarm-text') ? 1 : 0) + (fr().querySelector('.ch-txalarm-queue') ? 1 : 0),
-    // The strip's sharing cells, and what an equal share of the same room would give each.
-    share: () => {
-      const st = fr().querySelector('.cockpit-txstrip'), w = (q) => st.querySelector(q)?.getBoundingClientRect().width ?? 0
-      const alarm = w('.ch-txalarm'), read = w('.cockpit-txstrip-readout'), meters = w('.cockpit-txstrip-meters'), free = alarm + read + meters
-      const grid = st.querySelector('.cockpit-txstrip-meters-grid'), gs = getComputedStyle(grid), gap = parseFloat(gs.columnGap)
-      const cols = gs.gridTemplateColumns.split(' ').length, most = cols * ((21 * parseFloat(gs.fontSize) - gap) / 2) + (cols - 1) * gap
-      const equal = Math.max(free / 3, (free - most) / 2)
-      const ro = st.querySelector('.cockpit-txstrip-readout').getBoundingClientRect(), items = [...st.querySelectorAll('.cockpit-txstrip-readout .ph-txc-cell')]
-      const igap = items.length ? parseFloat(getComputedStyle(items[0].parentElement).columnGap) || 0 : 0
-      let used = 0
-      const owed = []
-      for (const it of items) { used += (owed.length ? igap : 0) + it.getBoundingClientRect().width; if (used > equal) break; owed.push(it) }
-      const seenIn = (it) => { const b = it.getBoundingClientRect(); return b.top < ro.bottom - 4 && b.right <= ro.right + 1 }
-      return { alarm, read, meters, equal, lost: owed.filter((it) => !seenIn(it)).map((it) => it.dataset.txc), shown: items.filter(seenIn).map((it) => it.dataset.txc).join(' '),
-        controls: [...st.querySelectorAll('button')].filter((b) => seen(b) && !b.closest('.ch-txalarm, .cockpit-txstrip-meters')).map((b) => { const x = box(b); return [x.x, x.y, x.w].map((n) => Math.round(n * 2) / 2).join('/') }).join(' ') }
-    },
     slack: () => {
       const h = head(), chips = h.querySelector('.radio-scope-tools').nextElementSibling, last = chips.lastElementChild.getBoundingClientRect()
       const cut = [...h.querySelectorAll('.ph-scope-title, .ph-scope-title .ph-scope-sub, [role="status"]')].filter((e) => e.scrollWidth > e.clientWidth + 1)
@@ -361,45 +333,19 @@ await pool(LOCALES.flatMap((locale) => [FLOOR, FHD_150].map((size) => async () =
     if (size === FLOOR && restStrip[locale] && strip !== restStrip[locale]) red(`${tag}: keying moved TX On · Tune · Stop TX: ${restStrip[locale]} -> ${strip}`)
   } finally { await p.close() }
 })))
-// PHONE'S STRIP, ALARMS UP AND NONE.
-const ALARM = (id, text) => ({ id, text, radioId: 1, radioName: 'IC-7300', atMs: Date.UTC(2026, 11, 21, 14, 22, 33) })
-const ALARMS = [[], [ALARM(1, 'The radio did not confirm the unkey')], [ALARM(1, 'The radio did not confirm the unkey'), ALARM(2, 'High SWR')]]
-const STRIP_SIZES = [FHD_150, FLOOR, at(1440, 900, 100), at(1600, 900, 100), FHD, QHD]
-const STRIP_RADIO = { ...KEYED, transmitting: false, rigKeyed: false, smeterDb: 12, txEmissionMhz: 14.285 }
-/** The alarm rows on one page at one size; its reds. */
-const alarmRows = async (p, size) => {
-  await p.call('Emulation.setDeviceMetricsOverride', metrics(size))
-  const found = []
-  let rest = null
-  for (const [n, alarms] of ALARMS.entries()) {
-    await p.evaluate(`window.__sh.push(${JSON.stringify(alarms)})`)
-    let up = -1
-    for (let i = 0; i < 60 && up !== n; i++) { await sleep(150); up = await p.evaluate('window.__sh.alarmed()') }
-    if (up !== n) { found.push(`${n} alarm(s) pushed, ${up} drawn`); continue }
-    await sleep(500)
-    const s = await p.evaluate('window.__sh.share()'), m = await p.evaluate('window.__sh.meters()')
-    found.push(...meterReds(m).map((x) => `${n} alarm(s): ${x}`))
-    if (n && s.alarm < s.equal - 1) found.push(`${n} alarm(s): the alarm cell is ${r1(s.alarm)} px, under its equal share of ${r1(s.equal)}`)
-    if (!n && s.lost.length) found.push(`the readout lost ${s.lost.join(', ')} (${r1(s.read)} px; its equal share is ${r1(s.equal)})`)
-    if (!n) rest = s
-    else if (rest && s.controls !== rest.controls) found.push(`${n} alarm(s) moved a control: ${rest.controls} -> ${s.controls}`)
-    out.push({ size: size.name, view: 'strip', alarms: n, ...s })
-  }
-  return found
-}
-await pool(LOCALES.flatMap((locale) => [false, true].map((vox) => async () => {
-  const tag = `alarms: ${locale}${vox ? ' VOX' : ''} Phone`
-  const p = await openPage(FLOOR, 'phone', true, null, { 'nexus.locale': locale, 'probe.radio': JSON.stringify({ ...STRIP_RADIO, vox }) })
+// THE ROW'S IDLE ROOM.
+await pool(LOCALES.map((locale) => async () => {
+  const tag = `idle room: ${FLOOR.name} ${locale} Phone`
+  const p = await openPage(FLOOR, 'phone', true, null, { 'nexus.locale': locale, 'probe.radio': JSON.stringify({ ...KEYED, transmitting: false, rigKeyed: false, smeterDb: 12 }) })
   try {
     if (!p.ok) { red(`${tag}: the screen never drew`); return }
     drew++
     const k = await p.evaluate('window.__sh.slack()')
+    console.log(`${tag}: ${r1(k.idle)} px idle, ${k.hints} hint(s), cut: ${k.cut.join(' · ') || 'nothing'}`)
     if (k.cut.length && k.idle > 1) red(`${tag}: ${r1(k.idle)} px idle by the RF / Audio buttons while cut: ${k.cut.join(' · ')}`)
     if (locale === 'en' && (k.cut.length || k.hints !== 1)) red(`${tag}: with ${k.hints} hint(s) up, cut: ${k.cut.join(' · ')}`)
-    for (const size of STRIP_SIZES) for (const x of await alarmRows(p, size)) red(`${tag} ${size.name} (${css(size)}): ${x}`)
-    console.log(`${tag}: ${STRIP_SIZES.length} windows read`)
   } finally { await p.close() }
-})))
+}))
 // Their controls.
 const control = async (what, size, route, style, stored, reads) => {
   const p = await openPage(size, route, true, style, stored)
@@ -413,10 +359,6 @@ await control('the row’s shortening parts at their full width', FLOOR, 'cw', '
   async (p) => rowReds(await p.evaluate('window.__sh.measure()'), await p.evaluate('window.__sh.row()'), ROWS[1]).filter((x) => x.startsWith('more than one row')))
 await control('the meters’ columns with no floor, at an equal share', FLOOR, 'phone', '.cockpit-txstrip-meters{flex:1 1 0!important;--txstrip-meters-col-floor:0!important}.cockpit-txstrip-readout,.ch-txalarm{flex:1 1 0!important}', { 'probe.radio': JSON.stringify(KEYED) },
   async (p) => meterReds(await p.evaluate('window.__sh.meters()')).filter((x) => x.startsWith('overlap')))
-await control('the alarm cell held at its floor while an alarm is up', FLOOR, 'phone', '.ch-txalarm{flex-grow:0!important}', { 'probe.radio': JSON.stringify(STRIP_RADIO) },
-  async (p) => (await alarmRows(p, FLOOR)).filter((x) => x.includes('the alarm cell is')))
-await control('the readout capped short of its items', QHD, 'phone', '.cockpit-txstrip-readout{max-width:10em!important}', { 'probe.radio': JSON.stringify(STRIP_RADIO) },
-  async (p) => (await alarmRows(p, QHD)).filter((x) => x.includes('the readout lost')))
 
 if (process.env.SCOPEHEAD_OUT) await writeFile(process.env.SCOPEHEAD_OUT, JSON.stringify(out, null, 1))
 await browser.close?.()

@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|stripalarm|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -490,10 +490,15 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         hold them wraps). The span group squeezed under its buttons again must be caught (control).
                         At 1366×768 in all nine languages Phone's radio scope and CW's have one row, their set-once
                         controls behind the ⚙ and reached by keyboard, a changed one marked on it; and Phone's keyed
-                        meters overlap nowhere there or at 1280×720. From 1280×720 to 2560×1440, with no transmitter
-                        alarm, one and two: the alarm's cell has at least its equal share of Phone's strip, the
-                        read-out loses nothing with none up, and no control moves (controls that must be caught)
+                        meters overlap nowhere there or at 1280×720 (controls that must be caught)
                         (ui/probe/scopehead-probe.mjs; it builds nothing)
+  --desktop stripalarm  Phone's transmit strip in the real app at Text size Normal, Large and Larger, in all nine
+                        languages, from 780×438 to 2560×1440, with no transmitter alarm, one and two, at rest and keyed at
+                        a kilowatt: an alarm's words never have less than an equal share of the line, the transmit
+                        frequency and VOX ON stay wherever that share would show them, the meters show whole columns
+                        and overlap nowhere, a column scrolled out is reached by keyboard, and no control moves;
+                        three planted controls it must catch
+                        (ui/probe/stripalarm-probe.mjs; it builds nothing)
   --desktop wfpopout     FT's waterfall popped out in the real app (Roster and Classic), at 3840×2160 and 1920×1080:
                         on the factory board it leaves the head and the board takes the room; closed and ticked back
                         on in ⊞ Panels (it comes back in the canvas), popped with TX Off the board is drawn exactly as
@@ -693,7 +698,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead stripalarm cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -788,6 +793,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 #   14 1600: stripfit 554, radioframestagecw 546, radioframematrix 286, analog 139, reportdialog 53, voicenote 22
 # The tables above are the record of the earlier cuts.
 # spotrev (2026-12-19) joined list 9 after that cut, the lightest at 1579 s, at one local run's time (about two and a half minutes).
+# stripalarm (2026-12-22) joined list 12, the lightest at 1579 s, at one local run's time; scopehead lost its alarm rows to it.
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty"
@@ -801,7 +807,7 @@ DESKTOP_SHARDS=(
   "boardeditwide alarmcell wheeltune txmeters activation spotrev"
   "boardsafety topbar areamenu cardcell needchip"
   "digishell ftdock stopabove overflow radioswitch"
-  "overlaystop ftline guided logwaiting perf"
+  "overlaystop ftline guided logwaiting perf stripalarm"
   "radioframe simplestop wfpopout boardedit4k mail contestsetup"
   "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
 )
@@ -965,6 +971,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = cardcell ] && exec node "$ROOT/ui/probe/cardcell-probe.mjs"
   [ "$DESKTOP" = wheeltune ] && exec node "$ROOT/ui/probe/wheeltune-probe.mjs"
   [ "$DESKTOP" = scopehead ] && exec node "$ROOT/ui/probe/scopehead-probe.mjs"
+  [ "$DESKTOP" = stripalarm ] && exec node "$ROOT/ui/probe/stripalarm-probe.mjs"
   [ "$DESKTOP" = cqdxmenu ] && exec node "$ROOT/ui/probe/cqdxmenu-probe.mjs"
   [ "$DESKTOP" = needchip ] && exec node "$ROOT/ui/probe/needchip-probe.mjs"
   [ "$DESKTOP" = awardsstate ] && exec node "$ROOT/ui/probe/awardsstate-probe.mjs"

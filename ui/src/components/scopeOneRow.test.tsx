@@ -69,6 +69,10 @@ describe('the one-row scope head is used on', () => {
     expect(head.hasAttribute('data-one-row')).toBe(true)
     const spans = [...head.querySelectorAll('.ph-span')].find((g) => /±2\.5k/.test(g.textContent ?? ''))
     expect(within(spans as HTMLElement).getAllByRole('button')).toHaveLength(9)
+    // The row may cut the range: it is whole on hover.
+    const title = head.querySelector<HTMLElement>('.ph-scope-title')!
+    const range = title.textContent!.match(/[\d.]+–[\d.]+ MHz/)![0]
+    expect(title.title).toContain(range)
   })
   it.each([
     ['the radio’s scope', 'civ', 'rf'],
