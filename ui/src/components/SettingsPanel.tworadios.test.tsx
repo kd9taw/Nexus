@@ -524,6 +524,36 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     expect(everyBand()).toEqual([])
   })
 
+  /** The Drive each Save told the station the operator left. */
+  const told = () => everyBand().map((c) => c[0])
+
+  it('a Drive lowered from the level a band change brought is told, though the slider was touched before', async () => {
+    installStation([IN_USE, OTHER])
+    const { rerender } = renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    move(txPower(), '0.55')
+    await setTxLevel(0.64) // the new band's own level, live
+    rerender(panel({ txLevel: 0.64 }))
+    expect(txPower().value).toBe('0.8')
+    move(txPower(), '0.6')
+    await save()
+    expect(told()).toEqual([0.6 ** 2])
+    expect(station.txLevel).toBe(0.6 ** 2)
+  })
+
+  it('a Save while the last report is from mid-drag tells and keeps the level the slider was left at', async () => {
+    installStation([IN_USE, OTHER])
+    const { rerender } = renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    move(txPower(), '0.45')
+    move(txPower(), '0.4')
+    rerender(panel({ txLevel: 0.45 ** 2 }))
+    await save()
+    expect(told()).toEqual([0.4 ** 2])
+    expect(station.txLevel).toBe(0.4 ** 2)
+    expect(profile(0).txLevel).toBe(0.4 ** 2)
+  })
+
   it('RX Gain, moved while editing a radio not in use, changes nothing live and Save stores it on that radio', async () => {
     installStation([IN_USE, OTHER])
     renderPanel({ txLevel: 0.25 })

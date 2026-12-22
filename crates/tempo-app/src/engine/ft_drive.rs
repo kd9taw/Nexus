@@ -1053,4 +1053,251 @@ mod tests {
         e.apply_replacement_settings(backup);
         assert_eq!(profile(&e).ft_drive, memory);
     }
+
+    /// The Settings form of the radio in use, as the operator drives it: its Drive slider is live.
+    #[derive(Default)]
+    struct Form {
+        /// Where the slider started and where it was left, since the form loaded or was saved.
+        moved: Option<(f32, f32)>,
+    }
+
+    impl Form {
+        fn slide(&mut self, e: &mut Engine, level: f32) {
+            let from = self.moved.map_or(drive(e), |(from, _)| from);
+            self.moved = Some((from, level));
+            e.set_tx_level(level);
+        }
+
+        /// The Save, with the band change `to` in it if there is one, and a radio-loop tick before
+        /// the word about the Drive.
+        fn save(&mut self, e: &mut Engine, to: Option<(f64, &str)>) {
+            let shown = drive(e);
+            let mut settings = e.settings().clone();
+            if let Some((mhz, band)) = to {
+                settings.dial_mhz = mhz;
+                settings.band = band.into();
+            }
+            e.apply_settings(settings);
+            e.settle_ft_drive(false);
+            if let Some((from, left)) = self.moved.take() {
+                if left < from && (shown - left).abs() < 1e-6 {
+                    e.set_tx_level_on_every_band(left);
+                }
+            }
+        }
+    }
+
+    /// The radio in use on 20 m FT8 at 0.25, with levels the operator set on other bands.
+    fn banded() -> (Engine, u32) {
+        let mut e = untouched_station(0.25);
+        let id = e.settings.active_radio;
+        let p = e.settings.radios.iter_mut().find(|p| p.id == id).unwrap();
+        p.ft_drive.clear();
+        p.remember_ft_drive("20m", "FT8", 0.25);
+        p.remember_ft_drive("40m", "FT8", 0.64);
+        p.remember_ft_drive("15m", "FT8", 0.80);
+        p.remember_ft_drive("6m", "FT8", 0.10);
+        (e, id)
+    }
+
+    fn go(e: &mut Engine, mhz: f64, band: &str) {
+        qsy(e, mhz, band);
+        e.settle_ft_drive(false);
+    }
+
+    /// The slider touched, then a band change brings the band's own higher level, and that is what
+    /// the operator lowers and saves.
+    #[test]
+    fn a_drive_lowered_after_a_band_change_raised_it_lowers_every_level() {
+        let (mut e, _) = banded();
+        let mut form = Form::default();
+        form.slide(&mut e, 0.30);
+        go(&mut e, 7.074, "40m");
+        assert_drive(&e, 0.64, "premise: 40 m's own");
+        form.slide(&mut e, 0.36);
+        form.save(&mut e, None);
+        assert_never_above(&mut e, 0.36, "lowered from 0.64");
+    }
+
+    /// The same for everything else that sets the level between two moves of the slider, back on the
+    /// same band included.
+    #[test]
+    fn a_drive_lowered_after_anything_else_raised_it_lowers_every_level() {
+        type Raise = fn(&mut Engine);
+        let raises: [(&str, Raise); 7] = [
+            ("another window's slider", |e| e.set_tx_level(0.64)),
+            ("away and back", |e| {
+                go(e, 7.074, "40m");
+                go(e, 14.074, "20m");
+                e.set_tx_level(0.64);
+            }),
+            ("another FT mode", |e| {
+                let id = e.settings.active_radio;
+                let p = e.settings.radios.iter_mut().find(|p| p.id == id);
+                p.unwrap().remember_ft_drive("20m", "FT4", 0.64);
+                e.set_tier(Tier::Ft4);
+                e.settle_ft_drive(false);
+            }),
+            ("another screen", |e| {
+                e.settings.operating_mode = OperatingMode::Phone;
+                e.settle_ft_drive(false);
+                e.set_tx_level(0.64);
+            }),
+            ("the radio's Edit", |e| {
+                let id = e.settings.active_radio;
+                edit_drive(e, id, 0.64);
+            }),
+            ("a named configuration", |e| {
+                let mut saved = e.settings().clone();
+                saved.tx_level = 0.64;
+                e.apply_settings(saved);
+            }),
+            ("another radio and back", |e| {
+                let first = e.settings.active_radio;
+                let second = e.add_radio();
+                e.set_active_radio(second);
+                e.settle_ft_drive(false);
+                e.set_active_radio(first);
+                e.settle_ft_drive(false);
+                e.set_tx_level(0.64);
+            }),
+        ];
+        for (what, raise) in raises {
+            let (mut e, _) = banded();
+            let mut form = Form::default();
+            form.slide(&mut e, 0.30);
+            raise(&mut e);
+            assert_drive(&e, 0.64, what);
+            form.slide(&mut e, 0.36);
+            form.save(&mut e, None);
+            assert_never_above(&mut e, 0.36, what);
+        }
+    }
+
+    /// Off the FT screens no level comes back with the band, and the band change still counts.
+    #[test]
+    fn a_band_change_on_phone_starts_the_comparison_again() {
+        let (mut e, _) = banded();
+        e.settings.operating_mode = OperatingMode::Phone;
+        e.settle_ft_drive(false);
+        let mut form = Form::default();
+        form.slide(&mut e, 0.64);
+        go(&mut e, 7.1, "40m");
+        form.slide(&mut e, 0.36);
+        form.save(&mut e, None);
+        assert_never_above(&mut e, 0.36, "lowered from 0.64 on Phone");
+    }
+
+    /// One Save changes the band and lowers the Drive: the new band's own lower level stays, live
+    /// and remembered, and the others come down.
+    #[test]
+    fn a_save_with_a_band_change_and_a_lower_drive_keeps_a_lower_level() {
+        let (mut e, id) = banded();
+        let mut form = Form::default();
+        form.slide(&mut e, 0.16);
+        form.save(&mut e, Some((50.313, "6m")));
+        assert_drive(&e, 0.10, "6 m's own, at the Save");
+        assert_eq!(landed(&e, id, "6m"), Some(0.10));
+        assert_eq!(landed(&e, id, "6m/FT8"), Some(0.10));
+        assert_eq!(landed(&e, id, "40m/FT8"), Some(0.16));
+        assert_eq!(landed(&e, id, "15m"), Some(0.16));
+        assert_never_above(&mut e, 0.16, "after the Save");
+    }
+
+    /// Lowered, then a band change brings a higher level before the Save: the lower one counts, and
+    /// the drive the radio keys at comes down with it.
+    #[test]
+    fn a_drive_lowered_before_a_band_change_counts_at_the_save() {
+        let (mut e, _) = banded();
+        let mut form = Form::default();
+        form.slide(&mut e, 0.20);
+        go(&mut e, 7.074, "40m");
+        assert_drive(&e, 0.64, "premise: 40 m's own");
+        form.save(&mut e, None);
+        assert_drive(&e, 0.20, "the radio's own drive, at once");
+        assert_never_above(&mut e, 0.20, "after the Save");
+    }
+
+    /// Two Settings forms open on the station: the one that moved last does not hide the lowering
+    /// saved in the other.
+    #[test]
+    fn two_forms_open_never_leave_a_level_above_the_lower_one_saved() {
+        let (mut e, _) = banded();
+        let (mut a, mut b) = (Form::default(), Form::default());
+        a.slide(&mut e, 0.20);
+        b.slide(&mut e, 0.22);
+        a.save(&mut e, None);
+        assert_never_above(&mut e, 0.20, "the first form's Save");
+
+        let (mut e, _) = banded();
+        let (mut a, mut b) = (Form::default(), Form::default());
+        a.slide(&mut e, 0.90);
+        b.slide(&mut e, 0.36);
+        b.save(&mut e, None);
+        assert_never_above(&mut e, 0.36, "the second form's Save");
+        a.save(&mut e, None);
+        assert_never_above(&mut e, 0.36, "then the first's");
+    }
+
+    /// The station restarted between the slider and the Save cannot tell raised from lowered, so
+    /// nothing stays above the Drive saved.
+    #[test]
+    fn a_save_after_a_restart_leaves_nothing_above_the_drive_saved() {
+        for left in [0.16, 0.36] {
+            let (mut e, _) = banded();
+            let mut form = Form::default();
+            form.slide(&mut e, left);
+            let saved = serde_json::to_string(e.settings()).unwrap();
+            let mut e = Engine::with_settings(serde_json::from_str(&saved).unwrap());
+            form.save(&mut e, None);
+            assert_never_above(&mut e, left, "after the restart");
+        }
+    }
+
+    /// Raised over the whole move, by way of a higher and a lower level, and saved twice: no other
+    /// level moves.
+    #[test]
+    fn a_drive_raised_in_the_form_lowers_and_restores_nothing() {
+        let (mut e, id) = banded();
+        let mut want = memory(&e, id);
+        want.insert("20m".into(), 0.55);
+        want.insert("20m/FT8".into(), 0.55);
+        let mut form = Form::default();
+        for level in [0.90, 0.20, 0.55] {
+            form.slide(&mut e, level);
+        }
+        form.save(&mut e, None);
+        form.save(&mut e, None);
+        assert_eq!(memory(&e, id), want);
+        assert_drive(&e, 0.55, "the Drive raised");
+    }
+
+    /// Lowered, saved, and saved again; and a Save with the slider never moved.
+    #[test]
+    fn a_second_save_and_a_save_with_no_move_change_nothing() {
+        let (mut e, id) = banded();
+        let mut form = Form::default();
+        form.save(&mut e, None);
+        assert_eq!(landed(&e, id, "15m"), Some(0.80), "never moved");
+        form.slide(&mut e, 0.16);
+        form.save(&mut e, None);
+        let lowered = memory(&e, id);
+        assert_eq!(landed(&e, id, "15m"), Some(0.16));
+        form.save(&mut e, None);
+        assert_eq!(memory(&e, id), lowered);
+    }
+
+    /// A save of something else between two moves of the slider is no new start.
+    #[test]
+    fn a_save_of_something_else_does_not_hide_a_lowering() {
+        let (mut e, _) = banded();
+        go(&mut e, 7.074, "40m");
+        let mut form = Form::default();
+        form.slide(&mut e, 0.36);
+        let settings = e.settings().clone();
+        e.apply_settings(settings);
+        form.slide(&mut e, 0.40);
+        form.save(&mut e, None);
+        assert_never_above(&mut e, 0.40, "lowered from 0.64");
+    }
 }
